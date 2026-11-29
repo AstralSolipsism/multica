@@ -94,14 +94,14 @@ func (h *Handler) quotaSourceToResponse(ctx context.Context, row db.QuotaSource)
 			resp.WorkspaceID = credential.WorkspaceID
 		}
 	}
-	resp.BaseURL = ptrFromText(row.BaseUrl)
+	resp.BaseURL = textToPtr(row.BaseUrl)
 	if row.LastPolledAt.Valid {
 		t := row.LastPolledAt.Time
 		resp.LastPolledAt = &t
 	}
-	if code := ptrFromText(row.LastErrorCode); code != nil && *code != "" {
+	if code := textToPtr(row.LastErrorCode); code != nil && *code != "" {
 		msg := ""
-		if m := ptrFromText(row.LastErrorMessage); m != nil {
+		if m := textToPtr(row.LastErrorMessage); m != nil {
 			msg = *m
 		}
 		resp.LastError = &QuotaSourceError{Code: *code, Message: msg}
@@ -293,7 +293,8 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == "opencode" {
 		probeCredential = quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, req.Credential)
 	}
-	quota, probeErr := h.probeQuotaSource(r.Context(), driver, derefOrEmpty(ptrFromText(textFromPtr(req.BaseURL))), probeCredential)
+	baseURL := textFromPtr(req.BaseURL)
+	quota, probeErr := h.probeQuotaSource(r.Context(), driver, baseURL.String, probeCredential)
 	if probeErr != nil {
 		if requiresCredential || !quotaSourceProbeTransient(probeErr) {
 			writeProbeError(w, probeErr)
@@ -338,7 +339,7 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		OwnerID:              parseUUID(userID),
 		Kind:                 req.Kind,
 		Name:                 req.Name,
-		BaseUrl:              textFromPtr(req.BaseURL),
+		BaseUrl:              baseURL,
 		CredentialCiphertext: ciphertext,
 		CredentialHint:       hint,
 		Enabled:              true,
@@ -511,7 +512,7 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 			}
 			probeCred = plaintext
 		}
-		probeQuota, probeErr = h.probeQuotaSource(r.Context(), driver, derefOrEmpty(ptrFromText(baseURL)), probeCred)
+		probeQuota, probeErr = h.probeQuotaSource(r.Context(), driver, baseURL.String, probeCred)
 		if probeErr != nil {
 			// Credential-free kinds tolerate transient upstream errors on
 			// edit too: the field update lands and the failure is recorded
@@ -527,20 +528,20 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	params := db.UpdateQuotaSourceFieldsParams{
 		ID:      row.ID,
 		OwnerID: row.OwnerID,
-		Name:    textFromString(name),
+		Name:    strToText(name),
 		// An explicit base_url (even an empty one = "back to driver
 		// default") must overwrite the stored value; COALESCE alone cannot
 		// tell a deliberate NULL from an absent field.
 		BaseUrlSet: req.BaseURL != nil,
 		BaseUrl:    baseURL,
 		Enabled:    pgtype.Bool{Bool: enabled, Valid: true},
-		Visibility: textFromString(visibility),
+		Visibility: strToText(visibility),
 	}
 	if !requiresCredential {
 		// Credential-free kinds overwrite any stray stored credential and
 		// hint (the empty strings are valid COALESCE args, so they stick).
 		params.CredentialCiphertext = []byte{}
-		params.CredentialHint = textFromString("")
+		params.CredentialHint = pgtype.Text{Valid: true}
 	}
 	if credential != "" {
 		storedCredential := credential
@@ -555,7 +556,7 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		params.CredentialCiphertext = ciphertext
 		// The hint is the real secret's tail, never the envelope's JSON tail
 		// and never an unrelated Cookie header field.
-		params.CredentialHint = textFromString(quotaSourceCredentialHint(row.Kind, opencodeMode, credential))
+		params.CredentialHint = pgtype.Text{String: quotaSourceCredentialHint(row.Kind, opencodeMode, credential), Valid: true}
 	} else if row.Kind == "opencode" && opencodeChanged {
 		storedCredential := quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, storedOpenCode.Secret)
 		ciphertext, err := h.QuotaSourceBox.Seal([]byte(storedCredential))
@@ -665,11 +666,7 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 		h.recordQuotaSourceFailure(row, "credential_unreadable", "stored credential could not be decrypted; re-enter it")
 		return
 	}
-	rawBase := ""
-	if base := ptrFromText(row.BaseUrl); base != nil {
-		rawBase = *base
-	}
-	quota, err := h.probeQuotaSource(ctx, driver, rawBase, credential)
+	quota, err := h.probeQuotaSource(ctx, driver, row.BaseUrl.String, credential)
 	if err != nil {
 		code := quotasource.ClassifyError(err)
 		h.recordQuotaSourceFailure(row, code, sanitizeProviderError(err))
@@ -703,8 +700,8 @@ func (h *Handler) recordQuotaSourceFailure(row db.QuotaSource, code, message str
 	_, _ = h.Queries.ApplyQuotaSourcePollFailure(context.Background(), db.ApplyQuotaSourcePollFailureParams{
 		ID:               row.ID,
 		NextPollAt:       pgTimestamptz(time.Now().Add(delay)),
-		LastErrorCode:    textFromString(code),
-		LastErrorMessage: textFromString(message),
+		LastErrorCode:    strToText(code),
+		LastErrorMessage: pgtype.Text{String: message, Valid: true},
 	})
 }
 
@@ -806,9 +803,9 @@ func (h *Handler) ListWorkspaceQuotaSources(w http.ResponseWriter, r *http.Reque
 		}
 		// Error detail is owner-only; other members only see the card's data.
 		if view.IsOwn {
-			if code := ptrFromText(row.LastErrorCode); code != nil && *code != "" {
+			if code := textToPtr(row.LastErrorCode); code != nil && *code != "" {
 				msg := ""
-				if m := ptrFromText(row.LastErrorMessage); m != nil {
+				if m := textToPtr(row.LastErrorMessage); m != nil {
 					msg = *m
 				}
 				view.LastError = &QuotaSourceError{Code: *code, Message: msg}
@@ -829,54 +826,14 @@ func textFromPtr(s *string) pgtype.Text {
 	return pgtype.Text{String: strings.TrimSpace(*s), Valid: true}
 }
 
-// ptrFromTextNormalized converts a stored optional base_url to *string with
-// empty strings collapsed to nil, so stored and incoming values compare by
-// their normalized form.
-func ptrFromTextNormalized(t pgtype.Text) *string {
-	if !t.Valid || strings.TrimSpace(t.String) == "" {
-		return nil
-	}
-	v := strings.TrimSpace(t.String)
-	return &v
-}
-
-// textFromString builds a valid pgtype.Text (never NULL).
-func textFromString(s string) pgtype.Text {
-	return pgtype.Text{String: s, Valid: true}
-}
-
-// ptrFromText converts a stored optional string to *string (nil when NULL).
-func ptrFromText(t pgtype.Text) *string {
-	if !t.Valid {
-		return nil
-	}
-	v := t.String
-	return &v
-}
-
 func pgTimestamptz(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: true}
-}
-
-// derefOrEmpty maps an optional base_url to its raw string; nil = default.
-func derefOrEmpty(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // sameText compares two optional strings by their normalized form (empty or
 // whitespace = NULL = driver default).
 func sameText(a, b pgtype.Text) bool {
-	return sameOptionalString(ptrFromTextNormalized(a), ptrFromTextNormalized(b))
-}
-
-func sameOptionalString(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
+	return strings.TrimSpace(a.String) == strings.TrimSpace(b.String)
 }
 
 // PollDueSource implements scheduler.QuotaSourcePoller: one collection round

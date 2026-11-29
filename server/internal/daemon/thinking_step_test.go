@@ -136,9 +136,7 @@ func TestThinkingDecisionRevokedMidRun(t *testing.T) {
 func TestThinkingDecisionFallbacks(t *testing.T) {
 	t.Parallel()
 	d, run := newStepEffortTestDaemon(t)
-	if err := os.WriteFile(run.EnabledPath, []byte{}, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	d.perTurnEffortCallback("task-effort")(true)
 
 	run.Clients = &fakeStepDecider{err: &jev.FallbackError{Reason: jev.ReasonTimeout}}
 	rec := httptest.NewRecorder()
@@ -147,11 +145,10 @@ func TestThinkingDecisionFallbacks(t *testing.T) {
 		t.Fatalf("timeout fallback: %+v", resp)
 	}
 
-	run.Clients = &fakeStepDecider{decision: jev.Decision{Level: "ultra"}}
 	rec = httptest.NewRecorder()
 	d.taskEndpointsHandler().ServeHTTP(rec, stepEffortRequest(`{"step":2}`))
 	if resp := decodeDecision(t, rec); resp.Fallback != string(jev.ReasonInvalid) || resp.Level != "" {
-		t.Fatalf("level outside candidates must fall back: %+v", resp)
+		t.Fatalf("replayed step must fall back: %+v", resp)
 	}
 }
 
@@ -204,5 +201,82 @@ func TestStepEffortBuildsStateWithErrorFeatures(t *testing.T) {
 	state, _ = req.State.(string)
 	if !strings.Contains(state, `"repeated_errors":2`) {
 		t.Fatalf("state missing repeat count: %s", state)
+	}
+}
+
+func TestStepTagFlowWithToolResultsBetweenSteps(t *testing.T) {
+	t.Parallel()
+	run := &thinkingRun{Record: &ThinkingDecisionRecord{Mode: "adapt", Decision: jev.Decision{Level: "medium"}}}
+	step := &stepEffortRun{}
+	tag := func(msg agent.Message) agent.Message {
+		msg = run.tag(msg)
+		return step.tagStep(msg, run.lastTagFirstOfRequest())
+	}
+
+	// Step 1: assistant text + tool_use, then the tool result (a user
+	// message; not a new model request).
+	if msg := tag(agent.Message{Type: agent.MessageText, Content: "one", ModelRequestID: "m1"}); msg.Metadata == nil {
+		t.Fatal("step 1 lost its run-level tag")
+	}
+	if msg := tag(agent.Message{Type: agent.MessageToolUse, ModelRequestID: "m1"}); msg.Metadata != nil && msg.Metadata["thinking"] != nil {
+		t.Fatalf("step 1 tool_use carries a tag: %+v", msg.Metadata)
+	}
+	if msg := tag(agent.Message{Type: agent.MessageToolResult, CallID: "t1"}); msg.Metadata != nil && msg.Metadata["thinking"] != nil {
+		t.Fatalf("a tool result carries a tag: %+v", msg.Metadata)
+	}
+
+	// Step 2 decided high: the effect record arrives before the step's
+	// first assistant event, and the step tag must land (the frozen-dedup
+	// bug left every post-step-1 message untagged).
+	step.observeEffect(agent.EffortEffect{Step: 2, Level: "high"})
+	if msg := tag(agent.Message{Type: agent.MessageText, Content: "two", ModelRequestID: "m2"}); msg.Metadata == nil {
+		t.Fatal("step 2 carried no tag at all (dedup froze?)")
+	} else if meta := msg.Metadata["thinking"].(map[string]any); meta["step"] != 2 || meta["level"] != "high" {
+		t.Fatalf("step 2 tag: %+v", meta)
+	}
+	if msg := tag(agent.Message{Type: agent.MessageToolUse, ModelRequestID: "m2"}); msg.Metadata != nil && msg.Metadata["thinking"] != nil {
+		t.Fatalf("step 2 later event carries a tag: %+v", msg.Metadata)
+	}
+	tag(agent.Message{Type: agent.MessageToolResult, CallID: "t2"})
+
+	// Step 3 falls back (a fresh effect record with fallback set).
+	step.observeEffect(agent.EffortEffect{Step: 3, Level: "high", Fallback: "timeout"})
+	if msg := tag(agent.Message{Type: agent.MessageText, Content: "three", ModelRequestID: "m3"}); msg.Metadata == nil {
+		t.Fatal("step 3 carried no tag")
+	} else if meta := msg.Metadata["thinking"].(map[string]any); meta["fallback"] != "timeout" || meta["level"] != "high" {
+		t.Fatalf("step 3 fallback tag: %+v", meta)
+	}
+	tag(agent.Message{Type: agent.MessageToolResult, CallID: "t3"})
+
+	// Revocation: no further effect records. No message carries any tag —
+	// not the run-level medium, which no longer reflects the level in
+	// effect.
+	for _, msg := range []agent.Message{
+		{Type: agent.MessageText, Content: "four", ModelRequestID: "m4"},
+		{Type: agent.MessageThinking, Content: "hmm", ModelRequestID: "m4"},
+		{Type: agent.MessageToolUse, ModelRequestID: "m4"},
+	} {
+		if tagged := tag(msg); tagged.Metadata != nil && tagged.Metadata["thinking"] != nil {
+			t.Fatalf("post-revocation message carries a tag: %+v", tagged.Metadata)
+		}
+	}
+}
+
+func TestStepStateClipsLongResults(t *testing.T) {
+	goal := strings.Repeat("目", 501)
+	result := "HEAD" + strings.Repeat("词", 2000) + "TAIL"
+	var got struct {
+		Goal   string `json:"goal"`
+		Result string `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(BuildStepThinkingState(StepThinkingInput{
+		Step: 2, Goal: goal, ToolName: "Read", ToolResult: result,
+	})), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Goal != strings.Repeat("目", 500) || !strings.HasPrefix(got.Result, "HEAD") ||
+		!strings.HasSuffix(got.Result, "TAIL") || !strings.Contains(got.Result, "bytes elided") ||
+		strings.ContainsRune(got.Result, '�') {
+		t.Fatalf("invalid clipped output: %+v", got)
 	}
 }

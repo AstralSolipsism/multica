@@ -84,14 +84,13 @@ func DefaultName(kind string) string {
 	}
 }
 
-// fetchJSON is the shared HTTP boilerplate: GET with the raw key in
-// Authorization, 1 MiB body cap.
-func fetchJSON(ctx context.Context, client *http.Client, url, credential string, out any) error {
+// fetchJSON sends the provider’s Authorization value and caps the JSON body at 1 MiB.
+func fetchJSON(ctx context.Context, client *http.Client, url, authHeader string, unprocessableIsRateLimited bool, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", credential)
+	req.Header.Set("Authorization", authHeader)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -101,7 +100,7 @@ func fetchJSON(ctx context.Context, client *http.Client, url, credential string,
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &ProbeError{Code: "invalid_credential", Status: resp.StatusCode}
 	}
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusUnprocessableEntity {
+	if resp.StatusCode == http.StatusTooManyRequests || (unprocessableIsRateLimited && resp.StatusCode == http.StatusUnprocessableEntity) {
 		return &ProbeError{Code: "rate_limited", Status: resp.StatusCode}
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -209,7 +208,7 @@ type glmRaw struct {
 
 func (GLMDriver) Fetch(ctx context.Context, client *http.Client, baseURL, credential string, now time.Time) (*protocol.QuotaSourceSnapshot, error) {
 	var raw glmRaw
-	if err := fetchJSON(ctx, client, strings.TrimRight(baseURL, "/")+"/api/monitor/usage/quota/limit", credential, &raw); err != nil {
+	if err := fetchJSON(ctx, client, strings.TrimRight(baseURL, "/")+"/api/monitor/usage/quota/limit", credential, true, &raw); err != nil {
 		return nil, err
 	}
 	// HTTP 200 with a business failure is this endpoint's error shape.
@@ -312,28 +311,8 @@ type zenmuxQuotaWindow struct {
 func (ZenMuxDriver) Fetch(ctx context.Context, client *http.Client, baseURL, credential string, now time.Time) (*protocol.QuotaSourceSnapshot, error) {
 	var env zenmuxEnvelope
 	url := strings.TrimRight(baseURL, "/") + "/api/v1/management/subscription/detail"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
+	if err := fetchJSON(ctx, client, url, "Bearer "+credential, true, &env); err != nil {
 		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+credential)
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, &ProbeError{Code: "invalid_credential", Status: resp.StatusCode}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusUnprocessableEntity {
-		return nil, &ProbeError{Code: "rate_limited", Status: resp.StatusCode}
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, &ProbeError{Code: "provider_error", Status: resp.StatusCode}
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&env); err != nil {
-		return nil, &ProbeError{Code: "unexpected_response", Err: err}
 	}
 	if !env.Success {
 		return nil, &ProbeError{Code: "unexpected_response", Err: errors.New("unsuccessful response")}

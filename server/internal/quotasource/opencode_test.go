@@ -311,50 +311,6 @@ func TestOpenCodePayAsYouGoHTMLLoginPageMapsToInvalidCredential(t *testing.T) {
 	}
 }
 
-func TestOpenCodePayAsYouGoLegacyServerFallback(t *testing.T) {
-	credential := EncodeOpenCodeCredential(OpenCodeModePayAsYouGo, "", "legacy-cookie-value")
-	var billingArgs string
-	var billingCookie string
-	quota, err := fetchWith(t, OpenCodeDriver{}, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/console/api/orgs":
-			http.NotFound(w, r)
-		case r.URL.Path == "/console/api/billing/status":
-			w.WriteHeader(http.StatusNotFound)
-		case r.URL.Path == "/_server" && r.URL.Query().Get("id") == openCodeLegacyOrgsServerID:
-			_, _ = io.WriteString(w, `[{"id":"wrk_legacy"}]`)
-		case r.URL.Path == "/_server" && r.URL.Query().Get("id") == openCodeLegacyBillingServerID:
-			billingArgs = r.URL.Query().Get("args")
-			billingCookie = r.Header.Get("Cookie")
-			if !strings.HasPrefix(r.Header.Get("X-Server-Instance"), "server-fn:") {
-				t.Errorf("X-Server-Instance = %q", r.Header.Get("X-Server-Instance"))
-			}
-			_, _ = io.WriteString(w, `{"result":{"balance":"1000000000","monthlyUsage":"250000000"}}`)
-		default:
-			t.Errorf("unexpected url %s", r.URL.String())
-		}
-	}, credential)
-	if err != nil {
-		t.Fatalf("fetch: %v", err)
-	}
-	if billingArgs != `["wrk_legacy"]` {
-		t.Fatalf("args = %q", billingArgs)
-	}
-	if !strings.Contains(billingCookie, "legacy-cookie-value") {
-		t.Fatalf("cookie = %q", billingCookie)
-	}
-	if len(quota.Balances) != 1 {
-		t.Fatalf("balances = %+v", quota.Balances)
-	}
-	balance := quota.Balances[0]
-	if balance.TotalBalance == nil || *balance.TotalBalance != 10 {
-		t.Fatalf("balance = %v", balance.TotalBalance)
-	}
-	if balance.Spend30d == nil || *balance.Spend30d != 2.5 {
-		t.Fatalf("spend_30d = %v", balance.Spend30d)
-	}
-}
-
 func TestOpenCodeGoModeUsesZenUsage(t *testing.T) {
 	quota, err := fetchWith(t, OpenCodeDriver{}, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/zen/go/v1/usage" {

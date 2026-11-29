@@ -79,12 +79,9 @@ func (r EvaluationRequest) Validate() error {
 }
 
 // Evaluate returns only validated numeric scores, never raw provider output or
-// configuration. Errors are typed and contain no caller or provider text.
+// configuration. req must be validated by DecodeEvaluation.
 func (c *Client) Evaluate(ctx context.Context, req EvaluationRequest) EvaluationResult {
 	started := c.now()
-	if req.Validate() != nil {
-		return EvaluationResult{Reason: ReasonInvalid}
-	}
 	questions, _ := json.Marshal(req.Questions)
 	answers, _, err := runSources(c, ctx, func(ctx context.Context, src Source) (map[string]ScoreAnswer, FallbackReason, error) {
 		raw, reason, err := c.callSource(ctx, src, req.State, questions)

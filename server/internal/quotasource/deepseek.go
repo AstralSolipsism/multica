@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,29 +46,9 @@ type deepSeekBalanceResponse struct {
 
 func (DeepSeekDriver) Fetch(ctx context.Context, client *http.Client, baseURL, credential string, now time.Time) (*protocol.QuotaSourceSnapshot, error) {
 	url := strings.TrimRight(baseURL, "/") + "/user/balance"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+credential)
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, &ProbeError{Code: "invalid_credential", Status: resp.StatusCode}
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, &ProbeError{Code: "rate_limited", Status: resp.StatusCode}
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, &ProbeError{Code: "provider_error", Status: resp.StatusCode}
-	}
 	var raw deepSeekBalanceResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&raw); err != nil {
-		return nil, &ProbeError{Code: "unexpected_response", Err: err}
+	if err := fetchJSON(ctx, client, url, "Bearer "+credential, false, &raw); err != nil {
+		return nil, err
 	}
 
 	snap := &protocol.QuotaSourceSnapshot{}
