@@ -349,13 +349,13 @@ func TestPrivateProjectTeamRouteRequiresProjectMembers(t *testing.T) {
 					return err
 				}},
 				{"test_send", func() error { _, err := s.TestSourceSend(t.Context(), route, outsider); return err }},
-				{"list_deliveries", func() error { _, err := s.ListRouteDeliveries(t.Context(), outsider, route.ID, nil, 50, 0); return err }},
+				{"list_deliveries", func() error { _, err := s.ListRouteDeliveries(t.Context(), outsider, route, nil, 50, 0); return err }},
 				{"get_delivery", func() error {
-					_, _, err := s.GetSourceDelivery(t.Context(), outsider, route.ID, deliveries[0])
+					_, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0])
 					return err
 				}},
 				{"retry", func() error {
-					_, err := s.RetryRouteDelivery(t.Context(), outsider, route.ID, deliveries[1])
+					_, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1])
 					return err
 				}},
 				{"delete", func() error { return s.DeleteRoute(t.Context(), route, outsider) }},
@@ -396,15 +396,15 @@ func TestPrivateProjectTeamRouteRequiresProjectMembers(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].ID != approval.ID {
 				t.Fatalf("member approval list: %+v, %v", rows, err)
 			}
-			records, err := s.ListRouteDeliveries(t.Context(), outsider, route.ID, nil, 50, 0)
+			records, err := s.ListRouteDeliveries(t.Context(), outsider, route, nil, 50, 0)
 			if err != nil || len(records) != 2 {
 				t.Fatalf("member delivery list: %+v, %v", records, err)
 			}
-			d, _, err := s.GetSourceDelivery(t.Context(), outsider, route.ID, deliveries[0])
+			d, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0])
 			if err != nil || !strings.Contains(string(d.ContentSnapshot), "private comment") {
 				t.Fatalf("member snapshot missing: %+v, %v", d, err)
 			}
-			if _, err := s.RetryRouteDelivery(t.Context(), outsider, route.ID, deliveries[1]); err != nil {
+			if _, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1]); err != nil {
 				t.Fatal(err)
 			}
 			if n, err := s.RevokeSourceTarget(t.Context(), outsider, approval); err != nil || n != 2 {

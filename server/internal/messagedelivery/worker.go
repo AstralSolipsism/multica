@@ -26,7 +26,7 @@ const (
 	// often than once per second, including immediately after compensation.
 	decideMinInterval = time.Second
 	// This is overlap, not an assumed transaction timeout. The stable
-	// horizon also holds behind every open transaction (see SCANNING.md).
+	// horizon also holds behind every open transaction (see docs/engineering/labrastro-message-delivery.md).
 	sourceScanOverlap = time.Minute
 	// scanBatchSize bounds each compensator pass.
 	scanBatchSize = 200
@@ -649,8 +649,7 @@ func (s *Service) enqueueRunCandidates(ctx context.Context, runID pgtype.UUID, l
 	for _, c := range candidates {
 		run := c.AutopilotRun
 		run.TaskID = c.SourceTaskID
-		in := s.decisionInputFromSource(c.Autopilot, c.LabrastroMessageRoute, sourceFactsFromRun(run))
-		n, err := s.decideDelivery(ctx, c.Autopilot, in)
+		n, err := s.decideDelivery(ctx, c.Autopilot, c.LabrastroMessageRoute, run)
 		if err != nil {
 			return decided, err
 		}

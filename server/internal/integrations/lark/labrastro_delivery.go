@@ -49,7 +49,6 @@ type DeliveryAPIClient interface {
 
 // DeliveryMessageParams is one proactive send.
 type DeliveryMessageParams struct {
-	InstallationID InstallationCredentials
 	// ReceiveIDType selects the addressing scheme: "open_id" for member
 	// DMs, "chat_id" for group chats and topic anchors.
 	ReceiveIDType string
@@ -109,11 +108,15 @@ func (c *httpAPIClient) SendDeliveryMessage(ctx context.Context, creds Installat
 		} `json:"data"`
 	}
 	if err := c.doAuthedJSON(ctx, creds, http.MethodPost, path, body, &resp); err != nil {
+		var statusErr *larkAPIStatusError
+		if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusUnauthorized || isTokenError(statusErr.Code)) {
+			c.invalidateToken(creds.AppID)
+		}
 		return "", fmt.Errorf("lark delivery: send message: %w", err)
 	}
 	if resp.Code != 0 || resp.Data.MessageID == "" {
 		if isTokenError(resp.Code) {
-			c.invalidateToken(p.InstallationID.AppID)
+			c.invalidateToken(creds.AppID)
 		}
 		return "", &APIError{Op: "delivery send", Code: resp.Code, Msg: resp.Msg}
 	}
@@ -307,7 +310,7 @@ func (s *DeliverySender) Send(ctx context.Context, req messagedelivery.SendReque
 	if err != nil {
 		return messagedelivery.SendResult{}, err
 	}
-	params, err := deliveryParams(req, creds)
+	params, err := deliveryParams(req)
 	if err != nil {
 		return messagedelivery.SendResult{}, &messagedelivery.SendError{
 			Class: messagedelivery.ClassPermanent,
@@ -327,16 +330,15 @@ func (s *DeliverySender) Send(ctx context.Context, req messagedelivery.SendReque
 // deliveryParams maps a resolved target onto the Lark addressing scheme:
 // member → open_id DM, group → chat send, topic → reply to the anchor
 // message threaded into its 话题.
-func deliveryParams(req messagedelivery.SendRequest, creds InstallationCredentials) (DeliveryMessageParams, error) {
+func deliveryParams(req messagedelivery.SendRequest) (DeliveryMessageParams, error) {
 	contentBytes, err := json.Marshal(newDeliveryPost(req.Message))
 	if err != nil {
 		return DeliveryMessageParams{}, fmt.Errorf("encode post content: %w", err)
 	}
 	base := DeliveryMessageParams{
-		InstallationID: creds,
-		MsgType:        "post",
-		Content:        string(contentBytes),
-		UUID:           req.SendUUID,
+		MsgType: "post",
+		Content: string(contentBytes),
+		UUID:    req.SendUUID,
 	}
 	switch req.Target.Type {
 	case messagedelivery.TargetMember:

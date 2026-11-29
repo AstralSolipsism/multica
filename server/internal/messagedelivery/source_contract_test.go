@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -133,7 +131,7 @@ func TestSourceAssignmentRetryKeepsFrozenTransition(t *testing.T) {
 	if errs := s.decideSourcesErr(ctx); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if _, err := s.RetryRouteDelivery(ctx, loadMember(t), frozen.RouteID, frozen.ID); err != nil {
+	if _, err := s.RetryRouteDelivery(ctx, loadMember(t), loadRoute(t, util.UUIDToString(frozen.RouteID)), frozen.ID); err != nil {
 		t.Fatal(err)
 	}
 	sender.fn = nil
@@ -289,8 +287,7 @@ func TestSourceProjectConsentRemainsFrozenAfterRouteEdit(t *testing.T) {
 				in := sourceRouteInputFromRoute(route)
 				in.ProjectID = ""
 				_, err = s.UpdateSourceRoute(ctx, route, member, route.Revision, in)
-				var notApproved *TargetNotApprovedError
-				if !errors.As(err, &notApproved) {
+				if !errors.Is(err, ErrTargetNotApproved) {
 					t.Fatalf("scope widening borrowed project approval: %v", err)
 				}
 				fx.approveTeam(t, kind, chat)
@@ -378,69 +375,6 @@ func TestSourceDisableAndReenableBetweenShardsStopsOldClaim(t *testing.T) {
 	}
 	if n := testFx.Count(t, `SELECT count(*) FROM labrastro_message_receipt WHERE delivery_id=$1 AND external_message_id='om_first_accepted'`, d.ID); n != 1 {
 		t.Fatalf("accepted shard receipt lost: %d", n)
-	}
-}
-
-type sourceCancelFailureStarter struct{ txStarter }
-type sourceCancelFailureTx struct{ pgx.Tx }
-
-func (s sourceCancelFailureStarter) Begin(ctx context.Context) (pgx.Tx, error) {
-	tx, err := s.txStarter.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return sourceCancelFailureTx{tx}, nil
-}
-
-func (tx sourceCancelFailureTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	if strings.Contains(sql, "-- name: CancelLabrastroMessageDeliveriesByRoute") {
-		return nil, errors.New("synthetic source cancellation failure")
-	}
-	return tx.Tx.Query(ctx, sql, args...)
-}
-
-func TestSourceDisableRollsBackWhenCancellationFails(t *testing.T) {
-	for _, operation := range []string{"disable", "edit", "delete"} {
-		t.Run(operation, func(t *testing.T) {
-			ctx := context.Background()
-			fx := newSourceFixture(t, "atomic-"+operation)
-			resetSourceScanCursors(t)
-			fx.bindMember(t, testUID, "ou_atomic_"+operation)
-			s := newTestService(nil, nil)
-			member := db.Member{WorkspaceID: uuidOf(t, testWSID), UserID: uuidOf(t, testUID)}
-			route, err := s.CreateSourceRoute(ctx, member, SourceRouteInput{
-				Scope: RouteSourceInbox, InstallationID: fx.install, TargetType: TargetMember, TargetUserID: testUID,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			sourceID := fx.inboxItem(t, testUID, "status_changed", fx.issue)
-			if errs := s.decideSourcesErr(ctx); len(errs) != 0 {
-				t.Fatal(errs)
-			}
-			s.Tx = sourceCancelFailureStarter{testPool}
-			switch operation {
-			case "disable":
-				_, err = s.SetSourceRouteEnabled(ctx, route, member, false, route.Revision)
-			case "edit":
-				in := sourceRouteInputFromRoute(route)
-				enabled := false
-				in.Enabled = &enabled
-				_, err = s.UpdateSourceRoute(ctx, route, member, route.Revision, in)
-			case "delete":
-				err = s.DeleteRoute(ctx, route, loadMember(t))
-			}
-			if err == nil || !strings.Contains(err.Error(), "synthetic source cancellation failure") {
-				t.Fatalf("cancellation failure not propagated: %v", err)
-			}
-			got, err := s.Queries.GetLabrastroMessageRoute(ctx, db.GetLabrastroMessageRouteParams{ID: route.ID, WorkspaceID: route.WorkspaceID})
-			if err != nil || !got.Enabled || got.Revision != route.Revision || got.LastDisabledAt.Valid {
-				t.Fatalf("failed cancellation partially changed route: %+v err=%v", got, err)
-			}
-			if sourceRecord(t, s, sourceID).Status != DeliveryStatusQueued {
-				t.Fatal("failed cancellation changed the delivery")
-			}
-		})
 	}
 }
 

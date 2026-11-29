@@ -65,8 +65,9 @@ func TestSourceDeliveryPagesOrderTiesWithinScope(t *testing.T) {
 	var got []string
 	status := DeliveryStatusSent
 	svc := newTestService(nil, nil)
+	route := loadRoute(t, routeID)
 	for offset := int32(0); offset < 9; offset += 3 {
-		rows, err := svc.ListRouteDeliveries(context.Background(), loadMember(t), mustUUID(routeID), &status, 3, offset)
+		rows, err := svc.ListRouteDeliveries(context.Background(), loadMember(t), route, &status, 3, offset)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,6 +77,36 @@ func TestSourceDeliveryPagesOrderTiesWithinScope(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("paged same-time records = %v, want %v", got, want)
+	}
+}
+
+func TestSourceRecordsUseAuthorizedRouteRevision(t *testing.T) {
+	fx := newSourceFixture(t, "records-revision")
+	ctx := t.Context()
+	member := loadMember(t)
+	svc := newTestService(nil, nil)
+	routeID := fx.teamRoute(t, "records", RouteSourceComment, "oc_records", nil)
+	original := loadRoute(t, routeID)
+	testFx.Exec(t, `UPDATE labrastro_message_route SET revision = revision + 1 WHERE id = $1`, routeID)
+	current := loadRoute(t, routeID)
+	id := uuidOf(t, testFx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+		"id": dbid.NewV7(), "workspace_id": testWSID, "route_id": routeID,
+		"route_revision": current.Revision, "installation_id": fx.install,
+		"target_key": current.TargetKey, "source_kind": SourceKindComment, "source_scope": RouteSourceComment,
+		"source_ref_id": dbid.NewV7(), "dedup_key": routeID, "status": DeliveryStatusFailed,
+		"content_snapshot": "{}", "target_snapshot": "{}",
+	}))
+	if _, err := svc.ListRouteDeliveries(ctx, member, original, nil, 50, 0); !errors.Is(err, ErrRouteNotFound) {
+		t.Fatalf("list with stale route: %v", err)
+	}
+	if _, _, err := svc.GetSourceDelivery(ctx, member, original, id); !errors.Is(err, ErrDeliveryNotFound) {
+		t.Fatalf("detail with stale route: %v", err)
+	}
+	if _, err := svc.RetryRouteDelivery(ctx, member, original, id); !errors.Is(err, ErrDeliveryNotFound) {
+		t.Fatalf("retry with stale route: %v", err)
+	}
+	if d, _, err := svc.GetSourceDelivery(ctx, member, current, id); err != nil || d.Status != DeliveryStatusFailed {
+		t.Fatalf("detail at current revision: %s, %v", d.Status, err)
 	}
 }
 
@@ -636,8 +667,7 @@ func TestSourceService_InboxRouteIsSelfOnly(t *testing.T) {
 		TargetType:     TargetMember,
 		TargetUserID:   fx.memberB,
 	})
-	var notSelf *RouteNotSelfError
-	if !errors.As(err, &notSelf) {
+	if !errors.Is(err, ErrRouteNotSelf) {
 		t.Fatalf("cross-user inbox route err = %v, want RouteNotSelfError", err)
 	}
 

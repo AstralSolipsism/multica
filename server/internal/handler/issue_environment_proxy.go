@@ -327,7 +327,7 @@ func (h *Handler) authorizeEnvironmentProxy(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "runtime unavailable")
 		return claims, false
 	}
-	if !environmentRuntimeSupportsTunnel(rt, row.WorkspaceID) {
+	if !runtimeHasCapability(rt.Metadata, protocol.DaemonCapabilityEnvironmentTunnelV1) {
 		writeErrorCode(w, http.StatusConflict, "environment_tunnel_unsupported", "runtime does not support environment tunnels")
 		return claims, false
 	}
@@ -350,13 +350,12 @@ func (h *Handler) authorizeEnvironmentProxy(w http.ResponseWriter, r *http.Reque
 
 func environmentNext(raw string) string {
 	if len(raw) > 2048 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
-		strings.ContainsAny(raw, "\\") || strings.IndexFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
+		strings.IndexFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '\\' }) >= 0 {
 		return "/"
 	}
 	next, err := url.ParseRequestURI(raw)
-	if err != nil || strings.HasPrefix(next.Path, "//") || strings.Contains(next.Path, "\\") ||
-		strings.IndexFunc(next.Path, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 ||
-		next.Path == environmentCallbackPath {
+	if err != nil || strings.HasPrefix(next.Path, "//") || next.Path == environmentCallbackPath ||
+		strings.IndexFunc(next.Path, func(r rune) bool { return r < ' ' || r == 0x7f || r == '\\' }) >= 0 {
 		return "/"
 	}
 	return next.RequestURI()

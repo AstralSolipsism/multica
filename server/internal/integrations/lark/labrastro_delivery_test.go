@@ -16,13 +16,11 @@ import (
 // member → open_id DM, group → chat send, topic → reply to the anchor with
 // reply_in_thread.
 func TestDeliveryParams_TargetAddressing(t *testing.T) {
-	creds := InstallationCredentials{AppID: "cli", AppSecret: "sec"}
-
 	member, err := deliveryParams(messagedelivery.SendRequest{
 		Target:   messagedelivery.Target{Type: messagedelivery.TargetMember, OpenID: "ou_1"},
 		Message:  messagedelivery.NewMessage("hello", ""),
 		SendUUID: "uuid-1",
-	}, creds)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +38,7 @@ func TestDeliveryParams_TargetAddressing(t *testing.T) {
 		Target:   messagedelivery.Target{Type: messagedelivery.TargetGroup, ChatID: "oc_1"},
 		Message:  messagedelivery.NewMessage("hello", ""),
 		SendUUID: "uuid-2",
-	}, creds)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +50,7 @@ func TestDeliveryParams_TargetAddressing(t *testing.T) {
 		Target:   messagedelivery.Target{Type: messagedelivery.TargetTopic, ChatID: "oc_2", MessageID: "om_9"},
 		Message:  messagedelivery.NewMessage("hello", ""),
 		SendUUID: "uuid-3",
-	}, creds)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +67,7 @@ func TestDeliveryParams_TargetAddressing(t *testing.T) {
 		Target:   messagedelivery.Target{Type: messagedelivery.TargetMember},
 		Message:  messagedelivery.NewMessage("hello", ""),
 		SendUUID: "uuid-4",
-	}, creds); err == nil {
+	}); err == nil {
 		t.Fatal("member target without open_id must be refused")
 	}
 }
@@ -80,7 +78,7 @@ func TestDeliveryParamsUntrustedContentIsPlainText(t *testing.T) {
 	params, err := deliveryParams(messagedelivery.SendRequest{
 		Target:  messagedelivery.Target{Type: messagedelivery.TargetGroup, ChatID: "oc_safe"},
 		Message: messagedelivery.NewMessage(body, source),
-	}, InstallationCredentials{})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,11 +257,11 @@ func TestDeliveryParamsOrdinarySourceLink(t *testing.T) {
 				body += "\n" + link
 			}
 			req := messagedelivery.SendRequest{Target: messagedelivery.Target{Type: messagedelivery.TargetGroup, ChatID: "oc_test"}, Message: messagedelivery.NewMessage(body, link), SendUUID: "fixed-send-id"}
-			first, err := deliveryParams(req, InstallationCredentials{})
+			first, err := deliveryParams(req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			second, err := deliveryParams(req, InstallationCredentials{})
+			second, err := deliveryParams(req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -310,7 +308,7 @@ func TestDeliveryPostWireFormat(t *testing.T) {
 				})
 				params, err := deliveryParams(messagedelivery.SendRequest{
 					Target: target, Message: messagedelivery.NewMessage(tc.body, source), SendUUID: "stable-post-id",
-				}, testCreds())
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -333,9 +331,42 @@ func TestDeliveryPostWithoutSource(t *testing.T) {
 	params, err := deliveryParams(messagedelivery.SendRequest{
 		Target:  messagedelivery.Target{Type: messagedelivery.TargetGroup, ChatID: "oc_target"},
 		Message: messagedelivery.NewMessage(`[x](https://evil.example)`, ""),
-	}, InstallationCredentials{})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertLiteralDeliveryPost(t, params.MsgType, params.Content, `[x](https://evil.example)`, "")
+}
+
+func TestDeliveryRejectedTokenIsEvicted(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			fake := newLarkFake(t)
+			fake.stubToken("tenant-token", 3600)
+			fake.mux.HandleFunc("/open-apis/im/v1/messages", func(w http.ResponseWriter, r *http.Request) {
+				if fake.sendN.Add(1) == 1 {
+					w.WriteHeader(status)
+					if status == http.StatusOK {
+						writeJSON(w, map[string]any{"code": codeTenantTokenInvalid})
+					}
+					return
+				}
+				writeJSON(w, map[string]any{"code": 0, "data": map[string]any{"message_id": "om_sent"}})
+			})
+			client := newTestClient(fake, time.Now)
+			params := DeliveryMessageParams{
+				ReceiveIDType: "open_id", ReceiveID: "ou_target", MsgType: "text",
+				Content: `{"text":"delivery"}`, UUID: "stable-id",
+			}
+			if _, err := client.SendDeliveryMessage(t.Context(), testCreds(), params); err == nil {
+				t.Fatal("expected a token rejection")
+			}
+			if id, err := client.SendDeliveryMessage(t.Context(), testCreds(), params); err != nil || id != "om_sent" {
+				t.Fatalf("send after rejection = %q, %v", id, err)
+			}
+			if calls := fake.tokenN.Load(); calls != 2 {
+				t.Fatalf("tenant token fetches = %d, want 2", calls)
+			}
+		})
+	}
 }

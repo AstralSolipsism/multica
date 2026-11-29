@@ -1,6 +1,8 @@
 // Package ysk installs the labrastro-ysk Claude mod or OMP extension for one task: the
 // "You should know" tips of OL-187. The mod's TypeScript sources live in mod/
-// and ship inside the daemon binary.
+// and ship inside the daemon binary. The adapters share scheduling and dedup,
+// emit side-channel reports, and stop starting new turns when the daemon
+// writes the run's stop marker. See docs/engineering/labrastro-ysk-api.md.
 package ysk
 
 import (

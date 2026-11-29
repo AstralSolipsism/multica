@@ -57,7 +57,6 @@ func (s *Service) scanInboxSourceDecisions(ctx context.Context, cur scanCursor) 
 // OWN chat.
 func (s *Service) decideInboxPair(ctx context.Context, row db.ListLabrastroMessageInboxSourceCandidatesRow) error {
 	refID := util.UUIDToString(row.ItemID)
-	wsID := util.UUIDToString(row.ItemWorkspaceID)
 	instID := util.UUIDToString(row.InstallationID)
 	ident := ""
 	if row.IssueNumber.Valid {
@@ -81,7 +80,7 @@ func (s *Service) decideInboxPair(ctx context.Context, row db.ListLabrastroMessa
 		}
 	}
 	base := sourceDecision{
-		scope: RouteSourceInbox, workspaceID: wsID, sourceRefID: refID,
+		scope: RouteSourceInbox, workspaceID: row.ItemWorkspaceID, sourceRefID: row.ItemID,
 		routeID: row.RouteID, routeRevision: row.RouteRevision,
 		sourceCreatedAt: row.ItemCreatedAt.Time,
 		installationID:  row.InstallationID, targetKey: row.TargetKey,
@@ -202,7 +201,6 @@ func (s *Service) scanActivitySourceDecisions(ctx context.Context, cur scanCurso
 
 func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMessageActivitySourceCandidatesRow) error {
 	refID := util.UUIDToString(row.ActivityID)
-	wsID := util.UUIDToString(row.ActivityWorkspaceID)
 	instID := util.UUIDToString(row.InstallationID)
 	projectMatches, err := s.teamProjectMatches(ctx, row.ActivityWorkspaceID, row.IssueProjectID, row.RouteProjectID)
 	if err != nil {
@@ -210,7 +208,7 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 	}
 	if !projectMatches || (len(row.EventTypes) > 0 && !containsString(row.EventTypes, row.ActivityAction)) {
 		return s.insertSourceDecision(ctx, sourceDecision{
-			scope: RouteSourceActivity, workspaceID: wsID, sourceRefID: refID,
+			scope: RouteSourceActivity, workspaceID: row.ActivityWorkspaceID, sourceRefID: row.ActivityID,
 			routeID: row.RouteID, routeRevision: row.RouteRevision,
 			sourceCreatedAt: row.ActivityCreatedAt.Time, projectID: row.RouteProjectID,
 			installationID: row.InstallationID, targetKey: row.TargetKey,
@@ -240,7 +238,7 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 		// details is written by the activity listeners as a JSON object;
 		// a malformed record is not deliverable content.
 		return s.insertSourceDecision(ctx, sourceDecision{
-			scope: RouteSourceActivity, workspaceID: wsID, sourceRefID: refID,
+			scope: RouteSourceActivity, workspaceID: row.ActivityWorkspaceID, sourceRefID: row.ActivityID,
 			routeID: row.RouteID, routeRevision: row.RouteRevision,
 			sourceCreatedAt: row.ActivityCreatedAt.Time, projectID: row.RouteProjectID,
 			installationID: row.InstallationID, targetKey: row.TargetKey,
@@ -271,7 +269,7 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 		IssueIdentifier: ident,
 	}
 	return s.insertSourceDecision(ctx, sourceDecision{
-		scope: RouteSourceActivity, workspaceID: wsID, sourceRefID: refID,
+		scope: RouteSourceActivity, workspaceID: row.ActivityWorkspaceID, sourceRefID: row.ActivityID,
 		routeID: row.RouteID, routeRevision: row.RouteRevision,
 		sourceCreatedAt: row.ActivityCreatedAt.Time, projectID: row.RouteProjectID,
 		installationID: row.InstallationID, targetKey: row.TargetKey,
@@ -356,7 +354,6 @@ func (s *Service) scanCommentSourceDecisions(ctx context.Context, cur scanCursor
 
 func (s *Service) decideCommentPair(ctx context.Context, row db.ListLabrastroMessageCommentSourceCandidatesRow) error {
 	refID := util.UUIDToString(row.CommentID)
-	wsID := util.UUIDToString(row.CommentWorkspaceID)
 	instID := util.UUIDToString(row.InstallationID)
 	projectMatches, err := s.teamProjectMatches(ctx, row.CommentWorkspaceID, row.IssueProjectID, row.RouteProjectID)
 	if err != nil {
@@ -364,7 +361,7 @@ func (s *Service) decideCommentPair(ctx context.Context, row db.ListLabrastroMes
 	}
 	if !projectMatches || (len(row.EventTypes) > 0 && !containsString(row.EventTypes, notify.CommentTypeDeliverable)) {
 		return s.insertSourceDecision(ctx, sourceDecision{
-			scope: RouteSourceComment, workspaceID: wsID, sourceRefID: refID,
+			scope: RouteSourceComment, workspaceID: row.CommentWorkspaceID, sourceRefID: row.CommentID,
 			routeID: row.RouteID, routeRevision: row.RouteRevision,
 			sourceCreatedAt: row.CommentCreatedAt.Time, projectID: row.RouteProjectID,
 			installationID: row.InstallationID, targetKey: row.TargetKey,
@@ -394,7 +391,7 @@ func (s *Service) decideCommentPair(ctx context.Context, row db.ListLabrastroMes
 		IssueIdentifier: ident,
 	}
 	return s.insertSourceDecision(ctx, sourceDecision{
-		scope: RouteSourceComment, workspaceID: wsID, sourceRefID: refID,
+		scope: RouteSourceComment, workspaceID: row.CommentWorkspaceID, sourceRefID: row.CommentID,
 		routeID: row.RouteID, routeRevision: row.RouteRevision,
 		sourceCreatedAt: row.CommentCreatedAt.Time, projectID: row.RouteProjectID,
 		installationID: row.InstallationID, targetKey: row.TargetKey,

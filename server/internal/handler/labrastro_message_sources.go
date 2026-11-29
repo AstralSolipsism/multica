@@ -422,7 +422,7 @@ func (h *Handler) ListMessageRouteDeliveries(w http.ResponseWriter, r *http.Requ
 		status = &v
 	}
 	limit, offset := messageDeliveryPaging(r)
-	rows, err := h.MessageDelivery.ListRouteDeliveries(r.Context(), member, route.ID, status, limit, offset)
+	rows, err := h.MessageDelivery.ListRouteDeliveries(r.Context(), member, route, status, limit, offset)
 	if err != nil {
 		writeMessageDeliveryError(w, err)
 		return
@@ -456,7 +456,7 @@ func (h *Handler) GetMessageRouteDelivery(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	d, receipts, err := h.MessageDelivery.GetSourceDelivery(r.Context(), member, route.ID, deliveryID)
+	d, receipts, err := h.MessageDelivery.GetSourceDelivery(r.Context(), member, route, deliveryID)
 	if err != nil {
 		writeMessageDeliveryError(w, err)
 		return
@@ -491,7 +491,7 @@ func (h *Handler) RetryMessageRouteDelivery(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	d, err := h.MessageDelivery.RetryRouteDelivery(r.Context(), member, route.ID, deliveryID)
+	d, err := h.MessageDelivery.RetryRouteDelivery(r.Context(), member, route, deliveryID)
 	if err != nil {
 		writeMessageDeliveryError(w, err)
 		return

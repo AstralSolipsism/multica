@@ -18,13 +18,12 @@ import (
 // Run and personal/team decisions share locking, version checks and insertion.
 type sourceDecision struct {
 	autopilotID     pgtype.UUID
-	runID           pgtype.UUID
 	shardTotal      int
 	sourceCreatedAt time.Time
 	projectID       pgtype.UUID
 	scope           string
-	workspaceID     string
-	sourceRefID     string
+	workspaceID     pgtype.UUID
+	sourceRefID     pgtype.UUID
 	routeID         pgtype.UUID
 	routeRevision   int32
 	installationID  pgtype.UUID
@@ -72,7 +71,7 @@ func (s *Service) insertDecision(ctx context.Context, d sourceDecision) (int, er
 	}
 	defer tx.Rollback(ctx)
 	qtx := s.Queries.WithTx(tx)
-	if _, err := qtx.LockWorkspaceForMessageDecision(ctx, mustUUID(d.workspaceID)); err != nil {
+	if _, err := qtx.LockWorkspaceForMessageDecision(ctx, d.workspaceID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil // workspace gone; the source no longer exists
 		}
@@ -81,13 +80,13 @@ func (s *Service) insertDecision(ctx context.Context, d sourceDecision) (int, er
 	// Project-before-route order matches deletion; a candidate must not
 	// recreate a route/source reference after its parent has been swept.
 	if d.projectID.Valid {
-		if _, err := qtx.LockLabrastroMessageSourceProject(ctx, db.LockLabrastroMessageSourceProjectParams{ID: d.projectID, WorkspaceID: mustUUID(d.workspaceID)}); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := qtx.LockLabrastroMessageSourceProject(ctx, db.LockLabrastroMessageSourceProjectParams{ID: d.projectID, WorkspaceID: d.workspaceID}); errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil
 		} else if err != nil {
 			return 0, err
 		}
 	}
-	route, err := qtx.LockLabrastroMessageRoute(ctx, db.LockLabrastroMessageRouteParams{ID: d.routeID, WorkspaceID: mustUUID(d.workspaceID)})
+	route, err := qtx.LockLabrastroMessageRoute(ctx, db.LockLabrastroMessageRouteParams{ID: d.routeID, WorkspaceID: d.workspaceID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -97,17 +96,21 @@ func (s *Service) insertDecision(ctx context.Context, d sourceDecision) (int, er
 	if !route.Enabled || route.SourceKind != d.scope || route.Revision != d.routeRevision || (route.EffectiveFrom.Valid && d.sourceCreatedAt.Before(route.EffectiveFrom.Time)) {
 		return 0, nil // stale candidate; a subsequent page/cycle recomputes it
 	}
-	dedupKey := SourceDeliveryDedupKey(d.scope, d.workspaceID, d.sourceRefID, util.UUIDToString(d.installationID), d.targetKey)
-	var sourceRefID pgtype.UUID
+	installationID := util.UUIDToString(d.installationID)
+	sourceID := util.UUIDToString(d.sourceRefID)
+	var dedupKey string
+	var runID, sourceRefID pgtype.UUID
 	if d.scope == RouteSourceRun {
-		dedupKey = DeliveryDedupKey(d.sourceRefID, util.UUIDToString(d.installationID), d.targetKey)
+		dedupKey = DeliveryDedupKey(sourceID, installationID, d.targetKey)
+		runID = d.sourceRefID
 	} else {
-		sourceRefID = mustUUID(d.sourceRefID)
+		dedupKey = SourceDeliveryDedupKey(d.scope, util.UUIDToString(d.workspaceID), sourceID, installationID, d.targetKey)
+		sourceRefID = d.sourceRefID
 	}
 	rows, err := qtx.CreateLabrastroMessageDelivery(ctx, db.CreateLabrastroMessageDeliveryParams{
-		AutopilotID: d.autopilotID, RunID: d.runID,
+		AutopilotID: d.autopilotID, RunID: runID,
 		ID:              dbid.NewV7(),
-		WorkspaceID:     mustUUID(d.workspaceID),
+		WorkspaceID:     d.workspaceID,
 		RouteID:         d.routeID,
 		RouteRevision:   pgtype.Int4{Int32: d.routeRevision, Valid: true},
 		SourceRefID:     sourceRefID,
@@ -136,7 +139,7 @@ func (s *Service) insertDecision(ctx context.Context, d sourceDecision) (int, er
 	if d.status == DeliveryStatusSuppressed {
 		s.logger().Info("messagedelivery: source suppressed",
 			"scope", d.scope,
-			"source_ref_id", d.sourceRefID,
+			"source_ref_id", sourceID,
 			"route_id", util.UUIDToString(d.routeID),
 			"reason_code", d.errorCode,
 		)
@@ -145,7 +148,7 @@ func (s *Service) insertDecision(ctx context.Context, d sourceDecision) (int, er
 	s.logger().Info("messagedelivery: source delivery decision created",
 		"delivery_id", util.UUIDToString(rows[0].ID),
 		"scope", d.scope,
-		"source_ref_id", d.sourceRefID,
+		"source_ref_id", sourceID,
 		"route_id", util.UUIDToString(d.routeID),
 	)
 	return 1, nil

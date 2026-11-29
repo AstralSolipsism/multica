@@ -251,13 +251,11 @@ func (h *Handler) LabrastroSetTipState(w http.ResponseWriter, r *http.Request) {
 		h.labrastroYSKError(w, err)
 		return
 	}
-	if _, err = q.LabrastroYSKLockWorkspace(ctx, ws); err != nil {
-		h.labrastroYSKError(w, err)
-		return
-	}
 	tip, err := q.LabrastroYSKGetTip(ctx, db.LabrastroYSKGetTipParams{WorkspaceID: ws, ID: id})
 	if err == nil {
-		_, err = q.LockIssueForDelete(ctx, db.LockIssueForDeleteParams{WorkspaceID: ws, ID: tip.IssueID})
+		// Both issue and workspace teardown lock the source issue before
+		// deleting tip state. Keep the FK-free write ordered with both.
+		_, err = q.LockIssueForWrite(ctx, db.LockIssueForWriteParams{WorkspaceID: ws, ID: tip.IssueID})
 	}
 	if err == nil {
 		_, err = q.LabrastroYSKLockMember(ctx, db.LabrastroYSKLockMemberParams{WorkspaceID: ws, UserID: user})
@@ -398,4 +396,21 @@ func (h *Handler) labrastroYSKPublishSourceChanges(ctx context.Context, tips []d
 		identifier = service.IssueIdentifier(ws.IssuePrefix, issue.Number)
 	}
 	h.labrastroYSKPublishTips(protocol.EventIssueTipUpdated, tips, identifier, actorType, actorID)
+}
+
+// Read the current switch after the status endpoint's workspace authorization.
+// No optional task-source lookup belongs on this hot path. The daemon ignores
+// this workspace-wide signal for runs that did not install the mod.
+func (h *Handler) labrastroYSKTaskEnabled(r *http.Request, workspaceID pgtype.UUID) *bool {
+	if !requestHasClientCapability(r, protocol.DaemonCapabilityYouShouldKnowV1) {
+		return nil
+	}
+	enabled, err := h.Queries.LabrastroYSKWorkspaceEnabled(r.Context(), workspaceID)
+	if err != nil {
+		// A YSK lookup failure must not hide the task status or turn into the
+		// 404 deletion signal that interrupts the main agent.
+		slog.Warn("ysk: status switch omitted", "workspace_id", uuidToString(workspaceID), "error", err)
+		return nil
+	}
+	return &enabled
 }
