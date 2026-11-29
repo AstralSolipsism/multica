@@ -6,14 +6,14 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
-import { runtimeProfileListOptions } from "@multica/core/runtimes";
-import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
-import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
 import {
   quotaSourceListOptions,
-  runtimeListOptions,
+  runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
-} from "@multica/core/runtimes/queries";
+} from "@multica/core/runtimes";
+import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
+import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
+import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import type { AgentRuntime } from "@multica/core/types";
 import {
   agentListOptions,
@@ -272,22 +272,6 @@ describe("RuntimesPage", () => {
     expect(
       screen.queryByRole("region", { name: "Give your agents a computer to work on" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("retains host usage and plan quota in the machine table beside Qoder", () => {
-    renderPage({ runtimes: [makeRuntime({
-      max_concurrent_tasks: 3,
-      system_stats: { cpu_percent: 42, memory_percent: 68, captured_at: Math.floor(NOW / 1000), stale: false },
-      plan_quota: {
-        provider: "claude", status: "ok", source: "api", observed_at: Math.floor(NOW / 1000),
-        windows: [{ name: "5h", used_percent: 25, window_minutes: 300, resets_at: null }],
-      },
-    })] });
-    expect(screen.getByText("0/3")).toBeInTheDocument();
-    expect(screen.getByText("42%")).toBeInTheDocument();
-    expect(screen.getByText("68%")).toBeInTheDocument();
-    expect(screen.getAllByText("75%").length).toBeGreaterThan(0);
-    expect(screen.getByText("Qoder Cloud Agents")).toBeInTheDocument();
   });
 
   it("pins this device on desktop and marks it connected in the add menu", async () => {

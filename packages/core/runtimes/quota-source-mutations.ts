@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { CreateQuotaSourceInput, UpdateQuotaSourceInput } from "../api/schemas";
-import { quotaSourceKeys } from "./queries";
+import { quotaSourceKeys } from "./labrastro-quota-queries";
 
 function invalidateQuotaSources(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: quotaSourceKeys.all() });
