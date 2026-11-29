@@ -1,7 +1,7 @@
 # Upstream adaptation: retained Feishu extensions
 
 Integration target: `multica-ai/multica@12f8f3f`.
-The [owner-confirmed scope](../../../docs/engineering/upstream-sync-20260926.md)
+The [owner-confirmed scope](../../../docs/engineering/upstream-sync-checklist.md)
 governs future synchronization decisions.
 
 | Integration point | Retained extension | Required regression |
