@@ -23,6 +23,7 @@ import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { checkRelease, releaseEnvironment } from "./check-release.mjs";
+import { sha256File } from "../apps/desktop/scripts/candidate-files.mjs";
 
 const run = (args, options = {}) => (execFileSync("docker", args, { encoding: "utf8", ...options }) ?? "").trim();
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
@@ -156,7 +157,7 @@ export function verifyArchiveEvidence(component, identity, arch) {
   for (const key of keys) requireThat(evidence[key] === identity[key], `archive evidence ${key} differs (${evidenceName})`);
   const entry = (evidence.artifacts ?? []).find(item => item.name === name);
   requireThat(entry, `${evidenceName} does not inventory ${name}`);
-  const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+  const actual = sha256File(archive);
   requireThat(actual === entry.sha256, `archive SHA-256 differs from ${evidenceName}: ${name}`);
   requireThat(statSync(archive).size === entry.bytes, `archive size differs from ${evidenceName}: ${name}`);
   return { name, sha256: actual, bytes: entry.bytes };

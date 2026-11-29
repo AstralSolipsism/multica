@@ -35,7 +35,6 @@
 // SOURCE_DATE_EPOCH (see scripts/check-release.mjs --format env).
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -50,6 +49,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { checkRelease } from "./check-release.mjs";
+import { sha256File } from "../apps/desktop/scripts/candidate-files.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -67,10 +67,6 @@ function requireThat(condition, message) {
 
 export function webArchiveName(version) {
   return `labrastro-web-${version}-linux-amd64-node-standalone.tar.gz`;
-}
-
-function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function walkFiles(root) {
