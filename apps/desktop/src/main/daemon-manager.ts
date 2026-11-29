@@ -20,12 +20,11 @@ import type {
   DaemonStatus,
   DaemonPrefs,
   LocalRuntimeProbe,
-  WorkspacesRootInfo,
 } from "../shared/daemon-types";
 import { daemonStatusAlive } from "../shared/daemon-types";
 import { ensureManagedCli, managedCliPath } from "./cli-bootstrap";
 import { decideVersionAction } from "./version-decision";
-import { resolveWorkspacesRootInfoFromEnv } from "./daemon-workspaces-root";
+import { resolveWorkspacesRootInfoFromEnv, setWorkspacesRootViaCli } from "./daemon-workspaces-root";
 import { createDaemonQuitHandler } from "./daemon-quit";
 import { quitConfirmationOptions, quitFailureOptions } from "./daemon-quit-dialogs";
 import { getEffectiveDialogLocale } from "./dialog-locale";
@@ -1001,27 +1000,8 @@ function desktopSpawnEnv(): NodeJS.ProcessEnv {
 }
 
 /**
- * Reads the effective workspaces root for the active Desktop-owned profile —
- * the persisted config value, a MULTICA_WORKSPACES_ROOT env override visible
- * to every CLI/daemon child we spawn, and the built-in default — so the
- * Settings UI can render the path and decide whether editing is meaningful.
- * Returns null until the renderer has reported the target API URL (there is
- * no Desktop-owned profile to read before that).
- */
-async function getWorkspacesRootInfo(): Promise<WorkspacesRootInfo | null> {
-  const active = await ensureActiveProfile();
-  if (!active) return null;
-  const cfg = await readProfileConfig(active.name);
-  return resolveWorkspacesRootInfoFromEnv(active.name, cfg);
-}
-
-/**
- * Persists `workspaces_root` for the active profile by shelling out to the
- * CLI (`multica --profile <p> config set workspaces_root <path>`). The CLI
- * owns validation (trim, absolute-path resolution, empty string = clear) and
- * the atomic config write, so Desktop doesn't reimplement them here. The
- * caller restarts the daemon separately — config changes only take effect on
- * daemon start.
+ * Persists `workspaces_root` for the active profile through the CLI (see
+ * daemon-workspaces-root.ts); the caller restarts the daemon separately.
  */
 async function setWorkspacesRoot(
   path: string,
@@ -1030,27 +1010,7 @@ async function setWorkspacesRoot(
   if (!bin) return { success: false, error: getDaemonErrorCopy(currentLanguage()).cliNotInstalled };
   const active = await ensureActiveProfile();
   if (!active) return { success: false, error: getDaemonErrorCopy(currentLanguage()).waitingServiceAddress };
-
-  return new Promise((resolvePromise) => {
-    execFile(
-      bin,
-      ["config", "set", "workspaces_root", path, ...profileArgs(active.name)],
-      { timeout: 15_000, env: desktopSpawnEnv() },
-      (err, _stdout, stderr) => {
-        if (err) {
-          // The CLI prints its validation message on stderr; that text is far
-          // more useful than node's "Command failed" wrapper.
-          const detail =
-            typeof stderr === "string" && stderr.trim().length > 0
-              ? stderr.trim()
-              : err.message;
-          resolvePromise({ success: false, error: detail });
-          return;
-        }
-        resolvePromise({ success: true });
-      },
-    );
-  });
+  return setWorkspacesRootViaCli(bin, active.name, path, desktopSpawnEnv());
 }
 
 function scheduleStatusRefresh(): void {
@@ -1606,7 +1566,10 @@ export function setupDaemonManager(
     await lifecycleOperations.runForeground(() => bootstrapCli());
   });
   ipcMain.handle("daemon:get-prefs", () => loadPrefs());
-  ipcMain.handle("daemon:get-workspaces-root", () => getWorkspacesRootInfo());
+  ipcMain.handle("daemon:get-workspaces-root", async () => {
+    const active = await ensureActiveProfile();
+    return active && resolveWorkspacesRootInfoFromEnv(active.name, await readProfileConfig(active.name));
+  });
   ipcMain.handle("daemon:set-workspaces-root", (_event, path: string) =>
     setWorkspacesRoot(typeof path === "string" ? path : ""),
   );

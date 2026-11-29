@@ -4,10 +4,6 @@ import {
   type LinkClickIntent,
   type NavigationAdapter,
 } from "@multica/views/navigation";
-import {
-  ISSUE_HIGHLIGHT_MEMENTO_PREFIX,
-  parseCommentHighlightHash,
-} from "@multica/views/issues/comment-deep-link";
 import { useAuthStore } from "@multica/core/auth";
 import { workspaceSlugForPath, paths } from "@multica/core/paths";
 import {
@@ -23,6 +19,11 @@ import {
   otherWindowWorkspaces,
 } from "./workspace-windows";
 import { parseIssueWindowPath } from "../../../shared/issue-window";
+import {
+  clearCommentHighlightMemento,
+  replaceCanonicalIssueAddress,
+  withFreshCommentLanding,
+} from "./labrastro-comment-deep-link";
 
 function requireRuntimeAppUrl(scope: string): string {
   const runtimeConfig = window.desktopAPI.runtimeConfig;
@@ -100,38 +101,6 @@ function tryRouteToOtherWorkspace(path: string): boolean {
   const openPath = resume ? undefined : path;
   if (handOffToWorkspaceWindow(targetSlug, openPath)) return true;
   switchWorkspace(targetSlug, openPath);
-  return true;
-}
-
-/**
- * A push carrying a `#comment-…` deep link is fresh landing intent: clear the
- * destination route's "highlight already landed" memento in the active tab,
- * or a previous landing on that same route suppresses this one. The record
- * exists to stop a RESTORE (tab switch back) from re-jumping — restores never
- * pass through here, so clearing is safe.
- */
-export function clearCommentHighlightMemento(path: string): void {
-  const { pathname, suffix } = splitTabUrl(path);
-  const hashIdx = suffix.indexOf("#");
-  const hash = hashIdx === -1 ? "" : suffix.slice(hashIdx);
-  if (!parseCommentHighlightHash(hash)) return;
-  const state = useTabStore.getState();
-  const active = getActiveTab(state);
-  if (!active) return;
-  state.clearViewStateEntries(active.id, pathname, ISSUE_HIGHLIGHT_MEMENTO_PREFIX);
-}
-
-/**
- * `tryRouteToOtherWorkspace` plus the deep-link record clear: the switch
- * activates (or creates) the destination tab, so the clear runs after it and
- * targets that tab. Deliberately NOT inside the store's `switchWorkspace` —
- * that also serves non-push flows where clearing would be wrong.
- */
-function routeToOtherWorkspaceWithFreshLanding(path: string): boolean {
-  if (!tryRouteToOtherWorkspace(path)) return false;
-  if (useTabStore.getState().activeWorkspaceSlug === workspaceSlugForPath(path)) {
-    clearCommentHighlightMemento(path);
-  }
   return true;
 }
 
@@ -258,7 +227,7 @@ export function DesktopNavigationProvider({
         const store = useTabStore.getState();
         const active = getActiveTab(store);
         if (active && active.url === path) return;
-        if (routeToOtherWorkspaceWithFreshLanding(path)) return;
+        if (withFreshCommentLanding(path, tryRouteToOtherWorkspace)) return;
         if (tryRouteToPinnedNewTab(path)) return;
         clearCommentHighlightMemento(path);
         store.navigateActiveSession(path);
@@ -271,28 +240,7 @@ export function DesktopNavigationProvider({
       replaceCanonical: (path: string) => {
         if (tryRouteToOverlay(path)) return;
         if (tryRouteToOtherWorkspace(path)) return;
-        const store = useTabStore.getState();
-        const active = getActiveTab(store);
-        const fromPathname = active ? splitTabUrl(active.url).pathname : null;
-        const toPathname = splitTabUrl(path).pathname;
-        store.navigateActiveSession(path, { replace: true });
-        // The canonical UUID→identifier rewrite re-spells the same issue's
-        // URL while the SAME detail instance survives (desktop does not
-        // remount): carry the route's landing record over, overwrite-style —
-        // a record the fresh push already cleared must not resurrect from the
-        // identifier spelling's older visits, or the second click never
-        // lands. (Web instead clears on rewrite: it remounts and must
-        // re-land.)
-        if (active && fromPathname && fromPathname !== toPathname) {
-          useTabStore
-            .getState()
-            .migrateViewStateRoute(
-              active.id,
-              fromPathname,
-              toPathname,
-              ISSUE_HIGHLIGHT_MEMENTO_PREFIX,
-            );
-        }
+        replaceCanonicalIssueAddress(path);
       },
       back: () => {
         useTabStore.getState().goBack();

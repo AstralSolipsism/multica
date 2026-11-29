@@ -1,4 +1,3 @@
-import { CLI_INSTALL_SH_URL, DOWNLOAD_BASE_URL, LATEST_MANIFEST_URL } from "@multica/core/deployment";
 import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { AlertCircle, Info, LogIn } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -20,6 +19,7 @@ import {
   formatUptime,
 } from "../../../shared/daemon-types";
 import { daemonStateLabel } from "./daemon-i18n";
+import { DaemonCliInstallGuide } from "./labrastro-cli-install-guide";
 import { DaemonWorkspacesRootRow } from "./daemon-workspaces-root-row";
 
 // One row inside the diagnostics block. Values that are likely to be
@@ -52,7 +52,6 @@ function DiagnosticsRow({
 
 export function DaemonSettingsTab() {
   const { t } = useT("settings");
-  const { t: tForkUi } = useT("fork-ui");
   const [prefs, setPrefs] = useState<DaemonPrefs>({ autoStart: true, autoStop: false });
   const [cliInstalled, setCliInstalled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -173,38 +172,7 @@ export function DaemonSettingsTab() {
                 : t(($) => $.desktop.daemon.cli_missing)
           }
         >
-          {cliInstalled === false &&
-            (window.desktopAPI.appInfo.os === "windows" ? (
-              // The internal install.sh script is macOS/Linux only, so on
-              // Windows a button opening it would lead nowhere. Point at the
-              // manual archive steps instead — never at the upstream repo's
-              // install guide, which would install an uncustomized CLI.
-              <span
-                className="inline-flex items-center text-caption text-muted-foreground"
-                title={tForkUi(($) => $.settings.desktop.daemon.cli_install_windows_help, {
-                  downloadsUrl: DOWNLOAD_BASE_URL,
-                  latestManifestUrl: LATEST_MANIFEST_URL,
-                })}
-              >
-                {tForkUi(($) => $.settings.desktop.daemon.cli_install_windows_label)}
-              </span>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  // The internal release source's installer — the same script
-                  // the CLI install instructions show. Never point users at
-                  // the upstream repo's install guide: installing that CLI
-                  // would replace this customized deployment's binary.
-                  window.desktopAPI.openExternal(
-                    CLI_INSTALL_SH_URL,
-                  )
-                }
-              >
-                {t(($) => $.desktop.daemon.installation_guide)}
-              </Button>
-            ))}
+          {cliInstalled === false && <DaemonCliInstallGuide />}
           {cliInstalled !== false && <span />}
         </SettingsRow>
 

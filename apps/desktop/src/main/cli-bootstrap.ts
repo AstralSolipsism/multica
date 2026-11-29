@@ -1,4 +1,3 @@
-import { DOWNLOAD_BASE_URL } from "@multica/core/deployment";
 import { app, net } from "electron";
 import { execFile } from "child_process";
 import { createHash } from "crypto";
@@ -8,75 +7,12 @@ import { join, dirname } from "path";
 import { pipeline } from "stream/promises";
 import { tmpdir } from "os";
 import { Readable } from "stream";
-import { z } from "zod";
-
-import { parseWithFallback } from "@multica/core/api/schema";
 import { selectPlatformReleaseAssetName } from "./cli-release-asset";
+import { latestReleaseBase } from "./labrastro-cli-release-source";
 
 // Desktop prefers the bundled `multica` CLI shipped inside the app for
 // same-repo builds, but it can also repair or bootstrap a managed copy in
 // userData on first launch when the bundled binary is missing or unusable.
-
-// The internal Labrastro release source. Bootstrap downloads must never fall
-// back to the upstream multica-ai/multica GitHub Releases: the first silent
-// install would replace this managed CLI with an uncustomized upstream
-// binary. A failed bootstrap surfaces to daemon-manager, which falls back to
-// whatever `multica` is already on PATH — never to a remote copy.
-export const INTERNAL_DOWNLOAD_BASE = DOWNLOAD_BASE_URL;
-
-/** URL of the version manifest the internal release source publishes. */
-export function latestManifestUrl(downloadBase: string): string {
-  return `${downloadBase}/latest.json`;
-}
-
-/**
- * Directory holding one release's archives and checksums.txt. `version` is
- * the tag exactly as the manifest publishes it ("v0.4.40-labrastro.2"),
- * matching the layout install.sh and the Go updater read.
- */
-export function releaseBaseFor(downloadBase: string, version: string): string {
-  return `${downloadBase}/cli/${version}`;
-}
-
-// The manifest is network input — a mirrored, truncated, or error-page
-// response (JSON `null`, a missing field, a wrong-typed field) must fail with
-// a clear manifest error rather than a TypeError from property access on
-// whatever shape actually arrived. Parsed through the standard
-// parseWithFallback + zod boundary: any schema miss falls back to null and is
-// rejected as an unusable manifest, never surfaced as a runtime TypeError.
-const latestManifestSchema = z.object({
-  version: z.string().trim().min(1),
-});
-
-type LatestManifest = z.infer<typeof latestManifestSchema>;
-
-export function parseLatestManifestVersion(manifest: unknown): string {
-  // Fallback is null so any schema miss is detectable; the explicit generic
-  // keeps the success path typed as the manifest instead of collapsing to
-  // null (parseWithFallback anchors its return type to the fallback's type).
-  const parsed = parseWithFallback<LatestManifest | null>(
-    manifest,
-    latestManifestSchema,
-    null,
-    { endpoint: "downloads/latest.json" },
-  );
-  if (parsed === null) {
-    throw new Error("latest.json did not contain a version string");
-  }
-  return parsed.version;
-}
-
-async function fetchLatestVersion(): Promise<string> {
-  const res = await net.fetch(latestManifestUrl(INTERNAL_DOWNLOAD_BASE), {
-    redirect: "follow",
-  });
-  if (!res.ok) {
-    throw new Error(
-      `latest.json fetch failed: ${res.status} ${res.statusText}`,
-    );
-  }
-  return parseLatestManifestVersion(await res.json());
-}
 
 function binaryName(): string {
   return process.platform === "win32" ? "multica.exe" : "multica";
@@ -103,7 +39,7 @@ async function downloadToFile(url: string, dest: string): Promise<void> {
   await pipeline(nodeStream, createWriteStream(dest));
 }
 
-// Fetch the release's published checksums.txt and parse it into a
+// Fetch goreleaser's published checksums.txt and parse it into a
 // filename → sha256 lookup. Format is `<hex>  <filename>` per line.
 async function fetchChecksums(releaseBase: string): Promise<Map<string, string>> {
   const url = `${releaseBase}/checksums.txt`;
@@ -153,8 +89,7 @@ async function extractArchive(archive: string, dest: string): Promise<void> {
 
 async function installFresh(): Promise<string> {
   const target = managedCliPath();
-  const version = await fetchLatestVersion();
-  const releaseBase = releaseBaseFor(INTERNAL_DOWNLOAD_BASE, version);
+  const releaseBase = await latestReleaseBase();
   const checksums = await fetchChecksums(releaseBase);
   const assetName = selectPlatformReleaseAssetName(checksums.keys());
   const expectedChecksum = checksums.get(assetName);
@@ -209,8 +144,7 @@ async function installFresh(): Promise<string> {
 /**
  * Returns the path to a usable `multica` binary. If one is already present at
  * the managed userData location, returns it immediately. Otherwise downloads
- * the latest release asset for the current platform from the internal
- * release source and installs it.
+ * the latest release asset for the current platform and installs it.
  */
 export async function ensureManagedCli(
   options: { forceInstall?: boolean } = {},

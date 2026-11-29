@@ -10,12 +10,12 @@ import {
   latestManifestUrl,
   parseLatestManifestVersion,
   releaseBaseFor,
-} from "./cli-bootstrap";
+} from "./labrastro-cli-release-source";
 
 // Bootstrap downloads resolve against the internal release source only. The
 // constants and helpers are pinned here so a future refactor cannot quietly
 // reintroduce an upstream fallback URL.
-describe("cli-bootstrap internal release source", () => {
+describe("internal release source", () => {
   it("points at the internal download host", () => {
     expect(INTERNAL_DOWNLOAD_BASE).toBe(
       "https://multica.outlune.com/downloads",
