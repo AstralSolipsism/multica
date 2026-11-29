@@ -33,11 +33,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync, rmSync, statSync } from "node:fs";
 import { delimiter, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  assertCandidatePublishIsolated,
-  prepareCandidateRelease,
-  runBuildTool,
-} from "./labrastro-release-pack.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
@@ -364,7 +359,12 @@ export function builderArgsForTarget(
   return builderArgs;
 }
 
-function main() {
+async function main() {
+  // Loaded only when actually packaging: the release preflight fixtures
+  // (scripts/candidate.test.py, scripts/build-backend.test.py) copy this file
+  // for its version functions alone, without the packaging-only module.
+  const { assertCandidatePublishIsolated, prepareCandidateRelease, runBuildTool } =
+    await import("./labrastro-release-pack.mjs");
   const passthrough = stripLeadingSeparator(process.argv.slice(2));
   const parsed = parsePackageArgs(passthrough);
   // Candidate preflight runs before ANY cleanup or build (see
@@ -490,5 +490,8 @@ if (
   process.argv[1] &&
   realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
-  main();
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }
