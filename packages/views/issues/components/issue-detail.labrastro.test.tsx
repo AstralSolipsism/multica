@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { useIssueSidebarSectionsStore } from "@multica/core/issues/stores/issue-sidebar-sections-store";
 import {
@@ -14,6 +14,8 @@ import {
   scrollToIndexSpy,
   setCommentDraft,
 } from "./issue-detail.test-harness";
+import type { CommentInputRef } from "./comment-input";
+import { useLabrastroHtmlCommentActions } from "./labrastro-html-comment-actions";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -95,6 +97,40 @@ describe("IssueDetail Labrastro integrations", () => {
     await waitFor(() => expect(onHandled).toHaveBeenCalled());
     expect(editor).toHaveValue("cold answer");
     await waitFor(() => expect(editor).toHaveFocus());
+  });
+
+  it("consumes each comment draft request token only once", () => {
+    const adoptContent = vi.fn();
+    const input = { adoptContent, focus: vi.fn() } as unknown as CommentInputRef;
+    const scrollIntoView = vi.fn();
+    const composer = document.createElement("div");
+    composer.scrollIntoView = scrollIntoView;
+    const onHandled = vi.fn();
+    const initialProps = {
+      issueId: "issue-1",
+      submitComment: vi.fn(async () => false as const),
+      scrollToTimelineBottom: vi.fn(),
+      commentInputRef: { current: input },
+      composerRef: { current: composer },
+      commentDraftRequest: { content: "first", token: 1 },
+      loading: false,
+      landingChromeHeld: false,
+      onCommentDraftRequestHandled: onHandled,
+    };
+    const { rerender } = renderHook(
+      (props: typeof initialProps) => useLabrastroHtmlCommentActions(props),
+      { initialProps },
+    );
+    expect(adoptContent).toHaveBeenCalledWith("first");
+    expect(onHandled).toHaveBeenCalledTimes(1);
+
+    rerender({ ...initialProps, commentDraftRequest: { content: "ignored", token: 1 } });
+    expect(adoptContent).toHaveBeenCalledTimes(1);
+    expect(onHandled).toHaveBeenCalledTimes(1);
+
+    rerender({ ...initialProps, commentDraftRequest: { content: "second", token: 2 } });
+    expect(adoptContent).toHaveBeenCalledWith("second");
+    expect(onHandled).toHaveBeenCalledTimes(2);
   });
 
   it("explicitly adopts a filled decision-card answer in an already edited composer", async () => {
