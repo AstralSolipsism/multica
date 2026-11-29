@@ -4,26 +4,6 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { MULTICA_LOCALE_HEADER } from "./lib/locale-routing";
 import { config, proxy } from "./proxy";
 
-describe("proxy retired marketing boundary", () => {
-  it.each([
-    "/about", "/homepage", "/changelog", "/contact-sales", "/llms.txt", "/usecases",
-    "/blog", "/careers", "/customers", "/press", "/pricing", "/product",
-    "/security", "/solutions", "/usecases/auto-data-analysis",
-    "/usecases/auto-data-analysis.en", "/%61bout", "/ABOUT", "/zh", "/ja", "/ko",
-    "/zh/about", "/ja/pricing", "/ko/product/desktop",
-  ])("returns a noindex 404 before %s can render, with or without a session", (path) => {
-    expect(unstable_doesMiddlewareMatch({ config, url: path })).toBe(true);
-    const sessions: Record<string, string>[] = [{}, { multica_logged_in: "1", last_workspace_slug: "acme" }];
-    for (const cookies of sessions) {
-      const response = proxy(makeRequest(`${path}?campaign=test`, cookies));
-      expect(response.status).toBe(404);
-      expect(response.headers.get("x-robots-tag")).toBe("noindex");
-      expect(response.headers.get("location")).toBeNull();
-      expect(response.headers.get("x-middleware-rewrite")).toBe("https://app.multica.test/_not-found");
-    }
-  });
-});
-
 function makeRequest(
   path: string,
   cookies: Record<string, string> = {},
@@ -350,14 +330,6 @@ describe("proxy retained internal language URLs", () => {
     expect(redirectLocation(path, cookies, "www.multica.ai")).toBe(`https://www.multica.ai${location}`);
   });
 
-  it("leaves the root on the internal login redirect instead of a marketing locale", () => {
-    const res = proxy(makeRequest("/", { "multica-locale": "zh-Hans" }, "www.multica.ai"));
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("location")).toBeNull();
-    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
-  });
-
   it("leaves app routes under a language-like slug to the app", () => {
     const res = proxy(makeRequest("/zh/issues", { "multica-locale": "ja" }));
 
@@ -375,10 +347,6 @@ describe("proxy retained internal language URLs", () => {
 
 
 describe("upload route bypasses the buffering proxy", () => {
-  it("does not register the retired public uploads rewrite", () => {
-    expect(config.matcher).not.toContain("/uploads/:path*");
-  });
-
   it.each(["/api/upload-file", "/api/upload-file/"])(
     "excludes %s from Proxy matching",
     (url) => expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false),

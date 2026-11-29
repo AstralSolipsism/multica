@@ -20,12 +20,12 @@ beforeEach(() => {
   mkdirSync(bin);
   writeFileSync(marker, "");
   writeFileSync(voiceMarker, "");
-  for (const script of ["bundle-cli.mjs", "package.mjs"]) {
+  for (const script of ["bundle-cli.mjs", "labrastro-release-pack.mjs", "package.mjs"]) {
     copyFileSync(fileURLToPath(new URL(script, import.meta.url)), join(scripts, script));
   }
-  // package.mjs imports the shared release preflight by its repository path,
-  // and that preflight imports package.mjs back; mirror both ends of the cycle
-  // inside the fixture root so resolution matches the real checkout.
+  // labrastro-release-pack.mjs imports the shared release preflight by its
+  // repository path, and that preflight imports package.mjs back; mirror the
+  // cycle inside the fixture root so resolution matches the real checkout.
   mkdirSync(join(root, "scripts"), { recursive: true });
   copyFileSync(
     fileURLToPath(new URL("../../../scripts/check-release.mjs", import.meta.url)),

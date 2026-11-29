@@ -39,9 +39,9 @@ export function selectLocalDaemonActivity(
 }
 
 /**
- * Live view of what this machine's daemon is doing in the current workspace.
- * Shared by the runtimes-page daemon card (stop confirmation, panel header)
- * and the daemon settings tab (workspaces-root change confirmation).
+ * Live view of what this machine's daemon is doing in the current workspace,
+ * for the daemon settings tab's workspaces-root change confirmation. (The
+ * runtimes-page daemon card keeps the same join inline, as upstream.)
  */
 export function useLocalDaemonActivity(
   daemonId: string | undefined,
