@@ -32,6 +32,7 @@ import type {
 } from "@multica/core/types";
 import { useLocale, useT } from "../../i18n";
 import { AppLink } from "../../navigation";
+import { formatDeliveryDate } from "../format";
 
 type Status = {
   icon: typeof Send;
@@ -383,18 +384,6 @@ function ReceiptRow({ receipt }: { receipt: MessageDeliveryReceipt }) {
       </span>
     </div>
   );
-}
-
-export function formatDeliveryDate(value: string | null | undefined, locale: string): string {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 export function messageDeliveryTargetLabel(

@@ -34,23 +34,12 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useLocale, useT } from "../../i18n";
+import { formatDeliveryDate } from "../format";
 import {
   messageDeliveryErrorKey,
   messageDeliveryStatusKey,
   messageSourceScopeKey,
 } from "../copy";
-
-function formatDate(value: string | null | undefined, locale: string): string {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 /**
  * One personal/team route row. Enable/disable always carries the row's
@@ -198,7 +187,7 @@ export function SourceRouteRow({
           </span>
           <span aria-hidden>·</span>
           <span className="tabular-nums">
-            {t(($) => $.source.effective_from, { time: formatDate(route.effective_from, locale) })}
+            {t(($) => $.source.effective_from, { time: formatDeliveryDate(route.effective_from, locale) })}
           </span>
           <span aria-hidden>·</span>
           <span className="shrink-0 tabular-nums">

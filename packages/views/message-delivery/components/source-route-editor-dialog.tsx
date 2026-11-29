@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   messageSourceKeys,
@@ -41,34 +41,6 @@ import {
   useRouteConflict,
   useRouteTarget,
 } from "./route-editor-common";
-
-
-/**
- * React Query notifies useQuery observers one tick AFTER a failed read lands
- * in the cache; a write block must not have that gap. This mirrors the routes
- * query's error state synchronously from the query cache, so a failed
- * background refresh blocks saving the moment it is recorded — the
- * observer-driven `routesRefreshFailed` prop follows for the visible note.
- */
-function useRoutesErrorSync(wsId: string, sourceKind?: string): boolean {
-  const qc = useQueryClient();
-  const queryKey = messageSourceKeys.routes(wsId, sourceKind);
-  const [syncError, setSyncError] = useState<boolean>(
-    () => qc.getQueryState?.(queryKey)?.status === "error",
-  );
-  useEffect(() => {
-    const cache = qc.getQueryCache?.();
-    if (!cache) return;
-    return cache.subscribe((event) => {
-      if (event.type === "updated" || event.type === "removed" || event.type === "added") {
-        setSyncError(
-          qc.getQueryState?.(messageSourceKeys.routes(wsId, sourceKind))?.status === "error",
-        );
-      }
-    });
-  }, [qc, wsId, sourceKind]);
-  return syncError;
-}
 
 const TEAM_KINDS = ["activity", "comment"] as const;
 const TEAM_TARGET_TYPES = ["group", "topic"] as const;
@@ -217,13 +189,9 @@ export function SourceRouteEditorDialog({
   const saveBlockedByCatalog = catalog == null || catalogError;
   // Same honesty for the routes list the save builds on (revision for
   // updates, sibling state): a failed background refresh pauses saving
-  // without touching the open draft. The synchronous cache mirror closes the
-  // observer-notification gap, so the block is in force the moment the
-  // failed read is recorded, not one render later.
-  const routesErrorSync = useRoutesErrorSync(wsId, mode === "personal" ? "inbox" : undefined);
-  const routesFailed = routesRefreshFailed || routesErrorSync;
+  // without touching the open draft.
   const saveBlocked =
-    saveBlockedByConflict || saveBlockedByCatalog || routesFailed;
+    saveBlockedByConflict || saveBlockedByCatalog || routesRefreshFailed;
 
   const toggleEvent = (value: string, checked: boolean) => {
     setSelectedEvents((prev) =>
@@ -432,7 +400,7 @@ export function SourceRouteEditorDialog({
             </p>
           )}
 
-          {routesFailed && (
+          {routesRefreshFailed && (
             <Alert>
               <AlertDescription>
                 {t(($) => $.source_editor.routes_refresh_failed)}

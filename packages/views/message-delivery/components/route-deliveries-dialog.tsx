@@ -35,9 +35,9 @@ import { useLocale, useT } from "../../i18n";
 import { deliveryStatusVisual } from "../status-visual";
 import {
   DeliveryDetailDialog as SharedDeliveryDetailDialog,
-  formatDeliveryDate,
   messageDeliveryTargetLabel,
 } from "./delivery-detail-dialog";
+import { formatDeliveryDate } from "../format";
 import {
   canRetryMessageDelivery,
   messageDeliveryErrorCodeKey,
