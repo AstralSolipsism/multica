@@ -42,21 +42,19 @@ func builtinMediaFromPayload(entries []map[string]string) map[string]string {
 	return result
 }
 
-// nativeMediaAdapter is a built-in native executor that discovery verifies.
-// Login reads local files only; Probe starts the provider CLI.
-type nativeMediaAdapter interface {
-	mediaExecutor
-	Login() error
-	Probe(ctx context.Context) error
-}
-
-// mediaExecutor is the native-adapter boundary. Adapters own provider
-// invocation; the daemon owns scoped input downloads and output uploads.
+// mediaExecutor is the adapter boundary. Adapters own provider invocation;
+// the daemon owns scoped input downloads and output uploads.
+//
+// Login and Probe belong to native discovery of the built-in adapters: Login
+// reads local files only, Probe starts the provider CLI. An executor injected
+// through Config.MediaExecutor is never discovered and leaves both unused.
 type mediaExecutor interface {
 	Capabilities() []string
 	// Submit writes the completed artifact inside dir. Implementations must honor
 	// cancellation and must not retry a model invocation after an ambiguous error.
 	Submit(ctx context.Context, request protocol.MediaRequest, inputs []mediaInput, dir string) (mediaArtifact, error)
+	Login() error
+	Probe(ctx context.Context) error
 }
 
 type mediaInput struct{ Role, Path string }
@@ -142,7 +140,7 @@ func (d *Daemon) probeNativeMedia(ctx context.Context, provider string, entry Ag
 
 // builtinNativeMediaAdapter returns a built-in provider's native adapter, the
 // credential home it reads and the capability it advertises once verified.
-func builtinNativeMediaAdapter(provider string, command agent.Command) (nativeMediaAdapter, string, string) {
+func builtinNativeMediaAdapter(provider string, command agent.Command) (mediaExecutor, string, string) {
 	switch provider {
 	case "antigravity":
 		home, err := os.UserHomeDir()

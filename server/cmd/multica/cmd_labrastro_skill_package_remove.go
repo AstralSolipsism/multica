@@ -55,6 +55,10 @@ func runSkillPackageRemoval(cmd *cobra.Command, client *cli.APIClient, path stri
 	if err != nil {
 		return printSkillOrganizationError(cmd, err)
 	}
+	// Success is only claimed for a receipt that matches the confirmed preview.
+	if result["deleted"] != deleting || result["dissolved"] != !deleting || result["skill_count"] != float64(len(jsonList[string](preview, "skill_ids"))) {
+		return fmt.Errorf("malformed package %s response; result is indeterminate, inspect the package before retrying", cmd.Name())
+	}
 	return printSkillOrganizationResult(cmd, result)
 }
 

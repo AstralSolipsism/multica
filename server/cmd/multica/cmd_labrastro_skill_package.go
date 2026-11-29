@@ -131,6 +131,14 @@ func runSkillPackage(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// A candidate state this CLI cannot interpret cannot be selected from: the
+	// preview is printed for inspection and no apply is sent.
+	if err := skillPackageStatesKnown(preview); err != nil {
+		if printErr := printSkillPackageResponse(cmd, preview, "preview"); printErr != nil {
+			return printErr
+		}
+		return err
+	}
 	if err := validateSkillPackageSelection(preview, body); err != nil {
 		if printErr := printSkillPackageResponse(cmd, preview, "preview"); printErr != nil {
 			return printErr
@@ -225,6 +233,25 @@ func requestSkillPackage(cmd *cobra.Command, client *cli.APIClient, path string,
 	return nil, err
 }
 
+// The wire contract's preview candidate states and apply item statuses. A
+// newer server may add others; the CLI then prints the report and fails instead
+// of driving the next write or the exit code from a status it cannot interpret.
+var (
+	skillPackageStates  = []string{"new", "adoptable", "changed", "unchanged", "removed", "conflict", "failed"}
+	skillPackageApplied = []string{"created", "adopted", "updated", "unchanged", "skipped", "retained"}
+)
+
+// skillPackageStatesKnown reports the first preview candidate whose state this
+// CLI cannot select from.
+func skillPackageStatesKnown(preview map[string]any) error {
+	for _, c := range jsonList[map[string]any](preview, "candidates") {
+		if state := strVal(c, "state"); !slices.Contains(skillPackageStates, state) {
+			return fmt.Errorf("skill package preview reported unsupported candidate state %q for %s; no apply was sent. %s", state, skillPackageDisplayPath(c), skillPackageRepreview)
+		}
+	}
+	return nil
+}
+
 func validateSkillPackageSelection(preview, selection map[string]any) error {
 	requested, ok := selection["skills"].([]string)
 	if !ok {
@@ -259,22 +286,35 @@ func jsonList[T any](m map[string]any, key string) []T {
 }
 
 func printSkillPackageResponse(cmd *cobra.Command, result map[string]any, kind string) error {
-	failed := false
+	failed, indeterminate := false, ""
 	if kind == "apply" {
-		failed, _ = result["failed"].(bool)
+		// The failed flag and the item statuses decide the exit code; a status
+		// outside the contract leaves the outcome unknown and is never success.
+		var ok bool
+		if failed, ok = result["failed"].(bool); !ok {
+			indeterminate = "missing failed flag"
+		}
 		for _, item := range jsonList[map[string]any](result, "results") {
-			failed = failed || item["status"] == "failed"
+			switch status := strVal(item, "status"); {
+			case status == "failed":
+				failed = true
+			case !slices.Contains(skillPackageApplied, status):
+				indeterminate = fmt.Sprintf("unsupported item status %q for %s", status, skillPackageDisplayPath(item))
+			}
 		}
 	}
 	output, _ := cmd.Flags().GetString("output")
 	// Failure reports must remain complete and machine-readable even when the
 	// caller normally prefers tables. Warnings and exit errors use stderr.
-	if output == "json" || failed {
+	if output == "json" || failed || indeterminate != "" {
 		if err := cli.PrintJSON(cmd.OutOrStdout(), result); err != nil {
 			return err
 		}
 	} else {
 		printSkillPackageTable(cmd, result, kind)
+	}
+	if indeterminate != "" {
+		return fmt.Errorf("skill package apply result is indeterminate (%s). %s", indeterminate, skillPackageRepreview)
 	}
 	if failed {
 		return fmt.Errorf("one or more skill package items failed; successful items remain applied. %s", skillPackageRepreview)

@@ -191,7 +191,11 @@ func runSkillFolderPlacements(cmd *cobra.Command, client *cli.APIClient, args []
 		if cmd.Name() == "detach-skill" {
 			method, path, body = http.MethodPost, path+"/detach", nil
 		}
-		_, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
+		result, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
+		// An indeterminate receipt stops the batch: no subsequent item is written.
+		if err == nil && result["updated"] != true {
+			err = fmt.Errorf("malformed placement response; inspect the tree before retrying")
+		}
 		if err != nil {
 			if cmd.Name() == "detach-skill" {
 				return printSkillOrganizationError(cmd, err)

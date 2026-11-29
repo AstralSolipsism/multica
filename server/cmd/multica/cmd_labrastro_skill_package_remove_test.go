@@ -198,18 +198,27 @@ func TestLabrastroSkillPackageRemoval(t *testing.T) {
 	}
 }
 
+// A refused removal is never retried, and a receipt that does not match the
+// confirmed preview (operation flags or skill count) is not a success.
 func TestLabrastroSkillPackageRemovalDoesNotRetry(t *testing.T) {
 	for _, action := range []string{"delete", "dissolve"} {
-		for _, mode := range []string{"403", "409", "500"} {
+		for _, mode := range []string{"malformed result", "wrong count", "403", "409", "500"} {
 			t.Run(action+mode, func(t *testing.T) {
 				preview := skillRemovalPreviewFixture()
 				calls := serveSkillFolder(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 					var result any = preview
 					if r.Method != "GET" {
-						status := 500
-						fmt.Sscan(mode, &status)
-						w.WriteHeader(status)
-						result = map[string]any{"error": "refused", "code": "preview_stale"}
+						switch mode {
+						case "malformed result":
+							result = map[string]any{"deleted": true}
+						case "wrong count":
+							result = map[string]any{"deleted": action == "delete", "dissolved": action == "dissolve", "skill_count": 0}
+						default:
+							status := 500
+							fmt.Sscan(mode, &status)
+							w.WriteHeader(status)
+							result = map[string]any{"error": "refused", "code": "preview_stale"}
+						}
 					}
 					_ = json.NewEncoder(w).Encode(result)
 				})
@@ -219,7 +228,7 @@ func TestLabrastroSkillPackageRemovalDoesNotRetry(t *testing.T) {
 				}
 				out, _, err := executeSkillPackageInput("", args...)
 				if err == nil {
-					t.Fatal("accepted refused response")
+					t.Fatal("accepted refused or indeterminate response")
 				}
 				if len(calls()) != 2 {
 					t.Fatalf("retried or wrote without valid preview: %+v", calls())

@@ -15,7 +15,16 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
+// injectedMediaExecutor satisfies the discovery half of mediaExecutor, which
+// an executor injected through Config.MediaExecutor never goes through.
+type injectedMediaExecutor struct{}
+
+func (injectedMediaExecutor) Login() error { return nil }
+
+func (injectedMediaExecutor) Probe(context.Context) error { return nil }
+
 type cancellingMediaExecutor struct {
+	injectedMediaExecutor
 	calls int
 	dir   string
 }
@@ -50,6 +59,7 @@ func TestMediaCancellationStopsSubmitAndCleansFiles(t *testing.T) {
 }
 
 type artifactMediaExecutor struct {
+	injectedMediaExecutor
 	path func(string) (string, error)
 }
 

@@ -385,8 +385,23 @@ func TestLabrastroSkillPackageInvalidFlagsMakeNoRequests(t *testing.T) {
 	}
 }
 
+// A candidate state this CLI does not know cannot be selected from: the preview
+// is printed for inspection and no apply is sent.
+func TestLabrastroSkillPackageUnknownStateNeverApplies(t *testing.T) {
+	preview := skillPackageFixture(t, "preview")
+	preview["candidates"].([]any)[0].(map[string]any)["state"] = "future_state"
+	requests := serveSkillPackageFixture(t, preview, nil, 200)
+	out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all")
+	if err == nil || cli.ExitCodeFor(err) == 0 || len(requests()) != 1 {
+		t.Fatalf("unknown state: err=%v, requests=%#v", err, requests())
+	}
+	assertSkillPackageJSON(t, out, preview)
+}
+
+// The apply report is printed before the error; an item status or failed flag
+// outside the contract is an indeterminate result, never success.
 func TestLabrastroSkillPackageFailureReportBeforeError(t *testing.T) {
-	for _, mode := range []string{"partial", "inconsistent failed flag", "incomplete results", "stale", "forbidden"} {
+	for _, mode := range []string{"partial", "inconsistent failed flag", "unknown item status", "missing failed", "null results", "incomplete results", "stale", "forbidden"} {
 		t.Run(mode, func(t *testing.T) {
 			preview, report := skillPackageFixture(t, "preview"), skillPackageFixture(t, "apply")
 			status := 200
@@ -397,6 +412,12 @@ func TestLabrastroSkillPackageFailureReportBeforeError(t *testing.T) {
 				report["failed"] = mode == "partial"
 			case "incomplete results":
 				report["results"] = []any{}
+			case "unknown item status":
+				item["status"] = "future_status"
+			case "missing failed":
+				delete(report, "failed")
+			case "null results":
+				report["results"] = nil
 			case "stale", "forbidden":
 				status = 409
 				if mode == "forbidden" {

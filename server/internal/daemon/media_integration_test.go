@@ -27,6 +27,7 @@ import (
 )
 
 type fixtureMediaExecutor struct {
+	injectedMediaExecutor
 	submits   atomic.Int32
 	directory string
 	input     string
