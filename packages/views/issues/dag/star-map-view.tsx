@@ -348,7 +348,7 @@ export function StarMapDagView({
         return (
     <div
       ref={containerRef}
-      className="star-map-view relative flex-1 min-h-0 overflow-hidden bg-[#080a0f] data-[star-map-theme=light]:bg-[#f4f6f9]"
+      className="star-map-view @container relative flex-1 min-h-0 overflow-hidden bg-[#080a0f] data-[star-map-theme=light]:bg-[#f4f6f9]"
       data-star-map-theme={light ? "light" : "dark"}
       data-star-map-phase={phase}
       onWheelCapture={(event) => {
