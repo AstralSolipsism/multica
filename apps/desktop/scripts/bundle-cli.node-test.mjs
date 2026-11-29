@@ -39,7 +39,7 @@ for (const [platform, arch, goos, goarch, foreignCaller] of [
         mkdirSync(bin);
         mkdirSync(join(root, "server"));
         mkdirSync(caller);
-        for (const name of ["bundle-cli.mjs", "package.mjs"]) {
+        for (const name of ["bundle-cli.mjs", "labrastro-release-pack.mjs", "package.mjs"]) {
           copyFileSync(join(scriptDir, name), join(scripts, name));
         }
         mkdirSync(join(root, "scripts"));

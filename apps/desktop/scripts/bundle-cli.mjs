@@ -13,7 +13,7 @@
 // skip the build and fall through to auto-install at runtime. A genuine
 // Go compile error is fatal — you want that to block dev, not hide.
 //
-// Labrastro: the version stamp comes from package.mjs (resolveCliStamp) —
+// Labrastro: the version stamp comes from labrastro-release-pack.mjs —
 // candidate releases carry the reviewed identity, development builds keep
 // the git-describe fallbacks.
 
@@ -22,7 +22,8 @@ import { constants } from "node:fs";
 import { execFileSync, execSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deriveVersion, resolveCliStamp } from "./package.mjs";
+import { deriveVersion } from "./package.mjs";
+import { resolveCliStamp } from "./labrastro-release-pack.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..", "..");
