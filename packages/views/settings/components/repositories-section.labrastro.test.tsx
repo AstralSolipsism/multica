@@ -6,9 +6,7 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { ApiError } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { GitHubAppInstallation, ListGitHubAppInstallationsResponse } from "@multica/core/types";
-import enCommon from "../../locales/en/common.json";
-import enForkUi from "../../locales/en/fork-ui.json";
-import enSettings from "../../locales/en/settings.json";
+import { getTestResources } from "../../test/i18n";
 
 const mockGetGitHubConnectURL = vi.hoisted(() => vi.fn());
 const mockConnectInstallation = vi.hoisted(() => vi.fn());
@@ -118,9 +116,7 @@ const connection = {
 
 import { RepositoriesSection } from "./repositories-section";
 
-const TEST_RESOURCES = {
-  en: { common: enCommon, settings: enSettings, "fork-ui": enForkUi },
-};
+const TEST_RESOURCES = getTestResources();
 const APP_INSTALLATIONS_KEY = ["github", "workspace-1", "app-installations"];
 const INSTALL_URL = "https://github.com/apps/multica/installations/new";
 
@@ -678,6 +674,32 @@ describe("RepositoriesSection", () => {
     expect(within(dialog).getByRole("combobox", { name: "GitHub account" })).toHaveTextContent(
       "outlune",
     );
+  });
+
+  it("does not restart a pending GitHub connection after the menu is closed and reopened", async () => {
+    const pending = deferred<{ configured: boolean; url: string }>();
+    mockGetGitHubConnectURL.mockReturnValue(pending.promise);
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const user = userEvent.setup();
+    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
+    const addButton = screen.getByRole("button", { name: /Add repository/ });
+
+    await openAddMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
+    await waitFor(() => expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1));
+    expect(addButton).toHaveAttribute("aria-busy", "true");
+
+    await user.click(addButton);
+    const retry = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    await user.click(retry);
+    expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1);
+    expect(addButton).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => pending.resolve({ configured: true, url: INSTALL_URL }));
+    await waitFor(() => expect(addButton).not.toHaveAttribute("aria-busy"));
+    expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 
   it.each([

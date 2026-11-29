@@ -68,6 +68,20 @@ export function GitHubAccountAvatar({
   );
 }
 
+export interface GitHubReuseConnectController {
+  reusable: GitHubAppInstallation[];
+  opening: boolean;
+  checking: boolean;
+  binding: GitHubAppInstallation | null;
+  busy: boolean;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
+  awaitReusableCandidates: () => Promise<GitHubAppInstallation[]>;
+  chooseConnectPath: () => Promise<"menu" | "github">;
+  openGitHubInstall: () => Promise<void>;
+  bind: (item: GitHubAppInstallation) => Promise<void>;
+}
+
 /**
  * The connect decision both GitHub connect entries share: accounts the caller
  * already manages in other workspaces are bound directly from a menu — GitHub's
@@ -84,7 +98,7 @@ export function useGitHubReuseConnect({
   installationData: ListGitHubInstallationsResponse | undefined;
   returnTo?: "github" | "repositories";
   onBound?: (installation: GitHubInstallation) => void;
-}) {
+}): GitHubReuseConnectController {
   const { t } = useT("settings");
   const { t: tForkUi } = useT("fork-ui");
   const wsId = useWorkspaceId();
@@ -222,18 +236,16 @@ export function useGitHubReuseConnect({
 /** Repository-menu mount for browsing and connecting GitHub accounts. */
 export function GitHubRepositoryConnectItems({
   installationData,
+  controller,
   open,
   onClose,
   onBrowse,
-  onBound,
-  onBusyChange,
 }: {
   installationData: ListGitHubInstallationsResponse;
+  controller: GitHubReuseConnectController;
   open: boolean;
   onClose: () => void;
   onBrowse: () => void;
-  onBound: (installation: GitHubInstallation) => void;
-  onBusyChange: (busy: boolean) => void;
 }) {
   const { t } = useT("settings");
   const installations = installationData.installations;
@@ -247,21 +259,9 @@ export function GitHubRepositoryConnectItems({
     awaitReusableCandidates,
     openGitHubInstall,
     bind,
-  } = useGitHubReuseConnect({
-    installationData,
-    returnTo: "repositories",
-    onBound,
-  });
-
-  useEffect(() => {
-    onBusyChange(busy);
-    return () => onBusyChange(false);
-  }, [busy, onBusyChange]);
+  } = controller;
 
   const accountMenuTriggerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) setMenuOpen(false);
-  }, [open, setMenuOpen]);
   // The plain item morphs into the submenu trigger when a wait finds reusable
   // accounts; restore focus only when that replacement actually lost it.
   useEffect(() => {

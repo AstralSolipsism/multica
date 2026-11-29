@@ -74,7 +74,10 @@ import { useT } from "../../i18n";
 import { SettingsCard, SettingsSection } from "./settings-layout";
 import type { useConnectGitHub } from "./use-connect-github";
 import { GitHubMark } from "./github-mark";
-import { GitHubRepositoryConnectItems } from "./github-connect-reuse";
+import {
+  GitHubRepositoryConnectItems,
+  useGitHubReuseConnect,
+} from "./github-connect-reuse";
 
 const EMPTY_REPOSITORIES: WorkspaceRepo[] = [];
 
@@ -195,7 +198,15 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     [githubRepositoriesQuery.data?.pages],
   );
 
-  const [gitHubConnectBusy, setGitHubConnectBusy] = useState(false);
+  const gitHubReuseConnect = useGitHubReuseConnect({
+    installationData: githubData,
+    returnTo: "repositories",
+    onBound: (installation) => {
+      setSelectedInstallationID(installation.id);
+      setGitHubPickerOpen(true);
+    },
+  });
+  const gitHubConnectBusy = gitHubReuseConnect.busy;
   const existingRepositoryIdentities = useMemo(
     () =>
       new Set(
@@ -447,7 +458,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     if (await persist([...repositories, ...additions])) closeGitHubPicker();
   };
 
-  // Connection state and account-menu focus live in the shared mount.
+  // The hook lives above the menu so an in-flight connection survives closing it.
   if (!workspace) return null;
 
   return (
@@ -458,7 +469,10 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
         canManageWorkspace ? (
           <DropdownMenu
             open={addMenuOpen}
-            onOpenChange={setAddMenuOpen}
+            onOpenChange={(open) => {
+              setAddMenuOpen(open);
+              if (!open) gitHubReuseConnect.setMenuOpen(false);
+            }}
           >
             <DropdownMenuTrigger
               render={<Button size="sm" aria-busy={gitHubConnectBusy || undefined} />}
@@ -471,14 +485,10 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
               {canManageGitHub && githubData ? (
                 <GitHubRepositoryConnectItems
                   installationData={githubData}
+                  controller={gitHubReuseConnect}
                   open={addMenuOpen}
                   onClose={() => setAddMenuOpen(false)}
                   onBrowse={openGitHubPicker}
-                  onBound={(installation) => {
-                    setSelectedInstallationID(installation.id);
-                    setGitHubPickerOpen(true);
-                  }}
-                  onBusyChange={setGitHubConnectBusy}
                 />
               ) : null}
               <DropdownMenuItem
