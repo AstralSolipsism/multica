@@ -18,6 +18,8 @@ import {
 import {
   createLabrastroRealtimeMessageHandler,
   createLabrastroTaskGraphRefresher,
+  createLabrastroYskRealtimeUpdater,
+  type LabrastroYskRealtimeUpdater,
   invalidateLabrastroAgentFolderQueries,
   invalidateLabrastroEngineeringQueries,
   invalidateLabrastroIssueQueries,
@@ -902,6 +904,7 @@ export function useRealtimeSync(
 ) {
   const { authStore } = stores;
   const qc = useQueryClient();
+  const yskUpdaterRef = useRef<LabrastroYskRealtimeUpdater | null>(null);
 
   // Captured via ref so the (rare) hasOnboarded change doesn't re-subscribe
   // every WS handler in this effect. The resolver reads `.current` at the
@@ -1195,6 +1198,8 @@ export function useRealtimeSync(
     };
 
     const taskGraphRefresh = createLabrastroTaskGraphRefresher(qc, () => disposed);
+    const yskUpdater = createLabrastroYskRealtimeUpdater(qc);
+    yskUpdaterRef.current = yskUpdater;
 
     // A project's last_activity_at is the newest activity among its issues,
     // so every event that advances an issue's activity can move it. Refresh
@@ -1255,6 +1260,7 @@ export function useRealtimeSync(
       scheduleWorkingAgentRefresh,
       debouncedRefresh,
       invalidateSquadMemberStatusQueries,
+      yskUpdater,
     );
     const unsubAny = ws.onAny((msg) => {
       if (handleLabrastroMessage(msg)) return;
@@ -2249,6 +2255,8 @@ export function useRealtimeSync(
       workingAgentDirty.clear();
       workingAgentCauses.clear();
       taskGraphRefresh.dispose();
+      yskUpdater.dispose();
+      yskUpdaterRef.current = null;
     };
   }, [client, qc, authStore, onToast]);
 
@@ -2260,6 +2268,7 @@ export function useRealtimeSync(
       logger.info("reconnected, refetching all data");
       try {
         invalidateWorkspaceScopedQueries(qc);
+        yskUpdaterRef.current?.invalidateAll();
       } catch (e) {
         logger.error("reconnect refetch failed", e);
       }

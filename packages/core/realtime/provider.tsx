@@ -22,7 +22,6 @@ import {
   subscribeToCurrentSlug,
 } from "../platform/workspace-storage";
 import { useLocalSearchIndexSync } from "../search-index/hooks";
-import { useYouShouldKnowRealtimeSync } from "../you-should-know/realtime";
 import { useGitHubConnectionStore } from "../github/connection-store";
 import { createLogger } from "../logger";
 import { useIsGuest } from "../permissions/use-current-member";
@@ -171,9 +170,6 @@ export function WSProvider({
 
   // Keeps this workspace's local search index attached and caught up.
   useLocalSearchIndexSync(wsClient, user?.id ?? null, wsId, wsSlug);
-
-  // Keeps You Should Know tip caches fresh across tabs and reconnects.
-  useYouShouldKnowRealtimeSync(wsClient);
 
   useWorkspaceUsageRealtimeSync(wsClient);
 

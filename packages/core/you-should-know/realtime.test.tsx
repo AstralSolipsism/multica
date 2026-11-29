@@ -2,17 +2,18 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { QueryClient } from "@tanstack/react-query";
 
-import type { WSClient } from "../api/ws-client";
 import type { IssueTipList } from "../api/labrastro-ysk-schemas";
 import { chatKeys } from "../chat/queries";
 import { youShouldKnowKeys } from "./queries";
-import { useYouShouldKnowRealtimeSync } from "./realtime";
+import {
+  createLabrastroYskRealtimeUpdater,
+  type LabrastroYskRealtimeUpdater,
+} from "../realtime/labrastro-realtime-patches";
 
-vi.mock("../platform/workspace-storage", () => ({
+vi.mock("../platform/workspace-storage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../platform/workspace-storage")>()),
   getCurrentWsId: () => "ws-1",
 }));
 
@@ -42,91 +43,52 @@ function makeTip(id: string, overrides: Partial<IssueTipList["tips"][number]> = 
   };
 }
 
-type Handler = (payload: unknown) => void;
-
-function createMockWs() {
-  const handlers = new Map<string, Handler>();
-  const reconnectCallbacks: (() => void)[] = [];
-  return {
-    on: vi.fn((event: string, handler: Handler) => {
-      handlers.set(event, handler);
-      return () => handlers.delete(event);
-    }),
-    onReconnect: vi.fn((cb: () => void) => {
-      reconnectCallbacks.push(cb);
-      return () => {
-        const i = reconnectCallbacks.indexOf(cb);
-        if (i >= 0) reconnectCallbacks.splice(i, 1);
-      };
-    }),
-    emit: (event: string, payload: unknown) => handlers.get(event)?.(payload),
-    reconnect: () => reconnectCallbacks.forEach((cb) => cb()),
-    subscribedEvents: () => [...handlers.keys()],
-  };
+function fire(updater: LabrastroYskRealtimeUpdater, type: string, payload: unknown) {
+  return updater.handleEvent({ type, payload } as never);
 }
 
-describe("useYouShouldKnowRealtimeSync", () => {
+describe("createLabrastroYskRealtimeUpdater", () => {
   let qc: QueryClient;
-  let ws: ReturnType<typeof createMockWs>;
+  let updater: LabrastroYskRealtimeUpdater;
 
   beforeEach(() => {
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    ws = createMockWs();
+    updater = createLabrastroYskRealtimeUpdater(qc);
     qc.setQueryData(youShouldKnowKeys.active(WS), { tips: [makeTip("t1"), makeTip("t2")] });
     qc.setQueryData(youShouldKnowKeys.issue(WS, "i1", "all"), { tips: [makeTip("t1")] });
     qc.setQueryData(youShouldKnowKeys.issue(WS, "i2", "all"), { tips: [makeTip("t9")] });
   });
 
   afterEach(() => {
+    updater.dispose();
     qc.clear();
   });
 
-  function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-  }
-
-  it("subscribes to the tip and task lifecycle events", () => {
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    expect(ws.subscribedEvents()).toEqual(
-      expect.arrayContaining([
-        "issue_tip:created",
-        "issue_tip:updated",
-        "issue_tip_state:changed",
-        "task:running",
-        "task:completed",
-        "task:failed",
-        "task:cancelled",
-      ]),
-    );
+  it("claims tip events and leaves chat/task events to the generic realtime path", () => {
+    expect(fire(updater, "issue_tip:created", { tip: makeTip("t3") })).toBe(true);
+    expect(fire(updater, "issue_tip:updated", { tip: makeTip("t3") })).toBe(true);
+    expect(fire(updater, "issue_tip_state:changed", { tip_id: "t1", state: "known" })).toBe(true);
+    // Chat and task events have their own/prefix handlers downstream.
+    expect(fire(updater, "chat:session_updated", { chat_session_id: "s1" })).toBe(false);
+    expect(fire(updater, "task:running", {})).toBe(false);
   });
 
   it("issue_tip:created with an issue_id invalidates only that issue's lists; active debounced", () => {
     vi.useFakeTimers();
     try {
       const spy = vi.spyOn(qc, "invalidateQueries");
-      renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-        wrapper: Wrapper,
-      });
-      act(() => {
-        ws.emit("issue_tip:created", { tip: makeTip("t3", { issue_id: "i1" }) });
-      });
+      fire(updater, "issue_tip:created", { tip: makeTip("t3", { issue_id: "i1" }) });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.issueAnyStatus(WS, "i1") }),
       );
-      // the active list is invalidated once the debounce settles, not inline
       expect(spy).not.toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.active(WS) }),
       );
-      act(() => {
-        vi.advanceTimersByTime(800);
-      });
+      vi.advanceTimersByTime(800);
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.active(WS) }),
       );
-      // other issues' lists are not invalidated
       expect(spy).not.toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.issueAnyStatus(WS, "i2") }),
       );
@@ -142,25 +104,16 @@ describe("useYouShouldKnowRealtimeSync", () => {
     vi.useFakeTimers();
     try {
       const spy = vi.spyOn(qc, "invalidateQueries");
-      renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-        wrapper: Wrapper,
-      });
-      // One report creating 3 tips and overturning 2: five events, one burst.
-      act(() => {
-        ws.emit("issue_tip:created", { tip: makeTip("t3", { issue_id: "i1" }) });
-        ws.emit("issue_tip:created", { tip: makeTip("t4", { issue_id: "i1" }) });
-        ws.emit("issue_tip:created", { tip: makeTip("t5", { issue_id: "i1" }) });
-        ws.emit("issue_tip:updated", { tip: makeTip("t6", { issue_id: "i1" }) });
-        ws.emit("issue_tip:updated", { tip: makeTip("t7", { issue_id: "i1" }) });
-      });
-      // issue-scoped lists invalidated per event; active not yet
+      fire(updater, "issue_tip:created", { tip: makeTip("t3", { issue_id: "i1" }) });
+      fire(updater, "issue_tip:created", { tip: makeTip("t4", { issue_id: "i1" }) });
+      fire(updater, "issue_tip:created", { tip: makeTip("t5", { issue_id: "i1" }) });
+      fire(updater, "issue_tip:updated", { tip: makeTip("t6", { issue_id: "i1" }) });
+      fire(updater, "issue_tip:updated", { tip: makeTip("t7", { issue_id: "i1" }) });
       expect(spy).toHaveBeenCalledTimes(5);
       expect(spy).not.toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.active(WS) }),
       );
-      act(() => {
-        vi.advanceTimersByTime(800);
-      });
+      vi.advanceTimersByTime(800);
       const activeCalls = spy.mock.calls.filter(([predicate]) =>
         JSON.stringify((predicate as { queryKey?: unknown }).queryKey)?.includes("active"),
       );
@@ -172,31 +125,21 @@ describe("useYouShouldKnowRealtimeSync", () => {
 
   it("issue_tip:updated without a usable tip payload invalidates all YSK queries", () => {
     const spy = vi.spyOn(qc, "invalidateQueries");
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    act(() => {
-      ws.emit("issue_tip:updated", {});
-    });
+    fire(updater, "issue_tip:updated", {});
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: youShouldKnowKeys.all(WS) }),
     );
   });
 
   it("issue_tip_state:changed patches user_state in every cached list", () => {
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    act(() => {
-      ws.emit("issue_tip_state:changed", {
-        workspace_id: WS,
-        issue_id: "i1",
-        tip_id: "t1",
-        user_id: "u1",
-        state: "known",
-        feedback: "helpful",
-        updated_at: "2026-10-11T00:00:00Z",
-      });
+    fire(updater, "issue_tip_state:changed", {
+      workspace_id: WS,
+      issue_id: "i1",
+      tip_id: "t1",
+      user_id: "u1",
+      state: "known",
+      feedback: "helpful",
+      updated_at: "2026-10-11T00:00:00Z",
     });
     const expected = { state: "known", feedback: "helpful" };
     expect(
@@ -205,7 +148,6 @@ describe("useYouShouldKnowRealtimeSync", () => {
     expect(
       qc.getQueryData<IssueTipList>(youShouldKnowKeys.issue(WS, "i1", "all"))?.tips.find((t) => t.id === "t1")?.user_state,
     ).toEqual(expected);
-    // other tips untouched
     expect(
       qc.getQueryData<IssueTipList>(youShouldKnowKeys.active(WS))?.tips.find((t) => t.id === "t2")?.user_state,
     ).toBeNull();
@@ -213,16 +155,10 @@ describe("useYouShouldKnowRealtimeSync", () => {
 
   it("issue_tip_state:changed without state falls back to invalidation", () => {
     const spy = vi.spyOn(qc, "invalidateQueries");
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    act(() => {
-      ws.emit("issue_tip_state:changed", { tip_id: "t1" });
-    });
+    fire(updater, "issue_tip_state:changed", { tip_id: "t1" });
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: youShouldKnowKeys.all(WS) }),
     );
-    // cache not patched
     expect(
       qc.getQueryData<IssueTipList>(youShouldKnowKeys.active(WS))?.tips.find((t) => t.id === "t1")?.user_state,
     ).toBeNull();
@@ -232,19 +168,11 @@ describe("useYouShouldKnowRealtimeSync", () => {
     vi.useFakeTimers();
     try {
       const spy = vi.spyOn(qc, "invalidateQueries");
-      renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-        wrapper: Wrapper,
-      });
-      act(() => {
-        ws.emit("task:running", { task_id: "r2" });
-        ws.emit("task:completed", { task_id: "r3" });
-        ws.emit("task:failed", { task_id: "r4" });
-      });
+      fire(updater, "task:running", { task_id: "r2" });
+      fire(updater, "task:completed", { task_id: "r3" });
+      fire(updater, "task:failed", { task_id: "r4" });
       expect(spy).not.toHaveBeenCalled();
-      act(() => {
-        vi.advanceTimersByTime(800);
-      });
-      // all three events produced exactly one invalidation of the active list
+      vi.advanceTimersByTime(800);
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: youShouldKnowKeys.active(WS) }),
@@ -256,12 +184,7 @@ describe("useYouShouldKnowRealtimeSync", () => {
 
   it("reconnect invalidates all YSK queries", () => {
     const spy = vi.spyOn(qc, "invalidateQueries");
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    act(() => {
-      ws.reconnect();
-    });
+    updater.invalidateAll();
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: youShouldKnowKeys.all(WS) }),
     );
@@ -273,43 +196,31 @@ describe("useYouShouldKnowRealtimeSync", () => {
       status: "active" as const, has_unread: false, created_at: "", updated_at: "",
     };
     qc.setQueryData(chatKeys.session(WS, "s1"), detail);
-    renderHook(() => useYouShouldKnowRealtimeSync(ws as unknown as WSClient), {
-      wrapper: Wrapper,
-    });
-    act(() => {
-      ws.emit("chat:session_updated", { chat_session_id: "s1", title: "Renamed", updated_at: "u2" });
-    });
+    fire(updater, "chat:session_updated", { chat_session_id: "s1", title: "Renamed", updated_at: "u2" });
     expect(qc.getQueryData(chatKeys.session(WS, "s1"))).toEqual({
       ...detail, title: "Renamed", updated_at: "u2",
     });
-    act(() => {
-      ws.emit("chat:session_updated", { chat_session_id: "s1", title: "Renamed", status: "archived" });
-    });
+    fire(updater, "chat:session_updated", { chat_session_id: "s1", title: "Renamed", status: "archived" });
     expect(qc.getQueryData(chatKeys.session(WS, "s1"))).toMatchObject({ status: "archived" });
-    // An unrelated session is not created out of an event.
-    act(() => {
-      ws.emit("chat:session_updated", { chat_session_id: "s2", title: "Other" });
-    });
+    fire(updater, "chat:session_updated", { chat_session_id: "s2", title: "Other" });
     expect(qc.getQueryData(chatKeys.session(WS, "s2"))).toBeUndefined();
 
-    act(() => {
-      ws.emit("chat:session_deleted", { chat_session_id: "s1" });
-    });
+    fire(updater, "chat:session_deleted", { chat_session_id: "s1" });
     expect(qc.getQueryData(chatKeys.session(WS, "s1"))).toBeUndefined();
   });
 
-  it("unsubscribes on unmount", () => {
-    const { unmount } = renderHook(
-      () => useYouShouldKnowRealtimeSync(ws as unknown as WSClient),
-      { wrapper: Wrapper },
-    );
-    unmount();
-    // handlers removed — a later event neither patches the cache nor throws
-    expect(() =>
-      ws.emit("issue_tip_state:changed", { tip_id: "t1", state: "known" }),
-    ).not.toThrow();
-    expect(
-      qc.getQueryData<IssueTipList>(youShouldKnowKeys.active(WS))?.tips.find((t) => t.id === "t1")?.user_state,
-    ).toBeNull();
+  it("dispose clears a pending active refresh", () => {
+    vi.useFakeTimers();
+    try {
+      const spy = vi.spyOn(qc, "invalidateQueries");
+      fire(updater, "issue_tip:created", { tip: makeTip("t3", { issue_id: "i1" }) });
+      updater.dispose();
+      vi.advanceTimersByTime(800);
+      expect(spy).not.toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: youShouldKnowKeys.active(WS) }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

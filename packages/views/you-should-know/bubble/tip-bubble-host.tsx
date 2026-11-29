@@ -65,7 +65,7 @@ export const TIP_SYNC_SETTLE_MS = 120;
  * cached: TanStack Query keeps the last data on a refetch error, but the
  * bubble must not keep rotating tips the server no longer vouches for. The
  * bubble is ambient, never an error surface. Realtime updates arrive through
- * useYouShouldKnowRealtimeSync, mounted app-wide.
+ * createLabrastroYskRealtimeUpdater, driven from the app-wide realtime sync.
  */
 function displayableTips(data: IssueTipList | undefined, failed: boolean): readonly IssueTip[] {
   return failed || !data ? NO_TIPS : data.tips.filter(isTipShownToMe);
