@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,7 +20,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -29,6 +29,24 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
+
+// mediaCLIBinary builds the real CLI once per test process, inside the scratch
+// home TestMain isolates and removes after the run.
+var mediaCLIBinary = sync.OnceValues(func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	binary := filepath.Join(home, "multica")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "./cmd/multica")
+	build.Dir = "../.."
+	if output, err := build.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build CLI: %w\n%s", err, output)
+	}
+	return binary, nil
+})
 
 // The caller runs the actual CLI in an empty home with no provider credentials.
 // Only the host executor can access the test subscription; all job scheduling,
@@ -125,11 +143,9 @@ func testMediaCredentialSeparatedCLI(t *testing.T, runtimeProvider, mediaProvide
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	binary := filepath.Join(t.TempDir(), "multica")
-	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "./cmd/multica")
-	build.Dir = "../.."
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, output)
+	binary, err := mediaCLIBinary()
+	if err != nil {
+		t.Fatal(err)
 	}
 	callerHome := t.TempDir()
 	runCLI := func(t *testing.T, args ...string) protocol.MediaJob {
@@ -152,7 +168,7 @@ func testMediaCredentialSeparatedCLI(t *testing.T, runtimeProvider, mediaProvide
 		}
 		return job
 	}
-	var executor media.Executor
+	var executor mediaExecutor
 	var counter, authPath, authContent string
 	setMode := func(mode string) { t.Setenv(agyimage.ModeEnv, mode) }
 	if mediaProvider == "agy" {
@@ -171,7 +187,7 @@ func testMediaCredentialSeparatedCLI(t *testing.T, runtimeProvider, mediaProvide
 		}
 		counter = filepath.Join(t.TempDir(), "calls")
 		t.Setenv("MULTICA_TEST_MEDIA_COUNTER", counter)
-		executor = &media.Codex{Command: agent.NewCommand(command, nil), Home: home}
+		executor = &mediaCodex{Command: agent.NewCommand(command, nil), Home: home}
 		setMode = func(mode string) {
 			if mode == "quota-transcript" {
 				mode = "turn-quota"
@@ -179,7 +195,7 @@ func testMediaCredentialSeparatedCLI(t *testing.T, runtimeProvider, mediaProvide
 			t.Setenv("MULTICA_TEST_MEDIA_PROBE", mode)
 		}
 	}
-	d := &Daemon{client: NewClient(server.URL), wsRPC: newWSRPCClient(time.Second), nativeMediaExecutors: map[string]media.Executor{runtimeProvider: executor}}
+	d := &Daemon{client: NewClient(server.URL), wsRPC: newWSRPCClient(time.Second), nativeMediaExecutors: map[string]mediaExecutor{runtimeProvider: executor}}
 	d.client.SetToken("fixture-daemon")
 	claim := func(t *testing.T, id string) *protocol.MediaAssignment {
 		t.Helper()

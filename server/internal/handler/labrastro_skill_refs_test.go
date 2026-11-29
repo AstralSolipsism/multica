@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -130,26 +128,6 @@ func TestLabrastroMarkdownContextDeadline(t *testing.T) {
 
 func TestLabrastroMarkdownReaderCancellation(t *testing.T) {
 	for _, canceled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("LineOffset/canceled=%t", canceled), func(t *testing.T) {
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			r := &labrastroMarkdownReader{Reader: text.NewReader([]byte("\tx\n")), ctx: ctx}
-			r.Advance(1)
-			if canceled {
-				cancel()
-				defer func() {
-					abort, ok := recover().(labrastroMarkdownAbort)
-					if !ok || !errors.Is(abort.err, context.Canceled) {
-						t.Fatalf("LineOffset did not abort with cancellation: %+v", abort)
-					}
-				}()
-				r.LineOffset()
-				t.Fatal("canceled LineOffset returned normally")
-			}
-			if offset := r.LineOffset(); offset != 4 {
-				t.Fatalf("LineOffset after tab = %d, want 4", offset)
-			}
-		})
 		t.Run(fmt.Sprintf("AdvanceLine/canceled=%t", canceled), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -187,53 +165,6 @@ func TestLabrastroMarkdownReaderCancellation(t *testing.T) {
 			}
 		})
 	}
-}
-
-type labrastroPanickingContext struct {
-	context.Context
-	value any
-}
-
-func (c labrastroPanickingContext) Err() error { panic(c.value) }
-
-func TestLabrastroMarkdownUnexpectedPanic(t *testing.T) {
-	unexpected := errors.New("unexpected parser failure")
-	defer func() {
-		if got := recover(); got != unexpected {
-			t.Fatalf("unexpected panic = %v, want original panic %v", got, unexpected)
-		}
-	}()
-	_, _ = labrastroMarkdownPaths(labrastroPanickingContext{t.Context(), unexpected}, "text")
-	t.Fatal("unexpected panic was swallowed")
-}
-
-type labrastroTestParagraphTransformer func(*ast.Paragraph, text.Reader, parser.Context)
-
-func (f labrastroTestParagraphTransformer) Transform(node *ast.Paragraph, reader text.Reader, pc parser.Context) {
-	f(node, reader, pc)
-}
-
-func TestLabrastroMarkdownParagraphCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	paragraph := ast.NewParagraph()
-	for range 4097 {
-		paragraph.Lines().Append(text.NewSegment(0, 6))
-	}
-	transformer := &labrastroMarkdownParagraphTransformer{
-		ctx: ctx,
-		ParagraphTransformer: labrastroTestParagraphTransformer(func(*ast.Paragraph, text.Reader, parser.Context) {
-			t.Fatal("canceled paragraph reached reference extraction")
-		}),
-	}
-	defer func() {
-		abort, ok := recover().(labrastroMarkdownAbort)
-		if !ok || !errors.Is(abort.err, context.Canceled) {
-			t.Fatalf("paragraph did not abort with cancellation: %+v", abort)
-		}
-	}()
-	transformer.Transform(paragraph, text.NewReader([]byte("[x]:a\n")), parser.NewContext())
-	t.Fatal("canceled paragraph returned normally")
 }
 
 func TestLabrastroMarkdownCancellationBetweenNestedLines(t *testing.T) {

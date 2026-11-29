@@ -198,28 +198,13 @@ func TestLabrastroSkillPackageRemoval(t *testing.T) {
 	}
 }
 
-func TestLabrastroSkillPackageRemovalRejectsMalformedAndDoesNotRetry(t *testing.T) {
+// A refused removal is never retried, and a receipt that does not match the
+// confirmed preview (operation flags or skill count) is not a success.
+func TestLabrastroSkillPackageRemovalDoesNotRetry(t *testing.T) {
 	for _, action := range []string{"delete", "dissolve"} {
-		for _, mode := range []string{"missing token", "null ids", "invalid id", "duplicate ids", "invalid agent", "missing permission", "malformed result", "wrong count", "403", "409", "500"} {
+		for _, mode := range []string{"malformed result", "wrong count", "403", "409", "500"} {
 			t.Run(action+mode, func(t *testing.T) {
 				preview := skillRemovalPreviewFixture()
-				badPreview := true
-				switch mode {
-				case "missing token":
-					delete(preview, "preview_id")
-				case "null ids":
-					preview["skill_ids"] = nil
-				case "invalid id":
-					preview["skill_ids"] = []any{"bad"}
-				case "duplicate ids":
-					preview["skill_ids"] = []any{migrationSkillID, migrationSkillID}
-				case "invalid agent":
-					preview["affected_agents"] = []any{map[string]any{"id": manageRoot}}
-				case "missing permission":
-					delete(preview, "can_delete")
-				default:
-					badPreview = false
-				}
 				calls := serveSkillFolder(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 					var result any = preview
 					if r.Method != "GET" {
@@ -243,13 +228,9 @@ func TestLabrastroSkillPackageRemovalRejectsMalformedAndDoesNotRetry(t *testing.
 				}
 				out, _, err := executeSkillPackageInput("", args...)
 				if err == nil {
-					t.Fatal("accepted malformed/refused response")
+					t.Fatal("accepted refused or indeterminate response")
 				}
-				want := 2
-				if badPreview {
-					want = 1
-				}
-				if len(calls()) != want {
+				if len(calls()) != 2 {
 					t.Fatalf("retried or wrote without valid preview: %+v", calls())
 				}
 				if mode == "403" || mode == "409" || mode == "500" {

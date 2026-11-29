@@ -203,40 +203,48 @@ func baselineRequestError(err error, writing bool) error {
 }
 
 func baselineReadContent(path string) (string, error) {
-	return readProjectInputFile(path, "content-file", 65536)
+	return readProjectTextFile(path, "content-file", 65536)
 }
 
-func readProjectInputFile(path, flag string, limit int64) (string, error) {
+// openProjectInputFile opens a regular file inside the current directory and
+// reports the size stat gave before the open, so a caller can refuse an
+// empty or oversized file without reading it.
+func openProjectInputFile(path, flag string) (*os.File, int64, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", baselineFailure(2, "cannot locate current directory")
+		return nil, 0, baselineFailure(2, "cannot locate current directory")
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return "", baselineFailure(2, "invalid --%s path", flag)
+		return nil, 0, baselineFailure(2, "invalid --%s path", flag)
 	}
 	rel, err := filepath.Rel(cwd, absolute)
 	if err != nil || !filepath.IsLocal(rel) {
-		return "", baselineFailure(2, "--%s must be inside the current directory", flag)
+		return nil, 0, baselineFailure(2, "--%s must be inside the current directory", flag)
 	}
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
-		return "", baselineFailure(2, "cannot open current directory")
+		return nil, 0, baselineFailure(2, "cannot open current directory")
 	}
 	defer root.Close()
 	info, err := root.Stat(rel)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", baselineFailure(2, "--%s must be a regular file inside the current directory", flag)
+		return nil, 0, baselineFailure(2, "--%s must be a regular file inside the current directory", flag)
 	}
 	f, err := root.Open(rel)
 	if err != nil {
-		return "", baselineFailure(2, "cannot open --%s inside the current directory", flag)
+		return nil, 0, baselineFailure(2, "cannot open --%s inside the current directory", flag)
+	}
+	return f, info.Size(), nil
+}
+
+// readProjectTextFile reads at most limit bytes of UTF-8 text without NUL.
+func readProjectTextFile(path, flag string, limit int64) (string, error) {
+	f, _, err := openProjectInputFile(path, flag)
+	if err != nil {
+		return "", err
 	}
 	defer f.Close()
-	info, err = f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return "", baselineFailure(2, "--%s must be a regular file", flag)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return "", baselineFailure(2, "cannot read --%s", flag)

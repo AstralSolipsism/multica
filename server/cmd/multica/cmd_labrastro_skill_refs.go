@@ -70,15 +70,8 @@ func resolveSkillPackageRef(cmd *cobra.Command, client *cli.APIClient, input str
 	if err != nil {
 		return resolvedID{}, err
 	}
-	if err := validateSkillPackageResponse(result, "list"); err != nil {
-		return resolvedID{}, err
-	}
 	candidates := []idCandidate{}
-	for _, v := range result["packages"].([]any) {
-		p := v.(map[string]any)
-		if !skillFolderUUID(p["id"], false) {
-			return resolvedID{}, fmt.Errorf("malformed package ID")
-		}
+	for _, p := range jsonList[map[string]any](result, "packages") {
 		candidates = append(candidates, idCandidate{ID: strVal(p, "id"), Display: skillPackageRefName(p), Detail: strVal(p, "owner_repo")})
 	}
 	return resolveSkillOrganizationRef("package", input, candidates)
@@ -89,31 +82,23 @@ func readSkillFolderTree(cmd *cobra.Command, client *cli.APIClient) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	return tree, validateSkillFolderResponse(tree, "tree")
+	if tree == nil {
+		tree = map[string]any{}
+	}
+	return tree, nil
 }
 
 func readSkillFolderSkills(cmd *cobra.Command, client *cli.APIClient) ([]map[string]any, error) {
 	ctx, cancel := cli.APIContext(cmd.Context())
 	defer cancel()
 	var skills []map[string]any
-	if err := client.GetJSON(ctx, "/api/skills", &skills); err != nil {
-		return nil, err
-	}
-	if skills == nil {
-		return nil, fmt.Errorf("skill list response must be an array")
-	}
-	for _, s := range skills {
-		if !skillFolderUUID(s["id"], false) || !skillPackageStrings(s, true, "name") {
-			return nil, fmt.Errorf("malformed skill list response")
-		}
-	}
-	return skills, nil
+	err := client.GetJSON(ctx, "/api/skills", &skills)
+	return skills, err
 }
 
 func skillFolderPaths(tree map[string]any) map[string]string {
 	folders := map[string]map[string]any{}
-	for _, v := range tree["folders"].([]any) {
-		f := v.(map[string]any)
+	for _, f := range jsonList[map[string]any](tree, "folders") {
 		folders[strVal(f, "id")] = f
 	}
 	paths := map[string]string{}
@@ -137,8 +122,7 @@ func skillFolderPaths(tree map[string]any) map[string]string {
 func skillFolderRefs(tree map[string]any) []idCandidate {
 	paths := skillFolderPaths(tree)
 	refs := []idCandidate{}
-	for _, v := range tree["folders"].([]any) {
-		f := v.(map[string]any)
+	for _, f := range jsonList[map[string]any](tree, "folders") {
 		id := strVal(f, "id")
 		refs = append(refs, idCandidate{ID: id, Display: paths[id], Detail: strVal(f, "name")})
 	}

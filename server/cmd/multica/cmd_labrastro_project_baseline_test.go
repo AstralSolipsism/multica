@@ -261,6 +261,65 @@ func TestLabrastroBaselineTree(t *testing.T) {
 	}
 }
 
+// The tree prints pre-order (a child never before its parent) with one indent
+// per depth level and outlines only H2/H3 headings.
+func TestLabrastroBaselineTreePreOrder(t *testing.T) {
+	_, _ = serveBaseline(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+		const parentID = "20000000-0000-4000-8000-000000000002"
+		child := baselineWikiTreePage("arch", "架构", 1, nil, false)
+		child["id"], child["parent_id"], child["depth"] = "30000000-0000-4000-8000-000000000003", parentID, 2
+		parent := baselineWikiTreePage("overview", "总览", 2, []map[string]any{
+			{"anchor": "top", "title": "一级不列", "level": 1},
+			{"anchor": "goal", "title": "目标", "level": 2},
+			{"anchor": "deep", "title": "四级不列", "level": 4},
+		}, false)
+		parent["id"] = parentID
+		// The child deliberately arrives before its parent.
+		baselineWriteJSON(w, 200, baselineWikiTree(child, parent))
+	})
+	out, stderr, code := executeBaseline(t, "tree", baselineTestProject)
+	atParent, atChild := strings.Index(out, "overview v2 总览\n"), strings.Index(out, "  arch v1 架构\n")
+	if code != 0 || stderr != "" || atParent < 0 || atChild < atParent || !strings.Contains(out, "# 目标") {
+		t.Fatalf("tree not pre-order with depth indents: %d %q %q", code, out, stderr)
+	}
+	for _, unwanted := range []string{"一级不列", "四级不列"} {
+		if strings.Contains(out, unwanted) {
+			t.Fatalf("tree outlined %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// A pure reorder sends no parent key, --root sends parent:null and --first
+// sends after:"first"; rename carries the base like every write.
+func TestLabrastroBaselineMoveBodies(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+		baselineWriteJSON(w, 200, baselineWikiWriteResult("mv", "移动页", 2, "move", "正文", false))
+	})
+	for _, tc := range []struct {
+		args  []string
+		check func(body map[string]any) bool
+	}{
+		{[]string{"--root"}, func(b map[string]any) bool {
+			parent, ok := b["parent"]
+			return ok && parent == nil && b["base_revision_number"] == float64(3)
+		}},
+		{[]string{"--after", "sibling"}, func(b map[string]any) bool { _, ok := b["parent"]; return !ok && b["after"] == "sibling" }},
+		{[]string{"--first"}, func(b map[string]any) bool { _, ok := b["parent"]; return !ok && b["after"] == "first" }},
+	} {
+		out, stderr, code := executeBaseline(t, append([]string{"move", baselineTestProject, "--page", "mv", "--base", "3"}, tc.args...)...)
+		if code != 0 || !strings.Contains(out, "moved: mv v2") {
+			t.Fatalf("move %v: %d %q %q", tc.args, code, out, stderr)
+		}
+		if body := calls()[len(calls())-1].Body; !tc.check(body) {
+			t.Fatalf("move %v body: %+v", tc.args, body)
+		}
+	}
+	_, _, code := executeBaseline(t, "rename", baselineTestProject, "--page", "mv", "--base", "7", "--title", "改名")
+	if body := calls()[len(calls())-1].Body; code != 0 || body["base_revision_number"] != float64(7) || body["title"] != "改名" {
+		t.Fatalf("rename: %d %+v", code, body)
+	}
+}
+
 func TestLabrastroBaselineTreeEmpty(t *testing.T) {
 	_, _ = serveBaseline(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
 		baselineWriteJSON(w, 200, baselineWikiTree())
@@ -433,6 +492,15 @@ func TestLabrastroBaselineConflictExitCode(t *testing.T) {
 		if code != 3 || out != "" || !strings.Contains(stderr, "conflict") || !strings.Contains(stderr, "--base") {
 			t.Fatalf("%v: exit=%d out=%q stderr=%q", args, code, out, stderr)
 		}
+	}
+	// Only baseline_conflict exits 3; any other 409 is an ordinary failure.
+	_, _ = serveBaseline(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+		w.WriteHeader(409)
+		json.NewEncoder(w).Encode(map[string]any{"code": "baseline_slug_taken", "error": "slug taken"})
+	})
+	out, stderr, code := executeBaseline(t, "rename", baselineTestProject, "--page", "p", "--base", "1", "--slug", "taken")
+	if code != 1 || out != "" || !strings.Contains(stderr, "baseline_slug_taken") {
+		t.Fatalf("non-conflict 409: exit=%d out=%q stderr=%q", code, out, stderr)
 	}
 }
 

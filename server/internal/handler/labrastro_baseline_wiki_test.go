@@ -957,3 +957,167 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 		t.Fatalf("description lost its header:\n%s", description)
 	}
 }
+
+// ---------- 12. history, revision, diff and backlinks endpoints ----------
+
+type baselineWikiHistoryOut struct {
+	Revisions  []wikiRevisionResponse `json:"revisions"`
+	HasMore    bool                   `json:"has_more"`
+	NextBefore *int32                 `json:"next_before"`
+}
+
+type baselineWikiDiffOut struct {
+	Structure map[string]engineering.WikiStructureChange `json:"structure"`
+	Sections  engineering.Diff                           `json:"sections"`
+}
+
+func TestLabrastroBaselineWikiHistoryRevisionDiffBacklinks(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	// v1 at the root; v2 moves under a parent, v3 renames, v4 adds 丙 and v5 drops it.
+	f.create("session", "史父", "hist-parent", nil, nil, "父正文")
+	f.create("session", "史页", "hist-page", nil, nil, "## 甲\n甲文 v1\n## 乙\n乙文 v1")
+	f.tryPatch("task", "hist-page", map[string]any{"base_revision_number": 1, "parent": "hist-parent"}).Want(200)
+	var renamed baselineWikiWriteOut
+	f.tryPatch("session", "hist-page", map[string]any{"base_revision_number": 2, "title": "史页改"}).Want(200).JSON(&renamed)
+	if !strings.Contains(renamed.Revision.ChangeSummary, "「史页」→「史页改」") {
+		t.Fatalf("rename summary=%q", renamed.Revision.ChangeSummary)
+	}
+	f.fullWrite("task", "hist-page", 3, "## 甲\n甲文 v2\n## 乙\n乙文 v1\n## 丙\n丙文")
+	f.fullWrite("session", "hist-page", 4, "## 甲\n甲文 v2\n## 乙\n乙文 v2")
+
+	get := func(handler http.HandlerFunc, path string) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, handler, f.request("session", "GET", "/baseline/pages/hist-page"+path, nil, map[string]string{"page": "hist-page"}))
+	}
+	var first, second, full baselineWikiHistoryOut
+	get(testHandler.LabrastroWikiPageHistory, "/revisions?limit=2&with_content=false").Want(200).JSON(&first)
+	if len(first.Revisions) != 2 || first.Revisions[0].RevisionNumber != 5 || first.Revisions[0].ContentMarkdown != "" || first.Revisions[0].ChangeSummary == "" {
+		t.Fatalf("with_content=false must page newest-first summaries: %+v", first)
+	}
+	if !first.HasMore || first.NextBefore == nil || *first.NextBefore != 4 {
+		t.Fatalf("has_more/next_before: %+v", first)
+	}
+	get(testHandler.LabrastroWikiPageHistory, "/revisions?limit=2&before=4&with_content=false").Want(200).JSON(&second)
+	if len(second.Revisions) != 2 || second.Revisions[1].RevisionNumber != 2 || !second.HasMore || *second.NextBefore != 2 {
+		t.Fatalf("second page: %+v", second)
+	}
+	get(testHandler.LabrastroWikiPageHistory, "/revisions").Want(200).JSON(&full)
+	if len(full.Revisions) != 5 || full.Revisions[0].ContentMarkdown == "" || full.HasMore {
+		t.Fatalf("default history carries every body: %+v", full)
+	}
+	for _, query := range []string{"?limit=0", "?before=abc", "?with_content=yes"} {
+		wantBaselineWikiCode(t, get(testHandler.LabrastroWikiPageHistory, "/revisions"+query), 400, "invalid_request")
+	}
+
+	var revision baselineWikiWriteOut
+	testutil.Call(t, testHandler.LabrastroWikiPageRevision, f.request("session", "GET", "/baseline/pages/hist-page/revisions/3", nil, map[string]string{"page": "hist-page", "n": "3"})).Want(200).JSON(&revision)
+	if revision.Revision.RevisionKind != "rename" || revision.Revision.ContentMarkdown != "## 甲\n甲文 v1\n## 乙\n乙文 v1" || revision.Page.CurrentRevisionNumber != 5 {
+		t.Fatalf("revision 3: %+v", revision)
+	}
+	wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroWikiPageRevision, f.request("session", "GET", "/baseline/pages/hist-page/revisions/99", nil, map[string]string{"page": "hist-page", "n": "99"})), 404, "not_found")
+
+	var whole, growth, shrink baselineWikiDiffOut
+	get(testHandler.LabrastroWikiPageDiff, "/diff?from=1&to=5").Want(200).JSON(&whole)
+	if len(whole.Structure) != 3 || whole.Structure["parent"].To != "hist-parent" || whole.Structure["position"].To != float64(0) || whole.Structure["title"].To != "史页改" {
+		t.Fatalf("structure must list only title/parent/position with slug parents: %+v", whole.Structure)
+	}
+	if len(whole.Sections.Modified) != 2 || len(whole.Sections.Added) != 0 || len(whole.Sections.Removed) != 0 {
+		t.Fatalf("v1→v5 sections: %+v", whole.Sections)
+	}
+	get(testHandler.LabrastroWikiPageDiff, "/diff?from=1&to=4").Want(200).JSON(&growth)
+	get(testHandler.LabrastroWikiPageDiff, "/diff?from=4").Want(200).JSON(&shrink) // to defaults to the current revision
+	if len(growth.Sections.Added) != 1 || growth.Sections.Added[0].Title != "丙" || growth.Sections.UnchangedCount != 1 ||
+		len(shrink.Sections.Removed) != 1 || len(shrink.Sections.Modified) != 1 || len(shrink.Structure) != 0 {
+		t.Fatalf("v1→v4 %+v; v4→current %+v", growth, shrink)
+	}
+	wantBaselineWikiCode(t, get(testHandler.LabrastroWikiPageDiff, "/diff?from=0"), 400, "invalid_request")
+	wantBaselineWikiCode(t, get(testHandler.LabrastroWikiPageDiff, "/diff?from=99"), 404, "not_found")
+
+	f.create("session", "反链目标", "bl-target", nil, nil, "## 目标节\n目标正文")
+	f.create("session", "反链来源", "bl-source", nil, nil, "## 来源节\n引用 [[bl-target]] 与 [[bl-target#目标节]]。\n自引 [[bl-source]] 不算。")
+	backlinks := func(ref string) []engineering.Backlink {
+		t.Helper()
+		var out struct {
+			Backlinks []engineering.Backlink `json:"backlinks"`
+		}
+		testutil.Call(t, testHandler.LabrastroWikiPageBacklinks, f.request("session", "GET", "/baseline/pages/"+ref+"/backlinks", nil, map[string]string{"page": ref})).Want(200).JSON(&out)
+		return out.Backlinks
+	}
+	if links := backlinks("bl-target"); len(links) != 2 || links[0].Slug != "bl-source" || links[1].SectionAnchor == "" {
+		t.Fatalf("backlinks: %+v", links)
+	}
+	if byUUID, self := backlinks(f.currentPage("bl-target").ID), backlinks("bl-source"); len(byUUID) != 2 || len(self) != 0 {
+		t.Fatalf("backlinks by UUID=%+v own links=%+v", byUUID, self)
+	}
+}
+
+// A section read resolves one-hop [[ref]] definitions across pages and reads
+// the page itself from the requested historical revision.
+func TestLabrastroBaselineWikiSectionReadsCrossPage(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "术语页", "sec-terms", nil, nil, "## 术语甲\n甲的定义正文。\n\n为什么：为了甲。")
+	created := f.create("session", "使用页", "sec-use", nil, nil, "## 用法\n依赖 [[sec-terms#术语甲]]。\n## 其他\n其他正文")
+	f.fullWrite("session", "sec-use", created.Revision.RevisionNumber, "## 用法\n不再引用。\n## 其他\n其他正文")
+	read := func(query string) engineering.Slice {
+		t.Helper()
+		var out engineering.Slice
+		testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("session", "GET", "/baseline/pages/sec-use"+query, nil, map[string]string{"page": "sec-use"})).Want(200).JSON(&out)
+		return out
+	}
+	current, historical := read("?section="+url.QueryEscape("用法")), read("?revision=1&section="+url.QueryEscape("用法"))
+	if len(current.Sections) != 1 || !strings.Contains(current.Sections[0].ContentMarkdown, "不再引用") || len(current.ReferencedSections) != 0 {
+		t.Fatalf("current sections: %+v", current)
+	}
+	if len(historical.ReferencedSections) != 1 {
+		t.Fatalf("one-hop refs must resolve against the historical body: %+v", historical)
+	}
+	if ref := historical.ReferencedSections[0]; ref.Page != "sec-terms" || ref.Title != "术语甲" || !strings.Contains(ref.Definition, "甲的定义正文") || !strings.Contains(ref.Why, "为了甲") {
+		t.Fatalf("referenced section: %+v", ref)
+	}
+}
+
+// Search and backlink snippets are cut on rune boundaries, not bytes.
+func TestLabrastroBaselineWikiRuneSnippets(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	pad, tail := strings.Repeat("前", 80), strings.Repeat("后", 80)
+	f.create("session", "片段页", "snip-page", nil, nil, "## 片段节\n"+pad+"needle"+tail)
+	f.create("session", "反链页", "snip-linker", nil, nil, "## 链节\n"+pad+"指向 [[snip-page]]"+tail)
+	var search struct {
+		Results []engineering.SearchHit `json:"results"`
+	}
+	testutil.Call(t, testHandler.LabrastroWikiSearch, f.request("session", "GET", "/baseline/search?q=needle", nil, nil)).Want(200).JSON(&search)
+	var links struct {
+		Backlinks []engineering.Backlink `json:"backlinks"`
+	}
+	testutil.Call(t, testHandler.LabrastroWikiPageBacklinks, f.request("session", "GET", "/baseline/pages/snip-page/backlinks", nil, map[string]string{"page": "snip-page"})).Want(200).JSON(&links)
+	if len(search.Results) != 1 || len(links.Backlinks) != 1 {
+		t.Fatalf("search=%+v backlinks=%+v", search.Results, links.Backlinks)
+	}
+	for _, snippet := range []struct{ got, want string }{
+		{search.Results[0].Snippet, "needle"}, {links.Backlinks[0].Snippet, "[[snip-page]]"},
+	} {
+		if !strings.Contains(snippet.got, snippet.want) || utf8.RuneCountInString(snippet.got) < 100 {
+			t.Fatalf("±60 rune window broken on a CJK body: %q", snippet.got)
+		}
+	}
+}
+
+// A full rollback of an archived page always ends unarchived.
+func TestLabrastroBaselineWikiRollbackUnarchives(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "归档回滚页", "g11-page", nil, nil, "正文一")
+	f.fullWrite("session", "g11-page", 1, "正文二")
+	f.flip("session", "g11-page", 2, nil, true)
+	var out baselineWikiWriteOut
+	f.tryRollback("task", "g11-page", map[string]any{
+		"revision_number": 1, "base_revision_number": f.currentPage("g11-page").CurrentRevisionNumber,
+	}).Want(201).JSON(&out)
+	if out.Page.ArchivedAt != nil || out.Revision.ArchivedAt != nil || out.Revision.ContentMarkdown != "正文一" || f.currentPage("g11-page").ArchivedAt != nil {
+		t.Fatalf("rollback must end unarchived: %+v", out)
+	}
+	assertSnapshot(t, out)
+}

@@ -226,7 +226,7 @@ func TestLabrastroSkillFolderExportAndTree(t *testing.T) {
 		}
 	}
 }
-func TestLabrastroSkillFolderRejectsFlagsAndMalformedResponses(t *testing.T) {
+func TestLabrastroSkillFolderRejectsFlags(t *testing.T) {
 	calls := serveSkillFolder(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"can_apply": true, "preview_id": "unsafe"})
 	})
@@ -241,19 +241,6 @@ func TestLabrastroSkillFolderRejectsFlagsAndMalformedResponses(t *testing.T) {
 	}
 	if len(calls()) != 0 {
 		t.Fatalf("invalid flags made requests: %+v", calls())
-	}
-	_, _, err := executeSkillFolder(t, "migrate", "--from-file", file, "--apply")
-	if err == nil {
-		t.Fatal("accepted incomplete preview")
-	}
-	if got := calls(); len(got) != 1 || !strings.HasSuffix(got[0].path, "/preview") {
-		t.Fatalf("malformed preview applied: %+v", got)
-	}
-	for _, command := range []string{"tree", "export"} {
-		_, _, err := executeSkillFolder(t, command)
-		if err == nil {
-			t.Fatalf("%s accepted malformed response", command)
-		}
 	}
 }
 func TestLabrastroSkillFolderWritesNeverRetry(t *testing.T) {

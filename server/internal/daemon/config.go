@@ -18,7 +18,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/jev"
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
@@ -104,7 +103,7 @@ var DefaultGCArtifactPatterns = []string{"node_modules", ".next", ".turbo"}
 // Config holds all daemon configuration.
 type Config struct {
 	// MediaExecutor overrides native discovery for embedded/test executors.
-	MediaExecutor func(provider, profileID string) media.Executor
+	MediaExecutor func(provider, profileID string) mediaExecutor
 	// DiscoverNativeMedia is enabled by LoadConfig. Literal test configs do not
 	// probe host credentials or user-installed CLIs implicitly.
 	DiscoverNativeMedia bool
