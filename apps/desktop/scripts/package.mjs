@@ -1,13 +1,20 @@
 #!/usr/bin/env node
-// lockstep with the CLI. Both are derived from `git describe --tags
-// --match 'v[0-9]*' --always --dirty` — the same source GoReleaser reads
-// for the CLI
-// binary via the `main.version` ldflag — so a single `vX.Y.Z` tag push
-// produces matching CLI and Desktop versions.
+// Wrapper around `electron-builder` that keeps the Desktop version in
+// lockstep with the CLI.
 //
-// Labrastro candidate releases (LABRASTRO_RELEASE_REPOSITORY/TAG/SHA set)
-// run the shared release preflight and pin packaging to `--publish never`;
-// that logic lives in labrastro-release-pack.mjs.
+// Candidate release mode (LABRASTRO_RELEASE_REPOSITORY/TAG/SHA set): the
+// shared preflight in scripts/check-release.mjs validates the reviewed
+// (repository, tag, full SHA) identity BEFORE any cleanup or build, its
+// normalized version (tag without `v`) is written to extraMetadata.version,
+// and the same version/full SHA/source-commit date are handed to
+// bundle-cli.mjs as VERSION/COMMIT/DATE. Packaging is always local
+// (`--publish never` is pinned); staging and feed preparation live in
+// scripts/stage-candidate.mjs, and the fork draft upload is a separate
+// authorized step.
+//
+// Development mode (no release env): both versions are derived from
+// `git describe --tags --match 'v[0-9]*' --always --dirty` — the same
+// source GoReleaser reads for the CLI binary via the `main.version` ldflag.
 //
 // Builds the Electron bundles once, then for each requested target
 // (platform + arch) compiles the matching Go CLI into resources/bin/ and
@@ -31,11 +38,17 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync, rmSync, statSync } from "node:fs";
-import { delimiter, dirname, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+// Circular by design: check-release.mjs imports normalizeGitVersion from this
+// file. Neither side touches the other's bindings at module-evaluation time,
+// so the ESM cycle resolves cleanly.
+import { checkRelease } from "../../../scripts/check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
+const repoRoot = resolve(desktopRoot, "..", "..");
 const bundleCliScript = resolve(here, "bundle-cli.mjs");
 const bundleVoiceEngineScript = resolve(here, "bundle-voice-engine.mjs");
 
@@ -159,6 +172,231 @@ export const DESCRIBE_ARGS = [
 // isolation — the gap that let the Windows quoting regression through CI.
 export function deriveVersion(cwd) {
   return normalizeGitVersion(git(DESCRIBE_ARGS, cwd));
+}
+
+/**
+ * Candidate release inputs from the environment. Returns null when no
+ * LABRASTRO_RELEASE_* variable is set — the everyday development path. When
+ * any of them is set, all three must be present: candidate packaging runs on
+ * the reviewed identity from scripts/check-release.mjs, never on a partial
+ * override. mode comes from LABRASTRO_RELEASE_MODE (candidate | rebuild).
+ */
+export function candidateReleaseInputs(env = process.env) {
+  const repository = env.LABRASTRO_RELEASE_REPOSITORY;
+  const tag = env.LABRASTRO_RELEASE_TAG;
+  const sha = env.LABRASTRO_RELEASE_SHA;
+  if (!repository && !tag && !sha) return null;
+  if (!repository || !tag || !sha) {
+    throw new Error(
+      "[package] candidate mode needs LABRASTRO_RELEASE_REPOSITORY, " +
+        "LABRASTRO_RELEASE_TAG and LABRASTRO_RELEASE_SHA together",
+    );
+  }
+  return {
+    repository,
+    tag,
+    sha,
+    mode: env.LABRASTRO_RELEASE_MODE ?? "candidate",
+  };
+}
+
+/**
+ * Candidate packaging is strictly local: installers and update metadata are
+ * generated, then collected into the artifact directory by
+ * scripts/stage-candidate.mjs. electron-builder must not publish anything —
+ * the old workflow's `--publish always` targeted GitHub Releases, which is
+ * not the Labrastro feed.
+ *
+ * electron-builder parses `--publish` and its aliases with yargs: the `-p`
+ * short flag, the `--p` long-form alias, short-flag CLUSTERS containing `p`
+ * (`-lp always` parses as `-l -p always`), and repeated flags, which become
+ * an ARRAY (`publish: ['never','never']`) that its PublishManager still
+ * treats as "publish enabled". This guard therefore removes every publish
+ * form from the caller's args — rejecting any real publish request — and
+ * appends exactly one scalar `--publish never`. Anything that could slip
+ * past this textual guard is caught by assertCandidatePublishIsolated,
+ * which runs the same parser electron-builder itself uses.
+ */
+export function enforceCandidatePublishPolicy(sharedArgs) {
+  const args = [];
+  const reject = (value) => {
+    throw new Error(
+      `[package] candidate builds cannot publish (got publish mode "${value}"); ` +
+        "local packaging uses --publish never, feed upload is a separate authorized step",
+    );
+  };
+  for (let i = 0; i < sharedArgs.length; i += 1) {
+    const token = sharedArgs[i];
+    if (token === "--publish" || token === "-p" || token === "--p") {
+      const value = sharedArgs[i + 1];
+      if (value !== "never") reject(value ?? "<missing>");
+      i += 1; // consumed; exactly one is re-added below
+      continue;
+    }
+    if (
+      token.startsWith("--publish=") ||
+      token.startsWith("-p=") ||
+      token.startsWith("--p=")
+    ) {
+      const value = token.slice(token.indexOf("=") + 1);
+      if (value !== "never") reject(value);
+      continue;
+    }
+    // yargs splits short-flag clusters: any remaining cluster containing
+    // "p" smuggles a publish flag past this guard (e.g. `-lp always` →
+    // `-l -p always`). Legitimate platform shorthands (-mwl) are consumed
+    // by parsePackageArgs before sharedArgs is built, so a "p" here can
+    // only mean publish.
+    if (/^-[A-Za-z]+$/.test(token) && token.includes("p")) {
+      reject(`cluster ${token}`);
+      continue;
+    }
+    args.push(token);
+  }
+  args.push("--publish", "never");
+  return args;
+}
+
+// The parser harness electron-builder's own CLI uses. electron-builder and
+// yargs are declared dependencies of this package — no transitive traversal.
+let builderParser = null;
+function loadBuilderParser() {
+  if (builderParser) return builderParser;
+  const rootRequire = createRequire(join(desktopRoot, "package.json"));
+  const builderRequire = createRequire(
+    rootRequire.resolve("electron-builder/package.json"),
+  );
+  const { configureBuildCommand, normalizeOptions } = builderRequire(
+    "./out/builder.js",
+  );
+  const yargs = rootRequire("yargs/yargs");
+  builderParser = { configureBuildCommand, normalizeOptions, yargs };
+  return builderParser;
+}
+
+/**
+ * Resolve a workspace package's bin entry to a direct `node <file>` command.
+ * Running the tool through its bin FILE (never through a shell) keeps the
+ * validated argv byte-identical at the process boundary: with `shell: true`
+ * a single argument containing spaces — e.g. an
+ * `-c.extraMetadata.description=a b` override — is re-split by the shell
+ * into NEW arguments electron-builder never saw during validation, which
+ * could smuggle `--p always` into the real invocation. It also sidesteps
+ * the Windows `.cmd` shim issue (Node does not honour PATHEXT when spawning
+ * a bare command without a shell, but node.exe itself is a real binary).
+ */
+export function resolveBinCommand(packageName, binName, root = desktopRoot) {
+  const rootRequire = createRequire(join(root, "package.json"));
+  const packageJsonPath = rootRequire.resolve(`${packageName}/package.json`);
+  const pkg = rootRequire(packageJsonPath);
+  const bin = pkg.bin?.[binName];
+  if (typeof bin !== "string") {
+    throw new Error(`[package] ${packageName} has no bin entry "${binName}"`);
+  }
+  return [process.execPath, resolve(dirname(packageJsonPath), bin)];
+}
+
+/**
+ * Spawn a build tool with the exact argv, never through a shell. Extracted
+ * so tests can capture the spawned argv and prove nothing is re-tokenized.
+ */
+export function spawnBuildTool(command, args, { cwd, env, spawnImpl = spawnSync } = {}) {
+  const result = spawnImpl(command[0], [...command.slice(1), ...args], {
+    stdio: "inherit",
+    cwd,
+    env,
+    shell: false,
+  });
+  if (result.error) {
+    console.error(`[package] failed to spawn ${command[0]}:`, result.error.message);
+    process.exit(1);
+  }
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1);
+  }
+  return result;
+}
+
+/**
+ * Closure check on the FINAL builder argument list: run it through
+ * electron-builder's own yargs command definition and option normalization
+ * and require publish to resolve to the scalar "never" (which is exactly
+ * what PublishManager treats as isPublish=false). This catches every alias,
+ * cluster or repeat form the textual guard could miss.
+ */
+export function assertCandidatePublishIsolated(args) {
+  const { configureBuildCommand, normalizeOptions, yargs } = loadBuilderParser();
+  const parsed = configureBuildCommand(yargs(args))
+    .exitProcess(false)
+    .showHelpOnFail(false)
+    .fail((message, error) => {
+      throw error ?? new Error(message);
+    })
+    .parse();
+  const options = normalizeOptions(parsed);
+  if (options.publish !== "never") {
+    throw new Error(
+      `[package] candidate args resolve to publish mode ${JSON.stringify(options.publish)}; ` +
+        "candidate packaging must resolve to a scalar --publish never",
+    );
+  }
+}
+
+/**
+ * Resolve the version stamp baked into the bundled CLI (bundle-cli.mjs).
+ *
+ * Candidate mode (any LABRASTRO_RELEASE_* input present) requires the
+ * preflight outputs VERSION / COMMIT / DATE and validates them against the
+ * release inputs: VERSION must be the normalized tag (no `v` prefix) and
+ * COMMIT the full reviewed SHA. A partial or disagreeing environment fails
+ * closed instead of stamping a snapshot version into a candidate installer.
+ *
+ * Development mode keeps the historical fallbacks: git describe output,
+ * short HEAD for display, full HEAD for daemon build identity, current
+ * wall-clock time, and "dev"/"unknown" when git is absent.
+ */
+export function resolveCliStamp(env, { describe = "", head = "", fullHead = "", now } = {}) {
+  const releaseTag = env.LABRASTRO_RELEASE_TAG;
+  const releaseSha = env.LABRASTRO_RELEASE_SHA;
+  const candidate = Boolean(
+    releaseTag || releaseSha || env.LABRASTRO_RELEASE_REPOSITORY,
+  );
+  if (!candidate) {
+    return {
+      version: describe || "dev",
+      commit: head || "unknown",
+      buildCommit: fullHead || "unknown",
+      date: now ?? new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+      source: "git-describe",
+    };
+  }
+  if (!releaseTag || !releaseSha || !env.LABRASTRO_RELEASE_REPOSITORY) {
+    throw new Error(
+      "[bundle-cli] candidate mode needs LABRASTRO_RELEASE_REPOSITORY, " +
+        "LABRASTRO_RELEASE_TAG and LABRASTRO_RELEASE_SHA together",
+    );
+  }
+  const { VERSION, COMMIT, DATE } = env;
+  if (!VERSION || !COMMIT || !DATE) {
+    throw new Error(
+      "[bundle-cli] candidate mode needs VERSION, COMMIT and DATE from the " +
+        "release preflight (scripts/check-release.mjs --format env)",
+    );
+  }
+  const expectedVersion = normalizeGitVersion(releaseTag);
+  if (VERSION !== expectedVersion) {
+    throw new Error(
+      `[bundle-cli] VERSION=${VERSION} does not match release tag ${releaseTag} ` +
+        `(expected ${expectedVersion}); run the preflight instead of hand-setting env`,
+    );
+  }
+  if (COMMIT !== releaseSha) {
+    throw new Error(
+      "[bundle-cli] COMMIT does not match LABRASTRO_RELEASE_SHA; " +
+        "run the preflight instead of hand-setting env",
+    );
+  }
+  return { version: VERSION, commit: COMMIT, buildCommit: COMMIT, date: DATE, source: "candidate" };
 }
 
 function uniqueOrdered(values) {
@@ -359,17 +597,28 @@ export function builderArgsForTarget(
   return builderArgs;
 }
 
-async function main() {
-  // Loaded only when actually packaging: the release preflight fixtures
-  // (scripts/candidate.test.py, scripts/build-backend.test.py) copy this file
-  // for its version functions alone, without the packaging-only module.
-  const { assertCandidatePublishIsolated, prepareCandidateRelease, runBuildTool } =
-    await import("./labrastro-release-pack.mjs");
+function main() {
   const passthrough = stripLeadingSeparator(process.argv.slice(2));
   const parsed = parsePackageArgs(passthrough);
-  // Candidate preflight runs before ANY cleanup or build (see
-  // labrastro-release-pack.mjs); null on the development path.
-  const candidateEnv = prepareCandidateRelease(parsed);
+  const candidate = candidateReleaseInputs();
+  let candidateEnv = null;
+  if (candidate) {
+    // Candidate preflight runs before ANY cleanup or build: a rejected
+    // identity must leave dist/ and the worktree untouched. It validates the
+    // repository, exact HEAD, clean source, fork-main ancestry, the immutable
+    // tag and the global revision order, and returns the canonical version.
+    const metadata = checkRelease({ ...candidate, requireTag: true }, repoRoot);
+    parsed.sharedArgs = enforceCandidatePublishPolicy(parsed.sharedArgs);
+    console.log(
+      `[package] candidate ${metadata.tag} → version ${metadata.version} ` +
+        `(commit ${metadata.commit}, mode ${metadata.mode})`,
+    );
+    candidateEnv = {
+      VERSION: metadata.version,
+      COMMIT: metadata.commit,
+      DATE: metadata.date,
+    };
+  }
   const buildMatrix = resolveBuildMatrix(parsed);
   console.log(
     `[package] build matrix → ${buildMatrix.map(formatTarget).join(", ")}`,
@@ -391,14 +640,17 @@ async function main() {
   // out/, which on a fresh checkout (or after a partial build) ships an
   // app that white-screens because the renderer bundle is missing.
   //
-  // Tools run through their bin FILE under node, never a shell, so the
-  // validated argv reaches the child byte-identical (labrastro-release-pack.mjs).
-  runBuildTool("electron-vite", ["build"], {
+  // Tools run through their bin FILE under node directly — never through a
+  // shell — so the validated argv reaches the child process byte-identical
+  // (see resolveBinCommand for the injection and Windows .cmd rationale).
+  spawnBuildTool(resolveBinCommand("electron-vite", "electron-vite"), ["build"], {
     cwd: desktopRoot,
     env: envWithLocalBins(),
   });
 
   // Step 2: derive the version that should be written into the app.
+  // Candidate builds take the preflight-validated version; development
+  // builds keep the git-describe fallback.
   const version = candidateEnv?.VERSION ?? deriveVersion();
   if (version) {
     console.log(
@@ -418,6 +670,9 @@ async function main() {
     );
   }
 
+  // Candidate builds always use per-target output directories so
+  // scripts/stage-candidate.mjs can verify and collect each target in
+  // isolation, even when only one target is requested.
   const useScopedOutputDir = buildMatrix.length > 1 || candidateEnv !== null;
 
   // Step 3: for each requested target, build the matching CLI into
@@ -436,6 +691,8 @@ async function main() {
       {
         stdio: "inherit",
         cwd: desktopRoot,
+        // Candidate mode hands the preflight stamp to bundle-cli, which
+        // cross-checks it against the LABRASTRO_RELEASE_* inputs.
         env: candidateEnv ? { ...process.env, ...candidateEnv } : process.env,
       },
     );
@@ -474,14 +731,21 @@ async function main() {
       useScopedOutputDir,
     });
 
-    // Candidate builds: closure check through electron-builder's own parser.
-    if (candidateEnv) assertCandidatePublishIsolated(builderArgs);
+    // Closure check: run the FINAL argument list for this target through
+    // electron-builder's own parser and require publish to resolve to the
+    // scalar "never". Any alias, cluster or repeat form that slipped the
+    // textual guard is caught here, before a single byte is packaged.
+    if (candidateEnv) {
+      assertCandidatePublishIsolated(builderArgs);
+    }
 
-    // Step 4: invoke electron-builder for the current target only.
-    runBuildTool("electron-builder", builderArgs, {
-      cwd: desktopRoot,
-      env: envWithLocalBins(),
-    });
+    // Step 4: invoke electron-builder for the current target only, through
+    // its bin file under node — the exact validated argv, no shell between.
+    spawnBuildTool(
+      resolveBinCommand("electron-builder", "electron-builder"),
+      builderArgs,
+      { cwd: desktopRoot, env: envWithLocalBins() },
+    );
   }
 }
 
@@ -490,8 +754,5 @@ if (
   process.argv[1] &&
   realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
-  main().catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+  main();
 }

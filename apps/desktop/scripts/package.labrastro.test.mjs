@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
-import { builderArgsForTarget, parsePackageArgs } from "./package.mjs";
 import {
   assertCandidatePublishIsolated,
+  builderArgsForTarget,
   candidateReleaseInputs,
   enforceCandidatePublishPolicy,
+  parsePackageArgs,
   resolveBinCommand,
-  spawnBuildTool,
   resolveCliStamp,
-} from "./labrastro-release-pack.mjs";
+  spawnBuildTool,
+} from "./package.mjs";
 
 describe("candidateReleaseInputs", () => {
   const full = {
