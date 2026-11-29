@@ -6,7 +6,7 @@ function stubFetchJson(body: unknown, status = 200) {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(
-      new Response(typeof body === "string" ? body : JSON.stringify(body), {
+      new Response(JSON.stringify(body), {
         status,
         headers: { "Content-Type": "application/json" },
       }),

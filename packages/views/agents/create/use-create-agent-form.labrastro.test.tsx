@@ -4,17 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  EMPTY_AGENT_DRAFT,
-  useManualAgentDraftStore,
-} from "@multica/core/agents";
+import { EMPTY_AGENT_DRAFT } from "@multica/core/agents";
 import { useCreateAgentForm } from "./use-create-agent-form";
 
 const api = vi.hoisted(() => ({
   listRuntimes: vi.fn(),
   listMembers: vi.fn(),
   listSkills: vi.fn(),
-  saveAgentBuilderDraft: vi.fn(),
 }));
 
 vi.mock("@multica/core/api", async () => ({
@@ -50,13 +46,11 @@ describe("useCreateAgentForm OMP validation", () => {
     }]);
     api.listMembers.mockResolvedValue([]);
     api.listSkills.mockResolvedValue([]);
-    api.saveAgentBuilderDraft.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     cleanup();
     queryClient.clear();
-    useManualAgentDraftStore.getState().clearDraft();
   });
 
   it("blocks OMP creation until a collaborative mode has a handoff model", async () => {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Attachment as AttachmentRecord } from "@multica/core/types";
 import { configStore } from "@multica/core/config";
+import { renderWithI18n } from "../test/i18n";
 
 const { getBaseUrlMock, downloadMock, openByUrlMock } = vi.hoisted(() => ({
   getBaseUrlMock: vi.fn(() => ""),
@@ -23,22 +24,6 @@ vi.mock("@multica/core/api", () => ({
 }));
 vi.mock("./use-download-attachment", () => ({ useDownloadAttachment: () => downloadMock }));
 vi.mock("../platform", () => ({ openExternal: vi.fn() }));
-vi.mock("../i18n", () => ({
-  useT: () => ({
-    t: (select: (s: Record<string, Record<string, string>>) => string) => select({
-      image: {
-        view: "View", download: "Download", copy_link: "Copy link",
-        copy_link_failed: "Copy failed", link_copied: "Link copied", delete: "Delete",
-      },
-      attachment: {
-        preview: "Preview", preview_loading: "Loading preview…", preview_failed: "Couldn't load preview",
-        preview_unsupported: "This file type can't be previewed.", preview_too_large: "File is too large to preview.",
-        open_in_new_tab: "Open in new tab", close: "Close",
-      },
-      file_card: { uploading: "Uploading {{filename}}" },
-    }),
-  }),
-}));
 vi.mock("../navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../navigation")>();
   return {
@@ -80,7 +65,7 @@ function makeRecord(overrides: Partial<AttachmentRecord> = {}): AttachmentRecord
 
 function renderWithQuery(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return renderWithI18n(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 beforeEach(() => {

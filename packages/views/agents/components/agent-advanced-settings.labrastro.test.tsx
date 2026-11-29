@@ -2,9 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Agent, AgentRuntime } from "@multica/core/types";
-import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 
 vi.mock("./agent-detail-inspector", () => ({ AgentDetailInspector: () => null }));
@@ -13,28 +11,9 @@ vi.mock("./tabs/skills-tab", () => ({ SkillsTab: () => null }));
 vi.mock("./tabs/env-tab", () => ({ EnvTab: () => null }));
 vi.mock("./tabs/custom-args-tab", () => ({ CustomArgsTab: () => null }));
 vi.mock("./tabs/mcp-config-tab", () => ({ McpConfigTab: () => null }));
-vi.mock("./tabs/agent-mcp-tab", () => ({ AgentMcpTab: () => null }));
+vi.mock("./tabs/agent-apps-tab", () => ({ AgentAppsTab: () => null }));
 vi.mock("./tabs/qoder-agent-tab", () => ({ QoderAgentTab: () => null }));
 vi.mock("./tabs/runtime-config-tab", () => ({ RuntimeConfigTab: () => null }));
-vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
-vi.mock("@multica/core/lark", () => ({
-  larkInstallationsOptions: () => ({
-    queryKey: ["lark", "installations"],
-    queryFn: async () => ({ installations: [], configured: false }),
-  }),
-}));
-vi.mock("@multica/core/slack", () => ({
-  slackInstallationsOptions: () => ({
-    queryKey: ["slack", "installations"],
-    queryFn: async () => ({ installations: [], configured: false }),
-  }),
-}));
-vi.mock("@multica/core/telegram", () => ({
-  telegramInstallationsOptions: () => ({
-    queryKey: ["telegram", "installations"],
-    queryFn: async () => ({ installations: [], configured: false }),
-  }),
-}));
 
 import { AgentAdvancedSettings } from "./agent-advanced-settings";
 
@@ -83,37 +62,20 @@ const runtime = {
 
 describe("AgentAdvancedSettings Antigravity", () => {
   it("offers MCP when the agent runs on Antigravity", () => {
-    const navigation: NavigationAdapter = {
-      push: vi.fn(),
-      replace: vi.fn(),
-      back: vi.fn(),
-      pathname: "/acme/agents/agent-1",
-      searchParams: new URLSearchParams(),
-      hash: "",
-      getShareableUrl: (path) => path,
-    };
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
     renderWithI18n(
-      <NavigationProvider value={navigation}>
-        <QueryClientProvider client={queryClient}>
-          <AgentAdvancedSettings
-            agent={agent}
-            runtime={runtime}
-            runtimes={[runtime]}
-            members={[]}
-            onUpdate={vi.fn().mockResolvedValue(undefined)}
-            currentUserId="user-1"
-            canEdit
-            section="general"
-            onSectionChange={vi.fn()}
-          />
-        </QueryClientProvider>
-      </NavigationProvider>,
+      <AgentAdvancedSettings
+        agent={agent}
+        runtime={runtime}
+        runtimes={[runtime]}
+        members={[]}
+        onUpdate={vi.fn().mockResolvedValue(undefined)}
+        currentUserId="user-1"
+        canEdit
+        section="general"
+        onSectionChange={vi.fn()}
+      />,
     );
 
     expect(screen.getByRole("tab", { name: /^MCP$/i })).toBeInTheDocument();
-    queryClient.clear();
   });
 });

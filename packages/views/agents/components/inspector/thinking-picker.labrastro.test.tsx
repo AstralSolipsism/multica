@@ -1,26 +1,10 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { RuntimeModelThinkingLevel } from "@multica/core/types";
-import { I18nProvider } from "@multica/core/i18n/react";
-import enCommon from "../../../locales/en/common.json";
-import enAgents from "../../../locales/en/agents.json";
-import enIssues from "../../../locales/en/issues.json";
-import enForkUi from "../../../locales/en/fork-ui.json";
-import enQuota from "../../../locales/en/quota.json";
 import { renderWithI18n } from "../../../test/i18n";
 import { ThinkingPicker } from "./thinking-picker";
-
-const TEST_RESOURCES = {
-  en: {
-    common: enCommon,
-    agents: enAgents,
-    issues: enIssues,
-    "fork-ui": enForkUi,
-    quota: enQuota,
-  },
-};
 
 const CODEX_LEVELS: RuntimeModelThinkingLevel[] = [
   { value: "minimal", label: "Minimal", description: "Fast, light reasoning" },
@@ -33,21 +17,18 @@ function renderPicker(
   props: Partial<React.ComponentProps<typeof ThinkingPicker>> = {},
 ) {
   const onChange = vi.fn();
-  const utils = render(
-    <I18nProvider locale="en" resources={TEST_RESOURCES}>
-      <ThinkingPicker
-        value=""
-        levels={CODEX_LEVELS}
-        onChange={onChange}
-        {...props}
-      />
-    </I18nProvider>,
+  const utils = renderWithI18n(
+    <ThinkingPicker
+      value=""
+      levels={CODEX_LEVELS}
+      onChange={onChange}
+      {...props}
+    />,
   );
   return { ...utils, onChange };
 }
 
 describe("ThinkingPicker Adapt", () => {
-  beforeEach(cleanup);
   afterEach(cleanup);
 
   it("offers Adapt at the top when at least two candidates remain", () => {

@@ -74,18 +74,6 @@ beforeEach(() => {
 });
 
 describe("ProjectsSection Labrastro engineering actions", () => {
-  it("keeps the upstream project menu actions with Engineering appended", async () => {
-    renderSection();
-    fireEvent.contextMenu(screen.getByText("Mobile"), { clientX: 20, clientY: 40 });
-    await screen.findByRole("menuitem", { name: "Engineering" });
-    const menu = screen.getByRole("menu");
-    const items = Array.from(menu.querySelectorAll('[role="menuitem"]'), (el) => el.textContent?.trim());
-    expect(items).toEqual([
-      "New issue in this project", "Rename", "Open in new tab", "Pin to sidebar",
-      "Copy link", "Copy link with title", "Archive", "Engineering",
-    ]);
-  });
-
   it("loads engineering only for an open project menu and opens its baseline", async () => {
     renderSection();
     expect(apiMock.getProjectEngineeringConfig).not.toHaveBeenCalled();

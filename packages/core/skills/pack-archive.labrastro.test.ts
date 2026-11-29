@@ -71,15 +71,12 @@ function fileWithPath(
   name: string,
   relativePath: string,
   content: Uint8Array,
-  opts?: { size?: number; arrayBuffer?: () => Promise<ArrayBuffer> },
+  opts?: { arrayBuffer?: () => Promise<ArrayBuffer> },
 ): File {
   const copy = new Uint8Array(content.byteLength);
   copy.set(content);
   const file = new File([copy.buffer], name);
   Object.defineProperty(file, "webkitRelativePath", { value: relativePath });
-  if (opts?.size != null) {
-    Object.defineProperty(file, "size", { value: opts.size });
-  }
   if (opts?.arrayBuffer) {
     Object.defineProperty(file, "arrayBuffer", { value: opts.arrayBuffer });
   }

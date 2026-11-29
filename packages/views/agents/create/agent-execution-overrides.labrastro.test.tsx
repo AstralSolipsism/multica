@@ -19,7 +19,6 @@ vi.mock("@multica/core/api", () => ({
     initiateListModels: (...args: unknown[]) => mockInitiateListModels(...args),
     getListModelsResult: (...args: unknown[]) => mockGetListModelsResult(...args),
   },
-  ApiError: class ApiError extends Error {},
 }));
 
 import { AgentExecutionOverrides } from "./agent-configuration-panel";

@@ -8,15 +8,6 @@ import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 
-vi.mock("@multica/core/api", () => ({
-  api: {
-    initiateListModels: vi.fn(),
-    getListModelsResult: vi.fn(),
-    listAgentApps: vi.fn(),
-    getAppsOverview: vi.fn(),
-    listAppCatalog: vi.fn(),
-  },
-}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
 vi.mock("@multica/core/agents", async () => ({
   ...await vi.importActual<Record<string, unknown>>("@multica/core/agents"),

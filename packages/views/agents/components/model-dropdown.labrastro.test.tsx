@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { I18nProvider } from "@multica/core/i18n/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { RuntimeModelsResult } from "@multica/core/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import enAgents from "../../locales/en/agents.json";
-import enCommon from "../../locales/en/common.json";
-import enIssues from "../../locales/en/issues.json";
+import { renderWithI18n } from "../../test/i18n";
 import { ModelDropdown } from "./model-dropdown";
 
 const levels = [
@@ -43,20 +40,15 @@ describe("ModelDropdown Adapt discovery", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    const { container } = render(
-      <I18nProvider
-        locale="en"
-        resources={{ en: { common: enCommon, agents: enAgents, issues: enIssues } }}
-      >
-        <QueryClientProvider client={queryClient}>
-          <ModelDropdown
-            runtimeId="rt-codex"
-            runtimeOnline
-            value=""
-            onChange={onChange}
-          />
-        </QueryClientProvider>
-      </I18nProvider>,
+    const { container } = renderWithI18n(
+      <QueryClientProvider client={queryClient}>
+        <ModelDropdown
+          runtimeId="rt-codex"
+          runtimeOnline
+          value=""
+          onChange={onChange}
+        />
+      </QueryClientProvider>,
     );
     const trigger = container.querySelector<HTMLButtonElement>(
       '[data-trigger="popover"]',

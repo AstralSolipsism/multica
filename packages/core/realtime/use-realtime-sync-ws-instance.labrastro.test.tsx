@@ -16,10 +16,6 @@ import type { ApiClient } from "../api/client";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
-vi.mock("../search-index/instance", () => ({
-  forgetLocalSearchIndex: vi.fn(async () => undefined),
-}));
-
 vi.mock("../platform/workspace-storage", () => ({
   getCurrentWsId: vi.fn(() => "ws-1"),
   getCurrentSlug: () => "test-ws",
@@ -77,7 +73,6 @@ describe("useRealtimeSync — graph snapshot invalidation", () => {
     const unsubscribe = observer.subscribe(() => {});
     const onAny = vi.mocked(ws.onAny).mock.calls[0]![0];
     return {
-      before,
       observer,
       emit: (type: string) => onAny({ type, payload: {} } as never),
       unmount: realtime.unmount,
