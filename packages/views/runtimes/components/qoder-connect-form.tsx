@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
   ChevronRight,
@@ -12,7 +11,6 @@ import {
   Settings2,
   ShieldCheck,
 } from "@multica/ui/icons";
-import { githubInstallationsOptions } from "@multica/core/github";
 import {
   MAX_CONCURRENCY,
   MAX_RUN_TIMEOUT,
@@ -34,6 +32,10 @@ import {
 } from "@multica/ui/components/ui/select";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
+import {
+  QoderGitHubAuthNotice,
+  useQoderGitHubAuth,
+} from "./labrastro-qoder-github-auth";
 
 const DEFAULT_NAME = "Qoder Cloud Agents";
 
@@ -104,17 +106,11 @@ export function QoderConnectForm({
   onConnected?: () => void;
 }) {
   const { t } = useT("runtimes");
+  const { t: tForkUi } = useT("fork-ui");
   const save = useSaveQoder(wsId);
   const environments = useQoderEnvironments(wsId);
   const { mutate: loadEnvironments, reset: resetEnvironments } = environments;
-  const { data: installationData } = useQuery({
-    ...githubInstallationsOptions(wsId),
-    enabled: !!wsId,
-  });
-  const autoAccounts = (installationData?.installations ?? [])
-    .map((installation) => installation.account_login)
-    .filter(Boolean)
-    .join(", ");
+  const { accountsLabel } = useQoderGitHubAuth(wsId);
 
   const [region, setRegion] = useState<QoderRegion>(() =>
     regionOf(connection.baseUrl),
@@ -322,26 +318,18 @@ export function QoderConnectForm({
           summary={
             repos.length > 0
               ? t(($) => $.qoder.connect.repo_count, { count: repos.length })
-              : autoAccounts
-                ? t(($) => $.qoder.connect.auto_authorized)
+              : accountsLabel
+                ? tForkUi(($) => $.runtimes.qoder.connect.auto_authorized)
                 : t(($) => $.qoder.connect.optional)
           }
           open={showRepos}
           onToggle={() => setShowRepos((open) => !open)}
         >
-          {autoAccounts ? (
-            <div className="flex items-start gap-2 rounded-md bg-muted/60 p-2.5">
-              <ShieldCheck
-                aria-hidden="true"
-                className="mt-0.5 size-3.5 shrink-0 text-success"
-              />
-              <p className="leading-relaxed text-caption text-muted-foreground">
-                {t(($) => $.qoder.page.github_app_auto_auth, {
-                  accounts: autoAccounts,
-                })}{" "}
-                {t(($) => $.qoder.page.github_app_auto_auth_hint)}
-              </p>
-            </div>
+          {accountsLabel ? (
+            <QoderGitHubAuthNotice
+              accountsLabel={accountsLabel}
+              className="flex items-start gap-2 rounded-md bg-muted/60 p-2.5"
+            />
           ) : (
             <p className="text-caption text-muted-foreground">
               {t(($) => $.qoder.repositories_hint)}

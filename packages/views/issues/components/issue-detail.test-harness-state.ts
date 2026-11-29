@@ -12,8 +12,10 @@ import type { CurrentIssueRenderContextValue } from "../current-issue-render-con
 import enAgents from "../../locales/en/agents.json";
 import enCommon from "../../locales/en/common.json";
 import enIssues from "../../locales/en/issues.json";
+import enForkUi from "../../locales/en/fork-ui.json";
+import type { HtmlBlockHostActions } from "../../editor/html-block-host-actions";
 
-export const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, issues: enIssues } };
+export const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, issues: enIssues, "fork-ui": enForkUi } };
 
 export const mockViewport = { isMobile: false };
 
@@ -24,6 +26,7 @@ export const contentEditorMounts = { count: 0 };
 // through it, so this counts card renders without reaching into the card.
 export const readonlyContentRenders: string[] = [];
 export const renderedIssueContext: { current: CurrentIssueRenderContextValue | null } = { current: null };
+export const renderedHtmlActions: { current: HtmlBlockHostActions | null } = { current: null };
 export const descriptionSelectionAction: {
   current: { label: string; onSelect: () => void } | undefined;
 } = { current: undefined };
@@ -41,6 +44,7 @@ export const archiveSectionProps: { current: unknown } = { current: null };
 export const mockAuthUser = { id: "user-1", email: "test@test.com", name: "Test User" };
 
 export const mockRecordVisit: Mock = vi.fn();
+export const setCommentDraft: Mock = vi.fn();
 
 // scrollIntoViewSpy: the deep-link landing no longer calls native
 // scrollIntoView (it drives the timeline container's scrollTop directly to

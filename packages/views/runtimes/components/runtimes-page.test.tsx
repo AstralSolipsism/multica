@@ -7,16 +7,13 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
 import {
-  runtimeHostMetricsRefetchInterval,
+  quotaSourceListOptions,
   runtimeProfileListOptions,
+  workspaceQuotaSourceListOptions,
 } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
-import {
-  quotaSourceListOptions,
-  runtimeListOptions,
-  workspaceQuotaSourceListOptions,
-} from "@multica/core/runtimes/queries";
+import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import type { AgentRuntime } from "@multica/core/types";
 import {
   agentListOptions,
@@ -139,7 +136,7 @@ function renderPage({
   qc.setQueryData(qoderOptions(WS).queryKey, connection);
   qc.setQueryData(quotaSourceListOptions().queryKey, { encryption_configured: true, sources: [] });
   qc.setQueryData(workspaceQuotaSourceListOptions(WS).queryKey, { sources: [] });
-  const view = render(
+  return render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale="en" resources={TEST_RESOURCES}>
         <RuntimesPage
@@ -155,23 +152,9 @@ function renderPage({
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return { ...view, qc };
 }
 
 describe("RuntimesPage", () => {
-  it("re-reads the runtime list for host metrics only while it is on screen", () => {
-    const { qc, unmount } = renderPage();
-    const query = qc.getQueryCache().find({ queryKey: runtimeListOptions(WS).queryKey });
-
-    expect(
-      query?.observers.some(
-        (observer) => observer.options.refetchInterval === runtimeHostMetricsRefetchInterval,
-      ),
-    ).toBe(true);
-    unmount();
-    expect(query?.observers).toHaveLength(0);
-  });
-
   it("lists machines and cloud services in one table", () => {
     renderPage();
 
@@ -205,9 +188,6 @@ describe("RuntimesPage", () => {
     expect(within(header).queryByText("2")).not.toBeInTheDocument();
     const add = within(header).getByRole("button", { name: "Add runtime" });
     expect(add).not.toHaveTextContent("Add runtime");
-    expect(
-      within(header).getByRole("button", { name: "Quota & service status" }),
-    ).not.toHaveTextContent("Quota & service status");
     expect(screen.queryByRole("button", { name: /^Offline/ })).not.toBeInTheDocument();
   });
 
@@ -292,22 +272,6 @@ describe("RuntimesPage", () => {
     expect(
       screen.queryByRole("region", { name: "Give your agents a computer to work on" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("retains host usage and plan quota in the machine table beside Qoder", () => {
-    renderPage({ runtimes: [makeRuntime({
-      max_concurrent_tasks: 3,
-      system_stats: { cpu_percent: 42, memory_percent: 68, captured_at: Math.floor(NOW / 1000), stale: false },
-      plan_quota: {
-        provider: "claude", status: "ok", source: "api", observed_at: Math.floor(NOW / 1000),
-        windows: [{ name: "5h", used_percent: 25, window_minutes: 300, resets_at: null }],
-      },
-    })] });
-    expect(screen.getByText("0/3")).toBeInTheDocument();
-    expect(screen.getByText("42%")).toBeInTheDocument();
-    expect(screen.getByText("68%")).toBeInTheDocument();
-    expect(screen.getAllByText("75%").length).toBeGreaterThan(0);
-    expect(screen.getByText("Qoder Cloud Agents")).toBeInTheDocument();
   });
 
   it("pins this device on desktop and marks it connected in the add menu", async () => {

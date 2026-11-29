@@ -46,6 +46,7 @@ import { paletteColor, useReducedMotion } from "@multica/core/appearance";
 // inaccurate indicator is worse than showing none.
 
 import { BOARD_COL_WIDTH } from "./board-layout";
+export { BOARD_COL_WIDTH } from "./board-layout";
 
 // Board cards are ~90-140px tall, so ~10 fill a column viewport — unlike the
 // generic VIRTUOSO_SEED_COUNT (30, sized for 36px list rows). The seed mounts

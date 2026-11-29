@@ -1,7 +1,22 @@
 import type { ZodType } from "zod";
-import type { ApiClient } from "./client";
-import { ApiError } from "./labrastro-api-error";
+import type { ApiClient, ApiError } from "./client";
 import { parseWithFallback } from "./schema";
+
+type ApiErrorConstructor = new (
+  message: string,
+  status: number,
+  statusText: string,
+  body?: unknown,
+  retryAfterMs?: number,
+) => ApiError;
+let ApiErrorImpl: ApiErrorConstructor;
+
+// Registered by client.ts after its upstream class exists. Keeping this module
+// type-only prevents fork modules imported before the client from cycling back
+// into the client installer.
+export function installLabrastroApiError(constructor: ApiErrorConstructor): void {
+  ApiErrorImpl = constructor;
+}
 
 // Reuse the upstream transport (auth, CSRF retry, workspace headers and HTTP
 // errors). A rename or signature change of its TS-private fetch fails here.
@@ -29,6 +44,21 @@ export function installLabrastroApiMethods(
   }
 }
 
+/** Install the explicit upstream-method extensions owned by labrastro-api. */
+export function installLabrastroApiOverrides(
+  target: { prototype: object },
+  methods: Record<string, (...args: never[]) => unknown>,
+): void {
+  for (const [name, method] of Object.entries(methods)) {
+    Object.defineProperty(target.prototype, name, {
+      value: method,
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+  }
+}
+
 // Like upstream parseSearchIndexResponse, reject an unreadable response after
 // logging through parseWithFallback. A stable code lets views localize it.
 // As in parseWithFallback, T follows the caller's contract: upstream schemas
@@ -36,7 +66,7 @@ export function installLabrastroApiMethods(
 export function parseRequiredResponse<T>(raw: unknown, schema: ZodType, endpoint: string): T {
   const parsed = parseWithFallback<T | null>(raw, schema, null, { endpoint });
   if (parsed === null) {
-    throw new ApiError(`Unreadable response from ${endpoint}`, 0, "", {
+    throw new ApiErrorImpl(`Unreadable response from ${endpoint}`, 0, "", {
       code: "response_unreadable",
     });
   }
@@ -53,7 +83,7 @@ export function parseConfirmedWrite<T>(
 ): T {
   const parsed = parseWithFallback<T | null>(raw, schema, null, { endpoint });
   if (parsed === null || !confirmed(parsed)) {
-    throw new ApiError(`Unconfirmed response from ${endpoint}`, 0, "", {
+    throw new ApiErrorImpl(`Unconfirmed response from ${endpoint}`, 0, "", {
       code: "response_unconfirmed",
     });
   }

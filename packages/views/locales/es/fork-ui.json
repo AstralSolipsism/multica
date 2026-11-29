@@ -1,0 +1,20 @@
+{
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "La vista previa se carga cuando finaliza la respuesta.",
+      "preview_attachment_missing": "No se encontró aquí el adjunto HTML \"{{filename}}\"."
+    }
+  },
+  "runtimes": {
+    "qoder": {
+      "connect": {
+        "auto_authorized": "Autorizado automáticamente vía integración de GitHub"
+      },
+      "page": {
+        "github_app_auto_auth": "Los repositorios de {{accounts}} se autorizan automáticamente mediante la integración de GitHub del espacio de trabajo.",
+        "github_app_auto_auth_hint": "Cada ejecución monta un token temporal de 1 hora limitado a ese único repositorio; no hace falta darlo de alta a mano.",
+        "repositories_hint_override": "Añade un token solo para repositorios fuera de las cuentas conectadas, o para anular su autorización."
+      }
+    }
+  }
+}

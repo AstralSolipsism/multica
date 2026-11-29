@@ -5,7 +5,6 @@ export const runtimeKeys = {
   all: (wsId: string) => ["runtimes", wsId] as const,
   list: (wsId: string) => [...runtimeKeys.all(wsId), "list"] as const,
   listMine: (wsId: string) => [...runtimeKeys.all(wsId), "list", "mine"] as const,
-  quotaSources: (wsId: string) => [...runtimeKeys.all(wsId), "quota-sources"] as const,
   usage: (rid: string, days: number, tz: string) =>
     ["runtimes", "usage", rid, days, tz] as const,
   usageByAgent: (rid: string, days: number, tz: string) =>
@@ -13,7 +12,20 @@ export const runtimeKeys = {
   // by-hour now follows the viewer's tz, like the other reports.
   usageByHour: (rid: string, days: number, tz: string) =>
     ["runtimes", "usage", "by-hour", rid, days, tz] as const,
+  rateLimits: (rid: string) => ["runtimes", "rate-limits", rid] as const,
 };
+
+// The daemon posts a runtime's rate limits while its tasks run, so the
+// snapshot only moves while something is running. A slow poll keeps an open
+// page roughly in step without a realtime event.
+export function runtimeRateLimitsOptions(runtimeId: string) {
+  return queryOptions({
+    queryKey: runtimeKeys.rateLimits(runtimeId),
+    queryFn: () => api.getRuntimeRateLimits(runtimeId),
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
+  });
+}
 
 // `tz` is the viewer's IANA name — all reports follow the viewer's tz.
 export function runtimeUsageOptions(
@@ -58,25 +70,5 @@ export function runtimeListOptions(wsId: string, owner?: "me", wsSlug?: string) 
   return queryOptions({
     queryKey: owner === "me" ? runtimeKeys.listMine(wsId) : runtimeKeys.list(wsId),
     queryFn: () => api.listRuntimes({ workspace_id: wsId, owner }, wsSlug),
-  });
-}
-
-export const quotaSourceKeys = {
-  all: () => ["me", "quota-sources"] as const,
-};
-
-export function quotaSourceListOptions() {
-  return queryOptions({
-    queryKey: quotaSourceKeys.all(),
-    queryFn: () => api.listQuotaSources(),
-    staleTime: 30 * 1000,
-  });
-}
-
-export function workspaceQuotaSourceListOptions(wsId: string) {
-  return queryOptions({
-    queryKey: runtimeKeys.quotaSources(wsId),
-    queryFn: () => api.listWorkspaceQuotaSources(wsId),
-    staleTime: 30 * 1000,
   });
 }

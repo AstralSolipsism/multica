@@ -1,11 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import {
-  AlertCircle,
-  Bot,
-  Lock,
-} from "@multica/ui/icons";
+import { AlertCircle, Bot } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import type {
   Agent,
@@ -19,7 +15,6 @@ import {
   isAgentRuntimeBound,
   useWorkspaceActivityMap,
   useWorkspacePresenceMap,
-  VISIBILITY_TOOLTIP,
   type AgentPresenceDetail,
 } from "@multica/core/agents";
 import {
@@ -39,11 +34,6 @@ import {
 } from "@multica/core/workspace/queries";
 import { runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import { Button } from "@multica/ui/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@multica/ui/components/ui/tooltip";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { useNavigation } from "../../navigation";
 import { ActorAvatar } from "../../common/actor-avatar";
@@ -60,9 +50,6 @@ import {
 import {
   CollectionDisplayMenu,
   CollectionEmptyValue,
-  CollectionList,
-  CollectionNameCell,
-  CollectionTag,
   type CollectionColumn,
   type CollectionSort,
 } from "../../layout/collection-list";
@@ -74,7 +61,6 @@ import {
 } from "./agent-list-toolbar";
 import { useLocale, useT } from "../../i18n";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
-import { FolderExplorerDepth } from "../../common/folder-explorer";
 
 export interface AgentListRow {
   agent: Agent;
@@ -178,8 +164,9 @@ import { AgentBatchToolbar } from "./agent-batch-toolbar";
 // Labrastro fork (OL-1030): folder explorer — hierarchy view, squad folders,
 // move/place dialogs. Logic lives in the fork module; this file only mounts it.
 import {
+  AgentNameCell,
+  AgentsPageCollectionList,
   useAgentsPageFolderExplorer,
-  type AgentExplorerAgentRow,
 } from "./agents-page-folder-explorer";
 import { AgentsIntro } from "./agents-intro";
 export { isAccessChangeReady };
@@ -224,89 +211,6 @@ function ListError({
 }
 
 // Cells
-
-function NameCell({
-  row,
-  pathHints,
-  leaderLabel,
-  depth = 0,
-}: {
-  row: AgentListRow;
-  pathHints?: string[];
-  leaderLabel?: string;
-  depth?: number;
-}) {
-  const { t } = useT("agents");
-  const { agent, isOwnedByMe } = row;
-  const isArchived = !!agent.archived_at;
-  const isPrivate = agent.visibility === "private";
-  return (
-    <CollectionNameCell
-      icon={
-        <>
-          <FolderExplorerDepth depth={depth} />
-          <ActorAvatar
-            actorType="agent"
-            actorId={agent.id}
-            size="sm"
-            className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-            showStatusDot
-          />
-        </>
-      }
-      title={agent.name}
-      muted={isArchived}
-      badges={
-        <>
-          {isPrivate && !isArchived && (
-            <Tooltip>
-              <TooltipTrigger
-                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-              />
-              <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
-            </Tooltip>
-          )}
-          {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
-          {leaderLabel && <CollectionTag>{leaderLabel}</CollectionTag>}
-          {pathHints && pathHints.length > 1 && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={(event) => event.stopPropagation()}
-                    className="shrink-0 rounded-xs bg-muted px-1 text-micro font-medium leading-4 text-muted-foreground"
-                  >
-                    +{pathHints.length - 1}
-                  </button>
-                }
-              />
-              <TooltipContent>
-                {pathHints.map((hint) => (
-                  <div key={hint}>{hint}</div>
-                ))}
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </>
-      }
-      description={
-        pathHints?.[0] ?? (agent.description || undefined)
-      }
-    />
-  );
-}
-
-function renderAgentName(row: AgentExplorerAgentRow) {
-  return (
-    <NameCell
-      row={row.row}
-      pathHints={row.pathHints}
-      leaderLabel={row.leaderLabel}
-      depth={row.depth}
-    />
-  );
-}
 
 // Availability dot + label, with the workload folded in as a suffix
 // ("Online · 2 tasks") — a 0-2 integer doesn't earn its own column.
@@ -511,7 +415,6 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     search,
     filters,
     duplicateHref,
-    renderAgentName,
     onMoved: () => setSelectedIds(new Set()),
   });
 
@@ -629,15 +532,9 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     return null;
   }, [filters, scope, search, t]);
 
-  const selectedRows = [
-    ...new Map(
-      listModel.rows.flatMap((listRow) =>
-        listRow.kind === "agent" && selectedIds.has(listRow.row.agent.id)
-          ? [[listRow.row.agent.id, listRow.row] as const]
-          : [],
-      ),
-    ).values(),
-  ];
+  const selectedRows = listModel.agentRows.filter((row) =>
+    selectedIds.has(row.agent.id),
+  );
 
   const columns = useMemo<CollectionColumn<AgentListRow>[]>(
     () => [
@@ -645,7 +542,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
         key: "name",
         header: t(($) => $.columns.agent),
         sortKey: "name",
-        cell: (row) => <NameCell row={row} />,
+        cell: (row) => <AgentNameCell row={row} />,
       },
       {
         key: "status",
@@ -720,11 +617,6 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       },
     ],
     [t, locale],
-  );
-  const { explorerColumns: toExplorerColumns } = agentFolders;
-  const explorerColumns = useMemo(
-    () => toExplorerColumns(columns),
-    [toExplorerColumns, columns],
   );
 
   const sort: CollectionSort = {
@@ -843,23 +735,16 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
           }
         />
       ) : (
-        <CollectionList
+        <AgentsPageCollectionList
+          explorer={agentFolders}
           label={scopeTitles[scope]}
-          columns={explorerColumns}
+          columns={columns}
+          listModel={listModel}
           hiddenColumns={hiddenColumns}
-          rows={listModel.rows}
           loading={isLoading || agentFolders.treeLoading || !listReady}
-          getRowId={(row) => row.key}
-          getRowHref={(row) =>
-            row.kind === "agent" ? paths.agentDetail(row.row.agent.id) : null
-          }
-          getRowTitle={(row) =>
-            row.kind === "agent" ? row.row.agent.name : undefined
-          }
-          onRowOpen={agentFolders.onRowOpen}
-          rowMenu={agentFolders.rowMenu}
+          selectedIds={selectedIds}
+          onSelectionChange={setSelectedIds}
           sort={sort}
-          selection={agentFolders.selection(listModel.rows, selectedIds, setSelectedIds)}
           empty={
             <CollectionNoMatches
               title={t(($) => $.no_matches.title)}

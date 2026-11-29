@@ -1,5 +1,17 @@
 import type { ChatSession } from "./chat";
 import type { Label } from "./label";
+import type { LabrastroRuntimeDeviceFields, LabrastroSkillFields, LabrastroStoredAgentDraftFields } from "./labrastro-agent";
+export type {
+  IssueUsageRow,
+  PlanQuotaAccountStatus,
+  RuntimePlanQuota,
+  RuntimePlanQuotaAccount,
+  RuntimePlanQuotaAccountPool,
+  RuntimePlanQuotaWindow,
+  RuntimeSystemStats,
+  RuntimeThinkingAdapt,
+  SkillImportDiagnostic,
+} from "./labrastro-agent";
 
 export type AgentStatus = "idle" | "working" | "blocked" | "error" | "offline";
 
@@ -55,115 +67,7 @@ export interface AgentInvocationTargetInput {
 // the fallback.
 export type RuntimeVisibility = "private" | "public";
 
-/**
- * One plan-quota window reported for a runtime (e.g. a provider's 5h or
- * weekly rate-limit window). `used_percent` is null when the provider only
- * signals exhaustion without a percentage; `resets_at` is unix seconds.
- * `group` is the optional quota pool the window belongs to — providers with
- * several independent pools per account (antigravity: gemini, claude_gpt)
- * label their windows so the UI can show every pool; single-pool providers
- * omit it.
- */
-export interface RuntimePlanQuotaWindow {
-  name: string;
-  used_percent: number | null;
-  window_minutes: number | null;
-  resets_at: number | null;
-  group?: string | null;
-}
-
-/** Per-account status inside a gateway provider pool (OMP). */
-export type PlanQuotaAccountStatus =
-  | "ok"
-  | "warning"
-  | "exhausted"
-  | "reserve"
-  | "disabled"
-  | "unknown";
-
-/**
- * One redacted account inside a provider pool. `label` is the reporter's
- * masked identifier ("19*") — never an email; a snapshot whose labels carry
- * identity strings is dropped by the sanitizer.
- */
-export interface RuntimePlanQuotaAccount {
-  label: string;
-  status: PlanQuotaAccountStatus;
-  windows: RuntimePlanQuotaWindow[];
-  note: string | null;
-}
-
-/**
- * One vendor's account pool inside a gateway runtime: every logged-in
- * (redacted) account with its own windows, plus counts. Pool health is an
- * OR across accounts: `status` stays "ok" while at least one account is
- * usable; "limited" means every account is unavailable and `resumes_at`
- * (unix seconds) is the earliest reset among them.
- */
-export interface RuntimePlanQuotaAccountPool {
-  id: string;
-  total_accounts: number;
-  available_accounts: number;
-  disabled_accounts: number;
-  status: "ok" | "limited";
-  resumes_at: number | null;
-  accounts: RuntimePlanQuotaAccount[];
-}
-
-/**
- * A point-in-time snapshot of a runtime's plan quota (`observed_at` is unix
- * seconds). `status: "limited"` means the provider rate-limited / exhausted
- * the plan; `source` records where the snapshot came from ("daemon" |
- * "external"). The wire shape deliberately carries no account identifiers,
- * plan names, or credentials.
- */
-export interface RuntimePlanQuota {
-  provider: string;
-  status: "ok" | "limited";
-  windows: RuntimePlanQuotaWindow[];
-  observed_at: number;
-  source: string;
-  /**
-   * Multi-account provider pools for gateway runtimes (OMP): every vendor
-   * the gateway is logged into, each with its redacted account breakdown.
-   * Single-account providers omit it; older backends never send it.
-   */
-  account_pools?: RuntimePlanQuotaAccountPool[];
-}
-
-/**
- * Host-level CPU / memory sample reported by the machine's daemon
- * (`captured_at` is unix seconds). Null percents mean the sampler could not
- * read that metric — consumers must render "no data", never 0. `stale` is
- * computed by the server at read time: true means the sample is older than
- * the freshness SLA and no longer describes current load, which the UI must
- * render distinctly from "never reported".
- */
-export interface RuntimeSystemStats {
-  cpu_percent: number | null;
-  memory_percent: number | null;
-  captured_at: number;
-  stale: boolean;
-}
-
-/**
- * Jev health snapshot for adaptive thinking (contract §3), reported by the
- * runtime's daemon. `status` is idle | available | degraded | unavailable;
- * anything else came from a newer daemon and consumers must render a
- * neutral state. Only runtimes whose provider supports thinking control
- * carry the field; older backends omit it.
- */
-export interface RuntimeThinkingAdapt {
-  status: string;
-  active_source: string;
-  last_latency_ms: number;
-  decisions_ok: number;
-  decisions_fallback: number;
-  since: string | null;
-  updated_at: string | null;
-}
-
-export interface RuntimeDevice {
+export interface RuntimeDevice extends LabrastroRuntimeDeviceFields {
   id: string;
   workspace_id: string;
   daemon_id: string | null;
@@ -194,26 +98,6 @@ export interface RuntimeDevice {
    * a missing value as `null` (built-in).
    */
   profile_id?: string | null;
-  /**
-   * Latest plan-quota snapshot for this runtime (5h / weekly windows).
-   * Older backends omit the field — consumers must treat a missing or
-   * malformed value as "no data" and render the not-reported state instead
-   * of inventing numbers (see parsePlanQuota in core/runtimes/plan-quota).
-   */
-  plan_quota?: RuntimePlanQuota | null;
-  /**
-   * Last host-level CPU / memory sample reported by this runtime's daemon.
-   * Older backends omit the field — consumers must treat a missing value as
-   * "no data" (render `--`), never as 0.
-   */
-  system_stats?: RuntimeSystemStats | null;
-  /**
-   * Jev health snapshot for adaptive thinking (contract §3), reported by
-   * this runtime's daemon. Present only on rows whose provider supports
-   * thinking control; null when nothing was reported or the payload was
-   * malformed. Older backends omit the field.
-   */
-  thinking_adapt?: RuntimeThinkingAdapt | null;
   /**
    * Runtime-wide cap on tasks running at once across every agent bound to
    * this runtime (GitHub #9626). `null` means no runtime cap; each agent's
@@ -919,9 +803,8 @@ export type AgentPermissionScope = "private" | "workspace" | "members";
  * is what stops a restore from re-applying the last reply's `<agent_draft>`
  * over edits the user made after it.
  */
-export interface StoredAgentDraft {
+export interface StoredAgentDraft extends LabrastroStoredAgentDraftFields {
   qoder_agent_id?: string;
-  omp_runtime_config?: Record<string, unknown>;
   name: string;
   description: string;
   instructions: string;
@@ -1083,19 +966,9 @@ export interface SkillSummary {
   labels?: Label[];
 }
 
-export interface Skill extends SkillSummary {
+export interface Skill extends SkillSummary, LabrastroSkillFields {
   content: string;
   files: SkillFile[];
-  /** Import/refresh only; null means diagnostic data could not be parsed. */
-  diagnostics?: SkillImportDiagnostic[] | null;
-}
-
-export interface SkillImportDiagnostic {
-  code: string;
-  path?: string;
-  target?: string;
-  message: string;
-  retryable: boolean;
 }
 
 export interface SkillFile {
@@ -1212,10 +1085,6 @@ export interface RuntimeUsage {
   uncosted_cache_read_tokens?: number;
   uncosted_cache_write_tokens?: number;
 }
-
-export type IssueUsageRow = Omit<RuntimeUsage, "runtime_id" | "date"> & {
-  issue_id: string;
-};
 
 // Subscription rate limits of the account a runtime's agent CLI runs under
 // (`GET /api/runtimes/:id/rate-limits`, MUL-9427), as the CLI last reported

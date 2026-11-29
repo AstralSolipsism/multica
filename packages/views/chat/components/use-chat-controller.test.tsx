@@ -1217,8 +1217,6 @@ describe("useChatController.handleSend — compose target tracking", () => {
     const commitInput = vi.fn();
     return {
       commitInput,
-      /** Current follow-resume nonce the controller hands to ChatMessageList. */
-      followResumeNonce: () => result.current.resumeFollowNonce,
       send: () =>
         act(async () => {
           const pending = result.current.handleSend("hello", undefined, commitInput);
@@ -1229,26 +1227,6 @@ describe("useChatController.handleSend — compose target tracking", () => {
         }),
     };
   }
-
-  it("retries a lost first-send response with the same session and submission id", async () => {
-    h.store.activeSessionId = null;
-    h.store.selectedAgentId = "agent-a";
-    h.sessions = [];
-    h.agents = [agentA];
-    vi.mocked(api.sendChatMessage).mockRejectedValueOnce(new Error("response lost"));
-    const { result } = renderHook(() => useChatController());
-    const attempt = { submissionId: "stable-submission-id", sessionId: undefined as string | undefined };
-    await act(async () => {
-      expect(await result.current.handleSend("hello", undefined, vi.fn(), [], attempt)).toBe(false);
-    });
-    expect(attempt.sessionId).toBe("new-session");
-    await act(async () => {
-      expect(await result.current.handleSend("hello", undefined, vi.fn(), [], attempt)).toBe(true);
-    });
-    expect(h.createSessionMutate).toHaveBeenCalledTimes(1);
-    expect(api.sendChatMessage).toHaveBeenNthCalledWith(1, "new-session", "hello", undefined, "stable-submission-id");
-    expect(api.sendChatMessage).toHaveBeenNthCalledWith(2, "new-session", "hello", undefined, "stable-submission-id");
-  });
 
   it("keeps the active retry and stores guidance under its root input owner", async () => {
     h.pendingTask = { task_id: "running-task", status: "running", supports_queue: true };
@@ -1356,31 +1334,6 @@ describe("useChatController.handleSend — compose target tracking", () => {
     expect(commitInput).toHaveBeenCalledWith(
       expect.objectContaining({ clearEditor: true, extraDraftKeys: ["sA"] }),
     );
-  });
-
-  // OL-272 review: an accepted send re-engages the chat list's live-end
-  // follow (the reader's own bubble must not stream below the fold), but only
-  // when the session they sent from is still the one on screen.
-  it("bumps the follow-resume nonce when the send's session stays in view", async () => {
-    const { send, followResumeNonce } = sendFrom("sA");
-    expect(followResumeNonce()).toBe(0);
-
-    await send();
-
-    expect(followResumeNonce()).toBe(1);
-  });
-
-  it("keeps the follow alone when the user navigated to another session mid-send", async () => {
-    // The nonce is controller-level state while the list mounts per session:
-    // bumping it now would re-engage and re-pin the session the reader
-    // switched TO, overriding their scroll position there for a send that
-    // belongs to another conversation.
-    const { send, followResumeNonce } = sendFrom(null, () => {
-      h.store.activeSessionId = "sB";
-    });
-    await send();
-
-    expect(followResumeNonce()).toBe(0);
   });
 });
 

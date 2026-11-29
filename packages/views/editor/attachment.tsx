@@ -29,15 +29,10 @@
 
 import {
   Download,
-  ImageIcon,
   Eye,
-  Loader2,
   Link as LinkIcon,
-  Maximize2,
-  Trash2,
 } from "@multica/ui/icons";
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -59,7 +54,6 @@ import {
   attachmentIdFromStorageURL,
 } from "@multica/core/types/attachment-url";
 import { useT } from "../i18n";
-import { DeferredTooltip } from "../common/deferred-tooltip";
 import {
   ContextMenuScopeSubmenu,
   findContextMenuScope,
@@ -71,6 +65,7 @@ import { dropdownPrimitives } from "../common/menu-primitives";
 import { CLOSED_ROW_MENU, yieldsToTextMenu, type RowMenuState } from "../common/point-menu";
 import { useAttachmentDownloadResolver } from "./attachment-download-context";
 import { useAttachmentPreview } from "./attachment-preview-modal";
+import { LabrastroImageError, LabrastroImageToolbar, useLabrastroImageState } from "./labrastro-attachment";
 import { usePreviewSequence } from "./preview-sequence-context";
 import { useImageThumbnails } from "./image-thumbnails-context";
 import { OriginalImageMenu } from "./original-image-menu";
@@ -602,7 +597,7 @@ function ImageAttachmentView({
   uploading,
   width,
   height,
-  editable,
+  editable = false,
   selected,
   onView,
   onDownload,
@@ -612,7 +607,6 @@ function ImageAttachmentView({
   scopeRef,
   className,
 }: ImageAttachmentViewProps) {
-  const { t } = useT("editor");
   const copyLink = useCopyAttachmentLink();
   const handleCopyLink = () => copyLink(linkUrl);
   const figureRef = useRef<HTMLSpanElement>(null);
@@ -696,22 +690,10 @@ function ImageAttachmentView({
   // An image that has not loaded has no size of its own (the figure shrinks
   // to it), so its box is reserved up front: from its pixel size when known,
   // otherwise as a fixed-ratio placeholder. Once anything has painted the box
-  // follows the image. When loading fails, drop the reserved box and hover
-  // actions so a broken image does not stay expanded at 16:10.
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const loaded = !!src && loadedSrc === src;
-  const failed = !uploading && (!src || failedSrc === src);
+  // follows the image. Failed images use the Labrastro compact fallback.
+  const image = useLabrastroImageState(src, uploading);
+  const { failed, loaded } = image;
   const clickable = !editable && !uploading && !failed;
-  const imgRef = useCallback((img: HTMLImageElement | null) => {
-    if (!img?.complete || !src || uploading) return;
-    if (img.naturalWidth > 0) {
-      setLoadedSrc(src);
-      setFailedSrc((prev) => (prev === src ? null : prev));
-    } else {
-      setFailedSrc(src);
-    }
-  }, [src, uploading]);
   const sized = !!width && !!height && !failed;
   const pending = !loaded && !failed && !sized && !uploading;
   const sizeStyle = sized
@@ -720,8 +702,6 @@ function ImageAttachmentView({
         "--image-aspect": `${width! / height!}`,
       } as CSSProperties)
     : undefined;
-  const showActions = !uploading && !failed && Boolean(src);
-  const showDelete = !uploading && Boolean(editable && onDelete);
   const errorLabel = alt || linkUrl;
 
   // DOM mirrors the original ReadonlyImage (span-only chain so it stays
@@ -757,7 +737,7 @@ function ImageAttachmentView({
         }}
       >
         <img
-          ref={imgRef}
+          ref={image.imgRef}
           src={src || undefined}
           alt={alt}
           width={failed ? undefined : width}
@@ -767,77 +747,25 @@ function ImageAttachmentView({
           data-loaded={loaded || undefined}
           className={cn("image-content", uploading && "image-uploading")}
           draggable={false}
-          onLoad={() => {
-            setLoadedSrc(src);
-            if (failedSrc === src) setFailedSrc(null);
-          }}
+          onLoad={image.onLoad}
           onError={() => {
-            setFailedSrc(src);
+            image.onError();
             onError?.();
           }}
         />
-        {failed && (
-          <span className="image-error-fallback">
-            <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
-            {errorLabel && <span className="image-error-label">{errorLabel}</span>}
-          </span>
-        )}
-        {(showActions || showDelete) && (
-          <span
-            ref={toolbarRef}
-            className="image-toolbar"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {showActions && (
-              <>
-                <DeferredTooltip
-                  content={t(($) => $.image.view)}
-                  trigger={
-                    <button type="button" onClick={onView} aria-label={t(($) => $.image.view)}>
-                      <Maximize2 className="size-3.5" />
-                    </button>
-                  }
-                />
-                <DeferredTooltip
-                  content={t(($) => $.image.download)}
-                  trigger={
-                    <button
-                      type="button"
-                      onClick={handleDownload}
-                      disabled={downloading}
-                      aria-busy={downloading}
-                      aria-label={t(($) => $.image.download)}
-                    >
-                      {downloading ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Download className="size-3.5" />
-                      )}
-                    </button>
-                  }
-                />
-                <DeferredTooltip
-                  content={t(($) => $.image.copy_link)}
-                  trigger={
-                    <button type="button" onClick={handleCopyLink} aria-label={t(($) => $.image.copy_link)}>
-                      <LinkIcon className="size-3.5" />
-                    </button>
-                  }
-                />
-              </>
-            )}
-            {showDelete && (
-              <DeferredTooltip
-                content={t(($) => $.image.delete)}
-                trigger={
-                  <button type="button" onClick={onDelete} aria-label={t(($) => $.image.delete)}>
-                    <Trash2 className="size-3.5" />
-                  </button>
-                }
-              />
-            )}
-          </span>
+        {failed && <LabrastroImageError label={errorLabel} />}
+        {(hasToolbar || (!uploading && editable && onDelete)) && (
+          <LabrastroImageToolbar
+            toolbarRef={toolbarRef}
+            src={src}
+            failed={failed}
+            editable={editable}
+            downloading={downloading}
+            onView={onView}
+            onDownload={handleDownload}
+            onCopyLink={handleCopyLink}
+            onDelete={onDelete}
+          />
         )}
       </span>
     </span>

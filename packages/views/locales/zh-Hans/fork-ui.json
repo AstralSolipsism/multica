@@ -9,6 +9,9 @@
   "issues": {
     "detail": {
       "more_actions": "任务操作"
+    },
+    "display": {
+      "card_cost": "费用"
     }
   },
   "runtimes": {
@@ -20,6 +23,16 @@
         "memory": "内存",
         "stale": "数据过期",
         "unavailable": "--"
+      }
+    },
+    "qoder": {
+      "connect": {
+        "auto_authorized": "已通过 GitHub 集成自动授权"
+      },
+      "page": {
+        "github_app_auto_auth": "{{accounts}} 名下的仓库已通过工作区 GitHub 集成自动授权。",
+        "github_app_auto_auth_hint": "每次运行都会按需签发仅限该仓库、1 小时有效的临时凭证，无需手动填写令牌。",
+        "repositories_hint_override": "仅为不在已连接账号范围内的仓库添加令牌，或用于覆盖其自动授权。"
       }
     }
   },
@@ -67,6 +80,20 @@
       "local": {
         "multiple_skills": "所选内容包含多个 skill。请改选只含一个 skill 的文件夹或压缩包，或在 Skills 页使用 \"导入 skill 包\"，填入 GitHub 或 skills.sh 仓库地址。"
       }
+    }
+  },
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "回复完成后加载预览。",
+      "preview_attachment_missing": "此处找不到 HTML 附件 \"{{filename}}\"。"
+    }
+  },
+  "chat": {
+    "message_list": {
+      "process_history": "执行过程",
+      "process_loading": "正在加载执行过程...",
+      "process_retry": "无法加载执行过程，重试",
+      "process_empty": "没有记录执行步骤。"
     }
   }
 }

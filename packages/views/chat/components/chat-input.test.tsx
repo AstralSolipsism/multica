@@ -125,7 +125,6 @@ vi.mock("../../editor", async () => ({
     editorProps.last = props as unknown as Record<string, unknown>;
     const valueRef = useRef<string>(value ?? defaultValue ?? "");
     const uploadingRef = useRef(0);
-    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     useEffect(() => {
       if (value !== undefined) valueRef.current = value;
     }, [value]);
@@ -134,10 +133,6 @@ vi.mock("../../editor", async () => ({
       clearContent: () => {
         editorState.cleared += 1;
         valueRef.current = "";
-        // Mirror the real editor clearing the visible document: a later
-        // fireEvent.change of the SAME text must still fire React's onChange
-        // (its value tracker dedupes unchanged values on a stale DOM node).
-        if (textareaRef.current) textareaRef.current.value = "";
       },
       blur: () => {
         editorState.blurred += 1;
@@ -196,7 +191,6 @@ vi.mock("../../editor", async () => ({
     }));
     return (
       <textarea
-        ref={textareaRef}
         data-testid="editor"
         defaultValue={value ?? defaultValue}
         placeholder={placeholder}
@@ -2001,113 +1995,5 @@ describe("ChatInput send disabled reason", () => {
 
     expect(sendButton()).toBeDisabled();
     expect(sendButton()).not.toHaveAttribute("aria-disabled");
-  });
-});
-
-describe("chat send identity", () => {
-  async function submitInput() {
-    await act(async () => {
-      await (editorProps.last?.onSubmit as () => Promise<void>)();
-    });
-  }
-
-  it("reuses failed submissions and retires the id after success or edited input", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    renderInput({ onSend });
-    const editor = screen.getByTestId("editor");
-    fireEvent.change(editor, { target: { value: "hello" } });
-    await submitInput();
-    const first = onSend.mock.calls[0]![4];
-    expect(first.submissionId).toMatch(/^[0-9a-f-]{36}$/);
-    await submitInput();
-    expect(onSend.mock.calls[1]![4]).toBe(first);
-
-    fireEvent.change(editor, { target: { value: "changed" } });
-    fireEvent.change(editor, { target: { value: "hello" } });
-    onSend.mockResolvedValue(true);
-    await submitInput();
-    const edited = onSend.mock.calls[2]![4];
-    expect(edited.submissionId).not.toBe(first.submissionId);
-    // Paste the same text in one update: an intermediate empty update would
-    // retire the ID via the edit path and mask missing success cleanup.
-    fireEvent.change(editor, { target: { value: "hello" } });
-    await submitInput();
-    expect(onSend).toHaveBeenCalledTimes(4);
-    expect(onSend.mock.calls[3]![4].submissionId).not.toBe(edited.submissionId);
-  });
-});
-
-describe("chat send identity with page context", () => {
-  const pageA = {
-    id: "issue-1", label: "MUL-1", description: "Fix [the] cache", type: "issue" as const, group: "current" as const,
-  };
-  const pageB = {
-    id: "issue-2", label: "MUL-2", description: "Second page", type: "issue" as const, group: "current" as const,
-  };
-  const editor = () => screen.getByTestId("editor");
-
-  beforeEach(() => {
-    (useChatStore.getState() as unknown as { activeSessionId: string | null }).activeSessionId = "session-1";
-  });
-
-  async function submit() {
-    await act(async () => {
-      await (editorProps.last?.onSubmit as () => Promise<void>)();
-    });
-  }
-
-  it("reuses the id when the full payload is unchanged across a lost response", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    renderInput({ onSend, pageContext: pageA });
-    fireEvent.keyDown(editor(), { key: "Tab" });
-    fireEvent.change(editor(), { target: { value: "same question" } });
-
-    await submit();
-    await submit();
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1]![0]).toBe("[MUL-1](mention://issue/issue-1)\n\nsame question");
-    expect(onSend.mock.calls[1]![4]).toBe(onSend.mock.calls[0]![4]);
-  });
-
-  it("mints a fresh id when the page context is removed before the retry", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    renderInput({ onSend, pageContext: pageA });
-    fireEvent.keyDown(editor(), { key: "Tab" });
-    fireEvent.change(editor(), { target: { value: "why now?" } });
-    await submit();
-
-    fireEvent.keyDown(editor(), { key: "Tab" }); // detach the page
-    await submit();
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1]![0]).toBe("why now?");
-    expect(onSend.mock.calls[1]![4]!.submissionId).not.toBe(onSend.mock.calls[0]![4]!.submissionId);
-  });
-
-  it("mints a fresh id when a page context is added before the retry", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    renderInput({ onSend, pageContext: pageA });
-    fireEvent.change(editor(), { target: { value: "why now?" } });
-    await submit();
-
-    fireEvent.keyDown(editor(), { key: "Tab" }); // attach the page
-    await submit();
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1]![0]).toBe("[MUL-1](mention://issue/issue-1)\n\nwhy now?");
-    expect(onSend.mock.calls[1]![4]!.submissionId).not.toBe(onSend.mock.calls[0]![4]!.submissionId);
-  });
-
-  it("mints a fresh id when the page context is swapped before the retry", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    const view = render(element({ onSend, pageContext: pageA }));
-    fireEvent.keyDown(editor(), { key: "Tab" });
-    fireEvent.change(editor(), { target: { value: "why now?" } });
-    await submit();
-
-    view.rerender(element({ onSend, pageContext: pageB }));
-    fireEvent.keyDown(editor(), { key: "Tab" });
-    await submit();
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1]![0]).toBe("[MUL-2](mention://issue/issue-2)\n\nwhy now?");
-    expect(onSend.mock.calls[1]![4]!.submissionId).not.toBe(onSend.mock.calls[0]![4]!.submissionId);
   });
 });

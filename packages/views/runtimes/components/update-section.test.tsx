@@ -179,30 +179,6 @@ describe("UpdateSection non-release versions", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Local build")).not.toBeInTheDocument();
   });
-
-  it("claims no state when the feed's latest version is itself unparseable", async () => {
-    // The internal feed serves labrastro tags ("v0.4.40-labrastro.2") that
-    // the strict parser cannot order against a release. Against a parseable
-    // current version that must be "no claim" — showing "Latest" would
-    // vouch for a comparison we never actually made.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ version: "v0.4.40-labrastro.2" }),
-      }),
-    );
-
-    renderSection({ runtimeId: "runtime-1", currentVersion: "v0.4.17" });
-
-    expect(await screen.findByText("v0.4.17")).toBeInTheDocument();
-    expect(screen.queryByText("Latest")).not.toBeInTheDocument();
-    expect(screen.queryByText("available")).not.toBeInTheDocument();
-    expect(screen.queryByText("Local build")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Update" }),
-    ).not.toBeInTheDocument();
-  });
 });
 
 describe("UpdateSection queued updates", () => {

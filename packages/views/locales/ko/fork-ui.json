@@ -9,6 +9,9 @@
   "issues": {
     "detail": {
       "more_actions": "태스크 작업"
+    },
+    "display": {
+      "card_cost": "비용"
     }
   },
   "runtimes": {
@@ -20,6 +23,16 @@
         "memory": "메모리",
         "stale": "오래된 데이터",
         "unavailable": "--"
+      }
+    },
+    "qoder": {
+      "connect": {
+        "auto_authorized": "GitHub 연동으로 자동 승인됨"
+      },
+      "page": {
+        "github_app_auto_auth": "{{accounts}} 소속 저장소는 워크스페이스 GitHub 연동으로 자동 승인됩니다.",
+        "github_app_auto_auth_hint": "실행 시 해당 저장소 전용 1시간 토큰이 자동 발급되므로 수동 등록이 필요 없습니다.",
+        "repositories_hint_override": "연결된 계정 범위 밖의 저장소나 승인을 덮어쓸 때만 토큰을 추가하세요."
       }
     }
   },
@@ -67,6 +80,20 @@
       "local": {
         "multiple_skills": "이 선택에는 여러 스킬이 포함되어 있습니다. 스킬이 하나만 있는 폴더나 압축 파일을 선택하거나, 스킬 페이지에서 \"패키지 가져오기\"를 사용해 GitHub 또는 skills.sh 저장소 URL을 입력하세요."
       }
+    }
+  },
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "답변이 완료되면 미리보기를 불러옵니다.",
+      "preview_attachment_missing": "여기에서 HTML 첨부 파일 \"{{filename}}\"을(를) 찾을 수 없습니다."
+    }
+  },
+  "chat": {
+    "message_list": {
+      "process_history": "실행 과정",
+      "process_loading": "실행 과정을 불러오는 중…",
+      "process_retry": "불러오지 못했습니다. 다시 시도",
+      "process_empty": "기록된 실행 단계가 없습니다."
     }
   }
 }

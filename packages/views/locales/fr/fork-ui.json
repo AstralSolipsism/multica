@@ -9,6 +9,9 @@
   "issues": {
     "detail": {
       "more_actions": "Issue actions"
+    },
+    "display": {
+      "card_cost": "Coût"
     }
   },
   "runtimes": {
@@ -20,6 +23,16 @@
         "memory": "Memory",
         "stale": "Stale",
         "unavailable": "--"
+      }
+    },
+    "qoder": {
+      "connect": {
+        "auto_authorized": "Autorisé automatiquement via l'intégration GitHub"
+      },
+      "page": {
+        "github_app_auto_auth": "Les dépôts de {{accounts}} sont autorisés automatiquement via l'intégration GitHub de l'espace de travail.",
+        "github_app_auto_auth_hint": "Chaque exécution monte un jeton temporaire d'une heure limité à ce seul dépôt ; aucune saisie manuelle n'est nécessaire.",
+        "repositories_hint_override": "Ajoutez un jeton uniquement pour les dépôts hors des comptes connectés, ou pour remplacer leur autorisation."
       }
     }
   },
@@ -69,6 +82,20 @@
       "local": {
         "multiple_skills": "Cette sélection contient plusieurs skills. Choisissez un dossier ou une archive contenant un seul skill, ou utilisez « Importer un paquet » sur la page des skills avec une URL de dépôt GitHub ou skills.sh."
       }
+    }
+  },
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "L'aperçu se charge une fois la réponse terminée.",
+      "preview_attachment_missing": "Impossible de trouver ici la pièce jointe HTML \"{{filename}}\"."
+    }
+  },
+  "chat": {
+    "message_list": {
+      "process_history": "Déroulement de l’exécution",
+      "process_loading": "Chargement de l’exécution…",
+      "process_retry": "Échec du chargement. Réessayer",
+      "process_empty": "Aucune étape d’exécution enregistrée."
     }
   }
 }

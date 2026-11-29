@@ -11,6 +11,7 @@ import {
   Folder,
   FolderInput,
   FolderPlus,
+  Lock,
   Pencil,
   Trash2,
 } from "@multica/ui/icons";
@@ -18,6 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AgentSquadFolder } from "@multica/core/api/schemas";
 import type { Agent } from "@multica/core/types";
 import type { AgentListFilters } from "@multica/core/agents/stores";
+import { VISIBILITY_TOOLTIP } from "@multica/core/agents";
 import { agentFolderTreeOptions } from "@multica/core/agents/folder-queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -28,6 +30,7 @@ import {
   DropdownMenuSeparator,
 } from "@multica/ui/components/ui/dropdown-menu";
 import {
+  FolderExplorerDepth,
   FolderExplorerHeaderActions,
   FolderExplorerNameCell,
   entryPathHints,
@@ -35,12 +38,22 @@ import {
   useFolderExplorerExpansion,
   type FolderExplorerFolder,
 } from "../../common/folder-explorer";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@multica/ui/components/ui/tooltip";
+import { ActorAvatar as AgentActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
 import {
+  CollectionList,
+  CollectionNameCell,
   CollectionRowMenu,
+  CollectionTag,
   type CollectionColumn,
   type CollectionSelection,
+  type CollectionSort,
 } from "../../layout/collection-list";
 import {
   agentEntryFolderIds,
@@ -114,6 +127,128 @@ export interface AgentsPageFolderExplorer {
   treeLoading: boolean;
   treeReady: boolean;
   hasFolders: boolean;
+}
+
+export function AgentNameCell({
+  row,
+  pathHints,
+  leaderLabel,
+  depth = 0,
+}: {
+  row: AgentListRow;
+  pathHints?: string[];
+  leaderLabel?: string;
+  depth?: number;
+}) {
+  const { t } = useT("agents");
+  const { agent, isOwnedByMe } = row;
+  const isArchived = !!agent.archived_at;
+  const isPrivate = agent.visibility === "private";
+  return (
+    <CollectionNameCell
+      icon={
+        <>
+          <FolderExplorerDepth depth={depth} />
+          <AgentActorAvatar
+            actorType="agent"
+            actorId={agent.id}
+            size="sm"
+            className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
+            showStatusDot
+          />
+        </>
+      }
+      title={agent.name}
+      muted={isArchived}
+      badges={
+        <>
+          {isPrivate && !isArchived && (
+            <Tooltip>
+              <TooltipTrigger
+                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
+              />
+              <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
+            </Tooltip>
+          )}
+          {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
+          {leaderLabel && <CollectionTag>{leaderLabel}</CollectionTag>}
+          {pathHints && pathHints.length > 1 && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={(event) => event.stopPropagation()}
+                    className="shrink-0 rounded-xs bg-muted px-1 text-micro font-medium leading-4 text-muted-foreground"
+                  >
+                    +{pathHints.length - 1}
+                  </button>
+                }
+              />
+              <TooltipContent>
+                {pathHints.map((hint) => (
+                  <div key={hint}>{hint}</div>
+                ))}
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </>
+      }
+      description={pathHints?.[0] ?? (agent.description || undefined)}
+    />
+  );
+}
+
+export function AgentsPageCollectionList({
+  explorer,
+  label,
+  columns,
+  listModel,
+  hiddenColumns,
+  loading,
+  selectedIds,
+  onSelectionChange,
+  sort,
+  empty,
+}: {
+  explorer: AgentsPageFolderExplorer;
+  label: string;
+  columns: readonly CollectionColumn<AgentListRow>[];
+  listModel: AgentsPageListModel;
+  hiddenColumns: readonly string[];
+  loading: boolean;
+  selectedIds: ReadonlySet<string>;
+  onSelectionChange: (next: ReadonlySet<string>) => void;
+  sort: CollectionSort;
+  empty: ReactNode;
+}) {
+  const paths = useWorkspacePaths();
+  const toExplorerColumns = explorer.explorerColumns;
+  const explorerColumns = useMemo(
+    () => toExplorerColumns(columns),
+    [toExplorerColumns, columns],
+  );
+  return (
+    <CollectionList
+      label={label}
+      columns={explorerColumns}
+      hiddenColumns={hiddenColumns}
+      rows={listModel.rows}
+      loading={loading}
+      getRowId={(row) => row.key}
+      getRowHref={(row) =>
+        row.kind === "agent" ? paths.agentDetail(row.row.agent.id) : null
+      }
+      getRowTitle={(row) =>
+        row.kind === "agent" ? row.row.agent.name : undefined
+      }
+      onRowOpen={explorer.onRowOpen}
+      rowMenu={explorer.rowMenu}
+      sort={sort}
+      selection={explorer.selection(listModel.rows, selectedIds, onSelectionChange)}
+      empty={empty}
+    />
+  );
 }
 
 export function AgentFolderMenuItems({
@@ -191,7 +326,6 @@ export function useAgentsPageFolderExplorer({
   search,
   filters,
   duplicateHref,
-  renderAgentName,
   onMoved,
 }: {
   wsId: string;
@@ -201,7 +335,6 @@ export function useAgentsPageFolderExplorer({
   search: string;
   filters: AgentListFilters;
   duplicateHref: (agent: Agent) => string;
-  renderAgentName: (row: AgentExplorerAgentRow) => ReactNode;
   onMoved: () => void;
 }): AgentsPageFolderExplorer {
   const { t: tFolder } = useT("agent-folders");
@@ -410,9 +543,16 @@ export function useAgentsPageFolderExplorer({
         ...column,
         cell: (listRow) => {
           if (listRow.kind === "agent") {
-            return index === 0
-              ? renderAgentName(listRow)
-              : column.cell(listRow.row);
+            return index === 0 ? (
+              <AgentNameCell
+                row={listRow.row}
+                pathHints={listRow.pathHints}
+                leaderLabel={listRow.leaderLabel}
+                depth={listRow.depth}
+              />
+            ) : (
+              column.cell(listRow.row)
+            );
           }
           if (index === 0) return renderFolderName(listRow);
           if (column.key === "status") {
@@ -421,7 +561,7 @@ export function useAgentsPageFolderExplorer({
           return null;
         },
       })),
-    [renderAgentName, renderFolderName],
+    [renderFolderName],
   );
 
   const treeActions = useMemo<AgentTreeActions | undefined>(

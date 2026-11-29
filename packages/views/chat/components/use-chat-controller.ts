@@ -13,7 +13,7 @@ import { getCurrentWsId } from "@multica/core/platform";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
-import { api, dispatchReasonCode } from "@multica/core/api";
+import { dispatchReasonCode } from "@multica/core/api";
 import {
   isAgentRuntimeBound as hasAgentRuntime,
   useAgentPresenceDetail,
@@ -52,7 +52,12 @@ import type {
   ChatPendingTask,
   ChatSendAttempt,
 } from "@multica/core/types";
-import { createSafeId } from "@multica/core/utils";
+import {
+  createChatSendAttempt,
+  resolveChatSendAttemptSession,
+  sendChatMessageAttempt,
+} from "./labrastro-chat-send-attempt";
+import { useChatResumeFollow } from "./labrastro-chat-resume-follow";
 import { useT } from "../../i18n";
 import { useAppForeground } from "../../common/use-app-foreground";
 
@@ -257,9 +262,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
   // chat starts (new chat, agent switch, project change, conversation
   // starter), so selecting an existing chat or a deep link never steals focus.
   const [focusInputRequest, setFocusInputRequest] = useState(0);
-  // Bump-on-send nonce handed to ChatMessageList: an accepted send re-engages
-  // the live-end follow and jumps to the reader's own bubble (OL-272 review).
-  const [resumeFollowNonce, setResumeFollowNonce] = useState(0);
+  const { resumeFollowNonce, resumeFollow } = useChatResumeFollow();
   const requestInputFocus = useCallback(
     () => setFocusInputRequest((n) => n + 1),
     [],
@@ -488,7 +491,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
       attachmentIds?: string[],
       commitInput?: (options?: { extraDraftKeys?: string[]; clearEditor?: boolean }) => void,
       draftAttachments: Attachment[] = [],
-      attempt: ChatSendAttempt = { submissionId: createSafeId() },
+      attempt: ChatSendAttempt = createChatSendAttempt(),
     ): Promise<boolean> => {
       if (!activeAgent) {
         apiLogger.warn("sendChatMessage skipped: no active agent");
@@ -539,11 +542,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
 
       let sessionId: string | null = null;
       try {
-        // A failed response after lazy creation must retry in the SAME session:
-        // the attempt pins the session the first send created so the replay's
-        // submission receipt matches it.
-        sessionId = attempt.sessionId ?? await ensureSession();
-        if (sessionId) attempt.sessionId = sessionId;
+        sessionId = await resolveChatSendAttemptSession(attempt, ensureSession);
       } catch (err) {
         apiLogger.error("sendChatMessage.ensureSession.error", err);
         // A revoked invoke permission blocks session create with a structured
@@ -573,7 +572,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
       // the draft for retry (ChatInput never cleared it).
       let result;
       try {
-        result = await api.sendChatMessage(sessionId, finalContent, attachmentIds, attempt.submissionId);
+        result = await sendChatMessageAttempt(sessionId, finalContent, attachmentIds, attempt);
       } catch (err) {
         apiLogger.error("sendChatMessage.error", { sessionId, err });
         // Invoke permission can be revoked mid-session; the send is refused with
@@ -643,15 +642,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
         setActiveSession(sessionId);
       }
       commitInput?.({ extraDraftKeys: [sessionId], clearEditor: stillOnSourceSession });
-      // An accepted send re-engages the live-end follow: the follow now
-      // releases after one line of upward scrolling (OL-272), so a reader who
-      // peeked up slightly before sending would otherwise have their own
-      // bubble and the streaming reply grow silently below the fold. Only when
-      // still on the source session, though: the nonce is controller-level
-      // state while the list mounts per session, so a mid-send navigation
-      // must not let THIS send yank the session the reader is looking at now
-      // (OL-272 review).
-      if (stillOnSourceSession) setResumeFollowNonce((n) => n + 1);
+      resumeFollow(stillOnSourceSession);
 
       if (stopRequestedBeforeTaskRef.current) {
         stopRequestedBeforeTaskRef.current = false;
@@ -687,6 +678,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
       pendingTaskId,
       isAgentRuntimeBound,
       ensureSession,
+      resumeFollow,
       cancelChatTask,
       qc,
       setActiveSession,

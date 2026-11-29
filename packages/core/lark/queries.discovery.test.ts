@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
 import { ApiError } from "../api";
-import { larkTargetChatsInfiniteOptions, larkMessageAnchorsInfiniteOptions } from "./queries";
+import { larkTargetChatsInfiniteOptions, larkMessageAnchorsInfiniteOptions } from "./labrastro-discovery-queries";
 
 it("preserves bounded discovery read retries after parse errors gain codes", () => {
   for (const options of [

@@ -118,6 +118,7 @@ import { issueTasksOptions } from "@multica/core/issues/queries";
 import { SourceContextBadge } from "./source-context-viewer";
 import { RevisionConflictCompare } from "./revision-conflict-compare";
 import { CommentInput, type CommentInputRef } from "./comment-input";
+import { useLabrastroHtmlCommentActions } from "./labrastro-html-comment-actions";
 import { useCommentAnnotations } from "./use-comment-annotations";
 import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
@@ -177,7 +178,6 @@ import {
   selectExpandedResolved,
   useCommentCollapseStore,
   useCommentComposerStore,
-  useCommentDraftStore,
   useRecentIssuesStore,
   useResolvedExpandStore,
   useSubIssuesCollapseStore,
@@ -1834,24 +1834,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     editComment, deleteComment, toggleResolveComment, toggleReaction: handleToggleReaction,
   } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
 
-  const submitHtmlComment = useCallback(async (content: string) => {
-    const commentId = await submitComment(content);
-    if (!commentId) return false;
-    scrollToTimelineBottom(commentId);
-    return true;
-  }, [submitComment, scrollToTimelineBottom]);
-
-  const fillHtmlCommentDraft = useCallback((content: string) => {
-    commentInputRef.current?.adoptContent(content);
-    useCommentDraftStore.getState().setDraft(`new:${id}`, content);
-    composerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    commentInputRef.current?.focus();
-  }, [id]);
-  const htmlBlockHostActions = useMemo(() => ({
-    submitComment: submitHtmlComment,
-    fillComment: fillHtmlCommentDraft,
-  }), [submitHtmlComment, fillHtmlCommentDraft]);
-  const handledCommentDraftToken = useRef(0);
   const { data: commentTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
   const handoffRound = useMemo(() => latestSquadHandoffRound(timeline), [timeline]);
   // Only a landing on data already in hand is worth holding the chrome for;
@@ -3214,13 +3196,17 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     [resolvedIssueId, resolvedIssueIdentifier],
   );
 
-  useEffect(() => {
-    if (!commentDraftRequest || loading || landingChromeHeld || !commentInputRef.current
-      || handledCommentDraftToken.current === commentDraftRequest.token) return;
-    handledCommentDraftToken.current = commentDraftRequest.token;
-    fillHtmlCommentDraft(commentDraftRequest.content);
-    onCommentDraftRequestHandled?.();
-  }, [commentDraftRequest, loading, landingChromeHeld, fillHtmlCommentDraft, onCommentDraftRequestHandled]);
+  const htmlBlockHostActions = useLabrastroHtmlCommentActions({
+    issueId: id,
+    submitComment,
+    scrollToTimelineBottom,
+    commentInputRef,
+    composerRef,
+    commentDraftRequest,
+    loading,
+    landingChromeHeld,
+    onCommentDraftRequestHandled,
+  });
 
   if (issueReadState.loadFailed) {
     return (

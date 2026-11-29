@@ -35,11 +35,12 @@ import {
 } from "@multica/core/paths";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
-import { runtimeHostMetricsListOptions, runtimeProfileListOptions } from "@multica/core/runtimes";
 import {
-  runtimeKeys,
+  runtimeHostMetricsListOptions,
+  runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
-} from "@multica/core/runtimes/queries";
+} from "@multica/core/runtimes";
+import { runtimeKeys } from "@multica/core/runtimes/queries";
 import { useWSEvent } from "@multica/core/realtime";
 import {
   agentListOptions,
@@ -84,7 +85,7 @@ import {
   type CollectionColumn,
   type CollectionGroup,
 } from "../../layout/collection-list";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { useRuntimeTelemetryColumns } from "./labrastro-runtime-columns";
 import { cn } from "@multica/ui/lib/utils";
 import { useNavigation } from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
@@ -99,10 +100,8 @@ import { RuntimeList, buildWorkloadIndex } from "./runtime-list";
 import { RuntimesIntro } from "./runtimes-intro";
 import { pendingRuntimeFromProfile } from "./pending-runtime";
 import { buildRuntimeMachines, type RuntimeMachine } from "./runtime-machines";
-import { MachineQuotaChips } from "./machine-quota-chips";
 import { SubscriptionQuotaCards } from "./subscription-quota-cards";
 import { QuotaSourcesDialog } from "./quota-sources-dialog";
-import { HostMetricsBars } from "./host-metrics-bars";
 import {
   HealthIcon,
   ProviderIconStack,
@@ -127,9 +126,16 @@ export interface RuntimesPageProps {
 type StatusFilter = "all" | "online" | "offline";
 const STATUS_FILTERS: StatusFilter[] = ["all", "online", "offline"];
 
-type RuntimeRow =
+const COMING_SOON_SERVICES = [
+  { provider: "cursor", name: "Cursor Cloud Agents", vendor: "Cursor" },
+  { provider: "claude", name: "Claude Managed Agents", vendor: "Anthropic" },
+];
+const SHOW_COMING_SOON_SERVICES = false;
+
+export type RuntimeRow =
   | { kind: "machine"; id: string; machine: RuntimeMachine; agentCount: number }
   | { kind: "qoder"; id: string; connection: QoderConnection; agentCount: number }
+  | { kind: "coming-soon"; id: string; provider: string; name: string; vendor: string }
   | {
       kind: "action";
       id: string;
@@ -182,7 +188,7 @@ export function RuntimesPage({
   cloudRuntimeEnabled = false,
 }: RuntimesPageProps = {}) {
   const { t } = useT("runtimes");
-  const { t: tForkUi } = useT("fork-ui");
+  const { t: tQuota } = useT("quota");
   const isAuthLoading = useAuthStore((state) => state.isLoading);
   const currentUserId = useAuthStore((state) => state.user?.id);
   const wsId = useWorkspaceId();
@@ -236,6 +242,7 @@ export function RuntimesPage({
     return counts;
   }, [agents]);
   const now = useNowTick();
+  const telemetryColumns = useRuntimeTelemetryColumns(now, agents);
   const machines = useMemo(
     () =>
       buildRuntimeMachines(runtimes, {
@@ -305,6 +312,8 @@ export function RuntimesPage({
     qoder !== null &&
     (statusFilter === "all" ||
       (qoderConfigured && matchesStatus(qoderIsOnline(qoder))));
+  const visibleComingSoon =
+    SHOW_COMING_SOON_SERVICES && statusFilter === "all" ? COMING_SOON_SERVICES : [];
   const showThisComputerRow =
     !filtering && !isDesktop && machineList.length === 0;
   const showAddMachineRow = !filtering && machineList.length === 0;
@@ -319,7 +328,8 @@ export function RuntimesPage({
   const nothingMatches =
     filtering &&
     visibleMachines.length === 0 &&
-    !showQoderRow;
+    !showQoderRow &&
+    visibleComingSoon.length === 0;
 
   const configuredCloudCount = qoderConfigured ? 1 : 0;
   const totalCount = machineList.length + configuredCloudCount;
@@ -394,39 +404,7 @@ export function RuntimesPage({
         width: 112,
         cell: (row) => <RuntimeWorkloadCell row={row} />,
       },
-      {
-        key: "quota",
-        header: tForkUi(($) => $.runtimes.machine.metrics.quota),
-        width: 240,
-        flex: 1.4,
-        loadingCell: <Skeleton className="h-5 w-24 rounded-sm" />,
-        cell: (row) =>
-          row.kind === "machine" ? (
-            <MachineQuotaChips machine={row.machine} now={now} agents={agents} />
-          ) : row.kind === "qoder" ? (
-            <CollectionEmptyValue />
-          ) : null,
-      },
-      {
-        key: "host",
-        header: tForkUi(($) => $.runtimes.machine.metrics.host),
-        width: 160,
-        cell: (row) => {
-          if (row.kind === "machine") {
-            const statsLive =
-              row.machine.health === "online" ||
-              row.machine.health === "recently_lost";
-            return (
-              <HostMetricsBars
-                cpuPercent={statsLive ? row.machine.cpuPercent : null}
-                memoryPercent={statsLive ? row.machine.memoryPercent : null}
-                stale={row.machine.systemStatsStale}
-              />
-            );
-          }
-          return row.kind === "qoder" ? <CollectionEmptyValue /> : null;
-        },
-      },
+      ...telemetryColumns,
       {
         key: "status",
         header: t(($) => $.page.columns.status),
@@ -435,7 +413,7 @@ export function RuntimesPage({
         cell: (row) => <RuntimeStatusCell row={row} bootstrapping={bootstrapping} />,
       },
     ],
-    [t, tForkUi, currentUserId, members, bootstrapping, now, agents],
+    [t, currentUserId, members, bootstrapping, telemetryColumns],
   );
 
   const machineRows: RuntimeRow[] = visibleMachines.map((machine) => ({
@@ -490,6 +468,9 @@ export function RuntimesPage({
       agentCount: qoderAgentCount,
     });
   }
+  for (const service of visibleComingSoon) {
+    cloudRows.push({ kind: "coming-soon", id: `soon:${service.provider}`, ...service });
+  }
   const groups: CollectionGroup<RuntimeRow>[] = nothingMatches
     ? []
     : [
@@ -532,7 +513,7 @@ export function RuntimesPage({
         actions={
           <>
             <IconButton
-              label={t(($) => $.quota_sources.action)}
+              label={tQuota(($) => $.runtimes.quota_sources.action)}
               onClick={() => setShowQuotaSourcesDialog(true)}
               className="text-muted-foreground"
             >
@@ -729,6 +710,22 @@ function AddRuntimeMenu({
               onClick={onCloudRuntime}
             />
           )}
+          {SHOW_COMING_SOON_SERVICES && COMING_SOON_SERVICES.map((service) => (
+            <AddMenuItem
+              key={service.provider}
+              icon={<ProviderLogo provider={service.provider} className="size-4" />}
+              title={service.name}
+              description={t(($) => $.page.rows.provided_by, {
+                vendor: service.vendor,
+              })}
+              trailing={
+                <Badge variant="secondary" className="shrink-0">
+                  {t(($) => $.page.groups.cloud.coming_soon)}
+                </Badge>
+              }
+              disabled
+            />
+          ))}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -826,6 +823,19 @@ function RuntimeNameCell({
         />
       );
     }
+    case "coming-soon":
+      return (
+        <CollectionNameCell
+          icon={
+            <span className="shrink-0 opacity-60">
+              <ProviderLogo provider={row.provider} className="size-4" />
+            </span>
+          }
+          title={row.name}
+          description={t(($) => $.page.rows.provided_by, { vendor: row.vendor })}
+          muted
+        />
+      );
     case "action": {
       const Icon = row.icon;
       return (
@@ -955,6 +965,8 @@ function RuntimeStatusCell({
         </>
       );
     }
+    case "coming-soon":
+      return <Badge variant="secondary">{t(($) => $.page.groups.cloud.coming_soon)}</Badge>;
     case "action":
       return null;
   }

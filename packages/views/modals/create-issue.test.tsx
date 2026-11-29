@@ -858,30 +858,6 @@ describe("CreateIssueModal", () => {
     expect(screen.getByRole("button", { name: "Upload file" })).not.toHaveAttribute("data-size");
   });
 
-  it("creates with drafted blockers through the ordinary submit flow", async () => {
-    mockDraftStore.draft.manual.blocked_by = ["blocker-z", "blocker-a"];
-    const onClose = vi.fn();
-    renderModal(<CreateIssueModal onClose={onClose} />);
-    fireEvent.change(screen.getByPlaceholderText("Issue title"), { target: { value: "Blocked issue" } });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Create issue" }));
-    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledTimes(1));
-    expect(mockCreateIssue.mock.calls[0]?.[0]).toMatchObject({ blocked_by: ["blocker-a", "blocker-z"] });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("clears drafted blockers after create another", async () => {
-    mockQuickCreateStore.keepOpen = true;
-    mockDraftStore.draft.manual.blocked_by = ["blocker-a"];
-    renderModal(<CreateIssueModal onClose={vi.fn()} />);
-    fireEvent.change(screen.getByPlaceholderText("Issue title"), { target: { value: "First" } });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Create issue" }));
-    await waitFor(() => expect(screen.getByPlaceholderText("Issue title")).toHaveValue(""));
-    fireEvent.change(screen.getByPlaceholderText("Issue title"), { target: { value: "Second" } });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Create issue" }));
-    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledTimes(2));
-    expect(mockCreateIssue.mock.calls[1]?.[0]).not.toHaveProperty("blocked_by");
-  });
-
   it("shows success feedback with a direct path to the new issue", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

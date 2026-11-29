@@ -34,7 +34,8 @@ import { ShortcutKeycaps } from "../../common/shortcut-keycaps";
 import type { MentionItem } from "../../editor/extensions/mention-suggestion";
 import { escapeMarkdownLabel } from "../../editor/utils/escape-markdown-label";
 import type { Attachment, ChatSendAttempt, Project } from "@multica/core/types";
-import { createSafeId } from "@multica/core/utils";
+import { useChatSendAttempt } from "./labrastro-chat-send-attempt";
+import { fillChatReplyDraft } from "./labrastro-chat-reply-draft";
 import { ProjectPicker } from "../../projects/components/project-picker";
 import { ClearablePillButton } from "../../common/pill-button";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
@@ -253,24 +254,7 @@ export function ChatInput({
   // Embedded surfaces (Agent Builder) still pass `editorKeyOverride` to isolate
   // their own composer.
   const draftKey = draftKeyOverride ?? activeSessionId ?? DRAFT_NEW_SESSION;
-  // One in-flight submission identity per send target: a retried send of the
-  // unchanged draft reuses its submission UUID so the server replays the
-  // original acceptance instead of creating a second turn. A new-session
-  // draft keys by agent AND project — both pick the session lazily.
-  const sendTarget = JSON.stringify([
-    draftKey,
-    draftKey === DRAFT_NEW_SESSION ? selectedAgentId : null,
-    draftKey === DRAFT_NEW_SESSION ? projectId : null,
-  ]);
-  const sendAttemptsRef = useRef(new Map<string, {
-    draftKey: string;
-    /** Raw draft body at send — the commitDraft retire check compares it. */
-    content: string;
-    /** The full payload actually sent (page-context mention included). */
-    sent: string;
-    attachments: string;
-    attempt: ChatSendAttempt;
-  }>());
+  const sendAttempt = useChatSendAttempt(draftKey, selectedAgentId, projectId);
   // Select a primitive — empty-string fallback keeps referential stability.
   const inputDraft = useChatStore((s) => s.inputDrafts[draftKey] ?? "");
   const storeUploads = useChatStore(
@@ -334,13 +318,7 @@ export function ChatInput({
   // belongs to the selected draft, not the loaded one.
   const commitDraft = useCallback(
     (key: string, markdown: string) => {
-      // Editing the draft retires its submission identity: the retry is a new
-      // logical send and must take a fresh submission UUID.
-      for (const [target, submission] of sendAttemptsRef.current) {
-        if (submission.draftKey === key && submission.content !== markdown.trim()) {
-          sendAttemptsRef.current.delete(target);
-        }
-      }
+      sendAttempt.retireDraft(key, markdown);
       setInputDraft(key, markdown);
       const uploads =
         useChatStore.getState().inputDraftAttachments[key] ?? EMPTY_UPLOADS;
@@ -356,7 +334,7 @@ export function ChatInput({
         setInputDraftAttachments(key, referenced);
       }
     },
-    [setInputDraft, setInputDraftAttachments],
+    [sendAttempt, setInputDraft, setInputDraftAttachments],
   );
   // Submit gate. `uploading` disables the SubmitButton the instant an upload
   // starts; `isBlocked()` is re-read inside handleSend for the paths that skip
@@ -598,20 +576,16 @@ export function ChatInput({
       if (pendingFlush != null) commitDraft(editorDraftKeyRef.current, pendingFlush);
       const draftValueAtSend = useChatStore.getState().inputDrafts[keyAtSend];
       // The page goes ahead of the message as a mention, which is how chat
-      // already hands the agent an issue or project to read. Identity keys on
-      // the FULL payload: a retry may only reuse the submission UUID when what
-      // the server will receive is unchanged — a swapped, added or removed
-      // page context changes the fingerprint, and replaying the old UUID
-      // would 409 against the first acceptance forever.
+      // already hands the agent an issue or project to read.
       const sent = attachedPage
         ? `[${escapeMarkdownLabel(attachedPage.label)}](mention://${attachedPage.type}/${attachedPage.id})\n\n${content}`
         : content;
-      const attachmentKey = JSON.stringify([...uniqueActiveIds].sort());
-      let submission = sendAttemptsRef.current.get(sendTarget);
-      if (!submission || submission.sent !== sent || submission.attachments !== attachmentKey) {
-        submission = { draftKey: keyAtSend, content, sent, attachments: attachmentKey, attempt: { submissionId: createSafeId() } };
-        sendAttemptsRef.current.set(sendTarget, submission);
-      }
+      const submission = sendAttempt.begin({
+        draftKey: keyAtSend,
+        content,
+        sent,
+        attachmentIds: uniqueActiveIds,
+      });
       // Context is for the message it went with; the next one starts without.
       const pageKeyAtSend = attachedPage ? attachedPageKey : null;
       let committed = false;
@@ -659,9 +633,7 @@ export function ChatInput({
         if (pageKeyAtSend) {
           setAttachedPageKey((current) => (current === pageKeyAtSend ? null : current));
         }
-        // Accepted: the retained identity must not suppress a later,
-        // deliberately repeated send of the same text.
-        if (sendAttemptsRef.current.get(sendTarget) === submission) sendAttemptsRef.current.delete(sendTarget);
+        sendAttempt.accepted(submission);
       };
       logger.info("input.send", {
         contentLength: content.length,
@@ -735,14 +707,16 @@ export function ChatInput({
   ]);
 
   const fillReplyDraft = useCallback((content: string) => {
-    if (submitting) return;
-    commitDraft(draftKey, content);
-    // While an upload pins the editor to another draft, only the store write
-    // lands; the deferred switch adopts this slot's draft once it settles.
-    if (editorDraftKeyRef.current !== draftKey) return;
-    editorRef.current?.adoptContent(content);
-    setIsEmpty(!content.trim());
-    editorRef.current?.focus();
+    fillChatReplyDraft({
+      submitting,
+      draftKey,
+      loadedDraftKey: editorDraftKeyRef.current,
+      content,
+      commitDraft,
+      adoptContent: (markdown) => editorRef.current?.adoptContent(markdown),
+      setEmpty: setIsEmpty,
+      focus: () => editorRef.current?.focus(),
+    });
   }, [commitDraft, draftKey, submitting]);
   useRegisterChatReplyDraft(fillReplyDraft);
 

@@ -134,7 +134,7 @@ export function IssueViewHeader({
   hideCreate = false,
   afterTitle,
   trailing,
-  tipAnchorScopeIssues,
+  tipAnchorScopeIssues = [],
 }: {
   controller: IssueSurfaceController;
   base: IssueViewHeaderBase;
@@ -149,7 +149,7 @@ export function IssueViewHeader({
   /** Layout toggles at the far end, e.g. the project's properties panel. */
   trailing?: ReactNode;
   /** Issues loaded by the current view, used by the agents-working summary anchor. */
-  tipAnchorScopeIssues: readonly Pick<Issue, "id" | "identifier">[];
+  tipAnchorScopeIssues?: readonly Pick<Issue, "id" | "identifier">[];
 }) {
   const { t } = useT("issues");
   const reduceMotion = useReducedMotion();

@@ -131,8 +131,7 @@ import { useStatusOptions } from "../utils/status-options";
 import { useColumnStatuses } from "../surface/column-statuses-context";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";
-import { preloadIssueView } from "../surface/issue-view-loaders";
-import { TableColumnPicker } from "./table-column-picker";
+import { TableColumnPicker } from "./table-view";
 import { DisplayChip, SortDirectionButton } from "./display-parts";
 import { AdvancedFilterPanel, stopMenuSearchKeys } from "./advanced-filter-panel";
 import { PropertyFilterOptions } from "./property-filter-options";
@@ -2143,8 +2142,6 @@ export function IssueDisplayControls({
                       key={mode}
                       pressed={active}
                       onPressedChange={() => act.setViewMode(mode)}
-                      onPointerEnter={() => preloadIssueView(mode)}
-                      onFocus={() => preloadIssueView(mode)}
                       title={tooltipOf(mode)}
                       className="relative h-auto min-w-0 flex-col gap-1 rounded-md px-0.5 py-1.5 text-caption font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground aria-pressed:hover:bg-transparent"
                     >

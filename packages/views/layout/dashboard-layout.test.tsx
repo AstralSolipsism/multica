@@ -22,17 +22,9 @@ vi.mock("./route-data-prefetch", () => ({
 vi.mock("./space-panel", () => ({ SpacePanel: () => null }));
 vi.mock("./global-shortcuts", () => ({ GlobalShortcuts: () => null }));
 vi.mock("./navigation-progress", () => ({ NavigationProgress: () => null }));
-vi.mock("./workspace-presence-prefetch", () => ({
-  WorkspacePresencePrefetch: () => null,
-}));
-vi.mock("../modals/registry", () => ({
-  ModalRegistry: () => <div data-testid="modals" />,
-}));
-vi.mock("../onboarding", () => ({
-  SourceBackfillModal: () => <div data-testid="source-backfill-modal" />,
-}));
-// The provider's own behavior is covered in you-should-know/; here it only
-// marks where the layout mounts it.
+vi.mock("./workspace-presence-prefetch", () => ({ WorkspacePresencePrefetch: () => null }));
+vi.mock("../modals/registry", () => ({ ModalRegistry: () => <div data-testid="modals" /> }));
+vi.mock("../onboarding", () => ({ SourceBackfillModal: () => <div data-testid="source-backfill-modal" /> }));
 vi.mock("../billing/trial-notices", () => ({ WorkspaceTrialNotices: () => null }));
 vi.mock("../you-should-know", () => ({
   YouShouldKnowProvider: ({ children }: { children: React.ReactNode }) => (
@@ -44,11 +36,7 @@ import { DashboardLayout } from "./dashboard-layout";
 
 describe("DashboardLayout", () => {
   it("keeps source backfill unmounted under the fork policy (OL-14)", () => {
-    render(
-      <DashboardLayout>
-        <div />
-      </DashboardLayout>,
-    );
+    render(<DashboardLayout><div /></DashboardLayout>);
     expect(screen.queryByTestId("source-backfill-modal")).not.toBeInTheDocument();
   });
 
@@ -60,7 +48,6 @@ describe("DashboardLayout", () => {
     );
     const provider = screen.getByTestId("ysk-provider");
     expect(provider).toContainElement(screen.getByTestId("page"));
-    // Overlays beside the page (chat, modals) carry no anchors.
     expect(provider).not.toContainElement(screen.getByTestId("chat"));
     expect(provider).not.toContainElement(screen.getByTestId("modals"));
   });

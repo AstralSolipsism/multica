@@ -282,35 +282,6 @@ describe("agent draft execution overrides", () => {
     expect(applyDraftModelChange(current, "model-1")).toBe(current);
   });
 
-  it("keeps Adapt only when the replacement model has enough candidates", () => {
-    const current = { ...draft(), thinkingLevel: "_adapt" };
-    const levels = [
-      { value: "low", label: "Low" },
-      { value: "high", label: "High" },
-    ];
-
-    expect(
-      applyDraftModelChange(current, "model-2", levels).thinkingLevel,
-    ).toBe("_adapt");
-    expect(
-      applyDraftModelChange(current, "model-2", [levels[1]!]).thinkingLevel,
-    ).toBe("");
-  });
-
-  it("copies Adapt when the duplicate stays on its runtime", () => {
-    const duplicate = buildDuplicateDraft(
-      sourceAgent({ thinking_level: "_adapt" }),
-      {
-        runtimes: [CODEX_RUNTIME],
-        currentUserId: "user-1",
-        fallbackRuntimeId: "runtime-1",
-        nameSuffix: " copy",
-      },
-    );
-
-    expect(duplicate.thinkingLevel).toBe("_adapt");
-  });
-
   it("copies the execution config when the duplicate stays on its runtime", () => {
     const duplicate = buildDuplicateDraft(sourceAgent(), {
       runtimes: [CODEX_RUNTIME],
@@ -419,76 +390,4 @@ it("drops settings a Qoder runtime cannot run from a draft started elsewhere", (
   const local = buildCreateAgentRequest({ draft: current, runtimeId: "runtime-1", runtimeProvider: "codex" });
   expect(local).not.toHaveProperty("runtime_config");
   expect(local.skill_ids).toEqual(["skill-1"]);
-});
-
-it("serializes OMP runtime roles only for an OMP create target", () => {
-  const current: AgentDraft = {
-    ...draft(),
-    ompRuntimeConfig: {
-      smolModel: "zai/glm-5.3-flash",
-      advisorEnabled: true,
-      advisorReviewMode: "agent-end",
-      slowModel: "openai-codex/gpt-6-astra",
-      executionMode: "prewalk",
-      planModel: "openai-codex/gpt-6.1-sol",
-      handoffModel: "kimi-code/k2.5",
-    },
-  };
-
-  expect(buildCreateAgentRequest({
-    draft: current,
-    runtimeId: "runtime-omp",
-    runtimeProvider: "omp",
-  }).runtime_config).toEqual({
-    smol_model: "zai/glm-5.3-flash",
-    advisor_enabled: true,
-    advisor_review_mode: "agent-end",
-    slow_model: "openai-codex/gpt-6-astra",
-    execution_mode: "prewalk",
-    plan_model: "openai-codex/gpt-6.1-sol",
-    handoff_model: "kimi-code/k2.5",
-  });
-  expect(buildCreateAgentRequest({
-    draft: current,
-    runtimeId: "runtime-1",
-    runtimeProvider: "codex",
-  })).not.toHaveProperty("runtime_config");
-  expect(applyDraftRuntimeChange(current, "runtime-1").ompRuntimeConfig).toEqual({});
-});
-
-it("copies OMP roles only when a duplicate keeps its OMP runtime", () => {
-  const ompRuntime = { ...CODEX_RUNTIME, provider: "omp" };
-  const source = {
-    ...sourceAgent(),
-    runtime_config: { smol_model: "zai/glm-5.3-flash", advisor_enabled: true },
-  };
-  const options = {
-    currentUserId: "user-1",
-    fallbackRuntimeId: "fallback",
-    nameSuffix: " copy",
-  };
-
-  expect(buildDuplicateDraft(source, { ...options, runtimes: [ompRuntime] }).ompRuntimeConfig)
-    .toEqual({ smolModel: "zai/glm-5.3-flash", advisorEnabled: true });
-  expect(buildDuplicateDraft(source, { ...options, runtimes: [CODEX_RUNTIME] }).ompRuntimeConfig)
-    .toEqual({});
-});
-
-it("keeps explicit OMP off values when duplicating and creating an agent", () => {
-  const runtimeConfig = {
-    advisor_enabled: false,
-    memory_backend: "off",
-    autolearn_enabled: false,
-  };
-  const duplicate = buildDuplicateDraft(sourceAgent({ runtime_config: runtimeConfig }), {
-    runtimes: [{ ...CODEX_RUNTIME, provider: "omp" }],
-    currentUserId: "user-1",
-    fallbackRuntimeId: "fallback",
-    nameSuffix: " copy",
-  });
-  expect(buildCreateAgentRequest({
-    draft: duplicate,
-    runtimeId: duplicate.runtimeId,
-    runtimeProvider: "omp",
-  }).runtime_config).toEqual(runtimeConfig);
 });

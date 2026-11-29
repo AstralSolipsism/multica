@@ -21,10 +21,12 @@ import {
   mockRecordVisit,
   mockViewport,
   readonlyContentRenders,
+  renderedHtmlActions,
   renderedIssueContext,
   scrollIntoViewSpy,
   scrollToIndexSpy,
   TEST_RESOURCES,
+  setCommentDraft,
   mockTimeline,
 } from "./issue-detail.test-harness-state";
 
@@ -40,6 +42,7 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { useResolvedExpandStore } from "@multica/core/issues/stores/resolved-expand-store";
 import { useCommentCollapseStore } from "@multica/core/issues/stores";
 import { useCurrentIssueRenderContext } from "../current-issue-render-context";
+import { useHtmlBlockHostActions } from "../../editor/html-block-host-actions";
 
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => mockViewport.isMobile,
@@ -208,6 +211,7 @@ vi.mock("../../editor", async () => ({
   ),
   isPreviewable: () => false,
   ReadonlyContent: ({ content }: { content: string }) => {
+    renderedHtmlActions.current = useHtmlBlockHostActions();
     renderedIssueContext.current = useCurrentIssueRenderContext();
     readonlyContentRenders.push(content);
     return <div data-testid="readonly-content">{content}</div>;
@@ -229,6 +233,7 @@ vi.mock("../../editor", async () => ({
     const valueRef = useRef(initialValue);
     const baseRef = useRef(initialValue);
     const [editorValue, setEditorValue] = useState(initialValue);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Mirrors the real editor's dirty guard: once the user has typed, an
     // external `value` change is refused so it cannot clobber unsaved bytes.
     // Only the imperative adoptContent channel lands after that point.
@@ -259,7 +264,7 @@ vi.mock("../../editor", async () => ({
         dirtyRef.current = false;
         setEditorValue(markdown);
       },
-      focus: () => {},
+      focus: () => textareaRef.current?.focus(),
       focusAtCoords: () => {},
       // The top-level composer blurs after a posted comment (afterAccepted).
       blur: () => {},
@@ -274,6 +279,7 @@ vi.mock("../../editor", async () => ({
     }));
     return (
       <textarea
+        ref={textareaRef}
         value={editorValue}
         onChange={(e) => {
           valueRef.current = e.target.value;
@@ -425,7 +431,7 @@ vi.mock("@multica/core/issues/stores", async () => ({
         getAnnotations: () => emptyDraftAttachments,
         getAttachments: () => emptyDraftAttachments,
         getUploads: () => emptyDraftAttachments,
-        setDraft: () => {},
+        setDraft: setCommentDraft,
         setAttachments: () => {},
         addUpload: () => {},
         settleUpload: () => {},
@@ -570,12 +576,16 @@ export function createTestQueryClient() {
   });
 }
 
-export function renderIssueDetail(issueId = "issue-1"): RenderResult {
-  const queryClient = createTestQueryClient();
+export function renderIssueDetail(issueId = "issue-1", options: {
+  commentDraftRequest?: { content: string; token: number } | null;
+  onCommentDraftRequestHandled?: () => void;
+  queryClient?: QueryClient;
+} = {}): RenderResult {
+  const { queryClient = createTestQueryClient(), ...detailProps } = options;
   return render(
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
       <QueryClientProvider client={queryClient}>
-        <IssueDetail issueId={issueId} />
+        <IssueDetail issueId={issueId} {...detailProps} />
       </QueryClientProvider>
     </I18nProvider>,
   );

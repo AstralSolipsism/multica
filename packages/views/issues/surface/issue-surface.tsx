@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { VIEW_MODE_CAPABILITIES, type ViewMode } from "@multica/core/issues/surface/view-mode";
+import { VIEW_MODE_CAPABILITIES } from "@multica/core/issues/surface/view-mode";
 import type { StoreApi } from "zustand/vanilla";
 import type { IssueViewState } from "@multica/core/issues/stores/view-store";
 import type { IssueViewBaseline } from "@multica/core/issue-views/baseline";
@@ -14,7 +14,6 @@ import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useModalStore } from "@multica/core/modals";
 import { useIsGuest } from "@multica/core/permissions";
 import { useQuery } from "@tanstack/react-query";
-import { workspaceIssueUsageOptions } from "@multica/core/issues/queries";
 import { workspaceWakeupSummariesOptions } from "@multica/core/issues/wakeups";
 import {
   useViewStore,
@@ -40,11 +39,18 @@ import {
   type IssueScope,
 } from "@multica/core/issues/surface/scope";
 import type { Issue } from "@multica/core/types";
-import { BOARD_COL_WIDTH } from "../components/board-layout";
+import { BoardView } from "../components/board-view";
+import { BOARD_COL_WIDTH } from "../components/board-column";
 import { BatchActionToolbar } from "../components/batch-action-toolbar";
+import { GanttView } from "../components/gantt-view";
 import { ListView } from "../components/list-view";
-import { BoardView, TableView, GanttView, SwimLaneView, preloadIssueView } from "./issue-view-loaders";
-import { DagView } from "../dag/dag-view";
+import { SwimLaneView } from "../components/swimlane-view";
+import { TableView } from "../components/table-view";
+import { DagView } from "./issue-view-loaders";
+import {
+  useLabrastroSummaryScopeIssues,
+  useLabrastroSurfaceEffects,
+} from "./labrastro-surface-hooks";
 import { useT } from "../../i18n";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useWarmRoute } from "../../navigation";
@@ -80,37 +86,6 @@ interface IssueSurfaceComponentProps extends IssueSurfaceProps {
   showClientEmpty?: (context: IssueSurfaceRenderContext) => boolean;
   batchToolbar?: "always" | "list" | "never";
   contentClassName?: string;
-}
-
-/** Stable empty list for the DAG-with-no-data summary scope case. */
-const NO_SCOPE_ISSUES: readonly Pick<Issue, "id" | "identifier">[] = [];
-
-/**
- * The issues the CURRENT view has loaded, for the YSK summary anchor scope
- * (OL-193). `surfaceIssues` is empty in table mode (rows page in through
- * TableView's own query) and unfiltered in gantt mode; DAG renders no row
- * anchors at all, so the summary covers the graph's nodes — otherwise tips
- * for graphed issues would have no visible position.
- */
-export function summaryScopeIssuesForViewMode(
-  viewMode: ViewMode,
-  sources: {
-    surfaceIssues: readonly Issue[];
-    tableLoadedIssues: readonly Issue[];
-    filteredGanttIssues: readonly Issue[];
-    dagNodes: readonly Pick<Issue, "id" | "identifier">[] | undefined;
-  },
-): readonly Pick<Issue, "id" | "identifier">[] {
-  switch (viewMode) {
-    case "table":
-      return sources.tableLoadedIssues;
-    case "gantt":
-      return sources.filteredGanttIssues;
-    case "dag":
-      return sources.dagNodes ?? NO_SCOPE_ISSUES;
-    default:
-      return sources.surfaceIssues;
-  }
 }
 
 /** An explicit, caller-owned store bypasses saved views and persisted surfaces. */
@@ -297,12 +272,7 @@ function IssueSurfaceContent({
     createDefaults,
     search,
   });
-  const showCost = useViewStore((state) => state.cardProperties.cost);
-  useQuery({
-    ...workspaceIssueUsageOptions(workspaceId),
-    enabled: !!workspaceId && showCost && ["board", "swimlane", "dag"].includes(controller.viewMode),
-  });
-  useEffect(() => { preloadIssueView(controller.viewMode); }, [controller.viewMode]);
+  useLabrastroSurfaceEffects(workspaceId, controller.viewMode);
   const [tableLoadedIssues, setTableLoadedIssues] = useState<Issue[]>([]);
   const handleTableLoadedIssuesChange = useCallback((next: Issue[]) => {
     setTableLoadedIssues((current) =>
@@ -331,25 +301,12 @@ function IssueSurfaceContent({
         : controller.swimlaneIssues,
     [clientFilter, controller.swimlaneIssues],
   );
-  // YSK summary anchor scope (OL-193) — see summaryScopeIssuesForViewMode.
-  const summaryScopeIssues = useMemo<
-    readonly Pick<Issue, "id" | "identifier">[]
-  >(
-    () =>
-      summaryScopeIssuesForViewMode(controller.viewMode, {
-        surfaceIssues: controller.surfaceIssues,
-        tableLoadedIssues,
-        filteredGanttIssues: controller.filteredGanttIssues,
-        dagNodes: controller.dagGraph.data?.nodes,
-      }),
-    [
-      controller.viewMode,
-      controller.surfaceIssues,
-      controller.filteredGanttIssues,
-      controller.dagGraph.data,
-      tableLoadedIssues,
-    ],
-  );
+  const summaryScopeIssues = useLabrastroSummaryScopeIssues(controller.viewMode, {
+    surfaceIssues: controller.surfaceIssues,
+    tableLoadedIssues,
+    filteredGanttIssues: controller.filteredGanttIssues,
+    dagNodes: controller.dagGraph.data?.nodes,
+  });
   const renderContext = useMemo(
     () => ({ controller, issues, canCreate, summaryScopeIssues }),
     [controller, issues, canCreate, summaryScopeIssues],

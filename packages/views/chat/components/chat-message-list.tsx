@@ -47,11 +47,7 @@ import type {
 } from "@multica/core/types";
 import type { ChatTimelineItem } from "@multica/core/chat";
 import { buildTimeline } from "../../common/task-transcript";
-import {
-  readCommandInput,
-  traceEventSummary,
-  traceToolArgSummary,
-} from "../../common/task-transcript/trace-event-presenter";
+import { readCommandInput, traceToolArgSummary } from "../../common/task-transcript/trace-event-presenter";
 import { OnboardingStarterCards } from "./onboarding-starter-cards";
 import { TaskStatusPill } from "./task-status-pill";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./chat-column";
@@ -64,9 +60,16 @@ import { formatElapsedMs, formatMessageTime } from "../lib/format";
 import {
   canonicalAnswerText,
   extractCopyText,
-  liftLatestNarration,
   splitTimeline,
 } from "../lib/copy-text";
+import {
+  ProcessFoldContent,
+  ProcessFoldTrigger,
+  splitStreamingNarration,
+  useHistoryProcess,
+  useProcessFold,
+  type HistoryProcess,
+} from "./labrastro-process-fold";
 import { stripChatQuickActionsProtocol } from "../lib/quick-actions";
 import { useLocale, useT } from "../../i18n";
 import { isAnnotatableChatMessage, type ChatAnnotations } from "./use-chat-annotations";
@@ -733,27 +736,7 @@ function AssistantMessage({
   /** Annotation source id for the settled answer text. */
   sourceId?: string;
 }) {
-  const canFetchTaskMessages = isTaskMessageTaskId(taskId);
-
-  const [processOpen, setProcessOpen] = useState(false);
-
-  // Use the shared taskMessagesOptions so this cache entry is the same one
-  // seeded by useRealtimeSync during task execution — zero refetch when the
-  // task finishes, since WS already populated it. History only fetches the
-  // transcript when the reader opens the 「执行过程」 fold (OL-1166).
-  const taskQuery = useQuery({
-    ...taskMessagesOptions(taskId ?? ""),
-    enabled: canFetchTaskMessages && (!message || processOpen),
-  });
-  const taskMessages = taskQuery.data;
-  const historyProcess: HistoryProcess | undefined = message && canFetchTaskMessages
-    ? {
-        onOpenChange: setProcessOpen,
-        loading: taskQuery.isPending,
-        failed: taskQuery.isError,
-        retry: () => { void taskQuery.refetch(); },
-      }
-    : undefined;
+  const { processOpen, taskMessages, historyProcess } = useHistoryProcess(taskId, message);
 
   // Memoized on the cache array identity: mergeTaskMessagesBySeq preserves the
   // array reference when a duplicate event arrives, so this recomputes only
@@ -1294,13 +1277,6 @@ function FailureBubble({
 // process/answer keys preserve the trailing RichContent subtree when a live row
 // becomes its persisted row (MUL-4922).
 
-interface HistoryProcess {
-  onOpenChange: (open: boolean) => void;
-  loading: boolean;
-  failed: boolean;
-  retry: () => void;
-}
-
 function TimelineView({
   items,
   isStreaming,
@@ -1348,15 +1324,7 @@ function TimelineView({
   }
 
   const { preface, middle, final } = splitTimeline(items);
-  // While a tool is still running there is no trailing answer yet, so the
-  // agent's latest narration is lifted out of the fold and rendered below it
-  // as prose — that is the line the user needs to act on. Earlier narration
-  // stays inside the single fold as history, and once trailing text starts
-  // streaming it is already `final` and shows as the answer.
-  const { fold, narration } =
-    isStreaming && final.length === 0
-      ? liftLatestNarration(middle)
-      : { fold: middle, narration: [] as ChatTimelineItem[] };
+  const { fold, narration } = splitStreamingNarration(middle, isStreaming, final.length);
 
   return (
     <>
@@ -1420,99 +1388,31 @@ function OuterProcessFold({
   stepCount?: number;
   historyProcess?: HistoryProcess;
 }) {
-  const { t } = useT("chat");
-  const { t: tAgents } = useT("agents");
-  // Collapsed by default — while streaming the header already carries the
-  // latest step summary. The user can still open the fold to watch the steps,
-  // and the effect below closes it again once the task settles. The settle
-  // collapse used to fall out of a remount: the live TimelineView was torn
-  // down and the persisted one mounted closed. The row is now stable across
-  // that handoff (MUL-4922) — which is the point, it keeps Mermaid and HTML
-  // blocks alive — so the collapse has to be expressed directly.
-  const [open, setOpen] = useState(false);
-  const wasStreaming = useRef(!!isStreaming);
-  useEffect(() => {
-    if (wasStreaming.current && !isStreaming) setOpen(false);
-    wasStreaming.current = !!isStreaming;
-  }, [isStreaming]);
-  const displayedStepCount = stepCount ?? items.length;
-
-  // Streaming header: the latest step's one-line summary. Tool results are
-  // skipped (an unnamed empty one would otherwise blank the label or flush
-  // the tool's arg summary) and so is text (history or blank narration must
-  // not replace the tool summary either).
-  let latestItem: ChatTimelineItem | undefined;
-  if (isStreaming) {
-    for (let index = items.length - 1; index >= 0; index--) {
-      const item = items[index]!;
-      if (item.type !== "tool_result" && item.type !== "text") {
-        latestItem = item;
-        break;
-      }
-    }
-  }
-  const latestLabel = latestItem?.type === "tool_use" ? latestItem.tool ?? "" : "";
-  const latestSummary = latestItem
-    ? traceEventSummary(latestItem, {
-        morePaths: (path, extraCount) =>
-          tAgents(($) => $.transcript.patch_summary_more, { path, extra: extraCount }),
-      })
-    : "";
-  const tooltip = [latestLabel, latestSummary].filter(Boolean).join(" · ");
+  const { open, onOpenChange } = useProcessFold(isStreaming, historyProcess);
 
   return (
-    <Collapsible open={open} onOpenChange={(next) => {
-      setOpen(next);
-      historyProcess?.onOpenChange(next);
-    }}>
-      <TruncatedTooltip content={tooltip}>
-        <CollapsibleTrigger className="flex h-5 max-w-full min-w-0 items-center gap-1 text-caption text-muted-foreground hover:text-foreground transition-colors">
-          <ChevronRight
-            className={cn(
-              "size-3 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-              open && "rotate-90",
-            )}
-          />
-          <span className="shrink-0">{historyProcess
-            ? t(($) => $.message_list.process_history)
-            : t(($) => $.message_list.process_steps, { count: displayedStepCount })}</span>
-          {(latestLabel || latestSummary) && (
-            <>
-              <span aria-hidden="true" className="shrink-0">·</span>
-              {latestLabel && <span className="max-w-[60%] shrink-0 truncate">{latestLabel}</span>}
-              {latestSummary && (
-                <span className="min-w-0 truncate">
-                  {latestSummary}
-                </span>
-              )}
-            </>
-          )}
-        </CollapsibleTrigger>
-      </TruncatedTooltip>
-      <CollapsibleContent>
-        <div className="mt-1 rounded-lg border bg-muted/20 p-2 space-y-0.5">
-          {historyProcess?.loading ? (
-            <div role="status">{t(($) => $.message_list.process_loading)}</div>
-          ) : historyProcess?.failed ? (
-            <Button variant="ghost" size="sm" onClick={historyProcess.retry}>
-              {t(($) => $.message_list.process_retry)}
-            </Button>
-          ) : historyProcess && items.length === 0 ? (
-            <div>{t(($) => $.message_list.process_empty)}</div>
-          ) : items.map((item) =>
-            item.type === "text" ? (
-              <MiddleTextRow
-                key={item.seq}
-                item={item}
-                attachments={attachments}
-                phase={phase}
-              />
-            ) : (
-              <ItemRow key={item.seq} item={item} />
-            ),
-          )}
-        </div>
-      </CollapsibleContent>
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <ProcessFoldTrigger
+        items={items}
+        isStreaming={isStreaming}
+        stepCount={stepCount}
+        historyProcess={historyProcess}
+        open={open}
+      />
+      <ProcessFoldContent historyProcess={historyProcess} itemCount={items.length}>
+        {items.map((item) =>
+          item.type === "text" ? (
+            <MiddleTextRow
+              key={item.seq}
+              item={item}
+              attachments={attachments}
+              phase={phase}
+            />
+          ) : (
+            <ItemRow key={item.seq} item={item} />
+          ),
+        )}
+      </ProcessFoldContent>
     </Collapsible>
   );
 }

@@ -1,4 +1,5 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import koDocs from "./ko/docs.json";
 import koCommon from "./ko/common.json";
 import koQuota from "./ko/quota.json";
@@ -37,7 +38,7 @@ import koMessageDelivery from "./ko/message-delivery.json";
 import koYouShouldKnow from "./ko/you-should-know.json";
 import koEngineering from "./ko/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: koDocs,
   common: koCommon,
   quota: koQuota,
@@ -76,5 +77,7 @@ const resources: LocaleResources = {
   "you-should-know": koYouShouldKnow,
   engineering: koEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;

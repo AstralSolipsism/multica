@@ -1,4 +1,5 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import jaDocs from "./ja/docs.json";
 import jaCommon from "./ja/common.json";
 import jaQuota from "./ja/quota.json";
@@ -37,7 +38,7 @@ import jaMessageDelivery from "./ja/message-delivery.json";
 import jaYouShouldKnow from "./ja/you-should-know.json";
 import jaEngineering from "./ja/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: jaDocs,
   common: jaCommon,
   quota: jaQuota,
@@ -76,5 +77,7 @@ const resources: LocaleResources = {
   "you-should-know": jaYouShouldKnow,
   engineering: jaEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;

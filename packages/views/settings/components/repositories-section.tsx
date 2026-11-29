@@ -46,9 +46,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
@@ -77,7 +74,10 @@ import { useT } from "../../i18n";
 import { SettingsCard, SettingsSection } from "./settings-layout";
 import type { useConnectGitHub } from "./use-connect-github";
 import { GitHubMark } from "./github-mark";
-import { GitHubReuseMenuItems, useGitHubReuseConnect } from "./github-connect-reuse";
+import {
+  GitHubRepositoryConnectItems,
+  useGitHubReuseConnect,
+} from "./github-connect-reuse";
 
 const EMPTY_REPOSITORIES: WorkspaceRepo[] = [];
 
@@ -179,7 +179,6 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     () => githubData?.installations ?? [],
     [githubData?.installations],
   );
-  const githubConnectConfigured = githubData?.configured === true;
   const canManageGitHub = canManageWorkspace && githubData?.can_manage === true;
   const githubBrowseConfigured =
     githubData?.repository_browse_configured === true;
@@ -199,19 +198,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     [githubRepositoriesQuery.data?.pages],
   );
 
-  // Same connect decision as the Code tab's GitHub row: bind an account the
-  // caller manages elsewhere without leaving the page, else go to GitHub. A
-  // binding made here lands in the picker, like an install callback does.
-  const {
-    reusable: reusableGitHubAccounts,
-    binding: bindingGitHubAccount,
-    busy: gitHubConnectBusy,
-    menuOpen: gitHubAccountMenuOpen,
-    setMenuOpen: setGitHubAccountMenuOpen,
-    awaitReusableCandidates: awaitReusableGitHubAccounts,
-    openGitHubInstall,
-    bind: bindGitHubAccount,
-  } = useGitHubReuseConnect({
+  const gitHubReuseConnect = useGitHubReuseConnect({
     installationData: githubData,
     returnTo: "repositories",
     onBound: (installation) => {
@@ -219,18 +206,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
       setGitHubPickerOpen(true);
     },
   });
-
-  // The plain item morphs into the submenu trigger when a wait finds reusable
-  // accounts; the focused element unmounts with it. Only a focus that actually
-  // got lost is restored — Base UI's own focus moves are left alone.
-  const accountMenuTriggerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!gitHubAccountMenuOpen) return;
-    const active = document.activeElement;
-    if (active === null || active === document.body) {
-      accountMenuTriggerRef.current?.focus();
-    }
-  }, [gitHubAccountMenuOpen]);
+  const gitHubConnectBusy = gitHubReuseConnect.busy;
   const existingRepositoryIdentities = useMemo(
     () =>
       new Set(
@@ -482,69 +458,8 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     if (await persist([...repositories, ...additions])) closeGitHubPicker();
   };
 
-  // A first connection with nothing reusable stays one click to GitHub; the
-  // decision needs the menu to stay open only while it checks or turns into
-  // the account choice. If the menu was closed during the wait (Escape,
-  // outside press), the activation is stale and nothing happens.
-  const addMenuOpenRef = useRef(addMenuOpen);
-  useEffect(() => {
-    addMenuOpenRef.current = addMenuOpen;
-  }, [addMenuOpen]);
-  const connectGitHub = async () => {
-    if (gitHubConnectBusy) return;
-    const candidates = await awaitReusableGitHubAccounts();
-    if (!addMenuOpenRef.current) return;
-    if (candidates.length > 0) {
-      setGitHubAccountMenuOpen(true);
-    } else {
-      setAddMenuOpen(false);
-      await openGitHubInstall();
-    }
-  };
-
-  // The submenu's own open requests are refused, like the Code tab's connect
-  // button: opening must wait for a refresh in flight and follow its result
-  // instead of listing what the cache has. Only deliberate activations run
-  // the full decision, which can end at GitHub — Base UI reports a pointer
-  // rest as `trigger-hover`, and hovering is not confirming, so a hover only
-  // previews: it waits out the refresh and opens the submenu when it still
-  // has accounts. An empty or failed read changes nothing; the emptied list
-  // turns the trigger back into the plain item, and jumping stays the user's
-  // click to make.
-  const previewAccountMenu = async () => {
-    if (gitHubConnectBusy) return;
-    const candidates = await awaitReusableGitHubAccounts();
-    if (candidates.length > 0 && addMenuOpenRef.current) {
-      setGitHubAccountMenuOpen(true);
-    }
-  };
-  function handleAccountMenuOpenChange(
-    open: boolean,
-    details: { cancel: () => void; reason: string },
-  ) {
-    if (!open) {
-      setGitHubAccountMenuOpen(false);
-      return;
-    }
-    details.cancel();
-    if (details.reason === "trigger-press" || details.reason === "list-navigation") {
-      void connectGitHub();
-    } else {
-      void previewAccountMenu();
-    }
-  }
-
+  // The hook lives above the menu so an in-flight connection survives closing it.
   if (!workspace) return null;
-
-  const githubBrowseItemDisabled = gitHubConnectBusy || !githubBrowseConfigured;
-  const githubConnectItemDisabled =
-    gitHubConnectBusy ||
-    !githubConnectConfigured ||
-    (githubInstallations.length === 0 && !githubBrowseConfigured);
-  const githubConnectLabel =
-    githubInstallations.length > 0
-      ? t(($) => $.github.add_account)
-      : t(($) => $.repositories.connect_github);
 
   return (
     <SettingsSection
@@ -556,7 +471,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
             open={addMenuOpen}
             onOpenChange={(open) => {
               setAddMenuOpen(open);
-              if (!open) setGitHubAccountMenuOpen(false);
+              if (!open) gitHubReuseConnect.setMenuOpen(false);
             }}
           >
             <DropdownMenuTrigger
@@ -567,78 +482,14 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
               <ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-56">
-              {canManageGitHub ? (
-                <>
-                  {githubInstallations.length > 0 ? (
-                    <DropdownMenuItem
-                      disabled={githubBrowseItemDisabled}
-                      onClick={openGitHubPicker}
-                    >
-                      <GitHubMark className="size-4" />
-                      <span className="flex flex-col">
-                        <span>{t(($) => $.repositories.choose_from_github)}</span>
-                        {!githubBrowseConfigured ? (
-                          <span className="text-caption text-muted-foreground">
-                            {t(($) => $.repositories.github_browse_not_configured)}
-                          </span>
-                        ) : null}
-                      </span>
-                    </DropdownMenuItem>
-                  ) : null}
-                  {reusableGitHubAccounts.length > 0 || gitHubAccountMenuOpen ? (
-                    // Accounts managed elsewhere are bound in place; GitHub's
-                    // install page cannot do it. An emptied list keeps the open
-                    // submenu mounted, mirroring the Code tab's connect button.
-                    <DropdownMenuSub
-                      open={gitHubAccountMenuOpen}
-                      onOpenChange={handleAccountMenuOpenChange}
-                    >
-                      <DropdownMenuSubTrigger
-                        ref={accountMenuTriggerRef}
-                        disabled={githubConnectItemDisabled}
-                        aria-busy={gitHubConnectBusy || undefined}
-                      >
-                        {gitHubConnectBusy ? (
-                          <LoaderCircle className="animate-spin" />
-                        ) : (
-                          <GitHubMark className="size-4" />
-                        )}
-                        {githubConnectLabel}
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
-                        <GitHubReuseMenuItems
-                          reusable={reusableGitHubAccounts}
-                          binding={bindingGitHubAccount}
-                          onBind={(item) => void bindGitHubAccount(item)}
-                          onInstall={() => void openGitHubInstall()}
-                        />
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  ) : (
-                    <DropdownMenuItem
-                      disabled={githubConnectItemDisabled}
-                      closeOnClick={false}
-                      aria-busy={gitHubConnectBusy || undefined}
-                      onClick={() => void connectGitHub()}
-                    >
-                      {gitHubConnectBusy ? (
-                        <LoaderCircle className="animate-spin" />
-                      ) : (
-                        <GitHubMark className="size-4" />
-                      )}
-                      {githubInstallations.length === 0 && !githubBrowseConfigured ? (
-                        <span className="flex flex-col">
-                          <span>{githubConnectLabel}</span>
-                          <span className="text-caption text-muted-foreground">
-                            {t(($) => $.repositories.github_browse_not_configured)}
-                          </span>
-                        </span>
-                      ) : (
-                        githubConnectLabel
-                      )}
-                    </DropdownMenuItem>
-                  )}
-                </>
+              {canManageGitHub && githubData ? (
+                <GitHubRepositoryConnectItems
+                  installationData={githubData}
+                  controller={gitHubReuseConnect}
+                  open={addMenuOpen}
+                  onClose={() => setAddMenuOpen(false)}
+                  onBrowse={openGitHubPicker}
+                />
               ) : null}
               <DropdownMenuItem
                 onClick={() => setDraft({ editingURL: null, url: "", description: "" })}

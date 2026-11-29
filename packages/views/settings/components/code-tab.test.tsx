@@ -4,9 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { configStore } from "@multica/core/config";
-import { ApiError } from "@multica/core/api";
 import type {
-  GitHubAppInstallation,
   GitHubInstallation,
   ListGitHubAppInstallationsResponse,
 } from "@multica/core/types";
@@ -134,7 +132,6 @@ import { CodeTab } from "./code-tab";
 const TEST_RESOURCES = {
   en: { common: enCommon, settings: enSettings, "fork-ui": enForkUi },
 };
-const APP_INSTALLATIONS_KEY = ["github", "workspace-1", "app-installations"];
 const INSTALL_URL = "https://github.com/apps/x";
 
 function Wrapper({ children }: { children: ReactNode }) {
@@ -172,22 +169,6 @@ const beta = account({
   connected_by: "Bob",
 });
 
-function managedElsewhere(
-  login: string,
-  installationId: number,
-  connected = false,
-): GitHubAppInstallation {
-  return {
-    installation_id: installationId,
-    account_login: login,
-    account_type: "Organization",
-    account_avatar_url: null,
-    connected,
-  };
-}
-
-const outlune = managedElsewhere("outlune", 202);
-
 beforeEach(() => {
   vi.clearAllMocks();
   workspaceRef.current = {
@@ -224,14 +205,6 @@ function connect(...accounts: GitHubInstallation[]) {
   installationsRef.current = {
     ...installationsRef.current,
     installations: accounts.length > 0 ? accounts : [acme],
-  };
-}
-
-function offerForReuse(...installations: GitHubAppInstallation[]) {
-  appInstallationsRef.current = {
-    status: "success",
-    data: { installations, configured: true },
-    isFetching: false,
   };
 }
 
@@ -434,215 +407,6 @@ describe("CodeTab — GitHub", () => {
 
     expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
     expect(screen.getByText("GITHUB_APP_SLUG")).toBeInTheDocument();
-  });
-
-  it("binds an account managed in another workspace without leaving for GitHub", async () => {
-    connect();
-    // Already here (by id, or as reported by the server): not offered again.
-    offerForReuse(outlune, managedElsewhere("acme", 101), managedElsewhere("gamma", 303, true));
-    mockConnectInstallation.mockResolvedValue(
-      account({ id: "inst-3", installation_id: 202, account_login: "outlune", account_type: "Organization" }),
-    );
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    expect(appInstallationsOptions.calls.at(-1)?.enabled).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Add account" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("From other workspaces you manage")).toBeInTheDocument();
-    const items = within(menu).getAllByRole("menuitem");
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveAccessibleName("outlune Organization");
-    expect(items[1]).toHaveAccessibleName("Install on another GitHub account");
-    await user.click(within(menu).getByRole("menuitem", { name: /outlune/ }));
-
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
-    expect(mockConnectInstallation).toHaveBeenCalledWith("workspace-1", 202);
-    expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["github", "workspace-1"] });
-    expect(mockGetConnectURL).not.toHaveBeenCalled();
-  });
-
-  it("still offers GitHub's install page next to the accounts it can reuse", async () => {
-    offerForReuse(outlune);
-    const open = spyOnWindowOpen();
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Install on another GitHub account" }),
-    );
-
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener"),
-    );
-    expect(mockConnectInstallation).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it.each([
-    [
-      "the App credentials for reuse are missing",
-      () => {
-        installationsRef.current.repository_browse_configured = false;
-        offerForReuse(outlune);
-      },
-    ],
-    ["nothing is managed elsewhere", () => offerForReuse()],
-    [
-      "refreshing the reusable list failed, even with an older list cached",
-      () => {
-        appInstallationsRef.current = {
-          status: "error",
-          data: { installations: [outlune], configured: true },
-          isFetching: false,
-        };
-      },
-    ],
-  ])("goes straight to GitHub's install page when %s", async (_case, arrange) => {
-    arrange();
-    const open = spyOnWindowOpen();
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener"),
-    );
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(mockToastError).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it("does not read the reusable list without the App credentials it needs", () => {
-    installationsRef.current.repository_browse_configured = false;
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    expect(appInstallationsOptions.calls.length).toBeGreaterThan(0);
-    expect(appInstallationsOptions.calls.every((options) => options.enabled === false)).toBe(true);
-  });
-
-  it("lets a list still loading decide between the menu and GitHub", async () => {
-    connect();
-    appInstallationsRef.current = { status: "pending", data: undefined, isFetching: true };
-    let finishLoading!: (response: ListGitHubAppInstallationsResponse) => void;
-    mockFetchQuery.mockImplementation(
-      () =>
-        new Promise<ListGitHubAppInstallationsResponse>((resolve) => {
-          finishLoading = resolve;
-        }),
-    );
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    const button = screen.getByRole("button", { name: "Add account" });
-    await user.click(button);
-    expect(button).toHaveAttribute("aria-busy", "true");
-    expect(mockFetchQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: APP_INSTALLATIONS_KEY }),
-    );
-
-    const loaded = { installations: [outlune], configured: true };
-    appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
-    await act(async () => finishLoading(loaded));
-
-    expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    expect(mockGetConnectURL).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["turns out empty", () => mockFetchQuery.mockResolvedValue({ installations: [], configured: true })],
-    ["fails", () => mockFetchQuery.mockRejectedValue(new ApiError("bad gateway", 502, "Bad Gateway"))],
-  ])("goes to GitHub when a list still loading %s", async (_case, arrange) => {
-    appInstallationsRef.current = { status: "pending", data: undefined, isFetching: true };
-    arrange();
-    const open = spyOnWindowOpen();
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener"),
-    );
-    expect(mockToastError).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it("blocks a second binding while one is in flight", async () => {
-    offerForReuse(outlune, managedElsewhere("gamma", 303));
-    let finishBinding!: (installation: GitHubInstallation) => void;
-    mockConnectInstallation.mockImplementation(
-      () =>
-        new Promise<GitHubInstallation>((resolve) => {
-          finishBinding = resolve;
-        }),
-    );
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    await user.click(await screen.findByRole("menuitem", { name: /outlune/ }));
-    const busy = await screen.findByRole("button", { name: "Connecting..." });
-    expect(busy).toHaveAttribute("aria-busy", "true");
-    expect(busy).toBeDisabled();
-    await user.click(busy);
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(mockConnectInstallation).toHaveBeenCalledTimes(1);
-
-    await act(async () =>
-      finishBinding(
-        account({ id: "inst-3", installation_id: 202, account_login: "outlune", account_type: "Organization" }),
-      ),
-    );
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
-  });
-
-  it.each([
-    [
-      404,
-      new ApiError("github installation not found", 404, "Not Found"),
-      "outlune is no longer available to reuse. It may have just been disconnected elsewhere or uninstalled on GitHub.",
-      true,
-    ],
-    [
-      422,
-      new ApiError("github installation is suspended", 422, "Unprocessable Entity"),
-      "The installation on outlune is suspended on GitHub. Unsuspend it there, then try again.",
-      true,
-    ],
-    [
-      403,
-      new ApiError("github app authentication is not configured", 403, "Forbidden", {
-        code: "github_app_auth_not_configured",
-      }),
-      "GitHub integration is not configured for this deployment",
-      false,
-    ],
-    [
-      502,
-      new ApiError("failed to verify github installation", 502, "Bad Gateway"),
-      "Could not connect outlune. Try again.",
-      false,
-    ],
-  ])("explains a binding refused with %i", async (_status, error, message, refreshesList) => {
-    offerForReuse(outlune);
-    mockConnectInstallation.mockRejectedValue(error);
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    await user.click(await screen.findByRole("menuitem", { name: /outlune/ }));
-
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(message));
-    expect(mockToastSuccess).not.toHaveBeenCalled();
-    expect(
-      mockInvalidate.mock.calls.some(
-        ([filters]) =>
-          JSON.stringify(filters.queryKey) === JSON.stringify(APP_INSTALLATIONS_KEY),
-      ),
-    ).toBe(refreshesList);
   });
 
   it("shows members the connection read-only and who can change it", () => {

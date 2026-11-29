@@ -1,12 +1,17 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
+  ompRuntimeConfigEquals,
   ompRuntimeConfigHandoffMissing,
+  parseOmpRuntimeConfig,
+  serializeOmpRuntimeConfig,
+  stripOmpRuntimeConfig,
   type OmpAdvisorReviewMode,
   type OmpExecutionMode,
   type OmpRuntimeConfig,
 } from "@multica/core/agents";
+import type { Agent, AgentRuntime } from "@multica/core/types";
 import {
   Select,
   SelectContent,
@@ -19,9 +24,82 @@ import { useT } from "../../i18n";
 import {
   SettingsCard,
   SettingsRow,
+  SettingsSaveState,
   SettingsSection,
 } from "../../settings/components/settings-layout";
 import { ModelPicker } from "./inspector/model-picker";
+import { useAutoSave } from "../../settings/components/use-auto-save";
+
+export function OmpRuntimeConfigAutoSave({
+  agent,
+  runtime,
+  runtimeOnline,
+  canEdit,
+  onUpdate,
+}: {
+  agent: Agent;
+  runtime: AgentRuntime | null;
+  runtimeOnline: boolean;
+  canEdit: boolean;
+  onUpdate: (data: Record<string, unknown>) => Promise<void>;
+}) {
+  const { t } = useT("settings");
+  const [value, setValue] = useState<OmpRuntimeConfig>(() =>
+    parseOmpRuntimeConfig(agent.runtime_config),
+  );
+
+  useEffect(() => {
+    setValue(parseOmpRuntimeConfig(agent.runtime_config));
+    // A runtime switch clears the local roles even before the PATCH returns.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent.id, agent.runtime_id]);
+
+  const savedValue = useMemo(
+    () => parseOmpRuntimeConfig(agent.runtime_config),
+    [agent.runtime_config],
+  );
+  const save = useCallback(
+    async (next: OmpRuntimeConfig) => {
+      await onUpdate({
+        runtime_config: {
+          ...stripOmpRuntimeConfig(agent.runtime_config),
+          ...serializeOmpRuntimeConfig(next),
+        },
+      });
+    },
+    [agent.runtime_config, onUpdate],
+  );
+  const autoSave = useAutoSave({
+    value,
+    savedValue,
+    onSave: save,
+    enabled:
+      canEdit &&
+      runtime?.provider === "omp" &&
+      !ompRuntimeConfigHandoffMissing(value),
+    isEqual: ompRuntimeConfigEquals,
+  });
+
+  return (
+    <OmpRuntimeConfigPanel
+      provider={runtime?.provider}
+      runtimeId={agent.runtime_id}
+      runtimeOnline={runtimeOnline}
+      mainModel={agent.model ?? ""}
+      value={value}
+      canEdit={canEdit}
+      onChange={setValue}
+      headerAction={
+        <SettingsSaveState
+          status={autoSave.status}
+          savingLabel={t(($) => $.auto_save.saving)}
+          savedLabel={t(($) => $.auto_save.saved)}
+          errorLabel={t(($) => $.auto_save.failed)}
+        />
+      }
+    />
+  );
+}
 
 export function OmpRuntimeConfigPanel({
   provider,

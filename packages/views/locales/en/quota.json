@@ -56,5 +56,132 @@
   "glm_window_time": "Monthly tool credits",
   "glm_window_credit": "5-hour credits",
   "glm_window_credit_weekly": "7d credits",
-  "glm_window_credit_generic": "Credit window"
+  "glm_window_credit_generic": "Credit window",
+  "runtimes": {
+    "quota_sources": {
+      "action": "Quota & service status",
+      "kinds": {
+        "glm": "Zhipu GLM Coding Plan",
+        "zenmux": "ZenMux",
+        "unknown": "Subscription",
+        "deepseek": "DeepSeek API balance",
+        "opencode": "OpenCode account",
+        "jev_free": "OpenCode Jev free channel"
+      },
+      "cards": {
+        "region": "Quota & service status",
+        "tokens_period": "{{period}} tokens",
+        "credits_period": "{{period}} credits",
+        "tools_period": "{{period}} tool credits",
+        "subscription_period": "{{period}} subscription",
+        "subscription_window": "Subscription balance",
+        "generic_window": "Quota window",
+        "waiting": "Waiting for the first collection",
+        "balance_exhausted": "Balance exhausted / unavailable",
+        "topped_up": "Topped-up balance {{amount}}",
+        "granted": "Granted balance {{amount}}",
+        "probe_abnormal": "Abnormal",
+        "probe_rate_limited": "Rate limited",
+        "window_chip": "{{label}} {{percent}}",
+        "balance_chip_exhausted": "{{amount}} · Balance exhausted",
+        "available_balance": "Available balance {{amount}}",
+        "spend_30d": "Spent in the last 30 days {{amount}}",
+        "probe_latency": "{{latency}}ms",
+        "probe_status_ok": "Healthy",
+        "error_short": "Error"
+      },
+      "visibility": {
+        "private": "Private",
+        "shared": "Shared",
+        "private_hint": "Only you can see this subscription card.",
+        "shared_hint": "Visible to workspace members only where one of your shared machines is visible."
+      },
+      "dialog": {
+        "title": "Quota & service status",
+        "description": "Manage your subscription windows, pay-as-you-go API balances and free-channel health monitors.",
+        "loading": "Loading subscriptions",
+        "load_failed": "Couldn't load quota sources.",
+        "retry": "Retry",
+        "empty_title": "No quota sources yet",
+        "add": "Add source",
+        "auto_refresh": "Enabled sources are polled every 5 minutes",
+        "toggle": "Toggle {{name}}",
+        "refresh": "Refresh {{name}}",
+        "refresh_now": "Refresh now",
+        "refresh_in": "Refresh available in {{seconds}}s",
+        "edit": "Edit {{name}}",
+        "delete": "Delete {{name}}",
+        "no_credential": "No credential needed"
+      },
+      "status": {
+        "ok": "Healthy",
+        "probing": "Checking",
+        "disabled": "Disabled"
+      },
+      "form": {
+        "back": "Back to the list",
+        "add_title": "Add quota source",
+        "edit_title": "Edit quota source",
+        "description": "A new credential or endpoint is validated with the provider before it is saved.",
+        "kind_section": "1. Channel",
+        "credential_section": "2. Credential",
+        "name": "Name (optional)",
+        "name_placeholder": "Leave blank to use the channel's short name",
+        "api_key": "API Key",
+        "management_key": "Management API Key",
+        "saved_credential": "Saved credential (masked)",
+        "replace_key": "Replace key",
+        "credential_placeholder": "Paste the API Key",
+        "credential_hint": "Encrypted for server-side collection; only the last four characters are shown after saving.",
+        "base_url": "Endpoint (optional)",
+        "visibility_section": "3. Visibility",
+        "credential_required": "Enter an API Key.",
+        "cancel": "Cancel",
+        "save": "Save and verify",
+        "saving": "Verifying and saving...",
+        "zen_api_key": "Zen API Key",
+        "credential_free": "This free decision channel needs no API key; the server periodically probes availability and latency.",
+        "opencode_mode_label": "OpenCode query type",
+        "opencode_mode_payg": "Pay-as-you-go balance",
+        "opencode_mode_payg_hint": "Prepaid USD balance and last-30-day spend",
+        "opencode_mode_go": "Go subscription quota",
+        "opencode_mode_go_hint": "5-hour / 7-day / 30-day Go windows",
+        "session_cookie": "Session Cookie",
+        "cookie_placeholder": "Paste the __Host-console_session value or the whole Cookie header",
+        "workspace_id": "Workspace ID (optional)",
+        "workspace_placeholder": "Auto-detected; or a wrk_ / org_ id or console URL",
+        "help_aria": "How to get {{field}}",
+        "help_glm_key": "Create a Coding Plan API key in the Zhipu open platform console (open.bigmodel.cn), then paste it here. The key is encrypted at rest; only its last four characters are shown after saving.",
+        "help_zenmux_key": "Create a Management API key in the ZenMux console — an inference key cannot read subscription windows. The key is encrypted at rest; only its last four characters are shown after saving.",
+        "help_deepseek_key": "Create an API key at platform.deepseek.com, then paste it here. The key is encrypted at rest; only its last four characters are shown after saving.",
+        "help_opencode_cookie": "1. Sign in at https://opencode.ai and open the console.\n2. Press F12 (or right-click → Inspect) and open the Application panel.\n3. Expand Cookies → https://opencode.ai and copy the Value of __Host-console_session (older workspaces: auth), or paste the whole Cookie header from a Network request.\n\nCredentials are encrypted server-side with AES-GCM; only the last four characters are shown after saving.",
+        "help_opencode_workspace": "Leave blank to use the account's default workspace.\nIf the account has several workspaces, copy the wrk_ / org_ id from the console URL (e.g. opencode.ai/workspace/wrk_xxx/billing) or paste the whole URL.",
+        "help_opencode_zen_key": "Sign in at https://opencode.ai, open the console's API Keys section and create a key. It reads the Go subscription's 5-hour / 7-day / 30-day windows."
+      },
+      "errors": {
+        "invalid_credential": "The provider rejected this credential. Check or replace the API Key.",
+        "rate_limited": "The provider is rate limiting requests. Try again later.",
+        "network_error": "The provider could not be reached. Check the endpoint and network.",
+        "invalid_base_url": "Use a public HTTPS endpoint supported by this channel.",
+        "unexpected_response": "The provider returned an unreadable quota response.",
+        "provider_error": "The provider couldn't collect quota data.",
+        "generic": "Could not update the source, please retry.",
+        "encryption_unconfigured": "Subscription credentials are unavailable until the server administrator configures MULTICA_QUOTA_SOURCE_SECRET_KEY.",
+        "refresh_cooldown": "Refreshed recently. Wait for the 30-second cooldown."
+      },
+      "delete": {
+        "title": "Delete \"{{name}}\"?",
+        "description": "Its card will disappear and the encrypted credential will be destroyed. This cannot be undone.",
+        "cancel": "Cancel",
+        "confirm": "Delete monitor",
+        "deleting": "Deleting..."
+      },
+      "toasts": {
+        "created": "Source added",
+        "updated": "Source updated",
+        "refreshed": "Source refreshed",
+        "deleted": "Source deleted"
+      }
+    }
+  }
 }

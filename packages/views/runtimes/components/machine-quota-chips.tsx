@@ -8,7 +8,8 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@multica/ui/components/ui/hover-card";
-import { runtimeRowLabel, type MachineQuotaChip, type RuntimeMachine } from "./runtime-machines";
+import { runtimeRowLabel, type RuntimeMachine } from "./runtime-machines";
+import type { MachineQuotaChip } from "./runtime-machine-telemetry";
 import {
   QuotaHoverCard,
   TONE_TEXT_CLASS,
