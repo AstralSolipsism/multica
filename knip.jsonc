@@ -103,6 +103,11 @@
       "project": ["**/*.{ts,tsx}"]
     },
     "packages/views": {
+      // Dormant upstream implementations intentionally kept unmounted.
+      "entry": [
+        "layout/discord.tsx",
+        "runtimes/components/rate-limit-section.tsx"
+      ],
       // The timing reporter is passed to vitest as
       // `--reporter=./test/timing-reporter.ts` when refreshing shard timings
       // (packages/views/test/README.md); the glob below also admits it.

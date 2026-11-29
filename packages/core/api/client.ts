@@ -1,6 +1,4 @@
-import { ApiError, installLabrastroApi, RuntimeListSchema, EMPTY_RUNTIME_LIST } from "./labrastro-api";
-export { ApiError } from "./labrastro-api";
-import { IssueUsageListSchema } from "./schemas";
+import { installLabrastroApi } from "./labrastro-api";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
 import {
@@ -115,7 +113,6 @@ import type {
   CreatePersonalAccessTokenResponse,
   RuntimeUsage,
   IssueUsageSummary,
-  IssueUsageRow,
   RuntimeUsageByAgent,
   RuntimeUsageByHour,
   DashboardUsageDaily,
@@ -730,6 +727,27 @@ function parseRuntimeUpdate(raw: unknown, endpoint: string): RuntimeUpdate {
   const parsed = parseWithFallback<RuntimeUpdate | null>(raw, RuntimeUpdateSchema, null, { endpoint });
   if (parsed === null) throw new Error(`Malformed response from ${endpoint}`);
   return parsed;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly statusText: string;
+  // Raw decoded JSON body (when the server returned one). Carries structured
+  // error fields like `code` so callers can branch on machine-readable
+  // identifiers instead of pattern-matching the human-readable message.
+  readonly body?: unknown;
+  // How long the server asked the client to wait before trying again, from a
+  // `Retry-After` header (seconds or an HTTP date). Absent when not sent.
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, status: number, statusText: string, body?: unknown, retryAfterMs?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.statusText = statusText;
+    this.body = body;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+  }
 }
 
 /** A `Retry-After` value in milliseconds, or undefined when absent or unreadable. */
@@ -1670,13 +1688,11 @@ export class ApiClient {
     );
   }
 
-  async searchIssues(params: { q: string; limit?: number; offset?: number; include_closed?: boolean; project_id?: string; scope?: "all" | "title_desc"; signal?: AbortSignal }): Promise<SearchIssuesResponse> {
+  async searchIssues(params: { q: string; limit?: number; offset?: number; include_closed?: boolean; signal?: AbortSignal }): Promise<SearchIssuesResponse> {
     const search = new URLSearchParams({ q: params.q });
     if (params.limit !== undefined) search.set("limit", String(params.limit));
     if (params.offset !== undefined) search.set("offset", String(params.offset));
     if (params.include_closed) search.set("include_closed", "true");
-    if (params.project_id) search.set("project_id", params.project_id);
-    if (params.scope && params.scope !== "all") search.set("scope", params.scope);
     const raw = await this.fetch<unknown>(
       `/api/issues/search?${search}`,
       params.signal ? { signal: params.signal } : undefined,
@@ -2504,9 +2520,7 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/runtimes?${search}`, {
       headers: workspaceHeader(workspaceSlug),
     });
-    return parseWithFallback(raw, RuntimeListSchema, EMPTY_RUNTIME_LIST, {
-      endpoint: "GET /api/runtimes",
-    });
+    return parseWithFallback(raw, AgentRuntimeSchema.array(), [], { endpoint: "listRuntimes" });
   }
 
   async listCloudRuntimeNodes(
@@ -3492,13 +3506,6 @@ export class ApiClient {
     return this.fetch(`/api/issues/${issueId}/usage`);
   }
 
-  async listWorkspaceIssueUsage(): Promise<IssueUsageRow[]> {
-    const raw = await this.fetch<unknown>("/api/issues/usage-summary");
-    return parseWithFallback<IssueUsageRow[]>(raw, IssueUsageListSchema, [], {
-      endpoint: "GET /api/issues/usage-summary",
-    });
-  }
-
   async cancelTask(issueId: string, taskId: string): Promise<AgentTask> {
     const raw = await this.fetch<unknown>(`/api/issues/${issueId}/tasks/${taskId}/cancel`, {
       method: "POST",
@@ -3562,9 +3569,8 @@ export class ApiClient {
   }
 
   // Inbox
-  async listInbox(options: { view?: "grouped"; signal?: AbortSignal } = {}): Promise<InboxItem[]> {
-    const path = options.view === "grouped" ? "/api/inbox?view=grouped" : "/api/inbox";
-    const raw = await this.fetch<unknown>(path, { signal: options.signal });
+  async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
+    const raw = await this.fetch<unknown>("/api/inbox", { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
       endpoint: "GET /api/inbox",
     });
@@ -4642,19 +4648,13 @@ export class ApiClient {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    submissionId?: string,
     options?: { queue?: boolean },
   ): Promise<SendChatMessageResponse> {
     const body: {
       content: string;
       steer: boolean;
       attachment_ids?: string[];
-      submission_id?: string;
     } = { content, steer: options?.queue !== true };
-    // A stable submission UUID lets the server replay the original acceptance
-    // when a response is lost and the same content is retried; omitting it
-    // keeps the plain one-turn send (docs/engineering/chat-submissions.md).
-    if (submissionId) body.submission_id = submissionId;
     if (attachmentIds && attachmentIds.length > 0) {
       body.attachment_ids = attachmentIds;
     }
@@ -5908,19 +5908,10 @@ export class ApiClient {
   // GitHub integration
   async getGitHubConnectURL(
     workspaceId: string,
-    options?: { desktop?: boolean; returnTo?: "github" | "repositories" } | "github" | "repositories",
+    options?: { desktop?: boolean },
   ): Promise<GitHubConnectResponse> {
-    const search = new URLSearchParams();
-    // The two parameters are independent: `desktop` signs the state for the
-    // in-app completion handoff, `return_to` keeps the browser's landing page.
-    if (typeof options === "string") search.set("return_to", options);
-    else {
-      if (options?.desktop) search.set("desktop", "1");
-      if (options?.returnTo) search.set("return_to", options.returnTo);
-    }
-    const suffix = search.size > 0 ? `?${search.toString()}` : "";
     const raw = await this.fetch<unknown>(
-      `/api/workspaces/${workspaceId}/github/connect${suffix}`,
+      `/api/workspaces/${workspaceId}/github/connect${options?.desktop ? "?desktop=1" : ""}`,
     );
     return parseWithFallback(
       raw,
@@ -6659,4 +6650,4 @@ export class ApiClient {
 }
 
 // Labrastro fork methods retain the upstream transport and reject name collisions.
-installLabrastroApi(ApiClient);
+installLabrastroApi(ApiClient, ApiError);

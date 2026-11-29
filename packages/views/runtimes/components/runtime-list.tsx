@@ -621,7 +621,7 @@ export function RuntimeList({
     });
   }, [runtimes, profileById, memberById, workloadIndex, isAdmin, user]);
 
-  const columns: CollectionColumn<RuntimeRow>[] = [
+  const columns = ([
     {
       key: "name",
       header: t(($) => $.list.col_runtime),
@@ -640,21 +640,17 @@ export function RuntimeList({
         />
       ),
     },
-    ...(machineDetail
-      ? []
-      : [
-          {
-            key: "health",
-            header: t(($) => $.list.col_health),
-            width: 176,
-            core: true,
-            cell: (row: RuntimeRow) => (
-              <HealthCell runtime={row.runtime} workload={row.workload} now={now} />
-            ),
-          },
-        ]),
-    // Owner only earns its space when the full table has multiple owners.
-    ...(!machineDetail && showOwner
+    {
+      // Health folds the workload in as a suffix ("Healthy · 2 tasks") —
+      // same merge as the agents list's status cell.
+      key: "health",
+      header: t(($) => $.list.col_health),
+      width: 176,
+      core: true,
+      cell: (row) => <HealthCell runtime={row.runtime} workload={row.workload} now={now} />,
+    },
+    // Owner only earns its space when the list has more than one owner.
+    ...(showOwner
       ? [
           {
             key: "owner",
@@ -678,25 +674,21 @@ export function RuntimeList({
       width: 92,
       cell: (row) => <AgentStack agentIds={row.workload.agentIds} />,
     },
-    ...(machineDetail
-      ? []
-      : [
-          {
-            key: "cost",
-            header: t(($) => $.list.col_cost),
-            width: 96,
-            align: "end" as const,
-            cell: (row: RuntimeRow) =>
-              isPendingCustomRuntime(row.runtime) ? (
-                <CollectionEmptyValue />
-              ) : (
-                <CostCell
-                  runtimeId={row.runtime.id}
-                  enabled={canReadRuntimeUsage(row.runtime, user?.id ?? null)}
-                />
-              ),
-          },
-        ]),
+    {
+      key: "cost",
+      header: t(($) => $.list.col_cost),
+      width: 96,
+      align: "end",
+      cell: (row) =>
+        isPendingCustomRuntime(row.runtime) ? (
+          <CollectionEmptyValue />
+        ) : (
+          <CostCell
+            runtimeId={row.runtime.id}
+            enabled={canReadRuntimeUsage(row.runtime, user?.id ?? null)}
+          />
+        ),
+    },
     {
       key: "quota",
       header: tQuota(($) => $.column_label),
@@ -714,17 +706,15 @@ export function RuntimeList({
           />
         ),
     },
-    ...(machineDetail
-      ? []
-      : [
-          {
-            key: "cli",
-            header: t(($) => $.list.col_cli),
-            width: 112,
-            cell: (row: RuntimeRow) => <CliCell runtime={row.runtime} />,
-          },
-        ]),
-  ];
+    {
+      key: "cli",
+      header: t(($) => $.list.col_cli),
+      width: 112,
+      cell: (row) => <CliCell runtime={row.runtime} />,
+    },
+  ] satisfies CollectionColumn<RuntimeRow>[]).filter((column) =>
+    !machineDetail || !["health", "owner", "cost", "cli"].includes(column.key)
+  );
 
   const detailHrefOf = (row: RuntimeRow) =>
     isPendingCustomRuntime(row.runtime)

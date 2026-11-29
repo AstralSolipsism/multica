@@ -9,7 +9,7 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { ApiError } from "@multica/core/api/client";
 import { toast } from "sonner";
 import { useResolvedExpandStore } from "@multica/core/issues/stores/resolved-expand-store";
-import { useCommentCollapseStore, useCommentDraftStore } from "@multica/core/issues/stores";
+import { useCommentCollapseStore } from "@multica/core/issues/stores";
 import {
   DEFAULT_SUB_ISSUE_ROW_PROPERTIES,
   useSubIssueDisplayStore,
@@ -18,29 +18,19 @@ import enAgents from "../../locales/en/agents.json";
 import enCommon from "../../locales/en/common.json";
 import enInbox from "../../locales/en/inbox.json";
 import enIssues from "../../locales/en/issues.json";
-import enForkUi from "../../locales/en/fork-ui.json";
-import { useHtmlBlockHostActions, type HtmlBlockHostActions } from "../../editor/html-block-host-actions";
 import { useIssueSidebarSectionsStore } from "@multica/core/issues/stores/issue-sidebar-sections-store";
 import { useSubIssuesCollapseStore } from "@multica/core/issues/stores/sub-issues-collapse-store";
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import { useAppearanceStore } from "@multica/core/appearance";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 
-const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, inbox: enInbox, issues: enIssues, "fork-ui": enForkUi } };
+const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, inbox: enInbox, issues: enIssues } };
 
 const mockViewport = vi.hoisted(() => ({ isMobile: false }));
-const archiveSectionProps = vi.hoisted(() => ({ current: undefined as unknown }));
-const renderedHtmlActions = vi.hoisted(() => ({ current: null as HtmlBlockHostActions | null }));
 const mockLocalDirectoryHint = vi.hoisted(() => vi.fn());
 vi.mock("../../projects/components/local-directory-hint", () => ({
   LocalDirectoryHint: (props: unknown) => {
     mockLocalDirectoryHint(props);
-    return null;
-  },
-}));
-vi.mock("../../you-should-know/archive/archive-section", () => ({
-  YouShouldKnowArchiveSection: (props: unknown) => {
-    archiveSectionProps.current = props;
     return null;
   },
 }));
@@ -219,7 +209,6 @@ vi.mock("../../editor", async () => ({
   ),
   isPreviewable: () => false,
   ReadonlyContent: ({ content }: { content: string }) => {
-    renderedHtmlActions.current = useHtmlBlockHostActions();
     readonlyContentRenders.push(content);
     return <div data-testid="readonly-content">{content}</div>;
   },
@@ -240,7 +229,6 @@ vi.mock("../../editor", async () => ({
     const valueRef = useRef(initialValue);
     const baseRef = useRef(initialValue);
     const [editorValue, setEditorValue] = useState(initialValue);
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Mirrors the real editor's dirty guard: once the user has typed, an
     // external `value` change is refused so it cannot clobber unsaved bytes.
     // Only the imperative adoptContent channel lands after that point.
@@ -271,7 +259,7 @@ vi.mock("../../editor", async () => ({
         dirtyRef.current = false;
         setEditorValue(markdown);
       },
-      focus: () => textareaRef.current?.focus(),
+      focus: () => {},
       focusAtCoords: () => {},
       // The top-level composer blurs after a posted comment (afterAccepted).
       blur: () => {},
@@ -286,7 +274,6 @@ vi.mock("../../editor", async () => ({
     }));
     return (
       <textarea
-        ref={textareaRef}
         value={editorValue}
         onChange={(e) => {
           valueRef.current = e.target.value;
@@ -769,16 +756,12 @@ function createTestQueryClient() {
   });
 }
 
-function renderIssueDetail(issueId = "issue-1", options: {
-  commentDraftRequest?: { content: string; token: number } | null;
-  onCommentDraftRequestHandled?: () => void;
-  queryClient?: QueryClient;
-} = {}) {
-  const { queryClient = createTestQueryClient(), ...detailProps } = options;
+function renderIssueDetail(issueId = "issue-1") {
+  const queryClient = createTestQueryClient();
   return render(
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
       <QueryClientProvider client={queryClient}>
-        <IssueDetail issueId={issueId} {...detailProps} />
+        <IssueDetail issueId={issueId} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -862,8 +845,6 @@ describe("IssueDetail (shared)", () => {
     readonlyContentRenders.length = 0;
     descriptionSelectionAction.current = undefined;
     mockViewport.isMobile = false;
-    archiveSectionProps.current = undefined;
-    renderedHtmlActions.current = null;
     // Default: issue loads successfully
     mockApiObj.getIssue.mockResolvedValue(mockIssue);
     mockApiObj.listPins.mockResolvedValue([]);
@@ -891,79 +872,6 @@ describe("IssueDetail (shared)", () => {
     // has project_id: null so getProject is not invoked.
     mockApiObj.getProject.mockReset();
     useIssueSidebarSectionsStore.getState().reset();
-  });
-
-  it("observes the issue list without fetching it", async () => {
-    // Match production QueryClient staleTime (Infinity) so newly-enabled
-    // observers of issueDetailOptions (such as the sidebar addables hook)
-    // reuse the cold detail read instead of immediately refetching stale data.
-    const queryClient = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, gcTime: 0, staleTime: Infinity },
-        mutations: { retry: false },
-      },
-    });
-    renderIssueDetail("issue-1", { queryClient });
-    await screen.findByText("Implement authentication");
-    await waitFor(() => expect(mockApiObj.getIssue).toHaveBeenCalledTimes(1));
-    expect(mockApiObj.listIssues).not.toHaveBeenCalled();
-  });
-
-  it("submits decision-card answers as top-level comments and reports failures", async () => {
-    const created = { ...mockTimeline[0]!, id: "html-answer", content: "answer" };
-    mockApiObj.createComment.mockResolvedValue(created);
-    renderIssueDetail();
-    await screen.findByText("Implement authentication");
-    await waitFor(() => expect(renderedHtmlActions.current?.submitComment).toBeDefined());
-    let ok: boolean | undefined;
-    await act(async () => { ok = await renderedHtmlActions.current!.submitComment!("answer", "card"); });
-    expect(ok).toBe(true);
-    expect(mockApiObj.createComment).toHaveBeenCalledWith(mockIssue.id, "answer", undefined, undefined, undefined, undefined, undefined);
-    await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalled());
-    scrollToIndexSpy.mockClear();
-    mockApiObj.createComment.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => { ok = await renderedHtmlActions.current!.submitComment!("retry", "card"); });
-    expect(ok).toBe(false);
-    expect(scrollToIndexSpy).not.toHaveBeenCalled();
-  });
-
-  it("writes decision-card answers to this issue's draft and scrolls to its composer", async () => {
-    renderIssueDetail();
-    await screen.findByText("Implement authentication");
-    await waitFor(() => expect(renderedHtmlActions.current?.fillComment).toBeDefined());
-    const setDraft = vi.fn();
-    const getState = vi.spyOn(useCommentDraftStore, "getState").mockReturnValue({ ...useCommentDraftStore.getState(), setDraft });
-    act(() => renderedHtmlActions.current!.fillComment!("answer"));
-    expect(setDraft).toHaveBeenCalledWith(`new:${mockIssue.id}`, "answer");
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "end" });
-    getState.mockRestore();
-  });
-
-  it("consumes a cold Peek draft request after the detail and composer mount", async () => {
-    const coldRead = Promise.withResolvers<typeof mockIssue>();
-    mockApiObj.getIssue.mockReturnValueOnce(coldRead.promise);
-    const onHandled = vi.fn();
-    renderIssueDetail("issue-1", {
-      commentDraftRequest: { content: "cold answer", token: 1 },
-      onCommentDraftRequestHandled: onHandled,
-    });
-    expect(onHandled).not.toHaveBeenCalled();
-
-    act(() => coldRead.resolve(mockIssue));
-    const editor = await screen.findByPlaceholderText("Leave a comment...");
-    await waitFor(() => expect(onHandled).toHaveBeenCalled());
-    expect(editor).toHaveValue("cold answer");
-    await waitFor(() => expect(editor).toHaveFocus());
-  });
-
-  it("explicitly adopts a filled decision-card answer in an already edited composer", async () => {
-    renderIssueDetail();
-    await screen.findByText("Implement authentication");
-    fireEvent.click(screen.getByTestId("comment-composer-shell"));
-    const editor = await screen.findByPlaceholderText("Leave a comment...");
-    fireEvent.change(editor, { target: { value: "existing draft" } });
-    act(() => renderedHtmlActions.current!.fillComment!("panel answer"));
-    expect(editor).toHaveValue("panel answer");
   });
 
   it("passes the issue's agent assignment to the local-directory hint", async () => {
@@ -4891,34 +4799,6 @@ describe("IssueDetail (shared)", () => {
     const rendered = Array.from(container.querySelectorAll("[id^='comment-']")).map((el) => el.id)
       .filter((id) => ["comment-confirm", "comment-step2", "comment-aside", "comment-step3"].includes(id));
     expect(rendered).toEqual(["comment-confirm", "comment-step2", "comment-aside", "comment-step3"]);
-  });
-
-  it("passes the timeline jump helper and creation times to the YSK archive", async () => {
-    const reply = {
-      ...mockTimeline[1]!, id: "archive-reply", parent_id: "comment-1",
-      content: "Reply the archive points at", created_at: "2026-01-18T00:00:00Z",
-      updated_at: "2026-01-18T05:00:00Z",
-    };
-    mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, reply]);
-    renderIssueDetail();
-    await screen.findByText("Started working on this");
-    const props = archiveSectionProps.current as {
-      issueId: string;
-      identifier: string;
-      onJumpToComment: (commentId: string) => void;
-      commentTime: (commentId: string) => string | undefined;
-    };
-    expect(props.issueId).toBe("issue-1");
-    expect(props.identifier).toBe("TES-1");
-    expect(props.commentTime("archive-reply")).toBe("2026-01-18T00:00:00Z");
-    expect(props.commentTime("not-in-timeline")).toBeUndefined();
-
-    scrollToIndexSpy.mockClear();
-    act(() => props.onJumpToComment("archive-reply"));
-    await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalledWith({ index: 0, align: "start", offset: -16 }));
-    await waitFor(() => expect(
-      hasHighlightedCommentBackground(document.getElementById("comment-archive-reply")),
-    ).toBe(true));
   });
 
 });

@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Download,
   HardDrive,
-  Lock,
   Pencil,
 } from "@multica/ui/icons";
 import { SkillIcon } from "../lib/skill-icon";
@@ -47,8 +46,6 @@ import {
 } from "../../layout/collection-page";
 import {
   CollectionDisplayMenu,
-  CollectionList,
-  CollectionNameCell,
   type CollectionColumn,
   type CollectionSort,
 } from "../../layout/collection-list";
@@ -66,9 +63,10 @@ import {
 } from "./create-skill-dialog";
 // Labrastro fork: folder explorer, package import and move/detach wiring.
 import {
+  SkillNameCell,
   SkillPackageImportAction,
+  SkillsPageCollectionList,
   useSkillsPageFolderExplorer,
-  type SkillExplorerSkillRow,
 } from "./skills-page-folder-explorer";
 import {
   useSkillsViewStore,
@@ -80,11 +78,8 @@ import {
   SkillFilterMenu,
   countActiveFilterDimensions,
 } from "./skill-list-controls";
-import {
-  SkillBatchToolbar,
-} from "./skill-list-actions";
+import { SkillBatchToolbar } from "./skill-list-actions";
 import { useT, useTimeAgo } from "../../i18n";
-import { FolderExplorerDepth } from "../../common/folder-explorer";
 
 // Sort/filter/column types and defaults live in the core view store
 // (@multica/core/skills/stores/view-store) so the persisted state and the
@@ -92,59 +87,9 @@ import { FolderExplorerDepth } from "../../common/folder-explorer";
 export type SortField = SkillSortField;
 export { rowMatchesFilters, type SkillRow } from "./skill-list-filter";
 
-export { matchesSkillSearch } from "./skill-list-filter";
-
 type SkillScope = "all" | "mine";
 
 // Cells
-
-function NameCell({
-  row,
-  pathHint,
-  depth = 0,
-}: {
-  row: SkillRow;
-  pathHint?: string;
-  depth?: number;
-}) {
-  const { t } = useT("skills");
-  const { skill, canEdit } = row;
-  // Flat search/filter results add the folder path after the description
-  // instead of replacing it: search also matches descriptions.
-  return (
-    <CollectionNameCell
-      icon={
-        <>
-          <FolderExplorerDepth depth={depth} />
-          <SkillIcon className="size-4 shrink-0 text-muted-foreground" />
-        </>
-      }
-      title={skill.name}
-      badges={
-        !canEdit && (
-          <Tooltip>
-            <TooltipTrigger
-              render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-            />
-            <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
-          </Tooltip>
-        )
-      }
-      description={skill.description || undefined}
-      trailing={
-        pathHint ? (
-          <span title={pathHint} className="min-w-0 max-w-[40%] truncate text-faint-foreground">
-            {pathHint}
-          </span>
-        ) : undefined
-      }
-    />
-  );
-}
-
-function renderSkillName(row: SkillExplorerSkillRow) {
-  return <NameCell row={row.row} pathHint={row.pathHint} depth={row.depth} />;
-}
 
 function UsedByCell({ agents }: { agents: Agent[] }) {
   const { t } = useT("skills");
@@ -310,7 +255,7 @@ export default function SkillsPage() {
 
   // Persisted view preferences (per workspace, per user/device). Header sort
   // buttons and the header's display panel mutate the SAME store, so both
-  // surfaces always agree. Search and selection stay session-local on purpose.
+  // surfaces always agree. Selection stays session-local on purpose.
   const sortField = useSkillsViewStore((s) => s.sortField);
   const sortDirection = useSkillsViewStore((s) => s.sortDirection);
   const hiddenColumns = useSkillsViewStore((s) => s.hiddenColumns);
@@ -359,7 +304,6 @@ export default function SkillsPage() {
     scopeSkillIds,
     search,
     filters,
-    renderSkillName,
     onMoved: () => setSelectedIds(new Set()),
   });
   const actionsCtx = skillFolders.actionsCtx;
@@ -395,8 +339,7 @@ export default function SkillsPage() {
   // from this.
   const scopeRows = scope === "mine" ? mineRows : allRows;
 
-  // Matching skill rows: name/description search + filters, then sort. The
-  // explorer adds direct folders and package candidates around these rows.
+  // Visible rows: search and filters, then sort.
   const rows = useMemo<SkillRow[]>(() => {
     const filtered = scopeRows.filter(
       (row) => matchesSkillSearch(row, search) && rowMatchesFilters(row, filters),
@@ -432,15 +375,9 @@ export default function SkillsPage() {
     navigation.push(paths.skillDetail(skill.id));
   };
 
-  const selectedRows = [
-    ...new Map(
-      listModel.rows.flatMap((listRow) =>
-        listRow.kind === "skill" && selectedIds.has(listRow.row.skill.id)
-          ? [[listRow.row.skill.id, listRow.row] as const]
-          : [],
-      ),
-    ).values(),
-  ];
+  const selectedRows = listModel.skillRows.filter((row) =>
+    selectedIds.has(row.skill.id),
+  );
 
   const columns = useMemo<CollectionColumn<SkillRow>[]>(
     () => [
@@ -448,7 +385,7 @@ export default function SkillsPage() {
         key: "name",
         header: t(($) => $.table.name),
         sortKey: "name",
-        cell: (row) => <NameCell row={row} />,
+        cell: (row) => <SkillNameCell row={row} />,
       },
       {
         key: "usedBy",
@@ -491,11 +428,6 @@ export default function SkillsPage() {
       },
     ],
     [t, timeAgo],
-  );
-  const { explorerColumns: toExplorerColumns } = skillFolders;
-  const explorerColumns = useMemo(
-    () => toExplorerColumns(columns),
-    [toExplorerColumns, columns],
   );
 
   const sort: CollectionSort = {
@@ -553,7 +485,9 @@ export default function SkillsPage() {
             onChange={setSearch}
             label={t(($) => $.page.search)}
           />
-          {(narrowed || hasSearch) && <CollectionResetButton onClick={resetNarrowing} />}
+          {(narrowed || hasSearch) && (
+            <CollectionResetButton onClick={resetNarrowing} />
+          )}
         </>
       }
       actions={
@@ -640,28 +574,16 @@ export default function SkillsPage() {
       {showEmpty ? (
         <SkillsIntro onCreate={setCreateMethod} />
       ) : (
-        <CollectionList
+        <SkillsPageCollectionList
+          explorer={skillFolders}
           label={scopeLabels[scope]}
-          columns={explorerColumns}
+          columns={columns}
+          listModel={listModel}
           hiddenColumns={hiddenColumns}
-          rows={listModel.rows}
           loading={isLoading || skillFolders.treeLoading}
-          getRowId={(row) => row.key}
-          getRowHref={(row) =>
-            row.kind === "skill" ? paths.skillDetail(row.row.skill.id) : null
-          }
-          getRowTitle={(row) =>
-            row.kind === "skill" ? row.row.skill.name : undefined
-          }
-          getRowClassName={(row) =>
-            row.kind === "candidate"
-              ? "cursor-default text-faint-foreground hover:bg-transparent"
-              : undefined
-          }
-          onRowOpen={skillFolders.onRowOpen}
-          rowMenu={skillFolders.rowMenu}
+          selectedIds={selectedIds}
+          onSelectionChange={setSelectedIds}
           sort={sort}
-          selection={skillFolders.selection(listModel.rows, selectedIds, setSelectedIds)}
           empty={
             <CollectionNoMatches
               title={t(($) => $.page.no_matches.title)}

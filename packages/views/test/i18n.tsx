@@ -10,6 +10,7 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import type { ReactElement, ReactNode } from "react";
 import { mergeResources, type LocaleResources, type SupportedLocale } from "@multica/core/i18n";
 import { BRAND_OVERRIDES } from "../locales/brand-overrides";
+import { materializeForkResources } from "../locales/fork-resources";
 
 // Load the requested locale and its English fallback synchronously so render
 // keeps Testing Library's API without importing every language into each file.
@@ -28,7 +29,10 @@ function loadLocale(locale: SupportedLocale): LocaleResources {
         ? [[filename.slice(0, -5), JSON.parse(readFileSync(path, "utf8"))]]
         : [];
     }));
-    const branded = mergeResources(localized, BRAND_OVERRIDES[locale]);
+    const branded = mergeResources(
+      materializeForkResources(localized),
+      BRAND_OVERRIDES[locale],
+    );
     // Match production's materialized fork-locale fallbacks exactly.
     resources = locale === "zh-Hant"
       ? mergeResources(loadLocale("zh-Hans"), branded)

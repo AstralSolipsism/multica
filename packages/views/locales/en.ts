@@ -1,4 +1,5 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import enDocs from "./en/docs.json";
 import enCommon from "./en/common.json";
 import enQuota from "./en/quota.json";
@@ -37,7 +38,7 @@ import enMessageDelivery from "./en/message-delivery.json";
 import enYouShouldKnow from "./en/you-should-know.json";
 import enEngineering from "./en/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: enDocs,
   common: enCommon,
   quota: enQuota,
@@ -76,5 +77,7 @@ const resources: LocaleResources = {
   "you-should-know": enYouShouldKnow,
   engineering: enEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;

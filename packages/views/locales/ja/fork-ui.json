@@ -9,6 +9,9 @@
   "issues": {
     "detail": {
       "more_actions": "タスク操作"
+    },
+    "display": {
+      "card_cost": "費用"
     }
   },
   "runtimes": {
@@ -20,6 +23,16 @@
         "memory": "メモリ",
         "stale": "期限切れ",
         "unavailable": "--"
+      }
+    },
+    "qoder": {
+      "connect": {
+        "auto_authorized": "GitHub 連携で自動承認済み"
+      },
+      "page": {
+        "github_app_auto_auth": "{{accounts}} 配下のリポジトリは、ワークスペースの GitHub 連携により自動的に承認されます。",
+        "github_app_auto_auth_hint": "実行ごとにそのリポジトリ限定・1 時間有効のトークンが発行されるため、手動での登録は不要です。",
+        "repositories_hint_override": "接続済みアカウントの範囲外のリポジトリや、承認を上書きしたい場合のみトークンを追加してください。"
       }
     }
   },
@@ -67,6 +80,20 @@
       "local": {
         "multiple_skills": "この選択には複数のスキルが含まれています。スキルが 1 つだけのフォルダまたはアーカイブを選び直すか、スキルページの「パッケージをインポート」で GitHub または skills.sh リポジトリの URL を指定してください。"
       }
+    }
+  },
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "返信が完了するとプレビューを読み込みます。",
+      "preview_attachment_missing": "ここに HTML 添付ファイル \"{{filename}}\" が見つかりません。"
+    }
+  },
+  "chat": {
+    "message_list": {
+      "process_history": "実行過程",
+      "process_loading": "実行過程を読み込み中…",
+      "process_retry": "読み込めませんでした。再試行",
+      "process_empty": "実行ステップの記録はありません。"
     }
   }
 }

@@ -2,10 +2,9 @@
 
 import { issueStatusCategory } from "@multica/core/issues";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppLink, resolveClickIntent, useNavigation } from "../navigation";
 import {
-  Flag,
   AlertTriangle,
   ArrowDown,
   ArrowLeftRight,
@@ -101,6 +100,7 @@ import {
   CustomPropertyValueInput,
 } from "../issues/components/pickers/custom-property-picker";
 import { IssuePickerModal } from "./issue-picker-modal";
+import { useLabrastroCreateIssueBlockers } from "./labrastro-create-issue-blockers";
 import { useT } from "../i18n";
 import { StorageLimitNotice, storageLimitRefusal, type StorageLimitRefusal } from "../billing/storage-limit-notice";
 import { SourceContextPreviewCard, useSourceContextFailureMessage } from "./source-context-preview";
@@ -355,15 +355,6 @@ export function ManualCreatePanel({
     typeof data?.stage === "number" ? (data.stage as number) : null,
   );
   const [parentPickerOpen, setParentPickerOpen] = useState(false);
-  const [blockedByIds, setBlockedByIds] = useState<string[]>(
-    () => draft.manual.blocked_by ?? [],
-  );
-  const updateBlockedBy = (ids: string[]) => {
-    setBlockedByIds(ids);
-    setManual({ blocked_by: ids });
-  };
-  const [blockedByPickerOpen, setBlockedByPickerOpen] = useState(false);
-
   // Toolbar fields hidden via Settings → Preferences → Issue creation reuse the overflow reveal
   // pattern: the ⋯ menu item flips this open, which mounts the inline pill
   // (the popover's anchor) AND opens the picker. Closing without a value
@@ -386,12 +377,16 @@ export function ManualCreatePanel({
   // object, and we never need to hydrate from an ID the way we do for parent.
   const [childIssues, setChildIssues] = useState<Issue[]>([]);
   const [childPickerOpen, setChildPickerOpen] = useState(false);
+  const blockers = useLabrastroCreateIssueBlockers({
+    anchorCommentId,
+    parentIssueId,
+    childIssueIds: childIssues.map((child) => child.id),
+  });
+  const { blockedByIds } = blockers;
   // Fetch parent issue details for the chip (status/identifier/title).
   // List cache usually has it already, so this resolves synchronously.
   const wsId = useWorkspaceId();
   const queryClient = useQueryClient();
-  const blockedByDetails = useQueries({ queries: blockedByIds.map((id) => issueDetailOptions(wsId, id)) });
-  const blockedByLabelOf = (id: string, index: number) => blockedByDetails[index]?.data?.identifier ?? id;
   const { categoryOf: draftStatusCategory, colorOf, iconOf } = useIssueStatuses(wsId);
   const { data: workspaceProperties = [] } = useQuery(propertyListOptions(wsId));
   const { data: parentIssue } = useQuery({
@@ -523,7 +518,7 @@ export function ManualCreatePanel({
     setUnavailablePropertyRemoved(false);
     setProjectId(undefined);
     setChildIssues([]);
-    updateBlockedBy([]);
+    blockers.reset();
     // Keep status and assignee in this batch. Parent and stage stay in local
     // state, while other manual and shared fields reset for the next issue.
     setManual({
@@ -1403,28 +1398,7 @@ export function ManualCreatePanel({
                 </div>
               ))}
 
-              {/* Blocked-by chips are sent with the native create request. */}
-              {blockedByIds.map((b, i) => (
-                <div
-                  key={b}
-                  className="inline-flex items-center rounded-full border text-caption transition-colors hover:bg-accent/60"
-                >
-                  <div className="flex items-center gap-1.5 py-1 pl-2.5">
-                    <Flag className="size-3 text-muted-foreground" />
-                    <span>{blockedByLabelOf(b, i)}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateBlockedBy(blockedByIds.filter((x) => x !== b))
-                    }
-                    className="p-1 pr-2 text-muted-foreground hover:text-foreground cursor-pointer"
-                    aria-label={tIssues(($) => $.waiting.remove, { identifier: blockedByLabelOf(b, i) })}
-                  >
-                    <XIcon className="size-3" />
-                  </button>
-                </div>
-              ))}
+              {blockers.chips}
 
               {/* Overflow — always the last child so DOM order keeps it at the
                   end of the wrap flow, no matter how many chips are present. */}
@@ -1501,7 +1475,7 @@ export function ManualCreatePanel({
                       {t(($) => $.create_issue.set_parent)}
                     </DropdownMenuItem>
                   ))}
-                  {!anchorCommentId && <DropdownMenuItem onClick={() => setBlockedByPickerOpen(true)}><Flag className="size-3.5" />{tIssues(($) => $.relations.wait_title)}</DropdownMenuItem>}
+                  {blockers.menuItem}
                   <DropdownMenuItem onClick={() => setChildPickerOpen(true)}>
                     <ArrowDown className="h-3.5 w-3.5" />
                     {t(($) => $.create_issue.add_subissue)}
@@ -1579,26 +1553,7 @@ export function ManualCreatePanel({
 
             {/* Parent / child pickers — rendered inline so they stack over this
                 modal instead of replacing it via useModalStore. */}
-            {/* Blocker picker — the parent and queued children are excluded
-                because ancestor/descendant edges are structural conflicts. */}
-            <IssuePickerModal
-              open={blockedByPickerOpen}
-              onOpenChange={setBlockedByPickerOpen}
-              title={tIssues(($) => $.relations.wait_title)}
-              description={tIssues(($) => $.waiting.picker_hint)}
-              excludeIds={[
-                ...blockedByIds,
-                ...childIssues.map((c) => c.id),
-                ...(parentIssueId ? [parentIssueId] : []),
-              ]}
-              onSelect={(selected) => {
-                updateBlockedBy(
-                  blockedByIds.includes(selected.id)
-                    ? blockedByIds
-                    : [...blockedByIds, selected.id],
-                );
-              }}
-            />
+            {blockers.picker}
 
             <IssuePickerModal
               open={parentPickerOpen}

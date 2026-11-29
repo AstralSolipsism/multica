@@ -16,7 +16,6 @@ import { ProjectDetail } from "./project-detail";
 
 const mocks = vi.hoisted(() => ({
   role: "admin",
-  engineering: null as null | { engineering?: { enabled?: boolean } },
   isMobile: false,
   defaultLayout: undefined as Record<string, number> | undefined,
   copyText: vi.fn(),
@@ -77,7 +76,6 @@ vi.mock("@multica/core/chat", () => ({
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
     projects: () => "/test-workspace/projects",
-    projectEngineering: (id: string) => `/test-workspace/projects/${id}/engineering`,
   }),
 }));
 
@@ -285,7 +283,6 @@ function deferred() {
 }
 
 function renderProjectDetail(search = "") {
-  qc.setQueryData(projectKeys.engineeringConfig("workspace-1", PROJECT.id), mocks.engineering);
   qc.setQueryData(["members"], [{ user_id: "user-1", name: "User One", role: mocks.role }]);
   const adapter: NavigationAdapter = {
     push: mocks.push,
@@ -308,7 +305,6 @@ function renderProjectDetail(search = "") {
 
 beforeEach(() => {
   mocks.role = "admin";
-  mocks.engineering = null;
   mocks.isMobile = false;
   mocks.defaultLayout = undefined;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -524,66 +520,6 @@ describe("ProjectDetail for a guest", () => {
     expect(screen.getByTestId("project-resources")).toHaveAttribute("data-read-only", "false");
     expect(within(screen.getByTestId("project-properties")).getByRole("button", { name: "No lead" }).closest("[inert]")).toBeNull();
   });
-});
-
-describe("ProjectDetail engineering entry", () => {
-  it("links to the project engineering overview when explicitly enabled", () => {
-    mocks.engineering = { engineering: { enabled: true } };
-
-    renderProjectDetail();
-
-    expect(screen.getByRole("link", { name: "Engineering" })).toHaveAttribute(
-      "href",
-      "/test-workspace/projects/project-1/engineering",
-    );
-  });
-
-  it("keeps the engineering entry on the Issues header", () => {
-    mocks.engineering = { engineering: { enabled: true } };
-
-    renderProjectDetail("tab=issues");
-
-    expect(screen.getByRole("link", { name: "Engineering" })).toHaveAttribute(
-      "href",
-      "/test-workspace/projects/project-1/engineering",
-    );
-  });
-
-  it("offers admins an enable entry when engineering is disabled", () => {
-    mocks.engineering = { engineering: { enabled: false } };
-
-    renderProjectDetail();
-
-    expect(screen.queryByRole("link", { name: "Engineering" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Enable Engineering" })).toHaveAttribute(
-      "href",
-      "/test-workspace/projects/project-1/engineering",
-    );
-    expect(screen.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
-  });
-
-  it("hides the enable entry from regular members", () => {
-    mocks.role = "member";
-    mocks.engineering = { engineering: { enabled: false } };
-
-    renderProjectDetail();
-
-    expect(screen.queryByRole("link", { name: "Enable Engineering" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
-  });
-
-  it.each([null, {}])(
-    "keeps the existing project UI for a null or malformed engineering response",
-    (engineering) => {
-      mocks.engineering = engineering;
-
-      renderProjectDetail();
-
-      expect(screen.queryByRole("link", { name: "Engineering" })).not.toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
-    },
-  );
 });
 
 describe("ProjectDetail sharing", () => {

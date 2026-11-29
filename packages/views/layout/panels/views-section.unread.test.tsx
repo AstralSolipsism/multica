@@ -9,7 +9,6 @@ import { builtinSidebarSource, viewSidebarSource } from "@multica/core/issues/si
 import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
-import { SpacePanelOpenProvider } from "../space-panel-open-context";
 import { ViewsSection } from "./views-section";
 import type { IssueViewActions } from "../../issue-views/use-view-actions";
 
@@ -73,16 +72,11 @@ let listIssueStatuses: ReturnType<typeof vi.fn>;
 let listIssueTableFacets: ReturnType<typeof vi.fn>;
 let getWorkspaceWorkingAgents: ReturnType<typeof vi.fn>;
 
-function renderSection({
-  activeIssueId = null,
-  panelOpen = true,
-}: { activeIssueId?: string | null; panelOpen?: boolean } = {}) {
+function renderSection({ activeIssueId = null }: { activeIssueId?: string | null } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  let open = panelOpen;
   const tree = (issueId: string | null) => (
     <QueryClientProvider client={qc}>
       <NavigationProvider value={adapter}>
-        <SpacePanelOpenProvider open={open}>
         <ViewsSection
           wsId="ws-1"
           pathname={issueId ? `/acme/issues/${issueId}` : "/acme/issues"}
@@ -92,20 +86,11 @@ function renderSection({
           litSource={null}
           actions={actions as unknown as IssueViewActions}
         />
-        </SpacePanelOpenProvider>
       </NavigationProvider>
     </QueryClientProvider>
   );
   const view = renderWithI18n(tree(activeIssueId));
-  return {
-    ...view,
-    qc,
-    openIssue: (issueId: string | null) => view.rerender(tree(issueId)),
-    setPanelOpen: (next: boolean) => {
-      open = next;
-      view.rerender(tree(activeIssueId));
-    },
-  };
+  return { ...view, qc, openIssue: (issueId: string | null) => view.rerender(tree(issueId)) };
 }
 
 beforeEach(() => {
@@ -156,19 +141,6 @@ describe("ViewsSection saved view with the unread filter", () => {
         }),
       }),
     );
-  });
-
-  it("reads no unread list while the space panel is collapsed", async () => {
-    listIssueUnread.mockResolvedValue([
-      { issue_id: "issue-1", outcome: "manual", agent_id: null, created_at: "2026-01-01T00:00:00Z" },
-    ]);
-    const { setPanelOpen } = renderSection({ panelOpen: false });
-    await screen.findByRole("link", { name: /^Mine unread/ });
-    expect(listIssueUnread).not.toHaveBeenCalled();
-
-    setPanelOpen(true);
-
-    await waitFor(() => expect(listIssueUnread).toHaveBeenCalled());
   });
 
   it("counts the issues it lists, under the same filters", async () => {

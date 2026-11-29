@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { quotaChipState } from "./machine-quota-chips";
-import type { MachineQuotaChip } from "./runtime-machines";
+import type { MachineQuotaChip } from "./runtime-machine-telemetry";
 
 function chip(overrides: Partial<MachineQuotaChip> = {}): MachineQuotaChip {
   return {

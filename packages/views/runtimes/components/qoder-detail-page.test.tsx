@@ -13,6 +13,7 @@ import type { AgentRuntime } from "@multica/core/types";
 import enCommon from "../../locales/en/common.json";
 import enLayout from "../../locales/en/layout.json";
 import enRuntimes from "../../locales/en/runtimes.json";
+import enForkUi from "../../locales/en/fork-ui.json";
 import { isQoderLocator, QoderDetailPage } from "./qoder-detail-page";
 
 const { ApiError, mocks, nav } = vi.hoisted(() => {
@@ -133,7 +134,9 @@ function mount() {
   render(
     <I18nProvider
       locale="en"
-      resources={{ en: { common: enCommon, layout: enLayout, runtimes: enRuntimes } }}
+      resources={{
+        en: { common: enCommon, layout: enLayout, runtimes: enRuntimes, "fork-ui": enForkUi },
+      }}
     >
       <QueryClientProvider client={client}>
         <QoderDetailPage />

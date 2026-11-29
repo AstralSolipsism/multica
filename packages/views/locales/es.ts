@@ -1,6 +1,8 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import esDocs from "./es/docs.json";
 import esCommon from "./es/common.json";
+import esForkUi from "./es/fork-ui.json";
 import esAuth from "./es/auth.json";
 import esSettings from "./es/settings.json";
 import esIssues from "./es/issues.json";
@@ -27,9 +29,10 @@ import esSquads from "./es/squads.json";
 import esBilling from "./es/billing.json";
 import esEngineering from "./es/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: esDocs,
   common: esCommon,
+  "fork-ui": esForkUi,
   auth: esAuth,
   settings: esSettings,
   issues: esIssues,
@@ -56,5 +59,7 @@ const resources: LocaleResources = {
   billing: esBilling,
   engineering: esEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;

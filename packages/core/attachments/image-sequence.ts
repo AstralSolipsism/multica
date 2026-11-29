@@ -27,6 +27,7 @@ import {
   attachmentIdFromLocalUploadURL,
   contentReferencesAttachment,
 } from "../types/attachment-url";
+import { collectInlineAttachmentIds, matchRelativeFilenameAttachment } from "./labrastro-image-sequence";
 
 // Extension fallback for the image test. Mirrors IMAGE_EXTS in
 // packages/views/editor/utils/preview.ts, which now delegates here so the
@@ -93,35 +94,6 @@ function matchesAttachmentURL(
   return embeddedStable !== "" && normalizeUri(embeddedStable) === normalizeUri(attachmentStable);
 }
 
-function relativeFilenameFromURL(rawURL: string): string | undefined {
-  const clean = rawURL.trim();
-  // Reject site-relative ("/foo"), protocol-relative ("//foo"), query/fragment
-  // URLs, and any URI with a scheme ("http:", "https:", "data:", "blob:",
-  // "file:", "mention:", etc.) or Windows drive letter ("C:\foo").
-  if (
-    !clean ||
-    clean.startsWith("/") ||
-    clean.startsWith("\\") ||
-    clean.includes("?") ||
-    clean.includes("#") ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(clean)
-  ) {
-    return undefined;
-  }
-  let decoded = clean;
-  try {
-    decoded = decodeURIComponent(clean);
-  } catch {
-    // Keep raw string when percent-encoding is malformed.
-  }
-  const normalized = decoded.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
-  const segments = normalized.split("/");
-  if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
-    return undefined;
-  }
-  return segments[segments.length - 1];
-}
-
 /**
  * Resolve a URL embedded in a markdown body back to its attachment record.
  *
@@ -155,15 +127,7 @@ export function matchAttachmentByURL(
       matchesAttachmentURL(url, a.markdown_url),
   );
   if (byFullUrl) return byFullUrl;
-
-  const relFilename = relativeFilenameFromURL(url);
-  if (relFilename) {
-    const matches = attachments.filter(
-      (a) => Boolean(a.filename) && a.filename === relFilename,
-    );
-    return matches.length === 1 ? matches[0] : undefined;
-  }
-  return undefined;
+  return matchRelativeFilenameAttachment(url, attachments);
 }
 
 /**
@@ -180,11 +144,11 @@ export function selectStandaloneAttachments(
 ): Attachment[] {
   if (!attachments?.length) return [];
   if (!content) return [...attachments];
-  const inlineResolvedIds = new Set<string>();
-  for (const ref of extractInlineRefs(content)) {
-    const matched = matchAttachmentByURL(ref.url, attachments);
-    if (matched) inlineResolvedIds.add(matched.id);
-  }
+  const inlineResolvedIds = collectInlineAttachmentIds(
+    extractInlineRefs(content),
+    attachments,
+    matchAttachmentByURL,
+  );
   const isReferenced = (att: Attachment): boolean =>
     inlineResolvedIds.has(att.id) || contentReferencesAttachment(content, att);
 

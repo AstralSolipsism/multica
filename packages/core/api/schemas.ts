@@ -5,6 +5,8 @@ export * from "./labrastro-message-delivery-schemas";
 export * from "./labrastro-quota-schemas";
 import { z } from "zod";
 import { TipChatSourceSchema } from "./labrastro-ysk-schemas";
+import { TaskMessageMetadataSchema } from "./labrastro-task-message-schemas";
+export { TaskMessageThinkingMetadataSchema, TaskMessageMetadataSchema } from "./labrastro-task-message-schemas";
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
   BatchIssueOutcome,
@@ -1817,7 +1819,6 @@ const SearchIssueResultSchema = IssueSchema.extend({
 
 export const SearchIssuesResponseSchema = z.object({
   issues: z.array(SearchIssueResultSchema).default([]),
-  has_more: z.boolean().optional(),
 }).loose();
 
 export const EMPTY_SEARCH_ISSUES_RESPONSE: SearchIssuesResponse = {
@@ -2258,17 +2259,6 @@ const CostSplitShape = {
   uncosted_cache_write_tokens: z.number().optional(),
 };
 
-export const IssueUsageListSchema = z.array(z.object({
-  issue_id: z.string().min(1),
-  provider: z.string().default(""),
-  model: z.string().default(""),
-  input_tokens: z.number().default(0),
-  output_tokens: z.number().default(0),
-  cache_read_tokens: z.number().default(0),
-  cache_write_tokens: z.number().default(0),
-  ...CostSplitShape,
-}).loose());
-
 const DashboardUsageDailySchema = z.object({
   date: z.string().default(""),
   provider: z.string().default(""),
@@ -2612,21 +2602,6 @@ export const AgentTaskPageSchema = z.object({
   tasks: AgentTaskListSchema,
   nextCursor: z.string().min(1).nullable(),
 });
-
-export const TaskMessageThinkingMetadataSchema = z.object({
-  level: z.string(),
-  mode: z.enum(["adapt", "fixed"]),
-  step: z.number().int().nonnegative().optional().catch(undefined),
-  source: z.string().optional().catch(undefined),
-  confidence: z.number().min(0).max(1).optional().catch(undefined),
-  probabilities: z.record(z.string(), z.number().min(0).max(1)).optional().catch(undefined),
-  latency_ms: z.number().nonnegative().optional().catch(undefined),
-  fallback: z.enum(["timeout", "error", "invalid", "breaker", "disabled", "no_candidates"]).optional().catch(undefined),
-}).loose();
-
-export const TaskMessageMetadataSchema = z.object({
-  thinking: TaskMessageThinkingMetadataSchema.optional().catch(undefined),
-}).loose().optional().catch(undefined);
 
 // One row of a run transcript. `output_truncated` gates a completeness claim
 // the UI makes about a tool's output, so it stays `.optional()` with no

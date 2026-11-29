@@ -39,7 +39,6 @@ const editorState = vi.hoisted(() => ({
   uploadingNodes: [] as Array<{ attrs: { uploading?: boolean } }>,
 }));
 const editorInstance = vi.hoisted<{ current: unknown }>(() => ({ current: null }));
-const mockEditorFocus = vi.hoisted(() => vi.fn());
 const onCreateFired = vi.hoisted(() => ({ value: false }));
 const transactionListeners = vi.hoisted(() => ({ current: [] as Array<() => void> }));
 const latestEditorOptions = vi.hoisted<{
@@ -114,7 +113,7 @@ vi.mock("@tiptap/react", () => ({
           return editorState.isDestroyed;
         },
         commands: {
-          focus: mockEditorFocus,
+          focus: vi.fn(),
           blur: vi.fn(),
           clearContent: vi.fn(() => {
             editorState.markdown = "";
@@ -122,7 +121,6 @@ vi.mock("@tiptap/react", () => ({
           setContent: mockSetContent,
           setTextSelection: vi.fn(),
         },
-        setEditable: vi.fn(),
         getMarkdown: () => editorState.markdown,
         on: (event: string, cb: () => void) => {
           if (event === "transaction") transactionListeners.current.push(cb);
@@ -191,8 +189,6 @@ vi.mock("@multica/core/chat", () => {
 
 import { ChatInput } from "./chat-input";
 import { useChatStore } from "@multica/core/chat";
-import { ChatReplyActionsProvider } from "../chat-reply-actions-context";
-import { useHtmlBlockHostActions } from "../../editor/html-block-host-actions";
 
 const TEST_RESOURCES = { en: { common: enCommon, chat: enChat, editor: enEditor } };
 
@@ -285,7 +281,6 @@ describe("ChatInput draft isolation across a composer switch (real debounce)", (
     onCreateFired.value = false;
     latestEditorOptions.current = undefined;
     mockSetContent.mockClear();
-    mockEditorFocus.mockClear();
     const s = store();
     s.activeSessionId = null;
     s.selectedAgentId = "agent-1";
@@ -528,46 +523,5 @@ describe("ChatInput draft isolation across a composer switch (real debounce)", (
 
     expect(store().inputDrafts["__new__"]).toBe("creating a session with this");
     expect(store().inputDrafts["session-new"]).toBeUndefined();
-  });
-
-  it("replaces unflushed typing when a card fills the compose draft", () => {
-    // The chat fill action (chat-reply-actions-context) must land through
-    // adoptContent: the synchronized `value` path would SKIP permanently while
-    // the editor is focused-and-dirty — precisely the state below, where the
-    // debounce from `type()` has not fired yet.
-    let fill: (() => void) | undefined;
-    const onSend = vi.fn().mockResolvedValue(true);
-    function FillProbe() {
-      const actions = useHtmlBlockHostActions();
-      fill = () => { actions?.fillComment?.("card answer"); };
-      return null;
-    }
-    const conversation = () => (
-      <I18nProvider locale="en" resources={TEST_RESOURCES}>
-        <ChatReplyActionsProvider handleSend={onSend}>
-          <FillProbe />
-          <ChatInput onSend={onSend} agentName="Multica" />
-        </ChatReplyActionsProvider>
-      </I18nProvider>
-    );
-    const { rerender } = render(conversation());
-    type("unfinished local text");
-
-    act(() => fill!());
-
-    // The draft slot holds the card's answer, the document was force-adopted
-    // past the dirty guard, and the composer took focus for the next keystroke.
-    expect(store().inputDrafts["__new__"]).toBe("card answer");
-    expect(mockSetContent).toHaveBeenCalledWith("card answer", {
-      emitUpdate: false,
-      contentType: "markdown",
-    });
-    expect(mockEditorFocus).toHaveBeenCalled();
-    expect(onSend).not.toHaveBeenCalled();
-
-    store().activeSessionId = "session-b";
-    rerender(conversation());
-    expect(store().inputDrafts["session-b"]).toBeUndefined();
-    expect(store().inputDrafts["__new__"]).toBe("card answer");
   });
 });

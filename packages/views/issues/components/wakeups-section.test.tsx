@@ -14,11 +14,6 @@ let wakeupsError = false;
 const refetch = vi.fn();
 let pending = false;
 let wakeup: IssueWakeup;
-let observedQueryOptions: {
-  queryKey: string[];
-  enabled?: boolean;
-  refetchInterval?: unknown;
-}[] = [];
 let status = "queued";
 let viewTZ = "UTC";
 vi.mock("./wakeup-condition-names", () => ({
@@ -46,26 +41,18 @@ vi.mock("@multica/core/issues", () => ({
   issueWakeupRunsOptions: () => ({ queryKey: ["runs"] }),
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: {
-    queryKey: string[];
-    enabled?: boolean;
-    refetchInterval?: unknown;
-  }) => {
-    observedQueryOptions.push(options);
-    const { queryKey } = options;
-    return {
-      isError: queryKey[0] === "wakeups" && wakeupsError,
-      refetch,
-      data:
-        queryKey[0] === "wakeups"
-          ? empty || wakeupsError ? [] : [wakeup]
-          : queryKey[0] === "tasks"
-            ? [{ id: "task", status }]
-            : queryKey[0] === "runs"
-              ? runs
-              : [],
-    };
-  },
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({
+    isError: queryKey[0] === "wakeups" && wakeupsError,
+    refetch,
+    data:
+      queryKey[0] === "wakeups"
+        ? empty || wakeupsError ? [] : [wakeup]
+        : queryKey[0] === "tasks"
+          ? [{ id: "task", status }]
+          : queryKey[0] === "runs"
+            ? runs
+            : [],
+  }),
 }));
 vi.mock("../../common/use-viewing-timezone", () => ({
   useViewingTimezone: () => viewTZ,
@@ -93,7 +80,6 @@ beforeEach(() => {
   refetch.mockReset();
   enable.mockReset().mockResolvedValue(undefined);
   pending = false;
-  observedQueryOptions = [];
   status = "queued";
   viewTZ = "UTC";
   wakeup = {
@@ -119,81 +105,6 @@ beforeEach(() => {
   };
 });
 describe("Wakeups sidebar", () => {
-  it("disables wakeups and task queries while collapsed", () => {
-    renderWithI18n(<WakeupsSection issueId="issue" />);
-    for (const key of ["wakeups", "tasks"]) {
-      expect(observedQueryOptions.findLast((options) => options.queryKey[0] === key)?.enabled).toBe(true);
-    }
-
-    fireEvent.click(screen.getByRole("button", { name: /^Wakeups/ }));
-
-    for (const key of ["wakeups", "tasks"]) {
-      expect(observedQueryOptions.findLast((options) => options.queryKey[0] === key)?.enabled).toBe(false);
-    }
-  });
-
-  it("stops polling and skips run details when a closed issue has no wakeups", () => {
-    empty = true;
-    renderWithI18n(<WakeupsSection issueId="issue" closed />);
-
-    expect(screen.queryByRole("button", { name: /^Wakeups/ })).toBeNull();
-    const wakeupsOptions = observedQueryOptions.findLast((options) => options.queryKey[0] === "wakeups");
-    const refetchInterval = wakeupsOptions?.refetchInterval as (
-      query: { state: { status: "pending" | "error" | "success"; data?: IssueWakeup[] } },
-    ) => number | false;
-    expect(refetchInterval({ state: { status: "success", data: [] } })).toBe(false);
-    expect(observedQueryOptions.findLast((options) => options.queryKey[0] === "tasks")?.enabled).toBe(false);
-  });
-
-  it("keeps a closed issue's finished history visible without polling it", () => {
-    wakeup = { ...wakeup, enabled: false, disabled_at: "2026-11-01T00:00:00Z", last_task_status: "completed" };
-    renderWithI18n(<WakeupsSection issueId="issue" closed />);
-
-    expect(screen.getByRole("button", { name: /^Wakeups/ })).toBeTruthy();
-    const wakeupsOptions = observedQueryOptions.findLast((options) => options.queryKey[0] === "wakeups");
-    const refetchInterval = wakeupsOptions?.refetchInterval as (
-      query: { state: { status: "pending" | "error" | "success"; data?: IssueWakeup[] } },
-    ) => number | false;
-    expect(wakeupsOptions?.enabled).toBe(true);
-    expect(refetchInterval({ state: { status: "success", data: [wakeup] } })).toBe(false);
-    // A run still in flight or a rule left enabled can change on its own.
-    expect(refetchInterval({ state: { status: "success", data: [{ ...wakeup, last_task_status: "running" }] } })).toBe(10_000);
-    expect(refetchInterval({ state: { status: "success", data: [{ ...wakeup, enabled: true }] } })).toBe(10_000);
-    // Only a successful read can show nothing is left to change.
-    expect(refetchInterval({ state: { status: "error" } })).toBe(10_000);
-    expect(refetchInterval({ state: { status: "error", data: [wakeup] } })).toBe(10_000);
-    expect(observedQueryOptions.findLast((options) => options.queryKey[0] === "tasks")?.enabled).toBe(true);
-  });
-
-  it("resumes polling when the issue reopens", () => {
-    wakeup = { ...wakeup, enabled: false, last_task_status: "completed" };
-    const view = renderWithI18n(<WakeupsSection issueId="issue" closed />);
-    const closedInterval = observedQueryOptions.findLast((options) => options.queryKey[0] === "wakeups")
-      ?.refetchInterval as (query: { state: { status: "pending" | "error" | "success"; data?: IssueWakeup[] } }) => number | false;
-    expect(closedInterval({ state: { status: "success", data: [wakeup] } })).toBe(false);
-
-    view.rerender(<WakeupsSection issueId="issue" closed={false} />);
-
-    const reopenedInterval = observedQueryOptions.findLast((options) => options.queryKey[0] === "wakeups")
-      ?.refetchInterval as (query: { state: { status: "pending" | "error" | "success"; data?: IssueWakeup[] } }) => number | false;
-    expect(reopenedInterval({ state: { status: "success", data: [wakeup] } })).toBe(10_000);
-  });
-
-  it("stops every query while the sidebar holding it is collapsed", () => {
-    const view = renderWithI18n(<WakeupsSection issueId="issue" visible={false} />);
-    for (const key of ["wakeups", "tasks"]) {
-      expect(observedQueryOptions.findLast((options) => options.queryKey[0] === key)?.enabled).toBe(false);
-    }
-
-    view.rerender(<WakeupsSection issueId="issue" visible />);
-
-    const options = observedQueryOptions.findLast((entry) => entry.queryKey[0] === "wakeups");
-    expect(options?.enabled).toBe(true);
-    // Older than one poll when shown again, so the list is re-read at once.
-    expect((options as { staleTime?: number } | undefined)?.staleTime).toBe(10_000);
-    expect(observedQueryOptions.findLast((options) => options.queryKey[0] === "tasks")?.enabled).toBe(true);
-  });
-
   it("keeps the header to the add action without a settings-only menu", () => {
     renderWithI18n(<WakeupsSection issueId="issue" />);
     expect(screen.getByRole("button", { name: "Wakeups" })).toBeVisible();

@@ -7,6 +7,7 @@ import {
   FolderPlus,
   Inbox,
   Layers,
+  Lock,
   Package,
   Package as PackagePlus,
   Pencil,
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 import type { SkillFolder, SkillPackage } from "@multica/core/api/schemas";
 import type { Agent } from "@multica/core/types";
 import type { SkillListFilters } from "@multica/core/skills/stores";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { api } from "@multica/core/api";
 import {
   invalidateSkillPackageQueries,
@@ -46,11 +48,13 @@ import {
 } from "../../common/folder-explorer";
 import { useT } from "../../i18n";
 import {
+  CollectionList,
   CollectionNameCell,
   CollectionRowMenu,
   CollectionTag,
   type CollectionColumn,
   type CollectionSelection,
+  type CollectionSort,
 } from "../../layout/collection-list";
 import {
   grayCandidates,
@@ -76,6 +80,7 @@ import {
 } from "./skill-list-actions";
 import type { SkillRow } from "./skill-list-filter";
 import type { SkillTreeActions } from "./skill-tree-actions";
+import { SkillIcon } from "../lib/skill-icon";
 
 interface SkillExplorerRowBase {
   key: string;
@@ -132,6 +137,107 @@ export interface SkillsPageFolderExplorer {
   treeLoading: boolean;
   treeReady: boolean;
   hasFolders: boolean;
+}
+
+export function SkillNameCell({
+  row,
+  pathHint,
+  depth = 0,
+}: {
+  row: SkillRow;
+  pathHint?: string;
+  depth?: number;
+}) {
+  const { t } = useT("skills");
+  const { skill, canEdit } = row;
+  // Flat search/filter results add the folder path after the description
+  // instead of replacing it: search also matches descriptions.
+  return (
+    <CollectionNameCell
+      icon={
+        <>
+          <FolderExplorerDepth depth={depth} />
+          <SkillIcon className="size-4 shrink-0 text-muted-foreground" />
+        </>
+      }
+      title={skill.name}
+      badges={
+        !canEdit && (
+          <Tooltip>
+            <TooltipTrigger
+              render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
+            />
+            <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
+          </Tooltip>
+        )
+      }
+      description={skill.description || undefined}
+      trailing={
+        pathHint ? (
+          <span title={pathHint} className="min-w-0 max-w-[40%] truncate text-faint-foreground">
+            {pathHint}
+          </span>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function SkillsPageCollectionList({
+  explorer,
+  label,
+  columns,
+  listModel,
+  hiddenColumns,
+  loading,
+  selectedIds,
+  onSelectionChange,
+  sort,
+  empty,
+}: {
+  explorer: SkillsPageFolderExplorer;
+  label: string;
+  columns: readonly CollectionColumn<SkillRow>[];
+  listModel: SkillsPageListModel;
+  hiddenColumns: readonly string[];
+  loading: boolean;
+  selectedIds: ReadonlySet<string>;
+  onSelectionChange: (next: ReadonlySet<string>) => void;
+  sort: CollectionSort;
+  empty: ReactNode;
+}) {
+  const paths = useWorkspacePaths();
+  const toExplorerColumns = explorer.explorerColumns;
+  const explorerColumns = useMemo(
+    () => toExplorerColumns(columns),
+    [toExplorerColumns, columns],
+  );
+  return (
+    <CollectionList
+      label={label}
+      columns={explorerColumns}
+      hiddenColumns={hiddenColumns}
+      rows={listModel.rows}
+      loading={loading}
+      getRowId={(row) => row.key}
+      getRowHref={(row) =>
+        row.kind === "skill" ? paths.skillDetail(row.row.skill.id) : null
+      }
+      getRowTitle={(row) =>
+        row.kind === "skill" ? row.row.skill.name : undefined
+      }
+      getRowClassName={(row) =>
+        row.kind === "candidate"
+          ? "cursor-default text-faint-foreground hover:bg-transparent"
+          : undefined
+      }
+      onRowOpen={explorer.onRowOpen}
+      rowMenu={explorer.rowMenu}
+      sort={sort}
+      selection={explorer.selection(listModel.rows, selectedIds, onSelectionChange)}
+      empty={empty}
+    />
+  );
 }
 
 function SkillFolderMenuItems({
@@ -227,7 +333,6 @@ export function useSkillsPageFolderExplorer({
   scopeSkillIds,
   search,
   filters,
-  renderSkillName,
   onMoved,
 }: {
   wsId: string;
@@ -237,7 +342,6 @@ export function useSkillsPageFolderExplorer({
   scopeSkillIds: ReadonlySet<string>;
   search: string;
   filters: SkillListFilters;
-  renderSkillName: (row: SkillExplorerSkillRow) => ReactNode;
   onMoved: () => void;
 }): SkillsPageFolderExplorer {
   const { t: tPkg } = useT("skill-packages");
@@ -533,9 +637,15 @@ export function useSkillsPageFolderExplorer({
         ...column,
         cell: (listRow) => {
           if (listRow.kind === "skill") {
-            return index === 0
-              ? renderSkillName(listRow)
-              : column.cell(listRow.row);
+            return index === 0 ? (
+              <SkillNameCell
+                row={listRow.row}
+                pathHint={listRow.pathHint}
+                depth={listRow.depth}
+              />
+            ) : (
+              column.cell(listRow.row)
+            );
           }
           if (index !== 0) return null;
           return listRow.kind === "folder"
@@ -543,7 +653,7 @@ export function useSkillsPageFolderExplorer({
             : renderCandidateName(listRow);
         },
       })),
-    [renderSkillName, renderFolderName, renderCandidateName],
+    [renderFolderName, renderCandidateName],
   );
 
   const rowMenu = useCallback(

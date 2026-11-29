@@ -53,5 +53,132 @@
   "glm_window_time": "月間ツールクレジット",
   "glm_window_credit": "5時間クレジット",
   "glm_window_credit_weekly": "7d クレジット",
-  "glm_window_credit_generic": "クレジット枠"
+  "glm_window_credit_generic": "クレジット枠",
+  "runtimes": {
+    "quota_sources": {
+      "action": "グローバル枠とサービス状態",
+      "kinds": {
+        "glm": "Zhipu GLM Coding Plan",
+        "zenmux": "ZenMux",
+        "unknown": "サブスクリプション",
+        "deepseek": "DeepSeek API 残高",
+        "opencode": "OpenCode アカウント",
+        "jev_free": "OpenCode Jev 無料チャネル"
+      },
+      "cards": {
+        "region": "グローバル枠とサービス状態",
+        "tokens_period": "{{period}}トークン",
+        "credits_period": "{{period}}クレジット",
+        "tools_period": "{{period}}ツールクレジット",
+        "subscription_period": "{{period}}サブスクリプション",
+        "subscription_window": "サブスクリプション残量",
+        "generic_window": "クォータ期間",
+        "waiting": "初回収集を待っています",
+        "balance_exhausted": "残高切れ / 利用不可",
+        "topped_up": "チャージ残高 {{amount}}",
+        "granted": "付与残高 {{amount}}",
+        "probe_abnormal": "異常",
+        "probe_rate_limited": "制限中",
+        "window_chip": "{{label}} {{percent}}",
+        "balance_chip_exhausted": "{{amount}} · 残高不足",
+        "available_balance": "利用可能残高 {{amount}}",
+        "spend_30d": "直近 30 日間の利用額 {{amount}}",
+        "probe_latency": "{{latency}}ms",
+        "probe_status_ok": "正常",
+        "error_short": "エラー"
+      },
+      "visibility": {
+        "private": "自分のみ",
+        "shared": "共有マシンに連動",
+        "private_hint": "このサブスクリプションカードは自分だけに表示されます。",
+        "shared_hint": "自分の共有マシンが表示されるワークスペースでのみメンバーに表示されます。"
+      },
+      "dialog": {
+        "title": "グローバル枠とサービス状態",
+        "description": "サブスクリプション枠、従量課金 API 残高、無料チャネルの健全性モニターを管理します。",
+        "loading": "サブスクリプションを読み込み中",
+        "load_failed": "枠ソースを読み込めませんでした。",
+        "retry": "再試行",
+        "empty_title": "まだ枠ソースがありません",
+        "add": "ソースを追加",
+        "auto_refresh": "有効なソースは 5 分ごとにサーバーが収集します",
+        "toggle": "{{name}} を切り替え",
+        "refresh": "{{name}} を更新",
+        "refresh_now": "今すぐ更新",
+        "refresh_in": "あと {{seconds}} 秒で更新できます",
+        "edit": "{{name}} を編集",
+        "delete": "{{name}} を削除",
+        "no_credential": "認証情報不要"
+      },
+      "status": {
+        "ok": "正常",
+        "probing": "確認中",
+        "disabled": "無効"
+      },
+      "form": {
+        "back": "一覧に戻る",
+        "add_title": "枠ソースを追加",
+        "edit_title": "枠ソースを編集",
+        "description": "新しい認証情報やエンドポイントは、保存前にプロバイダーで検証されます。",
+        "kind_section": "1. チャネル",
+        "credential_section": "2. 認証情報",
+        "name": "名前（任意）",
+        "name_placeholder": "空欄の場合はチャネルの短い既定名を使用します",
+        "api_key": "API キー",
+        "management_key": "Management API キー",
+        "saved_credential": "保存済みの認証情報（マスク）",
+        "replace_key": "キーを変更",
+        "credential_placeholder": "API キーを貼り付け",
+        "credential_hint": "サーバー側の収集用に暗号化され、保存後は末尾 4 文字のみ表示されます。",
+        "base_url": "エンドポイント（任意）",
+        "visibility_section": "3. 公開範囲",
+        "credential_required": "API キーを入力してください。",
+        "cancel": "キャンセル",
+        "save": "保存して確認",
+        "saving": "確認して保存中...",
+        "zen_api_key": "Zen API Key",
+        "credential_free": "この無料決定チャネルには API Key が不要です。サーバーが可用性とレイテンシを定期的に検証します。",
+        "opencode_mode_label": "OpenCode の照会タイプ",
+        "opencode_mode_payg": "従量課金残高",
+        "opencode_mode_payg_hint": "プリペイド USD 残高と直近 30 日間の利用額",
+        "opencode_mode_go": "Go サブスクリプション枠",
+        "opencode_mode_go_hint": "5 時間 / 7 日 / 30 日の Go ウィンドウ",
+        "session_cookie": "セッション Cookie",
+        "cookie_placeholder": "__Host-console_session の値、または Cookie ヘッダー全体を貼り付け",
+        "workspace_id": "ワークスペース ID（任意）",
+        "workspace_placeholder": "空欄で自動検出。wrk_ / org_ ID またはコンソール URL も可",
+        "help_aria": "{{field}}の取得方法",
+        "help_glm_key": "智谱オープンプラットフォーム（open.bigmodel.cn）のコンソールで Coding Plan の API Key を作成して貼り付けてください。サーバー側で暗号化して保存し、保存後は末尾 4 文字のみ表示します。",
+        "help_zenmux_key": "ZenMux コンソールで Management API Key を作成してください（推論用キーではサブスクリプション枠を取得できません）。サーバー側で暗号化して保存し、保存後は末尾 4 文字のみ表示します。",
+        "help_deepseek_key": "platform.deepseek.com で API Key を作成して貼り付けてください。サーバー側で暗号化して保存し、保存後は末尾 4 文字のみ表示します。",
+        "help_opencode_cookie": "1. https://opencode.ai にログインし、コンソールを開きます。\n2. F12（または右クリック → 検証）で開発者ツールを開き、Application パネルに切り替えます。\n3. Cookies → https://opencode.ai を展開し、__Host-console_session（旧ワークスペースは auth）の Value をコピーします。Network のリクエストヘッダーから Cookie 全体をコピーしても構いません。\n\n認証情報はサーバー側で AES-GCM 暗号化して保存し、保存後は末尾 4 文字のみ表示します。",
+        "help_opencode_workspace": "空欄のままにすると、アカウントの既定ワークスペースを自動で読み取ります。\n複数のワークスペースがある場合は、コンソールの URL（例: opencode.ai/workspace/wrk_xxx/billing）から wrk_ / org_ で始まる ID をコピーするか、URL 全体を貼り付けてください。",
+        "help_opencode_zen_key": "https://opencode.ai にログインし、コンソールの API Keys セクションでキーを作成・コピーします。OpenCode Go サブスクリプションの 5 時間 / 7 日 / 30 日ウィンドウを取得するために使います。"
+      },
+      "errors": {
+        "invalid_credential": "プロバイダーが認証情報を拒否しました。API キーを確認または変更してください。",
+        "rate_limited": "プロバイダーがリクエストを制限しています。後で再試行してください。",
+        "network_error": "プロバイダーに接続できません。エンドポイントとネットワークを確認してください。",
+        "invalid_base_url": "このチャネルがサポートする公開 HTTPS エンドポイントを使用してください。",
+        "unexpected_response": "プロバイダーから読み取れないクォータ応答が返されました。",
+        "provider_error": "プロバイダーのクォータを収集できませんでした。",
+        "generic": "ソースを更新できませんでした。再試行してください。",
+        "encryption_unconfigured": "サーバー管理者が MULTICA_QUOTA_SOURCE_SECRET_KEY を設定するまで、サブスクリプション認証情報は使用できません。",
+        "refresh_cooldown": "直前に更新しました。30 秒のクールダウン後に再試行してください。"
+      },
+      "delete": {
+        "title": "「{{name}}」を削除しますか？",
+        "description": "カードは非表示になり、暗号化された認証情報は破棄されます。この操作は元に戻せません。",
+        "cancel": "キャンセル",
+        "confirm": "モニターを削除",
+        "deleting": "削除中..."
+      },
+      "toasts": {
+        "created": "ソースを追加しました",
+        "updated": "ソースを更新しました",
+        "refreshed": "ソースを再取得しました",
+        "deleted": "ソースを削除しました"
+      }
+    }
+  }
 }

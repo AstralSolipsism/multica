@@ -88,8 +88,7 @@ import {
   MessageDeliverySection,
 } from "../../message-delivery";
 import { RunDeliveryBadges } from "../../message-delivery/components/run-delivery-badges";
-import { RunDeliveriesDialog } from "../../message-delivery/components/run-deliveries-dialog";
-import { DeliveryDetailDialog } from "../../message-delivery/components/message-deliveries-section";
+import { useRunHistoryDeliveryHost } from "./run-history-delivery-host";
 import { AgentPicker } from "./pickers/agent-picker";
 import { ProjectPicker } from "../../projects/components/project-picker";
 import { ProjectIcon } from "../../projects/components/project-icon";
@@ -323,9 +322,7 @@ export function RunHistoryList({
   agentName: string;
   canWrite: boolean;
 }) {
-  // Delivery dialogs live HERE, outside every row's AppLink subtree (R5).
-  const [openDelivery, setOpenDelivery] = useState<MessageDelivery | null>(null);
-  const [runListId, setRunListId] = useState<string | null>(null);
+  const deliveryHost = useRunHistoryDeliveryHost(runs[0]?.autopilot_id ?? "", canWrite);
   const visibleRuns = runs.filter((run) => run.status !== "skipped");
   const skippedRuns = runs.filter((run) => run.status === "skipped");
 
@@ -338,8 +335,8 @@ export function RunHistoryList({
           agentId={agentId}
           agentName={agentName}
           canStop={canWrite}
-          onOpenDelivery={setOpenDelivery}
-          onOpenRunDeliveries={setRunListId}
+          onOpenDelivery={deliveryHost.onOpenDelivery}
+          onOpenRunDeliveries={deliveryHost.onOpenRunDeliveries}
         />
       ))}
       {skippedRuns.length > 0 && (
@@ -347,35 +344,11 @@ export function RunHistoryList({
           runs={skippedRuns}
           agentId={agentId}
           agentName={agentName}
-          onOpenDelivery={setOpenDelivery}
-          onOpenRunDeliveries={setRunListId}
+          onOpenDelivery={deliveryHost.onOpenDelivery}
+          onOpenRunDeliveries={deliveryHost.onOpenRunDeliveries}
         />
       )}
-      {openDelivery && (
-        <DeliveryDetailDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setOpenDelivery(null);
-          }}
-          autopilotId={openDelivery.autopilot_id}
-          delivery={openDelivery}
-          canWrite={canWrite}
-        />
-      )}
-      {runListId && (
-        <RunDeliveriesDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setRunListId(null);
-          }}
-          autopilotId={runs[0]?.autopilot_id ?? ""}
-          runId={runListId}
-          onOpenDelivery={(delivery) => {
-            setRunListId(null);
-            setOpenDelivery(delivery);
-          }}
-        />
-      )}
+      {deliveryHost.dialogs}
     </ObjectSectionCard>
   );
 }

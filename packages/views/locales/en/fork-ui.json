@@ -9,6 +9,9 @@
   "issues": {
     "detail": {
       "more_actions": "Issue actions"
+    },
+    "display": {
+      "card_cost": "Cost"
     }
   },
   "runtimes": {
@@ -20,6 +23,16 @@
         "memory": "Memory",
         "stale": "Stale",
         "unavailable": "--"
+      }
+    },
+    "qoder": {
+      "connect": {
+        "auto_authorized": "Auto-authorized via GitHub integration"
+      },
+      "page": {
+        "github_app_auto_auth": "Repositories under {{accounts}} are authorized automatically through the workspace GitHub integration.",
+        "github_app_auto_auth_hint": "Each run mounts them with a fresh 1-hour token limited to that single repository — no manual token needed.",
+        "repositories_hint_override": "Add a personal access token only for repositories outside the connected accounts, or to override their authorization."
       }
     }
   },
@@ -69,6 +82,20 @@
       "local": {
         "multiple_skills": "This selection contains multiple skills. Pick a folder or archive with a single skill, or use \"Import package\" on the skills page with a GitHub or skills.sh repository URL."
       }
+    }
+  },
+  "editor": {
+    "attachment": {
+      "preview_after_reply": "The preview loads when the reply is complete.",
+      "preview_attachment_missing": "Couldn't find HTML attachment \"{{filename}}\" here."
+    }
+  },
+  "chat": {
+    "message_list": {
+      "process_history": "Execution process",
+      "process_loading": "Loading execution process...",
+      "process_retry": "Couldn’t load the process. Retry",
+      "process_empty": "No execution steps recorded."
     }
   }
 }

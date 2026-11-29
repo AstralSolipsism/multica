@@ -17,7 +17,7 @@ import {
 } from "../../../issues/components/pickers";
 import { CHIP_CLASS } from "./chip";
 import { useT } from "../../../i18n";
-import { thinkingAdaptSubtitle } from "../../../common/thinking-adapt";
+import { ThinkingAdaptItem } from "../../../common/thinking-adapt-item";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 
 /**
@@ -64,7 +64,6 @@ export function ThinkingPicker({
 }) {
   const { t } = useT("agents");
   const { t: tf } = useT("fork-ui");
-  const { t: tq } = useT("quota");
   const [open, setOpen] = useState(false);
 
   const showAdapt = hasAdaptThinkingCandidates(levels);
@@ -166,27 +165,13 @@ export function ThinkingPicker({
       }
     >
       {showAdapt && (
-        <PickerItem
+        <ThinkingAdaptItem
           selected={value === THINKING_LEVEL_ADAPT}
-          disabled={!adaptSupported}
-          onClick={() => void select(THINKING_LEVEL_ADAPT)}
-        >
-          <span className="block min-w-0 flex-1 text-left">
-            <span className="block truncate text-label font-medium">
-              {adaptLabel}
-            </span>
-            <span className="mt-0.5 block text-micro leading-snug text-muted-foreground">
-              {adaptSupported
-                ? thinkingAdaptSubtitle(adaptSnapshot, tq)
-                : tf(($) => $.agents.thinking_adapt.upgrade_required)}
-            </span>
-            {adaptSupported && (
-              <span className="mt-0.5 block text-micro leading-snug text-muted-foreground">
-                {tf(($) => $.agents.thinking_adapt.description)}
-              </span>
-            )}
-          </span>
-        </PickerItem>
+          adaptSupported={adaptSupported}
+          adaptSnapshot={adaptSnapshot}
+          onSelect={() => void select(THINKING_LEVEL_ADAPT)}
+          render={(props) => <PickerItem {...props} />}
+        />
       )}
       {levels.map((l) => (
         <PickerItem

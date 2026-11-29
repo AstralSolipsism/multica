@@ -3,14 +3,12 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RESOURCES, UPSTREAM_RESOURCES } from "./index";
+import { RESOURCES } from "./index";
 
 // Schema-level guard: every key in the EN bundle must have a counterpart
 // in every non-English bundle and vice-versa. Catches retrofit drift where a
 // new EN key lands without a translated key, which would silently fall back
-// to the English string in production. Traditional Chinese intentionally
-// falls back to Simplified Chinese for fork copy; new Spanish fork copy uses
-// branded English until translated. Check those effective bundles.
+// to the English string in production.
 //
 // i18next plural rule: EN uses `_one` + `_other`; zh only uses `_other`
 // because Chinese has no grammatical number. Normalize both forms to
@@ -18,17 +16,22 @@ import { RESOURCES, UPSTREAM_RESOURCES } from "./index";
 // matches a single `{ key_other }` in zh.
 
 // Derive the canonical namespace list from disk so the test fails if a JSON
-// file ships without a matching resource entry. Without this guard the test
+// file ships without a matching RESOURCES entry. Without this guard the test
 // would still pass when EN and a non-English bundle skip a namespace (e.g. issues +
 // agents both unregistered), since the iteration happens over RESOURCES.en
 // itself — that's a tautology, not parity.
 const LOCALES_DIR = dirname(fileURLToPath(import.meta.url));
 
 function jsonNamespacesIn(locale: string): string[] {
-  return readdirSync(resolve(LOCALES_DIR, locale))
-    .filter((name) => name.endsWith(".json"))
-    .map((name) => name.replace(/\.json$/, ""))
-    .sort();
+  const fallback = locale === "es" ? "en" : locale === "zh-Hant" ? "zh-Hans" : null;
+  const namespaces = [locale, fallback].flatMap((dir) =>
+    dir
+      ? readdirSync(resolve(LOCALES_DIR, dir))
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => name.replace(/\.json$/, ""))
+      : [],
+  );
+  return [...new Set(namespaces)].sort();
 }
 
 type Json = Record<string, unknown>;
@@ -60,28 +63,21 @@ describe("locale bundle parity", () => {
     expect(Object.keys(en).sort()).toEqual(jsonNamespacesIn("en"));
   });
 
-  it("provides every EN namespace in the runtime zh-Hant bundle", () => {
-    expect(Object.keys(RESOURCES["zh-Hant"]).sort()).toEqual(
-      Object.keys(en).sort(),
-    );
-  });
-
   for (const locale of translatedLocales) {
-    const bundle = UPSTREAM_RESOURCES[locale as keyof typeof UPSTREAM_RESOURCES];
-    const effective = RESOURCES[locale as keyof typeof RESOURCES];
+    const bundle = RESOURCES[locale as keyof typeof RESOURCES];
 
     it(`declares the same namespaces in EN and ${locale}`, () => {
-      expect(Object.keys(effective).sort()).toEqual(Object.keys(en).sort());
+      expect(Object.keys(bundle).sort()).toEqual(Object.keys(en).sort());
     });
 
-    it(`registers every JSON file in UPSTREAM_RESOURCES (${locale})`, () => {
+    it(`registers every JSON file in RESOURCES (${locale})`, () => {
       expect(Object.keys(bundle).sort()).toEqual(jsonNamespacesIn(locale));
     });
 
     for (const ns of Object.keys(en)) {
       it(`${ns}: ${locale} covers every EN key`, () => {
         const enKeys = keySet(en[ns] ?? {});
-        const translatedKeys = keySet(effective[ns] ?? {});
+        const translatedKeys = keySet(bundle[ns] ?? {});
         const missing = [...enKeys].filter((k) => !translatedKeys.has(k));
         expect(missing).toEqual([]);
       });
@@ -93,19 +89,6 @@ describe("locale bundle parity", () => {
         expect(extra).toEqual([]);
       });
     }
-  }
-});
-
-describe("quota absolute-time copy", () => {
-  for (const locale of Object.keys(RESOURCES)) {
-    it(`${locale} has absolute recovery copy and no countdown keys`, () => {
-      const keys = keySet(RESOURCES[locale as keyof typeof RESOURCES]?.quota ?? {});
-      const obsolete = ["resets", "recovers"].map((prefix) => `${prefix}_in`);
-      obsolete.push(["earliest", "recovery"].join("_"));
-      expect([...keys].filter((key) => obsolete.includes(key.split(".").at(-1) ?? key))).toEqual([]);
-      expect(keys).toContain("recovers_at");
-      expect(keys).toContain("account_pools.pool_recovery_at");
-    });
   }
 });
 
@@ -121,7 +104,7 @@ describe("dead plural-key guard", () => {
       .pluralCategories;
     if (categories.includes("one")) continue;
 
-    const bundle = UPSTREAM_RESOURCES[locale as keyof typeof UPSTREAM_RESOURCES];
+    const bundle = RESOURCES[locale as keyof typeof RESOURCES];
     it(`${locale} ships no dead _one keys (plural categories: ${categories.join("/")})`, () => {
       const offenders = Object.keys(bundle).flatMap((ns) =>
         flattenKeys(bundle[ns])

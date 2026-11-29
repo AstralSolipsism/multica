@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ExternalLink } from "@multica/ui/icons";
+import { ExternalLink, LoaderCircle } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { githubAppInstallationsOptions, githubKeys, useGitHubConnectionStore } from "@multica/core/github";
@@ -21,6 +24,7 @@ import type {
 } from "@multica/core/types";
 import { isDesktopShell, openExternal } from "../../platform";
 import { useT } from "../../i18n";
+import { GitHubMark } from "./github-mark";
 
 /** Installations the caller manages elsewhere that this workspace lacks. */
 function reusableInstallations(
@@ -213,6 +217,165 @@ export function useGitHubReuseConnect({
     openGitHubInstall,
     bind,
   };
+}
+
+/** Repository-menu mount for browsing and connecting GitHub accounts. */
+export function GitHubRepositoryConnectItems({
+  installationData,
+  open,
+  onClose,
+  onBrowse,
+  onBound,
+  onBusyChange,
+}: {
+  installationData: ListGitHubInstallationsResponse;
+  open: boolean;
+  onClose: () => void;
+  onBrowse: () => void;
+  onBound: (installation: GitHubInstallation) => void;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  const { t } = useT("settings");
+  const installations = installationData.installations;
+  const browseConfigured = installationData.repository_browse_configured === true;
+  const {
+    reusable,
+    binding,
+    busy,
+    menuOpen,
+    setMenuOpen,
+    awaitReusableCandidates,
+    openGitHubInstall,
+    bind,
+  } = useGitHubReuseConnect({
+    installationData,
+    returnTo: "repositories",
+    onBound,
+  });
+
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
+
+  const accountMenuTriggerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) setMenuOpen(false);
+  }, [open, setMenuOpen]);
+  // The plain item morphs into the submenu trigger when a wait finds reusable
+  // accounts; restore focus only when that replacement actually lost it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      accountMenuTriggerRef.current?.focus();
+    }
+  }, [menuOpen]);
+
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  useEffect(() => () => {
+    openRef.current = false;
+  }, []);
+
+  const connect = async () => {
+    if (busy) return;
+    const candidates = await awaitReusableCandidates();
+    if (!openRef.current) return;
+    if (candidates.length > 0) {
+      setMenuOpen(true);
+    } else {
+      onClose();
+      await openGitHubInstall();
+    }
+  };
+  const preview = async () => {
+    if (busy) return;
+    const candidates = await awaitReusableCandidates();
+    if (candidates.length > 0 && openRef.current) setMenuOpen(true);
+  };
+  function handleMenuOpenChange(
+    nextOpen: boolean,
+    details: { cancel: () => void; reason: string },
+  ) {
+    if (!nextOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    details.cancel();
+    if (details.reason === "trigger-press" || details.reason === "list-navigation") {
+      void connect();
+    } else {
+      void preview();
+    }
+  }
+
+  const connectDisabled =
+    busy ||
+    !installationData.configured ||
+    (installations.length === 0 && !browseConfigured);
+  const connectLabel = installations.length > 0
+    ? t(($) => $.github.add_account)
+    : t(($) => $.repositories.connect_github);
+
+  return (
+    <>
+      {installations.length > 0 ? (
+        <DropdownMenuItem disabled={busy || !browseConfigured} onClick={onBrowse}>
+          <GitHubMark className="size-4" />
+          <span className="flex flex-col">
+            <span>{t(($) => $.repositories.choose_from_github)}</span>
+            {!browseConfigured ? (
+              <span className="text-caption text-muted-foreground">
+                {t(($) => $.repositories.github_browse_not_configured)}
+              </span>
+            ) : null}
+          </span>
+        </DropdownMenuItem>
+      ) : null}
+      {reusable.length > 0 || menuOpen ? (
+        <DropdownMenuSub open={menuOpen} onOpenChange={handleMenuOpenChange}>
+          <DropdownMenuSubTrigger
+            ref={accountMenuTriggerRef}
+            disabled={connectDisabled}
+            aria-busy={busy || undefined}
+          >
+            {busy ? <LoaderCircle className="animate-spin" /> : <GitHubMark className="size-4" />}
+            {connectLabel}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
+            <GitHubReuseMenuItems
+              reusable={reusable}
+              binding={binding}
+              onBind={(item) => void bind(item)}
+              onInstall={() => void openGitHubInstall()}
+            />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      ) : (
+        <DropdownMenuItem
+          disabled={connectDisabled}
+          closeOnClick={false}
+          aria-busy={busy || undefined}
+          onClick={() => void connect()}
+        >
+          {busy ? <LoaderCircle className="animate-spin" /> : <GitHubMark className="size-4" />}
+          {installations.length === 0 && !browseConfigured ? (
+            <span className="flex flex-col">
+              <span>{connectLabel}</span>
+              <span className="text-caption text-muted-foreground">
+                {t(($) => $.repositories.github_browse_not_configured)}
+              </span>
+            </span>
+          ) : (
+            connectLabel
+          )}
+        </DropdownMenuItem>
+      )}
+    </>
+  );
 }
 
 /**

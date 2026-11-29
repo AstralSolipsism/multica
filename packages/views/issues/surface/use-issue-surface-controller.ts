@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { hashKey, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import type {
   Issue,
@@ -34,7 +34,6 @@ import {
 import type { IssueSortParam } from "@multica/core/issues/queries";
 import { issueTableFacetsOptions } from "@multica/core/issues/queries";
 import { supportsDagScope, useDagSurfaceGraph } from "@multica/core/issues/dag";
-import { useStableByContent } from "./use-stable-by-content";
 import { VIEW_MODE_CAPABILITIES } from "@multica/core/issues/surface/view-mode";
 import {
   buildIssueSurfaceQueryPlan,
@@ -222,6 +221,25 @@ const EMPTY_LIST: never[] = [];
 const TABLE_NEGATE_FIELD: Record<NegatableFilterDimension, IssueTableNegatableFilter> =
   FILTER_DIMENSION_TABLE_FIELD;
 
+/**
+ * Pin a derived value's identity to its CONTENT.
+ *
+ * `tableQuerySpec` is rebuilt from 17 dependencies, so any one of them losing
+ * referential stability hands every consumer a new object even though the query
+ * it describes is unchanged. Consumers use it as a memo dependency and, in the
+ * Table's case, as the source of a `useQueries` list — so a new-but-equal spec
+ * rebuilt that list on every render.
+ *
+ * Hashed with TanStack's own `hashKey` rather than `JSON.stringify` so this
+ * agrees exactly with how the same spec is hashed into a `queryKey`: object
+ * keys are sorted, so two specs that resolve to one query also resolve to one
+ * identity here.
+ */
+function useStableByContent<T>(value: T): T {
+  const contentKey = hashKey([value]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- identity follows the content hash, not the reference
+  return useMemo(() => value, [contentKey]);
+}
 
 export function useIssueSurfaceController({
   scope,

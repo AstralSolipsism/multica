@@ -1,6 +1,8 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import zhHantDocs from "./zh-Hant/docs.json";
 import zhHantCommon from "./zh-Hant/common.json";
+import zhHantForkUi from "./zh-Hant/fork-ui.json";
 import zhHantAuth from "./zh-Hant/auth.json";
 import zhHantSettings from "./zh-Hant/settings.json";
 import zhHantIssues from "./zh-Hant/issues.json";
@@ -27,9 +29,10 @@ import zhHantSquads from "./zh-Hant/squads.json";
 import zhHantBilling from "./zh-Hant/billing.json";
 import zhHantEngineering from "./zh-Hant/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: zhHantDocs,
   common: zhHantCommon,
+  "fork-ui": zhHantForkUi,
   auth: zhHantAuth,
   settings: zhHantSettings,
   issues: zhHantIssues,
@@ -56,5 +59,7 @@ const resources: LocaleResources = {
   billing: zhHantBilling,
   engineering: zhHantEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;

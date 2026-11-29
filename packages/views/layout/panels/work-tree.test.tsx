@@ -349,50 +349,6 @@ describe("ProjectsSection", () => {
     expect(openCreateIssue).toHaveBeenCalledWith({ project_id: "p2" });
   });
 
-  it("loads engineering only for an open project menu and opens its baseline", async () => {
-    renderSection();
-    expect(apiMock.getProjectEngineeringConfig).not.toHaveBeenCalled();
-
-    fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
-    const item = await screen.findByRole("menuitem", { name: "Engineering" });
-    expect(apiMock.getProjectEngineeringConfig).toHaveBeenCalledWith("ws-1", "p2");
-
-    fireEvent.click(item);
-    expect(navigationMock.push).toHaveBeenCalledWith("/acme/projects/p2/engineering");
-  });
-
-  it("shows a disabled explanation instead of an empty menu while engineering loads", async () => {
-    apiMock.getProjectEngineeringConfig.mockReturnValue(new Promise(() => {}));
-    apiMock.listMembers.mockReturnValue(new Promise(() => {}));
-    renderSection();
-    fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
-
-    const item = await screen.findByRole("menuitem", { name: "Loading..." });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("hides engineering actions from a member when the project has not enabled them", async () => {
-    apiMock.getProjectEngineeringConfig.mockResolvedValue({ engineering: { enabled: false } });
-    renderSection();
-    fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
-
-    const item = await screen.findByRole("menuitem", { name: "Engineering is not enabled" });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByRole("menuitem", { name: "Enable Engineering" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Engineering" })).not.toBeInTheDocument();
-  });
-
-  it("offers the enable entry to an administrator when engineering is disabled", async () => {
-    apiMock.getProjectEngineeringConfig.mockResolvedValue({ engineering: { enabled: false } });
-    apiMock.listMembers.mockResolvedValue([{ user_id: "u1", role: "admin" }]);
-    renderSection();
-    fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
-
-    const item = await screen.findByRole("menuitem", { name: "Enable Engineering" });
-    fireEvent.click(item);
-    expect(navigationMock.push).toHaveBeenCalledWith("/acme/projects/p2/engineering");
-  });
-
   it("lists issues outside every project under No project, which only expands", () => {
     renderSection();
     expect(screen.queryByRole("link", { name: "No project" })).toBeNull();

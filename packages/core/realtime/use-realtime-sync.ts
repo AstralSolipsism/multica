@@ -15,8 +15,17 @@ import {
   runWithSyncCauses,
   type SyncCauses,
 } from "../api/realtime-observer";
-import { parseWithFallback } from "../api/schema";
-import { TaskMessagePayloadSchema } from "../api/schemas";
+import {
+  createLabrastroRealtimeMessageHandler,
+  createLabrastroTaskGraphRefresher,
+  invalidateLabrastroAgentFolderQueries,
+  invalidateLabrastroEngineeringQueries,
+  invalidateLabrastroIssueQueries,
+  LABRASTRO_SPECIFIC_EVENTS,
+  parseLabrastroTaskMessage,
+  withLabrastroRealtimeRefreshes,
+} from "./labrastro-realtime-patches";
+import { subscribeLabrastroEngineeringEvents } from "./labrastro-engineering-realtime";
 import type { WSMessage } from "../types/events";
 import type { StoreApi, UseBoundStore } from "zustand";
 import type { AuthState } from "../auth/store";
@@ -24,10 +33,6 @@ import { createLogger } from "../logger";
 import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
-import { invalidateAgentFolderQueries } from "../agents/folder-queries";
-import { skillPackageKeys } from "../skills/package-queries";
-import { invalidateIssueQueries } from "../issues/invalidation";
-import { subscribeLabrastroEngineeringEvents } from "./labrastro-engineering-realtime";
 import { issueKeys } from "../issues/queries";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
@@ -74,7 +79,7 @@ import {
   invalidateLastActivitySortedIssueLists,
   invalidateUpdatedAtSortedIssueLists,
 } from "../issues/cache-coordinator";
-import { onInboxNew, onInboxReadState, onInboxInvalidate, onInboxIssueStatusChanged, onInboxIssueDeleted, onInboxSummaryInvalidate } from "../inbox/ws-updaters";
+import { onInboxNew, onInboxInvalidate, onInboxIssueStatusChanged, onInboxIssueDeleted, onInboxSummaryInvalidate } from "../inbox/ws-updaters";
 import { noteInboxAutoArchive } from "../inbox/auto-archive";
 import {
   notificationPreferenceOptions,
@@ -159,8 +164,6 @@ import type {
   ChatSession,
   ChatSessionCreatedPayload,
   InvitationCreatedPayload,
-  Agent,
-  AgentStatusPayload,
 } from "../types";
 
 const chatWsLogger = createLogger("chat.ws");
@@ -547,7 +550,7 @@ export function applyWorkspaceUpdatedToCache(
     const list = qc.getQueryData<Workspace[]>(workspaceKeys.list());
     const cached = list?.find((w) => w.id === next.id) ?? null;
     if (cached && cached.issue_prefix !== next.issue_prefix) {
-      invalidateIssueQueries(qc, next.id);
+      invalidateLabrastroIssueQueries(qc, next.id);
     }
     if (cached && list) {
       qc.setQueryData<Workspace[]>(
@@ -558,7 +561,7 @@ export function applyWorkspaceUpdatedToCache(
     }
     // Do not seed an absent list with one workspace: staleTime is Infinity,
     // so doing so would hide every other membership until a hard refresh.
-    invalidateIssueQueries(qc, next.id);
+    invalidateLabrastroIssueQueries(qc, next.id);
   }
   qc.invalidateQueries({ queryKey: workspaceKeys.list() });
 }
@@ -706,7 +709,7 @@ export function createChatReplyNotifier(
 function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
   const wsId = getCurrentWsId();
   if (wsId) {
-    invalidateIssueQueries(qc, wsId);
+    invalidateLabrastroIssueQueries(qc, wsId);
     void refreshIssueUnread(qc, wsId);
     qc.invalidateQueries({ queryKey: subscribedIssueKeys.all(wsId) });
     // Through the inbox's own entry point, not a plain invalidate: a reconnect
@@ -714,13 +717,13 @@ function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
     // answered by the request already on the wire (see refreshInboxQuery).
     void onInboxInvalidate(qc, wsId);
     qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-    void invalidateAgentFolderQueries(qc, wsId);
+    invalidateLabrastroAgentFolderQueries(qc, wsId);
     qc.invalidateQueries({ queryKey: workspaceKeys.members(wsId) });
     qc.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
     qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
     qc.invalidateQueries({ queryKey: workspaceKeys.invitations(wsId) });
     qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: projectKeys.engineeringRoot(wsId) });
+    invalidateLabrastroEngineeringQueries(qc, wsId);
     qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
     qc.invalidateQueries({ queryKey: autopilotKeys.all(wsId) });
     qc.invalidateQueries({ queryKey: agentTaskSnapshotKeys.all(wsId) });
@@ -857,37 +860,6 @@ function replayableSubscriptions(ws: WSClient) {
   };
 }
 
-function applyAgentStatusPatch(
-  qc: QueryClient,
-  wsId: string,
-  payload: unknown,
-): boolean {
-  if (!payload || typeof payload !== "object") return false;
-  const event = payload as Partial<AgentStatusPayload> & {
-    agent_id?: string;
-    status?: Agent["status"];
-  };
-  const agentId = event.agent?.id ?? event.agent_id;
-  const status = event.agent?.status ?? event.status;
-  if (!agentId || !status) return false;
-
-  if (event.agent) {
-    // TaskService status broadcasts omit runtime_bound; handler configuration
-    // updates always include it and must refresh the authoritative list.
-    if ("runtime_bound" in event.agent) return false;
-  } else if (!Object.keys(event).every((key) => key === "agent_id" || key === "status")) {
-    return false;
-  }
-
-  qc.setQueryData<Agent[]>(workspaceKeys.agents(wsId), (current) =>
-    current?.map((agent) => agent.id === agentId ? { ...agent, status } : agent),
-  );
-  qc.setQueryData<Agent>(workspaceKeys.agent(wsId, agentId), (current) =>
-    current ? { ...current, status } : current,
-  );
-  return true;
-}
-
 function invalidateSquadMemberStatusQueries(qc: QueryClient, wsId: string): void {
   qc.invalidateQueries({
     predicate: (query) => {
@@ -947,7 +919,7 @@ export function useRealtimeSync(
       drop: () => client.drop(),
     });
 
-    const refreshMap: Record<string, () => void> = {
+    const refreshMap = withLabrastroRealtimeRefreshes(qc, {
       inbox: () => {
         const wsId = getCurrentWsId();
         if (wsId) void onInboxInvalidate(qc, wsId);
@@ -963,7 +935,6 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) {
           qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-          void invalidateAgentFolderQueries(qc, wsId);
           // Squad members status is derived per agent, so any agent
           // change (status flip, archive, runtime swap) needs to refresh the
           // per-squad members-status cache without refetching the static squad
@@ -973,10 +944,7 @@ export function useRealtimeSync(
       },
       member: () => {
         const wsId = getCurrentWsId();
-        if (wsId) {
-          qc.invalidateQueries({ queryKey: workspaceKeys.members(wsId) });
-          invalidateIssueQueries(qc, wsId, "graph");
-        }
+        if (wsId) qc.invalidateQueries({ queryKey: workspaceKeys.members(wsId) });
       },
       // workspace:updated is handled by the specific handler below
       // (compares prefixes to decide whether to also invalidate issues).
@@ -998,17 +966,11 @@ export function useRealtimeSync(
       },
       skill: () => {
         const wsId = getCurrentWsId();
-        if (wsId) {
-          qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
-          // Labrastro fork: package writes create, adopt and delete skills
-          // without a folder event; keep the folder tree in step.
-          qc.invalidateQueries({ queryKey: skillPackageKeys.tree(wsId) });
-        }
+        if (wsId) qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
       },
       project: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
-          void invalidateIssueQueries(qc, wsId, "graph");
           qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
           // Workflow responses include the projects using them. Creating,
           // deleting or changing a project also changes that usage list.
@@ -1027,9 +989,8 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) {
           qc.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
-          void invalidateAgentFolderQueries(qc, wsId);
           // squad:deleted triggers assignee transfer — refresh issues too.
-          invalidateIssueQueries(qc, wsId);
+          invalidateLabrastroIssueQueries(qc, wsId);
         }
       },
       label: () => {
@@ -1041,7 +1002,7 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) {
           qc.invalidateQueries({ queryKey: ["labels", wsId] });
-          invalidateIssueQueries(qc, wsId);
+          invalidateLabrastroIssueQueries(qc, wsId);
           invalidateProjectProgress(qc, wsId);
           qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
           qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
@@ -1061,7 +1022,6 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) {
           qc.invalidateQueries({ queryKey: issueStatusKeys.all(wsId) });
-          void invalidateIssueQueries(qc, wsId, "graph");
           // Creating or archiving a status also adds it to, or drops it from,
           // the stored Default workflow.
           qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
@@ -1117,28 +1077,13 @@ export function useRealtimeSync(
           invalidateSquadMemberStatusQueries(qc, wsId);
         }
       },
-      // runtime:telemetry_updated (today: a runtime's plan-quota snapshot
-      // changed) refetches runtime state only — it must NOT go through the
-      // daemon prefix, because daemon:register doubles as the
-      // connect-remote dialog's "a new daemon just connected" signal, and
-      // daemon:heartbeat is deliberately skipped to avoid a refetch storm.
-      // The server publishes it only on real content changes, so the
-      // per-prefix debounce keeps this cheap.
-      runtime: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-      },
       autopilot: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: autopilotKeys.all(wsId) });
       },
       github_installation: () => {
         const wsId = getCurrentWsId();
-        if (!wsId) return;
-        qc.invalidateQueries({ queryKey: githubKeys.installations(wsId) });
-        // Another manager connecting or disconnecting here flips `connected`
-        // on the installations offered for reuse.
-        qc.invalidateQueries({ queryKey: githubKeys.appInstallations(wsId) });
+        if (wsId) qc.invalidateQueries({ queryKey: githubKeys.installations(wsId) });
       },
       lark_installation: () => {
         const wsId = getCurrentWsId();
@@ -1216,7 +1161,7 @@ export function useRealtimeSync(
         // visible flicker, so the preview now refetches only on input change
         // (signature), mirroring its query design (MUL-3375).
       },
-    };
+    });
 
     const workingAgentTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const workingAgentInFlight = new Set<string>();
@@ -1249,24 +1194,7 @@ export function useRealtimeSync(
       }, 1_000));
     };
 
-    const taskGraphTimers = new Map<string, ReturnType<typeof setTimeout>>();
-    const taskGraphInFlight = new Set<string>();
-    const taskGraphDirty = new Set<string>();
-    const scheduleTaskGraphRefresh = (wsId: string) => {
-      taskGraphDirty.add(wsId);
-      if (taskGraphTimers.has(wsId) || taskGraphInFlight.has(wsId)) return;
-      taskGraphTimers.set(wsId, setTimeout(async () => {
-        taskGraphTimers.delete(wsId);
-        taskGraphDirty.delete(wsId);
-        taskGraphInFlight.add(wsId);
-        try {
-          await invalidateIssueQueries(qc, wsId, "graph");
-        } finally {
-          taskGraphInFlight.delete(wsId);
-          if (!disposed && taskGraphDirty.has(wsId)) scheduleTaskGraphRefresh(wsId);
-        }
-      }, 100));
-    };
+    const taskGraphRefresh = createLabrastroTaskGraphRefresher(qc, () => disposed);
 
     // A project's last_activity_at is the newest activity among its issues,
     // so every event that advances an issue's activity can move it. Refresh
@@ -1312,39 +1240,24 @@ export function useRealtimeSync(
       // Chat events are handled explicitly below; do not double-invalidate.
       "chat:message", "chat:done", "chat:reply_notification", "chat:quick_actions", "chat:cancel_finalized", "chat:wakeup_changed", "chat:session_read",
       "chat:session_created", "chat:session_deleted", "chat:session_updated",
-      // Streamed messages and high-frequency progress frames stay out of the
-      // prefix path. Specific task/chat subscriptions still receive them via
-      // ws.on(), which is independent of this onAny dispatch.
-      "task:message", "task:progress",
+      // task:message stays out of the prefix path because it fires per
+      // streamed message during a long run — invalidating the snapshot on
+      // every message would flood the network. Specific chat handlers below
+      // still receive it via ws.on() (a separate subscription channel).
+      "task:message", ...LABRASTRO_SPECIFIC_EVENTS,
       // task:completed / task:failed deliberately NOT here. They reach both
       // onAny (task-prefix invalidation and bounded activity refresh) and the
       // chat-specific ws.on() handlers below through independent subscriptions.
     ]);
 
+    const handleLabrastroMessage = createLabrastroRealtimeMessageHandler(
+      qc,
+      scheduleWorkingAgentRefresh,
+      debouncedRefresh,
+      invalidateSquadMemberStatusQueries,
+    );
     const unsubAny = ws.onAny((msg) => {
-      if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
-        const payload = msg.payload as {
-          item_id?: string; workspace_id?: string;
-        };
-        const wsId = payload.workspace_id ?? getCurrentWsId();
-        if (wsId && payload.item_id) {
-          void onInboxReadState(qc, wsId, payload.item_id, msg.type === "inbox:read");
-        } else if (wsId) {
-          void onInboxInvalidate(qc, wsId);
-        }
-        void onInboxSummaryInvalidate(qc);
-        return;
-      }
-      if (msg.type === "agent:status") {
-        const wsId = getCurrentWsId();
-        if (wsId && applyAgentStatusPatch(qc, wsId, msg.payload)) {
-          scheduleWorkingAgentRefresh(wsId);
-          debouncedRefresh("agent:status", () => {
-            invalidateSquadMemberStatusQueries(qc, wsId);
-          });
-          return;
-        }
-      }
+      if (handleLabrastroMessage(msg)) return;
       if (specificEvents.has(msg.type)) return;
       const prefix = msg.type.split(":")[0] ?? "";
       if (prefix === "task" && msg.type !== "task:progress") {
@@ -1368,10 +1281,7 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) scheduleWorkingAgentRefresh(wsId);
       }
-      if (prefix === "task" && msg.type !== "task:usage" && msg.type !== "task:coalesced") {
-        const wsId = getCurrentWsId();
-        if (wsId) scheduleTaskGraphRefresh(wsId);
-      }
+      taskGraphRefresh.handle(prefix, msg.type);
       if (msg.type === "skill:deleted") {
         const wsId = getCurrentWsId();
         if (wsId) {
@@ -1518,7 +1428,7 @@ export function useRealtimeSync(
           // Group order, supported group types, and unavailable option values
           // are derived from the property definition, not just issue rows.
           qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-          invalidateIssueQueries(qc, wsId, "graph");
+          invalidateLabrastroIssueQueries(qc, wsId, "graph");
         }
       }),
     );
@@ -1907,9 +1817,7 @@ export function useRealtimeSync(
       // Cheap Map lookup, and it runs before anything allocates — this is the
       // hot path for every run in the workspace, not just the visible ones.
       if (!isTaskMessageTimelineHeld(qc, message.task_id)) return;
-      const payload = parseWithFallback<TaskMessagePayload | null>(
-        p, TaskMessagePayloadSchema, null, { endpoint: "WS task:message" },
-      );
+      const payload = parseLabrastroTaskMessage(p);
       if (!payload) return;
 
       // Leading edge: render the first frame after an idle window now. The
@@ -2340,9 +2248,7 @@ export function useRealtimeSync(
       projectActivityTimers.clear();
       workingAgentDirty.clear();
       workingAgentCauses.clear();
-      taskGraphTimers.forEach(clearTimeout);
-      taskGraphTimers.clear();
-      taskGraphDirty.clear();
+      taskGraphRefresh.dispose();
     };
   }, [client, qc, authStore, onToast]);
 

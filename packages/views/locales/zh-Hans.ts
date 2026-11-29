@@ -1,4 +1,5 @@
 import type { LocaleResources } from "@multica/core/i18n";
+import { materializeForkResources } from "./fork-resources";
 import zhHansDocs from "./zh-Hans/docs.json";
 import zhHansCommon from "./zh-Hans/common.json";
 import zhHansQuota from "./zh-Hans/quota.json";
@@ -37,7 +38,7 @@ import zhHansMessageDelivery from "./zh-Hans/message-delivery.json";
 import zhHansYouShouldKnow from "./zh-Hans/you-should-know.json";
 import zhHansEngineering from "./zh-Hans/engineering.json";
 
-const resources: LocaleResources = {
+const upstreamResources: LocaleResources = {
   docs: zhHansDocs,
   common: zhHansCommon,
   quota: zhHansQuota,
@@ -76,5 +77,7 @@ const resources: LocaleResources = {
   "you-should-know": zhHansYouShouldKnow,
   engineering: zhHansEngineering,
 };
+
+const resources = materializeForkResources(upstreamResources);
 
 export default resources;
