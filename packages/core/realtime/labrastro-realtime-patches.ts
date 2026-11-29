@@ -118,8 +118,6 @@ function applyAgentStatusPatch(
   return true;
 }
 
-const YSK_ACTIVE_REFRESH_DEBOUNCE_MS = 750;
-
 interface YskChatSessionPayload {
   chat_session_id?: string;
   title?: string;
@@ -176,41 +174,28 @@ function applySessionUpdateToDetail(
   );
 }
 
-export interface LabrastroYskRealtimeUpdater {
+interface LabrastroYskRealtimeUpdater {
   /** Applies one event. True only when it was fully handled and no generic refresh is needed. */
   handleEvent: (msg: WSMessage) => boolean;
-  /** Reconnect: events may have been missed. */
-  invalidateAll: () => void;
-  dispose: () => void;
 }
 
 /**
  * You Should Know cache upkeep, driven from the single `onAny` handler in
  * use-realtime-sync instead of a second page-wide `ws.on` subscriber.
  *
- * Production passes the existing `debouncedRefresh("ysk-active", …)` scheduler,
- * so no timer is owned here; the default timer exists for direct unit testing.
+ * The active-list refresh goes through the host's existing debounce, so this
+ * owns no timer; reconnect invalidation is `invalidateLabrastroYskQueries`.
  */
-export function createLabrastroYskRealtimeUpdater(
+function createLabrastroYskRealtimeUpdater(
   qc: QueryClient,
-  scheduleActive?: (run: () => void) => void,
+  scheduleActive: (run: () => void) => void,
 ): LabrastroYskRealtimeUpdater {
-  let activeTimer: ReturnType<typeof setTimeout> | null = null;
   const invalidateActive = () => {
     if (!getCurrentWsId()) return;
-    const run = () => {
+    scheduleActive(() => {
       const wsId = getCurrentWsId();
       if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.active(wsId) });
-    };
-    if (scheduleActive) {
-      scheduleActive(run);
-      return;
-    }
-    if (activeTimer) clearTimeout(activeTimer);
-    activeTimer = setTimeout(() => {
-      activeTimer = null;
-      run();
-    }, YSK_ACTIVE_REFRESH_DEBOUNCE_MS);
+    });
   };
 
   return {
@@ -261,14 +246,6 @@ export function createLabrastroYskRealtimeUpdater(
         default:
           return false;
       }
-    },
-    invalidateAll() {
-      const wsId = getCurrentWsId();
-      if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.all(wsId) });
-    },
-    dispose() {
-      if (activeTimer) clearTimeout(activeTimer);
-      activeTimer = null;
     },
   };
 }

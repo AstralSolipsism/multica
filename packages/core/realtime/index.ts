@@ -5,7 +5,6 @@ export { useRealtimeSync, removeChatMessageFromCaches } from "./use-realtime-syn
 export type { RealtimeSyncStores } from "./use-realtime-sync";
 
 export {
-  createLabrastroYskRealtimeUpdater,
+  createLabrastroRealtimeMessageHandler,
   invalidateLabrastroYskQueries,
 } from "./labrastro-realtime-patches";
-export type { LabrastroYskRealtimeUpdater } from "./labrastro-realtime-patches";

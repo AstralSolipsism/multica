@@ -641,3 +641,68 @@ describe("SourceRouteEditorDialog (409 recovery)", () => {
     expect(mockUpdate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("SourceRouteEditorDialog (routes refresh failure)", () => {
+  beforeEach(() => {
+    reloadRoutesRef.current = [];
+    fetchQueryBehavior.current = "ok";
+    mockCreate.mockReset().mockResolvedValue({});
+    mockUpdate.mockReset().mockResolvedValue({ ...TEAM_ROUTE, revision: 4 });
+    mockApprove.mockReset().mockResolvedValue({});
+    toastSuccess.mockReset();
+    toastError.mockReset();
+  });
+
+  afterEach(cleanup);
+
+  function renderWithRefresh(routesRefreshFailed: boolean) {
+    const onOpenChange = vi.fn();
+    const tree = (failed: boolean) => (
+      <SourceRouteEditorDialog
+        open
+        onOpenChange={onOpenChange}
+        mode="team"
+        route={TEAM_ROUTE}
+        installations={[INSTALLATION]}
+        approvals={[approval()]}
+        projects={PROJECTS}
+        catalog={CATALOG}
+        routesRefreshFailed={failed}
+      />
+    );
+    const view = renderWithI18n(tree(routesRefreshFailed));
+    return { rerender: (failed: boolean) => view.rerender(tree(failed)) };
+  }
+
+  it("keeps the edited draft across a failed background refresh and submits it on recovery", async () => {
+    const { rerender } = renderWithRefresh(true);
+    const user = userEvent.setup();
+    await screen.findByText("Edit subscription");
+
+    // Edit the draft: add the assignee event to the saved status_changed.
+    await user.click(
+      screen.getByRole("checkbox", { name: /^issue assignee changed/i }),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: /^issue assignee changed/i }),
+    ).toBeChecked();
+
+    // The failed background refresh blocks the write and keeps the draft.
+    const blocked = screen.getByRole("button", { name: /^save$/i });
+    expect(blocked).toBeDisabled();
+    await user.click(blocked);
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    // Recovery: the SAME draft is submitted, not a reset selection.
+    rerender(false);
+    expect(
+      screen.getByRole("checkbox", { name: /^issue assignee changed/i }),
+    ).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]?.[0].event_types).toEqual([
+      "assignee_changed",
+      "status_changed",
+    ]);
+  });
+});

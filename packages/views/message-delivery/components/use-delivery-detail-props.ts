@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { errorCode } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { memberListOptions } from "@multica/core/workspace/queries";
@@ -93,11 +94,16 @@ export function useDeliveryDetailProps<
   const detailError = isError ? error : null;
 
   // A newer list row means the cached detail may have stale retry state.
+  // Depend on the (structurally stable) detail and the row timestamp — never on
+  // the caller's freshly allocated queryKey array, or every render would
+  // re-invalidate and the detail could refetch unboundedly.
   useEffect(() => {
     if (detail && row.updated_at && detail.delivery.updated_at !== row.updated_at) {
       qc.invalidateQueries({ queryKey });
     }
-  }, [qc, queryKey, row.updated_at, detail]);
+    // queryKey is current in the render that changed detail/row.updated_at.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qc, row.updated_at, detail]);
 
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const full = (detail?.delivery ?? row) as TRow;
@@ -147,7 +153,7 @@ export function useDeliveryDetailProps<
         : undefined,
       description: full.status === "sent" ? t(($) => $.deliveries.description) : undefined,
       loadError: detailError
-        ? t(($) => $.error[messageDeliveryErrorKey(errorCodeOf(detailError))])
+        ? t(($) => $.error[messageDeliveryErrorKey(errorCode(detailError))])
         : undefined,
       meta: [
         {
@@ -172,11 +178,4 @@ export function useDeliveryDetailProps<
       receiptsLoading: isLoading && !detail,
     },
   };
-}
-
-/** `errorCode` from `@multica/core/api` for a thrown/unknown error. */
-function errorCodeOf(error: unknown): string | undefined {
-  return typeof error === "object" && error !== null && "body" in error
-    ? (((error as { body?: { code?: string } }).body?.code) ?? undefined)
-    : undefined;
 }

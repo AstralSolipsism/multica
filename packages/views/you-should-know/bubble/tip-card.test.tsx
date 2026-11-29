@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCommentDraftStore } from "@multica/core/issues/stores";
 import { setCurrentWorkspace } from "@multica/core/platform";
 import { tipDisplayLedger } from "@multica/core/you-should-know";
-import { createLabrastroYskRealtimeUpdater } from "@multica/core/realtime";
+import { createLabrastroRealtimeMessageHandler } from "@multica/core/realtime";
 import {
   elapse,
   flush,
@@ -328,21 +328,24 @@ describe("tip card — failures", () => {
 });
 
 describe("tip card — another tab", () => {
-  let updater: ReturnType<typeof createLabrastroYskRealtimeUpdater> | null = null;
+  let handle: ReturnType<typeof createLabrastroRealtimeMessageHandler> | null = null;
 
   function RealtimeSync() {
     const qc = useQueryClient();
     useEffect(() => {
-      const created = createLabrastroYskRealtimeUpdater(qc);
-      updater = created;
-      return () => created.dispose();
+      handle = createLabrastroRealtimeMessageHandler(
+        qc,
+        () => {},
+        (_prefix, run) => run(),
+        () => {},
+      );
     }, [qc]);
     return null;
   }
 
   function stateChangedElsewhere(tipId: string) {
     act(() => {
-      updater!.handleEvent({
+      handle!({
         type: "issue_tip_state:changed",
         payload: {
           workspace_id: WS_ID,
