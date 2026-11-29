@@ -32,6 +32,7 @@ import {
   GitHubReuseMenuItems,
   useAccountTypeLabel,
   useGitHubReuseConnect,
+  useGitHubReuseMenuOpenChange,
 } from "./github-connect-reuse";
 
 /**
@@ -61,22 +62,12 @@ export function GitHubConnectButton({
     bind,
   } = useGitHubReuseConnect({ installationData });
 
-  // Base UI's own open requests are refused. A press raises one a frame after
-  // mousedown, too late to show the wait, and it would skip the decision
-  // above; the button's onClick decides instead. An arrow key raises one with
-  // no click to follow, so that request is handed to the decision. Closing
-  // (Escape, outside press, choosing an item) still goes through.
-  function handleMenuOpenChange(
-    open: boolean,
-    details: { cancel: () => void; reason: string },
-  ) {
-    if (!open) {
-      setMenuOpen(false);
-      return;
-    }
-    details.cancel();
-    if (details.reason === "list-navigation") void chooseConnectPath();
-  }
+  // The button's click decides pointer activation; the shared coordinator
+  // handles keyboard requests and refuses Base UI's premature open request.
+  const handleMenuOpenChange = useGitHubReuseMenuOpenChange({
+    setMenuOpen,
+    onActivate: () => void chooseConnectPath(),
+  });
 
   const disabled = busy || !installationData.configured;
   const label = opening

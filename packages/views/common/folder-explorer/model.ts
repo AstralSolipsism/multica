@@ -16,33 +16,6 @@ export function folderExplorerMap<F extends FolderExplorerFolder>(
   return new Map(folders.map((folder) => [folder.id, folder]));
 }
 
-export function directChildFolders<F extends FolderExplorerFolder>(
-  folders: readonly F[],
-  currentFolderId: string | null,
-): F[] {
-  const byId = folderExplorerMap(folders);
-  return folders
-    .filter((folder) => {
-      if (folder.parentId === currentFolderId) return true;
-      return currentFolderId === null && folder.parentId !== null && !byId.has(folder.parentId);
-    })
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export function directEntries<E extends FolderExplorerEntry>(
-  entries: readonly E[],
-  currentFolderId: string | null,
-  folders: readonly FolderExplorerFolder[],
-): E[] {
-  const knownFolderIds = new Set(folders.map((folder) => folder.id));
-  return entries.filter((entry) =>
-    currentFolderId === null
-      ? entry.folderIds.every((folderId) => !knownFolderIds.has(folderId))
-      : entry.folderIds.includes(currentFolderId),
-  );
-}
-
 export function folderPath<F extends FolderExplorerFolder>(
   folders: readonly F[],
   folderId: string,
@@ -68,6 +41,41 @@ export function folderPathLabel<F extends FolderExplorerFolder>(
     .join(" / ");
 }
 
+export function sortFoldersByPath<F extends FolderExplorerFolder>(
+  folders: readonly F[],
+  candidates: readonly F[],
+): F[] {
+  return candidates
+    .slice()
+    .sort((a, b) =>
+      folderPathLabel(folders, a.id).localeCompare(folderPathLabel(folders, b.id)),
+    );
+}
+
+/** Cycle-free folder destinations for either adjacency shape used by callers. */
+export function folderMoveCandidates<F extends { id: string }>(
+  folders: readonly F[],
+  movingId: string,
+  parentId: (folder: F) => string | null,
+  isDestination: (folder: F) => boolean,
+): F[] {
+  const byParent = new Map<string | null, F[]>();
+  for (const folder of folders) {
+    const parent = parentId(folder);
+    const siblings = byParent.get(parent) ?? [];
+    siblings.push(folder);
+    byParent.set(parent, siblings);
+  }
+  const excluded = new Set<string>();
+  const walk = (id: string) => {
+    if (excluded.has(id)) return;
+    excluded.add(id);
+    for (const child of byParent.get(id) ?? []) walk(child.id);
+  };
+  if (folders.some((folder) => folder.id === movingId)) walk(movingId);
+  return folders.filter((folder) => isDestination(folder) && !excluded.has(folder.id));
+}
+
 export function entryPathHints(
   folders: readonly FolderExplorerFolder[],
   entry: FolderExplorerEntry,
@@ -77,22 +85,6 @@ export function entryPathHints(
       .map((folderId) => folderPathLabel(folders, folderId))
       .filter((path) => path.length > 0),
   )].sort((a, b) => a.localeCompare(b));
-}
-
-export function isManagedLocation(
-  folders: readonly FolderExplorerFolder[],
-  folderId: string | null,
-): boolean {
-  if (folderId === null) return false;
-  const byId = folderExplorerMap(folders);
-  const visited = new Set<string>();
-  let current = byId.get(folderId);
-  while (current && !visited.has(current.id)) {
-    if (current.managed) return true;
-    visited.add(current.id);
-    current = current.parentId ? byId.get(current.parentId) : undefined;
-  }
-  return false;
 }
 
 export function folderEntryCounts(

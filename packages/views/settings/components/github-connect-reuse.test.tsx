@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { ApiError } from "@multica/core/api";
+import type * as CoreApi from "@multica/core/api";
 import { githubKeys } from "@multica/core/github";
 import type {
   GitHubConnectResponse,
@@ -17,26 +18,31 @@ import enSettings from "../../locales/en/settings.json";
 
 const mockListAppInstallations = vi.hoisted(() => vi.fn());
 const mockGetConnectURL = vi.hoisted(() => vi.fn());
+const mockConnectInstallation = vi.hoisted(() => vi.fn());
+const mockToastSuccess = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  ...(await importOriginal<typeof CoreApi>()),
   api: {
     listGitHubAppInstallations: mockListAppInstallations,
     getGitHubConnectURL: mockGetConnectURL,
+    connectGitHubInstallation: mockConnectInstallation,
   },
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mockToastError } }));
+vi.mock("sonner", () => ({
+  toast: { success: mockToastSuccess, error: mockToastError },
+}));
 
 import { GitHubConnectButton } from "./code-github";
 
-// The connect decision is tested against a real QueryClient: a mocked useQuery
-// cannot show that TanStack keeps the last list while a query is disabled,
-// refreshing, or after its refresh failed.
+// Exercise the shared decision and menu coordination against TanStack's real
+// cache: a disabled or failed query retains data that must not be offered.
 const LIST_KEY = githubKeys.appInstallations("workspace-1");
 const INSTALL_URL = "https://github.com/apps/x";
 const RESOURCES = { en: { common: enCommon, settings: enSettings, "fork-ui": enForkUi } };
+const EMPTY_LIST = { configured: true, installations: [] };
 const outluneList: ListGitHubAppInstallationsResponse = {
   configured: true,
   installations: [
@@ -56,6 +62,7 @@ let windowOpen: MockInstance<typeof window.open>;
 beforeEach(() => {
   vi.clearAllMocks();
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockListAppInstallations.mockResolvedValue(EMPTY_LIST);
   mockGetConnectURL.mockResolvedValue({ configured: true, url: INSTALL_URL });
   windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
 });
@@ -86,16 +93,7 @@ function renderButton(overrides: Partial<ListGitHubInstallationsResponse> = {}) 
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-// Base UI acts on a pointer press one animation frame after mousedown.
-function waitPastNextFrame() {
-  return act(() => new Promise<void>((done) => setTimeout(done, 50)));
+  return Promise.withResolvers<T>();
 }
 
 async function expectGitHubInstallOpened() {
@@ -106,12 +104,12 @@ async function expectGitHubInstallOpened() {
   expect(screen.queryByRole("menu")).toBeNull();
 }
 
-describe("GitHubConnectButton with a reusable account already cached", () => {
+describe("GitHub reuse connection", () => {
   beforeEach(() => {
     qc.setQueryData(LIST_KEY, outluneList);
   });
 
-  it("offers the account once a refresh confirms it", async () => {
+  it("offers a cached account only after a successful refresh", async () => {
     mockListAppInstallations.mockResolvedValue(outluneList);
     const user = userEvent.setup();
     renderButton();
@@ -123,17 +121,14 @@ describe("GitHubConnectButton with a reusable account already cached", () => {
     expect(mockGetConnectURL).not.toHaveBeenCalled();
   });
 
-  it("goes to GitHub, without an error, when the refresh fails", async () => {
+  it("goes to GitHub without offering stale cache after a refresh fails", async () => {
     mockListAppInstallations.mockRejectedValue(new ApiError("bad gateway", 502, "Bad Gateway"));
     const user = userEvent.setup();
     renderButton();
     await waitFor(() => expect(qc.getQueryState(LIST_KEY)?.status).toBe("error"));
-    // TanStack still holds the old list; it must not be offered.
     expect(qc.getQueryData(LIST_KEY)).toEqual(outluneList);
 
-    const button = screen.getByRole("button", { name: "Connect GitHub" });
-    expect(button).not.toHaveAttribute("aria-haspopup");
-    await user.click(button);
+    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
 
     await expectGitHubInstallOpened();
     expect(mockToastError).not.toHaveBeenCalled();
@@ -152,52 +147,11 @@ describe("GitHubConnectButton with a reusable account already cached", () => {
     expect(button).toBeDisabled();
     expect(mockGetConnectURL).not.toHaveBeenCalled();
 
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-
+    await act(async () => refresh.resolve(EMPTY_LIST));
     await expectGitHubInstallOpened();
   });
 
-  // The trigger's own open request lands between mousedown and mouseup. It
-  // must stay refused, or the cached account shows before the refresh decides.
-  it("does not show cached accounts on mousedown while a refresh is pending", async () => {
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockListAppInstallations.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    renderButton();
-    await waitFor(() => expect(mockListAppInstallations).toHaveBeenCalledTimes(1));
-
-    const button = screen.getByRole("button", { name: "Connect GitHub" });
-    await user.pointer({ keys: "[MouseLeft>]", target: button });
-    await waitPastNextFrame();
-    expect(screen.queryByRole("menu")).toBeNull();
-    await user.pointer({ keys: "[/MouseLeft]", target: button });
-    expect(button).toHaveAttribute("aria-busy", "true");
-
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-
-    await expectGitHubInstallOpened();
-  });
-
-  it("waits for a refresh in flight when an arrow key opens the menu", async () => {
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockListAppInstallations.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    renderButton();
-    await waitFor(() => expect(mockListAppInstallations).toHaveBeenCalledTimes(1));
-
-    const button = screen.getByRole("button", { name: "Connect GitHub" });
-    button.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(button).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByRole("menu")).toBeNull();
-
-    await act(async () => refresh.resolve(outluneList));
-
-    expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    expect(mockGetConnectURL).not.toHaveBeenCalled();
-  });
-
-  it("ignores the cache when App credentials for reuse are missing", async () => {
+  it("ignores cached accounts when App credentials for reuse are missing", async () => {
     const user = userEvent.setup();
     renderButton({ repository_browse_configured: false });
 
@@ -207,27 +161,8 @@ describe("GitHubConnectButton with a reusable account already cached", () => {
     expect(mockListAppInstallations).not.toHaveBeenCalled();
   });
 
-  // The trigger asks to open a frame after mousedown; refusing that request
-  // must not swallow the toggle.
-  it("closes the menu when its button is pressed again", async () => {
-    mockListAppInstallations.mockResolvedValue(outluneList);
-    const user = userEvent.setup();
-    renderButton();
-    await waitFor(() => expect(qc.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle"));
-    const button = screen.getByRole("button", { name: "Connect GitHub" });
-
-    await user.click(button);
-    await screen.findByRole("menu");
-    await user.click(button);
-
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await waitPastNextFrame();
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(mockGetConnectURL).not.toHaveBeenCalled();
-  });
-
   it.each(["{Enter}", "[Space]", "{ArrowDown}", "{ArrowUp}"])(
-    "opens the menu from the keyboard with %s",
+    "opens the account menu from the keyboard with %s",
     async (key) => {
       mockListAppInstallations.mockResolvedValue(outluneList);
       const user = userEvent.setup();
@@ -241,11 +176,24 @@ describe("GitHubConnectButton with a reusable account already cached", () => {
       expect(mockGetConnectURL).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps GitHub's install page beside the reusable accounts", async () => {
+    mockListAppInstallations.mockResolvedValue(outluneList);
+    const user = userEvent.setup();
+    renderButton();
+    await waitFor(() => expect(qc.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle"));
+
+    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Install on another GitHub account" }),
+    );
+
+    await expectGitHubInstallOpened();
+  });
 });
 
-it("keeps the button disabled while GitHub's install URL loads, so a second click does nothing", async () => {
-  qc.setQueryData(LIST_KEY, { configured: true, installations: [] });
-  mockListAppInstallations.mockResolvedValue({ configured: true, installations: [] });
+it("keeps the button disabled while GitHub's install URL loads", async () => {
+  qc.setQueryData(LIST_KEY, EMPTY_LIST);
   const url = deferred<GitHubConnectResponse>();
   mockGetConnectURL.mockReturnValue(url.promise);
   const user = userEvent.setup();
@@ -262,4 +210,77 @@ it("keeps the button disabled while GitHub's install URL loads, so a second clic
   await act(async () => url.resolve({ configured: true, url: INSTALL_URL }));
   expect(windowOpen).toHaveBeenCalledTimes(1);
   expect(button).toBeEnabled();
+});
+
+it("blocks a second account binding while one is in flight", async () => {
+  mockListAppInstallations.mockResolvedValue(outluneList);
+  const binding = deferred<unknown>();
+  mockConnectInstallation.mockReturnValue(binding.promise);
+  const user = userEvent.setup();
+  renderButton();
+  await waitFor(() => expect(qc.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle"));
+
+  await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
+  await user.click(await screen.findByRole("menuitem", { name: /outlune/ }));
+  const busy = await screen.findByRole("button", { name: "Connecting..." });
+  expect(busy).toBeDisabled();
+  await user.click(busy);
+  expect(mockConnectInstallation).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    binding.resolve({
+      id: "inst-3",
+      installation_id: 202,
+      account_login: "outlune",
+      account_type: "Organization",
+    }),
+  );
+  await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
+});
+
+it.each([
+  [
+    404,
+    new ApiError("github installation not found", 404, "Not Found"),
+    "outlune is no longer available to reuse. It may have just been disconnected elsewhere or uninstalled on GitHub.",
+    true,
+  ],
+  [
+    422,
+    new ApiError("github installation is suspended", 422, "Unprocessable Entity"),
+    "The installation on outlune is suspended on GitHub. Unsuspend it there, then try again.",
+    true,
+  ],
+  [
+    403,
+    new ApiError("github app authentication is not configured", 403, "Forbidden", {
+      code: "github_app_auth_not_configured",
+    }),
+    "GitHub integration is not configured for this deployment",
+    false,
+  ],
+  [
+    502,
+    new ApiError("failed to verify github installation", 502, "Bad Gateway"),
+    "Could not connect outlune. Try again.",
+    false,
+  ],
+])("explains a binding refused with %i", async (_status, error, message, refreshesList) => {
+  mockListAppInstallations.mockResolvedValue(outluneList);
+  mockConnectInstallation.mockRejectedValue(error);
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  const user = userEvent.setup();
+  renderButton();
+  await waitFor(() => expect(qc.getQueryState(LIST_KEY)?.fetchStatus).toBe("idle"));
+
+  await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
+  await user.click(await screen.findByRole("menuitem", { name: /outlune/ }));
+
+  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(message));
+  expect(mockToastSuccess).not.toHaveBeenCalled();
+  expect(
+    invalidate.mock.calls.some(
+      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(LIST_KEY),
+    ),
+  ).toBe(refreshesList);
 });

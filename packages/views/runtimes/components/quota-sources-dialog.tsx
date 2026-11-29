@@ -80,13 +80,16 @@ export function QuotaSourcesDialog({
   const [formSaving, setFormSaving] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
+  const sources = sourcesQuery.data?.sources ?? [];
+  const hasCooldown = open && view.name === "list" && sources.some(
+    (source) => source.enabled && quotaSourceRefreshCooldownSeconds(source, now) > 0,
+  );
   useEffect(() => {
-    if (!open) return;
+    if (!hasCooldown) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [open]);
+  }, [hasCooldown]);
 
-  const sources = sourcesQuery.data?.sources ?? [];
   const listBusy = updateSource.isPending || refreshSource.isPending || deleteSource.isPending;
   const handleOpenChange = (next: boolean) => {
     if (!next && (formSaving || listBusy)) return;

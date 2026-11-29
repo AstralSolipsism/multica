@@ -506,24 +506,20 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const read = pageQuery.data;
   const editing = !!editor;
 
-  // Preview-card metadata: the TARGET page's breadcrumb path built from tree
-  // parents, plus a first-paragraph snippet from a prefetched page read.
-  const linkedSlugs = useMemo(() => {
-    const slugs = new Set<string>();
-    for (const link of read?.links ?? []) {
-      if (link.state === "resolved" && link.targetSlug && link.targetSlug !== selected?.slug) slugs.add(link.targetSlug);
-    }
-    return [...slugs];
-  }, [read, selected?.slug]);
-
+  // Preview-card metadata comes from the existing tree query. Page bodies are
+  // subscribed only after their link receives pointer or keyboard focus.
+  const [previewSlugs, setPreviewSlugs] = useState<string[]>([]);
+  const loadPreview = useCallback((slug: string) => {
+    setPreviewSlugs((current) => current.includes(slug) ? current : [...current, slug]);
+  }, []);
   const previewQueries = useQueries({
-    queries: linkedSlugs.map((slug) => ({ ...projectWikiPageOptions(wsId, props.projectId, slug, {}), staleTime: 60_000 })),
+    queries: previewSlugs.map((slug) => ({ ...projectWikiPageOptions(wsId, props.projectId, slug, {}), staleTime: 60_000 })),
   });
 
   const pageMetaMap = useMemo(() => {
     const byId = new Map(pages.map((page) => [page.id, page]));
     const snippets = new Map<string, string>();
-    linkedSlugs.forEach((slug, index) => {
+    previewSlugs.forEach((slug, index) => {
       const content = previewQueries[index]?.data?.contentMarkdown;
       if (content) snippets.set(slug, firstParagraph(content));
     });
@@ -544,7 +540,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       }] as const;
     });
     return new Map(entries);
-  }, [pages, linkedSlugs, previewQueries, formatRelativeDate]);
+  }, [pages, previewSlugs, previewQueries, formatRelativeDate]);
 
   const sectionReader = useMemo(() => {
     if (!read?.contentMarkdown?.trim() || !selected) return null;
@@ -554,7 +550,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       const serverSection = index >= 0 ? unmatched.splice(index, 1)[0] : undefined;
       return serverSection ? { ...segment, anchor: serverSection.anchor } : segment;
     });
-    const shared = { links: read.links, pageMeta: pageMetaMap, onNavigate: onWikiLinkNavigate, onCreateMissing: (title: string) => void handleCreateMissing(title) };
+    const shared = { links: read.links, pageMeta: pageMetaMap, onPreview: loadPreview, onNavigate: onWikiLinkNavigate, onCreateMissing: (title: string) => void handleCreateMissing(title) };
     return segments.map((segment) => (
       <div key={segment.anchor} data-wiki-comment-section={segment.anchor} data-section-title={segment.title} className="group/sec relative -mx-2 mt-6 rounded-sm px-2 first:mt-0 hover:bg-muted/20">
         {segment.level > 0 ? <button type="button" data-comment-ignore
@@ -565,7 +561,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         <WikiMarkdown markdown={segment.markdown} sections={segment.level ? [{ anchor: segment.anchor, title: segment.title, level: segment.level }] : []} {...shared} />
       </div>
     ));
-  }, [read, selected, pageMetaMap, onWikiLinkNavigate, t, handleCreateMissing]);
+  }, [read, selected, pageMetaMap, loadPreview, onWikiLinkNavigate, t, handleCreateMissing]);
 
   const suggestPages = useMemo(() => pages.map((page) => ({ slug: page.slug, title: page.title })), [pages]);
 

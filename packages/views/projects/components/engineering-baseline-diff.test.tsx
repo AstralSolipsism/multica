@@ -38,6 +38,14 @@ describe("WikiDiffView rendered diff", () => {
     expect(mod!.querySelector("span[class*='rounded-full']")).not.toBeNull();
   });
 
+  it("localizes list-type attribute badges in the view", () => {
+    const { container } = renderWithI18n(
+      <WikiDiffView before={"- one\n- two"} after={"1. one\n2. two"} />,
+      { locale: "zh-Hans" },
+    );
+    expect(container.querySelector("[data-wiki-diff-mod]")).toHaveTextContent("无序列表 → 有序列表");
+  });
+
   it("maps word changes onto the rendered paragraph with spaces intact", () => {
     const { container } = renderWithI18n(
       <WikiDiffView before={"The quick fox."} after={"The quick cat."} />,

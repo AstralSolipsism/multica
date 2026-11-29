@@ -5,6 +5,7 @@ import { ChevronDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import {
   formatCompactDuration,
+  evaluateRuntimeQuota,
   planQuotaState,
   type QuotaAccountPoolState,
   type QuotaWindowState,
@@ -21,7 +22,6 @@ import { AccountPoolAccountsTable } from "./runtime-quota-account-pools";
 import {
   accountPoolRecoveryText,
   displayRemainingPercent,
-  evaluateRuntimeAccountPools,
   formatQuotaWindowLabel,
   MUTED_BAR_CLASS,
   quotaGroupLabel,
@@ -114,8 +114,10 @@ export function RuntimeQuotaCard({
   const { t } = useT("quota");
   const [idlePoolsOpen, setIdlePoolsOpen] = useState(false);
   const formatTime = useQuotaTimeFormatter();
-  const state = planQuotaState(runtime.plan_quota, now);
-  const accountPools = evaluateRuntimeAccountPools(runtime, now);
+  const isOmp = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp";
+  const evaluation = isOmp ? evaluateRuntimeQuota(runtime.plan_quota, now) : null;
+  const state = isOmp ? evaluation?.state : planQuotaState(runtime.plan_quota, now);
+  const accountPools = evaluation?.accountPools ?? null;
   const partition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;

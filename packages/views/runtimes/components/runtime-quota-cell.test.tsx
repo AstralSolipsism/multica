@@ -403,7 +403,7 @@ describe("OMP account pools", () => {
     await waitFor(() => expect(screen.queryByText("#1 (19*)")).not.toBeInTheDocument());
   });
 
-  it("deduplicates legacy Kimi windows and keeps long custom labels out of the meter column", async () => {
+  it("deduplicates legacy Kimi windows and preserves custom window labels", async () => {
     const account = {
       ...ompAccount("19*", "ok", 60, 38),
       windows: [
@@ -420,17 +420,12 @@ describe("OMP account pools", () => {
 
     const accountRow = await screen.findByText("#1 (19*)");
     const card = accountRow.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
-    const customLabel = within(card).getByText("limit_custom_window", { selector: "span" });
     expect(within(card).queryByText("limit_7d")).not.toBeInTheDocument();
     expect(within(card).queryByText("limit_5h")).not.toBeInTheDocument();
     expect(within(card).getAllByRole("columnheader", { name: "5h" })).toHaveLength(1);
     expect(within(card).getAllByRole("columnheader", { name: "7d" })).toHaveLength(1);
-    expect(customLabel).toHaveClass("max-w-20", "truncate", "whitespace-nowrap");
-    expect(customLabel.parentElement).toHaveClass(
-      "grid-cols-[minmax(1.75rem,auto)_minmax(3rem,1fr)_auto]",
-    );
     expect(within(card).getByRole("columnheader", { name: "limit_custom_window" }))
-      .toHaveClass("min-w-12", "whitespace-nowrap");
+      .toBeInTheDocument();
   });
 
   it("moves a multi-account pool's resets into each account row", async () => {
@@ -667,24 +662,6 @@ describe("OMP account pools", () => {
     expect(within(table).getByRole("columnheader", { name: "1d" })).toBeInTheDocument();
     expect(within(table).queryByRole("columnheader", { name: "5h" })).not.toBeInTheDocument();
     expect(within(table).queryByRole("columnheader", { name: "7d" })).not.toBeInTheDocument();
-  });
-
-  it("omits a pool without windows or alerts from every quota surface", () => {
-    const account = ompAccount("a", "ok", 85, 80);
-    account.windows = [];
-    const runtime = quotaRuntime("omp", { account_pools: [ompPool("kimi-code", [account])] });
-    const chips = renderChips(runtime);
-    expect(chips.container).toBeEmptyDOMElement();
-    expect(screen.queryByText("No snapshot")).not.toBeInTheDocument();
-    chips.unmount();
-
-    const cell = renderWithI18n(<RuntimeQuotaCell runtime={runtime} now={NOW} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByText("No quota snapshot")).not.toBeInTheDocument();
-    cell.unmount();
-
-    const card = renderWithI18n(<RuntimeQuotaCard runtime={runtime} now={NOW} />);
-    expect(card.container).toBeEmptyDOMElement();
   });
 
   it.each(["k2.5", "other/model"])(

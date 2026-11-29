@@ -131,7 +131,7 @@ beforeEach(() => {
 });
 
 describe("EngineeringBaselineWiki", () => {
-  it("cleans backlink windows and prefetched hover excerpts", async () => {
+  it.each(["pointerEnter", "focus"])("loads a clean hover excerpt on %s and reuses its cached query", async (interaction) => {
     const read = pageRead();
     read.backlinks[0]!.snippet = "截断边界](mention://issue/9999) __重点__";
     const target = pageRead();
@@ -139,9 +139,22 @@ describe("EngineeringBaselineWiki", () => {
     getProjectWikiPage.mockImplementation(async (_ws, _project, page) => page === "architecture" ? target : read);
     const { container } = renderWiki();
     expect(await screen.findByText("截断边界 重点")).toBeVisible();
+    const chip = container.querySelector('[data-wiki-link="architecture"]')!;
+    const previewRequests = () => getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture");
+    expect(previewRequests()).toHaveLength(0);
+    expect(container.querySelector("[data-wiki-link-preview]")).not.toBeNull();
+    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toBeNull();
+
+    if (interaction === "focus") fireEvent.focus(chip);
+    else fireEvent.pointerEnter(chip);
     await waitFor(() => expect(container.querySelector("[data-wiki-link-preview-snippet]"))
       .toHaveTextContent("重点 和 强调，请 @Owner 看 规则"));
     expect(container.querySelector("[data-wiki-link-preview-snippet]")?.textContent).not.toContain("mention://");
+    expect(previewRequests()).toHaveLength(1);
+
+    fireEvent.pointerEnter(chip);
+    fireEvent.focus(chip);
+    expect(previewRequests()).toHaveLength(1);
   });
 
   it("cleans truncated mention destinations in body search results", async () => {

@@ -342,15 +342,38 @@ export function evaluatePlanQuota(
   };
 }
 
+export interface RuntimeQuotaEvaluation {
+  state: PlanQuotaState;
+  accountPools: PlanQuotaPoolsSummary | null;
+}
+
+/** Evaluate both runtime quota views from one sanitized snapshot. */
+export function evaluateRuntimeQuota(
+  raw: unknown,
+  nowMs: number,
+): RuntimeQuotaEvaluation | null {
+  const quota = parseUsablePlanQuota(raw);
+  if (!quota) return null;
+  return {
+    state: evaluatePlanQuota(quota, nowMs),
+    accountPools: evaluatePlanQuotaPools(quota, nowMs),
+  };
+}
+
 /** A raw `plan_quota` payload's display state; null when nothing usable was
  *  reported (missing, malformed, or with neither windows nor pools). */
 export function planQuotaState(raw: unknown, nowMs: number): PlanQuotaState | null {
+  const quota = parseUsablePlanQuota(raw);
+  return quota ? evaluatePlanQuota(quota, nowMs) : null;
+}
+
+function parseUsablePlanQuota(raw: unknown): RuntimePlanQuota | null {
   const quota = parsePlanQuota(raw);
   if (!quota) return null;
   if (quota.windows.length === 0 && (quota.account_pools?.length ?? 0) === 0) {
     return null;
   }
-  return evaluatePlanQuota(quota, nowMs);
+  return quota;
 }
 
 // Windows that were used up when observed. A full window always counts. A

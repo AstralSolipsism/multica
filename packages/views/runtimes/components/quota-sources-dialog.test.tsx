@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setApiInstance, type QuotaSource } from "@multica/core/api";
 import { ApiClient } from "@multica/core/api/client";
@@ -12,7 +12,10 @@ import {
   quotaSourceRefreshCooldownSeconds,
 } from "./quota-sources-dialog";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const NOW = Date.now();
 const source: QuotaSource = {
@@ -205,14 +208,35 @@ describe("QuotaSourcesDialog", () => {
     ));
   });
 
-  it("enforces and explains the 30-second refresh cooldown", async () => {
-    const recent = { ...source, last_polled_at: new Date(Date.now() - 10_000).toISOString() };
-    const { user: _user } = setup([recent]);
-    const now = Date.now();
+  it("does not mount a ticker without a positive cooldown", () => {
+    const interval = vi.spyOn(globalThis, "setInterval");
 
-    expect(quotaSourceRefreshCooldownSeconds(recent, now)).toBe(20);
+    setup([source]);
+
+    expect(interval).not.toHaveBeenCalledWith(expect.any(Function), 1000);
+    expect(screen.getByRole("button", { name: "Refresh Primary GLM" })).toBeEnabled();
+  });
+
+  it("enforces the 30-second cooldown and stops ticking when refresh becomes available", () => {
+    let current = Date.now();
+    const recent = { ...source, last_polled_at: new Date(current - 10_000).toISOString() };
+    vi.spyOn(Date, "now").mockImplementation(() => current);
+    const interval = vi.spyOn(globalThis, "setInterval");
+    const clear = vi.spyOn(globalThis, "clearInterval");
+    setup([recent]);
+
+    expect(quotaSourceRefreshCooldownSeconds(recent, current)).toBe(20);
+    expect(interval).toHaveBeenCalledWith(expect.any(Function), 1000);
     expect(screen.getByRole("button", { name: "Refresh Primary GLM" })).toBeDisabled();
-    expect(screen.getByText(/Refresh available in \d+s/)).toBeInTheDocument();
+    expect(screen.getByText("Refresh available in 20s")).toBeInTheDocument();
+    const tick = interval.mock.calls.find(([, delay]) => delay === 1000)?.[0] as () => void;
+
+    current += 20_000;
+    act(() => tick());
+
+    expect(screen.getByRole("button", { name: "Refresh Primary GLM" })).toBeEnabled();
+    expect(screen.queryByText(/Refresh available in/)).not.toBeInTheDocument();
+    expect(clear).toHaveBeenCalled();
   });
 
   it("refreshes an eligible source through the refresh endpoint", async () => {
