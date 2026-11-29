@@ -330,7 +330,7 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 	if err := json.Unmarshal(updated.Snapshot, &snap); err != nil || snap.Probe == nil || !snap.Probe.Available {
 		t.Fatalf("post-poll snapshot = %s (%v)", updated.Snapshot, err)
 	}
-	if code := ptrFromText(updated.LastErrorCode); code != nil && *code != "" {
+	if code := textToPtr(updated.LastErrorCode); code != nil && *code != "" {
 		t.Fatalf("last_error_code = %q, want cleared", *code)
 	}
 }
@@ -657,7 +657,7 @@ func TestUpdateQuotaSourceFields_ClearsBaseURLWhenSet(t *testing.T) {
 	if n, err := testHandler.Queries.UpdateQuotaSourceFields(context.Background(), db.UpdateQuotaSourceFieldsParams{
 		ID:         parseUUID(id),
 		OwnerID:    parseUUID(testUserID),
-		Name:       textFromString("clear-ok"),
+		Name:       strToText("clear-ok"),
 		BaseUrlSet: true,
 		BaseUrl:    pgtype.Text{}, // NULL = driver default
 	}); err != nil || n == 0 {
@@ -680,7 +680,7 @@ func TestUpdateQuotaSourceFields_ClearsBaseURLWhenSet(t *testing.T) {
 	if n, err := testHandler.Queries.UpdateQuotaSourceFields(context.Background(), db.UpdateQuotaSourceFieldsParams{
 		ID:         parseUUID(id),
 		OwnerID:    parseUUID(testUserID),
-		Name:       textFromString("clear-ok-renamed"),
+		Name:       strToText("clear-ok-renamed"),
 		BaseUrlSet: false,
 		BaseUrl:    pgtype.Text{},
 	}); err != nil || n == 0 {

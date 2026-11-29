@@ -170,11 +170,12 @@ func (c *ompPlanQuotaCollector) collect(ctx context.Context) (*protocol.RuntimeP
 	if err != nil {
 		return nil, err
 	}
-	quota, err := ompUsageToPlanQuota(out, time.Now())
-	if err != nil {
-		return nil, err
+	now := time.Now()
+	quota, err := ompUsageToPlanQuota(out, now)
+	if err != nil || quota == nil {
+		return quota, err
 	}
-	if err := protocol.ValidateRuntimePlanQuota(quota, time.Now()); err != nil {
+	if err := protocol.ValidateRuntimePlanQuota(quota, now); err != nil {
 		return nil, fmt.Errorf("%w: %v", errOmpQuotaShape, err)
 	}
 	return quota, nil

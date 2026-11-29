@@ -81,14 +81,30 @@ type pending struct {
 }
 
 type decisionRecord struct {
-	V             int                `json:"v"`
-	Type          string             `json:"type"`
-	ID            string             `json:"id"`
-	TS            string             `json:"ts"`
-	DaemonID      string             `json:"daemon_id"`
+	V        int    `json:"v"`
+	Type     string `json:"type"`
+	ID       string `json:"id"`
+	TS       string `json:"ts"`
+	DaemonID string `json:"daemon_id"`
+	Decision
+	Step *int `json:"step"`
+}
+
+type outcomeRecord struct {
+	V     int    `json:"v"`
+	Type  string `json:"type"`
+	TS    string `json:"ts"`
+	Scope string `json:"scope"`
+	Outcome
+	OutcomeOK bool `json:"outcome_ok"`
+}
+
+// Decision is one successful decision to sample. State and Questions must
+// be exactly what was sent to the source. Step is zero at run scope.
+type Decision struct {
 	TaskID        string             `json:"task_id"`
 	Scope         string             `json:"scope"`
-	Step          *int               `json:"step"`
+	Step          int                `json:"-"`
 	Provider      string             `json:"provider"`
 	Model         string             `json:"model"`
 	State         any                `json:"state"`
@@ -100,40 +116,13 @@ type decisionRecord struct {
 	LatencyMS     int64              `json:"latency_ms"`
 }
 
-type outcomeRecord struct {
-	V             int    `json:"v"`
-	Type          string `json:"type"`
-	DecisionID    string `json:"decision_id"`
-	TS            string `json:"ts"`
-	Scope         string `json:"scope"`
-	Status        string `json:"status"`
-	FailureReason string `json:"failure_reason"`
-	ToolCalls     int64  `json:"tool_calls"`
-	OutcomeOK     bool   `json:"outcome_ok"`
-}
-
-// Decision is one successful decision to sample. State and Questions must
-// be exactly what was sent to the source; the collector adds no text of its
-// own. Step counts from 1 at step scope; zero renders as null (run scope).
-type Decision struct {
-	TaskID, Scope   string
-	Step            int
-	Provider, Model string
-	State           any
-	Questions       json.RawMessage
-	Source, Choice  string
-	Confidence      float64
-	Probabilities   map[string]float64
-	LatencyMS       int64
-}
-
 // Outcome is the run-level result signal paired with a decision sample via
 // DecisionID.
 type Outcome struct {
-	DecisionID    string
-	Status        string
-	FailureReason string
-	ToolCalls     int64
+	DecisionID    string `json:"decision_id"`
+	Status        string `json:"status"`
+	FailureReason string `json:"failure_reason"`
+	ToolCalls     int64  `json:"tool_calls"`
 }
 
 // StepOutcome contains only derived signals, never tool inputs, outputs or
@@ -232,10 +221,7 @@ func (c *Collector) Decision(d Decision) string {
 	}
 	line, err := json.Marshal(decisionRecord{
 		V: 1, Type: "decision", ID: id, TS: ts.UTC().Format(time.RFC3339), DaemonID: c.daemonID,
-		TaskID: d.TaskID, Scope: d.Scope, Step: step, Provider: d.Provider, Model: d.Model,
-		State: d.State, Questions: d.Questions,
-		Source: d.Source, Choice: d.Choice, Confidence: d.Confidence,
-		Probabilities: d.Probabilities, LatencyMS: d.LatencyMS,
+		Decision: d, Step: step,
 	})
 	if err != nil {
 		c.warn("encode decision", err)
@@ -251,9 +237,8 @@ func (c *Collector) Outcome(o Outcome) {
 		return
 	}
 	line, err := json.Marshal(outcomeRecord{
-		V: 1, Type: "outcome", DecisionID: o.DecisionID, TS: c.now().UTC().Format(time.RFC3339),
-		Scope: "run", Status: o.Status, FailureReason: o.FailureReason,
-		ToolCalls: o.ToolCalls, OutcomeOK: o.Status == "completed",
+		V: 1, Type: "outcome", TS: c.now().UTC().Format(time.RFC3339),
+		Scope: "run", Outcome: o, OutcomeOK: o.Status == "completed",
 	})
 	if err != nil {
 		c.warn("encode outcome", err)

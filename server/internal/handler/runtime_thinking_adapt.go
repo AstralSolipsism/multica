@@ -64,7 +64,7 @@ func (h *Handler) storeHeartbeatThinkingAdaptAt(ctx context.Context, workspaceID
 		slog.Debug("heartbeat thinking_adapt dropped: runtime has no daemon id", "workspace_id", workspaceID)
 		return
 	}
-	if !h.ThinkingAdaptStore.Available() {
+	if h.ThinkingAdaptStore == nil || !h.ThinkingAdaptStore.Available() {
 		return
 	}
 	if err := validateThinkingAdapt(snap, now); err != nil {
@@ -93,7 +93,7 @@ func (h *Handler) storeHeartbeatThinkingAdaptAt(ctx context.Context, workspaceID
 // behind runtimes, keyed by daemon id. Mirrors systemStatsForRuntimes.
 func (h *Handler) thinkingAdaptForRuntimes(ctx context.Context, workspaceID string, runtimes []db.AgentRuntime) map[string]*protocol.ThinkingAdaptSnapshot {
 	out := map[string]*protocol.ThinkingAdaptSnapshot{}
-	if !h.ThinkingAdaptStore.Available() || len(runtimes) == 0 {
+	if h.ThinkingAdaptStore == nil || !h.ThinkingAdaptStore.Available() || len(runtimes) == 0 {
 		return out
 	}
 	seen := map[string]bool{}

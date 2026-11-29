@@ -233,18 +233,3 @@ func TestMachineMetricsStoreInputValidation(t *testing.T) {
 		t.Fatal("nil metrics accepted")
 	}
 }
-
-func TestNoopMachineMetricsStore(t *testing.T) {
-	t.Parallel()
-	store := NewNoopMachineMetricsStore()
-	if store.Available() {
-		t.Fatal("noop store reports available")
-	}
-	result, key, err := store.PutIfNewer(context.Background(), MachineRef{WorkspaceID: "w", DaemonID: "d"}, hostMetricsSample(f64(1), nil, 1))
-	if err != nil || result != MachineMetricsDropped || key != "" {
-		t.Fatalf("noop put = %v, %q, %v; want dropped, \"\", nil", result, key, err)
-	}
-	if got := store.GetBatch(context.Background(), []MachineRef{{WorkspaceID: "w", DaemonID: "d"}}); got != nil {
-		t.Fatalf("noop get = %v, want nil", got)
-	}
-}
