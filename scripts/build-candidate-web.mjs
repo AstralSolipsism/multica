@@ -47,9 +47,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
-import { checkRelease } from "./check-release.mjs";
-import { sha256File } from "../apps/desktop/scripts/candidate-files.mjs";
+import { checkRelease, parseCli, sha256File } from "./check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -277,13 +275,11 @@ export function assembleWebCandidate({
 }
 
 function main() {
-  const { values } = parseArgs({
-    options: {
-      repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
-      tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
-      sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
-      mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
-    },
+  const { values } = parseCli({
+    repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
+    tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
+    sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
+    mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
   });
   const metadata = checkRelease(
     {

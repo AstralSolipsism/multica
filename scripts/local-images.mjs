@@ -20,10 +20,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
-import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { checkRelease, releaseEnvironment } from "./check-release.mjs";
-import { sha256File } from "../apps/desktop/scripts/candidate-files.mjs";
+import { checkRelease, parseCli, releaseEnvironment, sha256File } from "./check-release.mjs";
 
 const run = (args, options = {}) => (execFileSync("docker", args, { encoding: "utf8", ...options }) ?? "").trim();
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
@@ -321,12 +319,12 @@ function verifyImages(identity, arch) {
 }
 
 function main() {
-  const { values } = parseArgs({ options: {
+  const { values } = parseCli({
     verify: { type: "boolean", default: false },
     arch: { type: "string", default: process.arch === "arm64" ? "arm64" : "amd64" },
     "no-cache": { type: "boolean", default: false },
     "from-archives": { type: "string", default: "" },
-  } });
+  });
   requireThat(["amd64", "arm64"].includes(values.arch), "arch must be amd64 or arm64");
   const fromArchives = [...new Set(values["from-archives"].split(",").map(value => value.trim()).filter(Boolean))];
   requireThat(fromArchives.every(component => ["backend", "web"].includes(component)),

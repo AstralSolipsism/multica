@@ -65,11 +65,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 // Circular by design (see package.mjs); bindings are only used at call time.
-import { checkRelease } from "../../../scripts/check-release.mjs";
-import { sha256File, writeFileAtomic } from "./candidate-files.mjs";
+import { checkRelease, parseCli, sha256File, writeFileAtomic } from "../../../scripts/check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
@@ -985,15 +983,12 @@ export function stageDesktopCandidate(options) {
 }
 
 function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
-      tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
-      sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
-      mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
-    },
-  });
+  const { values, positionals } = parseCli({
+    repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
+    tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
+    sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
+    mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
+  }, { allowPositionals: true });
   const targets =
     positionals.length > 0 ? positionals : Object.keys(DESKTOP_TARGETS);
   const metadata = checkRelease(
