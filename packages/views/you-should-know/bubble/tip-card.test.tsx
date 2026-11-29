@@ -26,8 +26,6 @@ import {
   settle,
   WS_ID,
   WS_SLUG,
-} from "../../test/you-should-know";
-import {
   bubbleText,
   bubbleToggle,
   cachedState,
@@ -38,7 +36,7 @@ import {
   openCard,
   preferReducedMotion,
   RowAnchor,
-} from "../../test/you-should-know-layers";
+} from "../test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),

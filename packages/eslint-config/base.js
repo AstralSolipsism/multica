@@ -53,6 +53,7 @@ export default [
           // not tests themselves, but pure test infrastructure.
           "**/*.test-harness*.{ts,tsx}",
           // (e.g. .test-harness.tsx and .test-harness-state.ts)
+          "**/test-utils.{ts,tsx}",
           "**/*.spec.{ts,tsx}",
           "**/test/**",
           "**/tests/**",

@@ -20,14 +20,12 @@ import {
   renderWithYsk,
   settle,
   WS_ID,
-} from "../test/you-should-know";
-import {
   Anchor,
   bubbleText,
   controllableIntersectionObserver,
   dotIn,
   RowAnchor,
-} from "../test/you-should-know-layers";
+} from "./test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),

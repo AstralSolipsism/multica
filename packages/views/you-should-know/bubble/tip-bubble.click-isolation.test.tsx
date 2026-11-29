@@ -26,7 +26,7 @@ import {
   renderWithYsk,
   settle,
   WS_ID,
-} from "../../test/you-should-know";
+} from "../test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),

@@ -2,8 +2,16 @@ import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TipAnchorRegistry } from "@multica/core/you-should-know/anchors";
 import { tipDisplayLedger } from "@multica/core/you-should-know";
-import { flush, getBubble, makeTip, mockLayout, renderWithYsk, settle } from "../../test/you-should-know";
-import { RowAnchor } from "../../test/you-should-know-layers";
+import {
+  flush,
+  getBubble,
+  makeTip,
+  mockLayout,
+  renderWithYsk,
+  settle,
+  RowAnchor,
+} from "../test-utils";
+
 import { useTipAnchorRegistry } from "../anchors/tip-anchor-context";
 
 const apiMock = vi.hoisted(() => ({
