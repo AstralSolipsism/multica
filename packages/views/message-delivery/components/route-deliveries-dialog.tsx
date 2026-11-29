@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   messageRouteDeliveriesInfiniteOptions,
   messageRouteDeliveryOptions,
   messageSourceKeys,
   useRetryMessageRouteDelivery,
 } from "@multica/core/message-delivery";
-import { memberListOptions } from "@multica/core/workspace/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { errorCode } from "@multica/core/api";
 import type { MessageSourceDelivery } from "@multica/core/types";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -33,14 +31,11 @@ import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { useLocale, useT } from "../../i18n";
 import { deliveryStatusVisual } from "../status-visual";
-import {
-  DeliveryDetailDialog as SharedDeliveryDetailDialog,
-  formatDeliveryDate,
-  messageDeliveryTargetLabel,
-} from "./delivery-detail-dialog";
+import { DeliveryDetailDialog as SharedDeliveryDetailDialog } from "./delivery-detail-dialog";
+import { formatDeliveryDate } from "../format";
+import { useDeliveryDetailProps } from "./use-delivery-detail-props";
 import {
   canRetryMessageDelivery,
-  messageDeliveryErrorCodeKey,
   messageDeliveryErrorKey,
   messageDeliverySourceKindKey,
   messageDeliveryStatusKey,
@@ -257,47 +252,26 @@ export function SourceDeliveryDetailDialog({
   canManage: boolean;
 }) {
   const { t } = useT("message-delivery");
-  const locale = useLocale();
   const wsId = useWorkspaceId();
-  const wsPaths = useWorkspacePaths();
+  const {
+    detail, isLoading, isFetching, detailError, full, content, shared,
+  } = useDeliveryDetailProps({
+    open,
+    row: delivery,
+    queryOptions: messageRouteDeliveryOptions(wsId, routeId, delivery.id, { enabled: open }),
+    queryKey: messageSourceKeys.delivery(wsId, routeId, delivery.id),
+    className: "sm:max-w-2xl max-h-[85vh] overflow-y-auto",
+  });
   const retry = useRetryMessageRouteDelivery();
   const [confirmUncertain, setConfirmUncertain] = useState(false);
-
-  const { data: detail, isLoading, isFetching, isError, error } = useQuery(
-    messageRouteDeliveryOptions(wsId, routeId, delivery.id, { enabled: open }),
-  );
-  const detailError = isError ? error : null;
-
-  // A newer list row means the cached detail may have stale retry state.
-  const qc = useQueryClient();
-  useEffect(() => {
-    if (detail && delivery.updated_at && detail.delivery.updated_at !== delivery.updated_at) {
-      qc.invalidateQueries({
-        queryKey: messageSourceKeys.delivery(wsId, routeId, delivery.id),
-      });
-    }
-  }, [qc, wsId, routeId, delivery.id, delivery.updated_at, detail]);
-
-  const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const full = detail?.delivery ?? delivery;
-  const visual = deliveryStatusVisual(full.status);
-  const content = detail?.content_snapshot ?? null;
-  const target = detail?.target_snapshot ?? null;
-  const sourceRef = detail?.source_ref ?? null;
-  const receipts = detail?.receipts ?? [];
 
   // Retry is available only from a completed current detail read, never a stale row.
   const detailReady = detail != null && !isFetching && detailError == null;
   const retryable =
-    canManage &&
-    detail != null &&
-    !isFetching &&
-    detailError == null &&
-    canRetryMessageDelivery(detail.delivery.status);
+    canManage && detailReady && canRetryMessageDelivery(detail.delivery.status);
   const canSubmitRetry = retryable && !retry.isPending;
 
   const handleRetry = () => {
-    // Re-check when either retry action is clicked, including an open confirmation.
     if (!canSubmitRetry || detail == null) return;
     retry.mutate(
       { routeId, deliveryId: detail.delivery.id },
@@ -315,55 +289,17 @@ export function SourceDeliveryDetailDialog({
 
   return (
     <SharedDeliveryDetailDialog
-      open={open}
+      {...shared}
       onOpenChange={onOpenChange}
-      className="sm:max-w-2xl max-h-[85vh] overflow-y-auto"
-      variant="message"
-      title={t(($) => $.deliveries.detail.title)}
-      status={{
-        icon: visual.icon,
-        color: visual.color,
-        spin: visual.spin,
-        label: t(($) => $.deliveries.status[messageDeliveryStatusKey(full.status)]),
-        labelClassName: "text-foreground",
-      }}
-      badge={t(($) => $.deliveries.source_kind[messageDeliverySourceKindKey(full.source_kind)])}
-      issueLink={sourceRef?.issue_identifier ? {
-        href: wsPaths.issueDetail(issueRouteRef({ id: sourceRef.issue_id ?? "", identifier: sourceRef.issue_identifier })),
-        label: `${t(($) => $.deliveries.detail.view_issue)} ${sourceRef.issue_identifier}`,
-      } : undefined}
-      description={full.status === "sent" ? t(($) => $.deliveries.description) : undefined}
-      loadError={detailError
-        ? t(($) => $.error[messageDeliveryErrorKey(errorCode(detailError))])
-        : undefined}
       content={{
         title: t(($) => $.deliveries.detail.content),
         loading: isLoading && !detail,
         emptyLabel: t(($) => $.deliveries.detail.no_report_body),
         exists: content != null,
         summary: content?.summary,
-        change: content?.change,
-        text: content?.text ?? content?.body,
+        change: content?.change ?? undefined,
+        text: content?.text ?? content?.body ?? undefined,
       }}
-      meta={[
-        {
-          label: t(($) => $.deliveries.detail.target),
-          value: messageDeliveryTargetLabel(target, full.target_key, members),
-          mono: target?.target_type !== "member",
-        },
-        { label: t(($) => $.deliveries.detail.created_at), value: formatDeliveryDate(full.created_at, locale) },
-        { label: t(($) => $.deliveries.detail.first_attempt_at), value: formatDeliveryDate(full.first_attempt_at, locale) },
-        { label: t(($) => $.deliveries.detail.delivered_at), value: formatDeliveryDate(full.delivered_at, locale) },
-        { label: t(($) => $.deliveries.detail.next_attempt_at), value: formatDeliveryDate(full.next_attempt_at, locale) },
-        { label: t(($) => $.deliveries.detail.attempts), value: String(full.attempts) },
-        { label: t(($) => $.deliveries.detail.route_revision), value: `v${full.route_revision}` },
-      ]}
-      error={full.error_code ? {
-        label: t(($) => $.error_code[messageDeliveryErrorCodeKey(full.error_code)]),
-        message: full.last_error,
-      } : undefined}
-      receipts={receipts}
-      receiptsLoading={isLoading && !detail}
       action={{
         hint: retryable
           ? ""

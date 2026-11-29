@@ -17,7 +17,6 @@ export {
   isYouShouldKnowWorkspaceEnabled,
   useYouShouldKnowEnabled,
 } from "./use-you-should-know-enabled";
-export { useYouShouldKnowRealtimeSync } from "./realtime";
 export {
   createTipDisplayLedger,
   tipDisplayLedger,

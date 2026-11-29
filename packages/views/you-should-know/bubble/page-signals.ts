@@ -48,38 +48,6 @@ const MODAL_MARKER = "data-base-ui-inert";
 /** Base UI marks a trigger while its popup (hover card, popover, menu) is open. */
 const POPUP_OPEN_MARKER = "data-popup-open";
 
-// Slack for sub-pixel rounding between a trigger and the stack inside it.
-const EDGE_TOLERANCE_PX = 1;
-
-function containsRect(outer: DOMRect, inner: TipAnchorRect): boolean {
-  return (
-    outer.left <= inner.left + EDGE_TOLERANCE_PX &&
-    outer.top <= inner.top + EDGE_TOLERANCE_PX &&
-    outer.right >= inner.left + inner.width - EDGE_TOLERANCE_PX &&
-    outer.bottom >= inner.top + inner.height - EDGE_TOLERANCE_PX
-  );
-}
-
-/**
- * Whether the anchor's own popup is open. Every anchor stack sits inside the
- * trigger of its host's hover card or popover (row activity card, header
- * chip popover, summary chip card), and Base UI marks that trigger with
- * `data-popup-open` while the popup shows. The registry keeps no elements
- * (core is DOM-free), so "its own" is decided by geometry: an open trigger
- * whose box contains the anchor's box.
- */
-function isAnchorPopupOpen(measure: () => TipAnchorRect): boolean {
-  const triggers = document.querySelectorAll(`[${POPUP_OPEN_MARKER}]`);
-  // The common case — no popup open anywhere — costs no layout read.
-  if (triggers.length === 0) return false;
-  const anchor = measure();
-  if (anchor.width <= 0 || anchor.height <= 0) return false;
-  for (const trigger of triggers) {
-    if (containsRect(trigger.getBoundingClientRect(), anchor)) return true;
-  }
-  return false;
-}
-
 export interface OverlayState {
   /** A modal layer is open; the bubble hides until it closes. */
   modalOpen: boolean;
@@ -91,12 +59,15 @@ const NO_OVERLAY: OverlayState = { modalOpen: false, anchorPopupOpen: false };
 
 /**
  * Watches for the overlays the bubble must get out of the way of, while a
- * bubble is on screen (`measure` non-null). Both signals are attribute
- * markers Base UI maintains, so one MutationObserver over the body covers
- * them: attribute flips for triggers and inerted siblings, child insertions
- * for modal backdrops (they are born with the inert marker).
+ * bubble is on screen (`measure` non-null). The anchor answers for its own
+ * popup through `isPopupOpen` (it checks its own `[data-popup-open]` ancestry),
+ * so there is no page-wide geometry pass. One MutationObserver over the body
+ * still notices the attribute flips and modal markers Base UI maintains.
  */
-export function useOverlayState(measure: (() => TipAnchorRect) | null): OverlayState {
+export function useOverlayState(
+  measure: (() => TipAnchorRect) | null,
+  isPopupOpen?: () => boolean,
+): OverlayState {
   const [state, setState] = useState<OverlayState>(NO_OVERLAY);
 
   useEffect(() => {
@@ -106,7 +77,7 @@ export function useOverlayState(measure: (() => TipAnchorRect) | null): OverlayS
     }
     const check = () => {
       const modalOpen = document.querySelector(`[${MODAL_MARKER}]`) !== null;
-      const anchorPopupOpen = isAnchorPopupOpen(measure);
+      const anchorPopupOpen = isPopupOpen?.() ?? false;
       setState((prev) =>
         prev.modalOpen === modalOpen && prev.anchorPopupOpen === anchorPopupOpen
           ? prev
@@ -124,7 +95,7 @@ export function useOverlayState(measure: (() => TipAnchorRect) | null): OverlayS
       attributeFilter: [MODAL_MARKER, POPUP_OPEN_MARKER],
     });
     return () => observer.disconnect();
-  }, [measure]);
+  }, [measure, isPopupOpen]);
 
   return state;
 }

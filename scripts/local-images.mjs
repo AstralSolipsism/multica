@@ -20,9 +20,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
-import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { checkRelease, releaseEnvironment } from "./check-release.mjs";
+import { checkRelease, parseCli, releaseEnvironment, sha256File } from "./check-release.mjs";
 
 const run = (args, options = {}) => (execFileSync("docker", args, { encoding: "utf8", ...options }) ?? "").trim();
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
@@ -156,7 +155,7 @@ export function verifyArchiveEvidence(component, identity, arch) {
   for (const key of keys) requireThat(evidence[key] === identity[key], `archive evidence ${key} differs (${evidenceName})`);
   const entry = (evidence.artifacts ?? []).find(item => item.name === name);
   requireThat(entry, `${evidenceName} does not inventory ${name}`);
-  const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+  const actual = sha256File(archive);
   requireThat(actual === entry.sha256, `archive SHA-256 differs from ${evidenceName}: ${name}`);
   requireThat(statSync(archive).size === entry.bytes, `archive size differs from ${evidenceName}: ${name}`);
   return { name, sha256: actual, bytes: entry.bytes };
@@ -320,12 +319,12 @@ function verifyImages(identity, arch) {
 }
 
 function main() {
-  const { values } = parseArgs({ options: {
+  const { values } = parseCli({
     verify: { type: "boolean", default: false },
     arch: { type: "string", default: process.arch === "arm64" ? "arm64" : "amd64" },
     "no-cache": { type: "boolean", default: false },
     "from-archives": { type: "string", default: "" },
-  } });
+  });
   requireThat(["amd64", "arm64"].includes(values.arch), "arch must be amd64 or arm64");
   const fromArchives = [...new Set(values["from-archives"].split(",").map(value => value.trim()).filter(Boolean))];
   requireThat(fromArchives.every(component => ["backend", "web"].includes(component)),

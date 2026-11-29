@@ -14,13 +14,9 @@ import { Input } from "@multica/ui/components/ui/input";
 import { useLocale, useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
 import { AskAboutTipButton } from "../side-chat/ask-about-tip-button";
+import { BYSTANDER_MARKER } from "../bubble/bystander-marker";
 
 type TipFilter = "valid" | "invalid";
-
-// The feature's visual mark (matches the bubble card). Not copy — never
-// localized; held in a constant so the i18next jsx-text guard doesn't read it
-// as untranslated copy.
-const TIP_MARK = "✦";
 
 interface TipGroup {
   /** `anchor_comment_id`, or "" for the issue-description group. */
@@ -328,7 +324,7 @@ function ArchiveTip({
           className="flex w-full items-start gap-1 rounded-xs px-1 py-1 text-left text-caption transition-colors hover:bg-accent/50"
           onClick={() => setExpanded(!expanded)}
         >
-          <span aria-hidden className="shrink-0">{TIP_MARK}</span>
+          <span aria-hidden className="shrink-0">{BYSTANDER_MARKER}</span>
           <span className="shrink-0 font-medium">{tagLabel}</span>
           <span aria-hidden className="shrink-0 text-faint-foreground">·</span>
           <span className="min-w-0 flex-1">{tip.line}</span>

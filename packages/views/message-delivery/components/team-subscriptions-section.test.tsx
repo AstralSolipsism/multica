@@ -4,25 +4,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@multica/core/api";
-import type {
-  MessageEventCatalog,
-  MessageSourceApprovedTarget,
-  MessageSourceRoute,
-} from "@multica/core/types";
-import { renderWithI18n } from "../../test/i18n";
-import { NavigationProvider } from "../../navigation";
+import type { MessageEventCatalog } from "@multica/core/types";
+import { makeApproval, makeSourceRoute, renderMessageSection } from "../test/test-utils";
 
 import { TeamSubscriptionsSection } from "./team-subscriptions-section";
-
-const NAV_ADAPTER = {
-  push: () => {},
-  replace: () => {},
-  back: () => {},
-  pathname: "/ws/settings",
-  searchParams: new URLSearchParams(),
-  hash: "",
-  getShareableUrl: (path: string) => path,
-};
 
 type QueryResult = {
   data?: unknown;
@@ -202,33 +187,9 @@ const CATALOG: MessageEventCatalog = {
 
 const PROJECTS = [{ id: "p1", title: "Alpha" }];
 
-const INBOX_ROUTE: MessageSourceRoute = {
-  id: "route-inbox",
-  workspace_id: "ws-1",
-  autopilot_id: null,
-  source_kind: "inbox",
-  installation_id: "inst-1",
-  channel_type: "feishu",
-  target_type: "member",
-  target_user_id: "user-1",
-  target_chat_id: null,
-  target_message_id: null,
-  target_thread_id: null,
-  target_key: "member:user-1",
-  project_id: null,
-  event_types: [],
-  enabled: true,
-  revision: 1,
-  created_by: "user-1",
-  updated_by: "user-1",
-  effective_from: "2026-09-08T02:30:00Z",
-  last_disabled_at: null,
-  created_at: "2026-09-08T02:30:00Z",
-  updated_at: "2026-09-08T02:30:00Z",
-};
+const INBOX_ROUTE = makeSourceRoute();
 
-const ACTIVITY_ROUTE: MessageSourceRoute = {
-  ...INBOX_ROUTE,
+const ACTIVITY_ROUTE = makeSourceRoute({
   id: "route-activity",
   source_kind: "activity",
   target_type: "group",
@@ -238,28 +199,12 @@ const ACTIVITY_ROUTE: MessageSourceRoute = {
   project_id: "p1",
   event_types: ["status_changed"],
   revision: 3,
-};
+});
 
-const APPROVAL: MessageSourceApprovedTarget = {
-  id: "t1",
-  workspace_id: "ws-1",
-  autopilot_id: null,
-  source_kind: "activity",
-  project_id: "p1",
-  installation_id: "inst-1",
-  target_key: "group:oc_1",
-  target_type: "group",
-  approved_by: "user-1",
-  approved_at: "2026-09-08T02:30:00Z",
-  revoked_at: null,
-};
+const APPROVAL = makeApproval();
 
 function renderSection() {
-  return renderWithI18n(
-    <NavigationProvider value={NAV_ADAPTER}>
-      <TeamSubscriptionsSection />
-    </NavigationProvider>,
-  );
+  return renderMessageSection(<TeamSubscriptionsSection />);
 }
 
 describe("TeamSubscriptionsSection", () => {

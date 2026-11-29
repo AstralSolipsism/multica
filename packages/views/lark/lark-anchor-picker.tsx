@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, X } from "@multica/ui/icons";
+import { Check } from "@multica/ui/icons";
 import type { LarkMessageAnchor } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -9,6 +9,7 @@ import { anchorTimeMs, chatIdSuffix, larkDiscoveryErrorKey } from "./discovery";
 import { useLarkMessageAnchors, useLarkTargetCapabilities } from "./use-lark-discovery";
 import {
   LarkDiscoveryErrorAlert,
+  LarkSelectedChip,
   type LarkAnchorSelection,
 } from "./picker-common";
 
@@ -101,26 +102,13 @@ function SelectedAnchorChip({
 }) {
   const { t } = useT("lark");
   return (
-    <div className="flex items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
-      <span className="min-w-0">
-        <span className="block text-micro text-muted-foreground">
-          {t(($) => $.anchor.selected)}
-        </span>
-        <span className="line-clamp-2 block text-body font-medium">
-          {value.summary.trim() !== "" ? value.summary : value.messageId}
-        </span>
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="shrink-0"
-        onClick={onClear}
-        disabled={disabled}
-        aria-label={t(($) => $.picker.clear)}
-      >
-        <X className="h-3.5 w-3.5" />
-      </Button>
-    </div>
+    <LarkSelectedChip
+      label={t(($) => $.anchor.selected)}
+      value={value.summary.trim() !== "" ? value.summary : value.messageId}
+      valueClassName="line-clamp-2 block text-body font-medium"
+      onClear={onClear}
+      disabled={disabled}
+    />
   );
 }
 

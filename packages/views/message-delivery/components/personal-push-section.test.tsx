@@ -4,21 +4,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@multica/core/api";
-import type { MessageEventCatalog, MessageSourceRoute } from "@multica/core/types";
-import { renderWithI18n } from "../../test/i18n";
-import { NavigationProvider } from "../../navigation";
+import type { MessageEventCatalog } from "@multica/core/types";
+import { makeSourceRoute, renderMessageSection } from "../test/test-utils";
 
 import { PersonalFeishuPushSection } from "./personal-push-section";
-
-const NAV_ADAPTER = {
-  push: () => {},
-  replace: () => {},
-  back: () => {},
-  pathname: "/ws/settings",
-  searchParams: new URLSearchParams(),
-  hash: "",
-  getShareableUrl: (path: string) => path,
-};
 
 type QueryResult = {
   data?: unknown;
@@ -164,37 +153,10 @@ const CATALOG: MessageEventCatalog = {
   team: [],
 };
 
-const PERSONAL_ROUTE: MessageSourceRoute = {
-  id: "route-1",
-  workspace_id: "ws-1",
-  autopilot_id: null,
-  source_kind: "inbox",
-  installation_id: "inst-1",
-  channel_type: "feishu",
-  target_type: "member",
-  target_user_id: "user-1",
-  target_chat_id: null,
-  target_message_id: null,
-  target_thread_id: null,
-  target_key: "member:user-1",
-  project_id: null,
-  event_types: [],
-  enabled: true,
-  revision: 2,
-  created_by: "user-1",
-  updated_by: "user-1",
-  effective_from: "2026-09-08T02:30:00Z",
-  last_disabled_at: null,
-  created_at: "2026-09-08T02:30:00Z",
-  updated_at: "2026-09-08T02:30:00Z",
-};
+const PERSONAL_ROUTE = makeSourceRoute({ id: "route-1", revision: 2 });
 
 function renderSection() {
-  return renderWithI18n(
-    <NavigationProvider value={NAV_ADAPTER}>
-      <PersonalFeishuPushSection />
-    </NavigationProvider>,
-  );
+  return renderMessageSection(<PersonalFeishuPushSection />);
 }
 
 describe("PersonalFeishuPushSection", () => {

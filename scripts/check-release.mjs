@@ -2,12 +2,31 @@
 // Shared, read-only candidate preflight. Build integration lives with each
 // component; this script never fetches, tags, builds, uploads or activates.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { normalizeGitVersion } from "../apps/desktop/scripts/package.mjs";
 
 export const RELEASE_REPOSITORY = "AstralSolipsism/multica";
 const TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-labrastro\.([1-9]\d*)$/;
+
+// Shared release-script primitives. Every candidate script already imports
+// this module, so they live here rather than in a new cross-directory file.
+export function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+export function writeFileAtomic(path, content) {
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, path);
+}
+
+/** `parseArgs` with the release scripts' shared invocation shape. */
+export function parseCli(options, { allowPositionals = false } = {}) {
+  return parseArgs({ options, allowPositionals });
+}
 
 function requireThat(condition, message) {
   if (!condition) throw new Error(message);
@@ -149,7 +168,7 @@ export function releaseEnvironment(metadata) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { values } = parseArgs({ options: {
+    const { values } = parseCli({
       repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
       tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
       sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
@@ -157,7 +176,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       version: { type: "string" },
       "require-tag": { type: "boolean", default: false },
       format: { type: "string", default: "json" },
-    } });
+    });
     requireThat(["json", "env"].includes(values.format), "format must be json or env");
     const metadata = checkRelease({ ...values, requireTag: values["require-tag"] });
     console.log(values.format === "json" ? JSON.stringify(metadata, null, 2)

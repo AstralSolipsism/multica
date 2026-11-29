@@ -30,6 +30,7 @@ import {
   shouldShowSettingsHint,
   type TipAnchorDisplayState,
   type TipAnchorRegistry,
+  type TipRotation,
 } from "@multica/core/you-should-know/anchors";
 import { youShouldKnowSettingsHref } from "../settings-anchor";
 import {
@@ -41,9 +42,7 @@ import { TipBubble } from "./tip-bubble";
 import { TipFeedbackRow } from "./tip-feedback-row";
 import { tipLayerHasFocus } from "./tip-layer";
 import { deriveTipLayerState } from "./tip-layer-state";
-import { useDwellTimer } from "./use-dwell-timer";
 import { useFeedbackSession } from "./use-feedback-session";
-import { useFocusHandoff } from "./use-focus-handoff";
 import { useTipActions } from "./use-tip-actions";
 
 const NO_TIPS: IssueTip[] = [];
@@ -65,7 +64,7 @@ export const TIP_SYNC_SETTLE_MS = 120;
  * cached: TanStack Query keeps the last data on a refetch error, but the
  * bubble must not keep rotating tips the server no longer vouches for. The
  * bubble is ambient, never an error surface. Realtime updates arrive through
- * useYouShouldKnowRealtimeSync, mounted app-wide.
+ * createLabrastroYskRealtimeUpdater, driven from the app-wide realtime sync.
  */
 function displayableTips(data: IssueTipList | undefined, failed: boolean): readonly IssueTip[] {
   return failed || !data ? NO_TIPS : data.tips.filter(isTipShownToMe);
@@ -270,7 +269,7 @@ export function TipBubbleHost({
   const pageHidden = useDocumentHidden();
   const reducedMotion = useReducedMotion();
   // Overlays are judged against whichever layer is up: the row or the bubble.
-  const { modalOpen, anchorPopupOpen } = useOverlayState(layer.measure);
+  const { modalOpen, anchorPopupOpen } = useOverlayState(layer.measure, layer.isPopupOpen);
 
   const suppressed = modalOpen || anchorPopupOpen;
   const paused = engaged || typing || pageHidden || suppressed || held;
@@ -299,7 +298,7 @@ export function TipBubbleHost({
     );
   }
   if (layer.kind === "none") return null;
-  const { tip, entry, measure } = layer;
+  const { tip, entry, measure, isPopupOpen } = layer;
 
   return (
     <TipBubble
@@ -328,6 +327,7 @@ export function TipBubbleHost({
           tip,
           anchorId: entry.anchorId,
           measure,
+          isPopupOpen,
           level: entry.level,
           expanded,
           takeFocus: tipLayerHasFocus(),
@@ -339,4 +339,60 @@ export function TipBubbleHost({
       }}
     />
   );
+}
+
+/**
+ * Pausable countdown for one bubble display (OL-194). Formerly
+ * `use-dwell-timer.ts`; this is its only call site.
+ */
+function useDwellTimer(
+  displayKey: number,
+  durationMs: number | null,
+  paused: boolean,
+  onElapsed: () => void,
+): void {
+  const onElapsedRef = useRef(onElapsed);
+  onElapsedRef.current = onElapsed;
+  const keyRef = useRef<number | null>(null);
+  const remainingRef = useRef(0);
+
+  useEffect(() => {
+    if (durationMs === null) {
+      keyRef.current = null;
+      return;
+    }
+    if (keyRef.current !== displayKey) {
+      keyRef.current = displayKey;
+      remainingRef.current = durationMs;
+    }
+    if (paused) return;
+
+    const startedAt = Date.now();
+    const timer = setTimeout(() => {
+      remainingRef.current = 0;
+      onElapsedRef.current();
+    }, remainingRef.current);
+    return () => {
+      clearTimeout(timer);
+      remainingRef.current = Math.max(
+        0,
+        remainingRef.current - (Date.now() - startedAt),
+      );
+    };
+  }, [displayKey, durationMs, paused]);
+}
+
+/**
+ * Keyboard focus hand-off between tip layers (OL-196). Formerly
+ * `use-focus-handoff.ts`; this is its only call site.
+ */
+function useFocusHandoff(rotation: TipRotation, bubbleKey: string | null) {
+  const [armedAt, setArmedAt] = useState<TipRotation | null>(null);
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
+  const arm = useCallback(() => setArmedAt(rotationRef.current), []);
+  useEffect(() => {
+    if (armedAt && (bubbleKey !== null || armedAt !== rotation)) setArmedAt(null);
+  }, [armedAt, bubbleKey, rotation]);
+  return { pending: armedAt !== null, arm };
 }

@@ -18,6 +18,8 @@ export interface FeedbackSession {
   anchorId: string;
   /** That anchor's rect thunk, kept so the row can still render while ending. */
   measure: () => TipAnchorRect;
+  /** That anchor's popup-open thunk, kept so the row yields to its host popup. */
+  isPopupOpen?: () => boolean;
   level: TipAnchorLevel;
   /** Dismissed after "Learn more" — the narrower set of reasons. */
   expanded: boolean;

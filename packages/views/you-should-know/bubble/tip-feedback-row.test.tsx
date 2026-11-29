@@ -20,8 +20,6 @@ import {
   mockLayout,
   renderWithYsk,
   settle,
-} from "../../test/you-should-know";
-import {
   bubbleText,
   cachedState,
   cardButton,
@@ -33,7 +31,7 @@ import {
   installFakeTipServer,
   openCard,
   RowAnchor,
-} from "../../test/you-should-know-layers";
+} from "../test/test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),
