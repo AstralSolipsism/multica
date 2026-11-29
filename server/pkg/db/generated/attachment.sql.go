@@ -768,60 +768,6 @@ func (q *Queries) ListAttachmentURLsByIssueOrComments(ctx context.Context, issue
 	return items, nil
 }
 
-const listAttachmentsByBaselinePage = `-- name: ListAttachmentsByBaselinePage :many
-SELECT id, workspace_id, issue_id, comment_id, uploader_type, uploader_id, filename, url, content_type, size_bytes, created_at, chat_session_id, chat_message_id, task_id, source_context_id, width, height, baseline_page_id, baseline_revision_id FROM attachment
-WHERE baseline_page_id = $1 AND workspace_id = $2
-ORDER BY created_at ASC, id ASC
-`
-
-type ListAttachmentsByBaselinePageParams struct {
-	BaselinePageID pgtype.UUID `json:"baseline_page_id"`
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-}
-
-// Every artifact ever bound to the page, oldest first. Readers resolve a
-// `src="name.html"` fence by filename against the newest row (the same rule
-// Issue and Chat use), so old revisions stay resolvable without extra joins.
-func (q *Queries) ListAttachmentsByBaselinePage(ctx context.Context, arg ListAttachmentsByBaselinePageParams) ([]Attachment, error) {
-	rows, err := q.db.Query(ctx, listAttachmentsByBaselinePage, arg.BaselinePageID, arg.WorkspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Attachment{}
-	for rows.Next() {
-		var i Attachment
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.IssueID,
-			&i.CommentID,
-			&i.UploaderType,
-			&i.UploaderID,
-			&i.Filename,
-			&i.Url,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.CreatedAt,
-			&i.ChatSessionID,
-			&i.ChatMessageID,
-			&i.TaskID,
-			&i.SourceContextID,
-			&i.Width,
-			&i.Height,
-			&i.BaselinePageID,
-			&i.BaselineRevisionID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAttachmentsByChatMessage = `-- name: ListAttachmentsByChatMessage :many
 SELECT id, workspace_id, issue_id, comment_id, uploader_type, uploader_id, filename, url, content_type, size_bytes, created_at, chat_session_id, chat_message_id, task_id, source_context_id, width, height, baseline_page_id, baseline_revision_id FROM attachment
 WHERE chat_message_id = $1 AND workspace_id = $2
@@ -1180,64 +1126,6 @@ func (q *Queries) ListAttachmentsBySourceContext(ctx context.Context, arg ListAt
 	return items, nil
 }
 
-const listBaselineAttachmentURLsByProject = `-- name: ListBaselineAttachmentURLsByProject :many
-SELECT a.url FROM attachment a
-JOIN project_baseline_page p ON p.id = a.baseline_page_id
-WHERE a.workspace_id = $1 AND p.project_id = $2
-`
-
-type ListBaselineAttachmentURLsByProjectParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-}
-
-// Collected before deletion so the handler can remove the stored objects after
-// the metadata transaction commits.
-func (q *Queries) ListBaselineAttachmentURLsByProject(ctx context.Context, arg ListBaselineAttachmentURLsByProjectParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listBaselineAttachmentURLsByProject, arg.WorkspaceID, arg.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var url string
-		if err := rows.Scan(&url); err != nil {
-			return nil, err
-		}
-		items = append(items, url)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBaselineAttachmentURLsByWorkspace = `-- name: ListBaselineAttachmentURLsByWorkspace :many
-SELECT url FROM attachment
-WHERE workspace_id = $1 AND baseline_page_id IS NOT NULL
-`
-
-func (q *Queries) ListBaselineAttachmentURLsByWorkspace(ctx context.Context, workspaceID pgtype.UUID) ([]string, error) {
-	rows, err := q.db.Query(ctx, listBaselineAttachmentURLsByWorkspace, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var url string
-		if err := rows.Scan(&url); err != nil {
-			return nil, err
-		}
-		items = append(items, url)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listCommentAttachmentIDsAmong = `-- name: ListCommentAttachmentIDsAmong :many
 SELECT id FROM attachment
 WHERE comment_id = $1
@@ -1407,80 +1295,6 @@ func (q *Queries) ListSourceContextIssueAttachments(ctx context.Context, arg Lis
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockAttachmentAccessMembers = `-- name: LockAttachmentAccessMembers :many
-SELECT user_id FROM member
-WHERE workspace_id = $1
-  AND user_id = ANY($2::uuid[])
-ORDER BY user_id
-FOR SHARE
-`
-
-type LockAttachmentAccessMembersParams struct {
-	WorkspaceID pgtype.UUID   `json:"workspace_id"`
-	UserIds     []pgtype.UUID `json:"user_ids"`
-}
-
-// Share-locks every workspace member row the upload depends on until the
-// attachment commits. Member removal takes the same row FOR UPDATE, so it
-// either lands before this read (the row disappears and the upload is
-// refused) or waits until the attachment is durable.
-func (q *Queries) LockAttachmentAccessMembers(ctx context.Context, arg LockAttachmentAccessMembersParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, lockAttachmentAccessMembers, arg.WorkspaceID, arg.UserIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.UUID{}
-	for rows.Next() {
-		var user_id pgtype.UUID
-		if err := rows.Scan(&user_id); err != nil {
-			return nil, err
-		}
-		items = append(items, user_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockAttachmentAccessProjectMembers = `-- name: LockAttachmentAccessProjectMembers :many
-SELECT user_id FROM project_member
-WHERE workspace_id = $1
-  AND project_id = $2
-  AND user_id = ANY($3::uuid[])
-ORDER BY user_id
-FOR SHARE
-`
-
-type LockAttachmentAccessProjectMembersParams struct {
-	WorkspaceID pgtype.UUID   `json:"workspace_id"`
-	ProjectID   pgtype.UUID   `json:"project_id"`
-	UserIds     []pgtype.UUID `json:"user_ids"`
-}
-
-// Same boundary for private-project membership: an explicit removal waits, or
-// lands first and the visibility re-read sees the project as hidden.
-func (q *Queries) LockAttachmentAccessProjectMembers(ctx context.Context, arg LockAttachmentAccessProjectMembersParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, lockAttachmentAccessProjectMembers, arg.WorkspaceID, arg.ProjectID, arg.UserIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.UUID{}
-	for rows.Next() {
-		var user_id pgtype.UUID
-		if err := rows.Scan(&user_id); err != nil {
-			return nil, err
-		}
-		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1668,21 +1482,6 @@ func (q *Queries) LockUnboundAttachmentsForCommentLink(ctx context.Context, arg 
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockWorkspaceForAttachmentUpload = `-- name: LockWorkspaceForAttachmentUpload :one
-SELECT id FROM workspace WHERE id = $1 FOR SHARE
-`
-
-// Uploads that bind to an engineering-baseline page serialize with workspace
-// deletion: the delete holds this row FOR UPDATE, so either the upload commits
-// first (and its row is seen by the teardown snapshot) or it waits and then
-// finds the page gone.
-func (q *Queries) LockWorkspaceForAttachmentUpload(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, lockWorkspaceForAttachmentUpload, id)
-	var id_2 pgtype.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
 }
 
 const replaceCommentAttachments = `-- name: ReplaceCommentAttachments :execrows

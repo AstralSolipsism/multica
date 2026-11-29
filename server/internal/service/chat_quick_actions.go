@@ -107,33 +107,7 @@ func unmarshalChatQuickActions(raw string) ([]protocol.ChatQuickAction, bool) {
 // in a stored transcript.
 func splitChatQuickActions(output string) (string, []protocol.ChatQuickAction) {
 	normalized := strings.ReplaceAll(output, "\r\n", "\n")
-	newline := "\n"
-	if !strings.ContainsAny(output, "\r\n") {
-		// Match wholly escaped output before the body decoder protects fences.
-		// Do not decode the body or JSON strings just to find footer boundaries.
-		newline = `\n`
-		if strings.Contains(output, "```quick-actions"+`\r\n`) {
-			newline = `\r\n`
-		}
-	}
-	trimEnd := func(s string) string {
-		for {
-			s = strings.TrimRight(s, " \t\n")
-			if !strings.HasSuffix(s, newline) {
-				return s
-			}
-			if newline[0] == '\\' {
-				slashes := 0
-				for i := len(s) - len(newline) - 1; i >= 0 && s[i] == '\\'; i-- {
-					slashes++
-				}
-				if slashes%2 != 0 {
-					return s // A doubled backslash ends in literal text, not a separator.
-				}
-			}
-			s = strings.TrimSuffix(s, newline)
-		}
-	}
+	newline, trimEnd := quickActionsSeparators(output)
 	fence := strings.TrimSuffix(chatQuickActionsFence, "\n") + newline
 	trimmed := trimEnd(normalized)
 	if !strings.HasSuffix(trimmed, newline+"```") {

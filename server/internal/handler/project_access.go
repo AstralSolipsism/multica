@@ -262,83 +262,10 @@ func (h *Handler) requireAssigneeCanAccessProject(w http.ResponseWriter, r *http
 	return true
 }
 
-// attachmentInHiddenProject reports whether an attachment belongs to an issue,
-// to a comment on an issue, or to an engineering-baseline page in one of the
-// hidden projects. Every owner that resolves is checked: a row that carries
-// more than one owner (legacy mixed rows) must not become readable through the
-// more permissive one.
-func (h *Handler) attachmentInHiddenProject(ctx context.Context, hidden projectaccess.Hidden, att db.Attachment) (bool, error) {
-	if hidden.Empty() {
-		return false, nil
-	}
-	hiddenProject := func(projectID pgtype.UUID) bool { return !hidden.CanSeeProject(projectID) }
-	if att.IssueID.Valid {
-		projectID, err := h.Queries.GetIssueProjectID(ctx, att.IssueID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
-		}
-		if err == nil && hiddenProject(projectID) {
-			return true, nil
-		}
-	}
-	if att.CommentID.Valid {
-		projectID, err := h.Queries.GetCommentIssueProjectID(ctx, att.CommentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
-		}
-		if err == nil && hiddenProject(projectID) {
-			return true, nil
-		}
-	}
-	if att.BaselinePageID.Valid {
-		page, err := h.Queries.LabrastroGetBaselinePage(ctx, db.LabrastroGetBaselinePageParams{WorkspaceID: att.WorkspaceID, ID: att.BaselinePageID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A page-bound row whose page is gone is an orphan; never expose it.
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if hiddenProject(page.ProjectID) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // requireAttachmentVisible 404s an attachment on an issue (or a comment on an
 // issue) in a project the caller cannot see.
 func (h *Handler) requireAttachmentVisible(w http.ResponseWriter, r *http.Request, workspaceID string, att db.Attachment) bool {
 	return h.requireAttachmentVisibleWithNotFound(w, r, workspaceID, att, "attachment not found")
-}
-
-func (h *Handler) requireAttachmentVisibleWithNotFound(w http.ResponseWriter, r *http.Request, workspaceID string, att db.Attachment, notFound string) bool {
-	if !att.IssueID.Valid && !att.CommentID.Valid && !att.BaselinePageID.Valid {
-		// Outside any issue (docs, chat): a guest (MUL-9420) sees nothing
-		// outside its projects, except what it uploaded itself, such as an
-		// image in a comment it has not posted yet.
-		userID := requestUserID(r)
-		ownUpload := att.UploaderType == "member" && uuidToString(att.UploaderID) == userID
-		if !ownUpload && h.isGuest(r, workspaceID, userID) {
-			writeError(w, http.StatusNotFound, notFound)
-			return false
-		}
-		return true
-	}
-	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
-	if !ok {
-		return false
-	}
-	inHidden, err := h.attachmentInHiddenProject(r.Context(), hidden, att)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to resolve project access")
-		return false
-	}
-	if inHidden {
-		writeError(w, http.StatusNotFound, notFound)
-		return false
-	}
-	return true
 }
 
 // visibleAttachmentIDs drops, from ids a write is about to adopt, every

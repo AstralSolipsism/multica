@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -128,18 +127,9 @@ func (a *dbPrivateProjectAudience) Audience(ctx context.Context, e events.Event)
 		delete(a.workspaces, e.WorkspaceID)
 		a.mu.Unlock()
 	}
-	// A package-declared project event must name its project outright, as a
-	// UUID string in its payload — a missing, null, non-string or unparseable
-	// project_id cannot be scoped, and the whole workspace is the wrong
-	// audience to fall back to. Checked before any audience is consulted,
-	// including the no-private-projects shortcut below.
-	var declaredID string
-	if extension.IsProjectEvent(e.Type) {
-		var ok bool
-		declaredID, ok = declaredProjectID(e.Payload)
-		if !ok {
-			return nil, false, fmt.Errorf("project event %s does not name a project by a UUID string", e.Type)
-		}
+	declaredID, err := resolveDeclaredProjectEvent(e)
+	if err != nil {
+		return nil, false, err
 	}
 	ws, err := a.workspace(ctx, e.WorkspaceID)
 	if err != nil {
@@ -149,14 +139,7 @@ func (a *dbPrivateProjectAudience) Audience(ctx context.Context, e events.Event)
 		return nil, false, nil
 	}
 	if declaredID != "" {
-		// The validated id is the whole audience decision for a declared
-		// project event: it is already canonical, so the member map answers
-		// directly and no reference extraction runs.
-		projectMembers, ok := ws.projects[declaredID]
-		if !ok {
-			return nil, false, nil
-		}
-		return projectMembers, true, nil
+		return declaredProjectAudience(ws, declaredID)
 	}
 	projectIDs, err := a.eventProjectIDs(ctx, e)
 	if err != nil {
@@ -393,10 +376,7 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 		return m
 	}
 	isProjectEvent := strings.HasPrefix(eventType, "project:") || strings.HasPrefix(eventType, "project_resource:")
-	switch eventType {
-	case protocol.EventProjectEngineeringUpdated, protocol.EventProjectBaselineChanged, protocol.EventProjectBaselineCommentChanged:
-		isProjectEvent = true
-	}
+	isProjectEvent = isProjectEvent || isLabrastroProjectEvent(eventType)
 	if isProjectEvent {
 		if p := object("project"); p != nil {
 			if id, ok := str(p, "id"); ok && id != "" {
@@ -429,9 +409,7 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 		}
 	}
 	if refs.issueID == "" {
-		if tip := object("tip"); tip != nil {
-			refs.issueID, _ = str(tip, "issue_id")
-		}
+		refs.issueID = tipEventIssueID(object("tip"), str)
 	}
 	if refs.issueID == "" {
 		if id, ok := str(top, "issue_id"); ok {
@@ -463,40 +441,4 @@ func extractEventRefs(eventType string, payload any) eventRefs {
 func logAudienceFailure(e events.Event, err error) {
 	slog.Warn("realtime: dropping event, private project audience unresolved",
 		"event_type", e.Type, "workspace_id", e.WorkspaceID, "task_id", e.TaskID, "error", err)
-}
-
-// canonicalProjectID normalizes the text an event payload spells a project id
-// with into the database's canonical form, the one the private-audience map is
-// keyed by: payloads echo their producer's spelling, which pgx accepts in more
-// shapes than the database returns. ok is false when the text names no UUID at
-// all.
-func canonicalProjectID(id string) (string, bool) {
-	uid, err := util.ParseUUID(id)
-	if err != nil {
-		return id, false
-	}
-	return util.UUIDToString(uid), true
-}
-
-// declaredProjectID reports whether the payload names its project the way a
-// RegisterProjectEvent declaration promises — a top-level project_id string
-// holding a UUID — and returns that id in canonical form.
-func declaredProjectID(payload any) (string, bool) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", false
-	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) != nil {
-		return "", false
-	}
-	v, ok := top["project_id"]
-	if !ok {
-		return "", false
-	}
-	var s *string
-	if json.Unmarshal(v, &s) != nil || s == nil || *s == "" {
-		return "", false
-	}
-	return canonicalProjectID(*s)
 }

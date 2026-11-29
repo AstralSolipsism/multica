@@ -409,3 +409,56 @@ func (run *thinkingRun) tag(msg agent.Message) agent.Message {
 // lastTagFirstOfRequest reports whether the message tag() just processed
 // opened a new main-thread model request (a new step's first message).
 func (run *thinkingRun) lastTagFirstOfRequest() bool { return run.lastFirst }
+
+func (d *Daemon) initThinkingHooks() {
+	d.jevClient = jev.New(jev.Options{Disabled: d.cfg.JevDisabled, Sources: d.cfg.JevSources, Timeout: d.cfg.JevTimeout})
+	d.jevSamples = jevsample.New(d.cfg.JevCollectDir, d.cfg.DaemonID, d.cfg.Profile, d.cfg.JevCollectMaxBytes, d.logger)
+	d.jevProbe = newJevProbeScheduler(d.jevClient)
+}
+
+func (d *Daemon) closeThinkingSamples() {
+	d.jevSamples.Close()
+}
+
+func withThinkingRun(ctx context.Context) context.Context {
+	return context.WithValue(ctx, thinkingRunKey{}, &thinkingRun{})
+}
+
+// sampleThinkingOutcome writes the run-level outcome record (OL-1013
+// S1-2) with the status the daemon actually reports to the server, on
+// every terminal path in handleTask. runTask only records the tool count
+// on the thinkingRun; the reported status is settled here (a Finalize
+// failure after a completed agent run flips it to failed). Cancelled runs
+// write no outcome: the server discarded the result, so there is no
+// reported outcome to pair with the decision.
+func (d *Daemon) sampleThinkingOutcome(ctx context.Context, status, failureReason string) {
+	if thinking := thinkingRunFromContext(ctx); thinking != nil {
+		if record := thinking.Record; record != nil && record.Fallback == "" && record.SampleID != "" {
+			d.jevSamples.Outcome(jevsample.Outcome{
+				DecisionID:    record.SampleID,
+				Status:        status,
+				FailureReason: failureReason,
+				ToolCalls:     int64(thinking.ToolCalls),
+			})
+		}
+	}
+}
+
+func (d *Daemon) prepareThinkingRun(ctx context.Context, task Task) *thinkingRun {
+	thinking := thinkingRunFromContext(ctx)
+	if thinking == nil {
+		thinking = &thinkingRun{}
+	}
+	thinking.Task = task
+	if d.jevClient != nil {
+		thinking.Client = d.jevClient
+	}
+	thinking.Samples = d.jevSamples
+	return thinking
+}
+
+func recordFixedThinking(thinking *thinkingRun, level string) {
+	if thinking != nil && level != "" {
+		thinking.Record = &ThinkingDecisionRecord{Mode: "fixed", Decision: jev.Decision{Level: level}}
+	}
+}

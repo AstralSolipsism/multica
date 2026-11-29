@@ -342,9 +342,8 @@ exec sleep 60
 `))
 			dir := t.TempDir()
 			collector := jevsample.New(dir, "interrupted-step", "", 0, quietTaskLog())
-			d = &Daemon{client: NewClient(srv.URL), jevClient: jev.New(jev.Options{
-				Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}),
-				jevSamples: collector, logger: quietTaskLog(),
+			d = &Daemon{client: NewClient(srv.URL), daemonLabrastroState: daemonLabrastroState{jevClient: jev.New(jev.Options{
+				Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}), jevSamples: collector}, logger: quietTaskLog(),
 				agentVersions: map[string]string{"claude": "2.1.304"},
 				workspaces:    map[string]*workspaceState{}, activeEnvRoots: map[string]int{},
 				cfg: Config{WorkspacesRoot: t.TempDir(), AgentTimeout: time.Second, ServerBaseURL: srv.URL,

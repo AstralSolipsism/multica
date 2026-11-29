@@ -96,11 +96,6 @@ type HealthResponse struct {
 // collector's last attempt. LastSkipReason uses the stable codes from
 // planquota_antigravity_diagnostics.go and is empty exactly when the last attempt
 // recorded a snapshot; LastSuccessAt stays empty until the first success.
-type healthAntigravityQuota struct {
-	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
-	LastSuccessAt  string `json:"last_success_at,omitempty"`
-	LastSkipReason string `json:"last_skip_reason,omitempty"`
-}
 
 type healthWorkspace struct {
 	ID       string   `json:"id"`
@@ -457,35 +452,6 @@ func (d *Daemon) shutdownHandler() http.HandlerFunc {
 			go d.cancelFunc()
 		}
 	}
-}
-
-// taskEndpointsHandler routes the /tasks/... paths on the health server:
-// per-step effort selection and generic task evaluations.
-func (d *Daemon) taskEndpointsHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Path shape: /tasks/{task_id}/thinking-decision
-		rest := strings.TrimPrefix(r.URL.Path, "/tasks/")
-		taskID, action, ok := strings.Cut(rest, "/")
-		if !ok || taskID == "" {
-			http.NotFound(w, r)
-			return
-		}
-		switch action {
-		case "jev-evaluate":
-			d.jevEvaluateHandler().ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), taskIDContextKey{}, taskID)))
-		case "thinking-decision":
-			d.thinkingDecisionHandler().ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), taskIDContextKey{}, taskID)))
-		default:
-			http.NotFound(w, r)
-		}
-	}
-}
-
-type taskIDContextKey struct{}
-
-func taskIDFromRequest(r *http.Request) string {
-	id, _ := r.Context().Value(taskIDContextKey{}).(string)
-	return id
 }
 
 // serveHealth runs the health HTTP server on the given listener.

@@ -1615,11 +1615,7 @@ func (h *Handler) DaemonHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	updateMs = time.Since(updateStart).Milliseconds()
 
-	// Observational extras ride the beat but must never affect its outcome:
-	// the helpers swallow validation/persistence failures internally.
-	h.storeHeartbeatPlanQuota(r.Context(), rt, req.PlanQuota)
-	h.storeHeartbeatMetrics(r.Context(), uuidToString(rt.WorkspaceID), rt.DaemonID.String, req.Metrics)
-	h.storeHeartbeatThinkingAdapt(r.Context(), uuidToString(rt.WorkspaceID), rt.DaemonID.String, req.ThinkingAdapt)
+	h.storeHTTPHeartbeatExtras(r.Context(), rt, req)
 
 	ack, m, err := h.processHeartbeat(r.Context(), runtimeID, req)
 	probeModelMs = m.ProbeModelMs
@@ -1690,25 +1686,7 @@ func (h *Handler) HandleDaemonWSHeartbeat(ctx context.Context, identity daemonws
 		return nil, err
 	}
 
-	leaseState := lease.Snapshot()
-	if req.PlanQuota != nil {
-		// The conditional plan_quota update needs only the row id plus the
-		// workspace id for the change broadcast; both are already known from
-		// the connection lease, so no agent_runtime reload is needed.
-		if runtimeUUID, parseErr := util.ParseUUID(runtimeID); parseErr == nil {
-			h.storeHeartbeatPlanQuota(ctx, db.AgentRuntime{
-				ID:          runtimeUUID,
-				WorkspaceID: parseUUID(leaseState.WorkspaceID),
-			}, req.PlanQuota)
-		}
-	}
-
-	// Host metrics need no runtime row reload: the machine is identified by
-	// the lease's workspace plus the lease's daemon id (captured from the
-	// runtime row at connection time — the authenticated identity carries no
-	// daemon id when the daemon heartbeats with a user PAT).
-	h.storeHeartbeatMetrics(ctx, leaseState.WorkspaceID, leaseState.DaemonID, req.Metrics)
-	h.storeHeartbeatThinkingAdapt(ctx, leaseState.WorkspaceID, leaseState.DaemonID, req.ThinkingAdapt)
+	h.storeWSHeartbeatExtras(ctx, runtimeID, lease.Snapshot(), req)
 
 	ack, _, err := h.processHeartbeat(ctx, runtimeID, req)
 	return ack, err
@@ -3707,19 +3685,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 					resp.PriorWorkDir = prior.WorkDir.String
 				}
 			}
-			// Compare before runtime gating: a session on another runtime is
-			// unavailable locally, but was not excluded by the resume filters.
-			if priorErr == nil || errors.Is(priorErr, pgx.ErrNoRows) {
-				if latest, err := h.Queries.GetLatestIssueSessionCandidate(r.Context(), db.GetLatestIssueSessionCandidateParams{
-					AgentID: task.AgentID,
-					IssueID: task.IssueID,
-				}); err == nil && latest.SessionID != prior.SessionID {
-					resp.PriorSessionResumeUnavailable = true
-					if errors.Is(priorErr, pgx.ErrNoRows) && requestHasClientCapability(r, protocol.DaemonCapabilityCheckoutKeepsWorkV1) {
-						resp.PriorWorkDir = latest.WorkDir.String
-					}
-				}
-			}
+			h.applyIssueSessionGap(r, task, &resp, prior.SessionID, priorErr)
 
 			// MUL-5305: if the most recent terminal task withheld its Codex
 			// session because the rollout was missing, GetLastTaskSession fell
@@ -3825,15 +3791,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, false); failure != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 		}
-		visible, accessErr := h.labrastroTipChatVisible(r.Context(), cs.ID, projectaccess.RunPrincipals(*task, agent.OwnerID)...)
-		if accessErr != nil {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount,
-				h.rejectClaimSourceLoad(r.Context(), task, accessErr, "chat source access", uuidToString(cs.ID))
-		}
-		if !visible {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{
-				outcome: "error_chat_source_access", status: http.StatusForbidden, message: "chat source access revoked",
-			}
+		if failure := h.gateTipChatClaim(r.Context(), task, cs.ID, agent.OwnerID); failure != nil {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 		}
 		resp.ChatSessionID = uuidToString(cs.ID)
 		resp.ThreadName = cs.Title
@@ -3955,72 +3914,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// reads belong after it: a task that cannot load its input is preserved
 		// for redelivery and must not spend two more queries before returning.
 		if !task.ForceFreshSession {
-			contextRevision := pgtype.Int8{}
-			if task.ChannelContextRevision.Valid {
-				contextRevision = task.ChannelContextRevision
-			}
-			latest, latestErr := h.Queries.GetLatestChatSessionCandidate(r.Context(), db.GetLatestChatSessionCandidateParams{
-				ChatSessionID:          cs.ID,
-				ChannelContextRevision: contextRevision,
-			})
-			// A complete chat pointer can still name an older healthy session,
-			// or a poisoned session left by a server predating the fail-time clear.
-			// Disclose the gap in either case, retaining the workdir.
-			if latestErr == nil && (latest.Retired || (latest.Status == "failed" && service.ResumeUnsafeFailure(latest.FailureReason.String, latest.Error.String))) {
-				resp.PriorSessionResumeUnavailable = true
-				if resp.PriorSessionID == latest.SessionID.String {
-					resp.PriorSessionID = ""
-				}
-			}
-			// GetLastChatTaskSession currently has exactly two consumers: the
-			// prior session and prior workdir fields. Keep this guard coupled to
-			// both so adding a third consumer cannot silently skip its fallback.
-			// Context-scoped channel tasks always resolve both fields from task
-			// rows in their own generation; the Chat-wide pointer may belong to a
-			// different generation when independent debounce timers race.
-			if task.ChannelContextRevision.Valid || chatSessionResumeFallbackNeeded(resp.PriorSessionID, resp.PriorWorkDir) {
-				h.Metrics.RecordChatClaimSessionFallbackNeeded()
-				started := time.Now()
-				prior, err := h.Queries.GetLastChatTaskSession(r.Context(), db.GetLastChatTaskSessionParams{
-					ChatSessionID:          cs.ID,
-					ChannelContextRevision: contextRevision,
-				})
-				h.Metrics.ObserveChatClaimLastSessionQuery(time.Since(started).Seconds())
-				if (err == nil || errors.Is(err, pgx.ErrNoRows)) && latestErr == nil && latest.SessionID != prior.SessionID {
-					resp.PriorSessionResumeUnavailable = true
-				}
-				switch {
-				case err == nil && prior.SessionID.Valid:
-					h.Metrics.RecordChatClaimSessionFallbackHit()
-					if resp.PriorSessionID == "" && prior.RuntimeID == task.RuntimeID {
-						resp.PriorSessionID = prior.SessionID.String
-					}
-					if prior.WorkDir.Valid && resp.PriorWorkDir == "" {
-						resp.PriorWorkDir = prior.WorkDir.String
-					}
-				case errors.Is(err, pgx.ErrNoRows):
-					h.Metrics.RecordChatClaimSessionFallbackMiss()
-				case err == nil:
-					// Defensive only: the SQL excludes NULL session ids, but
-					// preserve miss semantics if that contract ever changes.
-					h.Metrics.RecordChatClaimSessionFallbackMiss()
-				default:
-					h.Metrics.RecordChatClaimSessionFallbackError()
-				}
-			}
+			h.applyChatSessionHistory(r.Context(), task, cs.ID, &resp)
 
-			// MUL-5305: continuity-gap disclosure is independent of whether
-			// either pointer field needed fallback, so this query stays
-			// unconditional for non-force-fresh chat claims.
-			started := time.Now()
-			missing, err := h.Queries.GetLatestChatTaskRolloutMissing(r.Context(), db.GetLatestChatTaskRolloutMissingParams{
-				ChatSessionID:          cs.ID,
-				ChannelContextRevision: contextRevision,
-			})
-			h.Metrics.ObserveChatClaimRolloutMissingQuery(time.Since(started).Seconds())
-			if err == nil && missing {
-				resp.PriorSessionResumeUnavailable = true
-			}
 		} else if task.RetryOfTaskID.Valid {
 			// Same as the issue branch. The retry lineage is what separates this
 			// from a user-requested fresh start (the Lark fresh-session command),

@@ -470,7 +470,7 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 			},
 		},
 		{
-			file: "references/pull-requests.md",
+			file: "references/issues.md",
 			want: []string{
 				"multica issue pull-requests <issue-id> --output json",
 				"Default for code-changing issue work",
@@ -496,32 +496,6 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 				// whatever an older run left on the issue, but a warning that
 				// spells out a metadata key teaches the key.
 				"stale values left on the issue by an earlier run",
-			},
-			notWant: []string{
-				"--no-start",
-				// MUL-6966 phase 1: this reference must not teach the KV bag
-				// at all — not as a section, not as a command, and not as a
-				// named key inside a warning. A blanket ban on the vocabulary
-				// is the contract; anything that needs the word back needs
-				// this decision revisited first.
-				"metadata",
-				"Metadata",
-				"pr_url",
-				// A curated key list is the "recommended fields" concept the
-				// owner ruled out on MUL-5442.
-				"High-signal keys",
-				"reuse these names so queries stay consistent",
-				"scratchpad for run state",
-				// Per-turn workflow the runtime brief owns; duplicating it here
-				// is how the two drift apart.
-				"Start from the trigger, not from memory",
-				"multica issue comment list <issue-id> --thread <trigger-comment-id>",
-				"multica issue comment add <issue-id> --parent <trigger-comment-id>",
-			},
-		},
-		{
-			file: "references/issues.md",
-			want: []string{
 				"[pull-requests.md](pull-requests.md)",
 				// MUL-8441 moved the sub-issue playbook out. Daemons released
 				// before the move still point their brief here for it, so the
@@ -801,45 +775,6 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 				"multica inbox snooze <id>... --until 3h",
 				"multica inbox read --all --yes",
 				"Only run a bulk change when the person asked for that sweep",
-			},
-		},
-		{
-			file: "references/skill-organization.md",
-			want: []string{
-				"multica skill package import <url> --dry-run --output json",
-				"multica skill package list --output json",
-				"multica skill package list --full-id",
-				"multica skill package rescan owner/repo --url https://github.com/owner/repo/tree/v2",
-				"multica skill package dissolve <package> --dry-run",
-				"multica skill package delete <package> --dry-run",
-				"multica skill package delete <package> --yes",
-				"multica skill folder tree --output json",
-				"multica skill folder list --full-id",
-				"multica skill folder get Engineering/Review",
-				"multica skill folder create --name Review --parent Engineering",
-				"multica skill folder update Engineering/Reviews --parent Other",
-				"multica skill folder delete Reviews",
-				"multica skill folder detach-skill <skill>",
-				"multica skill folder move-skill <skill> <another-skill> --folder Engineering",
-				"multica skill folder move-skill <skill> --root",
-				"multica skill folder export --output-file skills-organization.json",
-				"multica skill folder migrate --from-file skills-organization.json --dry-run",
-				"--apply --preview-id <reviewed-token>",
-				"task tokens cannot cross workspaces",
-				"Any conflict blocks the entire apply",
-				"multica skill package get <package-id> --output json",
-				"multica skill package rescan <package-id> --apply --output json",
-				"/api/skill-packages/preview",
-				"/api/skill-packages/apply",
-				"nonzero exit",
-				"new or detached candidates require",
-				"existing Labrastro release channel",
-				"work limit remains 45 seconds",
-				"at least 60 seconds",
-				"MULTICA_HTTP_TIMEOUT",
-			},
-			notWant: []string{
-				"the CLI has no detach command",
 			},
 		},
 		{

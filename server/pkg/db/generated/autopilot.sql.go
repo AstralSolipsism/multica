@@ -946,38 +946,6 @@ func (q *Queries) GetAutopilotRunByQuotaReservation(ctx context.Context, quotaRe
 	return i, err
 }
 
-const getAutopilotRunByTaskLink = `-- name: GetAutopilotRunByTaskLink :one
-SELECT id, autopilot_id, trigger_id, source, status, issue_id, task_id, triggered_at, completed_at, failure_reason, trigger_payload, result, created_at, squad_id, planned_at, webhook_delivery_id, quota_reservation_id, reason_code, idempotency_key FROM autopilot_run WHERE task_id = $1 AND issue_id IS NULL LIMIT 1
-`
-
-// The run-side link also proves run_only when the task-side write is absent.
-func (q *Queries) GetAutopilotRunByTaskLink(ctx context.Context, taskID pgtype.UUID) (AutopilotRun, error) {
-	row := q.db.QueryRow(ctx, getAutopilotRunByTaskLink, taskID)
-	var i AutopilotRun
-	err := row.Scan(
-		&i.ID,
-		&i.AutopilotID,
-		&i.TriggerID,
-		&i.Source,
-		&i.Status,
-		&i.IssueID,
-		&i.TaskID,
-		&i.TriggeredAt,
-		&i.CompletedAt,
-		&i.FailureReason,
-		&i.TriggerPayload,
-		&i.Result,
-		&i.CreatedAt,
-		&i.SquadID,
-		&i.PlannedAt,
-		&i.WebhookDeliveryID,
-		&i.QuotaReservationID,
-		&i.ReasonCode,
-		&i.IdempotencyKey,
-	)
-	return i, err
-}
-
 const getAutopilotRunByTriggerAndPlanned = `-- name: GetAutopilotRunByTriggerAndPlanned :one
 SELECT id, autopilot_id, trigger_id, source, status, issue_id, task_id, triggered_at, completed_at, failure_reason, trigger_payload, result, created_at, squad_id, planned_at, webhook_delivery_id, quota_reservation_id, reason_code, idempotency_key FROM autopilot_run
 WHERE trigger_id = $1
@@ -1968,22 +1936,6 @@ func (q *Queries) PauseAutopilotsByUnrunnableSquad(ctx context.Context, squadID 
 		return nil, err
 	}
 	return items, nil
-}
-
-const preserveAutopilotRunTaskLink = `-- name: PreserveAutopilotRunTaskLink :exec
-UPDATE autopilot_run SET task_id = $2
-WHERE id = $1 AND task_id IS NULL AND issue_id IS NULL
-`
-
-type PreserveAutopilotRunTaskLinkParams struct {
-	ID     pgtype.UUID `json:"id"`
-	TaskID pgtype.UUID `json:"task_id"`
-}
-
-// Repair a one-sided committed dispatch link before persisting its terminal result.
-func (q *Queries) PreserveAutopilotRunTaskLink(ctx context.Context, arg PreserveAutopilotRunTaskLinkParams) error {
-	_, err := q.db.Exec(ctx, preserveAutopilotRunTaskLink, arg.ID, arg.TaskID)
-	return err
 }
 
 const recoverPartialAutopilotRun = `-- name: RecoverPartialAutopilotRun :one

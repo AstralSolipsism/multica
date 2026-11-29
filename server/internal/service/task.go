@@ -2607,8 +2607,14 @@ func (s *TaskService) sendDirectChatMessage(
 		}
 		out.Task = task
 
-		// Adopt hidden product context (Mika or a side chat) before the user's
-		// message so the immutable input batch reads context, then their request.
+		// Adopt the onboarding kickoff, if this session still has an unowned one.
+		// It is written by OpenMikaOnboardingChat with no task, so this is the
+		// only thing that ever delivers it to a runtime — and it must happen
+		// before the member's own row is written, so the batch reads as
+		// "context, then their message" once ordered by created_at.
+		//
+		// A no-op for every other session: only Mika onboarding writes that kind,
+		// and only the first send of one finds it unowned.
 		if err := qtx.AdoptOrphanOnboardingKickoff(ctx, db.AdoptOrphanOnboardingKickoffParams{
 			ChatSessionID: session.ID,
 			TaskID:        task.ID,
@@ -5057,7 +5063,10 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			var payload protocol.TaskCompletedPayload
 			if err := json.Unmarshal(result, &payload); err == nil {
 				if payload.Output != "" {
-					body := normalizeTaskOutput(payload.Output)
+					// An agent that emitted its whole answer as one escaped blob gets
+					// its literal `\n` decoded; formatted output is stored verbatim.
+					// See util.DecodeEscapedAgentOutput for the exact contract.
+					body := util.DecodeEscapedAgentOutput(payload.Output)
 					if task.TriggerCommentID.Valid && isTrivialDoneOutput(body) {
 						slog.Warn("suppressing trivial comment-trigger fallback output",
 							"task_id", util.UUIDToString(task.ID),
@@ -5153,6 +5162,9 @@ func (s *TaskService) writeChatCompletionOutcome(ctx context.Context, qtx *db.Qu
 	// valid JSON; an empty Output is the only case this branch cares about.
 	var payload protocol.TaskCompletedPayload
 	_ = json.Unmarshal(result, &payload)
+	// Same decoding as the issue-comment path: an escaped blob gets its
+	// paragraph breaks back, while LaTeX and paths in formatted replies survive.
+	body := util.DecodeEscapedAgentOutput(payload.Output)
 	// Strip any in-band quick-actions footer from EVERY chat completion — the
 	// reserved syntax must never reach a stored transcript. This includes the
 	// agent-initiated intro turn (chat_input_task_id NULL), which previously
@@ -5163,12 +5175,7 @@ func (s *TaskService) writeChatCompletionOutcome(ctx context.Context, qtx *db.Qu
 	// now (SupplementChatQuickActions). Honouring a footer here would pin a
 	// pre-upgrade session to the retired, lower-quality in-band suggestions and
 	// suppress the pass that would have replaced them.
-	body, _ := splitChatQuickActions(payload.Output)
-	// Choose escaped mode from the original output: removing the footer may
-	// remove the only real newline in an already-decoded reply.
-	if !strings.ContainsAny(payload.Output, "\r\n") {
-		body = normalizeTaskOutput(body)
-	}
+	body, _ = splitChatQuickActions(body)
 	isEmpty := strings.TrimSpace(body) == ""
 
 	// MUL-4899 completion-boundary observation. Measures whether the delivery
@@ -8525,7 +8532,9 @@ func quickCreateFailureDetail(result []byte) string {
 	if err := json.Unmarshal(result, &payload); err != nil {
 		return ""
 	}
-	body := strings.TrimSpace(normalizeTaskOutput(payload.Output))
+	// Same decoding as the comment-fallback path: an escaped blob's literal
+	// `\n` sequences become real newlines before the reason reaches the user.
+	body := strings.TrimSpace(util.DecodeEscapedAgentOutput(payload.Output))
 	if body == "" {
 		return ""
 	}

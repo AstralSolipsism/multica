@@ -1370,28 +1370,7 @@ func (h *Handler) ListAgentRuntimes(w http.ResponseWriter, r *http.Request) {
 		resp[i] = runtimeToResponse(rt)
 	}
 
-	// Host metrics ride along on the rows that share a daemon: one Redis
-	// MGET for the workspace's distinct machines, then per-row assembly.
-	// Store failure or a missing key leaves SystemStats nil — the UI renders
-	// its "not reported" state; there is deliberately no DB fallback.
-	statsByDaemon := h.systemStatsForRuntimes(r.Context(), workspaceID, runtimes)
-	// The Jev health snapshot rides along the same way, gated to rows whose
-	// provider has a thinking dial at all (contract §8).
-	adaptByDaemon := h.thinkingAdaptForRuntimes(r.Context(), workspaceID, runtimes)
-	statsNow := time.Now()
-	for i := range resp {
-		if resp[i].DaemonID == nil {
-			continue
-		}
-		if sample, ok := statsByDaemon[*resp[i].DaemonID]; ok {
-			resp[i].SystemStats = formatSystemStats(sample, statsNow)
-		}
-		if thinkingAdaptForRuntime(runtimes[i].Provider) {
-			if snap, ok := adaptByDaemon[*resp[i].DaemonID]; ok {
-				resp[i].ThinkingAdapt = snap
-			}
-		}
-	}
+	h.attachRuntimeObservations(r.Context(), workspaceID, runtimes, resp)
 
 	writeJSON(w, http.StatusOK, resp)
 }

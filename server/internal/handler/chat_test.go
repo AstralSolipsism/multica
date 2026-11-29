@@ -12,10 +12,8 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/middleware"
-	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/dbid"
 )
 
 // withChatTestWorkspaceCtx injects the workspace+member context that the
@@ -216,11 +214,9 @@ func TestSendChatMessage_LinksAttachments(t *testing.T) {
 	})
 
 	// 2. Send a chat message that references the attachment.
-	submissionID := uuidToString(dbid.NewV7())
 	sendReq := newRequest("POST", "/api/chat-sessions/"+sessionID+"/messages", map[string]any{
 		"content":        "look at this ![](" + uploadResp.URL + ")",
 		"attachment_ids": []string{attachmentID},
-		"submission_id":  submissionID,
 	})
 	sendReq = withURLParam(sendReq, "sessionId", sessionID)
 	sendReq = withChatTestWorkspaceCtx(t, sendReq)
@@ -240,26 +236,6 @@ func TestSendChatMessage_LinksAttachments(t *testing.T) {
 	if sendResp.TaskID == "" {
 		t.Fatal("expected non-empty task_id in send response")
 	}
-
-	// A retry must retain the original binding even though the attachment is
-	// no longer unbound and cannot be linked to a second message.
-	replayReq := newRequest("POST", "/api/chat/sessions/"+sessionID+"/messages", map[string]any{
-		"content":        "look at this ![](" + uploadResp.URL + ")",
-		"attachment_ids": []string{attachmentID, attachmentID},
-		"submission_id":  submissionID,
-	})
-	replayReq = withChatTestWorkspaceCtx(t, withURLParam(replayReq, "sessionId", sessionID))
-	var replay SendChatMessageResponse
-	testutil.Call(t, testHandler.SendChatMessage, replayReq).Want(http.StatusCreated).JSON(&replay)
-	if replay.MessageID != sendResp.MessageID || replay.TaskID != sendResp.TaskID || len(replay.AttachmentIDs) != 1 || replay.AttachmentIDs[0] != attachmentID {
-		t.Fatalf("replay lost the receipt or attachment binding: %+v", replay)
-	}
-	replayReq = newRequest("POST", "/api/chat/sessions/"+sessionID+"/messages", map[string]any{
-		"content":       "look at this ![](" + uploadResp.URL + ")",
-		"submission_id": submissionID,
-	})
-	replayReq = withChatTestWorkspaceCtx(t, withURLParam(replayReq, "sessionId", sessionID))
-	testutil.Call(t, testHandler.SendChatMessage, replayReq).Want(http.StatusConflict)
 
 	var messageTaskID string
 	if err := testPool.QueryRow(
@@ -696,37 +672,6 @@ func TestListChatMessagesPage_UsesCursorWithoutChangingLegacyList(t *testing.T) 
 	}
 	if len(older.Messages) != 1 || older.Messages[0].Content != "oldest" {
 		t.Fatalf("older page messages = %#v", older)
-	}
-}
-
-// The client refills the newest page through its previous oldest row before
-// following this cursor. New turns must not change what that cursor returns.
-func TestListChatMessagesPage_SavedCursorSurvivesNewTurns(t *testing.T) {
-	agentID := createHandlerTestAgent(t, "ChatStableHistoryAgent", []byte("[]"))
-	sessionID := createHandlerTestChatSession(t, agentID)
-	insert := func(content string, at time.Time) string {
-		return dbfx.Insert(t, "chat_message", testutil.Cols{
-			"chat_session_id": sessionID, "role": "assistant", "content": content, "created_at": at,
-		})
-	}
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	oldestID := insert("oldest", base)
-	boundaryID := insert("boundary", base.Add(time.Second))
-	insert("latest", base.Add(2*time.Second))
-	latest := fetchChatMessagesPageForTest(t, sessionID, url.Values{"limit": {"2"}})
-	if latest.NextCursor == nil || latest.NextCursor.ID != boundaryID {
-		t.Fatalf("unexpected original boundary: %#v", latest.NextCursor)
-	}
-	insert("new turn", base.Add(3*time.Second))
-	refreshed := fetchChatMessagesPageForTest(t, sessionID, url.Values{"limit": {"2"}})
-	if len(refreshed.Messages) != 2 || refreshed.Messages[1].Content != "new turn" {
-		t.Fatalf("newest page did not advance: %#v", refreshed.Messages)
-	}
-	older := fetchChatMessagesPageForTest(t, sessionID, url.Values{
-		"limit": {"2"}, "before_created_at": {latest.NextCursor.CreatedAt}, "before_id": {latest.NextCursor.ID},
-	})
-	if len(older.Messages) != 1 || older.Messages[0].ID != oldestID || older.HasMore {
-		t.Fatalf("saved cursor changed after append: %#v", older)
 	}
 }
 

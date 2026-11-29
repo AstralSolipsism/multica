@@ -35,17 +35,6 @@ func ValidatePublicHTTPSEndpoint(ctx context.Context, raw string, allowedHosts [
 	return validatePublicHTTPSEndpoint(ctx, raw, allowedHosts, resolver, false)
 }
 
-// ValidatePublicHTTPSEndpointAllowingProxyFakeIP is
-// ValidatePublicHTTPSEndpoint for callers behind a transparent proxy in
-// fake-ip mode (Mihomo/Clash enhanced-mode), whose resolver answers every
-// public hostname with an address from the 198.18.0.0/15 pool: the pool
-// passes the resolved-address check there, exactly as it does in
-// NewSecureHTTPClientAllowingProxyFakeIP's dial gate. Every other reserved
-// range stays refused.
-func ValidatePublicHTTPSEndpointAllowingProxyFakeIP(ctx context.Context, raw string, allowedHosts []string, resolver Resolver) (*url.URL, error) {
-	return validatePublicHTTPSEndpoint(ctx, raw, allowedHosts, resolver, true)
-}
-
 func validatePublicHTTPSEndpoint(ctx context.Context, raw string, allowedHosts []string, resolver Resolver, allowProxyFakeIP bool) (*url.URL, error) {
 	endpoint, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -149,16 +138,6 @@ func isPublicAddress(address netip.Addr, allowProxyFakeIP bool) bool {
 
 func NewSecureHTTPClient(endpoint *url.URL) *http.Client {
 	return newSecureHTTPClient(endpoint, false)
-}
-
-// NewSecureHTTPClientAllowingProxyFakeIP is NewSecureHTTPClient for callers
-// behind a transparent proxy in fake-ip mode, whose resolver answers every
-// public hostname with an address from the 198.18.0.0/15 pool: the dial-time
-// re-resolve accepts the pool exactly when validation did, so the precheck
-// and the connection agree on the range. Every other reserved range is
-// still refused at dial.
-func NewSecureHTTPClientAllowingProxyFakeIP(endpoint *url.URL) *http.Client {
-	return newSecureHTTPClient(endpoint, true)
 }
 
 func newSecureHTTPClient(endpoint *url.URL, allowProxyFakeIP bool) *http.Client {
