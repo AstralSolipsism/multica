@@ -162,7 +162,7 @@ func TestBuildSearchQuery_CandidateFirstParity(t *testing.T) {
 			legacyArgs[len(legacyArgs)-2] = tt.limit
 			legacyArgs[len(legacyArgs)-1] = tt.offset
 
-			candidateQuery, candidateArgs := buildSearchQuery(
+			candidateQuery, candidateArgs := buildScopedSearchQuery(
 				tt.phrase, append([]string(nil), terms...), tt.queryNum, tt.hasNum, tt.includeClosed, tt.terminalKeys,
 				pgtype.UUID{}, false,
 			)
@@ -258,7 +258,7 @@ func runBuiltSearchForParity(t *testing.T, phrase string, includeClosed bool, te
 	t.Helper()
 	terms := splitSearchTerms(phrase)
 	queryNum, hasNum := parseQueryNumber(phrase)
-	query, args := buildSearchQuery(phrase, terms, queryNum, hasNum, includeClosed, terminalKeys, pgtype.UUID{}, false)
+	query, args := buildScopedSearchQuery(phrase, terms, queryNum, hasNum, includeClosed, terminalKeys, pgtype.UUID{}, false)
 	args[3] = testWorkspaceID
 	args[len(args)-2] = limit
 	args[len(args)-1] = offset

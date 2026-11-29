@@ -136,7 +136,7 @@ func TestIssueSearchPlans(t *testing.T) {
 				for _, phrase := range []string{"needle", "needle delta", "检索 搜索"} {
 					for _, limit := range []int{1, 20, 50} {
 						for _, offset := range []int{0, 20, 5000} {
-							query, args := buildSearchQuery(phrase, splitSearchTerms(phrase), 0, false, closed, []string{"done", "cancelled", "verified"}, projectID, titleDesc)
+							query, args := buildScopedSearchQuery(phrase, splitSearchTerms(phrase), 0, false, closed, []string{"done", "cancelled", "verified"}, projectID, titleDesc)
 							args[3], args[len(args)-2], args[len(args)-1] = parseUUID(ws), limit+1, offset
 							name := fmt.Sprintf("search/project=%t/title_desc=%t/closed=%t/q=%s/limit=%d/offset=%d", scoped, titleDesc, closed, phrase, limit, offset)
 							measure(name, searchPlanStatement{query, args}, true)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -167,11 +166,6 @@ func TestRegisterListeners_PrivateProjectEventsReachOnlyItsAudience(t *testing.T
 	}
 	sort.Strings(want)
 	private := []events.Event{
-		{Type: protocol.EventIssueTipCreated, Payload: map[string]any{"tip": map[string]any{"issue_id": ppSecretIssue, "line": "secret"}}},
-		{Type: protocol.EventIssueTipUpdated, Payload: map[string]any{"tip": map[string]any{"issue_id": ppSecretIssue, "line": "secret"}}},
-		{Type: protocol.EventProjectEngineeringUpdated, Payload: map[string]any{"project_id": ppPrivate}},
-		{Type: protocol.EventProjectBaselineChanged, Payload: map[string]any{"project_id": ppPrivate}},
-		{Type: protocol.EventProjectBaselineCommentChanged, Payload: map[string]any{"project_id": ppPrivate, "thread_id": "thread"}},
 		{Type: protocol.EventIssueUpdated, Payload: map[string]any{"issue": map[string]any{"id": ppSecretIssue, "project_id": ppPrivate}}},
 		{Type: protocol.EventIssueUpdated, Payload: map[string]any{"issue_id": ppSecretIssue}},
 		{Type: protocol.EventCommentCreated, Payload: map[string]any{"comment": map[string]any{"id": ppSecretComment, "issue_id": ppSecretIssue}}},
@@ -204,11 +198,6 @@ func TestRegisterListeners_PrivateProjectEventsReachOnlyItsAudience(t *testing.T
 	}
 
 	public := []events.Event{
-		{Type: protocol.EventIssueTipCreated, Payload: map[string]any{"tip": map[string]any{"issue_id": ppPublicIssue}}},
-		{Type: protocol.EventIssueTipUpdated, Payload: map[string]any{"tip": map[string]any{"issue_id": ppPublicIssue}}},
-		{Type: protocol.EventProjectEngineeringUpdated, Payload: map[string]any{"project_id": ppPublic}},
-		{Type: protocol.EventProjectBaselineChanged, Payload: map[string]any{"project_id": ppPublic}},
-		{Type: protocol.EventProjectBaselineCommentChanged, Payload: map[string]any{"project_id": ppPublic}},
 		{Type: protocol.EventIssueUpdated, Payload: map[string]any{"issue": map[string]any{"id": ppPublicIssue, "project_id": nil}}},
 		{Type: protocol.EventIssueUpdated, Payload: map[string]any{"issue_id": ppPublicIssue}},
 		// A deleted issue cannot be resolved: keep fanout, never go silent.
@@ -255,48 +244,6 @@ func TestRegisterListeners_ExtensionProjectEventReachesOnlyItsAudience(t *testin
 	}
 	if fb := publish("test_extension:unregistered", ppPrivate); len(fb.workspaceCalls) != 1 {
 		t.Fatalf("unregistered event: workspace broadcasts = %d, want 1", len(fb.workspaceCalls))
-	}
-	// The payload spells the project id however its producer did — a filing
-	// event echoes the requester's own text — and the audience lookup must
-	// see past the spelling to the members.
-	fb = publish(filed, strings.ToUpper(ppPrivate))
-	if got := privateAudienceScopes(fb); len(fb.workspaceCalls) != 0 || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("uppercase private project id: workspace=%d delivered=%v, want only %v", len(fb.workspaceCalls), got, want)
-	}
-	if fb := publish(filed, strings.ToUpper(ppPublic)); len(fb.workspaceCalls) != 1 {
-		t.Fatalf("uppercase public project id: workspace broadcasts = %d, want 1", len(fb.workspaceCalls))
-	}
-	// A declared project event that does not name its project by a UUID
-	// string — the id missing, null, another JSON type, empty, or unparseable
-	// — is dropped outright: no member delivery, no workspace broadcast.
-	publishPayload := func(querier fakeAudienceQuerier, payload any) *fakeBroadcaster {
-		bus := events.New()
-		fb := &fakeBroadcaster{}
-		registerListeners(bus, fb, newPrivateProjectAudience(querier))
-		bus.Publish(events.Event{Type: filed, WorkspaceID: ppWorkspace, Payload: payload})
-		return fb
-	}
-	for scenario, querier := range map[string]fakeAudienceQuerier{
-		"workspace with private projects":    {},
-		"workspace without private projects": {noPrivateProjects: true},
-	} {
-		for name, payload := range map[string]any{
-			"missing":      map[string]any{"folder_id": "f"},
-			"null":         map[string]any{"project_id": nil, "folder_id": "f"},
-			"non-string":   map[string]any{"project_id": 42, "folder_id": "f"},
-			"empty string": map[string]any{"project_id": "", "folder_id": "f"},
-			"unparseable":  map[string]any{"project_id": "not-a-uuid", "folder_id": "f"},
-		} {
-			fb := publishPayload(querier, payload)
-			if got := privateAudienceScopes(fb); len(fb.workspaceCalls) != 0 || len(got) != 0 {
-				t.Errorf("%s, %s project_id: workspace broadcasts=%d delivered=%v, want the event dropped", scenario, name, len(fb.workspaceCalls), got)
-			}
-		}
-	}
-	// A valid id on a workspace with no private projects keeps the workspace
-	// fanout: the shortcut answers before the private map is consulted.
-	if fb := publishPayload(fakeAudienceQuerier{noPrivateProjects: true}, map[string]any{"project_id": ppPrivate, "folder_id": "f"}); len(fb.workspaceCalls) != 1 {
-		t.Errorf("valid id on a workspace without private projects: workspace broadcasts = %d, want 1", len(fb.workspaceCalls))
 	}
 }
 

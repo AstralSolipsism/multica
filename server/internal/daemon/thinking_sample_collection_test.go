@@ -131,9 +131,8 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id
 				fake = broken
 			}
 
-			d := &Daemon{client: NewClient(srv.URL), jevClient: jev.New(jev.Options{
-				Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}),
-				jevSamples: collector, logger: quietTaskLog(),
+			d := &Daemon{client: NewClient(srv.URL), daemonLabrastroState: daemonLabrastroState{jevClient: jev.New(jev.Options{
+				Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}), jevSamples: collector}, logger: quietTaskLog(),
 				workspaces:   map[string]*workspaceState{},
 				runtimeIndex: map[string]Runtime{"rt": {ID: "rt", Provider: "claude"}}, activeEnvRoots: map[string]int{},
 				cfg: Config{WorkspacesRoot: t.TempDir(), AgentTimeout: 5 * time.Second, ServerBaseURL: srv.URL, Agents: map[string]AgentEntry{"claude": {Path: fake}}},
@@ -345,9 +344,8 @@ IFS= read -r _
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"old","result":"done"}'
 `))
 
-	d := &Daemon{client: NewClient(srv.URL), jevClient: jev.New(jev.Options{
-		Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}),
-		jevSamples: collector, logger: quietTaskLog(),
+	d := &Daemon{client: NewClient(srv.URL), daemonLabrastroState: daemonLabrastroState{jevClient: jev.New(jev.Options{
+		Sources: []jev.Source{{Name: "fake", BaseURL: jevServer.URL, Model: "test"}}}), jevSamples: collector}, logger: quietTaskLog(),
 		workspaces:   map[string]*workspaceState{},
 		runtimeIndex: map[string]Runtime{"rt": {ID: "rt", Provider: "claude"}}, activeEnvRoots: map[string]int{},
 		cfg: Config{WorkspacesRoot: t.TempDir(), AgentTimeout: 5 * time.Second, ServerBaseURL: srv.URL, Agents: map[string]AgentEntry{"claude": {Path: fake}}},

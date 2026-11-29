@@ -11,8 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/entitlement"
-	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -377,30 +375,12 @@ func (h *Handler) ListIssueEnvironments(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	var previewRuntimes map[string]db.AgentRuntime
-	if h.envProxy != nil {
-		var runtimeIDs []pgtype.UUID
-		for _, row := range rows {
-			if row.RuntimeID.Valid && row.Url != "" && environmentProxyStatus(row, now) == 0 {
-				runtimeIDs = append(runtimeIDs, row.RuntimeID)
-			}
-		}
-		if len(runtimeIDs) != 0 {
-			decision := h.environmentProxyGate(r.Context(), issue.WorkspaceID)
-			if decision.Gate.Action != entitlement.ActionEnforce || decision.Gate.Limit == nil || *decision.Gate.Limit > 0 {
-				// Leave the reported direct URLs available if the lookup fails.
-				previewRuntimes, _ = h.getAgentRuntimes(r.Context(), obsmetrics.RuntimeLookupSourceIssue, runtimeIDs)
-			}
-		}
-	}
+	previewRuntimes := h.environmentPreviewRuntimes(r.Context(), issue.WorkspaceID, rows, now)
 
 	out := make([]IssueEnvironmentResponse, 0, len(rows))
 	for _, row := range rows {
 		resp := issueEnvironmentToResponse(row, now)
-		if rt, ok := previewRuntimes[uuidToString(row.RuntimeID)]; ok && row.Url != "" &&
-			environmentProxyStatus(row, now) == 0 && environmentRuntimeSupportsTunnel(rt, row.WorkspaceID) {
-			resp.URL = h.envProxy.resolveURL(row)
-		}
+		h.applyEnvironmentPreviewURL(&resp, row, previewRuntimes, now)
 		resp.CanControl = row.Controllable && canControl(row.RuntimeID)
 		resp.PendingAction = pending[resp.ID]
 		resp.LastAction = last[resp.ID]

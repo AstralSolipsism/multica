@@ -1170,55 +1170,6 @@ func (q *Queries) GetLatestAssistantChatMessageForSession(ctx context.Context, c
 	return i, err
 }
 
-const getLatestChatSessionCandidate = `-- name: GetLatestChatSessionCandidate :one
-SELECT t.session_id, t.status, t.failure_reason, t.error,
-       EXISTS (
-           SELECT 1 FROM agent_task_queue r
-           WHERE r.chat_session_id = t.chat_session_id
-             AND ($1::bigint IS NULL
-                  OR COALESCE(r.channel_context_revision, 1) = $1::bigint)
-             AND r.retired_session_id = t.session_id
-       ) AS retired
-FROM agent_task_queue t
-WHERE t.chat_session_id = $2
-  AND (
-    $1::bigint IS NULL
-    OR COALESCE(t.channel_context_revision, 1) = $1::bigint
-  )
-  AND t.session_id IS NOT NULL
-  AND t.status IN ('completed', 'failed', 'cancelled')
-ORDER BY t.completed_at DESC
-LIMIT 1
-`
-
-type GetLatestChatSessionCandidateParams struct {
-	ChannelContextRevision pgtype.Int8 `json:"channel_context_revision"`
-	ChatSessionID          pgtype.UUID `json:"chat_session_id"`
-}
-
-type GetLatestChatSessionCandidateRow struct {
-	SessionID     pgtype.Text `json:"session_id"`
-	Status        string      `json:"status"`
-	FailureReason pgtype.Text `json:"failure_reason"`
-	Error         pgtype.Text `json:"error"`
-	Retired       bool        `json:"retired"`
-}
-
-// Inspect the latest candidate even when the chat pointer is complete: it may
-// still name an older healthy session after a newer session was discarded.
-func (q *Queries) GetLatestChatSessionCandidate(ctx context.Context, arg GetLatestChatSessionCandidateParams) (GetLatestChatSessionCandidateRow, error) {
-	row := q.db.QueryRow(ctx, getLatestChatSessionCandidate, arg.ChannelContextRevision, arg.ChatSessionID)
-	var i GetLatestChatSessionCandidateRow
-	err := row.Scan(
-		&i.SessionID,
-		&i.Status,
-		&i.FailureReason,
-		&i.Error,
-		&i.Retired,
-	)
-	return i, err
-}
-
 const getOldestActiveChatSessionForCreatorAgent = `-- name: GetOldestActiveChatSessionForCreatorAgent :one
 SELECT id, workspace_id, agent_id, creator_id, title, session_id, work_dir, status, created_at, updated_at, unread_since, runtime_id, last_read_at, is_agent_intro, pinned_at, project_id, explicitly_created_at FROM chat_session
 WHERE workspace_id = $1

@@ -565,16 +565,6 @@ func (c *APIClient) UploadChatAttachment(ctx context.Context, fileData []byte, f
 	return c.uploadAttachmentForm(ctx, fileData, filename, map[string]string{"task_id": taskID})
 }
 
-// UploadBaselinePageAttachment uploads a rendered artifact (the compiled
-// LikeC4 canvas) bound to an engineering-baseline wiki page. The revision id
-// is optional traceability for the revision that referenced the file.
-func (c *APIClient) UploadBaselinePageAttachment(ctx context.Context, fileData []byte, filename, pageID, revisionID string) (AttachmentResponse, error) {
-	return c.uploadAttachmentForm(ctx, fileData, filename, map[string]string{
-		"baseline_page_id":     pageID,
-		"baseline_revision_id": revisionID,
-	})
-}
-
 // uploadAttachmentForm is the one multipart writer for /api/upload-file.
 // Owner fields differ per surface (issue_id, task_id, baseline_page_id), so
 // callers pass the fields instead of each growing a copy of this request.

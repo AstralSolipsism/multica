@@ -2361,63 +2361,6 @@ func (q *Queries) UpdateAgentRuntimeMaxConcurrentTasks(ctx context.Context, arg 
 	return i, err
 }
 
-const updateAgentRuntimePlanQuota = `-- name: UpdateAgentRuntimePlanQuota :execrows
-UPDATE agent_runtime SET plan_quota = $1::jsonb
-WHERE id = $2
-  AND (plan_quota IS NULL
-       OR plan_quota->>'observed_at' IS NULL
-       OR (plan_quota->>'observed_at')::bigint <= $3::bigint)
-  AND (plan_quota IS NULL
-       OR plan_quota->>'observed_at' IS NULL
-       OR (plan_quota - 'observed_at') IS DISTINCT FROM $4::jsonb
-       OR (plan_quota->>'observed_at')::bigint <= $5::bigint)
-  AND ($4::jsonb ? 'windows'
-       OR plan_quota IS NULL
-       OR (plan_quota->>'provider' = $4::jsonb->>'provider'
-           AND plan_quota->>'source' = $4::jsonb->>'source'))
-`
-
-type UpdateAgentRuntimePlanQuotaParams struct {
-	PlanQuota       []byte      `json:"plan_quota"`
-	ID              pgtype.UUID `json:"id"`
-	ObservedAt      int64       `json:"observed_at"`
-	Content         []byte      `json:"content"`
-	FreshnessBefore int64       `json:"freshness_before"`
-}
-
-// Conditional atomic write for the plan/rate-limit snapshot (migration 451).
-// Two independent reporters (daemon heartbeat, external push endpoint) write
-// the same column, so the update applies only when the stored row is absent,
-// carries no observed_at, or is not newer than the incoming observed_at
-// ("newer observed_at wins"). A row whose CONTENT changed rewrites
-// immediately; a snapshot that merely re-observed the same content (only
-// observed_at moved, e.g. an external poller) refreshes the row at most
-// once per freshness window: @content is the incoming payload WITHOUT its
-// observed_at key (content comparison), and @freshness_before is
-// observed_at minus the caller's freshness throttle. rows=0 therefore
-// means "stale, unchanged, or throttled" and the caller skips the change
-// broadcast. Deliberately does NOT touch updated_at: quota churn is
-// observational, not a user-visible row edit.
-//
-// A snapshot WITHOUT windows is a clear marker ("back to not reported"): it
-// may only land on a row that is empty or already belongs to the SAME
-// provider+source, so one reporter's clear can never erase another source's
-// live snapshot (OL-5 S2b). Normal reports always carry windows and are
-// unaffected by this guard.
-func (q *Queries) UpdateAgentRuntimePlanQuota(ctx context.Context, arg UpdateAgentRuntimePlanQuotaParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateAgentRuntimePlanQuota,
-		arg.PlanQuota,
-		arg.ID,
-		arg.ObservedAt,
-		arg.Content,
-		arg.FreshnessBefore,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const updateAgentRuntimeVisibility = `-- name: UpdateAgentRuntimeVisibility :one
 UPDATE agent_runtime
 SET visibility = $1, shared_with = $2::uuid[], updated_at = now()

@@ -842,7 +842,7 @@ type searchResult struct {
 	matchedCommentContent string
 }
 
-// buildSearchQuery builds a two-stage, workspace-scoped candidate pipeline for issue search.
+// buildScopedSearchQuery builds a two-stage, workspace-scoped candidate pipeline for issue search.
 // Search patterns are lowercased and escaped in Go so every flag uses the same
 // case-insensitive LIKE semantics as the legacy query. The pipeline deliberately
 // trades the title, description, and comment content GIN fast paths for one
@@ -850,7 +850,7 @@ type searchResult struct {
 // titleDescOnly (scope=title_desc) restricts matching to issue titles and
 // descriptions, dropping comment matches and their long-process noise from
 // both eligibility and ranking (OL-458).
-func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, titleDescOnly bool, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
+func buildScopedSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, includeClosed bool, terminalStatusKeys []string, projectID pgtype.UUID, titleDescOnly bool, hiddenProjectIDs ...pgtype.UUID) (string, []any) {
 	// Lowercase in Go so SQL only needs LOWER() on the column side.
 	phrase = strings.ToLower(phrase)
 	for i, term := range terms {
@@ -1070,17 +1070,7 @@ func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, 
 	if len(termContainsParams) > 1 {
 		var allTerms []string
 		for index := range termContainsParams {
-			if titleDescOnly {
-				// cm is not joined under scope=title_desc; the per-term
-				// spread may only draw from the title/description flags.
-				allTerms = append(allTerms, fmt.Sprintf(
-					"(im.title_term_%[1]d OR im.description_term_%[1]d)", index))
-				continue
-			}
-			allTerms = append(allTerms, fmt.Sprintf(
-				"(im.title_term_%[1]d OR im.description_term_%[1]d OR COALESCE(cm.comment_term_%[1]d, FALSE))",
-				index,
-			))
+			allTerms = append(allTerms, issueSearchTermEligibility(index, titleDescOnly))
 		}
 		eligibleParts = append(eligibleParts, "("+strings.Join(allTerms, " AND ")+")")
 	}
@@ -1161,23 +1151,10 @@ func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, 
 		}
 		matchSourceParts = append(matchSourceParts, "WHEN ("+strings.Join(descriptionTerms, " AND ")+") THEN 'description'")
 	}
-	matchSourceElse := "'comment'"
-	if titleDescOnly {
-		// Reached only when title/description term flags all failed but
-		// eligibility still held, i.e. the phrase spread across title and
-		// description without either field containing the whole phrase.
-		matchSourceElse = "'description'"
-	}
+	matchSourceElse := issueSearchMatchSourceFallback(titleDescOnly)
 	matchSourceExpr := "CASE " + strings.Join(matchSourceParts, " ") + " ELSE " + matchSourceElse + " END"
 
-	commentJoin := ""
-	if !titleDescOnly {
-		commentJoin = "\n		LEFT JOIN comment_matches cm ON cm.issue_id = im.issue_id"
-	}
-	rankedSelect := "im.issue_id, im.updated_at, cm.snippet_comment_id"
-	if titleDescOnly {
-		rankedSelect = "im.issue_id, im.updated_at, NULL::uuid AS snippet_comment_id"
-	}
+	rankedSelect, commentJoin := issueSearchCommentProjection(titleDescOnly)
 	rankedCandidatesCTE := fmt.Sprintf(`ranked_candidates AS (
 		SELECT %s,
 			%s AS cancelled_rank,
@@ -1195,12 +1172,6 @@ func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, 
 		LIMIT %s OFFSET %s
 	)`, limitParam, offsetParam)
 
-	ctes := []string{issueMatchesCTE}
-	if commentMatchesCTE != "" {
-		ctes = append(ctes, commentMatchesCTE)
-	}
-	ctes = append(ctes, rankedCandidatesCTE, pageCandidatesCTE)
-
 	query := fmt.Sprintf(`WITH %s
 	SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 		i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.requester_user_id,
@@ -1213,7 +1184,7 @@ func buildSearchQuery(phrase string, terms []string, queryNum int, hasNum bool, 
 	JOIN issue i ON i.id = pc.issue_id AND i.workspace_id = %s
 	LEFT JOIN comment c ON c.id = pc.snippet_comment_id AND c.workspace_id = %s
 	ORDER BY pc.cancelled_rank, pc.relevance_rank, pc.status_rank, pc.updated_at DESC, pc.issue_id ASC`,
-		strings.Join(ctes, ",\n	"),
+		joinIssueSearchCTEs(issueMatchesCTE, commentMatchesCTE, rankedCandidatesCTE, pageCandidatesCTE),
 		wsParam,
 		wsParam,
 	)
@@ -1250,19 +1221,10 @@ func (h *Handler) SearchIssues(w http.ResponseWriter, r *http.Request) {
 
 	includeClosed := r.URL.Query().Get("include_closed") == "true"
 
-	// scope=title_desc drops comment matching entirely (OL-458): long comment
-	// threads carry process noise that buries title/description hits. An absent
-	// or empty value keeps the default all-field scope; anything outside the
-	// all|title_desc whitelist is rejected so a typo cannot silently widen the
-	// result set.
-	scope := r.URL.Query().Get("scope")
-	switch scope {
-	case "", searchScopeAll, searchScopeTitleDesc:
-	default:
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid scope %q: valid values are all, title_desc", scope))
+	titleDescOnly, ok := parseIssueSearchScope(w, r)
+	if !ok {
 		return
 	}
-	titleDescOnly := scope == searchScopeTitleDesc
 
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
 	if !ok {
@@ -1298,7 +1260,7 @@ func (h *Handler) SearchIssues(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sqlQuery, args := buildSearchQuery(q, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectFilter, titleDescOnly, hidden.Param()...)
+	sqlQuery, args := buildScopedSearchQuery(q, terms, queryNum, hasNum, includeClosed, terminalStatusKeys, projectFilter, titleDescOnly, hidden.Param()...)
 	// Fill placeholder args: $4 = workspace_id, last two = limit, offset.
 	// The limit is over-fetched by one row so has_more is decidable without
 	// an exact count, which this endpoint deliberately does not compute.
@@ -1369,11 +1331,7 @@ func (h *Handler) SearchIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Drop the over-fetched row used only to decide has_more.
-	hasMore := len(results) > limit
-	if hasMore {
-		results = results[:limit]
-	}
+	results, hasMore := trimIssueSearchPage(results, limit)
 
 	prefix := h.getIssuePrefix(ctx, wsUUID)
 	var originals []pgtype.UUID

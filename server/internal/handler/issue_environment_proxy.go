@@ -659,3 +659,30 @@ func (p *environmentProxy) serve(w http.ResponseWriter, r *http.Request, claims 
 	}
 	p.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), environmentTunnelContextKey{}, claims)))
 }
+
+func (h *Handler) environmentPreviewRuntimes(ctx context.Context, workspaceID pgtype.UUID, rows []db.IssueEnvironment, now time.Time) map[string]db.AgentRuntime {
+	var previewRuntimes map[string]db.AgentRuntime
+	if h.envProxy != nil {
+		var runtimeIDs []pgtype.UUID
+		for _, row := range rows {
+			if row.RuntimeID.Valid && row.Url != "" && environmentProxyStatus(row, now) == 0 {
+				runtimeIDs = append(runtimeIDs, row.RuntimeID)
+			}
+		}
+		if len(runtimeIDs) != 0 {
+			decision := h.environmentProxyGate(ctx, workspaceID)
+			if decision.Gate.Action != entitlement.ActionEnforce || decision.Gate.Limit == nil || *decision.Gate.Limit > 0 {
+				// Leave the reported direct URLs available if the lookup fails.
+				previewRuntimes, _ = h.getAgentRuntimes(ctx, obsmetrics.RuntimeLookupSourceIssue, runtimeIDs)
+			}
+		}
+	}
+	return previewRuntimes
+}
+
+func (h *Handler) applyEnvironmentPreviewURL(resp *IssueEnvironmentResponse, row db.IssueEnvironment, previewRuntimes map[string]db.AgentRuntime, now time.Time) {
+	if rt, ok := previewRuntimes[uuidToString(row.RuntimeID)]; ok && row.Url != "" &&
+		environmentProxyStatus(row, now) == 0 && environmentRuntimeSupportsTunnel(rt, row.WorkspaceID) {
+		resp.URL = h.envProxy.resolveURL(row)
+	}
+}

@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"sort"
@@ -32,10 +31,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
-	"github.com/multica-ai/multica/server/internal/daemon/jev"
-	"github.com/multica-ai/multica/server/internal/daemon/jevsample"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
 	"github.com/multica-ai/multica/server/internal/selfexec"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -467,10 +463,9 @@ type repoCacheBackend interface {
 
 // Daemon is the local agent runtime that polls for and executes tasks.
 type Daemon struct {
+	daemonLabrastroState
 	cfg        Config
 	client     *Client
-	jevClient  *jev.Client
-	jevSamples *jevsample.Collector
 	repoCache  repoCacheBackend
 	skillCache *SkillBundleCache
 	warmPool   *agent.WarmSessionPool
@@ -498,12 +493,9 @@ type Daemon struct {
 	// (MUL-3284). Populated in registerRuntimesForWorkspace when a profile's
 	// command resolves; read by runTask to launch the custom command for a
 	// claimed task. Guarded by mu.
-	profileLaunchSpecs   map[string]profileLaunchSpec
-	nativeMediaMu        sync.Mutex
-	nativeMediaExecutors map[string]media.Executor
-	nativeMediaVerdicts  map[string]nativeMediaVerdict
-	reloading            sync.Mutex         // prevents concurrent workspace syncs
-	runtimeSet           *runtimeSetWatcher // multi-subscriber pub/sub for runtime-set changes
+	profileLaunchSpecs map[string]profileLaunchSpec
+	reloading          sync.Mutex         // prevents concurrent workspace syncs
+	runtimeSet         *runtimeSetWatcher // multi-subscriber pub/sub for runtime-set changes
 
 	// lifecycleCtx is the context Run was handed, kept so background work that
 	// must outlive a single probe round — the DSH profile install — is tied to
@@ -630,30 +622,6 @@ type Daemon struct {
 
 	wsHBMu      sync.RWMutex         // guards wsHBLastAck
 	wsHBLastAck map[string]time.Time // runtime_id -> last successful WS heartbeat ack timestamp
-
-	// planQuotaCache holds each runtime's latest observed provider
-	// plan/rate-limit snapshot (runtimeID -> planQuotaCacheEntry), recorded
-	// at task completion (agent backends that report one) or by a quota
-	// collector, and attached to that
-	// runtime's next heartbeat. Entries are deleted when the runtime leaves
-	// the local set.
-	planQuotaCache sync.Map
-
-	// antigravityQuotaDiagMu guards antigravityQuotaDiag, the plan-quota
-	// probe's last-attempt record surfaced on /health — the one visible trace
-	// of a probe degradation that is silent everywhere else.
-	antigravityQuotaDiagMu sync.Mutex
-	antigravityQuotaDiag   antigravityQuotaDiagnostics
-
-	// hostMetrics samples the daemon host's CPU/memory on a timer; every
-	// runtime heartbeat attaches the same latest sample when it is fresh.
-	// Started by Run.
-	hostMetrics *hostMetricsSampler
-
-	// jevProbe keeps the Jev snapshot fresh between adaptive decisions
-	// (contract §3): one Probe per 10 idle minutes, only after real use.
-	// Started by Run.
-	jevProbe *jevProbeScheduler
 
 	// reconcile fans out a "re-check server state now" signal to subscribers
 	// (watchTaskCancellation, workspaceSyncLoop) so the WS connect/reconnect
@@ -784,10 +752,6 @@ type Daemon struct {
 	repoCheckoutTasksMu sync.RWMutex
 	repoCheckoutTasks   map[string]activeRepoCheckoutTask
 
-	// stepEffort holds the live per-step effort runs (thinking-decision
-	// endpoint), keyed by task id and reached through the same task-scoped
-	// bearer tokens as repoCheckoutTasks.
-	stepEffort stepEffortRuns
 	// environments supervises what tasks start with `multica env start` and
 	// reports it, with the servers detected in task directories, to each
 	// task's issue. Nil when the daemon has no workspaces root.
@@ -857,14 +821,10 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 	d := &Daemon{
 		cfg:                         cfg,
 		client:                      client,
-		jevClient:                   jev.New(jev.Options{Disabled: cfg.JevDisabled, Sources: cfg.JevSources, Timeout: cfg.JevTimeout}),
-		jevSamples:                  jevsample.New(cfg.JevCollectDir, cfg.DaemonID, cfg.Profile, cfg.JevCollectMaxBytes, logger),
 		repoCache:                   repocache.New(cacheRoot, logger),
 		skillCache:                  NewSkillBundleCache(skillCacheRoot),
 		warmPool:                    agent.NewWarmSessionPoolFromEnv(logger),
 		logger:                      logger,
-		hostMetrics:                 newHostMetricsSampler(logger),
-		jevProbe:                    newJevProbeScheduler(nil),
 		terminalReports:             newTerminalReportStore(cfg),
 		terminalReportWakeup:        make(chan struct{}, 1),
 		terminalReportNow:           time.Now,
@@ -900,7 +860,7 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 		wsRPC:                       newWSRPCClient(wsRPCResponseGrace),
 		environments:                newEnvironmentService(cfg, client, environmentIgnoreCommands(cfg.Agents), logger),
 	}
-	d.jevProbe.client = d.jevClient
+	d.initLabrastro()
 	d.activeEnvRootsCond = sync.NewCond(&d.activeEnvRootsMu)
 	d.activeStoresCond = sync.NewCond(&d.activeStoresMu)
 	// Seed the copy-on-write availability set from the startup probe. Callers
@@ -2287,30 +2247,7 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	go d.tokenRenewalLoop(ctx)
 	go d.environments.run(ctx)
 
-	// Host CPU/memory sampler feeding the heartbeat's metrics attachment.
-	// The sampler was constructed in New, before any heartbeat reader could
-	// start; only its goroutine launches here, so heartbeats simply omit the
-	// field until the first sample lands.
-	go d.hostMetrics.run(ctx)
-
-	// Jev health probing (contract §3): one business-content-free probe per
-	// 10 idle minutes, only on daemons that already used adaptive thinking.
-	go d.jevProbeLoop(ctx)
-
-	// Plan-quota collectors feed the heartbeat plan_quota channel for
-	// providers whose quota lives behind a programmatic API rather
-	// than inside the agent session. Kimi probes its local Server API and
-	// self-gates on the token file and a registered kimi runtime.
-	go d.kimiPlanQuotaLoop(ctx)
-	// Antigravity polls Google's remote API using the CLI-managed OAuth
-	// token; it no longer needs a running task or a local language server.
-	go d.antigravityPlanQuotaLoop(ctx)
-	// OMP shells out to the host's `omp usage --json --redact` for its
-	// multi-vendor account pools.
-	go d.ompPlanQuotaLoop(ctx)
-	mediaDone := make(chan struct{})
-	go func() { defer close(mediaDone); d.mediaLoop(ctx) }()
-	defer func() { cancel(); <-mediaDone }()
+	defer d.startLabrastroLoops(ctx, cancel)()
 
 	// Preflight succeeded and the background loops are up: the daemon has
 	// registered its runtimes and can now claim and run tasks. Flip /health
@@ -2323,7 +2260,7 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	d.logger.Debug("daemon main loop returning", "error", err)
 	// Drain the decision-sample writer after in-flight tasks finished, so
 	// outcomes enqueued during shutdown still reach the file.
-	d.jevSamples.Close()
+	d.closeThinkingSamples()
 	return err
 }
 
@@ -6270,27 +6207,7 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot *taskSlotLease)
 	// when the server signals the task should stop — either the task reached
 	// a terminal state (completed/failed/cancelled) or the task row is
 	// deleted (404).
-	// Retain the decision through terminal handling, outside runTask as well.
-	ctx = context.WithValue(ctx, thinkingRunKey{}, &thinkingRun{})
-	// sampleThinkingOutcome writes the run-level outcome record (OL-1013
-	// S1-2) with the status the daemon actually reports to the server, on
-	// every terminal path in handleTask. runTask only records the tool count
-	// on the thinkingRun; the reported status is settled here (a Finalize
-	// failure after a completed agent run flips it to failed). Cancelled runs
-	// write no outcome: the server discarded the result, so there is no
-	// reported outcome to pair with the decision.
-	sampleThinkingOutcome := func(status, failureReason string) {
-		if thinking := thinkingRunFromContext(ctx); thinking != nil {
-			if record := thinking.Record; record != nil && record.Fallback == "" && record.SampleID != "" {
-				d.jevSamples.Outcome(jevsample.Outcome{
-					DecisionID:    record.SampleID,
-					Status:        status,
-					FailureReason: failureReason,
-					ToolCalls:     int64(thinking.ToolCalls),
-				})
-			}
-		}
-	}
+	ctx = withThinkingRun(ctx)
 	runCtx, runCancel := context.WithCancel(withYouShouldKnowStop(ctx, task))
 	defer runCancel()
 
@@ -6366,7 +6283,7 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot *taskSlotLease)
 
 	if err != nil {
 		taskLog.Error("task failed", "error", err)
-		sampleThinkingOutcome("failed", taskRunFailureReason(err))
+		d.sampleThinkingOutcome(ctx, "failed", taskRunFailureReason(err))
 		// runTask may have reached worktree finalization before returning the
 		// error. Preserve any delivery metadata that defer attached to the named
 		// result, especially the actual/preserved workdir and delivered branch.
@@ -6430,7 +6347,7 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot *taskSlotLease)
 	// terminalTaskReportTimeout (6 minutes) and shutdown closes the collector
 	// after 30 seconds, so an outcome enqueued after a slow report would be lost.
 	// Sampled after the shutdown mapping so it pairs with the reported reason.
-	sampleThinkingOutcome(result.Status, result.FailureReason)
+	d.sampleThinkingOutcome(ctx, result.Status, result.FailureReason)
 	d.reportTaskResult(ctx, task.ID, result, taskLog)
 
 	// Write GC metadata after the task finishes so the periodic GC loop
@@ -8352,9 +8269,7 @@ func resolveTaskModelSelection(
 		}
 	}
 
-	if thinking != nil && sel.ThinkingLevel != "" {
-		thinking.Record = &ThinkingDecisionRecord{Mode: "fixed", Decision: jev.Decision{Level: sel.ThinkingLevel}}
-	}
+	recordFixedThinking(thinking, sel.ThinkingLevel)
 	return sel
 }
 
@@ -9594,15 +9509,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		thinkingLevel = task.Agent.ThinkingLevel
 		serviceTier = task.Agent.ServiceTier
 	}
-	thinking := thinkingRunFromContext(ctx)
-	if thinking == nil {
-		thinking = &thinkingRun{}
-	}
-	thinking.Task = task
-	if d.jevClient != nil {
-		thinking.Client = d.jevClient
-	}
-	thinking.Samples = d.jevSamples
+	thinking := d.prepareThinkingRun(ctx, task)
 	selection := resolveTaskModelSelection(ctx, provider, agent.NewCommand(entry.Path, profileFixedArgs),
 		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog, thinking)
 	requestedThinkingLevel := thinkingLevel
@@ -9669,18 +9576,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		QwenpawWorkspace:       env.QwenpawWorkspace,
 		WarmPoolBriefHash:      agent.HashWarmBrief(runtimeBrief),
 	}
-	execOpts.OnPlanQuota = func(quota *protocol.RuntimePlanQuota) {
-		d.recordTaskPlanQuota(task.RuntimeID, quota)
-	}
-	if youShouldKnow {
-		var flushTips func()
-		execOpts.OnYouShouldKnow, flushTips = d.youShouldKnowReporter(task.ID, taskLog)
-		defer flushTips()
-	}
-	if stepEffortRun, ok := d.stepEffort.get(task.ID); ok {
-		execOpts.OnEffortEffect = stepEffortRun.observeEffect
-		execOpts.OnPerTurnEffort = d.perTurnEffortCallback(task.ID)
-	}
+	defer d.prepareTaskLabrastroHooks(&execOpts, task, taskLog, youShouldKnow)()
 	// Some providers do not reliably load the per-task runtime config files we
 	// write into the task workdir:
 	//   - openclaw is pinned to the task workdir via the per-task config we
@@ -10714,10 +10610,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 	go func() {
 		defer close(drainFinished)
 		var mu sync.Mutex
-		var pendingContent strings.Builder
-		var pendingType string
-		var pendingMetadata map[string]any
-		var pendingAt time.Time
+		var pending pendingTaskMessage
 		var batch []TaskMessageData
 		callIDToTool := map[string]string{}
 		// Provider IDs can restart on a same-task retry (for example item_0).
@@ -10741,21 +10634,9 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 		// a later seq between sealing the frame and appending the event that
 		// followed it.
 		sealPendingLocked := func() {
-			if pendingContent.Len() == 0 {
-				return
+			if pending.content.Len() != 0 {
+				batch = append(batch, pending.seal(int(msgSeq.Add(1))))
 			}
-			s := msgSeq.Add(1)
-			batch = append(batch, TaskMessageData{
-				Seq:       int(s),
-				Type:      pendingType,
-				Metadata:  pendingMetadata,
-				Content:   pendingContent.String(),
-				CreatedAt: pendingAt,
-			})
-			pendingContent.Reset()
-			pendingType = ""
-			pendingMetadata = nil
-			pendingAt = time.Time{}
 		}
 
 		appendPending := func(messageType, content string, metadata map[string]any, observedAt time.Time) {
@@ -10764,15 +10645,10 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if pendingType != "" && (pendingType != messageType || !reflect.DeepEqual(pendingMetadata, metadata)) {
+			if pending.needsSeal(messageType, metadata) {
 				sealPendingLocked()
 			}
-			if pendingContent.Len() == 0 {
-				pendingType = messageType
-				pendingMetadata = metadata
-				pendingAt = observedAt
-			}
-			pendingContent.WriteString(content)
+			pending.append(messageType, content, metadata, observedAt)
 		}
 
 		flush := func() {
