@@ -227,15 +227,22 @@ export function WikiMarkdown({ markdown, sections, links, pageMeta, onPreview, o
   // anchor and creates s-… collisions.
   const headingCursor = useRef(0);
   headingCursor.current = 0;
+  // The components map keeps ONE identity per link set. A rebuilt map means
+  // new paragraph component types, and react-markdown then remounts every
+  // paragraph — a focused wikilink loses focus the moment its preview
+  // snippet arrives. The wrappers read the per-render values through this
+  // ref instead of closing over them.
+  const renderInput = useRef({ headingAnchors, pageMeta, onPreview, onNavigate, onCreateMissing });
+  renderInput.current = { headingAnchors, pageMeta, onPreview, onNavigate, onCreateMissing };
   const components = useMemo<Components>(() => {
     const wrap = (Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6", indexed: boolean) =>
       function WikiMarkdownHeading({ children }: { children?: ReactNode }) {
-        const anchor = indexed ? headingAnchors[headingCursor.current++] : undefined;
-        return <Tag id={anchor ? `s-${anchor}` : undefined} className="scroll-mt-16">{withWikiLinks(children, linkMap, { pageMeta, onPreview, onNavigate, onCreateMissing })}</Tag>;
+        const anchor = indexed ? renderInput.current.headingAnchors[headingCursor.current++] : undefined;
+        return <Tag id={anchor ? `s-${anchor}` : undefined} className="scroll-mt-16">{withWikiLinks(children, linkMap, renderInput.current)}</Tag>;
       };
     const inline = (Tag: "p" | "li" | "blockquote" | "td" | "th") =>
       function WikiMarkdownInline({ children }: { children?: ReactNode }) {
-        return <Tag>{withWikiLinks(children, linkMap, { pageMeta, onPreview, onNavigate, onCreateMissing })}</Tag>;
+        return <Tag>{withWikiLinks(children, linkMap, renderInput.current)}</Tag>;
       };
     return {
       ...COMPONENTS,
@@ -244,7 +251,7 @@ export function WikiMarkdown({ markdown, sections, links, pageMeta, onPreview, o
       p: inline("p"), li: inline("li"), blockquote: inline("blockquote"), td: inline("td"), th: inline("th"),
       pre: WikiPre,
     };
-  }, [headingAnchors, linkMap, pageMeta, onPreview, onNavigate, onCreateMissing]);
+  }, [linkMap]);
 
   if (!markdown.trim()) return null;
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -78,7 +78,8 @@ export function QuotaSourcesDialog({
   const [deleting, setDeleting] = useState<QuotaSource | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [formSaving, setFormSaving] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [, tickNow] = useReducer((tick: number) => tick + 1, 0);
+  const now = Date.now();
 
   const sources = sourcesQuery.data?.sources ?? [];
   const hasCooldown = open && view.name === "list" && sources.some(
@@ -86,7 +87,7 @@ export function QuotaSourcesDialog({
   );
   useEffect(() => {
     if (!hasCooldown) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(tickNow, 1000);
     return () => clearInterval(timer);
   }, [hasCooldown]);
 

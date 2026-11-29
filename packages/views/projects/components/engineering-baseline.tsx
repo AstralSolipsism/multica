@@ -507,19 +507,34 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const editing = !!editor;
 
   // Preview-card metadata comes from the existing tree query. Page bodies are
-  // subscribed only after their link receives pointer or keyboard focus.
+  // subscribed only after their link receives pointer or keyboard focus, and
+  // a subscription ends once its link leaves the page or editing starts: the
+  // save's wiki cache invalidation then refetches no body the page no longer
+  // shows, while the cached body still serves the link when it returns.
   const [previewSlugs, setPreviewSlugs] = useState<string[]>([]);
   const loadPreview = useCallback((slug: string) => {
     setPreviewSlugs((current) => current.includes(slug) ? current : [...current, slug]);
   }, []);
+  const activePreviewSlugs = useMemo(() => {
+    if (editing) return [];
+    const linked = new Set(read?.links.flatMap((link) => link.targetSlug ? [link.targetSlug] : []));
+    return previewSlugs.filter((slug) => linked.has(slug));
+  }, [editing, read?.links, previewSlugs]);
+  useEffect(() => {
+    const active = new Set(activePreviewSlugs);
+    setPreviewSlugs((current) => {
+      const next = current.filter((slug) => active.has(slug));
+      return next.length === current.length ? current : next;
+    });
+  }, [activePreviewSlugs]);
   const previewQueries = useQueries({
-    queries: previewSlugs.map((slug) => ({ ...projectWikiPageOptions(wsId, props.projectId, slug, {}), staleTime: 60_000 })),
+    queries: activePreviewSlugs.map((slug) => ({ ...projectWikiPageOptions(wsId, props.projectId, slug, {}), staleTime: 60_000 })),
   });
 
   const pageMetaMap = useMemo(() => {
     const byId = new Map(pages.map((page) => [page.id, page]));
     const snippets = new Map<string, string>();
-    previewSlugs.forEach((slug, index) => {
+    activePreviewSlugs.forEach((slug, index) => {
       const content = previewQueries[index]?.data?.contentMarkdown;
       if (content) snippets.set(slug, firstParagraph(content));
     });
@@ -540,7 +555,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       }] as const;
     });
     return new Map(entries);
-  }, [pages, previewSlugs, previewQueries, formatRelativeDate]);
+  }, [pages, activePreviewSlugs, previewQueries, formatRelativeDate]);
 
   const sectionReader = useMemo(() => {
     if (!read?.contentMarkdown?.trim() || !selected) return null;

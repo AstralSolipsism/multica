@@ -78,9 +78,24 @@ export function servingAccountPoolProviders(
  * Sanitize a raw `plan_quota` payload. A malformed snapshot returns null
  * (caller renders the not-reported state); a single malformed window is
  * dropped while the well-formed ones survive. Never throws.
+ *
+ * One Zod pass per snapshot object: a render reads the same snapshot from
+ * several surfaces (the machine row model, its chips, the quota cell), and
+ * an updated snapshot arrives as a new object, never an edited one.
  */
 export function parsePlanQuota(raw: unknown): RuntimePlanQuota | null {
   if (raw == null) return null;
+  if (typeof raw !== "object") return null;
+  const cached = parsedPlanQuotas.get(raw);
+  if (cached !== undefined) return cached;
+  const quota = sanitizePlanQuota(raw);
+  parsedPlanQuotas.set(raw, quota);
+  return quota;
+}
+
+const parsedPlanQuotas = new WeakMap<object, RuntimePlanQuota | null>();
+
+function sanitizePlanQuota(raw: object): RuntimePlanQuota | null {
   const parsed = RuntimePlanQuotaSchema.safeParse(raw);
   if (!parsed.success) return null;
   const windows: RuntimePlanQuotaWindow[] = [];

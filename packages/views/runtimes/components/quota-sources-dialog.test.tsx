@@ -217,6 +217,25 @@ describe("QuotaSourcesDialog", () => {
     expect(screen.getByRole("button", { name: "Refresh Primary GLM" })).toBeEnabled();
   });
 
+  it("uses current time when a fresh source arrives after an idle list", async () => {
+    let current = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => current);
+    const { qc } = setup([source]);
+    expect(screen.queryByText(/Refresh available in/)).not.toBeInTheDocument();
+
+    current += 5 * 60_000;
+    const fresh = { ...source, last_polled_at: new Date(current).toISOString() };
+    act(() => {
+      qc.setQueryData(quotaSourceListOptions().queryKey, {
+        encryption_configured: true,
+        sources: [fresh],
+      });
+    });
+
+    expect(await screen.findByText("Refresh available in 30s")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh Primary GLM" })).toBeDisabled();
+  });
+
   it("enforces the 30-second cooldown and stops ticking when refresh becomes available", () => {
     let current = Date.now();
     const recent = { ...source, last_polled_at: new Date(current - 10_000).toISOString() };

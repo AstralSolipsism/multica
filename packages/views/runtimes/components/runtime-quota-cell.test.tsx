@@ -180,6 +180,25 @@ describe("CLI quota subjects", () => {
     expect(screen.queryByText(/Rate limited ·/)).not.toBeInTheDocument();
   });
 
+  it("shows both Antigravity groups in the cell hover body", async () => {
+    renderWithI18n(<RuntimeQuotaCell runtime={antigravityRuntime()} now={NOW} />);
+    const trigger = screen.getByText("Gemini").closest<HTMLElement>(
+      '[data-slot="hover-card-trigger"]',
+    )!;
+
+    await userEvent.hover(trigger);
+
+    const freshness = await screen.findByText(/via daemon · updated/);
+    const card = freshness.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    const gemini = card.querySelector<HTMLElement>('[data-hover-quota-group="gemini"]')!;
+    const claudeGpt = card.querySelector<HTMLElement>('[data-hover-quota-group="claude_gpt"]')!;
+    expect(gemini).not.toBeNull();
+    expect(claudeGpt).not.toBeNull();
+    expect(within(gemini).getAllByText("100%")).toHaveLength(2);
+    expect(within(claudeGpt).getByText("Exhausted")).toBeInTheDocument();
+    expect(within(claudeGpt).getByText(`recovers at ${at(NOW_SEC + 2 * DAY)}`)).toBeInTheDocument();
+  });
+
   it("opens one card with both model pools and absolute recovery", async () => {
     renderChips(antigravityRuntime());
     const trigger = chipTrigger(/^Antigravity: Gemini: 100% left · Claude \+ GPT: Rate limited$/);
