@@ -7,8 +7,6 @@ import {
   parseOmpRuntimeConfig,
   serializeOmpRuntimeConfig,
   stripOmpRuntimeConfig,
-  type OmpAdvisorReviewMode,
-  type OmpExecutionMode,
   type OmpRuntimeConfig,
 } from "@multica/core/agents";
 import type { Agent, AgentRuntime } from "@multica/core/types";
@@ -229,7 +227,7 @@ export function OmpRuntimeConfigPanel({
                   aria-label={t(($) => $.omp.panel.review_mode)}
                   className="grid min-w-0 gap-2 sm:w-96"
                 >
-                  <ReviewModeChoice
+                  <Choice
                     name={`${id}-review-mode`}
                     value="agent-end"
                     selected={(value.advisorReviewMode ?? "agent-end") === "agent-end"}
@@ -238,7 +236,7 @@ export function OmpRuntimeConfigPanel({
                     disabled={!canEdit}
                     onSelect={(advisorReviewMode) => set({ advisorReviewMode })}
                   />
-                  <ReviewModeChoice
+                  <Choice
                     name={`${id}-review-mode`}
                     value="turn"
                     selected={value.advisorReviewMode === "turn"}
@@ -266,7 +264,7 @@ export function OmpRuntimeConfigPanel({
               aria-label={t(($) => $.omp.panel.mode_label)}
               className="grid min-w-0 gap-2 sm:w-96"
             >
-              <ExecutionModeChoice
+              <Choice
                 name={`${id}-execution-mode`}
                 value="standard"
                 selected={executionMode === "standard"}
@@ -275,7 +273,7 @@ export function OmpRuntimeConfigPanel({
                 disabled={!canEdit}
                 onSelect={(next) => set({ executionMode: next })}
               />
-              <ExecutionModeChoice
+              <Choice
                 name={`${id}-execution-mode`}
                 value="plan_yolo"
                 selected={executionMode === "plan_yolo"}
@@ -284,7 +282,7 @@ export function OmpRuntimeConfigPanel({
                 disabled={!canEdit}
                 onSelect={(next) => set({ executionMode: next })}
               />
-              <ExecutionModeChoice
+              <Choice
                 name={`${id}-execution-mode`}
                 value="prewalk"
                 selected={executionMode === "prewalk"}
@@ -433,7 +431,7 @@ function BooleanSetting({
   );
 }
 
-function ReviewModeChoice({
+function Choice<T extends string>({
   name,
   value,
   selected,
@@ -443,72 +441,12 @@ function ReviewModeChoice({
   onSelect,
 }: {
   name: string;
-  value: OmpAdvisorReviewMode;
+  value: T;
   selected: boolean;
   title: string;
   description: string;
   disabled: boolean;
-  onSelect: (value: OmpAdvisorReviewMode) => void;
-}) {
-  return (
-    <Choice
-      name={name}
-      value={value}
-      selected={selected}
-      title={title}
-      description={description}
-      disabled={disabled}
-      onSelect={() => onSelect(value)}
-    />
-  );
-}
-
-function ExecutionModeChoice({
-  name,
-  value,
-  selected,
-  title,
-  description,
-  disabled,
-  onSelect,
-}: {
-  name: string;
-  value: OmpExecutionMode;
-  selected: boolean;
-  title: string;
-  description: string;
-  disabled: boolean;
-  onSelect: (value: OmpExecutionMode) => void;
-}) {
-  return (
-    <Choice
-      name={name}
-      value={value}
-      selected={selected}
-      title={title}
-      description={description}
-      disabled={disabled}
-      onSelect={() => onSelect(value)}
-    />
-  );
-}
-
-function Choice({
-  name,
-  value,
-  selected,
-  title,
-  description,
-  disabled,
-  onSelect,
-}: {
-  name: string;
-  value: string;
-  selected: boolean;
-  title: string;
-  description: string;
-  disabled: boolean;
-  onSelect: () => void;
+  onSelect: (value: T) => void;
 }) {
   return (
     <label
@@ -526,7 +464,7 @@ function Choice({
         value={value}
         checked={selected}
         disabled={disabled}
-        onChange={onSelect}
+        onChange={() => onSelect(value)}
         className="mt-0.5 size-4 shrink-0 accent-primary"
       />
       <span className="min-w-0">

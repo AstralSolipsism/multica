@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
-import { ApiError } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { GitHubAppInstallation, ListGitHubAppInstallationsResponse } from "@multica/core/types";
 import { getTestResources } from "../../test/i18n";
@@ -30,9 +29,8 @@ const githubRef = vi.hoisted(() => ({
     can_manage: true,
   },
 }));
-// The reusable-installation query as useQuery reports it to the shared
-// connect decision. code-github.test.tsx covers the same rules against a real
-// QueryClient.
+// Shared timing and cache decisions have canonical real-QueryClient coverage
+// in github-connect-reuse.test.tsx; this host suite retains its own wiring.
 const appInstallationsRef = vi.hoisted(() => ({
   current: {
     status: "success" as "pending" | "error" | "success",
@@ -117,7 +115,6 @@ const connection = {
 import { RepositoriesSection } from "./repositories-section";
 
 const TEST_RESOURCES = getTestResources();
-const APP_INSTALLATIONS_KEY = ["github", "workspace-1", "app-installations"];
 const INSTALL_URL = "https://github.com/apps/multica/installations/new";
 
 const outlune: GitHubAppInstallation = {
@@ -144,14 +141,6 @@ function offerForReuse(...installations: GitHubAppInstallation[]) {
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   connection.connectedInstallationID = "";
@@ -172,28 +161,28 @@ beforeEach(() => {
   mockInvalidateQueries.mockResolvedValue(undefined);
 });
 
-async function openAddMenu(user: ReturnType<typeof userEvent.setup>) {
+async function openAddMenu(user: UserEvent) {
   await user.click(screen.getByRole("button", { name: /Add repository/ }));
 }
 
-// Pointer hover closes the submenu before user-event can move into it (Base
-// UI's safe-polygon needs real layout); the keyboard path is the one the
-// accessibility contract promises anyway. Focusing goes through act because
-// Base UI updates menu state from the focus event.
-async function openGitHubSubmenu(user: ReturnType<typeof userEvent.setup>) {
-  const trigger = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
+// Base UI's hover safe-polygon needs real layout; keyboard is the promised
+// accessibility path and also exercises the shared controlled-menu wiring.
+async function openGitHubSubmenu(user: UserEvent) {
+  const trigger = await screen.findByRole("menuitem", {
+    name: /Connect GitHub|Add account or organization/,
+  });
   act(() => trigger.focus());
   await user.keyboard("{ArrowRight}");
 }
 
-async function activateMenuItem(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
+async function activateMenuItem(user: UserEvent, name: string | RegExp) {
   const item = await screen.findByRole("menuitem", { name });
   act(() => item.focus());
   await user.keyboard("{Enter}");
 }
 
 describe("RepositoriesSection", () => {
-  it("reuses another workspace's GitHub account from Add account or organization when one is already connected", async () => {
+  it("reuses an eligible account and selects it even when another account sorts first", async () => {
     githubRef.current.installations = [{ id: "existing", installation_id: 101, account_login: "alice" }];
     offerForReuse(
       {
@@ -226,15 +215,9 @@ describe("RepositoriesSection", () => {
 
     await openAddMenu(user);
     expect(await screen.findByRole("menuitem", { name: "Choose from GitHub" })).toBeInTheDocument();
-    const trigger = screen.getByRole("menuitem", { name: "Add account or organization" });
-    act(() => trigger.focus());
-    await user.keyboard("{ArrowRight}");
-
+    await openGitHubSubmenu(user);
     expect(await screen.findByText("From other workspaces you manage")).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /alice/ })).toBeNull();
-    expect(
-      screen.getByRole("menuitem", { name: "Install on another GitHub account" }),
-    ).toBeInTheDocument();
     await activateMenuItem(user, /outlune/);
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
@@ -249,491 +232,26 @@ describe("RepositoriesSection", () => {
     open.mockRestore();
   });
 
-  it("disables Add account or organization when GitHub connect is not configured", async () => {
-    githubRef.current = {
-      ...githubRef.current,
-      configured: false,
-      installations: [{ id: "existing", installation_id: 101, account_login: "alice" }],
-    };
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    expect(await screen.findByRole("menuitem", { name: "Choose from GitHub" })).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    const addAccount = screen.getByRole("menuitem", { name: "Add account or organization" });
-    expect(addAccount).toHaveAttribute("aria-disabled", "true");
-    await user.click(addAccount);
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-  });
-
-  it("disables Add account or organization while a GitHub connect check is in flight", async () => {
+  it("keeps the host menu open while loading and restores focus after the trigger morphs", async () => {
     githubRef.current.installations = [{ id: "existing", installation_id: 101, account_login: "alice" }];
     appInstallationsRef.current = { status: "pending", data: undefined, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
+    const refresh = Promise.withResolvers<ListGitHubAppInstallationsResponse>();
     mockFetchQuery.mockReturnValue(refresh.promise);
     const user = userEvent.setup();
     render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
 
     await openAddMenu(user);
-    const addAccount = await screen.findByRole("menuitem", { name: "Add account or organization" });
-    await user.click(addAccount);
-
-    expect(addAccount).toHaveAttribute("aria-busy", "true");
-    expect(addAccount).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("menuitem", { name: "Choose from GitHub" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-
-    const loaded = { configured: true, installations: [outlune] };
-    appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
-    await act(async () => refresh.resolve(loaded));
-
-    expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    expect(
-      screen.getByRole("menuitem", { name: "Add account or organization" }),
-    ).not.toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("binds a reusable account in place and opens the picker on it", async () => {
-    offerForReuse(outlune);
-    mockConnectInstallation.mockResolvedValue({
-      id: "inst-9",
-      installation_id: 202,
-      account_login: "outlune",
-      account_type: "Organization",
-    });
-    // The invalidated installations query would report the new binding.
-    mockInvalidateQueries.mockImplementation(async () => {
-      githubRef.current = {
-        ...githubRef.current,
-        installations: [{ id: "inst-9", account_login: "outlune" }],
-      };
-    });
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-    await activateMenuItem(user, /outlune/);
-
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
-    expect(mockConnectInstallation).toHaveBeenCalledWith("workspace-1", 202);
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog", { name: "Choose GitHub repositories" });
-    expect(within(dialog).getByText("outlune")).toBeInTheDocument();
-    open.mockRestore();
-  });
-
-  it("still offers GitHub's install page next to the accounts it can reuse", async () => {
-    offerForReuse(outlune);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-    await activateMenuItem(user, "Install on another GitHub account");
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-    });
-    expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener");
-    expect(mockConnectInstallation).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it.each([
-    [
-      "the caller manages no GitHub accounts reusable here",
-      () => {
-        offerForReuse();
-      },
-    ],
-    [
-      "the reusable list failed to load, even with accounts cached",
-      () => {
-        appInstallationsRef.current = {
-          status: "error",
-          data: { configured: true, installations: [outlune] },
-          isFetching: false,
-        };
-      },
-    ],
-  ])("goes straight to GitHub when %s", async (_case, arrange) => {
-    arrange();
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await user.click(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-    });
-    expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener");
-    expect(mockConnectInstallation).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it("waits for a refresh in flight instead of offering the cached account", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-
-    // The open request was refused; the trigger shows the wait, and the
-    // cached account stays hidden until the refresh decides.
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-    const trigger = screen.getByRole("menuitem", { name: /Connect GitHub/ });
-    expect(trigger).toHaveAttribute("aria-busy", "true");
-    expect(trigger).toHaveAttribute("aria-disabled", "true");
-    expect(mockFetchQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: APP_INSTALLATIONS_KEY }),
-    );
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-
-    const loaded = { configured: true, installations: [outlune] };
-    appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
-    await act(async () => refresh.resolve(loaded));
-
-    expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-  });
-
-  it("goes to GitHub when the refresh the submenu waited on comes back empty", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-
-    appInstallationsRef.current = {
-      status: "success",
-      data: { configured: true, installations: [] },
-      isFetching: false,
-    };
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-    });
-    expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener");
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-    open.mockRestore();
-  });
-
-  // Base UI fires a hover open request after ~100ms at rest, so the wait has
-  // to outlast it. Hovering is not confirming: the preview waits out the
-  // refresh but never reaches for GitHub, whatever the refresh says.
-  it("only previews on hover: no jump and no menu close when the refresh comes back empty", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    const trigger = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
-    await user.hover(trigger);
-    await act(() => new Promise<void>((done) => setTimeout(done, 250)));
-
-    await waitFor(() => expect(mockFetchQuery).toHaveBeenCalled());
-    expect(trigger).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-
-    appInstallationsRef.current = {
-      status: "success",
-      data: { configured: true, installations: [] },
-      isFetching: false,
-    };
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-    // The menu stayed open; the emptied list turned the entry back into the
-    // plain item, so jumping is the user's click to make.
-    expect(screen.getByRole("menuitem", { name: "Enter a URL..." })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /Connect GitHub/ })).not.toHaveAttribute(
-      "aria-haspopup",
-    );
-    open.mockRestore();
-  });
-
-  it("only previews on hover: no jump when the refresh fails", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    mockFetchQuery.mockRejectedValue(new ApiError("bad gateway", 502, "Bad Gateway"));
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await user.hover(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-    await act(() => new Promise<void>((done) => setTimeout(done, 250)));
-
-    await waitFor(() => expect(mockFetchQuery).toHaveBeenCalled());
-    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-    expect(screen.getByRole("menuitem", { name: "Enter a URL..." })).toBeInTheDocument();
-    open.mockRestore();
-  });
-
-  it("opens the submenu on hover once the refresh confirms accounts", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await user.hover(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-    await act(() => new Promise<void>((done) => setTimeout(done, 250)));
-    await waitFor(() => expect(mockFetchQuery).toHaveBeenCalled());
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-
-    const loaded = { configured: true, installations: [outlune] };
-    appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
-    await act(async () => refresh.resolve(loaded));
-
-    expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-  });
-
-  it("jumps to GitHub when the refresh Enter waited on comes back empty", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    const trigger = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
-    act(() => trigger.focus());
-    await user.keyboard("{Enter}");
-
-    expect(trigger).toHaveAttribute("aria-busy", "true");
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-
-    appInstallationsRef.current = {
-      status: "success",
-      data: { configured: true, installations: [] },
-      isFetching: false,
-    };
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-    });
-    expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener");
-    expect(screen.queryByRole("menuitem", { name: "Enter a URL..." })).toBeNull();
-    open.mockRestore();
-  });
-
-  it("stays put when the menu was closed while the refresh was pending", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    const trigger = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
-    act(() => trigger.focus());
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(mockFetchQuery).toHaveBeenCalled());
-
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByRole("menuitem", { name: "Enter a URL..." })).toBeNull(),
-    );
-
-    appInstallationsRef.current = {
-      status: "success",
-      data: { configured: true, installations: [] },
-      isFetching: false,
-    };
-    await act(async () => refresh.resolve({ configured: true, installations: [] }));
-    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
-
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it("does not pop the account submenu after the menu was closed during the wait", async () => {
-    offerForReuse(outlune);
-    appInstallationsRef.current = { ...appInstallationsRef.current, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    const trigger = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
-    act(() => trigger.focus());
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(mockFetchQuery).toHaveBeenCalled());
-
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByRole("menuitem", { name: "Enter a URL..." })).toBeNull(),
-    );
-
-    const loaded = { configured: true, installations: [outlune] };
-    appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
-    await act(async () => refresh.resolve(loaded));
-    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
-
-    // Reopening the add menu shows the entry, not an already-open submenu.
-    await user.click(screen.getByRole("button", { name: /Add repository/ }));
-    expect(await screen.findByRole("menuitem", { name: /Connect GitHub/ })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /outlune/ })).toBeNull();
-  });
-
-  it("keeps the menu open and busy while a pending list decides, then offers the accounts", async () => {
-    appInstallationsRef.current = { status: "pending", data: undefined, isFetching: true };
-    const refresh = deferred<ListGitHubAppInstallationsResponse>();
-    mockFetchQuery.mockReturnValue(refresh.promise);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    const item = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
+    const item = await screen.findByRole("menuitem", { name: "Add account or organization" });
     await user.click(item);
-
     expect(item).toHaveAttribute("aria-busy", "true");
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    // The menu stays open for the wait and its morph into the account choice.
     expect(screen.getByRole("menuitem", { name: "Enter a URL..." })).toBeInTheDocument();
-    expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
 
     const loaded = { configured: true, installations: [outlune] };
     appInstallationsRef.current = { status: "success", data: loaded, isFetching: false };
     await act(async () => refresh.resolve(loaded));
 
     expect(await screen.findByRole("menuitem", { name: /outlune/ })).toBeInTheDocument();
-    // The plain item was replaced by the submenu trigger; focus moved with it.
-    expect(screen.getByRole("menuitem", { name: /Connect GitHub/ })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Add account or organization" })).toHaveFocus();
     expect(mockGetGitHubConnectURL).not.toHaveBeenCalled();
   });
-
-  it("selects the newly bound account even when another installation sorts first", async () => {
-    offerForReuse(outlune);
-    mockConnectInstallation.mockResolvedValue({
-      id: "inst-9",
-      installation_id: 202,
-      account_login: "outlune",
-      account_type: "Organization",
-    });
-    // The invalidated installations query would report the new binding, but
-    // not necessarily as the first row.
-    mockInvalidateQueries.mockImplementation(async () => {
-      githubRef.current = {
-        ...githubRef.current,
-        installations: [
-          { id: "inst-1", account_login: "first-account" },
-          { id: "inst-9", account_login: "outlune" },
-        ],
-      };
-    });
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-    await activateMenuItem(user, /outlune/);
-
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("outlune connected"));
-    const dialog = await screen.findByRole("dialog", { name: "Choose GitHub repositories" });
-    expect(within(dialog).getByRole("combobox", { name: "GitHub account" })).toHaveTextContent(
-      "outlune",
-    );
-  });
-
-  it("does not restart a pending GitHub connection after the menu is closed and reopened", async () => {
-    const pending = deferred<{ configured: boolean; url: string }>();
-    mockGetGitHubConnectURL.mockReturnValue(pending.promise);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-    const addButton = screen.getByRole("button", { name: /Add repository/ });
-
-    await openAddMenu(user);
-    await user.click(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-    await waitFor(() => expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1));
-    expect(addButton).toHaveAttribute("aria-busy", "true");
-
-    await user.click(addButton);
-    const retry = await screen.findByRole("menuitem", { name: /Connect GitHub/ });
-    expect(retry).toHaveAttribute("aria-disabled", "true");
-    await user.click(retry);
-    expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1);
-    expect(addButton).toHaveAttribute("aria-busy", "true");
-
-    await act(async () => pending.resolve({ configured: true, url: INSTALL_URL }));
-    await waitFor(() => expect(addButton).not.toHaveAttribute("aria-busy"));
-    expect(mockGetGitHubConnectURL).toHaveBeenCalledTimes(1);
-    open.mockRestore();
-  });
-
-  it.each([
-    [
-      "404",
-      new ApiError("github installation not found", 404, "Not Found"),
-      "outlune is no longer available to reuse. It may have just been disconnected elsewhere or uninstalled on GitHub.",
-      true,
-    ],
-    [
-      "502",
-      new ApiError("failed to verify github installation", 502, "Bad Gateway"),
-      "Could not connect outlune. Try again.",
-      false,
-    ],
-  ])("explains a binding refused with %s", async (_code, error, message, refreshesList) => {
-    offerForReuse(outlune);
-    mockConnectInstallation.mockRejectedValue(error);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await openGitHubSubmenu(user);
-    await activateMenuItem(user, /outlune/);
-
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(message));
-    expect(mockToastSuccess).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog", { name: "Choose GitHub repositories" })).toBeNull();
-    expect(
-      mockInvalidateQueries.mock.calls.some(
-        ([filters]) =>
-          JSON.stringify(filters.queryKey) === JSON.stringify(APP_INSTALLATIONS_KEY),
-      ),
-    ).toBe(refreshesList);
-  });
-
 });

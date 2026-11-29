@@ -4,9 +4,8 @@
 // Custom folders come from the OL-1028 tree; squad folders are derived with
 // squad id = folder id. Expansion is local UI state and never changes the URL.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import {
-  AlertTriangle,
   ExternalLink,
   Folder,
   FolderInput,
@@ -23,7 +22,6 @@ import { VISIBILITY_TOOLTIP } from "@multica/core/agents";
 import { agentFolderTreeOptions } from "@multica/core/agents/folder-queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
-import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import {
   DropdownMenuItem,
@@ -33,9 +31,11 @@ import {
   FolderExplorerDepth,
   FolderExplorerHeaderActions,
   FolderExplorerNameCell,
+  FolderExplorerUnavailableNotice,
+  createFolderExplorerSelection,
   entryPathHints,
   flattenFolderExplorerRows,
-  useFolderExplorerExpansion,
+  useFolderExplorerController,
   type FolderExplorerFolder,
 } from "../../common/folder-explorer";
 import {
@@ -64,7 +64,6 @@ import {
   placementFolderByAgentId,
   squadById,
   squadIdsByAgentId,
-  squadMoveDestinations,
 } from "../lib/agent-folder-tree";
 import {
   AgentFolderDeleteDialog,
@@ -359,33 +358,23 @@ export function useAgentsPageFolderExplorer({
     expandFolder,
     expandAll,
     collapseAll,
-  } = useFolderExplorerExpansion("agents", wsId);
+    treeReady,
+    treeUnavailable,
+    treeLoading: controllerTreeLoading,
+  } = useFolderExplorerController({
+    namespace: "agents",
+    wsId,
+    data: folderTree,
+    error: folderTreeError,
+    failureCount: folderTreeFailures,
+    cachedTreeOnError: "ready",
+  });
 
-  // Never hide entries behind an unreachable tree: after the first failed
-  // attempt with no data yet (even with the retry still pending) or 5s
-  // without any data, fall back to the flat list with a notice. Late data
-  // restores the hierarchy. A failed background refetch that still has the
-  // cached tree keeps the hierarchy — the retry usually succeeds.
-  const [treeWaitExpired, setTreeWaitExpired] = useState(false);
-  useEffect(() => {
-    if (folderTree || folderTreeError) {
-      setTreeWaitExpired(false);
-      return;
-    }
-    const timer = setTimeout(() => setTreeWaitExpired(true), 5000);
-    return () => clearTimeout(timer);
-  }, [folderTree, folderTreeError]);
-
-  const hasFolderTree = folderTree !== undefined && folderTree !== null;
-  const treeReady = hasFolderTree;
-  const treeUnavailable =
-    !hasFolderTree &&
-    (folderTree === null || !!folderTreeError || folderTreeFailures > 0 || treeWaitExpired);
   const flatRequested =
     search.trim().length > 0 ||
     Object.values(filters).some((values) => values.length > 0);
   const isFlatView = treeUnavailable || flatRequested || scope === "archived";
-  const treeLoading = !isFlatView && !treeReady && !treeUnavailable;
+  const treeLoading = !isFlatView && controllerTreeLoading;
 
   const folders = useMemo<FolderExplorerFolder[]>(
     () => (folderTree ? explorerFolders(folderTree) : []),
@@ -624,39 +613,13 @@ export function useAgentsPageFolderExplorer({
       rows: readonly AgentExplorerListRow[],
       selectedIds: ReadonlySet<string>,
       onChange: (next: ReadonlySet<string>) => void,
-    ): CollectionSelection<AgentExplorerListRow> => {
-      const agentIdByRowKey = new Map(
-        rows.flatMap((row) =>
-          row.kind === "agent" ? [[row.key, row.row.agent.id] as const] : [],
-        ),
-      );
-      const selectedRowKeys = new Set(
-        rows.flatMap((row) =>
-          row.kind === "agent" && selectedIds.has(row.row.agent.id)
-            ? [row.key]
-            : [],
-        ),
-      );
-      return {
-        selectedIds: selectedRowKeys,
-        onChange: (nextRowKeys) => {
-          if (nextRowKeys.size === 0) {
-            onChange(new Set());
-            return;
-          }
-          const nextSelectedIds = new Set(selectedIds);
-          for (const [rowKey, agentId] of agentIdByRowKey) {
-            const wasSelected = selectedRowKeys.has(rowKey);
-            const isSelected = nextRowKeys.has(rowKey);
-            if (wasSelected === isSelected) continue;
-            if (isSelected) nextSelectedIds.add(agentId);
-            else nextSelectedIds.delete(agentId);
-          }
-          onChange(nextSelectedIds);
-        },
-        isSelectable: (row) => row.kind === "agent",
-      };
-    },
+    ): CollectionSelection<AgentExplorerListRow> =>
+      createFolderExplorerSelection({
+        rows,
+        selectedIds,
+        onChange,
+        getEntryId: (row) => (row.kind === "agent" ? row.row.agent.id : null),
+      }),
     [],
   );
 
@@ -680,16 +643,11 @@ export function useAgentsPageFolderExplorer({
   ) : null;
 
   const notice = treeUnavailable ? (
-    <div
-      role="alert"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-warning/10 px-6 py-2 text-caption text-muted-foreground"
-    >
-      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-      <span className="min-w-0 flex-1">{tFolder(($) => $.tree.unavailable)}</span>
-      <Button type="button" variant="outline" size="sm" onClick={() => refetchFolderTree()}>
-        {tFolder(($) => $.tree.retry)}
-      </Button>
-    </div>
+    <FolderExplorerUnavailableNotice
+      message={tFolder(($) => $.tree.unavailable)}
+      retryLabel={tFolder(($) => $.tree.retry)}
+      onRetry={() => refetchFolderTree()}
+    />
   ) : null;
 
   const dialogs = (
@@ -725,7 +683,7 @@ export function useAgentsPageFolderExplorer({
           folders={folders}
           destinations={
             folderMove.managed
-              ? squadMoveDestinations(folders)
+              ? agentMoveDestinations(folders)
               : folderMoveDestinations(folders, folderMove.id)
           }
           folder={folderMove}

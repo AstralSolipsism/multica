@@ -1,29 +1,16 @@
 import {
-  evaluatePlanQuotaPools,
-  parsePlanQuota,
   quotaWindowLabel,
-  type PlanQuotaPoolsSummary,
   type QuotaAccountPoolState,
   type QuotaPoolState,
   type QuotaSummary,
   type QuotaTone,
   type QuotaWindowState,
 } from "@multica/core/runtimes";
-import type { AgentRuntime } from "@multica/core/types";
 import type { useT } from "../../i18n";
 import { accountPoolNeedsRelogin } from "./account-pool-filter";
 
 export type QuotaT = ReturnType<typeof useT<"quota">>["t"];
 export type FormatQuotaTime = (epochSec: number, nowMs: number) => string | null;
-
-export function evaluateRuntimeAccountPools(
-  runtime: AgentRuntime,
-  now: number,
-): PlanQuotaPoolsSummary | null {
-  if (runtime.provider !== "omp" && runtime.plan_quota?.provider !== "omp") return null;
-  const quota = parsePlanQuota(runtime.plan_quota);
-  return quota ? evaluatePlanQuotaPools(quota, now) : null;
-}
 
 // A window's short translated label ("5h" / "7d"): maps the core
 // descriptor onto this namespace's strings. Null when the window carries no

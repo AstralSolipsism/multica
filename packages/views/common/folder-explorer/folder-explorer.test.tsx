@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { FolderExplorerBreadcrumbs } from "./folder-explorer-breadcrumbs";
 import { FolderExplorerNameCell } from "./folder-explorer-row";
 import { FolderExplorerHeaderActions } from "./folder-explorer-header-actions";
+import { FolderExplorerUnavailableNotice } from "./folder-explorer-unavailable-notice";
 import { NewFolderButton } from "./new-folder-button";
 
 describe("folder explorer components", () => {
@@ -101,5 +102,19 @@ describe("folder explorer components", () => {
     );
     expect(screen.getByRole("button", { name: "New folder" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Package folders follow the package.")).toBeTruthy();
+  });
+
+  it("offers retry from the shared unavailable-tree notice", async () => {
+    const onRetry = vi.fn();
+    render(
+      <FolderExplorerUnavailableNotice
+        message="Showing a flat list."
+        retryLabel="Retry"
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Showing a flat list.");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });

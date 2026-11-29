@@ -1,7 +1,10 @@
 "use client";
 
 import type React from "react";
-import { planQuotaState, type PlanQuotaPoolsSummary } from "@multica/core/runtimes";
+import {
+  evaluateRuntimeQuota,
+  type RuntimeQuotaEvaluation,
+} from "@multica/core/runtimes";
 import type { Agent } from "@multica/core/types";
 import {
   HoverCard,
@@ -15,7 +18,6 @@ import {
   TONE_TEXT_CLASS,
   accountPoolAriaLabel,
   displayRemainingPercent,
-  evaluateRuntimeAccountPools,
   MiniMeterBar,
   MUTED_BAR_CLASS,
   quotaGroupLabel,
@@ -29,9 +31,9 @@ import {
 import { ProviderLogo } from "./provider-logo";
 import { useT } from "../../i18n";
 
-interface AccountPoolView {
-  summary: PlanQuotaPoolsSummary;
-  partition: AccountPoolPartition;
+interface RuntimeQuotaView {
+  evaluation: RuntimeQuotaEvaluation;
+  partition: AccountPoolPartition | null;
 }
 
 const MAX_VISIBLE_CHIPS = 8;
@@ -47,19 +49,23 @@ export function MachineQuotaChips({
   now: number;
   agents?: Agent[];
 }) {
-  const accountPoolViews = new Map<string, AccountPoolView>();
+  const quotaViews = new Map<string, RuntimeQuotaView>();
   for (const runtime of machine.runtimes) {
-    const summary = evaluateRuntimeAccountPools(runtime, now);
-    if (summary) {
-      accountPoolViews.set(runtime.id, {
-        summary,
-        partition: partitionAccountPools(summary.pools, agents, runtime.id),
-      });
-    }
+    const evaluation = evaluateRuntimeQuota(runtime.plan_quota, now);
+    if (!evaluation) continue;
+    const accountPools = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp"
+      ? evaluation.accountPools
+      : null;
+    quotaViews.set(runtime.id, {
+      evaluation,
+      partition: accountPools
+        ? partitionAccountPools(accountPools.pools, agents, runtime.id)
+        : null,
+    });
   }
   const runtimeChips = machine.quotaChips.filter((chip) => {
-    const accountPoolView = accountPoolViews.get(chip.runtimeId);
-    return !accountPoolView || accountPoolView.partition.serving.length > 0;
+    const quotaView = quotaViews.get(chip.runtimeId);
+    return !quotaView?.partition || quotaView.partition.serving.length > 0;
   });
   if (runtimeChips.length === 0) return null;
 
@@ -75,15 +81,14 @@ export function MachineQuotaChips({
           machine={machine}
           now={now}
           agents={agents}
-          accountPoolView={accountPoolViews.get(chip.runtimeId)}
+          quotaView={quotaViews.get(chip.runtimeId)}
         />
       ))}
       {hiddenChips.length > 0 && (
         <QuotaOverflowHoverCard
           chips={hiddenChips}
           machine={machine}
-          now={now}
-          accountPoolViews={accountPoolViews}
+          quotaViews={quotaViews}
         />
       )}
     </span>
@@ -108,13 +113,11 @@ function OverflowPill({
 function QuotaOverflowHoverCard({
   chips,
   machine,
-  now,
-  accountPoolViews,
+  quotaViews,
 }: {
   chips: MachineQuotaChip[];
   machine: RuntimeMachine;
-  now: number;
-  accountPoolViews: Map<string, AccountPoolView>;
+  quotaViews: Map<string, RuntimeQuotaView>;
 }) {
   const { t } = useT("quota");
   const title = t(($) => $.overflow_title, { count: chips.length });
@@ -141,8 +144,7 @@ function QuotaOverflowHoverCard({
                 key={chip.key}
                 chip={chip}
                 machine={machine}
-                now={now}
-                accountPoolView={accountPoolViews.get(chip.runtimeId)}
+                quotaView={quotaViews.get(chip.runtimeId)}
               />
             ))}
           </div>
@@ -177,26 +179,24 @@ interface ChipSummary {
 function QuotaChipFace({
   chip,
   machine,
-  now,
-  accountPoolView,
+  quotaView,
   interactive = false,
   ...rest
 }: {
   chip: MachineQuotaChip;
   machine: RuntimeMachine;
-  now: number;
-  accountPoolView?: AccountPoolView;
+  quotaView?: RuntimeQuotaView;
   interactive?: boolean;
 } & React.ComponentProps<"span">) {
   const { t } = useT("quota");
   const runtime = machine.runtimes.find((item) => item.id === chip.runtimeId);
   const label = runtime ? runtimeRowLabel(runtime, machine.title) : chip.provider;
-  const state = runtime ? planQuotaState(runtime.plan_quota, now) : null;
+  const state = quotaView?.evaluation.state ?? null;
   const interruptedText = chip.interrupted ? t(($) => $.collection_interrupted) : null;
 
   let summaries: ChipSummary[];
-  if (accountPoolView) {
-    summaries = accountPoolView.partition.serving.map((pool) => {
+  if (quotaView?.partition) {
+    summaries = quotaView.partition.serving.map((pool) => {
       const relogin = accountPoolNeedsRelogin(pool);
       const percent = !relogin && !pool.exhausted && pool.windows.length > 0
         ? pool.remainingPercent
@@ -316,21 +316,20 @@ function QuotaChip({
   machine,
   now,
   agents,
-  accountPoolView,
+  quotaView,
 }: {
   chip: MachineQuotaChip;
   machine: RuntimeMachine;
   now: number;
   agents: Agent[];
-  accountPoolView?: AccountPoolView;
+  quotaView?: RuntimeQuotaView;
 }) {
   const runtime = machine.runtimes.find((item) => item.id === chip.runtimeId);
   const pill = (
     <QuotaChipFace
       chip={chip}
       machine={machine}
-      now={now}
-      accountPoolView={accountPoolView}
+      quotaView={quotaView}
       interactive
     />
   );
@@ -338,6 +337,7 @@ function QuotaChip({
   return (
     <QuotaHoverCard
       runtime={runtime}
+      evaluation={quotaView?.evaluation ?? null}
       machineName={machine.title}
       now={now}
       agents={agents}

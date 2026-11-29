@@ -75,40 +75,6 @@ export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean)
   return out;
 }
 
-/** Fold consecutive same-op runs to keep long unchanged bodies readable. */
-export function foldSequenceDiff(ops: SequenceOp[], contextBlocks = 1): Array<SequenceOp | { op: "fold"; count: number }> {
-  const out: Array<SequenceOp | { op: "fold"; count: number }> = [];
-  let run = 0;
-  for (const op of ops) {
-    if (op.op === "same") {
-      run++;
-      continue;
-    }
-    if (run > contextBlocks * 2 + 1) {
-      for (let k = 0; k < contextBlocks && out.length; ) {
-        const last = out[out.length - 1];
-        if (last?.op === "same") {
-          out.pop();
-          k++;
-        } else break;
-      }
-      out.push({ op: "fold", count: run - contextBlocks });
-      for (let k = 0; k < contextBlocks; k++) out.push({ op: "same", aIndex: -1, bIndex: -1 });
-    } else {
-      for (let k = 0; k < run; k++) out.push({ op: "same", aIndex: -1, bIndex: -1 });
-    }
-    run = 0;
-    out.push(op);
-  }
-  if (run > contextBlocks * 2 + 1) {
-    for (let k = 0; k < contextBlocks; k++) out.push({ op: "same", aIndex: -1, bIndex: -1 });
-    out.push({ op: "fold", count: run - contextBlocks });
-  } else {
-    for (let k = 0; k < run; k++) out.push({ op: "same", aIndex: -1, bIndex: -1 });
-  }
-  return out;
-}
-
 // ---------- top-level blocks ----------
 
 export type WikiBlockKind = "heading" | "paragraph" | "list" | "code" | "table" | "blockquote" | "thematicBreak" | "html" | "other";
@@ -303,52 +269,13 @@ export function segmentWikiText(text: string): WikiWordToken[] {
 }
 
 
-export type WikiWordDiffEntry = { op: "same" | "del" | "add"; text: string; signature: string };
-
-/** Word-level diff; two tokens are equal only when text AND signature match. */
-export function diffWikiTokens(before: WikiWordToken[], after: WikiWordToken[]): WikiWordDiffEntry[] {
-  const ops = diffSequence(before, after, (a, b) => a.text === b.text && a.signature === b.signature);
-  const out: WikiWordDiffEntry[] = [];
-  for (const op of ops) {
-    if (op.op === "same") {
-      const token = before[op.aIndex as number];
-      if (token) out.push({ op: "same", text: token.text, signature: token.signature });
-    } else if (op.op === "del") {
-      const token = before[op.aIndex as number];
-      if (token) out.push({ op: "del", text: token.text, signature: token.signature });
-    } else {
-      const token = after[op.bIndex as number];
-      if (token) out.push({ op: "add", text: token.text, signature: token.signature });
-    }
-  }
-  return mergeWordRuns(out);
-}
-
-function mergeWordRuns(entries: WikiWordDiffEntry[]): WikiWordDiffEntry[] {
-  const out: WikiWordDiffEntry[] = [];
-  for (const entry of entries) {
-    const last = out[out.length - 1];
-    if (last && last.op === entry.op && last.signature === entry.signature) {
-      last.text += entry.text;
-    } else {
-      out.push({ ...entry });
-    }
-  }
-  return out;
-}
-
-/** True when the word-level diff shows an actual change. */
-export function wordDiffChanged(entries: WikiWordDiffEntry[]): boolean {
-  return entries.some((entry) => entry.op !== "same");
-}
-
 // ---------- block diff ----------
 
 export type WikiBlockDiffEntry =
   | { op: "same"; block: WikiBlock }
   | { op: "del"; block: WikiBlock }
   | { op: "add"; block: WikiBlock }
-  | { op: "mod"; before: WikiBlock; after: WikiBlock; attrChanges: string[]; wordDiff: WikiWordDiffEntry[] };
+  | { op: "mod"; before: WikiBlock; after: WikiBlock; attrChanges: string[] };
 
 function blockEquals(a: WikiBlock, b: WikiBlock): boolean {
   return a.signature === b.signature && a.source === b.source;
@@ -388,10 +315,6 @@ export function diffWikiMarkdown(before: string, after: string): WikiBlockDiffEn
     before: wholeBodyBlock(before),
     after: wholeBodyBlock(after),
     attrChanges: [],
-    wordDiff: [
-      { op: "del", text: before, signature: "block" },
-      { op: "add", text: after, signature: "block" },
-    ],
   }];
 }
 
@@ -421,25 +344,9 @@ function diffWikiBlockLists(beforeBlocks: WikiBlock[], afterBlocks: WikiBlock[])
       if (a && b && (a.kind === b.kind || (a.kind === "heading" && b.kind === "heading"))) {
         const threshold = a.kind === "table" ? 0.34 : 0.5;
         if (tokenHitRate(a, b) >= threshold) {
-          const attrChanges = attrChangeLabels(a, b);
-          const wordDiff = diffWikiTokens(tokenizeWikiBlock(a.source), tokenizeWikiBlock(b.source));
-          if (wordDiffChanged(wordDiff) || attrChanges.length > 0 || a.signature !== b.signature) {
-            out.push({ op: "mod", before: a, after: b, attrChanges, wordDiff });
-            k++;
-            continue;
-          }
-          if (a.source !== b.source) {
-            // Signature and tokens could not see the difference (e.g. only
-            // invisible zero-width characters differ): fall back to a
-            // whole-block compare so the diff is never empty when the source
-            // differs.
-            out.push({ op: "mod", before: a, after: b, attrChanges: [], wordDiff: [
-              { op: "del", text: a.source, signature: "block" },
-              { op: "add", text: b.source, signature: "block" },
-            ] });
-            k++;
-            continue;
-          }
+          out.push({ op: "mod", before: a, after: b, attrChanges: attrChangeLabels(a, b) });
+          k++;
+          continue;
         }
       }
       if (a) out.push({ op: "del", block: a });
@@ -457,7 +364,7 @@ function attrChangeLabels(a: WikiBlock, b: WikiBlock): string[] {
     labels.push(`H${a.attrs.depth} → H${b.attrs.depth}`);
   }
   if (a.attrs.ordered !== undefined && a.attrs.ordered !== b.attrs.ordered) {
-    labels.push(`${a.attrs.ordered === "true" ? "有序" : "无序"} → ${b.attrs.ordered === "true" ? "有序" : "无序"}`);
+    labels.push(`${a.attrs.ordered === "true" ? "ordered" : "unordered"} → ${b.attrs.ordered === "true" ? "ordered" : "unordered"}`);
   }
   if (a.attrs.checked !== undefined && a.attrs.checked !== b.attrs.checked) {
     labels.push(`${a.attrs.checked === "true" ? "☑" : "☐"} → ${b.attrs.checked === "true" ? "☑" : "☐"}`);

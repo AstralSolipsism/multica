@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import {
-  AlertTriangle,
   Folder,
   FolderPlus,
   Inbox,
@@ -24,7 +23,6 @@ import {
   invalidateSkillPackageQueries,
   skillFolderTreeOptions,
 } from "@multica/core/skills/package-queries";
-import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import {
   DropdownMenuItem,
@@ -39,10 +37,12 @@ import {
   FolderExplorerDepth,
   FolderExplorerHeaderActions,
   FolderExplorerNameCell,
+  FolderExplorerUnavailableNotice,
+  createFolderExplorerSelection,
   flattenFolderExplorerRows,
   folderEntryCounts,
   folderPathLabel,
-  useFolderExplorerExpansion,
+  useFolderExplorerController,
   type FolderExplorerEntry,
   type FolderExplorerFolder,
 } from "../../common/folder-explorer";
@@ -62,6 +62,7 @@ import {
   isPackageRootFolder,
   packageForRootFolder,
   placementBySkillId,
+  skillExplorerFolders,
   type GrayCandidate,
 } from "../lib/skill-folder-tree";
 import { MoveSkillsDialog } from "./move-skills-dialog";
@@ -368,41 +369,23 @@ export function useSkillsPageFolderExplorer({
     expandFolder,
     expandAll,
     collapseAll,
-  } = useFolderExplorerExpansion("skills", wsId);
+    treeReady,
+    treeUnavailable,
+    treeLoading,
+  } = useFolderExplorerController({
+    namespace: "skills",
+    wsId,
+    data: folderTree,
+    error: folderTreeError,
+    failureCount: folderTreeFailures,
+    cachedTreeOnError: "unavailable",
+  });
 
-  // Never hide entries behind an unreachable tree: after the first failed
-  // attempt with no data yet (even with the retry still pending) or 5s
-  // without any data, fall back to the flat list with a notice. Late data
-  // restores the hierarchy. A failed background refetch that still has the
-  // cached tree keeps the hierarchy — the retry usually succeeds.
-  const [treeWaitExpired, setTreeWaitExpired] = useState(false);
-  useEffect(() => {
-    if (folderTree || folderTreeError) {
-      setTreeWaitExpired(false);
-      return;
-    }
-    const timer = setTimeout(() => setTreeWaitExpired(true), 5000);
-    return () => clearTimeout(timer);
-  }, [folderTree, folderTreeError]);
-
-  const treeReady = !!folderTree && !folderTreeError;
-  const treeUnavailable =
-    folderTree === null ||
-    !!folderTreeError ||
-    (folderTree === undefined && folderTreeFailures > 0) ||
-    treeWaitExpired;
-  const treeLoading = !treeReady && !treeUnavailable;
   const flatRequested =
     search.trim().length > 0 || Object.values(filters).some((values) => values.length > 0);
   const isFlatView = treeUnavailable || flatRequested;
   const explorerFolders = useMemo<FolderExplorerFolder[]>(
-    () =>
-      (folderTree?.folders ?? []).map((folder) => ({
-        id: folder.id,
-        parentId: folder.parent_id,
-        name: folder.name,
-        managed: folder.package_id !== null,
-      })),
+    () => skillExplorerFolders(folderTree?.folders ?? []),
     [folderTree],
   );
   const pathLabels = useMemo(
@@ -700,39 +683,13 @@ export function useSkillsPageFolderExplorer({
       rows: readonly SkillExplorerListRow[],
       selectedIds: ReadonlySet<string>,
       onChange: (next: ReadonlySet<string>) => void,
-    ): CollectionSelection<SkillExplorerListRow> => {
-      const skillIdByRowKey = new Map(
-        rows.flatMap((row) =>
-          row.kind === "skill" ? [[row.key, row.row.skill.id] as const] : [],
-        ),
-      );
-      const selectedRowKeys = new Set(
-        rows.flatMap((row) =>
-          row.kind === "skill" && selectedIds.has(row.row.skill.id)
-            ? [row.key]
-            : [],
-        ),
-      );
-      return {
-        selectedIds: selectedRowKeys,
-        onChange: (nextRowKeys) => {
-          if (nextRowKeys.size === 0) {
-            onChange(new Set());
-            return;
-          }
-          const nextSelectedIds = new Set(selectedIds);
-          for (const [rowKey, skillId] of skillIdByRowKey) {
-            const wasSelected = selectedRowKeys.has(rowKey);
-            const isSelected = nextRowKeys.has(rowKey);
-            if (wasSelected === isSelected) continue;
-            if (isSelected) nextSelectedIds.add(skillId);
-            else nextSelectedIds.delete(skillId);
-          }
-          onChange(nextSelectedIds);
-        },
-        isSelectable: (row) => row.kind === "skill",
-      };
-    },
+    ): CollectionSelection<SkillExplorerListRow> =>
+      createFolderExplorerSelection({
+        rows,
+        selectedIds,
+        onChange,
+        getEntryId: (row) => (row.kind === "skill" ? row.row.skill.id : null),
+      }),
     [],
   );
 
@@ -761,16 +718,11 @@ export function useSkillsPageFolderExplorer({
   ) : null;
 
   const notice = treeUnavailable ? (
-    <div
-      role="alert"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-warning/10 px-6 py-2 text-caption text-muted-foreground"
-    >
-      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-      <span className="min-w-0 flex-1">{tPkg(($) => $.tree.unavailable)}</span>
-      <Button type="button" variant="outline" size="sm" onClick={() => refetchFolderTree()}>
-        {tPkg(($) => $.tree.retry)}
-      </Button>
-    </div>
+    <FolderExplorerUnavailableNotice
+      message={tPkg(($) => $.tree.unavailable)}
+      retryLabel={tPkg(($) => $.tree.retry)}
+      onRetry={() => refetchFolderTree()}
+    />
   ) : null;
 
   const dialogs = (

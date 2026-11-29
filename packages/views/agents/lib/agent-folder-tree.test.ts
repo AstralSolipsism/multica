@@ -6,14 +6,12 @@ import type { AgentFolderTree } from "@multica/core/api/schemas";
 import {
   agentEntryFolderIds,
   agentMoveDestinations,
-  collectSubtreeFolderIds,
   explorerFolders,
   folderAgents,
   folderMoveDestinations,
   placementFolderByAgentId,
   squadById,
   squadIdsByAgentId,
-  squadMoveDestinations,
 } from "./agent-folder-tree";
 
 const tree: AgentFolderTree = {
@@ -124,19 +122,6 @@ describe("move destinations", () => {
     expect(destinations.map((folder) => folder.id)).toEqual(["f-other"]);
   });
 
-  it("offers squad folders every custom folder", () => {
-    const destinations = squadMoveDestinations(folders);
-    expect(destinations.map((folder) => folder.id)).toEqual([
-      "f-root",
-      "f-other",
-      "f-child",
-    ]);
-    expect(destinations.some((folder) => folder.managed)).toBe(false);
-  });
-
-  it("returns an empty subtree for an unknown root", () => {
-    expect(collectSubtreeFolderIds(folders, "missing").size).toBe(0);
-  });
 });
 
 describe("squadById", () => {
