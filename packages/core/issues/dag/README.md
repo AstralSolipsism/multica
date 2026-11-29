@@ -90,28 +90,9 @@ isolation, realtime invalidation and full validation. The pure overview/detail
 output contracts and views' imports need not change. Never make a partial read
 pretend to be a complete `IssueGraph`.
 
-## Validation and measurement
+## Validation
 
 ```sh
 pnpm --filter @multica/core exec vitest run issues/dag api/issue-graph-schemas.test.ts
 pnpm --filter @multica/views exec vitest run issues/dag issues/surface/use-issue-surface-controller.test.tsx
-node scripts/benchmark-dag-models.mjs --output /path/to/report.json
-# Optionally substitute explicit fixture JSONs:
-node scripts/benchmark-dag-models.mjs --fixture-5000 /path/to/accept-5000.json --fixture-10000 /path/to/10000.json
-# Read-only inspection of an authorized schema-v1 snapshot:
-node scripts/benchmark-dag-models.mjs --inspect /path/to/graph.json
 ```
-
-The runner bundles the actual model code in production mode and runs
-synchronously in Chromium's main thread, with no workers or application server.
-Install Chromium with `pnpm exec playwright install chromium` when needed.
-It reports the first call, then p50/p95/max over 30 samples after five warmups,
-with CPU, RAM, OS and browser version. Run without concurrent checks. Overview
-includes index construction; line/focus reuse the index already held by the
-view. Both completed toggles are also measured. Parsing includes JSON.parse
-and the unchanged `IssueGraphSchema` with its complete integrity checks.
-
-Defaults use the shared OL-278 generator in
-`issues/testing/issue-graph-fixture.ts`: `accept-5000` and `10000`. Its version
-appears in the report. The temporary OL-279 generator has been removed, so model
-and layout measurements use the same maintained datasets.

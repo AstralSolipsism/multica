@@ -218,36 +218,11 @@ automatically precede every connected component.
 Line/focus use `INCLUDE_CHILDREN`. Applying compound processing to the flat
 overview would stack disconnected line cards in a single tall column.
 
-## Verification and artifacts
+## Verification
 
 ```sh
 pnpm --filter @multica/views exec vitest run issues/dag
-node scripts/benchmark-dag-layout.mjs --compare-all-edges --output results
-node scripts/benchmark-dag-layout.mjs --snapshot graph.json --lines OL-71,OL-110,OL-155 --focus OL-177 --output real-lines
 ```
-
-Defaults build `accept-5000` and `big-line` using the shared OL-278 generator
-and record its version, digests and shape statistics. Optional `--fixture`
-and `--big-line` flags accept explicit schema-v1 JSONs. The benchmark bundles the
-production worker path and serves only local static assets to headless Chromium;
-no app/backend is started or changed. It records cold entry, five warmups, then
-10 uncached measurements (override `--samples`; acceptance uses 30), plus an actual content-cache
-hit. The first line opens immediately after the first overview completes,
-before any benchmark warmups. Changing only the scene ID forces a miss without changing graph geometry.
-Top-level timings include worker transfer and result collection; `compute`
-separately measures worker geometry work after ELK loads, and `elk` isolates
-the engine call. Reports retain individual samples. The heartbeat reports
-main-thread delay while workers run. The optional `--compare-all-edges`
-overview trial measures tuned ELK under the same 3s deadline, for comparison
-with the overlay policy. Do not run other local checks during measurements.
-
-The script writes `report.json`, full `*.geometry.json` and standalone SVGs.
-SVGs are geometry inspection artifacts, not Stage 9 UI mockups. `--snapshot`
-accepts an authorized schema-v1 graph rendering fixture; when reconstructing
-selected complete task lines through CLI reads, record that limited provenance
-beside the file rather than describing it as a full-workspace API capture.
-Real snapshots may contain private workspace data: keep them out of Git and
-deliver only the requested rendered lines through issue attachments.
 
 ## Focus navigation (Stage 10)
 
@@ -283,6 +258,4 @@ the real backend in the retained CI gate. `e2e/dag-focus.spec.ts` covers entry, 
 restoration against the production frontend with controlled API responses.
 Its optional `DAG_SNAPSHOT_PATH` / `DAG_FOCUS_IDENTIFIER` case renders an
 authorized CLI-reconstructed schema-v1 graph for review screenshots; raw
-workspace fixtures stay outside Git. The Stage 7 browser performance scenario
-now measures a typical closure and the dataset's largest closure,
-including click-to-render time and the largest animation-frame interval.
+workspace fixtures stay outside Git.

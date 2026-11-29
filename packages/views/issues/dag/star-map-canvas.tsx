@@ -424,6 +424,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
   if (!spritesRef.current) spritesRef.current = new StarMapSpriteCache(props.light);
   const backgroundRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
   const drawRef = useRef<(runtime: Runtime, current: StarMapCanvasProps) => void>(() => {});
+  const invalidateRef = useRef<() => void>(() => {});
   const peekWasOpen = useRef(props.peekOpen);
 
   const fitMacro = (instant = false) => {
@@ -604,6 +605,10 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
   }, [props.locateRequest, props.phase]);
 
   useEffect(() => {
+    invalidateRef.current();
+  });
+
+  useEffect(() => {
     const canvas = canvasRef.current!;
     const resize = () => {
       const runtime = runtimeRef.current!;
@@ -636,6 +641,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
           runtime.morphCameraStart = { ...runtime.camera };
         }
       }
+      invalidateRef.current();
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -647,6 +653,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
     const canvas = canvasRef.current!;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
+      invalidateRef.current();
       const runtime = runtimeRef.current!;
       const rect = canvas.getBoundingClientRect();
       runtime.cursor = { x: event.clientX - rect.left, y: event.clientY - rect.top, inside: true };
@@ -676,16 +683,23 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
   }, []);
 
   useEffect(() => {
-    let frame = 0;
+    let frame: number | null = null;
+    const invalidate = () => {
+      if (frame === null) frame = requestAnimationFrame(tick);
+    };
     const tick = (now: number) => {
+      frame = null;
       const runtime = runtimeRef.current!;
       const current = propsRef.current;
       const dt = runtime.lastFrame ? Math.min(0.05, (now - runtime.lastFrame) / 1000) : 1 / 60;
       runtime.lastFrame = now;
+      let continueFrame = false;
+      let veilMoving = false;
       const entering = current.phase === "entering" && runtime.target && runtime.targetCamera;
       const exiting = current.phase === "exiting" && runtime.target;
       if (entering || exiting) {
         const sample = starMapMorphAt(runtime.morphStartedAt, now, { duration: DURATION, reducedMotion: current.reducedMotion });
+        continueFrame = !sample.done;
         runtime.morph = entering ? sample.eased : 1 - sample.eased;
         const destination = runtime.targetCamera!;
         const ease = sample.eased;
@@ -713,10 +727,12 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
             runtime.camera = runtime.cameraGoal;
             runtime.cameraGoal = null;
           }
+          continueFrame ||= runtime.cameraGoal !== null;
         }
       }
       const easeM = runtime.morph;
       const desiredTimeScale = starMapTimeScaleTarget(current.orbiting, current.reducedMotion, Boolean(runtime.hoverId || runtime.linkSource), easeM);
+      continueFrame ||= desiredTimeScale !== 0;
       if (desiredTimeScale === 0) runtime.timeScale = 0;
       else runtime.timeScale += (desiredTimeScale - runtime.timeScale) * Math.min(1, dt * 7);
       runtime.orbitalTime += dt * runtime.timeScale;
@@ -734,7 +750,12 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
         const from = data.depth === 0 ? 0.46 : 0.82;
         const to = data.depth === 0 ? 0.8 : 1.06;
         const veilTarget = data.childrenIds.length ? (1 - smoothstep(from, to, runtime.camera.zoom)) * (1 - easeM) : 0;
-        node.veil += (veilTarget - node.veil) * Math.min(1, dt * 10);
+        const veilDelta = veilTarget - node.veil;
+        if (Math.abs(veilDelta) < 0.001) node.veil = veilTarget;
+        else {
+          node.veil += veilDelta * Math.min(1, dt * 10);
+          veilMoving = true;
+        }
         node.emergence = parent ? parent.emergence * Math.pow(Math.max(0, 1 - parent.veil), 1.4) : 1;
         const radius = starMapScreenRadius(data, runtime.camera.zoom, current.hierarchy.nodes.length > 180);
         node.x = parent ? node.orbX * (1 - parent.veil) + parent.x * parent.veil : node.orbX;
@@ -768,10 +789,17 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
       } else runtime.previewId = null;
 
       drawRef.current(runtime, current);
-      frame = requestAnimationFrame(tick);
+      continueFrame ||= veilMoving;
+      if (continueFrame) invalidate();
+      else runtime.lastFrame = 0;
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    invalidateRef.current = invalidate;
+    invalidate();
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      invalidateRef.current = () => {};
+    };
   }, []);
 
   const draw = (runtime: Runtime, current: StarMapCanvasProps) => {
@@ -1260,6 +1288,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
         aria-label={t(($) => $.star_map.canvas_label)}
         tabIndex={0}
         onPointerDown={(event) => {
+          invalidateRef.current();
           const runtime = runtimeRef.current!;
           const screen = point(event);
           runtime.cursor = { ...screen, inside: true };
@@ -1274,6 +1303,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={(event) => {
+          invalidateRef.current();
           const runtime = runtimeRef.current!;
           const screen = point(event);
           runtime.cursor = { ...screen, inside: true };
@@ -1301,12 +1331,14 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
           event.currentTarget.style.cursor = runtime.linkSource ? "crosshair" : hit || runtime.hoverEdgeId ? "pointer" : runtime.panning ? "grabbing" : "grab";
         }}
         onPointerLeave={() => {
+          invalidateRef.current();
           const runtime = runtimeRef.current!;
           runtime.cursor.inside = false;
           runtime.hoverId = null;
           runtime.hoverEdgeId = null;
         }}
         onPointerUp={(event) => {
+          invalidateRef.current();
           const runtime = runtimeRef.current!;
           const screen = point(event);
           const moved = runtime.down ? Math.hypot(screen.x - runtime.down.x, screen.y - runtime.down.y) : 0;
@@ -1329,6 +1361,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
           if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         }}
         onDoubleClick={(event) => {
+          invalidateRef.current();
           const runtime = runtimeRef.current!;
           const hit = hitNode(point(event));
           if (hit) {
@@ -1349,6 +1382,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
           else if (event.key === "+" || event.key === "=") runtime.cameraGoal = { ...runtime.camera, zoom: Math.min(2.2, runtime.camera.zoom * 1.2) };
           else if (event.key === "-") runtime.cameraGoal = { ...runtime.camera, zoom: Math.max(MIN_ORBIT_ZOOM, runtime.camera.zoom / 1.2) };
           else return;
+          invalidateRef.current();
           event.preventDefault();
         }}
       />

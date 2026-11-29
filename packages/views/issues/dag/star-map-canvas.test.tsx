@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import { buildStarMapHierarchy, createDagModelIndex, fitStarMapCamera, starMapMacroBounds } from "@multica/core/issues/dag";
 import { renderWithI18n } from "../../test/i18n";
 import { graphNode, issueGraph } from "./dag-test-fixtures";
@@ -8,12 +8,58 @@ import { StarMapCanvas, drawStarMapMorphNode, starMapCornerRadius, starMapNodeRe
 import { SPRITE_CORE_RATIO } from "./star-map-sprites";
 
 const layers = { completed: false, manual: true, wakeup: true, mention: true, stage: true };
+let animationFrames: Map<number, FrameRequestCallback>;
+let frameTime: number;
+let resizeCallbacks: Map<Element, ResizeObserverCallback>;
+
+function flushAnimationFrame() {
+  const pending = [...animationFrames.values()];
+  animationFrames.clear();
+  frameTime += 1000 / 60;
+  for (const callback of pending) callback(frameTime);
+}
+
+function flushUntilIdle(maxFrames = 240) {
+  let frames = 0;
+  while (animationFrames.size) {
+    if (frames === maxFrames) throw new Error(`Star map still has a pending frame after ${maxFrames} frames`);
+    flushAnimationFrame();
+    frames += 1;
+  }
+  return frames;
+}
 
 beforeEach(() => {
-  vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
-  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  animationFrames = new Map();
+  frameTime = performance.now();
+  resizeCallbacks = new Map();
+  let nextFrame = 0;
+  vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+    const id = ++nextFrame;
+    animationFrames.set(id, callback);
+    return id;
+  }));
+  vi.stubGlobal("cancelAnimationFrame", vi.fn((id: number) => {
+    animationFrames.delete(id);
+  }));
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(target: Element) { resizeCallbacks.set(target, this.callback); }
+    unobserve(target: Element) { resizeCallbacks.delete(target); }
+    disconnect() { resizeCallbacks.clear(); }
+  });
   vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+  const noop = () => {};
+  const gradient = { addColorStop: noop };
+  const context = new Proxy({
+    createLinearGradient: () => gradient,
+    createRadialGradient: () => gradient,
+    measureText: (text: string) => ({ width: text.length * 7 }),
+  }, {
+    get: (target, key) => key in target ? target[key as keyof typeof target] : noop,
+  });
   Object.defineProperties(HTMLCanvasElement.prototype, {
+    getContext: { configurable: true, value: vi.fn(() => context) },
     setPointerCapture: { configurable: true, value: vi.fn() },
     releasePointerCapture: { configurable: true, value: vi.fn() },
     hasPointerCapture: { configurable: true, value: vi.fn(() => true) },
@@ -153,6 +199,78 @@ describe("star map macro camera", () => {
       }
       expect(minimumDistance).toBeGreaterThanOrEqual(22);
     }
+  });
+});
+
+describe("star map frame scheduling", () => {
+  const hierarchy = buildStarMapHierarchy(createDagModelIndex(issueGraph([
+    graphNode("root"),
+    graphNode("child", { parentIssueId: "root" }),
+  ])), { layout: "constellation", showCompleted: true });
+  const baseProps: StarMapCanvasProps = {
+    hierarchy,
+    target: null,
+    phase: "orbital",
+    layers,
+    layout: "cluster",
+    intent: "line",
+    orbiting: false,
+    linking: false,
+    light: false,
+    peekOpen: false,
+    reducedMotion: false,
+    initialCamera: null,
+    locateRequest: null,
+    scaleCommand: null,
+    onRequestScene: vi.fn(),
+    onMorphComplete: vi.fn(),
+    onExitToOrbit: vi.fn(),
+    onOpenIssue: vi.fn(),
+    onAddBlocker: vi.fn(),
+    onRemoveBlocker: vi.fn(),
+  };
+
+  it("lets veils and camera goals finish before sleeping", () => {
+    const view = renderWithI18n(<StarMapCanvas {...baseProps} scaleCommand={{ kind: "meso", nonce: 1 }} />);
+    expect(flushUntilIdle()).toBeGreaterThan(1);
+    expect(animationFrames.size).toBe(0);
+
+    view.rerender(<StarMapCanvas {...baseProps} scaleCommand={{ kind: "macro", nonce: 2 }} />);
+    expect(animationFrames.size).toBe(1);
+    expect(flushUntilIdle()).toBeGreaterThan(1);
+    expect(animationFrames.size).toBe(0);
+  });
+
+  it("keeps one frame pending while orbiting and stops after pausing", () => {
+    const view = renderWithI18n(<StarMapCanvas {...baseProps} orbiting />);
+    for (let frame = 0; frame < 5; frame++) {
+      expect(animationFrames.size).toBe(1);
+      flushAnimationFrame();
+    }
+    expect(animationFrames.size).toBe(1);
+
+    view.rerender(<StarMapCanvas {...baseProps} />);
+    expect(animationFrames.size).toBe(1);
+    flushUntilIdle();
+    expect(animationFrames.size).toBe(0);
+    view.unmount();
+    expect(animationFrames.size).toBe(0);
+  });
+
+  it("wakes for pointer movement and resizing, then sleeps again", () => {
+    const view = renderWithI18n(<StarMapCanvas {...baseProps} />);
+    flushUntilIdle();
+    const canvas = view.container.querySelector("canvas")!;
+
+    fireEvent.pointerMove(canvas, { clientX: 200, clientY: 180, pointerId: 1 });
+    expect(animationFrames.size).toBe(1);
+    flushUntilIdle();
+    expect(animationFrames.size).toBe(0);
+
+    act(() => resizeCallbacks.get(canvas)?.([], {} as ResizeObserver));
+    expect(animationFrames.size).toBe(1);
+    flushUntilIdle();
+    expect(animationFrames.size).toBe(0);
   });
 });
 

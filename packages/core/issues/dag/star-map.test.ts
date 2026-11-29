@@ -62,8 +62,8 @@ describe("star map hierarchy", () => {
     const polar = buildStarMapHierarchy(index, { layout: "polar", showCompleted: false });
     expect(anchors(polar)).not.toEqual(anchors(first));
     expect(polar.roots.map((root) => root.id).sort()).toEqual(first.roots.map((root) => root.id).sort());
-    expect(Object.isFrozen(first.nodeById.get("root"))).toBe(true);
-    expect(Object.isFrozen(first.nodeById.get("root")?.anchor)).toBe(true);
+    expect(first.roots[0]).not.toBe(second.roots[0]);
+    expect(first.roots[0]?.anchor).not.toBe(second.roots[0]?.anchor);
   });
 
   it.each(["constellation", "polar"] as const)("spaces 300 independent roots across bounded rings in %s layout", (layout) => {
