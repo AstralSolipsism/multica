@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, RefreshCw } from "@multica/ui/icons";
+import { ChevronDown, ChevronUp, RefreshCw, X } from "@multica/ui/icons";
 import { Alert, AlertDescription } from "@multica/ui/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Button } from "@multica/ui/components/ui/button";
@@ -95,5 +95,46 @@ export function LarkChatAvatar({ name, avatar }: { name: string; avatar: string 
         {(name.trim()[0] ?? "?").toUpperCase()}
       </AvatarFallback>
     </Avatar>
+  );
+}
+
+/** The current selection as an explicit chip, shared by the group and message
+ * pickers: a restored saved target (raw ID, no resolved name) stays as visible
+ * as a freshly picked one, and an error in the list never silently drops it. */
+export function LarkSelectedChip({
+  label,
+  value,
+  onClear,
+  disabled,
+  disclosureId,
+  valueClassName = "block truncate text-body font-medium",
+}: {
+  label: string;
+  value: string;
+  onClear: () => void;
+  disabled?: boolean;
+  /** Renders the suffix → full-ID toggle when the picked target has a name. */
+  disclosureId?: string;
+  valueClassName?: string;
+}) {
+  const { t } = useT("lark");
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
+      <span className="min-w-0">
+        <span className="block text-micro text-muted-foreground">{label}</span>
+        <span className={valueClassName}>{value}</span>
+        {disclosureId && <ChatIdDisclosure id={disclosureId} />}
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="shrink-0"
+        onClick={onClear}
+        disabled={disabled}
+        aria-label={t(($) => $.picker.clear)}
+      >
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </div>
   );
 }

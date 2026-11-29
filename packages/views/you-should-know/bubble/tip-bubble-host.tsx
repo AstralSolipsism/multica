@@ -30,6 +30,7 @@ import {
   shouldShowSettingsHint,
   type TipAnchorDisplayState,
   type TipAnchorRegistry,
+  type TipRotation,
 } from "@multica/core/you-should-know/anchors";
 import { youShouldKnowSettingsHref } from "../settings-anchor";
 import {
@@ -41,9 +42,7 @@ import { TipBubble } from "./tip-bubble";
 import { TipFeedbackRow } from "./tip-feedback-row";
 import { tipLayerHasFocus } from "./tip-layer";
 import { deriveTipLayerState } from "./tip-layer-state";
-import { useDwellTimer } from "./use-dwell-timer";
 import { useFeedbackSession } from "./use-feedback-session";
-import { useFocusHandoff } from "./use-focus-handoff";
 import { useTipActions } from "./use-tip-actions";
 
 const NO_TIPS: IssueTip[] = [];
@@ -340,4 +339,60 @@ export function TipBubbleHost({
       }}
     />
   );
+}
+
+/**
+ * Pausable countdown for one bubble display (OL-194). Formerly
+ * `use-dwell-timer.ts`; this is its only call site.
+ */
+function useDwellTimer(
+  displayKey: number,
+  durationMs: number | null,
+  paused: boolean,
+  onElapsed: () => void,
+): void {
+  const onElapsedRef = useRef(onElapsed);
+  onElapsedRef.current = onElapsed;
+  const keyRef = useRef<number | null>(null);
+  const remainingRef = useRef(0);
+
+  useEffect(() => {
+    if (durationMs === null) {
+      keyRef.current = null;
+      return;
+    }
+    if (keyRef.current !== displayKey) {
+      keyRef.current = displayKey;
+      remainingRef.current = durationMs;
+    }
+    if (paused) return;
+
+    const startedAt = Date.now();
+    const timer = setTimeout(() => {
+      remainingRef.current = 0;
+      onElapsedRef.current();
+    }, remainingRef.current);
+    return () => {
+      clearTimeout(timer);
+      remainingRef.current = Math.max(
+        0,
+        remainingRef.current - (Date.now() - startedAt),
+      );
+    };
+  }, [displayKey, durationMs, paused]);
+}
+
+/**
+ * Keyboard focus hand-off between tip layers (OL-196). Formerly
+ * `use-focus-handoff.ts`; this is its only call site.
+ */
+function useFocusHandoff(rotation: TipRotation, bubbleKey: string | null) {
+  const [armedAt, setArmedAt] = useState<TipRotation | null>(null);
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
+  const arm = useCallback(() => setArmedAt(rotationRef.current), []);
+  useEffect(() => {
+    if (armedAt && (bubbleKey !== null || armedAt !== rotation)) setArmedAt(null);
+  }, [armedAt, bubbleKey, rotation]);
+  return { pending: armedAt !== null, arm };
 }
