@@ -7,7 +7,11 @@ import {
 export function materializeForkResources(
   resources: LocaleResources,
 ): LocaleResources {
-  const merged = mergeResources(resources, resources["fork-ui"] ?? {});
+  // Upstream wins collisions; fork-ui only fills keys absent upstream.
+  const merged = mergeResources(
+    resources["fork-ui"] ?? {},
+    resources,
+  ) as LocaleResources;
   const runtimes = resources.quota?.runtimes;
   const agents = resources["agent-config"]?.agents;
   return mergeResources(merged, {
