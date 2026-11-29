@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hashKey } from "@tanstack/react-query";
-import { AlertTriangle, FilterX, Loader2 } from "@multica/ui/icons";
+import { AlertTriangle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import type { IssueTableQuerySpec } from "@multica/core/types";
@@ -21,8 +21,8 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
-import { useViewBaseline } from "../surface/view-baseline-context";
 import { once } from "../surface/once";
+import { DagQueryStateBoundary } from "./dag-query-state-boundary";
 import {
   dagAutoEnterLineId,
   dagContainingLineId,
@@ -53,7 +53,6 @@ import {
 } from "./dag-scene-inputs";
 import { DagToolbar } from "./dag-toolbar";
 import type { DagBusSelectionItem } from "./dag-selection-bus";
-import { DagErrorState, graphErrorPolicy } from "./dag-error-state";
 import type { DagLocateRequest, DagSceneCanvasApi } from "./dag-scene-canvas";
 import { StarMapDagView } from "./star-map-view";
 
@@ -119,14 +118,12 @@ export function LegacyDagView({
   canvasLoader,
   onOpenStarMap,
 }: LegacyDagViewProps) {
-  const { t } = useT("issues");
   const { t: tDag } = useT("dag");
   const wsId = useWorkspaceId();
   const navigation = useNavigation();
   const paths = useWorkspacePaths();
   const catalog = useIssueStatuses(wsId);
   const storeApi = useViewStoreApi();
-  const baseline = useViewBaseline();
   const lineId = useViewStore((s) => s.dagLineId);
   const focusIssueId = useViewStore((s) => s.dagFocusIssueId);
   const level = useMemo<DagLevel>(
@@ -355,12 +352,6 @@ export function LegacyDagView({
     return () => clearTimeout(timer);
   }, [scene.pending]);
 
-  const clearFilters = useCallback(() => {
-    const state = storeApi.getState();
-    if (baseline) state.resetFiltersTo(baseline.raw);
-    else state.clearFilters();
-  }, [baseline, storeApi]);
-
   // Toolbar data -----------------------------------------------------------
   const paintedModel = scene.snapshot ?? undefined;
   const paintedPlan = scene.plan;
@@ -421,53 +412,10 @@ export function LegacyDagView({
   }, [lineId, level, issuesById, tDag]);
 
   // Render -----------------------------------------------------------------
-  if (query.isPending) {
-    return (
-      <div
-        className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground"
-        role="status"
-      >
-        <Loader2 className="h-6 w-6 animate-spin text-faint-foreground" />
-        <p className="text-body">{tDag(($) => $.loading)}</p>
-      </div>
-    );
-  }
-
-  if (query.isError && (!graph || graphErrorPolicy(query.error).hideGraph)) {
-    return <DagErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  }
-
-  if (!graph) return null;
-
-  if (graph.nodes.length === 0) {
-    return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <FilterX className="h-10 w-10 text-faint-foreground" />
-        <p className="text-body">
-          {hasActiveFilters
-            ? tDag(($) => $.empty_title)
-            : tDag(($) => $.empty_title_unfiltered)}
-        </p>
-        <p className="text-caption">
-          {hasActiveFilters
-            ? tDag(($) => $.empty_hint)
-            : tDag(($) => $.empty_hint_unfiltered)}
-        </p>
-        {hasActiveFilters && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-1"
-            onClick={clearFilters}
-          >
-            {t(($) => $.filtered_empty.clear_button)}
-          </Button>
-        )}
-      </div>
-    );
-  }
-
-  const firstLayoutPending = !scene.geometry || !paintedPlan || !paintedModel;
+  return (
+    <DagQueryStateBoundary query={query} hasActiveFilters={hasActiveFilters}>
+      {(graph) => {
+        const firstLayoutPending = !scene.geometry || !paintedPlan || !paintedModel;
   const SceneCanvas = canvasComponent;
   if (canvasError) {
     return (
@@ -553,8 +501,8 @@ export function LegacyDagView({
       )}
       {query.isError && (
         <div
-          className="flex shrink-0 items-center gap-2 border-b bg-warning/10 px-3 py-1.5 text-caption text-warning"
           role="alert"
+          className="flex shrink-0 items-center gap-2 border-b bg-warning/10 px-3 py-1.5 text-caption text-warning"
         >
           <AlertTriangle className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1">
@@ -594,5 +542,8 @@ export function LegacyDagView({
           />
       )}
     </div>
+  );
+      }}
+    </DagQueryStateBoundary>
   );
 }

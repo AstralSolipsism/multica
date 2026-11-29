@@ -329,14 +329,6 @@ function layoutPolar(roots: DraftNode[], sectors: (string | null)[], index: DagM
   return guides;
 }
 
-function freezeTree(node: DraftNode): StarMapNode {
-  for (const child of node.children) freezeTree(child as DraftNode);
-  Object.freeze(node.anchor);
-  Object.freeze(node.childrenIds);
-  Object.freeze(node.children);
-  return Object.freeze(node);
-}
-
 function buildEdges(index: DagModelIndex, visible: ReadonlySet<string>): StarMapEdge[] {
   const edges: StarMapEdge[] = [];
   for (const dependency of index.dependencies) {
@@ -362,8 +354,6 @@ function buildEdges(index: DagModelIndex, visible: ReadonlySet<string>): StarMap
       });
     }
   }
-  for (const edge of edges) Object.freeze(edge);
-  Object.freeze(edges);
   return edges;
 }
 
@@ -379,7 +369,6 @@ export function buildStarMapHierarchy(
   const sectorGuides = roots.length === 0 ? [] : options.layout === "constellation"
     ? layoutConstellation(roots, sectors, index)
     : layoutPolar(roots, sectors, index);
-  const frozenRoots = roots.map(freezeTree);
   const nodes: StarMapNode[] = [];
   const nodeById = new Map<string, StarMapNode>();
   const visit = (node: StarMapNode) => {
@@ -387,15 +376,11 @@ export function buildStarMapHierarchy(
     nodeById.set(node.id, node);
     node.children.forEach(visit);
   };
-  frozenRoots.forEach(visit);
-  Object.freeze(frozenRoots);
-  Object.freeze(nodes);
-  for (const guide of sectorGuides) Object.freeze(guide);
-  Object.freeze(sectorGuides);
-  return Object.freeze({
-    roots: frozenRoots, nodeById, nodes, sectorGuides,
+  roots.forEach(visit);
+  return {
+    roots, nodeById, nodes, sectorGuides,
     edges: buildEdges(index, new Set(nodeById.keys())),
-  });
+  };
 }
 
 export function starMapMacroBounds(hierarchy: StarMapHierarchy): StarMapBounds {
