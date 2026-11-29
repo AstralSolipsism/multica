@@ -385,56 +385,68 @@ func TestLabrastroSkillPackageInvalidFlagsMakeNoRequests(t *testing.T) {
 	}
 }
 
+// Failure reports stay complete and machine-readable under --output table too:
+// the caller must be able to check the receipt. Every failure scenario below
+// therefore runs in both output modes.
+var outputModes = []string{"json", "table"}
+
 // A candidate state this CLI does not know cannot be selected from: the preview
-// is printed for inspection and no apply is sent.
+// is printed once as raw JSON and no apply is sent.
 func TestLabrastroSkillPackageUnknownStateNeverApplies(t *testing.T) {
 	preview := skillPackageFixture(t, "preview")
 	preview["candidates"].([]any)[0].(map[string]any)["state"] = "future_state"
-	requests := serveSkillPackageFixture(t, preview, nil, 200)
-	out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all")
-	if err == nil || cli.ExitCodeFor(err) == 0 || len(requests()) != 1 {
-		t.Fatalf("unknown state: err=%v, requests=%#v", err, requests())
+	for _, output := range outputModes {
+		t.Run(output, func(t *testing.T) {
+			requests := serveSkillPackageFixture(t, preview, nil, 200)
+			out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all", "--output", output)
+			if err == nil || cli.ExitCodeFor(err) == 0 || len(requests()) != 1 {
+				t.Fatalf("unknown state: err=%v, requests=%#v", err, requests())
+			}
+			assertSkillPackageJSON(t, out, preview)
+		})
 	}
-	assertSkillPackageJSON(t, out, preview)
 }
 
 // The apply report is printed before the error; an item status or failed flag
-// outside the contract is an indeterminate result, never success.
+// outside the contract, or a report that does not cover the preview, is an
+// indeterminate result, never success.
 func TestLabrastroSkillPackageFailureReportBeforeError(t *testing.T) {
 	for _, mode := range []string{"partial", "inconsistent failed flag", "unknown item status", "missing failed", "null results", "incomplete results", "stale", "forbidden"} {
-		t.Run(mode, func(t *testing.T) {
-			preview, report := skillPackageFixture(t, "preview"), skillPackageFixture(t, "apply")
-			status := 200
-			item := report["results"].([]any)[3].(map[string]any)
-			switch mode {
-			case "partial", "inconsistent failed flag":
-				item["status"], item["code"], item["reason"], item["retryable"] = "failed", "item_failed", "fixture failure", true
-				report["failed"] = mode == "partial"
-			case "incomplete results":
-				report["results"] = []any{}
-			case "unknown item status":
-				item["status"] = "future_status"
-			case "missing failed":
-				delete(report, "failed")
-			case "null results":
-				report["results"] = nil
-			case "stale", "forbidden":
-				status = 409
-				if mode == "forbidden" {
-					status = 403
+		for _, output := range outputModes {
+			t.Run(mode+"/"+output, func(t *testing.T) {
+				preview, report := skillPackageFixture(t, "preview"), skillPackageFixture(t, "apply")
+				status := 200
+				item := report["results"].([]any)[3].(map[string]any)
+				switch mode {
+				case "partial", "inconsistent failed flag":
+					item["status"], item["code"], item["reason"], item["retryable"] = "failed", "item_failed", "fixture failure", true
+					report["failed"] = mode == "partial"
+				case "incomplete results":
+					report["results"] = []any{}
+				case "unknown item status":
+					item["status"] = "future_status"
+				case "missing failed":
+					delete(report, "failed")
+				case "null results":
+					report["results"] = nil
+				case "stale", "forbidden":
+					status = 409
+					if mode == "forbidden" {
+						status = 403
+					}
+					report = map[string]any{"code": mode, "error": "preview or permissions changed", "retryable": true}
 				}
-				report = map[string]any{"code": mode, "error": "preview or permissions changed", "retryable": true}
-			}
-			requests := serveSkillPackageFixture(t, preview, report, status)
-			out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all")
-			assertSkillPackageJSON(t, out, report)
-			if err == nil || cli.ExitCodeFor(err) == 0 || strings.Contains(cli.FormatError(err, false), "Preview again") != (mode != "forbidden") {
-				t.Fatalf("failure was not actionable/nonzero: %v", err)
-			}
-			if len(requests()) != 2 {
-				t.Fatalf("write was retried: %#v", requests())
-			}
-		})
+				requests := serveSkillPackageFixture(t, preview, report, status)
+				out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all", "--output", output)
+				assertSkillPackageJSON(t, out, report)
+				if err == nil || cli.ExitCodeFor(err) == 0 || strings.Contains(cli.FormatError(err, false), "Preview again") != (mode != "forbidden") {
+					t.Fatalf("failure was not actionable/nonzero: %v", err)
+				}
+				if len(requests()) != 2 {
+					t.Fatalf("write was retried: %#v", requests())
+				}
+			})
+		}
 	}
 }
 

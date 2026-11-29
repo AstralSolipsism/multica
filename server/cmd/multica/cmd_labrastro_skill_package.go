@@ -132,9 +132,10 @@ func runSkillPackage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// A candidate state this CLI cannot interpret cannot be selected from: the
-	// preview is printed for inspection and no apply is sent.
+	// preview is printed once as raw JSON, whatever the output preference, and
+	// no apply is sent.
 	if err := skillPackageStatesKnown(preview); err != nil {
-		if printErr := printSkillPackageResponse(cmd, preview, "preview"); printErr != nil {
+		if printErr := cli.PrintJSON(cmd.OutOrStdout(), preview); printErr != nil {
 			return printErr
 		}
 		return err
@@ -168,24 +169,16 @@ func runSkillPackage(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := printSkillPackageResponse(cmd, result, "apply"); err != nil {
-		return err
-	}
 	// The contract reports every preview candidate, including unselected and
-	// removed paths. An empty or truncated report cannot establish success.
-	candidates := jsonList[map[string]any](preview, "candidates")
-	paths := map[string]bool{}
-	for _, item := range jsonList[map[string]any](result, "results") {
-		paths[strVal(item, "path")] = true
-	}
-	complete := len(paths) == len(candidates)
-	for _, item := range candidates {
-		complete = complete && paths[strVal(item, "path")]
-	}
-	if !complete {
+	// removed paths. An empty or truncated report cannot establish success: it
+	// is printed once as raw JSON, whatever the output preference, and fails.
+	if !skillPackageReportCovers(result, preview) {
+		if printErr := cli.PrintJSON(cmd.OutOrStdout(), result); printErr != nil {
+			return printErr
+		}
 		return fmt.Errorf("skill package report does not cover every preview candidate; result is indeterminate. %s", skillPackageRepreview)
 	}
-	return nil
+	return printSkillPackageResponse(cmd, result, "apply")
 }
 
 const skillPackageTimeoutHelp = "The server has a 45-second work limit; the CLI waits at least 60 seconds for its report and honors MULTICA_HTTP_TIMEOUT."
@@ -250,6 +243,25 @@ func skillPackageStatesKnown(preview map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// skillPackageReportCovers reports whether the apply report holds an item for
+// every preview candidate and no other path.
+func skillPackageReportCovers(result, preview map[string]any) bool {
+	candidates := jsonList[map[string]any](preview, "candidates")
+	paths := map[string]bool{}
+	for _, item := range jsonList[map[string]any](result, "results") {
+		paths[strVal(item, "path")] = true
+	}
+	if len(paths) != len(candidates) {
+		return false
+	}
+	for _, item := range candidates {
+		if !paths[strVal(item, "path")] {
+			return false
+		}
+	}
+	return true
 }
 
 func validateSkillPackageSelection(preview, selection map[string]any) error {
