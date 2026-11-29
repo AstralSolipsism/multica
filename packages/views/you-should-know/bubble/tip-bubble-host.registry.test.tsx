@@ -10,7 +10,7 @@ import {
   renderWithYsk,
   settle,
   RowAnchor,
-} from "../test-utils";
+} from "../test/test-utils";
 
 import { useTipAnchorRegistry } from "../anchors/tip-anchor-context";
 

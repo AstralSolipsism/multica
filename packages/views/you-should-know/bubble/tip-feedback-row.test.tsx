@@ -31,7 +31,7 @@ import {
   installFakeTipServer,
   openCard,
   RowAnchor,
-} from "../test-utils";
+} from "../test/test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),

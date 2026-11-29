@@ -1,275 +1,140 @@
 /**
- * OL-270 — web deep-link integration: the REAL `WebNavigationProvider` and
- * `WebScrollRestorationProvider` driving the REAL `IssueDetailRoute` +
- * `IssueDetail`, with only Next's router faked to the measured 16.3.4 timing
- * (route renders before history commits; HistoryUpdater writes history in an
- * insertion effect; the [id] page remounts on a new segment).
+ * OL-270 / OL-302 — web deep-link route probe. The real `WebNavigationProvider`
+ * drives the canonical UUID→identifier rewrite through `useCanonicalIssueUrl`
+ * (the real route hook), without mounting the issue page: the landing details
+ * live in `issue-detail-route.highlight.test.tsx` and the pending-hash/adapter
+ * contract in `navigation.labrastro.test.tsx`.
  *
- * The issue-detail component mocks come from the shared harness in
- * packages/views — import it FIRST so its vi.mock registrations land before
- * anything pulls the mocked modules.
+ * No real sleeps: the rewrite runs in an effect, and the pending-hash record
+ * reports the fragment on the destination's first render.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
-
-// Must precede every other import: it owns the vi.mock registrations.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render } from "@testing-library/react";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
 import {
-  createTestQueryClient,
-  hasHighlightedCommentBackground,
-  mockApiObj,
-  mockIssue,
-  mockTimeline,
-  TEST_RESOURCES,
-} from "@multica/views/issues/components/issue-detail.test-harness";
-
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { startTransition, useInsertionEffect, useMemo, useState } from "react";
-import type { Issue, TimelineEntry } from "@multica/core/types";
-import { issueKeys } from "@multica/core/issues/queries";
-import { I18nProvider } from "@multica/core/i18n/react";
-import { useNavigation } from "@multica/views/navigation";
-import { IssueDetailRoute } from "@multica/views/issues/components";
+  useNavigation,
+  type NavigationAdapter,
+} from "@multica/views/navigation";
+import { useCanonicalIssueUrl } from "@multica/views/issues/components/issue-detail-route";
 import { WebNavigationProvider } from "./navigation";
-import {
-  WebScrollRestorationProvider,
-  clearViewStateEntries,
-} from "./scroll-restoration";
 
-// Fake just Next's router surface: usePathname/useSearchParams/useRouter read
-// a React context the shell drives; HistoryUpdater commits the URL in an
-// insertion effect, one commit after the destination renders.
-const fakeNext = vi.hoisted(() => ({ Ctx: null as unknown as React.Context<any> }));
-vi.mock("next/navigation", async () => {
-  const React = await vi.importActual<typeof import("react")>("react");
-  const Ctx = React.createContext<any>(null);
-  fakeNext.Ctx = Ctx;
-  return {
-    useRouter: () => React.useContext(Ctx).router,
-    usePathname: () => React.useContext(Ctx).pathname,
-    useSearchParams: () => React.useContext(Ctx).searchParams,
-  };
-});
+const router = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  prefetch: vi.fn(),
+}));
+const nav = vi.hoisted(() => ({ pathname: "/acme/issues" }));
 
-type NavState = { href: string; mode: "push" | "replace" };
-function HistoryUpdater({ state }: { state: NavState }) {
-  useInsertionEffect(() => {
-    const current = window.location.pathname + window.location.search + window.location.hash;
-    if (state.mode === "push" && current !== state.href) window.history.pushState({}, "", state.href);
-    else window.history.replaceState({}, "", state.href);
-  }, [state]);
-  return null;
-}
-
-let adapterRef: { push: (p: string) => void; hash: string } | null = null;
-function NavProbe() {
-  adapterRef = useNavigation() as never;
-  return null;
-}
-// A navigation channel that bypasses the adapter (R5): real apps navigate
-// outside it only via the browser (back/forward, address bar).
-const routerDirect = { push: (_h: string) => {} };
-
-function FakeNextApp({ initialHref }: { initialHref: string }) {
-  const [state, setState] = useState<NavState>({ href: initialHref, mode: "replace" });
-  const router = useMemo(
-    () => ({
-      push: (href: string) => startTransition(() => setState({ href, mode: "push" })),
-      replace: (href: string) => startTransition(() => setState({ href, mode: "replace" })),
-      back: () => {},
-      forward: () => {},
-      prefetch: () => {},
-    }),
-    [],
-  );
-  routerDirect.push = router.push;
-  const u = new URL(state.href, "http://localhost");
-  const searchParams = new URLSearchParams(u.search);
-  const routeId = u.pathname.split("/").pop()!;
-  const Ctx = fakeNext.Ctx;
-  return (
-    <>
-      <HistoryUpdater state={state} />
-      <Ctx.Provider value={{ router, pathname: u.pathname, searchParams }}>
-        <WebNavigationProvider>
-          <WebScrollRestorationProvider>
-            <NavProbe />
-            <IssueDetailRoute key={routeId} routeId={routeId} />
-          </WebScrollRestorationProvider>
-        </WebNavigationProvider>
-      </Ctx.Provider>
-    </>
-  );
-}
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const P_UUID = "7a4f4b62-9b0f-4e3a-9d3c-5f1d0f2a9b11";
-const parentIssue: Issue = { ...mockIssue, id: P_UUID, identifier: "TES-2", title: "Parent issue" };
-const parentTimeline: TimelineEntry[] = [
-  ...mockTimeline.map((e) => ({ ...e, id: `p-${e.id}` })),
-  { ...mockTimeline[0]!, id: "b", content: "Source comment in the parent", created_at: "2026-01-18T00:00:00Z", updated_at: "2026-01-18T00:00:00Z" },
-];
-const appQueryClient = () =>
-  new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 10 * 60 * 1000 }, mutations: { retry: false } } });
-const url = () => window.location.pathname + window.location.hash;
-const landed = () => hasHighlightedCommentBackground(document.getElementById("comment-b"));
 
-function renderApp(qc: QueryClient, initialHref: string) {
-  window.history.replaceState({}, "", initialHref);
-  return render(
-    <I18nProvider locale="en" resources={TEST_RESOURCES}>
-      <QueryClientProvider client={qc}>
-        <FakeNextApp initialHref={initialHref} />
-      </QueryClientProvider>
-    </I18nProvider>,
+let adapter: NavigationAdapter | null = null;
+
+function RouteProbe({
+  routeId,
+  identifier,
+  hash,
+}: {
+  routeId: string;
+  identifier?: string;
+  hash?: string;
+}) {
+  useCanonicalIssueUrl(routeId, identifier, hash);
+  adapter = useNavigation();
+  return null;
+}
+
+function renderRoute(props: {
+  routeId: string;
+  identifier?: string;
+  hash?: string;
+}) {
+  const tree = (next: typeof props) => (
+    <WorkspaceSlugProvider slug="acme">
+      <WebNavigationProvider>
+        <RouteProbe {...next} />
+      </WebNavigationProvider>
+    </WorkspaceSlugProvider>
   );
+  const view = render(tree(props));
+  return { rerender: (next: typeof props) => view.rerender(tree(next)) };
 }
-const seedParent = (qc: QueryClient) => {
-  qc.setQueryData(issueKeys.detail("ws-1", P_UUID), parentIssue);
-  qc.setQueryData(issueKeys.detail("ws-1", "TES-2"), parentIssue);
-  qc.setQueryData(issueKeys.timeline(P_UUID), parentTimeline);
-};
-async function onSubtask() {
-  await waitFor(() => expect(screen.getAllByText("Implement authentication").length).toBeGreaterThan(0));
-}
-async function onParent(hash = "#comment-b") {
-  // The post-rewrite, remounted page: URL settled to the identifier spelling.
-  await waitFor(() => expect(url()).toBe(`/test/issues/TES-2${hash}`));
-  await waitFor(() => expect(document.getElementById("comment-b")).not.toBeNull());
-}
-async function waitLanded() {
-  await waitFor(() => expect(landed()).toBe(true), { timeout: 1500 });
-}
-const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
-describe("issue deep links under measured Next 16.3.4 timing (real adapters)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    for (const p of ["/test/issues/TES-1", "/test/issues/TES-2", `/test/issues/${P_UUID}`]) {
-      clearViewStateEntries(p, "");
-    }
-    mockApiObj.getIssue.mockImplementation((id: string) =>
-      Promise.resolve(id === P_UUID || id === "TES-2" ? parentIssue : mockIssue),
-    );
-    mockApiObj.listTimeline.mockImplementation((issueId: string) =>
-      Promise.resolve(issueId === P_UUID ? parentTimeline : mockTimeline),
-    );
-    mockApiObj.listIssueReactions.mockResolvedValue([]);
-    mockApiObj.listIssueSubscribers.mockResolvedValue([]);
-    mockApiObj.listChildIssues.mockResolvedValue({ issues: [] });
-    mockApiObj.getChildIssueProgress.mockResolvedValue({ progress: [] });
-    mockApiObj.getAgentTaskSnapshot.mockResolvedValue([]);
-    mockApiObj.getWorkspaceWorkingAgents.mockResolvedValue([]);
-    mockApiObj.listProperties.mockResolvedValue({ properties: [], total: 0 });
-    mockApiObj.listIssues.mockResolvedValue({ issues: [], total: 0 });
-    mockApiObj.listTasksByIssue.mockResolvedValue([]);
-    mockApiObj.listTaskMessages.mockResolvedValue([]);
-    mockApiObj.listMembers.mockResolvedValue([
-      { user_id: "user-1", name: "Test User", email: "test@test.com", role: "admin" },
-    ]);
-    mockApiObj.listAgents.mockResolvedValue([]);
-    mockApiObj.getProject.mockReset();
+function setWindowUrl(path: string) {
+  window.history.replaceState({}, "", path);
+  nav.pathname = path.split("?")[0]!.split("#")[0]!;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  setWindowUrl("/acme/issues");
+});
+
+afterEach(() => {
+  setWindowUrl("/acme/issues");
+});
+
+describe("web issue deep links (route probe)", () => {
+  it("rewrites a UUID URL to the identifier spelling and keeps the comment fragment", () => {
+    setWindowUrl(`/acme/issues/${P_UUID}#comment-b`);
+    nav.pathname = "/acme/issues";
+    renderRoute({ routeId: P_UUID, identifier: "TES-2", hash: "#comment-b" });
+
+    expect(router.replace).toHaveBeenCalledWith("/acme/issues/TES-2#comment-b");
   });
 
-  it("AC1 first source jump (UUID URL + canonical rewrite), parent cached — the REMOUNTED page lands", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push(`/test/issues/${P_UUID}#comment-b`));
-    await onParent();
-    await waitLanded();
-    // The arrival landing keeps the timeline virtualized.
-    expect(screen.getByTestId("virtuoso-mock")).toBeInTheDocument();
-  }, 15000);
+  it("does not rewrite an address that is already canonical", () => {
+    setWindowUrl("/acme/issues/TES-2#comment-b");
+    nav.pathname = "/acme/issues/TES-2";
+    renderRoute({ routeId: "TES-2", identifier: "TES-2", hash: "#comment-b" });
 
-  it("AC1 second source jump (UUID URL), parent cached both times", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push(`/test/issues/${P_UUID}#comment-b`));
-    await onParent();
-    await waitLanded();
-    await sleep(2700); // let the first flash fade
-    await act(async () => adapterRef!.push("/test/issues/TES-1"));
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-1"));
-    await onSubtask();
-    await act(async () => adapterRef!.push(`/test/issues/${P_UUID}#comment-b`));
-    await onParent();
-    await waitLanded();
-  }, 15000);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
 
-  it("AC1 second source jump (UUID URL), parent cached but timeline evicted", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push(`/test/issues/${P_UUID}#comment-b`));
-    await onParent();
-    await waitLanded();
-    await sleep(2700);
-    await act(async () => adapterRef!.push("/test/issues/TES-1"));
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-1"));
-    await onSubtask();
-    qc.removeQueries({ queryKey: issueKeys.timeline(P_UUID) });
-    await act(async () => adapterRef!.push(`/test/issues/${P_UUID}#comment-b`));
-    await onParent();
-    await waitLanded();
-  }, 15000);
+  it("OL-302 a later UUID visit of the same issue rewrites again", () => {
+    setWindowUrl(`/acme/issues/${P_UUID}`);
+    nav.pathname = "/acme/issues";
+    const view = renderRoute({ routeId: P_UUID, identifier: "TES-2" });
+    expect(router.replace).toHaveBeenCalledTimes(1);
 
-  it("AC2 second click on an identifier link also lands again", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push("/test/issues/TES-2#comment-b"));
-    await onParent();
-    await waitLanded();
-    await sleep(2700);
-    await act(async () => adapterRef!.push("/test/issues/TES-1"));
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-1"));
-    await onSubtask();
-    await act(async () => adapterRef!.push("/test/issues/TES-2#comment-b"));
-    await onParent();
-    await waitLanded();
-  }, 15000);
+    // The rewrite committed: the route is now the identifier spelling, so the
+    // hook's once-guard is scoped to the previous routeId stint.
+    setWindowUrl("/acme/issues/TES-2");
+    nav.pathname = "/acme/issues/TES-2";
+    view.rerender({ routeId: "TES-2", identifier: "TES-2" });
+    expect(router.replace).toHaveBeenCalledTimes(1);
 
-  it("AC5 a hash page pushed to a hashless issue never carries the fragment over", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push("/test/issues/TES-2#comment-b"));
-    await onParent();
-    await waitLanded();
+    // Leave and come back through the UUID spelling: this is a new visit and
+    // must rewrite again (OL-302).
+    setWindowUrl("/acme/issues/OTHER-1");
+    nav.pathname = "/acme/issues/OTHER-1";
+    view.rerender({ routeId: "OTHER-1", identifier: "OTHER-1" });
+    setWindowUrl(`/acme/issues/${P_UUID}`);
+    nav.pathname = "/acme/issues";
+    view.rerender({ routeId: P_UUID, identifier: "TES-2" });
+    expect(router.replace).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenLastCalledWith("/acme/issues/TES-2");
+  });
 
-    await act(async () => adapterRef!.push("/test/issues/TES-1"));
+  it("reports the pushed comment fragment to the destination's first render", () => {
+    setWindowUrl("/acme/issues/TES-1");
+    nav.pathname = "/acme/issues/TES-1";
+    const view = renderRoute({ routeId: "TES-1", identifier: "TES-1" });
 
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-1"));
-    await waitFor(() => expect(document.getElementById("comment-comment-1")).not.toBeNull());
-    // Virtualized browsing resumes, nothing highlighted — the previous page's
-    // fragment never leaked into this one.
-    expect(screen.getByTestId("virtuoso-mock")).toBeInTheDocument();
-    expect(hasHighlightedCommentBackground(document.getElementById("comment-comment-1"))).toBe(false);
-    expect(hasHighlightedCommentBackground(document.getElementById("comment-comment-2"))).toBe(false);
-  }, 15000);
-
-  it("a pending record dies with its navigation — a later non-adapter visit reports no stale fragment", async () => {
-    const qc = appQueryClient();
-    seedParent(qc);
-    renderApp(qc, "/test/issues/TES-1");
-    await onSubtask();
-    await act(async () => adapterRef!.push("/test/issues/TES-2#comment-b"));
-    await onParent();
-    // Re-click the same URL: Next dedupes the navigation, the record's `from`
-    // premise survives the no-op commit — the address bar still shows it…
-    await act(async () => adapterRef!.push("/test/issues/TES-2#comment-b"));
-    await sleep(50);
-    // …but any real navigation away invalidates the record for good.
-    await act(async () => routerDirect.push("/test/issues/TES-1"));
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-1"));
-    await act(async () => routerDirect.push("/test/issues/TES-2"));
-    await waitFor(() => expect(url()).toBe("/test/issues/TES-2"));
-    await sleep(100);
-    expect(adapterRef!.hash).toBe("");
-  }, 15000);
+    // A route-level push while the address bar still shows the previous page.
+    // Next commits history a commit later, so the destination's first render
+    // (the rerender below) must read the recorded target's fragment.
+    adapter!.push(`/acme/issues/${P_UUID}#comment-b`);
+    // Next renders the destination (pathname updates) while the address bar
+    // still shows the source route; the pending record bridges that commit.
+    nav.pathname = `/acme/issues/${P_UUID}`;
+    view.rerender({ routeId: P_UUID, identifier: "TES-2", hash: "#comment-b" });
+    expect(adapter!.hash).toBe("#comment-b");
+  });
 });

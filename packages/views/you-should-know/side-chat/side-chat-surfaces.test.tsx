@@ -32,7 +32,7 @@ import {
   renderWithYsk,
   WS_ID,
   WS_SLUG,
-} from "../test-utils";
+} from "../test/test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listChatSessions: vi.fn(),

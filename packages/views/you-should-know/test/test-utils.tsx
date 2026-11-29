@@ -15,11 +15,11 @@ import {
   type SetTipStateRequest,
 } from "@multica/core/you-should-know";
 import type { TipAnchorDescriptor } from "@multica/core/you-should-know/anchors";
-import { AgentAvatarStack } from "../agents/components/agent-avatar-stack";
-import { NavigationProvider, type NavigationAdapter } from "../navigation";
-import { renderWithI18n } from "../test/i18n";
-import { YouShouldKnowProvider } from "./you-should-know-provider";
-import { TIP_SYNC_SETTLE_MS } from "./bubble/tip-bubble-host";
+import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
+import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { renderWithI18n } from "../../test/i18n";
+import { YouShouldKnowProvider } from "../you-should-know-provider";
+import { TIP_SYNC_SETTLE_MS } from "../bubble/tip-bubble-host";
 
 // Shared harness for the You-should-know provider/anchor suites (OL-194,
 // OL-196). Each suite still mocks `@multica/core/api` (the tips request),
