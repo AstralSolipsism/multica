@@ -67,6 +67,13 @@ export function useTipAnchor(
     if (!rect) return DETACHED_RECT;
     return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
   }, []);
+  // Base UI marks the popup's trigger with `data-popup-open`; every anchor
+  // stack sits inside its host's trigger, so the element itself answers
+  // whether its own popup is open. No page-wide geometry pass.
+  const isPopupOpen = useCallback(
+    () => elementRef.current?.closest("[data-popup-open]") != null,
+    [],
+  );
 
   // Keyed on content, not identity — a caller that re-creates the object
   // every render must not churn the registry. Only computed while registering:
@@ -84,7 +91,7 @@ export function useTipAnchor(
   useEffect(() => {
     if (!registry || !element || !descriptorRef.current) return;
     const state = registry.getState;
-    state().register({ id, descriptor: descriptorRef.current, measure });
+    state().register({ id, descriptor: descriptorRef.current, measure, isPopupOpen });
 
     if (typeof IntersectionObserver !== "function") {
       state().setAnchorVisible(id, true);
@@ -100,8 +107,7 @@ export function useTipAnchor(
       observer.disconnect();
       state().unregister(id);
     };
-  }, [registry, element, id, registering, measure]);
-
+  }, [registry, element, id, registering, measure, isPopupOpen]);
   // Content updates: re-register in place (keeps visibility and display
   // state). Runs after the lifecycle effect on mount; the registry's own
   // idempotence makes that a no-op.
@@ -109,8 +115,8 @@ export function useTipAnchor(
     const current = descriptorRef.current;
     if (!registry || !current) return;
     if (!registry.getState().anchors[id]) return;
-    registry.getState().register({ id, descriptor: current, measure });
-  }, [registry, descriptorKey, id, measure]);
+    registry.getState().register({ id, descriptor: current, measure, isPopupOpen });
+  }, [registry, descriptorKey, id, measure, isPopupOpen]);
 
   const showDot = useStore(
     registry ?? NO_REGISTRY,

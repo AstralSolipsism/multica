@@ -270,7 +270,7 @@ export function TipBubbleHost({
   const pageHidden = useDocumentHidden();
   const reducedMotion = useReducedMotion();
   // Overlays are judged against whichever layer is up: the row or the bubble.
-  const { modalOpen, anchorPopupOpen } = useOverlayState(layer.measure);
+  const { modalOpen, anchorPopupOpen } = useOverlayState(layer.measure, layer.isPopupOpen);
 
   const suppressed = modalOpen || anchorPopupOpen;
   const paused = engaged || typing || pageHidden || suppressed || held;
@@ -299,7 +299,7 @@ export function TipBubbleHost({
     );
   }
   if (layer.kind === "none") return null;
-  const { tip, entry, measure } = layer;
+  const { tip, entry, measure, isPopupOpen } = layer;
 
   return (
     <TipBubble
@@ -328,6 +328,7 @@ export function TipBubbleHost({
           tip,
           anchorId: entry.anchorId,
           measure,
+          isPopupOpen,
           level: entry.level,
           expanded,
           takeFocus: tipLayerHasFocus(),
