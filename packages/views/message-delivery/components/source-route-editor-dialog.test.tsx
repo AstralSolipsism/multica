@@ -674,8 +674,10 @@ describe("SourceRouteEditorDialog (routes refresh failure)", () => {
     return { rerender: (failed: boolean) => view.rerender(tree(failed)) };
   }
 
-  it("keeps the edited draft across a failed background refresh and submits it on recovery", async () => {
-    const { rerender } = renderWithRefresh(true);
+  it("keeps the edited draft when a later background refresh fails and submits it on recovery", async () => {
+    // Edit FIRST, while the routes read is still healthy: a refresh failure
+    // that arrives afterwards must not reset the selection to the saved value.
+    const { rerender } = renderWithRefresh(false);
     const user = userEvent.setup();
     await screen.findByText("Edit subscription");
 
@@ -687,7 +689,12 @@ describe("SourceRouteEditorDialog (routes refresh failure)", () => {
       screen.getByRole("checkbox", { name: /^issue assignee changed/i }),
     ).toBeChecked();
 
-    // The failed background refresh blocks the write and keeps the draft.
+    // The background refresh fails AFTER the edit: the write is blocked and
+    // the draft keeps the user's selection.
+    rerender(true);
+    expect(
+      screen.getByRole("checkbox", { name: /^issue assignee changed/i }),
+    ).toBeChecked();
     const blocked = screen.getByRole("button", { name: /^save$/i });
     expect(blocked).toBeDisabled();
     await user.click(blocked);
