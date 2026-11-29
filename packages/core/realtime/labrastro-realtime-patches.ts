@@ -187,18 +187,29 @@ export interface LabrastroYskRealtimeUpdater {
 /**
  * You Should Know cache upkeep, driven from the single `onAny` handler in
  * use-realtime-sync instead of a second page-wide `ws.on` subscriber.
+ *
+ * Production passes the existing `debouncedRefresh("ysk-active", …)` scheduler,
+ * so no timer is owned here; the default timer exists for direct unit testing.
  */
 export function createLabrastroYskRealtimeUpdater(
   qc: QueryClient,
+  scheduleActive?: (run: () => void) => void,
 ): LabrastroYskRealtimeUpdater {
   let activeTimer: ReturnType<typeof setTimeout> | null = null;
   const invalidateActive = () => {
     if (!getCurrentWsId()) return;
+    const run = () => {
+      const wsId = getCurrentWsId();
+      if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.active(wsId) });
+    };
+    if (scheduleActive) {
+      scheduleActive(run);
+      return;
+    }
     if (activeTimer) clearTimeout(activeTimer);
     activeTimer = setTimeout(() => {
       activeTimer = null;
-      const wsId = getCurrentWsId();
-      if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.active(wsId) });
+      run();
     }, YSK_ACTIVE_REFRESH_DEBOUNCE_MS);
   };
 
@@ -262,15 +273,23 @@ export function createLabrastroYskRealtimeUpdater(
   };
 }
 
+/** Reconnect hook for callers outside the `onAny` handler (the WS provider). */
+export function invalidateLabrastroYskQueries(qc: QueryClient): void {
+  const wsId = getCurrentWsId();
+  if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.all(wsId) });
+}
+
 export function createLabrastroRealtimeMessageHandler(
   qc: QueryClient,
   scheduleWorkingAgentRefresh: (wsId: string) => void,
   debouncedRefresh: (prefix: string, fn: () => void) => void,
   invalidateSquadMemberStatusQueries: (qc: QueryClient, wsId: string) => void,
-  ysk?: LabrastroYskRealtimeUpdater,
 ) {
+  const ysk = createLabrastroYskRealtimeUpdater(qc, (run) =>
+    debouncedRefresh("ysk-active", run),
+  );
   return (msg: WSMessage): boolean => {
-    if (ysk?.handleEvent(msg)) return true;
+    if (ysk.handleEvent(msg)) return true;
     if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;

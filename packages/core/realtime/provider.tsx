@@ -26,6 +26,7 @@ import { useGitHubConnectionStore } from "../github/connection-store";
 import { createLogger } from "../logger";
 import { useIsGuest } from "../permissions/use-current-member";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
+import { invalidateLabrastroYskQueries } from "./labrastro-realtime-patches";
 import { useWorkspaceUsageRealtimeSync } from "./use-workspace-usage-realtime-sync";
 
 const GUEST_REFRESH_MS = 30_000;
@@ -170,6 +171,13 @@ export function WSProvider({
 
   // Keeps this workspace's local search index attached and caught up.
   useLocalSearchIndexSync(wsClient, user?.id ?? null, wsId, wsSlug);
+
+  // YSK event handling runs through the single onAny handler; reconnect is the
+  // one lifecycle seam that needs the client (events may have been missed).
+  useEffect(() => {
+    if (!wsClient) return;
+    return wsClient.onReconnect(() => invalidateLabrastroYskQueries(queryClient));
+  }, [wsClient, queryClient]);
 
   useWorkspaceUsageRealtimeSync(wsClient);
 

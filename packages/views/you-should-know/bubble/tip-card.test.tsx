@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCommentDraftStore } from "@multica/core/issues/stores";
 import { setCurrentWorkspace } from "@multica/core/platform";
 import { tipDisplayLedger } from "@multica/core/you-should-know";
-import { createLabrastroYskRealtimeUpdater } from "@multica/core/realtime/labrastro-realtime-patches";
+import { createLabrastroYskRealtimeUpdater } from "@multica/core/realtime";
 import {
   elapse,
   flush,

@@ -3,3 +3,9 @@ export type { WSProviderProps, WSStatus } from "./provider";
 export { useWSEvent, useWSReconnect, useWSStatus } from "./hooks";
 export { useRealtimeSync, removeChatMessageFromCaches } from "./use-realtime-sync";
 export type { RealtimeSyncStores } from "./use-realtime-sync";
+
+export {
+  createLabrastroYskRealtimeUpdater,
+  invalidateLabrastroYskQueries,
+} from "./labrastro-realtime-patches";
+export type { LabrastroYskRealtimeUpdater } from "./labrastro-realtime-patches";
