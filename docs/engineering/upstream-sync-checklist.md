@@ -100,7 +100,8 @@ flows or replace their absence tests with upstream expectations.
   4.3.6, so declaration checking reports TS2742 for inferred Fumadocs exports,
   and the Web app publishes no declarations. Restore both only after a clean
   install passes `pnpm typecheck` and the Web build with declaration checking
-  on; a sync never changes dependency versions for this.
+  on. This exception does not require changing dependency versions during
+  sync.
 - Migration `467_autopilot_trigger_creator_from_autopilot` keeps the fork
   version (OL-49): its up changes column comments only and never infers a
   legacy trigger's principal from the autopilot's creator; unresolved triggers
@@ -117,7 +118,8 @@ flows or replace their absence tests with upstream expectations.
     (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/usecases` and
     descendants); `proxy.ts` applies it first and rewrites to Next's not-found
     page (404 + noindex, matcher covers dotted slugs) and `app/sitemap.ts`
-    filters upstream entries through the same policy.
+    filters upstream entries through the same policy and uses the instance's
+    deployment URL.
   - `packages/core/onboarding/step-order.ts` keeps the questionnaire steps out
     of the persisted order; navigation and the completion-time questionnaire
     flush derive from the same list, so setup never rewrites historical answers.
@@ -126,8 +128,9 @@ flows or replace their absence tests with upstream expectations.
     `runtimes-intro.tsx` on Web and Desktop.
   - Upstream `server/internal/handler/contact_sales.go` is retained `0-diff`
     and dormant; `/api/contact-sales` stays unregistered.
-  - The help menu keeps its internal download, feedback and Feishu entries;
-    the internal root/download pages and landing layout carry no upstream
+  - Community entries open the instance's Feishu QR dialog in place; the help
+    menu and the download/update paths keep their internal destinations; the
+    internal root/download pages and landing layout carry no upstream
     Organization JSON-LD.
 - Each sync extends the policy to new marketing routes or steps, verifies
   absence at the entry points and confirms the dormant implementations remain
@@ -139,8 +142,10 @@ flows or replace their absence tests with upstream expectations.
   `e2e/onboarding-smoke.spec.ts` in an isolated stack: it registers a fresh
   user, reaches workspace creation without persona questions and runtime setup
   without a cloud promotion, and checks retired public routes, the sitemap and
-  download-page metadata; verify the desktop entry uses the same flow. Record
-  what actually ran; test totals alone are not acceptance evidence.
+  download-page metadata. Verify the desktop entry uses the same tested flow,
+  and when shared UI changes, publish the rebuilt desktop packages and feeds
+  as part of the authorized release. Record what actually ran; test totals
+  alone are not acceptance evidence.
 
 ## Engineering module upstream insertion ledger
 
