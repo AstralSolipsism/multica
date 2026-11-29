@@ -1,15 +1,15 @@
 # Upstream sync checklist
 
 Complete this checklist in the sync PR against explicit fork-base, upstream
-and resulting head SHAs. The [retained product decisions](upstream-sync-20260926.md)
+and resulting head SHAs. The [retained fork product constraints](#retained-fork-product-constraints)
 remain acceptance criteria. A clean merge is insufficient. The external
-conversation boundary of [upstream-sync-20261002.md](upstream-sync-20261002.md)
-was retired by OL-1274; Feishu ingress, task tokens and wakeups follow upstream.
+conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
+wakeups follow upstream.
 
 Current upstream baseline: **v0.13.0**, commit
-`35b54a3742bb51bdf5ffa688655367ec98044862`.
-The [2026-11-26 sync record](upstream-sync-20261126.md) records the merge
-lineage, migration evidence and insertion measurements.
+`35b54a3742bb51bdf5ffa688655367ec98044862`. Each sync's merge lineage,
+migration evidence and measurements are recorded in its sync PR and upgrade
+issue, not in per-sync ledger files under `docs/engineering/` (OL-1539).
 
 ## Migration identity and execution order
 
@@ -17,7 +17,7 @@ lineage, migration evidence and insertion measurements.
   the fork ledger. Record every upstream migration previously rewritten by the
   fork, including unchanged exceptions carried forward. Record filename/full
   identity, upstream SHA, fork SHA, before/after behavior, rationale, affected
-  existing installations and new-install/upgrade evidence in the sync record.
+  existing installations and new-install/upgrade evidence in the sync PR.
 - [ ] Carry forward at least the known override
   `467_autopilot_trigger_creator_from_autopilot.up.sql`: the fork does not infer
   a legacy trigger's principal from its autopilot creator. Its no-backfill
@@ -88,6 +88,59 @@ lineage, migration evidence and insertion measurements.
   Follow the workspace review rule, including two sequential expert approvals
   for CI/release changes. Leave merge to the reviewer; migration/deployment,
   release publication and live feed activation remain separately authorized.
+
+## Retained fork product constraints
+
+Owner-confirmed constraints that outlive any single sync. A clean merge does
+not override them; an upstream-first merge must not restore removed marketing
+flows or replace their absence tests with upstream expectations.
+
+- `apps/web/tsconfig.json` keeps `declaration` and `declarationMap` `false`:
+  the lockfile resolves `fumadocs-mdx` through Zod 4.4.3 while app code uses
+  4.3.6, so declaration checking reports TS2742 for inferred Fumadocs exports,
+  and the Web app publishes no declarations. Restore both only after a clean
+  install passes `pnpm typecheck` and the Web build with declaration checking
+  on; a sync never changes dependency versions for this.
+- Migration `467_autopilot_trigger_creator_from_autopilot` keeps the fork
+  version (OL-49): its up changes column comments only and never infers a
+  legacy trigger's principal from the autopilot's creator; unresolved triggers
+  fail closed and require explicit recreation by an authorized member. Never
+  adopt upstream's up or down SQL for it.
+- User-visible branding stays Labrastro / Mizuki; brand guards are not relaxed
+  and fork translations live in the per-locale brand overlays
+  ([branding.md](branding.md)). Command names, environment variables,
+  package/protocol identifiers, licenses, attribution and upstream repository
+  links keep their technical/legal identity.
+- Marketing retirement (OL-14, OL-133) is enforced at fork-owned gates while
+  the upstream implementations stay in the tree, `0-diff` and dormant:
+  - `apps/web/lib/labrastro-marketing.ts` owns the retired public route trees
+    (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/usecases` and
+    descendants); `proxy.ts` applies it first and rewrites to Next's not-found
+    page (404 + noindex, matcher covers dotted slugs) and `app/sitemap.ts`
+    filters upstream entries through the same policy.
+  - `packages/core/onboarding/step-order.ts` keeps the questionnaire steps out
+    of the persisted order; navigation and the completion-time questionnaire
+    flush derive from the same list, so setup never rewrites historical answers.
+  - `packages/views/onboarding/labrastro-marketing.ts` keeps the upstream cloud
+    cards unmounted in `step-platform-fork.tsx`, `step-runtime-connect.tsx` and
+    `runtimes-intro.tsx` on Web and Desktop.
+  - Upstream `server/internal/handler/contact_sales.go` is retained `0-diff`
+    and dormant; `/api/contact-sales` stays unregistered.
+  - The help menu keeps its internal download, feedback and Feishu entries;
+    the internal root/download pages and landing layout carry no upstream
+    Organization JSON-LD.
+- Each sync extends the policy to new marketing routes or steps, verifies
+  absence at the entry points and confirms the dormant implementations remain
+  available. Existing absence tests must remain; a positive component test for
+  dormant code does not authorize mounting it. New-account setup and an
+  existing account are separate regression cases.
+- Before publishing affected Web/Desktop builds, run the shared onboarding,
+  runtime-empty-state and community-entry component tests, then
+  `e2e/onboarding-smoke.spec.ts` in an isolated stack: it registers a fresh
+  user, reaches workspace creation without persona questions and runtime setup
+  without a cloud promotion, and checks retired public routes, the sitemap and
+  download-page metadata; verify the desktop entry uses the same flow. Record
+  what actually ran; test totals alone are not acceptance evidence.
 
 ## Engineering module upstream insertion ledger
 
