@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -180,6 +181,16 @@ func TestLabrastroPackageItemRechecksTargetAfterMetadataCommit(t *testing.T) {
 			}
 		})
 	}
+}
+
+type labrastroObserveBeginStarter struct {
+	txStarter
+	observe func(context.Context)
+}
+
+func (s labrastroObserveBeginStarter) Begin(ctx context.Context) (pgx.Tx, error) {
+	s.observe(ctx)
+	return s.txStarter.Begin(ctx)
 }
 
 func TestLabrastroPackageMetadataRechecksOwnershipUnderLock(t *testing.T) {

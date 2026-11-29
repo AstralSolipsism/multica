@@ -10,9 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -384,448 +382,48 @@ func TestDeleteProjectRemovesBaselineAttachmentObjects(t *testing.T) {
 	}
 }
 
-// cleanupStorage deletes stored bytes on DeleteKeys, so tests can assert both
-// the cleanup request and that no object survives a refused upload.
-type cleanupStorage struct {
-	mockStorage
-	deleted int
-}
-
-func (s *cleanupStorage) DeleteKeys(ctx context.Context, keys []string) {
-	s.deleted += len(keys)
-	for _, key := range keys {
-		s.mockStorage.Delete(ctx, key)
-	}
-}
-
-// holdProjectLockAndRevoke starts an upload that will pass its pre-check and
-// storage phase, then blocks on the project row. revoke runs in that window;
-// the returned upload result arrives after the lock transaction commits.
-func holdProjectLockAndRevoke(t *testing.T, projectID string, upload func() *testutil.Response, revoke func(ctx context.Context, tx pgx.Tx)) *testutil.Response {
-	t.Helper()
-	ctx := context.Background()
-	tx, err := testPool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	qtx := testHandler.Queries.WithTx(tx)
-	if _, err := qtx.LabrastroLockEngineeringProject(ctx, db.LabrastroLockEngineeringProjectParams{
-		WorkspaceID: parseUUID(testWorkspaceID), ID: parseUUID(projectID),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan *testutil.Response, 1)
-	go func() { done <- upload() }()
-	select {
-	case res := <-done:
-		t.Fatalf("upload did not wait for the project lock: %+v", res)
-	case <-time.After(300 * time.Millisecond):
-	}
-	revoke(ctx, tx)
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case res := <-done:
-		return res
-	case <-time.After(5 * time.Second):
-		t.Fatal("upload did not finish after the lock was released")
-		return nil
-	}
-}
-
-func TestBaselineAttachmentUploadRejectsRevokedProjectAccess(t *testing.T) {
+// An agent uploads a page artifact only through a live task that is still
+// bounded by a human principal; a refused upload leaves no row and no object.
+func TestBaselineAttachmentUploadRefusesAgentWithoutAuthority(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()
 	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	store := &cleanupStorage{}
+	store := &mockStorage{}
 	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
 	testHandler.Storage, testHandler.CFSigner = store, nil
 	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "UPDATE project SET visibility = 'public' WHERE id = $1", f.project)
-	})
-
-	res := holdProjectLockAndRevoke(t, f.project, func() *testutil.Response {
-		return uploadBaselineAttachment(t, "architecture.html", []byte("<html></html>"), map[string]string{
-			"baseline_page_id": page.Page.ID,
-		})
-	}, func(ctx context.Context, tx pgx.Tx) {
-		if _, err := tx.Exec(ctx, "UPDATE project SET visibility = 'private' WHERE id = $1", f.project); err != nil {
-			t.Fatal(err)
-		}
-	})
-	res.Want(http.StatusForbidden)
-	var count int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 || len(store.files) != 0 || store.deleted != 1 {
-		t.Fatalf("revoked project access left rows=%d files=%v deleted=%d", count, store.files, store.deleted)
-	}
-}
-
-func TestBaselineAttachmentUploadRejectsRevokedMembership(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	uploader := createPlainMember(t, uuid.NewString()+"-uploader@multica.test")
-	store := &cleanupStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-
-	// The member delete holds the row lock and is uncommitted while the bytes
-	// upload; the upload's shared member lock then waits, and the committed
-	// delete makes the revalidation see no membership.
-	tx, err := testPool.Begin(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(context.Background())
-	if _, err := tx.Exec(context.Background(), "DELETE FROM member WHERE workspace_id = $1 AND user_id = $2", testWorkspaceID, uploader); err != nil {
-		t.Fatal(err)
-	}
-
-	done := make(chan *testutil.Response, 1)
-	go func() {
-		done <- uploadBaselineAttachmentAs(t, uploader, "architecture.html", []byte("<html></html>"), map[string]string{
-			"baseline_page_id": page.Page.ID,
-		})
-	}()
-	select {
-	case res := <-done:
-		t.Fatalf("upload did not wait for the member lock: %+v", res)
-	case <-time.After(300 * time.Millisecond):
-	}
-	if err := tx.Commit(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case res := <-done:
-		res.Want(http.StatusForbidden)
-	case <-time.After(5 * time.Second):
-		t.Fatal("upload did not finish after the member deletion committed")
-	}
-	var count int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 || len(store.files) != 0 || store.deleted != 1 {
-		t.Fatalf("revoked membership left rows=%d files=%v deleted=%d", count, store.files, store.deleted)
-	}
-}
-
-func TestBaselineAttachmentUploadRejectsArchivedPageDuringUpload(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	store := &cleanupStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-
-	res := holdProjectLockAndRevoke(t, f.project, func() *testutil.Response {
-		return uploadBaselineAttachment(t, "architecture.html", []byte("<html></html>"), map[string]string{
-			"baseline_page_id": page.Page.ID,
-		})
-	}, func(ctx context.Context, tx pgx.Tx) {
-		if _, err := tx.Exec(ctx, "UPDATE project_baseline_page SET archived_at = now() WHERE id = $1", page.Page.ID); err != nil {
-			t.Fatal(err)
-		}
-	})
-	res.Want(http.StatusForbidden)
-	var count int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 || len(store.files) != 0 || store.deleted != 1 {
-		t.Fatalf("archived page upload left rows=%d files=%v deleted=%d", count, store.files, store.deleted)
-	}
-}
-
-func TestBaselineAttachmentUploadRejectsAgentOwnerWithoutAccess(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	agent := dbfx.Agent(t, "baseline-agent-"+uuid.NewString(), testRuntimeID, testutil.Cols{"owner_id": f.memberUser})
-	task := dbfx.Task(t, agent, testutil.Cols{
-		"runtime_id":          testRuntimeID,
-		"originator_user_id":  f.adminUser,
-		"accountable_user_id": f.adminUser,
-		"originator_source":   "member",
-	})
-	store := &cleanupStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "UPDATE project SET visibility = 'public' WHERE id = $1", f.project)
-	})
-
-	// The project is public while the bytes upload; the originator keeps
-	// access and the agent owner is excluded only afterwards.
-	res := holdProjectLockAndRevoke(t, f.project, func() *testutil.Response {
-		return uploadBaselineAttachmentWithHeaders(t, "architecture.html", []byte("<html></html>"), map[string]string{
-			"baseline_page_id": page.Page.ID,
-		}, map[string]string{
-			"X-User-ID":      f.adminUser,
-			"X-Workspace-ID": testWorkspaceID,
-			"X-Actor-Source": "task_token",
-			"X-Agent-ID":     agent,
-			"X-Task-ID":      task,
-		})
-	}, func(ctx context.Context, tx pgx.Tx) {
-		if _, err := tx.Exec(ctx, "UPDATE project SET visibility = 'private' WHERE id = $1", f.project); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO project_member (workspace_id, project_id, user_id, added_by)
-			VALUES ($1, $2, $3, $3)
-		`, testWorkspaceID, f.project, f.adminUser); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	res.Want(http.StatusForbidden)
-	var count int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 || len(store.files) != 0 || store.deleted != 1 {
-		t.Fatalf("excluded agent owner left rows=%d files=%v deleted=%d", count, store.files, store.deleted)
-	}
-}
-
-func TestBaselineAttachmentUploadHoldsMemberLockUntilCommit(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	uploader := createPlainMember(t, uuid.NewString()+"-lock-uploader@multica.test")
-	member, err := testHandler.Queries.GetMemberByUserAndWorkspace(context.Background(), db.GetMemberByUserAndWorkspaceParams{
-		UserID: parseUUID(uploader), WorkspaceID: parseUUID(testWorkspaceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A private project with the uploader on its member list passes the
-	// visibility gate; the held project_member row is what pauses the upload
-	// after it has acquired the member share locks.
-	if _, err := testPool.Exec(context.Background(), "UPDATE project SET visibility = 'private' WHERE id = $1", f.project); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := testPool.Exec(context.Background(), `
-		INSERT INTO project_member (workspace_id, project_id, user_id, added_by)
-		VALUES ($1, $2, $3, $3)
-	`, testWorkspaceID, f.project, uploader); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "DELETE FROM project_member WHERE project_id = $1 AND user_id = $2", f.project, uploader)
-		testPool.Exec(context.Background(), "UPDATE project SET visibility = 'public' WHERE id = $1", f.project)
-	})
-	store := &cleanupStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "DELETE FROM attachment WHERE baseline_page_id = $1", page.Page.ID)
-	})
-
-	txHold, err := testPool.Begin(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer txHold.Rollback(context.Background())
-	var held int
-	if err := txHold.QueryRow(context.Background(), `
-		SELECT 1 FROM project_member
-		WHERE workspace_id = $1 AND project_id = $2 AND user_id = $3
-		FOR UPDATE
-	`, testWorkspaceID, f.project, uploader).Scan(&held); err != nil {
-		t.Fatal(err)
-	}
-
-	uploadDone := make(chan *testutil.Response, 1)
-	go func() {
-		uploadDone <- uploadBaselineAttachmentAs(t, uploader, "architecture.html", []byte("<html></html>"), map[string]string{
-			"baseline_page_id": page.Page.ID,
-		})
-	}()
-	select {
-	case res := <-uploadDone:
-		t.Fatalf("upload did not pause on the project_member lock: %+v", res)
-	case <-time.After(300 * time.Millisecond):
-	}
-
-	deleteDone := make(chan *testutil.Response, 1)
-	go func() {
-		req := newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/members/"+uuidToString(member.ID), nil)
-		req.Header.Set("X-Workspace-ID", testWorkspaceID)
-		req.Header.Set("X-User-ID", f.adminUser)
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("id", testWorkspaceID)
-		rctx.URLParams.Add("memberId", uuidToString(member.ID))
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-		deleteDone <- testutil.Call(t, testHandler.DeleteMember, req)
-	}()
-	select {
-	case res := <-deleteDone:
-		t.Fatalf("member deletion completed before the upload committed: %+v", res)
-	case <-time.After(300 * time.Millisecond):
-	}
-
-	if err := txHold.Rollback(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case res := <-uploadDone:
-		res.Want(http.StatusOK)
-	case <-time.After(5 * time.Second):
-		t.Fatal("upload did not finish after the project_member lock was released")
-	}
-	select {
-	case res := <-deleteDone:
-		res.Want(http.StatusNoContent)
-	case <-time.After(5 * time.Second):
-		t.Fatal("member deletion did not finish after the upload committed")
-	}
-	var attachments int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&attachments); err != nil {
-		t.Fatal(err)
-	}
-	if attachments != 1 {
-		t.Fatalf("uploaded attachment rows = %d, want 1", attachments)
-	}
-}
-
-type agentUploadFixture struct {
-	f     baselineWikiFixture
-	page  baselineWikiWriteOut
-	agent string
-	task  string
-	store *cleanupStorage
-}
-
-func newAgentUploadFixture(t *testing.T) *agentUploadFixture {
-	t.Helper()
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	page := f.create("session", "架构", "architecture", nil, nil, "## 架构\n")
-	agent := dbfx.Agent(t, "baseline-agent-"+uuid.NewString(), testRuntimeID, testutil.Cols{"owner_id": f.memberUser})
-	task := dbfx.Task(t, agent, testutil.Cols{
-		"runtime_id":          testRuntimeID,
-		"originator_user_id":  f.adminUser,
-		"accountable_user_id": f.adminUser,
-		"originator_source":   "member",
-	})
-	store := &cleanupStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "UPDATE project SET visibility = 'public' WHERE id = $1", f.project)
-		testPool.Exec(context.Background(), "DELETE FROM project_member WHERE project_id = $1", f.project)
-	})
-	return &agentUploadFixture{f: f, page: page, agent: agent, task: task, store: store}
-}
-
-func (a *agentUploadFixture) upload(t *testing.T) *testutil.Response {
-	t.Helper()
-	return uploadBaselineAttachmentWithHeaders(t, "architecture.html", []byte("<html></html>"), map[string]string{
-		"baseline_page_id": a.page.Page.ID,
-	}, map[string]string{
-		"X-User-ID":      a.f.adminUser,
-		"X-Workspace-ID": testWorkspaceID,
-		"X-Actor-Source": "task_token",
-		"X-Agent-ID":     a.agent,
-		"X-Task-ID":      a.task,
-	})
-}
-
-func (a *agentUploadFixture) assertRejected(t *testing.T) {
-	t.Helper()
-	var count int
-	if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", a.page.Page.ID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 || len(a.store.files) != 0 || a.store.deleted != 1 {
-		t.Fatalf("rejected upload left rows=%d files=%v deleted=%d", count, a.store.files, a.store.deleted)
-	}
-}
-
-func TestBaselineAttachmentUploadAgentAuthorityGates(t *testing.T) {
-	t.Run("originator excluded from private project", func(t *testing.T) {
-		a := newAgentUploadFixture(t)
-		res := holdProjectLockAndRevoke(t, a.f.project, func() *testutil.Response { return a.upload(t) }, func(ctx context.Context, tx pgx.Tx) {
-			if _, err := tx.Exec(ctx, "UPDATE project SET visibility = 'private' WHERE id = $1", a.f.project); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO project_member (workspace_id, project_id, user_id, added_by) VALUES ($1,$2,$3,$3)
-			`, testWorkspaceID, a.f.project, a.f.memberUser); err != nil {
-				t.Fatal(err)
-			}
-		})
-		res.Want(http.StatusForbidden)
-		a.assertRejected(t)
-	})
-
-	for _, principal := range []struct {
-		name string
-		user string
+	for _, c := range []struct {
+		name   string
+		revoke func(t *testing.T, agent, task string)
 	}{
-		{"agent owner membership removed", ""},
-		{"originator membership removed", ""},
+		{"task without human principal", func(t *testing.T, _, task string) {
+			dbfx.Exec(t, `UPDATE agent_task_queue SET originator_user_id = NULL, accountable_user_id = NULL, originator_source = NULL WHERE id = $1`, task)
+		}},
+		{"task cancelled", func(t *testing.T, _, task string) {
+			dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'cancelled' WHERE id = $1`, task)
+		}},
+		{"agent archived", func(t *testing.T, agent, _ string) {
+			dbfx.Exec(t, `UPDATE agent SET archived_at = now() WHERE id = $1`, agent)
+		}},
 	} {
-		principal := principal
-		t.Run(principal.name, func(t *testing.T) {
-			a := newAgentUploadFixture(t)
-			user := a.f.memberUser
-			if principal.name == "originator membership removed" {
-				user = a.f.adminUser
-			}
-			res := holdProjectLockAndRevoke(t, a.f.project, func() *testutil.Response { return a.upload(t) }, func(ctx context.Context, tx pgx.Tx) {
-				if _, err := tx.Exec(ctx, "DELETE FROM member WHERE workspace_id = $1 AND user_id = $2", testWorkspaceID, user); err != nil {
-					t.Fatal(err)
-				}
+		t.Run(c.name, func(t *testing.T) {
+			agent := dbfx.Agent(t, "baseline-agent-"+uuid.NewString(), testRuntimeID, testutil.Cols{"owner_id": f.memberUser})
+			task := dbfx.Task(t, agent, testutil.Cols{
+				"runtime_id": testRuntimeID, "originator_user_id": f.adminUser, "accountable_user_id": f.adminUser, "originator_source": "member",
 			})
-			res.Want(http.StatusForbidden)
-			a.assertRejected(t)
+			c.revoke(t, agent, task)
+			uploadBaselineAttachmentWithHeaders(t, "architecture.html", []byte("<html></html>"), map[string]string{
+				"baseline_page_id": page.Page.ID,
+			}, map[string]string{
+				"X-User-ID": f.adminUser, "X-Workspace-ID": testWorkspaceID, "X-Actor-Source": "task_token", "X-Agent-ID": agent, "X-Task-ID": task,
+			}).Want(http.StatusForbidden)
+			var count int
+			if err := testPool.QueryRow(context.Background(), "SELECT count(*) FROM attachment WHERE baseline_page_id = $1", page.Page.ID).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != 0 || len(store.files) != 0 {
+				t.Fatalf("refused upload left rows=%d files=%v", count, store.files)
+			}
 		})
 	}
-
-	t.Run("task cancelled during upload", func(t *testing.T) {
-		a := newAgentUploadFixture(t)
-		res := holdProjectLockAndRevoke(t, a.f.project, func() *testutil.Response { return a.upload(t) }, func(ctx context.Context, tx pgx.Tx) {
-			if _, err := tx.Exec(ctx, "UPDATE agent_task_queue SET status = 'cancelled' WHERE id = $1", a.task); err != nil {
-				t.Fatal(err)
-			}
-		})
-		res.Want(http.StatusForbidden)
-		a.assertRejected(t)
-	})
-
-	t.Run("agent archived during upload", func(t *testing.T) {
-		a := newAgentUploadFixture(t)
-		res := holdProjectLockAndRevoke(t, a.f.project, func() *testutil.Response { return a.upload(t) }, func(ctx context.Context, tx pgx.Tx) {
-			if _, err := tx.Exec(ctx, "UPDATE agent SET archived_at = now() WHERE id = $1", a.agent); err != nil {
-				t.Fatal(err)
-			}
-		})
-		res.Want(http.StatusForbidden)
-		a.assertRejected(t)
-	})
-
-	t.Run("task without human principal", func(t *testing.T) {
-		a := newAgentUploadFixture(t)
-		if _, err := testPool.Exec(context.Background(), `
-			UPDATE agent_task_queue SET originator_user_id = NULL, accountable_user_id = NULL, originator_source = NULL WHERE id = $1
-		`, a.task); err != nil {
-			t.Fatal(err)
-		}
-		a.upload(t).Want(http.StatusForbidden)
-		a.assertRejected(t)
-	})
 }

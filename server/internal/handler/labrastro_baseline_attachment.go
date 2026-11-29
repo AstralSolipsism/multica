@@ -105,10 +105,11 @@ func (h *Handler) publishBaselineAttachment(baselinePage *db.ProjectBaselinePage
 
 // createBaselinePageAttachment writes a page-owned attachment under a fixed
 // lock order: workspace share lock, the permission-bearing member rows (sorted),
-// the project row, project-member rows, then a fresh page/revision
-// revalidation. Member removal and project deletion either land before these
-// locks (and the revalidation refuses) or wait until the attachment commits;
-// an upload that races a deletion therefore cannot leave an orphan row.
+// the project row, project-member rows, then a fresh page revalidation; the
+// revision binding is immutable and was checked before the bytes uploaded.
+// Member removal and project deletion either land before these locks (and the
+// revalidation refuses) or wait until the attachment commits; an upload that
+// races a deletion therefore cannot leave an orphan row.
 func (h *Handler) createBaselinePageAttachment(ctx context.Context, r *http.Request, params db.CreateAttachmentParams, projectID pgtype.UUID) (db.CreateAttachmentRow, error) {
 	return wakeupWrite(h, r, func(q *db.Queries) (db.CreateAttachmentRow, error) {
 		if _, err := q.LockWorkspaceForAttachmentUpload(ctx, params.WorkspaceID); err != nil {
@@ -217,19 +218,6 @@ func (h *Handler) createBaselinePageAttachment(ctx context.Context, r *http.Requ
 		}
 		if page.ArchivedAt.Valid || page.ProjectID != projectID {
 			return db.CreateAttachmentRow{}, pgx.ErrNoRows
-		}
-		if params.BaselineRevisionID.Valid {
-			revision, err := q.LabrastroGetBaselineRevision(ctx, db.LabrastroGetBaselineRevisionParams{
-				WorkspaceID: params.WorkspaceID,
-				ProjectID:   projectID,
-				ID:          params.BaselineRevisionID,
-			})
-			if err != nil {
-				return db.CreateAttachmentRow{}, err
-			}
-			if revision.PageID != page.ID {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
 		}
 		return q.CreateAttachment(ctx, params)
 	})

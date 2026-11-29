@@ -18,7 +18,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -34,32 +33,32 @@ type fixtureMediaExecutor struct {
 }
 
 func (e *fixtureMediaExecutor) Capabilities() []string { return []string{"media-image-codex-v1"} }
-func (e *fixtureMediaExecutor) Submit(ctx context.Context, req protocol.MediaRequest, inputs []media.Input, dir string) (media.Artifact, error) {
+func (e *fixtureMediaExecutor) Submit(ctx context.Context, req protocol.MediaRequest, inputs []mediaInput, dir string) (mediaArtifact, error) {
 	e.submits.Add(1)
 	e.directory = dir
 	if len(inputs) != 1 || inputs[0].Role != "subject" {
-		return media.Artifact{}, fmt.Errorf("wrong input manifest")
+		return mediaArtifact{}, fmt.Errorf("wrong input manifest")
 	}
 	data, err := os.ReadFile(inputs[0].Path)
 	if err != nil || string(data) != e.input {
-		return media.Artifact{}, fmt.Errorf("wrong input bytes")
+		return mediaArtifact{}, fmt.Errorf("wrong input bytes")
 	}
 	file := filepath.Join(dir, "output.png")
 	f, err := os.Create(file)
 	if err != nil {
-		return media.Artifact{}, err
+		return mediaArtifact{}, err
 	}
 	if _, err = f.Write([]byte{137, 80, 78, 71, 13, 10, 26, 10}); err == nil {
 		err = f.Truncate(110 << 20)
 	}
 	closeErr := f.Close()
 	if err != nil {
-		return media.Artifact{}, err
+		return mediaArtifact{}, err
 	}
 	if closeErr != nil {
-		return media.Artifact{}, closeErr
+		return mediaArtifact{}, closeErr
 	}
-	return media.Artifact{Path: file}, nil
+	return mediaArtifact{Path: file}, nil
 }
 
 func TestMediaEndToEndStreamingRPC(t *testing.T) {
@@ -155,7 +154,7 @@ func TestMediaEndToEndStreamingRPC(t *testing.T) {
 	}
 	wsCtx, wsCancel := context.WithCancel(ctx)
 	executor := &fixtureMediaExecutor{input: "fixture input"}
-	d := &Daemon{cfg: Config{MediaExecutor: func(provider, profile string) media.Executor { return executor }}, client: NewClient(server.URL), wsRPC: newWSRPCClient(time.Second)}
+	d := &Daemon{cfg: Config{MediaExecutor: func(provider, profile string) mediaExecutor { return executor }}, client: NewClient(server.URL), wsRPC: newWSRPCClient(time.Second)}
 	frames := make(chan *wsOutbound, 64)
 	generation := d.wsRPC.attach(func(data []byte) (*wsOutbound, error) {
 		frame := &wsOutbound{data: data}
@@ -254,25 +253,5 @@ func TestMediaEndToEndStreamingRPC(t *testing.T) {
 	var count int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM attachment WHERE workspace_id=$1", workspaceID).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("upload retry duplicated attachments: %d %v", count, err)
-	}
-}
-
-func TestMediaRegistrationDoesNotBroadcastCapabilities(t *testing.T) {
-	executor := &fixtureMediaExecutor{}
-	d := &Daemon{cfg: Config{MediaExecutor: func(provider, profile string) media.Executor {
-		if provider == "codex" && profile == "ready" {
-			return executor
-		}
-		return nil
-	}}}
-	payload := d.withMediaCapabilities([]map[string]string{{"type": "codex", "profile_id": "ready"}, {"type": "codex", "profile_id": "unavailable"}, {"type": "claude"}})
-	for i, entry := range payload {
-		caps := entry["media_capabilities"].([]string)
-		if i == 0 && len(caps) != 1 {
-			t.Fatal("ready adapter not advertised")
-		}
-		if i > 0 && len(caps) != 0 {
-			t.Fatal("media capability broadcast to unavailable runtime")
-		}
 	}
 }

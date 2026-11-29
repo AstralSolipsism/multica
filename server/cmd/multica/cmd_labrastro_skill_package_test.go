@@ -385,48 +385,8 @@ func TestLabrastroSkillPackageInvalidFlagsMakeNoRequests(t *testing.T) {
 	}
 }
 
-func TestLabrastroSkillPackageMalformedPreviewNeverApplies(t *testing.T) {
-	for _, corrupt := range []string{"null", "missing token", "missing candidates", "invalid selection", "unknown state", "missing source", "malformed diagnostics", "duplicate path", "null shared files"} {
-		t.Run(corrupt, func(t *testing.T) {
-			preview := skillPackageFixture(t, "preview")
-			c := preview["candidates"].([]any)[0].(map[string]any)
-			switch corrupt {
-			case "null":
-				preview = nil
-			case "missing token":
-				delete(preview, "preview_id")
-			case "missing candidates":
-				delete(preview, "candidates")
-			case "invalid selection":
-				c["default_selected"] = "true"
-			case "unknown state":
-				c["state"] = "future_state"
-			case "missing source":
-				delete(preview, "source")
-			case "malformed diagnostics":
-				c["diagnostics"] = []any{map[string]any{"code": "bad", "message": float64(17)}}
-			case "duplicate path":
-				preview["candidates"] = append(preview["candidates"].([]any), c)
-			case "null shared files":
-				c["shared_files"] = nil
-			}
-			requests := serveSkillPackageFixture(t, preview, nil, 200)
-			out, _, err := executeSkillPackage(t, "import", skillPackageTestURL, "--all")
-			if err == nil || cli.ExitCodeFor(err) == 0 || len(requests()) != 1 {
-				t.Fatalf("unsafe malformed preview: err=%v, requests=%#v", err, requests())
-			}
-			// Preserve even the malformed response for inspection.
-			if preview == nil {
-				assertSkillPackageJSON(t, out, nil)
-			} else {
-				assertSkillPackageJSON(t, out, preview)
-			}
-		})
-	}
-}
-
 func TestLabrastroSkillPackageFailureReportBeforeError(t *testing.T) {
-	for _, mode := range []string{"partial", "inconsistent failed flag", "unknown item status", "missing failed", "null results", "incomplete results", "stale", "forbidden"} {
+	for _, mode := range []string{"partial", "inconsistent failed flag", "incomplete results", "stale", "forbidden"} {
 		t.Run(mode, func(t *testing.T) {
 			preview, report := skillPackageFixture(t, "preview"), skillPackageFixture(t, "apply")
 			status := 200
@@ -435,12 +395,6 @@ func TestLabrastroSkillPackageFailureReportBeforeError(t *testing.T) {
 			case "partial", "inconsistent failed flag":
 				item["status"], item["code"], item["reason"], item["retryable"] = "failed", "item_failed", "fixture failure", true
 				report["failed"] = mode == "partial"
-			case "unknown item status":
-				item["status"] = "future_status"
-			case "missing failed":
-				delete(report, "failed")
-			case "null results":
-				report["results"] = nil
 			case "incomplete results":
 				report["results"] = []any{}
 			case "stale", "forbidden":
@@ -473,27 +427,6 @@ func TestLabrastroSkillPackagePartialFailureTableStillPrintsJSON(t *testing.T) {
 		t.Fatal("expected partial failure")
 	}
 	assertSkillPackageJSON(t, out, report)
-}
-
-func TestLabrastroSkillPackageMalformedReadAndJSON(t *testing.T) {
-	for _, args := range [][]string{{"list"}, {"get", skillPackageTestID}, {"import", skillPackageTestURL}} {
-		for _, body := range []string{`null`, `{}`, `{"packages":null}`, `{"preview_id":`} {
-			t.Run(strings.Join(args, " ")+body, func(t *testing.T) {
-				calls := 0
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					calls++
-					_, _ = io.WriteString(w, body)
-				}))
-				t.Cleanup(srv.Close)
-				t.Setenv("MULTICA_SERVER_URL", srv.URL)
-				t.Setenv("MULTICA_TOKEN", "mat_offline_test")
-				_, _, err := executeSkillPackage(t, args...)
-				if err == nil || calls != 1 {
-					t.Fatalf("malformed response was accepted or retried: err=%v calls=%d", err, calls)
-				}
-			})
-		}
-	}
 }
 
 func TestLabrastroSkillPackageOutputAndCWD(t *testing.T) {

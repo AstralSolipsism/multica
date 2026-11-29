@@ -82,8 +82,7 @@ func runSkillFolderManagement(cmd *cobra.Command, args []string) error {
 		}
 		fullID, _ := cmd.Flags().GetBool("full-id")
 		rows := [][]string{}
-		for i, v := range tree["folders"].([]any) {
-			f := v.(map[string]any)
+		for i, f := range jsonList[map[string]any](tree, "folders") {
 			rows = append(rows, []string{displayID(refs[i].ID, fullID), strVal(f, "name"), refs[i].Display, skillFolderKind(f)})
 		}
 		cli.PrintTable(cmd.OutOrStdout(), []string{"ID", "NAME", "PATH", "KIND"}, rows)
@@ -144,13 +143,6 @@ func runSkillFolderManagement(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return printSkillOrganizationError(cmd, err)
 	}
-	if action == "delete" {
-		if result["deleted"] != true {
-			return fmt.Errorf("malformed folder delete response; inspect the tree before retrying")
-		}
-	} else if !skillFolderUUID(result["id"], false) || !skillPackageStrings(result, true, "name") {
-		return fmt.Errorf("malformed folder response; inspect the tree before retrying")
-	}
 	return printSkillOrganizationResult(cmd, result)
 }
 
@@ -199,10 +191,7 @@ func runSkillFolderPlacements(cmd *cobra.Command, client *cli.APIClient, args []
 		if cmd.Name() == "detach-skill" {
 			method, path, body = http.MethodPost, path+"/detach", nil
 		}
-		result, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
-		if err == nil && result["updated"] != true {
-			err = fmt.Errorf("malformed placement response; inspect the tree before retrying")
-		}
+		_, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
 		if err != nil {
 			if cmd.Name() == "detach-skill" {
 				return printSkillOrganizationError(cmd, err)

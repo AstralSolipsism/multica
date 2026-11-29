@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -17,6 +18,22 @@ func wikiUUID(ref string) (pgtype.UUID, error) { return util.ParseUUID(ref) }
 
 func wikiPageRef(pages []db.ProjectBaselinePage, ref string) int {
 	return engineering.WikiTree(pages).Resolve(ref)
+}
+
+// wikiResolvePage loads the project's pages and resolves the page route
+// parameter to its index, answering the client itself when either step fails.
+func (s *engineeringState) wikiResolvePage(ctx context.Context, w http.ResponseWriter, ref string) ([]db.ProjectBaselinePage, int, bool) {
+	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return nil, 0, false
+	}
+	i := engineering.WikiTree(pages).Resolve(ref)
+	if i < 0 {
+		writeEngineeringError(w, pgx.ErrNoRows)
+		return nil, 0, false
+	}
+	return pages, i, true
 }
 
 // wikiWritePositions persists a dense 0..n-1 order for one sibling set. Only
@@ -250,4 +267,46 @@ func firstNonNil(value *string) string {
 
 func wikiChangeSummaryValid(value *string) bool {
 	return value == nil || utf8.RuneCountInString(*value) <= 500
+}
+
+// wikiMutationRequest is the envelope every wiki write carries: an optional
+// change summary and an optional source issue.
+type wikiMutationRequest struct {
+	ChangeSummary *string `json:"change_summary"`
+	SourceIssueID *string `json:"source_issue_id"`
+}
+
+// beginWikiMutation runs the preamble every wiki write shares: authenticate
+// the actor, decode req, run validate on the operation's own fields, check
+// the change summary and the optional source issue, then open the locked
+// project transaction with engineering enabled and the source issue verified.
+// The caller defers the rollback and commits.
+func (h *Handler) beginWikiMutation(w http.ResponseWriter, r *http.Request, req any, env *wikiMutationRequest, validate func() bool) (s *engineeringState, actor baselineActor, source pgtype.UUID, ok bool) {
+	var err error
+	if actor, err = engineeringActor(r); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if !decodeEngineering(w, r, req) || !validate() {
+		return
+	}
+	if !wikiChangeSummaryValid(env.ChangeSummary) {
+		writeErrorCode(w, 422, "invalid_request", "change summary exceeds 500 characters")
+		return
+	}
+	if source, ok = wikiOptionalUUID(w, env.SourceIssueID, "source_issue_id"); !ok {
+		return
+	}
+	if s, ok = h.engineeringState(w, r, true); !ok {
+		return
+	}
+	if err = s.wikiRequireEnabled(); err == nil {
+		err = s.wikiValidateSourceIssue(r.Context(), source)
+	}
+	if err != nil {
+		s.tx.Rollback(r.Context())
+		writeEngineeringError(w, err)
+		s, ok = nil, false
+	}
+	return
 }

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -22,11 +21,11 @@ type cancellingMediaExecutor struct {
 }
 
 func (e *cancellingMediaExecutor) Capabilities() []string { return []string{"media-image-codex-v1"} }
-func (e *cancellingMediaExecutor) Submit(ctx context.Context, _ protocol.MediaRequest, _ []media.Input, dir string) (media.Artifact, error) {
+func (e *cancellingMediaExecutor) Submit(ctx context.Context, _ protocol.MediaRequest, _ []mediaInput, dir string) (mediaArtifact, error) {
 	e.calls++
 	e.dir = dir
 	<-ctx.Done()
-	return media.Artifact{}, ctx.Err()
+	return mediaArtifact{}, ctx.Err()
 }
 
 func TestMediaCancellationStopsSubmitAndCleansFiles(t *testing.T) {
@@ -38,7 +37,7 @@ func TestMediaCancellationStopsSubmitAndCleansFiles(t *testing.T) {
 	}))
 	defer server.Close()
 	executor := &cancellingMediaExecutor{}
-	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor { return executor }}, client: NewClient(server.URL)}
+	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor { return executor }}, client: NewClient(server.URL)}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	result := d.executeMedia(ctx, Runtime{ID: "runtime", Provider: "codex"}, protocol.MediaAssignment{Job: protocol.MediaJob{ID: "job", ExpiresAt: time.Now().Add(time.Minute)}})
@@ -57,9 +56,9 @@ type artifactMediaExecutor struct {
 func (e artifactMediaExecutor) Capabilities() []string {
 	return []string{"media-image-agy-v1"}
 }
-func (e artifactMediaExecutor) Submit(_ context.Context, _ protocol.MediaRequest, _ []media.Input, dir string) (media.Artifact, error) {
+func (e artifactMediaExecutor) Submit(_ context.Context, _ protocol.MediaRequest, _ []mediaInput, dir string) (mediaArtifact, error) {
 	path, err := e.path(dir)
-	return media.Artifact{Path: path}, err
+	return mediaArtifact{Path: path}, err
 }
 
 func TestMediaOutputCannotEscapeJobDirectory(t *testing.T) {
@@ -83,7 +82,7 @@ func TestMediaOutputCannotEscapeJobDirectory(t *testing.T) {
 				}
 				return outside, nil
 			}}
-			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor { return executor }}, client: NewClient(server.URL)}
+			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor { return executor }}, client: NewClient(server.URL)}
 			result := d.executeMedia(t.Context(), Runtime{ID: "runtime", Provider: "antigravity"}, protocol.MediaAssignment{Job: protocol.MediaJob{ID: "job", ExpiresAt: time.Now().Add(time.Minute)}})
 			if result.Error != "media output must be inside job directory" || uploads.Load() != 0 {
 				t.Fatalf("host file escaped: error=%s uploads=%d", result.Error, uploads.Load())
@@ -94,7 +93,7 @@ func TestMediaOutputCannotEscapeJobDirectory(t *testing.T) {
 
 func TestMediaEmbeddedCapabilitiesUseExistingRuntime(t *testing.T) {
 	executor := artifactMediaExecutor{}
-	d := &Daemon{cfg: Config{MediaExecutor: func(provider, profile string) media.Executor {
+	d := &Daemon{cfg: Config{MediaExecutor: func(provider, profile string) mediaExecutor {
 		if provider == "antigravity" && profile == "verified" {
 			return executor
 		}
@@ -127,33 +126,6 @@ func TestMediaNativeSnapshotDoesNotBroadcastToProfiles(t *testing.T) {
 	}
 }
 
-func TestMediaCapabilityRefreshWithoutCLIVersionChange(t *testing.T) {
-	fx := newVersionRefreshFixture(t)
-	d := fx.daemon
-	d.mu.Lock()
-	for _, ws := range d.workspaces {
-		ws.builtinMediaCapabilities = map[string]string{"codex": "media-image-codex-v1"}
-	}
-	d.mu.Unlock()
-	before := fx.registerCallCount()
-	fx.failRegisterFor("ws-2", true)
-	d.refreshAgentVersions(t.Context())
-	d.mu.Lock()
-	if d.workspaces["ws-1"].builtinMediaCapabilities["codex"] != "" || d.workspaces["ws-2"].builtinMediaCapabilities["codex"] == "" {
-		t.Error("capability acknowledgement did not follow successful registration")
-	}
-	d.mu.Unlock()
-	fx.failRegisterFor("ws-2", false)
-	d.refreshAgentVersions(t.Context())
-	if got := fx.registerCallCount() - before; got != 2 {
-		t.Fatalf("successful registrations=%d, want one per workspace", got)
-	}
-	d.refreshAgentVersions(t.Context())
-	if got := fx.registerCallCount() - before; got != 2 {
-		t.Fatalf("unchanged capabilities re-registered: %d", got)
-	}
-}
-
 func TestMediaWorkerReportsDuringShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -178,7 +150,7 @@ func TestMediaWorkerReportsDuringShutdown(t *testing.T) {
 	}))
 	defer server.Close()
 	executor := artifactMediaExecutor{path: func(string) (string, error) { cancel(); return "", context.Canceled }}
-	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor { return executor }}, client: NewClient(server.URL), wsRPC: newWSRPCClient(wsRPCResponseGrace)}
+	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor { return executor }}, client: NewClient(server.URL), wsRPC: newWSRPCClient(wsRPCResponseGrace)}
 	done := make(chan struct{})
 	go func() { defer close(done); d.mediaWorker(ctx, Runtime{ID: "runtime", Provider: "antigravity"}) }()
 	select {

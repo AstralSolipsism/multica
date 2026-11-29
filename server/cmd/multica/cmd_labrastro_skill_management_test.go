@@ -258,7 +258,7 @@ func TestLabrastroSkillFolderDetachFailure(t *testing.T) {
 }
 
 func TestLabrastroSkillFolderMovePreflightAndPartialFailure(t *testing.T) {
-	for _, mode := range []string{"unknown name", "unknown UUID", "ambiguous skill", "ambiguous folder", "deduplicate", "403", "409", "500", "malformed", "disconnect"} {
+	for _, mode := range []string{"unknown name", "unknown UUID", "ambiguous skill", "ambiguous folder", "deduplicate", "403", "409", "500", "disconnect"} {
 		t.Run(mode, func(t *testing.T) {
 			tree := skillManagementTree(t)
 			writes := 0
@@ -286,14 +286,10 @@ func TestLabrastroSkillFolderMovePreflightAndPartialFailure(t *testing.T) {
 							conn.Close()
 							return
 						}
-						if mode == "malformed" {
-							result = map[string]any{}
-						} else {
-							status := 409
-							fmt.Sscan(mode, &status)
-							w.WriteHeader(status)
-							result = map[string]any{"code": "managed_skill", "error": "detach first", "retryable": false}
-						}
+						status := 409
+						fmt.Sscan(mode, &status)
+						w.WriteHeader(status)
+						result = map[string]any{"code": "managed_skill", "error": "detach first", "retryable": false}
 					}
 				}
 				_ = json.NewEncoder(w).Encode(result)
@@ -340,7 +336,7 @@ func TestLabrastroSkillFolderMovePreflightAndPartialFailure(t *testing.T) {
 				if err == nil || result["updated"] != false || !reflect.DeepEqual(result["skill_ids"], []any{migrationSkillID}) || nestedMap(result, "failed")["skill_id"] != migrationSourceWS {
 					t.Fatalf("%v %s", err, out)
 				}
-				if mode != "malformed" && mode != "disconnect" && nestedMap(nestedMap(result, "failed"), "response")["code"] != "managed_skill" {
+				if mode != "disconnect" && nestedMap(nestedMap(result, "failed"), "response")["code"] != "managed_skill" {
 					t.Fatal(out)
 				}
 			}

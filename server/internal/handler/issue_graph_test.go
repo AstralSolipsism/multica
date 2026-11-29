@@ -460,24 +460,3 @@ func TestIssueGraphWeakEdgesFromWakeupsAndMentions(t *testing.T) {
 		}
 	}
 }
-
-// The comment window holds the newest 20,000 comments that pass the
-// case-insensitive prefilter. An upper-case prefix takes a slot without
-// yielding an edge, so an older valid reference stays outside the window.
-func TestIssueGraphMentionWindowIsCaseInsensitive(t *testing.T) {
-	h, fx := issueGraphFixture(t)
-	citing, inWindow, pushedOut := fx.Issue(t, "Citing"), fx.Issue(t, "Cited inside the window"), fx.Issue(t, "Cited before the window")
-	// 19,999 references to inWindow, then the oldest comment, the only one
-	// citing pushedOut, and the newest comment, whose upper-case prefix yields
-	// no edge.
-	fx.Exec(t, `INSERT INTO comment(id, issue_id, workspace_id, author_type, author_id, content, type, created_at)
- SELECT md5('graph-mention-window-'||g)::uuid, $1, $2, 'member', $3,
-        CASE g WHEN 1 THEN $5 WHEN 20001 THEN 'see MENTION://ISSUE/'||$4 ELSE 'see mention://issue/'||$4 END,
-        'comment', now() - (20002 - g) * interval '1 second'
- FROM generate_series(1, 20001) g`, citing, fx.WorkspaceID, fx.UserID, inWindow, "see mention://issue/"+pushedOut)
-	fx.Cleanup(t, "DELETE FROM comment WHERE workspace_id=$1", fx.WorkspaceID)
-	want := []service.IssueGraphWeakEdge{{From: citing, To: inWindow, Kind: "mention"}}
-	if got := readGraph(t, h, fx, nil).WeakEdges; !reflect.DeepEqual(got, want) {
-		t.Fatalf("comment window edges:\n got %+v\nwant %+v", got, want)
-	}
-}

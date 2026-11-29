@@ -139,7 +139,6 @@ func (h *Handler) LabrastroWikiThreads(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.release(r.Context())
 	page, rev, err := s.wikiCommentPage(r.Context(), chi.URLParam(r, "page"))
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -161,7 +160,6 @@ func (h *Handler) LabrastroWikiThreads(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	s.release(r.Context())
 	writeJSON(w, 200, map[string]any{"threads": out})
 }
 
@@ -174,7 +172,6 @@ func (h *Handler) LabrastroWikiThread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.release(r.Context())
 	thread, err := s.q.LabrastroGetBaselineThread(r.Context(), db.LabrastroGetBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: id})
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -190,7 +187,6 @@ func (h *Handler) LabrastroWikiThread(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	s.release(r.Context())
 	writeJSON(w, 200, map[string]any{"thread": out[0]})
 }
 
@@ -232,7 +228,7 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 	if !ok {
 		return
 	}
-	defer s.release(r.Context())
+	defer s.tx.Rollback(r.Context())
 	if err := s.wikiRequireEnabled(); err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -409,7 +405,7 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 	if !ok {
 		return
 	}
-	defer s.release(r.Context())
+	defer s.tx.Rollback(r.Context())
 	if err := s.wikiRequireEnabled(); err != nil {
 		writeEngineeringError(w, err)
 		return

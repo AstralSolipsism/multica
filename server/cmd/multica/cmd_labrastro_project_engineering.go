@@ -59,7 +59,7 @@ func runLabrastroProjectEngineering(cmd *cobra.Command, args []string) error {
 			body["stages"] = []any{}
 		}
 		if cmd.Flags().Changed("stages-file") {
-			content, err := readProjectInputFile(mustString(cmd, "stages-file"), "stages-file", 1<<20)
+			content, err := readProjectTextFile(mustString(cmd, "stages-file"), "stages-file", 1<<20)
 			if err != nil {
 				return err
 			}

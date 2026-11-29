@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"os"
 	"path/filepath"
 
 	"github.com/multica-ai/multica/server/internal/cli"
@@ -147,50 +146,31 @@ func baselineUploadError(err error) string {
 	return err.Error()
 }
 
-// baselineReadAttachment reads one --attachment file. It must be a regular
-// file inside the current directory (the same boundary --content-file uses)
-// so a stray absolute path cannot ship an arbitrary local file.
+// baselineReadAttachment reads one --attachment file: a regular, non-empty
+// file of at most 100 MiB inside the current directory (the same boundary
+// --content-file uses), so a stray absolute path cannot ship an arbitrary
+// local file.
 func baselineReadAttachment(path string) ([]byte, string, error) {
-	cwd, err := os.Getwd()
+	f, size, err := openProjectInputFile(path, "attachment")
 	if err != nil {
-		return nil, "", baselineFailure(2, "cannot locate current directory")
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return nil, "", baselineFailure(2, "invalid --attachment path")
-	}
-	rel, err := filepath.Rel(cwd, absolute)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, "", baselineFailure(2, "--attachment must be inside the current directory")
-	}
-	root, err := os.OpenRoot(cwd)
-	if err != nil {
-		return nil, "", baselineFailure(2, "cannot open current directory")
-	}
-	defer root.Close()
-	info, err := root.Stat(rel)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, "", baselineFailure(2, "--attachment must be a regular file inside the current directory")
-	}
-	if info.Size() == 0 {
-		return nil, "", baselineFailure(2, "--attachment %s is empty", filepath.Base(rel))
-	}
-	if info.Size() > baselineAttachmentMaxBytes {
-		return nil, "", baselineFailure(2, "--attachment %s exceeds the 100 MiB upload limit", filepath.Base(rel))
-	}
-	f, err := root.Open(rel)
-	if err != nil {
-		return nil, "", baselineFailure(2, "cannot open --attachment inside the current directory")
+		return nil, "", err
 	}
 	defer f.Close()
+	name := filepath.Base(path)
+	switch {
+	case size == 0:
+		return nil, "", baselineFailure(2, "--attachment %s is empty", name)
+	case size > baselineAttachmentMaxBytes:
+		return nil, "", baselineFailure(2, "--attachment %s exceeds the 100 MiB upload limit", name)
+	}
 	data, err := io.ReadAll(io.LimitReader(f, baselineAttachmentMaxBytes+1))
 	if err != nil {
 		return nil, "", baselineFailure(2, "cannot read --attachment")
 	}
 	if int64(len(data)) > baselineAttachmentMaxBytes {
-		return nil, "", baselineFailure(2, "--attachment %s exceeds the 100 MiB upload limit", filepath.Base(rel))
+		return nil, "", baselineFailure(2, "--attachment %s exceeds the 100 MiB upload limit", name)
 	}
-	return data, filepath.Base(rel), nil
+	return data, name, nil
 }
 
 func baselineRenameMove(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base string, renaming bool) error {

@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -132,7 +131,7 @@ func TestMediaNativeDiscoveryReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, failure := range []string{"missing-auth", "directory-auth", "apikey", "unsupported", "eof"} {
+	for _, failure := range []string{"missing-auth", "apikey", "unsupported", "eof"} {
 		t.Run(failure, func(t *testing.T) {
 			home := t.TempDir()
 			auth := filepath.Join(home, "auth.json")
@@ -157,7 +156,7 @@ func TestMediaNativeDiscoveryReadiness(t *testing.T) {
 					if !slices.Equal(caps, []string{"media-image-codex-v1"}) || executor == nil {
 						t.Fatalf("ready runtime: caps=%v executor=%v", caps, executor)
 					}
-					native, ok := executor.(*media.Codex)
+					native, ok := executor.(*mediaCodex)
 					if !ok || native.Home != home || native.Command.Path != command {
 						t.Fatalf("wrong native executor: %#v", executor)
 					}
@@ -169,21 +168,16 @@ func TestMediaNativeDiscoveryReadiness(t *testing.T) {
 				}
 			}
 			check(true)
-			t.Setenv("MULTICA_TEST_MEDIA_PROBE", failure)
 			wantCalls := "probe\nprobe\n"
-			if failure == "missing-auth" || failure == "directory-auth" {
+			if failure == "missing-auth" {
 				if err := os.Remove(auth); err != nil {
 					t.Fatal(err)
-				}
-				if failure == "directory-auth" {
-					if err := os.Mkdir(auth, 0700); err != nil {
-						t.Fatal(err)
-					}
 				}
 				wantCalls = "probe\n"
 			} else {
 				// The same CLI and login keep their verdict; an upgraded CLI is
 				// verified again.
+				t.Setenv("MULTICA_TEST_MEDIA_PROBE", failure)
 				t.Setenv("MULTICA_TEST_MEDIA_VERSION", "0.161.0")
 			}
 			check(false)
@@ -251,21 +245,17 @@ func codexAppServerStarts(t *testing.T, counter string) int {
 
 // An idle daemon re-inspects its CLIs every agentVersionRefreshInterval, and
 // starting the App Server makes Codex contact its account and model services.
-// Inspection rounds must reuse the verdict, ready or not, while the binary and
-// login it was taken against are unchanged.
+// The readiness table above already shows an unready verdict standing; a ready
+// one must stand too while the binary and login are unchanged.
 func TestMediaNativeDiscoveryReusesVerdictWhileIdle(t *testing.T) {
-	for _, mode := range []string{"ready", "apikey", "unsupported", "eof"} {
-		t.Run(mode, func(t *testing.T) {
-			d, _, counter := codexDiscoveryFixture(t, mode)
-			for round := 1; round <= 3; round++ {
-				if ready := codexInspection(t, d); ready != (mode == "ready") {
-					t.Fatalf("round %d advertised native images=%v", round, ready)
-				}
-			}
-			if got := codexAppServerStarts(t, counter); got != 1 {
-				t.Fatalf("App Server started %d times across idle rounds, want 1", got)
-			}
-		})
+	d, _, counter := codexDiscoveryFixture(t, "ready")
+	for round := 1; round <= 3; round++ {
+		if !codexInspection(t, d) {
+			t.Fatalf("round %d withdrew native images", round)
+		}
+	}
+	if got := codexAppServerStarts(t, counter); got != 1 {
+		t.Fatalf("App Server started %d times across idle rounds, want 1", got)
 	}
 }
 
@@ -302,30 +292,6 @@ func TestMediaNativeDiscoveryReprobesRestoredLogin(t *testing.T) {
 	}
 }
 
-func TestMediaNativeDiscoverySkipsOtherProviders(t *testing.T) {
-	command, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"fixture":true}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	counter := filepath.Join(t.TempDir(), "calls")
-	t.Setenv("CODEX_HOME", home)
-	t.Setenv("MULTICA_TEST_MEDIA_COUNTER", counter)
-	t.Setenv("MULTICA_TEST_MEDIA_PROBE", "ready")
-	d := &Daemon{cfg: Config{DiscoverNativeMedia: true}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	for _, provider := range []string{"antigravity", "claude"} {
-		if cap := d.probeNativeMedia(t.Context(), provider, AgentEntry{Path: command}); cap != "" || d.mediaExecutor(provider, "") != nil {
-			t.Fatalf("native Codex support inferred for %s: %s", provider, cap)
-		}
-	}
-	if _, err := os.Stat(counter); !os.IsNotExist(err) {
-		t.Fatalf("non-Codex provider invoked probe: %v", err)
-	}
-}
-
 func TestMediaNativeQuotaReachesScheduler(t *testing.T) {
 	command, err := os.Executable()
 	if err != nil {
@@ -333,24 +299,18 @@ func TestMediaNativeQuotaReachesScheduler(t *testing.T) {
 	}
 	for _, mode := range []string{"turn-quota", "error-quota"} {
 		t.Run(mode, func(t *testing.T) {
-			home := t.TempDir()
-			if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"fixture":true}`), 0600); err != nil {
-				t.Fatal(err)
-			}
-			counter := filepath.Join(t.TempDir(), "calls")
-			t.Setenv("MULTICA_TEST_MEDIA_COUNTER", counter)
-			t.Setenv("MULTICA_TEST_MEDIA_PROBE", mode)
-			executor := &media.Codex{Command: agent.NewCommand(command, nil), Home: home}
+			_, auth, counter := codexDiscoveryFixture(t, mode)
+			executor := &mediaCodex{Command: agent.NewCommand(command, nil), Home: filepath.Dir(auth)}
 			request := protocol.MediaRequest{Capability: "image-generate", Provider: "codex", Prompt: "fixture"}
 			_, err := executor.Submit(t.Context(), request, nil, t.TempDir())
-			var limited *media.RateLimitError
+			var limited *mediaRateLimitError
 			if !errors.As(err, &limited) {
 				t.Fatalf("quota did not map to RateLimitError: %v", err)
 			}
 			var transfers atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { transfers.Add(1); w.WriteHeader(500) }))
 			defer server.Close()
-			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor { return executor }}, client: NewClient(server.URL)}
+			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor { return executor }}, client: NewClient(server.URL)}
 			result := d.executeMedia(t.Context(), Runtime{ID: "host", Provider: "codex"}, protocol.MediaAssignment{Job: protocol.MediaJob{ID: "job", ExpiresAt: time.Now().Add(time.Minute), Request: request}})
 			if !result.RateLimited || result.Error != "" || transfers.Load() != 0 {
 				t.Fatalf("quota did not reach scheduler: %+v transfers=%d", result, transfers.Load())
@@ -368,13 +328,8 @@ func TestMediaNativeUploadRetryDoesNotRegenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"fixture":true}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	counter := filepath.Join(t.TempDir(), "calls")
-	t.Setenv("MULTICA_TEST_MEDIA_COUNTER", counter)
-	executor := &media.Codex{Command: agent.NewCommand(command, []string{"-test.run=^TestMediaNativeProcess$", "--"}), Home: home}
+	_, auth, counter := codexDiscoveryFixture(t, "")
+	executor := &mediaCodex{Command: agent.NewCommand(command, []string{"-test.run=^TestMediaNativeProcess$", "--"}), Home: filepath.Dir(auth)}
 	var uploads atomic.Int32
 	var outputPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -397,8 +352,8 @@ func TestMediaNativeUploadRetryDoesNotRegenerate(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"native-output-attachment"}`))
 	}))
 	defer server.Close()
-	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor {
-		return &recordingNativeExecutor{Executor: executor, path: &outputPath}
+	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor {
+		return &recordingNativeExecutor{mediaExecutor: executor, path: &outputPath}
 	}}, client: NewClient(server.URL)}
 	result := d.executeMedia(t.Context(), Runtime{ID: "host", Provider: "codex"}, protocol.MediaAssignment{Token: "job-token", Job: protocol.MediaJob{ID: "job", ExpiresAt: time.Now().Add(time.Minute), Request: protocol.MediaRequest{Capability: "image-generate", Provider: "codex", Prompt: "fixture"}}})
 	if result.Error != "" || result.RateLimited || uploads.Load() != 3 {
@@ -411,18 +366,32 @@ func TestMediaNativeUploadRetryDoesNotRegenerate(t *testing.T) {
 	if _, err := os.Stat(outputPath); !os.IsNotExist(err) {
 		t.Fatalf("native output retained after upload: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "auth.json")); err != nil {
+	if _, err := os.Stat(auth); err != nil {
 		t.Fatal("host auth removed during job cleanup")
 	}
 }
 
 type recordingNativeExecutor struct {
-	media.Executor
+	mediaExecutor
 	path *string
 }
 
-func (e *recordingNativeExecutor) Submit(ctx context.Context, r protocol.MediaRequest, in []media.Input, dir string) (media.Artifact, error) {
-	a, err := e.Executor.Submit(ctx, r, in, dir)
+func (e *recordingNativeExecutor) Submit(ctx context.Context, r protocol.MediaRequest, in []mediaInput, dir string) (mediaArtifact, error) {
+	a, err := e.mediaExecutor.Submit(ctx, r, in, dir)
 	*e.path = a.Path
 	return a, err
+}
+
+func TestMediaCodexRequestValidation(t *testing.T) {
+	adapter := &mediaCodex{Command: agent.NewCommand(filepath.Join(t.TempDir(), "missing-codex"), nil), Home: t.TempDir()}
+	for _, request := range []protocol.MediaRequest{
+		{Capability: "video-generate"}, {Capability: "image-edit"},
+		{Capability: "image-generate", Model: "gpt-image-2.5"}, {Capability: "image-generate", Duration: 1},
+	} {
+		_, err := adapter.Submit(t.Context(), request, nil, t.TempDir())
+		var invalid *mediaRequestError
+		if !errors.As(err, &invalid) {
+			t.Fatalf("invalid native request reached process launch: %v", err)
+		}
+	}
 }

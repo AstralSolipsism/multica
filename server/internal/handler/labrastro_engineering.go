@@ -323,6 +323,10 @@ func engineeringActor(r *http.Request) (baselineActor, error) {
 	return baselineActor{"member", credential, user, pgtype.UUID{}}, nil
 }
 
+// engineeringState is the access-checked project context of one engineering
+// request. A write opens a transaction that holds the workspace, project and
+// member locks until its commit; a read takes no locks and runs on h.Queries,
+// so a slow reader never holds up a wiki write or a project edit.
 type engineeringState struct {
 	tx          pgx.Tx
 	q           *db.Queries
@@ -332,8 +336,6 @@ type engineeringState struct {
 	issuePrefix string
 }
 
-// Hold the workspace lifetime before the project lock, matching teardown. The
-// project lock also protects the missing-config/missing-doc first-write case.
 func (h *Handler) engineeringState(w http.ResponseWriter, r *http.Request, write bool) (*engineeringState, bool) {
 	project, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
 	if !ok {
@@ -343,53 +345,49 @@ func (h *Handler) engineeringState(w http.ResponseWriter, r *http.Request, write
 	if !ok {
 		return nil, false
 	}
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeEngineeringError(w, err)
-		return nil, false
-	}
-	s := &engineeringState{tx: tx, q: h.Queries.WithTx(tx), project: project, member: member}
-	fail := func(err error) (*engineeringState, bool) {
-		tx.Rollback(r.Context())
-		writeEngineeringError(w, err)
-		return nil, false
-	}
-	if _, err = s.q.LockWorkspaceForChatSessionCreate(r.Context(), project.WorkspaceID); err != nil {
-		return fail(err)
+	s := &engineeringState{q: h.Queries, project: project, member: member}
+	if write {
+		tx, err := h.TxStarter.Begin(r.Context())
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		s.tx, s.q = tx, h.Queries.WithTx(tx)
+		// Hold the workspace lifetime before the project lock, matching teardown.
+		// The project lock also protects the missing-config/missing-doc first-write case.
+		if _, err = s.q.LockWorkspaceForChatSessionCreate(r.Context(), project.WorkspaceID); err != nil {
+			return s.fail(w, r, err)
+		}
+		if s.project, err = s.q.LabrastroLockEngineeringProject(r.Context(), db.LabrastroLockEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID}); err != nil {
+			return s.fail(w, r, err)
+		}
+		if s.member, err = s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID}); err != nil {
+			return s.fail(w, r, err)
+		}
 	}
 	workspace, err := s.q.GetWorkspace(r.Context(), project.WorkspaceID)
 	if err != nil {
-		return fail(err)
+		return s.fail(w, r, err)
 	}
 	s.issuePrefix = workspace.IssuePrefix
-	if write {
-		s.project, err = s.q.LabrastroLockEngineeringProject(r.Context(), db.LabrastroLockEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID})
-	} else {
-		s.project, err = s.q.LabrastroReadEngineeringProject(r.Context(), db.LabrastroReadEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID})
-	}
-	if err != nil {
-		return fail(err)
-	}
-	s.member, err = s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID})
-	if err != nil {
-		return fail(err)
-	}
 	s.config, err = s.q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.config = db.ProjectEngineering{WorkspaceID: project.WorkspaceID, ProjectID: project.ID, CurrentStage: 1, Stages: []byte("[]"), DeciderMemberIds: []pgtype.UUID{}}
 		err = nil
 	}
 	if err != nil {
-		return fail(err)
+		return s.fail(w, r, err)
 	}
 	return s, true
 }
 
-// release ends a read-only snapshot once its rows are loaded, so streaming a
-// large response to a slow client does not hold the project and member share
-// locks that wiki writes and project edits wait on.
-func (s *engineeringState) release(ctx context.Context) {
-	_ = s.tx.Rollback(ctx)
+// fail answers a setup error and rolls back the transaction, if one is open.
+func (s *engineeringState) fail(w http.ResponseWriter, r *http.Request, err error) (*engineeringState, bool) {
+	if s.tx != nil {
+		s.tx.Rollback(r.Context())
+	}
+	writeEngineeringError(w, err)
+	return nil, false
 }
 
 func (s *engineeringState) isDecider() bool {
@@ -415,8 +413,6 @@ func (h *Handler) LabrastroGetEngineering(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	defer s.tx.Rollback(r.Context())
-	s.release(r.Context())
 	writeJSON(w, 200, map[string]any{"engineering": engineeringConfigResponse{s.config, json.RawMessage(s.config.Stages)}, "chapters": []any{}})
 }
 

@@ -7,7 +7,6 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/daemon/jev"
 	"github.com/multica-ai/multica/server/internal/daemon/jevsample"
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -17,7 +16,7 @@ type daemonLabrastroState struct {
 	jevSamples *jevsample.Collector
 
 	nativeMediaMu        sync.Mutex
-	nativeMediaExecutors map[string]media.Executor
+	nativeMediaExecutors map[string]mediaExecutor
 	nativeMediaVerdicts  map[string]nativeMediaVerdict
 
 	// planQuotaCache holds each runtime's latest observed provider
