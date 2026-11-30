@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssueViewPreference } from "@multica/core/api/schemas";
 import { issueViewPreferenceOptions } from "@multica/core/issue-views/preferences";
@@ -18,8 +18,11 @@ import { ProjectsSection } from "./work-tree";
 
 const apiMock = vi.hoisted(() => ({
   putIssueViewPreference: vi.fn(), getProjectEngineeringConfig: vi.fn(), listMembers: vi.fn(),
+  updateProjectEngineering: vi.fn(),
 }));
 const navigationMock = vi.hoisted(() => ({ push: vi.fn() }));
+const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("@multica/core/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@multica/core/api")>()), api: apiMock }));
 vi.mock("@multica/core/issues/stores/create-mode-store", () => ({ openCreateIssueWithPreference: vi.fn() }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => buildIssueStatusCatalog([]) }));
@@ -70,6 +73,8 @@ beforeEach(() => {
   apiMock.putIssueViewPreference.mockReset();
   apiMock.getProjectEngineeringConfig.mockReset().mockResolvedValue({ engineering: { enabled: true }, chapters: [] });
   apiMock.listMembers.mockReset().mockResolvedValue([{ user_id: "u1", role: "member" }]);
+  apiMock.updateProjectEngineering.mockReset().mockResolvedValue({ engineering: { enabled: true } });
+  toastMock.error.mockReset();
   navigationMock.push.mockReset();
 });
 
@@ -81,7 +86,7 @@ describe("ProjectsSection Labrastro engineering actions", () => {
     const item = await screen.findByRole("menuitem", { name: "Engineering" });
     expect(apiMock.getProjectEngineeringConfig).toHaveBeenCalledWith("ws-1", "p2");
     fireEvent.click(item);
-    expect(navigationMock.push).toHaveBeenCalledWith("/acme/projects/p2/engineering");
+    expect(navigationMock.push).toHaveBeenCalledWith("/acme/projects/p2?tab=wiki");
   });
 
   it("shows a disabled explanation instead of an empty menu while engineering loads", async () => {
@@ -96,7 +101,8 @@ describe("ProjectsSection Labrastro engineering actions", () => {
     apiMock.getProjectEngineeringConfig.mockResolvedValue({ engineering: { enabled: false } });
     renderSection();
     fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
-    expect(await screen.findByRole("menuitem", { name: "Engineering is not enabled" })).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Loading..." })).not.toBeInTheDocument());
+    expect(screen.queryByRole("menuitem", { name: "Engineering is not enabled" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Enable Engineering" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Engineering" })).not.toBeInTheDocument();
   });
@@ -107,6 +113,17 @@ describe("ProjectsSection Labrastro engineering actions", () => {
     renderSection();
     fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Enable Engineering" }));
-    expect(navigationMock.push).toHaveBeenCalledWith("/acme/projects/p2/engineering");
+    await waitFor(() => expect(apiMock.updateProjectEngineering).toHaveBeenCalledWith("ws-1", "p2", { enabled: true }));
+    expect(navigationMock.push).not.toHaveBeenCalled();
+  });
+
+  it("reports an administrator enable failure after the menu closes", async () => {
+    apiMock.getProjectEngineeringConfig.mockResolvedValue({ engineering: { enabled: false } });
+    apiMock.listMembers.mockResolvedValue([{ user_id: "u1", role: "admin" }]);
+    apiMock.updateProjectEngineering.mockRejectedValue(new Error("offline"));
+    renderSection();
+    fireEvent.contextMenu(screen.getByRole("link", { name: "Mobile" }), { clientX: 20, clientY: 40 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Enable Engineering" }));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Your changes were not applied. Check your permission and try again."));
   });
 });

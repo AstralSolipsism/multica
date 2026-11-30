@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Folder } from "@multica/ui/icons";
 import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -54,7 +55,8 @@ export function ProjectEngineeringMenuItems({
         disabled={updateEngineering.isPending}
         onClick={() => {
           if (engineeringEnabled) push(p.projectDetail(projectId, { tab: "wiki" }));
-          else updateEngineering.mutate({ projectId, enabled: true });
+          else void updateEngineering.mutateAsync({ projectId, enabled: true })
+            .catch(() => toast.error(tEngineering(($) => $.errors.config)));
         }}
       >
         <Folder className="size-3.5" />

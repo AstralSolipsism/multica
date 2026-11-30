@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { AlertCircle, Settings } from "@multica/ui/icons";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
 import { issueTimelineOptions } from "@multica/core/issues/queries";
-import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
+import { useWorkspacePaths } from "@multica/core/paths";
 import {
   projectEngineeringDecisionIssuesOptions,
   projectEngineeringOptions,
@@ -28,12 +28,7 @@ import type { Issue, IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
-import { IssuePeekHost } from "../../issues/components/issue-peek";
 import { ProjectActivityPage } from "./project-activity";
-import { ProjectStarMap } from "./project-star-map";
-import { EngineeringActivity } from "./engineering-activity";
-import { EngineeringBaselineWiki } from "./engineering-baseline";
-import { EngineeringBoard } from "./engineering-board";
 import { EngineeringColdStart } from "./engineering-cold-start";
 import type { EngineeringDecisionTimeline } from "./engineering-decisions";
 import { EngineeringSettings } from "./engineering-settings";
@@ -46,6 +41,12 @@ import {
   selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
+
+const IssuePeekHost = lazy(() => import("../../issues/components/issue-peek").then((module) => ({ default: module.IssuePeekHost })));
+const ProjectStarMap = lazy(() => import("./project-star-map").then((module) => ({ default: module.ProjectStarMap })));
+const EngineeringActivity = lazy(() => import("./engineering-activity").then((module) => ({ default: module.EngineeringActivity })));
+const EngineeringBaselineWiki = lazy(() => import("./engineering-baseline").then((module) => ({ default: module.EngineeringBaselineWiki })));
+const EngineeringBoard = lazy(() => import("./engineering-board").then((module) => ({ default: module.EngineeringBoard })));
 
 const WIKI_PARAMS = ["page", "section", "thread", "history", "rev"] as const;
 const OVERVIEW_PARAMS = ["stage", "group"] as const;
@@ -94,15 +95,16 @@ export function useProjectEngineeringShell({
   const { t } = useT("engineering");
   const { t: tProjects } = useT("projects");
   const wsId = useWorkspaceId();
-  const workspaceSlug = useRequiredWorkspaceSlug();
   const wsPaths = useWorkspacePaths();
   const navigation = useNavigation();
+  const workspaceSlug = decodeURIComponent(navigation.pathname.split("/")[1] ?? "");
   const userId = useAuthStore((state) => state.user?.id);
   const overviewQuery = useQuery(projectEngineeringOptions(wsId, projectId));
   const membersQuery = useQuery(memberListOptions(wsId));
   const config = overviewQuery.data?.engineering;
   const enabled = config?.enabled === true;
-  const tab = !overviewQuery.isPending && !enabled && rawTab === "wiki" ? "overview" : rawTab;
+  const disabled = overviewQuery.isSuccess && !enabled;
+  const tab = disabled && rawTab === "wiki" ? "overview" : rawTab;
   const permissions = useMemo(
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
     [config, userId, membersQuery.data, project],
@@ -114,8 +116,8 @@ export function useProjectEngineeringShell({
   const [configError, setConfigError] = useState(false);
 
   useEffect(() => {
-    if (!overviewQuery.isPending && !enabled && rawTab === "wiki") onTabChange("overview");
-  }, [enabled, onTabChange, overviewQuery.isPending, rawTab]);
+    if (disabled && rawTab === "wiki") onTabChange("overview");
+  }, [disabled, onTabChange, rawTab]);
 
   const saveConfig = useCallback(async (data: ConfigUpdate): Promise<boolean> => {
     setConfigError(false);
@@ -132,6 +134,7 @@ export function useProjectEngineeringShell({
       return true;
     } catch (cause) {
       if (errorCode(cause) === "engineering_not_decider") toast.error(t(($) => $.errors.notDecider));
+      else toast.error(t(($) => $.errors.config));
       setConfigError(true);
       return false;
     }
@@ -234,6 +237,7 @@ export function useProjectEngineeringShell({
   }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasStages, livePages.length, tab, wikiTreeQuery.data, wikiTreeQuery.isError]);
   const coldActive = coldSession === "active";
   const coldResolving = coldSession === null && enabled && !!config && !hasStages && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeQuery.isError;
+  const hasExplicitStageTarget = requestedStage !== null || !!highlightGroup;
 
   const openStages = useCallback((stage: number | "unstaged", group?: EngineeringTaskGroup) => {
     setSelectedStage(stage);
@@ -268,11 +272,11 @@ export function useProjectEngineeringShell({
   let overviewSection: ReactNode = null;
   if (enabled && config && permissions && tab === "overview") {
     let body: ReactNode;
-    if (coldResolving || graphQuery.isLoading) {
+    if ((!hasExplicitStageTarget && coldResolving) || graphQuery.isLoading) {
       body = <div className="space-y-4 p-6"><Skeleton className="h-12 w-full" /><Skeleton className="h-72 w-full" /></div>;
     } else if (graphQuery.isError) {
       body = <div className="flex min-h-0 flex-1 items-center justify-center p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.graph)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void graphQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></div>;
-    } else if (coldActive) {
+    } else if (coldActive && !hasExplicitStageTarget) {
       body = <EngineeringColdStart projectId={projectId} saving={updateEngineering.isPending} onSaveStrategy={(data) => saveConfig(data)} onOpenSettings={() => setSettingsOpen(true)} onSkip={() => setColdSession("skipped")} />;
     } else if (requestedStage !== null || highlightGroup) {
       body = (
@@ -327,13 +331,15 @@ export function useProjectEngineeringShell({
       );
     }
     overviewSection = (
-      <IssuePeekHost>
-        <section className="flex h-[620px] min-h-0 flex-col overflow-hidden rounded-md border" data-project-engineering-overview>
-          {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
-          {wikiTreeQuery.isError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
-          {body}
-        </section>
-      </IssuePeekHost>
+      <Suspense fallback={<Skeleton className="h-[620px] w-full" />}>
+        <IssuePeekHost>
+          <section className="flex h-[620px] min-h-0 flex-col overflow-hidden rounded-md border" data-project-engineering-overview>
+            {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
+            {wikiTreeQuery.isError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
+            {body}
+          </section>
+        </IssuePeekHost>
+      </Suspense>
     );
   }
 
@@ -376,12 +382,14 @@ export function useProjectEngineeringShell({
   let customTabBody: ReactNode = null;
   if (rawTab === "wiki" && overviewQuery.isPending) {
     customTabBody = <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6"><Skeleton className="h-12 w-full" /><Skeleton className="h-72 w-full" /></main>;
+  } else if (rawTab === "wiki" && overviewQuery.isError) {
+    customTabBody = <main className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.overview)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void overviewQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></main>;
   } else if (tab === "star_map") {
-    customTabBody = <ProjectStarMap projectId={projectId} onOpenIssues={() => onTabChange("issues")} />;
+    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><ProjectStarMap projectId={projectId} onOpenIssues={() => onTabChange("issues")} /></Suspense>;
   } else if (tab === "wiki" && enabled) {
-    customTabBody = <IssuePeekHost><main className="min-h-0 flex-1"><EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} /></main></IssuePeekHost>;
+    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><IssuePeekHost><main className="min-h-0 flex-1"><EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} /></main></IssuePeekHost></Suspense>;
   } else if (tab === "activity" && enabled) {
-    customTabBody = activityBody;
+    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}>{activityBody}</Suspense>;
   }
 
   return {

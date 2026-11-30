@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { IssueTableQuerySpec } from "@multica/core/types";
 import {
   getIssueSurfaceViewStore,
@@ -25,6 +25,12 @@ function ProjectStarMapContent({
   const storeApi = useViewStoreApi();
   const peek = useIssuePeekActions();
   const focus = navigation.searchParams.get("focus");
+  const intent = navigation.searchParams.get("intent") === "chain" ? "chain" : "line";
+  const changeIntent = useCallback((next: "line" | "chain") => {
+    const params = new URLSearchParams(navigation.searchParams);
+    params.set("intent", next);
+    navigation.replace(`${navigation.pathname}?${params.toString()}`);
+  }, [navigation]);
 
   useEffect(() => {
     storeApi.getState().setDagSelectedNodeId(focus);
@@ -32,7 +38,7 @@ function ProjectStarMapContent({
     return () => storeApi.getState().setDagSelectedNodeId(null);
   }, [focus, peek, storeApi]);
 
-  return <StarMapDagView spec={spec} hasActiveFilters={false} onOpenLegacy={onOpenLegacy} />;
+  return <StarMapDagView spec={spec} hasActiveFilters={false} onOpenLegacy={onOpenLegacy} intent={intent} onIntentChange={changeIntent} />;
 }
 
 export function ProjectStarMap({
