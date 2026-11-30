@@ -88,6 +88,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "Карта задач"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "Предпросмотр загрузится после завершения ответа.",

@@ -1,4 +1,9 @@
 {
+  "projects": {
+    "detail": {
+      "tab_star_map": "Mapa estelar"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "La vista previa se carga cuando finaliza la respuesta.",

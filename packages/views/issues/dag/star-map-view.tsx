@@ -82,6 +82,8 @@ function cameraInsets(peekOpen: boolean) {
 
 export interface StarMapDagViewProps extends DagViewProps {
   onOpenLegacy: () => void;
+  intent?: StarMapFocusIntent;
+  onIntentChange?: (intent: StarMapFocusIntent) => void;
 }
 
 /** Star Map owns the orbital camera; the existing scene canvas takes over only
@@ -91,6 +93,8 @@ export function StarMapDagView({
   hasActiveFilters,
   sceneRunnerFactory,
   onOpenLegacy,
+  intent: requestedIntent,
+  onIntentChange: onRequestedIntentChange,
 }: StarMapDagViewProps) {
   const { t: tDag } = useT("dag");
   const wsId = useWorkspaceId();
@@ -125,7 +129,8 @@ export function StarMapDagView({
   const selectedDependencyIds = useViewStore((s) => s.dagSelectedDependencyIds);
   const [linearLocateRequest, setLinearLocateRequest] = useState<DagLocateRequest | null>(null);
   const [layout, setLayout] = useState<StarMapLayoutMode>("cluster");
-  const [intent, setIntent] = useState<StarMapFocusIntent>("line");
+  const [internalIntent, setInternalIntent] = useState<StarMapFocusIntent>("line");
+  const intent = requestedIntent ?? internalIntent;
   const [edgeLayers, setEdgeLayers] = useState<Omit<StarMapLayers, "completed">>({
     manual: true,
     wakeup: true,
@@ -329,14 +334,15 @@ export function StarMapDagView({
     setPhase("linear");
   }, []);
   const changeIntent = useCallback((nextIntent: StarMapFocusIntent) => {
-    setIntent(nextIntent);
+    if (onRequestedIntentChange) onRequestedIntentChange(nextIntent);
+    else setInternalIntent(nextIntent);
     if (!seed || phase === "orbital" || phase === "exiting") return;
     const next = sceneForSeed(seed.id, nextIntent);
     if (!next) return;
     setSeed({ id: seed.id, intent: nextIntent });
     setSceneLevel(next);
     if (phase === "entering") setExitTarget(null);
-  }, [phase, sceneForSeed, seed]);
+  }, [onRequestedIntentChange, phase, sceneForSeed, seed]);
   const changeScale = useCallback((kind: StarMapScale) => {
     if (kind !== "linear" && phase !== "orbital") {
       setScaleCommand((old) => ({ kind, nonce: (old?.nonce ?? 0) + 1 }));

@@ -84,6 +84,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "Carte stellaire"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "L'aperçu se charge une fois la réponse terminée.",

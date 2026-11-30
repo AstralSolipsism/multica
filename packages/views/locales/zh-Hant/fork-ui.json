@@ -1,4 +1,9 @@
 {
+  "projects": {
+    "detail": {
+      "tab_star_map": "星圖"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "回覆完成後載入預覽。",

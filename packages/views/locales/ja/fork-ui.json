@@ -82,6 +82,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "スターマップ"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "返信が完了するとプレビューを読み込みます。",

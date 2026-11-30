@@ -2,10 +2,10 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { defaultStorage } from "../platform/storage";
 
-export type ProjectTab = "overview" | "issues" | "activity";
+export type ProjectTab = "overview" | "star_map" | "issues" | "wiki" | "activity";
 
 export function isProjectTab(value: unknown): value is ProjectTab {
-  return value === "overview" || value === "issues" || value === "activity";
+  return value === "overview" || value === "star_map" || value === "issues" || value === "wiki" || value === "activity";
 }
 
 // Older entries are dropped past this many projects so the saved map stays small.

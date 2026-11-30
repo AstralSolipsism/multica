@@ -24,15 +24,17 @@ import { ProjectResourcesSection } from "./project-resources-section";
 
 const TAB_TRIGGER_CLASS = "h-full rounded-none px-2.5";
 
-/** Overview / Issues / Activity switch, sized to sit in a page header and underline at its bottom edge. */
+/** Project views, sized to sit in a page header and underline at its bottom edge. */
 export function ProjectTabs({
   tab,
   onTabChange,
   issueCount,
+  wikiTab,
 }: {
   tab: ProjectTab;
   onTabChange: (tab: ProjectTab) => void;
   issueCount: number;
+  wikiTab?: ReactNode;
 }) {
   const { t } = useT("projects");
   return (
@@ -45,10 +47,14 @@ export function ProjectTabs({
         <TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
           {t(($) => $.detail.tab_overview)}
         </TabsTrigger>
+        <TabsTrigger value="star_map" className={TAB_TRIGGER_CLASS}>
+          {t(($) => $.detail.tab_star_map)}
+        </TabsTrigger>
         <TabsTrigger value="issues" className={TAB_TRIGGER_CLASS}>
           {t(($) => $.detail.tab_issues)}
           <span className="tabular-nums text-muted-foreground">{issueCount}</span>
         </TabsTrigger>
+        {wikiTab}
         <TabsTrigger value="activity" className={TAB_TRIGGER_CLASS}>
           {t(($) => $.detail.tab_activity)}
         </TabsTrigger>
@@ -110,11 +116,13 @@ export function ProjectOverviewBody({
   project,
   onUpdate,
   readOnly = false,
+  children,
 }: {
   project: Project;
   onUpdate: (data: UpdateProjectRequest) => void;
   /** A guest's view: the project as written, with nothing to edit. */
   readOnly?: boolean;
+  children?: ReactNode;
 }) {
   const { t } = useT("projects");
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -129,6 +137,8 @@ export function ProjectOverviewBody({
             </div>
             <h2 className="min-w-0 flex-1 text-title font-semibold">{project.title}</h2>
           </div>
+
+          {children}
 
           {project.description?.trim() && (
             <ObjectSection collapsible title={t(($) => $.detail.section_description)}>
@@ -180,6 +190,8 @@ export function ProjectOverviewBody({
             }}
           />
         </div>
+
+        {children}
 
         <ObjectSection
           collapsible
