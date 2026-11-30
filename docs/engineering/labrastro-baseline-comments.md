@@ -3,9 +3,10 @@
 A page discussion contains an immutable anchor snapshot and ordered Markdown
 comments. Members and task-token agents create, reply, resolve and reopen;
 only an author edits, while an author or human owner/admin may delete. Removing
-the last comment removes its thread. Creating/replying on archived pages returns
-409 `baseline_page_archived`. Workspace/project checks and project write locks
-reuse the Wiki page mechanism. Limits are 500 threads/page and 200 comments/thread.
+the last comment removes its thread if no issue is linked. Creating or replying
+on archived pages returns 409 `baseline_page_archived`. Workspace/project checks
+and project write locks reuse the Wiki page mechanism. Limits are 500
+threads/page and 200 comments/thread.
 
 ## HTTP and CLI
 
@@ -16,8 +17,10 @@ Paths below are under `/api/projects/{id}/baseline`. `{page}` is a slug or UUID.
 | Method | Path | Request/result |
 | --- | --- | --- |
 | GET | `/pages/{page}/threads?state=open\|resolved\|all` | `{threads}`; default open, ordered by latest activity, inline comments |
-| POST | `/pages/{page}/threads` | `{anchor, body_markdown, carrier_issue_id?}` or CLI `{quote?, section?, body_markdown, carrier_issue_id?}` → `{thread, comment, woke}` |
+| POST | `/pages/{page}/threads` | `{anchor, body_markdown?, carrier_issue_id?}` or CLI `{quote?, section?, body_markdown, carrier_issue_id?}` → `{thread, comment, woke}`. A same-project `carrier_issue_id` permits a link-only thread, which returns `comment: null`. |
 | GET | `/threads/{id}?with_section=true` | `{thread}` including current own-section Markdown when locatable |
+| PATCH | `/threads/{id}/issue` | `{issue_id: UUID \| null}` → `{thread, deleted}`. A UUID links a same-project issue. Null unlinks it and deletes the thread if it has no comments. |
+| GET | `/issue-threads?issue_id={id}&state=open\|resolved\|all` | `{items}` giving linked page, section and thread references, original quote and current anchor state. Both parameters are optional and state defaults to open. Archived pages are excluded. Disabled engineering returns an empty list. |
 | POST | `/threads/{id}/comments` | `{body_markdown}` → `{thread, comment, woke}` |
 | PATCH | `/comments/{id}` | `{body_markdown}` → `{ok:true}` |
 | DELETE | `/comments/{id}` | `{ok:true}` |
@@ -44,8 +47,9 @@ Locate exact text in the original section first. Prefer both prefix/suffix,
 then one, then neither; break ties by distance from UTF-16 `start`, then document
 order. A page-wide move requires one exact occurrence. Otherwise return
 `section_only` if the original section exists, or `orphaned` if it does not.
-These changed text anchors appear only as snapshots in the discussion panel,
-without body highlights or count bubbles. Explicit section anchors still mark
+Changed text anchors retain their original quote in the discussion panel. A
+linked issue with a `section_only` anchor keeps its margin card at the section
+heading. Body highlights require an exact quote. Explicit section anchors mark
 their heading.
 Section anchors fall back to a unique matching title. Reads compute these states;
 page writes never rewrite comment anchors. The Go and real WikiMarkdown DOM
@@ -77,11 +81,11 @@ readiness, deduplication and squad routing. `woke` describes individual outcomes
 a dispatch failure never rolls back the Wiki comment.
 
 `project_baseline_comment:changed` carries only `{project_id,page_id,thread_id}`.
-Clients refresh that page's thread list, the named thread and the page footer;
-they do not invalidate the tree. `tree`, plain page reads and all four claim
-paths contain no comments, thread IDs or comment counts. Related issues union
-the last 20 revision source issues and last 20 carrier issues, deduplicated and
-scoped to the same workspace/project.
+Clients refresh that page's thread list, the named thread, the page footer and
+the project's issue references. The tree stays cached. The `tree`, plain page
+reads and all four claim paths contain no comments, thread IDs or comment
+counts. Related issues union the last 20 revision source issues and last 20
+carrier issues, deduplicated and scoped to the same workspace/project.
 
 ## Migrations and verification
 

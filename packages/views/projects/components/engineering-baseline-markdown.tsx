@@ -14,12 +14,14 @@
 //   recursively through inline children so `**[[page]]**` works too.
 // Upgraded mermaid/html fences keep their raw source on a
 // `data-wiki-comment-source` wrapper so text-selection comment anchors index
-// the source both sides agree on. There is deliberately NO second plugin set
-// here: every rendering fix lands for chat, issues and the wiki at once.
+// the source both sides agree on. The Wiki heading plugin extends the shared
+// pipeline with the section IDs used by the outline and deep links.
 
 import { Children, cloneElement, isValidElement, useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { ComponentPropsWithoutRef } from "react";
+import type { Root } from "hast";
+import { visit } from "unist-util-visit";
 import { cn } from "@multica/ui/lib/utils";
 import { useConfigStore } from "@multica/core/config";
 import { markdownUrlTransform } from "@multica/ui/markdown";
@@ -75,6 +77,17 @@ export interface WikiMarkdownProps {
 }
 
 const WIKI_LINK_PATTERN = /\[\[([^\]]+)\]\]/g;
+
+function rehypeWikiHeadingAnchors(anchors: readonly string[]) {
+  return (tree: Root) => {
+    let index = 0;
+    visit(tree, "element", (node) => {
+      if (!/^h[1-3]$/.test(node.tagName)) return;
+      const anchor = anchors[index++];
+      if (anchor) node.properties.id = `s-${anchor}`;
+    });
+  };
+}
 
 function WikiLinkChip({ link, raw, meta, onPreview, onNavigate, onCreateMissing }: {
   link: WikiLink | undefined;
@@ -218,27 +231,15 @@ export function WikiMarkdown({ markdown, sections, links, pageMeta, onPreview, o
     return local.map((anchor, index) => list[index]?.anchor ?? anchor);
   }, [markdown, sections]);
 
-  // Heading anchors consume the h1–h3 list in document order. The cursor is a
-  // ref RESET ON EVERY RENDER: heading components may re-run without the
-  // components map being rebuilt (unchanged props), and a closure counter
-  // would over-advance there and drop every later id. h4–h6 mirror the
-  // server's scanHeadings (H1–H3 only): no id, and they never consume an
-  // anchor — otherwise `#### Detail` between two H2s steals the next H2's
-  // anchor and creates s-… collisions.
-  const headingCursor = useRef(0);
-  headingCursor.current = 0;
-  // The components map keeps ONE identity per link set. A rebuilt map means
-  // new paragraph component types, and react-markdown then remounts every
-  // paragraph — a focused wikilink loses focus the moment its preview
-  // snippet arrives. The wrappers read the per-render values through this
-  // ref instead of closing over them.
-  const renderInput = useRef({ headingAnchors, pageMeta, onPreview, onNavigate, onCreateMissing });
-  renderInput.current = { headingAnchors, pageMeta, onPreview, onNavigate, onCreateMissing };
+  // Assign IDs during Markdown processing so React can render a heading more than once.
+  const rehypePlugins: typeof REHYPE_PLUGINS = [...REHYPE_PLUGINS, [rehypeWikiHeadingAnchors, headingAnchors]];
+  // Keep component identities stable when a preview arrives, preserving focused links.
+  const renderInput = useRef({ pageMeta, onPreview, onNavigate, onCreateMissing });
+  renderInput.current = { pageMeta, onPreview, onNavigate, onCreateMissing };
   const components = useMemo<Components>(() => {
-    const wrap = (Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6", indexed: boolean) =>
-      function WikiMarkdownHeading({ children }: { children?: ReactNode }) {
-        const anchor = indexed ? renderInput.current.headingAnchors[headingCursor.current++] : undefined;
-        return <Tag id={anchor ? `s-${anchor}` : undefined} className="scroll-mt-16">{withWikiLinks(children, linkMap, renderInput.current)}</Tag>;
+    const wrap = (Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") =>
+      function WikiMarkdownHeading({ id, children }: ComponentPropsWithoutRef<"h2">) {
+        return <Tag id={id} className="scroll-mt-16">{withWikiLinks(children, linkMap, renderInput.current)}</Tag>;
       };
     const inline = (Tag: "p" | "li" | "blockquote" | "td" | "th") =>
       function WikiMarkdownInline({ children }: { children?: ReactNode }) {
@@ -246,8 +247,8 @@ export function WikiMarkdown({ markdown, sections, links, pageMeta, onPreview, o
       };
     return {
       ...COMPONENTS,
-      h1: wrap("h1", true), h2: wrap("h2", true), h3: wrap("h3", true),
-      h4: wrap("h4", false), h5: wrap("h5", false), h6: wrap("h6", false),
+      h1: wrap("h1"), h2: wrap("h2"), h3: wrap("h3"),
+      h4: wrap("h4"), h5: wrap("h5"), h6: wrap("h6"),
       p: inline("p"), li: inline("li"), blockquote: inline("blockquote"), td: inline("td"), th: inline("th"),
       pre: WikiPre,
     };
@@ -266,7 +267,7 @@ export function WikiMarkdown({ markdown, sections, links, pageMeta, onPreview, o
         <RichTableSourceContext.Provider value={tableSource}>
           <ReactMarkdown
             remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={REHYPE_PLUGINS}
+            rehypePlugins={rehypePlugins}
             urlTransform={markdownUrlTransform}
             components={components}
           >
