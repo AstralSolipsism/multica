@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/daemonws"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -200,8 +203,9 @@ func TestStoreHeartbeatThinkingAdapt(t *testing.T) {
 // publish tracker, so neither sees the other's content key as a change.
 func TestThinkingAdaptBroadcastIsolatedFromHostMetrics(t *testing.T) {
 	now := time.Now()
-	metricsStore := &fakeMachineMetricsStore{available: true}
-	adaptStore := &fakeThinkingAdaptStore{available: true}
+	rdb := newRedisTestClient(t)
+	metricsStore := NewRedisMachineMetricsStore(rdb)
+	adaptStore := NewRedisThinkingAdaptStore(rdb)
 	bus := events.New()
 	var published []string
 	bus.SubscribeAll(func(event events.Event) { published = append(published, event.Type) })
@@ -315,17 +319,147 @@ func TestRedisThinkingAdaptStore(t *testing.T) {
 	}
 }
 
-// TestNoopThinkingAdaptStore pins the no-Redis default.
-func TestNoopThinkingAdaptStore(t *testing.T) {
-	store := NewNoopThinkingAdaptStore()
-	if store.Available() {
-		t.Fatal("noop store reports available")
+func adaptRuntime(t *testing.T, daemonID, provider string) string {
+	t.Helper()
+	return dbfx.Runtime(t, "adapt-runtime-"+provider, testutil.Cols{
+		"daemon_id":    daemonID,
+		"runtime_mode": "local",
+		"provider":     provider,
+		"device_info":  "Thinking Adapt Test",
+	})
+}
+
+func newThinkingAdaptTestHandler(t *testing.T) (*Handler, *[]string) {
+	t.Helper()
+	rdb := newRedisTestClient(t)
+	h := *testHandler
+	h.ThinkingAdaptStore = NewRedisThinkingAdaptStore(rdb)
+	h.hostMetricsPublish = newHostMetricsPublishTracker()
+	bus := events.New()
+	var published []string
+	bus.SubscribeAll(func(event events.Event) { published = append(published, event.Type) })
+	h.Bus = bus
+	return &h, &published
+}
+
+func TestDaemonHeartbeatThinkingAdapt(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
 	}
-	result, key, err := store.PutIfNewer(context.Background(), MachineRef{WorkspaceID: "ws", DaemonID: "d"}, adaptSnapshot(jev.StatusIdle, time.Now()))
-	if result != MachineMetricsDropped || key != "" || err != nil {
-		t.Fatalf("noop put = %v, %q, %v", result, key, err)
+	now := time.Now()
+
+	h, published := newThinkingAdaptTestHandler(t)
+	daemonID := fmt.Sprintf("adapt-daemon-%d", time.Now().UnixNano())
+	runtimeID := adaptRuntime(t, daemonID, "claude")
+
+	snap := protocol.ThinkingAdaptSnapshot{
+		Status:        "available",
+		ActiveSource:  "opencode-free",
+		LastLatencyMS: 290,
+		DecisionsOK:   8,
+		Since:         now.Add(-time.Hour),
+		UpdatedAt:     now,
 	}
-	if got := store.GetBatch(context.Background(), []MachineRef{{WorkspaceID: "ws", DaemonID: "d"}}); len(got) != 0 {
-		t.Fatalf("noop get = %v", got)
+	body := map[string]any{
+		"runtime_id":     runtimeID,
+		"thinking_adapt": snap,
+	}
+	req := newDaemonTokenRequest(http.MethodPost, "/api/daemon/heartbeat", body, testWorkspaceID, daemonID)
+	testutil.Call(t, h.DaemonHeartbeat, req).Want(http.StatusOK)
+
+	got := h.ThinkingAdaptStore.GetBatch(context.Background(),
+		[]MachineRef{{WorkspaceID: testWorkspaceID, DaemonID: daemonID}})
+	stored := got[MachineRef{WorkspaceID: testWorkspaceID, DaemonID: daemonID}]
+	if stored == nil || stored.Status != "available" || stored.DecisionsOK != 8 {
+		t.Fatalf("stored snapshot = %+v", stored)
+	}
+	if len(*published) != 1 || (*published)[0] != protocol.EventRuntimeTelemetryUpdated {
+		t.Fatalf("published = %v, want one %s", *published, protocol.EventRuntimeTelemetryUpdated)
+	}
+}
+
+func TestHandleDaemonWSHeartbeatThinkingAdapt(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h, published := newThinkingAdaptTestHandler(t)
+
+	daemonID := fmt.Sprintf("adapt-ws-daemon-%d", time.Now().UnixNano())
+	runtimeID := adaptRuntime(t, daemonID, "claude")
+	identity := daemonws.ClientIdentity{
+		WorkspaceID: testWorkspaceID,
+		// DaemonID intentionally empty: user-PAT daemon connections.
+		RuntimeLeases: map[string]*daemonws.RuntimeLease{
+			runtimeID: daemonws.NewRuntimeLease(testWorkspaceID, "online", time.Now(), true).WithDaemonID(daemonID),
+		},
+	}
+	now := time.Now()
+	payload := protocol.DaemonHeartbeatRequestPayload{
+		RuntimeID: runtimeID,
+		ThinkingAdapt: &protocol.ThinkingAdaptSnapshot{
+			Status:    "idle",
+			Since:     now,
+			UpdatedAt: now,
+		},
+	}
+	ack, err := h.HandleDaemonWSHeartbeat(context.Background(), identity, runtimeID, payload)
+	if err != nil {
+		t.Fatalf("HandleDaemonWSHeartbeat: %v", err)
+	}
+	if ack == nil || ack.Status != "ok" {
+		t.Fatalf("ack = %+v", ack)
+	}
+
+	got := h.ThinkingAdaptStore.GetBatch(context.Background(),
+		[]MachineRef{{WorkspaceID: testWorkspaceID, DaemonID: daemonID}})
+	if stored := got[MachineRef{WorkspaceID: testWorkspaceID, DaemonID: daemonID}]; stored == nil || stored.Status != "idle" {
+		t.Fatalf("stored snapshot = %+v", stored)
+	}
+	if len(*published) != 1 || (*published)[0] != protocol.EventRuntimeTelemetryUpdated {
+		t.Fatalf("published = %v, want one %s", *published, protocol.EventRuntimeTelemetryUpdated)
+	}
+}
+
+func TestListAgentRuntimesThinkingAdapt(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h, _ := newThinkingAdaptTestHandler(t)
+	now := time.Now()
+
+	thinkingDaemon := fmt.Sprintf("adapt-list-think-%d", now.UnixNano())
+	plainDaemon := fmt.Sprintf("adapt-list-plain-%d", now.UnixNano())
+	thinkingRuntime := adaptRuntime(t, thinkingDaemon, "claude")
+	plainRuntime := adaptRuntime(t, plainDaemon, "copilot")
+
+	snap := protocol.ThinkingAdaptSnapshot{
+		Status:       "available",
+		ActiveSource: "self-hosted",
+		Since:        now.Add(-time.Hour),
+		UpdatedAt:    now,
+	}
+	for _, daemon := range []string{thinkingDaemon, plainDaemon} {
+		if _, _, err := h.ThinkingAdaptStore.PutIfNewer(context.Background(),
+			MachineRef{WorkspaceID: testWorkspaceID, DaemonID: daemon}, &snap); err != nil {
+			t.Fatalf("seed %s: %v", daemon, err)
+		}
+	}
+
+	w := testutil.Call(t, h.ListAgentRuntimes,
+		newRequestAs(testUserID, http.MethodGet, "/api/runtimes", nil),
+	).Want(http.StatusOK)
+	var runtimes []AgentRuntimeResponse
+	w.JSON(&runtimes)
+
+	byID := map[string]AgentRuntimeResponse{}
+	for _, rt := range runtimes {
+		byID[rt.ID] = rt
+	}
+	got := byID[thinkingRuntime].ThinkingAdapt
+	if got == nil || got.Status != "available" || got.ActiveSource != "self-hosted" {
+		t.Fatalf("thinking-capable runtime thinking_adapt = %+v", got)
+	}
+	if plain := byID[plainRuntime].ThinkingAdapt; plain != nil {
+		t.Fatalf("non-thinking runtime thinking_adapt = %+v, want nil", plain)
 	}
 }

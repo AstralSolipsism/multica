@@ -53,6 +53,12 @@ export interface RegisteredTipAnchor {
    * bubble positions itself off the same thunk.
    */
   measure: () => TipAnchorRect;
+  /**
+   * Whether the anchor's own popup (hover card, popover, menu) is open, read
+   * off the anchor element's `data-popup-open` ancestors. The views layer
+   * supplies the thunk so core stays DOM-free; absent means no anchor popup.
+   */
+  isPopupOpen?: () => boolean;
 }
 
 /** Display state written back into the registry by the page-level provider. */

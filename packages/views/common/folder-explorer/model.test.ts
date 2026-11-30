@@ -2,14 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  directChildFolders,
-  directEntries,
   entryPathHints,
   flattenFolderExplorerRows,
   folderEntryCounts,
+  folderMoveCandidates,
   folderPath,
   folderPathLabel,
-  isManagedLocation,
+  sortFoldersByPath,
   type FolderExplorerEntry,
   type FolderExplorerFolder,
 } from "./model";
@@ -35,35 +34,7 @@ const folders = [
   folder("inside", "Inside", "managed"),
 ];
 
-describe("direct folder explorer contents", () => {
-  it("sorts only direct child folders by name", () => {
-    expect(directChildFolders(folders, null).map((item) => item.id)).toEqual([
-      "a",
-      "managed",
-      "z",
-    ]);
-    expect(directChildFolders(folders, "a").map((item) => item.id)).toEqual(["b"]);
-    expect(directChildFolders(folders, "b")).toEqual([]);
-  });
-
-  it("surfaces an orphan at root instead of hiding it", () => {
-    expect(directChildFolders([folder("orphan", "Orphan", "missing")], null)).toHaveLength(1);
-  });
-
-  it("returns direct entries and supports multiple memberships", () => {
-    const entries = [entry("loose"), entry("one", "a"), entry("many", "a", "managed")];
-    expect(directEntries(entries, null, folders).map((item) => item.id)).toEqual(["loose"]);
-    expect(directEntries(entries, "a", folders).map((item) => item.id)).toEqual(["one", "many"]);
-    expect(directEntries(entries, "managed", folders).map((item) => item.id)).toEqual(["many"]);
-  });
-
-  it("keeps entries whose folders are all missing visible at root", () => {
-    const entries = [entry("orphan", "missing"), entry("placed", "a"), entry("mixed", "a", "missing")];
-    expect(directEntries(entries, null, folders).map((item) => item.id)).toEqual(["orphan"]);
-  });
-});
-
-describe("folder paths and managed locations", () => {
+describe("folder paths and move destinations", () => {
   it("builds a root-to-leaf path and a flat-view hint", () => {
     expect(folderPath(folders, "b").map((item) => item.id)).toEqual(["a", "b"]);
     expect(folderPathLabel(folders, "b")).toBe("Alpha / Beta");
@@ -78,11 +49,23 @@ describe("folder paths and managed locations", () => {
     expect(entryPathHints(folders, entry("loose"))).toEqual([]);
   });
 
-  it("treats descendants of a managed folder as managed", () => {
-    expect(isManagedLocation(folders, null)).toBe(false);
-    expect(isManagedLocation(folders, "a")).toBe(false);
-    expect(isManagedLocation(folders, "managed")).toBe(true);
-    expect(isManagedLocation(folders, "inside")).toBe(true);
+  it("excludes a moving folder, its descendants, and ineligible destinations", () => {
+    const destinations = folderMoveCandidates(
+      folders,
+      "a",
+      (item) => item.parentId,
+      (item) => !item.managed,
+    );
+    expect(destinations.map((item) => item.id)).toEqual(["z", "inside"]);
+    expect(folderMoveCandidates(folders, "missing", (item) => item.parentId, () => true)).toEqual(folders);
+  });
+
+  it("sorts destination candidates by their full path", () => {
+    expect(sortFoldersByPath(folders, [folders[4]!, folders[2]!, folders[0]!]).map((item) => item.id)).toEqual([
+      "b",
+      "inside",
+      "z",
+    ]);
   });
 });
 

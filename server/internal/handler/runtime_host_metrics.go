@@ -136,7 +136,7 @@ func (h *Handler) storeHeartbeatMetricsAt(ctx context.Context, workspaceID, daem
 		slog.Debug("heartbeat metrics dropped: runtime has no daemon id", "workspace_id", workspaceID)
 		return
 	}
-	if !h.MachineMetricsStore.Available() {
+	if h.MachineMetricsStore == nil || !h.MachineMetricsStore.Available() {
 		return
 	}
 	if err := validateHostMetrics(metrics, now); err != nil {
@@ -187,7 +187,7 @@ func hostMetricsStale(sample *protocol.HostMetrics, now time.Time) bool {
 // assembly that follows.
 func (h *Handler) systemStatsForRuntimes(ctx context.Context, workspaceID string, runtimes []db.AgentRuntime) map[string]*protocol.HostMetrics {
 	out := map[string]*protocol.HostMetrics{}
-	if !h.MachineMetricsStore.Available() || len(runtimes) == 0 {
+	if h.MachineMetricsStore == nil || !h.MachineMetricsStore.Available() || len(runtimes) == 0 {
 		return out
 	}
 	seen := map[string]bool{}

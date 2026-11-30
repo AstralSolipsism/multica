@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ExternalLink, LoaderCircle } from "@multica/ui/icons";
@@ -80,6 +80,38 @@ export interface GitHubReuseConnectController {
   chooseConnectPath: () => Promise<"menu" | "github">;
   openGitHubInstall: () => Promise<void>;
   bind: (item: GitHubAppInstallation) => Promise<void>;
+}
+
+/** Base UI must not open either connect menu before the async reuse decision. */
+export function useGitHubReuseMenuOpenChange({
+  setMenuOpen,
+  onActivate,
+  onPreview,
+  activateOnPress = false,
+}: {
+  setMenuOpen: (open: boolean) => void;
+  onActivate: () => void;
+  onPreview?: () => void;
+  activateOnPress?: boolean;
+}) {
+  return useCallback(
+    (open: boolean, details: { cancel: () => void; reason: string }) => {
+      if (!open) {
+        setMenuOpen(false);
+        return;
+      }
+      details.cancel();
+      if (
+        details.reason === "list-navigation" ||
+        (activateOnPress && details.reason === "trigger-press")
+      ) {
+        onActivate();
+      } else {
+        onPreview?.();
+      }
+    },
+    [activateOnPress, onActivate, onPreview, setMenuOpen],
+  );
 }
 
 /**
@@ -296,21 +328,12 @@ export function GitHubRepositoryConnectItems({
     const candidates = await awaitReusableCandidates();
     if (candidates.length > 0 && openRef.current) setMenuOpen(true);
   };
-  function handleMenuOpenChange(
-    nextOpen: boolean,
-    details: { cancel: () => void; reason: string },
-  ) {
-    if (!nextOpen) {
-      setMenuOpen(false);
-      return;
-    }
-    details.cancel();
-    if (details.reason === "trigger-press" || details.reason === "list-navigation") {
-      void connect();
-    } else {
-      void preview();
-    }
-  }
+  const handleMenuOpenChange = useGitHubReuseMenuOpenChange({
+    setMenuOpen,
+    onActivate: () => void connect(),
+    onPreview: () => void preview(),
+    activateOnPress: true,
+  });
 
   const connectDisabled =
     busy ||

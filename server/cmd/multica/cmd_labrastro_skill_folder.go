@@ -8,7 +8,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/spf13/cobra"
@@ -82,8 +81,8 @@ func runSkillFolder(cmd *cobra.Command, _ []string) error {
 		}
 		tree["skills"] = skills
 		classified := map[string]bool{}
-		for _, v := range tree["placements"].([]any) {
-			classified[strVal(v.(map[string]any), "skill_id")] = true
+		for _, p := range jsonList[map[string]any](tree, "placements") {
+			classified[strVal(p, "skill_id")] = true
 		}
 		n := 0
 		for _, s := range skills {
@@ -129,9 +128,6 @@ func runSkillFolder(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
-	if err := validateSkillFolderResponse(snapshot, "snapshot"); err != nil {
-		return err
-	}
 	if cmd.Name() == "export" {
 		filename, _ := cmd.Flags().GetString("output-file")
 		if filename == "" {
@@ -153,9 +149,6 @@ func runSkillFolder(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
-		if err = validateSkillFolderResponse(preview, "preview"); err != nil {
-			return err
-		}
 		if !apply || preview["can_apply"] != true {
 			if err = printSkillMigration(cmd, preview); err != nil {
 				return err
@@ -173,9 +166,6 @@ func runSkillFolder(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if err = validateSkillFolderResponse(result, "apply"); err != nil {
-		return err
-	}
 	if err = printSkillMigration(cmd, result); err != nil {
 		return err
 	}
@@ -191,162 +181,6 @@ func skillFolderUUID(value any, nullable bool) bool {
 	s, ok := value.(string)
 	return ok && uuidRegexp.MatchString(s) && s != "00000000-0000-0000-0000-000000000000"
 }
-func skillFolderNullableString(m map[string]any, key string) bool {
-	v, exists := m[key]
-	_, isString := v.(string)
-	return exists && (v == nil || isString)
-}
-func validateSkillFolderResponse(result map[string]any, kind string) error {
-	invalid := func(field string) error {
-		return fmt.Errorf("skill folder %s response has malformed or missing %s; check server/CLI compatibility and preview again before writing", kind, field)
-	}
-	if result == nil {
-		return invalid("object")
-	}
-	snapshot, tree := kind == "snapshot", kind == "tree"
-	if snapshot {
-		if result["schema_version"] != float64(1) || !skillFolderUUID(result["source_workspace_id"], false) {
-			return invalid("schema_version/source_workspace_id")
-		}
-		if _, err := time.Parse(time.RFC3339, strVal(result, "exported_at")); err != nil {
-			return invalid("exported_at")
-		}
-	}
-	for _, key := range []string{"folders", "packages", "placements"} {
-		rows, ok := result[key].([]any)
-		if !ok {
-			return invalid(key)
-		}
-		seen := map[string]bool{}
-		for _, v := range rows {
-			m, ok := v.(map[string]any)
-			if !ok {
-				return invalid(key + " item")
-			}
-			idKey := "id"
-			if key == "placements" {
-				idKey = "skill_id"
-			}
-			nullable := !snapshot && !tree && key == "placements" && (m["action"] == "skipped" || m["action"] == "conflict")
-			if !skillFolderUUID(m[idKey], nullable) {
-				return invalid(key + " identity")
-			}
-			id := strVal(m, idKey)
-			if id != "" && seen[id] && (snapshot || tree) {
-				return invalid("duplicate " + key)
-			}
-			seen[id] = true
-			switch key {
-			case "folders":
-				if !skillPackageStrings(m, true, "name") || !skillFolderUUID(m["parent_id"], true) || !skillFolderUUID(m["package_id"], true) || !skillFolderNullableString(m, "package_path") || (m["package_id"] == nil) != (m["package_path"] == nil) {
-					return invalid("folder fields")
-				}
-			case "packages":
-				if !skillPackageStrings(m, true, "owner_repo", "source_url", "ref") || !skillPackageStrings(m, false, "subdirectory") || !skillFolderUUID(m["root_folder_id"], false) {
-					return invalid("package fields")
-				}
-				candidates, ok := m["candidates"].([]any)
-				if !ok {
-					return invalid("candidates")
-				}
-				for _, c := range candidates {
-					c, _ := c.(map[string]any)
-					if !skillPackageStrings(c, false, "path", "name") {
-						return invalid("candidate fields")
-					}
-				}
-			case "placements":
-				if !skillFolderUUID(m["folder_id"], false) || !skillFolderUUID(m["package_id"], true) || !skillFolderNullableString(m, "source_path") || (m["package_id"] == nil) != (m["source_path"] == nil) {
-					return invalid("placement fields")
-				}
-				if snapshot {
-					s := nestedMap(m, "skill")
-					if !skillPackageStrings(s, true, "name", "digest") {
-						return invalid("placement skill")
-					}
-				}
-			}
-			if !snapshot && !tree {
-				sourceKey := "source_id"
-				if key == "placements" {
-					sourceKey = "source_skill_id"
-				}
-				if !skillFolderUUID(m[sourceKey], false) {
-					return invalid("plan source identity")
-				}
-				actions := map[string]bool{"create": true, "reuse": true, "update": true}
-				if key == "placements" {
-					actions = map[string]bool{"place": true, "move": true, "unchanged": true, "skipped": true, "conflict": true}
-				}
-				if !actions[strVal(m, "action")] {
-					return invalid("plan action")
-				}
-				if m["action"] == "conflict" && result["can_apply"] == true {
-					return invalid("conflicting plan")
-				}
-			}
-		}
-	}
-	if snapshot || tree {
-		parents := map[string]string{}
-		children := map[string][]string{}
-		for _, v := range result["folders"].([]any) {
-			f := v.(map[string]any)
-			id, parent := strVal(f, "id"), strVal(f, "parent_id")
-			parents[id] = parent
-			children[parent] = append(children[parent], id)
-		}
-		for _, parent := range parents {
-			if _, ok := parents[parent]; parent != "" && !ok {
-				return invalid("folder parent")
-			}
-		}
-		ordered := append([]string{}, children[""]...)
-		for i := 0; i < len(ordered); i++ {
-			ordered = append(ordered, children[ordered[i]]...)
-		}
-		if len(ordered) != len(parents) {
-			return invalid("cyclic folders")
-		}
-		for _, v := range result["placements"].([]any) {
-			if _, ok := parents[strVal(v.(map[string]any), "folder_id")]; !ok {
-				return invalid("placement folder")
-			}
-		}
-	}
-	if !snapshot && !tree {
-		can, ok := result["can_apply"].(bool)
-		if !ok {
-			return invalid("can_apply")
-		}
-		conflicts, ok := result["conflicts"].([]any)
-		if !ok || can != (len(conflicts) == 0) {
-			return invalid("conflicts")
-		}
-		for _, c := range conflicts {
-			c, _ := c.(map[string]any)
-			if !skillPackageStrings(c, true, "kind", "code", "message") {
-				return invalid("conflict item")
-			}
-		}
-		summary := nestedMap(result, "summary")
-		for _, key := range []string{"create", "reuse", "update", "place", "move", "unchanged", "skipped", "conflicts", "target_only_skills", "target_only_folders", "target_only_packages", "target_only_placements"} {
-			if !skillPackageNumber(summary[key], 0) {
-				return invalid("summary." + key)
-			}
-		}
-		if summary["conflicts"] != float64(len(conflicts)) {
-			return invalid("conflict count")
-		}
-		if kind == "preview" && !skillPackageStrings(result, true, "preview_id") {
-			return invalid("preview_id")
-		}
-		if _, ok := result["changed"].(bool); !ok {
-			return invalid("changed")
-		}
-	}
-	return nil
-}
 func printSkillMigration(cmd *cobra.Command, result map[string]any) error {
 	output, _ := cmd.Flags().GetString("output")
 	if output == "json" || result["can_apply"] != true {
@@ -354,8 +188,7 @@ func printSkillMigration(cmd *cobra.Command, result map[string]any) error {
 	}
 	rows := [][]string{}
 	for _, kind := range []string{"folders", "packages", "placements"} {
-		for _, v := range result[kind].([]any) {
-			m := v.(map[string]any)
+		for _, m := range jsonList[map[string]any](result, kind) {
 			name := strVal(m, "name")
 			if kind == "packages" {
 				name = strVal(m, "owner_repo")
@@ -384,13 +217,11 @@ func printSkillFolderTree(cmd *cobra.Command, tree map[string]any, skills []map[
 	placements := map[string][]map[string]any{}
 	imported := map[string]bool{}
 	classified := map[string]bool{}
-	for _, v := range tree["folders"].([]any) {
-		f := v.(map[string]any)
+	for _, f := range jsonList[map[string]any](tree, "folders") {
 		parent := strVal(f, "parent_id")
 		children[parent] = append(children[parent], f)
 	}
-	for _, v := range tree["placements"].([]any) {
-		p := v.(map[string]any)
+	for _, p := range jsonList[map[string]any](tree, "placements") {
 		folder := strVal(p, "folder_id")
 		placements[folder] = append(placements[folder], p)
 		classified[strVal(p, "skill_id")] = true
@@ -400,18 +231,15 @@ func printSkillFolderTree(cmd *cobra.Command, tree map[string]any, skills []map[
 	}
 	gray := map[string][]map[string]any{}
 	managed := map[string]string{}
-	for _, v := range tree["folders"].([]any) {
-		f := v.(map[string]any)
+	for _, f := range jsonList[map[string]any](tree, "folders") {
 		if f["package_id"] != nil {
 			managed[strVal(f, "package_id")+"\x00"+strVal(f, "package_path")] = strVal(f, "id")
 		}
 	}
-	for _, v := range tree["packages"].([]any) {
-		p := v.(map[string]any)
-		candidates := p["candidates"].([]any)
+	for _, p := range jsonList[map[string]any](tree, "packages") {
+		candidates := jsonList[map[string]any](p, "candidates")
 		prefix := skillFolderCandidatePrefix(candidates)
-		for _, v := range candidates {
-			c := v.(map[string]any)
+		for _, c := range candidates {
 			if imported[strVal(p, "id")+"\x00"+strVal(c, "path")] {
 				continue
 			}
@@ -493,13 +321,13 @@ func skillFolderCandidateParent(candidate string) string {
 	return parent
 }
 
-func skillFolderCandidatePrefix(candidates []any) string {
+func skillFolderCandidatePrefix(candidates []map[string]any) string {
 	if len(candidates) == 0 {
 		return ""
 	}
-	prefix := skillFolderCandidateParent(strVal(candidates[0].(map[string]any), "path"))
-	for _, v := range candidates[1:] {
-		parent := skillFolderCandidateParent(strVal(v.(map[string]any), "path"))
+	prefix := skillFolderCandidateParent(strVal(candidates[0], "path"))
+	for _, c := range candidates[1:] {
+		parent := skillFolderCandidateParent(strVal(c, "path"))
 		for prefix != "" && parent != prefix && !strings.HasPrefix(parent, prefix+"/") {
 			prefix = skillFolderCandidateParent(prefix)
 		}

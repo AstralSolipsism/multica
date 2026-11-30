@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -128,5 +129,36 @@ func TestNormalizedErrorFeatureSkipsGoPackageHeaders(t *testing.T) {
 	}
 	if got := NormalizedErrorFeature("FAIL\texample.com/app/pkg [build failed]\n./a.go:1:1: expected ';', found '}'"); !strings.Contains(got, "expected") {
 		t.Fatalf("FAIL trailer: %q", got)
+	}
+}
+
+func TestParseExitCode(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]int{
+		"Exit code 127\nbash: x: command not found": 127,
+		"Exit code 2":                    2,
+		"scheduler.go:4:2: fmt imported": -1,
+		"":                               -1,
+		"Exit code not-a-number":         -1,
+	} {
+		if got := ParseExitCode(text); got != want {
+			t.Errorf("ParseExitCode(%q) = %d, want %d", text, got, want)
+		}
+	}
+}
+
+func TestStepStateParsesBashExitCode(t *testing.T) {
+	_, run := newStepEffortTestDaemon(t)
+	var req thinkingDecisionRequest
+	if err := json.Unmarshal([]byte(`{
+		"step": 2,
+		"error_text": "Exit code 1\nscheduler.go:4:2: fmt imported and not used",
+		"tools": [{"name":"Bash","is_error":true,"result_text":"Exit code 1\nscheduler.go:4:2: fmt imported and not used"}]
+	}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	_, input := run.buildStepRequest(req)
+	if input.ExitCode != 1 || !strings.Contains(input.ErrorFeatures, "fmt imported and not used") {
+		t.Fatalf("exit code %d, error feature %q", input.ExitCode, input.ErrorFeatures)
 	}
 }

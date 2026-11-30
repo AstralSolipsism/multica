@@ -14,8 +14,18 @@ import {
   onInboxSummaryInvalidate,
 } from "../inbox/ws-updaters";
 import { workspaceKeys } from "../workspace/queries";
+import { youShouldKnowKeys } from "../you-should-know/queries";
+import { chatKeys } from "../chat/queries";
 import type { WSMessage } from "../types/events";
-import type { Agent, AgentStatusPayload, TaskMessagePayload } from "../types";
+import type {
+  Agent,
+  AgentStatusPayload,
+  ChatSession,
+  IssueTipChangedPayload,
+  IssueTipStateChangedPayload,
+  TaskMessagePayload,
+} from "../types";
+import type { IssueTipList, IssueTipUserState } from "../api/labrastro-ysk-schemas";
 
 export { invalidateIssueQueries as invalidateLabrastroIssueQueries } from "../issues/invalidation";
 
@@ -108,13 +118,155 @@ function applyAgentStatusPatch(
   return true;
 }
 
+interface YskChatSessionPayload {
+  chat_session_id?: string;
+  title?: string;
+  project_id?: string | null;
+  status?: ChatSession["status"];
+  updated_at?: string;
+}
+
+/** Patch `user_state` on one tip across every cached YSK list. */
+function applyTipStateToCaches(
+  qc: QueryClient,
+  wsId: string,
+  tipId: string,
+  userState: IssueTipUserState | null,
+) {
+  for (const [key] of qc.getQueriesData<IssueTipList>({
+    queryKey: youShouldKnowKeys.all(wsId),
+  })) {
+    qc.setQueryData<IssueTipList>(key, (old) =>
+      old
+        ? {
+            ...old,
+            tips: old.tips.map((tip) =>
+              tip.id === tipId ? { ...tip, user_state: userState } : tip,
+            ),
+          }
+        : old,
+    );
+  }
+}
+
+/**
+ * A side chat stays out of the session list until its first message, so the
+ * chat surfaces read it from its detail entry (useTipSideChatLookup). The list
+ * handlers never reach that entry: keep renames and archiving in step with it.
+ */
+function applySessionUpdateToDetail(
+  qc: QueryClient,
+  wsId: string,
+  payload: YskChatSessionPayload,
+) {
+  const sessionId = payload.chat_session_id;
+  if (!sessionId) return;
+  qc.setQueryData<ChatSession>(chatKeys.session(wsId, sessionId), (old) =>
+    old
+      ? {
+          ...old,
+          title: payload.title ?? old.title,
+          ...("project_id" in payload ? { project_id: payload.project_id } : {}),
+          status: payload.status ?? old.status,
+          updated_at: payload.updated_at ?? old.updated_at,
+        }
+      : old,
+  );
+}
+
+interface LabrastroYskRealtimeUpdater {
+  /** Applies one event. True only when it was fully handled and no generic refresh is needed. */
+  handleEvent: (msg: WSMessage) => boolean;
+}
+
+/**
+ * You Should Know cache upkeep, driven from the single `onAny` handler in
+ * use-realtime-sync instead of a second page-wide `ws.on` subscriber.
+ *
+ * The active-list refresh goes through the host's existing debounce, so this
+ * owns no timer; reconnect invalidation is `invalidateLabrastroYskQueries`.
+ */
+function createLabrastroYskRealtimeUpdater(
+  qc: QueryClient,
+  scheduleActive: (run: () => void) => void,
+): LabrastroYskRealtimeUpdater {
+  const invalidateActive = () => {
+    if (!getCurrentWsId()) return;
+    scheduleActive(() => {
+      const wsId = getCurrentWsId();
+      if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.active(wsId) });
+    });
+  };
+
+  return {
+    handleEvent(msg) {
+      switch (msg.type) {
+        case "issue_tip:created":
+        case "issue_tip:updated": {
+          const wsId = getCurrentWsId();
+          if (!wsId) return true;
+          const issueId = (msg.payload as IssueTipChangedPayload)?.tip?.issue_id;
+          if (!issueId) {
+            qc.invalidateQueries({ queryKey: youShouldKnowKeys.all(wsId) });
+          } else {
+            qc.invalidateQueries({ queryKey: youShouldKnowKeys.issueAnyStatus(wsId, issueId) });
+            invalidateActive();
+          }
+          return true;
+        }
+        case "issue_tip_state:changed": {
+          const wsId = getCurrentWsId();
+          if (!wsId) return true;
+          const { tip_id: tipId, state, feedback } = msg.payload as IssueTipStateChangedPayload;
+          if (tipId && state) {
+            applyTipStateToCaches(qc, wsId, tipId, { state, feedback: feedback ?? null });
+          } else {
+            qc.invalidateQueries({ queryKey: youShouldKnowKeys.all(wsId) });
+          }
+          return true;
+        }
+        case "chat:session_updated": {
+          const wsId = getCurrentWsId();
+          if (wsId) applySessionUpdateToDetail(qc, wsId, msg.payload as YskChatSessionPayload);
+          // Chat has its own specific handlers; keep them running.
+          return false;
+        }
+        case "chat:session_deleted": {
+          const wsId = getCurrentWsId();
+          const sessionId = (msg.payload as YskChatSessionPayload)?.chat_session_id;
+          if (wsId && sessionId) qc.removeQueries({ queryKey: chatKeys.session(wsId, sessionId) });
+          return false;
+        }
+        case "task:running":
+        case "task:completed":
+        case "task:failed":
+        case "task:cancelled":
+          invalidateActive();
+          return false;
+        default:
+          return false;
+      }
+    },
+  };
+}
+
+/** Reconnect hook for callers outside the `onAny` handler (the WS provider). */
+export function invalidateLabrastroYskQueries(qc: QueryClient): void {
+  const wsId = getCurrentWsId();
+  if (wsId) qc.invalidateQueries({ queryKey: youShouldKnowKeys.all(wsId) });
+}
+
 export function createLabrastroRealtimeMessageHandler(
   qc: QueryClient,
   scheduleWorkingAgentRefresh: (wsId: string) => void,
   debouncedRefresh: (prefix: string, fn: () => void) => void,
   invalidateSquadMemberStatusQueries: (qc: QueryClient, wsId: string) => void,
 ) {
+  const ysk = createLabrastroYskRealtimeUpdater(qc, (run) =>
+    debouncedRefresh("ysk-active", run),
+  );
   return (msg: WSMessage): boolean => {
+    if (ysk.handleEvent(msg)) return true;
     if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;

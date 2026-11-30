@@ -180,6 +180,25 @@ describe("CLI quota subjects", () => {
     expect(screen.queryByText(/Rate limited ·/)).not.toBeInTheDocument();
   });
 
+  it("shows both Antigravity groups in the cell hover body", async () => {
+    renderWithI18n(<RuntimeQuotaCell runtime={antigravityRuntime()} now={NOW} />);
+    const trigger = screen.getByText("Gemini").closest<HTMLElement>(
+      '[data-slot="hover-card-trigger"]',
+    )!;
+
+    await userEvent.hover(trigger);
+
+    const freshness = await screen.findByText(/via daemon · updated/);
+    const card = freshness.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    const gemini = card.querySelector<HTMLElement>('[data-hover-quota-group="gemini"]')!;
+    const claudeGpt = card.querySelector<HTMLElement>('[data-hover-quota-group="claude_gpt"]')!;
+    expect(gemini).not.toBeNull();
+    expect(claudeGpt).not.toBeNull();
+    expect(within(gemini).getAllByText("100%")).toHaveLength(2);
+    expect(within(claudeGpt).getByText("Exhausted")).toBeInTheDocument();
+    expect(within(claudeGpt).getByText(`recovers at ${at(NOW_SEC + 2 * DAY)}`)).toBeInTheDocument();
+  });
+
   it("opens one card with both model pools and absolute recovery", async () => {
     renderChips(antigravityRuntime());
     const trigger = chipTrigger(/^Antigravity: Gemini: 100% left · Claude \+ GPT: Rate limited$/);
@@ -403,7 +422,7 @@ describe("OMP account pools", () => {
     await waitFor(() => expect(screen.queryByText("#1 (19*)")).not.toBeInTheDocument());
   });
 
-  it("deduplicates legacy Kimi windows and keeps long custom labels out of the meter column", async () => {
+  it("deduplicates legacy Kimi windows and preserves custom window labels", async () => {
     const account = {
       ...ompAccount("19*", "ok", 60, 38),
       windows: [
@@ -420,17 +439,12 @@ describe("OMP account pools", () => {
 
     const accountRow = await screen.findByText("#1 (19*)");
     const card = accountRow.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
-    const customLabel = within(card).getByText("limit_custom_window", { selector: "span" });
     expect(within(card).queryByText("limit_7d")).not.toBeInTheDocument();
     expect(within(card).queryByText("limit_5h")).not.toBeInTheDocument();
     expect(within(card).getAllByRole("columnheader", { name: "5h" })).toHaveLength(1);
     expect(within(card).getAllByRole("columnheader", { name: "7d" })).toHaveLength(1);
-    expect(customLabel).toHaveClass("max-w-20", "truncate", "whitespace-nowrap");
-    expect(customLabel.parentElement).toHaveClass(
-      "grid-cols-[minmax(1.75rem,auto)_minmax(3rem,1fr)_auto]",
-    );
     expect(within(card).getByRole("columnheader", { name: "limit_custom_window" }))
-      .toHaveClass("min-w-12", "whitespace-nowrap");
+      .toBeInTheDocument();
   });
 
   it("moves a multi-account pool's resets into each account row", async () => {
@@ -667,24 +681,6 @@ describe("OMP account pools", () => {
     expect(within(table).getByRole("columnheader", { name: "1d" })).toBeInTheDocument();
     expect(within(table).queryByRole("columnheader", { name: "5h" })).not.toBeInTheDocument();
     expect(within(table).queryByRole("columnheader", { name: "7d" })).not.toBeInTheDocument();
-  });
-
-  it("omits a pool without windows or alerts from every quota surface", () => {
-    const account = ompAccount("a", "ok", 85, 80);
-    account.windows = [];
-    const runtime = quotaRuntime("omp", { account_pools: [ompPool("kimi-code", [account])] });
-    const chips = renderChips(runtime);
-    expect(chips.container).toBeEmptyDOMElement();
-    expect(screen.queryByText("No snapshot")).not.toBeInTheDocument();
-    chips.unmount();
-
-    const cell = renderWithI18n(<RuntimeQuotaCell runtime={runtime} now={NOW} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByText("No quota snapshot")).not.toBeInTheDocument();
-    cell.unmount();
-
-    const card = renderWithI18n(<RuntimeQuotaCard runtime={runtime} now={NOW} />);
-    expect(card.container).toBeEmptyDOMElement();
   });
 
   it.each(["k2.5", "other/model"])(

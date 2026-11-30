@@ -65,7 +65,7 @@ func runLabrastroBaselineComment(cmd *cobra.Command, args []string) error {
 	}
 	body := map[string]any{}
 	if action == "create" || action == "reply" || action == "edit" {
-		text, err := readProjectInputFile(mustString(cmd, "content-file"), "content-file", 16000)
+		text, err := readProjectTextFile(mustString(cmd, "content-file"), "content-file", 16000)
 		if err != nil {
 			return err
 		}

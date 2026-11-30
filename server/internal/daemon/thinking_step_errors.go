@@ -21,7 +21,10 @@ import (
 func NormalizedErrorFeature(errorText string) string {
 	for _, rawLine := range strings.Split(errorText, "\n") {
 		line := strings.TrimSpace(rawLine)
-		if strings.IndexFunc(line, unicode.IsLetter) < 0 || isExitCodeLine(line) || isPackageHeaderLine(line) {
+		if strings.IndexFunc(line, unicode.IsLetter) < 0 || isPackageHeaderLine(line) {
+			continue
+		}
+		if _, ok := parseExitCodeLine(line); ok {
 			continue
 		}
 		if feature := normalizeErrorLine(line); feature != "" {
@@ -48,23 +51,20 @@ const exitCodePrefix = "Exit code "
 // the error text carries none.
 func ParseExitCode(errorText string) int {
 	for _, rawLine := range strings.Split(errorText, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if !isExitCodeLine(line) {
-			continue
-		}
-		if code, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, exitCodePrefix))); err == nil {
+		if code, ok := parseExitCodeLine(strings.TrimSpace(rawLine)); ok {
 			return code
 		}
 	}
 	return -1
 }
 
-func isExitCodeLine(line string) bool {
-	if !strings.HasPrefix(line, exitCodePrefix) {
-		return false
+func parseExitCodeLine(line string) (int, bool) {
+	value, ok := strings.CutPrefix(line, exitCodePrefix)
+	if !ok {
+		return 0, false
 	}
-	_, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, exitCodePrefix)))
-	return err == nil
+	code, err := strconv.Atoi(strings.TrimSpace(value))
+	return code, err == nil
 }
 
 // normalizeErrorLine keeps letters and words, collapses digit runs (line

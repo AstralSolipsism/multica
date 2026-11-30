@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,92 +14,48 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-// fakeJevProber counts probes and serves a mutable snapshot.
-type fakeJevProber struct {
-	snap    jev.Snapshot
-	probes  int
-	probeFn func() error
-}
-
-func (f *fakeJevProber) Snapshot() jev.Snapshot { return f.snap }
-
-func (f *fakeJevProber) Probe(_ context.Context) error {
-	f.probes++
-	if f.probeFn != nil {
-		return f.probeFn()
-	}
-	return nil
-}
-
-// TestJevProbeScheduler pins the contract §3 probe rule: probes fire only
-// after real adaptive use, only once the engine has been idle for the full
-// 10 minutes, and at most once per 10 minutes. A daemon that never used
-// adapt never probes.
 func TestJevProbeScheduler(t *testing.T) {
-	t0 := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 	ctx := context.Background()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"answers":{"effort":{"choice":"high","confidence":0.9,"probabilities":{"low":0.1,"high":0.9}}}}`))
+	}))
+	defer server.Close()
+	client := jev.New(jev.Options{Sources: []jev.Source{{Name: "local", BaseURL: server.URL}}})
+	s := newJevProbeScheduler(client)
+	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	assertTick := func(wantProbe bool, wantCalls int32) {
+		t.Helper()
+		if got := s.tick(ctx); got != wantProbe || calls.Load() != wantCalls {
+			t.Fatalf("tick at %v: probe=%v calls=%d, want %v/%d", now, got, calls.Load(), wantProbe, wantCalls)
+		}
+	}
+	decide := func() {
+		t.Helper()
+		_, err := client.Decide(ctx, jev.Request{State: "task", Instructions: "pick", Options: []jev.Option{
+			{Value: "low", Description: "routine"}, {Value: "high", Description: "thorough"},
+		}})
+		if err != nil {
+			t.Fatalf("decision: %v", err)
+		}
+	}
 
-	t.Run("never used adapt never probes", func(t *testing.T) {
-		fake := &fakeJevProber{snap: jev.Snapshot{Status: jev.StatusIdle}}
-		s := newJevProbeScheduler(fake)
-		s.now = func() time.Time { return t0.Add(2 * time.Hour) }
-		for i := 0; i < 3; i++ {
-			if s.tick(ctx) {
-				t.Fatal("probe fired on a never-used daemon")
-			}
-		}
-		if fake.probes != 0 {
-			t.Fatalf("probes = %d, want 0", fake.probes)
-		}
-	})
-
-	t.Run("probes only after 10 idle minutes, at most once per window", func(t *testing.T) {
-		fake := &fakeJevProber{snap: jev.Snapshot{Status: jev.StatusAvailable, DecisionsOK: 1}}
-		s := newJevProbeScheduler(fake)
-		now := t0
-		s.now = func() time.Time { return now }
-
-		// First tick observes the decision; not idle long enough yet.
-		if s.tick(ctx) {
-			t.Fatal("probe fired before the idle window elapsed")
-		}
-		now = now.Add(9 * time.Minute)
-		if s.tick(ctx) {
-			t.Fatal("probe fired at 9 minutes")
-		}
-		now = now.Add(time.Minute) // 10 minutes idle
-		if !s.tick(ctx) || fake.probes != 1 {
-			t.Fatalf("probe at 10 minutes: fired=%v probes=%d", fake.probes == 1, fake.probes)
-		}
-		// Still idle, but inside the one-probe-per-window limit.
-		now = now.Add(5 * time.Minute)
-		if s.tick(ctx) || fake.probes != 1 {
-			t.Fatalf("second probe inside the window: probes=%d", fake.probes)
-		}
-		now = now.Add(6 * time.Minute) // 11 minutes since the probe
-		if !s.tick(ctx) || fake.probes != 2 {
-			t.Fatalf("probe after the next window: probes=%d", fake.probes)
-		}
-	})
-
-	t.Run("a new decision resets the idle clock and itself suppresses probing", func(t *testing.T) {
-		fake := &fakeJevProber{snap: jev.Snapshot{Status: jev.StatusAvailable, DecisionsOK: 1}}
-		s := newJevProbeScheduler(fake)
-		now := t0
-		s.now = func() time.Time { return now }
-		s.tick(ctx) // observe first decision
-
-		now = now.Add(9 * time.Minute)
-		fake.snap.DecisionsOK = 2 // a fresh decision arrived before the window closed
-		s.tick(ctx)
-		now = now.Add(2 * time.Minute) // only 2 minutes since that decision
-		if s.tick(ctx) {
-			t.Fatal("probe fired 2 minutes after a fresh decision")
-		}
-		if fake.probes != 0 {
-			t.Fatalf("probes = %d, want 0", fake.probes)
-		}
-	})
+	assertTick(false, 0)
+	decide()
+	assertTick(false, 1)
+	now = now.Add(9 * time.Minute)
+	decide()
+	assertTick(false, 2)
+	now = now.Add(9 * time.Minute)
+	assertTick(false, 2)
+	now = now.Add(time.Minute)
+	assertTick(true, 3)
+	now = now.Add(9 * time.Minute)
+	assertTick(false, 3)
+	now = now.Add(time.Minute)
+	assertTick(true, 4)
 }
 
 // TestHeartbeatExtrasForThinkingAdapt pins the attachment rule: the Jev

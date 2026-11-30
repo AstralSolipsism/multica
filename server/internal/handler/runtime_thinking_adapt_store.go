@@ -23,20 +23,8 @@ type ThinkingAdaptStore interface {
 	GetBatch(ctx context.Context, refs []MachineRef) map[MachineRef]*protocol.ThinkingAdaptSnapshot
 }
 
-// noopThinkingAdaptStore is the default: no Redis wired, all no-ops.
-type noopThinkingAdaptStore struct{}
-
-func NewNoopThinkingAdaptStore() ThinkingAdaptStore { return noopThinkingAdaptStore{} }
-
-func (noopThinkingAdaptStore) Available() bool { return false }
-
-func (noopThinkingAdaptStore) PutIfNewer(_ context.Context, _ MachineRef, _ *protocol.ThinkingAdaptSnapshot) (MachineMetricsPutResult, string, error) {
-	return MachineMetricsDropped, "", nil
-}
-
-func (noopThinkingAdaptStore) GetBatch(_ context.Context, _ []MachineRef) map[MachineRef]*protocol.ThinkingAdaptSnapshot {
-	return nil
-}
+// NewNoopThinkingAdaptStore is the default when Redis is not configured.
+func NewNoopThinkingAdaptStore() ThinkingAdaptStore { return nil }
 
 const thinkingAdaptKeyPrefix = "mul:runtime:thinkingadapt:"
 
@@ -118,9 +106,6 @@ func (s *RedisThinkingAdaptStore) PutIfNewer(ctx context.Context, ref MachineRef
 	}
 	if ref.WorkspaceID == "" || ref.DaemonID == "" {
 		return MachineMetricsDropped, "", errors.New("redis thinking adapt store: empty workspace or daemon id")
-	}
-	if snap == nil {
-		return MachineMetricsDropped, "", errors.New("redis thinking adapt store: nil snapshot")
 	}
 	if snap.UpdatedAt.IsZero() {
 		return MachineMetricsDropped, "", errors.New("redis thinking adapt store: missing updated_at")

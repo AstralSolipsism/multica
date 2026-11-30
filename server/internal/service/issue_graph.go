@@ -243,9 +243,6 @@ func (m IssueGraphModel) Graph(nodes []IssueGraphNode, projects []IssueGraphProj
 		}
 	}
 	for id := range matched {
-		if _, exists := m.Issues[id]; !exists {
-			return nil, &IssueGraphError{Code: "dependency_data_unverified", Message: "graph membership is inconsistent"}
-		}
 		if visible(id) {
 			add(id)
 		}
@@ -272,9 +269,6 @@ func (m IssueGraphModel) Graph(nodes []IssueGraphNode, projects []IssueGraphProj
 	for _, n := range nodes {
 		if !selected[n.ID] || !visible(n.ID) {
 			continue
-		}
-		if public[n.ID] {
-			return nil, &IssueGraphError{Code: "dependency_data_unverified", Message: "duplicate graph node"}
 		}
 		public[n.ID] = true
 		if n.ProjectID != nil {
@@ -303,18 +297,6 @@ func (m IssueGraphModel) Graph(nodes []IssueGraphNode, projects []IssueGraphProj
 		n.DependencySummary.DependencyVersion = m.dependencyVersion(blockers[n.ID])
 		g.Nodes = append(g.Nodes, n)
 	}
-	// Enforce closed references before advertising complete=true. Missing detail
-	// data is an error, not an implicit page boundary or a silently dropped node.
-	for id := range selected {
-		if visible(id) && !public[id] {
-			return nil, &IssueGraphError{Code: "dependency_data_unverified", Message: "graph details are incomplete"}
-		}
-	}
-	for _, n := range g.Nodes {
-		if n.ParentIssueID != nil && !public[*n.ParentIssueID] {
-			return nil, &IssueGraphError{Code: "dependency_data_unverified", Message: "graph parent context is incomplete"}
-		}
-	}
 	for _, b := range m.Blockers {
 		if public[b.IssueID] && public[b.BlockerID] {
 			g.Edges = append(g.Edges, IssueGraphEdge{SourceEdgeID: b.ID, Source: b.BlockerID, Target: b.IssueID, Type: "blocked_by"})
@@ -330,11 +312,7 @@ func (m IssueGraphModel) Graph(nodes []IssueGraphNode, projects []IssueGraphProj
 	for _, p := range projects {
 		if projectIDs[p.ID] {
 			g.Projects = append(g.Projects, p)
-			delete(projectIDs, p.ID)
 		}
-	}
-	if len(projectIDs) != 0 {
-		return nil, &IssueGraphError{Code: "dependency_data_unverified", Message: "graph project context is incomplete"}
 	}
 	slices.SortFunc(g.Nodes, func(a, b IssueGraphNode) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(g.Projects, func(a, b IssueGraphProject) int { return strings.Compare(a.ID, b.ID) })

@@ -1,6 +1,6 @@
 "use client";
 
-import { planQuotaState } from "@multica/core/runtimes";
+import { evaluateRuntimeQuota } from "@multica/core/runtimes";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { CollectionEmptyValue } from "../../layout/collection-list";
@@ -11,7 +11,6 @@ import {
   QuotaHoverCard,
 } from "./runtime-quota-account-pools";
 import {
-  evaluateRuntimeAccountPools,
   quotaGroupLabel,
   quotaInterruptedText,
 } from "./runtime-quota-utils";
@@ -26,7 +25,6 @@ export {
 } from "./runtime-quota-card";
 export {
   displayRemainingPercent,
-  evaluateRuntimeAccountPools,
   formatQuotaWindowLabel,
   MUTED_BAR_CLASS,
   quotaGroupLabel,
@@ -54,8 +52,12 @@ export function RuntimeQuotaCell({
 }) {
   const { t } = useT("quota");
   const formatTime = useQuotaTimeFormatter();
-  const state = planQuotaState(runtime.plan_quota, now);
-  const accountPools = evaluateRuntimeAccountPools(runtime, now);
+  const isOmp = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp";
+  const evaluation = evaluateRuntimeQuota(runtime.plan_quota, now);
+  const state = evaluation?.state;
+  // The cell and its hover card show one evaluation; account pools are an
+  // OMP gateway's shape, as in the hover card body.
+  const accountPools = isOmp ? evaluation?.accountPools ?? null : null;
   const accountPoolPartition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;
@@ -104,6 +106,7 @@ export function RuntimeQuotaCell({
   return (
     <QuotaHoverCard
       runtime={runtime}
+      evaluation={evaluation}
       machineName={machineName}
       now={now}
       agents={agents}

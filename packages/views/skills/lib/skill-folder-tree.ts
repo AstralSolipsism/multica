@@ -4,6 +4,11 @@ import type {
   SkillPackage,
   SkillPlacement,
 } from "@multica/core/api/schemas";
+import {
+  folderMoveCandidates,
+  folderPathLabel,
+  type FolderExplorerFolder,
+} from "../../common/folder-explorer";
 
 // Pure folder-tree model for the skill picker and package views.
 // The server ships flat adjacency (nullable parent_id); all nesting, sorting
@@ -26,10 +31,6 @@ export interface GrayCandidate {
   folderId: string;
 }
 
-export function folderById(folders: readonly SkillFolder[]): Map<string, SkillFolder> {
-  return new Map(folders.map((f) => [f.id, f]));
-}
-
 export function placementBySkillId(
   placements: readonly SkillPlacement[],
 ): Map<string, SkillPlacement> {
@@ -49,6 +50,17 @@ export function isManagedInternalFolder(folder: SkillFolder): boolean {
 
 export function isCustomFolder(folder: SkillFolder): boolean {
   return folder.package_id === null;
+}
+
+export function skillExplorerFolders(
+  folders: readonly SkillFolder[],
+): FolderExplorerFolder[] {
+  return folders.map((folder) => ({
+    id: folder.id,
+    parentId: folder.parent_id,
+    name: folder.name,
+    managed: folder.package_id !== null,
+  }));
 }
 
 /** Nested folder hierarchy, sorted by name at every level. */
@@ -84,42 +96,12 @@ export function buildFolderNodes(folders: readonly SkillFolder[]): FolderTreeNod
   return roots;
 }
 
-/** Ids of `rootId` and every descendant folder. Empty set when unknown. */
-export function collectSubtreeFolderIds(
-  folders: readonly SkillFolder[],
-  rootId: string,
-): Set<string> {
-  const byParent = new Map<string | null, SkillFolder[]>();
-  for (const folder of folders) {
-    const siblings = byParent.get(folder.parent_id) ?? [];
-    siblings.push(folder);
-    byParent.set(folder.parent_id, siblings);
-  }
-  const ids = new Set<string>();
-  const walk = (id: string) => {
-    if (ids.has(id)) return;
-    ids.add(id);
-    for (const child of byParent.get(id) ?? []) walk(child.id);
-  };
-  if (folders.some((f) => f.id === rootId)) walk(rootId);
-  return ids;
-}
-
 /** "Root / Sub" display path for a folder (used by flattened search rows). */
 export function folderDisplayPath(
   folders: readonly SkillFolder[],
   folderId: string,
 ): string {
-  const byId = folderById(folders);
-  const parts: string[] = [];
-  let current = byId.get(folderId);
-  let guard = 0;
-  while (current && guard <= folders.length) {
-    parts.unshift(current.name);
-    current = current.parent_id ? byId.get(current.parent_id) : undefined;
-    guard += 1;
-  }
-  return parts.join(" / ");
+  return folderPathLabel(skillExplorerFolders(folders), folderId);
 }
 
 /** Package whose root is the given folder. */
@@ -148,11 +130,12 @@ export function folderMoveDestinations(
   folders: readonly SkillFolder[],
   movingId: string,
 ): SkillFolder[] {
-  const excluded = collectSubtreeFolderIds(folders, movingId);
-  return folders
-    .filter((f) => isCustomFolder(f) && !excluded.has(f.id))
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return folderMoveCandidates(
+    folders,
+    movingId,
+    (folder) => folder.parent_id,
+    isCustomFolder,
+  ).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Longest common parent-directory prefix of candidate paths, in segments.

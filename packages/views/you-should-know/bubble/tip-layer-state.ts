@@ -25,6 +25,7 @@ export type TipLayerState = TipLayerProjection & (
   | {
       kind: "none";
       measure: (() => TipAnchorRect) | null;
+      isPopupOpen?: () => boolean;
       display: Extract<TipLayerDisplay, { kind: "rotation" }>;
     }
   | {
@@ -32,12 +33,14 @@ export type TipLayerState = TipLayerProjection & (
       tip: IssueTip;
       entry: TipQueueEntry;
       measure: () => TipAnchorRect;
+      isPopupOpen?: () => boolean;
       display: Extract<TipLayerDisplay, { kind: "rotation" }>;
     }
   | {
       kind: "feedback";
       session: FeedbackSession;
       measure: () => TipAnchorRect;
+      isPopupOpen?: () => boolean;
       display: Extract<TipLayerDisplay, { kind: "feedback" }>;
     }
 );
@@ -61,9 +64,11 @@ export function deriveTipLayerState({
 }): TipLayerState {
   const bubbleAnchorId = rotation.entry?.anchorId ?? null;
   const tip = tips.find((candidate) => candidate.id === rotation.tipId);
-  const measure = bubbleAnchorId ? (anchors[bubbleAnchorId]?.measure ?? null) : null;
+  const anchor = bubbleAnchorId ? anchors[bubbleAnchorId] : undefined;
+  const measure = anchor?.measure ?? null;
+  const isPopupOpen = anchor?.isPopupOpen;
   const bubble = tip && rotation.entry && measure
-    ? { kind: "bubble" as const, tip, entry: rotation.entry, measure }
+    ? { kind: "bubble" as const, tip, entry: rotation.entry, measure, isPopupOpen }
     : null;
   const projection = {
     rotationTipId: tip?.id ?? null,
@@ -76,6 +81,7 @@ export function deriveTipLayerState({
       kind: "feedback",
       session,
       measure: session.measure,
+      isPopupOpen: session.isPopupOpen,
       display: {
         kind: "feedback",
         anchorId: session.anchorId,
@@ -86,7 +92,7 @@ export function deriveTipLayerState({
   }
   return {
     ...projection,
-    ...(bubble ?? { kind: "none", measure }),
+    ...(bubble ?? { kind: "none", measure, isPopupOpen }),
     display: {
       kind: "rotation",
       anchorId: bubbleAnchorId,

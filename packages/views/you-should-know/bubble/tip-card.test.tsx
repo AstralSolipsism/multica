@@ -9,13 +9,13 @@
  */
 
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCommentDraftStore } from "@multica/core/issues/stores";
 import { setCurrentWorkspace } from "@multica/core/platform";
-import {
-  tipDisplayLedger,
-  useYouShouldKnowRealtimeSync,
-} from "@multica/core/you-should-know";
+import { tipDisplayLedger } from "@multica/core/you-should-know";
+import { createLabrastroRealtimeMessageHandler } from "@multica/core/realtime";
 import {
   elapse,
   flush,
@@ -26,8 +26,6 @@ import {
   settle,
   WS_ID,
   WS_SLUG,
-} from "../../test/you-should-know";
-import {
   bubbleText,
   bubbleToggle,
   cachedState,
@@ -38,7 +36,7 @@ import {
   openCard,
   preferReducedMotion,
   RowAnchor,
-} from "../../test/you-should-know-layers";
+} from "../test/test-utils";
 
 const apiMock = vi.hoisted(() => ({
   listActiveTips: vi.fn(),
@@ -330,42 +328,35 @@ describe("tip card — failures", () => {
 });
 
 describe("tip card — another tab", () => {
-  type Handler = (payload: unknown) => void;
+  let handle: ReturnType<typeof createLabrastroRealtimeMessageHandler> | null = null;
 
-  function createMockWs() {
-    const handlers = new Map<string, Set<Handler>>();
-    return {
-      on: (event: string, handler: Handler) => {
-        const set = handlers.get(event) ?? new Set<Handler>();
-        set.add(handler);
-        handlers.set(event, set);
-        return () => set.delete(handler);
-      },
-      onReconnect: () => () => {},
-      emit: (event: string, payload: unknown) => {
-        for (const handler of handlers.get(event) ?? []) handler(payload);
-      },
-    };
-  }
-
-  type RealtimeWs = Parameters<typeof useYouShouldKnowRealtimeSync>[0];
-
-  function RealtimeSync({ ws }: { ws: ReturnType<typeof createMockWs> }) {
-    useYouShouldKnowRealtimeSync(ws as unknown as RealtimeWs);
+  function RealtimeSync() {
+    const qc = useQueryClient();
+    useEffect(() => {
+      handle = createLabrastroRealtimeMessageHandler(
+        qc,
+        () => {},
+        (_prefix, run) => run(),
+        () => {},
+      );
+    }, [qc]);
     return null;
   }
 
-  function stateChangedElsewhere(ws: ReturnType<typeof createMockWs>, tipId: string) {
+  function stateChangedElsewhere(tipId: string) {
     act(() => {
-      ws.emit("issue_tip_state:changed", {
-        workspace_id: WS_ID,
-        issue_id: "issue-1",
-        tip_id: tipId,
-        user_id: "user-1",
-        state: "known",
-        feedback: null,
-        updated_at: "2026-10-11T10:00:00Z",
-      });
+      handle!({
+        type: "issue_tip_state:changed",
+        payload: {
+          workspace_id: WS_ID,
+          issue_id: "issue-1",
+          tip_id: tipId,
+          user_id: "user-1",
+          state: "known",
+          feedback: null,
+          updated_at: "2026-10-11T10:00:00Z",
+        },
+      } as never);
     });
   }
 
@@ -373,19 +364,18 @@ describe("tip card — another tab", () => {
   afterEach(() => setCurrentWorkspace(null, null));
 
   it("drops the bubble when another tab acts on its tip, and the rotation moves to the next one", async () => {
-    const ws = createMockWs();
     servePair();
     renderWithYsk(
       <>
         <RowAnchor issueId="issue-1" />
-        <RealtimeSync ws={ws} />
+        <RealtimeSync />
       </>,
     );
     await settle();
     await elapse(2_000);
     expect(bubbleText()).toContain("First line");
 
-    stateChangedElsewhere(ws, "first");
+    stateChangedElsewhere("first");
     await flush();
     expect(bubbleText()).not.toContain("First line");
     // Within one settle window — not at the end of the 8s dwell.
@@ -395,18 +385,17 @@ describe("tip card — another tab", () => {
   });
 
   it("takes an open card with it and lets the rotation go on", async () => {
-    const ws = createMockWs();
     servePair();
     renderWithYsk(
       <>
         <RowAnchor issueId="issue-1" />
-        <RealtimeSync ws={ws} />
+        <RealtimeSync />
       </>,
     );
     await settle();
     openCard();
     act(() => bubbleToggle().blur());
-    stateChangedElsewhere(ws, "first");
+    stateChangedElsewhere("first");
     await settle();
     expect(bubbleText()).toContain("Second line");
     expect(cardButtonNames()).toEqual([]);

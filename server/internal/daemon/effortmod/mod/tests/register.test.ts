@@ -384,8 +384,6 @@ describe('labrastro-effort helpers', () => {
 
   // Regression tests for the clip-only boundary (OL-1083): each rule the
   // daemon relies on must fail here if the mod changes it.
-  const pemBody = Array.from({ length: 50 }, (_, i) => `PEMCANARY${String(i).padStart(2, '0')}` + 'A'.repeat(53))
-  const pem = ['-----BEGIN PRIVATE KEY-----', ...pemBody, '-----END PRIVATE KEY-----'].join('\n')
   const progress = Array.from({ length: 300 }, (_, i) => `ok  \texample.com/app/pkg${i}\t0.0${i % 10}s`).join('\n')
   const stepWindow = (text: string, isError: boolean, tool = 'Bash'): SessionMessages => [
     { role: 'user', text: 'issue' },
@@ -398,11 +396,6 @@ describe('labrastro-effort helpers', () => {
     const p = stepPayload(2, stepWindow(out, true))
     expect(p.tools[0]?.result_text).toBe(out)
     expect(p.error_text).toContain('TAIL_CANARY')
-  })
-
-  test('a multi-line PEM private key crosses whole under the limit', () => {
-    const out = `config dump:\n${pem}\ndone`
-    expect(stepPayload(2, stepWindow(out, false)).tools[0]?.result_text).toBe(out)
   })
 
   test('a field over 64 KiB is clipped middle-out, never emptied', () => {

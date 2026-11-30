@@ -16,12 +16,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-func (d *Daemon) mediaExecutor(provider, profileID string) media.Executor {
+func (d *Daemon) mediaExecutor(provider, profileID string) mediaExecutor {
 	if d.cfg.MediaExecutor != nil {
 		return d.cfg.MediaExecutor(provider, profileID)
 	}
@@ -43,12 +42,35 @@ func builtinMediaFromPayload(entries []map[string]string) map[string]string {
 	return result
 }
 
-// nativeMediaAdapter is a built-in native executor that discovery verifies.
-// Login reads local files only; Probe starts the provider CLI.
-type nativeMediaAdapter interface {
-	media.Executor
+// mediaExecutor is the adapter boundary. Adapters own provider invocation;
+// the daemon owns scoped input downloads and output uploads.
+//
+// Login and Probe belong to native discovery of the built-in adapters: Login
+// reads local files only, Probe starts the provider CLI. An executor injected
+// through Config.MediaExecutor is never discovered and leaves both unused.
+type mediaExecutor interface {
+	Capabilities() []string
+	// Submit writes the completed artifact inside dir. Implementations must honor
+	// cancellation and must not retry a model invocation after an ambiguous error.
+	Submit(ctx context.Context, request protocol.MediaRequest, inputs []mediaInput, dir string) (mediaArtifact, error)
 	Login() error
 	Probe(ctx context.Context) error
+}
+
+type mediaInput struct{ Role, Path string }
+
+type mediaArtifact struct{ Path string }
+
+type mediaRateLimitError struct{ RetryAfter int64 }
+
+// mediaRequestError contains an adapter-owned validation message, without
+// provider diagnostics, credentials, or user-supplied prompt content.
+type mediaRequestError struct{ Message string }
+
+func (e *mediaRequestError) Error() string { return e.Message }
+
+func (e *mediaRateLimitError) Error() string {
+	return fmt.Sprintf("provider rate limited (retry after %ds)", e.RetryAfter)
 }
 
 // nativeMediaProbeKey is the local state a native media verdict was taken
@@ -81,7 +103,7 @@ func (d *Daemon) probeNativeMedia(ctx context.Context, provider string, entry Ag
 	defer d.nativeMediaMu.Unlock()
 	resolved, version := d.resolveAgentEntry(ctx, provider, entry)
 	if d.nativeMediaExecutors == nil {
-		d.nativeMediaExecutors = map[string]media.Executor{}
+		d.nativeMediaExecutors = map[string]mediaExecutor{}
 	}
 	if d.nativeMediaVerdicts == nil {
 		d.nativeMediaVerdicts = map[string]nativeMediaVerdict{}
@@ -118,14 +140,14 @@ func (d *Daemon) probeNativeMedia(ctx context.Context, provider string, entry Ag
 
 // builtinNativeMediaAdapter returns a built-in provider's native adapter, the
 // credential home it reads and the capability it advertises once verified.
-func builtinNativeMediaAdapter(provider string, command agent.Command) (nativeMediaAdapter, string, string) {
+func builtinNativeMediaAdapter(provider string, command agent.Command) (mediaExecutor, string, string) {
 	switch provider {
 	case "antigravity":
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, "", ""
 		}
-		return &media.Antigravity{Command: command, Home: home}, home, "media-image-agy-v1"
+		return &mediaAntigravity{Command: command, Home: home}, home, "media-image-agy-v1"
 	case "codex":
 		home := os.Getenv("CODEX_HOME")
 		if home == "" {
@@ -134,10 +156,125 @@ func builtinNativeMediaAdapter(provider string, command agent.Command) (nativeMe
 			}
 		}
 		if home != "" {
-			return &media.Codex{Command: command, Home: home}, home, "media-image-codex-v1"
+			return &mediaCodex{Command: command, Home: home}, home, "media-image-codex-v1"
 		}
 	}
 	return nil, "", ""
+}
+
+// mediaAntigravity is the Antigravity native image adapter.
+type mediaAntigravity struct {
+	Command agent.Command
+	Home    string
+}
+
+// Login checks the host's consumer login without starting the CLI.
+func (e *mediaAntigravity) Login() error {
+	return agent.CheckAntigravityImageLogin(e.Home)
+}
+
+// Probe runs `agy models`, which fetches the remote model catalog.
+func (e *mediaAntigravity) Probe(ctx context.Context) error {
+	return agent.ProbeAntigravityImages(ctx, e.Command, e.Home)
+}
+
+func (e *mediaAntigravity) Capabilities() []string { return []string{"media-image-agy-v1"} }
+
+func (e *mediaAntigravity) Submit(ctx context.Context, request protocol.MediaRequest, inputs []mediaInput, dir string) (mediaArtifact, error) {
+	if request.Capability != "image-generate" && request.Capability != "image-edit" {
+		return mediaArtifact{}, &mediaRequestError{Message: "unsupported Antigravity image operation"}
+	}
+	if request.Model != "" || request.Duration != 0 {
+		return mediaArtifact{}, &mediaRequestError{Message: "Antigravity native image tools do not expose model or duration selection"}
+	}
+	if request.Capability == "image-edit" && len(inputs) == 0 {
+		return mediaArtifact{}, &mediaRequestError{Message: "image editing requires a reference image"}
+	}
+	var prompt strings.Builder
+	if request.Capability == "image-edit" {
+		prompt.WriteString("Edit the supplied reference images.\n")
+	}
+	if request.Size != "" {
+		fmt.Fprintf(&prompt, "Requested image size: %s.\n", request.Size)
+	}
+	if request.Aspect != "" {
+		fmt.Fprintf(&prompt, "Requested aspect ratio: %s.\n", request.Aspect)
+	}
+	paths := make([]string, 0, len(inputs))
+	for i, input := range inputs {
+		paths = append(paths, input.Path)
+		fmt.Fprintf(&prompt, "Reference image %d role: %s.\n", i+1, input.Role)
+	}
+	prompt.WriteString(request.Prompt)
+	result, err := agent.GenerateAntigravityImage(ctx, e.Command, e.Home, dir, prompt.String(), paths)
+	if err != nil {
+		return mediaArtifact{}, err
+	}
+	if result.RateLimited {
+		return mediaArtifact{}, &mediaRateLimitError{}
+	}
+	return mediaArtifact{Path: result.Path}, nil
+}
+
+// mediaCodex is the Codex native image adapter.
+type mediaCodex struct {
+	Command agent.Command
+	Home    string
+}
+
+// Login checks the host's file-backed login without starting the CLI.
+func (e *mediaCodex) Login() error {
+	info, err := os.Stat(filepath.Join(e.Home, "auth.json"))
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("file-backed Codex login unavailable")
+	}
+	return nil
+}
+
+// Probe starts the App Server, which contacts the provider while it starts.
+// Discovery calls Login right before, so the probe does not repeat it.
+func (e *mediaCodex) Probe(ctx context.Context) error {
+	return agent.ProbeCodexImages(ctx, e.Command, e.Home)
+}
+
+func (e *mediaCodex) Capabilities() []string { return []string{"media-image-codex-v1"} }
+
+func (e *mediaCodex) Submit(ctx context.Context, request protocol.MediaRequest, inputs []mediaInput, dir string) (mediaArtifact, error) {
+	if request.Capability != "image-generate" && request.Capability != "image-edit" {
+		return mediaArtifact{}, &mediaRequestError{Message: "unsupported Codex image operation"}
+	}
+	if request.Model != "" || request.Duration != 0 {
+		return mediaArtifact{}, &mediaRequestError{Message: "Codex native image tools do not expose model or duration selection"}
+	}
+	if request.Capability == "image-edit" && len(inputs) == 0 {
+		return mediaArtifact{}, &mediaRequestError{Message: "image editing requires a reference image"}
+	}
+	var prompt strings.Builder
+	prompt.WriteString("Generate exactly one final image.\n")
+	if request.Capability == "image-edit" {
+		prompt.WriteString("Edit the supplied reference images.\n")
+	}
+	if request.Size != "" {
+		fmt.Fprintf(&prompt, "Requested image size: %s.\n", request.Size)
+	}
+	if request.Aspect != "" {
+		fmt.Fprintf(&prompt, "Requested aspect ratio: %s.\n", request.Aspect)
+	}
+	paths := make([]string, 0, len(inputs))
+	for i, input := range inputs {
+		paths = append(paths, input.Path)
+		fmt.Fprintf(&prompt, "Reference image %d role: %s.\n", i+1, input.Role)
+	}
+	prompt.WriteString("Image description:\n")
+	prompt.WriteString(request.Prompt)
+	result, err := agent.GenerateCodexImage(ctx, e.Command, e.Home, dir, prompt.String(), paths)
+	if err != nil {
+		return mediaArtifact{}, err
+	}
+	if result.RateLimited {
+		return mediaArtifact{}, &mediaRateLimitError{RetryAfter: result.RetryAfter}
+	}
+	return mediaArtifact{Path: result.Path}, nil
 }
 
 func (d *Daemon) withMediaCapabilities(entries []map[string]string) []map[string]any {
@@ -314,8 +451,8 @@ func (d *Daemon) executeMedia(parent context.Context, rt Runtime, assignment pro
 	// Submit is deliberately outside the upload retry loop.
 	artifact, err := executor.Submit(ctx, assignment.Job.Request, inputs, dir)
 	if err != nil {
-		var limited *media.RateLimitError
-		var invalid *media.RequestError
+		var limited *mediaRateLimitError
+		var invalid *mediaRequestError
 		if errors.As(err, &limited) {
 			result.RateLimited, result.RetryAfter = true, limited.RetryAfter
 		} else if errors.As(err, &invalid) {
@@ -361,8 +498,8 @@ func (d *Daemon) mediaRequest(ctx context.Context, method string, assignment pro
 	return req, err
 }
 
-func (d *Daemon) downloadMediaInputs(ctx context.Context, assignment protocol.MediaAssignment, dir string) ([]media.Input, error) {
-	inputs := make([]media.Input, 0, len(assignment.Job.Request.Inputs))
+func (d *Daemon) downloadMediaInputs(ctx context.Context, assignment protocol.MediaAssignment, dir string) ([]mediaInput, error) {
+	inputs := make([]mediaInput, 0, len(assignment.Job.Request.Inputs))
 	for i, input := range assignment.Job.Request.Inputs {
 		req, err := d.mediaRequest(ctx, http.MethodGet, assignment, "/inputs/"+url.PathEscape(input.AttachmentID), nil)
 		if err != nil {
@@ -398,7 +535,7 @@ func (d *Daemon) downloadMediaInputs(ctx context.Context, assignment protocol.Me
 		if n > protocol.MediaMaxBytes {
 			return nil, fmt.Errorf("input too large")
 		}
-		inputs = append(inputs, media.Input{Role: input.Role, Path: filename})
+		inputs = append(inputs, mediaInput{Role: input.Role, Path: filename})
 	}
 	return inputs, nil
 }

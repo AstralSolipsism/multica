@@ -187,11 +187,6 @@ func (h *Handler) LabrastroExportSkillOrganization(w http.ResponseWriter, r *htt
 		st := states[p.SkillID]
 		out.Placements = append(out.Placements, labrastroMigrationPlacement{p.SkillID, p.FolderID, p.PackageID, labrastroMigrationString(p.SourcePath), labrastroMigrationSkill{st.Name, labrastroMigrationOriginFromConfig(st.Config), labrastroStateDigest(st)}})
 	}
-	// Reject corrupt stored metadata instead of producing an unusable archive.
-	if _, err := labrastroValidateOrganization(out); err != nil {
-		labrastroWriteSkillError(w, err)
-		return
-	}
 	writeJSON(w, 200, out)
 }
 func labrastroMigrationUUID(id pgtype.UUID) bool { return id.Valid && id.Bytes != [16]byte{} }

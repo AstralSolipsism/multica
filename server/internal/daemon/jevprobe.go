@@ -16,13 +16,6 @@ const (
 	jevProbeTickInterval = time.Minute
 )
 
-// jevProber is the slice of jev.Client the scheduler needs; tests substitute
-// a fake that counts probes.
-type jevProber interface {
-	Snapshot() jev.Snapshot
-	Probe(ctx context.Context) error
-}
-
 // jevProbeScheduler keeps the Jev health snapshot fresh on daemons that use
 // adaptive thinking. It discovers real decisions by polling the snapshot's
 // cumulative counters: a sum that grew since the last tick means a Decide
@@ -30,7 +23,7 @@ type jevProber interface {
 // scheduler wiring. Polling granularity is one tick, well inside the
 // 10-minute idle window the contract cares about.
 type jevProbeScheduler struct {
-	client jevProber
+	client *jev.Client
 	now    func() time.Time
 
 	lastCounters int64
@@ -38,7 +31,7 @@ type jevProbeScheduler struct {
 	lastProbeAt  time.Time
 }
 
-func newJevProbeScheduler(client jevProber) *jevProbeScheduler {
+func newJevProbeScheduler(client *jev.Client) *jevProbeScheduler {
 	return &jevProbeScheduler{client: client, now: time.Now}
 }
 

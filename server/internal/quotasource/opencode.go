@@ -3,7 +3,6 @@ package quotasource
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,10 +167,6 @@ type openCodeUsageResponse struct {
 		Weekly  *openCodeUsageWindow `json:"weekly"`
 		Monthly *openCodeUsageWindow `json:"monthly"`
 	} `json:"usage"`
-	// Balances is not part of the official Go-usage response today; kept
-	// tolerant so a future balance disclosure normalizes without a driver
-	// change.
-	Balances []deepSeekBalanceInfo `json:"balances"`
 }
 
 func (d OpenCodeDriver) Fetch(ctx context.Context, client *http.Client, baseURL, credential string, now time.Time) (*protocol.QuotaSourceSnapshot, error) {
@@ -260,17 +255,7 @@ func openCodeUsageSnapshot(raw *openCodeUsageResponse, now time.Time) *protocol.
 	appendWindow("opencode_5h", 300, raw.Usage.Rolling)
 	appendWindow("opencode_7d", 10080, raw.Usage.Weekly)
 	appendWindow("opencode_30d", 43200, raw.Usage.Monthly)
-	for _, info := range raw.Balances {
-		balance := protocol.QuotaSourceBalance{Currency: strings.TrimSpace(info.Currency)}
-		balance.TotalBalance = amountFromRaw(info.TotalBalance)
-		balance.GrantedBalance = amountFromRaw(info.GrantedBalance)
-		balance.ToppedUpBalance = amountFromRaw(info.ToppedUpBalance)
-		if balance.TotalBalance == nil && balance.GrantedBalance == nil && balance.ToppedUpBalance == nil {
-			continue
-		}
-		snap.Balances = append(snap.Balances, balance)
-	}
-	if len(snap.Windows) == 0 && len(snap.Balances) == 0 {
+	if len(snap.Windows) == 0 {
 		return nil
 	}
 	if limited {
@@ -284,10 +269,6 @@ func openCodeUsageSnapshot(raw *openCodeUsageResponse, now time.Time) *protocol.
 // ---------------------------------------------------------------------------
 
 const (
-	// Legacy SolidStart server-function ids still served by workspaces that
-	// were not migrated to the /console/api routes.
-	openCodeLegacyOrgsServerID    = "def39973159c7f0483d8793a822b8dbb10d067e12c65455fcb4608459ba0234f"
-	openCodeLegacyBillingServerID = "c83b78a614689c38ebee981f9b39a8b377716db85c1fd7dbab604adc02d3313d"
 	// openCodeMicroCentsDivisor converts the provider's signed micro-cents
 	// (1e-8 USD) into a dollar amount.
 	openCodeMicroCentsDivisor = 1e8
@@ -341,11 +322,7 @@ func (d OpenCodeDriver) fetchPayAsYouGo(ctx context.Context, client *http.Client
 	if err != nil {
 		return nil, err
 	}
-	if figures.spendMicro == nil {
-		if spend, ok := fetchOpenCodeUsageSummary(ctx, client, base, cookie, workspaceID); ok {
-			figures.spendMicro = spend
-		}
-	}
+	figures.spendMicro, _ = fetchOpenCodeUsageSummary(ctx, client, base, cookie, workspaceID)
 	return openCodePaygSnapshot(figures, now), nil
 }
 
@@ -417,15 +394,9 @@ func resolveOpenCodeWorkspaceID(ctx context.Context, client *http.Client, base, 
 		}
 		return id, nil
 	}
-	result, err := openCodeDo(ctx, client, base+"/console/api/orgs", cookie, "", nil)
+	result, err := openCodeDo(ctx, client, base+"/console/api/orgs", cookie, "")
 	if err != nil {
 		return "", err
-	}
-	if result.Status == http.StatusNotFound || result.Status == http.StatusMethodNotAllowed {
-		// An unmigrated workspace has no console API at all: leave the id
-		// empty so the billing step can fall back to /_server, which
-		// discovers the workspace itself.
-		return "", nil
 	}
 	if result.Status != http.StatusOK {
 		return "", openCodeStatusError(result.Status)
@@ -467,75 +438,31 @@ func firstOpenCodeWorkspaceID(body []byte) string {
 	return walk(payload)
 }
 
-// fetchOpenCodeBilling asks the console billing API for the prepaid balance,
-// falling back to the legacy SolidStart server function on 404/405.
+// fetchOpenCodeBilling asks the console billing API for the prepaid balance.
 func fetchOpenCodeBilling(ctx context.Context, client *http.Client, base, cookie, workspaceID string) (openCodeBillingFigures, error) {
-	result, err := openCodeDo(ctx, client, base+"/console/api/billing/status", cookie, workspaceID, nil)
-	if err != nil {
-		return openCodeBillingFigures{}, err
-	}
-	switch {
-	case result.Status == http.StatusOK:
-		var raw struct {
-			BalanceMicroCents openCodeMicroCents `json:"balanceMicroCents"`
-		}
-		if err := json.Unmarshal(result.Body, &raw); err != nil {
-			return openCodeBillingFigures{}, openCodeUnreadableResponse(result.Body, err)
-		}
-		if !raw.BalanceMicroCents.OK {
-			return openCodeBillingFigures{}, &ProbeError{Code: "unexpected_response", Err: errors.New("billing status carried no balanceMicroCents")}
-		}
-		return openCodeBillingFigures{balanceMicro: raw.BalanceMicroCents.Value}, nil
-	case result.Status == http.StatusNotFound || result.Status == http.StatusMethodNotAllowed:
-		return fetchOpenCodeLegacyBilling(ctx, client, base, cookie, workspaceID)
-	default:
-		return openCodeBillingFigures{}, openCodeStatusError(result.Status)
-	}
-}
-
-// fetchOpenCodeLegacyBilling reads the balance and monthly usage from the
-// pre-migration SolidStart server functions.
-func fetchOpenCodeLegacyBilling(ctx context.Context, client *http.Client, base, cookie, workspaceID string) (openCodeBillingFigures, error) {
-	if workspaceID == "" {
-		result, err := openCodeLegacyServerGet(ctx, client, base, cookie, openCodeLegacyOrgsServerID, "")
-		if err != nil {
-			return openCodeBillingFigures{}, err
-		}
-		if result.Status != http.StatusOK {
-			return openCodeBillingFigures{}, openCodeStatusError(result.Status)
-		}
-		workspaceID = firstOpenCodeWorkspaceID(result.Body)
-		if workspaceID == "" {
-			return openCodeBillingFigures{}, &ProbeError{Code: "unexpected_response", Err: errors.New("legacy orgs response carried no workspace id")}
-		}
-	}
-	args := fmt.Sprintf(`["%s"]`, workspaceID)
-	result, err := openCodeLegacyServerGet(ctx, client, base, cookie, openCodeLegacyBillingServerID, args)
+	result, err := openCodeDo(ctx, client, base+"/console/api/billing/status", cookie, workspaceID)
 	if err != nil {
 		return openCodeBillingFigures{}, err
 	}
 	if result.Status != http.StatusOK {
 		return openCodeBillingFigures{}, openCodeStatusError(result.Status)
 	}
-	payload, ok := parseOpenCodeJSON(result.Body)
-	if !ok {
-		return openCodeBillingFigures{}, &ProbeError{Code: "unexpected_response", Err: errors.New("legacy billing response was not JSON")}
+	var raw struct {
+		BalanceMicroCents openCodeMicroCents `json:"balanceMicroCents"`
 	}
-	balance, ok := findOpenCodeNumber(payload, "balance")
-	if !ok {
-		return openCodeBillingFigures{}, &ProbeError{Code: "unexpected_response", Err: errors.New("legacy billing response carried no balance")}
+	if err := json.Unmarshal(result.Body, &raw); err != nil {
+		return openCodeBillingFigures{}, openCodeUnreadableResponse(result.Body, err)
 	}
-	figures := openCodeBillingFigures{balanceMicro: balance}
-	if monthly, ok := findOpenCodeNumber(payload, "monthlyUsage"); ok {
-		figures.spendMicro = &monthly
+	if !raw.BalanceMicroCents.OK {
+		return openCodeBillingFigures{}, &ProbeError{Code: "unexpected_response", Err: errors.New("billing status carried no balanceMicroCents")}
 	}
-	return figures, nil
+	return openCodeBillingFigures{balanceMicro: raw.BalanceMicroCents.Value}, nil
 }
 
 // fetchOpenCodeUsageSummary reads the last-30-day spend. Any failure is
 // silently ignored so the main balance still lands.
 func fetchOpenCodeUsageSummary(ctx context.Context, client *http.Client, base, cookie, workspaceID string) (*float64, bool) {
-	result, err := openCodeDo(ctx, client, base+"/console/api/usage/summary?range=30d", cookie, workspaceID, nil)
+	result, err := openCodeDo(ctx, client, base+"/console/api/usage/summary?range=30d", cookie, workspaceID)
 	if err != nil || result.Status != http.StatusOK {
 		return nil, false
 	}
@@ -579,7 +506,7 @@ type openCodeHTTPResult struct {
 
 // openCodeDo performs one console GET with the session cookie and workspace
 // header. Bodies are capped at 1 MiB; the response is always closed.
-func openCodeDo(ctx context.Context, client *http.Client, endpoint, cookie, workspaceID string, extraHeaders map[string]string) (openCodeHTTPResult, error) {
+func openCodeDo(ctx context.Context, client *http.Client, endpoint, cookie, workspaceID string) (openCodeHTTPResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return openCodeHTTPResult{}, err
@@ -589,9 +516,6 @@ func openCodeDo(ctx context.Context, client *http.Client, endpoint, cookie, work
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Labrastro quota collector)")
 	if workspaceID != "" {
 		req.Header.Set("x-org-id", workspaceID)
-	}
-	for name, value := range extraHeaders {
-		req.Header.Set(name, value)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -603,22 +527,6 @@ func openCodeDo(ctx context.Context, client *http.Client, endpoint, cookie, work
 		return openCodeHTTPResult{}, err
 	}
 	return openCodeHTTPResult{Status: resp.StatusCode, Body: body}, nil
-}
-
-// openCodeLegacyServerGet calls one SolidStart server function with the
-// session cookie and the headers that endpoint expects.
-func openCodeLegacyServerGet(ctx context.Context, client *http.Client, base, cookie, serverID, args string) (openCodeHTTPResult, error) {
-	endpoint := base + "/_server?id=" + serverID
-	if args != "" {
-		endpoint += "&args=" + url.QueryEscape(args)
-	}
-	headers := map[string]string{
-		"X-Server-Id":       serverID,
-		"X-Server-Instance": "server-fn:" + randomOpenCodeUUID(),
-		"Origin":            base,
-		"Referer":           base + "/",
-	}
-	return openCodeDo(ctx, client, endpoint, cookie, "", headers)
 }
 
 // openCodeStatusError maps a console auth/rate-limit failure to the stable
@@ -658,56 +566,6 @@ func parseOpenCodeJSON(body []byte) (any, bool) {
 		return nested, true
 	}
 	return payload, true
-}
-
-// findOpenCodeNumber walks a decoded payload for the first numeric (or
-// numeric-string) field with the given key.
-func findOpenCodeNumber(value any, key string) (float64, bool) {
-	switch typed := value.(type) {
-	case map[string]any:
-		if raw, ok := typed[key]; ok {
-			if number, ok := openCodeNumber(raw); ok {
-				return number, true
-			}
-		}
-		for _, nested := range typed {
-			if number, ok := findOpenCodeNumber(nested, key); ok {
-				return number, true
-			}
-		}
-	case []any:
-		for _, entry := range typed {
-			if number, ok := findOpenCodeNumber(entry, key); ok {
-				return number, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func openCodeNumber(raw any) (float64, bool) {
-	switch typed := raw.(type) {
-	case float64:
-		return typed, true
-	case string:
-		value, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
-		if err == nil {
-			return value, true
-		}
-	}
-	return 0, false
-}
-
-// randomOpenCodeUUID builds the X-Server-Instance identifier the legacy
-// server function expects.
-func randomOpenCodeUUID() string {
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "00000000-0000-4000-8000-000000000000"
-	}
-	value[6] = (value[6] & 0x0f) | 0x40
-	value[8] = (value[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16])
 }
 
 // ---------------------------------------------------------------------------

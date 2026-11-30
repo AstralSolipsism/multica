@@ -131,7 +131,7 @@ beforeEach(() => {
 });
 
 describe("EngineeringBaselineWiki", () => {
-  it("cleans backlink windows and prefetched hover excerpts", async () => {
+  it.each(["pointerEnter", "focus"])("loads a clean hover excerpt on %s and reuses its cached query", async (interaction) => {
     const read = pageRead();
     read.backlinks[0]!.snippet = "截断边界](mention://issue/9999) __重点__";
     const target = pageRead();
@@ -139,9 +139,76 @@ describe("EngineeringBaselineWiki", () => {
     getProjectWikiPage.mockImplementation(async (_ws, _project, page) => page === "architecture" ? target : read);
     const { container } = renderWiki();
     expect(await screen.findByText("截断边界 重点")).toBeVisible();
+    const chip = container.querySelector('[data-wiki-link="architecture"]')!;
+    const previewRequests = () => getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture");
+    expect(previewRequests()).toHaveLength(0);
+    expect(container.querySelector("[data-wiki-link-preview]")).not.toBeNull();
+    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toBeNull();
+
+    if (interaction === "focus") fireEvent.focus(chip);
+    else fireEvent.pointerEnter(chip);
     await waitFor(() => expect(container.querySelector("[data-wiki-link-preview-snippet]"))
       .toHaveTextContent("重点 和 强调，请 @Owner 看 规则"));
     expect(container.querySelector("[data-wiki-link-preview-snippet]")?.textContent).not.toContain("mention://");
+    expect(previewRequests()).toHaveLength(1);
+
+    fireEvent.pointerEnter(chip);
+    fireEvent.focus(chip);
+    expect(previewRequests()).toHaveLength(1);
+  });
+
+  it("keeps the focused wikilink mounted while its deferred preview resolves", async () => {
+    const read = pageRead();
+    const target = pageRead();
+    target.contentMarkdown = "# 架构\n\nDeferred summary.";
+    const preview = Promise.withResolvers<WikiPageRead>();
+    getProjectWikiPage.mockImplementation(async (_ws, _project, page) => page === "architecture" ? preview.promise : read);
+    const { container } = renderWiki();
+    const chip = (await screen.findByRole("button", { name: "架构" })) as HTMLButtonElement;
+    chip.focus();
+    await waitFor(() => expect(getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture")).toHaveLength(1));
+
+    preview.resolve(target);
+    await waitFor(() => expect(container.querySelector("[data-wiki-link-preview-snippet]"))
+      .toHaveTextContent("Deferred summary."));
+    expect(container.querySelector('[data-wiki-link="architecture"]')).toBe(chip);
+    expect(chip).toHaveFocus();
+  });
+
+  it("unsubscribes removed preview targets before save invalidation and retains their cached data", async () => {
+    const initial = pageRead();
+    const target = pageRead();
+    target.contentMarkdown = "# 架构\n\nCached summary.";
+    const withoutLink = pageRead();
+    withoutLink.contentMarkdown = "No outgoing links.";
+    withoutLink.revision.contentMarkdown = withoutLink.contentMarkdown;
+    withoutLink.links = [];
+    let current = initial;
+    getProjectWikiPage.mockImplementation(async (_ws, _project, page) => page === "architecture" ? target : current);
+    const { container } = renderWiki();
+    const chip = (await screen.findByRole("button", { name: "架构" })) as HTMLButtonElement;
+    fireEvent.pointerEnter(chip);
+    await waitFor(() => expect(container.querySelector("[data-wiki-link-preview-snippet]"))
+      .toHaveTextContent("Cached summary."));
+    const previewRequests = () => getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture");
+    expect(previewRequests()).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("wiki-edit-page"));
+    let source = (await screen.findByTestId("wiki-editor-source")) as HTMLTextAreaElement;
+    fireEvent.change(source, { target: { value: withoutLink.contentMarkdown } });
+    current = withoutLink;
+    fireEvent.click(screen.getByTestId("wiki-editor-save"));
+    await screen.findByText("No outgoing links.");
+    expect(previewRequests()).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("wiki-edit-page"));
+    source = (await screen.findByTestId("wiki-editor-source")) as HTMLTextAreaElement;
+    fireEvent.change(source, { target: { value: initial.contentMarkdown } });
+    current = initial;
+    fireEvent.click(screen.getByTestId("wiki-editor-save"));
+    const restored = (await screen.findByRole("button", { name: "架构" })) as HTMLButtonElement;
+    fireEvent.focus(restored);
+    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toHaveTextContent("Cached summary.");
   });
 
   it("cleans truncated mention destinations in body search results", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Search, X } from "@multica/ui/icons";
+import { Check, Search } from "@multica/ui/icons";
 import type { LarkDiscoveredChat } from "@multica/core/types";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -13,6 +13,7 @@ import {
   ChatIdDisclosure,
   LarkChatAvatar,
   LarkDiscoveryErrorAlert,
+  LarkSelectedChip,
   type LarkChatSelection,
 } from "./picker-common";
 
@@ -95,25 +96,13 @@ export function LarkSelectedChatChip({
   const { t } = useT("lark");
   const label = value.name.trim() !== "" ? value.name : value.chatId;
   return (
-    <div className="flex items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
-      <span className="min-w-0">
-        <span className="block text-micro text-muted-foreground">
-          {t(($) => $.picker.selected_group)}
-        </span>
-        <span className="block truncate text-body font-medium">{label}</span>
-        {value.name.trim() !== "" && <ChatIdDisclosure id={value.chatId} />}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="shrink-0"
-        onClick={onClear}
-        disabled={disabled}
-        aria-label={t(($) => $.picker.clear)}
-      >
-        <X className="h-3.5 w-3.5" />
-      </Button>
-    </div>
+    <LarkSelectedChip
+      label={t(($) => $.picker.selected_group)}
+      value={label}
+      disclosureId={value.name.trim() !== "" ? value.chatId : undefined}
+      onClear={onClear}
+      disabled={disabled}
+    />
   );
 }
 

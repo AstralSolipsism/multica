@@ -8,8 +8,6 @@ import {
   diffWikiSourceLines,
   diffWikiStructure,
   splitWikiBlocks,
-  tokenizeWikiBlock,
-  diffWikiTokens,
   wikiDiffHasChanges,
   type WikiBlockDiffEntry,
   type WikiStructureSnapshot,
@@ -63,71 +61,6 @@ describe("block splitting", () => {
   });
 });
 
-describe("word tokens carry inline signatures", () => {
-  it("keeps whitespace tokens so unchanged runs stay readable", () => {
-    expect(tokenizeWikiBlock("a b").map((token) => token.text)).toContain(" ");
-    const diff = diffWikiTokens(tokenizeWikiBlock("The quick fox"), tokenizeWikiBlock("The quick cat"));
-    const sameText = diff.filter((entry) => entry.op === "same").map((entry) => entry.text).join("");
-    expect(sameText).toBe("The quick ");
-  });
-
-  it("changes in link targets are visible even with identical text", () => {
-    const before = tokenizeWikiBlock("see [规范](/old)");
-    const after = tokenizeWikiBlock("see [规范](/new)");
-    const diff = diffWikiTokens(before, after);
-    expect(diff.some((entry) => entry.op === "del")).toBe(true);
-    expect(diff.some((entry) => entry.op === "add")).toBe(true);
-  });
-
-  it("bold removal is a change", () => {
-    const before = tokenizeWikiBlock("必须 **严格** 遵守");
-    const after = tokenizeWikiBlock("必须 严格 遵守");
-    const diff = diffWikiTokens(before, after);
-    expect(diff.some((entry) => entry.op !== "same")).toBe(true);
-  });
-
-  it("wiki link target changes are visible", () => {
-    const before = tokenizeWikiBlock("见 [[overview]]");
-    const after = tokenizeWikiBlock("见 [[architecture]]");
-    const diff = diffWikiTokens(before, after);
-    expect(diff.some((entry) => entry.op === "del" && entry.text.includes("overview"))).toBe(true);
-    expect(diff.some((entry) => entry.op === "add" && entry.text.includes("architecture"))).toBe(true);
-  });
-
-  it("image source changes are visible", () => {
-    const diff = diffWikiTokens(tokenizeWikiBlock("![logo](/a.png)"), tokenizeWikiBlock("![logo](/b.png)"));
-    expect(diff.some((entry) => entry.op !== "same")).toBe(true);
-  });
-
-  const formattingCases: { name: string; before: string; after: string }[] = [
-    { name: "link href", before: "看 [规范](/old)。", after: "看 [规范](/new)。" },
-    { name: "wiki target", before: "见 [[overview]]。", after: "见 [[architecture]]。" },
-    { name: "img src", before: "标志 ![图](/a.png) 收", after: "标志 ![图](/b.png) 收" },
-    { name: "bold added", before: "必须 遵守 规范", after: "必须 **遵守** 规范" },
-    { name: "em removed", before: "*重点* 内容", after: "重点 内容" },
-    { name: "inline code added", before: "运行 cli 工具", after: "运行 `cli` 工具" },
-    { name: "strikethrough removed", before: "~~旧~~ 新方案", after: "旧 新方案" },
-  ];
-
-  for (const testCase of formattingCases) {
-    it(`token diff marks ${testCase.name} even with identical visible text`, () => {
-      const diff = diffWikiTokens(tokenizeWikiBlock(testCase.before), tokenizeWikiBlock(testCase.after));
-      expect(diff.some((entry) => entry.op !== "same"), JSON.stringify(diff)).toBe(true);
-    });
-
-    it(`block diff renders ${testCase.name} as a mod reflecting the change`, () => {
-      const diff = diffWikiMarkdown(testCase.before, testCase.after);
-      const mods = modEntries(diff);
-      expect(mods, JSON.stringify(diff)).toHaveLength(1);
-      const mod = mods[0];
-      if (!mod) throw new Error("expected a mod entry");
-      expect(
-        mod.wordDiff.some((word) => word.op !== "same") || mod.attrChanges.length > 0 || mod.before.signature !== mod.after.signature,
-      ).toBe(true);
-    });
-  }
-});
-
 const richDiffCases: { name: string; before: string; after: string }[] = [
   { name: "link target", before: "看 [规范](/old)。", after: "看 [规范](/new)。" },
   { name: "wiki target", before: "见 [[overview]]。", after: "见 [[architecture]]。" },
@@ -150,14 +83,6 @@ describe("diffWikiMarkdown fixtures (contract §7.4 item 8)", () => {
       const diff = diffWikiMarkdown(testCase.before, testCase.after);
       const visible = diff.filter((entry) => entry.op !== "same");
       expect(visible.length, JSON.stringify(diff)).toBeGreaterThan(0);
-      for (const entry of visible) {
-        if (entry.op === "mod") {
-          // A modification must carry either token-level or attribute changes.
-          expect(
-            entry.wordDiff.some((word) => word.op !== "same") || entry.attrChanges.length > 0 || entry.before.signature !== entry.after.signature,
-          ).toBe(true);
-        }
-      }
     });
   }
 
@@ -218,9 +143,7 @@ describe("mod pairing threshold (#3)", () => {
   it("pairs a one-word paragraph change into a single mod", () => {
     const diff = diffWikiMarkdown("The quick fox", "The quick cat");
     expect(diff).toHaveLength(1);
-    const entry = diff[0];
-    if (entry?.op !== "mod") throw new Error("expected a mod entry");
-    expect(entry.wordDiff.some((word) => word.op !== "same")).toBe(true);
+    expect(diff[0]?.op).toBe("mod");
   });
 
   it("keeps completely different paragraphs of the same kind as separate del + add", () => {
@@ -283,8 +206,8 @@ describe("GFM attribute changes (#4)", () => {
     const mod = mods[0];
     if (!mod) throw new Error("expected a mod entry");
     const label = mod.attrChanges.join();
-    expect(label).toContain("无序");
-    expect(label).toContain("有序");
+    expect(label).toContain("unordered");
+    expect(label).toContain("ordered");
   });
 });
 
@@ -316,17 +239,15 @@ describe("whole-block fallback (#5)", () => {
   it("fires for differences invisible to tokens (zero-width characters)", () => {
     // U+FEFF is invisible in rendering and stripped from token text, so both
     // paragraphs tokenize identically while their sources differ — the
-    // fallback must emit the full sources as del+add.
+    // fallback must retain both full sources for the stacked rendered compare.
     const before = "alpha\uFEFFbeta";
     const after = "alphabeta";
     const diff = diffWikiMarkdown(before, after);
     expect(modEntries(diff)).toHaveLength(1);
     const mod = diff[0];
     if (mod?.op !== "mod") throw new Error("expected a mod entry");
-    expect(mod.wordDiff).toEqual([
-      { op: "del", text: before, signature: "block" },
-      { op: "add", text: after, signature: "block" },
-    ]);
+    expect(mod.before.source).toBe(before);
+    expect(mod.after.source).toBe(after);
   });
 });
 

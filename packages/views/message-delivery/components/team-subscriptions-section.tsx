@@ -34,22 +34,11 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useLocale, useT } from "../../i18n";
+import { formatDeliveryDate } from "../format";
 import { messageDeliveryErrorKey, messageSourceScopeKey } from "../copy";
 import { SourceRouteRow } from "./source-route-row";
 import { SourceRouteEditorDialog } from "./source-route-editor-dialog";
 import { RouteDeliveriesDialog } from "./route-deliveries-dialog";
-
-function formatDate(value: string | null | undefined, locale: string): string {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 /**
  * Team event subscriptions (OL-28), mounted in the workspace's Feishu
@@ -347,7 +336,7 @@ function TeamApprovedTargetsList({
                 </code>
                 <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
                   {t(($) => $.approvals.approved_at, {
-                    time: formatDate(approval.approved_at, locale),
+                    time: formatDeliveryDate(approval.approved_at, locale),
                   })}
                 </span>
                 <Button

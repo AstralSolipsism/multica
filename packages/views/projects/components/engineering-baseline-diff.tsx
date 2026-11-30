@@ -354,6 +354,7 @@ function StackedCompare({ beforeSource, afterSource, links, onNavigate }: { befo
 }
 
 function ModBlock({ entry, links, onNavigate }: { entry: ModDiffEntry; links?: readonly WikiLink[]; onNavigate?: (target: WikiLinkTarget) => void }) {
+  const { t } = useT("engineering");
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -378,9 +379,14 @@ function ModBlock({ entry, links, onNavigate }: { entry: ModDiffEntry; links?: r
     <div className={cn("my-1 rounded-xs px-2", MOD_BAR)} data-wiki-diff-mod>
       {entry.attrChanges.length ? (
         <div className="mt-1 flex flex-wrap gap-1">
-          {entry.attrChanges.map((label) => (
-            <span key={label} className="rounded-full bg-warning/15 px-1.5 py-0.5 text-micro text-warning-foreground">{label}</span>
-          ))}
+          {entry.attrChanges.map((label) => {
+            const localized = label.split(" → ").map((part) => {
+              if (part === "ordered") return t(($) => $.wiki.toolbarOl);
+              if (part === "unordered") return t(($) => $.wiki.toolbarUl);
+              return part;
+            }).join(" → ");
+            return <span key={label} className="rounded-full bg-warning/15 px-1.5 py-0.5 text-micro text-warning-foreground">{localized}</span>;
+          })}
         </div>
       ) : null}
       {failed || fenceCompare ? (

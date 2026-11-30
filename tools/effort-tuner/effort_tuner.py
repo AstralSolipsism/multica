@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 # ---- tunables (spec OL-1463 §3) ----
@@ -131,7 +132,7 @@ def list_managed_agents(exclude=(), multica=None):
     and left alone: the daemon drops the effort setting for an empty model.
     """
     if multica is None:
-        multica = globals()["run_multica"]
+        multica = run_multica
     runtimes = multica(["runtime", "list", "--output", "json"])
     codex = {r["id"] for r in runtimes if r.get("provider") == "codex"}
     agents = multica(["agent", "list", "--output", "json"])
@@ -173,7 +174,7 @@ def fetch_trends(deadline, http_get=None):
     fetch or an incompatible payload: the round then changes nothing.
     """
     if http_get is None:
-        http_get = globals()["http_get_json"]
+        http_get = http_get_json
     payload = None
     for attempt_no in (1, 2):
         left = deadline - time.monotonic()
@@ -209,95 +210,58 @@ def fetch_trends(deadline, http_get=None):
     return payload
 
 
-def batch_has_model(batch, model):
-    """True when `batch` carries at least one point measured for `model`."""
-    points = batch.get("points")
-    return isinstance(points, list) and any(
-        isinstance(p, dict) and p.get("model") == model for p in points)
+@dataclass
+class TrendBatch:
+    raw: dict
+    completed: datetime | None
+    points_by_model: dict
+    points_valid: bool
+    score_max_valid: bool
+
+    def claims_model(self, model):
+        efforts = self.raw.get("model_efforts")
+        return model in self.points_by_model or (
+            isinstance(efforts, dict) and model in efforts)
 
 
-def batch_claims_model(batch, model):
-    """True when the batch declares or measures the model.
-
-    `model_efforts` membership catches a batch whose `points` structure is
-    corrupt: without it such a batch would look like it never tested the model
-    and an older batch would be used, hiding the defect.
-    """
-    model_efforts = batch.get("model_efforts")
-    if isinstance(model_efforts, dict) and model in model_efforts:
-        return True
-    return batch_has_model(batch, model)
-
-
-def point_structure_ok(point):
-    """A point is a dict with model, effort and score keys (score may be null)."""
-    return isinstance(point, dict) \
-        and isinstance(point.get("model"), str) and bool(point.get("model")) \
-        and isinstance(point.get("effort"), str) and bool(point.get("effort")) \
-        and "score" in point
-
-
-def batch_structure_ok(batch):
-    """Every entry in a batch's point list has the point shape."""
-    points = batch.get("points")
-    return isinstance(points, list) and all(
-        point_structure_ok(point) for point in points)
+def prepare_batches(payload):
+    """Parse dates and index points once for selection and history."""
+    batches = []
+    for raw in payload["batches"]:
+        points = raw.get("points")
+        points_valid = isinstance(points, list)
+        by_model = {}
+        for point in points if points_valid else ():
+            model = point.get("model") if isinstance(point, dict) else None
+            if not isinstance(model, str) or not model:
+                points_valid = False
+                continue
+            effort = point.get("effort")
+            if not isinstance(effort, str) or not effort or "score" not in point:
+                points_valid = False
+            by_model.setdefault(model, []).append(point)
+        batches.append(TrendBatch(raw, parse_ts(raw.get("completed_at")), by_model,
+                                  points_valid, score_max_ok(raw.get("score_max"))))
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(batches, key=lambda batch: batch.completed or earliest, reverse=True)
 
 
-def batch_score_max_ok(batch):
-    """The batch's own score_max is exactly 150 (bool excluded)."""
-    return score_max_ok(batch.get("score_max"))
-
-
-def parsed_batches(payload):
-    """Batches with a parseable UTC completed_at, newest first.
-
-    fetch_trends already guarantees a list of dicts. Unparseable timestamps are
-    dropped here; latest_batch reports them per model instead of letting a
-    model silently fall back to older data.
-    """
-    out = []
-    for batch in payload["batches"]:
-        completed = parse_ts(batch.get("completed_at"))
-        if completed is not None:
-            out.append((completed, batch))
-    out.sort(key=lambda item: item[0], reverse=True)
-    return out
-
-
-def latest_batch(model, payload):
-    """Newest UTC batch that measured `model`, with its score_max validated.
-
-    Batches are walked newest-first: a structurally valid batch that did not
-    test the model is skipped, so a later real batch is not vetoed by an older,
-    clearly-dated bad record. A batch that declares the model (model_efforts)
-    but whose point structure is malformed blocks the model instead of looking
-    untested. A batch carrying points for the model but an unparseable
-    completed_at makes recency unknowable and still blocks the model. The
-    chosen batch must also have score_max == 150 (bool excluded). Returns
-    (batch, completed_at) or (None, None).
-    """
-    claimed = [batch for batch in payload["batches"]
-               if batch_claims_model(batch, model)]
-    if not claimed:
-        return None, None
-    dated = []
+def latest_batch(model, batches):
+    """Pick the newest measurement, blocking a model on ambiguous timestamps."""
+    claimed = [batch for batch in batches if batch.claims_model(model)]
+    if any(batch.completed is None for batch in claimed):
+        raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
+                         % model)
     for batch in claimed:
-        completed = parse_ts(batch.get("completed_at"))
-        if completed is None:
-            raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
-                             % model)
-        dated.append((completed, batch))
-    for completed, batch in sorted(dated, key=lambda item: item[0], reverse=True):
-        if not batch_structure_ok(batch):
+        if not batch.points_valid:
             raise TunerError("model %s: 批次 points 结构损坏" % model)
-        if not batch_has_model(batch, model):
-            continue  # structurally valid and did not test this model
-        if not batch_score_max_ok(batch):
+        if model not in batch.points_by_model:
+            continue
+        if not batch.score_max_valid:
             raise TunerError("model %s: 最新批次 score_max 不是 %d：%s"
-                             % (model, SCORE_MAX, safe(batch.get("score_max"))))
-        return batch, completed
-    return None, None
+                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))))
+        return batch
+    return None
 
 
 def common_efforts_for(model, batch):
@@ -320,29 +284,20 @@ def common_efforts_for(model, batch):
     return common, note
 
 
-def model_scores(model, batch):
-    """{effort: score} for `model` in `batch`; raises on unusable point shapes.
+def model_scores(model, points):
+    """Validate scores for a model in a structurally valid batch.
 
     A null score stays in the map (it is displayed as missing and never ranks).
     Bool, non-numeric, NaN and infinite scores are format errors rather than
     quietly-dropped candidates. Values are never echoed — only type names —
     so malformed payloads cannot smuggle strings into comments.
     """
-    points = batch.get("points")
-    if not isinstance(points, list):
-        raise TunerError("batch points 格式不对：expected list, got %s"
-                         % type(points).__name__)
     scores = {}
-    for p in points:
-        if not isinstance(p, dict) or p.get("model") != model:
-            continue
-        effort = p.get("effort")
-        if not isinstance(effort, str) or not effort:
-            raise TunerError("effort for %s is not a non-empty string: %s"
-                             % (model, type(effort).__name__))
+    for point in points:
+        effort = point["effort"]
         if effort in scores:
             raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
-        score = p.get("score")
+        score = point["score"]
         if score is None:
             scores[effort] = None
             continue
@@ -376,27 +331,18 @@ def pick_efforts(model, batch, scores):
 
 def batch_best(model, batch):
     """Best usable score for `model` in one batch, or None (advisory path)."""
-    if not batch_score_max_ok(batch):
-        return None
-    common, _ = common_efforts_for(model, batch)
-    points = batch.get("points")
-    if not isinstance(points, list):
-        return None
+    common, _ = common_efforts_for(model, batch.raw)
     best = None
-    for p in points:
-        if not isinstance(p, dict) or p.get("model") != model:
+    for point in batch.points_by_model.get(model, ()):
+        if point.get("effort") not in common:
             continue
-        if p.get("effort") not in common:
-            continue
-        score = p.get("score")
-        if not finite_number(score) or not 0 <= score <= SCORE_MAX:
-            continue
-        if best is None or score > best:
+        score = point.get("score")
+        if finite_number(score) and 0 <= score <= SCORE_MAX and (best is None or score > best):
             best = score
     return best
 
 
-def degrade_peak(model, payload, compatibility_key, now):
+def degrade_peak(model, batches, compatibility_key, now):
     """Peak score over the last HISTORY_WINDOW_DAYS UTC days ending at now.
 
     Only batches with the same non-empty compatibility_key count: a judge or
@@ -411,10 +357,11 @@ def degrade_peak(model, payload, compatibility_key, now):
     today = now.astimezone(timezone.utc).date()
     cutoff = today - timedelta(days=HISTORY_WINDOW_DAYS - 1)
     days = {}
-    for completed, batch in parsed_batches(payload):
-        if not batch_score_max_ok(batch):
+    for batch in batches:
+        completed = batch.completed
+        if completed is None or not batch.score_max_valid:
             continue
-        batch_key = batch.get("compatibility_key")
+        batch_key = batch.raw.get("compatibility_key")
         if not isinstance(batch_key, str) or not batch_key \
                 or batch_key != compatibility_key:
             continue
@@ -433,9 +380,9 @@ def degrade_peak(model, payload, compatibility_key, now):
     return days[peak_day], peak_day.isoformat()
 
 
-def degrade_check(model, payload, compatibility_key, s_max, now):
+def degrade_check(model, batches, compatibility_key, s_max, now):
     """Alert string when S fell DEGRADE_THRESHOLD below the 7-day peak."""
-    peak, peak_day = degrade_peak(model, payload, compatibility_key, now)
+    peak, peak_day = degrade_peak(model, batches, compatibility_key, now)
     if peak is None or s_max is None or s_max > peak - DEGRADE_THRESHOLD:
         return None
     return ("degrade: %s best %.1f vs 7-day peak %.1f on %s (down %.1f pts)"
@@ -528,7 +475,7 @@ def apply_changes(changes, dry_run=False, multica=None):
     listed in the comment.
     """
     if multica is None:
-        multica = globals()["run_multica"]
+        multica = run_multica
     applied, issues = [], []
     for agent_id, name, old, new in changes:
         if dry_run:
@@ -565,9 +512,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
     drives both freshness and the 7-day degrade window.
     """
     if multica is None:
-        multica = globals()["run_multica"]
-    if http_get is None:
-        http_get = globals()["http_get_json"]
+        multica = run_multica
     if now is None:
         now = datetime.now(timezone.utc)
     elif now.tzinfo is None:
@@ -612,7 +557,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
     if managed:
         deadline = time.monotonic() + FETCH_BUDGET_S
         try:
-            payload = fetch_trends(deadline, http_get=http_get)
+            batches = prepare_batches(fetch_trends(deadline, http_get=http_get))
         except TunerError as exc:
             issues.append("%s；本轮未改任何 agent" % exc)
             return finish([], [], {}, {}, {})
@@ -622,7 +567,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                                     for a in managed.values()
                                     if a["model"] == model)
             try:
-                batch, completed = latest_batch(model, payload)
+                batch = latest_batch(model, batches)
             except TunerError as exc:
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
                 continue
@@ -630,6 +575,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                 issues.append("model %s: intelligence-trends 中没有包含该模型的有效批次；"
                               "本轮未改该模型的 agent：%s" % (model, model_agents))
                 continue
+            completed = batch.completed
             if completed > now + timedelta(hours=FUTURE_TOLERANCE_HOURS):
                 issues.append("model %s: 最新批次完成于 %s，晚于当前时间超过 %d 小时；"
                               "本轮未改该模型的 agent：%s"
@@ -645,8 +591,8 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                                  model_agents))
                 continue
             try:
-                model_points = model_scores(model, batch)
-                target, s_max, common, notes = pick_efforts(model, batch, model_points)
+                model_points = model_scores(model, batch.points_by_model[model])
+                target, s_max, common, notes = pick_efforts(model, batch.raw, model_points)
             except TunerError as exc:
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
                 continue
@@ -656,8 +602,8 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
             common_by_model[model] = common
             batch_days[model] = completed.date().isoformat()
             if target is not None:
-                alert = degrade_check(model, payload,
-                                      batch.get("compatibility_key"), s_max, now)
+                alert = degrade_check(model, batches,
+                                      batch.raw.get("compatibility_key"), s_max, now)
                 if alert:
                     alerts.append(alert)
         changes, plan_issues = plan_changes(managed, targets, scores)

@@ -197,18 +197,18 @@ test("creating a tag cannot bypass revision or base checks at the packaging entr
         assert.throws(() => check({ tag, sha }), rejection);
         git("tag", ...(annotated ? ["-a", tag, "-m", "invalid candidate"] : [tag]));
         assert.throws(() => check({ tag, sha }), rejection);
-        for (const format of ["json", "env"]) {
-          const child = spawnSync(process.execPath, [script, "--require-tag", "--version", tag.slice(1), "--format", format], {
-            cwd, encoding: "utf8", env: {
-              ...process.env, GITHUB_REPOSITORY: RELEASE_REPOSITORY,
-              LABRASTRO_RELEASE_REPOSITORY: RELEASE_REPOSITORY,
-              LABRASTRO_RELEASE_TAG: tag, LABRASTRO_RELEASE_SHA: sha,
-            },
-          });
-          assert.equal(child.status, 1, child.stderr);
-          assert.match(child.stderr, rejection);
-          assert.equal(child.stdout, "", "a rejected candidate must not emit build inputs");
-        }
+        // Format is irrelevant to a rejected candidate; one spawn proves the
+        // CLI rejects before emitting build inputs.
+        const child = spawnSync(process.execPath, [script, "--require-tag", "--version", tag.slice(1), "--format", "json"], {
+          cwd, encoding: "utf8", env: {
+            ...process.env, GITHUB_REPOSITORY: RELEASE_REPOSITORY,
+            LABRASTRO_RELEASE_REPOSITORY: RELEASE_REPOSITORY,
+            LABRASTRO_RELEASE_TAG: tag, LABRASTRO_RELEASE_SHA: sha,
+          },
+        });
+        assert.equal(child.status, 1, child.stderr);
+        assert.match(child.stderr, rejection);
+        assert.equal(child.stdout, "", "a rejected candidate must not emit build inputs");
       });
     }
   }
@@ -231,19 +231,18 @@ test("first tagging old unused source after a higher base exists fails in every 
       git("tag", ...(annotated ? ["-a", input.tag, "-m", "first retroactive tag"] : [input.tag]));
       assert.throws(() => check(), /base cannot go backwards/);
       for (const mode of ["candidate", "rebuild"]) {
-        for (const format of ["json", "env"]) {
-          const child = spawnSync(process.execPath, [script, "--require-tag", "--version", input.tag.slice(1), "--format", format], {
-            cwd, encoding: "utf8", env: {
-              ...process.env, GITHUB_REPOSITORY: RELEASE_REPOSITORY,
-              LABRASTRO_RELEASE_REPOSITORY: RELEASE_REPOSITORY,
-              LABRASTRO_RELEASE_TAG: input.tag, LABRASTRO_RELEASE_SHA: input.sha,
-              LABRASTRO_RELEASE_MODE: mode,
-            },
-          });
-          assert.equal(child.status, 1, child.stderr);
-          assert.match(child.stderr, mode === "candidate" ? /base cannot go backwards/ : /history record/);
-          assert.equal(child.stdout, "");
-        }
+        // Format does not change a rejection; one spawn per mode is enough.
+        const child = spawnSync(process.execPath, [script, "--require-tag", "--version", input.tag.slice(1), "--format", "json"], {
+          cwd, encoding: "utf8", env: {
+            ...process.env, GITHUB_REPOSITORY: RELEASE_REPOSITORY,
+            LABRASTRO_RELEASE_REPOSITORY: RELEASE_REPOSITORY,
+            LABRASTRO_RELEASE_TAG: input.tag, LABRASTRO_RELEASE_SHA: input.sha,
+            LABRASTRO_RELEASE_MODE: mode,
+          },
+        });
+        assert.equal(child.status, 1, child.stderr);
+        assert.match(child.stderr, mode === "candidate" ? /base cannot go backwards/ : /history record/);
+        assert.equal(child.stdout, "");
       }
     });
   }

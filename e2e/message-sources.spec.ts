@@ -16,7 +16,6 @@ const DATABASE_URL =
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   `http://localhost:${process.env.PORT || "8080"}`;
-const SHOTS = process.env.OL28_SCREENSHOT_DIR ?? "e2e/artifacts";
 
 interface SeedRefs {
   workspaceId: string;
@@ -26,39 +25,6 @@ interface SeedRefs {
   personalRouteId: string;
   teamRouteId: string;
   deliveryIds: string[];
-}
-
-async function apiToken(email: string, name: string): Promise<string> {
-  const client = new pg.Client(DATABASE_URL);
-  await client.connect();
-  try {
-    await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
-    const sendRes = await fetch(`${API_BASE}/auth/send-code`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    if (!sendRes.ok) throw new Error(`send-code failed: ${sendRes.status}`);
-    const result = await client.query(
-      "SELECT code FROM verification_code WHERE email = $1 AND used = FALSE AND expires_at > now() ORDER BY created_at DESC LIMIT 1",
-      [email],
-    );
-    const configuredDevCode = process.env.MULTICA_DEV_VERIFICATION_CODE?.trim();
-    const code = configuredDevCode || result.rows[0]?.code;
-    if (!code) throw new Error("No verification code found");
-    const verifyRes = await fetch(`${API_BASE}/auth/verify-code`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, code }),
-    });
-    if (!verifyRes.ok) throw new Error(`verify-code failed: ${verifyRes.status}`);
-    const data = (await verifyRes.json()) as { token: string };
-    await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
-    void name;
-    return data.token;
-  } finally {
-    await client.end();
-  }
 }
 
 async function seed(slug: string, token: string): Promise<SeedRefs> {
@@ -344,10 +310,6 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
       "Notification categories muted above are not forwarded to Feishu.",
     );
     await waitForPageText(page, "Delivery Bot", 60000);
-    await page.screenshot({
-      path: `${SHOTS}/ol28-notifications-personal.png`,
-      fullPage: true,
-    });
 
     // Disable → enable via the real enable API (revision-guarded). The route
     // switch is the one labelled with the source kind (the category mutes
@@ -363,13 +325,11 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await page.getByRole("button", { name: "Records" }).first().click();
     await waitForPageText(page, "Deliveries for this rule", 60000);
     await waitForPageText(page, "Failed", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-personal-records.png` });
 
     // Detail of the failed row shows the frozen error reason.
     await page.getByText("Failed", { exact: true }).first().click();
     await waitForPageText(page, "Delivery detail", 60000);
     await waitForPageText(page, "The member's Feishu binding was removed", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-personal-delivery-detail.png` });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 
@@ -386,7 +346,6 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
       "the recipient is always you and can't be changed",
     );
     await waitForPageText(page, "Issue assigned to you", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-personal-editor.png` });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await waitForPageText(page, "Push target saved", 60000);
   });
@@ -404,13 +363,11 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await waitForPageText(page, "Whole workspace", 60000);
     // innerText reflects the CSS uppercase transform of this heading.
     await waitForPageText(page, "APPROVED TEAM TARGETS", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-team-subscriptions.png`, fullPage: true });
 
     // The team records dialog shows the seeded uncertain delivery.
     await page.getByRole("button", { name: "Records" }).first().click();
     await waitForPageText(page, "Deliveries for this rule", 60000);
     await waitForPageText(page, "Uncertain", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-team-records.png` });
 
     // Uncertain retry requires the explicit verify-first confirm.
     await page.getByText("Uncertain", { exact: true }).first().click();
@@ -429,7 +386,6 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await page.locator("input.font-mono").first().fill("oc_new_chat");
     await waitForPageText(page, "isn't approved for this source and scope yet", 60000);
     await waitForPageText(page, "Approve and save", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-team-editor.png` });
   });
 
   test("narrow viewport keeps the personal section usable", async ({ page }) => {
@@ -437,7 +393,6 @@ test.describe("OL-28 personal Feishu push + team subscriptions", () => {
     await authedGoto(page, token, `/${slug}/settings?tab=notifications`);
     await waitForPageText(page, "Push to my Feishu", 60000);
     await waitForPageText(page, "Your Feishu DM", 60000);
-    await page.screenshot({ path: `${SHOTS}/ol28-notifications-narrow.png`, fullPage: true });
   });
 });
 

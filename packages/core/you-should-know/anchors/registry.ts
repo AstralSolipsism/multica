@@ -22,6 +22,7 @@ export interface TipAnchorRegistryState {
     id: string;
     descriptor: TipAnchorDescriptor;
     measure: () => TipAnchorRect;
+    isPopupOpen?: () => boolean;
   }) => void;
   /** Update an anchor's viewport visibility. */
   setAnchorVisible: (id: string, visible: boolean) => void;
@@ -57,7 +58,7 @@ export function createTipAnchorRegistry(): TipAnchorRegistry {
   return createStore<TipAnchorRegistryState>()((set, get) => ({
     anchors: {},
     display: INITIAL_DISPLAY,
-    register: ({ id, descriptor, measure }) => {
+    register: ({ id, descriptor, measure, isPopupOpen }) => {
       const existing = get().anchors[id];
       if (existing) {
         // Identical re-registration (StrictMode replays, effect re-runs)
@@ -65,7 +66,8 @@ export function createTipAnchorRegistry(): TipAnchorRegistry {
         if (
           tipAnchorDescriptorKey(existing.descriptor) ===
             tipAnchorDescriptorKey(descriptor) &&
-          existing.measure === measure
+          existing.measure === measure &&
+          existing.isPopupOpen === isPopupOpen
         ) {
           return;
         }
@@ -73,7 +75,7 @@ export function createTipAnchorRegistry(): TipAnchorRegistry {
         set((s) => ({
           anchors: {
             ...s.anchors,
-            [id]: { ...existing, descriptor, measure },
+            [id]: { ...existing, descriptor, measure, isPopupOpen },
           },
         }));
         return;
@@ -81,7 +83,7 @@ export function createTipAnchorRegistry(): TipAnchorRegistry {
       set((s) => ({
         anchors: {
           ...s.anchors,
-          [id]: { id, descriptor, measure, visible: false },
+          [id]: { id, descriptor, measure, isPopupOpen, visible: false },
         },
       }));
     },

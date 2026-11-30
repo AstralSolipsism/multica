@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hashKey } from "@tanstack/react-query";
-import { AlertTriangle, FilterX, Loader2 } from "@multica/ui/icons";
+import { AlertTriangle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import type { Viewport } from "@xyflow/react";
@@ -28,8 +28,7 @@ import {
 } from "@multica/core/issues/stores/view-store-context";
 import { useT } from "../../i18n";
 import { useIssuePeekActions, useIssuePeekOpen } from "../surface/peek-context";
-import { useViewBaseline } from "../surface/view-baseline-context";
-import { DagErrorState, graphErrorPolicy } from "./dag-error-state";
+import { DagQueryStateBoundary } from "./dag-query-state-boundary";
 import DagSceneCanvas from "./dag-scene-canvas";
 import type { DagSceneCanvasApi, DagSceneCanvasProps, DagLocateRequest } from "./dag-scene-canvas";
 import { DagBusSelection, type DagBusSelectionItem } from "./dag-selection-bus";
@@ -90,12 +89,10 @@ export function StarMapDagView({
   sceneRunnerFactory,
   onOpenLegacy,
 }: StarMapDagViewProps) {
-  const { t } = useT("issues");
   const { t: tDag } = useT("dag");
   const wsId = useWorkspaceId();
   const catalog = useIssueStatuses(wsId);
   const storeApi = useViewStoreApi();
-  const baseline = useViewBaseline();
   const peek = useIssuePeekActions();
   const peekOpen = useIssuePeekOpen();
   const reducedMotion = useReducedMotion();
@@ -337,47 +334,21 @@ export function StarMapDagView({
     setLocateRequest((old) => ({ id: issueId, nonce: (old?.nonce ?? 0) + 1 }));
     if (phase !== "orbital") exitToOrbit();
   }, [exitToOrbit, phase]);
-  const clearFilters = useCallback(() => {
-    const state = storeApi.getState();
-    if (baseline) state.resetFiltersTo(baseline.raw);
-    else state.clearFilters();
-  }, [baseline, storeApi]);
-
-  if (query.isPending) {
-    return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground" role="status">
-        <Loader2 className="h-6 w-6 animate-spin text-faint-foreground" />
-        <p className="text-body">{tDag(($) => $.loading)}</p>
-      </div>
-    );
-  }
-  if (query.isError && (!graph || graphErrorPolicy(query.error).hideGraph)) {
-    return <DagErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  if (!graph) return null;
-  if (graph.nodes.length === 0) {
-    return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <FilterX className="h-10 w-10 text-faint-foreground" />
-        <p className="text-body">{hasActiveFilters ? tDag(($) => $.empty_title) : tDag(($) => $.empty_title_unfiltered)}</p>
-        <p className="text-caption">{hasActiveFilters ? tDag(($) => $.empty_hint) : tDag(($) => $.empty_hint_unfiltered)}</p>
-        {hasActiveFilters && <Button variant="outline" size="sm" className="mt-1" onClick={clearFilters}>{t(($) => $.filtered_empty.clear_button)}</Button>}
-      </div>
-    );
-  }
-  if (!index || !hierarchy) return null;
-
-  const scale: StarMapScale = phase === "linear" || phase === "entering"
-    ? "linear"
-    : scaleCommand?.kind === "meso" || phase === "exiting" ? "meso" : "macro";
-  const focusIssue = seed ? index.issues.get(seed.id) : null;
-  const status = blockerMutation.error?.message
-    ?? (scene.pending ? tDag(($) => $.layout_pending) : scene.error ? tDag(($) => $.layout_error) : undefined);
-
   return (
+    <DagQueryStateBoundary query={query} hasActiveFilters={hasActiveFilters}>
+      {(graph) => {
+        if (!index || !hierarchy) return null;
+        const scale: StarMapScale = phase === "linear" || phase === "entering"
+          ? "linear"
+          : scaleCommand?.kind === "meso" || phase === "exiting" ? "meso" : "macro";
+        const focusIssue = seed ? index.issues.get(seed.id) : null;
+        const status = blockerMutation.error?.message
+          ?? (scene.pending ? tDag(($) => $.layout_pending) : scene.error ? tDag(($) => $.layout_error) : undefined);
+
+        return (
     <div
       ref={containerRef}
-      className="star-map-view relative flex-1 min-h-0 overflow-hidden bg-[#080a0f] data-[star-map-theme=light]:bg-[#f4f6f9]"
+      className="star-map-view @container relative flex-1 min-h-0 overflow-hidden bg-[#080a0f] data-[star-map-theme=light]:bg-[#f4f6f9]"
       data-star-map-theme={light ? "light" : "dark"}
       data-star-map-phase={phase}
       onWheelCapture={(event) => {
@@ -491,5 +462,8 @@ export function StarMapDagView({
         </div>
       )}
     </div>
+        );
+      }}
+    </DagQueryStateBoundary>
   );
 }

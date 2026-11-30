@@ -14,6 +14,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -22,6 +24,37 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
+
+// Observe the actual SQL boundary without replacing PostgreSQL execution.
+type labrastroQueryHookStarter struct {
+	txStarter
+	beforeQuery func(string)
+	begins      *int
+}
+
+func (s labrastroQueryHookStarter) Begin(ctx context.Context) (pgx.Tx, error) {
+	*s.begins++
+	tx, err := s.txStarter.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return labrastroQueryHookTx{tx, s.beforeQuery}, nil
+}
+
+type labrastroQueryHookTx struct {
+	pgx.Tx
+	beforeQuery func(string)
+}
+
+func (tx labrastroQueryHookTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tx.beforeQuery(sql)
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+
+func (tx labrastroQueryHookTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	tx.beforeQuery(sql)
+	return tx.Tx.QueryRow(ctx, sql, args...)
+}
 
 type migrationFixture struct {
 	source, target *testutil.Fixture

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"sync"
-	"time"
 
 	"github.com/multica-ai/multica/server/internal/daemon/effortmod"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
@@ -75,7 +74,6 @@ type stepEffortRun struct {
 	lastDecisionStep int
 	lastEffectStep   int
 	toolAfterEffect  bool
-	effectsMu        sync.Mutex
 	// pending holds the latest effect record not yet applied to a message.
 	pending *agent.EffortEffect
 	// anyEffect reports whether at least one effect record arrived: once it
@@ -89,31 +87,9 @@ func (r *stepEffortRun) observeEffect(effect agent.EffortEffect) {
 	r.stepMu.Lock()
 	r.lastEffectStep = effect.Step
 	r.toolAfterEffect = false
-	r.stepMu.Unlock()
-	r.effectsMu.Lock()
-	defer r.effectsMu.Unlock()
+	defer r.stepMu.Unlock()
 	r.pending = &effect
 	r.anyEffect = true
-}
-
-// sawEffect reports whether any effect record has arrived this run.
-func (r *stepEffortRun) sawEffect() bool {
-	r.effectsMu.Lock()
-	defer r.effectsMu.Unlock()
-	return r.anyEffect
-}
-
-// consumeEffect returns the pending effect record and, when `consume`, marks
-// it applied — one locked step instead of a take/clear pair racing a new
-// record from the stream reader.
-func (r *stepEffortRun) consumeEffect(consume bool) *agent.EffortEffect {
-	r.effectsMu.Lock()
-	defer r.effectsMu.Unlock()
-	effect := r.pending
-	if consume {
-		r.pending = nil
-	}
-	return effect
 }
 
 // effectMetadata shapes one effect record as the message metadata structure
@@ -148,23 +124,22 @@ func (r *stepEffortRun) tagStep(msg agent.Message, firstOfRequest bool) agent.Me
 		// backend's tag() may have put there is that tag's business.
 		return msg
 	}
+	r.stepMu.Lock()
 	if msg.Type == agent.MessageToolUse {
-		r.stepMu.Lock()
 		r.toolAfterEffect = true
-		r.stepMu.Unlock()
 	}
-	if r.sawEffect() {
-		if msg.Metadata != nil {
-			delete(msg.Metadata, "thinking")
-		}
+	if r.anyEffect {
+		delete(msg.Metadata, "thinking")
 	}
-	// A thinking message of the same step keeps the effect pending for the
-	// step's first message, which may not have arrived yet.
-	isThinking := !firstOfRequest && msg.Type == agent.MessageThinking
-	if !firstOfRequest && !isThinking {
-		return msg
+	// A thinking message previews the effect before the first message consumes it.
+	var effect *agent.EffortEffect
+	if firstOfRequest || msg.Type == agent.MessageThinking {
+		effect = r.pending
 	}
-	effect := r.consumeEffect(firstOfRequest)
+	if firstOfRequest {
+		r.pending = nil
+	}
+	r.stepMu.Unlock()
 	if effect == nil {
 		return msg
 	}
@@ -311,66 +286,11 @@ func (r *stepEffortRun) decide(ctx context.Context, req thinkingDecisionRequest)
 		resp.Fallback = record.Fallback
 		return resp
 	}
-	if !containsLevel(r.Candidates, record.Decision.Level) {
-		// decideThinking already guarantees this; belt for a future change.
-		resp.Fallback = string(jev.ReasonInvalid)
-		return resp
-	}
 	resp.Level = record.Decision.Level
 	resp.Confidence = record.Decision.Confidence
 	resp.Probabilities = record.Decision.Probabilities
 	resp.Source = record.Decision.Source
 	return resp
-}
-
-func containsLevel(candidates []agent.ThinkingLevel, level string) bool {
-	for _, candidate := range candidates {
-		if candidate.Value == level {
-			return true
-		}
-	}
-	return false
-}
-
-// thinkingDecisionHandler serves POST /tasks/{task_id}/thinking-decision.
-func (d *Daemon) thinkingDecisionHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		task, authResult := d.activeRepoCheckoutTask(r)
-		if authResult != repoCheckoutAuthOK {
-			reason := "no_credential"
-			if authResult == repoCheckoutAuthUnknownCredential {
-				reason = "unknown_credential"
-			}
-			d.logger.Warn("thinking decision rejected", "reason", reason)
-			http.Error(w, "thinking decision requires an active task credential", http.StatusUnauthorized)
-			return
-		}
-		if id := taskIDFromRequest(r); id != task.TaskID {
-			// The token names one task; a different id in the path is either
-			// a bug in the mod or an attempt to reach another task's run.
-			http.Error(w, "task id does not match the credential", http.StatusForbidden)
-			return
-		}
-		run, ok := d.stepEffort.get(task.TaskID)
-		if !ok {
-			// The run never registered (step effort off) or already ended.
-			var disabled bool
-			writeThinkingDecision(w, thinkingDecisionResponse{Enabled: &disabled})
-			return
-		}
-		var req thinkingDecisionRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-			http.Error(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		writeThinkingDecision(w, run.decide(ctx, req))
-	}
 }
 
 func writeThinkingDecision(w http.ResponseWriter, resp thinkingDecisionResponse) {

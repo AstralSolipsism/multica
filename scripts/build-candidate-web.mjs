@@ -35,7 +35,6 @@
 // SOURCE_DATE_EPOCH (see scripts/check-release.mjs --format env).
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -48,8 +47,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
-import { checkRelease } from "./check-release.mjs";
+import { checkRelease, parseCli, sha256File } from "./check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -67,10 +65,6 @@ function requireThat(condition, message) {
 
 export function webArchiveName(version) {
   return `labrastro-web-${version}-linux-amd64-node-standalone.tar.gz`;
-}
-
-function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function walkFiles(root) {
@@ -281,13 +275,11 @@ export function assembleWebCandidate({
 }
 
 function main() {
-  const { values } = parseArgs({
-    options: {
-      repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
-      tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
-      sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
-      mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
-    },
+  const { values } = parseCli({
+    repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
+    tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
+    sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
+    mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
   });
   const metadata = checkRelease(
     {

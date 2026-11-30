@@ -78,9 +78,24 @@ export function servingAccountPoolProviders(
  * Sanitize a raw `plan_quota` payload. A malformed snapshot returns null
  * (caller renders the not-reported state); a single malformed window is
  * dropped while the well-formed ones survive. Never throws.
+ *
+ * One Zod pass per snapshot object: a render reads the same snapshot from
+ * several surfaces (the machine row model, its chips, the quota cell), and
+ * an updated snapshot arrives as a new object, never an edited one.
  */
 export function parsePlanQuota(raw: unknown): RuntimePlanQuota | null {
   if (raw == null) return null;
+  if (typeof raw !== "object") return null;
+  const cached = parsedPlanQuotas.get(raw);
+  if (cached !== undefined) return cached;
+  const quota = sanitizePlanQuota(raw);
+  parsedPlanQuotas.set(raw, quota);
+  return quota;
+}
+
+const parsedPlanQuotas = new WeakMap<object, RuntimePlanQuota | null>();
+
+function sanitizePlanQuota(raw: object): RuntimePlanQuota | null {
   const parsed = RuntimePlanQuotaSchema.safeParse(raw);
   if (!parsed.success) return null;
   const windows: RuntimePlanQuotaWindow[] = [];
@@ -342,15 +357,38 @@ export function evaluatePlanQuota(
   };
 }
 
+export interface RuntimeQuotaEvaluation {
+  state: PlanQuotaState;
+  accountPools: PlanQuotaPoolsSummary | null;
+}
+
+/** Evaluate both runtime quota views from one sanitized snapshot. */
+export function evaluateRuntimeQuota(
+  raw: unknown,
+  nowMs: number,
+): RuntimeQuotaEvaluation | null {
+  const quota = parseUsablePlanQuota(raw);
+  if (!quota) return null;
+  return {
+    state: evaluatePlanQuota(quota, nowMs),
+    accountPools: evaluatePlanQuotaPools(quota, nowMs),
+  };
+}
+
 /** A raw `plan_quota` payload's display state; null when nothing usable was
  *  reported (missing, malformed, or with neither windows nor pools). */
 export function planQuotaState(raw: unknown, nowMs: number): PlanQuotaState | null {
+  const quota = parseUsablePlanQuota(raw);
+  return quota ? evaluatePlanQuota(quota, nowMs) : null;
+}
+
+function parseUsablePlanQuota(raw: unknown): RuntimePlanQuota | null {
   const quota = parsePlanQuota(raw);
   if (!quota) return null;
   if (quota.windows.length === 0 && (quota.account_pools?.length ?? 0) === 0) {
     return null;
   }
-  return evaluatePlanQuota(quota, nowMs);
+  return quota;
 }
 
 // Windows that were used up when observed. A full window always counts. A

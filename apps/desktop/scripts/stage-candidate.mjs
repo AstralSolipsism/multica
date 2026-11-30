@@ -65,10 +65,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 // Circular by design (see package.mjs); bindings are only used at call time.
-import { checkRelease } from "../../../scripts/check-release.mjs";
+import { checkRelease, parseCli, sha256File, writeFileAtomic } from "../../../scripts/check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
@@ -149,10 +148,6 @@ export function loadDesktopModules(root = desktopRoot) {
     "electron-updater/out/providers/GenericProvider.js",
   );
   return { yaml, GenericProvider, asar };
-}
-
-function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function defaultGoBuildInfo(binaryPath) {
@@ -584,12 +579,6 @@ function buildArtifactEntry({ name, filePath, downloadPath, component, os, arch 
   };
 }
 
-function writeFileAtomic(path, content) {
-  const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, content);
-  renameSync(tmp, path);
-}
-
 // Members GNU tar lists for a directory tree: dirs with trailing slash,
 // files plain, both in traversal order (sorted here for comparison).
 function activationMembers(activationDir) {
@@ -947,12 +936,6 @@ export function stageDesktopCandidate(options) {
   const tmpFeed = `${feedPath}.tmp-${process.pid}`;
   rmSync(tmpFeed, { force: true });
   const archive = createDeterministicTarGz(activationDir, "activation");
-  const expected = activationMembers(activationDir);
-  const listing = listTarGzMembers(archive);
-  requireThat(
-    JSON.stringify(listing) === JSON.stringify(expected),
-    `feed metadata archive members differ: ${listing.join(", ")}`,
-  );
   writeFileSync(tmpFeed, archive);
   renameSync(tmpFeed, feedPath);
   // The archive and evidence are regenerated from the merged tree on every
@@ -1000,15 +983,12 @@ export function stageDesktopCandidate(options) {
 }
 
 function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
-      tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
-      sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
-      mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
-    },
-  });
+  const { values, positionals } = parseCli({
+    repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },
+    tag: { type: "string", default: process.env.LABRASTRO_RELEASE_TAG },
+    sha: { type: "string", default: process.env.LABRASTRO_RELEASE_SHA },
+    mode: { type: "string", default: process.env.LABRASTRO_RELEASE_MODE ?? "candidate" },
+  }, { allowPositionals: true });
   const targets =
     positionals.length > 0 ? positionals : Object.keys(DESKTOP_TARGETS);
   const metadata = checkRelease(

@@ -15,13 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/multica-ai/multica/server/internal/daemon/media"
 	"github.com/multica-ai/multica/server/internal/testutil/agyimage"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-func antigravityNativeFixture(t *testing.T, mode string) (*media.Antigravity, string) {
+func antigravityNativeFixture(t *testing.T, mode string) (*mediaAntigravity, string) {
 	t.Helper()
 	t.Setenv(agyimage.ModeEnv, mode)
 	command, err := os.Executable()
@@ -38,11 +37,11 @@ func antigravityNativeFixture(t *testing.T, mode string) (*media.Antigravity, st
 	}
 	counter := filepath.Join(t.TempDir(), "calls")
 	t.Setenv("AGY_IMAGE_TEST_COUNTER", counter)
-	return &media.Antigravity{Command: agent.NewCommand(command, nil), Home: home}, counter
+	return &mediaAntigravity{Command: agent.NewCommand(command, nil), Home: home}, counter
 }
 
 func TestMediaAntigravityDiscoveryReadiness(t *testing.T) {
-	for _, failure := range []string{"missing", "directory", "invalid", "enterprise", "catalog-fail", "catalog-empty"} {
+	for _, failure := range []string{"missing", "invalid", "enterprise", "catalog-fail", "catalog-empty"} {
 		t.Run(failure, func(t *testing.T) {
 			executor, counter := antigravityNativeFixture(t, "ready")
 			redirectTestHome(t, executor.Home)
@@ -56,7 +55,7 @@ func TestMediaAntigravityDiscoveryReadiness(t *testing.T) {
 				caps := d.withMediaCapabilities(entries)[0]["media_capabilities"].([]string)
 				native := d.mediaExecutor("antigravity", "")
 				if ready {
-					e, ok := native.(*media.Antigravity)
+					e, ok := native.(*mediaAntigravity)
 					if !ok || e.Home != executor.Home || e.Command.Path != executor.Command.Path || !slices.Equal(caps, []string{"media-image-agy-v1"}) {
 						t.Fatalf("caps=%v executor=%#v", caps, native)
 					}
@@ -71,10 +70,9 @@ func TestMediaAntigravityDiscoveryReadiness(t *testing.T) {
 			auth := filepath.Join(executor.Home, agyimage.TokenPath)
 			want := "probe\n"
 			switch failure {
-			case "missing", "directory":
-				os.Remove(auth)
-				if failure == "directory" {
-					os.Mkdir(auth, 0700)
+			case "missing":
+				if err := os.Remove(auth); err != nil {
+					t.Fatal(err)
 				}
 			case "invalid":
 				os.WriteFile(auth, []byte("bad json"), 0600)
@@ -117,7 +115,7 @@ func TestMediaAntigravityDiscoveryGates(t *testing.T) {
 		t.Fatal(got)
 	}
 	d.cfg.DiscoverNativeMedia = true
-	d.cfg.MediaExecutor = func(string, string) media.Executor { return nil }
+	d.cfg.MediaExecutor = func(string, string) mediaExecutor { return nil }
 	if got := d.probeNativeMedia(t.Context(), "antigravity", AgentEntry{Path: executor.Command.Path}); got != "" {
 		t.Fatal(got)
 	}
@@ -217,7 +215,7 @@ func TestMediaAntigravityRequestValidation(t *testing.T) {
 		{Capability: "image-generate", Model: "nano-banana"}, {Capability: "image-generate", Duration: 2},
 	} {
 		_, err := executor.Submit(t.Context(), request, nil, t.TempDir())
-		var invalid *media.RequestError
+		var invalid *mediaRequestError
 		if !errors.As(err, &invalid) {
 			t.Fatalf("request=%+v error=%v", request, err)
 		}
@@ -227,8 +225,10 @@ func TestMediaAntigravityRequestValidation(t *testing.T) {
 	}
 }
 
-func TestMediaAntigravityQuotaAndUploadRetry(t *testing.T) {
-	for _, mode := range []string{"ready", "edit", "quota-result", "quota-transcript", "quota-log", "escape"} {
+// The quota receipt and the upload-without-regeneration contracts are covered
+// for Codex; these modes are Antigravity's own input and output handling.
+func TestMediaAntigravityEditAndEscape(t *testing.T) {
+	for _, mode := range []string{"edit", "escape"} {
 		t.Run(mode, func(t *testing.T) {
 			executor, counter := antigravityNativeFixture(t, mode)
 			var uploads atomic.Int32
@@ -256,8 +256,8 @@ func TestMediaAntigravityQuotaAndUploadRetry(t *testing.T) {
 				w.Write([]byte(`{"id":"native-image-attachment"}`))
 			}))
 			defer server.Close()
-			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) media.Executor {
-				return &recordingNativeExecutor{Executor: executor, path: &outputPath}
+			d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor {
+				return &recordingNativeExecutor{mediaExecutor: executor, path: &outputPath}
 			}}, client: NewClient(server.URL)}
 			request := protocol.MediaRequest{Capability: "image-generate", Provider: "agy", Prompt: "fixture"}
 			if mode == "edit" {
@@ -265,16 +265,7 @@ func TestMediaAntigravityQuotaAndUploadRetry(t *testing.T) {
 				request.Inputs = []protocol.MediaInput{{AttachmentID: "input", Role: "subject"}}
 			}
 			result := d.executeMedia(t.Context(), Runtime{ID: "agy-host", Provider: "antigravity"}, protocol.MediaAssignment{Token: "job-token", Job: protocol.MediaJob{ID: "job", ExpiresAt: time.Now().Add(time.Minute), Request: request}})
-			if strings.HasPrefix(mode, "quota-") {
-				if !result.RateLimited || result.Error != "" || uploads.Load() != 0 {
-					t.Fatalf("quota receipt=%+v uploads=%d", result, uploads.Load())
-				}
-				_, err := executor.Submit(context.Background(), request, nil, t.TempDir())
-				var limited *media.RateLimitError
-				if !errors.As(err, &limited) {
-					t.Fatalf("not RateLimitError: %v", err)
-				}
-			} else if mode == "escape" {
+			if mode == "escape" {
 				if result.Error == "" || result.RateLimited || uploads.Load() != 0 {
 					t.Fatalf("escape uploaded: %+v", result)
 				}
@@ -287,11 +278,7 @@ func TestMediaAntigravityQuotaAndUploadRetry(t *testing.T) {
 				}
 			}
 			calls, _ := os.ReadFile(counter)
-			want := "generate\n"
-			if strings.HasPrefix(mode, "quota-") {
-				want += "generate\n"
-			}
-			if string(calls) != want {
+			if string(calls) != "generate\n" {
 				t.Fatalf("generation replayed: %q", calls)
 			}
 			content, err := os.ReadFile(filepath.Join(executor.Home, agyimage.TokenPath))

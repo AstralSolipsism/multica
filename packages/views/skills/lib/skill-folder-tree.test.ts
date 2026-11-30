@@ -9,7 +9,6 @@ import type {
 } from "@multica/core/api/schemas";
 import {
   buildFolderNodes,
-  collectSubtreeFolderIds,
   commonCandidatePrefix,
   folderDisplayPath,
   folderMoveDestinations,
@@ -81,23 +80,6 @@ describe("buildFolderNodes", () => {
   it("surfaces orphans at root instead of dropping them", () => {
     const nodes = buildFolderNodes([folder({ id: "x", parent_id: "gone" })]);
     expect(nodes.map((n) => n.folder.id)).toEqual(["x"]);
-  });
-});
-
-describe("collectSubtreeFolderIds", () => {
-  const folders = [
-    folder({ id: "root" }),
-    folder({ id: "child", parent_id: "root" }),
-    folder({ id: "grand", parent_id: "child" }),
-    folder({ id: "other" }),
-  ];
-
-  it("includes the root and all descendants", () => {
-    expect([...collectSubtreeFolderIds(folders, "root")].sort()).toEqual(["child", "grand", "root"]);
-  });
-
-  it("returns an empty set for an unknown folder", () => {
-    expect(collectSubtreeFolderIds(folders, "missing").size).toBe(0);
   });
 });
 

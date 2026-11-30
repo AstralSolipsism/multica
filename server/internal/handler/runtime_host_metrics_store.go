@@ -76,29 +76,9 @@ const (
 	MachineMetricsChanged
 )
 
-// noopMachineMetricsStore is the default — used whenever no Redis client is
-// wired in. All methods are no-ops; Available() returns false so callers
-// know to skip metrics work.
-type noopMachineMetricsStore struct{}
+// NewNoopMachineMetricsStore is the default when Redis is not configured.
+func NewNoopMachineMetricsStore() MachineMetricsStore { return nil }
 
-// NewNoopMachineMetricsStore returns a MachineMetricsStore that always
-// reports unavailable. Callers should default to this and swap in a real
-// store at wire time.
-func NewNoopMachineMetricsStore() MachineMetricsStore { return noopMachineMetricsStore{} }
-
-func (noopMachineMetricsStore) Available() bool { return false }
-
-func (noopMachineMetricsStore) PutIfNewer(_ context.Context, _ MachineRef, _ *protocol.HostMetrics) (MachineMetricsPutResult, string, error) {
-	return MachineMetricsDropped, "", nil
-}
-
-func (noopMachineMetricsStore) GetBatch(_ context.Context, _ []MachineRef) map[MachineRef]*protocol.HostMetrics {
-	return nil
-}
-
-// machineMetricsKeyPrefix is the Redis key prefix for daemon host metrics
-// samples. Mirrors the namespacing used by the other runtime stores
-// (mul:runtime:hb:*, mul:update:*).
 const machineMetricsKeyPrefix = "mul:runtime:hostmetrics:"
 
 func machineMetricsKey(ref MachineRef) string {

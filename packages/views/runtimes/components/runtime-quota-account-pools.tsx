@@ -9,10 +9,10 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import {
   formatCompactDuration,
-  planQuotaState,
   type QuotaAccountPoolState,
   type QuotaAccountState,
   type QuotaWindowState,
+  type RuntimeQuotaEvaluation,
 } from "@multica/core/runtimes";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import { useT } from "../../i18n";
@@ -28,7 +28,6 @@ import { runtimeRowLabel } from "./runtime-machines";
 import {
   accountPoolRecoveryText,
   displayRemainingPercent,
-  evaluateRuntimeAccountPools,
   formatQuotaWindowLabel,
   MUTED_BAR_CLASS,
   quotaGroupLabel,
@@ -240,12 +239,14 @@ export function AccountPoolAccountsTable({
 
 export function QuotaHoverCard({
   runtime,
+  evaluation,
   machineName,
   now,
   agents = [],
   trigger,
 }: {
   runtime: AgentRuntime;
+  evaluation: RuntimeQuotaEvaluation | null;
   machineName?: string;
   now: number;
   agents?: Agent[];
@@ -257,6 +258,7 @@ export function QuotaHoverCard({
       <HoverCardContent align="start" className="w-96 max-w-[calc(100vw-1rem)] p-3">
         <QuotaHoverCardBody
           runtime={runtime}
+          evaluation={evaluation}
           machineName={machineName}
           now={now}
           agents={agents}
@@ -268,19 +270,23 @@ export function QuotaHoverCard({
 
 function QuotaHoverCardBody({
   runtime,
+  evaluation,
   machineName,
   now,
   agents,
 }: {
   runtime: AgentRuntime;
+  evaluation: RuntimeQuotaEvaluation | null;
   machineName?: string;
   now: number;
   agents: Agent[];
 }) {
   const { t } = useT("quota");
   const formatTime = useQuotaTimeFormatter();
-  const state = planQuotaState(runtime.plan_quota, now);
-  const accountPools = evaluateRuntimeAccountPools(runtime, now);
+  const state = evaluation?.state;
+  const accountPools = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp"
+    ? evaluation?.accountPools ?? null
+    : null;
   const partition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;
