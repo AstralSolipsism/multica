@@ -15,6 +15,8 @@ import { useT } from "../../i18n";
 import { blockedShortReasonLabel } from "../../issues/blocked-trigger-copy";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
+import { WikiIssueButtons, WikiThreadIssue, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
+import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { useFormatRelativeDate } from "./labels";
 
 export type WikiDiscussion = { mode: "outline" } | { mode: "list" } | { mode: "thread"; id: string; siblings?: string[] } | { mode: "compose"; anchor: WikiCommentAnchor };
@@ -63,9 +65,10 @@ function WikiCommentItem({ comment, own, canDelete, busy, onAction }: { comment:
   </div>;
 }
 
-export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, threads, discussion, onDiscussion, loading, loadError }: {
+export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, threads, discussion, onDiscussion, onIssue, onUnlink, issuePending, loading, loadError }: {
   workspaceId: string; projectId: string; pageId: string; pageSlug: string; threads: WikiThread[];
   discussion: WikiDiscussion; onDiscussion: (next: WikiDiscussion) => void; loading: boolean; loadError: boolean;
+  onIssue?: OpenWikiIssue; onUnlink?: (id: string) => void; issuePending?: boolean;
 }) {
   const { t } = useT("engineering");
   const { getActorName } = useActorName();
@@ -92,8 +95,8 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
     try {
       const result = await action.mutateAsync(input);
       if ("woke" in result) setDispatch({ threadId: result.thread.id, targets: result.woke });
-      if ("thread" in result) onDiscussion({ mode: "thread", id: result.thread.id });
-      if (input.kind === "delete" && active?.comments.length === 1) onDiscussion({ mode: "list" });
+      if ("thread" in result && result.thread) onDiscussion({ mode: "thread", id: result.thread.id });
+      if (input.kind === "delete" && active?.comments.length === 1 && !active.issueId) onDiscussion({ mode: "list" });
       return result;
     } catch (cause) { setError(true); throw cause; }
   };
@@ -118,7 +121,9 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
           <span className="mt-1 line-clamp-2 text-caption text-muted-foreground">{thread.anchor.exact || plainWikiExcerpt(thread.comments[0]?.bodyMarkdown ?? "")}</span>
           {thread.location.state === "section_only" || thread.location.state === "orphaned" ? <span className="mt-1 block text-micro text-muted-foreground">{t(($) => $.wikiComments.changed)}</span> : null}
           <span className="mt-1 block text-micro">{t(($) => $.wikiComments.count, { count: thread.comments.length })}</span>
-        </button></div>)}
+        </button>
+        {thread.issueId ? <div className="mb-3"><IssueMentionCard issueId={thread.issueId} fallbackLabel={thread.identifier} /></div> : null}
+        </div>)}
       </> : <>
         {siblings.length > 1 && discussion.mode === "thread" ? <div className="mb-2 flex flex-wrap gap-1">{siblings.map((id, i) => <Button key={id} type="button" size="xs" variant={id === discussion.id ? "brandSubtle" : "ghost"} onClick={() => onDiscussion({ mode: "thread", id, siblings })}>{t(($) => $.wikiComments.sameLine, { index: i + 1, count: siblings.length })}</Button>)}</div> : null}
         {anchor ? <div className="rounded-md bg-muted/60 p-3 text-caption">
@@ -127,6 +132,10 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
           {anchor.exact ? <blockquote className="mt-2 line-clamp-3 whitespace-pre-wrap break-words border-l-2 pl-2">{anchor.exact}</blockquote> : null}
         </div> : null}
         {discussion.mode === "compose" ? <WikiCommentComposer busy={action.isPending} onSend={async (body) => { await run({ kind: "create", anchor: discussion.anchor, body }); }} /> : active ? <>
+          {active.issueId ? <div className="mt-2"><WikiThreadIssue thread={active} projectId={projectId}
+            onUnlink={!issuePending && onUnlink ? () => onUnlink(active.id) : undefined} /></div> : null}
+          {onIssue ? <div className="mt-2 flex flex-wrap gap-1"><WikiIssueButtons compact
+            target={{ anchor: active.anchor, threadId: active.id }} onOpen={onIssue} /></div> : null}
           {active.comments.map((comment) => <WikiCommentItem key={comment.id} comment={comment} own={comment.authorType === "member" && comment.authorId === userId} canDelete={!!admin || (comment.authorType === "member" && comment.authorId === userId)} busy={action.isPending} onAction={run} />)}
           {active.resolvedAt ? <p className="my-3 text-caption text-muted-foreground">{t(($) => $.wikiComments.resolvedBy, { name: getActorName(active.resolvedByType ?? "member", active.resolvedById ?? "") })}</p> : <WikiCommentComposer key={active.id} busy={action.isPending} onSend={async (body) => { await run({ kind: "reply", id: active.id, body }); }} />}
           <Button type="button" size="sm" variant="ghost" className="mt-3" disabled={action.isPending} onClick={() => { void run({ kind: "resolve", id: active.id, resolved: !active.resolvedAt }).catch(() => {}); }}><Check className="size-3.5" />{active.resolvedAt ? t(($) => $.wikiComments.reopen) : t(($) => $.wikiComments.resolve)}</Button>

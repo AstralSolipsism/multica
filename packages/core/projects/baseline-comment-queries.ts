@@ -7,8 +7,14 @@ export function wikiThreadsOptions(wsId: string, projectId: string, pageId: stri
   return queryOptions({ queryKey: keys.wikiThreads(wsId, projectId, pageId), queryFn: () => api.getProjectWikiThreads(wsId, projectId, pageId), enabled: !!pageId });
 }
 
+export function wikiIssueRefsOptions(wsId: string, projectId: string, issueId?: string) {
+  return queryOptions({ queryKey: keys.wikiIssueRefs(wsId, projectId, issueId), queryFn: () => api.getProjectWikiIssueRefs(wsId, projectId, issueId) });
+}
+
 export type WikiCommentAction =
   | { kind: "create"; anchor: WikiCommentAnchor; body: string }
+  | { kind: "bind-anchor"; anchor: WikiCommentAnchor; issueId: string }
+  | { kind: "bind"; id: string; issueId: string | null }
   | { kind: "reply"; id: string; body: string }
   | { kind: "edit"; id: string; body: string }
   | { kind: "delete"; id: string }
@@ -21,6 +27,8 @@ export function useWikiCommentAction(wsId: string, projectId: string, pageId: st
       const result = await (() => {
         switch (action.kind) {
           case "create": return api.createProjectWikiThread(wsId, projectId, pageId, action.anchor, action.body);
+          case "bind-anchor": return api.createProjectWikiThread(wsId, projectId, pageId, action.anchor, "", action.issueId);
+          case "bind": return api.bindProjectWikiThreadIssue(wsId, projectId, action.id, action.issueId);
           case "reply": return api.replyProjectWikiThread(wsId, projectId, action.id, action.body);
           case "edit": return api.editProjectWikiComment(wsId, projectId, action.id, action.body);
           case "delete": return api.deleteProjectWikiComment(wsId, projectId, action.id);
@@ -34,7 +42,8 @@ export function useWikiCommentAction(wsId: string, projectId: string, pageId: st
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.wikiThreads(wsId, projectId, pageId) }),
         qc.invalidateQueries({ queryKey: keys.wikiPageAll(wsId, projectId, pageSlug) }),
-        ...(action.kind === "reply" || action.kind === "resolve" ? [qc.invalidateQueries({ queryKey: keys.wikiThread(wsId, projectId, action.id) })] : []),
+        qc.invalidateQueries({ queryKey: keys.wikiIssueRefs(wsId, projectId) }),
+        ...(action.kind === "reply" || action.kind === "resolve" || action.kind === "bind" ? [qc.invalidateQueries({ queryKey: keys.wikiThread(wsId, projectId, action.id) })] : []),
       ]);
     },
   });

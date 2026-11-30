@@ -7,6 +7,8 @@ export const engineeringProjectKeys = {
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "threads", pageId] as const,
   wikiThread: (wsId: string, projectId: string, threadId: string) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "thread", threadId] as const,
+  wikiIssueRefs: (wsId: string, projectId: string, issueId?: string) =>
+    [...engineeringProjectKeys.wikiRoot(wsId, projectId), "issue-refs", ...(issueId ? [issueId] : [])] as const,
   wikiRoot: (wsId: string, projectId: string) =>
     ["project-engineering", wsId, projectId, "wiki"] as const,
   wikiTree: (wsId: string, projectId: string, sections: boolean) =>

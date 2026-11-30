@@ -127,6 +127,7 @@ import { ThreadMinimap, type ThreadMinimapThread } from "./thread-minimap";
 import { collectThreadParticipants, collectThreadReplies, deriveThreadResolution } from "./thread-utils";
 import { IssueAgentHeaderChip } from "./issue-agent-header-chip";
 import { tipAnchorScopeFromIssues } from "../../you-should-know/anchors/tip-anchor-scope";
+import { IssueBaselineRefsSection } from "./labrastro-issue-baseline-refs";
 import { YouShouldKnowArchiveSection } from "../../you-should-know/archive/archive-section";
 import { commentTimeLookup } from "../../you-should-know/archive/comment-time-lookup";
 import { IssuePresenceHeaderChip } from "./issue-presence-header-chip";
@@ -3651,6 +3652,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         addRow={<IssueSidebarAddRow items={sidebarAddables.filter((item) => item !== sidebarReveal)} onPick={setSidebarReveal} issue={issue} />}
         footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
       />
+      {!isPeek && <IssueBaselineRefsSection projectId={issue.project_id} issueId={id} variant={variant} />}
       <YouShouldKnowArchiveSection
         issueId={id}
         identifier={issue.identifier}
@@ -4137,6 +4139,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             </div>
           )}
 
+          {isPeek && <IssueBaselineRefsSection projectId={issue.project_id} issueId={id} variant={variant} />}
           {issue.source_context && (
             <SourceContextBadge
               context={issue.source_context}

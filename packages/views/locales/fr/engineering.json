@@ -385,5 +385,17 @@
     "coalesced": "Ajouté à l’exécution en attente",
     "deferred": "Sera traité après l’exécution en cours",
     "steered": "Envoyé à l’exécution en cours"
+  },
+  "wikiIssues": {
+    "link": "Associer une tâche existante",
+    "sameProject": "Choisissez une tâche de ce projet.",
+    "create": "Créer une tâche depuis ce passage",
+    "title": "Titre de la tâche",
+    "locate": "Repérer dans la carte stellaire",
+    "unlink": "Dissocier la tâche",
+    "failed": "Impossible de modifier le lien. Réessayez.",
+    "retryBinding": "Tâche créée. Réessayez de l’associer au wiki.",
+    "references": "Références du wiki de référence",
+    "count": "{{count}} tâches associées"
   }
 }

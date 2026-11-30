@@ -39,3 +39,18 @@ export const WikiCommentWriteSchema = z.object({ thread: WikiThreadSchema, woke:
 export function wikiCommentAnchorToWire(a: WikiCommentAnchor) {
   return { kind: a.kind, section_anchor: a.sectionAnchor, section_title: a.sectionTitle, exact: a.exact, prefix: a.prefix, suffix: a.suffix, start: a.start, revision_number: a.revisionNumber };
 }
+
+export const WikiIssueRefSchema = z.object({
+  thread_id: z.string(), issue_id: z.string(), page_id: z.string(),
+  page_slug: z.string(), page_title: z.string(), anchor_kind: z.enum(["text", "section"]).catch("section"),
+  section_anchor: z.string(), section_title: z.string(), quote_exact: z.string(),
+  anchor_state: z.enum(["anchored", "moved", "section_only", "orphaned"]).catch("orphaned"),
+  resolved_at: z.string().nullable(), updated_at: z.string(),
+}).transform((r) => ({
+  threadId: r.thread_id, issueId: r.issue_id, pageId: r.page_id, pageSlug: r.page_slug, pageTitle: r.page_title,
+  anchorKind: r.anchor_kind, sectionAnchor: r.section_anchor, sectionTitle: r.section_title,
+  quoteExact: r.quote_exact, anchorState: r.anchor_state, resolvedAt: r.resolved_at, updatedAt: r.updated_at,
+}));
+export type WikiIssueRef = z.infer<typeof WikiIssueRefSchema>;
+
+export const WikiIssueBindingSchema = z.object({ thread: WikiThreadSchema.nullable(), deleted: z.boolean() });

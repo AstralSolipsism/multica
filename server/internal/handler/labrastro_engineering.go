@@ -185,6 +185,8 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	r.Get("/api/projects/{id}/baseline/pages/{page}/threads", h.LabrastroWikiThreads)
 	r.Post("/api/projects/{id}/baseline/pages/{page}/threads", h.LabrastroCreateWikiThread)
 	r.Get("/api/projects/{id}/baseline/threads/{thread}", h.LabrastroWikiThread)
+	r.Patch("/api/projects/{id}/baseline/threads/{thread}/issue", h.LabrastroBindWikiThreadIssue)
+	r.Get("/api/projects/{id}/baseline/issue-threads", h.LabrastroWikiIssueThreads)
 	r.Post("/api/projects/{id}/baseline/threads/{thread}/comments", h.LabrastroReplyWikiThread)
 	r.Patch("/api/projects/{id}/baseline/comments/{comment}", h.LabrastroEditWikiComment)
 	r.Delete("/api/projects/{id}/baseline/comments/{comment}", h.LabrastroDeleteWikiComment)

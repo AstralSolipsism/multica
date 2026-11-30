@@ -385,5 +385,17 @@
     "coalesced": "已併入等待中的執行",
     "deferred": "將在目前執行後處理",
     "steered": "已傳送至目前執行"
+  },
+  "wikiIssues": {
+    "link": "關聯現有任務",
+    "sameProject": "選擇目前專案中的任務。",
+    "create": "從此段新增任務",
+    "title": "任務標題",
+    "locate": "在星圖中定位",
+    "unlink": "解除關聯",
+    "failed": "無法更新任務關聯，請重試。",
+    "retryBinding": "任務已建立，請重試關聯至基線 Wiki。",
+    "references": "基線 Wiki 引用",
+    "count": "已關聯 {{count}} 個任務"
   }
 }

@@ -42,6 +42,7 @@ export function subscribeLabrastroEngineeringEvents(
     if (wsId && project_id) {
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiThreads(wsId, project_id, page_id) });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiThread(wsId, project_id, thread_id) });
+      qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiIssueRefs(wsId, project_id) });
       // Only page reads carrying the affected footer need refreshing. Tree and
       // task context never acquire a dependency on comment contents or counts.
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiRoot(wsId, project_id), predicate: (query) => {
