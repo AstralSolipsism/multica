@@ -33,13 +33,13 @@ import { EngineeringColdStart } from "./engineering-cold-start";
 import type { EngineeringDecisionTimeline } from "./engineering-decisions";
 import { EngineeringSettings } from "./engineering-settings";
 import { EngineeringStage } from "./engineering-stage";
-import type { EngineeringTaskGroup } from "./engineering-progress";
 import {
   buildEngineeringRoadmap,
   engineeringDecisionKind,
   engineeringPermissions,
   selectEngineeringComment,
   strixnovaSkillBindings,
+  type EngineeringTaskGroup,
 } from "./engineering-utils";
 
 const IssuePeekHost = lazy(() => import("../../issues/components/issue-peek").then((module) => ({ default: module.IssuePeekHost })));

@@ -1,14 +1,7 @@
 import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
+import { normalizeIssueStatusCategory } from "@multica/core/issue-statuses/queries";
 import { compareRfc3339Nano } from "@multica/core/projects/queries";
 import type { Agent, Member, Project, TimelineEntry } from "@multica/core/types";
-
-export type EngineeringView = "board" | "stages" | "wiki" | "activity";
-
-export function engineeringViewFromSearch(searchParams: URLSearchParams): EngineeringView {
-  const tab = searchParams.get("tab");
-  if (tab === "stages" || tab === "wiki" || tab === "activity" || tab === "board") return tab;
-  return searchParams.has("page") ? "wiki" : "board";
-}
 
 export const STRIXNOVA_ENGINEERING_SKILLS = [
   "strixnova-discovery",
@@ -113,7 +106,16 @@ export interface EngineeringRoadmap {
 }
 
 export function isClosedEngineeringNode(node: IssueGraphNode): boolean {
-  return node.statusCategory === "done" || node.statusCategory === "closed" || node.statusCategory === "cancelled";
+  const category = normalizeIssueStatusCategory(node.statusCategory);
+  return category === "done" || category === "closed";
+}
+
+export type EngineeringTaskGroup = "blocked" | "in_review" | "in_progress" | "todo" | "completed";
+
+export function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup {
+  if (isClosedEngineeringNode(node)) return "completed";
+  if (node.status === "blocked" || node.status === "in_review") return node.status;
+  return normalizeIssueStatusCategory(node.statusCategory) === "started" ? "in_progress" : "todo";
 }
 
 export function buildEngineeringRoadmap(
@@ -141,7 +143,9 @@ export function buildEngineeringRoadmap(
   const stages = [...stageNumbers].sort((a, b) => a - b).map((stage) => {
     const configured = configuredByStage.get(stage);
     const tasks = tasksByStage.get(stage) ?? [];
-    const closed = tasks.filter(isClosedEngineeringNode).length;
+    const counts = { completed: 0, blocked: 0, in_review: 0, in_progress: 0, todo: 0 };
+    for (const task of tasks) counts[engineeringTaskGroup(task)]++;
+    const closed = counts.completed;
     const status: EngineeringStageStatus = stage < currentStage
       ? "completed"
       : stage > currentStage
@@ -154,10 +158,10 @@ export function buildEngineeringRoadmap(
       status,
       total: tasks.length,
       closed,
-      blocked: tasks.filter((node) => !isClosedEngineeringNode(node) && node.status === "blocked").length,
-      inReview: tasks.filter((node) => !isClosedEngineeringNode(node) && node.status === "in_review").length,
-      inProgress: tasks.filter((node) => !isClosedEngineeringNode(node) && node.statusCategory === "started" && node.status !== "blocked" && node.status !== "in_review").length,
-      todo: tasks.filter((node) => !isClosedEngineeringNode(node) && node.statusCategory === "unstarted").length,
+      blocked: counts.blocked,
+      inReview: counts.in_review,
+      inProgress: counts.in_progress,
+      todo: counts.todo,
       tasks,
     };
   });

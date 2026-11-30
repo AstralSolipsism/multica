@@ -14,9 +14,7 @@ import { StatusIcon } from "../../issues/components/status-icon";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { statusCategoryOfKey } from "@multica/core/issues";
-import { isClosedEngineeringNode, type EngineeringStageSummary } from "./engineering-utils";
-
-export type EngineeringTaskGroup = "blocked" | "in_review" | "in_progress" | "todo" | "completed";
+import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringStageSummary, type EngineeringTaskGroup } from "./engineering-utils";
 
 interface EngineeringProgressProps {
   workspaceSlug: string;
@@ -78,13 +76,14 @@ export function EngineeringProgress({ workspaceSlug, workspaceId, summary, outsi
     );
   }
 
-  const open = summary.tasks.filter((node) => !isClosedEngineeringNode(node));
-  const completed = summary.tasks.filter(isClosedEngineeringNode);
-  const groups: { key: EngineeringTaskGroup; label: string; tasks: IssueGraphNode[] }[] = [
-    { key: "blocked", label: t(($) => $.progress.blockedGroup), tasks: open.filter((node) => node.status === "blocked") },
-    { key: "in_review", label: t(($) => $.progress.reviewGroup), tasks: open.filter((node) => node.status === "in_review") },
-    { key: "in_progress", label: t(($) => $.progress.progressGroup), tasks: open.filter((node) => node.statusCategory === "started" && node.status !== "blocked" && node.status !== "in_review") },
-    { key: "todo", label: t(($) => $.progress.todoGroup), tasks: open.filter((node) => node.statusCategory !== "started" && node.status !== "blocked" && node.status !== "in_review") },
+  const tasks: Record<EngineeringTaskGroup, IssueGraphNode[]> = { blocked: [], in_review: [], in_progress: [], todo: [], completed: [] };
+  for (const node of summary.tasks) tasks[engineeringTaskGroup(node)].push(node);
+  const completed = tasks.completed;
+  const groups = [
+    { key: "blocked", label: t(($) => $.progress.blockedGroup), tasks: tasks.blocked },
+    { key: "in_review", label: t(($) => $.progress.reviewGroup), tasks: tasks.in_review },
+    { key: "in_progress", label: t(($) => $.progress.progressGroup), tasks: tasks.in_progress },
+    { key: "todo", label: t(($) => $.progress.todoGroup), tasks: tasks.todo },
   ];
   return (
     <div ref={rootRef} data-engineering-region="progress" data-stage={summary.stage}>

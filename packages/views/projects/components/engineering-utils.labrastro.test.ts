@@ -5,7 +5,6 @@ import type { Agent, Member, Project, TimelineEntry } from "@multica/core/types"
 import {
   buildEngineeringRoadmap,
   engineeringPermissions,
-  engineeringViewFromSearch,
   selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
@@ -46,18 +45,6 @@ const node = (
   statusCategory,
   parentIssueId,
 }) as IssueGraphNode;
-
-describe("engineeringViewFromSearch", () => {
-  it("maps all four tabs and legacy page-only links", () => {
-    expect(engineeringViewFromSearch(new URLSearchParams())).toBe("board");
-    expect(engineeringViewFromSearch(new URLSearchParams("tab=board"))).toBe("board");
-    expect(engineeringViewFromSearch(new URLSearchParams("tab=stages&stage=2"))).toBe("stages");
-    expect(engineeringViewFromSearch(new URLSearchParams("tab=wiki"))).toBe("wiki");
-    expect(engineeringViewFromSearch(new URLSearchParams("tab=activity"))).toBe("activity");
-    expect(engineeringViewFromSearch(new URLSearchParams("page=architecture"))).toBe("wiki");
-    expect(engineeringViewFromSearch(new URLSearchParams("tab=unknown"))).toBe("board");
-  });
-});
 
 describe("selectEngineeringComment", () => {
   it("prefers an unresolved HTML decision card over every other format", () => {
@@ -176,6 +163,14 @@ describe("buildEngineeringRoadmap", () => {
     expect(review.stages[0]?.status).toBe("review");
     const emptyCurrent = buildEngineeringRoadmap([], [{ stage: 6, title: "Empty", goal: "" }], 6);
     expect(emptyCurrent.stages[0]?.status).toBe("current");
+  });
+
+  it("counts progress and queued issues from the graph's wire categories", () => {
+    const roadmap = buildEngineeringRoadmap([
+      node("active", 1, "in_progress", "in_progress"),
+      node("queued", 1, "todo", "todo"),
+    ], [], 1);
+    expect(roadmap.stages[0]).toMatchObject({ total: 2, inProgress: 1, todo: 1 });
   });
 
   it("counts custom started statuses in progress just like the task grouping", () => {
