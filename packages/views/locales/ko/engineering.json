@@ -385,5 +385,17 @@
     "coalesced": "대기 중인 실행에 추가됨",
     "deferred": "현재 실행 후 처리됨",
     "steered": "현재 실행으로 전송됨"
+  },
+  "wikiIssues": {
+    "link": "기존 작업 연결",
+    "sameProject": "이 프로젝트의 작업을 선택하세요.",
+    "create": "이 구절에서 작업 만들기",
+    "title": "작업 제목",
+    "locate": "스타 맵에서 찾기",
+    "unlink": "작업 연결 해제",
+    "failed": "작업 연결을 변경하지 못했습니다. 다시 시도하세요.",
+    "retryBinding": "작업을 만들었습니다. Wiki 연결을 다시 시도하세요.",
+    "references": "기준선 Wiki 참조",
+    "count": "연결된 작업 {{count}}개"
   }
 }

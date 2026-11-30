@@ -385,5 +385,17 @@
     "coalesced": "Joined the waiting run",
     "deferred": "Queued after the current run",
     "steered": "Sent to the current run"
+  },
+  "wikiIssues": {
+    "link": "Link existing issue",
+    "sameProject": "Choose an issue in this project.",
+    "create": "Create issue from this passage",
+    "title": "Issue title",
+    "locate": "Locate in Star Map",
+    "unlink": "Unlink issue",
+    "failed": "Could not update the issue link. Try again.",
+    "retryBinding": "Issue created. Retry to link it to the Wiki.",
+    "references": "Baseline references",
+    "count": "Linked issues: {{count}}"
   }
 }

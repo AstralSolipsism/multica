@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { hashKey } from "@tanstack/react-query";
+import { hashKey, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import type { Viewport } from "@xyflow/react";
+import type { WikiIssueRef } from "@multica/core/api";
 import type { IssueTableQuerySpec } from "@multica/core/types";
 import {
   buildStarMapHierarchy,
@@ -21,6 +22,8 @@ import {
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useUpdateIssueBlockers } from "@multica/core/issues/blockers";
+import { projectEngineeringConfigOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { BaselineRefs } from "../components/labrastro-issue-baseline-refs";
 import { useReducedMotion } from "@multica/core/appearance";
 import {
   useViewStore,
@@ -105,6 +108,20 @@ export function StarMapDagView({
   const index = useMemo(() => graph ? createDagModelIndex(graph) : null, [graph]);
   const showCompleted = useViewStore((s) => s.dagShowCompleted);
   const showSatisfied = useViewStore((s) => s.dagShowSatisfiedDependencies);
+  const routeSelection = useViewStore((s) => s.dagSelectedNodeId);
+  const [selectedIssue, setSelectedIssue] = useState<string | null>(null);
+  const projectId = spec.scope.kind === "project" ? spec.scope.project_id : "";
+  const engineering = useQuery({ ...projectEngineeringConfigOptions(wsId, projectId), enabled: !!projectId });
+  const refs = useQuery({ ...wikiIssueRefsOptions(wsId, projectId), enabled: !!projectId && engineering.data?.engineering.enabled === true });
+  const refsByIssue = useMemo(() => {
+    const grouped = new Map<string, WikiIssueRef[]>();
+    for (const ref of refs.data?.items ?? []) {
+      const existing = grouped.get(ref.issueId);
+      if (existing) existing.push(ref);
+      else grouped.set(ref.issueId, [ref]);
+    }
+    return grouped;
+  }, [refs.data]);
   const selectedDependencyIds = useViewStore((s) => s.dagSelectedDependencyIds);
   const [linearLocateRequest, setLinearLocateRequest] = useState<DagLocateRequest | null>(null);
   const [layout, setLayout] = useState<StarMapLayoutMode>("cluster");
@@ -334,14 +351,26 @@ export function StarMapDagView({
     setLocateRequest((old) => ({ id: issueId, nonce: (old?.nonce ?? 0) + 1 }));
     if (phase !== "orbital") exitToOrbit();
   }, [exitToOrbit, phase]);
+  const handledSelection = useRef<string | null>(null);
+  const selectionAvailable = routeSelection !== null && !!index?.issues.has(routeSelection);
+  useEffect(() => {
+    if (!routeSelection) {
+      handledSelection.current = null;
+    } else if (selectionAvailable && handledSelection.current !== routeSelection) {
+      handledSelection.current = routeSelection;
+      locate(routeSelection);
+    }
+  }, [routeSelection, selectionAvailable, locate]);
   return (
     <DagQueryStateBoundary query={query} hasActiveFilters={hasActiveFilters}>
       {(graph) => {
         if (!index || !hierarchy) return null;
-        const scale: StarMapScale = phase === "linear" || phase === "entering"
+        const inLinearView = phase === "linear" || phase === "entering";
+        const scale: StarMapScale = inLinearView
           ? "linear"
           : scaleCommand?.kind === "meso" || phase === "exiting" ? "meso" : "macro";
-        const focusIssue = seed ? index.issues.get(seed.id) : null;
+        const focusIssue = inLinearView && seed ? index.issues.get(seed.id) : null;
+        const baselineRefs = refsByIssue.get(focusIssue?.id ?? selectedIssue ?? "");
         const status = blockerMutation.error?.message
           ?? (scene.pending ? tDag(($) => $.layout_pending) : scene.error ? tDag(($) => $.layout_error) : undefined);
 
@@ -403,6 +432,7 @@ export function StarMapDagView({
           onRequestScene={requestScene}
           onMorphComplete={morphComplete}
           onExitToOrbit={exitToOrbit}
+          onSelectIssue={setSelectedIssue}
           onOpenIssue={openIssue}
           onAddBlocker={(source, target) => setBlockerWrite({ source, target, remove: false })}
           onRemoveBlocker={(source, target) => setBlockerWrite({ source, target, remove: true })}
@@ -445,6 +475,10 @@ export function StarMapDagView({
         onOpenLegacy={onOpenLegacy}
         status={status}
       />
+
+      {projectId && !peekOpen && engineering.data?.engineering.enabled === true && baselineRefs ? <BaselineRefs
+        projectId={projectId} items={baselineRefs}
+        className="absolute bottom-16 right-4 z-20 max-h-48 w-64 overflow-auto rounded-md border bg-page-canvas shadow-sm" /> : null}
 
       {scene.error && (
         <div className="absolute inset-x-4 top-16 z-30 flex items-center gap-2 rounded-lg border border-warning/30 bg-background/90 px-3 py-2 text-caption text-warning" role="alert">

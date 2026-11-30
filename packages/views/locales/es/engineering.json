@@ -385,5 +385,17 @@
     "coalesced": "Añadido a la ejecución pendiente",
     "deferred": "Se procesará tras la ejecución actual",
     "steered": "Enviado a la ejecución actual"
+  },
+  "wikiIssues": {
+    "link": "Vincular tarea existente",
+    "sameProject": "Selecciona una tarea de este proyecto.",
+    "create": "Crear tarea desde este pasaje",
+    "title": "Título de la tarea",
+    "locate": "Localizar en el mapa estelar",
+    "unlink": "Desvincular tarea",
+    "failed": "No se pudo actualizar el vínculo. Inténtalo de nuevo.",
+    "retryBinding": "Tarea creada. Reintenta vincularla a la wiki.",
+    "references": "Referencias de la wiki de referencia",
+    "count": "{{count}} tareas vinculadas"
   }
 }

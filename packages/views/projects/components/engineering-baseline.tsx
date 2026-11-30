@@ -42,12 +42,13 @@ import { WikiSearchPalette } from "./engineering-baseline-search";
 import { useNavigation } from "../../navigation";
 import { type WikiMoveIntent, WikiTreePanel } from "./engineering-baseline-tree";
 import { splitCommentSections } from "@multica/core/projects/queries";
-import { wikiThreadsOptions } from "@multica/core/projects/queries";
+import { useWikiCommentAction, wikiThreadsOptions } from "@multica/core/projects/queries";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
 import { WikiCommentsPanel, type WikiDiscussion } from "./engineering-baseline-comments";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 import type { WikiEditorSourceIssue } from "./engineering-baseline-editor";
+import { WikiIssueButtons, WikiIssueDialog, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-actions";
 import { WikiReadingHighlights } from "./engineering-baseline-reading-highlights";
 import { EntityAttachmentsProvider } from "../../rich-content";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
@@ -83,8 +84,18 @@ function firstParagraph(markdown: string): string {
   return plainWikiExcerpt(lines.join(" "), 160);
 }
 
-function OutlineRail({ sections, contentKey, className }: { sections: readonly { anchor: string; title: string; level: number }[]; contentKey: string; className?: string }) {
+function OutlineRail({ sections, threads, contentKey, className }: { sections: readonly { anchor: string; title: string; level: number }[]; threads: WikiThread[]; contentKey: string; className?: string }) {
   const { t } = useT("engineering");
+  const issuesBySection = useMemo(() => {
+    const counts = new Map<string, Set<string>>();
+    for (const { location, issueId, resolvedAt } of threads) {
+      if (!location.sectionAnchor || !issueId || resolvedAt) continue;
+      let issues = counts.get(location.sectionAnchor);
+      if (!issues) counts.set(location.sectionAnchor, issues = new Set());
+      issues.add(issueId);
+    }
+    return counts;
+  }, [threads]);
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
     if (!sections.length) return;
@@ -120,7 +131,7 @@ function OutlineRail({ sections, contentKey, className }: { sections: readonly {
           key={section.anchor}
           href={`#s-${section.anchor}`}
           className={cn(
-            "block truncate rounded-sm py-1 text-caption text-muted-foreground hover:text-foreground",
+            "flex items-center gap-2 rounded-sm py-1 text-caption text-muted-foreground hover:text-foreground",
             section.level > 2 && "pl-3",
             active === section.anchor && "text-foreground font-medium",
           )}
@@ -128,7 +139,10 @@ function OutlineRail({ sections, contentKey, className }: { sections: readonly {
             event.preventDefault();
             document.getElementById(`s-${section.anchor}`)?.scrollIntoView({ behavior: "smooth" });
           }}
-        >{section.title || section.anchor}</a>
+        ><span className="min-w-0 flex-1 truncate">{section.title || section.anchor}</span>
+          {issuesBySection.has(section.anchor) ? <span className="shrink-0 tabular-nums"
+            aria-label={t(($) => $.wikiIssues.count, { count: issuesBySection.get(section.anchor)!.size })}>{issuesBySection.get(section.anchor)!.size}</span> : null}
+        </a>
       )) : <p className="text-caption text-muted-foreground">{t(($) => $.wiki.outlineEmpty)}</p>}
     </nav>
   );
@@ -157,6 +171,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [issueDialog, setIssueDialog] = useState<{ mode: WikiIssueMode; target: WikiIssueTarget; pageId: string } | null>(null);
   const [discussion, setDiscussion] = useState<WikiDiscussion>({ mode: "outline" });
   const [commentsVisited, setCommentsVisited] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -209,6 +224,13 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const selectedTreePage = selected;
   const threadQuery = useQuery(wikiThreadsOptions(wsId, props.projectId, selected?.id ?? ""));
   const threads = threadQuery.data?.threads ?? EMPTY_THREADS;
+  const hasLinkedThreads = threads.some((thread) => thread.issueId && !thread.resolvedAt && thread.location.sectionAnchor);
+
+  const issueAction = useWikiCommentAction(wsId, props.projectId, selected?.id ?? "", selected?.slug ?? "");
+  const selectedId = selected?.id;
+  const openIssue: OpenWikiIssue = useCallback((mode, target) => {
+    if (selectedId) setIssueDialog({ mode, target, pageId: selectedId });
+  }, [selectedId]);
 
   const pageQuery = useQuery({
     ...projectWikiPageOptions(wsId, props.projectId, selected?.slug ?? "", { with: ["links", "backlinks", "related_issues"] }),
@@ -266,21 +288,23 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   }, [threads, flashSection]);
   const openThread = useCallback((id: string, siblings: string[]) => openDiscussion({ mode: "thread", id, siblings }), [openDiscussion]);
   const composeComment = useCallback((anchor: WikiCommentAnchor) => openDiscussion({ mode: "compose", anchor }), [openDiscussion]);
+  // Thread deep links are handled by the range highlighter once the anchor is located.
   useEffect(() => {
-    if (urlThread && pageQuery.data) {
-      const thread = threads.find((thread) => thread.id === urlThread);
-      if (thread) flashSection(thread.location.sectionAnchor);
-    }
-  }, [urlThread, threads, pageQuery.data, flashSection]);
-
-  // Deep-linked section (?section=) flashes once the page body is rendered.
-  const flashedRef = useRef(false);
-  useEffect(() => {
-    if (flashedRef.current || !urlSection || pageQuery.isLoading) return;
-    flashedRef.current = true;
+    if (!urlSection || urlThread || !pageQuery.data) return;
     const timer = window.setTimeout(() => flashSection(urlSection), 300);
     return () => window.clearTimeout(timer);
-  }, [urlSection, pageQuery.isLoading, flashSection]);
+  }, [urlSection, urlThread, pageQuery.data, flashSection]);
+  const unlinkIssue = async (id: string) => {
+    if (issueAction.isPending) return;
+    try {
+      const result = await issueAction.mutateAsync({ kind: "bind", id, issueId: null });
+      if ("deleted" in result && result.deleted) {
+        setDiscussion((current) => current.mode === "thread" && current.id === id ? { mode: "list" } : current);
+      }
+    } catch {
+      toast.error(t(($) => $.wikiIssues.failed));
+    }
+  };
   const doNavigate = useCallback((slug: string, anchor?: string) => {
     const params = new URLSearchParams(navigation.searchParams);
     params.set("page", slug);
@@ -568,15 +592,20 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     const shared = { links: read.links, pageMeta: pageMetaMap, onPreview: loadPreview, onNavigate: onWikiLinkNavigate, onCreateMissing: (title: string) => void handleCreateMissing(title) };
     return segments.map((segment) => (
       <div key={segment.anchor} data-wiki-comment-section={segment.anchor} data-section-title={segment.title} className="group/sec relative -mx-2 mt-6 rounded-sm px-2 first:mt-0 hover:bg-muted/20">
-        {segment.level > 0 ? <button type="button" data-comment-ignore
-          className="absolute -right-1 top-1.5 rounded-sm border bg-page-canvas px-1.5 py-0.5 text-micro text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100"
+        {segment.level > 0 ? <div data-comment-ignore className="absolute -right-1 top-1.5 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100">
+          {!selected.archivedAt ? <WikiIssueButtons compact onOpen={openIssue} target={{ anchor: {
+            kind: "section", sectionAnchor: segment.anchor, sectionTitle: segment.title,
+            exact: firstParagraph(segment.markdown) || plainWikiExcerpt(segment.title, 160),
+            prefix: "", suffix: "", start: undefined, revisionNumber: read.revision.revisionNumber,
+          } }} /> : null}
+          <button type="button" className="px-1 py-0.5 text-micro hover:text-foreground"
           onClick={() => setEditor({ scope: "section", anchor: segment.anchor, title: segment.title })}
           data-wiki-edit-section={segment.anchor}
-        >{t(($) => $.wiki.editSection)}</button> : null}
+        >{t(($) => $.wiki.editSection)}</button></div> : null}
         <WikiMarkdown markdown={segment.markdown} sections={segment.level ? [{ anchor: segment.anchor, title: segment.title, level: segment.level }] : []} {...shared} />
       </div>
     ));
-  }, [read, selected, pageMetaMap, loadPreview, onWikiLinkNavigate, t, handleCreateMissing]);
+  }, [read, selected, pageMetaMap, loadPreview, onWikiLinkNavigate, t, handleCreateMissing, openIssue]);
 
   const suggestPages = useMemo(() => pages.map((page) => ({ slug: page.slug, title: page.title })), [pages]);
 
@@ -605,6 +634,11 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   return (
     <EntityAttachmentsProvider attachments={read?.attachments} phase="settled">
     <HtmlBlockHostActionsProvider value={canvasHostActions}>
+    {selected && read && issueDialog?.pageId === selected.id ? <WikiIssueDialog
+      mode={issueDialog.mode} target={issueDialog.target} workspaceId={wsId} projectId={props.projectId}
+      pageId={selected.id} pageSlug={selected.slug} pageTitle={selected.title}
+      quote={issueDialog.target.anchor.exact || issueDialog.target.anchor.sectionTitle}
+      onClose={() => setIssueDialog(null)} onBound={(thread) => openThread(thread.id, [thread.id])} /> : null}
     <div className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-page-canvas @container" data-wiki-shell>
       {/* Left column: static while reading on desktop; history uses an overlay through 1280px. */}
       <aside
@@ -694,7 +728,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                 </div>
               ) : urlPage ? <div className="p-6 text-body text-muted-foreground" data-wiki-unavailable>{t(($) => $.wiki.pageUnavailable)}</div> : null
           ) : (
-            <article className="mx-auto w-full max-w-[812px] px-[28px] py-6 @[700px]:px-[40px] @[1024px]:px-[56px]">
+            <article className={cn("mx-auto w-full max-w-[812px] px-[28px] py-6 @[700px]:px-[40px] @[1024px]:px-[56px]", !editor && hasLinkedThreads && "pr-36 @[700px]:pr-36 @[1024px]:pr-36")}>
               <h1 className="mb-1 text-h2 font-semibold" data-wiki-page-title>{selected.title || t(($) => $.wiki.untitled)}</h1>
               <p className="mb-4 flex flex-wrap items-center gap-x-1 text-caption text-muted-foreground" data-wiki-page-meta>
                 {selected.current ? (
@@ -782,7 +816,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               ) : null}
             </article>
           )}
-          {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} /> : null}
+          {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} onUnlink={selected?.archivedAt || issueAction.isPending ? undefined : (id) => void unlinkIssue(id)} /> : null}
         </div>
       </main>
 
@@ -805,8 +839,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           <button type="button" role="tab" aria-selected={discussion.mode === "outline"} className={cn("border-b text-caption", discussion.mode === "outline" ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground")} onClick={() => { setDiscussion({ mode: "outline" }); setRightOpen(true); }}>{t(($) => $.wiki.outlineTab)}</button>
           <button type="button" role="tab" aria-selected={discussion.mode !== "outline"} className={cn("border-b text-caption", discussion.mode !== "outline" ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground")} onClick={() => openDiscussion({ mode: "list" })} data-wiki-open-comments>{t(($) => $.wiki.commentsTab, { count: threads.length })}</button>
         </div>
-        <OutlineRail sections={selected?.sections ?? []} contentKey={read?.revision.id ?? selected?.id ?? ""} className={cn("min-h-0 flex-1", discussion.mode !== "outline" && "hidden")} />
-        {selected && commentsVisited ? <div className={cn("min-h-0 flex-1", discussion.mode === "outline" && "hidden")}><WikiCommentsPanel key={selected.id} workspaceId={wsId} projectId={props.projectId} pageId={selected.id} pageSlug={selected.slug} threads={threads} discussion={discussion} onDiscussion={openDiscussion} loading={threadQuery.isLoading} loadError={threadQuery.isError || threadQuery.data === null} /></div> : null}
+        <OutlineRail threads={threads} sections={selected?.sections ?? []} contentKey={read?.revision.id ?? selected?.id ?? ""} className={cn("min-h-0 flex-1", discussion.mode !== "outline" && "hidden")} />
+        {selected && commentsVisited ? <div className={cn("min-h-0 flex-1", discussion.mode === "outline" && "hidden")}><WikiCommentsPanel key={selected.id} workspaceId={wsId} projectId={props.projectId} pageId={selected.id} pageSlug={selected.slug} threads={threads} discussion={discussion} onDiscussion={openDiscussion} onIssue={selected.archivedAt ? undefined : openIssue} onUnlink={selected.archivedAt ? undefined : (id) => void unlinkIssue(id)} issuePending={issueAction.isPending} loading={threadQuery.isLoading} loadError={threadQuery.isError || threadQuery.data === null} /></div> : null}
       </aside>
 
       <WikiSearchPalette

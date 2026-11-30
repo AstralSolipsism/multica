@@ -25,6 +25,7 @@ WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
 
 -- name: LabrastroDeleteEmptyBaselineThread :exec
 DELETE FROM project_baseline_thread t WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.id = $3
+AND t.issue_id IS NULL
 AND NOT EXISTS (SELECT 1 FROM project_baseline_comment c WHERE c.workspace_id = t.workspace_id AND c.project_id = t.project_id AND c.thread_id = t.id);
 
 -- name: LabrastroListBaselineComments :many
@@ -43,3 +44,13 @@ UPDATE project_baseline_comment SET body_markdown = $4, edited_at = now() WHERE 
 
 -- name: LabrastroDeleteBaselineComment :exec
 DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
+
+-- name: LabrastroListBaselineIssueThreads :many
+SELECT sqlc.embed(t), p.slug AS page_slug, p.title AS page_title, p.current_revision_id
+FROM project_baseline_thread t
+JOIN issue i ON i.id = t.issue_id AND i.workspace_id = t.workspace_id AND i.project_id = t.project_id
+JOIN project_baseline_page p ON p.id = t.page_id AND p.workspace_id = t.workspace_id AND p.project_id = t.project_id
+WHERE t.workspace_id = $1 AND t.project_id = $2 AND p.archived_at IS NULL
+AND (sqlc.narg('issue_id')::uuid IS NULL OR t.issue_id = sqlc.narg('issue_id')::uuid)
+AND (sqlc.arg('state')::text = 'all' OR (t.resolved_at IS NOT NULL) = (sqlc.arg('state')::text = 'resolved'))
+ORDER BY t.updated_at DESC, t.id;

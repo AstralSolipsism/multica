@@ -156,6 +156,7 @@ func (q *Queries) LabrastroDeleteBaselineComment(ctx context.Context, arg Labras
 
 const labrastroDeleteEmptyBaselineThread = `-- name: LabrastroDeleteEmptyBaselineThread :exec
 DELETE FROM project_baseline_thread t WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.id = $3
+AND t.issue_id IS NULL
 AND NOT EXISTS (SELECT 1 FROM project_baseline_comment c WHERE c.workspace_id = t.workspace_id AND c.project_id = t.project_id AND c.thread_id = t.id)
 `
 
@@ -288,6 +289,80 @@ func (q *Queries) LabrastroListBaselineComments(ctx context.Context, arg Labrast
 			&i.AuthorTaskID,
 			&i.CreatedAt,
 			&i.EditedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const labrastroListBaselineIssueThreads = `-- name: LabrastroListBaselineIssueThreads :many
+SELECT t.id, t.workspace_id, t.project_id, t.page_id, t.anchor_kind, t.section_anchor, t.section_title, t.quote_exact, t.quote_prefix, t.quote_suffix, t.quote_start, t.anchor_revision_number, t.issue_id, t.resolved_at, t.resolved_by_type, t.resolved_by_id, t.created_by_type, t.created_by_id, t.created_at, t.updated_at, p.slug AS page_slug, p.title AS page_title, p.current_revision_id
+FROM project_baseline_thread t
+JOIN issue i ON i.id = t.issue_id AND i.workspace_id = t.workspace_id AND i.project_id = t.project_id
+JOIN project_baseline_page p ON p.id = t.page_id AND p.workspace_id = t.workspace_id AND p.project_id = t.project_id
+WHERE t.workspace_id = $1 AND t.project_id = $2 AND p.archived_at IS NULL
+AND ($3::uuid IS NULL OR t.issue_id = $3::uuid)
+AND ($4::text = 'all' OR (t.resolved_at IS NOT NULL) = ($4::text = 'resolved'))
+ORDER BY t.updated_at DESC, t.id
+`
+
+type LabrastroListBaselineIssueThreadsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	State       string      `json:"state"`
+}
+
+type LabrastroListBaselineIssueThreadsRow struct {
+	ProjectBaselineThread ProjectBaselineThread `json:"project_baseline_thread"`
+	PageSlug              string                `json:"page_slug"`
+	PageTitle             string                `json:"page_title"`
+	CurrentRevisionID     pgtype.UUID           `json:"current_revision_id"`
+}
+
+func (q *Queries) LabrastroListBaselineIssueThreads(ctx context.Context, arg LabrastroListBaselineIssueThreadsParams) ([]LabrastroListBaselineIssueThreadsRow, error) {
+	rows, err := q.db.Query(ctx, labrastroListBaselineIssueThreads,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.IssueID,
+		arg.State,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroListBaselineIssueThreadsRow{}
+	for rows.Next() {
+		var i LabrastroListBaselineIssueThreadsRow
+		if err := rows.Scan(
+			&i.ProjectBaselineThread.ID,
+			&i.ProjectBaselineThread.WorkspaceID,
+			&i.ProjectBaselineThread.ProjectID,
+			&i.ProjectBaselineThread.PageID,
+			&i.ProjectBaselineThread.AnchorKind,
+			&i.ProjectBaselineThread.SectionAnchor,
+			&i.ProjectBaselineThread.SectionTitle,
+			&i.ProjectBaselineThread.QuoteExact,
+			&i.ProjectBaselineThread.QuotePrefix,
+			&i.ProjectBaselineThread.QuoteSuffix,
+			&i.ProjectBaselineThread.QuoteStart,
+			&i.ProjectBaselineThread.AnchorRevisionNumber,
+			&i.ProjectBaselineThread.IssueID,
+			&i.ProjectBaselineThread.ResolvedAt,
+			&i.ProjectBaselineThread.ResolvedByType,
+			&i.ProjectBaselineThread.ResolvedByID,
+			&i.ProjectBaselineThread.CreatedByType,
+			&i.ProjectBaselineThread.CreatedByID,
+			&i.ProjectBaselineThread.CreatedAt,
+			&i.ProjectBaselineThread.UpdatedAt,
+			&i.PageSlug,
+			&i.PageTitle,
+			&i.CurrentRevisionID,
 		); err != nil {
 			return nil, err
 		}

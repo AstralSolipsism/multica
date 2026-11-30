@@ -125,6 +125,7 @@ export interface StarMapCanvasProps {
   onRequestScene: (issueId: string, intent: StarMapFocusIntent) => void;
   onMorphComplete: (camera: StarMapViewport) => void;
   onExitToOrbit: () => void;
+  onSelectIssue?: (issueId: string | null) => void;
   onOpenIssue: (issueId: string) => void;
   onAddBlocker: (source: string, target: string) => void;
   onRemoveBlocker: (source: string, target: string) => void;
@@ -462,6 +463,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
   const selectNode = (id: string | null) => {
     const runtime = runtimeRef.current!;
     runtime.selectedId = id;
+    propsRef.current.onSelectIssue?.(id);
     runtime.litNodes.clear();
     runtime.litEdges.clear();
     if (!id) return;

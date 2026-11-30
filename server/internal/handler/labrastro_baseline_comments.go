@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -127,12 +128,8 @@ func (s *engineeringState) wikiThreadsJSON(ctx context.Context, threads []db.Pro
 }
 
 func (h *Handler) LabrastroWikiThreads(w http.ResponseWriter, r *http.Request) {
-	state := r.URL.Query().Get("state")
-	if state == "" {
-		state = "open"
-	}
-	if state != "open" && state != "resolved" && state != "all" {
-		writeEngineeringError(w, baselineError(400, "invalid_request"))
+	state, ok := wikiThreadState(w, r)
+	if !ok {
 		return
 	}
 	s, ok := h.engineeringState(w, r, false)
@@ -190,6 +187,205 @@ func (h *Handler) LabrastroWikiThread(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"thread": out[0]})
 }
 
+func wikiThreadState(w http.ResponseWriter, r *http.Request) (string, bool) {
+	state := r.URL.Query().Get("state")
+	switch state {
+	case "":
+		return "open", true
+	case "open", "resolved", "all":
+		return state, true
+	default:
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return "", false
+	}
+}
+
+type wikiIssueThreadRef struct {
+	ThreadID      string  `json:"thread_id"`
+	IssueID       string  `json:"issue_id"`
+	PageID        string  `json:"page_id"`
+	PageSlug      string  `json:"page_slug"`
+	PageTitle     string  `json:"page_title"`
+	AnchorKind    string  `json:"anchor_kind"`
+	SectionAnchor string  `json:"section_anchor"`
+	SectionTitle  string  `json:"section_title"`
+	QuoteExact    string  `json:"quote_exact"`
+	AnchorState   string  `json:"anchor_state"`
+	ResolvedAt    *string `json:"resolved_at"`
+	UpdatedAt     string  `json:"updated_at"`
+}
+
+func (h *Handler) LabrastroWikiIssueThreads(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.engineeringState(w, r, false)
+	if !ok {
+		return
+	}
+	items := []wikiIssueThreadRef{}
+	if !s.config.Enabled {
+		writeJSON(w, 200, map[string]any{"items": items})
+		return
+	}
+	state, ok := wikiThreadState(w, r)
+	if !ok {
+		return
+	}
+	var issue pgtype.UUID
+	if r.URL.Query().Has("issue_id") {
+		issue, ok = parseUUIDOrBadRequest(w, r.URL.Query().Get("issue_id"), "issue_id")
+		if !ok {
+			return
+		}
+	}
+	rows, err := s.q.LabrastroListBaselineIssueThreads(r.Context(), db.LabrastroListBaselineIssueThreadsParams{
+		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, IssueID: issue, State: state,
+	})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	// Fetch each matching snapshot once even when several threads share it.
+	if len(rows) == 0 {
+		writeJSON(w, 200, map[string]any{"items": items})
+		return
+	}
+	seen := make(map[pgtype.UUID]bool)
+	var revisionIDs []pgtype.UUID
+	for _, row := range rows {
+		if !seen[row.CurrentRevisionID] {
+			seen[row.CurrentRevisionID] = true
+			revisionIDs = append(revisionIDs, row.CurrentRevisionID)
+		}
+	}
+	revisions, err := s.q.LabrastroListBaselineRevisionsByID(r.Context(), db.LabrastroListBaselineRevisionsByIDParams{
+		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Ids: revisionIDs,
+	})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	byRevision := make(map[pgtype.UUID][]engineering.CommentSection, len(revisions))
+	for _, rev := range revisions {
+		byRevision[rev.ID] = engineering.CommentSections(rev.ContentMarkdown)
+	}
+	for _, row := range rows {
+		t := row.ProjectBaselineThread
+		sections := byRevision[row.CurrentRevisionID]
+		location := engineering.LocateComment(sections, wikiThreadSelector(t))
+		title := t.SectionTitle
+		for _, section := range sections {
+			if section.Anchor == location.SectionAnchor {
+				title = section.Title
+				break
+			}
+		}
+		items = append(items, wikiIssueThreadRef{
+			ThreadID: uuidToString(t.ID), IssueID: uuidToString(t.IssueID), PageID: uuidToString(t.PageID),
+			PageSlug: row.PageSlug, PageTitle: row.PageTitle, AnchorKind: t.AnchorKind,
+			SectionAnchor: location.SectionAnchor, SectionTitle: title, QuoteExact: t.QuoteExact,
+			AnchorState: location.State, ResolvedAt: wikiCommentTime(t.ResolvedAt),
+			UpdatedAt: t.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+		})
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}
+
+func (s *engineeringState) wikiValidateThreadIssue(ctx context.Context, id pgtype.UUID) error {
+	issue, err := s.q.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{WorkspaceID: s.project.WorkspaceID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && issue.ProjectID != s.project.ID) {
+		return &engineeringError{422, "baseline_issue_project_mismatch", "issue must belong to this project"}
+	}
+	return err
+}
+
+func (h *Handler) LabrastroBindWikiThreadIssue(w http.ResponseWriter, r *http.Request) {
+	actor, err := engineeringActor(r)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "thread"), "thread")
+	if !ok {
+		return
+	}
+	var input struct {
+		IssueID json.RawMessage `json:"issue_id"`
+	}
+	var value *string
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil || json.Unmarshal(input.IssueID, &value) != nil {
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return
+	}
+	issue, ok := wikiOptionalUUID(w, value, "issue_id")
+	if !ok {
+		return
+	}
+	s, ok := h.engineeringState(w, r, true)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	defer s.tx.Rollback(ctx)
+	if err := s.wikiRequireEnabled(); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	ws, project := s.project.WorkspaceID, s.project.ID
+	key := db.LabrastroGetBaselineThreadParams{WorkspaceID: ws, ProjectID: project, ID: id}
+	thread, err := s.q.LabrastroLockBaselineThread(ctx, db.LabrastroLockBaselineThreadParams(key))
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	page, revision, err := s.wikiCommentPage(ctx, uuidToString(thread.PageID))
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if page.ArchivedAt.Valid {
+		writeEngineeringError(w, baselineError(409, "baseline_page_archived"))
+		return
+	}
+	if issue.Valid {
+		if err := s.wikiValidateThreadIssue(ctx, issue); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
+	if err := s.q.LabrastroBindBaselineThread(ctx, db.LabrastroBindBaselineThreadParams{WorkspaceID: ws, ProjectID: project, ID: id, IssueID: issue}); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if !issue.Valid {
+		if err := s.q.LabrastroDeleteEmptyBaselineThread(ctx, db.LabrastroDeleteEmptyBaselineThreadParams(key)); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
+	if err := s.q.LabrastroTouchBaselineThread(ctx, db.LabrastroTouchBaselineThreadParams(key)); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	var response *wikiThreadResponse
+	updated, err := s.q.LabrastroGetBaselineThread(ctx, key)
+	if err == nil {
+		items, err := s.wikiThreadsJSON(ctx, []db.ProjectBaselineThread{updated}, revision, false)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		response = &items[0]
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		writeEngineeringError(w, err)
+		return
+	}
+	if err := s.tx.Commit(ctx); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	h.wikiCommentChanged(thread, actor)
+	writeJSON(w, 200, map[string]any{"thread": response, "deleted": response == nil})
+}
+
 type wikiCommentInput struct {
 	Anchor         *engineering.CommentSelector `json:"anchor"`
 	Quote          string                       `json:"quote"`
@@ -220,7 +416,12 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 		return
 	}
 	var input wikiCommentInput
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil || !validWikiCommentBody(input.Body) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil {
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return
+	}
+	pureBinding := create && input.CarrierIssueID != nil && strings.TrimSpace(input.Body) == ""
+	if !pureBinding && !validWikiCommentBody(input.Body) {
 		writeEngineeringError(w, baselineError(400, "invalid_request"))
 		return
 	}
@@ -311,7 +512,7 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 			if !ok {
 				return
 			}
-			if err = s.wikiValidateSourceIssue(r.Context(), issue); err != nil {
+			if err = s.wikiValidateThreadIssue(r.Context(), issue); err != nil {
 				writeEngineeringError(w, err)
 				return
 			}
@@ -326,23 +527,26 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 			return
 		}
 	}
-	comments, err := s.q.LabrastroListBaselineComments(r.Context(), db.LabrastroListBaselineCommentsParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ThreadIds: []pgtype.UUID{thread.ID}})
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
-	if len(comments) >= 200 {
-		writeEngineeringError(w, baselineError(422, "baseline_comment_limit"))
-		return
-	}
-	comment, err := s.q.LabrastroCreateBaselineComment(r.Context(), db.LabrastroCreateBaselineCommentParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ThreadID: thread.ID, BodyMarkdown: input.Body, AuthorType: actor.kind, AuthorID: actor.id, AuthorTaskID: actor.task})
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
-	if err = s.q.LabrastroTouchBaselineThread(r.Context(), db.LabrastroTouchBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: thread.ID}); err != nil {
-		writeEngineeringError(w, err)
-		return
+	var comment db.ProjectBaselineComment
+	if !pureBinding {
+		comments, err := s.q.LabrastroListBaselineComments(r.Context(), db.LabrastroListBaselineCommentsParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ThreadIds: []pgtype.UUID{thread.ID}})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if len(comments) >= 200 {
+			writeEngineeringError(w, baselineError(422, "baseline_comment_limit"))
+			return
+		}
+		comment, err = s.q.LabrastroCreateBaselineComment(r.Context(), db.LabrastroCreateBaselineCommentParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ThreadID: thread.ID, BodyMarkdown: input.Body, AuthorType: actor.kind, AuthorID: actor.id, AuthorTaskID: actor.task})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if err = s.q.LabrastroTouchBaselineThread(r.Context(), db.LabrastroTouchBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: thread.ID}); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
 	}
 	out, err := s.wikiThreadsJSON(r.Context(), []db.ProjectBaselineThread{thread}, rev, false)
 	if err != nil {
@@ -354,6 +558,10 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 		return
 	}
 	h.wikiCommentChanged(thread, actor)
+	if pureBinding {
+		writeJSON(w, 201, map[string]any{"thread": out[0], "comment": nil, "woke": []CommentTriggerOutcome{}})
+		return
+	}
 	woke := h.wakeWikiComment(r, s, page, &thread, comment, actor)
 	out[0].IssueID = uuidToPtr(thread.IssueID)
 	if thread.IssueID.Valid {
@@ -485,12 +693,12 @@ func (h *Handler) wakeWikiComment(r *http.Request, s *engineeringState, page db.
 	if len(excerpt) > 24 {
 		excerpt = excerpt[:24]
 	}
-	deep := url.Values{"page": {page.Slug}, "section": {thread.SectionAnchor}, "thread": {tid}}
+	deep := url.Values{"tab": {"wiki"}, "page": {page.Slug}, "section": {thread.SectionAnchor}, "thread": {tid}}
 	workspace, workspaceErr := h.Queries.GetWorkspace(r.Context(), thread.WorkspaceID)
 	if workspaceErr != nil {
 		return failed()
 	}
-	description := fmt.Sprintf("Wiki: /%s/projects/%s/engineering?%s\n\nThread: %s\n\n`multica project baseline comment show %s --thread %s --with-section`\n\n`multica project baseline comment reply %s --thread %s --content-file reply.md`", url.PathEscape(workspace.Slug), pid, deep.Encode(), tid, pid, tid, pid, tid)
+	description := fmt.Sprintf("Wiki: /%s/projects/%s?%s\n\nThread: %s\n\n`multica project baseline comment show %s --thread %s --with-section`\n\n`multica project baseline comment reply %s --thread %s --content-file reply.md`", url.PathEscape(workspace.Slug), pid, deep.Encode(), tid, pid, tid, pid, tid)
 	var issue db.Issue
 	var err error
 	if thread.IssueID.Valid {
