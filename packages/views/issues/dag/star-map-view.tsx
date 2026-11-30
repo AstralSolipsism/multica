@@ -365,10 +365,11 @@ export function StarMapDagView({
     <DagQueryStateBoundary query={query} hasActiveFilters={hasActiveFilters}>
       {(graph) => {
         if (!index || !hierarchy) return null;
-        const scale: StarMapScale = phase === "linear" || phase === "entering"
+        const inLinearView = phase === "linear" || phase === "entering";
+        const scale: StarMapScale = inLinearView
           ? "linear"
           : scaleCommand?.kind === "meso" || phase === "exiting" ? "meso" : "macro";
-        const focusIssue = seed ? index.issues.get(seed.id) : null;
+        const focusIssue = inLinearView && seed ? index.issues.get(seed.id) : null;
         const baselineRefs = refsByIssue.get(focusIssue?.id ?? selectedIssue ?? "");
         const status = blockerMutation.error?.message
           ?? (scene.pending ? tDag(($) => $.layout_pending) : scene.error ? tDag(($) => $.layout_error) : undefined);

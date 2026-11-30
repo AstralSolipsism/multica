@@ -42,12 +42,19 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
   const project = projectId ?? "";
   const config = useQuery({ ...projectEngineeringConfigOptions(wsId, project), enabled: !!projectId });
   const enabled = !!projectId && config.data?.engineering.enabled === true;
-  const shared = useQuery({ ...wikiIssueRefsOptions(wsId, project), enabled: false });
+  const shared = useQuery({
+    ...wikiIssueRefsOptions(wsId, project),
+    staleTime: Infinity,
+    // Observe fresh project data without starting a project-wide fetch from the sidebar.
+    enabled: (query) => enabled && !!query.state.data && !query.state.isInvalidated,
+  });
   const scoped = useQuery({
     ...wikiIssueRefsOptions(wsId, project, issueId),
-    enabled: enabled && !shared.data && !shared.isFetching,
+    enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
   if (!enabled) return null;
-  const items = shared.data?.items.filter((ref) => ref.issueId === issueId) ?? scoped.data?.items;
+  const items = shared.isEnabled
+    ? shared.data?.items.filter((ref) => ref.issueId === issueId)
+    : scoped.data?.items;
   return items?.length ? <BaselineRefs projectId={project} items={items} className={variant === "peek" ? "mt-2" : undefined} /> : null;
 }
