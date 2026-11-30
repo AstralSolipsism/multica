@@ -15,7 +15,7 @@ import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
 import { issueTimelineOptions } from "@multica/core/issues/queries";
-import { useWorkspacePaths } from "@multica/core/paths";
+import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
   projectEngineeringDecisionIssuesOptions,
   projectEngineeringOptions,
@@ -47,6 +47,10 @@ const ProjectStarMap = lazy(() => import("./project-star-map").then((module) => 
 const EngineeringActivity = lazy(() => import("./engineering-activity").then((module) => ({ default: module.EngineeringActivity })));
 const EngineeringBaselineWiki = lazy(() => import("./engineering-baseline").then((module) => ({ default: module.EngineeringBaselineWiki })));
 const EngineeringBoard = lazy(() => import("./engineering-board").then((module) => ({ default: module.EngineeringBoard })));
+
+function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: string) => ReactNode }) {
+  return <>{children(useRequiredWorkspaceSlug())}</>;
+}
 
 const WIKI_PARAMS = ["page", "section", "thread", "history", "rev"] as const;
 const OVERVIEW_PARAMS = ["stage", "group"] as const;
@@ -97,7 +101,6 @@ export function useProjectEngineeringShell({
   const wsId = useWorkspaceId();
   const wsPaths = useWorkspacePaths();
   const navigation = useNavigation();
-  const workspaceSlug = decodeURIComponent(navigation.pathname.split("/")[1] ?? "");
   const userId = useAuthStore((state) => state.user?.id);
   const overviewQuery = useQuery(projectEngineeringOptions(wsId, projectId));
   const membersQuery = useQuery(memberListOptions(wsId));
@@ -280,54 +283,62 @@ export function useProjectEngineeringShell({
       body = <EngineeringColdStart projectId={projectId} saving={updateEngineering.isPending} onSaveStrategy={(data) => saveConfig(data)} onOpenSettings={() => setSettingsOpen(true)} onSkip={() => setColdSession("skipped")} />;
     } else if (requestedStage !== null || highlightGroup) {
       body = (
-        <EngineeringStage
-          workspaceSlug={workspaceSlug}
-          workspaceId={wsId}
-          roadmap={roadmap}
-          configuredStages={config.stages}
-          currentStage={config.currentStage}
-          selectedStage={selectedStage}
-          highlightGroup={highlightGroup}
-          canDecide={permissions.isDecider}
-          pending={updateEngineering.isPending}
-          reviewOpen={reviewOpen}
-          onReviewOpenChange={setReviewOpen}
-          onSelectStage={openStages}
-          onStageChange={async (changedStage) => {
-            const saved = await saveConfig({ currentStage: changedStage });
-            if (saved) openStages(changedStage);
-            return saved;
-          }}
-          onStagesChange={async (stages) => saveConfig({ stages })}
-        />
+        <EngineeringWorkspaceView>
+          {(workspaceSlug) => (
+            <EngineeringStage
+              workspaceSlug={workspaceSlug}
+              workspaceId={wsId}
+              roadmap={roadmap}
+              configuredStages={config.stages}
+              currentStage={config.currentStage}
+              selectedStage={selectedStage}
+              highlightGroup={highlightGroup}
+              canDecide={permissions.isDecider}
+              pending={updateEngineering.isPending}
+              reviewOpen={reviewOpen}
+              onReviewOpenChange={setReviewOpen}
+              onSelectStage={openStages}
+              onStageChange={async (changedStage) => {
+                const saved = await saveConfig({ currentStage: changedStage });
+                if (saved) openStages(changedStage);
+                return saved;
+              }}
+              onStagesChange={async (stages) => saveConfig({ stages })}
+            />
+          )}
+        </EngineeringWorkspaceView>
       );
     } else {
       body = (
-        <EngineeringBoard
-          workspaceSlug={workspaceSlug}
-          workspaceId={wsId}
-          projectId={projectId}
-          roadmap={roadmap}
-          currentStage={config.currentStage}
-          modeSummary={config.modeSummary}
-          canDecide={permissions.isDecider}
-          saving={updateEngineering.isPending}
-          onSummarySave={async (modeSummary) => saveConfig({ modeSummary })}
-          issues={decisionIssues}
-          timelines={timelines}
-          reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
-          decisionLoading={decisionIssuesQuery.isLoading}
-          decisionError={decisionIssuesQuery.isError}
-          onRetryDecisions={() => void decisionIssuesQuery.refetch()}
-          onDecisionSubmitted={consumeDecision}
-          wikiPageCount={livePages.length}
-          latestActivity={activityItems[0] ?? null}
-          activityLoading={wikiActivityQuery.isLoading}
-          onReview={() => { openStages(config.currentStage); setReviewOpen(true); }}
-          onOpenStages={openStages}
-          onOpenWiki={openWiki}
-          onOpenActivity={openActivity}
-        />
+        <EngineeringWorkspaceView>
+          {(workspaceSlug) => (
+            <EngineeringBoard
+              workspaceSlug={workspaceSlug}
+              workspaceId={wsId}
+              projectId={projectId}
+              roadmap={roadmap}
+              currentStage={config.currentStage}
+              modeSummary={config.modeSummary}
+              canDecide={permissions.isDecider}
+              saving={updateEngineering.isPending}
+              onSummarySave={async (modeSummary) => saveConfig({ modeSummary })}
+              issues={decisionIssues}
+              timelines={timelines}
+              reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
+              decisionLoading={decisionIssuesQuery.isLoading}
+              decisionError={decisionIssuesQuery.isError}
+              onRetryDecisions={() => void decisionIssuesQuery.refetch()}
+              onDecisionSubmitted={consumeDecision}
+              wikiPageCount={livePages.length}
+              latestActivity={activityItems[0] ?? null}
+              activityLoading={wikiActivityQuery.isLoading}
+              onReview={() => { openStages(config.currentStage); setReviewOpen(true); }}
+              onOpenStages={openStages}
+              onOpenWiki={openWiki}
+              onOpenActivity={openActivity}
+            />
+          )}
+        </EngineeringWorkspaceView>
       );
     }
     overviewSection = (
@@ -361,20 +372,24 @@ export function useProjectEngineeringShell({
         </Tabs>
       </div>
       {feed === "wiki" ? (
-        <EngineeringActivity
-          workspaceSlug={workspaceSlug}
-          workspaceId={wsId}
-          projectId={projectId}
-          items={activityItems}
-          pages={allWikiPages}
-          loading={wikiActivityQuery.isLoading}
-          error={wikiActivityQuery.isError && activityItems.length === 0}
-          loadMoreError={wikiActivityQuery.isFetchNextPageError}
-          onRetry={() => void wikiActivityQuery.refetch()}
-          hasMore={!!wikiActivityQuery.hasNextPage}
-          loadingMore={wikiActivityQuery.isFetchingNextPage}
-          onLoadMore={() => void wikiActivityQuery.fetchNextPage()}
-        />
+        <EngineeringWorkspaceView>
+          {(workspaceSlug) => (
+            <EngineeringActivity
+              workspaceSlug={workspaceSlug}
+              workspaceId={wsId}
+              projectId={projectId}
+              items={activityItems}
+              pages={allWikiPages}
+              loading={wikiActivityQuery.isLoading}
+              error={wikiActivityQuery.isError && activityItems.length === 0}
+              loadMoreError={wikiActivityQuery.isFetchNextPageError}
+              onRetry={() => void wikiActivityQuery.refetch()}
+              hasMore={!!wikiActivityQuery.hasNextPage}
+              loadingMore={wikiActivityQuery.isFetchingNextPage}
+              onLoadMore={() => void wikiActivityQuery.fetchNextPage()}
+            />
+          )}
+        </EngineeringWorkspaceView>
       ) : <ProjectActivityPage projectId={projectId} />}
     </div>
   );
@@ -387,7 +402,7 @@ export function useProjectEngineeringShell({
   } else if (tab === "star_map") {
     customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><ProjectStarMap projectId={projectId} onOpenIssues={() => onTabChange("issues")} /></Suspense>;
   } else if (tab === "wiki" && enabled) {
-    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><IssuePeekHost><main className="min-h-0 flex-1"><EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} /></main></IssuePeekHost></Suspense>;
+    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><IssuePeekHost><main className="min-h-0 flex-1"><EngineeringWorkspaceView>{(workspaceSlug) => <EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} />}</EngineeringWorkspaceView></main></IssuePeekHost></Suspense>;
   } else if (tab === "activity" && enabled) {
     customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}>{activityBody}</Suspense>;
   }
