@@ -27,7 +27,7 @@ export function BaselineRefs({ projectId, items, className }: {
       >
         <BookOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0">
-          <span className="block truncate">{[ref.pageTitle, ref.sectionTitle].filter(Boolean).join(" § ")}</span>
+          <span className="line-clamp-2 break-words">{[ref.pageTitle, ref.sectionTitle].filter(Boolean).join(" § ")}</span>
           {ref.quoteExact ? <span className="line-clamp-2 break-words text-muted-foreground">{ref.quoteExact}</span> : null}
         </span>
       </AppLink>
