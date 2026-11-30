@@ -19,8 +19,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/
 import { cn } from "@multica/ui/lib/utils";
 import type { EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
 import { useT } from "../../i18n";
-import { EngineeringProgress, type EngineeringTaskGroup } from "./engineering-progress";
-import type { EngineeringRoadmap, EngineeringStageSummary } from "./engineering-utils";
+import { EngineeringProgress } from "./engineering-progress";
+import type { EngineeringRoadmap, EngineeringStageSummary, EngineeringTaskGroup } from "./engineering-utils";
 
 interface EngineeringStageProps {
   workspaceSlug: string;
