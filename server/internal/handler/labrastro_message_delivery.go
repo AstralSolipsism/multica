@@ -91,18 +91,10 @@ func (h *Handler) decodeMessageRouteRequest(w http.ResponseWriter, r *http.Reque
 }
 
 // writeMessageDeliveryError maps module errors to stable codes. The codes
-// are API contract (see server/internal/messagedelivery/README.md); the
-// sentences are not.
+// follow docs/engineering/labrastro-message-delivery.md.
 func writeMessageDeliveryError(w http.ResponseWriter, err error) {
 	var invalidRoute *messagedelivery.InvalidRouteError
 	var invalidInst *messagedelivery.InstallationInvalidError
-	var unbound *messagedelivery.MemberNotBoundError
-	var notMember *messagedelivery.TargetNotMemberError
-	var notApproved *messagedelivery.TargetNotApprovedError
-	var unverifiable *messagedelivery.TargetUnverifiableError
-	var unreachable *messagedelivery.TargetUnreachableError
-	var mismatch *messagedelivery.TargetAnchorMismatchError
-	var notSelf *messagedelivery.RouteNotSelfError
 
 	switch {
 	case errors.Is(err, messagedelivery.ErrSourceUnavailable):
@@ -111,29 +103,29 @@ func writeMessageDeliveryError(w http.ResponseWriter, err error) {
 		writeErrorCode(w, http.StatusForbidden, "authorization_lost", "the acting member no longer holds permission")
 	case errors.Is(err, messagedelivery.ErrApprovedTargetNotFound):
 		writeErrorCode(w, http.StatusNotFound, "route_not_found", "approved target not found")
-	case errors.As(err, &notSelf):
+	case errors.Is(err, messagedelivery.ErrRouteNotSelf):
 		writeErrorCode(w, http.StatusForbidden, "route_not_self",
 			"a personal notification route can only deliver your own inbox to your own chat")
 	case errors.As(err, &invalidRoute):
 		writeErrorCode(w, http.StatusBadRequest, "route_invalid", err.Error())
 	case errors.As(err, &invalidInst):
 		writeErrorCode(w, http.StatusBadRequest, "route_installation_invalid", err.Error())
-	case errors.As(err, &unbound):
+	case errors.Is(err, messagedelivery.ErrMemberNotBound):
 		writeErrorCode(w, http.StatusBadRequest, "route_member_not_bound",
 			"the target member has no binding on this installation")
-	case errors.As(err, &notMember):
+	case errors.Is(err, messagedelivery.ErrTargetNotMember):
 		writeErrorCode(w, http.StatusBadRequest, "route_target_not_member",
 			"the target user is not a member of this workspace")
-	case errors.As(err, &notApproved):
+	case errors.Is(err, messagedelivery.ErrTargetNotApproved):
 		writeErrorCode(w, http.StatusBadRequest, "route_target_not_approved",
 			"this target has no active approval by a workspace admin; nothing was saved")
-	case errors.As(err, &unverifiable):
+	case errors.Is(err, messagedelivery.ErrTargetUnverifiable):
 		writeErrorCode(w, http.StatusBadRequest, "route_target_unverifiable",
 			"the target could not be verified against the channel; nothing was saved")
-	case errors.As(err, &unreachable):
+	case errors.Is(err, messagedelivery.ErrTargetUnreachable):
 		writeErrorCode(w, http.StatusBadRequest, "route_target_unreachable",
 			"the bot cannot reach this target; nothing was saved")
-	case errors.As(err, &mismatch):
+	case errors.Is(err, messagedelivery.ErrTargetAnchorMismatch):
 		writeErrorCode(w, http.StatusBadRequest, "route_topic_anchor_mismatch",
 			"the topic anchor belongs to a different chat; nothing was saved")
 	case errors.Is(err, messagedelivery.ErrRouteNotFound):

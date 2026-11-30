@@ -68,10 +68,6 @@ func (h *Handler) ListGitHubAppInstallations(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "failed to list installations")
 		return
 	}
-	managedSet := make(map[int64]struct{}, len(managed))
-	for _, id := range managed {
-		managedSet[id] = struct{}{}
-	}
 	connected := map[int64]struct{}{}
 	rows, err := h.Queries.ListGitHubInstallationsByWorkspace(r.Context(), wsUUID)
 	if err != nil {
@@ -86,9 +82,18 @@ func (h *Handler) ListGitHubAppInstallations(w http.ResponseWriter, r *http.Requ
 	// managed set is needed, and the app-wide inventory is paginated — a
 	// first-page-only fetch silently drops managed installations beyond the
 	// first 100 (OL-957).
-	out := make([]GitHubAppInstallationResponse, 0, len(managedSet))
-	for id := range managedSet {
-		account, err := fetchGitHubInstallationAccountStrict(r.Context(), id)
+	var appJWT string
+	if len(managed) > 0 {
+		appJWT, err = signGitHubInstallationJWT()
+		if err != nil {
+			slog.Warn("github: sign installation list request failed", "err", err)
+			writeError(w, http.StatusBadGateway, "failed to list github app installations")
+			return
+		}
+	}
+	out := make([]GitHubAppInstallationResponse, 0, len(managed))
+	for _, id := range managed {
+		account, err := fetchGitHubInstallationAccountStrict(r.Context(), appJWT, id)
 		if err != nil {
 			// Stale binding rows (uninstalled on GitHub) and suspended
 			// installations are skipped, not fatal: neither can be bound.
@@ -108,7 +113,6 @@ func (h *Handler) ListGitHubAppInstallations(w http.ResponseWriter, r *http.Requ
 			Connected:        isConnected,
 		})
 	}
-	// Map iteration order is random; sort so clients get a stable list.
 	slices.SortFunc(out, func(a, b GitHubAppInstallationResponse) int {
 		if c := strings.Compare(strings.ToLower(a.AccountLogin), strings.ToLower(b.AccountLogin)); c != 0 {
 			return c
@@ -155,14 +159,7 @@ func (h *Handler) ConnectGitHubInstallation(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "failed to connect installation")
 		return
 	}
-	allowed := false
-	for _, id := range managed {
-		if id == body.InstallationID {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	if !slices.Contains(managed, body.InstallationID) {
 		writeError(w, http.StatusNotFound, "github installation not found")
 		return
 	}
@@ -170,7 +167,11 @@ func (h *Handler) ConnectGitHubInstallation(w http.ResponseWriter, r *http.Reque
 	// before binding: unlike the setup callback's best-effort
 	// fetchInstallationAccount, a miss here must refuse rather than fall back
 	// to a placeholder.
-	account, err := fetchGitHubInstallationAccountStrict(r.Context(), body.InstallationID)
+	appJWT, err := signGitHubInstallationJWT()
+	var account githubInstallationAccount
+	if err == nil {
+		account, err = fetchGitHubInstallationAccountStrict(r.Context(), appJWT, body.InstallationID)
+	}
 	if err != nil {
 		if errors.Is(err, errGitHubInstallationNotFound) {
 			writeError(w, http.StatusNotFound, "github installation not found")
@@ -234,21 +235,19 @@ type githubInstallationAccount struct {
 	avatar      *string
 }
 
-// fetchGitHubInstallationAccountStrict is fetchInstallationAccount's strict
-// sibling: any failure (404, suspension, other non-200, network error, decode
-// error, missing account.login) is an error instead of a placeholder
-// fallback. Suspended installations are refused too — the webhook deletes
-// every binding on suspend, so binding one would dead-end repository
-// browsing until GitHub sends `unsuspend`.
-func fetchGitHubInstallationAccountStrict(ctx context.Context, installationID int64) (githubInstallationAccount, error) {
-	var account githubInstallationAccount
+var githubInstallationClient = &http.Client{Timeout: 15 * time.Second}
+
+func signGitHubInstallationJWT() (string, error) {
 	appJWT, err := signGitHubAppJWT(time.Now())
-	if err != nil {
-		return account, err
+	if err == nil && appJWT == "" {
+		err = errors.New("github App JWT credentials unavailable")
 	}
-	if appJWT == "" {
-		return account, errors.New("github App JWT credentials unavailable")
-	}
+	return appJWT, err
+}
+
+// Verify the installation belongs to this App and is active before reusing it.
+func fetchGitHubInstallationAccountStrict(ctx context.Context, appJWT string, installationID int64) (githubInstallationAccount, error) {
+	var account githubInstallationAccount
 	endpoint := fmt.Sprintf(
 		"%s/app/installations/%d",
 		strings.TrimRight(githubAPIBase, "/"),
@@ -259,8 +258,7 @@ func fetchGitHubInstallationAccountStrict(ctx context.Context, installationID in
 		return account, err
 	}
 	setGitHubAPIHeaders(req, appJWT)
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := githubInstallationClient.Do(req)
 	if err != nil {
 		return account, err
 	}

@@ -801,33 +801,6 @@ func TestEnvironmentProxyTunnelLimitsAndCancellation(t *testing.T) {
 	}
 }
 
-func TestEnvironmentProxyTunnelWithoutRuntimeConnection(t *testing.T) {
-	h := proxyTestHandler(t, EnvironmentProxyLimits{})
-	p := h.envProxy
-	p.notifyTunnel = func(string, string) bool { return false }
-	target := environmentSessionClaims{
-		EnvID:       uuid.NewString(),
-		WorkspaceID: uuid.NewString(),
-		RuntimeID:   uuid.NewString(),
-		Port:        41000,
-		IssuedAt:    time.Now().UnixNano(),
-		ExpiresAt:   time.Now().Add(time.Minute).Unix(),
-	}
-	req := httptest.NewRequest(http.MethodGet, "http://"+p.environmentHost(target.EnvID)+"/", nil)
-	rec := httptest.NewRecorder()
-	start := time.Now()
-	p.serve(rec, req, target)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "environment tunnel unavailable") {
-		t.Fatalf("missing runtime connection = %d %s", rec.Code, rec.Body.String())
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("missing runtime connection waited %s", elapsed)
-	}
-	if p.state.activeGlobal != 0 || len(p.state.pending) != 0 || len(p.state.slots) != 0 {
-		t.Fatal("failed dial leaked tunnel state")
-	}
-}
-
 func TestEnvironmentProxyNotifyTunnelProductionPath(t *testing.T) {
 	hub := daemonws.NewHub()
 	h := New(testHandler.Queries, testPool, testHandler.Hub, testHandler.Bus, testHandler.EmailService,

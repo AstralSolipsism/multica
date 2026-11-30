@@ -406,7 +406,7 @@ func (s *Service) deliveryTargetApproved(ctx context.Context, d db.LabrastroMess
 	case RouteSourceRun:
 		return s.targetApproved(ctx, d.WorkspaceID, d.AutopilotID, d.InstallationID, snap.TargetKeyFor())
 	default:
-		return &TargetNotApprovedError{}
+		return ErrTargetNotApproved
 	}
 }
 
@@ -418,8 +418,7 @@ func (s *Service) refuseApproval(d db.LabrastroMessageDelivery, err error) *gate
 	if errors.Is(err, ErrAuthorizationLost) {
 		return rejectGate(DeliveryStatusCancelled, ErrorCodeAuthorizationLost, "approving member cannot access source project")
 	}
-	var notApproved *TargetNotApprovedError
-	if errors.As(err, &notApproved) {
+	if errors.Is(err, ErrTargetNotApproved) {
 		return rejectGate(DeliveryStatusCancelled, ErrorCodeTargetNotApproved, err.Error())
 	}
 	return s.retryGate(d.ID, "check approval failed", err)
@@ -429,13 +428,7 @@ func (s *Service) refuseApproval(d db.LabrastroMessageDelivery, err error) *gate
 // definitive refusal (including missing scopes) fails explainably; an unknown
 // transport verdict retries without sending unverified.
 func (s *Service) refuseVerification(d db.LabrastroMessageDelivery, err error) *gateResult {
-	var unreachable *TargetUnreachableError
-	var mismatch *TargetAnchorMismatchError
 	switch {
-	case errors.As(err, &mismatch):
-		return rejectGate(DeliveryStatusFailed, ErrorCodeTopicAnchorMismatch, err.Error())
-	case errors.As(err, &unreachable):
-		return rejectGate(DeliveryStatusFailed, ErrorCodeTargetUnreachable, err.Error())
 	case errors.Is(err, ErrTargetUnreachable):
 		return rejectGate(DeliveryStatusFailed, ErrorCodeTargetUnreachable, err.Error())
 	case errors.Is(err, ErrTargetAnchorMismatch):

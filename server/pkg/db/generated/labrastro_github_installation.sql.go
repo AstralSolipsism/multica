@@ -13,7 +13,7 @@ import (
 
 const listManagedGitHubInstallationIDsByUser = `-- name: ListManagedGitHubInstallationIDsByUser :many
 
-SELECT gi.installation_id
+SELECT DISTINCT gi.installation_id
 FROM github_installation gi
 JOIN member m ON m.workspace_id = gi.workspace_id
 WHERE m.user_id = $1 AND m.role IN ('owner', 'admin')

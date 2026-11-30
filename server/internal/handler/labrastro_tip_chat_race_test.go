@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -87,5 +89,41 @@ func TestLabrastroTipChatOpenDetectsConcurrentProjectChange(t *testing.T) {
 	}
 	if session := f.openTipChat(t, tip, 201); session.ProjectID == nil || *session.ProjectID != replacement {
 		t.Fatal("retry did not use the issue's new project")
+	}
+}
+
+func yskAssertBlockedRequest(t *testing.T, tx pgx.Tx, handler http.HandlerFunc, r *http.Request, afterBlocked func(), wantStatus int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	var status int
+	go func() {
+		defer close(done)
+		w := httptest.NewRecorder()
+		handler(w, r.WithContext(ctx))
+		status = w.Code
+	}()
+	// A failed blocking assertion must release the transaction and join the
+	// writer before fixture cleanup, including when running mutation probes.
+	defer func() {
+		_ = tx.Rollback(context.Background())
+		cancel()
+		<-done
+	}()
+	if !waitForWaiterBlockedBy(t, holderBackendPID(t, ctx, tx), 10*time.Second) {
+		t.Fatal("YSK writer did not wait for cleanup's owning lock")
+	}
+	afterBlocked()
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		if status != wantStatus {
+			t.Fatalf("writer returned %d, want %d", status, wantStatus)
+		}
+	case <-ctx.Done():
+		t.Fatal("YSK writer did not finish after cleanup committed")
 	}
 }

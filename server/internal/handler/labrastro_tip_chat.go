@@ -160,23 +160,22 @@ func (h *Handler) labrastroLockTipChatSource(w http.ResponseWriter, ctx context.
 		h.labrastroYSKError(w, err)
 		return tip, issue, false
 	}
-	issue, err = q.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{ID: tip.IssueID, WorkspaceID: ws})
+	projectID, err := q.GetIssueProjectID(ctx, tip.IssueID)
 	if err != nil {
 		h.labrastroYSKError(w, err)
 		return tip, issue, false
 	}
-	projectID := issue.ProjectID
 	if projectID.Valid {
 		_, err = q.LockProjectForChatSessionCreate(ctx, db.LockProjectForChatSessionCreateParams{ID: projectID, WorkspaceID: ws})
 	}
 	if err == nil {
-		_, err = q.LockIssueForDelete(ctx, db.LockIssueForDeleteParams{WorkspaceID: ws, ID: issue.ID})
+		_, err = q.LockIssueForDelete(ctx, db.LockIssueForDeleteParams{WorkspaceID: ws, ID: tip.IssueID})
 	}
 	if err == nil {
 		_, err = q.LabrastroYSKLockMember(ctx, db.LabrastroYSKLockMemberParams{WorkspaceID: ws, UserID: user})
 	}
 	if err == nil {
-		issue, err = q.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{ID: issue.ID, WorkspaceID: ws})
+		issue, err = q.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{ID: tip.IssueID, WorkspaceID: ws})
 	}
 	if err == nil {
 		// Reports and source edits use the issue lock as well. Snapshot the

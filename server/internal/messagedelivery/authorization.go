@@ -112,7 +112,7 @@ func (s *Service) withTargetWrite(ctx context.Context, workspaceID, autopilotID 
 			}
 			_, err = q.GetChannelUserBindingForDelivery(ctx, db.GetChannelUserBindingForDeliveryParams{WorkspaceID: workspaceID, InstallationID: inst.ID, MulticaUserID: target.userID})
 			if errors.Is(err, pgx.ErrNoRows) {
-				return &MemberNotBoundError{}
+				return ErrMemberNotBound
 			}
 			if err != nil {
 				return err

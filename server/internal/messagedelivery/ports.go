@@ -127,7 +127,7 @@ var (
 //
 // Implemented by the channel adapter (lark.DeliverySender). When nil — a
 // deployment without the channel transport — group/topic route saves fail
-// closed with TargetUnverifiableError instead of saving unverifiable
+// closed with ErrTargetUnverifiable instead of saving unverifiable
 // targets.
 type TargetVerifier interface {
 	VerifyGroupTarget(ctx context.Context, req VerifyTargetRequest) error

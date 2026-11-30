@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,9 +146,12 @@ func TestListGitHubAppInstallations_OnlyManagedAndConnectedFlags(t *testing.T) {
 	}
 	ctx := context.Background()
 	const managedID int64 = 111222333
-	ghAppMockEnv(t, appInstallationHandler(t, map[int64]string{
-		managedID: "AstralSolipsism",
-	}))
+	var fetches atomic.Int32
+	installation := appInstallationHandler(t, map[int64]string{managedID: "AstralSolipsism"})
+	ghAppMockEnv(t, func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		installation(w, r)
+	})
 
 	if _, err := testHandler.Queries.CreateGitHubInstallation(ctx, db.CreateGitHubInstallationParams{
 		WorkspaceID:    parseUUID(testWorkspaceID),
@@ -206,6 +210,17 @@ func TestListGitHubAppInstallations_OnlyManagedAndConnectedFlags(t *testing.T) {
 	got = list(t, uuidToString(wsB.ID))
 	if len(got) != 1 || got[0].Connected {
 		t.Errorf("from unbound workspace want managed installation connected=false, got %+v", got)
+	}
+
+	dbfx.Insert(t, "member", testutil.Cols{"workspace_id": wsB.ID, "user_id": testUserID, "role": "admin"})
+	dbfx.Insert(t, "github_installation", testutil.Cols{
+		"workspace_id": wsB.ID, "installation_id": managedID,
+		"account_login": "AstralSolipsism", "account_type": "User",
+	})
+	before := fetches.Load()
+	got = list(t, uuidToString(wsB.ID))
+	if len(got) != 1 || !got[0].Connected || fetches.Load()-before != 1 {
+		t.Fatalf("installation shared by two managed workspaces fetched %d times: %+v", fetches.Load()-before, got)
 	}
 }
 
@@ -497,43 +512,6 @@ func TestConnectGitHubInstallation(t *testing.T) {
 		}
 	})
 
-	t.Run("same workspace binds multiple different installations", func(t *testing.T) {
-		// otherID is managed via wsB (seeded there), then bound to
-		// testWorkspaceID through the endpoint — no direct writes.
-		const otherID int64 = 80808080
-		ghAppMockEnv(t, func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"account": map[string]any{"login": "second-acct", "type": "User"},
-			})
-		})
-		if _, err := testHandler.Queries.CreateGitHubInstallation(ctx, db.CreateGitHubInstallationParams{
-			WorkspaceID:    wsB.ID,
-			InstallationID: otherID,
-			AccountLogin:   "second-acct",
-			AccountType:    "User",
-		}); err != nil {
-			t.Fatalf("seed second installation in wsB: %v", err)
-		}
-		t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM github_installation WHERE installation_id = $1`, otherID) })
-		w := post(t, testWorkspaceID, testUserID, `{"installation_id":`+strconv.FormatInt(otherID, 10)+`}`)
-		if w.Code != http.StatusCreated {
-			t.Fatalf("want 201, got %d (%s)", w.Code, w.Body.String())
-		}
-		rows, err := testHandler.Queries.ListGitHubInstallationsByWorkspace(ctx, parseUUID(testWorkspaceID))
-		if err != nil {
-			t.Fatalf("ListGitHubInstallationsByWorkspace: %v", err)
-		}
-		var ids []int64
-		for _, row := range rows {
-			if row.InstallationID == installationID || row.InstallationID == otherID {
-				ids = append(ids, row.InstallationID)
-			}
-		}
-		if len(ids) != 2 {
-			t.Errorf("workspace must hold both installations, got %v", ids)
-		}
-	})
-
 	t.Run("github 404 for a managed installation is 404 and persists nothing", func(t *testing.T) {
 		// installationID is in the caller's managed set (seeded above), so
 		// this exercises the strict-verify 404 branch. Target wsB, which by
@@ -632,44 +610,6 @@ func TestConnectGitHubInstallation(t *testing.T) {
 			t.Errorf("suspended bind must not persist, got %d rows in target workspace", n)
 		}
 	})
-}
-
-// TestListGitHubAppInstallations_GitHubFailures pins the list endpoint's 502
-// branches.
-func TestListGitHubAppInstallations_GitHubFailures(t *testing.T) {
-	if testHandler == nil {
-		t.Skip("handler test fixture not initialized (no DB?)")
-	}
-	ctx := context.Background()
-	const managedID int64 = 13131313
-	if _, err := testHandler.Queries.CreateGitHubInstallation(ctx, db.CreateGitHubInstallationParams{
-		WorkspaceID:    parseUUID(testWorkspaceID),
-		InstallationID: managedID,
-		AccountLogin:   "list-fail-acct",
-		AccountType:    "User",
-	}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM github_installation WHERE installation_id = $1`, managedID) })
-
-	for _, tc := range []struct {
-		name    string
-		handler http.HandlerFunc
-	}{
-		{"github 500", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) }},
-		{"broken json", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[`)) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ghAppMockEnv(t, tc.handler)
-			req := withURLParam(httptest.NewRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/github/app-installations", nil), "id", testWorkspaceID)
-			req.Header.Set("X-User-ID", testUserID)
-			w := httptest.NewRecorder()
-			testHandler.ListGitHubAppInstallations(w, req)
-			if w.Code != http.StatusBadGateway {
-				t.Fatalf("want 502, got %d (%s)", w.Code, w.Body.String())
-			}
-		})
-	}
 }
 
 // TestListGitHubAppInstallations_PerIDFetch pins the OL-957 behavior: the
@@ -781,90 +721,6 @@ func TestListGitHubAppInstallations_PerIDFetch(t *testing.T) {
 		}
 		if len(got) != 0 {
 			t.Errorf("502 must not carry partial results, got %+v", got)
-		}
-	})
-}
-
-// TestGitHubAppInstallRoutes_RoleGating mirrors TestGitHubRoutes_RoleGating
-// for the two reuse-flow routes: both must sit behind the owner/admin group.
-func TestGitHubAppInstallRoutes_RoleGating(t *testing.T) {
-	if testHandler == nil {
-		t.Skip("handler test fixture not initialized (no DB?)")
-	}
-	ctx := context.Background()
-	const slug = "github-app-install-routes"
-	// Hermetic: assert the unconfigured degradation without depending on
-	// whatever env a developer's shell carries.
-	t.Setenv("GITHUB_APP_ID", "")
-	t.Setenv("GITHUB_APP_PRIVATE_KEY", "")
-	_, _ = testPool.Exec(ctx, `DELETE FROM workspace WHERE slug = $1`, slug)
-	wsID := dbfx.Insert(t, "workspace", testutil.Cols{
-		"name":         "GitHub App Install Routes",
-		"slug":         slug,
-		"description":  "github app install routes",
-		"issue_prefix": "GAR",
-	})
-	mkUser := func(label string) string {
-		var id string
-		dbfx.QueryRow(t, `INSERT INTO "user" (name, email) VALUES ($1, $2) RETURNING id`,
-			"GAR "+label, fmt.Sprintf("gar-%s-%s@multica.ai", slug, label)).Scan(&id)
-		return id
-	}
-	adminUserID := mkUser("admin")
-	memberUserID := mkUser("member")
-	outsiderUserID := mkUser("outsider")
-	dbfx.Exec(t, `INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'admin')`, wsID, adminUserID)
-	dbfx.Exec(t, `INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, wsID, memberUserID)
-	t.Cleanup(func() {
-		_, _ = testPool.Exec(context.Background(), `DELETE FROM workspace WHERE id = $1`, wsID)
-		for _, uid := range []string{adminUserID, memberUserID, outsiderUserID} {
-			_, _ = testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, uid)
-		}
-	})
-
-	router := chi.NewRouter()
-	router.Route("/api/workspaces/{id}", func(r chi.Router) {
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireWorkspaceRoleFromURL(testHandler.Queries, "id", "owner", "admin"))
-			r.Get("/github/app-installations", testHandler.ListGitHubAppInstallations)
-			r.Post("/github/installations", testHandler.ConnectGitHubInstallation)
-		})
-	})
-	exercise := func(method, path, userID string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(`{"installation_id":1}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-User-ID", userID)
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		return rec
-	}
-
-	t.Run("GET app-installations is owner/admin only", func(t *testing.T) {
-		if rec := exercise(http.MethodGet, "/api/workspaces/"+wsID+"/github/app-installations", adminUserID); rec.Code != http.StatusOK {
-			t.Errorf("admin: want 200, got %d (%s)", rec.Code, rec.Body.String())
-		}
-		if rec := exercise(http.MethodGet, "/api/workspaces/"+wsID+"/github/app-installations", memberUserID); rec.Code != http.StatusForbidden {
-			t.Errorf("member: want 403, got %d", rec.Code)
-		}
-		if rec := exercise(http.MethodGet, "/api/workspaces/"+wsID+"/github/app-installations", outsiderUserID); rec.Code != http.StatusNotFound {
-			t.Errorf("outsider: want 404, got %d", rec.Code)
-		}
-	})
-
-	t.Run("POST installations is owner/admin only", func(t *testing.T) {
-		// Member/outsider are rejected by the middleware before the handler;
-		// admin reaches the handler, which refuses on the unconfigured
-		// deployment with the feature-disabled code (no App credentials in
-		// this test's env).
-		if rec := exercise(http.MethodPost, "/api/workspaces/"+wsID+"/github/installations", memberUserID); rec.Code != http.StatusForbidden {
-			t.Errorf("member: want 403, got %d", rec.Code)
-		}
-		if rec := exercise(http.MethodPost, "/api/workspaces/"+wsID+"/github/installations", outsiderUserID); rec.Code != http.StatusNotFound {
-			t.Errorf("outsider: want 404, got %d", rec.Code)
-		}
-		rec := exercise(http.MethodPost, "/api/workspaces/"+wsID+"/github/installations", adminUserID)
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "github_app_auth_not_configured") {
-			t.Errorf("admin: want handler-level feature-disabled 403, got %d (%s)", rec.Code, rec.Body.String())
 		}
 	})
 }

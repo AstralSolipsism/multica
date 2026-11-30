@@ -172,10 +172,10 @@ func sourceTargetApprovedWith(ctx context.Context, q *db.Queries, workspaceID pg
 		TargetKey:      targetKey,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return &TargetNotApprovedError{}
+		return ErrTargetNotApproved
 	}
 	if err != nil {
-		return &TargetUnverifiableError{Detail: "check approval: " + err.Error()}
+		return fmt.Errorf("%w: check approval: %v", ErrTargetUnverifiable, err)
 	}
 	if err := projectAuthority(ctx, q, workspaceID, projectID, approval.ApprovedBy); err != nil {
 		return err
@@ -215,7 +215,7 @@ func (s *Service) withSourceRouteWrite(ctx context.Context, workspaceID pgtype.U
 			return err
 		}
 		if scope == RouteSourceInbox && acting.UserID != target.userID {
-			return &RouteNotSelfError{}
+			return ErrRouteNotSelf
 		}
 		inst, err := q.LockLabrastroMessageInstallation(ctx, db.LockLabrastroMessageInstallationParams{
 			ID: target.installation.ID, WorkspaceID: workspaceID,
@@ -233,7 +233,7 @@ func (s *Service) withSourceRouteWrite(ctx context.Context, workspaceID pgtype.U
 			if _, err := q.GetChannelUserBindingForDelivery(ctx, db.GetChannelUserBindingForDeliveryParams{
 				WorkspaceID: workspaceID, InstallationID: inst.ID, MulticaUserID: target.userID,
 			}); errors.Is(err, pgx.ErrNoRows) {
-				return &MemberNotBoundError{}
+				return ErrMemberNotBound
 			} else if err != nil {
 				return err
 			}
@@ -299,7 +299,7 @@ func (s *Service) sourceRouteAuthority(ctx context.Context, route db.LabrastroMe
 		return ErrAuthorizationLost
 	}
 	if route.SourceKind == RouteSourceInbox && route.TargetUserID != member.UserID {
-		return &RouteNotSelfError{}
+		return ErrRouteNotSelf
 	}
 	if err := s.sourceScopeAuthority(ctx, member, route.SourceKind); err != nil {
 		return err
@@ -466,21 +466,10 @@ func (s *Service) ListSourceApprovedTargets(ctx context.Context, member db.Membe
 
 // ---- records ----
 
-func (s *Service) sourceRouteIDAuthority(ctx context.Context, member db.Member, routeID pgtype.UUID) error {
-	route, err := s.Queries.GetLabrastroMessageRoute(ctx, db.GetLabrastroMessageRouteParams{ID: routeID, WorkspaceID: member.WorkspaceID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrRouteNotFound
-	}
-	if err != nil {
-		return err
-	}
-	return s.sourceRouteAuthority(ctx, route, member)
-}
-
 // ListRouteDeliveries returns the record page for one personal/team route.
 // Rows are the projection (no snapshots), same as the automation listing.
-func (s *Service) ListRouteDeliveries(ctx context.Context, member db.Member, routeID pgtype.UUID, status *string, limit, offset int32) ([]db.ListLabrastroMessageDeliveriesByRouteRow, error) {
-	if err := s.sourceRouteIDAuthority(ctx, member, routeID); err != nil {
+func (s *Service) ListRouteDeliveries(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, status *string, limit, offset int32) ([]db.ListLabrastroMessageDeliveriesByRouteRow, error) {
+	if err := s.sourceRouteAuthority(ctx, route, member); err != nil {
 		return nil, err
 	}
 	workspaceID := member.WorkspaceID
@@ -491,20 +480,35 @@ func (s *Service) ListRouteDeliveries(ctx context.Context, member db.Member, rou
 	if status != nil && *status != "" {
 		statusArg = pgtype.Text{String: *status, Valid: true}
 	}
-	return s.Queries.ListLabrastroMessageDeliveriesByRoute(ctx, db.ListLabrastroMessageDeliveriesByRouteParams{
+	rows, err := s.Queries.ListLabrastroMessageDeliveriesByRoute(ctx, db.ListLabrastroMessageDeliveriesByRouteParams{
 		WorkspaceID: workspaceID,
-		RouteID:     routeID,
+		RouteID:     route.ID,
 		Status:      statusArg,
 		Limit:       limit,
 		Offset:      offset,
 	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if deliveryFromNewerRouteRevision(route, row.RouteRevision) {
+			return nil, ErrRouteNotFound
+		}
+	}
+	return rows, nil
+}
+
+// A concurrent edit can retarget a team route to a private project. Return
+// only records covered by the route snapshot whose scope was authorized.
+func deliveryFromNewerRouteRevision(route db.LabrastroMessageRoute, revision pgtype.Int4) bool {
+	return revision.Valid && revision.Int32 > route.Revision
 }
 
 // RetryRouteDelivery re-queues a failed/uncertain delivery of ONE route —
 // using the shared retry transition after checking the immutable route
 // identity. A delivery from another route (or workspace) is not found.
-func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, routeID, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, error) {
-	if err := s.sourceRouteIDAuthority(ctx, member, routeID); err != nil {
+func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, error) {
+	if err := s.sourceRouteAuthority(ctx, route, member); err != nil {
 		return db.LabrastroMessageDelivery{}, err
 	}
 	workspaceID := member.WorkspaceID
@@ -517,7 +521,7 @@ func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, rout
 	if err != nil {
 		return db.LabrastroMessageDelivery{}, fmt.Errorf("load delivery: %w", err)
 	}
-	if d.RouteID != routeID {
+	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, ErrDeliveryNotFound
 	}
 	return s.retryDelivery(ctx, d)
@@ -525,8 +529,8 @@ func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, rout
 
 // GetSourceDelivery loads one record with its receipt ledger for a source
 // route. The delivery must belong to the route in the path.
-func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, routeID, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, []db.LabrastroMessageReceipt, error) {
-	if err := s.sourceRouteIDAuthority(ctx, member, routeID); err != nil {
+func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, []db.LabrastroMessageReceipt, error) {
+	if err := s.sourceRouteAuthority(ctx, route, member); err != nil {
 		return db.LabrastroMessageDelivery{}, nil, err
 	}
 	workspaceID := member.WorkspaceID
@@ -534,7 +538,7 @@ func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route
 	if err != nil {
 		return db.LabrastroMessageDelivery{}, nil, err
 	}
-	if d.RouteID != routeID {
+	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
 	}
 	return d, receipts, nil

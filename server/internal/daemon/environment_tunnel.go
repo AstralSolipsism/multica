@@ -58,10 +58,7 @@ func (d *Daemon) openEnvironmentTunnel(ctx context.Context, runtimeID, streamID 
 	if !ok {
 		return
 	}
-	if _, err := uuid.Parse(id); err != nil {
-		return
-	}
-	if _, err := uuid.Parse(secret); err != nil {
+	if uuid.Validate(id) != nil || uuid.Validate(secret) != nil {
 		return
 	}
 	endpoint := strings.TrimRight(d.client.baseURL, "/") + "/api/daemon/runtimes/" + runtimeID + "/environment-tunnel/" + id

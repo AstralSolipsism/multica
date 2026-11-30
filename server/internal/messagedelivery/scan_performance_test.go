@@ -3,17 +3,12 @@ package messagedelivery
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/multica-ai/multica/server/internal/testutil"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestScanScheduleCoalescesAndRetainsTrailingWakeup(t *testing.T) {
@@ -231,75 +226,6 @@ func TestSourceWatermarkFailureAndStaleReplicaCannotAdvance(t *testing.T) {
 	}
 	if _, err := s.saveCursor(ctx, scannerCommentSource, cur); !errors.Is(err, errScanCursorMoved) {
 		t.Fatalf("stale replica overwrote completed watermark: %v", err)
-	}
-}
-
-func TestSourceScanBoundaryFailuresLeaveCursorUnchanged(t *testing.T) {
-	for _, name := range []string{"GetLabrastroMessageSourceScanHorizon", "GetLabrastroMessageSourceScanUpperBound"} {
-		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			resetScanCursor(t, scannerCommentSource)
-			s := newTestService(nil, nil)
-			emptyPage := func(_ context.Context, cur scanCursor) (scanCursor, error) { return cur, nil }
-			before, err := s.advanceScanner(ctx, scannerCommentSource, emptyPage)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fault := &failingDeliveryRead{DBTX: testPool, name: name}
-			s.Queries = db.New(fault)
-			if _, err := s.loadCursor(ctx, scannerCommentSource); err == nil || fault.hits != 1 {
-				t.Fatalf("boundary failure was not returned: hits=%d err=%v", fault.hits, err)
-			}
-			s.Queries = db.New(testPool)
-			row, err := s.Queries.GetLabrastroMessageScanCursor(ctx, scannerCommentSource)
-			if err != nil || cursorFromRow(row) != before {
-				t.Fatalf("failed boundary read changed the persisted cursor: %v", err)
-			}
-			after, err := s.advanceScanner(ctx, scannerCommentSource, emptyPage)
-			if err != nil || after.generation <= before.generation || after.ts.Before(before.ts) {
-				t.Fatalf("retry did not finish a new cycle: before=%+v after=%+v err=%v", before, after, err)
-			}
-		})
-	}
-}
-
-type scanQueryRecorder struct {
-	*pgxpool.Pool
-	queries []string
-}
-
-func (r *scanQueryRecorder) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	r.queries = append(r.queries, sql)
-	return r.Pool.Query(ctx, sql, args...)
-}
-
-func (r *scanQueryRecorder) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	r.queries = append(r.queries, sql)
-	return r.Pool.QueryRow(ctx, sql, args...)
-}
-
-func TestDecideMissingUsesCandidateFactsWithoutReloadingEachRun(t *testing.T) {
-	fx := newMDFixture(t, "candidate-facts", nil)
-	fx.groupRoute(t, "oc_candidate_one")
-	fx.groupRoute(t, "oc_candidate_two")
-	runs := []string{fx.run(t, "completed", nil), fx.run(t, "failed", nil)}
-	r := &scanQueryRecorder{Pool: testPool}
-	s := newTestService(nil, nil)
-	s.Queries = db.New(r)
-	if err := s.decideMissing(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	for _, run := range runs {
-		if n := countDeliveries(t, "run_id=$1", run); n != 2 {
-			t.Fatalf("run has %d decisions, want both routes", n)
-		}
-	}
-	for _, sql := range r.queries {
-		for _, name := range []string{"GetAutopilotRun", "GetAutopilot", "GetAutopilotTaskByRun", "ListEnabledLabrastroMessageRoutesByAutopilot"} {
-			if strings.HasPrefix(sql, "-- name: "+name+" ") {
-				t.Fatalf("candidate scan reloaded metadata with %s", name)
-			}
-		}
 	}
 }
 

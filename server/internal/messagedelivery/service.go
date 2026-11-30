@@ -40,7 +40,7 @@ type Service struct {
 	// Verifier proves external group/topic targets against the live
 	// platform before a route referencing them may be saved or sent
 	// (review R1). nil fails such saves closed with
-	// TargetUnverifiableError — an unverifiable target is never stored.
+	// ErrTargetUnverifiable — an unverifiable target is never stored.
 	Verifier TargetVerifier
 	// Syncer re-runs the EXISTING run-terminal sync for sources whose
 	// completion event was lost. nil disables that compensation half.
@@ -229,7 +229,7 @@ func (s *Service) resolveDeliveryTarget(ctx context.Context, workspaceID pgtype.
 			WorkspaceID: workspaceID,
 		})
 		if errors.Is(memberErr, pgx.ErrNoRows) {
-			return resolvedTarget{}, &TargetNotMemberError{}
+			return resolvedTarget{}, ErrTargetNotMember
 		} else if memberErr != nil {
 			return resolvedTarget{}, fmt.Errorf("load target member: %w", memberErr)
 		}
@@ -242,7 +242,7 @@ func (s *Service) resolveDeliveryTarget(ctx context.Context, workspaceID pgtype.
 			MulticaUserID:  userID,
 		})
 		if errors.Is(bindErr, pgx.ErrNoRows) {
-			return resolvedTarget{}, &MemberNotBoundError{}
+			return resolvedTarget{}, ErrMemberNotBound
 		} else if bindErr != nil {
 			return resolvedTarget{}, fmt.Errorf("load member binding: %w", bindErr)
 		}
@@ -259,7 +259,7 @@ func (s *Service) resolveDeliveryTarget(ctx context.Context, workspaceID pgtype.
 		// (review R1): a group route is only saved when the pinned bot
 		// can actually see the chat.
 		if s.Verifier == nil {
-			return resolvedTarget{}, &TargetUnverifiableError{}
+			return resolvedTarget{}, ErrTargetUnverifiable
 		}
 		if err := s.Verifier.VerifyGroupTarget(ctx, VerifyTargetRequest{
 			WorkspaceID:    util.UUIDToString(workspaceID),
@@ -281,7 +281,7 @@ func (s *Service) resolveDeliveryTarget(ctx context.Context, workspaceID pgtype.
 		// declared-but-foreign chat could silently redirect delivery.
 		// The VERIFIED chat id is what gets stored.
 		if s.Verifier == nil {
-			return resolvedTarget{}, &TargetUnverifiableError{}
+			return resolvedTarget{}, ErrTargetUnverifiable
 		}
 		verified, err := s.Verifier.VerifyTopicTarget(ctx, VerifyTargetRequest{
 			WorkspaceID:    util.UUIDToString(workspaceID),
@@ -315,10 +315,10 @@ func targetApprovedWith(ctx context.Context, q *db.Queries, workspaceID, autopil
 		TargetKey:      targetKey,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return &TargetNotApprovedError{}
+		return ErrTargetNotApproved
 	}
 	if err != nil {
-		return &TargetUnverifiableError{Detail: "check approval: " + err.Error()}
+		return fmt.Errorf("%w: check approval: %v", ErrTargetUnverifiable, err)
 	}
 	return nil
 }
@@ -381,23 +381,11 @@ func (s *Service) ListApprovedTargets(ctx context.Context, ap db.Autopilot) ([]d
 	})
 }
 
-// classifyTargetVerifyError maps adapter verification failures onto the
-// module's typed errors. Anything unrecognized is treated as UNVERIFIABLE,
-// so a save never proceeds on an unknown verdict.
 func classifyTargetVerifyError(err error) error {
-	var mismatch *TargetAnchorMismatchError
-	var unreachable *TargetUnreachableError
-	switch {
-	case errors.Is(err, ErrTargetUnreachable):
-		return &TargetUnreachableError{Detail: err.Error()}
-	case errors.Is(err, ErrTargetAnchorMismatch):
-		return &TargetAnchorMismatchError{Detail: err.Error()}
-	case errors.As(err, &mismatch):
-		return mismatch
-	case errors.As(err, &unreachable):
-		return unreachable
+	if errors.Is(err, ErrTargetUnreachable) || errors.Is(err, ErrTargetAnchorMismatch) {
+		return err
 	}
-	return &TargetUnverifiableError{Detail: err.Error()}
+	return fmt.Errorf("%w: %v", ErrTargetUnverifiable, err)
 }
 
 func (s *Service) enabledOrDefault(in RouteInput, create bool, current bool) bool {
@@ -494,123 +482,71 @@ func (s *Service) EnqueueRunDeliveries(ctx context.Context, runID pgtype.UUID) (
 	return s.enqueueRunCandidates(ctx, runID, math.MaxInt32)
 }
 
-// sourceFactsFromRun assembles the persisted source evidence from a run row.
-func sourceFactsFromRun(run db.AutopilotRun) sourceFacts {
-	return sourceFacts{
-		RunID:               util.UUIDToString(run.ID),
-		RunStatus:           run.Status,
-		RunCompletedAt:      run.CompletedAt.Time,
-		RunCompletedAtValid: run.CompletedAt.Valid,
-		TaskID:              util.UUIDToString(run.TaskID),
-		TaskIDValid:         run.TaskID.Valid,
-		IssueID:             util.UUIDToString(run.IssueID),
-		IssueIDValid:        run.IssueID.Valid,
-		Result:              run.Result,
-		FailureReason:       run.FailureReason.String,
-		ReasonCode:          run.ReasonCode.String,
-	}
-}
-
-// decisionInputFromSource is the ONE assembly point for decision inputs
-// (repair contract §3): both the event path and the compensator build
-// through here, so neither can silently omit a persisted field.
-func (s *Service) decisionInputFromSource(ap db.Autopilot, route db.LabrastroMessageRoute, src sourceFacts) decisionInput {
-	return decisionInput{
-		WorkspaceID:         util.UUIDToString(ap.WorkspaceID),
-		AutopilotID:         util.UUIDToString(ap.ID),
-		RunID:               src.RunID,
-		RunStatus:           src.RunStatus,
-		RunCompletedAt:      src.RunCompletedAt,
-		RunCompletedAtValid: src.RunCompletedAtValid,
-		ExecutionMode:       ap.ExecutionMode,
-		RunTaskID:           src.TaskID,
-		RunTaskIDValid:      src.TaskIDValid,
-		Route:               route,
-		Run: runFields{
-			Result:        src.Result,
-			FailureReason: src.FailureReason,
-			ReasonCode:    src.ReasonCode,
-			IssueID:       src.IssueID,
-			IssueIDValid:  src.IssueIDValid,
-		},
-	}
-}
-
 // decideDelivery freezes content + target for one (run, route) pair and
 // records the decision — a send when the condition matches, a suppressed
 // marker otherwise. Both count as decisions: a source this module has judged
 // is never re-judged. Returns 1 when THIS call created the row, 0 when a
 // decision already existed.
-func (s *Service) decideDelivery(ctx context.Context, ap db.Autopilot, in decisionInput) (int, error) {
+func (s *Service) decideDelivery(ctx context.Context, ap db.Autopilot, route db.LabrastroMessageRoute, run db.AutopilotRun) (int, error) {
 	// Eligibility window: only runs completing at/after the rule's
 	// boundary. Outside the window is NOT a decision — the candidate scan
 	// filters those pairs out too, so nothing accumulates.
-	if in.Route.EffectiveFrom.Valid && in.RunCompletedAtValid && in.RunCompletedAt.Before(in.Route.EffectiveFrom.Time) {
+	if route.EffectiveFrom.Valid && run.CompletedAt.Valid && run.CompletedAt.Time.Before(route.EffectiveFrom.Time) {
 		return 0, nil
 	}
-	authorityErr := sourceAuthority(ctx, s.Queries, ap, in.Route.UpdatedBy, false)
-	if authorityErr == nil && in.Route.TargetType == TargetMember {
-		authorityErr = projectAuthority(ctx, s.Queries, ap.WorkspaceID, ap.ProjectID, in.Route.TargetUserID)
+	decision := sourceDecision{
+		scope: RouteSourceRun, workspaceID: ap.WorkspaceID, autopilotID: ap.ID,
+		sourceRefID: run.ID, sourceCreatedAt: run.CompletedAt.Time,
+		routeID: route.ID, routeRevision: route.Revision,
+		installationID: route.InstallationID, targetKey: route.TargetKey,
+		kind: sourceKindFromRun(run),
+	}
+	authorityErr := sourceAuthority(ctx, s.Queries, ap, route.UpdatedBy, false)
+	if authorityErr == nil && route.TargetType == TargetMember {
+		authorityErr = projectAuthority(ctx, s.Queries, ap.WorkspaceID, ap.ProjectID, route.TargetUserID)
 	}
 	if authorityErr != nil {
 		if !errors.Is(authorityErr, ErrAuthorizationLost) && !errors.Is(authorityErr, ErrSourceUnavailable) {
 			return 0, authorityErr
 		}
-		return s.insertDecision(ctx, sourceDecision{
-			scope: RouteSourceRun, workspaceID: util.UUIDToString(ap.WorkspaceID),
-			autopilotID: ap.ID, runID: mustUUID(in.RunID), sourceRefID: in.RunID,
-			sourceCreatedAt: in.RunCompletedAt, routeID: in.Route.ID, routeRevision: in.Route.Revision,
-			installationID: in.Route.InstallationID, targetKey: in.Route.TargetKey,
-			kind:   sourceKindFromRun(in.Run.IssueIDValid, in.RunTaskIDValid, in.Run.Result, in.ExecutionMode),
-			status: DeliveryStatusSuppressed, errorCode: ErrorCodeAuthorizationLost, shardTotal: 1,
-		})
+		decision.status, decision.errorCode, decision.shardTotal = DeliveryStatusSuppressed, ErrorCodeAuthorizationLost, 1
+		return s.insertDecision(ctx, decision)
 	}
-	target, content, ref, shardTotal, err := s.buildDecisionPayload(ctx, ap, in)
+	target, content, ref, err := s.buildDecisionPayload(ctx, ap, route, run, decision.kind)
 	if err != nil {
 		return 0, err
 	}
-
-	status := DeliveryStatusQueued
-	var errorCode pgtype.Text
-	if ref.ExecutionMode == SourceKindUnknown {
-		status = DeliveryStatusSuppressed
-		errorCode = pgtype.Text{String: "source_unresolved", Valid: true}
-	} else if !routeMatchesRun(in.Route.Conditions, in.RunStatus) {
-		// Condition mismatch (including skipped runs): record the
-		// decision so the compensator stops revisiting this source.
-		status = DeliveryStatusSuppressed
-		errorCode = pgtype.Text{String: ErrorCodeConditionMismatch, Valid: true}
+	decision.target, decision.content, decision.ref = target, content, ref
+	decision.status = DeliveryStatusQueued
+	if decision.kind == SourceKindUnknown {
+		decision.status, decision.errorCode = DeliveryStatusSuppressed, "source_unresolved"
+	} else {
+		decision.shardTotal = len(splitShards(NewMessage(content.Text, content.Link)))
+		if !routeMatchesRun(route.Conditions, run.Status) {
+			decision.status, decision.errorCode = DeliveryStatusSuppressed, ErrorCodeConditionMismatch
+		}
 	}
-
-	return s.insertDecision(ctx, sourceDecision{
-		scope: RouteSourceRun, workspaceID: util.UUIDToString(ap.WorkspaceID),
-		autopilotID: ap.ID, runID: mustUUID(in.RunID), sourceRefID: in.RunID,
-		sourceCreatedAt: in.RunCompletedAt,
-		routeID:         in.Route.ID, routeRevision: in.Route.Revision,
-		installationID: in.Route.InstallationID, targetKey: in.Route.TargetKey,
-		kind: ref.ExecutionMode, status: status, errorCode: errorCode.String,
-		target: target, content: content, ref: ref, shardTotal: shardTotal,
-	})
+	return s.insertDecision(ctx, decision)
 }
 
 // buildDecisionPayload renders the frozen content/target/ref triple. This
 // is the redaction boundary: only curated fields cross it.
-func (s *Service) buildDecisionPayload(ctx context.Context, ap db.Autopilot, in decisionInput) (targetSnapshot, contentSnapshot, sourceRef, int, error) {
+func (s *Service) buildDecisionPayload(ctx context.Context, ap db.Autopilot, route db.LabrastroMessageRoute, run db.AutopilotRun, sourceKind string) (targetSnapshot, contentSnapshot, sourceRef, error) {
 	target := targetSnapshot{
-		TargetType:   in.Route.TargetType,
-		ChannelType:  in.Route.ChannelType,
-		Installation: util.UUIDToString(in.Route.InstallationID),
+		TargetType:   route.TargetType,
+		ChannelType:  route.ChannelType,
+		Installation: util.UUIDToString(route.InstallationID),
 	}
 	// Member targets freeze the CURRENT bound platform id, and the send
 	// path re-resolves the binding before dialing (revocation between
 	// decision and send fails the delivery with member_unbound, it does
 	// not send to a stale address).
-	if in.Route.TargetType == TargetMember && in.Route.TargetUserID.Valid {
-		target.UserID = util.UUIDToString(in.Route.TargetUserID)
+	if route.TargetType == TargetMember && route.TargetUserID.Valid {
+		target.UserID = util.UUIDToString(route.TargetUserID)
 		binding, err := s.Queries.GetChannelUserBindingForDelivery(ctx, db.GetChannelUserBindingForDeliveryParams{
 			WorkspaceID:    ap.WorkspaceID,
-			InstallationID: in.Route.InstallationID,
-			MulticaUserID:  in.Route.TargetUserID,
+			InstallationID: route.InstallationID,
+			MulticaUserID:  route.TargetUserID,
 		})
 		switch {
 		case err == nil:
@@ -620,49 +556,41 @@ func (s *Service) buildDecisionPayload(ctx context.Context, ap db.Autopilot, in 
 			// fail anyway; freeze without an address so the send-time
 			// failure is member_unbound.
 		default:
-			return target, contentSnapshot{}, sourceRef{}, 0,
+			return targetSnapshot{}, contentSnapshot{}, sourceRef{},
 				fmt.Errorf("resolve member binding for decision: %w", err)
 		}
 	}
-	target.ChatID = in.Route.TargetChatID.String
-	target.MessageID = in.Route.TargetMessageID.String
-	target.ThreadID = in.Route.TargetThreadID.String
+	target.ChatID = route.TargetChatID.String
+	target.MessageID = route.TargetMessageID.String
+	target.ThreadID = route.TargetThreadID.String
 
-	// The source kind comes from the run's persisted links (review R7);
-	// the frozen ref records that original mode, never the mutable
-	// autopilot configuration.
-	sourceKind := sourceKindFromRun(in.Run.IssueIDValid, in.RunTaskIDValid, in.Run.Result, in.ExecutionMode)
 	ref := sourceRef{
-		RunID:         in.RunID,
+		RunID:         util.UUIDToString(run.ID),
 		ExecutionMode: sourceKind,
-		IssueID:       in.Run.IssueID,
+		IssueID:       util.UUIDToString(run.IssueID),
 	}
 
 	var content contentSnapshot
 	switch sourceKind {
 	case SourceKindRunOnly:
-		output, hasOutput := extractRunOnlyOutput(in.Run.Result)
+		output, hasOutput := extractRunOnlyOutput(run.Result)
 		content = buildRunOnlyContent(
 			ap.Title,
-			in.RunStatus,
-			in.Run.ReasonCode,
-			in.Run.FailureReason,
+			run.Status,
+			run.ReasonCode.String,
+			run.FailureReason.String,
 			output,
 			hasOutput,
-			in.Route.ContentMode == ContentWithOutput,
+			route.ContentMode == ContentWithOutput,
 		)
 	case SourceKindCreateIssue:
-		ident, issueStatus, slug := s.issueRef(ctx, ap.WorkspaceID, in)
-		content = buildCreateIssueContent(ap.Title, in.RunStatus, ident, issueStatus, s.AppURL, slug)
+		ident, issueStatus, slug := s.issueRef(ctx, ap.WorkspaceID, run)
+		content = buildCreateIssueContent(ap.Title, run.Status, ident, issueStatus, s.AppURL, slug)
 		ref.IssueIdentifier = ident
 		ref.IssueStatus = issueStatus
 	}
 
-	if sourceKind == SourceKindUnknown {
-		return target, content, ref, 0, nil
-	}
-	shards := splitShards(NewMessage(content.Text, content.Link))
-	return target, content, ref, len(shards), nil
+	return target, content, ref, nil
 }
 
 // issueRef resolves the linked issue identifier, its status at the run's first
@@ -671,15 +599,8 @@ func (s *Service) buildDecisionPayload(ctx context.Context, ap db.Autopilot, in 
 // later issue changes cannot rewrite it. Older runs without that structured
 // signal display an unnamed status. A deleted issue removes the link without
 // preventing delivery.
-func (s *Service) issueRef(ctx context.Context, workspaceID pgtype.UUID, in decisionInput) (string, string, string) {
-	if !in.Run.IssueIDValid {
-		return "", "", ""
-	}
-	issueID, err := util.ParseUUID(in.Run.IssueID)
-	if err != nil {
-		return "", "", ""
-	}
-	issue, err := s.Queries.GetIssue(ctx, issueID)
+func (s *Service) issueRef(ctx context.Context, workspaceID pgtype.UUID, run db.AutopilotRun) (string, string, string) {
+	issue, err := s.Queries.GetIssue(ctx, run.IssueID)
 	if err != nil {
 		return "", "", ""
 	}
@@ -689,7 +610,7 @@ func (s *Service) issueRef(ctx context.Context, workspaceID pgtype.UUID, in deci
 		prefix = ws.IssuePrefix
 		slug = ws.Slug
 	}
-	return issueIdentifier(prefix, issue.Number), s.firstTerminalIssueStatus(issue, in), slug
+	return issueIdentifier(prefix, issue.Number), firstTerminalIssueStatus(run.Result), slug
 }
 
 // firstTerminalIssueStatus reports the status to name on the card: ONLY the
@@ -699,14 +620,11 @@ func (s *Service) issueRef(ctx context.Context, workspaceID pgtype.UUID, in deci
 // also carries raw task errors (paths, credentials) from other producers,
 // and everything without a structured signal degrades to an unnamed-status
 // card rather than guessing.
-func (s *Service) firstTerminalIssueStatus(issue db.Issue, in decisionInput) string {
-	if len(in.Run.Result) == 0 {
-		return ""
-	}
+func firstTerminalIssueStatus(result []byte) string {
 	var payload struct {
 		FirstTerminalStatus string `json:"first_terminal_status"`
 	}
-	if err := json.Unmarshal(in.Run.Result, &payload); err != nil {
+	if err := json.Unmarshal(result, &payload); err != nil {
 		return ""
 	}
 	return payload.FirstTerminalStatus
