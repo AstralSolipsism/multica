@@ -57,6 +57,20 @@ export function isMyAgentsSearch(searchParams: URLSearchParams): boolean {
   return searchParams.get("scope") === MY_AGENTS_SCOPE;
 }
 
+export interface ProjectDetailTarget {
+  tab?: "overview" | "star_map" | "issues" | "wiki" | "activity";
+  stage?: number | "unstaged";
+  group?: "blocked" | "in_review" | "in_progress" | "todo" | "completed";
+  page?: string;
+  section?: string;
+  thread?: string;
+  history?: boolean;
+  rev?: number;
+  focus?: string;
+  intent?: "line" | "chain";
+  feed?: "wiki";
+}
+
 function workspaceScoped(slug: string) {
   const ws = `/${encode(slug)}`;
   return {
@@ -70,7 +84,24 @@ function workspaceScoped(slug: string) {
     issueDeliverable: (ref: IssueRouteRef, filename: string) =>
       `${ws}/issues/${encode(ref)}/deliverables/${encode(filename)}`,
     projects: () => `${ws}/projects`,
-    projectDetail: (id: string) => `${ws}/projects/${encode(id)}`,
+    projectDetail: (id: string, target?: ProjectDetailTarget) => {
+      const path = `${ws}/projects/${encode(id)}`;
+      if (!target) return path;
+      const query = new URLSearchParams();
+      if (target.tab !== undefined) query.set("tab", target.tab);
+      if (target.stage !== undefined) query.set("stage", String(target.stage));
+      if (target.group !== undefined) query.set("group", target.group);
+      if (target.page !== undefined) query.set("page", target.page);
+      if (target.section !== undefined) query.set("section", target.section);
+      if (target.thread !== undefined) query.set("thread", target.thread);
+      if (target.history) query.set("history", "1");
+      if (target.rev !== undefined) query.set("rev", String(target.rev));
+      if (target.focus !== undefined) query.set("focus", target.focus);
+      if (target.intent !== undefined) query.set("intent", target.intent);
+      if (target.feed !== undefined) query.set("feed", target.feed);
+      const search = query.toString();
+      return search ? `${path}?${search}` : path;
+    },
     projectEngineering: (id: string, target?: {
       tab?: "board" | "stages" | "wiki" | "activity";
       stage?: number | "unstaged";

@@ -82,6 +82,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "星图"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "回复完成后加载预览。",

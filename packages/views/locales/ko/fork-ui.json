@@ -82,6 +82,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "스타 맵"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "답변이 완료되면 미리보기를 불러옵니다.",

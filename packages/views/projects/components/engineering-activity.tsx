@@ -67,7 +67,7 @@ export function EngineeringActivity({ workspaceSlug, workspaceId, projectId, ite
   ];
 
   const openWiki = (item: WikiActivityItem, history: boolean) => {
-    navigation.push(paths.workspace(workspaceSlug).projectEngineering(projectId, {
+    navigation.push(paths.workspace(workspaceSlug).projectDetail(projectId, {
       tab: "wiki", page: item.slug, history, rev: history ? item.number : undefined,
     }));
   };

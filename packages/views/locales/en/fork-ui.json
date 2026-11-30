@@ -84,6 +84,11 @@
       }
     }
   },
+  "projects": {
+    "detail": {
+      "tab_star_map": "Star Map"
+    }
+  },
   "editor": {
     "attachment": {
       "preview_after_reply": "The preview loads when the reply is complete.",

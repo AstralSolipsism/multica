@@ -13,11 +13,14 @@ export function isEngineeringWikiPath(path: string): boolean {
     .slice(0, queryIndex)
     .split("/")
     .filter(Boolean);
-  if (
-    segments.length !== 4 ||
-    segments[1] !== "projects" ||
-    segments[3] !== "engineering"
-  ) {
+  const legacyPath =
+    segments.length === 4 &&
+    segments[1] === "projects" &&
+    segments[3] === "engineering";
+  const projectPath =
+    segments.length === 3 &&
+    segments[1] === "projects";
+  if (!legacyPath && !projectPath) {
     return false;
   }
 
@@ -26,6 +29,7 @@ export function isEngineeringWikiPath(path: string): boolean {
     hashIndex === -1 ? undefined : hashIndex,
   );
   const params = new URLSearchParams(search);
+  if (projectPath && params.get("tab") !== "wiki") return false;
   return ["page", "section", "thread"].some((key) => (params.get(key) ?? "").length > 0);
 }
 

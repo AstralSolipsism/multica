@@ -84,7 +84,7 @@ import {
 } from "./project-archive";
 import { PageHeader, PAGE_GUTTER } from "../../layout/page-header";
 import { OBJECT_PAGE_BODY } from "../../layout/object-page";
-import { ProjectEngineeringHeaderActions } from "./project-engineering-entry";
+import { cleanProjectTabParams, useProjectEngineeringShell } from "./project-engineering-entry";
 
 export const PROJECT_DETAIL_LAYOUT_ID = "multica_project_detail_layout";
 
@@ -300,12 +300,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const isMobile = useIsMobile();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  // Overview / Issues. An explicit ?tab= wins and is remembered; otherwise the
-  // project opens on the tab this person last left it on.
+  // Overview / Star Map / Issues / Wiki / Activity. An explicit ?tab= wins and
+  // is remembered; otherwise the project opens on the last selected tab.
   const tabParam = router.searchParams.get("tab");
   const rememberedTab = useProjectTabStore((s) => s.lastTab[projectId]);
   const rememberTab = useProjectTabStore((s) => s.remember);
-  const tab: ProjectTab = isProjectTab(tabParam)
+  const rawTab: ProjectTab = isProjectTab(tabParam)
     ? tabParam
     : defaultProjectTab(rememberedTab, project?.issue_count ?? 0);
   useEffect(() => {
@@ -314,12 +314,14 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const handleTabChange = useCallback(
     (next: ProjectTab) => {
       rememberTab(projectId, next);
-      const params = new URLSearchParams(router.searchParams);
+      const params = cleanProjectTabParams(router.searchParams, next);
       params.set("tab", next);
       router.replace(`${router.pathname}?${params.toString()}`);
     },
     [projectId, rememberTab, router],
   );
+  const engineering = useProjectEngineeringShell({ project, projectId, rawTab, onTabChange: handleTabChange, readOnly: guest });
+  const tab = engineering.tab;
 
   // Sidebar panel
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
@@ -541,6 +543,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       {!guest && (
         <>
           <ProjectWorkflowMenuItem project={project} onOpen={() => setWorkflowSheetOpen(true)} />
+          {engineering.menuItem}
           <DropdownMenuSeparator />
           {archived ? (
             <DropdownMenuItem onClick={() => restore(project)}>
@@ -589,12 +592,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   );
 
   const projectTabs = (
-    <ProjectTabs tab={tab} onTabChange={handleTabChange} issueCount={project.issue_count} />
+    <ProjectTabs tab={tab} onTabChange={handleTabChange} issueCount={project.issue_count} wikiTab={engineering.wikiTabTrigger} />
   );
 
   const projectHeaderTrailing = (
     <>
-      <ProjectEngineeringHeaderActions projectId={project.id} />
+      {engineering.headerTrailing}
       {sidebarToggle}
     </>
   );
@@ -625,11 +628,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                   <ArchivedProjectNotice project={project} readOnly={guest} />
                 </div>
               )}
-              {tab === "overview" ? (
-                <ProjectOverviewBody project={project} onUpdate={handleUpdateField} readOnly={guest} />
+              {engineering.customTabBody ?? (tab === "overview" ? (
+                <ProjectOverviewBody project={project} onUpdate={handleUpdateField} readOnly={guest}>{engineering.overviewSection}</ProjectOverviewBody>
               ) : (
                 <ProjectActivityPage projectId={project.id} />
-              )}
+              ))}
             </>
           ) : (
             <IssueSurface

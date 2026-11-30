@@ -241,6 +241,9 @@
     }
   },
   "projects": {
+    "detail": {
+      "tab_activity": "动态"
+    },
     "resources": {
       "mode_worktree_needs_server_upgrade": "Labrastro 服务端版本过旧，并行运行会退回到直接修改这个文件夹。请先升级服务端。"
     }

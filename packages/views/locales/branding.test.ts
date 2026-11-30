@@ -22,6 +22,11 @@ function violations(value: unknown): string[] {
 const placeholders = (text: string) => [...text.matchAll(/{{\s*([^}]+)\s*}}/g)]
   .map((match) => match[1]?.trim()).sort();
 
+const INTENTIONAL_COPY_OVERRIDES: Record<string, string> = {
+  "zh-Hans.projects.detail.tab_activity": "动态",
+  "zh-Hant.projects.detail.tab_activity": "動態",
+};
+
 describe("effective product branding", () => {
   for (const locale of SUPPORTED_LOCALES) {
     it(`${locale}: i18next receives only fork branding in every namespace`, () => {
@@ -46,7 +51,8 @@ describe("effective product branding", () => {
         // Fail if upstream changes the meaning of an overridden sentence, too;
         // an old overlay must not silently conceal new prerequisites or advice.
         expect(text, `review upstream copy change: ${locale}.${key}`).toBe(
-          upstream!.replace(/\bMultica\b/g, "Labrastro").replace(/\bMika\b/g, "Mizuki"),
+          INTENTIONAL_COPY_OVERRIDES[`${locale}.${key}`]
+            ?? upstream!.replace(/\bMultica\b/g, "Labrastro").replace(/\bMika\b/g, "Mizuki"),
         );
       }
     });

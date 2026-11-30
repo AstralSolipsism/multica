@@ -77,7 +77,7 @@ declare global {
     search: typeof search;
     inbox: typeof inbox;
     workspace: typeof workspace;
-    projects: typeof projects;
+    projects: typeof projects & typeof forkUi.projects;
     autopilots: typeof autopilots;
     skills: typeof skills & typeof forkUi.skills;
     "skill-packages": typeof skillPackages;
