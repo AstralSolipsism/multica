@@ -354,12 +354,13 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   }, []);
 
   useEffect(() => {
-    if (isMobile) {
+    if (isMobile || engineering.hideSidebar) {
       setMobileSidebarOpen(false);
     }
-  }, [isMobile]);
+  }, [isMobile, engineering.hideSidebar]);
 
   const handleToggleSidebar = useCallback(() => {
+    if (engineering.hideSidebar) return;
     if (isMobile) {
       setMobileSidebarOpen((open) => !open);
       return;
@@ -373,7 +374,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       if (nextOpen) panel.expand();
       else panel.collapse();
     });
-  }, [beginDesktopSidebarToggle, isMobile, sidebarRef]);
+  }, [beginDesktopSidebarToggle, engineering.hideSidebar, isMobile, sidebarRef]);
 
   useRightSidebarShortcut(rightSidebarShortcutTargetRef, handleToggleSidebar);
 
@@ -439,7 +440,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   }, [project, deleteProject, router, wsPaths, t]);
 
   if (isLoading || deleted) {
-    return <ProjectDetailSkeleton sidebar={!isMobile && desktopSidebarOpen} />;
+    return <ProjectDetailSkeleton sidebar={!isMobile && !engineering.hideSidebar && desktopSidebarOpen} />;
   }
 
   if (!project) {
@@ -598,9 +599,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const projectHeaderTrailing = (
     <>
       {engineering.headerTrailing}
-      {sidebarToggle}
+      {!engineering.hideSidebar && sidebarToggle}
     </>
   );
+
+  const showDesktopSidebar = !isMobile && !engineering.hideSidebar;
 
   return (
     <>
@@ -610,7 +613,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       orientation="horizontal"
       className="flex-1 min-h-0"
       defaultLayout={defaultLayout}
-      onLayoutChanged={onLayoutChanged}
+      onLayoutChanged={engineering.hideSidebar ? undefined : onLayoutChanged}
     >
       <ResizablePanel id="content" minSize="50%">
         <div ref={rightSidebarShortcutTargetRef} className="flex h-full flex-col">
@@ -662,8 +665,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           )}
           </div>
         </ResizablePanel>
-        {!isMobile && <ResizableHandle />}
-        {!isMobile && (
+        {showDesktopSidebar && <ResizableHandle />}
+        {showDesktopSidebar && (
         <ResizablePanel
           id="sidebar"
           {...rightSidebarPanelMotionProps}
@@ -681,7 +684,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           </AnimatedRightSidebar>
         </ResizablePanel>
         )}
-        {isMobile && (
+        {isMobile && !engineering.hideSidebar && (
           <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
             <SheetContent side="right" showCloseButton={false} className="w-[320px] overflow-y-auto p-4">
               {sidebarContent}

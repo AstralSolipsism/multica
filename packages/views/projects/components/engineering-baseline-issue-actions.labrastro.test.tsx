@@ -50,7 +50,7 @@ function renderDialog(mode: WikiIssueMode, threadId?: string) {
   return onBound;
 }
 
-it("creates a staged issue with a source deep link and retries only the binding", async () => {
+it("creates a clean staged issue without duplicating baseline refs and retries only the binding", async () => {
   createThread.mockRejectedValueOnce(new Error("offline"));
   const onBound = renderDialog("create");
   const submit = screen.getByRole("button", { name: "Create issue from this passage" });
@@ -60,7 +60,6 @@ it("creates a staged issue with a source deep link and retries only the binding"
   expect(await screen.findByRole("alert")).toHaveTextContent("Issue created");
   expect(createIssue).toHaveBeenCalledWith({
     title: "Verify the passage", project_id: "project", stage: 3,
-    description: "[Guide § Chapter](/dev/projects/project?tab=wiki&page=guide&section=Chapter+%C2%A7)\n\n> The source text",
   });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(onBound).toHaveBeenCalledWith(bound));

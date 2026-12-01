@@ -257,4 +257,26 @@ describe("ProjectDetail engineering shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enable Engineering" }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Your changes were not applied. Check your permission and try again."));
   });
+  it("hides the project sidebar and toggle on Wiki and Star Map, and restores them on Overview", async () => {
+    mocks.engineering = engineeringResponse(true);
+    const wiki = renderProjectDetail("tab=wiki");
+    expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
+    wiki.unmount();
+
+    const star = renderProjectDetail("tab=star_map");
+    expect(await screen.findByTestId("project-star-map")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
+    star.unmount();
+
+    const overview = renderProjectDetail("tab=overview");
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toBeInTheDocument();
+    const overviewSection = overview.container.querySelector("[data-project-engineering-overview]");
+    expect(overviewSection).not.toBeNull();
+    expect(overviewSection?.className).not.toContain("h-[620px]");
+  });
 });

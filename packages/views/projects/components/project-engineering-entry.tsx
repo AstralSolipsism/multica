@@ -75,6 +75,7 @@ export interface ProjectEngineeringShellInput {
 
 export interface ProjectEngineeringShell {
   tab: ProjectTab;
+  hideSidebar: boolean;
   wikiTabTrigger: ReactNode;
   menuItem: ReactNode;
   headerTrailing: ReactNode;
@@ -276,9 +277,9 @@ export function useProjectEngineeringShell({
   if (enabled && config && permissions && tab === "overview") {
     let body: ReactNode;
     if ((!hasExplicitStageTarget && coldResolving) || graphQuery.isLoading) {
-      body = <div className="space-y-4 p-6"><Skeleton className="h-12 w-full" /><Skeleton className="h-72 w-full" /></div>;
+      body = <div className="space-y-3 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>;
     } else if (graphQuery.isError) {
-      body = <div className="flex min-h-0 flex-1 items-center justify-center p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.graph)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void graphQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></div>;
+      body = <div className="flex items-center justify-center p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.graph)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void graphQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></div>;
     } else if (coldActive && !hasExplicitStageTarget) {
       body = <EngineeringColdStart projectId={projectId} saving={updateEngineering.isPending} onSaveStrategy={(data) => saveConfig(data)} onOpenSettings={() => setSettingsOpen(true)} onSkip={() => setColdSession("skipped")} />;
     } else if (requestedStage !== null || highlightGroup) {
@@ -342,9 +343,9 @@ export function useProjectEngineeringShell({
       );
     }
     overviewSection = (
-      <Suspense fallback={<Skeleton className="h-[620px] w-full" />}>
+      <Suspense fallback={<Skeleton className="h-56 w-full rounded-md" />}>
         <IssuePeekHost>
-          <section className="flex h-[620px] min-h-0 flex-col overflow-hidden rounded-md border" data-project-engineering-overview>
+          <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
             {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
             {wikiTreeQuery.isError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
             {body}
@@ -409,6 +410,7 @@ export function useProjectEngineeringShell({
 
   return {
     tab,
+    hideSidebar: tab === "wiki" || tab === "star_map",
     wikiTabTrigger: enabled ? (
       <TabsTrigger value="wiki" className="h-full rounded-none px-2.5">
         {t(($) => $.views.wiki)}

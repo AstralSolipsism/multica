@@ -34,7 +34,7 @@ export function EngineeringColdStart({ projectId, saving, onSaveStrategy, onOpen
   );
 
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6" data-engineering-cold-start>
+    <div className="flex justify-center p-6" data-engineering-cold-start>
       <section className="w-full max-w-[620px] rounded-md border bg-surface" aria-label={t(($) => $.cold.title)}>
         <header className="flex items-center justify-between border-b px-5 py-4">
           <h1 className="text-title-sm font-semibold">{t(($) => $.cold.title)}</h1>

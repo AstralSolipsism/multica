@@ -6,57 +6,70 @@ import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
 import { useCreateIssue } from "@multica/core/issues/mutations";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { projectEngineeringConfigOptions, useWikiCommentAction } from "@multica/core/projects/queries";
-import { Button } from "@multica/ui/components/ui/button";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
+import { IconButton } from "@multica/ui/components/common/icon-button";
+import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
-import { cn } from "@multica/ui/lib/utils";
 import { Input } from "@multica/ui/components/ui/input";
 import { Compass, Link2, Plus, Unlink } from "@multica/ui/icons";
-import { titleLinkPayload } from "../../common/title-link";
-import { escapeMarkdownLabel } from "../../editor/utils/escape-markdown-label";
 import { useT } from "../../i18n";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { AppLink } from "../../navigation";
-import { wikiAnchorHref, wikiStarMapHref } from "./engineering-baseline-issue-links";
+import { wikiStarMapHref } from "./engineering-baseline-issue-links";
 
 export type WikiIssueMode = "link" | "create";
 export type WikiIssueTarget = { anchor: WikiCommentAnchor; threadId?: string };
 export type OpenWikiIssue = (mode: WikiIssueMode, target: WikiIssueTarget) => void;
 
-export function WikiIssueButtons({ target, onOpen, compact = false }: {
-  target: WikiIssueTarget; onOpen: OpenWikiIssue; compact?: boolean;
+export function WikiIssueButtons({ target, onOpen, compact = false, variant = "ghost", size }: {
+  target: WikiIssueTarget;
+  onOpen: OpenWikiIssue;
+  compact?: boolean;
+  variant?: "ghost" | "outline";
+  size?: "xs" | "sm";
 }) {
   const { t } = useT("engineering");
   const link = t(($) => $.wikiIssues.link);
   const create = t(($) => $.wikiIssues.create);
+  const buttonSize = compact ? "icon-xs" : (size ?? "sm");
   return <>
-    <Button type="button" variant="ghost" size={compact ? "icon-xs" : "sm"} aria-label={link} title={link} onClick={() => onOpen("link", target)}>
+    <Button type="button" variant={variant} size={buttonSize} aria-label={link} title={compact ? link : undefined} onClick={() => onOpen("link", target)}>
       <Link2 aria-hidden="true" />{compact ? null : link}
     </Button>
-    <Button type="button" variant="ghost" size={compact ? "icon-xs" : "sm"} aria-label={create} title={create} onClick={() => onOpen("create", target)}>
+    <Button type="button" variant={variant} size={buttonSize} aria-label={create} title={compact ? create : undefined} onClick={() => onOpen("create", target)}>
       <Plus aria-hidden="true" />{compact ? null : create}
     </Button>
   </>;
 }
 
-export function WikiThreadIssue({ thread, projectId, onUnlink, compact = false }: {
-  thread: WikiThread; projectId: string; onUnlink?: () => void; compact?: boolean;
+export function WikiThreadIssue({ thread, projectId, onRelink, onUnlink }: {
+  thread: WikiThread; projectId: string; onRelink?: () => void; onUnlink?: () => void;
 }) {
   const { t } = useT("engineering");
   const path = useWorkspacePaths();
   if (!thread.issueId) return null;
   const locate = t(($) => $.wikiIssues.locate);
+  const replace = t(($) => $.wikiIssues.replace);
   const unlink = t(($) => $.wikiIssues.unlink);
   const href = wikiStarMapHref(path.projectDetail(projectId), thread.issueId);
-  return <div className={cn("flex min-w-0 flex-wrap items-center gap-1", compact && "[&_[data-issue-chip-title]]:sr-only")} data-wiki-thread-issue>
-    <IssueMentionCard issueId={thread.issueId} fallbackLabel={thread.identifier} />
-    <Button variant="ghost" size={compact ? "icon-xs" : "xs"} aria-label={locate} title={locate}
-      nativeButton={false} render={<AppLink href={href} />}>
-      <Compass aria-hidden="true" />{compact ? null : locate}
-    </Button>
-    {onUnlink ? <Button type="button" variant="ghost" size={compact ? "icon-xs" : "xs"} aria-label={unlink} title={unlink} onClick={onUnlink}>
-      <Unlink aria-hidden="true" />{compact ? null : unlink}
-    </Button> : null}
+  return <div className="flex min-w-0 items-center gap-1 rounded-md bg-muted/40 px-2 py-1.5" data-wiki-thread-issue>
+    <div className="min-w-0 flex-1 overflow-hidden [&_.issue-mention]:mx-0 [&_.issue-mention]:max-w-full">
+      <IssueMentionCard issueId={thread.issueId} fallbackLabel={thread.identifier} />
+    </div>
+    <div className="flex shrink-0 items-center gap-0.5">
+      <TooltipHint label={locate}>
+        <AppLink href={href} aria-label={locate} className={buttonVariants({ variant: "ghost", size: "icon-xs" })}>
+          <Compass aria-hidden="true" />
+        </AppLink>
+      </TooltipHint>
+      {onRelink ? <IconButton size="icon-xs" label={replace} onClick={onRelink}>
+        <Link2 aria-hidden="true" />
+      </IconButton> : null}
+      {onUnlink ? <IconButton size="icon-xs" label={unlink} onClick={onUnlink}>
+        <Unlink aria-hidden="true" />
+      </IconButton> : null}
+    </div>
   </div>;
 }
 
@@ -73,7 +86,6 @@ export function WikiIssueDialog({ mode, target, workspaceId, projectId, pageId, 
   onBound: (thread: WikiThread) => void;
 }) {
   const { t } = useT("engineering");
-  const path = useWorkspacePaths();
   const config = useQuery({ ...projectEngineeringConfigOptions(workspaceId, projectId), enabled: mode === "create" });
   const binding = useWikiCommentAction(workspaceId, projectId, pageId, pageSlug);
   const create = useCreateIssue();
@@ -90,12 +102,8 @@ export function WikiIssueDialog({ mode, target, workspaceId, projectId, pageId, 
     try {
       let id = issueId ?? createdId;
       if (!id) {
-        const href = wikiAnchorHref(path.projectDetail(projectId), pageSlug, target.anchor.sectionAnchor, target.threadId);
-        const label = [pageTitle, target.anchor.sectionTitle].filter(Boolean).join(" § ");
-        const description = titleLinkPayload(label, href).text
-          + (quote ? "\n\n" + quote.split(/\r?\n/).map((line) => `> ${escapeMarkdownLabel(line).replace(/[<>`]/g, "\\$&")}`).join("\n") : "");
         const issue = await create.mutateAsync({
-          title: title.trim(), project_id: projectId, stage: config.data?.engineering.currentStage, description,
+          title: title.trim(), project_id: projectId, stage: config.data?.engineering.currentStage,
         });
         id = issue.id;
         setCreatedId(id);

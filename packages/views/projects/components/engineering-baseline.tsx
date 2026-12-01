@@ -224,7 +224,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const selectedTreePage = selected;
   const threadQuery = useQuery(wikiThreadsOptions(wsId, props.projectId, selected?.id ?? ""));
   const threads = threadQuery.data?.threads ?? EMPTY_THREADS;
-  const hasLinkedThreads = threads.some((thread) => thread.issueId && !thread.resolvedAt && thread.location.sectionAnchor);
+  const hasMarginThreads = threads.some((thread) => !thread.resolvedAt && thread.location.state !== "orphaned");
 
   const issueAction = useWikiCommentAction(wsId, props.projectId, selected?.id ?? "", selected?.slug ?? "");
   const selectedId = selected?.id;
@@ -728,7 +728,12 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                 </div>
               ) : urlPage ? <div className="p-6 text-body text-muted-foreground" data-wiki-unavailable>{t(($) => $.wiki.pageUnavailable)}</div> : null
           ) : (
-            <article className={cn("mx-auto w-full max-w-[812px] px-[28px] py-6 @[700px]:px-[40px] @[1024px]:px-[56px]", !editor && hasLinkedThreads && "pr-36 @[700px]:pr-36 @[1024px]:pr-36")}>
+            <article className={cn(
+              "mx-auto w-full py-6 pl-[28px] @[700px]:pl-[40px] @[1024px]:pl-[56px]",
+              !editor && hasMarginThreads
+                ? "max-w-[812px] pr-[52px] @[760px]:max-w-[920px] @[760px]:pr-[164px]"
+                : "max-w-[812px] pr-[28px] @[700px]:pr-[40px] @[1024px]:pr-[56px]",
+            )}>
               <h1 className="mb-1 text-h2 font-semibold" data-wiki-page-title>{selected.title || t(($) => $.wiki.untitled)}</h1>
               <p className="mb-4 flex flex-wrap items-center gap-x-1 text-caption text-muted-foreground" data-wiki-page-meta>
                 {selected.current ? (
@@ -816,7 +821,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               ) : null}
             </article>
           )}
-          {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} onUnlink={selected?.archivedAt || issueAction.isPending ? undefined : (id) => void unlinkIssue(id)} /> : null}
+          {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} /> : null}
         </div>
       </main>
 

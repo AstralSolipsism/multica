@@ -116,13 +116,15 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
         {!loading && !list.length ? <p className="text-caption text-muted-foreground">{t(($) => $.wikiComments.empty)}</p> : null}
         {list.map((thread, index) => <div key={thread.id}>
           {thread.location.state === "orphaned" && list[index - 1]?.location.state !== "orphaned" ? <p className="mb-2 mt-4 text-caption font-medium">{t(($) => $.wikiComments.changed)}</p> : null}
-          <button type="button" className="mb-2 block w-full rounded-md border p-3 text-left hover:bg-muted/40" onClick={() => onDiscussion({ mode: "thread", id: thread.id })}>
-          <span className="block truncate text-caption font-medium">{thread.anchor.sectionTitle || pageSlug}</span>
-          <span className="mt-1 line-clamp-2 text-caption text-muted-foreground">{thread.anchor.exact || plainWikiExcerpt(thread.comments[0]?.bodyMarkdown ?? "")}</span>
-          {thread.location.state === "section_only" || thread.location.state === "orphaned" ? <span className="mt-1 block text-micro text-muted-foreground">{t(($) => $.wikiComments.changed)}</span> : null}
-          <span className="mt-1 block text-micro">{t(($) => $.wikiComments.count, { count: thread.comments.length })}</span>
-        </button>
-        {thread.issueId ? <div className="mb-3"><IssueMentionCard issueId={thread.issueId} fallbackLabel={thread.identifier} /></div> : null}
+          <div className="mb-2 overflow-hidden rounded-md border" data-wiki-thread-card={thread.id}>
+            <button type="button" className="block w-full p-3 text-left hover:bg-muted/40" onClick={() => onDiscussion({ mode: "thread", id: thread.id })}>
+              <span className="block truncate text-caption font-medium">{thread.anchor.sectionTitle || pageSlug}</span>
+              <span className="mt-1 line-clamp-2 text-caption text-muted-foreground">{thread.anchor.exact || plainWikiExcerpt(thread.comments[0]?.bodyMarkdown ?? "")}</span>
+              {thread.location.state === "section_only" || thread.location.state === "orphaned" ? <span className="mt-1 block text-micro text-muted-foreground">{t(($) => $.wikiComments.changed)}</span> : null}
+              {thread.comments.length > 0 || !thread.issueId ? <span className="mt-1 block text-micro">{t(($) => $.wikiComments.count, { count: thread.comments.length })}</span> : null}
+            </button>
+            {thread.issueId ? <div className="border-t bg-muted/20 px-3 py-2 [&_.issue-mention]:mx-0 [&_.issue-mention]:max-w-full"><IssueMentionCard issueId={thread.issueId} fallbackLabel={thread.identifier} /></div> : null}
+          </div>
         </div>)}
       </> : <>
         {siblings.length > 1 && discussion.mode === "thread" ? <div className="mb-2 flex flex-wrap gap-1">{siblings.map((id, i) => <Button key={id} type="button" size="xs" variant={id === discussion.id ? "brandSubtle" : "ghost"} onClick={() => onDiscussion({ mode: "thread", id, siblings })}>{t(($) => $.wikiComments.sameLine, { index: i + 1, count: siblings.length })}</Button>)}</div> : null}
@@ -133,9 +135,9 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
         </div> : null}
         {discussion.mode === "compose" ? <WikiCommentComposer busy={action.isPending} onSend={async (body) => { await run({ kind: "create", anchor: discussion.anchor, body }); }} /> : active ? <>
           {active.issueId ? <div className="mt-2"><WikiThreadIssue thread={active} projectId={projectId}
-            onUnlink={!issuePending && onUnlink ? () => onUnlink(active.id) : undefined} /></div> : null}
-          {onIssue ? <div className="mt-2 flex flex-wrap gap-1"><WikiIssueButtons compact
-            target={{ anchor: active.anchor, threadId: active.id }} onOpen={onIssue} /></div> : null}
+            onRelink={onIssue ? () => onIssue("link", { anchor: active.anchor, threadId: active.id }) : undefined}
+            onUnlink={!issuePending && onUnlink ? () => onUnlink(active.id) : undefined} /></div> : onIssue ? <div className="mt-2 flex flex-wrap gap-1.5"><WikiIssueButtons
+            variant="outline" size="xs" target={{ anchor: active.anchor, threadId: active.id }} onOpen={onIssue} /></div> : null}
           {active.comments.map((comment) => <WikiCommentItem key={comment.id} comment={comment} own={comment.authorType === "member" && comment.authorId === userId} canDelete={!!admin || (comment.authorType === "member" && comment.authorId === userId)} busy={action.isPending} onAction={run} />)}
           {active.resolvedAt ? <p className="my-3 text-caption text-muted-foreground">{t(($) => $.wikiComments.resolvedBy, { name: getActorName(active.resolvedByType ?? "member", active.resolvedById ?? "") })}</p> : <WikiCommentComposer key={active.id} busy={action.isPending} onSend={async (body) => { await run({ kind: "reply", id: active.id, body }); }} />}
           <Button type="button" size="sm" variant="ghost" className="mt-3" disabled={action.isPending} onClick={() => { void run({ kind: "resolve", id: active.id, resolved: !active.resolvedAt }).catch(() => {}); }}><Check className="size-3.5" />{active.resolvedAt ? t(($) => $.wikiComments.reopen) : t(($) => $.wikiComments.resolve)}</Button>

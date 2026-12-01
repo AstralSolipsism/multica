@@ -113,7 +113,7 @@ export function EngineeringStage({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex flex-col">
       <section className="shrink-0 border-b px-4 py-3 md:px-5" id="engineering-roadmap" aria-label={t(($) => $.stage.flowLabel)}>
         <div className="mb-2 flex items-center justify-between gap-3">
           <h2 className="text-caption font-medium text-muted-foreground">{t(($) => $.stage.flowLabel)}</h2>
@@ -144,7 +144,7 @@ export function EngineeringStage({
         </ol>
       </section>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-5">
+      <div className="px-4 py-5 md:px-5">
         <section className="mx-auto max-w-[960px]" data-engineering-region="stage" data-stage={viewingUnstaged ? "unstaged" : selected?.stage}>
           {editing ? (
             <div className="max-w-xl space-y-3">

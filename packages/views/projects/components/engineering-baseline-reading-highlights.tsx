@@ -1,18 +1,43 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { MessageSquare } from "@multica/ui/icons";
+import { Link2, MessageSquare } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { issueStatusCategory } from "@multica/core/issues";
+import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { locateComment } from "@multica/core/projects/queries";
+import { IssueChip, useChipIssue } from "../../issues/components/issue-chip";
+import { StatusIcon } from "../../issues/components/status-icon";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
 import { useT } from "../../i18n";
-import { WikiIssueButtons, WikiThreadIssue, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
+import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
 
-interface Mark { ids: string[]; count: number; top: number; left: number }
-export function WikiReadingHighlights({ readerRef, threads, contentKey, revisionNumber, activeThreadId, pendingAnchor, onThread, onCompose, onIssue, onUnlink, projectId, deepLinkedThreadId }: {
+const WIDE_RAIL_BREAKPOINT = 760;
+
+interface Mark { ids: string[]; count: number; top: number; left: number; compact: boolean }
+
+function CompactMarginIssueIcon({ issueId }: { issueId: string }) {
+  const wsId = useWorkspaceId();
+  const { colorOf, iconOf } = useIssueStatuses(wsId);
+  const issue = useChipIssue(issueId);
+  if (!issue) return <Link2 className="size-3 shrink-0" aria-hidden="true" />;
+  return (
+    <StatusIcon
+      status={issue.status}
+      category={issueStatusCategory(issue) ?? undefined}
+      color={colorOf(issue.status)}
+      icon={iconOf(issue.status)}
+      className="size-3.5 shrink-0"
+    />
+  );
+}
+
+export function WikiReadingHighlights({ readerRef, threads, contentKey, revisionNumber, activeThreadId, pendingAnchor, onThread, onCompose, onIssue, projectId, deepLinkedThreadId }: {
   readerRef: RefObject<HTMLDivElement | null>; threads: WikiThread[]; contentKey: string; revisionNumber: number;
-  projectId?: string; deepLinkedThreadId?: string; onIssue?: OpenWikiIssue; onUnlink?: (id: string) => void;
+  projectId?: string; deepLinkedThreadId?: string; onIssue?: OpenWikiIssue;
   activeThreadId?: string; pendingAnchor?: WikiCommentAnchor; onThread: (id: string, siblings: string[]) => void; onCompose: (a: WikiCommentAnchor) => void;
 }) {
   const { t } = useT("engineering");
@@ -64,6 +89,15 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: "center" });
       }
       const rect = root.getBoundingClientRect();
+      const shell = root.closest<HTMLElement>("[data-wiki-shell]");
+      const shellWidth = shell?.clientWidth ?? root.clientWidth;
+      const compact = shellWidth > 0 && shellWidth < WIDE_RAIL_BREAKPOINT;
+      const article = root.querySelector<HTMLElement>("article");
+      const articleRect = article?.getBoundingClientRect();
+      const padRight = article ? parseFloat(window.getComputedStyle(article).paddingRight) || 0 : 0;
+      const railLeft = articleRect && padRight > 0
+        ? Math.max(0, articleRect.right - rect.left - padRight + (compact ? 8 : 12))
+        : Math.max(0, root.clientWidth - (compact ? 42 : 152));
       const groups: Mark[] = [];
       for (const mark of located) {
         if (mark.resolved) continue;
@@ -72,7 +106,13 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         const top = bounds.top - rect.top + root.scrollTop;
         const group = groups.find((g) => Math.abs(g.top - top) < 8);
         if (group) { group.ids.push(mark.id); group.count += mark.count; }
-        else groups.push({ ids: [mark.id], count: mark.count, top, left: Math.max(0, root.clientWidth - 48) });
+        else groups.push({ ids: [mark.id], count: mark.count, top, left: railLeft, compact });
+      }
+      groups.sort((a, b) => a.top - b.top);
+      let minTop = -Infinity;
+      for (const group of groups) {
+        if (group.top < minTop) group.top = minTop;
+        minTop = group.top + 28;
       }
       setMarks(groups);
     };
@@ -84,7 +124,12 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       }
     };
     update(); root.addEventListener("click", click);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update); observer?.observe(root);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(root);
+    const article = root.querySelector("article");
+    if (article) observer?.observe(article);
+    const shell = root.closest("[data-wiki-shell]");
+    if (shell && shell !== root) observer?.observe(shell);
     window.addEventListener("resize", update);
     return () => {
       observer?.disconnect(); root.removeEventListener("click", click); window.removeEventListener("resize", update);
@@ -113,16 +158,50 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
   return <>
     <style>{`::highlight(${name}) { background: color-mix(in srgb, #eab308 22%, transparent); } ::highlight(${name}-active) { background: color-mix(in srgb, #eab308 40%, transparent); text-decoration: underline; } ::highlight(${name}-pending) { background: color-mix(in srgb, #eab308 28%, transparent); text-decoration: underline dashed; }`}</style>
     {marks.map((mark) => {
-      const linked = threads.filter((thread) => mark.ids.includes(thread.id) && thread.issueId);
-      const marker = <Button type="button" size={mark.count ? "xs" : "icon-xs"} variant="ghost" data-wiki-comment-count
-        aria-label={t(($) => $.wikiComments.count, { count: mark.count })}
-        onClick={() => onThread(mark.ids[0]!, mark.ids)}><MessageSquare className="size-3" />{mark.count || null}</Button>;
-      return <div key={mark.ids.join("-")} data-comment-ignore
-        className="absolute z-10 flex max-w-[12rem] flex-wrap items-center gap-1 rounded-md border bg-page-canvas px-1 shadow-sm"
-        style={{ top: mark.top, ...(linked.length && projectId ? { right: 4 } : { left: mark.left }) }}>
-        {projectId ? linked.map((thread) => <WikiThreadIssue key={thread.id} thread={thread} projectId={projectId}
-          onUnlink={onUnlink ? () => onUnlink(thread.id) : undefined} compact />) : null}
-        {marker}
+      const linked = projectId ? threads.filter((thread) => mark.ids.includes(thread.id) && thread.issueId) : [];
+      const isActive = !!activeThreadId && mark.ids.includes(activeThreadId);
+      if (mark.compact) {
+        const primaryLinked = linked[0];
+        const label = primaryLinked
+          ? [primaryLinked.identifier, mark.count ? t(($) => $.wikiComments.count, { count: mark.count }) : null].filter(Boolean).join(" · ")
+          : t(($) => $.wikiComments.count, { count: mark.count });
+        return <div key={mark.ids.join("-")} data-comment-ignore data-wiki-margin-mark="compact"
+          className="absolute z-10 flex items-center"
+          style={{ top: mark.top, left: mark.left }}>
+          <Button type="button" size={mark.count || linked.length > 1 ? "xs" : "icon-xs"} variant="outline"
+            className={cn("h-6 max-w-[38px] gap-0.5 bg-page-canvas px-1.5 text-micro tabular-nums", isActive && "border-foreground/40 bg-accent")}
+            data-wiki-comment-count={primaryLinked ? undefined : ""}
+            data-wiki-margin-issue={primaryLinked ? (primaryLinked.identifier || primaryLinked.issueId) : undefined}
+            aria-label={label}
+            onClick={() => onThread(mark.ids[0]!, mark.ids)}>
+            {primaryLinked ? <CompactMarginIssueIcon issueId={primaryLinked.issueId!} /> : <MessageSquare className="size-3 shrink-0" aria-hidden="true" />}
+            {mark.count ? mark.count : linked.length > 1 ? linked.length : null}
+          </Button>
+        </div>;
+      }
+      return <div key={mark.ids.join("-")} data-comment-ignore data-wiki-margin-mark="wide"
+        className="absolute z-10 flex w-[144px] flex-wrap items-center gap-1"
+        style={{ top: mark.top, left: mark.left }}>
+        {linked.map((thread) => (
+          <button key={thread.id} type="button" data-wiki-margin-issue={thread.identifier || thread.issueId}
+            className="inline-flex max-w-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onThread(thread.id, mark.ids)}>
+            <IssueChip issueId={thread.issueId!} fallbackLabel={thread.identifier}
+              className={cn(
+                "mx-0 cursor-pointer bg-page-canvas px-1.5 py-0.5 transition-colors hover:bg-accent [&_[data-issue-chip-title]]:sr-only",
+                activeThreadId === thread.id && "border-foreground/40 bg-accent",
+              )} />
+          </button>
+        ))}
+        {mark.count > 0 || linked.length === 0 ? (
+          <Button type="button" size={mark.count ? "xs" : "icon-xs"} variant="outline"
+            className={cn("h-6 gap-1 bg-page-canvas px-1.5 text-micro tabular-nums", isActive && "border-foreground/40 bg-accent")}
+            data-wiki-comment-count
+            aria-label={t(($) => $.wikiComments.count, { count: mark.count })}
+            onClick={() => onThread(mark.ids[0]!, mark.ids)}>
+            <MessageSquare className="size-3 shrink-0" aria-hidden="true" />{mark.count || null}
+          </Button>
+        ) : null}
       </div>;
     })}
     {selection ? <div data-comment-ignore className="absolute z-20 flex flex-wrap items-center gap-1 rounded-md border bg-page-canvas p-1 shadow-md"

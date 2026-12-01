@@ -392,6 +392,7 @@
     "create": "Crear tarea desde este pasaje",
     "title": "Título de la tarea",
     "locate": "Localizar en el mapa estelar",
+    "replace": "Cambiar tarea vinculada",
     "unlink": "Desvincular tarea",
     "failed": "No se pudo actualizar el vínculo. Inténtalo de nuevo.",
     "retryBinding": "Tarea creada. Reintenta vincularla a la wiki.",
