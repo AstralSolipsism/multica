@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, type WikiThread } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
 import { WikiCommentsPanel, type WikiDiscussion } from "./engineering-baseline-comments";
+import type { OpenWikiIssue } from "./engineering-baseline-issue-actions";
+import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 
 vi.mock("@multica/core/auth", () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: "me" } }) }));
@@ -22,6 +24,21 @@ vi.mock("../../common/actor-avatar", () => ({
     <span data-testid="actor-avatar">{`${actorType}:${actorId}`}</span>
   ),
 }));
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/paths")>();
+  return {
+    ...actual,
+    useWorkspacePaths: () => ({
+      projectDetail: (id: string) => `/dev/projects/${id}`,
+      issueDetail: (ref: string) => `/dev/issues/${ref}`,
+    }),
+  };
+});
+vi.mock("../../issues/components/issue-mention-card", () => ({
+  IssueMentionCard: ({ issueId, fallbackLabel }: { issueId: string; fallbackLabel?: string }) => (
+    <a data-testid="issue-mention-card" href={`/dev/issues/${fallbackLabel ?? issueId}`}>{fallbackLabel ?? issueId}</a>
+  ),
+}));
 
 const anchor = { kind: "text" as const, sectionAnchor: "A", sectionTitle: "A", exact: "needle", prefix: "", suffix: "", revisionNumber: 4, start: undefined };
 const thread: WikiThread = { id: "thread", pageId: "page", anchor, location: { state: "section_only", sectionAnchor: "A", start: undefined }, issueId: null, identifier: "", resolvedAt: null, resolvedByType: null, resolvedById: null, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", section: null, comments: [{ id: "comment", authorType: "member", authorId: "me", bodyMarkdown: "Original body", authorTaskId: null, createdAt: "2026-11-01T00:00:00Z", editedAt: null }] };
@@ -33,12 +50,25 @@ beforeEach(() => {
   for (const fn of [edit, remove, resolve]) fn.mockResolvedValue({ ok: true });
   setApiInstance({ createProjectWikiThread: create, replyProjectWikiThread: reply, editProjectWikiComment: edit, deleteProjectWikiComment: remove, resolveProjectWikiThread: resolve, listMembers: async () => [{ user_id: "me", role: admin ? "owner" : "member" }] } as unknown as ApiClient);
 });
-function renderPanel(initial: WikiDiscussion, threads = [thread]) {
+const navigation = {
+  push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/dev/projects/project",
+  searchParams: new URLSearchParams(), hash: "", openInNewTab: vi.fn(), getShareableUrl: (path: string) => path,
+} as unknown as NavigationAdapter;
+function renderPanel(
+  initial: WikiDiscussion,
+  threads = [thread],
+  extra: { onIssue?: OpenWikiIssue; onUnlink?: (id: string) => void } = {},
+) {
   function Harness() {
     const [discussion, onDiscussion] = useState(initial);
-    return <WikiCommentsPanel workspaceId="ws" projectId="project" pageId="page" pageSlug="page" threads={threads} discussion={discussion} onDiscussion={onDiscussion} loading={false} loadError={false} />;
+    return <WikiCommentsPanel workspaceId="ws" projectId="project" pageId="page" pageSlug="page" threads={threads} discussion={discussion} onDiscussion={onDiscussion} onIssue={extra.onIssue} onUnlink={extra.onUnlink} loading={false} loadError={false} />;
   }
-  return renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><Harness /></QueryClientProvider>, { locale: "en" });
+  return renderWithI18n(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <NavigationProvider value={navigation}><Harness /></NavigationProvider>
+    </QueryClientProvider>,
+    { locale: "en" },
+  );
 }
 it("keeps a failed draft and retries the original selector", async () => {
   create.mockRejectedValueOnce(new Error("offline"));
@@ -88,4 +118,30 @@ it("cleans Markdown and mention syntax in section-comment previews", () => {
   }]);
   expect(screen.getByText("重点 和 强调，请 @Owner 看 说明")).toBeVisible();
   expect(container.textContent).not.toMatch(/mention:\/\/|__|\[\[/);
+});
+
+it("deduplicates bound thread issue actions into one row, shows labeled actions when unbound, and nests list chips inside the card", () => {
+  const onIssue = vi.fn();
+  const onUnlink = vi.fn();
+  const boundThread: WikiThread = { ...thread, issueId: "issue-1", identifier: "OL-1569" };
+  const bound = renderPanel({ mode: "thread", id: "thread" }, [boundThread], { onIssue, onUnlink });
+  expect(screen.getByTestId("issue-mention-card")).toHaveTextContent("OL-1569");
+  expect(screen.getByRole("link", { name: "Locate in Star Map" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Change linked issue" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Unlink issue" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create issue from this passage" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Change linked issue" }));
+  expect(onIssue).toHaveBeenCalledWith("link", { anchor: boundThread.anchor, threadId: boundThread.id });
+  fireEvent.click(screen.getByRole("button", { name: "Unlink issue" }));
+  expect(onUnlink).toHaveBeenCalledWith(boundThread.id);
+  bound.unmount();
+
+  const unbound = renderPanel({ mode: "thread", id: "thread" }, [thread], { onIssue });
+  expect(screen.getByRole("button", { name: "Link existing issue" })).toHaveTextContent("Link existing issue");
+  expect(screen.getByRole("button", { name: "Create issue from this passage" })).toHaveTextContent("Create issue from this passage");
+  unbound.unmount();
+
+  const listed = renderPanel({ mode: "list" }, [boundThread]);
+  const card = listed.container.querySelector('[data-wiki-thread-card="thread"]');
+  expect(card?.querySelector('[data-testid="issue-mention-card"]')).not.toBeNull();
 });

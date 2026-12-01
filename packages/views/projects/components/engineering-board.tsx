@@ -63,7 +63,7 @@ export function EngineeringBoard({ workspaceSlug, workspaceId, projectId, roadma
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden" data-engineering-board>
+    <div className="flex flex-col" data-engineering-board>
       <div className="relative h-[46px] shrink-0 border-b">
         <div className="flex h-full items-center justify-between gap-4 px-4 md:px-5">
           <div className="flex min-w-0 items-center gap-3 text-caption">
@@ -106,38 +106,38 @@ export function EngineeringBoard({ workspaceSlug, workspaceId, projectId, roadma
       </div>
 
       {decisionLoading ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
+        <div className="flex items-center justify-center py-8 text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
       ) : decisionError ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center gap-3 text-body text-destructive">
+        <div className="flex items-center justify-center gap-3 py-8 text-body text-destructive">
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : hasWaiting ? (
         <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={issues} timelines={timelines} reviewStage={reviewStage} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={onReview} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 md:px-5">
-          <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[720px]:grid-cols-4" data-board-buckets>
+        <div className="flex flex-col p-4 md:px-5">
+          <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>
             {buckets.map((bucket) => (
-              <button key={bucket.key} type="button" className="border-b border-r px-4 py-3 text-left last:border-r-0 hover:bg-muted/40 @[720px]:border-b-0" onClick={() => onOpenStages(stageNumber, bucket.key)} data-board-bucket={bucket.key}>
+              <button key={bucket.key} type="button" className="border-b border-r px-4 py-2.5 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => onOpenStages(stageNumber, bucket.key)} data-board-bucket={bucket.key}>
                 <span className="block text-h2 font-semibold tabular-nums">{bucket.count}</span>
-                <span className="mt-1 block text-caption text-muted-foreground">{bucket.label}</span>
+                <span className="mt-0.5 block text-caption text-muted-foreground">{bucket.label}</span>
               </button>
             ))}
           </div>
-          <section className="mt-5 min-h-0">
+          <section className="mt-4">
             <div className="mb-2 flex items-center justify-between gap-3">
               <h2 className="text-caption font-medium text-muted-foreground">{t(($) => $.board.activeTasks)}</h2>
               <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenStages(stageNumber)}>{t(($) => $.board.viewStages)}</Button>
             </div>
-            {activeTasks.length ? <ul className="border-t">{activeTasks.map((task) => <EngineeringTaskRow key={task.id} node={task} workspaceSlug={workspaceSlug} workspaceId={workspaceId} compact />)}</ul> : <p className="border-t py-6 text-center text-caption text-muted-foreground">{t(($) => $.board.noActiveTasks)}</p>}
+            {activeTasks.length ? <ul className="border-t">{activeTasks.map((task) => <EngineeringTaskRow key={task.id} node={task} workspaceSlug={workspaceSlug} workspaceId={workspaceId} compact />)}</ul> : <p className="border-t py-4 text-center text-caption text-muted-foreground">{t(($) => $.board.noActiveTasks)}</p>}
           </section>
         </div>
       )}
 
-      <div className="grid min-h-[68px] shrink-0 grid-cols-1 border-t @[1024px]:h-[68px] @[1024px]:grid-cols-[1.25fr_1fr]" data-board-routing>
-        <div className="flex h-10 min-w-0 items-center gap-2 overflow-x-auto border-b px-4 @[1024px]:h-auto @[1024px]:border-b-0 @[1024px]:border-r">
+      <div className="grid shrink-0 grid-cols-1 border-t @[1024px]:grid-cols-[1.25fr_1fr]" data-board-routing>
+        <div className="flex min-h-10 min-w-0 items-center gap-2 overflow-x-auto border-b px-4 py-1.5 @[1024px]:border-b-0 @[1024px]:border-r">
           {roadmap.stages.map((stage) => <Button key={stage.stage} type="button" variant={stage.stage === stageNumber ? "secondary" : "outline"} size="sm" className="h-8 shrink-0 text-caption" onClick={() => onOpenStages(stage.stage)}>{t(($) => $.stage.label, { number: stage.stage })}<span className="text-muted-foreground tabular-nums">{stage.closed}/{stage.total}</span></Button>)}
         </div>
-        <div className="flex min-w-0 items-center gap-3 px-4">
+        <div className="flex min-h-10 min-w-0 items-center gap-3 px-4 py-1.5">
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Button type="button" variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={onOpenWiki} data-testid="wiki-enter">{t(($) => $.wiki.summaryPageCount, { count: wikiPageCount })}</Button>
           <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground" data-board-latest-activity>
@@ -147,6 +147,6 @@ export function EngineeringBoard({ workspaceSlug, workspaceId, projectId, roadma
           <Button type="button" variant="link" size="sm" className="hidden h-auto shrink-0 p-0 @[1280px]:inline-flex" onClick={onOpenActivity}>{t(($) => $.board.allActivity)}</Button>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

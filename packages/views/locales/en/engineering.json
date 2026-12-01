@@ -392,6 +392,7 @@
     "create": "Create issue from this passage",
     "title": "Issue title",
     "locate": "Locate in Star Map",
+    "replace": "Change linked issue",
     "unlink": "Unlink issue",
     "failed": "Could not update the issue link. Try again.",
     "retryBinding": "Issue created. Retry to link it to the Wiki.",

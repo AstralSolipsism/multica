@@ -392,6 +392,7 @@
     "create": "从此段新建任务",
     "title": "任务标题",
     "locate": "在星图中定位",
+    "replace": "更换关联任务",
     "unlink": "解除关联",
     "failed": "无法更新任务关联，请重试。",
     "retryBinding": "任务已创建，请重试关联到基线 Wiki。",

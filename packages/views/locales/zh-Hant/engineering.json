@@ -392,6 +392,7 @@
     "create": "從此段新增任務",
     "title": "任務標題",
     "locate": "在星圖中定位",
+    "replace": "更換關聯任務",
     "unlink": "解除關聯",
     "failed": "無法更新任務關聯，請重試。",
     "retryBinding": "任務已建立，請重試關聯至基線 Wiki。",

@@ -392,6 +392,7 @@
     "create": "Créer une tâche depuis ce passage",
     "title": "Titre de la tâche",
     "locate": "Repérer dans la carte stellaire",
+    "replace": "Changer la tâche associée",
     "unlink": "Dissocier la tâche",
     "failed": "Impossible de modifier le lien. Réessayez.",
     "retryBinding": "Tâche créée. Réessayez de l’associer au wiki.",

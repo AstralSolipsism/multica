@@ -14,6 +14,8 @@ import { ProjectDetail } from "./project-detail";
 
 const mocks = vi.hoisted(() => ({
   role: "admin",
+  defaultLayout: undefined as Record<string, number> | undefined,
+  onLayoutChanged: vi.fn(),
   engineering: null as null | { engineering?: {
     enabled?: boolean;
     currentStage: number;
@@ -58,14 +60,36 @@ vi.mock("@multica/core/issues/dag/use-dag-data", () => ({
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "User One" }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 vi.mock("react-resizable-panels", () => ({
-  useDefaultLayout: () => ({ defaultLayout: undefined, onLayoutChanged: vi.fn() }),
+  useDefaultLayout: () => ({ defaultLayout: mocks.defaultLayout, onLayoutChanged: mocks.onLayoutChanged }),
   usePanelRef: () => ({ current: { isCollapsed: () => false, expand: vi.fn(), collapse: vi.fn() } }),
 }));
 vi.mock("@multica/ui/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@multica/ui/components/common/emoji-picker", () => ({ EmojiPicker: () => null }));
 vi.mock("@multica/ui/components/ui/resizable", () => ({
-  ResizablePanelGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  ResizablePanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, ResizableHandle: () => null,
+  ResizablePanelGroup: ({
+    children,
+    onLayoutChanged,
+  }: {
+    children: React.ReactNode;
+    onLayoutChanged?: (layout: Record<string, number>) => void;
+  }) => {
+    const panels = React.Children.toArray(children).filter(
+      (child): child is React.ReactElement<{ id?: string }> => React.isValidElement(child) && typeof (child.props as { id?: string }).id === "string",
+    );
+    const panelKey = panels.map((panel) => panel.props.id).join(",");
+    const prevKeyRef = React.useRef(panelKey);
+    React.useEffect(() => {
+      if (prevKeyRef.current !== panelKey) {
+        prevKeyRef.current = panelKey;
+        if (panelKey === "content") onLayoutChanged?.({ content: 100 });
+      }
+    }, [panelKey, onLayoutChanged]);
+    return <div data-panel-keys={panelKey}>{children}</div>;
+  },
+  ResizablePanel: ({ children, id, defaultSize }: { children: React.ReactNode; id?: string; defaultSize?: number | string }) => (
+    <div data-panel-id={id} data-default-size={defaultSize !== undefined ? String(defaultSize) : undefined}>{children}</div>
+  ),
+  ResizableHandle: () => null,
 }));
 vi.mock("@multica/ui/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -111,13 +135,20 @@ vi.mock("../../issue-views/view-header", () => ({
     <header>{baseMenu}{afterTitle}{trailing}</header>,
 }));
 vi.mock("../../layout/animated-right-sidebar", () => ({
-  AnimatedRightSidebar: ({ children }: { children: React.ReactNode }) => <aside>{children}</aside>,
-  getAnimatedRightSidebarInitialOpen: (defaultOpen: boolean) => defaultOpen,
+  AnimatedRightSidebar: ({ children, open }: { children: React.ReactNode; open: boolean }) => (
+    <aside data-open={String(open)}>{children}</aside>
+  ),
+  getAnimatedRightSidebarInitialOpen: (defaultOpen: boolean, layout?: Record<string, number>) =>
+    (typeof layout?.sidebar === "number" ? layout.sidebar > 0 : defaultOpen),
   rightSidebarPanelMotionProps: {}, useRightSidebarShortcut: vi.fn(),
-  useAnimatedRightSidebarState: (initialOpen: boolean) => ({
-    open: initialOpen, visualOpen: initialOpen, motionEnabled: false,
-    beginToggle: vi.fn(), handleResize: vi.fn(),
-  }),
+  useAnimatedRightSidebarState: (initialOpen: boolean) => {
+    const [open, setOpen] = React.useState(initialOpen);
+    return {
+      open, visualOpen: open, motionEnabled: false,
+      beginToggle: setOpen,
+      handleResize: (size: { asPercentage: number; inPixels: number }) => setOpen(size.asPercentage > 0 || size.inPixels > 0),
+    };
+  },
 }));
 
 const PROJECT: Project = {
@@ -133,20 +164,30 @@ const engineeringResponse = (enabled: boolean) => ({
   },
 });
 let qc: QueryClient;
+function makeAdapter(search: string): NavigationAdapter {
+  return {
+    push: mocks.push, replace: mocks.replace, back: vi.fn(), pathname: "/test-workspace/projects/project-1",
+    searchParams: new URLSearchParams(search), hash: "", getShareableUrl: mocks.getShareableUrl,
+  };
+}
 function renderProjectDetail(search = "", options: { cacheEngineering?: boolean } = {}) {
   if (options.cacheEngineering !== false) {
     qc.setQueryData(projectKeys.engineering("workspace-1", PROJECT.id), mocks.engineering);
   }
   qc.setQueryData(["members"], [{ user_id: "user-1", name: "User One", role: mocks.role }]);
-  const adapter: NavigationAdapter = {
-    push: mocks.push, replace: mocks.replace, back: vi.fn(), pathname: "/test-workspace/projects/project-1",
-    searchParams: new URLSearchParams(search), hash: "", getShareableUrl: mocks.getShareableUrl,
+  const rendered = renderWithI18n(<QueryClientProvider client={qc}><NavigationProvider value={makeAdapter(search)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>);
+  return {
+    ...rendered,
+    navigate: (nextSearch: string) => rendered.rerender(
+      <QueryClientProvider client={qc}><NavigationProvider value={makeAdapter(nextSearch)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>,
+    ),
   };
-  return renderWithI18n(<QueryClientProvider client={qc}><NavigationProvider value={adapter}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>);
 }
 
 beforeEach(() => {
   mocks.role = "admin";
+  mocks.defaultLayout = undefined;
+  mocks.onLayoutChanged.mockReset();
   mocks.engineering = null;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), PROJECT);
@@ -256,5 +297,36 @@ describe("ProjectDetail engineering shell", () => {
     renderProjectDetail();
     fireEvent.click(screen.getByRole("button", { name: "Enable Engineering" }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Your changes were not applied. Check your permission and try again."));
+  });
+  it("preserves a collapsed sidebar across Overview → Wiki → Star Map → Overview without overwriting layout preference", async () => {
+    mocks.engineering = engineeringResponse(true);
+    mocks.defaultLayout = { content: 100, sidebar: 0 };
+    const view = renderProjectDetail("tab=overview");
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toBeInTheDocument();
+    expect(view.container.querySelector('[data-panel-id="sidebar"]')).toHaveAttribute("data-default-size", "0");
+    expect(screen.getByRole("complementary")).toHaveAttribute("data-open", "false");
+    const overviewSection = view.container.querySelector("[data-project-engineering-overview]");
+    expect(overviewSection).not.toBeNull();
+    expect(overviewSection?.className).not.toContain("h-[620px]");
+
+    view.navigate("tab=wiki");
+    expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
+    expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
+
+    view.navigate("tab=star_map");
+    expect(await screen.findByTestId("project-star-map")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).not.toBeInTheDocument();
+    expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
+
+    view.navigate("tab=overview");
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" })).toBeInTheDocument();
+    expect(view.container.querySelector('[data-panel-id="sidebar"]')).toHaveAttribute("data-default-size", "0");
+    expect(screen.getByRole("complementary")).toHaveAttribute("data-open", "false");
+    expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
   });
 });

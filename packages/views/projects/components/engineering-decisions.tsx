@@ -87,7 +87,7 @@ function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, 
           <div className="font-mono text-caption text-muted-foreground">{issue.identifier}</div>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {timeline.loading ? <p className="text-caption text-muted-foreground">{t(($) => $.decisions.loading)}</p> : null}
         {timeline.error ? <div className="text-caption text-destructive"><p>{t(($) => $.errors.timeline)}</p>{timeline.retry ? <Button type="button" variant="outline" size="sm" className="mt-2" onClick={timeline.retry}>{t(($) => $.actions.retry)}</Button> : null}</div> : null}
         {!timeline.loading && !timeline.error ? (
@@ -120,12 +120,12 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelin
   if (!count) return null;
 
   return (
-    <section className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,2fr)] @[1024px]:grid-cols-[300px_minmax(0,1fr)] @[1024px]:grid-rows-1 @[1280px]:grid-cols-[348px_minmax(0,1fr)]" aria-label={t(($) => $.decisions.title)} data-engineering-region="decisions">
-      <div className="flex min-h-0 flex-col border-b @[1024px]:border-b-0 @[1024px]:border-r">
+    <section className="grid min-w-0 grid-cols-1 @[640px]:grid-cols-[240px_minmax(0,1fr)] @[1024px]:grid-cols-[300px_minmax(0,1fr)]" aria-label={t(($) => $.decisions.title)} data-engineering-region="decisions">
+      <div className="flex min-h-0 flex-col border-b @[640px]:border-b-0 @[640px]:border-r">
         <div className="flex h-9 shrink-0 items-center justify-between border-b px-3 text-caption font-medium text-muted-foreground">
           <span>{t(($) => $.decisions.title)}</span><span className="tabular-nums">{count}</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto">
           {visibleIssues.map((issue) => {
             const selected = selectedIssue?.id === issue.id;
             const timeline = timelines[issue.id];
