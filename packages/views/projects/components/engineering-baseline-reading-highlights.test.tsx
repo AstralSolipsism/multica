@@ -126,7 +126,7 @@ it("renders a minimal margin issue chip that opens the thread without Compass, U
     comments: [],
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const { container, rerender } = renderWithI18n(
+  const { container } = renderWithI18n(
     <QueryClientProvider client={qc}>
       <Reader markdown={"## A\nfirst needle"} items={[linkedOnly]} projectId="project-1" shellWidth={1024} onThread={onThread} />
     </QueryClientProvider>,
@@ -138,11 +138,71 @@ it("renders a minimal margin issue chip that opens the thread without Compass, U
   expect(container.querySelector("[data-wiki-comment-count]")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "OL-1569" }));
   expect(onThread).toHaveBeenCalledWith("linked-only", ["linked-only"]);
+});
 
-  rerender(
+it("opens the displayed bound thread from a mixed compact badge and keeps sibling switching", () => {
+  const onThread = vi.fn();
+  const commentFirst = WikiThreadSchema.parse({
+    id: "text", page_id: "page",
+    anchor: { kind: "text", section_anchor: "A", section_title: "A", exact: "needle", revision_number: 1 },
+    location: { state: "anchored", section_anchor: "A" },
+    resolved_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
+    comments: [{ id: "c1", author_type: "member", author_id: "me", body_markdown: "Discuss", created_at: "2026-11-01T00:00:00Z" }],
+  });
+  const boundSecond = WikiThreadSchema.parse({
+    id: "bound", page_id: "page", issue_id: "issue-1", identifier: "OL-1569",
+    anchor: { kind: "text", section_anchor: "A", section_title: "A", exact: "needle", revision_number: 1 },
+    location: { state: "anchored", section_anchor: "A" },
+    resolved_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
+    comments: [],
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = renderWithI18n(
     <QueryClientProvider client={qc}>
-      <Reader markdown={"## A\nfirst needle"} items={[linkedOnly]} projectId="project-1" shellWidth={600} onThread={onThread} />
+      <Reader markdown={"## A\nfirst needle"} items={[commentFirst, boundSecond]} projectId="project-1" shellWidth={600} onThread={onThread} />
     </QueryClientProvider>,
+    { locale: "en" },
   );
-  expect(container.querySelector('[data-wiki-margin-mark="compact"]')).not.toBeNull();
+  const badge = container.querySelector('[data-wiki-margin-mark="compact"] button[data-wiki-margin-issue="OL-1569"]')!;
+  expect(badge).not.toBeNull();
+  fireEvent.click(badge);
+  expect(onThread).toHaveBeenCalledWith("bound", ["text", "bound"]);
+});
+
+it("spaces adjacent wide margin groups below wrapped multi-issue chips", () => {
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value(this: Range) {
+      return [new DOMRect(10, this.toString().includes("second") ? 44 : 20, 80, 16)];
+    },
+  });
+  const makeBound = (id: string, identifier: string, exact: string) => WikiThreadSchema.parse({
+    id, page_id: "page", issue_id: `issue-${id}`, identifier,
+    anchor: { kind: "text", section_anchor: "A", section_title: "A", exact, revision_number: 1 },
+    location: { state: "anchored", section_anchor: "A" },
+    resolved_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
+    comments: [],
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = renderWithI18n(
+    <QueryClientProvider client={qc}>
+      <Reader
+        markdown={"## A\nfirst line\n\nsecond line"}
+        items={[
+          makeBound("first-a", "OL-1569", "first"),
+          makeBound("first-b", "OL-1570", "first"),
+          makeBound("second-a", "OL-1572", "second"),
+        ]}
+        projectId="project-1"
+        shellWidth={1024}
+        onThread={vi.fn()}
+      />
+    </QueryClientProvider>,
+    { locale: "en" },
+  );
+  const marks = [...container.querySelectorAll<HTMLElement>('[data-wiki-margin-mark="wide"]')];
+  expect(marks).toHaveLength(2);
+  expect(parseFloat(marks[0]!.style.top)).toBe(20);
+  // Two wrapped chips occupy 52px + 4px gap, so the adjacent line group must clear 76px.
+  expect(parseFloat(marks[1]!.style.top)).toBeGreaterThanOrEqual(76);
 });

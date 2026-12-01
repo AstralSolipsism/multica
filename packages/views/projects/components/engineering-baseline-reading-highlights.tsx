@@ -1,39 +1,21 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Link2, MessageSquare } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
-import { useWorkspaceId } from "@multica/core/hooks";
-import { issueStatusCategory } from "@multica/core/issues";
-import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { locateComment } from "@multica/core/projects/queries";
-import { IssueChip, useChipIssue } from "../../issues/components/issue-chip";
-import { StatusIcon } from "../../issues/components/status-icon";
+import { IssueChip } from "../../issues/components/issue-chip";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
 import { useT } from "../../i18n";
 import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
 
 const WIDE_RAIL_BREAKPOINT = 760;
+const MARK_ROW_HEIGHT = 24;
+const MARK_GAP = 4;
 
-interface Mark { ids: string[]; count: number; top: number; left: number; compact: boolean }
-
-function CompactMarginIssueIcon({ issueId }: { issueId: string }) {
-  const wsId = useWorkspaceId();
-  const { colorOf, iconOf } = useIssueStatuses(wsId);
-  const issue = useChipIssue(issueId);
-  if (!issue) return <Link2 className="size-3 shrink-0" aria-hidden="true" />;
-  return (
-    <StatusIcon
-      status={issue.status}
-      category={issueStatusCategory(issue) ?? undefined}
-      color={colorOf(issue.status)}
-      icon={iconOf(issue.status)}
-      className="size-3.5 shrink-0"
-    />
-  );
-}
+interface Mark { ids: string[]; count: number; anchorTop: number; top: number; left: number; compact: boolean; estimatedHeight: number }
 
 export function WikiReadingHighlights({ readerRef, threads, contentKey, revisionNumber, activeThreadId, pendingAnchor, onThread, onCompose, onIssue, projectId, deepLinkedThreadId }: {
   readerRef: RefObject<HTMLDivElement | null>; threads: WikiThread[]; contentKey: string; revisionNumber: number;
@@ -43,12 +25,13 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
   const { t } = useT("engineering");
   const name = `wiki-comment-${useId().replace(/[^a-zA-Z0-9-]/g, "")}`;
   const lastDeepLink = useRef<string>(undefined);
+  const markRefs = useRef(new Map<string, HTMLDivElement>());
   const [marks, setMarks] = useState<Mark[]>([]);
   const [selection, setSelection] = useState<{ anchor: WikiCommentAnchor; top: number; left: number } | null>(null);
   useEffect(() => {
     const root = readerRef.current; if (!root) return;
     const canHighlight = typeof Highlight !== "undefined" && typeof CSS !== "undefined" && !!CSS.highlights;
-    let located: { id: string; range: Range; count: number; highlight: boolean; resolved: boolean }[] = [];
+    let located: { id: string; range: Range; count: number; linked: boolean; highlight: boolean; resolved: boolean }[] = [];
     const update = () => {
       const sections = [...root.querySelectorAll<HTMLElement>("[data-wiki-comment-section]")].flatMap((element) => {
         const body = element.querySelector<HTMLElement>("[data-wiki-markdown]"); if (!body) return [];
@@ -73,7 +56,7 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       };
       located = threads.filter((thread) => !thread.resolvedAt || thread.id === deepLinkedThreadId).flatMap((thread) => {
         const match = locateRange(thread.anchor, !!thread.issueId);
-        return match ? [{ id: thread.id, count: thread.comments.length, resolved: !!thread.resolvedAt, ...match }] : [];
+        return match ? [{ id: thread.id, count: thread.comments.length, linked: !!projectId && !!thread.issueId, resolved: !!thread.resolvedAt, ...match }] : [];
       });
       const pending = pendingAnchor ? locateRange(pendingAnchor) : null;
       if (canHighlight) {
@@ -98,23 +81,34 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       const railLeft = articleRect && padRight > 0
         ? Math.max(0, articleRect.right - rect.left - padRight + (compact ? 8 : 12))
         : Math.max(0, root.clientWidth - (compact ? 42 : 152));
-      const groups: Mark[] = [];
+      const groups: (Mark & { linkedCount: number })[] = [];
       for (const mark of located) {
         if (mark.resolved) continue;
         if (typeof mark.range.getClientRects !== "function") continue;
         const bounds = mark.range.getClientRects()[0]; if (!bounds) continue;
         const top = bounds.top - rect.top + root.scrollTop;
-        const group = groups.find((g) => Math.abs(g.top - top) < 8);
-        if (group) { group.ids.push(mark.id); group.count += mark.count; }
-        else groups.push({ ids: [mark.id], count: mark.count, top, left: railLeft, compact });
+        const group = groups.find((g) => Math.abs(g.anchorTop - top) < 8);
+        if (group) {
+          group.ids.push(mark.id);
+          group.count += mark.count;
+          if (mark.linked) group.linkedCount += 1;
+        } else {
+          groups.push({
+            ids: [mark.id], count: mark.count, linkedCount: mark.linked ? 1 : 0,
+            anchorTop: top, top, left: railLeft, compact, estimatedHeight: MARK_ROW_HEIGHT,
+          });
+        }
       }
-      groups.sort((a, b) => a.top - b.top);
+      groups.sort((a, b) => a.anchorTop - b.anchorTop);
       let minTop = -Infinity;
-      for (const group of groups) {
-        if (group.top < minTop) group.top = minTop;
-        minTop = group.top + 28;
-      }
-      setMarks(groups);
+      const positioned: Mark[] = groups.map(({ linkedCount, ...group }) => {
+        const rows = group.compact ? 1 : Math.max(1, linkedCount);
+        const estimatedHeight = rows * MARK_ROW_HEIGHT + (rows - 1) * MARK_GAP;
+        const top = Math.max(group.anchorTop, minTop);
+        minTop = top + estimatedHeight + MARK_GAP;
+        return { ...group, top, estimatedHeight };
+      });
+      setMarks(positioned);
     };
     const click = (event: MouseEvent) => {
       if (!window.getSelection()?.isCollapsed || (event.target as Element).closest("button, a")) return;
@@ -135,7 +129,35 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       observer?.disconnect(); root.removeEventListener("click", click); window.removeEventListener("resize", update);
       if (canHighlight) { CSS.highlights.delete(name); CSS.highlights.delete(`${name}-active`); CSS.highlights.delete(`${name}-pending`); }
     };
-  }, [readerRef, threads, contentKey, activeThreadId, pendingAnchor, name, onThread, deepLinkedThreadId]);
+  }, [readerRef, threads, contentKey, activeThreadId, pendingAnchor, name, onThread, deepLinkedThreadId, projectId]);
+
+  useLayoutEffect(() => {
+    if (marks.length < 2) return;
+    const syncHeights = () => {
+      setMarks((current) => {
+        let minTop = -Infinity;
+        let changed = false;
+        const next = current.map((group) => {
+          const key = group.ids.join("-");
+          const measured = markRefs.current.get(key)?.getBoundingClientRect().height ?? 0;
+          const height = measured > 0 ? Math.ceil(measured) : group.estimatedHeight;
+          const top = Math.max(group.anchorTop, minTop);
+          minTop = top + height + MARK_GAP;
+          if (Math.abs(top - group.top) >= 1) changed = true;
+          return { ...group, top };
+        });
+        return changed ? next : current;
+      });
+    };
+    syncHeights();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncHeights);
+    for (const group of marks) {
+      const el = markRefs.current.get(group.ids.join("-"));
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [marks]);
 
   useEffect(() => {
     const root = readerRef.current; if (!root) return;
@@ -158,6 +180,11 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
   return <>
     <style>{`::highlight(${name}) { background: color-mix(in srgb, #eab308 22%, transparent); } ::highlight(${name}-active) { background: color-mix(in srgb, #eab308 40%, transparent); text-decoration: underline; } ::highlight(${name}-pending) { background: color-mix(in srgb, #eab308 28%, transparent); text-decoration: underline dashed; }`}</style>
     {marks.map((mark) => {
+      const key = mark.ids.join("-");
+      const setMarkRef = (el: HTMLDivElement | null) => {
+        if (el) markRefs.current.set(key, el);
+        else markRefs.current.delete(key);
+      };
       const linked = projectId ? threads.filter((thread) => mark.ids.includes(thread.id) && thread.issueId) : [];
       const isActive = !!activeThreadId && mark.ids.includes(activeThreadId);
       if (mark.compact) {
@@ -165,7 +192,7 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         const label = primaryLinked
           ? [primaryLinked.identifier, mark.count ? t(($) => $.wikiComments.count, { count: mark.count }) : null].filter(Boolean).join(" · ")
           : t(($) => $.wikiComments.count, { count: mark.count });
-        return <div key={mark.ids.join("-")} data-comment-ignore data-wiki-margin-mark="compact"
+        return <div key={key} ref={setMarkRef} data-comment-ignore data-wiki-margin-mark="compact"
           className="absolute z-10 flex items-center"
           style={{ top: mark.top, left: mark.left }}>
           <Button type="button" size={mark.count || linked.length > 1 ? "xs" : "icon-xs"} variant="outline"
@@ -173,13 +200,13 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
             data-wiki-comment-count={primaryLinked ? undefined : ""}
             data-wiki-margin-issue={primaryLinked ? (primaryLinked.identifier || primaryLinked.issueId) : undefined}
             aria-label={label}
-            onClick={() => onThread(mark.ids[0]!, mark.ids)}>
-            {primaryLinked ? <CompactMarginIssueIcon issueId={primaryLinked.issueId!} /> : <MessageSquare className="size-3 shrink-0" aria-hidden="true" />}
+            onClick={() => onThread(primaryLinked ? primaryLinked.id : mark.ids[0]!, mark.ids)}>
+            {primaryLinked ? <Link2 className="size-3 shrink-0" aria-hidden="true" /> : <MessageSquare className="size-3 shrink-0" aria-hidden="true" />}
             {mark.count ? mark.count : linked.length > 1 ? linked.length : null}
           </Button>
         </div>;
       }
-      return <div key={mark.ids.join("-")} data-comment-ignore data-wiki-margin-mark="wide"
+      return <div key={key} ref={setMarkRef} data-comment-ignore data-wiki-margin-mark="wide"
         className="absolute z-10 flex w-[144px] flex-wrap items-center gap-1"
         style={{ top: mark.top, left: mark.left }}>
         {linked.map((thread) => (
