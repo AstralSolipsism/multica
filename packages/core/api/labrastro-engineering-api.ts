@@ -4,7 +4,7 @@ import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
-  EngineeringOverviewSchema, EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiActivityItemSchema, WikiDiffSchema,
+  EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
   WikiBacklinkSchema,
 } from "./labrastro-engineering-schemas";
@@ -15,11 +15,6 @@ const baselinePath = (projectId: string) => `${projectPath(projectId)}/baseline`
 
 const labrastroEngineeringApi = {
  ...labrastroBaselineCommentApi,
-  async getProjectEngineering(this: ApiClient, workspaceId: string, projectId: string) {
-    const endpoint = `${projectPath(projectId)}/engineering`;
-    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
-    return parseWithFallback<z.infer<typeof EngineeringOverviewSchema> | null>(raw, EngineeringOverviewSchema, null, { endpoint });
-  },
   async getProjectEngineeringConfig(this: ApiClient, workspaceId: string, projectId: string) {
     const endpoint = `${projectPath(projectId)}/engineering?with_chapters=false`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
@@ -141,14 +136,6 @@ const labrastroEngineeringApi = {
       content_only: data.contentOnly, change_summary: data.changeSummary, source_issue_id: data.sourceIssueId,
     }) });
     return parseWithFallback<z.infer<typeof WikiWriteResultSchema> | null>(raw, WikiWriteResultSchema, null, { endpoint });
-  },
-  async getProjectWikiActivity(this: ApiClient, workspaceId: string, projectId: string, options: { limit?: number; before?: string } = {}) {
-    const query = new URLSearchParams();
-    if (options.limit !== undefined) query.set("limit", String(options.limit));
-    if (options.before !== undefined) query.set("before", options.before);
-    const endpoint = `${baselinePath(projectId)}/activity?${query}`;
-    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
-    return parseWithFallback<{ items: z.infer<typeof WikiActivityItemSchema>[] } | null>(raw, z.object({ items: z.array(WikiActivityItemSchema) }), null, { endpoint });
   },
   async searchProjectWiki(this: ApiClient, workspaceId: string, projectId: string, q: string, options: { limit?: number } = {}) {
     const query = new URLSearchParams({ q });

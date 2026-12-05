@@ -7,7 +7,6 @@ import {
   WikiHistorySchema,
   WikiConflictSchema,
   WikiSearchHitSchema,
-  WikiActivityItemSchema,
 } from "../api/labrastro-engineering-schemas";
 
 describe("wiki schemas", () => {
@@ -71,11 +70,7 @@ describe("wiki schemas", () => {
     expect(parsed.current.sourceIssueId).toBeNull();
   });
 
-  it("parses search hits and activity items", () => {
+  it("parses search hits", () => {
     expect(WikiSearchHitSchema.parse({ page_id: "00000000-0000-4000-8000-000000000001", slug: "a", match: "body" })).toMatchObject({ match: "body", sectionTitle: "" });
-    expect(WikiActivityItemSchema.parse({
-      page_id: "00000000-0000-4000-8000-000000000001", slug: "a", title: "A", kind: "archive", number: 3,
-      created_at: "2026-11-12T00:00:00Z", created_by_type: "agent", created_by_id: "00000000-0000-4000-8000-000000000004",
-    })).toMatchObject({ kind: "archive" });
   });
 });

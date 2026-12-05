@@ -22,7 +22,6 @@ export function subscribeLabrastroEngineeringEvents(
     const { project_id } = p as ProjectEngineeringUpdatedPayload;
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
-      qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineering(wsId, project_id) });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
     }
   });
@@ -32,7 +31,6 @@ export function subscribeLabrastroEngineeringEvents(
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiRoot(wsId, project_id) });
-      qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineering(wsId, project_id) });
     }
   });
 

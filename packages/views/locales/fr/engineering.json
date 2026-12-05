@@ -4,8 +4,7 @@
     "label": "Vues de l’ingénierie",
     "board": "Tableau de bord",
     "stages": "Étapes",
-    "wiki": "Wiki de référence",
-    "activity": "Activité"
+    "wiki": "Wiki de référence"
   },
   "hero": {
     "allComplete": "Toutes les étapes de livraison sont terminées.",
@@ -26,7 +25,6 @@
     "label": "Stage {{number}}",
     "default": "Étape {{number}}",
     "add": "Ajouter une étape",
-    "newStage": "Nouvelle étape",
     "nameLabel": "Nom de l’étape",
     "goalLabel": "Objectif de l’étape",
     "edit": "Modifier le nom et l’objectif",
@@ -60,18 +58,10 @@
     "openWiki": "Ouvrir le Wiki de référence"
   },
   "progress": {
-    "blockedGroup": "Bloquées",
     "reviewGroup": "En revue",
     "progressGroup": "En cours",
     "todoGroup": "À commencer",
-    "completedGroup": "Terminées",
-    "unstaged": "Sans étape",
-    "emptyStage": "Aucune tâche n’est encore attribuée à cette étape.",
-    "showCompleted": "Afficher les {{count}} tâches terminées",
-    "hideCompleted": "Masquer les {{count}} tâches terminées",
-    "outside": "Hors du parcours principal",
-    "outsideHint": "Les tâches ouvertes sans étape n’affectent ni la progression ni le déblocage.",
-    "outsideEmpty": "Aucune tâche ouverte en dehors des étapes de livraison."
+    "completedGroup": "Terminées"
   },
   "skills": {
     "title": "Liaisons des skills d’ingénierie Strixnova",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "Enregistrer",
     "cancel": "Annuler",
-    "close": "Fermer",
     "expand": "Tout afficher",
     "collapse": "Réduire",
     "enable": "Activer la vue",
@@ -125,8 +114,7 @@
     "activeTasks": "Tâches actives",
     "viewStages": "Voir toutes les tâches de l’étape →",
     "noActiveTasks": "Aucune tâche ouverte à cette étape.",
-    "latestChange": "Dernière modification",
-    "allActivity": "Toute l’activité →"
+    "latestChange": "Dernière modification"
   },
   "cold": {
     "title": "Premiers pas",
@@ -146,19 +134,6 @@
     "footerHint": "Vous pourrez les modifier plus tard depuis le bouton des paramètres.",
     "skip": "Passer et ouvrir le tableau de bord",
     "enter": "Ouvrir le tableau de bord"
-  },
-  "activity": {
-    "all": "Tout",
-    "humans": "Humains uniquement",
-    "agents": "Agents uniquement",
-    "allPages": "Toutes les pages",
-    "future": "Les révisions du Wiki sont affichées pour le moment ; les déblocages d’étapes et les changements de stratégie rejoindront ce fil plus tard.",
-    "empty": "Aucune révision ne correspond à ces filtres.",
-    "select": "Sélectionnez une révision pour prévisualiser ses modifications.",
-    "openPage": "Ouvrir la page",
-    "fullHistory": "Historique complet →",
-    "loading": "Chargement du diff…",
-    "diffError": "Impossible de charger le diff."
   },
   "chapters": {
     "overview": "Présentation du projet",
@@ -344,8 +319,6 @@
     "enter": "Entrer dans le Wiki de référence",
     "activityTitle": "Dernières modifications du Wiki",
     "activityEmpty": "Aucune modification du Wiki pour l'instant.",
-    "activityError": "Impossible de charger les dernières modifications.",
-    "activityNoSummary": "Sans résumé de modification",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

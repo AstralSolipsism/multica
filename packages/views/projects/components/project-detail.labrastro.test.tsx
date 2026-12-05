@@ -241,8 +241,9 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
     ]);
-    // Only the top-right settings button exists; left menu does not duplicate it.
+    // Only the top-right settings button exists; left menu does not render an engineering item once enabled.
     expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();
     expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
   });
 

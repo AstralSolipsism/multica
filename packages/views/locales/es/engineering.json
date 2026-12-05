@@ -4,8 +4,7 @@
     "label": "Vistas de ingeniería",
     "board": "Panel",
     "stages": "Etapas",
-    "wiki": "Wiki de referencia",
-    "activity": "Actividad"
+    "wiki": "Wiki de referencia"
   },
   "hero": {
     "allComplete": "Todas las etapas de entrega están completas.",
@@ -26,7 +25,6 @@
     "label": "Etapa {{number}}",
     "default": "Etapa {{number}}",
     "add": "Añadir etapa",
-    "newStage": "Nueva etapa",
     "nameLabel": "Nombre de la etapa",
     "goalLabel": "Objetivo de la etapa",
     "edit": "Editar nombre y objetivo",
@@ -60,18 +58,10 @@
     "openWiki": "Abrir Wiki de la línea base"
   },
   "progress": {
-    "blockedGroup": "Bloqueadas",
     "reviewGroup": "En revisión",
     "progressGroup": "En curso",
     "todoGroup": "Por empezar",
-    "completedGroup": "Completadas",
-    "unstaged": "Sin etapa",
-    "emptyStage": "No hay tareas asignadas a esta etapa.",
-    "showCompleted": "Mostrar {{count}} tareas completadas",
-    "hideCompleted": "Ocultar {{count}} tareas completadas",
-    "outside": "Fuera de la línea principal",
-    "outsideHint": "Las tareas abiertas sin etapa no afectan al progreso ni al desbloqueo de etapas.",
-    "outsideEmpty": "No hay tareas abiertas fuera de las etapas de entrega."
+    "completedGroup": "Completadas"
   },
   "skills": {
     "title": "Vinculaciones de skills de ingeniería de Strixnova",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "Guardar",
     "cancel": "Cancelar",
-    "close": "Cerrar",
     "expand": "Mostrar más",
     "collapse": "Mostrar menos",
     "enable": "Activar resumen",
@@ -125,8 +114,7 @@
     "activeTasks": "Tareas activas",
     "viewStages": "Ver todas las tareas de la etapa →",
     "noActiveTasks": "No hay tareas abiertas en esta etapa.",
-    "latestChange": "Último cambio",
-    "allActivity": "Toda la actividad →"
+    "latestChange": "Último cambio"
   },
   "cold": {
     "title": "Primeros pasos",
@@ -146,19 +134,6 @@
     "footerHint": "Puedes ajustarlo más tarde desde el botón de configuración.",
     "skip": "Omitir y abrir el panel",
     "enter": "Abrir panel"
-  },
-  "activity": {
-    "all": "Todo",
-    "humans": "Solo humanos",
-    "agents": "Solo agentes",
-    "allPages": "Todas las páginas",
-    "future": "Ahora se muestran las revisiones de la Wiki; los desbloqueos de etapas y los cambios de estrategia se añadirán a esta actividad más adelante.",
-    "empty": "Ninguna revisión coincide con estos filtros.",
-    "select": "Selecciona una revisión para previsualizar sus cambios.",
-    "openPage": "Abrir página",
-    "fullHistory": "Historial completo →",
-    "loading": "Cargando diff…",
-    "diffError": "No se pudo cargar el diff."
   },
   "chapters": {
     "overview": "Resumen del proyecto",
@@ -344,8 +319,6 @@
     "enter": "Entrar al Wiki de referencia",
     "activityTitle": "Cambios recientes del Wiki",
     "activityEmpty": "Todavía no hay cambios en el Wiki.",
-    "activityError": "No se pudieron cargar los cambios recientes.",
-    "activityNoSummary": "Sin resumen del cambio",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

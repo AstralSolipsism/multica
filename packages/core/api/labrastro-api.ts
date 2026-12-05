@@ -241,5 +241,5 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroGitHubApi(target);
 }
 
-export { EngineeringConfigSchema, EngineeringOverviewSchema, EngineeringUpdatedSchema, WikiPageSchema, WikiTreeSchema, WikiRevisionSchema } from "./labrastro-engineering-schemas";
-export type { EngineeringConfig, EngineeringOverview, WikiPage, WikiTree, WikiRevision } from "./labrastro-engineering-schemas";
+export { EngineeringConfigSchema, EngineeringUpdatedSchema, WikiPageSchema, WikiTreeSchema, WikiRevisionSchema } from "./labrastro-engineering-schemas";
+export type { EngineeringConfig, WikiPage, WikiTree, WikiRevision } from "./labrastro-engineering-schemas";

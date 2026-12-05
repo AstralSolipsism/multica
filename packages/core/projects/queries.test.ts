@@ -38,7 +38,6 @@ describe("project engineering queries", () => {
 
   it("keeps engineering reads out of the project prefix that issue events invalidate", () => {
     const keys = [
-      projectKeys.engineering("ws-1", "project-1"),
       projectKeys.engineeringConfig("ws-1", "project-1"),
       projectKeys.wikiTree("ws-1", "project-1", false),
       projectKeys.wikiPage("ws-1", "project-1", "overview", {}),

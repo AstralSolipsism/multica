@@ -26,13 +26,11 @@ export const engineeringProjectKeys = {
   wikiSearch: (wsId: string, projectId: string, q: string) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "search", q] as const,
   // Rooted outside projects/{wsId}: issue and project events invalidate that
-  // prefix, and engineering reads carry every chapter body. They refresh via
+  // prefix, while engineering config and baseline wiki reads refresh via
   // their own realtime events, mutations and reconnect instead.
   engineeringRoot: (wsId: string) => ["project-engineering", wsId] as const,
   engineeringAll: (wsId: string, projectId: string) =>
     [...engineeringProjectKeys.engineeringRoot(wsId), projectId] as const,
-  engineering: (wsId: string, projectId: string) =>
-    [...engineeringProjectKeys.engineeringAll(wsId, projectId), "overview"] as const,
   engineeringConfig: (wsId: string, projectId: string) =>
     [...engineeringProjectKeys.engineeringAll(wsId, projectId), "config"] as const,
   engineeringDecisionIssuesAll: (wsId: string, projectId: string) =>

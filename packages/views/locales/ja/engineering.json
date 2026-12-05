@@ -4,8 +4,7 @@
     "label": "工程ビュー",
     "board": "ダッシュボード",
     "stages": "ステージ",
-    "wiki": "ベースライン Wiki",
-    "activity": "アクティビティ"
+    "wiki": "ベースライン Wiki"
   },
   "hero": {
     "allComplete": "すべての交付ステージが完了しました。",
@@ -26,7 +25,6 @@
     "label": "Stage {{number}}",
     "default": "ステージ {{number}}",
     "add": "ステージを追加",
-    "newStage": "新しいステージ",
     "nameLabel": "ステージ名",
     "goalLabel": "ステージ目標",
     "edit": "名前と目標を編集",
@@ -60,18 +58,10 @@
     "openWiki": "基線 Wiki を開く"
   },
   "progress": {
-    "blockedGroup": "ブロック中",
     "reviewGroup": "レビュー中",
     "progressGroup": "進行中",
     "todoGroup": "未着手",
-    "completedGroup": "完了",
-    "unstaged": "ステージ未設定",
-    "emptyStage": "このステージにはまだタスクがありません。",
-    "showCompleted": "完了した {{count}} 件を表示",
-    "hideCompleted": "完了した {{count}} 件を隠す",
-    "outside": "メインライン外",
-    "outsideHint": "ステージ未設定の未完了タスクです。進捗と解放条件には影響しません。",
-    "outsideEmpty": "交付ステージ外の未完了タスクはありません。"
+    "completedGroup": "完了"
   },
   "skills": {
     "title": "Strixnova 工程 skill のバインド状態",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "保存",
     "cancel": "キャンセル",
-    "close": "閉じる",
     "expand": "全文を表示",
     "collapse": "折りたたむ",
     "enable": "概要を有効化",
@@ -125,8 +114,7 @@
     "activeTasks": "アクティブなタスク",
     "viewStages": "ステージのすべてのタスクを表示 →",
     "noActiveTasks": "このステージに未完了のタスクはありません。",
-    "latestChange": "最新の変更",
-    "allActivity": "すべてのアクティビティ →"
+    "latestChange": "最新の変更"
   },
   "cold": {
     "title": "はじめに",
@@ -146,19 +134,6 @@
     "footerHint": "これらは後から設定ボタンで変更できます。",
     "skip": "スキップしてダッシュボードを開く",
     "enter": "ダッシュボードを開く"
-  },
-  "activity": {
-    "all": "すべて",
-    "humans": "人間のみ",
-    "agents": "エージェントのみ",
-    "allPages": "すべてのページ",
-    "future": "現在は Wiki のリビジョンを表示しています。ステージの解放や方針の変更も今後このフィードに追加されます。",
-    "empty": "条件に一致するリビジョンはありません。",
-    "select": "リビジョンを選択すると変更をプレビューできます。",
-    "openPage": "ページを開く",
-    "fullHistory": "すべての履歴 →",
-    "loading": "差分を読み込み中…",
-    "diffError": "差分を読み込めませんでした。"
   },
   "chapters": {
     "overview": "プロジェクト概要",
@@ -344,8 +319,6 @@
     "enter": "ベースライン Wiki に入る",
     "activityTitle": "最近の Wiki 更新",
     "activityEmpty": "Wiki の更新はまだありません。",
-    "activityError": "最近の更新を読み込めませんでした。",
-    "activityNoSummary": "変更の説明なし",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

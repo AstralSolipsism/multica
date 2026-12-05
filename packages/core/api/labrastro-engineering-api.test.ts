@@ -76,10 +76,10 @@ describe("wiki api methods", () => {
   });
 
   it("propagates workspace headers", async () => {
-    const fetchMock = vi.fn().mockImplementation(() => stub({ items: [] }));
+    const fetchMock = vi.fn().mockImplementation(() => stub({ pages: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient("https://example.test");
-    await api.getProjectWikiActivity("ws-1", "p-1");
+    await api.getProjectWikiTree("ws-1", "p-1");
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(new Headers(init.headers).get("X-Workspace-ID")).toBe(workspaceHeaders["X-Workspace-ID"]);
   });

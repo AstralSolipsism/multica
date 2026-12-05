@@ -6,7 +6,6 @@
 export {
   EngineeringConfigSchema,
   EngineeringStageSchema,
-  EngineeringOverviewSchema,
   EngineeringUpdatedSchema,
   WikiPageSchema,
   WikiTreeSchema,
@@ -22,14 +21,12 @@ export {
   WikiArchiveResultSchema,
   WikiHistorySchema,
   WikiDiffSchema,
-  WikiActivityItemSchema,
   WikiSearchHitSchema,
   WikiConflictSchema,
 } from "./labrastro-engineering-schemas";
 export type {
   EngineeringConfig,
   EngineeringStage,
-  EngineeringOverview,
   WikiPage,
   WikiTree,
   WikiTreePage,
@@ -46,7 +43,6 @@ export type {
   WikiArchiveResult,
   WikiHistory,
   WikiDiff,
-  WikiActivityItem,
   WikiSearchHit,
   WikiConflict,
 } from "./labrastro-engineering-schemas";
