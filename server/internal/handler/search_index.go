@@ -447,7 +447,7 @@ func (h *Handler) GetSearchIndexSnapshot(w http.ResponseWriter, r *http.Request)
 	if writeQueryCancellation(w, r, r.Context().Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	writeSearchIndexSnapshot(w, r, resp)
 }
 
 // ListSearchIndexChanges returns the entities written after the cursor's
