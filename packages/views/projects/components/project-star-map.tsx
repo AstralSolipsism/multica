@@ -4,23 +4,15 @@ import { useCallback, useEffect, useMemo } from "react";
 import type { IssueTableQuerySpec } from "@multica/core/types";
 import {
   getIssueSurfaceViewStore,
-  useIssuesScope,
   useViewStoreApi,
   ViewStoreProvider,
 } from "@multica/core/issues/stores";
-import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { useNavigation } from "../../navigation";
 import { IssuePeekHost } from "../../issues/components/issue-peek";
 import { useIssuePeekActions } from "../../issues/surface/peek-context";
-import { StarMapDagView } from "../../issues/dag/star-map-view";
+import { DagView } from "../../issues/dag/dag-view";
 
-function ProjectStarMapContent({
-  spec,
-  onOpenLegacy,
-}: {
-  spec: IssueTableQuerySpec;
-  onOpenLegacy: () => void;
-}) {
+function ProjectStarMapContent({ spec }: { spec: IssueTableQuerySpec }) {
   const navigation = useNavigation();
   const storeApi = useViewStoreApi();
   const peek = useIssuePeekActions();
@@ -33,22 +25,20 @@ function ProjectStarMapContent({
   }, [navigation]);
 
   useEffect(() => {
-    storeApi.getState().setDagSelectedNodeId(focus);
-    if (focus) peek?.open(focus);
+    if (focus) {
+      storeApi.getState().setDagRenderer("star");
+      storeApi.getState().setDagSelectedNodeId(focus);
+      peek?.open(focus);
+    } else {
+      storeApi.getState().setDagSelectedNodeId(null);
+    }
     return () => storeApi.getState().setDagSelectedNodeId(null);
   }, [focus, peek, storeApi]);
 
-  return <StarMapDagView spec={spec} hasActiveFilters={false} onOpenLegacy={onOpenLegacy} intent={intent} onIntentChange={changeIntent} />;
+  return <DagView spec={spec} hasActiveFilters={false} intent={intent} onIntentChange={changeIntent} />;
 }
 
-export function ProjectStarMap({
-  projectId,
-  onOpenIssues,
-}: {
-  projectId: string;
-  onOpenIssues: () => void;
-}) {
-  const actorKind = useIssuesScope(`project:${projectId}`);
+export function ProjectStarMap({ projectId }: { projectId: string }) {
   const store = useMemo(
     () => getIssueSurfaceViewStore(`project:${projectId}:star-map`),
     [projectId],
@@ -59,20 +49,10 @@ export function ProjectStarMap({
     sort: { field: "position", direction: "asc" },
   }), [projectId]);
 
-  const openLegacy = () => {
-    const issueStore = getIssueSurfaceViewStore(issueScopeKey({
-      type: "project",
-      projectId,
-      actorKind,
-    }));
-    issueStore.setState({ viewMode: "dag", dagRenderer: "legacy" });
-    onOpenIssues();
-  };
-
   return (
     <ViewStoreProvider store={store}>
       <IssuePeekHost>
-        <ProjectStarMapContent spec={spec} onOpenLegacy={openLegacy} />
+        <ProjectStarMapContent spec={spec} />
       </IssuePeekHost>
     </ViewStoreProvider>
   );

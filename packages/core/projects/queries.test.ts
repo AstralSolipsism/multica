@@ -6,7 +6,6 @@ import type { ApiClient } from "../api/client";
 import {
   projectEngineeringConfigOptions,
   projectEngineeringDecisionIssuesOptions,
-  projectEngineeringOptions,
   projectKeys,
   projectWikiHistoryOptions,
   projectWikiPageOptions,
@@ -24,16 +23,16 @@ describe("project engineering queries", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps a malformed overview response as null data for the view to handle", async () => {
-    const getProjectEngineering = vi.fn().mockResolvedValue(null);
-    setApiInstance({ getProjectEngineering } as unknown as ApiClient);
-    const options = projectEngineeringOptions("ws-1", "project-1");
+  it("keeps a malformed config response as null data for the view to handle", async () => {
+    const getProjectEngineeringConfig = vi.fn().mockResolvedValue(null);
+    setApiInstance({ getProjectEngineeringConfig } as unknown as ApiClient);
+    const options = projectEngineeringConfigOptions("ws-1", "project-1");
 
     expect(options.enabled).toBeUndefined();
     await expect(qc.fetchQuery(options)).resolves.toBeNull();
-    expect(getProjectEngineering).toHaveBeenCalledWith("ws-1", "project-1");
+    expect(getProjectEngineeringConfig).toHaveBeenCalledWith("ws-1", "project-1");
     expect(options.queryKey).toEqual([
-      "project-engineering", "ws-1", "project-1", "overview",
+      "project-engineering", "ws-1", "project-1", "config",
     ]);
   });
 

@@ -1,25 +1,25 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { AlertCircle, Settings } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
 import { Button } from "@multica/ui/components/ui/button";
 import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
+import { TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
-import { errorCode, type EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
+import { errorCode, type EngineeringStage as EngineeringStageConfig, type WikiTreePage } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
 import { issueTimelineOptions } from "@multica/core/issues/queries";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
+  compareRfc3339Nano,
+  projectEngineeringConfigOptions,
   projectEngineeringDecisionIssuesOptions,
-  projectEngineeringOptions,
-  projectWikiActivityInfiniteOptions,
   projectWikiTreeOptions,
 } from "@multica/core/projects/queries";
 import { useUpdateProjectEngineering } from "@multica/core/projects/mutations";
@@ -28,23 +28,19 @@ import type { Issue, IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
-import { ProjectActivityPage } from "./project-activity";
 import { EngineeringColdStart } from "./engineering-cold-start";
 import type { EngineeringDecisionTimeline } from "./engineering-decisions";
 import { EngineeringSettings } from "./engineering-settings";
-import { EngineeringStage } from "./engineering-stage";
 import {
   buildEngineeringRoadmap,
   engineeringDecisionKind,
   engineeringPermissions,
   selectEngineeringComment,
   strixnovaSkillBindings,
-  type EngineeringTaskGroup,
 } from "./engineering-utils";
 
 const IssuePeekHost = lazy(() => import("../../issues/components/issue-peek").then((module) => ({ default: module.IssuePeekHost })));
 const ProjectStarMap = lazy(() => import("./project-star-map").then((module) => ({ default: module.ProjectStarMap })));
-const EngineeringActivity = lazy(() => import("./engineering-activity").then((module) => ({ default: module.EngineeringActivity })));
 const EngineeringBaselineWiki = lazy(() => import("./engineering-baseline").then((module) => ({ default: module.EngineeringBaselineWiki })));
 const EngineeringBoard = lazy(() => import("./engineering-board").then((module) => ({ default: module.EngineeringBoard })));
 
@@ -53,15 +49,14 @@ function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: stri
 }
 
 const WIKI_PARAMS = ["page", "section", "thread", "history", "rev"] as const;
-const OVERVIEW_PARAMS = ["stage", "group"] as const;
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
+const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
 export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab): URLSearchParams {
   const cleaned = new URLSearchParams(params);
   if (next !== "wiki") for (const key of WIKI_PARAMS) cleaned.delete(key);
-  if (next !== "overview") for (const key of OVERVIEW_PARAMS) cleaned.delete(key);
   if (next !== "star_map") for (const key of STAR_MAP_PARAMS) cleaned.delete(key);
-  if (next !== "activity") cleaned.delete("feed");
+  for (const key of RETIRED_PARAMS) cleaned.delete(key);
   return cleaned;
 }
 
@@ -98,16 +93,15 @@ export function useProjectEngineeringShell({
   onTabChange,
 }: ProjectEngineeringShellInput): ProjectEngineeringShell {
   const { t } = useT("engineering");
-  const { t: tProjects } = useT("projects");
   const wsId = useWorkspaceId();
   const wsPaths = useWorkspacePaths();
   const navigation = useNavigation();
   const userId = useAuthStore((state) => state.user?.id);
-  const overviewQuery = useQuery(projectEngineeringOptions(wsId, projectId));
+  const configQuery = useQuery(projectEngineeringConfigOptions(wsId, projectId));
   const membersQuery = useQuery(memberListOptions(wsId));
-  const config = overviewQuery.data?.engineering;
+  const config = configQuery.data?.engineering;
   const enabled = config?.enabled === true;
-  const disabled = overviewQuery.isSuccess && !enabled;
+  const disabled = configQuery.isSuccess && !enabled;
   const tab = disabled && rawTab === "wiki" ? "overview" : rawTab;
   const permissions = useMemo(
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
@@ -131,9 +125,7 @@ export function useProjectEngineeringShell({
       toast.success(t(($) => $.messages.configSaved));
       if (data.enabled === false) {
         setSettingsOpen(false);
-        if (rawTab === "wiki" || (rawTab === "activity" && navigation.searchParams.get("feed") === "wiki")) {
-          onTabChange("overview");
-        }
+        if (rawTab === "wiki") onTabChange("overview");
       }
       return true;
     } catch (cause) {
@@ -142,22 +134,10 @@ export function useProjectEngineeringShell({
       setConfigError(true);
       return false;
     }
-  }, [navigation.searchParams, onTabChange, projectId, rawTab, t, updateEngineering]);
+  }, [onTabChange, projectId, rawTab, t, updateEngineering]);
 
-  const stageParam = navigation.searchParams.get("stage");
-  const stageNumberParam = stageParam && /^[1-9]\d*$/.test(stageParam) ? Number(stageParam) : null;
-  const requestedStage = stageParam === "unstaged" ? "unstaged" : stageNumberParam;
-  const groupParam = navigation.searchParams.get("group");
-  const highlightGroup = groupParam === "blocked" || groupParam === "in_review" || groupParam === "in_progress" || groupParam === "todo" || groupParam === "completed" ? groupParam : undefined;
-  const [selectedStage, setSelectedStage] = useState<number | "unstaged">(requestedStage ?? 1);
-  const [reviewOpen, setReviewOpen] = useState(false);
   const [coldSession, setColdSession] = useState<"active" | "skipped" | null>(null);
   const [consumedCommentIds, setConsumedCommentIds] = useState<ReadonlySet<string>>(() => new Set());
-  const currentStage = config?.currentStage;
-  useEffect(() => {
-    if (requestedStage) setSelectedStage(requestedStage);
-    else if (currentStage) setSelectedStage(currentStage);
-  }, [currentStage, requestedStage]);
 
   const decisionIssuesQuery = useQuery({
     ...projectEngineeringDecisionIssuesOptions(wsId, projectId),
@@ -206,7 +186,7 @@ export function useProjectEngineeringShell({
     filters: {},
     sort: { field: "position", direction: "asc" },
   }), [projectId]);
-  const graphQuery = useDagGraph(wsId, graphSpec, enabled && tab === "overview");
+  const graphQuery = useDagGraph(wsId, graphSpec, enabled && (tab === "overview" || settingsOpen));
   const projectNodes = useMemo(
     () => graphQuery.data?.nodes.filter((node) => node.projectId === projectId) ?? [],
     [graphQuery.data, projectId],
@@ -217,22 +197,21 @@ export function useProjectEngineeringShell({
   );
 
   const wikiTreeQuery = useQuery({ ...projectWikiTreeOptions(wsId, projectId, false), enabled });
-  const allWikiPages = useMemo(() => wikiTreeQuery.data?.pages ?? [], [wikiTreeQuery.data]);
-  const livePages = useMemo(() => allWikiPages.filter((page) => page.archivedAt === null), [allWikiPages]);
-  const feed = navigation.searchParams.get("feed") === "wiki" ? "wiki" : "issues";
-  const wikiActivityQuery = useInfiniteQuery({
-    ...projectWikiActivityInfiniteOptions(wsId, projectId, 50),
-    enabled: enabled && (tab === "overview" || (tab === "activity" && feed === "wiki")),
-  });
-  const activityItems = useMemo(() => {
-    const seen = new Set<string>();
-    return (wikiActivityQuery.data?.pages ?? []).flatMap((page) => (page?.items ?? []).filter((item) => {
-      const key = `${item.pageId}:${item.number}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }));
-  }, [wikiActivityQuery.data]);
+  const livePages = useMemo(
+    () => (wikiTreeQuery.data?.pages ?? []).filter((page) => page.archivedAt === null),
+    [wikiTreeQuery.data],
+  );
+  const latestWikiPage = useMemo(() => {
+    let latest: WikiTreePage | null = null;
+    for (const page of livePages) {
+      const pageTime = page.updatedAt || page.current?.createdAt || "";
+      const latestTime = latest ? (latest.updatedAt || latest.current?.createdAt || "") : "";
+      if (!latest || compareRfc3339Nano(pageTime, latestTime) > 0) latest = page;
+    }
+    return latest
+      ? { title: latest.title, slug: latest.slug, updatedAt: latest.updatedAt || latest.current?.createdAt || "" }
+      : null;
+  }, [livePages]);
 
   const hasStages = !!config && (config.stages.length > 0 || projectNodes.some((node) => node.stage !== null));
   useEffect(() => {
@@ -241,24 +220,20 @@ export function useProjectEngineeringShell({
   }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasStages, livePages.length, tab, wikiTreeQuery.data, wikiTreeQuery.isError]);
   const coldActive = coldSession === "active";
   const coldResolving = coldSession === null && enabled && !!config && !hasStages && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeQuery.isError;
-  const hasExplicitStageTarget = requestedStage !== null || !!highlightGroup;
 
-  const openStages = useCallback((stage: number | "unstaged", group?: EngineeringTaskGroup) => {
-    setSelectedStage(stage);
-    navigation.push(wsPaths.projectDetail(projectId, { tab: "overview", stage, group }));
-  }, [navigation, projectId, wsPaths]);
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));
   }, [navigation, projectId, wsPaths]);
-  const openActivity = useCallback(() => {
-    navigation.push(wsPaths.projectDetail(projectId, { tab: "activity", feed: "wiki" }));
-  }, [navigation, projectId, wsPaths]);
+  const openIssues = useCallback(() => onTabChange("issues"), [onTabChange]);
 
   const skillsMissing = agentsQuery.isSuccess && skillBindings.length === 0;
   const settingsTooltip = skillsMissing ? `${t(($) => $.settings.title)} · ${t(($) => $.skills.missingShort)}` : t(($) => $.settings.title);
   const settings = enabled && config && permissions ? (
     <EngineeringSettings
       config={config}
+      roadmap={roadmap}
+      stagesLoading={graphQuery.isLoading}
+      stagesError={graphQuery.isError}
       members={membersQuery.data ?? []}
       pending={updateEngineering.isPending}
       open={settingsOpen}
@@ -268,7 +243,8 @@ export function useProjectEngineeringShell({
       skillsError={agentsQuery.isError}
       onSkillsRetry={() => void agentsQuery.refetch()}
       canEdit={permissions.isAdmin}
-      onChange={(data) => void saveConfig(data)}
+      canDecide={permissions.isDecider}
+      onChange={saveConfig}
     />
   ) : null;
 
@@ -276,39 +252,12 @@ export function useProjectEngineeringShell({
   let overviewSection: ReactNode = null;
   if (enabled && config && permissions && tab === "overview") {
     let body: ReactNode;
-    if ((!hasExplicitStageTarget && coldResolving) || graphQuery.isLoading) {
+    if (coldResolving || graphQuery.isLoading) {
       body = <div className="space-y-3 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>;
     } else if (graphQuery.isError) {
       body = <div className="flex items-center justify-center p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.graph)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void graphQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></div>;
-    } else if (coldActive && !hasExplicitStageTarget) {
+    } else if (coldActive) {
       body = <EngineeringColdStart projectId={projectId} saving={updateEngineering.isPending} onSaveStrategy={(data) => saveConfig(data)} onOpenSettings={() => setSettingsOpen(true)} onSkip={() => setColdSession("skipped")} />;
-    } else if (requestedStage !== null || highlightGroup) {
-      body = (
-        <EngineeringWorkspaceView>
-          {(workspaceSlug) => (
-            <EngineeringStage
-              workspaceSlug={workspaceSlug}
-              workspaceId={wsId}
-              roadmap={roadmap}
-              configuredStages={config.stages}
-              currentStage={config.currentStage}
-              selectedStage={selectedStage}
-              highlightGroup={highlightGroup}
-              canDecide={permissions.isDecider}
-              pending={updateEngineering.isPending}
-              reviewOpen={reviewOpen}
-              onReviewOpenChange={setReviewOpen}
-              onSelectStage={openStages}
-              onStageChange={async (changedStage) => {
-                const saved = await saveConfig({ currentStage: changedStage });
-                if (saved) openStages(changedStage);
-                return saved;
-              }}
-              onStagesChange={async (stages) => saveConfig({ stages })}
-            />
-          )}
-        </EngineeringWorkspaceView>
-      );
     } else {
       body = (
         <EngineeringWorkspaceView>
@@ -323,6 +272,7 @@ export function useProjectEngineeringShell({
               canDecide={permissions.isDecider}
               saving={updateEngineering.isPending}
               onSummarySave={async (modeSummary) => saveConfig({ modeSummary })}
+              onAdvanceStage={async (currentStage) => saveConfig({ currentStage })}
               issues={decisionIssues}
               timelines={timelines}
               reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
@@ -331,12 +281,10 @@ export function useProjectEngineeringShell({
               onRetryDecisions={() => void decisionIssuesQuery.refetch()}
               onDecisionSubmitted={consumeDecision}
               wikiPageCount={livePages.length}
-              latestActivity={activityItems[0] ?? null}
-              activityLoading={wikiActivityQuery.isLoading}
-              onReview={() => { openStages(config.currentStage); setReviewOpen(true); }}
-              onOpenStages={openStages}
+              latestWikiPage={latestWikiPage}
+              wikiLoading={wikiTreeQuery.isLoading}
+              onOpenIssues={openIssues}
               onOpenWiki={openWiki}
-              onOpenActivity={openActivity}
             />
           )}
         </EngineeringWorkspaceView>
@@ -355,57 +303,15 @@ export function useProjectEngineeringShell({
     );
   }
 
-  const activityBody = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-10 shrink-0 items-center border-b px-4 md:px-6">
-        <Tabs
-          value={feed}
-          onValueChange={(value) => navigation.push(wsPaths.projectDetail(projectId, {
-            tab: "activity",
-            feed: value === "wiki" ? "wiki" : undefined,
-          }))}
-          className="h-full"
-        >
-          <TabsList variant="line" className="h-full gap-0 p-0">
-            <TabsTrigger value="issues" className="h-full rounded-none px-2.5">{tProjects(($) => $.detail.tab_activity)}</TabsTrigger>
-            <TabsTrigger value="wiki" className="h-full rounded-none px-2.5">{t(($) => $.views.wiki)}</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-      {feed === "wiki" ? (
-        <EngineeringWorkspaceView>
-          {(workspaceSlug) => (
-            <EngineeringActivity
-              workspaceSlug={workspaceSlug}
-              workspaceId={wsId}
-              projectId={projectId}
-              items={activityItems}
-              pages={allWikiPages}
-              loading={wikiActivityQuery.isLoading}
-              error={wikiActivityQuery.isError && activityItems.length === 0}
-              loadMoreError={wikiActivityQuery.isFetchNextPageError}
-              onRetry={() => void wikiActivityQuery.refetch()}
-              hasMore={!!wikiActivityQuery.hasNextPage}
-              loadingMore={wikiActivityQuery.isFetchingNextPage}
-              onLoadMore={() => void wikiActivityQuery.fetchNextPage()}
-            />
-          )}
-        </EngineeringWorkspaceView>
-      ) : <ProjectActivityPage projectId={projectId} />}
-    </div>
-  );
-
   let customTabBody: ReactNode = null;
-  if (rawTab === "wiki" && overviewQuery.isPending) {
+  if (rawTab === "wiki" && configQuery.isPending) {
     customTabBody = <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6"><Skeleton className="h-12 w-full" /><Skeleton className="h-72 w-full" /></main>;
-  } else if (rawTab === "wiki" && overviewQuery.isError) {
-    customTabBody = <main className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.overview)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void overviewQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></main>;
+  } else if (rawTab === "wiki" && configQuery.isError) {
+    customTabBody = <main className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.overview)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void configQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></main>;
   } else if (tab === "star_map") {
-    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><ProjectStarMap projectId={projectId} onOpenIssues={() => onTabChange("issues")} /></Suspense>;
+    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><ProjectStarMap projectId={projectId} /></Suspense>;
   } else if (tab === "wiki" && enabled) {
     customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}><IssuePeekHost><main className="min-h-0 flex-1"><EngineeringWorkspaceView>{(workspaceSlug) => <EngineeringBaselineWiki workspaceSlug={workspaceSlug} workspaceId={wsId} projectId={projectId} />}</EngineeringWorkspaceView></main></IssuePeekHost></Suspense>;
-  } else if (tab === "activity" && enabled) {
-    customTabBody = <Suspense fallback={<main className="min-h-0 flex-1 p-6"><Skeleton className="h-full w-full" /></main>}>{activityBody}</Suspense>;
   }
 
   return {
@@ -417,16 +323,13 @@ export function useProjectEngineeringShell({
         <span className="tabular-nums text-muted-foreground" data-wiki-tab-count>{livePages.length}</span>
       </TabsTrigger>
     ) : null,
-    menuItem: config && permissions?.isAdmin ? (
+    menuItem: config && !enabled && permissions?.isAdmin ? (
       <DropdownMenuItem
         disabled={updateEngineering.isPending}
-        onClick={() => {
-          if (enabled) setSettingsOpen(true);
-          else void saveConfig({ enabled: true });
-        }}
+        onClick={() => void saveConfig({ enabled: true })}
       >
         <Settings className="size-3.5" aria-hidden="true" />
-        {enabled ? t(($) => $.settings.title) : t(($) => $.actions.enable)}
+        {t(($) => $.actions.enable)}
       </DropdownMenuItem>
     ) : null,
     headerTrailing: enabled ? (

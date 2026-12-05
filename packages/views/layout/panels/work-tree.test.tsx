@@ -29,7 +29,6 @@ import { ProjectsSection } from "./work-tree";
 
 const apiMock = vi.hoisted(() => ({
   putIssueViewPreference: vi.fn(),
-  getProjectEngineeringConfig: vi.fn(),
   listMembers: vi.fn(),
 }));
 const navigationMock = vi.hoisted(() => ({ push: vi.fn() }));
@@ -101,10 +100,6 @@ beforeEach(() => {
   apiMock.putIssueViewPreference
     .mockReset()
     .mockImplementation(async ({ prefs }: { prefs: Record<string, unknown> }) => savedPrefs(prefs));
-  apiMock.getProjectEngineeringConfig.mockReset().mockResolvedValue({
-    engineering: { enabled: true },
-    chapters: [],
-  });
   apiMock.listMembers.mockReset().mockResolvedValue([{ user_id: "u1", role: "member" }]);
   navigationMock.push.mockReset();
 });
@@ -331,8 +326,7 @@ describe("ProjectsSection", () => {
     renderSection();
     fireEvent.contextMenu(screen.getByText("Mobile"), { clientX: 20, clientY: 40 });
 
-    await screen.findByRole("menuitem", { name: "Engineering" });
-    const menu = screen.getByRole("menu");
+    const menu = await screen.findByRole("menu");
     const items = Array.from(menu.querySelectorAll('[role="menuitem"]'), (el) => el.textContent?.trim());
     expect(items).toEqual([
       "New issue in this project",
@@ -342,7 +336,6 @@ describe("ProjectsSection", () => {
       "Copy link",
       "Copy link with title",
       "Archive",
-      "Engineering",
     ]);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "New issue in this project" }));

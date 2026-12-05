@@ -21,8 +21,6 @@ export const engineeringProjectKeys = {
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "history", page] as const,
   wikiHistory: (wsId: string, projectId: string, page: string, options: Record<string, unknown>) =>
     [...engineeringProjectKeys.wikiHistoryAll(wsId, projectId, page), options] as const,
-  wikiActivity: (wsId: string, projectId: string, options: Record<string, unknown>) =>
-    [...engineeringProjectKeys.wikiRoot(wsId, projectId), "activity", options] as const,
   wikiDiff: (wsId: string, projectId: string, page: string, from: number, to?: number) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "diff", page, from, to ?? "current"] as const,
   wikiSearch: (wsId: string, projectId: string, q: string) =>

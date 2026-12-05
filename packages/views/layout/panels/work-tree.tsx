@@ -54,7 +54,6 @@ import {
 import type { SidebarFolder } from "@multica/core/projects/folder-tree";
 import type { Issue, ListIssuesResponse, Project } from "@multica/core/types";
 import { useT } from "../../i18n";
-import { ProjectEngineeringMenuItems } from "../../projects/components/project-engineering-menu-item";
 import {
   PANEL_ROW_CLASS,
   PanelCount,
@@ -784,7 +783,6 @@ function ProjectTreeItem({
                 {t(($) => $.panels.work.new_issue_here)}
               </DropdownMenuItem>
             }
-            trailing={<ProjectEngineeringMenuItems wsId={wsId} projectId={project.id} userId={userId} active={rowMenu.menu.open} />}
           />
         </CollectionRowContext.Provider>
       )}

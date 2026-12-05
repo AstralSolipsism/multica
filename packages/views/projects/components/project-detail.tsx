@@ -640,7 +640,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           ) : (
             <IssueSurface
               scope={issueScope}
-              modes={["board", "list", "table", "swimlane", "gantt", "dag"]}
+              modes={["board", "list", "table", "swimlane", "gantt"]}
               allowCreate={!archived}
               renderHeader={({ controller, summaryScopeIssues }) => (
                 <>

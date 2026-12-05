@@ -23,9 +23,12 @@ const mocks = vi.hoisted(() => ({
     deciderMemberIds: string[];
     stages: { stage: number; title: string; goal: string }[];
   } },
+  issueSurfaceModes: [] as string[],
+  dagGraphEnabledCalls: [] as boolean[],
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
-  updateProjectEngineering: vi.fn(), getProjectEngineering: vi.fn(), toastError: vi.fn(),
+  updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
+  getProjectWikiTree: vi.fn(), listIssues: vi.fn(), toastError: vi.fn(),
   getShareableUrl: vi.fn((path: string) => `https://app.example${path}`),
   push: vi.fn(), replace: vi.fn(), recordVisit: vi.fn(),
 }));
@@ -55,7 +58,10 @@ vi.mock("@multica/core/paths", () => ({
   }),
 }));
 vi.mock("@multica/core/issues/dag/use-dag-data", () => ({
-  useDagGraph: () => ({ data: { nodes: [] }, isLoading: false, isError: false, refetch: vi.fn() }),
+  useDagGraph: (_wsId: string, _spec: unknown, enabled: boolean) => {
+    mocks.dagGraphEnabledCalls.push(enabled);
+    return { data: { nodes: [] }, isLoading: false, isError: false, refetch: vi.fn() };
+  },
 }));
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "User One" }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
@@ -116,8 +122,6 @@ vi.mock("../../issues/components/issue-peek", () => ({ IssuePeekHost: ({ childre
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
 vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
 vi.mock("./engineering-board", () => ({ EngineeringBoard: () => <div data-testid="engineering-board" /> }));
-vi.mock("./engineering-stage", () => ({ EngineeringStage: () => <div data-testid="engineering-stage" /> }));
-vi.mock("./engineering-activity", () => ({ EngineeringActivity: () => <div data-testid="engineering-activity" /> }));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("./engineering-cold-start", () => ({ EngineeringColdStart: () => <div data-testid="engineering-cold-start" /> }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
@@ -128,7 +132,16 @@ vi.mock("./project-activity", () => ({ ProjectActivityPage: () => <div data-test
 vi.mock("./project-start-date-picker", () => ({ ProjectStartDatePicker: () => null }));
 vi.mock("./project-due-date-picker", () => ({ ProjectDueDatePicker: () => null }));
 vi.mock("../../issues/surface/issue-surface", () => ({
-  IssueSurface: ({ renderHeader }: { renderHeader?: (ctx: { controller: unknown }) => React.ReactNode }) => <>{renderHeader?.({ controller: {} })}</>,
+  IssueSurface: ({
+    modes,
+    renderHeader,
+  }: {
+    modes: string[];
+    renderHeader?: (ctx: { controller: unknown }) => React.ReactNode;
+  }) => {
+    mocks.issueSurfaceModes = modes;
+    return <>{renderHeader?.({ controller: {} })}</>;
+  },
 }));
 vi.mock("../../issue-views/view-header", () => ({
   IssueViewHeader: ({ baseMenu, afterTitle, trailing }: { baseMenu?: React.ReactNode; afterTitle?: React.ReactNode; trailing?: React.ReactNode }) =>
@@ -172,7 +185,7 @@ function makeAdapter(search: string): NavigationAdapter {
 }
 function renderProjectDetail(search = "", options: { cacheEngineering?: boolean } = {}) {
   if (options.cacheEngineering !== false) {
-    qc.setQueryData(projectKeys.engineering("workspace-1", PROJECT.id), mocks.engineering);
+    qc.setQueryData(projectKeys.engineeringConfig("workspace-1", PROJECT.id), mocks.engineering);
   }
   qc.setQueryData(["members"], [{ user_id: "user-1", name: "User One", role: mocks.role }]);
   const rendered = renderWithI18n(<QueryClientProvider client={qc}><NavigationProvider value={makeAdapter(search)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>);
@@ -189,6 +202,8 @@ beforeEach(() => {
   mocks.defaultLayout = undefined;
   mocks.onLayoutChanged.mockReset();
   mocks.engineering = null;
+  mocks.issueSurfaceModes = [];
+  mocks.dagGraphEnabledCalls = [];
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), PROJECT);
   qc.setQueryData(["agents"], []);
@@ -201,7 +216,9 @@ beforeEach(() => {
   mocks.getProjectSubscription.mockReset().mockResolvedValue(false);
   mocks.setProjectSubscription.mockReset().mockImplementation(async (_id: string, subscribed: boolean) => subscribed);
   mocks.updateProjectEngineering.mockReset().mockResolvedValue(engineeringResponse(true));
-  mocks.getProjectEngineering.mockReset().mockImplementation(async () => mocks.engineering);
+  mocks.getProjectEngineeringConfig.mockReset().mockImplementation(async () => mocks.engineering);
+  mocks.getProjectWikiTree.mockReset().mockResolvedValue({ pages: [], limits: { maxDepth: 6, maxPages: 500 } });
+  mocks.listIssues.mockReset().mockResolvedValue({ issues: [], total: 0 });
   mocks.toastError.mockReset();
   mocks.push.mockReset();
   mocks.replace.mockReset();
@@ -209,40 +226,48 @@ beforeEach(() => {
     deleteProject: mocks.deleteProject, getProject: mocks.getProject, getProjectMembers: mocks.getProjectMembers,
     getProjectSubscription: mocks.getProjectSubscription, setProjectSubscription: mocks.setProjectSubscription,
     updateProjectEngineering: mocks.updateProjectEngineering,
-    getProjectEngineering: mocks.getProjectEngineering,
-    listIssues: vi.fn(async () => ({ issues: [], total: 0 })),
-    getProjectWikiTree: vi.fn(async () => ({ pages: [], limits: { maxDepth: 6, maxPages: 500 } })),
-    getProjectWikiActivity: vi.fn(async () => ({ items: [] })),
+    getProjectEngineeringConfig: mocks.getProjectEngineeringConfig,
+    listIssues: mocks.listIssues,
+    getProjectWikiTree: mocks.getProjectWikiTree,
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
 });
 afterEach(() => { qc.clear(); useModalStore.getState().close(); });
 
 describe("ProjectDetail engineering shell", () => {
-  it("shows all five project views and the settings action when enabled", async () => {
+  it("shows five project views and only the single header settings action when enabled", async () => {
     mocks.engineering = engineeringResponse(true);
     renderProjectDetail();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
     ]);
-    expect(screen.getByRole("button", { name: "Engineering settings" })).toBeInTheDocument();
+    // Only the top-right settings button exists; left menu does not duplicate it.
+    expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
     expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
   });
-  it("keeps the five-view header on the Issues tab", () => {
+
+  it("keeps the five-view header and excludes dag mode on the Issues tab", () => {
     mocks.engineering = engineeringResponse(true);
     renderProjectDetail("tab=issues");
     expect(screen.getByRole("tab", { name: /Baseline Wiki/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Engineering settings" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
+    expect(mocks.issueSurfaceModes).toEqual(["board", "list", "table", "swimlane", "gantt"]);
   });
-  it("lets admins enable engineering without the legacy engineering link", async () => {
+
+  it("uses lightweight config only and skips engineering queries when disabled", async () => {
     mocks.engineering = engineeringResponse(false);
-    renderProjectDetail();
-    expect(screen.queryByRole("link", { name: "Engineering" })).not.toBeInTheDocument();
+    renderProjectDetail("", { cacheEngineering: false });
+    const enableButton = await screen.findByRole("button", { name: "Enable Engineering" });
+    expect(mocks.getProjectEngineeringConfig).toHaveBeenCalledWith("workspace-1", PROJECT.id);
+    expect(mocks.dagGraphEnabledCalls.every((enabled) => !enabled)).toBe(true);
+    expect(mocks.listIssues).not.toHaveBeenCalled();
+    expect(mocks.getProjectWikiTree).not.toHaveBeenCalled();
     expect(screen.queryByRole("tab", { name: /Baseline Wiki/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(4);
-    fireEvent.click(screen.getByRole("button", { name: "Enable Engineering" }));
+    fireEvent.click(enableButton);
     await waitFor(() => expect(mocks.updateProjectEngineering).toHaveBeenCalledWith("workspace-1", PROJECT.id, { enabled: true }));
   });
+
   it("hides the enable entry from regular members", () => {
     mocks.role = "member";
     mocks.engineering = engineeringResponse(false);
@@ -250,6 +275,7 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(4);
   });
+
   it.each([null, {}])("keeps the base project UI for a null or malformed engineering response", (engineering) => {
     mocks.engineering = engineering;
     renderProjectDetail();
@@ -257,40 +283,52 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
+
+  it("renders ProjectActivityPage directly on Activity without nested tabs when enabled", () => {
+    mocks.engineering = engineeringResponse(true);
+    renderProjectDetail("tab=activity&feed=wiki");
+    expect(screen.getByTestId("project-activity")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
+    ]);
+  });
+
+  it("keeps Overview on EngineeringBoard even when legacy stage/group params are present", async () => {
+    mocks.engineering = engineeringResponse(true);
+    renderProjectDetail("tab=overview&stage=2&group=todo");
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+  });
+
   it("mounts the project star map as a first-class view", async () => {
     mocks.engineering = engineeringResponse(false);
     renderProjectDetail("tab=star_map&focus=issue-1");
     expect(await screen.findByTestId("project-star-map")).toBeInTheDocument();
     expect(screen.queryByTestId("engineering-board")).not.toBeInTheDocument();
   });
+
   it("returns a disabled Wiki deep link to Overview and strips Wiki params", async () => {
     mocks.engineering = engineeringResponse(false);
     renderProjectDetail("tab=wiki&page=architecture&section=intro");
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
   });
+
   it("mounts the existing Wiki for an enabled deep link", async () => {
     mocks.engineering = engineeringResponse(true);
     renderProjectDetail("tab=wiki&page=architecture&section=intro");
     expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
   });
+
   it("preserves and retries a Wiki deep link when the config request fails", async () => {
-    mocks.getProjectEngineering.mockRejectedValue(new Error("offline"));
+    mocks.getProjectEngineeringConfig.mockRejectedValue(new Error("offline"));
     renderProjectDetail("tab=wiki&page=arch&section=intro&thread=t1", { cacheEngineering: false });
     expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();
-    mocks.getProjectEngineering.mockResolvedValue(engineeringResponse(true));
+    mocks.getProjectEngineeringConfig.mockResolvedValue(engineeringResponse(true));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();
   });
-  it("prioritizes an explicit stage target over the cold-start guide", async () => {
-    const response = engineeringResponse(true);
-    response.engineering.stages = [];
-    mocks.engineering = response;
-    renderProjectDetail("tab=overview&stage=unstaged&group=todo");
-    expect(await screen.findByTestId("engineering-stage")).toBeInTheDocument();
-    expect(screen.queryByTestId("engineering-cold-start")).not.toBeInTheDocument();
-  });
+
   it("reports a project-menu enable failure after the menu closes", async () => {
     mocks.engineering = engineeringResponse(false);
     mocks.updateProjectEngineering.mockRejectedValue(new Error("offline"));
@@ -298,6 +336,7 @@ describe("ProjectDetail engineering shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enable Engineering" }));
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Your changes were not applied. Check your permission and try again."));
   });
+
   it("preserves a collapsed sidebar across Overview → Wiki → Star Map → Overview without overwriting layout preference", async () => {
     mocks.engineering = engineeringResponse(true);
     mocks.defaultLayout = { content: 100, sidebar: 0 };

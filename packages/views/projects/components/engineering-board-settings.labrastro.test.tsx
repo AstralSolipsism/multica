@@ -1,0 +1,264 @@
+import React from "react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import type { EngineeringConfig, IssueGraphNode } from "@multica/core/api";
+import type { MemberWithUser } from "@multica/core/types";
+import { renderWithI18n } from "../../test/i18n";
+import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { EngineeringBoard } from "./engineering-board";
+import { EngineeringSettings } from "./engineering-settings";
+import { buildEngineeringRoadmap } from "./engineering-utils";
+
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("@multica/core/issue-statuses/hooks", () => ({
+  useIssueStatuses: () => ({ colorOf: () => null, iconOf: () => null }),
+}));
+vi.mock("../../issues/utils/status-label", () => ({
+  useStatusLabel: () => (status: string) => status,
+}));
+vi.mock("@multica/core/workspace/hooks", () => ({
+  useActorName: () => ({ getActorName: () => "Alice" }),
+}));
+vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
+vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => null }));
+vi.mock("@multica/ui/components/ui/tooltip", () => ({
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
+  TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+const navAdapter: NavigationAdapter = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  pathname: "/acme/projects/p1",
+  searchParams: new URLSearchParams(),
+  hash: "",
+  getShareableUrl: (path) => path,
+};
+
+const makeNode = (id: string, stage: number, status: string, statusCategory: string): IssueGraphNode => ({
+  id,
+  identifier: `OL-${id}`,
+  title: `Task ${id}`,
+  stage,
+  status,
+  statusCategory,
+  parentIssueId: null,
+  projectId: "p1",
+  assignee: null,
+  runSummary: { running: 0, dispatched: 0 },
+} as unknown as IssueGraphNode);
+
+const baseConfig: EngineeringConfig = {
+  projectId: "p1",
+  workspaceId: "ws-1",
+  enabled: true,
+  currentStage: 1,
+  modeSummary: "Ship clean",
+  deciderMemberIds: [],
+  stages: [
+    { stage: 1, title: "Foundation", goal: "Core APIs" },
+    { stage: 2, title: "Polish", goal: "UX pass" },
+    { stage: 3, title: "Release", goal: "GA" },
+  ],
+};
+
+describe("EngineeringBoard", () => {
+  it("previews stages in place, routes buckets/tasks to Issues, and omits All activity", () => {
+    const roadmap = buildEngineeringRoadmap(
+      [
+        makeNode("1", 1, "in_progress", "started"),
+        makeNode("2", 2, "todo", "unstarted"),
+      ],
+      baseConfig.stages,
+      1,
+    );
+    const onOpenIssues = vi.fn();
+    const qc = new QueryClient();
+    renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <NavigationProvider value={navAdapter}>
+          <EngineeringBoard
+            workspaceSlug="acme"
+            workspaceId="ws-1"
+            projectId="p1"
+            roadmap={roadmap}
+            currentStage={1}
+            modeSummary="Ship clean"
+            canDecide
+            saving={false}
+            onSummarySave={vi.fn(async () => true)}
+            onAdvanceStage={vi.fn(async () => true)}
+            issues={[]}
+            timelines={{}}
+            reviewStage={null}
+            decisionLoading={false}
+            decisionError={false}
+            onRetryDecisions={vi.fn()}
+            onDecisionSubmitted={vi.fn()}
+            wikiPageCount={2}
+            latestWikiPage={{ title: "Architecture", slug: "arch", updatedAt: "" }}
+            wikiLoading={false}
+            onOpenIssues={onOpenIssues}
+            onOpenWiki={vi.fn()}
+          />
+        </NavigationProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("Task 1")).toBeInTheDocument();
+    expect(screen.queryByText("Task 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Architecture")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /All activity/i })).not.toBeInTheDocument();
+
+    fireEvent.click(document.querySelector('[data-stage-pill="2"]')!);
+    expect(screen.getByText("Task 2")).toBeInTheDocument();
+    expect(screen.queryByText("Task 1")).not.toBeInTheDocument();
+
+    fireEvent.click(document.querySelector('[data-board-bucket="todo"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "View all stage tasks →" }));
+    expect(onOpenIssues).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the review dialog in place and advances to the next stage", async () => {
+    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "done", "done")], baseConfig.stages, 1);
+    const onAdvanceStage = vi.fn(async () => true);
+    const qc = new QueryClient();
+    renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <NavigationProvider value={navAdapter}>
+          <EngineeringBoard
+            workspaceSlug="acme"
+            workspaceId="ws-1"
+            projectId="p1"
+            roadmap={roadmap}
+            currentStage={1}
+            modeSummary="Ship clean"
+            canDecide
+            saving={false}
+            onSummarySave={vi.fn(async () => true)}
+            onAdvanceStage={onAdvanceStage}
+            issues={[]}
+            timelines={{}}
+            reviewStage={1}
+            decisionLoading={false}
+            decisionError={false}
+            onRetryDecisions={vi.fn()}
+            onDecisionSubmitted={vi.fn()}
+            wikiPageCount={0}
+            latestWikiPage={null}
+            wikiLoading={false}
+            onOpenIssues={vi.fn()}
+            onOpenWiki={vi.fn()}
+          />
+        </NavigationProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Stage 1 and unlock the next stage" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Unlock Stage 2" }));
+    await waitFor(() => expect(onAdvanceStage).toHaveBeenCalledWith(2));
+  });
+});
+
+describe("EngineeringSettings stage configuration", () => {
+  const members = [{ id: "m1", user_id: "u1", name: "Admin", email: "a@x.io", role: "admin" }] as MemberWithUser[];
+
+  it("lets deciders add, edit, reorder empty upcoming stages, and switch current stage", async () => {
+    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "in_progress", "started")], baseConfig.stages, 1);
+    const onChange = vi.fn(async () => true);
+    renderWithI18n(
+      <EngineeringSettings
+        config={baseConfig}
+        roadmap={roadmap}
+        stagesLoading={false}
+        stagesError={false}
+        members={members}
+        pending={false}
+        open
+        onOpenChange={vi.fn()}
+        skillBindings={[]}
+        skillsLoading={false}
+        skillsError={false}
+        onSkillsRetry={vi.fn()}
+        canEdit
+        canDecide
+        onChange={onChange}
+      />,
+    );
+
+    const stage1 = document.querySelector('[data-settings-stage="1"]') as HTMLElement;
+    const stage2 = document.querySelector('[data-settings-stage="2"]') as HTMLElement;
+    expect(within(stage1).getByRole("button", { name: "Move stage later" })).toBeDisabled();
+    expect(within(stage2).getByRole("button", { name: "Move stage earlier" })).toBeDisabled();
+
+    // Reorder empty upcoming stages 2 and 3.
+    fireEvent.click(within(stage2).getByRole("button", { name: "Move stage later" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({
+      stages: [
+        { stage: 1, title: "Foundation", goal: "Core APIs" },
+        { stage: 2, title: "Release", goal: "GA" },
+        { stage: 3, title: "Polish", goal: "UX pass" },
+      ],
+    }));
+
+    // Switch current stage.
+    fireEvent.click(within(stage2).getByRole("button", { name: "Set as current stage" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ currentStage: 2 }));
+
+    // Edit stage name & goal.
+    fireEvent.click(within(stage1).getByRole("button", { name: "Edit name and goal" }));
+    fireEvent.change(screen.getByLabelText("Stage name"), { target: { value: "Foundation v2" } });
+    fireEvent.change(screen.getByLabelText("Stage goal"), { target: { value: "Updated goal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({
+      stages: [
+        { stage: 1, title: "Foundation v2", goal: "Updated goal" },
+        { stage: 2, title: "Polish", goal: "UX pass" },
+        { stage: 3, title: "Release", goal: "GA" },
+      ],
+    }));
+
+    // Add a new stage.
+    fireEvent.click(screen.getByRole("button", { name: "Add stage" }));
+    fireEvent.change(screen.getByLabelText("Stage name"), { target: { value: "Post-GA" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({
+      stages: [
+        ...baseConfig.stages,
+        { stage: 4, title: "Post-GA", goal: "" },
+      ],
+    }));
+  });
+
+  it("hides stage mutation controls from non-deciders", () => {
+    const roadmap = buildEngineeringRoadmap([], baseConfig.stages, 1);
+    renderWithI18n(
+      <EngineeringSettings
+        config={baseConfig}
+        roadmap={roadmap}
+        stagesLoading={false}
+        stagesError={false}
+        members={members}
+        pending={false}
+        open
+        onOpenChange={vi.fn()}
+        skillBindings={[]}
+        skillsLoading={false}
+        skillsError={false}
+        onSkillsRetry={vi.fn()}
+        canEdit={false}
+        canDecide={false}
+        onChange={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(screen.getByText("Foundation")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add stage" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit name and goal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set as current stage" })).not.toBeInTheDocument();
+  });
+});

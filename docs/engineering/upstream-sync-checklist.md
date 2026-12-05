@@ -162,7 +162,6 @@ an upstream insertion requires updating this ledger in the same PR.
 | Upstream file | Purpose | Fork symbols used | Expected lines |
 | --- | --- | --- | --- |
 | `packages/views/projects/components/project-detail.tsx` | header entry links | `ProjectEngineeringHeaderActions` (`project-engineering-entry.tsx`) | 2 |
-| `packages/views/layout/panels/work-tree.tsx` | sidebar row menu entry | `ProjectEngineeringMenuItems` (`project-engineering-menu-item.tsx`) | 2 |
 | `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `projectKeys.engineeringRoot` | 4 |
 | `packages/core/types/events.ts` | event names + payload-map entries | `Eng.*` from `labrastro-engineering-events.ts` (re-exported) | 8 |
 | `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-queries.ts`) | 4 |

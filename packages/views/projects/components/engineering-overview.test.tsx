@@ -7,8 +7,8 @@ describe("EngineeringOverview compatibility redirect", () => {
   it.each([
     ["", "/acme/projects/p1?tab=overview"],
     ["tab=board", "/acme/projects/p1?tab=overview"],
-    ["tab=stages&stage=unstaged&group=blocked&page=dropped", "/acme/projects/p1?tab=overview&stage=unstaged&group=blocked"],
-    ["tab=activity&page=dropped", "/acme/projects/p1?tab=activity&feed=wiki"],
+    ["tab=stages&stage=unstaged&group=blocked&page=dropped", "/acme/projects/p1?tab=overview"],
+    ["tab=activity&page=dropped", "/acme/projects/p1?tab=activity"],
     ["tab=wiki&page=arch&section=intro&thread=t1&history=1&rev=4&stage=dropped", "/acme/projects/p1?tab=wiki&page=arch&section=intro&thread=t1&history=1&rev=4"],
     ["page=arch&section=intro", "/acme/projects/p1?tab=wiki&page=arch&section=intro"],
     ["candidate=legacy", "/acme/projects/p1?tab=wiki"],

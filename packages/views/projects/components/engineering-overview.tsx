@@ -23,13 +23,6 @@ export function projectEngineeringRedirect(
       const value = searchParams.get(key);
       if (value) query.set(key, value);
     }
-  } else if (tab === "activity") {
-    query.set("feed", "wiki");
-  } else if (oldTab === "stages") {
-    for (const key of ["stage", "group"] as const) {
-      const value = searchParams.get(key);
-      if (value) query.set(key, value);
-    }
   }
 
   return `${paths.workspace(workspaceSlug).projectDetail(projectId)}?${query.toString()}`;

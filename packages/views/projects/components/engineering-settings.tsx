@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { LoaderCircle } from "@multica/ui/icons";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Info, LoaderCircle, Pencil, Plus } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
@@ -12,14 +13,20 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@multica/ui/components/ui/sheet";
-import type { EngineeringConfig } from "@multica/core/api";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
+import { cn } from "@multica/ui/lib/utils";
+import type { EngineeringConfig, EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
 import type { MemberWithUser } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { EngineeringSkills } from "./engineering-skills";
-import type { StrixnovaSkillBinding } from "./engineering-utils";
+import type { EngineeringRoadmap, StrixnovaSkillBinding } from "./engineering-utils";
 
 interface EngineeringSettingsProps {
   config: EngineeringConfig;
+  roadmap: EngineeringRoadmap;
+  stagesLoading: boolean;
+  stagesError: boolean;
   members: readonly MemberWithUser[];
   pending: boolean;
   open: boolean;
@@ -29,25 +36,250 @@ interface EngineeringSettingsProps {
   skillsError: boolean;
   onSkillsRetry: () => void;
   canEdit: boolean;
-  onChange: (data: { enabled?: boolean; deciderMemberIds?: string[] }) => void;
+  canDecide: boolean;
+  onChange: (data: {
+    enabled?: boolean;
+    currentStage?: number;
+    deciderMemberIds?: string[];
+    stages?: EngineeringStageConfig[];
+  }) => Promise<boolean>;
 }
 
-export function EngineeringSettings({ config, members, pending, open, onOpenChange, skillBindings, skillsLoading, skillsError, onSkillsRetry, canEdit, onChange }: EngineeringSettingsProps) {
+export function EngineeringSettings({
+  config,
+  roadmap,
+  stagesLoading,
+  stagesError,
+  members,
+  pending,
+  open,
+  onOpenChange,
+  skillBindings,
+  skillsLoading,
+  skillsError,
+  onSkillsRetry,
+  canEdit,
+  canDecide,
+  onChange,
+}: EngineeringSettingsProps) {
   const { t } = useT("engineering");
   const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<{ stage: number; title: string; goal: string; isNew: boolean } | null>(null);
+  useEffect(() => {
+    if (!open) setEditing(null);
+  }, [open]);
+
   const visibleMembers = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
     return normalized ? members.filter((member) => `${member.name} ${member.email ?? ""}`.toLocaleLowerCase().includes(normalized)) : members;
   }, [members, query]);
 
+  const sortedConfiguredStages = useMemo(
+    () => [...config.stages].sort((a, b) => a.stage - b.stage),
+    [config.stages],
+  );
+  const nextStage = Math.max(config.currentStage, ...roadmap.stages.map((stage) => stage.stage)) + 1;
+  const statusLabels = useMemo(() => ({
+    completed: t(($) => $.stage.status.completed),
+    review: t(($) => $.stage.status.review),
+    current: t(($) => $.stage.status.current),
+    locked: t(($) => $.stage.status.locked),
+  }), [t]);
+
+  const saveStage = async () => {
+    if (!editing?.title.trim()) return;
+    const title = editing.title.trim();
+    const goal = editing.goal.trim();
+    const next = editing.isNew
+      ? [...config.stages, { stage: editing.stage, title, goal }]
+      : config.stages.some((stage) => stage.stage === editing.stage)
+        ? config.stages.map((stage) => stage.stage === editing.stage ? { ...stage, title, goal } : stage)
+        : [...config.stages, { stage: editing.stage, title, goal }];
+    next.sort((a, b) => a.stage - b.stage);
+    if (await onChange({ stages: next })) setEditing(null);
+  };
+
+  const canMoveStage = (stageNumber: number, direction: -1 | 1) => {
+    if (stagesLoading || stagesError) return false;
+    const index = sortedConfiguredStages.findIndex((stage) => stage.stage === stageNumber);
+    if (index < 0) return false;
+    const target = sortedConfiguredStages[index + direction];
+    if (!target) return false;
+    const currentSummary = roadmap.stages.find((stage) => stage.stage === stageNumber);
+    const targetSummary = roadmap.stages.find((stage) => stage.stage === target.stage);
+    return !!currentSummary && currentSummary.stage > config.currentStage && currentSummary.total === 0
+      && !!targetSummary && targetSummary.stage > config.currentStage && targetSummary.total === 0;
+  };
+
+  const moveStage = async (stageNumber: number, direction: -1 | 1) => {
+    if (!canMoveStage(stageNumber, direction)) return;
+    const index = sortedConfiguredStages.findIndex((stage) => stage.stage === stageNumber);
+    const targetNumber = sortedConfiguredStages[index + direction]!.stage;
+    const next = sortedConfiguredStages.map((stage) => ({
+      ...stage,
+      stage: stage.stage === stageNumber ? targetNumber : stage.stage === targetNumber ? stageNumber : stage.stage,
+    })).sort((a, b) => a.stage - b.stage);
+    await onChange({ stages: next });
+  };
+
+  const renderStageForm = () => {
+    if (!editing) return null;
+    return (
+      <div className="space-y-2" data-settings-stage-form={editing.stage}>
+        <div className="text-caption font-medium text-muted-foreground">
+          {t(($) => $.stage.label, { number: editing.stage })}
+        </div>
+        <Input
+          aria-label={t(($) => $.stage.nameLabel)}
+          placeholder={t(($) => $.stage.nameLabel)}
+          value={editing.title}
+          maxLength={80}
+          disabled={pending}
+          autoFocus
+          onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+        />
+        <Textarea
+          aria-label={t(($) => $.stage.goalLabel)}
+          placeholder={t(($) => $.stage.goalLabel)}
+          value={editing.goal}
+          maxLength={280}
+          rows={2}
+          disabled={pending}
+          onChange={(event) => setEditing({ ...editing, goal: event.target.value })}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => setEditing(null)}>
+            {t(($) => $.actions.cancel)}
+          </Button>
+          <Button type="button" size="sm" disabled={pending || !editing.title.trim()} onClick={() => void saveStage()}>
+            {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+            {t(($) => $.actions.save)}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" overlayClassName="bg-black/24 supports-backdrop-filter:backdrop-blur-none" className="w-[396px] max-w-[92%] gap-0 p-0 sm:max-w-[396px]" data-engineering-region="settings">
+      <SheetContent side="right" overlayClassName="bg-black/24 supports-backdrop-filter:backdrop-blur-none" className="w-[420px] max-w-[92%] gap-0 p-0 sm:max-w-[420px]" data-engineering-region="settings">
         <SheetHeader className="border-b pr-12">
           <SheetTitle className="flex items-center gap-2">{pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}{t(($) => $.settings.title)}</SheetTitle>
           <SheetDescription>{t(($) => $.messages.serverAuthoritative)}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
+          <section className="border-b p-4" data-engineering-stages>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <h2 className="text-label font-medium">{t(($) => $.stage.flowLabel)}</h2>
+                {canDecide && sortedConfiguredStages.length > 1 ? (
+                  <Tooltip>
+                    <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t(($) => $.stage.reorderHint)}><Info aria-hidden="true" /></Button>} />
+                    <TooltipContent side="top" className="max-w-64">{t(($) => $.stage.reorderHint)}</TooltipContent>
+                  </Tooltip>
+                ) : null}
+              </div>
+              {canDecide ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-caption"
+                  disabled={pending || editing?.isNew}
+                  onClick={() => setEditing({ stage: nextStage, title: "", goal: "", isNew: true })}
+                >
+                  <Plus aria-hidden="true" />
+                  {t(($) => $.stage.add)}
+                </Button>
+              ) : null}
+            </div>
+            <ul className="mt-3 divide-y rounded-md border">
+              {roadmap.stages.map((stage) => {
+                const isEditingRow = editing !== null && !editing.isNew && editing.stage === stage.stage;
+                const isConfigured = sortedConfiguredStages.some((item) => item.stage === stage.stage);
+                return (
+                  <li key={stage.stage} className="p-3" data-settings-stage={stage.stage}>
+                    {isEditingRow ? renderStageForm() : (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="shrink-0 text-caption font-medium">{t(($) => $.stage.label, { number: stage.stage })}</span>
+                            <Badge variant={stage.stage === config.currentStage ? "default" : "secondary"} className={cn("h-5 px-1.5 text-micro", stage.status === "completed" && "text-success")}>
+                              {statusLabels[stage.status]}
+                            </Badge>
+                          </div>
+                          <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
+                            {stage.closed}/{stage.total}
+                            {stage.status === "completed" && stage.total > stage.closed ? ` · ${t(($) => $.stage.leftover, { count: stage.total - stage.closed })}` : ""}
+                          </span>
+                        </div>
+                        <div className="mt-1 truncate text-label font-medium">
+                          {stage.title || t(($) => $.stage.default, { number: stage.stage })}
+                        </div>
+                        {stage.goal ? (
+                          <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-caption text-muted-foreground">{stage.goal}</p>
+                        ) : null}
+                        {canDecide ? (
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="sm"
+                                className="h-auto gap-1 p-0 text-caption"
+                                disabled={pending}
+                                onClick={() => setEditing({ stage: stage.stage, title: stage.title, goal: stage.goal, isNew: false })}
+                              >
+                                <Pencil className="size-3" aria-hidden="true" />
+                                {t(($) => $.stage.edit)}
+                              </Button>
+                              {stage.stage !== config.currentStage ? (
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  size="sm"
+                                  className="h-auto p-0 text-caption"
+                                  disabled={pending}
+                                  onClick={() => void onChange({ currentStage: stage.stage })}
+                                >
+                                  {t(($) => $.stage.makeCurrent)}
+                                </Button>
+                              ) : null}
+                            </div>
+                            {isConfigured && sortedConfiguredStages.length > 1 ? (
+                              <span className="inline-flex shrink-0 items-center gap-0.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={t(($) => $.stage.moveEarlier)}
+                                  disabled={pending || !canMoveStage(stage.stage, -1)}
+                                  onClick={() => void moveStage(stage.stage, -1)}
+                                >
+                                  <ArrowUp aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={t(($) => $.stage.moveLater)}
+                                  disabled={pending || !canMoveStage(stage.stage, 1)}
+                                  onClick={() => void moveStage(stage.stage, 1)}
+                                >
+                                  <ArrowDown aria-hidden="true" />
+                                </Button>
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+              {editing?.isNew ? <li className="bg-muted/30 p-3">{renderStageForm()}</li> : null}
+            </ul>
+          </section>
           <section className="border-b p-4">
             <fieldset>
               <legend className="font-medium">{t(($) => $.settings.decidersLabel)}</legend>
@@ -65,7 +297,7 @@ export function EngineeringSettings({ config, members, pending, open, onOpenChan
                         onCheckedChange={() => {
                           const next = new Set(config.deciderMemberIds);
                           if (checked) next.delete(member.user_id); else next.add(member.user_id);
-                          onChange({ deciderMemberIds: [...next] });
+                          void onChange({ deciderMemberIds: [...next] });
                         }}
                       />
                       <span className="min-w-0 flex-1 truncate">{member.name}</span>
@@ -83,7 +315,7 @@ export function EngineeringSettings({ config, members, pending, open, onOpenChan
           {canEdit ? <section className="p-4" data-engineering-disable>
             <h2 className="text-label font-medium text-muted-foreground">{t(($) => $.settings.disableTitle)}</h2>
             <p className="mt-1 text-caption text-muted-foreground">{t(($) => $.settings.disableHint)}</p>
-            <Button type="button" variant="ghost" size="sm" className="mt-3 text-destructive hover:text-destructive" disabled={pending} onClick={() => onChange({ enabled: false })}>{t(($) => $.settings.disableAction)}</Button>
+            <Button type="button" variant="ghost" size="sm" className="mt-3 text-destructive hover:text-destructive" disabled={pending} onClick={() => void onChange({ enabled: false })}>{t(($) => $.settings.disableAction)}</Button>
           </section> : null}
         </div>
       </SheetContent>
