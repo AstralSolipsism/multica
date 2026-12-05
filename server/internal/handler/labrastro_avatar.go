@@ -19,15 +19,18 @@ func avatarETag(key string) string {
 
 // ifNoneMatch reports whether an If-None-Match header value matches etag.
 // Handles "*" and comma-separated lists, comparing weakly (RFC 9110 §8.8.3):
-// a W/ prefix on a listed tag is ignored, so an intermediary that weakened our
-// strong tag still hits the 304 path.
+// a W/ prefix on either side is ignored, so an intermediary that weakened our
+// strong tag still hits the 304 path and a weak tag matches unweakened.
 func ifNoneMatch(header, etag string) bool {
 	weak := func(tag string) string { return strings.TrimPrefix(strings.TrimSpace(tag), "W/") }
-	if weak(header) == "*" {
+	if header == "" || weak(etag) == "" {
+		return false
+	}
+	if strings.TrimSpace(header) == "*" {
 		return true
 	}
 	for _, tag := range strings.Split(header, ",") {
-		if weak(tag) == etag {
+		if weak(tag) == weak(etag) {
 			return true
 		}
 	}
