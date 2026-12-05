@@ -4,8 +4,7 @@
     "label": "Engineering views",
     "board": "Dashboard",
     "stages": "Stages",
-    "wiki": "Baseline Wiki",
-    "activity": "Activity"
+    "wiki": "Baseline Wiki"
   },
   "hero": {
     "allComplete": "All delivery stages are complete.",
@@ -26,7 +25,6 @@
     "label": "Stage {{number}}",
     "default": "Stage {{number}}",
     "add": "Add stage",
-    "newStage": "New stage",
     "nameLabel": "Stage name",
     "goalLabel": "Stage goal",
     "edit": "Edit name and goal",
@@ -60,18 +58,10 @@
     "openWiki": "Open baseline Wiki"
   },
   "progress": {
-    "blockedGroup": "Blocked",
     "reviewGroup": "In review",
     "progressGroup": "In progress",
     "todoGroup": "To start",
-    "completedGroup": "Completed",
-    "unstaged": "Unstaged",
-    "emptyStage": "No tasks are assigned to this stage yet.",
-    "showCompleted": "Show {{count}} completed tasks",
-    "hideCompleted": "Hide {{count}} completed tasks",
-    "outside": "Outside the mainline",
-    "outsideHint": "Unstaged open tasks do not affect stage progress or unlocking.",
-    "outsideEmpty": "No open tasks outside the delivery stages."
+    "completedGroup": "Completed"
   },
   "skills": {
     "title": "Agent skill readiness",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "Save",
     "cancel": "Cancel",
-    "close": "Close",
     "expand": "Show more",
     "collapse": "Show less",
     "enable": "Enable Engineering",
@@ -125,8 +114,7 @@
     "activeTasks": "Active tasks",
     "viewStages": "View all stage tasks →",
     "noActiveTasks": "No open tasks in this stage.",
-    "latestChange": "Latest change",
-    "allActivity": "All activity →"
+    "latestChange": "Latest change"
   },
   "cold": {
     "title": "Getting started",
@@ -146,19 +134,6 @@
     "footerHint": "You can adjust these later from the settings button.",
     "skip": "Skip and open the Dashboard",
     "enter": "Open Dashboard"
-  },
-  "activity": {
-    "all": "All",
-    "humans": "Humans only",
-    "agents": "Agents only",
-    "allPages": "All pages",
-    "future": "Wiki revisions are shown now; stage unlocks and strategy changes will join this feed later.",
-    "empty": "No revisions match these filters.",
-    "select": "Select a revision to preview its changes.",
-    "openPage": "Open page",
-    "fullHistory": "Full history →",
-    "loading": "Loading diff...",
-    "diffError": "The diff could not be loaded."
   },
   "chapters": {
     "overview": "Project overview",
@@ -344,8 +319,6 @@
     "enter": "Enter baseline Wiki",
     "activityTitle": "Recent Wiki changes",
     "activityEmpty": "No Wiki changes yet.",
-    "activityError": "Couldn't load recent changes.",
-    "activityNoSummary": "No change summary",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

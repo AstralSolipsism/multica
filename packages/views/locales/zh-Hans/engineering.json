@@ -4,8 +4,7 @@
     "label": "工程管理视图",
     "board": "推进看板",
     "stages": "交付阶段",
-    "wiki": "基线 Wiki",
-    "activity": "变更动态"
+    "wiki": "基线 Wiki"
   },
   "hero": {
     "allComplete": "所有交付阶段都完成了。",
@@ -26,7 +25,6 @@
     "label": "Stage {{number}}",
     "default": "阶段 {{number}}",
     "add": "添加阶段",
-    "newStage": "新阶段",
     "nameLabel": "阶段名称",
     "goalLabel": "阶段目标",
     "edit": "改名称与目标",
@@ -60,18 +58,10 @@
     "openWiki": "打开基线 Wiki"
   },
   "progress": {
-    "blockedGroup": "卡住了",
     "reviewGroup": "审阅中",
     "progressGroup": "进行中",
     "todoGroup": "待开始",
-    "completedGroup": "已完成",
-    "unstaged": "未分阶段",
-    "emptyStage": "这个阶段还没有任务。",
-    "showCompleted": "展开已完成的 {{count}} 项",
-    "hideCompleted": "收起已完成的 {{count}} 项",
-    "outside": "主线之外",
-    "outsideHint": "未分阶段的未关闭任务，不影响阶段推进与解锁。",
-    "outsideEmpty": "主线之外没有未关闭任务。"
+    "completedGroup": "已完成"
   },
   "skills": {
     "title": "智能体 skill 就绪",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "保存",
     "cancel": "取消",
-    "close": "关闭",
     "expand": "展开全文",
     "collapse": "收起",
     "enable": "启用工程管理",
@@ -125,8 +114,7 @@
     "activeTasks": "活跃任务",
     "viewStages": "查看阶段全部任务 →",
     "noActiveTasks": "当前阶段没有未关闭任务。",
-    "latestChange": "最新变更",
-    "allActivity": "全部变更 →"
+    "latestChange": "最新变更"
   },
   "cold": {
     "title": "起步设置",
@@ -146,19 +134,6 @@
     "footerHint": "后续可随时在右上角设置中调整。",
     "skip": "跳过直接进入看板",
     "enter": "进入推进看板"
-  },
-  "activity": {
-    "all": "全部",
-    "humans": "仅人工",
-    "agents": "仅智能体",
-    "allPages": "全部页面",
-    "future": "当前展示 Wiki 修订；后续可在此纳入阶段解锁、方针变更等工程动态。",
-    "empty": "没有符合筛选条件的修订。",
-    "select": "选择一条修订记录以预览变更。",
-    "openPage": "打开页面",
-    "fullHistory": "完整历史对比 →",
-    "loading": "正在加载 Diff...",
-    "diffError": "无法加载 Diff。"
   },
   "chapters": {
     "overview": "项目概览",
@@ -344,8 +319,6 @@
     "enter": "进入基线 Wiki",
     "activityTitle": "最近 Wiki 更新",
     "activityEmpty": "还没有任何 Wiki 更新。",
-    "activityError": "无法加载最近更新。",
-    "activityNoSummary": "无变更说明",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

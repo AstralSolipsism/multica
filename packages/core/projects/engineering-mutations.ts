@@ -30,7 +30,6 @@ function useInvalidateWiki() {
   const wsId = useWorkspaceId();
   return (projectId: string) => {
     qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiRoot(wsId, projectId) });
-    qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineering(wsId, projectId) });
   };
 }
 

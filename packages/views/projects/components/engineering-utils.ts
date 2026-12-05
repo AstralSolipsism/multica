@@ -110,9 +110,9 @@ export function isClosedEngineeringNode(node: IssueGraphNode): boolean {
   return category === "done" || category === "closed";
 }
 
-export type EngineeringTaskGroup = "blocked" | "in_review" | "in_progress" | "todo" | "completed";
+type EngineeringTaskGroup = "blocked" | "in_review" | "in_progress" | "todo" | "completed";
 
-export function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup {
+function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup {
   if (isClosedEngineeringNode(node)) return "completed";
   if (node.status === "blocked" || node.status === "in_review") return node.status;
   return normalizeIssueStatusCategory(node.statusCategory) === "started" ? "in_progress" : "todo";

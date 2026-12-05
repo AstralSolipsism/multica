@@ -207,18 +207,6 @@ export const WikiDiffSchema = z.object({
 }).transform((v) => ({ structure: v.structure, sections: v.sections }));
 export type WikiDiff = z.infer<typeof WikiDiffSchema>;
 
-export const WikiActivityItemSchema = z.object({
-  page_id: id, slug: z.string(), title: z.string().default(""),
-  kind: revisionKind, number: z.number().int(),
-  created_at: z.string(), created_by_type: actor, created_by_id: id,
-  change_summary: z.string().default(""), source_issue_id: id.nullable().default(null),
-}).transform((v) => ({
-  pageId: v.page_id, slug: v.slug, title: v.title, kind: v.kind, number: v.number,
-  createdAt: v.created_at, createdByType: v.created_by_type, createdById: v.created_by_id,
-  changeSummary: v.change_summary, sourceIssueId: v.source_issue_id,
-}));
-export type WikiActivityItem = z.infer<typeof WikiActivityItemSchema>;
-
 export const WikiSearchHitSchema = z.object({
   page_id: id, slug: z.string(), title: z.string().default(""),
   section_anchor: z.string().default(""), section_title: z.string().default(""),
@@ -258,11 +246,6 @@ export const EngineeringConfigSchema = z.object({
   decider_member_ids: z.array(id).default([]), stages: z.array(EngineeringStageSchema).catch([]),
 }).transform((v) => ({ projectId: v.project_id, workspaceId: v.workspace_id, enabled: v.enabled, currentStage: v.current_stage, modeSummary: v.mode_summary, deciderMemberIds: v.decider_member_ids, stages: v.stages }));
 
-export const EngineeringOverviewSchema = z.object({
-  engineering: EngineeringConfigSchema,
-  chapters: z.array(z.unknown()).default([]),
-});
 export const EngineeringUpdatedSchema = z.object({ engineering: EngineeringConfigSchema });
 
 export type EngineeringConfig = z.infer<typeof EngineeringConfigSchema>;
-export type EngineeringOverview = z.infer<typeof EngineeringOverviewSchema>;

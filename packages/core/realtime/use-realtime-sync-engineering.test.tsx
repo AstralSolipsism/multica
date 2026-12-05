@@ -41,12 +41,20 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   const stores = {
     authStore: { getState: () => ({ user: { id: "user-1" } }) },
   } as unknown as RealtimeSyncStores;
-  const overviewKey = projectKeys.engineering("ws-1", "project-1");
   const configKey = projectKeys.engineeringConfig("ws-1", "project-1");
   const wikiKey = projectKeys.wikiTree("ws-1", "project-1", false);
-  const otherProjectKey = projectKeys.engineering("ws-1", "project-2");
-  const otherWorkspaceKey = projectKeys.engineering("ws-2", "project-1");
-  for (const key of [overviewKey, configKey, wikiKey, otherProjectKey, otherWorkspaceKey]) {
+  const otherProjectConfigKey = projectKeys.engineeringConfig("ws-1", "project-2");
+  const otherProjectWikiKey = projectKeys.wikiTree("ws-1", "project-2", false);
+  const otherWorkspaceConfigKey = projectKeys.engineeringConfig("ws-2", "project-1");
+  const otherWorkspaceWikiKey = projectKeys.wikiTree("ws-2", "project-1", false);
+  for (const key of [
+    configKey,
+    wikiKey,
+    otherProjectConfigKey,
+    otherProjectWikiKey,
+    otherWorkspaceConfigKey,
+    otherWorkspaceWikiKey,
+  ]) {
     qc.setQueryData(key, null);
   }
   renderHook(() => useRealtimeSync(ws, stores), {
@@ -66,13 +74,14 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
     });
   });
 
-  expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(true);
   // Baseline changes leave the configuration-only read alone.
   expect(qc.getQueryState(configKey)?.isInvalidated).toBe(!invalidatesWiki);
   // Page writes refresh the whole wiki subtree for the affected project only.
   expect(qc.getQueryState(wikiKey)?.isInvalidated).toBe(invalidatesWiki);
-  expect(qc.getQueryState(otherProjectKey)?.isInvalidated).toBe(false);
-  expect(qc.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(otherProjectConfigKey)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(otherProjectWikiKey)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(otherWorkspaceConfigKey)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(otherWorkspaceWikiKey)?.isInvalidated).toBe(false);
   qc.clear();
 });
 
@@ -125,11 +134,11 @@ it("reconnect refreshes engineering reads that project-wide invalidation no long
     authStore: { getState: () => ({ user: { id: "user-1" } }) },
   } as unknown as RealtimeSyncStores;
   const keys = [
-    projectKeys.engineering("ws-1", "project-1"),
+    projectKeys.engineeringConfig("ws-1", "project-1"),
     projectKeys.engineeringConfig("ws-1", "project-2"),
     projectKeys.wikiTree("ws-1", "project-1", false),
   ];
-  const otherWorkspaceKey = projectKeys.engineering("ws-2", "project-1");
+  const otherWorkspaceKey = projectKeys.engineeringConfig("ws-2", "project-1");
   for (const key of [...keys, otherWorkspaceKey]) qc.setQueryData(key, null);
   renderHook(() => useRealtimeSync(ws, stores), {
     wrapper: ({ children }: { children: ReactNode }) => (

@@ -4,8 +4,7 @@
     "label": "엔지니어링 보기",
     "board": "대시보드",
     "stages": "단계",
-    "wiki": "베이스라인 Wiki",
-    "activity": "활동"
+    "wiki": "베이스라인 Wiki"
   },
   "hero": {
     "allComplete": "모든 제공 단계가 완료되었습니다.",
@@ -26,7 +25,6 @@
     "label": "Stage {{number}}",
     "default": "단계 {{number}}",
     "add": "단계 추가",
-    "newStage": "새 단계",
     "nameLabel": "단계 이름",
     "goalLabel": "단계 목표",
     "edit": "이름과 목표 편집",
@@ -60,18 +58,10 @@
     "openWiki": "기준 Wiki 열기"
   },
   "progress": {
-    "blockedGroup": "막힘",
     "reviewGroup": "검토 중",
     "progressGroup": "진행 중",
     "todoGroup": "시작 전",
-    "completedGroup": "완료",
-    "unstaged": "단계 없음",
-    "emptyStage": "이 단계에는 아직 작업이 없습니다.",
-    "showCompleted": "완료한 작업 {{count}}개 펼치기",
-    "hideCompleted": "완료한 작업 {{count}}개 접기",
-    "outside": "주요 흐름 밖",
-    "outsideHint": "단계가 없는 미완료 작업으로, 단계 진행과 잠금 해제에 영향을 주지 않습니다.",
-    "outsideEmpty": "제공 단계 밖에 미완료 작업이 없습니다."
+    "completedGroup": "완료"
   },
   "skills": {
     "title": "Strixnova 엔지니어링 skill 연결 상태",
@@ -114,7 +104,6 @@
   "actions": {
     "save": "저장",
     "cancel": "취소",
-    "close": "닫기",
     "expand": "전체 보기",
     "collapse": "접기",
     "enable": "개요 사용",
@@ -125,8 +114,7 @@
     "activeTasks": "활성 작업",
     "viewStages": "단계의 모든 작업 보기 →",
     "noActiveTasks": "이 단계에 미완료 작업이 없습니다.",
-    "latestChange": "최신 변경",
-    "allActivity": "모든 활동 →"
+    "latestChange": "최신 변경"
   },
   "cold": {
     "title": "시작하기",
@@ -146,19 +134,6 @@
     "footerHint": "나중에 설정 버튼에서 변경할 수 있습니다.",
     "skip": "대시보드로 바로 이동",
     "enter": "대시보드 열기"
-  },
-  "activity": {
-    "all": "전체",
-    "humans": "사람만",
-    "agents": "에이전트만",
-    "allPages": "모든 페이지",
-    "future": "현재는 Wiki 수정 내역을 표시합니다. 단계 잠금 해제와 방침 변경도 추후 이 피드에 추가됩니다.",
-    "empty": "필터에 맞는 수정 내역이 없습니다.",
-    "select": "수정 내역을 선택해 변경 사항을 미리 보세요.",
-    "openPage": "페이지 열기",
-    "fullHistory": "전체 히스토리 →",
-    "loading": "차이를 불러오는 중…",
-    "diffError": "차이를 불러오지 못했습니다."
   },
   "chapters": {
     "overview": "프로젝트 개요",
@@ -344,8 +319,6 @@
     "enter": "베이스라인 Wiki 들어가기",
     "activityTitle": "최근 Wiki 변경",
     "activityEmpty": "아직 Wiki 변경이 없습니다.",
-    "activityError": "최근 변경을 불러올 수 없습니다.",
-    "activityNoSummary": "변경 설명 없음",
     "versionPill": "v{{number}}",
     "treeRenameShortcut": "F2",
     "searchEscKey": "Esc",

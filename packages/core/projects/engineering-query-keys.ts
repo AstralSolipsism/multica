@@ -21,20 +21,16 @@ export const engineeringProjectKeys = {
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "history", page] as const,
   wikiHistory: (wsId: string, projectId: string, page: string, options: Record<string, unknown>) =>
     [...engineeringProjectKeys.wikiHistoryAll(wsId, projectId, page), options] as const,
-  wikiActivity: (wsId: string, projectId: string, options: Record<string, unknown>) =>
-    [...engineeringProjectKeys.wikiRoot(wsId, projectId), "activity", options] as const,
   wikiDiff: (wsId: string, projectId: string, page: string, from: number, to?: number) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "diff", page, from, to ?? "current"] as const,
   wikiSearch: (wsId: string, projectId: string, q: string) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "search", q] as const,
   // Rooted outside projects/{wsId}: issue and project events invalidate that
-  // prefix, and engineering reads carry every chapter body. They refresh via
+  // prefix, while engineering config and baseline wiki reads refresh via
   // their own realtime events, mutations and reconnect instead.
   engineeringRoot: (wsId: string) => ["project-engineering", wsId] as const,
   engineeringAll: (wsId: string, projectId: string) =>
     [...engineeringProjectKeys.engineeringRoot(wsId), projectId] as const,
-  engineering: (wsId: string, projectId: string) =>
-    [...engineeringProjectKeys.engineeringAll(wsId, projectId), "overview"] as const,
   engineeringConfig: (wsId: string, projectId: string) =>
     [...engineeringProjectKeys.engineeringAll(wsId, projectId), "config"] as const,
   engineeringDecisionIssuesAll: (wsId: string, projectId: string) =>

@@ -55,6 +55,7 @@ import { DagToolbar } from "./dag-toolbar";
 import type { DagBusSelectionItem } from "./dag-selection-bus";
 import type { DagLocateRequest, DagSceneCanvasApi } from "./dag-scene-canvas";
 import { StarMapDagView } from "./star-map-view";
+import type { StarMapFocusIntent } from "./star-map-controls";
 
 const loadDagCanvas = once(() => import("./dag-scene-canvas"));
 type DagSceneCanvasModule = typeof import("./dag-scene-canvas");
@@ -92,6 +93,8 @@ export interface DagViewProps {
   /** The surface's table query spec; the DAG fetches the graph for it. */
   spec: IssueTableQuerySpec;
   hasActiveFilters: boolean;
+  intent?: StarMapFocusIntent;
+  onIntentChange?: (intent: StarMapFocusIntent) => void;
   /** Test seam: replaces the Web Worker scene layout runner. */
   sceneRunnerFactory?: () => DagSceneRunner;
   /** Test seam: replaces the canvas module loader. */

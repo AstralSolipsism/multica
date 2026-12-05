@@ -42,19 +42,19 @@ describe("project engineering mutations", () => {
     vi.restoreAllMocks();
   });
 
-  it("patches engineering config and settles by refreshing overview and decider issues", async () => {
+  it("patches engineering config and settles by refreshing config and decider issues", async () => {
     const updateProjectEngineering = vi.fn().mockResolvedValue(null);
     setApiInstance({ updateProjectEngineering } as unknown as ApiClient);
-    const overviewKey = projectKeys.engineering("ws-1", "project-1");
+    const configKey = projectKeys.engineeringConfig("ws-1", "project-1");
     const decisionsKey = projectKeys.engineeringDecisionIssues("ws-1", "project-1");
-    qc.setQueryData(overviewKey, null);
+    qc.setQueryData(configKey, null);
     qc.setQueryData(decisionsKey, []);
 
     const { result } = renderHook(() => useUpdateProjectEngineering(), { wrapper: createWrapper(qc) });
     await act(() => result.current.mutateAsync({ projectId: "project-1", enabled: true }));
 
     expect(updateProjectEngineering).toHaveBeenCalledWith("ws-1", "project-1", { enabled: true });
-    expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(configKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(decisionsKey)?.isInvalidated).toBe(true);
   });
 
