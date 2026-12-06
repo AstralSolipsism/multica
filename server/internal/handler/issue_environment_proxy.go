@@ -434,7 +434,7 @@ func (h *Handler) LaunchEnvironmentProxy(w http.ResponseWriter, r *http.Request)
 	if !environmentBearer(r) && environmentNavigation(r) && r.URL.Query().Get("bounced") != "1" {
 		authWriter.target = html.EscapeString(environmentLaunchURL(id.String(), next, true).String())
 	}
-	middleware.Auth(h.Queries, h.PATCache, h.CloudPAT, h.CFSigner)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	middleware.Auth(h.Queries, h.PATCache, h.CFSigner)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		claims, ok := h.authorizeEnvironmentProxy(w, r, id.String())
 		if !ok {
 			return
@@ -507,7 +507,7 @@ func (h *Handler) serveEnvironmentProxy(w http.ResponseWriter, r *http.Request, 
 		req := r.Clone(r.Context())
 		// Only the main origin accepts a platform session cookie.
 		req.Header.Del("Cookie")
-		middleware.Auth(h.Queries, h.PATCache, h.CloudPAT, h.CFSigner)(http.HandlerFunc(func(_ http.ResponseWriter, authenticated *http.Request) {
+		middleware.Auth(h.Queries, h.PATCache, h.CFSigner)(http.HandlerFunc(func(_ http.ResponseWriter, authenticated *http.Request) {
 			if claims, ok := h.authorizeEnvironmentProxy(w, authenticated, id); ok {
 				p.serve(w, r, claims)
 			}

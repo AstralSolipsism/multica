@@ -67,6 +67,7 @@ import {
   reconcileIssueFullSnapshotRevision,
   removeReactionFromList,
 } from "./ws-updaters";
+import { flushIssueProjectionRefresh } from "./projection-refresh";
 
 // Shared mutation variable types — used by both mutation hooks and
 // useMutationState consumers to keep the type assertion in sync.
@@ -172,8 +173,6 @@ function useIssueCreateMutation<TVariables>(
       qc.invalidateQueries({ queryKey: issueKeys.list(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.flatAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.assigneeGroupsAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.myAssigneeGroupsAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.projectGanttAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.sidebarAll(wsId) });
       qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
@@ -397,6 +396,7 @@ export function useUpdateIssue() {
           Object.prototype.hasOwnProperty.call(vars, "project_id"),
       });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
+      flushIssueProjectionRefresh(qc, wsId);
       if (ctx) {
         invalidateStaleListKeys(qc, ctx.change.staleKeys);
       }
@@ -526,8 +526,6 @@ export function useDeleteIssue() {
       qc.invalidateQueries({ queryKey: issueKeys.list(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.flatAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.assigneeGroupsAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.myAssigneeGroupsAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.projectGanttAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.sidebarAll(wsId) });
       qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
@@ -731,6 +729,7 @@ export function useBatchUpdateIssues() {
           Object.prototype.hasOwnProperty.call(_vars.updates, "project_id"),
       });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
+      flushIssueProjectionRefresh(qc, wsId);
       if (ctx) {
         invalidateStaleListKeys(qc, ctx.staleKeys);
       }
@@ -875,8 +874,6 @@ export function useBatchDeleteIssues() {
       qc.invalidateQueries({ queryKey: issueKeys.list(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.flatAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.assigneeGroupsAll(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.myAssigneeGroupsAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.projectGanttAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.sidebarAll(wsId) });
       qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
@@ -921,6 +918,7 @@ export function useCreateComment(issueId: string) {
         invalidateIssueOwnerProjections(qc, wsId, issueId);
       }
       invalidateLastActivitySortedIssueLists(qc, wsId);
+      flushIssueProjectionRefresh(qc, wsId);
       const entry: TimelineEntry = {
         type: "comment",
         id: comment.id,
@@ -1012,6 +1010,7 @@ export function useUpdateComment(issueId: string) {
         invalidateIssueOwnerProjections(qc, wsId, issueId);
       }
       invalidateLastActivitySortedIssueLists(qc, wsId);
+      flushIssueProjectionRefresh(qc, wsId);
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
@@ -1046,6 +1045,7 @@ export function useDeleteComment(issueId: string) {
       // with its revision when connected; this is the no-WS safety net.
       invalidateIssueOwnerProjections(qc, wsId, issueId);
       invalidateLastActivitySortedIssueLists(qc, wsId);
+      flushIssueProjectionRefresh(qc, wsId);
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });

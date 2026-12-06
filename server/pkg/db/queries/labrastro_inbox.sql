@@ -37,7 +37,8 @@ SELECT i.*,
        iss.due_date AS issue_due_date,
        ARRAY(SELECT il.label_id::text FROM issue_to_label il
              WHERE iss.id IS NOT NULL AND il.issue_id = iss.id
-             ORDER BY il.label_id)::text[] AS issue_label_ids
+             ORDER BY il.label_id)::text[] AS issue_label_ids,
+       iss.title AS issue_title
 FROM inbox_item i
 JOIN selected ON selected.id = i.id
 LEFT JOIN issue iss ON iss.id = i.issue_id

@@ -71,7 +71,7 @@ func labrastroWritePackageSourceError(w http.ResponseWriter, ctx context.Context
 	if errors.As(err, &api) {
 		labrastroWriteSkillError(w, err)
 	} else {
-		writeSkillFetchError(w, ctx, err)
+		writeSkillFetchError(w, ctx, err, importSkillErrorResponse)
 	}
 }
 
@@ -112,7 +112,7 @@ func (h *Handler) labrastroScanPackage(w http.ResponseWriter, ctx context.Contex
 		return scan, false
 	}
 	if err != nil {
-		writeSkillFetchError(w, ctx, err)
+		writeSkillFetchError(w, ctx, err, importSkillErrorResponse)
 		return scan, false
 	}
 	if diags == nil {

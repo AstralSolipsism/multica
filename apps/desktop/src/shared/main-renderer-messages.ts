@@ -31,6 +31,7 @@ export const NEW_WINDOW_SHORTCUT_CHANNEL = "window:new-by-shortcut";
 
 export const MAIN_RENDERER_MESSAGE_CHANNELS = [
   "auth:token",
+  "auth:callback-rejected",
   "invite:open",
   "issue:open",
   "inbox:open",
