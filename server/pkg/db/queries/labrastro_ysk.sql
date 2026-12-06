@@ -127,3 +127,15 @@ WITH chats AS (
     DELETE FROM labrastro_issue_tip_state s WHERE s.workspace_id = $1 AND s.user_id = $2
 )
 DELETE FROM labrastro_known_topic k WHERE k.workspace_id = $1 AND k.user_id = $2;
+
+-- name: LabrastroDeletePersonalDataByUser :exec
+-- Account deletion reaches the fork's per-user rows, matched by user alone
+-- like DeletePersonalDataByUser: no foreign key leads there from the account.
+-- quota_source carries the encrypted subscription credential a poller would
+-- otherwise keep reading.
+WITH quotas AS (
+    DELETE FROM quota_source q WHERE q.owner_id = $1
+), states AS (
+    DELETE FROM labrastro_issue_tip_state s WHERE s.user_id = $1
+)
+DELETE FROM labrastro_known_topic k WHERE k.user_id = $1;
