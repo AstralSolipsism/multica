@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "承認はされましたが、Labrastro がボットの識別子を取得できませんでした。もう一度お試しください。"
     },
-    "slack": {
-      "byo_docs_link": "Step-by-step：Labrastro エージェントを Slack に接続する"
-    },
     "dingtalk": {
-      "group_forget_description": "DingTalk 内のメッセージを削除せずに、このグループを Labrastro の一覧から削除します。",
-      "byo_docs_link": "Step-by-step：Labrastro エージェントを DingTalk に接続する"
+      "group_forget_description": "DingTalk 内のメッセージを削除せずに、このグループを Labrastro の一覧から削除します。"
     },
     "wecom": {
       "byo_bot_name_placeholder": "例: Labrastro Bot",
       "byo_conflict_other_workspace": "このボットは別の Labrastro ワークスペースに接続済みです。先にそちらで切断してから接続してください。"
     },
     "telegram": {
-      "disconnect_confirm_description": "このボットはこのワークスペースの Telegram メッセージを受信しなくなります。Labrastro 内のチャット履歴は保持され、あとから同じエージェントから再接続できます。",
-      "connect_docs_link": "手順ガイド：Labrastro エージェントを Telegram に接続する"
+      "disconnect_confirm_description": "このボットはこのワークスペースの Telegram メッセージを受信しなくなります。Labrastro 内のチャット履歴は保持され、あとから同じエージェントから再接続できます。"
     },
     "mcp_sources": {
       "apps": "Labrastro で接続したチームまたは個人のアカウントを、各エージェントに追加します。"
-    },
-    "connected_apps": {
-      "catalog_description": "厳選アプリにはレビュー済みの既定ルールがあります。「すべてのアプリ」は Labrastro で接続できるすべてを含み、Labrastro が分類できない操作は必ず確認を求めます。カスタムリストでは選んだアプリだけを許可します。"
     },
     "shortcuts": {
       "actions": {
@@ -89,11 +81,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "Labrastro がホストするクラウドノードを作成"
-      }
-    },
     "mika_setup": {
       "title": "ランタイムの準備ができました。Mizuki と始めましょう。",
       "description": "Mizuki にタスクの整理とエージェントの調整を任せましょう。",
@@ -118,11 +105,6 @@
       "connect_description": "Labrastro は Qoder のサンドボックスでタスクを実行します。"
     },
     "intro": {
-      "slides": {
-        "cloud": {
-          "description": "マシンを自分で管理したくないなら、Labrastro がホストするクラウドノードを作成できます。"
-        }
-      },
       "art": {
         "connected": "{{name}} が Labrastro に接続されました"
       }
@@ -174,6 +156,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "Labrastro Cloud に Free、Pro、Business の 3 つのプランが登場しました。エージェント、ランタイム、手動で開始した実行はどのプランでも無制限です。"
+    },
     "return_page": {
       "go_to_app": "Labrastro を開く"
     }
@@ -195,6 +181,10 @@
     "desktop": {
       "recovery": {
         "title": "Labrastro に再接続しています"
+      },
+      "callback_rejected": {
+        "stale": "このサインインリンクは期限切れか、すでに使用されています。Labrastro Desktop からもう一度サインインしてください。",
+        "missing_nonce": "お使いの Labrastro サーバーは、Desktop の安全なサインインにまだ対応していません。管理者にサーバーの更新を依頼するか、メールのコードでサインインしてください。"
       }
     }
   },
@@ -202,9 +192,6 @@
     "fab": {
       "running": "Labrastro が作業中です...",
       "default": "Labrastro に質問"
-    },
-    "empty_state": {
-      "returning_title_default": "Labrastro へようこそ"
     }
   },
   "onboarding": {
@@ -256,7 +243,17 @@
       "mode_worktree_needs_server_upgrade": "Labrastro サーバーが古いため、並行実行はこのフォルダでの直接実行になってしまいます。先にサーバーを更新してください。"
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "GitHub と Labrastro のアカウントを作成"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": "Mizuki を復元するまで「Mizuki と始める」は表示されなくなります。"
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "Labrastro が管理",

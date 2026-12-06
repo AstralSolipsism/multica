@@ -76,6 +76,8 @@
   "edge_aggregate_summary_one": "Summary of {{count}} dependency",
   "edge_aggregate_summary_other": "Summary of {{count}} dependencies",
   "edge_locate": "Locate",
+  "stage_tag": "Stage",
+  "stage_tag_hint": "Set by the parent issue's stages",
   "legend_highlight": "Click a card or edge: its chain lights up, the rest dims; click the card again for all upstream + downstream",
   "legend_lit_flow": "On a lit chain, a glowing dot with a short tail travels from prerequisite to dependent: brand blue while blocking, soft green when satisfied",
   "selection_scope_neighborhood": "One layer",

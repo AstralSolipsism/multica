@@ -1,0 +1,77 @@
+{
+  "tab_body": {
+    "runtime_config": {
+      "gateway_hint": "Usado somente no modo Gateway. Todos os campos são opcionais — um campo em branco herda a configuração do gateway do host do daemon (`~/.openclaw/openclaw.json`, seção `gateway`). Um token salvo é a exceção: deixá-lo em branco mantém o valor salvo.",
+      "host_hint": "O endereço do gateway, fornecido pelo administrador da implantação. Em branco, herda a configuração do host.",
+      "token_hint": "Emitido pelo gateway — obtenha-o com o administrador da implantação ou na configuração do host do gateway. Quando não houver um token definido, deixar em branco herda o valor.",
+      "token_hint_saved": "Há um token salvo — deixar este campo em branco o mantém. Insira um novo valor para substituí-lo."
+    }
+  },
+  "agents": {
+    "omp": {
+      "panel": {
+        "inherit": "Herdar configurações locais",
+        "inherit_hint": "Usa as configurações do OMP no host e no projeto.",
+        "on": "Ativado",
+        "model_roles": "Funções dos modelos",
+        "smol_model": "Modelo Smol",
+        "smol_hint": "Direciona trabalhos internos leves. Deixe vazio para herdar o modelo principal.",
+        "advisor": "Revisor Advisor",
+        "advisor_enabled": "Ativar o Advisor",
+        "advisor_disabled_hint": "Ative para escolher um modelo revisor e a frequência das revisões.",
+        "slow_model": "Modelo Slow / Advisor",
+        "slow_model_placeholder": "Selecionar automaticamente entre as contas disponíveis",
+        "review_mode": "Momento da revisão",
+        "review_agent_end": "Antes da entrega (recomendado)",
+        "review_agent_end_hint": "Revisar uma vez antes de o agente concluir a execução.",
+        "review_turn": "A cada turno",
+        "review_turn_hint": "Revisar após cada turno. Consome mais cota.",
+        "execution": "Modo de execução",
+        "mode_label": "Modo de colaboração",
+        "mode_standard": "Padrão",
+        "mode_standard_hint": "O modelo principal executa todo o processo.",
+        "mode_plan_yolo": "Plan-Yolo",
+        "mode_plan_yolo_hint": "Planeja em modo somente leitura e depois transfere a implementação.",
+        "mode_prewalk": "Prewalk",
+        "mode_prewalk_hint": "Cria uma lista de tarefas e transfere na primeira edição.",
+        "plan_model": "Modelo de planejamento (opcional)",
+        "handoff_model": "Modelo de transferência",
+        "handoff_plan_yolo_hint": "Destino de --plan-yolo-into.",
+        "handoff_prewalk_hint": "Destino de --prewalk-into.",
+        "handoff_model_placeholder": "Selecione um modelo",
+        "handoff_required": "Selecione um modelo de transferência para este modo de execução.",
+        "same_main_model": "Este modelo é igual ao principal, portanto a função extra não transferirá parte do trabalho.",
+        "model_inherit_main": "Herdar modelo principal",
+        "memory": "Memória e aprendizado automático",
+        "memory_backend": "Backend de memória",
+        "memory_off": "Desativada",
+        "memory_off_hint": "Desativa a memória de experiências para este agente.",
+        "memory_sharpshooter": "Sharpshooter",
+        "memory_sharpshooter_hint": "Registra somente lições de reversão e correção.",
+        "memory_mnemopi": "Mnemopi",
+        "memory_mnemopi_hint": "Armazenamento local completo de experiências com recuperação multilíngue.",
+        "autolearn_enabled": "Aprendizado automático de habilidades gerenciadas",
+        "autolearn_hint": "Permite que o agente extraia fluxos reutilizáveis e os transforme em habilidades gerenciadas."
+      },
+      "inspector": {
+        "title": "Colaboração",
+        "empty": "Nenhuma configuração de colaboração selecionada",
+        "advisor_off": "Advisor: desativado",
+        "memory_off": "Memória: desativada",
+        "autolearn_off": "Aprendizado automático: desativado",
+        "smol": "Smol: {{model}}",
+        "advisor": "Advisor: {{model}} · {{mode}}",
+        "auto_model": "Seleção automática",
+        "agent_end": "Antes da entrega",
+        "turn": "A cada turno",
+        "execution_plan_yolo": "Plan-Yolo → {{model}}",
+        "execution_prewalk": "Prewalk → {{model}}",
+        "plan": "Planejamento: {{model}}",
+        "handoff_missing": "Não definido",
+        "memory_sharpshooter": "Memória: Sharpshooter",
+        "memory_mnemopi": "Memória: Mnemopi",
+        "autolearn": "Aprendizado automático: ativado"
+      }
+    }
+  }
+}

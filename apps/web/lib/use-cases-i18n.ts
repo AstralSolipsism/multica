@@ -95,10 +95,10 @@ export const useCaseText: Record<SupportedLocale, UseCaseText> = {
   "pt-BR": {
     indexTitle: "Casos de uso",
     indexSubtitle:
-      "Veja como equipes organizam pessoas e agentes juntos no Multica.",
+      "Veja como equipes organizam pessoas e agentes juntos no Labrastro.",
     indexMetadataTitle: "Casos de uso",
     indexMetadataDescription:
-      "Veja como equipes colocam pessoas e agentes para trabalhar juntos no Multica.",
+      "Veja como equipes colocam pessoas e agentes para trabalhar juntos no Labrastro.",
     cardReadMore: "Ler →",
     tableOfContents: "Nesta página",
   },

@@ -1,0 +1,63 @@
+{
+  "feishu_qr": {
+    "title": "Código QR do grupo do Feishu",
+    "hint": "Escaneie com o Feishu para entrar no grupo"
+  },
+  "picker": {
+    "list_label": "Grupos em que o bot participa",
+    "search_label": "Pesquisar grupos",
+    "search_placeholder": "Pesquise pelo nome do grupo",
+    "loading": "Carregando grupos...",
+    "load_more": "Carregar mais grupos",
+    "loading_more": "Carregando...",
+    "empty": "O bot ainda não entrou em nenhum grupo. Primeiro, convide-o para um grupo no Feishu.",
+    "no_results": "Nenhum grupo em que o bot participa corresponde a “{{query}}”.",
+    "external_badge": "Externo",
+    "unnamed": "Grupo sem nome",
+    "show_id": "Mostrar ID completo do chat",
+    "hide_id": "Ocultar ID completo do chat",
+    "selected_group": "Grupo selecionado",
+    "clear": "Limpar seleção",
+    "saved_group_missing": "O grupo salvo atualmente não está entre os grupos em que este bot participa. Escolha um substituto ou deixe-o inalterado.",
+    "retry": "Tentar novamente",
+    "restart": "Recarregar desde a primeira página",
+    "error": {
+      "forbidden": "Somente o proprietário do agente do bot ou um administrador do espaço de trabalho pode navegar pelos grupos e mensagens.",
+      "permission_denied": "O app do Feishu não tem o escopo de leitura de grupos ou mensagens. Atualize as permissões no console do desenvolvedor ou insira o ID manualmente.",
+      "unsupported": "Este servidor ainda não pode navegar por grupos ou mensagens. Insira o ID manualmente.",
+      "unavailable": "A navegação está temporariamente indisponível (credenciais, bot ou rede). Tente novamente ou insira o ID manualmente.",
+      "rate_limited": "Limite de taxa do Feishu atingido. Aguarde um momento e tente novamente.",
+      "invalid_cursor": "Esta sessão de listagem expirou. Recarregue desde a primeira página.",
+      "chat_unavailable": "Este grupo está indisponível, é um chat privado ou o bot não é membro. Escolha outro grupo.",
+      "message_unavailable": "Uma mensagem desta lista foi excluída ou retirada. Recarregue a lista.",
+      "installation_inactive": "A instalação deste bot está inativa ou seu agente está arquivado.",
+      "installation_not_found": "A instalação deste bot não existe mais neste espaço de trabalho.",
+      "invalid_response": "O servidor retornou uma resposta ilegível. Tente novamente.",
+      "invalid_request": "A solicitação foi rejeitada. Use um termo de pesquisa mais curto e tente novamente.",
+      "generic": "Não foi possível carregar a lista. Tente novamente."
+    }
+  },
+  "anchor": {
+    "list_label": "Mensagens recentes",
+    "pick_group_first": "Selecione um grupo acima para ver suas mensagens recentes.",
+    "loading": "Carregando mensagens...",
+    "load_more": "Carregar mensagens anteriores",
+    "empty": "Não há mensagens recentes neste grupo.",
+    "selected": "Âncora selecionada",
+    "saved_missing": "A mensagem de âncora salva não está no histórico recente. Escolha uma nova mensagem ou deixe-a inalterada.",
+    "time_unknown": "Horário desconhecido",
+    "sender_user": "Usuário",
+    "sender_app": "App",
+    "sender_anonymous": "Anônimo",
+    "sender_unknown": "Remetente desconhecido"
+  },
+  "help": {
+    "discord": "Grupo do Feishu"
+  },
+  "sidebar": {
+    "discord_card": {
+      "title": "Grupo do Feishu",
+      "dismiss": "Dispensar"
+    }
+  }
+}

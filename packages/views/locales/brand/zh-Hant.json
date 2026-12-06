@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "授權完成，但 Labrastro 無法獲取 Bot 身份資訊，請重試。"
     },
-    "slack": {
-      "byo_docs_link": "Step-by-step：把你的 Labrastro AI 代理連線到 Slack"
-    },
     "dingtalk": {
-      "group_forget_description": "將此群組從 Labrastro 清單中移除，不會刪除釘釘中的任何訊息。",
-      "byo_docs_link": "Step-by-step：把你的 Labrastro AI 代理連線到釘釘"
+      "group_forget_description": "將此群組從 Labrastro 清單中移除，不會刪除釘釘中的任何訊息。"
     },
     "wecom": {
       "byo_bot_name_placeholder": "例如 Labrastro Bot",
       "byo_conflict_other_workspace": "該機器人已連線到另一個 Labrastro 工作區。請先在那邊斷開，再連線到這裡。"
     },
     "telegram": {
-      "disconnect_confirm_description": "該機器人將停止接收此工作區的 Telegram 訊息。Labrastro 中的對話記錄會保留；你之後可以從同一個 AI 代理重新連線。",
-      "connect_docs_link": "分步指南：將 Labrastro AI 代理連線到 Telegram"
+      "disconnect_confirm_description": "該機器人將停止接收此工作區的 Telegram 訊息。Labrastro 中的對話記錄會保留；你之後可以從同一個 AI 代理重新連線。"
     },
     "mcp_sources": {
       "apps": "透過 Labrastro 連線團隊或個人帳號，再將應用新增至 AI 代理。"
-    },
-    "connected_apps": {
-      "catalog_description": "精選應用附有審核過的預設規則。「全部應用」包含 Labrastro 能連線的所有應用；Labrastro 無法辨識的操作一律先徵得同意。「指定名單」只允許你選中的應用。"
     },
     "shortcuts": {
       "actions": {
@@ -89,11 +81,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "建立一臺 Labrastro 託管的雲節點"
-      }
-    },
     "mika_setup": {
       "title": "執行時已準備好，和 Mizuki 開始。",
       "description": "讓 Mizuki 幫你安排任務和協調 AI 代理。",
@@ -118,11 +105,6 @@
       "connect_description": "Labrastro 會在 Qoder 的沙箱裡執行任務。"
     },
     "intro": {
-      "slides": {
-        "cloud": {
-          "description": "不想自己管機器？建立一臺 Labrastro 託管的雲節點。"
-        }
-      },
       "art": {
         "connected": "{{name}} 已連接到 Labrastro"
       }
@@ -165,6 +147,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "Labrastro Cloud 推出 Free、Pro 和 Business 三個方案。智慧體、執行環境和你手動發起的執行，在所有方案都不限量。"
+    },
     "return_page": {
       "go_to_app": "前往 Labrastro"
     }
@@ -186,6 +172,10 @@
     "desktop": {
       "recovery": {
         "title": "正在重新連線 Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "此登入連結已過期或已被使用，請在 Labrastro Desktop 中重新登入。",
+        "missing_nonce": "你的 Labrastro 伺服器尚不支援 Desktop 安全登入。請聯絡管理員升級伺服器，或改用電子郵件驗證碼登入。"
       }
     }
   },
@@ -193,9 +183,6 @@
     "fab": {
       "running": "Labrastro 正在工作...",
       "default": "問 Labrastro"
-    },
-    "empty_state": {
-      "returning_title_default": "歡迎使用 Labrastro"
     }
   },
   "onboarding": {
@@ -250,7 +237,17 @@
       "mode_worktree_needs_server_upgrade": "Labrastro 服務端版本過舊，並行執行會退回到直接修改這個資料夾。請先升級服務端。"
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "開通 GitHub 和 Labrastro 帳號"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": "恢復 Mizuki 之前，不會再出現「和 Mizuki 開始」的提示。"
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "由 Labrastro 維護",

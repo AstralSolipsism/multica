@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { createLiveEndFollow, FOLLOW_EDGE_THRESHOLD } from "./transcript-follow";
+import { createLiveEndFollow, FOLLOW_EDGE_THRESHOLD, FOLLOW_RELEASE_THRESHOLD } from "./transcript-follow";
 
 function makeFollow(startAt = 0) {
   let t = startAt;
@@ -216,19 +216,19 @@ describe("createLiveEndFollow", () => {
     // reader returning, wiping what they had taken — every attempt started
     // from zero and the list could not be scrolled at all.
     const { follow, tick } = makeFollow();
-    follow.input(100);
-    expect(follow.onScroll(100)).toBe(false); // 100px taken
+    follow.input(30);
+    expect(follow.onScroll(30)).toBe(false); // 30px taken
     follow.endInputFrame();
     tick(400);
-    follow.input(100);
+    follow.input(30);
     expect(follow.onScroll(869)).toBe(true); // row above mounted: pinned
     follow.endInputFrame();
     follow.onAtEdgeChange(false);
     expect(follow.onScroll(0)).toBe(false); // the pin lands
     follow.onAtEdgeChange(true);
     tick(400);
-    follow.input(100);
-    expect(follow.onScroll(100)).toBe(false); // 200px taken in total
+    follow.input(30);
+    expect(follow.onScroll(30)).toBe(false); // 60px taken in total
     expect(follow.isFollowing()).toBe(false);
   });
 
@@ -238,12 +238,12 @@ describe("createLiveEndFollow", () => {
     // moves by exactly the input. That is still the reader's own scroll.
     const { follow, tick } = makeFollow();
     tick(1000);
-    follow.input(100);
-    expect(follow.onScroll(100.5)).toBe(false);
+    follow.input(20);
+    expect(follow.onScroll(20.5)).toBe(false);
     follow.endInputFrame();
     tick(16);
     follow.input(4.37);
-    expect(follow.onScroll(105.5)).toBe(false);
+    expect(follow.onScroll(25.5)).toBe(false);
     expect(follow.isFollowing()).toBe(true);
   });
 
@@ -253,13 +253,13 @@ describe("createLiveEndFollow", () => {
     // would release the follow and leave the next reply growth off screen.
     const { follow, tick } = makeFollow();
     tick(1000);
-    follow.input(FOLLOW_EDGE_THRESHOLD);
-    expect(follow.onScroll(FOLLOW_EDGE_THRESHOLD)).toBe(false);
+    follow.input(FOLLOW_RELEASE_THRESHOLD);
+    expect(follow.onScroll(FOLLOW_RELEASE_THRESHOLD)).toBe(false);
     follow.endInputFrame();
     tick(100);
-    expect(follow.onScroll(FOLLOW_EDGE_THRESHOLD + 1)).toBe(true);
+    expect(follow.onScroll(FOLLOW_RELEASE_THRESHOLD + 1)).toBe(true);
     expect(follow.isFollowing()).toBe(true);
-    expect(follow.onResize(FOLLOW_EDGE_THRESHOLD + 181)).toBe(true);
+    expect(follow.onResize(FOLLOW_RELEASE_THRESHOLD + 181)).toBe(true);
   });
 
   it("pins displacement that lands inside the intent window", () => {

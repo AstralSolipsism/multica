@@ -9,6 +9,8 @@ import enSettings from "../../locales/en/settings.json";
 const mockUpdateWorkspace = vi.hoisted(() => vi.fn());
 const mockInvalidateIssueQueries = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockToastSuccess = vi.hoisted(() => vi.fn());
+const mockToastError = vi.hoisted(() => vi.fn());
+const mockDeleteWorkspace = vi.hoisted(() => vi.fn());
 const workspaceRef = vi.hoisted(() => ({
   current: {
     id: "workspace-1",
@@ -59,7 +61,7 @@ vi.mock("@multica/core/issues/invalidation", () => ({
 
 vi.mock("@multica/core/workspace/mutations", () => ({
   useLeaveWorkspace: () => ({ mutateAsync: vi.fn() }),
-  useDeleteWorkspace: () => ({ mutateAsync: vi.fn() }),
+  useDeleteWorkspace: () => ({ mutateAsync: mockDeleteWorkspace }),
 }));
 
 // The YSK toggle reads this hook; this suite's blanket react-query mock has
@@ -72,12 +74,18 @@ vi.mock("@multica/core/you-should-know", () => ({
   }),
 }));
 
-vi.mock("@multica/core/api", () => ({
-  api: {
-    updateWorkspace: mockUpdateWorkspace,
-    getBaseUrl: () => "http://127.0.0.1:8080",
-  },
-}));
+vi.mock("@multica/core/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/api")>();
+  return {
+    ApiError: actual.ApiError,
+    errorCode: actual.errorCode,
+    WORKSPACE_SUBSCRIPTION_ACTIVE_CODE: actual.WORKSPACE_SUBSCRIPTION_ACTIVE_CODE,
+    api: {
+      updateWorkspace: mockUpdateWorkspace,
+      getBaseUrl: () => "http://127.0.0.1:8080",
+    },
+  };
+});
 
 vi.mock("@multica/core/auth", () => {
   const useAuthStore = Object.assign(
@@ -95,7 +103,8 @@ vi.mock("../../navigation", () => ({
 vi.mock("../../billing/storage-limit-notice", () => ({ useStorageLimitToast: () => () => false }));
 
 vi.mock("./delete-workspace-dialog", () => ({
-  DeleteWorkspaceDialog: () => null,
+  DeleteWorkspaceDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
+    open ? <button onClick={onConfirm}>Confirm delete</button> : null,
 }));
 
 vi.mock("./private-projects-section", () => ({
@@ -103,9 +112,10 @@ vi.mock("./private-projects-section", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { success: mockToastSuccess, error: vi.fn() },
+  toast: { success: mockToastSuccess, error: mockToastError },
 }));
 
+import { ApiError } from "@multica/core/api";
 import { WorkspaceTab } from "./workspace-tab";
 
 const TEST_RESOURCES = {
@@ -325,5 +335,44 @@ describe("WorkspaceTab — automatic updates", () => {
     );
     expect(yskSwitch).not.toBeNull();
     expect(yskSwitch).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("WorkspaceTab — deleting the workspace", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    membersRef.current = [{ user_id: "user-1", role: "owner", name: "Ada" }];
+  });
+
+  async function confirmDelete() {
+    const user = userEvent.setup();
+    render(<WorkspaceTab />, { wrapper: I18nWrapper });
+    await user.click(screen.getByRole("button", { name: enSettings.workspace.delete_button }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+  }
+
+  it("tells the owner to cancel the subscription when the server refuses for it", async () => {
+    mockDeleteWorkspace.mockRejectedValue(
+      new ApiError("cancel this workspace's subscription before deleting the workspace", 409, "Conflict", {
+        error: "cancel this workspace's subscription before deleting the workspace",
+        code: "workspace_subscription_active",
+      }),
+    );
+    await confirmDelete();
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(enSettings.workspace.toast_delete_subscription_active),
+    );
+  });
+
+  it("shows the server's message for other failures", async () => {
+    mockDeleteWorkspace.mockRejectedValue(
+      new ApiError("workspace deletion is temporarily blocked by another operation, please try again", 503, "Service Unavailable"),
+    );
+    await confirmDelete();
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "workspace deletion is temporarily blocked by another operation, please try again",
+      ),
+    );
   });
 });

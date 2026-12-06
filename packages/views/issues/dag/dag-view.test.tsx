@@ -530,6 +530,7 @@ describe("DagView error and refresh handling", () => {
       labelFilters: [],
       relationFilters: [],
       dueDateFilters: [],
+      dateFilter: null,
       negatedFilters: [],
       advancedFilter: null,
       agentRunningFilter: false,
@@ -553,6 +554,7 @@ describe("DagView error and refresh handling", () => {
       agentRunning: false,
       agentIdle: false,
       unread: false,
+      date: null,
       property: new Map(),
       raw,
     };

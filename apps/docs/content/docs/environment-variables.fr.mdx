@@ -214,7 +214,7 @@ Les [documents de l'espace de travail](/workspace-docs) s'enregistrent d'eux-mê
 | `COLLAB_MAX_MESSAGE_BYTES` | collab | `8388608` (8 Mio) | Taille maximale d'un message WebSocket accepté, y compris avant authentification |
 | `COLLAB_STORE_DEBOUNCE_MS` | collab | `5000` | Période d'inactivité (en ms) avant la réécriture d'un document modifié |
 | `COLLAB_STORE_MAX_DEBOUNCE_MS` | collab | `30000` | Durée maximale (en ms) pendant laquelle un document édité en continu reste non enregistré |
-| `MULTICA_COLLAB_IMAGE` | Compose | `ghcr.io/multica-ai/multica-collab` | Dépôt d'image collab ; le tag suit `MULTICA_IMAGE_TAG` |
+| `MULTICA_COLLAB_IMAGE` | Compose | `multica-collab` | Dépôt d'image collab ; le tag suit `MULTICA_IMAGE_TAG` |
 
 Exécutez une seule instance de collab : chaque document ouvert vit dans la mémoire de ce processus. Maintenez le service collab et `COLLAB_CALLBACK_ADDR` hors des réseaux publics, et routez `/collab` aux côtés de `/ws` sur votre proxy inverse. Pour la mise en place Compose et Helm, voir [Live doc co-editing](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING_ADVANCED.md#live-doc-co-editing-optional).
 

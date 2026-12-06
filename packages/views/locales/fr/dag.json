@@ -76,6 +76,8 @@
   "edge_aggregate_summary_one": "Synthèse de {{count}} dépendance",
   "edge_aggregate_summary_other": "Synthèse de {{count}} dépendances",
   "edge_locate": "Localiser",
+  "stage_tag": "Étape",
+  "stage_tag_hint": "Défini par les étapes de la tâche parente",
   "legend_highlight": "Cliquez sur une carte ou une ligne : sa chaîne s'illumine, le reste s'estompe ; recliquez pour tout l'amont + aval",
   "legend_lit_flow": "Sur une chaîne illuminée, le flux va du prérequis au dépendant : bleu de marque tant que c'est bloquant, vert doux une fois satisfait",
   "selection_scope_neighborhood": "Une couche",

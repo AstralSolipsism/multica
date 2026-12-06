@@ -1,0 +1,33 @@
+{
+  "badge_fallback": "Padrão",
+  "mode_adapt": "Adaptar",
+  "mode_fixed": "Fixo",
+  "step_count_one": "{{count}} etapa",
+  "step_count_other": "{{count}} etapas",
+  "peak_level": "pico {{level}}",
+  "summary_fixed": "Fixo · {{level}}",
+  "trend_up": "aumentou em relação à etapa anterior",
+  "trend_down": "diminuiu em relação à etapa anterior",
+  "tooltip": {
+    "decision_line": "Decisão dinâmica do Jev: {{level}}",
+    "confidence": "confiança {{value}}%",
+    "latency": "{{ms}} ms",
+    "source": "origem: {{name}}",
+    "probabilities": "Distribuição de probabilidades",
+    "fell_back": "Recorreu ao nível padrão: {{reason}}",
+    "reason_timeout": "tempo limite esgotado",
+    "reason_error": "erro",
+    "reason_invalid": "resultado inválido",
+    "reason_breaker": "disjuntor aberto",
+    "reason_disabled": "desativado nesta máquina",
+    "reason_no_candidates": "nenhum nível candidato",
+    "reason_unknown": "motivo desconhecido",
+    "fixed": "Nível fixo",
+    "sequence": "Nível por etapa",
+    "step_default": "padrão",
+    "fallback_count_one": "{{count}} fallback",
+    "fallback_count_other": "{{count}} fallbacks",
+    "carried_over": "Manteve o nível da etapa anterior: {{reason}}",
+    "step_carried": "mantido"
+  }
+}

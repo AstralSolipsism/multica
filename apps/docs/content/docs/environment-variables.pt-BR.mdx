@@ -214,7 +214,7 @@ Os [documentos do espaço de trabalho](/workspace-docs) salvam sozinhos pela API
 | `COLLAB_MAX_MESSAGE_BYTES` | collab | `8388608` (8 MiB) | Maior mensagem WebSocket aceita, inclusive antes da autenticação |
 | `COLLAB_STORE_DEBOUNCE_MS` | collab | `5000` | Período de inatividade em milissegundos antes de gravar um documento alterado |
 | `COLLAB_STORE_MAX_DEBOUNCE_MS` | collab | `30000` | Tempo máximo em milissegundos que um documento editado continuamente fica sem salvar |
-| `MULTICA_COLLAB_IMAGE` | Compose | `ghcr.io/multica-ai/multica-collab` | Repositório da imagem do collab; a tag segue `MULTICA_IMAGE_TAG` |
+| `MULTICA_COLLAB_IMAGE` | Compose | `multica-collab` | Repositório da imagem do collab; a tag segue `MULTICA_IMAGE_TAG` |
 
 Execute exatamente uma instância do collab: cada documento aberto vive na memória desse processo. Mantenha o serviço collab e `COLLAB_CALLBACK_ADDR` fora de redes públicas e encaminhe `/collab` ao lado de `/ws` no proxy reverso. Para detalhes de Compose e Helm, veja [Live doc co-editing](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING_ADVANCED.md#live-doc-co-editing-optional).
 

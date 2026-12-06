@@ -214,7 +214,7 @@ allowlist の正確な判定順序は[ログインとサインアップ](/auth-s
 | `COLLAB_MAX_MESSAGE_BYTES` | collab | `8388608`（8 MiB） | 受け付ける WebSocket メッセージの最大サイズ（認証前も含む） |
 | `COLLAB_STORE_DEBOUNCE_MS` | collab | `5000` | 変更後のドキュメントを backend へ書き戻すまでの無操作時間（ミリ秒） |
 | `COLLAB_STORE_MAX_DEBOUNCE_MS` | collab | `30000` | 継続的な編集中に未保存のままにできる最大時間（ミリ秒） |
-| `MULTICA_COLLAB_IMAGE` | Compose | `ghcr.io/multica-ai/multica-collab` | collab イメージリポジトリ。タグは `MULTICA_IMAGE_TAG` に追従します |
+| `MULTICA_COLLAB_IMAGE` | Compose | `multica-collab` | collab イメージリポジトリ。タグは `MULTICA_IMAGE_TAG` に追従します |
 
 collab インスタンスは必ず 1 つだけ動かしてください（開いているドキュメントの状態はそのプロセスのメモリ内に保持されます）。collab サービスと `COLLAB_CALLBACK_ADDR` を公開ネットワークに晒さず、リバースプロキシでは `/ws` と並べて `/collab` を転送してください。Compose と Helm の手順は [Live doc co-editing](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING_ADVANCED.md#live-doc-co-editing-optional) を参照してください。
 

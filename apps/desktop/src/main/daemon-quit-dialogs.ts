@@ -154,7 +154,7 @@ const labels: Record<DialogLocale, QuitLabels> = {
     ignoreAndQuit: "Игнорировать и выйти",
   },
   "pt-BR": {
-    title: "Sair do Multica",
+    title: "Sair do Labrastro",
     activeRuns: (count) =>
       count === 1
         ? "Há 1 execução ativa neste dispositivo."
@@ -167,8 +167,8 @@ const labels: Record<DialogLocale, QuitLabels> = {
     failureTitle: "Não foi possível confirmar o encerramento",
     daemonStopped: "O daemon foi parado, mas não foi possível confirmar se todas as execuções terminaram.",
     shutdownUnknown: "Não foi possível confirmar se o daemon e suas execuções pararam.",
-    cancelAfterStop: "Se você cancelar, o Multica continua aberto e o daemon permanece parado. Execuções em segundo plano podem continuar.",
-    cancelUnconfirmed: "Se você cancelar, o Multica continua aberto com o reinício automático do daemon desativado. Execuções em segundo plano podem continuar.",
+    cancelAfterStop: "Se você cancelar, o Labrastro continua aberto e o daemon permanece parado. Execuções em segundo plano podem continuar.",
+    cancelUnconfirmed: "Se você cancelar, o Labrastro continua aberto com o reinício automático do daemon desativado. Execuções em segundo plano podem continuar.",
     cancelQuit: "Cancelar saída",
     ignoreAndQuit: "Ignorar e sair",
   },

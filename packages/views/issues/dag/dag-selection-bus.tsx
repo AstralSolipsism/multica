@@ -56,10 +56,10 @@ function DagBusSelectionEntry({
         </button>
         {isStage && (
           <span
-            title={t(($) => $.relations.stage_tag_hint)}
+            title={tDag(($) => $.stage_tag_hint)}
             className="shrink-0 rounded-xs bg-muted px-1 text-micro text-muted-foreground"
           >
-            {t(($) => $.relations.stage_tag)}
+            {tDag(($) => $.stage_tag)}
           </span>
         )}
         <Button

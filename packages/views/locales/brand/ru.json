@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "Авторизация прошла, но Labrastro не удалось получить данные бота. Попробуйте снова."
     },
-    "slack": {
-      "byo_docs_link": "Пошаговая инструкция: подключение агента Labrastro к Slack"
-    },
     "dingtalk": {
-      "group_forget_description": "Удаляет эту группу из списка Labrastro, не удаляя сообщения в DingTalk.",
-      "byo_docs_link": "Пошаговая инструкция: подключение агента Labrastro к DingTalk"
+      "group_forget_description": "Удаляет эту группу из списка Labrastro, не удаляя сообщения в DingTalk."
     },
     "wecom": {
       "byo_bot_name_placeholder": "например, Labrastro Bot",
       "byo_conflict_other_workspace": "Этот бот уже подключён к другому рабочему пространству Labrastro. Отключите его там, прежде чем подключать здесь."
     },
     "telegram": {
-      "disconnect_confirm_description": "Бот перестанет получать сообщения Telegram для этого рабочего пространства. История чатов в Labrastro сохраняется; позже вы сможете подключить его снова из того же агента.",
-      "connect_docs_link": "Пошаговая инструкция: подключение агента Labrastro к Telegram"
+      "disconnect_confirm_description": "Бот перестанет получать сообщения Telegram для этого рабочего пространства. История чатов в Labrastro сохраняется; позже вы сможете подключить его снова из того же агента."
     },
     "mcp_sources": {
       "apps": "Аккаунты команды или личные аккаунты, подключённые через Labrastro и добавленные каждому агенту."
-    },
-    "connected_apps": {
-      "catalog_description": "Избранные приложения содержат проверенные правила по умолчанию. Режим «Все приложения» включает всё, что можно подключить через Labrastro; действия, которые Labrastro не может классифицировать, всегда требуют подтверждения. Свой список разрешает только выбранные приложения."
     },
     "shortcuts": {
       "actions": {
@@ -89,11 +81,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "Создать облачный узел на серверах Labrastro"
-      }
-    },
     "mika_setup": {
       "title": "Среда выполнения готова. Начните с Mizuki.",
       "description": "Позвольте Mizuki организовывать работу и координировать агентов.",
@@ -120,11 +107,6 @@
     "intro": {
       "art": {
         "connected": "{{name}} подключён к Labrastro"
-      },
-      "slides": {
-        "cloud": {
-          "description": "Не хотите обслуживать компьютеры? Создайте облачный узел на серверах Labrastro."
-        }
       }
     }
   },
@@ -177,6 +159,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "В Labrastro Cloud появились три тарифа: Free, Pro и Business. Агенты, среды выполнения и запуски, которые вы начинаете сами, не ограничены ни на одном тарифе."
+    },
     "return_page": {
       "go_to_app": "Перейти в Labrastro"
     }
@@ -198,6 +184,10 @@
     "desktop": {
       "recovery": {
         "title": "Переподключение к Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "Срок действия ссылки для входа истёк или она уже использована. Начните вход заново в Labrastro Desktop.",
+        "missing_nonce": "Ваш сервер Labrastro пока не поддерживает безопасный вход в Desktop. Попросите администратора обновить сервер или войдите с кодом из письма."
       }
     }
   },
@@ -205,9 +195,6 @@
     "fab": {
       "running": "Labrastro работает...",
       "default": "Спросить Labrastro"
-    },
-    "empty_state": {
-      "returning_title_default": "Добро пожаловать в Labrastro"
     }
   },
   "onboarding": {
@@ -259,7 +246,17 @@
       "mode_worktree_needs_server_upgrade": "Ваш сервер Labrastro слишком старый для параллельных запусков и выполнит их в этой папке. Сначала обновите сервер."
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "Завести аккаунты GitHub и Labrastro"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": " Предложение «Начать с Mizuki» не появится, пока Mizuki не будет восстановлена."
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "Поддерживается Labrastro",

@@ -1719,7 +1719,7 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
             body: "Переключить язык интерфейса можно в разделе «Настройки» → «Язык».",
           },
           "pt-BR": {
-            title: "Multica em chinês tradicional",
+            title: "Labrastro em chinês tradicional",
             body: "Altere o idioma do aplicativo em Configurações → Preferências.",
           },
         },

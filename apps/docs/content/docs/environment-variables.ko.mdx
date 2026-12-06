@@ -214,7 +214,7 @@ reverse proxy 뒤에 배포한다면 실제 proxy 네트워크를 입력해야 �
 | `COLLAB_MAX_MESSAGE_BYTES` | collab | `8388608`(8 MiB) | 허용하는 최대 WebSocket 메시지 크기(인증 전 포함) |
 | `COLLAB_STORE_DEBOUNCE_MS` | collab | `5000` | 변경된 문서를 backend에 다시 저장하기 전 유휴 대기 시간(밀리초) |
 | `COLLAB_STORE_MAX_DEBOUNCE_MS` | collab | `30000` | 계속 편집 중인 문서가 저장 없이 유지되는 최대 시간(밀리초) |
-| `MULTICA_COLLAB_IMAGE` | Compose | `ghcr.io/multica-ai/multica-collab` | collab 이미지 저장소. 태그는 `MULTICA_IMAGE_TAG`를 따릅니다 |
+| `MULTICA_COLLAB_IMAGE` | Compose | `multica-collab` | collab 이미지 저장소. 태그는 `MULTICA_IMAGE_TAG`를 따릅니다 |
 
 collab 인스턴스는 반드시 하나만 실행하세요(열려 있는 각 문서 상태가 그 프로세스 메모리에 유지됩니다). collab 서비스와 `COLLAB_CALLBACK_ADDR`는 공개 네트워크에서 차단하고, 리버스 프록시에서는 `/ws`와 나란히 `/collab`을 라우팅하세요. Compose 및 Helm 설정은 [Live doc co-editing](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING_ADVANCED.md#live-doc-co-editing-optional)을 참고하세요.
 

@@ -214,7 +214,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `COLLAB_MAX_MESSAGE_BYTES` | collab | `8388608`（8 MiB） | 允许接收的最大 WebSocket 消息体（含鉴权前消息） |
 | `COLLAB_STORE_DEBOUNCE_MS` | collab | `5000` | 文档修改后静默多少毫秒写回后端 |
 | `COLLAB_STORE_MAX_DEBOUNCE_MS` | collab | `30000` | 连续编辑时文档最长未写回间隔（毫秒） |
-| `MULTICA_COLLAB_IMAGE` | Compose | `ghcr.io/multica-ai/multica-collab` | collab 镜像仓库；标签跟随 `MULTICA_IMAGE_TAG` |
+| `MULTICA_COLLAB_IMAGE` | Compose | `multica-collab` | collab 镜像仓库；标签跟随 `MULTICA_IMAGE_TAG` |
 
 collab 只能运行单个实例：每篇打开的文档状态都保存在该进程内存中。不要把 collab 服务或 `COLLAB_CALLBACK_ADDR` 暴露到公网，并在反向代理中与 `/ws` 并列转发 `/collab`。Compose 与 Helm 的完整配置见 [Live doc co-editing](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING_ADVANCED.md#live-doc-co-editing-optional)。
 

@@ -419,7 +419,7 @@ describe("CallbackPage", () => {
     mockLoginWithGoogle.mockResolvedValue(
       makeUser({ onboarded_at: "2026-01-01T00:00:00Z" }),
     );
-    mockSearchParams.set("state", `next:${next}`);
+    seedOAuthState({ next });
 
     renderCallback();
 

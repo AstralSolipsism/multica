@@ -53,7 +53,7 @@ test("walks every product source root and checks JSX, templates, metadata, HTML 
 
 test("skips declared source exceptions, upstream locales, attribution and non-production files", (t) => {
   const files = Object.fromEntries(policy.sourceExceptions.map(({ path }) => [path, 'export const title = "Multica";']));
-  for (const locale of ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "es", "ru"]) {
+  for (const locale of ["en", "zh-Hans", "zh-Hant", "ja", "ko", "fr", "es", "ru", "pt-BR"]) {
     files[`packages/views/locales/${locale}/onboarding.json`] = '{"title":"Start with Mika"}';
   }
   for (const locale of ["en", "zh-Hans"]) {

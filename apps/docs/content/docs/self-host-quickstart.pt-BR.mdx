@@ -46,7 +46,7 @@ O computador também precisa de pelo menos uma [ferramenta de código com IA](/p
 Na máquina que vai rodar o serviço:
 
 ```bash
-git clone --depth 1 https://github.com/multica-ai/multica.git
+git clone https://github.com/AstralSolipsism/multica.git
 cd multica
 make selfhost
 ```
@@ -58,7 +58,7 @@ Executar `make selfhost` novamente reutiliza o `.env` e os volumes existentes; o
 
 1. Cria `.env` a partir de `.env.example`
 2. Gera aleatoriamente `JWT_SECRET`, a senha do PostgreSQL e `MULTICA_VCS_SECRET_KEY` (a chave de criptografia para integrações Git auto-hospedadas)
-3. Baixa as imagens do PostgreSQL, do backend do Multica e do frontend do Multica
+3. Compila o backend e o frontend localmente a partir deste checkout; baixa o PostgreSQL e as imagens base de compilação e execução conforme necessário
 4. Cria volumes persistentes e inicia os três contêineres
 5. Aguarda até o backend começar a responder às verificações de integridade
 
@@ -66,14 +66,9 @@ Executar `make selfhost` novamente reutiliza o `.env` e os volumes existentes; o
 </Accordions>
 
 <Callout type="info">
-`make selfhost` baixa as imagens publicadas e não compila o código do seu clone local. Para testar o código-fonte local, use `make selfhost-build`.
+`make selfhost` e `make selfhost-build` compilam ambos os aplicativos localmente com a mesma versão `dev-<sha>[-dirty]` e o SHA completo do código-fonte. As imagens dos aplicativos são locais e nunca baixadas. Esta entrada inicia os serviços e as migrações; use-a para a stack de desenvolvimento do exemplo.
 
-As imagens publicadas acompanham a **tag de release** mais recente, enquanto um `git clone` simples baixa `main`, que geralmente está à frente. Se você compilar qualquer coisa a partir deste clone — a CLI ou imagens via `make selfhost-build` — faça checkout da tag de release correspondente primeiro, para que os binários compilados e os contêineres em execução fiquem na mesma versão:
-
-```bash
-git fetch --tags --depth 1
-git checkout $(git tag -l 'v*' --sort=-v:refname | head -1)
-```
+Antes de comandos Compose diretos subsequentes, exporte o `MULTICA_IMAGE_TAG` exibido na inicialização (ou defina-o no `.env`). Para uma nova compilação de desenvolvimento, remova qualquer tag antiga fixada. Candidatos revisados usam `make candidate-images` e a tag/SHA aprovados, conforme o [procedimento de compilação local](https://github.com/AstralSolipsism/multica/blob/main/docs/local-builds.md).
 </Callout>
 
 </Step>
@@ -266,15 +261,13 @@ Instale a CLI do Multica primeiro:
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
+curl -fsSL https://multica.outlune.com/downloads/install.sh | bash
 ```
 
 </Tab>
 <Tab value="Windows">
 
-```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
-```
+Baixe `multica-cli-<version>-windows-<arch>.zip` da fonte de distribuição interna `https://multica.outlune.com/downloads/cli/v<version>/` (versão: `https://multica.outlune.com/downloads/latest.json`) e coloque `multica.exe` no seu `PATH`.
 
 </Tab>
 </Tabs>
@@ -353,18 +346,9 @@ docker compose -f docker-compose.selfhost.yml down
 <Steps>
 <Step>
 
-### Verifique se há uma tag de imagem fixada
+### Prepare uma atualização
 
-Ambas as imagens são resolvidas como `${MULTICA_IMAGE_TAG:-latest}` (`docker-compose.selfhost.yml`, `services.backend.image` / `services.frontend.image`), e o `.env.example` traz `MULTICA_IMAGE_TAG=latest`.
-
-```bash
-grep MULTICA_IMAGE_TAG .env
-# MULTICA_IMAGE_TAG=v0.4.5   ← fixada: edite para `latest` (ou a release desejada) primeiro
-```
-
-<Callout type="warning">
-**Se você fixou `MULTICA_IMAGE_TAG`, os comandos de atualização abaixo não atualizam nada.** O `pull` apenas baixa novamente a mesma tag e você continua na versão antiga — sem erro e sem aviso.
-</Callout>
+Compile o candidato a partir do SHA completo aprovado do fork, verifique as versões do backend/Web e os Image IDs locais e renderize a pequena sobreposição de imagens com o Compose existente do operador. Siga o [procedimento de compilação local](https://github.com/AstralSolipsism/multica/blob/main/docs/local-builds.md). O Master agenda separadamente a interrupção das escritas, os backups, as migrações e as mudanças de serviço. O exemplo do repositório não deve substituir as redes, os volumes ou a configuração de execução de produção.
 
 </Step>
 <Step>
@@ -387,39 +371,9 @@ Use seus próprios valores de `POSTGRES_USER` / `POSTGRES_DB` do `.env` se você
 </Step>
 <Step>
 
-### Baixe as novas imagens e recrie os contêineres
+### Aplique a compilação local aprovada
 
-Em uma instalação existente, ambos os comandos produzem o **mesmo resultado** — o alvo `selfhost` no `Makefile` executa os mesmos `docker compose pull` + `up -d` e, adicionalmente, cria `.env` se ele não existir e aguarda `/health` antes de imprimir um resumo de status. Escolha o que preferir:
-
-<Tabs items={["make selfhost", "docker compose"]}>
-<Tab value="make selfhost">
-
-```bash
-cd multica
-git pull --ff-only
-make selfhost
-```
-
-</Tab>
-<Tab value="docker compose">
-
-```bash
-cd multica
-git pull --ff-only
-docker compose -f docker-compose.selfhost.yml pull
-docker compose -f docker-compose.selfhost.yml up -d
-```
-
-</Tab>
-</Tabs>
-
-Assim como na [etapa 2](#2-confirm-the-services-are-ready), o contêiner do backend executa `./migrate up` na inicialização (`docker/entrypoint.sh`) antes de atender tráfego. Não há um comando separado de atualização: subir a nova imagem *é* a etapa de migração. Acompanhe o processo:
-
-```bash
-docker compose -f docker-compose.selfhost.yml logs -f backend
-```
-
-Migrações que fazem backfill de dados históricos (como a 103) também concluem o backfill automaticamente. Em casos raros, o backfill automático falha com `refusing to drop legacy daily rollups` — consulte [Solução de problemas](/troubleshooting#migration-103-blocks-an-upgrade).
+Depois que o Master autorizar a janela de manutenção, aplique a sobreposição de imagens locais revisada à configuração Compose existente do operador e execute as migrações conforme o [procedimento de compilação local](https://github.com/AstralSolipsism/multica/blob/main/docs/local-builds.md). Preserve as redes, os volumes e a configuração de execução existentes. A stack de desenvolvimento do repositório não é um comando de atualização de produção.
 
 </Step>
 <Step>
@@ -439,13 +393,6 @@ Qualquer retorno diferente de HTTP 200 com ambas as verificações `ok` signific
 </Steps>
 
 <Accordions type="multiple">
-<Accordion title="O que git pull realmente faz" id="what-git-pull-actually-does">
-
-`git pull` atualiza o **próprio `docker-compose.selfhost.yml`** — novas variáveis de ambiente, novos serviços e verificações de integridade atualizadas. Ele **não** é a forma de obter uma nova versão do Multica.
-
-A versão que você acaba executando é resolvida pelo `docker compose pull`, que consulta o GHCR para saber para onde a tag aponta naquele momento. Um clone com meses de atraso ainda baixará as imagens `latest` de hoje; por outro lado, apenas `git pull` não muda nada até que você baixe as imagens e recrie os contêineres.
-
-</Accordion>
 <Accordion title="Seu .env não é sobrescrito" id="your-env-is-not-overwritten">
 
 `make selfhost` só gera o `.env` quando o arquivo está **ausente**. Executá-lo novamente em uma instalação existente preserva exatamente como estavam seu `JWT_SECRET`, a senha do Postgres, as configurações de e-mail e `FRONTEND_ORIGIN`.
@@ -453,9 +400,7 @@ A versão que você acaba executando é resolvida pelo `docker compose pull`, qu
 </Accordion>
 <Accordion title="Atualizando no Kubernetes" id="kubernetes">
 
-O Helm tem seu próprio fluxo de atualização: defina `images.backend.tag` / `images.frontend.tag` para a release desejada no seu arquivo de values e execute `helm upgrade`. Alterar a tag modifica o pod spec, fazendo o Kubernetes baixar a nova imagem e atualizar os Deployments — esse é o caminho confiável.
-
-`kubectl -n multica rollout restart` **não** é uma atualização por si só. O chart vem com `pullPolicy: IfNotPresent` (`deploy/helm/multica/values.yaml`), então um nó que já tem essa tag em cache reutiliza a imagem antiga e o restart não muda nada silenciosamente — o mesmo tipo de armadilha de uma `MULTICA_IMAGE_TAG` fixada. Se quiser acompanhar uma tag flutuante dessa forma, defina primeiro `images.backend.pullPolicy` / `images.frontend.pullPolicy` como `Always`. Consulte o [Guia de auto-hospedagem](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING.md#kubernetes-deployment-alternative).
+A publicação do Helm permanece desativada. O chart de origem tem nomes de imagens locais não configurados e política de pull `Never`. Use o Compose personalizado existente e o procedimento de compilação local deste projeto.
 
 </Accordion>
 </Accordions>

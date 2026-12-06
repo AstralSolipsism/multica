@@ -1,6 +1,6 @@
 "use client";
 
-import localeResources from "@multica/views/locales/pt-BR";
+import localeResources from "@multica/views/locales/effective/pt-BR";
 import type { LocaleBundleProps } from "../locale-bundle";
 
 const resources = { "pt-BR": localeResources };

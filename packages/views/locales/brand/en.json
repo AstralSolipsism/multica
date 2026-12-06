@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "Authorized, but Labrastro couldn't fetch the bot's identity. Try again."
     },
-    "slack": {
-      "byo_docs_link": "Step-by-step: connect your Labrastro agent to Slack"
-    },
     "dingtalk": {
-      "group_forget_description": "Removes this group from Labrastro's list without deleting any messages in DingTalk.",
-      "byo_docs_link": "Step-by-step: connect your Labrastro agent to DingTalk"
+      "group_forget_description": "Removes this group from Labrastro's list without deleting any messages in DingTalk."
     },
     "wecom": {
       "byo_bot_name_placeholder": "e.g. Labrastro Bot",
       "byo_conflict_other_workspace": "This bot is already connected to a different Labrastro workspace. Disconnect it there before connecting it here."
     },
     "telegram": {
-      "disconnect_confirm_description": "The bot will stop receiving Telegram messages for this workspace. Chat history in Labrastro is kept; you can reconnect later from the same agent.",
-      "connect_docs_link": "Step-by-step: connect your Labrastro agent to Telegram"
+      "disconnect_confirm_description": "The bot will stop receiving Telegram messages for this workspace. Chat history in Labrastro is kept; you can reconnect later from the same agent."
     },
     "mcp_sources": {
       "apps": "Team or personal accounts connected through Labrastro and added to each agent."
-    },
-    "connected_apps": {
-      "catalog_description": "Curated apps come with reviewed default rules. All apps includes every app Labrastro supports; actions Labrastro can't classify automatically always ask first. A custom list allows only the apps you pick."
     },
     "shortcuts": {
       "actions": {
@@ -84,11 +76,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "Provision a Labrastro-hosted cloud node"
-      }
-    },
     "mika_setup": {
       "title": "Your runtime is ready. Start with Mizuki.",
       "description": "Let Mizuki organize work and coordinate agents.",
@@ -113,11 +100,6 @@
       "connect_description": "Labrastro runs tasks in Qoder's sandboxes."
     },
     "intro": {
-      "slides": {
-        "cloud": {
-          "description": "Rather not manage machines? Create a cloud node hosted by Labrastro."
-        }
-      },
       "art": {
         "connected": "{{name}} connected to Labrastro"
       }
@@ -172,6 +154,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "Labrastro Cloud now has three plans: Free, Pro, and Business. Agents, runtimes, and the runs you start yourself are unlimited on every plan."
+    },
     "return_page": {
       "go_to_app": "Go to Labrastro"
     }
@@ -193,6 +179,10 @@
     "desktop": {
       "recovery": {
         "title": "Reconnecting to Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "This sign-in link has expired or was already used. Start signing in again from Labrastro Desktop.",
+        "missing_nonce": "Your Labrastro server doesn't support secure Desktop sign-in yet. Ask your admin to update the server, or sign in with an email code."
       }
     }
   },
@@ -200,9 +190,6 @@
     "fab": {
       "running": "Labrastro is working...",
       "default": "Ask Labrastro"
-    },
-    "empty_state": {
-      "returning_title_default": "Welcome to Labrastro"
     }
   },
   "onboarding": {
@@ -254,7 +241,17 @@
       "mode_worktree_needs_server_upgrade": "Your Labrastro server is too old for parallel runs and would run them in this folder instead. Update the server first."
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "Set up GitHub and Labrastro accounts"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": " The \"Start with Mizuki\" prompt won't appear again until Mizuki is restored."
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "Maintained by Labrastro",

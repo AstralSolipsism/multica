@@ -11,6 +11,7 @@ import ja from "./brand/ja.json";
 import ru from "./brand/ru.json";
 import fr from "./brand/fr.json";
 import es from "./brand/es.json";
+import ptBR from "./brand/pt-BR.json";
 
 export const BRAND_OVERRIDES: Record<SupportedLocale, LocaleResources> = {
   en,
@@ -21,6 +22,7 @@ export const BRAND_OVERRIDES: Record<SupportedLocale, LocaleResources> = {
   ru,
   fr,
   es,
+  "pt-BR": ptBR,
 };
 
 export function applyBrandOverrides(
