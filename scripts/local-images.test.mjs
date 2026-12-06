@@ -260,6 +260,20 @@ function imageChecksumList(backendFiles, entrypoint) {
     .sort((a, b) => a.slice(66).localeCompare(b.slice(66))).join("\n") + "\n";
 }
 
+// The manifest a source-built backend carries: the tracked migrations plus
+// the Dockerfile's own sha256sum list, with licenses and the entrypoint
+// hashed from the fixture commit the way the verifier recomputes them.
+function sourceImageChecksums(fixture, dockerfile) {
+  const operands = dockerfile.replace(/\\\n\s*/g, " ").match(/sha256sum (.+?) > checksums\.txt/)[1].split(/\s+/);
+  const tracked = fixture.git("ls-tree", "-r", "--name-only", fixture.sha, "server/migrations").split("\n").map(path => path.slice("server/".length));
+  return [...tracked, ...operands.filter(name => name !== "migrations/*")].map(name => {
+    const at = name.startsWith("migrations/") ? `server/${name}` : name === "entrypoint.sh" ? `docker/${name}` : name;
+    const bytes = tracked.includes(name) || ["LICENSE", "NOTICE", "entrypoint.sh"].includes(name)
+      ? execFileSync("git", ["show", `${fixture.sha}:${at}`], { cwd: fixture.dir }) : name;
+    return `${createHash("sha256").update(bytes).digest("hex")}  ${name}`;
+  }).join("\n") + "\n";
+}
+
 function writeDockerStub(t, fixture, variant = {}) {
 
   // variant.mutateImage: replace the stub's image-side manifest/binaries with
@@ -273,6 +287,9 @@ function writeDockerStub(t, fixture, variant = {}) {
   // so the stub reports it for /app/build-info.json in the backend path.
   const archiveBuildInfo = backendFiles["build-info.json"];
   let imageList = imageChecksumList(backendFiles, entrypoint);
+  // variant.sourceBackend: no archive anchor; the image reports the manifest
+  // a source build writes.
+  if (variant.sourceBackend) imageList = variant.sourceBackend;
   let listed = archiveChecksums;
   let binaries = backendFiles;
   if (variant.selfConsistentStale) {
@@ -343,9 +360,10 @@ function writeDockerStub(t, fixture, variant = {}) {
       for(const flag of ['--read-only','--network=none','--pull=never',info.Id]) assert(args.includes(flag));
       const command=args[args.indexOf('--entrypoint')+1], arg=args.at(-1);
       if(command==='cat') {
-        const catMap={'/app/checksums.txt':imageChecksums,'/app/archive-checksums.txt':archiveChecksums,
+        const catMap={'/app/checksums.txt':imageChecksums,
           '/app/build-info.json':archiveBuildInfoBody,'/app/web-build.json':webBuild,
           '/app/go-build-info.txt':goBuildInfoBody};
+        ${variant.sourceBackend ? "" : "catMap['/app/archive-checksums.txt']=archiveChecksums;"}
         if(!(arg in catMap)) throw Error('unexpected cat '+arg);
         console.log(catMap[arg]);
       }
@@ -548,6 +566,24 @@ test("R3: image web-build.json differing from the archive copy fails", t => {
   const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"]);
   assert.notEqual(result.status, 0, "tampered web-build.json must fail");
   assert.match(result.stderr, /web-build\.json differs from the verified candidate archive/);
+});
+
+test("OL-1583 R1: a source-built backend is checked against the Dockerfile's own manifest; an extra file fails closed", t => {
+  const fixture = archiveFixture(t);
+  const manifest = sourceImageChecksums(fixture, readFileSync(join(root, "Dockerfile"), "utf8"));
+  writeDockerStub(t, fixture, { sourceBackend: manifest });
+  writeFileSync(join(fixture.dir, "dist/built"), "built");
+  const imagesJson = join(fixture.dir, `dist/candidate/${identity.tag}/local-images/linux-amd64/images.json`);
+  const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"]);
+  assert.equal(result.status, 0, result.stderr);
+  const backend = JSON.parse(readFileSync(imagesJson, "utf8")).images.find(item => item.component === "backend");
+  assert.equal(backend.build_method, "local_from_source");
+  assert.equal(backend.evidence.go_build_info, "go1.27.3");
+  // The manifest check stays exact: a file the Dockerfile does not ship is refused.
+  writeDockerStub(t, fixture, { sourceBackend: manifest + `${"0".repeat(64)}  stray-tool\n` });
+  const stray = runLocalImages(fixture, ["--arch", "amd64", "--verify"]);
+  assert.notEqual(stray.status, 0, "an image file outside the Dockerfile manifest must fail");
+  assert.match(stray.stderr, /image required file set differs/);
 });
 
 test("command lists stay in sync: local-images BACKEND_COMMANDS equals build-backend COMMANDS", () => {
