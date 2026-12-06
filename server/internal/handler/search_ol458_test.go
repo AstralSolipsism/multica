@@ -300,27 +300,32 @@ func TestIssueSearch_TitleDescScopeNumberHitMatchSource(t *testing.T) {
 		"description":  "a long description that never mentions the identifier",
 	})
 
-	for _, scope := range []string{"", "&scope=title_desc"} {
-		path := fmt.Sprintf("/api/issues/search?q=NH-12&include_closed=true&limit=50%s", scope)
-		req := newRequest(http.MethodGet, path, nil)
-		req.Header.Set("X-Workspace-ID", workspaceID)
-		var response struct {
-			Issues []SearchIssueResponse `json:"issues"`
-		}
-		testutil.Call(t, testHandler.SearchIssues, req).Want(http.StatusOK).JSON(&response)
+	// A full identifier takes upstream's point lookup and reports "title". A
+	// bare number stays a text search, where the number hit falls back to the
+	// scope's default match source.
+	for _, tc := range []struct{ query, all, titleDesc string }{{"NH-12", "title", "title"}, {"12", "comment", "description"}} {
+		for _, scope := range []string{"", "&scope=title_desc"} {
+			path := fmt.Sprintf("/api/issues/search?q=%s&include_closed=true&limit=50%s", tc.query, scope)
+			req := newRequest(http.MethodGet, path, nil)
+			req.Header.Set("X-Workspace-ID", workspaceID)
+			var response struct {
+				Issues []SearchIssueResponse `json:"issues"`
+			}
+			testutil.Call(t, testHandler.SearchIssues, req).Want(http.StatusOK).JSON(&response)
 
-		if len(response.Issues) != 1 || response.Issues[0].ID != numbered {
-			t.Fatalf("scope %q search = %d issues, want only %s", scope, len(response.Issues), numbered)
-		}
-		want := "comment"
-		if scope != "" {
-			want = "description"
-		}
-		if response.Issues[0].MatchSource != want {
-			t.Fatalf("scope %q match_source = %q, want %q", scope, response.Issues[0].MatchSource, want)
-		}
-		if scope != "" && response.Issues[0].MatchedDescriptionSnippet != nil {
-			t.Fatalf("title_desc number hit attached a description snippet: %q", *response.Issues[0].MatchedDescriptionSnippet)
+			if len(response.Issues) != 1 || response.Issues[0].ID != numbered {
+				t.Fatalf("query %q scope %q search = %d issues, want only %s", tc.query, scope, len(response.Issues), numbered)
+			}
+			want := tc.all
+			if scope != "" {
+				want = tc.titleDesc
+			}
+			if response.Issues[0].MatchSource != want {
+				t.Fatalf("query %q scope %q match_source = %q, want %q", tc.query, scope, response.Issues[0].MatchSource, want)
+			}
+			if scope != "" && response.Issues[0].MatchedDescriptionSnippet != nil {
+				t.Fatalf("title_desc number hit attached a description snippet: %q", *response.Issues[0].MatchedDescriptionSnippet)
+			}
 		}
 	}
 }

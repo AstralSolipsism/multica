@@ -602,12 +602,12 @@ func TestLabrastroYSKAPIGuardsAndNoAgentProjection(t *testing.T) {
 	id := f.tip(t, "UNIQUE YSK HUMAN ONLY CONTENT")
 	foreign := newYSKFixture(t)
 	foreignID := foreign.tip(t, "other tenant")
-	for _, source := range []string{"task_token", "cloud_pat"} {
-		for _, h := range []http.HandlerFunc{f.h.LabrastroListIssueTips, f.h.LabrastroListActiveTips, f.h.LabrastroSetTipState} {
-			r := f.request("GET", nil, "id", f.issue, "tipId", id)
-			r.Header.Set("X-Actor-Source", source)
-			testutil.Call(t, h, r).Want(403)
-		}
+	// v0.14.1 retired the mcn_ cloud PAT (MUL-10482): a task token is the only
+	// machine credential left.
+	for _, h := range []http.HandlerFunc{f.h.LabrastroListIssueTips, f.h.LabrastroListActiveTips, f.h.LabrastroSetTipState} {
+		r := f.request("GET", nil, "id", f.issue, "tipId", id)
+		r.Header.Set("X-Actor-Source", "task_token")
+		testutil.Call(t, h, r).Want(403)
 	}
 	testutil.Call(t, f.h.LabrastroSetTipState, f.request("POST", map[string]any{"state": "known"}, "tipId", foreignID)).Want(404)
 	testutil.Call(t, f.h.LabrastroSetTipState, f.request("POST", map[string]any{"state": "unknown"}, "tipId", id)).Want(400)

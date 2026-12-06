@@ -452,7 +452,7 @@ func TestEveryIntegrationRouteRefusesTaskTokens(t *testing.T) {
 		return strings.HasPrefix(pattern, "/api/integrations/composio/")
 	})
 	params := map[string]string{"id": f.db.WorkspaceID}
-	for _, name := range []string{"installationId", "sessionId", "loginId", "conversationId"} {
+	for _, name := range []string{"installationId", "sessionId", "loginId", "conversationId", "chatId"} {
 		params[name] = uuid.NewString()
 	}
 	for _, route := range routes {

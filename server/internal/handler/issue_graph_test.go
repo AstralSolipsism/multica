@@ -106,6 +106,7 @@ func referenceGraph(t *testing.T, fx *testutil.Fixture) (map[string]string, map[
 		t.Fatal(err)
 	}
 	ids, expected := map[string]string{}, map[string]service.IssueGraphEdge{}
+	parent, stage := map[string]string{}, map[string]*int{}
 	for _, p := range fixture.Projects {
 		ids[p.ID] = fx.Project(t, p.Name)
 	}
@@ -121,16 +122,30 @@ func referenceGraph(t *testing.T, fx *testutil.Fixture) (map[string]string, map[
 			cols["stage"] = *n.Stage
 		}
 		ids[n.ID] = fx.Issue(t, n.Title, cols)
+		parent[n.ID], stage[n.ID] = n.ParentID, n.Stage
+	}
+	// Since upstream 762, a stored edge between siblings whose stages already
+	// order them reads as the stage relation, which covers every earlier-stage
+	// sibling.
+	stageOrdered := func(issue, blocker string) bool {
+		return parent[issue] != "" && parent[issue] == parent[blocker] && stage[issue] != nil && stage[blocker] != nil && *stage[blocker] < *stage[issue]
+	}
+	edge := func(kind, issue, blocker string) service.IssueGraphEdge {
+		return service.IssueGraphEdge{SourceEdgeID: kind + ":" + ids[issue] + ":" + ids[blocker], Source: ids[blocker], Target: ids[issue], Type: "blocked_by"}
 	}
 	for _, b := range fixture.Blockers {
 		addBlocker(t, fx, ids[b.IssueID], ids[b.BlockerID])
-		id := "manual:" + ids[b.IssueID] + ":" + ids[b.BlockerID]
-		expected[id] = service.IssueGraphEdge{SourceEdgeID: id, Source: ids[b.BlockerID], Target: ids[b.IssueID], Type: "blocked_by"}
+		if !stageOrdered(b.IssueID, b.BlockerID) {
+			expected["manual:"+ids[b.IssueID]+":"+ids[b.BlockerID]] = edge("manual", b.IssueID, b.BlockerID)
+		}
 	}
-	// Stage 3 waits for the stage 1 sibling; the stored edge to the stage 2
-	// sibling replaces that pair's stage order.
-	stage := "stage:" + ids["B_UI"] + ":" + ids["B_MODEL"]
-	expected[stage] = service.IssueGraphEdge{SourceEdgeID: stage, Source: ids["B_MODEL"], Target: ids["B_UI"], Type: "blocked_by"}
+	for issue := range stage {
+		for blocker := range stage {
+			if stageOrdered(issue, blocker) {
+				expected["stage:"+ids[issue]+":"+ids[blocker]] = edge("stage", issue, blocker)
+			}
+		}
+	}
 	return ids, expected
 }
 

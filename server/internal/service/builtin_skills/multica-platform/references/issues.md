@@ -14,7 +14,6 @@ Product contracts the runtime brief does not fully encode.
 To attach a local file to an existing issue description, use `multica issue update <id> --attachment <local-path>`. The CLI appends the file's Markdown reference to the end of the description; to replace an image, also remove the old reference with `multica issue edit-description <id> --old <old reference> --new ""`. Do not put local filesystem paths in the description.
 
 ## PR linking
-See [pull-requests.md](pull-requests.md) for Labrastro PR and joined wakeup contracts.
 
 A PR is linked to an issue when its **title** or **branch name** contains a
 routable issue key (`PREFIX-NUMBER`, e.g. `MUL-123`), or when its title or body
@@ -41,7 +40,7 @@ before the final PR merges, or leave it off and move the issue to `in_review`
 yourself. Turning it on takes effect at the next PR event. Inspect the setting
 with `issue pull-requests <id>` (JSON: `auto_complete.issue_disabled`). If an
 older server creates the issue but rejects the follow-up override, use the
-reported issue ID with `issue update`; do not retry `issue create`.
+reported issue ID with `issue update`; do not retry `issue create`. See [pull-requests.md](pull-requests.md) for Labrastro PR merge status and joined wakeup contracts.
 
 ### Default for code-changing issue work
 

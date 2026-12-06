@@ -992,7 +992,7 @@ func TestFetchFromGitHub_ErrorClassification(t *testing.T) {
 		if status != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, want 422 (err=%v)", status, err)
 		}
-		if !strings.Contains(msg, "For multi-skill repositories, point to a specific directory using github.com/acme/skills/tree/main/<skill-dir>") {
+		if !strings.Contains(msg, "For multi-skill repositories, use multica skill package import <url> or point to github.com/acme/skills/tree/main/<skill-dir>") {
 			t.Fatalf("unexpected message: %q", msg)
 		}
 	})
