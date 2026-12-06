@@ -6,10 +6,13 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.13.0**, commit
-`35b54a3742bb51bdf5ffa688655367ec98044862`. Each sync's merge lineage,
-migration evidence and measurements are recorded in its sync PR and upgrade
-issue, not in per-sync ledger files under `docs/engineering/` (OL-1539).
+Current upstream baseline: **v0.14.1**, commit
+`49e38a0be816eccb2da9fe466aeda74e791cc410` (migration ledger: **919** pairs —
+upstream `001`–`778` [802 pairs, including `756`–`778` and the retained `467`
+fork override] plus 117 fork-only pairs including `9001`–`9079`). Each sync's
+merge lineage, migration evidence and measurements are recorded in its sync PR
+and upgrade issue, not in per-sync ledger files under `docs/engineering/`
+(OL-1539).
 
 ## Migration identity and execution order
 
@@ -108,8 +111,10 @@ flows or replace their absence tests with upstream expectations.
   fail closed and require explicit recreation by an authorized member. Never
   adopt upstream's up or down SQL for it.
 - User-visible branding stays Labrastro / Mizuki; brand guards are not relaxed
-  and fork translations live in the per-locale brand overlays
-  ([branding.md](branding.md)). Command names, environment variables,
+  and fork translations live in the per-locale brand overlays across all **9
+  locales** (`en`, `es`, `fr`, `ja`, `ko`, `pt-BR`, `ru`, `zh-Hans`, `zh-Hant`;
+  `pt-BR` added in `v0.14.1` with all upstream source bundles kept `0-diff`,
+  [branding.md](branding.md)). Command names, environment variables,
   package/protocol identifiers, licenses, attribution and upstream repository
   links keep their technical/legal identity.
 - Marketing retirement (OL-14, OL-133) is enforced at fork-owned gates while
@@ -161,19 +166,24 @@ an upstream insertion requires updating this ledger in the same PR.
 
 | Upstream file | Purpose | Fork symbols used | Expected lines |
 | --- | --- | --- | --- |
-| `packages/views/projects/components/project-detail.tsx` | header entry links | `ProjectEngineeringHeaderActions` (`project-engineering-entry.tsx`) | 2 |
-| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `projectKeys.engineeringRoot` | 4 |
-| `packages/core/types/events.ts` | event names + payload-map entries | `Eng.*` from `labrastro-engineering-events.ts` (re-exported) | 8 |
-| `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-queries.ts`) | 4 |
+| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`) | 17 |
+| `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
+| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
+| `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
+| `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-query-keys.ts`), `engineering-queries.ts` | 4 |
 | `packages/core/projects/mutations.ts` | delete-project cleanup + hook re-exports | `projectKeys.engineeringAll`, `export * from "./engineering-mutations"` | 2 |
 | `packages/core/api/index.ts` | schema/type re-exports | `export * from "./labrastro-engineering-exports"` | 1 |
 | `apps/desktop/src/renderer/src/App.tsx` | re-auth destination restore, logout clear, expiry preserve | `engineeringReauthDestination` etc. (`platform/engineering-deep-links.ts`) | 5 |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts` | `?page=&section=&thread=` landing on a matched tab | `applyEngineeringWikiLanding` (`platform/engineering-deep-links.ts`) | 4 |
 | `apps/desktop/src/renderer/src/routes.tsx` | desktop route entry | `ProjectEngineeringPage` | 3 |
 | `packages/core/paths/paths.ts` | `projectEngineering(id, target?: {page?, section?, thread?})` path builder | — | 2 |
+| `packages/core/paths/tab-presentation.ts` | desktop tab title for engineering subpage | `subject.section === "engineering"` | 2 |
+| `packages/core/paths/tab-subject.ts` | desktop tab subject parse/key for engineering subpage | `section?: "engineering"` | 4 |
 | `packages/views/projects/components/index.ts` | barrel export | `EngineeringOverview` | 1 |
 | `packages/views/i18n/resources-types.ts` | locale resource typing | `engineering.json` | 2 |
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
+| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
+| `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
 | `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
 | `server/cmd/multica/main.go` | baseline CLI exit code hook | `labrastroBaselineExitCode` | 1 |
 | `server/cmd/multica/cmd_project.go` | CLI subcommand registration | `newLabrastroProjectBaselineCmd`, `newLabrastroProjectEngineeringCmd` | 2 |
@@ -181,22 +191,21 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/project.go` | delete-project cascade | `deleteProjectEngineering` (`labrastro_engineering.go`), baseline attachment cleanup | 4 |
 | `server/internal/service/issue.go` | lazy comment carrier: option, preparation, transactional binding | `BaselineThreadID`, `prepareBaselineThread`, `bindBaselineThread` | 3 |
 | `server/internal/handler/workspace.go` | delete-workspace cascade | `deleteWorkspaceEngineeringAndProjects`, baseline attachment cleanup | 5 |
-| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
+| `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base that mention an engineering/baseline/wikilink identifier
-(`git diff -U0 <base> HEAD -- <file>`), using base
-`35b54a3742bb51bdf5ffa688655367ec98044862` (v0.13.0; identical counts against
-v0.11.1 `e1fe10d6694848e35dd1aa00e08cd11d93e545ac`). Table total: **60 lines**
-(17 backend across 7 files + 43 frontend across 15 files; reduced from 61 to
-60 during the v0.13.0 sync when upstream removed per-route `handle.title`
-from `apps/desktop/src/renderer/src/routes.tsx` in favor of URL-derived tab
-subjects). Exclude the unrelated YSK documentation
-reference in `events.ts` and tab persistence's `tabStorage?.setBaseline`.
-The path builder has two identifier-bearing lines; the old ledger's nine
-counted its whole multiline body. When a file's
-residual exceeds its expected value after a sync, restore the thin plug before
-merging.
+upstream base that match `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent`
+(case-insensitive) in `git diff -U0 <base> HEAD -- <file>`, using base
+`49e38a0be816eccb2da9fe466aeda74e791cc410` (v0.14.1; identical per-file counts
+to `v0.13.0 → main`, 0 drift introduced by the v0.14.1 merge). Table total:
+**87 lines** across 26 files — **22 backend lines across 8 files** (the 7 core
+backend files remain 17 lines, plus 5 baseline attachment lines in `file.go`) +
+**65 frontend lines across 18 files** (the original 14 frontend files after
+OL-1573 retired `work-tree.tsx` account for 53 lines, plus 12 lines across
+`project-overview.tsx`, `tab-presentation.ts`, `tab-subject.ts` and
+`issue-detail.tsx` added during OL-1551/OL-1569/OL-1573). Exclude unrelated YSK
+lines and tab persistence's `tabStorage?.setBaseline`. When a file's residual
+exceeds its expected value after a sync, restore the thin plug before merging.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`
@@ -219,10 +228,10 @@ three fork plugs and dedicated implementation have been retired.
 `server/cmd/multica/cmd_issue.go` carries no `issue_dependency` plug since the
 v0.13.0 upgrade (OL-1517): all six historical dependency plugs were removed
 with the fork's `issue_dependency` backend, and blockers use upstream's native
-flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). The file keeps
-exactly three non-dependency differences (`+77 / -28` after Stage 4 dead-guard
-slimming) from upstream
-`35b54a3742bb51bdf5ffa688655367ec98044862`; after every sync,
+flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
+`runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
+file keeps exactly three non-dependency differences (`+29 / -89` vs upstream
+`49e38a0be816eccb2da9fe466aeda74e791cc410`); after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -230,26 +239,32 @@ and nothing else:
 | --- | --- | --- |
 | 1 | `runIssuePullRequestsLink` | One brand string in the unsynced-PR error. |
 | 2 | `runIssueCommentList` | Local flag-combination validation runs before the client, issue resolution and request (`c30be728e`); one copy of the rules. |
-| 3 | `issueSearchCmd`, `runIssueSearch` | OL-458 scope and paging in place: `--scope`, `--offset`, the 50-row page clamp (`issueSearchMaxLimit`), the workspace precheck, the paged JSON envelope and the table's `More results available` hint, with the `boolVal` helper they read. |
+| 3 | `issueSearchCmd`, `issueSearchMaxLimit` | OL-458 `--scope`/`--offset` flags and 50-row page clamp (`issueSearchMaxLimit`) declared in place; upstream `runIssueSearch` body removed in favor of fork-owned `cmd_labrastro_issue_search.go`. |
 
-Each is merged in place, never copied into a fork-owned file beside the
-upstream function. Blockers are read from upstream `effective_issue_blocker`
-by the fork-owned `issue_graph.{go,sql}`; see [the graph API](../issue-graph-api.md).
+Blockers are read from upstream `effective_issue_blocker` by the fork-owned
+`issue_graph.{go,sql}`; see [the graph API](../issue-graph-api.md).
 
 ### `server/internal/daemon/daemon.go`
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `runHeartbeatTick` (~line 4814) and `handlePendingWorkHint` (~line 4971): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
-| `runTask` OnPlanQuota callback (~line 9673) and terminal report (~line 9988): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
-| Terminal usage conversion (~line 9996): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1565, 1635, 1645): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field) |
-| `Daemon` struct fields `planQuotaCache`, `jevClient`, `jevSamples`, `jevProbe`, `hostMetrics`, `stepEffort`, `nativeMedia*` — field declarations stay in daemon.go; all methods live in fork files | `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
-| DSH reason consts `dshMissingProfileReason` (~line 2585) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+| `Daemon` embedded `daemonLabrastroState` (~line 467), `d.initLabrastro()` (~line 873), `d.startLabrastroLoops()` (~line 2260), `d.closeThinkingSamples()` (~line 2271) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `runHeartbeatTick` (~line 4761) and `handlePendingWorkHint` (~line 4918): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
+| `runTask` terminal report (~line 9998): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
+| Terminal usage conversion (~line 10006): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1535, 1605, 1615): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
+| DSH reason consts `dshMissingProfileReason` (~line 2532) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
 it up" while reshuffling any daemon code.
+
+### Auth and account-deletion thin-plug anchors
+
+| Upstream file | Plug & invariant | Fork symbol / file |
+| --- | --- | --- |
+| `server/internal/middleware/auth.go` (`+8 / -2` vs `v0.14.1`) | Retains `auth.WithIdentity(...)` injection across `task`, cached `pat` and DB `pat` authentication branches alongside upstream `NewTaskRun` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
+| `server/internal/handler/account_deletion_cleanup.go` (`+3 / -0` vs `v0.14.1`, 1 call site) | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
 
 Line numbers drift with every sync — the symbol names are the stable anchors.
 When a file's plug grows beyond the shapes above, move the growth into the
