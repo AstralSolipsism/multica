@@ -21,6 +21,7 @@ printf '%s %s\n' "$(basename "$0")" "$*" >> "$RETAINED_TEST_CALLS"
 [[ "$NEXT_PUBLIC_WS_URL" == 'ws://127.0.0.1:18080/ws' ]]
 [[ "$FRONTEND_ORIGIN" == 'http://127.0.0.1:13000' ]]
 [[ -z "$DATABASE_REPLICA_URL$SMTP_HOST$RESEND_API_KEY$REDIS_URL" ]]
+[[ "$RATE_LIMIT_AUTH" == 1000 && "$RATE_LIMIT_AUTH_VERIFY" == 1000 ]]
 [[ "$DO_NOT_TRACK" == 1 && "$NEXT_TELEMETRY_DISABLED" == 1 && "$ANALYTICS_DISABLED" == 1 ]]
 [[ -z "${RETAINED_TEST_FAIL:-}" || "$*" != *"$RETAINED_TEST_FAIL"* ]]
 STUB
