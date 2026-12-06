@@ -3,6 +3,7 @@ import { materializeForkResources } from "./fork-resources";
 import esDocs from "./es/docs.json";
 import esCommon from "./es/common.json";
 import esForkUi from "./es/fork-ui.json";
+import esDag from "./es/dag.json";
 import esAuth from "./es/auth.json";
 import esSettings from "./es/settings.json";
 import esIssues from "./es/issues.json";
@@ -33,6 +34,7 @@ const upstreamResources: LocaleResources = {
   docs: esDocs,
   common: esCommon,
   "fork-ui": esForkUi,
+  dag: esDag,
   auth: esAuth,
   settings: esSettings,
   issues: esIssues,

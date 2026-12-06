@@ -3,6 +3,7 @@ import { materializeForkResources } from "./fork-resources";
 import zhHantDocs from "./zh-Hant/docs.json";
 import zhHantCommon from "./zh-Hant/common.json";
 import zhHantForkUi from "./zh-Hant/fork-ui.json";
+import zhHantDag from "./zh-Hant/dag.json";
 import zhHantAuth from "./zh-Hant/auth.json";
 import zhHantSettings from "./zh-Hant/settings.json";
 import zhHantIssues from "./zh-Hant/issues.json";
@@ -33,6 +34,7 @@ const upstreamResources: LocaleResources = {
   docs: zhHantDocs,
   common: zhHantCommon,
   "fork-ui": zhHantForkUi,
+  dag: zhHantDag,
   auth: zhHantAuth,
   settings: zhHantSettings,
   issues: zhHantIssues,
