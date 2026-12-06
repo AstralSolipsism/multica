@@ -129,8 +129,9 @@ flows or replace their absence tests with upstream expectations.
     of the persisted order; navigation and the completion-time questionnaire
     flush derive from the same list, so setup never rewrites historical answers.
   - `packages/views/onboarding/labrastro-marketing.ts` keeps the upstream cloud
-    cards unmounted in `step-platform-fork.tsx`, `step-runtime-connect.tsx` and
-    `runtimes-intro.tsx` on Web and Desktop.
+    cards unmounted in `step-platform-fork.tsx` and `step-runtime-connect.tsx`
+    on Web and Desktop (upstream `v0.14.1` removed the cloud slide from
+    `runtimes-intro.tsx`).
   - Upstream `server/internal/handler/contact_sales.go` is retained `0-diff`
     and dormant; `/api/contact-sales` stays unregistered.
   - Community entries open the instance's Feishu QR dialog in place; the help

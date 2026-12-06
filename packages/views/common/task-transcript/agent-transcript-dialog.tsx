@@ -177,7 +177,7 @@ interface AgentTranscriptDialogProps {
 }
 
 const NO_ITEMS: TimelineItem[] = [];
-const PURGEABLE_STATUSES: Record<string, true> = { completed: true, failed: true, cancelled: true };
+const PURGEABLE_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -386,7 +386,7 @@ export function AgentTranscriptDialog({
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [purging, setPurging] = useState(false);
   const canPurge =
-    !purge && !isLive && PURGEABLE_STATUSES[task.status] === true && canPurgeRunLog({ userId, role }).allowed;
+    !purge && !isLive && PURGEABLE_STATUSES.has(task.status) && canPurgeRunLog({ userId, role }).allowed;
   const items = purge ? NO_ITEMS : itemsProp;
   const formatText = useTraceIssueLabels(wsId, task.issue_id, items, open);
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
@@ -2185,3 +2185,4 @@ function readPathFromInput(input: Record<string, unknown> | undefined): string |
   const path = input.file_path ?? input.path;
   return typeof path === "string" ? path : undefined;
 }
+

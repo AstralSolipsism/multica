@@ -23,7 +23,6 @@ const SETUP_COMMANDS = [
   `curl -fsSL ${CLI_INSTALL_SH_URL} | bash`,
   "multica setup",
 ];
-
 export function RuntimesIntro({
   action,
 }: {

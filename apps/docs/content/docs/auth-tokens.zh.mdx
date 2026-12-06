@@ -56,15 +56,15 @@ multica login --token
 export MULTICA_TOKEN='mul_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
 
 curl https://multica.outlune.com/api/me \
- -H "Authorization: Bearer $MULTICA_TOKEN"
+  -H "Authorization: Bearer $MULTICA_TOKEN"
 ```
 
 调用工作区级 API 时，还需要按接口要求提供工作区：
 
 ```bash
 curl https://multica.outlune.com/api/issues \
- -H "Authorization: Bearer $MULTICA_TOKEN" \
- -H "X-Workspace-ID: $MULTICA_WORKSPACE_ID"
+  -H "Authorization: Bearer $MULTICA_TOKEN" \
+  -H "X-Workspace-ID: $MULTICA_WORKSPACE_ID"
 ```
 
 脚本中的令牌取自 secret manager 或受保护的环境变量，不要硬编码。自托管实例把域名替换为自己的公开 API 地址。

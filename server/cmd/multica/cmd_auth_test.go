@@ -50,6 +50,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "isolate cmd/multica test home: %v\n", err)
 		os.Exit(1)
 	}
+
 	// The daemon-task marker lookup walks up from the working directory. Run
 	// from a checkout inside an agent task workdir, the package directory sits
 	// below that task's real marker, and every API, config and daemon path

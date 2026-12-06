@@ -185,6 +185,7 @@ describe("WorkspaceTab — automatic updates", () => {
         name: "Renamed Workspace",
       });
     });
+    // The inline save state reports success; a toast would repeat it.
     expect(mockToastSuccess).not.toHaveBeenCalled();
     expect(mockInvalidateIssueQueries).not.toHaveBeenCalled();
   });
