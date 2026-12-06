@@ -27,7 +27,7 @@ type cloudProxyOptions struct {
 // client. Cloud Billing and workspace subscription handlers use it.
 func (h *Handler) proxyCloud(w http.ResponseWriter, r *http.Request, method, path string, opts cloudProxyOptions) {
 	if h.CloudClient == nil || !h.CloudClient.Enabled() {
-		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Multica Cloud is not configured")
+		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Labrastro Cloud is not configured")
 		return
 	}
 
@@ -123,13 +123,13 @@ func writeCloudResponse(w http.ResponseWriter, resp *cloudclient.Response) {
 func writeCloudError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, cloudclient.ErrDisabled):
-		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Multica Cloud is not configured")
+		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Labrastro Cloud is not configured")
 	case errors.Is(err, cloudclient.ErrInvalidBaseURL):
-		writeErrorCode(w, http.StatusInternalServerError, "cloud_runtime_misconfigured", "Multica Cloud is misconfigured")
+		writeErrorCode(w, http.StatusInternalServerError, "cloud_runtime_misconfigured", "Labrastro Cloud is misconfigured")
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "Multica Cloud request timed out")
+		writeError(w, http.StatusGatewayTimeout, "Labrastro Cloud request timed out")
 	default:
 		slog.Warn("cloud request failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusBadGateway, "Multica Cloud request failed")
+		writeError(w, http.StatusBadGateway, "Labrastro Cloud request failed")
 	}
 }

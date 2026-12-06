@@ -160,15 +160,15 @@ const maxWorkspaceNameRunes = 60
 
 var accountEmailEn = accountEmailCopy{
 	lang:          "en",
-	codeSubject:   "Confirm permanent deletion of your Multica account",
+	codeSubject:   "Confirm permanent deletion of your Labrastro account",
 	codePreheader: "Only enter this code if you want to delete your account. This can't be undone.",
 	codeBadge:     "Permanent action",
-	codeTitle:     "You're about to permanently delete your Multica account",
-	codeIntro:     "We received a request to delete the Multica account <strong>%s</strong>. To confirm, enter this code in Multica:",
+	codeTitle:     "You're about to permanently delete your Labrastro account",
+	codeIntro:     "We received a request to delete the Labrastro account <strong>%s</strong>. To confirm, enter this code in Labrastro:",
 	codeHint:      "This code expires in %d minutes. Only use it if you're sure.",
 	codeWillTitle: "Deleting your account will:",
 	codeWill: []accountEmailPoint{
-		{Lead: "Take effect immediately and can't be undone.", Body: "There is no grace period. Multica support can't restore your account or anything deleted with it."},
+		{Lead: "Take effect immediately and can't be undone.", Body: "There is no grace period. Labrastro support can't restore your account or anything deleted with it."},
 		{Lead: "Sign you out everywhere and revoke your access.", Body: "Every session ends, and your personal access tokens, CLI sign-ins and the runtimes connected with your account stop working."},
 		{Lead: "Delete your private data.", Body: "Your private chats with agents, your connected apps and personal integrations, your settings and your profile are deleted."},
 		{Lead: "Remove you from your other workspaces.", Body: "Issues, comments and docs you wrote there stay, shown as written by \"Deleted user\"."},
@@ -179,12 +179,12 @@ var accountEmailEn = accountEmailCopy{
 	codeRejoin:             "Signing up again with %s later creates a new, empty account. None of your current data comes back.",
 	codeNotYouTitle:        "Didn't ask to delete your account?",
 	codeNotYouBody:         "Don't enter or share this code. Your account stays as it is unless this code is entered. The request came from a device signed in to your account, so sign out of devices you don't recognize and contact <a href=\"mailto:%[1]s\" style=\"color:#b91c1c;\">%[1]s</a>.",
-	codeFooter:             "Multica will never ask you for this code. You received this email because account deletion was requested for %s.",
+	codeFooter:             "Labrastro will never ask you for this code. You received this email because account deletion was requested for %s.",
 
-	doneSubject:      "Your Multica account has been deleted",
+	doneSubject:      "Your Labrastro account has been deleted",
 	donePreheader:    "Your account and personal data have been deleted.",
-	doneTitle:        "Your Multica account has been deleted",
-	doneIntro:        "The Multica account <strong>%s</strong> was permanently deleted on %s.",
+	doneTitle:        "Your Labrastro account has been deleted",
+	doneIntro:        "The Labrastro account <strong>%s</strong> was permanently deleted on %s.",
 	doneDeletedTitle: "What was deleted",
 	doneDeleted: []string{
 		"Your profile, sign-in methods, sessions and access tokens",
@@ -204,15 +204,15 @@ var accountEmailEn = accountEmailCopy{
 
 var accountEmailZhHans = accountEmailCopy{
 	lang:          "zh-Hans",
-	codeSubject:   "确认永久删除你的 Multica 账号",
+	codeSubject:   "确认永久删除你的 Labrastro 账号",
 	codePreheader: "只有在你确定要删除账号时才输入这个验证码。删除后无法恢复。",
 	codeBadge:     "永久操作",
-	codeTitle:     "你正在永久删除你的 Multica 账号",
-	codeIntro:     "我们收到了删除 Multica 账号 <strong>%s</strong> 的请求。如确认删除，请在 Multica 中输入以下验证码：",
+	codeTitle:     "你正在永久删除你的 Labrastro 账号",
+	codeIntro:     "我们收到了删除 Labrastro 账号 <strong>%s</strong> 的请求。如确认删除，请在 Labrastro 中输入以下验证码：",
 	codeHint:      "验证码 %d 分钟内有效。请确认无误后再使用。",
 	codeWillTitle: "删除账号后：",
 	codeWill: []accountEmailPoint{
-		{Lead: "立即生效，无法撤销。", Body: "没有冷静期，Multica 客服也无法恢复你的账号或随账号删除的任何数据。"},
+		{Lead: "立即生效，无法撤销。", Body: "没有冷静期，Labrastro 客服也无法恢复你的账号或随账号删除的任何数据。"},
 		{Lead: "所有设备退出登录，访问权限全部失效。", Body: "所有会话结束，你的个人访问令牌、CLI 登录和用你的账号连接的运行时都会停止工作。"},
 		{Lead: "删除你的个人数据。", Body: "你和智能体的私人对话、已连接的应用和个人授权、个人设置和个人资料都会被删除。"},
 		{Lead: "退出你所在的其他工作区。", Body: "你在其中写的任务、评论和文档会保留，作者显示为\"已注销用户\"。"},
@@ -222,12 +222,12 @@ var accountEmailZhHans = accountEmailCopy{
 	codeRejoin:          "之后用 %s 重新注册，会得到一个全新的空账号，现在的数据不会恢复。",
 	codeNotYouTitle:     "不是你本人操作？",
 	codeNotYouBody:      "请不要输入或把验证码告诉任何人。只要不输入这个验证码，你的账号就不会被删除。这个请求来自一台登录了你账号的设备，请退出你不认识的设备，并联系 <a href=\"mailto:%[1]s\" style=\"color:#b91c1c;\">%[1]s</a>。",
-	codeFooter:          "Multica 不会向你索要这个验证码。你收到这封邮件，是因为有人为 %s 申请了删除账号。",
+	codeFooter:          "Labrastro 不会向你索要这个验证码。你收到这封邮件，是因为有人为 %s 申请了删除账号。",
 
-	doneSubject:      "你的 Multica 账号已删除",
+	doneSubject:      "你的 Labrastro 账号已删除",
 	donePreheader:    "你的账号和个人数据已删除。",
-	doneTitle:        "你的 Multica 账号已删除",
-	doneIntro:        "Multica 账号 <strong>%s</strong> 已于 %s 永久删除。",
+	doneTitle:        "你的 Labrastro 账号已删除",
+	doneIntro:        "Labrastro 账号 <strong>%s</strong> 已于 %s 永久删除。",
 	doneDeletedTitle: "已删除的内容",
 	doneDeleted: []string{
 		"你的个人资料、登录方式、会话和访问令牌",
@@ -247,15 +247,15 @@ var accountEmailZhHans = accountEmailCopy{
 
 var accountEmailZhHant = accountEmailCopy{
 	lang:          "zh-Hant",
-	codeSubject:   "確認永久刪除你的 Multica 帳號",
+	codeSubject:   "確認永久刪除你的 Labrastro 帳號",
 	codePreheader: "只有在你確定要刪除帳號時才輸入這個驗證碼。刪除後無法復原。",
 	codeBadge:     "永久操作",
-	codeTitle:     "你正在永久刪除你的 Multica 帳號",
-	codeIntro:     "我們收到了刪除 Multica 帳號 <strong>%s</strong> 的請求。如確認刪除，請在 Multica 中輸入以下驗證碼：",
+	codeTitle:     "你正在永久刪除你的 Labrastro 帳號",
+	codeIntro:     "我們收到了刪除 Labrastro 帳號 <strong>%s</strong> 的請求。如確認刪除，請在 Labrastro 中輸入以下驗證碼：",
 	codeHint:      "驗證碼 %d 分鐘內有效。請確認無誤後再使用。",
 	codeWillTitle: "刪除帳號後：",
 	codeWill: []accountEmailPoint{
-		{Lead: "立即生效，無法撤銷。", Body: "沒有冷靜期，Multica 客服也無法復原你的帳號或隨帳號刪除的任何資料。"},
+		{Lead: "立即生效，無法撤銷。", Body: "沒有冷靜期，Labrastro 客服也無法復原你的帳號或隨帳號刪除的任何資料。"},
 		{Lead: "所有裝置退出登入，存取權限全部失效。", Body: "所有工作階段結束，你的個人存取權杖、CLI 登入和用你的帳號連線的執行環境都會停止運作。"},
 		{Lead: "刪除你的個人資料。", Body: "你和 AI 代理的私人對話、已連線的應用程式和個人授權、個人設定和個人檔案都會被刪除。"},
 		{Lead: "退出你所在的其他工作區。", Body: "你在其中撰寫的任務、評論和文件會保留，作者顯示為\"已註銷使用者\"。"},
@@ -265,12 +265,12 @@ var accountEmailZhHant = accountEmailCopy{
 	codeRejoin:          "之後用 %s 重新註冊，會得到一個全新的空帳號，現在的資料不會復原。",
 	codeNotYouTitle:     "不是你本人操作？",
 	codeNotYouBody:      "請不要輸入或把驗證碼告訴任何人。只要不輸入這個驗證碼，你的帳號就不會被刪除。這個請求來自一台登入了你帳號的裝置，請在你不認識的裝置上退出登入，並聯絡 <a href=\"mailto:%[1]s\" style=\"color:#b91c1c;\">%[1]s</a>。",
-	codeFooter:          "Multica 不會向你索取這個驗證碼。你收到這封郵件，是因為有人為 %s 申請了刪除帳號。",
+	codeFooter:          "Labrastro 不會向你索取這個驗證碼。你收到這封郵件，是因為有人為 %s 申請了刪除帳號。",
 
-	doneSubject:      "你的 Multica 帳號已刪除",
+	doneSubject:      "你的 Labrastro 帳號已刪除",
 	donePreheader:    "你的帳號和個人資料已刪除。",
-	doneTitle:        "你的 Multica 帳號已刪除",
-	doneIntro:        "Multica 帳號 <strong>%s</strong> 已於 %s 永久刪除。",
+	doneTitle:        "你的 Labrastro 帳號已刪除",
+	doneIntro:        "Labrastro 帳號 <strong>%s</strong> 已於 %s 永久刪除。",
 	doneDeletedTitle: "已刪除的內容",
 	doneDeleted: []string{
 		"你的個人檔案、登入方式、工作階段和存取權杖",
@@ -422,12 +422,12 @@ func workspaceListHTML(c accountEmailCopy, names []string) string {
 // the inbox preview, the wordmark, a white card and a footer.
 func accountEmailLayout(lang, preheader, rows, footerHTML string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Multica</title></head>`, lang)
+	fmt.Fprintf(&b, `<!DOCTYPE html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Labrastro</title></head>`, lang)
 	fmt.Fprintf(&b, `<body style="margin:0;padding:0;background:%s;font-family:%s;-webkit-font-smoothing:antialiased;">`, emailCanvas, emailFontStack)
 	fmt.Fprintf(&b, `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">%s</div>`, html.EscapeString(preheader))
 	fmt.Fprintf(&b, `<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="background:%s;"><tr><td align="center" style="padding:32px 16px;">`, emailCanvas)
 	b.WriteString(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;">`)
-	fmt.Fprintf(&b, `<tr><td style="padding:0 4px 16px 4px;font-size:18px;line-height:24px;font-weight:800;letter-spacing:-0.01em;color:%s;">Multica</td></tr>`, emailText)
+	fmt.Fprintf(&b, `<tr><td style="padding:0 4px 16px 4px;font-size:18px;line-height:24px;font-weight:800;letter-spacing:-0.01em;color:%s;">Labrastro</td></tr>`, emailText)
 	fmt.Fprintf(&b, `<tr><td style="background:#ffffff;border:1px solid %s;border-radius:14px;padding:32px 32px 24px 32px;"><table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table></td></tr>`, emailBorder, rows)
 	fmt.Fprintf(&b, `<tr><td style="padding:16px 4px 0 4px;font-size:12px;line-height:18px;color:%s;">%s</td></tr>`, emailSubtle, footerHTML)
 	b.WriteString(`</table></td></tr></table></body></html>`)

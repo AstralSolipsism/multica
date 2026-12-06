@@ -193,11 +193,11 @@ func newBusinessEventMetrics() *businessEventMetrics {
 		}),
 		cloudRequest: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "multica_cloudruntime_request_total",
-			Help: "Total outbound Multica Cloud requests by op and status bucket.",
+			Help: "Total outbound Labrastro Cloud requests by op and status bucket.",
 		}, metricLabels("multica_cloudruntime_request_total")),
 		cloudRequestDurationSecs: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "multica_cloudruntime_request_duration_seconds",
-			Help:    "Outbound Multica Cloud request duration (seconds).",
+			Help:    "Outbound Labrastro Cloud request duration (seconds).",
 			Buckets: cloudRequestBuckets,
 		}, metricLabels("multica_cloudruntime_request_duration_seconds")),
 		feedbackSubmitted: prometheus.NewCounterVec(prometheus.CounterOpts{

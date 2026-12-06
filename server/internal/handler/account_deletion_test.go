@@ -168,7 +168,7 @@ func TestAccountDeletionEndToEnd(t *testing.T) {
 	if codeEmail.To != email || len(code) != 6 {
 		t.Fatalf("deletion code email = to %q code %q", codeEmail.To, code)
 	}
-	if codeEmail.Subject != "确认永久删除你的 Multica 账号" {
+	if codeEmail.Subject != "确认永久删除你的 Labrastro 账号" {
 		t.Fatalf("subject = %q, want the zh-Hans subject", codeEmail.Subject)
 	}
 	if !strings.Contains(codeEmail.HTML, "Solo &lt;b&gt;space&lt;/b&gt;") {
@@ -234,7 +234,7 @@ func TestAccountDeletionEndToEnd(t *testing.T) {
 		t.Fatalf("verification codes left = %d", n)
 	}
 	deletedEmail := outbox.last(t)
-	if deletedEmail.To != email || deletedEmail.Subject != "你的 Multica 账号已删除" {
+	if deletedEmail.To != email || deletedEmail.Subject != "你的 Labrastro 账号已删除" {
 		t.Fatalf("account deleted email = to %q subject %q", deletedEmail.To, deletedEmail.Subject)
 	}
 

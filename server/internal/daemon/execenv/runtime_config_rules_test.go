@@ -120,7 +120,7 @@ func TestAntigravityRuleFilesGroupByRole(t *testing.T) {
 		}
 		rules.WriteString(file.body)
 	}
-	for _, want := range []string{"# Multica Agent Runtime", "## Shell Safety", "### Workflow", "## Mentions", "## Output", "## Comment Formatting"} {
+	for _, want := range []string{"# Labrastro Agent Runtime", "## Shell Safety", "### Workflow", "## Mentions", "## Output", "## Comment Formatting"} {
 		if !hasHeading(rules.String(), want) {
 			t.Errorf("platform rule files are missing %q", want)
 		}

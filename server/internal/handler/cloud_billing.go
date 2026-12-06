@@ -148,7 +148,7 @@ func (h *Handler) requireCloudSubscriptionWorkspace(w http.ResponseWriter, r *ht
 
 func (h *Handler) proxyCloudSubscription(w http.ResponseWriter, r *http.Request, method, path, userID string, body []byte, headers http.Header) {
 	if h.CloudClient == nil || !h.CloudClient.Enabled() {
-		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Multica Cloud is not configured")
+		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Labrastro Cloud is not configured")
 		return
 	}
 	resp, err := h.CloudClient.Do(r.Context(), cloudclient.Request{
@@ -648,7 +648,7 @@ func (h *Handler) CreateCloudBillingPortalSession(w http.ResponseWriter, r *http
 //     own delivery dashboard view.
 func (h *Handler) HandleCloudBillingStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	if h.CloudClient == nil || !h.CloudClient.Enabled() {
-		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Multica Cloud is not configured")
+		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Labrastro Cloud is not configured")
 		return
 	}
 

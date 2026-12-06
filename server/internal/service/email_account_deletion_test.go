@@ -14,7 +14,7 @@ func TestAccountDeletionCodeEmailStatesConsequencesBeforeTheCode(t *testing.T) {
 		ExpiresIn:            10 * time.Minute,
 		SoleMemberWorkspaces: []string{"<script>alert(1)</script>"},
 	})
-	if subject != "Confirm permanent deletion of your Multica account" {
+	if subject != "Confirm permanent deletion of your Labrastro account" {
 		t.Fatalf("subject = %q", subject)
 	}
 	for _, want := range []string{
@@ -39,10 +39,10 @@ func TestAccountDeletionEmailsFollowTheUsersLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		lang, codeSubject, doneSubject string
 	}{
-		{"zh-Hans", "确认永久删除你的 Multica 账号", "你的 Multica 账号已删除"},
-		{"zh-Hant", "確認永久刪除你的 Multica 帳號", "你的 Multica 帳號已刪除"},
-		{"ja", "Confirm permanent deletion of your Multica account", "Your Multica account has been deleted"},
-		{"", "Confirm permanent deletion of your Multica account", "Your Multica account has been deleted"},
+		{"zh-Hans", "确认永久删除你的 Labrastro 账号", "你的 Labrastro 账号已删除"},
+		{"zh-Hant", "確認永久刪除你的 Labrastro 帳號", "你的 Labrastro 帳號已刪除"},
+		{"ja", "Confirm permanent deletion of your Labrastro account", "Your Labrastro account has been deleted"},
+		{"", "Confirm permanent deletion of your Labrastro account", "Your Labrastro account has been deleted"},
 	} {
 		codeSubject, _ := buildAccountDeletionCodeEmail(AccountDeletionCodeEmail{To: "a@example.com", Code: "111111", Language: tc.lang})
 		doneSubject, _ := buildAccountDeletedEmail(AccountDeletedEmail{To: "a@example.com", Language: tc.lang})

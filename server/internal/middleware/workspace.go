@@ -291,5 +291,5 @@ func buildMiddleware(queries *db.Queries, resolve workspaceResolver, roles []str
 // rather than the account's own role, so an agent can tell its user who has to
 // act instead of retrying.
 func cappedRoleMessage(cappedRole string, required []string) string {
-	return fmt.Sprintf("this agent run is limited to the %s role: a run takes the lowest workspace role among the people behind it (the runtime owner, the agent owner and whoever triggered it), and a run no person triggered is limited to member. This action needs %s; ask someone with that role to do it directly in Multica", cappedRole, strings.Join(required, " or "))
+	return fmt.Sprintf("this agent run is limited to the %s role: a run takes the lowest workspace role among the people behind it (the runtime owner, the agent owner and whoever triggered it), and a run no person triggered is limited to member. This action needs %s; ask someone with that role to do it directly in Labrastro", cappedRole, strings.Join(required, " or "))
 }

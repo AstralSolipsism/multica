@@ -241,7 +241,7 @@ func (h *Handler) resolveMikaAgent(w http.ResponseWriter, r *http.Request, works
 // her behind that decision nor provision a second one past it.
 func refuseArchivedMika(w http.ResponseWriter, existing db.Agent) (db.Agent, bool, bool) {
 	if existing.ArchivedAt.Valid {
-		writeError(w, http.StatusConflict, "Mika is archived in this workspace; restore her from the Agents page to use her again")
+		writeError(w, http.StatusConflict, "Mizuki is archived in this workspace; restore her from the Agents page to use her again")
 		return db.Agent{}, false, false
 	}
 	return existing, false, true

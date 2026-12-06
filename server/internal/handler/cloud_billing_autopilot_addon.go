@@ -105,7 +105,7 @@ func (h *Handler) proxyCloudAutopilotAddonPurchase(
 	headers http.Header,
 ) {
 	if h.CloudClient == nil || !h.CloudClient.Enabled() {
-		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Multica Cloud is not configured")
+		writeFeatureDisabled(w, "cloud_runtime_not_configured", "Labrastro Cloud is not configured")
 		return
 	}
 	resp, err := h.CloudClient.Do(r.Context(), cloudclient.Request{
