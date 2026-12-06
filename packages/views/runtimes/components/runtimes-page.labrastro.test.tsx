@@ -33,7 +33,11 @@ vi.mock("@multica/core/auth", () => ({
     select({ isLoading: false, user: { id: "user-1" } }),
 }));
 vi.mock("@multica/core/paths", () => ({
-  useWorkspacePaths: () => ({ runtimeDetail: (id: string) => `/runtimes/${id}` }),
+  useWorkspacePaths: () => ({
+    runtimeDetail: (id: string) => `/runtimes/${id}`,
+    runtimeSettings: (machineId: string, id: string) =>
+      `/runtimes/${machineId}/runtime/${id}`,
+  }),
   useRequiredWorkspaceSlug: () => "workspace-test",
 }));
 vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {} }));

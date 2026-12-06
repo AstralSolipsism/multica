@@ -793,7 +793,7 @@ describe("AgentDetailPage more actions", () => {
       within(openMoreActions()).getByRole("menuitem", { name: "Archive agent" }),
     );
     expect(
-      await screen.findByText(/"Start with Mika" prompt won't appear again/),
+      await screen.findByText(/"Start with Mizuki" prompt won't appear again/),
     ).toBeInTheDocument();
   });
 
