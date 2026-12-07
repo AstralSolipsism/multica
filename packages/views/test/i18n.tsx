@@ -36,7 +36,7 @@ function loadLocale(locale: SupportedLocale): LocaleResources {
     // Match production's materialized fork-locale fallbacks exactly.
     resources = locale === "zh-Hant"
       ? mergeResources(loadLocale("zh-Hans"), branded)
-      : locale === "es"
+      : locale === "es" || locale === "pt-BR"
         ? mergeResources(loadLocale("en"), branded)
         : branded;
     localeCache.set(locale, resources);

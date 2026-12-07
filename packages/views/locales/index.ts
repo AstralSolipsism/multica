@@ -36,8 +36,8 @@ export const UPSTREAM_RESOURCES: Record<SupportedLocale, LocaleResources> = {
 
 // The effective bundles live in ./effective/<locale> — raw namespaces under
 // the Labrastro brand overlay, with zh-Hant falling back to zh-Hans and the
-// Spanish locale to English for fork copy that has not been translated yet —
-// so web SSR, hydration, desktop, hot resource reloads and the per-locale web
+// es / pt-BR locales to English for fork copy that has not been translated yet
+// — so web SSR, hydration, desktop, hot resource reloads and the per-locale web
 // chunks all hand consumers the identical objects.
 export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
   en: effectiveEn,

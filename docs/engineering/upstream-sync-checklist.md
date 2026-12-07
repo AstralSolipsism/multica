@@ -7,12 +7,9 @@ conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
 Current upstream baseline: **v0.14.1**, commit
-`49e38a0be816eccb2da9fe466aeda74e791cc410` (migration ledger: **919** pairs —
-upstream `001`–`778` [802 pairs, including `756`–`778` and the retained `467`
-fork override] plus 117 fork-only pairs including `9001`–`9079`). Each sync's
-merge lineage, migration evidence and measurements are recorded in its sync PR
-and upgrade issue, not in per-sync ledger files under `docs/engineering/`
-(OL-1539).
+`49e38a0be816eccb2da9fe466aeda74e791cc410`. Each sync's merge lineage,
+migration evidence and measurements are recorded in its sync PR and upgrade
+issue, not in per-sync ledger files under `docs/engineering/` (OL-1539).
 
 ## Migration identity and execution order
 
@@ -111,9 +108,8 @@ flows or replace their absence tests with upstream expectations.
   fail closed and require explicit recreation by an authorized member. Never
   adopt upstream's up or down SQL for it.
 - User-visible branding stays Labrastro / Mizuki; brand guards are not relaxed
-  and fork translations live in the per-locale brand overlays across all **9
-  locales** (`en`, `es`, `fr`, `ja`, `ko`, `pt-BR`, `ru`, `zh-Hans`, `zh-Hant`;
-  `pt-BR` added in `v0.14.1` with all upstream source bundles kept `0-diff`,
+  and fork translations live in the per-locale brand overlays (`pt-BR` keeps
+  upstream source bundles `0-diff` and reuses the `en` fork fallback like `es`,
   [branding.md](branding.md)). Command names, environment variables,
   package/protocol identifiers, licenses, attribution and upstream repository
   links keep their technical/legal identity.
@@ -195,18 +191,11 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base that match `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent`
-(case-insensitive) in `git diff -U0 <base> HEAD -- <file>`, using base
-`49e38a0be816eccb2da9fe466aeda74e791cc410` (v0.14.1; identical per-file counts
-to `v0.13.0 → main`, 0 drift introduced by the v0.14.1 merge). Table total:
-**87 lines** across 26 files — **22 backend lines across 8 files** (the 7 core
-backend files remain 17 lines, plus 5 baseline attachment lines in `file.go`) +
-**65 frontend lines across 18 files** (the original 14 frontend files after
-OL-1573 retired `work-tree.tsx` account for 53 lines, plus 12 lines across
-`project-overview.tsx`, `tab-presentation.ts`, `tab-subject.ts` and
-`issue-detail.tsx` added during OL-1551/OL-1569/OL-1573). Exclude unrelated YSK
-lines and tab persistence's `tabStorage?.setBaseline`. When a file's residual
-exceeds its expected value after a sync, restore the thin plug before merging.
+upstream base `49e38a0be816eccb2da9fe466aeda74e791cc410` (v0.14.1) that match
+`engineering|baseline|wikilink|wikiTab|LabrastroWSEvent` (case-insensitive) in
+`git diff -U0 <base> HEAD -- <file>`. Exclude unrelated YSK lines and tab
+persistence's `tabStorage?.setBaseline`. When a file's residual exceeds its
+expected value after a sync, restore the thin plug before merging.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`
@@ -231,8 +220,8 @@ v0.13.0 upgrade (OL-1517): all six historical dependency plugs were removed
 with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
-file keeps exactly three non-dependency differences (`+29 / -89` vs upstream
-`49e38a0be816eccb2da9fe466aeda74e791cc410`); after every sync,
+file keeps exactly three non-dependency differences from upstream
+`49e38a0be816eccb2da9fe466aeda74e791cc410`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -264,8 +253,8 @@ it up" while reshuffling any daemon code.
 
 | Upstream file | Plug & invariant | Fork symbol / file |
 | --- | --- | --- |
-| `server/internal/middleware/auth.go` (`+8 / -2` vs `v0.14.1`) | Retains `auth.WithIdentity(...)` injection across `task`, cached `pat` and DB `pat` authentication branches alongside upstream `NewTaskRun` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
-| `server/internal/handler/account_deletion_cleanup.go` (`+3 / -0` vs `v0.14.1`, 1 call site) | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
+| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task`, cached `pat` and DB `pat` authentication branches alongside upstream `NewTaskRun` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
+| `server/internal/handler/account_deletion_cleanup.go` | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
 
 Line numbers drift with every sync — the symbol names are the stable anchors.
 When a file's plug grows beyond the shapes above, move the growth into the

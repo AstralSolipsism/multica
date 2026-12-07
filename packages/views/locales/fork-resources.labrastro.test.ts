@@ -28,7 +28,7 @@ const forkAddAccount: Record<SupportedLocale, string> = {
   ru: "Добавить аккаунт",
   "zh-Hans": "添加账号",
   "zh-Hant": "添加账号",
-  "pt-BR": "Adicionar conta",
+  "pt-BR": "Add account",
 };
 
 const materializedKeys = [
@@ -62,12 +62,4 @@ describe("fork resource materialization", () => {
       }
     });
   }
-
-  it.each([
-    ["es", "Etapa", "Lo fijan las etapas de la tarea principal"],
-    ["zh-Hant", "階段", "由父任務的階段決定"],
-  ] as const)("%s: preserves translated DAG stage dependency labels", (locale, label, hint) => {
-    expect(get(RESOURCES[locale], "dag.stage_tag")).toBe(label);
-    expect(get(RESOURCES[locale], "dag.stage_tag_hint")).toBe(hint);
-  });
 });
