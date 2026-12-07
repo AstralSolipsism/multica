@@ -23,7 +23,7 @@ import { RESOURCES } from "./index";
 const LOCALES_DIR = dirname(fileURLToPath(import.meta.url));
 
 function jsonNamespacesIn(locale: string): string[] {
-  const fallback = locale === "es" ? "en" : locale === "zh-Hant" ? "zh-Hans" : null;
+  const fallback = locale === "es" || locale === "pt-BR" ? "en" : locale === "zh-Hant" ? "zh-Hans" : null;
   const namespaces = [locale, fallback].flatMap((dir) =>
     dir
       ? readdirSync(resolve(LOCALES_DIR, dir))

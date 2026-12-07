@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, resolve, join } from "node:path";
 import { test } from "node:test";
-import { checkImageInfo, archiveName, backendArchiveDockerfile, webArchiveDockerfile, runtimePins, BACKEND_COMMANDS } from "./local-images.mjs";
+import { checkImageInfo, archiveName, backendArchiveDockerfile, webArchiveDockerfile, runtimePins, BACKEND_COMMANDS, SOURCE_BINARIES } from "./local-images.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const identity = { version: "1.2.3-labrastro.1", tag: "v1.2.3-labrastro.1", commit: "a".repeat(40), date: "2026-09-15T00:00:00Z" };
@@ -557,6 +557,12 @@ test("command lists stay in sync: local-images BACKEND_COMMANDS equals build-bac
     + " m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(','.join(m.COMMANDS))"],
     { cwd: root, encoding: "utf8" }).trim();
   assert.deepEqual(source.split(","), BACKEND_COMMANDS, "local-images.mjs and build-backend.py command sets differ");
+});
+
+test("command lists stay in sync: local-images SOURCE_BINARIES matches Dockerfile", () => {
+  const dockerfile = readFileSync(join(root, "Dockerfile"), "utf8");
+  const built = dockerfile.match(/for command in ([^;]+); do/)[1].trim().split(/\s+/);
+  assert.deepEqual([...built, "go-build-info.txt"], SOURCE_BINARIES, "local-images.mjs SOURCE_BINARIES and Dockerfile differ");
 });
 test("#19: a web image whose sharp native module fails to load fails verification", t => {
   const fixture = archiveFixture(t);

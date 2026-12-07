@@ -38,6 +38,7 @@ import { useStopRunsBeforeSend } from "./use-stop-runs-before-send";
 import { useCommentUploads } from "./use-comment-uploads";
 import { useQuickActionMenu } from "../hooks/use-quick-action-menu";
 import { useStickyComposer } from "../hooks/use-sticky-composer";
+import { registerComposerFocus } from "./composer-focus";
 
 interface CommentInputProps {
   issueId: string;
@@ -134,6 +135,9 @@ const CommentInput = forwardRef<CommentInputRef, CommentInputProps>(function Com
     },
     focus: () => lazy.activate(),
   }), [lazy]);
+  const activateRef = useRef(lazy.activate);
+  activateRef.current = lazy.activate;
+  useEffect(() => registerComposerFocus(issueId, () => activateRef.current()), [issueId]);
   // Inactive shells must not mount query observers or duplicate cold reads.
   const quickActionMenu = useQuickActionMenu(issueId, { enabled: lazy.active, triggerPreview, previewContent });
   const { isDragOver, dropZoneProps } = useFileDropZone({

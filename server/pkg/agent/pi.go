@@ -426,7 +426,11 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		}
 		if !locked {
 			if opts.ResumeSessionID != "" {
-				return piSessionBusyResult(label, sessionPath), nil
+				return piResumeFailureSession(Result{
+					Status:                  "failed",
+					Error:                   fmt.Sprintf("%s session file %q is already in use by another execution", label, sessionPath),
+					ResumeRejectedTransient: true,
+				}), nil
 			}
 			return nil, fmt.Errorf("%s session file %q is already in use", label, sessionPath)
 		}
@@ -444,9 +448,29 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		}
 	}()
 
+	var replacementLock *os.File
+	releaseSession := func() {
+		releasePiSessionFileLock(replacementLock)
+		replacementLock = nil
+		releasePiSessionFileLock(sessionLock)
+		sessionLock = nil
+	}
+	if label == "pi" && b.cfg.BuiltinRuntime && opts.ResumeSessionID != "" && opts.RelocatePiSessionCwd {
+		replacementLock, err = relocatePiSessionCwd(sessionPath, opts.Cwd)
+		if err != nil {
+			releaseSession()
+			// Relocation failed before launch, so the daemon can retry without the transcript.
+			return piResumeFailureSession(Result{
+				Status:         "failed",
+				Error:          fmt.Sprintf("pi session working directory: %v", err),
+				ResumeRejected: true,
+			}), nil
+		}
+	}
+
 	extensionPath, err := b.preparePiMcpExtension(opts.McpConfig)
 	if err != nil {
-		releasePiSessionFileLock(sessionLock)
+		releaseSession()
 		return nil, fmt.Errorf("%s mcp extension: %w", label, err)
 	}
 	// Execute owns the temp extension until the process is running. The
@@ -502,7 +526,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		releasePiSessionFileLock(sessionLock)
+		releaseSession()
 		cancelProcess()
 		cancel()
 		return nil, fmt.Errorf("%s stdout pipe: %w", label, err)
@@ -515,7 +539,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		closePiReadPipe(stdout)
-		releasePiSessionFileLock(sessionLock)
+		releaseSession()
 		cancelProcess()
 		cancel()
 		return nil, fmt.Errorf("%s stdin pipe: %w", label, err)
@@ -536,7 +560,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 	if err != nil {
 		closeStdin()
 		closePiReadPipe(stdout)
-		releasePiSessionFileLock(sessionLock)
+		releaseSession()
 		cancelProcess()
 		cancel()
 		return nil, fmt.Errorf("%s stderr pipe: %w", label, err)
@@ -547,7 +571,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		closeStdin()
 		closePiReadPipe(stdout)
 		closePiReadPipe(stderrRead)
-		releasePiSessionFileLock(sessionLock)
+		releaseSession()
 		cancelProcess()
 		cancel()
 		return nil, fmt.Errorf("start %s: %w", label, err)
@@ -627,7 +651,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 			defer supplements.stop()
 		}
 		defer removePiMcpExtension(extensionPath)
-		defer func() { releasePiSessionFileLock(sessionLock) }()
+		defer releaseSession()
 		defer cancelProcess()
 		defer cancel()
 		defer close(msgCh)
@@ -956,8 +980,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		// a follow-up run. The result channel is buffered, so relying on a defer
 		// would let the receiver race ahead and spuriously treat the session as
 		// still busy after Pi had already exited.
-		releasePiSessionFileLock(sessionLock)
-		sessionLock = nil
+		releaseSession()
 		resCh <- Result{
 			Status:     finalStatus,
 			Output:     output.String(),
@@ -986,15 +1009,11 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 	return session, nil
 }
 
-func piSessionBusyResult(label, sessionPath string) *Session {
+func piResumeFailureSession(result Result) *Session {
 	msgCh := make(chan Message)
 	close(msgCh)
 	resCh := make(chan Result, 1)
-	resCh <- Result{
-		Status:                  "failed",
-		Error:                   fmt.Sprintf("%s session file %q is already in use by another execution", label, sessionPath),
-		ResumeRejectedTransient: true,
-	}
+	resCh <- result
 	close(resCh)
 	return &Session{Messages: msgCh, Result: resCh}
 }

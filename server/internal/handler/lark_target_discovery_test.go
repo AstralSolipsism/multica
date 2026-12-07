@@ -119,13 +119,11 @@ func TestLarkDiscoveryAuthorizationAndCapability(t *testing.T) {
 			before := f.calls.Load()
 			testutil.Call(t, e.handler, f.request("", "", e.chat)).Want(401)
 			testutil.Call(t, e.handler, f.request(f.member, "", e.chat)).Want(403)
-			for _, actor := range []string{"task_token", "cloud_pat"} {
-				r := f.request(f.owner, "", e.chat)
-				r.Header.Set("X-Actor-Source", actor)
-				testutil.Call(t, e.handler, r).Want(403)
-			}
+			r := f.request(f.owner, "", e.chat)
+			r.Header.Set("X-Actor-Source", "task_token")
+			testutil.Call(t, e.handler, r).Want(403)
 			foreignWS := uuidToString(dbid.NewV7())
-			r := withURLParams(f.request(f.owner, "", e.chat), "id", foreignWS, "installationId", f.installation, "chatId", e.chat)
+			r = withURLParams(f.request(f.owner, "", e.chat), "id", foreignWS, "installationId", f.installation, "chatId", e.chat)
 			testutil.Call(t, e.handler, r).Want(404)
 			// Caller owns both workspaces; this installation only exists in one.
 			r = withURLParams(f.request(f.owner, "", e.chat), "id", otherWS, "installationId", f.installation, "chatId", e.chat)

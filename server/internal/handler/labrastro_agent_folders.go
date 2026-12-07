@@ -452,7 +452,7 @@ func (h *Handler) labrastroMoveAgentEntry(w http.ResponseWriter, r *http.Request
 		if err == nil && s.ArchivedAt.Valid {
 			err = pgx.ErrNoRows
 		}
-		if err == nil && !canManageSquad(m, s) {
+		if err == nil && !h.canManageSquad(r, m, s) {
 			err = labrastroSkillError(403, "forbidden", "only the squad creator or a workspace admin can move it")
 		}
 	} else {

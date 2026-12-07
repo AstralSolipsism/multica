@@ -88,9 +88,15 @@ func TestRetiredConversationWorkLosesExecutionAfterUpgrade(t *testing.T) {
 	if grantKept || status != "active" {
 		t.Fatalf("installation after retirement: grant kept=%v status=%s; want revoked grant on an active bot", grantKept, status)
 	}
-	// Ordinary member work on the same agent and runtime keeps upstream authority.
-	if code, body := edit(memberToken); code != http.StatusOK || body != "changed by task token" {
-		t.Fatalf("member task token: HTTP %d, persisted %q", code, body)
+	// Ordinary member work on the same agent and runtime keeps upstream
+	// authority. v0.14.1 caps such a run to the member role, so it comments on
+	// the issue rather than editing the owner's comment.
+	w := httptest.NewRecorder()
+	testServer.Config.Handler.ServeHTTP(w, testutil.WithHeaders(
+		testutil.JSONRequest(http.MethodPost, "/api/issues/"+issue+"/comments", map[string]any{"content": "changed by task token"}),
+		"Authorization", "Bearer "+memberToken))
+	if w.Code != http.StatusCreated || fx.Count(t, `SELECT count(*) FROM comment WHERE issue_id = $1 AND content = 'changed by task token'`, issue) != 1 {
+		t.Fatalf("member task token: HTTP %d, body %s", w.Code, w.Body)
 	}
 	var memberStatus string
 	if err := testPool.QueryRow(ctx, "SELECT status FROM agent_task_queue WHERE id=$1", member).Scan(&memberStatus); err != nil || memberStatus != "running" {

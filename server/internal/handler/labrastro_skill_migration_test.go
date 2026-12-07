@@ -533,7 +533,7 @@ func TestLabrastroMigrationRoutesRespectTaskScope(t *testing.T) {
 	}
 	f.source.Insert(t, "task_token", testutil.Cols{"token_hash": auth.HashToken(token), "task_id": task, "agent_id": agent, "workspace_id": f.source.WorkspaceID, "user_id": testUserID, "expires_at": time.Now().Add(time.Hour)})
 	router := chi.NewRouter()
-	router.Use(middleware.Auth(testHandler.Queries, nil, nil, nil))
+	router.Use(middleware.Auth(testHandler.Queries, nil, nil))
 	router.Use(middleware.RequireWorkspaceMember(testHandler.Queries))
 	testHandler.RegisterLabrastroSkillRoutes(router)
 	for _, route := range []struct{ method, path string }{{"GET", "/api/skill-folders/snapshot"}, {"POST", "/api/skill-folders/migrate/preview"}, {"POST", "/api/skill-folders/migrate/apply"}} {

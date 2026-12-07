@@ -47,7 +47,8 @@ SELECT i.id, i.workspace_id, i.recipient_type, i.recipient_id, i.type, i.severit
        iss.due_date AS issue_due_date,
        ARRAY(SELECT il.label_id::text FROM issue_to_label il
              WHERE iss.id IS NOT NULL AND il.issue_id = iss.id
-             ORDER BY il.label_id)::text[] AS issue_label_ids
+             ORDER BY il.label_id)::text[] AS issue_label_ids,
+       iss.title AS issue_title
 FROM inbox_item i
 JOIN selected ON selected.id = i.id
 LEFT JOIN issue iss ON iss.id = i.issue_id
@@ -89,6 +90,7 @@ type ListGroupedInboxItemsRow struct {
 	IssueAssigneeID   pgtype.UUID        `json:"issue_assignee_id"`
 	IssueDueDate      pgtype.Date        `json:"issue_due_date"`
 	IssueLabelIds     []string           `json:"issue_label_ids"`
+	IssueTitle        pgtype.Text        `json:"issue_title"`
 }
 
 // Keep every active group, with its newest row and newest comment anchor.
@@ -136,6 +138,7 @@ func (q *Queries) ListGroupedInboxItems(ctx context.Context, arg ListGroupedInbo
 			&i.IssueAssigneeID,
 			&i.IssueDueDate,
 			&i.IssueLabelIds,
+			&i.IssueTitle,
 		); err != nil {
 			return nil, err
 		}

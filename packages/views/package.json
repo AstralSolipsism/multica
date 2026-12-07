@@ -93,6 +93,7 @@
     "./locales/fr": "./locales/fr.ts",
     "./locales/es": "./locales/es.ts",
     "./locales/ru": "./locales/ru.ts",
+    "./locales/pt-BR": "./locales/pt-BR.ts",
     "./you-should-know": "./you-should-know/index.ts",
     "./locales/*": "./locales/*",
     "./locales/effective/en": "./locales/effective/en.ts",
@@ -103,6 +104,7 @@
     "./locales/effective/fr": "./locales/effective/fr.ts",
     "./locales/effective/es": "./locales/effective/es.ts",
     "./locales/effective/ru": "./locales/effective/ru.ts",
+    "./locales/effective/pt-BR": "./locales/effective/pt-BR.ts",
     "./docs": "./docs/index.ts"
   },
   "dependencies": {

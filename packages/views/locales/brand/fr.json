@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "Autorisation obtenue, mais Labrastro n'a pas pu récupérer l'identité du bot. Réessayez."
     },
-    "slack": {
-      "byo_docs_link": "Pas à pas : connecter votre agent Labrastro à Slack"
-    },
     "dingtalk": {
-      "group_forget_description": "Retire ce groupe de la liste de Labrastro sans supprimer de messages dans DingTalk.",
-      "byo_docs_link": "Pas à pas : connecter votre agent Labrastro à DingTalk"
+      "group_forget_description": "Retire ce groupe de la liste de Labrastro sans supprimer de messages dans DingTalk."
     },
     "wecom": {
       "byo_bot_name_placeholder": "ex. Labrastro Bot",
       "byo_conflict_other_workspace": "Ce bot est déjà connecté à un autre espace de travail Labrastro. Déconnectez-le là-bas avant de le connecter ici."
     },
     "telegram": {
-      "disconnect_confirm_description": "Le bot cessera de recevoir les messages Telegram pour cet espace de travail. L'historique des discussions dans Labrastro est conservé ; vous pourrez le reconnecter plus tard depuis le même agent.",
-      "connect_docs_link": "Pas à pas : connecter votre agent Labrastro à Telegram"
+      "disconnect_confirm_description": "Le bot cessera de recevoir les messages Telegram pour cet espace de travail. L'historique des discussions dans Labrastro est conservé ; vous pourrez le reconnecter plus tard depuis le même agent."
     },
     "mcp_sources": {
       "apps": "Des comptes d'équipe ou personnels connectés via Labrastro et ajoutés à chaque agent."
-    },
-    "connected_apps": {
-      "catalog_description": "Les apps sélectionnées ont des règles par défaut vérifiées. « Toutes les apps » ajoute tout ce que Labrastro peut connecter ; les actions que Labrastro ne sait pas classer demandent toujours d'abord. Une liste personnalisée n'autorise que les apps choisies."
     },
     "shortcuts": {
       "actions": {
@@ -89,11 +81,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "Créer un nœud cloud hébergé par Labrastro"
-      }
-    },
     "mika_setup": {
       "title": "Votre runtime est prêt. Commencez avec Mizuki.",
       "description": "Laissez Mizuki organiser les tâches et coordonner les agents.",
@@ -118,11 +105,6 @@
       "connect_description": "Labrastro exécute les tâches dans les sandboxes Qoder."
     },
     "intro": {
-      "slides": {
-        "cloud": {
-          "description": "Pas envie de gérer des machines ? Créez un nœud cloud hébergé par Labrastro."
-        }
-      },
       "art": {
         "connected": "{{name}} connecté à Labrastro"
       }
@@ -177,6 +159,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "Labrastro Cloud propose désormais trois offres : Free, Pro et Business. Les agents, les runtimes et les exécutions que vous lancez vous-même sont illimités dans toutes les offres."
+    },
     "return_page": {
       "go_to_app": "Aller sur Labrastro"
     }
@@ -198,6 +184,10 @@
     "desktop": {
       "recovery": {
         "title": "Reconnexion à Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "Ce lien de connexion a expiré ou a déjà été utilisé. Relancez la connexion depuis Labrastro Desktop.",
+        "missing_nonce": "Votre serveur Labrastro ne prend pas encore en charge la connexion sécurisée de Desktop. Demandez à votre administrateur de le mettre à jour, ou connectez-vous avec un code reçu par e-mail."
       }
     }
   },
@@ -205,9 +195,6 @@
     "fab": {
       "running": "Labrastro travaille...",
       "default": "Demander à Labrastro"
-    },
-    "empty_state": {
-      "returning_title_default": "Bienvenue sur Labrastro"
     }
   },
   "onboarding": {
@@ -260,7 +247,17 @@
       "mode_worktree_needs_server_upgrade": "Votre serveur Labrastro est trop ancien pour les exécutions en parallèle et les lancerait dans ce dossier. Mettez d'abord le serveur à jour."
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "Créer les comptes GitHub et Labrastro"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": " L'invite « Commencer avec Mizuki » ne réapparaîtra pas tant que Mizuki n'est pas restaurée."
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "Maintenu par Labrastro",

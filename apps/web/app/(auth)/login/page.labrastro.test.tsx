@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { configStore } from "@multica/core/config";
+import { consumeGoogleOAuthState } from "@multica/views/auth";
 import enCommon from "@multica/views/locales/en/common.json";
 import enAuth from "@multica/views/locales/en/auth.json";
 import enSettings from "@multica/views/locales/en/settings.json";
@@ -94,6 +95,7 @@ import LoginPage from "./page";
 describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
     searchParamsState.params = new URLSearchParams();
     authStateRef.state.user = null;
     authStateRef.state.isLoading = false;
@@ -153,7 +155,9 @@ describe("LoginPage", () => {
 
         expect(hrefSetter).toHaveBeenCalledOnce();
         const destination = new URL(hrefSetter.mock.calls[0]![0] as string);
-        expect(destination.searchParams.get("state")).toBe(`next:${next}`);
+        const stateParam = destination.searchParams.get("state");
+        expect(stateParam).toMatch(/^[0-9a-f]{48}$/);
+        expect(consumeGoogleOAuthState(stateParam)).toMatchObject({ next });
       } finally {
         Object.defineProperty(window, "location", {
           configurable: true,

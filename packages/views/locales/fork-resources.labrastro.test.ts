@@ -16,6 +16,7 @@ const upstreamAddAccount: Record<SupportedLocale, string> = {
   ru: "Добавить аккаунт или организацию",
   "zh-Hans": "添加账号或组织",
   "zh-Hant": "新增帳號或組織",
+  "pt-BR": "Adicionar conta ou organização",
 };
 
 const forkAddAccount: Record<SupportedLocale, string> = {
@@ -27,6 +28,7 @@ const forkAddAccount: Record<SupportedLocale, string> = {
   ru: "Добавить аккаунт",
   "zh-Hans": "添加账号",
   "zh-Hant": "添加账号",
+  "pt-BR": "Add account",
 };
 
 const materializedKeys = [

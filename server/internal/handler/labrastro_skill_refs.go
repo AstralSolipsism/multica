@@ -39,8 +39,8 @@ func (e *labrastroImportError) Unwrap() error { return e.Cause }
 func labrastroImportFailure(code, file, target string, err error, retry bool) error {
 	return &labrastroImportError{SkillImportDiagnostic{code, file, target, err.Error(), retry}, err}
 }
-func writeSkillFetchError(w http.ResponseWriter, ctx context.Context, err error) {
-	status, message := importFetchErrorResponse(ctx, err)
+func writeSkillFetchError(w http.ResponseWriter, ctx context.Context, err error, statusOf func(context.Context, error) (int, string)) {
+	status, message := statusOf(ctx, err)
 	var detail *labrastroImportError
 	diagnostics := []SkillImportDiagnostic{}
 	if errors.As(err, &detail) {

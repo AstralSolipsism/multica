@@ -15,26 +15,18 @@
     "lark": {
       "install_error_bot_info": "授权完成，但 Labrastro 无法获取 Bot 身份信息，请重试。"
     },
-    "slack": {
-      "byo_docs_link": "分步指南：将 Labrastro 智能体连接到 Slack"
-    },
     "dingtalk": {
-      "group_forget_description": "该群会从 Labrastro 的群列表中移除，对话和消息记录不会删除。以后再次 @ 机器人时，群会重新出现。",
-      "byo_docs_link": "分步指南：将 Labrastro 智能体连接到钉钉"
+      "group_forget_description": "该群会从 Labrastro 的群列表中移除，对话和消息记录不会删除。以后再次 @ 机器人时，群会重新出现。"
     },
     "wecom": {
       "byo_bot_name_placeholder": "例如 Labrastro Bot",
       "byo_conflict_other_workspace": "该机器人已连接到另一个 Labrastro 工作区。请先在那边断开，再连接到这里。"
     },
     "telegram": {
-      "disconnect_confirm_description": "机器人将停止接收本工作区的 Telegram 消息。Labrastro 中的会话记录会保留；之后可在同一智能体上重新连接。",
-      "connect_docs_link": "分步指南：将 Labrastro 智能体连接到 Telegram"
+      "disconnect_confirm_description": "机器人将停止接收本工作区的 Telegram 消息。Labrastro 中的会话记录会保留；之后可在同一智能体上重新连接。"
     },
     "mcp_sources": {
       "apps": "通过 Labrastro 连接团队或个人账号，再将应用添加到智能体。"
-    },
-    "connected_apps": {
-      "catalog_description": "精选应用带有审核过的默认规则。\"全部应用\"包含 Labrastro 支持的所有应用，无法自动分类的操作会先征得同意。\"指定名单\"只允许你选中的应用。"
     },
     "shortcuts": {
       "actions": {
@@ -84,11 +76,6 @@
     }
   },
   "runtimes": {
-    "page": {
-      "add_menu": {
-        "cloud_runtime_hint": "由 Labrastro 托管的云端节点，随时可用"
-      }
-    },
     "mika_setup": {
       "title": "运行时已准备好，和 Mizuki 开始。",
       "description": "让 Mizuki 帮你安排任务和协调智能体。",
@@ -113,17 +100,9 @@
       "connect_description": "Labrastro 会在 Qoder 的沙箱里执行任务。"
     },
     "intro": {
-      "slides": {
-        "cloud": {
-          "description": "无需本机开机，直接使用 Labrastro 托管的云端节点运行智能体。"
-        }
-      },
       "art": {
         "connected": "{{name}} 已连接到 Labrastro"
       }
-    },
-    "cloud_runtime": {
-      "description": "由 Labrastro 托管的云端运行时，可随时运行智能体。"
     }
   },
   "workspace": {
@@ -163,6 +142,10 @@
     }
   },
   "billing": {
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "Labrastro Cloud 推出 Free、Pro 和 Business 三个套餐。智能体、运行时和你手动发起的运行，在所有套餐都不限量。"
+    },
     "return_page": {
       "go_to_app": "前往 Labrastro"
     }
@@ -184,6 +167,10 @@
     "desktop": {
       "recovery": {
         "title": "正在重新连接 Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "该登录链接已过期或已被使用，请在 Labrastro Desktop 中重新登录。",
+        "missing_nonce": "你的 Labrastro 服务端暂不支持 Desktop 安全登录。请联系管理员升级服务端，或改用邮箱验证码登录。"
       }
     }
   },
@@ -191,9 +178,6 @@
     "fab": {
       "running": "Labrastro 正在工作...",
       "default": "问 Labrastro"
-    },
-    "empty_state": {
-      "returning_title_default": "欢迎使用 Labrastro"
     }
   },
   "onboarding": {
@@ -248,7 +232,17 @@
       "mode_worktree_needs_server_upgrade": "Labrastro 服务端版本过旧，并行运行会退回到直接修改这个文件夹。请先升级服务端。"
     }
   },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "开通 GitHub 和 Labrastro 账号"
+      }
+    }
+  },
   "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": "恢复 Mizuki 之前，不会再出现\"和 Mizuki 开始\"的提示。"
+    },
     "tab_body": {
       "instructions": {
         "system_layer_label": "由 Labrastro 维护",

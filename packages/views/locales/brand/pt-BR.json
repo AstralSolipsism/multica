@@ -1,0 +1,268 @@
+{
+  "agents": {
+    "row_actions": {
+      "archive_dialog_mika_note": " O aviso \"Começar com a Mizuki\" não aparecerá novamente até que a Mizuki seja restaurada."
+    },
+    "tab_body": {
+      "instructions": {
+        "system_layer_label": "Mantido pelo Labrastro",
+        "system_layer_hint": "Atualiza a cada versão do Labrastro. Você não pode editar, e suas notas abaixo nunca são sobrescritas.",
+        "workspace_notes_intro": "Adicione o contexto e as preferências da sua equipe abaixo. Eles se aplicam sobre as instruções que o Labrastro mantém para este agente. Compatível com Markdown."
+      },
+      "mcp_config": {
+        "managed_title": "Gerenciado pelo Labrastro",
+        "managed_empty": "Nenhum servidor MCP é gerenciado pelo Labrastro ainda.",
+        "runtime_overridden_badge": "Substituído pelo Labrastro"
+      }
+    }
+  },
+  "auth": {
+    "signin": {
+      "title": "Entrar no Labrastro"
+    },
+    "cli": {
+      "description": "Permitir que a CLI acesse o Labrastro como {{email}}"
+    },
+    "web": {
+      "desktop_handoff": {
+        "opening_title": "Abrindo o Labrastro",
+        "opening_description": "Não abriu automaticamente? Clique em Abrir o Labrastro Desktop.",
+        "open_button": "Abrir o Labrastro Desktop"
+      }
+    },
+    "desktop": {
+      "recovery": {
+        "title": "Reconectando ao Labrastro"
+      },
+      "callback_rejected": {
+        "stale": "Este link de acesso expirou ou já foi usado. Comece o login novamente pelo Labrastro Desktop.",
+        "missing_nonce": "Seu servidor do Labrastro ainda não oferece suporte ao login seguro no Desktop. Peça ao administrador para atualizar o servidor ou entre com um código por e-mail."
+      }
+    }
+  },
+  "autopilots": {
+    "add_trigger_dialog": {
+      "webhook_help": "O Labrastro gerará uma URL de webhook depois que você salvar. Envie um POST com qualquer JSON para disparar esta automação."
+    },
+    "dialog": {
+      "webhook_help_create": "O Labrastro gerará uma URL de webhook depois que esta automação for criada. Envie um POST com qualquer JSON para essa URL para dispará-la."
+    },
+    "wakeups": {
+      "intro": {
+        "slides": {
+          "event": {
+            "description": "Não precisa manter um agente ocupado enquanto espera. Quando a condição é atendida, o Labrastro o retoma."
+          }
+        }
+      }
+    },
+    "intro": {
+      "description": "Defina um agendamento ou um webhook. A cada disparo, o Labrastro cria uma tarefa para um agente ou executa o agente diretamente. Escolha um modelo e ajuste."
+    }
+  },
+  "billing": {
+    "return_page": {
+      "go_to_app": "Ir para o Labrastro"
+    },
+    "launch": {
+      "eyebrow": "Labrastro Pro · Business",
+      "intro": "O Labrastro Cloud agora tem três planos: Free, Pro e Business. Agentes, runtimes e as execuções que você inicia são ilimitados em todos os planos."
+    }
+  },
+  "chat": {
+    "fab": {
+      "running": "O Labrastro está trabalhando...",
+      "default": "Perguntar ao Labrastro"
+    }
+  },
+  "common": {
+    "lark_bind": {
+      "needs_auth_description": "Entre para conectar sua conta do Feishu / Lark à sua conta do Labrastro.",
+      "error_already_bound": "Esta conta do Feishu / Lark já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
+    },
+    "slack_bind": {
+      "needs_auth_description": "Entre para conectar sua conta do Slack à sua conta do Labrastro.",
+      "error_already_bound": "Esta conta do Slack já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
+    },
+    "dingtalk_bind": {
+      "needs_auth_description": "Entre para conectar sua conta do DingTalk à sua conta do Labrastro.",
+      "error_already_bound": "Esta conta do DingTalk já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
+    },
+    "telegram_bind": {
+      "needs_auth_description": "Entre para conectar sua conta do Telegram à sua conta do Labrastro.",
+      "error_already_bound": "Esta conta do Telegram já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
+    },
+    "wecom_bind": {
+      "needs_auth_description": "Entre para conectar sua conta do WeCom à sua conta do Labrastro.",
+      "error_already_bound": "Esta conta do WeCom já está vinculada a outra conta do Labrastro. Desvincule-a dessa conta primeiro antes de vinculá-la aqui.",
+      "error_not_member": "Você entrou com uma conta do Labrastro que não é membro deste espaço de trabalho."
+    },
+    "not_found": {
+      "back_to_multica": "Voltar ao Labrastro"
+    }
+  },
+  "docs": {
+    "intro": {
+      "art": {
+        "task_accounts": "Criar contas no GitHub e no Labrastro"
+      }
+    }
+  },
+  "issues": {
+    "desktop": {
+      "link_other_instance": "O aplicativo para desktop está conectado a uma instância diferente do Labrastro."
+    },
+    "pickers": {
+      "custom_property": {
+        "unknown_value_hint": "Este valor foi definido por uma versão mais recente do Labrastro e não pode ser editado aqui — atualize o aplicativo ou limpe-o"
+      }
+    },
+    "pr_automation": {
+      "link_not_found": "O Labrastro ainda não recebeu este PR. Verifique se o repositório está conectado."
+    },
+    "environments": {
+      "outdated_hint": "Atualize o Labrastro nesta máquina para gerenciá-lo por aqui.",
+      "app_desktop_hint": "Um aplicativo para desktop. Alterne para a janela dele a partir do Labrastro Desktop na máquina que o está executando.",
+      "app_remote_hint": "Executa em {{machine}}. Alterne para a janela dele a partir do Labrastro Desktop nessa máquina.",
+      "focus_unsupported": "O Labrastro nesta máquina ainda não consegue alternar para janelas de aplicativos. Atualize o Labrastro e tente novamente.",
+      "focus_unavailable": "O serviço local do Labrastro não está em execução"
+    }
+  },
+  "layout": {
+    "star_prompt": {
+      "body": "Se o Labrastro tem sido útil, uma estrela no GitHub ajuda outras equipes a encontrá-lo.",
+      "star_label": "Dar estrela ao Labrastro no GitHub"
+    }
+  },
+  "onboarding": {
+    "step_nav": {
+      "wordmark": "Labrastro",
+      "runtime": {
+        "label": "Conheça a Mizuki"
+      }
+    },
+    "welcome": {
+      "wordmark": "Bem-vindo ao Labrastro"
+    },
+    "source_backfill": {
+      "lede": "Ajude-nos a entender como você encontrou o Labrastro."
+    },
+    "questions": {
+      "source": {
+        "question": "Como você conheceu o Labrastro?"
+      },
+      "use_case": {
+        "question": "Para que você quer usar o Labrastro?"
+      }
+    },
+    "cli_install": {
+      "step1_label": "Instale a CLI do Labrastro"
+    },
+    "step_workspace": {
+      "creation_disabled_lede": "Esta instância do Labrastro não permite criar novos espaços de trabalho. Assim que um administrador convidar você para um espaço de trabalho, aceite o convite e recarregue a página para continuar."
+    },
+    "step_runtime": {
+      "found_headline": "Onde a Mizuki deve executar?",
+      "hint_pick": "Escolha um runtime de agente acima para começar com a Mizuki.",
+      "continue": "Começar com a Mizuki"
+    },
+    "step_platform": {
+      "lede": "Conecte um computador para que a Mizuki possa começar a trabalhar."
+    },
+    "errors": {
+      "mika_setup_failed": "Não foi possível iniciar o espaço de trabalho da Mizuki"
+    },
+    "mika_intro": {
+      "headline": "Conheça a Mizuki, sua primeira colega agente.",
+      "name": "Mizuki",
+      "blurb": "Diga à Mizuki o que você quer fazer. Isso vira uma tarefa, com o agente certo cuidando dela."
+    }
+  },
+  "projects": {
+    "resources": {
+      "mode_worktree_needs_server_upgrade": "Seu servidor do Labrastro é antigo demais para execuções em paralelo e rodaria nesta pasta. Atualize o servidor primeiro."
+    }
+  },
+  "runtimes": {
+    "mika_setup": {
+      "title": "Seu runtime está pronto. Comece com a Mizuki.",
+      "description": "Deixe a Mizuki organizar o trabalho e coordenar os agentes.",
+      "action": "Começar com a Mizuki",
+      "failed": "Não foi possível iniciar a Mizuki",
+      "dialog_title": "Onde a Mizuki deve executar?"
+    },
+    "connect": {
+      "step1_label": "Instale a CLI do Labrastro"
+    },
+    "update": {
+      "managed_by_desktop_title": "O binário da CLI é gerenciado pelo Labrastro Desktop — atualize o Desktop para atualizar a CLI.",
+      "local_build_title": "Este runtime informa uma versão fora de release, então o Labrastro não consegue saber se há atualização disponível. Atualize-o na própria máquina."
+    },
+    "profiles": {
+      "empty_description": "Escolha um runtime base compatível e aponte o Labrastro para o comando a ser executado."
+    },
+    "qoder": {
+      "description": "Conecte o Qoder Cloud Agents. O Labrastro gerencia a execução e armazena as credenciais criptografadas. Administradores do espaço de trabalho podem alterar esta configuração.",
+      "add_agent_description": "Crie um agente do Labrastro vinculado a um agente existente no Qoder Cloud Agents. Ele usará o ambiente e as credenciais configurados para o Qoder Cloud.",
+      "data_disclosure_title": "O que o Labrastro envia ao Qoder",
+      "connect_description": "O Labrastro faz as execuções nos sandboxes do Qoder."
+    },
+    "intro": {
+      "art": {
+        "connected": "{{name}} conectado ao Labrastro"
+      }
+    }
+  },
+  "settings": {
+    "shortcuts": {
+      "actions": {
+        "newChat": {
+          "label": "Perguntar ao Labrastro"
+        }
+      }
+    },
+    "chat": {
+      "ask_agent_label": "Agente do Perguntar ao Labrastro"
+    },
+    "notifications": {
+      "system": {
+        "label": "Mostrar notificações do sistema quando o Labrastro estiver em segundo plano"
+      }
+    },
+    "github": {
+      "errors": {
+        "missing_authorization": "O GitHub não retornou autorização do usuário. Tente conectar novamente e conclua a autorização. Se o problema se repetir em uma instalação existente, peça ajuda ao operador do Labrastro.",
+        "verification_failed": "Não foi possível verificar o acesso à sua instalação do GitHub. Tente conectar novamente; se o erro se repetir, peça ao operador do Labrastro para verificar a configuração do GitHub App.",
+        "persist_failed": "Não foi possível salvar a conexão do GitHub. Tente novamente em Configurações → Código; se o erro se repetir, entre em contato com o operador do Labrastro."
+      }
+    },
+    "lark": {
+      "install_error_bot_info": "Autorizado, mas o Labrastro não conseguiu obter a identidade do bot. Tente novamente."
+    },
+    "dingtalk": {
+      "group_forget_description": "Remove este grupo da lista do Labrastro sem excluir nenhuma mensagem no DingTalk."
+    },
+    "wecom": {
+      "byo_bot_name_placeholder": "ex.: Labrastro Bot",
+      "byo_conflict_other_workspace": "Este bot já está conectado a outro espaço de trabalho do Labrastro. Desconecte-o lá antes de conectá-lo aqui."
+    },
+    "telegram": {
+      "disconnect_confirm_description": "O bot deixará de receber mensagens do Telegram neste espaço de trabalho. O histórico de chat no Labrastro é mantido; você poderá reconectar depois pelo mesmo agente."
+    },
+    "mcp_sources": {
+      "apps": "Contas da equipe ou pessoais conectadas pelo Labrastro e adicionadas a cada agente."
+    }
+  },
+  "workspace": {
+    "new_page": {
+      "title": "Boas-vindas ao Labrastro"
+    },
+    "creation_disabled": {
+      "description": "Esta instância do Labrastro não permite a criação de novos espaços de trabalho. Peça ao seu administrador um convite para um espaço de trabalho existente."
+    }
+  }
+}

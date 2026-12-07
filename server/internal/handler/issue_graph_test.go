@@ -127,10 +127,13 @@ func referenceGraph(t *testing.T, fx *testutil.Fixture) (map[string]string, map[
 		id := "manual:" + ids[b.IssueID] + ":" + ids[b.BlockerID]
 		expected[id] = service.IssueGraphEdge{SourceEdgeID: id, Source: ids[b.BlockerID], Target: ids[b.IssueID], Type: "blocked_by"}
 	}
-	// Stage 3 waits for the stage 1 sibling; the stored edge to the stage 2
-	// sibling replaces that pair's stage order.
-	stage := "stage:" + ids["B_UI"] + ":" + ids["B_MODEL"]
-	expected[stage] = service.IssueGraphEdge{SourceEdgeID: stage, Source: ids["B_MODEL"], Target: ids["B_UI"], Type: "blocked_by"}
+	// Migration 762 classifies same-parent cross-stage sibling pairs as stage
+	// edges even when a manual blocker row exists.
+	for _, pair := range [][2]string{{"A_API", "A_MODEL"}, {"B_API", "B_MODEL"}, {"B_UI", "B_API"}, {"B_UI", "B_MODEL"}} {
+		delete(expected, "manual:"+ids[pair[0]]+":"+ids[pair[1]])
+		id := "stage:" + ids[pair[0]] + ":" + ids[pair[1]]
+		expected[id] = service.IssueGraphEdge{SourceEdgeID: id, Source: ids[pair[1]], Target: ids[pair[0]], Type: "blocked_by"}
+	}
 	return ids, expected
 }
 

@@ -32,7 +32,7 @@ const requireThat = (condition, message) => { if (!condition) throw new Error(me
 const BACKEND_COMMANDS = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 const VERSION_CHECKED = ["server", "migrate", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 // Files the source Dockerfile ships besides migrations and notices.
-const SOURCE_BINARIES = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache", "go-build-info.txt"];
+export const SOURCE_BINARIES = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache", "agent_secrets", "rekey_secrets", "go-build-info.txt"];
 // File set the backend archive ships per build-backend.py's exact member check.
 const ARCHIVE_BINARIES = [...BACKEND_COMMANDS, "build-info.json", "expected-migrations.txt"];
 

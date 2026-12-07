@@ -424,15 +424,15 @@ vi.mock("../../projects/components/project-picker", () => ({
   ProjectPicker: () => <span data-testid="project-picker">Project</span>,
 }));
 
-vi.mock("@multica/core/api", () => ({
-  api: S.mockApiObj,
-  getApi: () => S.mockApiObj,
-  setApiInstance: vi.fn(),
-  errorCode: (error: unknown) =>
-    typeof error === "object" && error !== null && "body" in error
-      ? (error as { body?: { code?: string } }).body?.code
-      : undefined,
-}));
+vi.mock("@multica/core/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/api")>();
+  return {
+    ...actual,
+    api: S.mockApiObj,
+    getApi: () => S.mockApiObj,
+    setApiInstance: vi.fn(),
+  };
+});
 
 // Mock recent issues store + reactive in-memory stand-ins; real stores where
 // the behavior under test runs through them.

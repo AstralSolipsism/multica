@@ -56,7 +56,7 @@ func proxyRouter(h *Handler) http.Handler {
 	router.Get(environmentLaunchPath, h.LaunchEnvironmentProxy)
 	router.Get("/api/daemon/runtimes/{runtimeId}/environment-tunnel/{streamId}", h.ConnectEnvironmentTunnel)
 	router.Route("/api/daemon", func(r chi.Router) {
-		r.Use(middleware.DaemonAuth(h.Queries, nil, nil, nil))
+		r.Use(middleware.DaemonAuth(h.Queries, nil, nil))
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	})
 	return router
