@@ -68,7 +68,8 @@ test("Wiki selection comments, realtime replies, lifecycle and narrow deep links
     expect((drawer?.x ?? 0) + (drawer?.width ?? 0)).toBeLessThanOrEqual(860);
     await page.screenshot({ path: testInfo.outputPath("wiki-comments-narrow.png") });
     await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
+    await expect(panel).toBeHidden();
+    await expect(page.locator('[data-wiki-outline-column][role="dialog"]')).toHaveCount(0);
     await watcher.close();
   } finally {
     await api.cleanup();
