@@ -2,6 +2,7 @@ package engineering
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -50,20 +51,24 @@ type WikiSectionAddr struct {
 // search and Project Context all resolve through this one table so the
 // directions can never disagree (contract §7.2).
 type WikiIndex struct {
-	Pages    []WikiPageContent
-	bySlug   map[string]int
-	byTitle  map[string][]int
-	sections map[int][]Heading
-	byAnchor map[string][]WikiSectionAddr
+	Pages     []WikiPageContent
+	bySlug    map[string]int
+	byTitle   map[string][]int
+	sections  map[int][]Heading
+	byAnchor  map[string][]WikiSectionAddr
+	links     [][]WikiLink
+	backlinks map[string][]Backlink
 }
 
 func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	idx := &WikiIndex{
-		Pages:    pages,
-		bySlug:   map[string]int{},
-		byTitle:  map[string][]int{},
-		sections: map[int][]Heading{},
-		byAnchor: map[string][]WikiSectionAddr{},
+		Pages:     pages,
+		bySlug:    map[string]int{},
+		byTitle:   map[string][]int{},
+		sections:  map[int][]Heading{},
+		byAnchor:  map[string][]WikiSectionAddr{},
+		links:     make([][]WikiLink, len(pages)),
+		backlinks: map[string][]Backlink{},
 	}
 	for i, p := range pages {
 		idx.bySlug[p.Slug] = i
@@ -86,7 +91,36 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 			}
 		}
 	}
+	// Precompute forward links and backlinks once so cached lookups never re-parse markdown.
+	for i, p := range pages {
+		if !strings.Contains(p.Content, "[[") {
+			idx.links[i] = []WikiLink{}
+			continue
+		}
+		raws := ExtractWikiLinks(p.Content)
+		resolved := make([]WikiLink, 0, len(raws))
+		for _, raw := range raws {
+			link := idx.ResolveWikiLink(i, raw)
+			resolved = append(resolved, link)
+			if link.Kind == "page" && link.State == "resolved" && link.TargetSlug != "" && link.TargetSlug != p.Slug {
+				idx.backlinks[link.TargetSlug] = append(idx.backlinks[link.TargetSlug], Backlink{
+					Slug:          p.Slug,
+					Title:         p.Title,
+					SectionAnchor: link.SectionAnchor,
+					Snippet:       wikiLinkSnippet(p.Content, link.Raw),
+				})
+			}
+		}
+		idx.links[i] = resolved
+	}
 	return idx
+}
+
+func (idx *WikiIndex) PageIndex(slug string) int {
+	if i, ok := idx.bySlug[slug]; ok {
+		return i
+	}
+	return -1
 }
 
 func (idx *WikiIndex) SectionHeadings(page int) []Heading {
@@ -94,6 +128,26 @@ func (idx *WikiIndex) SectionHeadings(page int) []Heading {
 		return headings
 	}
 	return []Heading{}
+}
+
+func (idx *WikiIndex) SectionsForSlug(slug string) []Heading {
+	if i, ok := idx.bySlug[slug]; ok {
+		return idx.SectionHeadings(i)
+	}
+	return []Heading{}
+}
+
+// StripBodies drops raw markdown strings after links/backlinks/sections have
+// been precomputed, bounding memory retained by the project LRU cache.
+func (idx *WikiIndex) StripBodies() {
+	if len(idx.Pages) == 0 {
+		return
+	}
+	stripped := make([]WikiPageContent, len(idx.Pages))
+	for i, p := range idx.Pages {
+		stripped[i] = WikiPageContent{Slug: p.Slug, Title: p.Title}
+	}
+	idx.Pages = stripped
 }
 
 // WikiLink is one parsed `[[…]]` occurrence with its resolution state.
@@ -259,14 +313,12 @@ func extractWikiLinks(content string, visit func(raw string, offset int)) {
 	flush()
 }
 
-// LinksFor resolves every link on one page.
+// LinksFor returns every resolved link on one page.
 func (idx *WikiIndex) LinksFor(page int) []WikiLink {
-	raws := ExtractWikiLinks(idx.Pages[page].Content)
-	out := make([]WikiLink, 0, len(raws))
-	for _, raw := range raws {
-		out = append(out, idx.ResolveWikiLink(page, raw))
+	if page < 0 || page >= len(idx.links) {
+		return []WikiLink{}
 	}
-	return out
+	return idx.links[page]
 }
 
 // Backlink is one inbound reference to a page.
@@ -294,27 +346,133 @@ func wikiLinkSnippet(content, raw string) string {
 }
 
 // BacklinksFor returns every other page's resolved links pointing at slug.
-// Ambiguous and missing links count toward nobody, matching linksFor.
+// Ambiguous and missing links count toward nobody, matching LinksFor.
 func (idx *WikiIndex) BacklinksFor(slug string) []Backlink {
-	target, ok := idx.bySlug[slug]
-	if !ok {
+	if _, ok := idx.bySlug[slug]; !ok {
 		return []Backlink{}
 	}
-	out := []Backlink{}
-	for i, p := range idx.Pages {
-		if i == target {
-			continue
+	if out := idx.backlinks[slug]; len(out) > 0 {
+		return out
+	}
+	return []Backlink{}
+}
+
+func isASCIIIdentChar(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func isASCIIAlphaNum(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+// ExtractIssueNumbers walks the goldmark AST and collects up to limit unique
+// positive issue numbers matching bare `prefix-N` tokens in prose, skipping
+// code blocks, inline code, links, images, [[wiki links]], paths and dotted
+// filenames (mirroring the frontend identifier matcher).
+func ExtractIssueNumbers(content, prefix string, limit int) []int32 {
+	if prefix == "" || limit <= 0 {
+		return nil
+	}
+	needle := prefix + "-"
+	if !strings.Contains(content, needle) {
+		return nil
+	}
+	source := []byte(content)
+	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+	seen := make(map[int32]bool)
+	out := make([]int32, 0)
+	var buf strings.Builder
+	scanText := func(s string) {
+		if len(out) >= limit || !strings.Contains(s, needle) {
+			return
 		}
-		if !strings.Contains(p.Content, "[[") {
-			continue
+		// Skip [[...]] wiki link ranges so [[OL-10]] is not treated as a bare issue mention.
+		wikiRanges := wikiLinkTextPattern.FindAllStringIndex(s, -1)
+		inWikiLink := func(pos int) bool {
+			for _, r := range wikiRanges {
+				if pos >= r[0] && pos < r[1] {
+					return true
+				}
+			}
+			return false
 		}
-		for _, link := range idx.LinksFor(i) {
-			if link.Kind != "page" || link.State != "resolved" || link.TargetSlug != slug {
+		for searchFrom := 0; searchFrom < len(s) && len(out) < limit; {
+			rel := strings.Index(s[searchFrom:], needle)
+			if rel < 0 {
+				break
+			}
+			start := searchFrom + rel
+			searchFrom = start + len(needle)
+			if inWikiLink(start) {
 				continue
 			}
-			out = append(out, Backlink{Slug: p.Slug, Title: p.Title, SectionAnchor: link.SectionAnchor, Snippet: wikiLinkSnippet(p.Content, link.Raw)})
+			if start > 0 {
+				prev := s[start-1]
+				if isASCIIIdentChar(prev) || prev == '.' || prev == '/' {
+					continue
+				}
+			}
+			digitStart := start + len(needle)
+			digitEnd := digitStart
+			for digitEnd < len(s) && s[digitEnd] >= '0' && s[digitEnd] <= '9' {
+				digitEnd++
+			}
+			if digitEnd == digitStart || s[digitStart] == '0' {
+				continue
+			}
+			searchFrom = digitEnd
+			if digitEnd < len(s) {
+				next := s[digitEnd]
+				if isASCIIIdentChar(next) || next == '/' {
+					continue
+				}
+				if next == '.' && digitEnd+1 < len(s) && isASCIIAlphaNum(s[digitEnd+1]) {
+					continue
+				}
+			}
+			n, err := strconv.ParseInt(s[digitStart:digitEnd], 10, 32)
+			if err != nil || n <= 0 {
+				continue
+			}
+			num := int32(n)
+			if !seen[num] {
+				seen[num] = true
+				out = append(out, num)
+			}
 		}
 	}
+	flush := func() {
+		if buf.Len() == 0 {
+			return
+		}
+		scanText(buf.String())
+		buf.Reset()
+	}
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if len(out) >= limit {
+			return ast.WalkStop, nil
+		}
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n.Kind() {
+		case ast.KindText:
+			t := n.(*ast.Text)
+			buf.Write(t.Segment.Value(source))
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				buf.WriteByte('\n')
+			}
+		case ast.KindString:
+			buf.Write(n.(*ast.String).Value)
+		case ast.KindCodeBlock, ast.KindFencedCodeBlock, ast.KindCodeSpan, ast.KindLink, ast.KindAutoLink, ast.KindImage:
+			flush()
+			return ast.WalkSkipChildren, nil
+		default:
+			flush()
+		}
+		return ast.WalkContinue, nil
+	})
+	flush()
 	return out
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -111,16 +112,18 @@ type baselineWikiTreeOut struct {
 		MaxDepth int `json:"max_depth"`
 		MaxPages int `json:"max_pages"`
 	} `json:"limits"`
+	InitialPage *baselineWikiReadOut `json:"initial_page,omitempty"`
 }
 
 type baselineWikiReadOut struct {
-	Page          wikiPageResponse       `json:"page"`
-	Revision      wikiRevisionResponse   `json:"revision"`
-	Content       string                 `json:"content_markdown"`
-	Sections      []engineering.Section  `json:"sections"`
-	Links         []engineering.WikiLink `json:"links"`
-	Backlinks     []engineering.Backlink `json:"backlinks"`
-	RelatedIssues []wikiRelatedIssue     `json:"related_issues"`
+	Page            wikiPageResponse       `json:"page"`
+	Revision        wikiRevisionResponse   `json:"revision"`
+	Content         string                 `json:"content_markdown"`
+	Sections        []engineering.Section  `json:"sections"`
+	Links           []engineering.WikiLink `json:"links"`
+	Backlinks       []engineering.Backlink `json:"backlinks"`
+	RelatedIssues   []wikiRelatedIssue     `json:"related_issues"`
+	MentionedIssues []wikiRelatedIssue     `json:"mentioned_issues"`
 }
 
 type baselineWikiConflictOut struct {
@@ -1120,4 +1123,131 @@ func TestLabrastroBaselineWikiRollbackUnarchives(t *testing.T) {
 		t.Fatalf("rollback must end unarchived: %+v", out)
 	}
 	assertSnapshot(t, out)
+}
+
+func TestLabrastroBaselineWikiTreeInitialPageAndDisabled409(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	// Plain tree read preserves the existing 200 contract when engineering is disabled.
+	testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree", nil, nil)).Want(200)
+	// Requesting inline initial_page enforces 409 engineering_disabled.
+	wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?sections=true&include_initial_page=true", nil, nil)), 409, "engineering_disabled")
+	wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?initial_page=first", nil, nil)), 409, "engineering_disabled")
+
+	f.enable()
+	issueID := dbfx.Issue(t, "Visible task", testutil.Cols{"project_id": f.project, "status": "in_progress"})
+	var prefix string
+	var num int32
+	if err := testPool.QueryRow(context.Background(), `SELECT w.issue_prefix, i.number FROM issue i JOIN workspace w ON w.id=i.workspace_id WHERE i.id=$1`, issueID).Scan(&prefix, &num); err != nil {
+		t.Fatal(err)
+	}
+	ident := prefix + "-" + strconv.Itoa(int(num))
+	f.create("session", "首页", "first", nil, nil, "## 概述\n关联 "+ident+" 与 [[second]]。")
+	f.create("session", "次页", "second", nil, nil, "## 详情\n回到 [[first]]。")
+	f.fullWrite("session", "first", 1, "## 概述\n更新关联 "+ident+" 与 [[second]]。")
+
+	var out baselineWikiTreeOut
+	testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?sections=true&include_initial_page=true", nil, nil)).Want(200).JSON(&out)
+	if out.InitialPage == nil || out.InitialPage.Page.Slug != "first" {
+		t.Fatalf("expected initial_page=first, got %+v", out.InitialPage)
+	}
+	if len(out.InitialPage.Links) != 1 || len(out.InitialPage.Backlinks) != 1 || len(out.InitialPage.MentionedIssues) != 1 {
+		t.Fatalf("initial_page missing links/backlinks/mentioned: %+v", out.InitialPage)
+	}
+	if out.InitialPage.MentionedIssues[0].Identifier != ident || out.InitialPage.MentionedIssues[0].StatusCategory != "in_progress" {
+		t.Fatalf("unexpected mentioned issue: %+v", out.InitialPage.MentionedIssues[0])
+	}
+
+	var targeted baselineWikiTreeOut
+	testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?sections=true&include_initial_page=true&initial_page=second", nil, nil)).Want(200).JSON(&targeted)
+	if targeted.InitialPage == nil || targeted.InitialPage.Page.Slug != "second" {
+		t.Fatalf("expected targeted initial_page=second, got %+v", targeted.InitialPage)
+	}
+
+	var light baselineWikiTreeOut
+	testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?sections=false", nil, nil)).Want(200).JSON(&light)
+	if len(light.Pages[0].Sections) != 0 || light.Pages[0].RevisionCount != 2 {
+		t.Fatalf("sections=false should omit sections and preserve revision_count=2: %+v", light.Pages[0])
+	}
+}
+
+func TestLabrastroBaselineWikiIndexCacheZeroStaleReads(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Alpha", "cache-alpha", nil, nil, "## One\nSee [[cache-beta]].")
+	f.create("session", "Beta", "cache-beta", nil, nil, "## Target\nBody.")
+
+	// Warm content-addressed WikiIndex cache.
+	if got := f.readPage("cache-beta", "?with=backlinks"); len(got.Backlinks) != 1 {
+		t.Fatalf("expected 1 backlink initially, got %+v", got.Backlinks)
+	}
+	// Content edit invalidates via digest change immediately.
+	f.fullWrite("session", "cache-alpha", 1, "## One\nNo link.\n## Two\nAdded.")
+	if got := f.currentPage("cache-alpha"); len(got.Sections) != 2 || got.Sections[1].Anchor != "Two" {
+		t.Fatalf("stale sections after edit: %+v", got.Sections)
+	}
+	if got := f.readPage("cache-beta", "?with=backlinks"); len(got.Backlinks) != 0 {
+		t.Fatalf("stale backlinks after edit: %+v", got.Backlinks)
+	}
+	// Rename and archive invalidate via digest change immediately.
+	f.fullWrite("session", "cache-alpha", 2, "## One\nLink [[cache-beta]].")
+	f.tryPatch("session", "cache-beta", map[string]any{"base_revision_number": 1, "title": "Beta Renamed", "slug": "cache-beta-v2"}).Want(200)
+	if got := f.readPage("cache-alpha", "?with=links"); len(got.Links) != 1 || got.Links[0].State != "missing" {
+		t.Fatalf("stale link resolution after target rename: %+v", got.Links)
+	}
+	f.fullWrite("session", "cache-alpha", 3, "## One\nLink [[cache-beta-v2]].")
+	if got := f.readPage("cache-alpha", "?with=links"); len(got.Links) != 1 || got.Links[0].State != "resolved" {
+		t.Fatalf("expected resolved link after update, got %+v", got.Links)
+	}
+	f.flip("session", "cache-beta-v2", 2, nil, true)
+	if got := f.readPage("cache-alpha", "?with=links"); len(got.Links) != 1 || got.Links[0].State != "missing" {
+		t.Fatalf("stale link resolution after target archive: %+v", got.Links)
+	}
+}
+
+func TestLabrastroBaselineWikiMentionedIssuesPrivateProjectFilter(t *testing.T) {
+	priv := newPrivateProjectFixture(t)
+	f := newBaselineWikiFixture(t)
+	f.enable()
+
+	issueIdent := func(issueID string) string {
+		t.Helper()
+		var prefix string
+		var number int32
+		if err := testPool.QueryRow(context.Background(), `SELECT w.issue_prefix, i.number FROM issue i JOIN workspace w ON w.id=i.workspace_id WHERE i.id=$1`, issueID).Scan(&prefix, &number); err != nil {
+			t.Fatal(err)
+		}
+		return prefix + "-" + strconv.Itoa(int(number))
+	}
+	pubIdent := issueIdent(priv.publicIssue)
+	secIdent := issueIdent(priv.secretIssue)
+	f.create("session", "可见性测试", "vis-page", nil, nil,
+		"公开 "+pubIdent+"，私有 "+secIdent+"，不存在 OL-999999，代码 `"+secIdent+"`。")
+
+	readAs := func(userID string) (baselineWikiReadOut, string) {
+		t.Helper()
+		req := f.request("session", "GET", "/baseline/pages/vis-page?with=related_issues,mentioned_issues", nil, map[string]string{"page": "vis-page"})
+		req.Header.Set("X-User-ID", userID)
+		var out baselineWikiReadOut
+		body := testutil.Call(t, testHandler.LabrastroReadWikiPage, req).Want(200).JSON(&out).Text()
+		return out, body
+	}
+
+	outsiderOut, outsiderBody := readAs(priv.outsider)
+	if len(outsiderOut.MentionedIssues) != 1 || outsiderOut.MentionedIssues[0].ID != priv.publicIssue {
+		t.Fatalf("outsider must only see public mentioned issue, got %+v", outsiderOut.MentionedIssues)
+	}
+	if strings.Contains(outsiderBody, priv.secretIssue) || strings.Contains(outsiderBody, priv.marker+" secret") {
+		t.Fatalf("outsider response leaked private issue: %s", outsiderBody)
+	}
+
+	insiderOut, _ := readAs(priv.insider)
+	if len(insiderOut.MentionedIssues) != 2 {
+		t.Fatalf("insider should see both public and private mentioned issues, got %+v", insiderOut.MentionedIssues)
+	}
 }

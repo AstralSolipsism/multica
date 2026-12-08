@@ -31,15 +31,22 @@ const labrastroEngineeringApi = {
     return parseWithFallback<z.infer<typeof EngineeringUpdatedSchema> | null>(raw, EngineeringUpdatedSchema, null, { endpoint });
   },
 
-  async getProjectWikiTree(this: ApiClient, workspaceId: string, projectId: string, options: { sections?: boolean } = {}) {
+  async getProjectWikiTree(
+    this: ApiClient,
+    workspaceId: string,
+    projectId: string,
+    options: { sections?: boolean; includeInitialPage?: boolean; initialPage?: string } = {},
+  ) {
     const query = new URLSearchParams();
     if (options.sections !== undefined) query.set("sections", String(options.sections));
+    if (options.includeInitialPage) query.set("include_initial_page", "true");
+    if (options.initialPage) query.set("initial_page", options.initialPage);
     const endpoint = `${baselinePath(projectId)}/tree?${query}`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
     return parseWithFallback<z.infer<typeof WikiTreeSchema> | null>(raw, WikiTreeSchema, null, { endpoint });
   },
   async getProjectWikiPage(this: ApiClient, workspaceId: string, projectId: string, page: string, options: {
-    revision?: number; section?: string; with?: ("links" | "backlinks" | "related_issues")[];
+    revision?: number; section?: string; with?: ("links" | "backlinks" | "related_issues" | "mentioned_issues")[];
   } = {}) {
     const query = new URLSearchParams();
     if (options.revision !== undefined) query.set("revision", String(options.revision));

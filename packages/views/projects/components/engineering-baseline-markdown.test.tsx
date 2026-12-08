@@ -12,9 +12,12 @@ vi.mock("../../rich-content/rich-code-block", () => ({
   CodeBlockShell: ({ code, children }: { code: string; children?: React.ReactNode }) => <pre data-testid="code-shell">{code}{children}</pre>,
   StaticCodeBody: ({ body }: { body: string }) => <code>{body}</code>,
 }));
-// Bare identifiers route through the shared mention pipeline; without a
-// QueryClient the resolver is stubbed to "unresolved" (plain-text fallback).
-vi.mock("../../issues/hooks", () => ({ useResolveIssueIdentifier: () => null }));
+// Bare identifiers route through the shared mention pipeline when mentionedIssues
+// is omitted (editor preview, history snapshot, diff view).
+const resolveIssueIdentifierMock = vi.fn<(_identifier: string) => null>(() => null);
+vi.mock("../../issues/hooks", () => ({
+  useResolveIssueIdentifier: (identifier: string) => resolveIssueIdentifierMock(identifier),
+}));
 
 const sections: WikiTreeSection[] = [
   { anchor: "billing-ledger", title: "Billing Ledger", level: 2 },
@@ -168,7 +171,8 @@ describe("WikiMarkdown", () => {
     expect(document.querySelector("mark .wiki-link-chip")).not.toBeNull();
   });
 
-  it("keeps [[OL-10]] whole while bare OL-9 still becomes a mention chip", () => {
+  it("keeps [[OL-10]] whole while bare OL-9 autolinks without mentionedIssues and uses WikiIssueChip when mentionedIssues is provided", () => {
+    resolveIssueIdentifierMock.mockClear();
     renderWithI18n(
       <WikiMarkdown
         markdown="Fix OL-9 and [[OL-10]] now."
@@ -177,10 +181,26 @@ describe("WikiMarkdown", () => {
     );
     // The wiki link resolved through the page's link data, not the autolinker.
     expect(document.querySelector('[data-wiki-link="ol-10"]')).not.toBeNull();
-    // The bare identifier went through the shared mention pipeline and kept
-    // its visible text (no [[ mangling anywhere).
+    // Without mentionedIssues (editor preview / history / diff), bare OL-9
+    // still flows through the shared mention resolver, while [[OL-10]] does not.
+    expect(resolveIssueIdentifierMock).toHaveBeenCalledWith("OL-9");
+    expect(resolveIssueIdentifierMock).not.toHaveBeenCalledWith("OL-10");
     expect(document.body.textContent).toContain("OL-9");
     expect(document.body.textContent).not.toContain("[[");
+
+    // With mentionedIssues (main Wiki reader), autolinking is disabled so zero
+    // per-identifier lookups fire and matched issues render as WikiIssueChip.
+    resolveIssueIdentifierMock.mockClear();
+    renderWithI18n(
+      <WikiMarkdown
+        markdown="Fix OL-9 and [[OL-10]] now."
+        links={[link({ raw: "OL-10", display: "OL-10", target: "OL-10", targetSlug: "ol-10" })]}
+        mentionedIssues={[{ id: "issue-9", identifier: "OL-9", title: "Fix parser", status: "todo", statusCategory: "todo" }]}
+        workspaceSlug="acme"
+      />,
+    );
+    expect(resolveIssueIdentifierMock).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-issue-chip-title]")).toHaveTextContent("Fix parser");
   });
 
   it("repairs CJK strong emphasis left literal by CommonMark", () => {

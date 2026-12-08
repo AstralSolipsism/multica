@@ -35,10 +35,26 @@ describe("wiki schemas", () => {
       content_markdown: "# A",
       links: [{ raw: "b", state: "resolved", target_slug: "b" }, { raw: "c", state: "missing" }],
       backlinks: [{ slug: "d", snippet: "s" }],
+      mentioned_issues: [{ id: "00000000-0000-4000-8000-000000000010", identifier: "OL-10", title: "T", status: "in_progress", status_category: "in_progress" }],
     });
     expect(parsed.contentMarkdown).toBe("# A");
     expect(parsed.links[0]).toMatchObject({ state: "resolved", targetSlug: "b", candidates: [] });
     expect(parsed.backlinks[0]).toMatchObject({ slug: "d" });
+    expect(parsed.mentionedIssues[0]).toMatchObject({ identifier: "OL-10", statusCategory: "in_progress" });
+    const tree = WikiTreeSchema.parse({
+      pages: [],
+      initial_page: {
+        page: { id: "00000000-0000-4000-8000-000000000001", slug: "a", title: "A", parent_id: null, position: 0, current_revision_number: 2 },
+        revision: {
+          id: "00000000-0000-4000-8000-000000000002", page_id: "00000000-0000-4000-8000-000000000001",
+          revision_number: 2, revision_kind: "content", title: "A", slug: "a",
+          created_by_type: "member", created_by_id: "00000000-0000-4000-8000-000000000009",
+          created_at: "2026-11-12T00:00:00Z",
+        },
+        content_markdown: "# A",
+      },
+    });
+    expect(tree.initialPage?.page.slug).toBe("a");
   });
 
   it("keeps a malformed response as null data via parseWithFallback callers", () => {

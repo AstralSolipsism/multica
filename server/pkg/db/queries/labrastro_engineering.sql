@@ -68,6 +68,13 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNIN
 -- Loads the current revision of every page in one round trip.
 SELECT * FROM project_baseline_revision WHERE workspace_id = $1 AND project_id = $2 AND id = ANY(sqlc.arg('ids')::uuid[]);
 
+-- name: LabrastroListBaselineRevisionMetaByID :many
+-- Loads current revision metadata without detoasting content_markdown.
+SELECT id, revision_number, revision_kind, change_summary, source_issue_id,
+    created_by_type, created_by_id, created_at
+FROM project_baseline_revision
+WHERE workspace_id = $1 AND project_id = $2 AND id = ANY(sqlc.arg('ids')::uuid[]);
+
 -- name: LabrastroSetBaselineCurrentRevision :exec
 UPDATE project_baseline_page SET current_revision_id = $4, updated_at = now()
 WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
@@ -142,6 +149,13 @@ WITH sources AS (
 )
 SELECT i.id, i.number, i.title, i.status FROM related r JOIN issue i ON i.id = r.id
 WHERE i.workspace_id = $1 AND i.project_id = $2 ORDER BY r.at DESC, i.id;
+
+-- name: LabrastroListBaselineIssueSummariesByNumbers :many
+-- Batch lookup of mentioned issue summaries using the (workspace_id, number) unique index.
+SELECT id, number, title, status, project_id
+FROM issue
+WHERE workspace_id = $1 AND number = ANY(sqlc.arg('numbers')::int[])
+ORDER BY number;
 
 -- name: LabrastroBaselineOpenIssues :many
 SELECT i.id, i.title, i.status, i.number, i.assignee_type, i.assignee_id

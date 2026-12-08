@@ -1,7 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Settings } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
@@ -10,7 +10,7 @@ import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
-import { errorCode, type EngineeringStage as EngineeringStageConfig, type WikiTreePage } from "@multica/core/api";
+import { api, errorCode, type EngineeringStage as EngineeringStageConfig, type WikiTreePage } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
@@ -18,9 +18,11 @@ import { issueTimelineOptions } from "@multica/core/issues/queries";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
   compareRfc3339Nano,
+  engineeringProjectKeys,
   projectEngineeringConfigOptions,
   projectEngineeringDecisionIssuesOptions,
   projectWikiTreeOptions,
+  seedInitialWikiPage,
 } from "@multica/core/projects/queries";
 import { useUpdateProjectEngineering } from "@multica/core/projects/mutations";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
@@ -39,9 +41,34 @@ import {
   strixnovaSkillBindings,
 } from "./engineering-utils";
 
-const IssuePeekHost = lazy(() => import("../../issues/components/issue-peek").then((module) => ({ default: module.IssuePeekHost })));
+let issuePeekHostPromise: Promise<{ default: typeof import("../../issues/components/issue-peek").IssuePeekHost }> | null = null;
+let engineeringBaselineWikiPromise: Promise<{ default: typeof import("./engineering-baseline").EngineeringBaselineWiki }> | null = null;
+
+function loadIssuePeekHost() {
+  return (issuePeekHostPromise ??= import("../../issues/components/issue-peek")
+    .then((module) => ({ default: module.IssuePeekHost }))
+    .catch((error) => {
+      issuePeekHostPromise = null;
+      throw error;
+    }));
+}
+
+function loadEngineeringBaselineWiki() {
+  return (engineeringBaselineWikiPromise ??= import("./engineering-baseline")
+    .then((module) => ({ default: module.EngineeringBaselineWiki }))
+    .catch((error) => {
+      engineeringBaselineWikiPromise = null;
+      throw error;
+    }));
+}
+
+export async function waitForEngineeringPreloads(): Promise<void> {
+  await Promise.allSettled([issuePeekHostPromise, engineeringBaselineWikiPromise].filter(Boolean));
+}
+
+const IssuePeekHost = lazy(loadIssuePeekHost);
 const ProjectStarMap = lazy(() => import("./project-star-map").then((module) => ({ default: module.ProjectStarMap })));
-const EngineeringBaselineWiki = lazy(() => import("./engineering-baseline").then((module) => ({ default: module.EngineeringBaselineWiki })));
+const EngineeringBaselineWiki = lazy(loadEngineeringBaselineWiki);
 const EngineeringBoard = lazy(() => import("./engineering-board").then((module) => ({ default: module.EngineeringBoard })));
 
 function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: string) => ReactNode }) {
@@ -93,6 +120,7 @@ export function useProjectEngineeringShell({
   onTabChange,
 }: ProjectEngineeringShellInput): ProjectEngineeringShell {
   const { t } = useT("engineering");
+  const queryClient = useQueryClient();
   const wsId = useWorkspaceId();
   const wsPaths = useWorkspacePaths();
   const navigation = useNavigation();
@@ -102,20 +130,60 @@ export function useProjectEngineeringShell({
   const config = configQuery.data?.engineering;
   const enabled = config?.enabled === true;
   const disabled = configQuery.isSuccess && !enabled;
-  const tab = disabled && rawTab === "wiki" ? "overview" : rawTab;
+
+  const urlPage = rawTab === "wiki" ? (navigation.searchParams.get("page") ?? undefined) : undefined;
+  const urlPageRef = useRef(urlPage);
+  urlPageRef.current = urlPage;
+
+  // When entering ?tab=wiki directly, fetch tree(sections=true, include_initial_page=true)
+  // in parallel with /engineering config instead of serializing behind it. A 409
+  // engineering_disabled response silently falls back to overview even when a
+  // stale config cache still reports enabled: true.
+  const fullTreeKey = engineeringProjectKeys.wikiTree(wsId, projectId, true);
+  const fullTreeQuery = useQuery({
+    queryKey: fullTreeKey,
+    queryFn: async () => {
+      const result = await api.getProjectWikiTree(wsId, projectId, {
+        sections: true,
+        includeInitialPage: true,
+        initialPage: urlPageRef.current,
+      });
+      seedInitialWikiPage(queryClient, wsId, projectId, result?.initialPage);
+      return result;
+    },
+    enabled: rawTab === "wiki" && !disabled,
+    retry: (failureCount, cause) => errorCode(cause) !== "engineering_disabled" && failureCount < 3,
+  });
+  const treeEngineeringDisabled = fullTreeQuery.isError
+    && !fullTreeQuery.isFetching
+    && errorCode(fullTreeQuery.error) === "engineering_disabled";
+  const wikiDisabled = disabled || treeEngineeringDisabled;
+  const tab = wikiDisabled && rawTab === "wiki" ? "overview" : rawTab;
   const permissions = useMemo(
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
     [config, userId, membersQuery.data, project],
   );
   const updateEngineering = useUpdateProjectEngineering();
-  const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled });
-  const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [configError, setConfigError] = useState(false);
+  const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (tab === "overview" || settingsOpen) });
+  const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {
-    if (disabled && rawTab === "wiki") onTabChange("overview");
-  }, [disabled, onTabChange, rawTab]);
+    if (rawTab === "wiki" && !wikiDisabled) {
+      void loadEngineeringBaselineWiki().catch(() => undefined);
+      void loadIssuePeekHost().catch(() => undefined);
+    }
+  }, [rawTab, wikiDisabled]);
+
+  useEffect(() => {
+    if (wikiDisabled && rawTab === "wiki") {
+      if (treeEngineeringDisabled) {
+        void queryClient.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, projectId) });
+      }
+      onTabChange("overview");
+    }
+  }, [onTabChange, projectId, queryClient, rawTab, treeEngineeringDisabled, wikiDisabled, wsId]);
 
   const saveConfig = useCallback(async (data: ConfigUpdate): Promise<boolean> => {
     setConfigError(false);
@@ -196,7 +264,13 @@ export function useProjectEngineeringShell({
     [projectNodes, config?.stages, config?.currentStage],
   );
 
-  const wikiTreeQuery = useQuery({ ...projectWikiTreeOptions(wsId, projectId, false), enabled });
+  const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
+  const lightTreeQuery = useQuery({
+    ...projectWikiTreeOptions(wsId, projectId, false),
+    enabled: enabled && rawTab !== "wiki" && !canReuseFullTree,
+  });
+  const wikiTreeQuery = tab === "wiki" || canReuseFullTree ? fullTreeQuery : lightTreeQuery;
+  const wikiTreeError = wikiTreeQuery.isError && errorCode(wikiTreeQuery.error) !== "engineering_disabled";
   const livePages = useMemo(
     () => (wikiTreeQuery.data?.pages ?? []).filter((page) => page.archivedAt === null),
     [wikiTreeQuery.data],
@@ -215,11 +289,11 @@ export function useProjectEngineeringShell({
 
   const hasStages = !!config && (config.stages.length > 0 || projectNodes.some((node) => node.stage !== null));
   useEffect(() => {
-    if (tab !== "overview" || coldSession !== null || !enabled || !config || hasStages || graphQuery.isError || wikiTreeQuery.isError) return;
+    if (tab !== "overview" || coldSession !== null || !enabled || !config || hasStages || graphQuery.isError || wikiTreeError) return;
     if (!graphQuery.isLoading && wikiTreeQuery.data && livePages.length === 0) setColdSession("active");
-  }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasStages, livePages.length, tab, wikiTreeQuery.data, wikiTreeQuery.isError]);
+  }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasStages, livePages.length, tab, wikiTreeQuery.data, wikiTreeError]);
   const coldActive = coldSession === "active";
-  const coldResolving = coldSession === null && enabled && !!config && !hasStages && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeQuery.isError;
+  const coldResolving = coldSession === null && enabled && !!config && !hasStages && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeError;
 
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));
@@ -295,7 +369,7 @@ export function useProjectEngineeringShell({
         <IssuePeekHost>
           <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
             {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
-            {wikiTreeQuery.isError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
+            {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
             {body}
           </section>
         </IssuePeekHost>

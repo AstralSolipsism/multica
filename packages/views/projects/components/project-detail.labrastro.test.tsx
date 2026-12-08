@@ -2,15 +2,16 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance } from "@multica/core/api";
+import { setApiInstance, ApiError } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
-import { projectKeys } from "@multica/core/projects/queries";
+import { projectKeys, projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
 import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
 import { ProjectDetail } from "./project-detail";
+import { waitForEngineeringPreloads } from "./project-engineering-entry";
 
 const mocks = vi.hoisted(() => ({
   role: "admin",
@@ -232,7 +233,11 @@ beforeEach(() => {
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
 });
-afterEach(() => { qc.clear(); useModalStore.getState().close(); });
+afterEach(async () => {
+  await waitForEngineeringPreloads();
+  qc.clear();
+  useModalStore.getState().close();
+});
 
 describe("ProjectDetail engineering shell", () => {
   it("shows five project views and only the single header settings action when enabled", async () => {
@@ -368,5 +373,90 @@ describe("ProjectDetail engineering shell", () => {
     expect(view.container.querySelector('[data-panel-id="sidebar"]')).toHaveAttribute("data-default-size", "0");
     expect(screen.getByRole("complementary")).toHaveAttribute("data-open", "false");
     expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
+  });
+
+  it("loads ?tab=wiki with a single parallel tree(include_initial_page=true) request, seeds initial page, and reuses cache across tabs", async () => {
+    const initialPage = {
+      page: {
+        id: "44444444-4444-4444-8444-444444444444", slug: "overview", title: "Overview", parentId: null, position: 0,
+        archivedAt: null, currentRevisionNumber: 1, createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z",
+      },
+      revision: {
+        id: "55555555-5555-4555-8555-555555555555", pageId: "44444444-4444-4444-8444-444444444444",
+        revisionNumber: 1, revisionKind: "create" as const, title: "Overview", slug: "overview",
+        parentId: null, position: 0, archivedAt: null, contentMarkdown: "## Intro\nBody", changeSummary: "",
+        baseRevisionId: null, restoredFromRevisionId: null, sourceIssueId: null,
+        createdByType: "member" as const, createdById: "22222222-2222-4222-8222-222222222222",
+        createdByTaskId: null, createdAt: "2026-10-01T00:00:00Z",
+      },
+      contentMarkdown: "## Intro\nBody", sections: [], referencedSections: [],
+      links: [], backlinks: [], relatedIssues: [], mentionedIssues: [], attachments: [],
+    };
+    const configDeferred = Promise.withResolvers<typeof mocks.engineering>();
+    mocks.getProjectEngineeringConfig.mockImplementation(() => configDeferred.promise);
+    mocks.getProjectWikiTree.mockResolvedValue({
+      pages: [{ ...initialPage.page, depth: 1, current: null, revisionCount: 1, sections: [{ anchor: "Intro", title: "Intro", level: 2 }] }],
+      limits: { maxDepth: 6, maxPages: 500 },
+      initialPage,
+    });
+
+    const view = renderProjectDetail("tab=wiki&page=overview", { cacheEngineering: false });
+    // Tree starts immediately without waiting for /engineering config.
+    await waitFor(() => expect(mocks.getProjectWikiTree).toHaveBeenCalledTimes(1));
+    expect(mocks.getProjectWikiTree).toHaveBeenCalledWith("workspace-1", PROJECT.id, {
+      sections: true, includeInitialPage: true, initialPage: "overview",
+    });
+    // Initial page seeded directly into projectWikiPageOptions cache.
+    const pageKey = projectWikiPageOptions("workspace-1", PROJECT.id, "overview", WIKI_PAGE_READ_OPTIONS).queryKey;
+    await waitFor(() => expect(qc.getQueryData(pageKey)).toEqual(initialPage));
+
+    configDeferred.resolve(engineeringResponse(true));
+    expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
+    expect(mocks.getProjectWikiTree).toHaveBeenCalledTimes(1);
+
+    // Switching to overview reuses the sections=true cache without fetching tree(sections=false).
+    view.navigate("tab=overview");
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+    expect(mocks.getProjectWikiTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("silently ignores 409 engineering_disabled from parallel wiki tree fetch and falls back to overview", async () => {
+    mocks.getProjectEngineeringConfig.mockResolvedValue(engineeringResponse(false));
+    mocks.getProjectWikiTree.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+
+    renderProjectDetail("tab=wiki&page=overview", { cacheEngineering: false });
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("silently falls back to overview when cached config is enabled but tree returns 409 engineering_disabled", async () => {
+    mocks.engineering = engineeringResponse(true);
+    mocks.getProjectWikiTree.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+
+    renderProjectDetail("tab=wiki&page=overview");
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
+    expect(screen.queryByTestId("engineering-baseline-wiki")).not.toBeInTheDocument();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("loads the empty project setup after enabling engineering following a wiki deep link", async () => {
+    const emptyConfig = (enabled: boolean) => ({
+      engineering: { ...engineeringResponse(enabled).engineering, stages: [] },
+    });
+    mocks.engineering = emptyConfig(false);
+    mocks.getProjectWikiTree.mockRejectedValueOnce(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+    const view = renderProjectDetail("tab=wiki", { cacheEngineering: false });
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
+    view.navigate("tab=overview");
+    const enable = await screen.findByRole("button", { name: "Enable Engineering" });
+    await waitFor(() => expect(qc.getQueryState(projectKeys.wikiTree("workspace-1", PROJECT.id, true))?.status).toBe("error"));
+    mocks.updateProjectEngineering.mockImplementation(async () => (mocks.engineering = emptyConfig(true)));
+    fireEvent.click(enable);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Baseline Wiki/ })).toBeInTheDocument());
+    await waitFor(() => expect(mocks.getProjectWikiTree).toHaveBeenCalledWith("workspace-1", PROJECT.id, { sections: false }));
+    expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
   });
 });

@@ -7,11 +7,34 @@
 // engineeringProjectKeys into projectKeys, and a back-import would make module
 // initialization order-dependent.
 
-import { queryOptions } from "@tanstack/react-query";
-import { api } from "../api";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, type WikiPageRead } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
 
 export { engineeringProjectKeys } from "./engineering-query-keys";
+
+export type WikiPageReadWith = "links" | "backlinks" | "related_issues" | "mentioned_issues";
+
+export const WIKI_PAGE_READ_OPTIONS: { with: WikiPageReadWith[] } = {
+  with: ["links", "backlinks", "related_issues", "mentioned_issues"],
+};
+
+/** Seeds the full page read cache from tree?include_initial_page=true without
+ *  ever downgrading a newer revision already cached. Never touches issueKeys.detail. */
+export function seedInitialWikiPage(
+  queryClient: QueryClient,
+  wsId: string,
+  projectId: string,
+  initialPage: WikiPageRead | null | undefined,
+): void {
+  if (!initialPage) return;
+  const key = projectWikiPageOptions(wsId, projectId, initialPage.page.slug, WIKI_PAGE_READ_OPTIONS).queryKey;
+  const existing = queryClient.getQueryData<WikiPageRead | null>(key);
+  if (existing && existing.revision.revisionNumber > initialPage.revision.revisionNumber) {
+    return;
+  }
+  queryClient.setQueryData(key, initialPage);
+}
 
 /** Configuration only, without legacy chapter payloads. */
 export function projectEngineeringConfigOptions(wsId: string, projectId: string) {
@@ -47,10 +70,15 @@ export function projectEngineeringDecisionIssuesOptions(wsId: string, projectId:
   });
 }
 
-export function projectWikiTreeOptions(wsId: string, projectId: string, sections = false) {
+export function projectWikiTreeOptions(
+  wsId: string,
+  projectId: string,
+  sections = false,
+  options: { includeInitialPage?: boolean; initialPage?: string } = {},
+) {
   return queryOptions({
     queryKey: engineeringProjectKeys.wikiTree(wsId, projectId, sections),
-    queryFn: () => api.getProjectWikiTree(wsId, projectId, { sections }),
+    queryFn: () => api.getProjectWikiTree(wsId, projectId, { sections, ...options }),
   });
 }
 
@@ -58,7 +86,7 @@ export function projectWikiPageOptions(
   wsId: string,
   projectId: string,
   page: string,
-  options: { revision?: number; section?: string; with?: ("links" | "backlinks" | "related_issues")[] } = {},
+  options: { revision?: number; section?: string; with?: WikiPageReadWith[] } = {},
 ) {
   return queryOptions({
     queryKey: engineeringProjectKeys.wikiPage(wsId, projectId, page, options as Record<string, unknown>),

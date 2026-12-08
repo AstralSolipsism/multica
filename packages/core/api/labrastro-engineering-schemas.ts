@@ -52,12 +52,6 @@ export const WikiTreePageSchema = wikiPageBase.extend({
 }));
 export type WikiTreePage = z.infer<typeof WikiTreePageSchema>;
 
-export const WikiTreeSchema = z.object({
-  pages: z.array(WikiTreePageSchema).default([]),
-  limits: z.object({ max_depth: z.number().int(), max_pages: z.number().int() }).default({ max_depth: 6, max_pages: 500 }),
-}).transform((v) => ({ pages: v.pages, limits: { maxDepth: v.limits.max_depth, maxPages: v.limits.max_pages } }));
-export type WikiTree = z.infer<typeof WikiTreeSchema>;
-
 const revisionKind = z.enum(["create", "content", "rename", "move", "archive", "restore", "rollback", "unknown"]).catch("unknown");
 
 export const WikiRevisionSchema = z.object({
@@ -111,8 +105,18 @@ export const WikiBacklinkSchema = z.object({
 export type WikiBacklink = z.infer<typeof WikiBacklinkSchema>;
 
 export const WikiRelatedIssueSchema = z.object({
-  id, identifier: z.string(), title: z.string().default(""), status: z.string().default(""),
-}).transform((v) => ({ id: v.id, identifier: v.identifier, title: v.title, status: v.status }));
+  id,
+  identifier: z.string(),
+  title: z.string().default(""),
+  status: z.string().default(""),
+  status_category: z.string().optional(),
+}).transform((v) => ({
+  id: v.id,
+  identifier: v.identifier,
+  title: v.title,
+  status: v.status,
+  statusCategory: v.status_category,
+}));
 export type WikiRelatedIssue = z.infer<typeof WikiRelatedIssueSchema>;
 
 const WikiSectionSliceSchema = z.object({
@@ -160,15 +164,28 @@ export const WikiPageReadSchema = z.object({
   links: z.array(WikiLinkSchema).default([]),
   backlinks: z.array(WikiBacklinkSchema).default([]),
   related_issues: z.array(WikiRelatedIssueSchema).default([]),
+  mentioned_issues: z.array(WikiRelatedIssueSchema).default([]),
   attachments: z.array(WikiAttachmentSchema).default([]),
 }).transform((v) => ({
   page: v.page, revision: v.revision,
   contentMarkdown: v.content_markdown ?? null,
   sections: v.sections ?? [], referencedSections: v.referenced_sections ?? [],
   links: v.links, backlinks: v.backlinks, relatedIssues: v.related_issues,
+  mentionedIssues: v.mentioned_issues,
   attachments: v.attachments,
 }));
 export type WikiPageRead = z.infer<typeof WikiPageReadSchema>;
+
+export const WikiTreeSchema = z.object({
+  pages: z.array(WikiTreePageSchema).default([]),
+  limits: z.object({ max_depth: z.number().int(), max_pages: z.number().int() }).default({ max_depth: 6, max_pages: 500 }),
+  initial_page: WikiPageReadSchema.nullable().optional(),
+}).transform((v) => ({
+  pages: v.pages,
+  limits: { maxDepth: v.limits.max_depth, maxPages: v.limits.max_pages },
+  ...(v.initial_page ? { initialPage: v.initial_page } : {}),
+}));
+export type WikiTree = z.infer<typeof WikiTreeSchema>;
 
 export const WikiWriteResultSchema = z.object({
   page: WikiPageSchema,
