@@ -9,7 +9,7 @@ import { locateComment } from "@multica/core/projects/queries";
 import { IssueChip } from "../../issues/components/issue-chip";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
 import { useT } from "../../i18n";
-import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-actions";
+import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-buttons";
 
 const WIDE_RAIL_BREAKPOINT = 760;
 const MARK_ROW_HEIGHT = 24;
@@ -31,6 +31,20 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
   useEffect(() => {
     const root = readerRef.current; if (!root) return;
     const canHighlight = typeof Highlight !== "undefined" && typeof CSS !== "undefined" && !!CSS.highlights;
+    const activeThreads = threads.filter((thread) => !thread.resolvedAt || thread.id === deepLinkedThreadId);
+    // Keep the component mounted so drag-selection listeners below still create the
+    // first comment, but skip full-document text indexing and layout reads when
+    // there are no unresolved/deep-linked/pending comments to place.
+    if (activeThreads.length === 0 && !pendingAnchor) {
+      if (!deepLinkedThreadId) lastDeepLink.current = undefined;
+      if (canHighlight) {
+        CSS.highlights.delete(name);
+        CSS.highlights.delete(`${name}-active`);
+        CSS.highlights.delete(`${name}-pending`);
+      }
+      setMarks((current) => (current.length === 0 ? current : []));
+      return;
+    }
     let located: { id: string; range: Range; count: number; linked: boolean; highlight: boolean; resolved: boolean }[] = [];
     const update = () => {
       const sections = [...root.querySelectorAll<HTMLElement>("[data-wiki-comment-section]")].flatMap((element) => {
@@ -54,7 +68,7 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         const range = section.index.range(location.start ?? 0, anchor.exact.length);
         return range ? { range, highlight: true } : null;
       };
-      located = threads.filter((thread) => !thread.resolvedAt || thread.id === deepLinkedThreadId).flatMap((thread) => {
+      located = activeThreads.flatMap((thread) => {
         const match = locateRange(thread.anchor, !!thread.issueId);
         return match ? [{ id: thread.id, count: thread.comments.length, linked: !!projectId && !!thread.issueId, resolved: !!thread.resolvedAt, ...match }] : [];
       });

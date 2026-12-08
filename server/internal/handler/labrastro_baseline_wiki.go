@@ -109,6 +109,23 @@ func (s *engineeringState) wikiCurrentRevisions(ctx context.Context, pages []db.
 	return out, nil
 }
 
+// wikiCurrentRevisionMeta loads current revision metadata without detoasting content_markdown.
+func (s *engineeringState) wikiCurrentRevisionMeta(ctx context.Context, pages []db.ProjectBaselinePage) (map[pgtype.UUID]db.LabrastroListBaselineRevisionMetaByIDRow, error) {
+	ids := make([]pgtype.UUID, 0, len(pages))
+	for _, p := range pages {
+		ids = append(ids, p.CurrentRevisionID)
+	}
+	rows, err := s.q.LabrastroListBaselineRevisionMetaByID(ctx, db.LabrastroListBaselineRevisionMetaByIDParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[pgtype.UUID]db.LabrastroListBaselineRevisionMetaByIDRow, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
+}
+
 // wikiWindow loads the half-open (base, current] revision window used by the
 // orthogonal auto-rebase rules.
 func (s *engineeringState) wikiWindow(ctx context.Context, pageID pgtype.UUID, base, current int32) ([]db.ProjectBaselineRevision, error) {

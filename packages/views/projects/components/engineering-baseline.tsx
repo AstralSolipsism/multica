@@ -10,7 +10,7 @@
 // optimistic-lock rejection refetches the tree and surfaces a conflict toast
 // (the editor additionally shows the three-path panel).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle, ChevronRight, History, LoaderCircle, Menu, Pencil, PanelRightClose,
@@ -23,9 +23,15 @@ import {
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
-import { api, errorCode, type WikiTreePage } from "@multica/core/api";
+import { api, errorCode, type WikiLink, type WikiRelatedIssue, type WikiTreePage, type WikiTreeSection } from "@multica/core/api";
 import { issueIdentifierOptions } from "@multica/core/issues/queries";
-import { projectWikiPageOptions, projectWikiTreeOptions } from "@multica/core/projects/queries";
+import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
+import {
+  projectWikiPageOptions,
+  projectWikiTreeOptions,
+  seedInitialWikiPage,
+  WIKI_PAGE_READ_OPTIONS,
+} from "@multica/core/projects/queries";
 import { buildWikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import {
   useArchiveWikiPage, useCreateWikiPage, useMoveWikiPage, useRenameWikiPage, useRestoreWikiPage,
@@ -34,27 +40,37 @@ import {
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useT } from "../../i18n";
 import { useFormatRelativeDate } from "./labels";
-import type { WikiSaveOutcome } from "./engineering-baseline-editor";
-import { WikiEditor } from "./engineering-baseline-editor";
-import { WikiHistoryView } from "./engineering-baseline-history";
-import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
-import { WikiSearchPalette } from "./engineering-baseline-search";
+import type { WikiEditorSourceIssue, WikiSaveOutcome } from "./engineering-baseline-editor";
+import {
+  WikiIssueChip,
+  WikiMarkdown,
+  WikiPageMetaContext,
+  type WikiLinkTarget,
+} from "./engineering-baseline-markdown";
 import { useNavigation } from "../../navigation";
 import { type WikiMoveIntent, WikiTreePanel } from "./engineering-baseline-tree";
 import { splitCommentSections } from "@multica/core/projects/queries";
 import { useWikiCommentAction, wikiThreadsOptions } from "@multica/core/projects/queries";
 import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
-import { WikiCommentsPanel, type WikiDiscussion } from "./engineering-baseline-comments";
+import type { WikiDiscussion } from "./engineering-baseline-comments";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
-import type { WikiEditorSourceIssue } from "./engineering-baseline-editor";
-import { WikiIssueButtons, WikiIssueDialog, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-actions";
+import { WikiIssueButtons, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-buttons";
 import { WikiReadingHighlights } from "./engineering-baseline-reading-highlights";
 import { EntityAttachmentsProvider } from "../../rich-content";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
+import { useLinkHover, LinkHoverCard } from "../../editor/link-hover-card";
 import { useEngineeringWikiPages, wikiConflictFromError } from "./use-engineering-wiki-pages";
 
+const WikiEditor = lazy(() => import("./engineering-baseline-editor").then((module) => ({ default: module.WikiEditor })));
+const WikiHistoryView = lazy(() => import("./engineering-baseline-history").then((module) => ({ default: module.WikiHistoryView })));
+const WikiSearchPalette = lazy(() => import("./engineering-baseline-search").then((module) => ({ default: module.WikiSearchPalette })));
+const WikiCommentsPanel = lazy(() => import("./engineering-baseline-comments").then((module) => ({ default: module.WikiCommentsPanel })));
+const WikiIssueDialog = lazy(() => import("./engineering-baseline-issue-actions").then((module) => ({ default: module.WikiIssueDialog })));
+
 const EMPTY_THREADS: WikiThread[] = [];
+const EMPTY_SECTIONS: WikiTreeSection[] = [];
+const EMPTY_ISSUES: WikiRelatedIssue[] = [];
 
 
 const FLASH_MS = 1600;
@@ -148,18 +164,131 @@ function OutlineRail({ sections, threads, contentKey, className }: { sections: r
   );
 }
 
+interface WikiSectionBlockProps {
+  anchor: string;
+  title: string;
+  level: number;
+  markdown: string;
+  revisionNumber: number;
+  archived: boolean;
+  workspaceSlug: string;
+  links: readonly WikiLink[];
+  mentionedIssues: readonly WikiRelatedIssue[];
+  statusColorOf: (status: string) => string | null | undefined;
+  statusIconOf: (status: string) => string | null | undefined;
+  onPreview: (slug: string) => void;
+  onNavigate: (target: WikiLinkTarget) => void;
+  onCreateMissing: (title: string) => void;
+  onOpenIssue: OpenWikiIssue;
+  onEditSection: (anchor: string, title: string) => void;
+}
+
+const WikiSectionBlock = memo(function WikiSectionBlock({
+  anchor,
+  title,
+  level,
+  markdown,
+  revisionNumber,
+  archived,
+  workspaceSlug,
+  links,
+  mentionedIssues,
+  statusColorOf,
+  statusIconOf,
+  onPreview,
+  onNavigate,
+  onCreateMissing,
+  onOpenIssue,
+  onEditSection,
+}: WikiSectionBlockProps) {
+  const { t } = useT("engineering");
+  const sectionList = useMemo<readonly WikiTreeSection[]>(
+    () => (level > 0 ? [{ anchor, title, level }] : EMPTY_SECTIONS),
+    [anchor, title, level],
+  );
+  const issueTarget = useMemo<WikiIssueTarget>(
+    () => ({
+      anchor: {
+        kind: "section",
+        sectionAnchor: anchor,
+        sectionTitle: title,
+        exact: firstParagraph(markdown) || plainWikiExcerpt(title, 160),
+        prefix: "",
+        suffix: "",
+        start: undefined,
+        revisionNumber,
+      },
+    }),
+    [anchor, title, markdown, revisionNumber],
+  );
+
+  return (
+    <div
+      data-wiki-comment-section={anchor}
+      data-section-title={title}
+      className="group/sec relative -mx-2 mt-6 rounded-sm px-2 first:mt-0 hover:bg-muted/20"
+    >
+      {level > 0 ? (
+        <div
+          data-comment-ignore
+          className="absolute -right-1 top-1.5 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100"
+        >
+          {!archived ? <WikiIssueButtons compact onOpen={onOpenIssue} target={issueTarget} /> : null}
+          <button
+            type="button"
+            className="px-1 py-0.5 text-micro hover:text-foreground"
+            onClick={() => onEditSection(anchor, title)}
+            data-wiki-edit-section={anchor}
+          >
+            {t(($) => $.wiki.editSection)}
+          </button>
+        </div>
+      ) : null}
+      <WikiMarkdown
+        markdown={markdown}
+        sections={sectionList}
+        links={links}
+        mentionedIssues={mentionedIssues}
+        workspaceSlug={workspaceSlug}
+        statusColorOf={statusColorOf}
+        statusIconOf={statusIconOf}
+        onPreview={onPreview}
+        onNavigate={onNavigate}
+        onCreateMissing={onCreateMissing}
+        disableLinkHover
+      />
+    </div>
+  );
+});
+
 export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const { t } = useT("engineering");
   const queryClient = useQueryClient();
   const { getActorName } = useActorName();
   const formatRelativeDate = useFormatRelativeDate();
   const wsId = props.workspaceId;
+  const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
   const navigation = useNavigation();
   const urlHistory = navigation.searchParams.get("history") === "1";
   const rawRevision = navigation.searchParams.get("rev");
   const urlRevision = rawRevision && /^[1-9]\d*$/.test(rawRevision) ? Number(rawRevision) : undefined;
+  const urlPage = navigation.searchParams.get("page");
+  const urlPageRef = useRef(urlPage);
+  urlPageRef.current = urlPage;
 
-  const treeQuery = useQuery(projectWikiTreeOptions(wsId, props.projectId, true));
+  const treeQuery = useQuery({
+    ...projectWikiTreeOptions(wsId, props.projectId, true),
+    queryFn: async () => {
+      const result = await api.getProjectWikiTree(wsId, props.projectId, {
+        sections: true,
+        includeInitialPage: true,
+        initialPage: urlPageRef.current ?? undefined,
+      });
+      seedInitialWikiPage(queryClient, wsId, props.projectId, result?.initialPage);
+      return result;
+    },
+    retry: (failureCount, cause) => errorCode(cause) !== "engineering_disabled" && failureCount < 3,
+  });
   const pages = useMemo(() => (treeQuery.data?.pages ?? []).filter((page) => page.archivedAt === null), [treeQuery.data]);
   const archived = useMemo(() => (treeQuery.data?.pages ?? []).filter((page) => page.archivedAt !== null), [treeQuery.data]);
   const wikiLinkIndex = useMemo(() => buildWikiLinkIndex((treeQuery.data?.pages ?? []).map((page) => ({
@@ -181,6 +310,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const [editorDirty, setEditorDirty] = useState(false);
   const [pendingLeave, setPendingLeave] = useState<{ slug: string; anchor?: string } | null>(null);
   const readerRef = useRef<HTMLDivElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const rightPanelRef = useRef<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [treeOverlay, setTreeOverlay] = useState(false);
@@ -214,7 +344,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     return () => { siblings.forEach((node) => { node.inert = false; }); panel.removeEventListener("keydown", trap); if (previous?.isConnected) previous.focus(); };
   }, [rightOpen, narrow]);
 
-  const urlPage = navigation.searchParams.get("page");
   const urlSection = navigation.searchParams.get("section");
   const urlThread = navigation.searchParams.get("thread");
   const selected = useMemo(() => {
@@ -233,7 +362,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   }, [selectedId]);
 
   const pageQuery = useQuery({
-    ...projectWikiPageOptions(wsId, props.projectId, selected?.slug ?? "", { with: ["links", "backlinks", "related_issues"] }),
+    ...projectWikiPageOptions(wsId, props.projectId, selected?.slug ?? "", WIKI_PAGE_READ_OPTIONS),
     enabled: !!selected,
   });
 
@@ -338,9 +467,11 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     }
     doNavigate(slug, anchor);
   }, [editor, editorDirty, doNavigate]);
+  const navigateToPageRef = useRef(navigateToPage);
+  navigateToPageRef.current = navigateToPage;
   const onWikiLinkNavigate = useCallback((target: WikiLinkTarget) => {
-    navigateToPage(target.slug, target.anchor);
-  }, [navigateToPage]);
+    navigateToPageRef.current(target.slug, target.anchor);
+  }, []);
 
   const leaveAndDiscard = useCallback(() => {
     const target = pendingLeave;
@@ -393,6 +524,15 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       handleTreeError(cause, "treeWriteError");
     }
   }, [createPage, navigateToPage, t, handleTreeError, props.projectId]);
+
+  const handleCreateMissingRef = useRef(handleCreateMissing);
+  handleCreateMissingRef.current = handleCreateMissing;
+  const onCreateMissing = useCallback((title: string) => {
+    void handleCreateMissingRef.current(title);
+  }, []);
+  const onEditSection = useCallback((anchor: string, title: string) => {
+    setEditor({ scope: "section", anchor, title });
+  }, []);
 
   const handleRename = async (page: WikiTreePage, title: string) => {
     try {
@@ -529,6 +669,14 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
   const read = pageQuery.data;
   const editing = !!editor;
+  // Mount ONE LinkHoverCard on the outer article rather than one per section.
+  const linkHover = useLinkHover(articleRef, editing || historyOpen || !read);
+  const sourceIssueId = selected?.current?.sourceIssueId;
+  const sourceIssueSummary = useMemo(() => {
+    if (!sourceIssueId || !read) return undefined;
+    return read.relatedIssues.find((issue) => issue.id === sourceIssueId)
+      ?? read.mentionedIssues?.find((issue) => issue.id === sourceIssueId);
+  }, [read, sourceIssueId]);
 
   // Preview-card metadata comes from the existing tree query. Page bodies are
   // subscribed only after their link receives pointer or keyboard focus, and
@@ -581,31 +729,55 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     return new Map(entries);
   }, [pages, activePreviewSlugs, previewQueries, formatRelativeDate]);
 
-  const sectionReader = useMemo(() => {
-    if (!read?.contentMarkdown?.trim() || !selected) return null;
-    const unmatched = [...selected.sections];
-    const segments = splitCommentSections(read.contentMarkdown).map((segment) => {
+  const selectedSections = selected?.sections;
+  const sectionSegments = useMemo(() => {
+    if (!read?.contentMarkdown?.trim() || !selectedSections) return null;
+    const unmatched = [...selectedSections];
+    return splitCommentSections(read.contentMarkdown).map((segment) => {
       const index = unmatched.findIndex((section) => section.title === segment.title && section.level === segment.level);
       const serverSection = index >= 0 ? unmatched.splice(index, 1)[0] : undefined;
       return serverSection ? { ...segment, anchor: serverSection.anchor } : segment;
     });
-    const shared = { links: read.links, pageMeta: pageMetaMap, onPreview: loadPreview, onNavigate: onWikiLinkNavigate, onCreateMissing: (title: string) => void handleCreateMissing(title) };
-    return segments.map((segment) => (
-      <div key={segment.anchor} data-wiki-comment-section={segment.anchor} data-section-title={segment.title} className="group/sec relative -mx-2 mt-6 rounded-sm px-2 first:mt-0 hover:bg-muted/20">
-        {segment.level > 0 ? <div data-comment-ignore className="absolute -right-1 top-1.5 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100">
-          {!selected.archivedAt ? <WikiIssueButtons compact onOpen={openIssue} target={{ anchor: {
-            kind: "section", sectionAnchor: segment.anchor, sectionTitle: segment.title,
-            exact: firstParagraph(segment.markdown) || plainWikiExcerpt(segment.title, 160),
-            prefix: "", suffix: "", start: undefined, revisionNumber: read.revision.revisionNumber,
-          } }} /> : null}
-          <button type="button" className="px-1 py-0.5 text-micro hover:text-foreground"
-          onClick={() => setEditor({ scope: "section", anchor: segment.anchor, title: segment.title })}
-          data-wiki-edit-section={segment.anchor}
-        >{t(($) => $.wiki.editSection)}</button></div> : null}
-        <WikiMarkdown markdown={segment.markdown} sections={segment.level ? [{ anchor: segment.anchor, title: segment.title, level: segment.level }] : []} {...shared} />
-      </div>
+  }, [read?.contentMarkdown, selectedSections]);
+
+  const sectionReader = useMemo(() => {
+    if (!sectionSegments || !read || !selected) return null;
+    const archivedFlag = !!selected.archivedAt;
+    const mentionedIssues = read.mentionedIssues ?? EMPTY_ISSUES;
+    return sectionSegments.map((segment) => (
+      <WikiSectionBlock
+        key={segment.anchor}
+        anchor={segment.anchor}
+        title={segment.title}
+        level={segment.level}
+        markdown={segment.markdown}
+        revisionNumber={read.revision.revisionNumber}
+        archived={archivedFlag}
+        workspaceSlug={props.workspaceSlug}
+        links={read.links}
+        mentionedIssues={mentionedIssues}
+        statusColorOf={statusColorOf}
+        statusIconOf={statusIconOf}
+        onPreview={loadPreview}
+        onNavigate={onWikiLinkNavigate}
+        onCreateMissing={onCreateMissing}
+        onOpenIssue={openIssue}
+        onEditSection={onEditSection}
+      />
     ));
-  }, [read, selected, pageMetaMap, loadPreview, onWikiLinkNavigate, t, handleCreateMissing, openIssue]);
+  }, [
+    sectionSegments,
+    read,
+    selected,
+    props.workspaceSlug,
+    statusColorOf,
+    statusIconOf,
+    loadPreview,
+    onWikiLinkNavigate,
+    onCreateMissing,
+    openIssue,
+    onEditSection,
+  ]);
 
   const suggestPages = useMemo(() => pages.map((page) => ({ slug: page.slug, title: page.title })), [pages]);
 
@@ -634,11 +806,16 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   return (
     <EntityAttachmentsProvider attachments={read?.attachments} phase="settled">
     <HtmlBlockHostActionsProvider value={canvasHostActions}>
-    {selected && read && issueDialog?.pageId === selected.id ? <WikiIssueDialog
-      mode={issueDialog.mode} target={issueDialog.target} workspaceId={wsId} projectId={props.projectId}
-      pageId={selected.id} pageSlug={selected.slug} pageTitle={selected.title}
-      quote={issueDialog.target.anchor.exact || issueDialog.target.anchor.sectionTitle}
-      onClose={() => setIssueDialog(null)} onBound={(thread) => openThread(thread.id, [thread.id])} /> : null}
+    <WikiPageMetaContext.Provider value={pageMetaMap}>
+    {selected && read && issueDialog?.pageId === selected.id ? (
+      <Suspense fallback={null}>
+        <WikiIssueDialog
+          mode={issueDialog.mode} target={issueDialog.target} workspaceId={wsId} projectId={props.projectId}
+          pageId={selected.id} pageSlug={selected.slug} pageTitle={selected.title}
+          quote={issueDialog.target.anchor.exact || issueDialog.target.anchor.sectionTitle}
+          onClose={() => setIssueDialog(null)} onBound={(thread) => openThread(thread.id, [thread.id])} />
+      </Suspense>
+    ) : null}
     <div className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-page-canvas @container" data-wiki-shell>
       {/* Left column: static while reading on desktop; history uses an overlay through 1280px. */}
       <aside
@@ -698,37 +875,39 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
         <div className="relative min-h-0 flex-1 overflow-y-auto" ref={readerRef} data-wiki-reader>
           {historyOpen && selected ? (
-            <WikiHistoryView
-              wsId={wsId}
-              projectId={props.projectId}
-              page={selectedTreePage!}
-              linkIndex={wikiLinkIndex}
-              onNavigate={onWikiLinkNavigate}
-              saving={rollbackPage.isPending}
-              onRollback={async ({ revisionNumber, baseRevisionNumber, contentOnly }) => {
-                try {
-                  await rollbackPage.mutateAsync({ projectId: props.projectId, page: selected.slug, revisionNumber, baseRevisionNumber, contentOnly });
-                  void treeQuery.refetch();
-                  return true;
-                } catch (cause) {
-                  handleTreeError(cause, "treeWriteError");
-                  return false;
-                }
-              }}
-              revision={urlRevision}
-              onRevisionChange={(revision) => changeHistory(true, revision)}
-              onBack={() => changeHistory(false)}
-            />
+            <Suspense fallback={<div className="space-y-3 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-64 w-full" /></div>}>
+              <WikiHistoryView
+                wsId={wsId}
+                projectId={props.projectId}
+                page={selectedTreePage!}
+                linkIndex={wikiLinkIndex}
+                onNavigate={onWikiLinkNavigate}
+                saving={rollbackPage.isPending}
+                onRollback={async ({ revisionNumber, baseRevisionNumber, contentOnly }) => {
+                  try {
+                    await rollbackPage.mutateAsync({ projectId: props.projectId, page: selected.slug, revisionNumber, baseRevisionNumber, contentOnly });
+                    void treeQuery.refetch();
+                    return true;
+                  } catch (cause) {
+                    handleTreeError(cause, "treeWriteError");
+                    return false;
+                  }
+                }}
+                revision={urlRevision}
+                onRevisionChange={(revision) => changeHistory(true, revision)}
+                onBack={() => changeHistory(false)}
+              />
+            </Suspense>
           ) : !selected ? (
             treeQuery.isLoading ? <div className="space-y-3 p-6"><Skeleton className="h-8 w-2/3" /><Skeleton className="h-40 w-full" /></div>
-              : treeQuery.isError ? (
+              : treeQuery.isError && errorCode(treeQuery.error) !== "engineering_disabled" ? (
                 <div className="p-6 text-caption text-destructive" data-wiki-load-error>
                   <p className="flex items-center gap-1.5"><AlertCircle className="size-4" aria-hidden="true" />{t(($) => $.wiki.treeLoadError)}</p>
                   <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void treeQuery.refetch()}>{t(($) => $.actions.retry)}</Button>
                 </div>
               ) : urlPage ? <div className="p-6 text-body text-muted-foreground" data-wiki-unavailable>{t(($) => $.wiki.pageUnavailable)}</div> : null
           ) : (
-            <article className={cn(
+            <article ref={articleRef} className={cn(
               "mx-auto w-full py-6 pl-[28px] @[700px]:pl-[40px] @[1024px]:pl-[56px]",
               !editor && hasMarginThreads
                 ? "max-w-[812px] pr-[52px] @[760px]:max-w-[920px] @[760px]:pr-[164px]"
@@ -746,7 +925,16 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                       <>
                         <span>·</span>
                         <span>{t(($) => $.wiki.metaSourceIssue)}</span>
-                        <IssueMentionCard issueId={selected.current.sourceIssueId} />
+                        {sourceIssueSummary ? (
+                          <WikiIssueChip
+                            issue={sourceIssueSummary}
+                            workspaceSlug={props.workspaceSlug}
+                            statusColorOf={statusColorOf}
+                            statusIconOf={statusIconOf}
+                          />
+                        ) : !pageQuery.isLoading ? (
+                          <IssueMentionCard issueId={selected.current.sourceIssueId} />
+                        ) : null}
                       </>
                     ) : null}
                     <span>·</span>
@@ -758,50 +946,52 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               </p>
 
               {editing ? (
-                editor.scope === "section" ? (
-                  sectionQuery.isLoading || !sectionQuery.data?.sections[0] ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
-                    <WikiEditor
-                      scope="section"
-                      sectionTitle={editor.title ?? sectionQuery.data.sections[0]!.title}
-                      baseRevisionNumber={sectionQuery.data.revision.revisionNumber}
-                      latestRevisionNumber={sectionQuery.data.revision.revisionNumber}
-                      initialMarkdown={sectionQuery.data.sections[0]!.contentMarkdown}
-                      initialSourceIssueId={sectionQuery.data.revision.sourceIssueId}
-                      suggestPages={suggestPages}
-                      saving={writingPending}
-                      actorName={getActorName}
-                      onSave={handleSave}
-                      onDirtyChange={setEditorDirty}
-                      fetchCurrentContent={fetchCurrentContent}
-                      linkIndex={wikiLinkIndex}
-                      pageSlug={selected.slug}
-                      onNavigate={onWikiLinkNavigate}
-                      onCancel={() => setEditor(null)}
-                    />
-                  )
-                ) : (
-                  // Base and body come from the SAME page read; the editor
-                  // mounts only once that read has resolved (never from "").
-                  !read ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
-                    <WikiEditor
-                      scope="page"
-                      baseRevisionNumber={read.revision.revisionNumber}
-                      latestRevisionNumber={read.revision.revisionNumber}
-                      initialMarkdown={read.contentMarkdown ?? ""}
-                      initialSourceIssueId={read.revision.sourceIssueId}
-                      suggestPages={suggestPages}
-                      saving={writingPending}
-                      actorName={getActorName}
-                      onSave={handleSave}
-                      onDirtyChange={setEditorDirty}
-                      fetchCurrentContent={fetchCurrentContent}
-                      linkIndex={wikiLinkIndex}
-                      pageSlug={selected.slug}
-                      onNavigate={onWikiLinkNavigate}
-                      onCancel={() => setEditor(null)}
-                    />
-                  )
-                )
+                <Suspense fallback={<div className="space-y-2"><Skeleton className="h-40 w-full" /></div>}>
+                  {editor.scope === "section" ? (
+                    sectionQuery.isLoading || !sectionQuery.data?.sections[0] ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
+                      <WikiEditor
+                        scope="section"
+                        sectionTitle={editor.title ?? sectionQuery.data.sections[0]!.title}
+                        baseRevisionNumber={sectionQuery.data.revision.revisionNumber}
+                        latestRevisionNumber={sectionQuery.data.revision.revisionNumber}
+                        initialMarkdown={sectionQuery.data.sections[0]!.contentMarkdown}
+                        initialSourceIssueId={sectionQuery.data.revision.sourceIssueId}
+                        suggestPages={suggestPages}
+                        saving={writingPending}
+                        actorName={getActorName}
+                        onSave={handleSave}
+                        onDirtyChange={setEditorDirty}
+                        fetchCurrentContent={fetchCurrentContent}
+                        linkIndex={wikiLinkIndex}
+                        pageSlug={selected.slug}
+                        onNavigate={onWikiLinkNavigate}
+                        onCancel={() => setEditor(null)}
+                      />
+                    )
+                  ) : (
+                    // Base and body come from the SAME page read; the editor
+                    // mounts only once that read has resolved (never from "").
+                    !read ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
+                      <WikiEditor
+                        scope="page"
+                        baseRevisionNumber={read.revision.revisionNumber}
+                        latestRevisionNumber={read.revision.revisionNumber}
+                        initialMarkdown={read.contentMarkdown ?? ""}
+                        initialSourceIssueId={read.revision.sourceIssueId}
+                        suggestPages={suggestPages}
+                        saving={writingPending}
+                        actorName={getActorName}
+                        onSave={handleSave}
+                        onDirtyChange={setEditorDirty}
+                        fetchCurrentContent={fetchCurrentContent}
+                        linkIndex={wikiLinkIndex}
+                        pageSlug={selected.slug}
+                        onNavigate={onWikiLinkNavigate}
+                        onCancel={() => setEditor(null)}
+                      />
+                    )
+                  )}
+                </Suspense>
               ) : pageQuery.isLoading ? <div className="space-y-2"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-40 w-full" /></div>
                 : pageQuery.isError ? <p className="text-caption text-destructive">{t(($) => $.wiki.pageLoadError)}</p>
                 : read?.contentMarkdown?.trim() ? sectionReader
@@ -816,11 +1006,12 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                 <footer className="mt-8 border-t pt-3 text-caption" data-wiki-page-footer>
                   {!read.backlinks.length && !read.relatedIssues.length ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
                   {read.backlinks.length ? <section className="mb-4"><h2 className="mb-2 text-caption font-medium uppercase tracking-wide text-muted-foreground">{t(($) => $.wiki.backlinksTitle)}</h2><div className="grid gap-2">{read.backlinks.map((backlink) => <button key={`${backlink.slug}-${backlink.sectionAnchor}`} type="button" className="rounded-md border p-2 text-left hover:bg-muted/50" onClick={() => navigateToPage(backlink.slug, backlink.sectionAnchor || undefined)}><span className="block font-medium">{backlink.title || backlink.slug}</span>{backlink.snippet ? <span className="mt-0.5 block truncate text-muted-foreground">{plainWikiExcerpt(backlink.snippet)}</span> : null}</button>)}</div></section> : null}
-                  {read.relatedIssues.length ? <section><h2 className="mb-2 text-caption font-medium uppercase tracking-wide text-muted-foreground">{t(($) => $.wiki.relatedIssuesTitle)}</h2><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <IssueMentionCard key={issue.id} issueId={issue.id} fallbackLabel={issue.identifier} />)}</div></section> : null}
+                  {read.relatedIssues.length ? <section><h2 className="mb-2 text-caption font-medium uppercase tracking-wide text-muted-foreground">{t(($) => $.wiki.relatedIssuesTitle)}</h2><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <WikiIssueChip key={issue.id} issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />)}</div></section> : null}
                 </footer>
               ) : null}
             </article>
           )}
+          {!editor && !historyOpen && read ? <LinkHoverCard {...linkHover} /> : null}
           {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} /> : null}
         </div>
       </main>
@@ -845,17 +1036,27 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           <button type="button" role="tab" aria-selected={discussion.mode !== "outline"} className={cn("border-b text-caption", discussion.mode !== "outline" ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground")} onClick={() => openDiscussion({ mode: "list" })} data-wiki-open-comments>{t(($) => $.wiki.commentsTab, { count: threads.length })}</button>
         </div>
         <OutlineRail threads={threads} sections={selected?.sections ?? []} contentKey={read?.revision.id ?? selected?.id ?? ""} className={cn("min-h-0 flex-1", discussion.mode !== "outline" && "hidden")} />
-        {selected && commentsVisited ? <div className={cn("min-h-0 flex-1", discussion.mode === "outline" && "hidden")}><WikiCommentsPanel key={selected.id} workspaceId={wsId} projectId={props.projectId} pageId={selected.id} pageSlug={selected.slug} threads={threads} discussion={discussion} onDiscussion={openDiscussion} onIssue={selected.archivedAt ? undefined : openIssue} onUnlink={selected.archivedAt ? undefined : (id) => void unlinkIssue(id)} issuePending={issueAction.isPending} loading={threadQuery.isLoading} loadError={threadQuery.isError || threadQuery.data === null} /></div> : null}
+        {selected && commentsVisited ? (
+          <div className={cn("min-h-0 flex-1", discussion.mode === "outline" && "hidden")}>
+            <Suspense fallback={<div className="space-y-3 p-3"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-24 w-full" /></div>}>
+              <WikiCommentsPanel key={selected.id} workspaceId={wsId} projectId={props.projectId} pageId={selected.id} pageSlug={selected.slug} threads={threads} discussion={discussion} onDiscussion={openDiscussion} onIssue={selected.archivedAt ? undefined : openIssue} onUnlink={selected.archivedAt ? undefined : (id) => void unlinkIssue(id)} issuePending={issueAction.isPending} loading={threadQuery.isLoading} loadError={threadQuery.isError || threadQuery.data === null} />
+            </Suspense>
+          </div>
+        ) : null}
       </aside>
 
-      <WikiSearchPalette
-        wsId={wsId}
-        projectId={props.projectId}
-        pages={pages}
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onJump={(target) => navigateToPage(target.slug, target.anchor)}
-      />
+      {searchOpen ? (
+        <Suspense fallback={null}>
+          <WikiSearchPalette
+            wsId={wsId}
+            projectId={props.projectId}
+            pages={pages}
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            onJump={(target) => navigateToPage(target.slug, target.anchor)}
+          />
+        </Suspense>
+      ) : null}
 
       <Dialog open={!!pendingLeave} onOpenChange={(open) => { if (!open) setPendingLeave(null); }}>
         <DialogContent>
@@ -878,6 +1079,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-1 opacity-70" aria-hidden="true"><LoaderCircle className="size-4 animate-spin text-muted-foreground" /></div>
       ) : null}
     </div>
+    </WikiPageMetaContext.Provider>
     </HtmlBlockHostActionsProvider>
     </EntityAttachmentsProvider>
   );

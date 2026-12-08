@@ -79,7 +79,11 @@ describe("wiki api methods", () => {
     const fetchMock = vi.fn().mockImplementation(() => stub({ pages: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient("https://example.test");
-    await api.getProjectWikiTree("ws-1", "p-1");
+    await api.getProjectWikiTree("ws-1", "p-1", { sections: true, includeInitialPage: true, initialPage: "overview" });
+    const url = fetchMock.mock.calls[0]?.[0] as string;
+    expect(url).toContain("sections=true");
+    expect(url).toContain("include_initial_page=true");
+    expect(url).toContain("initial_page=overview");
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(new Headers(init.headers).get("X-Workspace-ID")).toBe(workspaceHeaders["X-Workspace-ID"]);
   });

@@ -7,6 +7,7 @@ import { splitCommentSections } from "@multica/core/projects/queries";
 import { renderWithI18n } from "../../test/i18n";
 import { WikiMarkdown } from "./engineering-baseline-markdown";
 import { WikiReadingHighlights } from "./engineering-baseline-reading-highlights";
+import * as commentText from "./engineering-baseline-comment-text";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
@@ -205,4 +206,57 @@ it("spaces adjacent wide margin groups below wrapped multi-issue chips", () => {
   expect(parseFloat(marks[0]!.style.top)).toBe(20);
   // Two wrapped chips occupy 52px + 4px gap, so the adjacent line group must clear 76px.
   expect(parseFloat(marks[1]!.style.top)).toBeGreaterThanOrEqual(76);
+});
+
+it("short-circuits DOM text indexing on empty-comment pages while keeping drag-selection comment creation active", () => {
+  const indexSpy = vi.spyOn(commentText, "indexWikiCommentText");
+  const onCompose = vi.fn();
+  const rectDesc = Object.getOwnPropertyDescriptor(Range.prototype, "getBoundingClientRect");
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true, value: () => new DOMRect(10, 40, 80, 16),
+  });
+  try {
+    function EmptyReader() {
+      const readerRef = useRef<HTMLDivElement>(null);
+      return (
+        <div ref={readerRef}>
+          <article>
+            <section data-wiki-comment-section="A" data-section-title="A">
+              <WikiMarkdown markdown={"## A\nfirst needle"} />
+            </section>
+          </article>
+          <WikiReadingHighlights
+            readerRef={readerRef}
+            threads={[]}
+            contentKey="rev-1"
+            revisionNumber={1}
+            onThread={vi.fn()}
+            onCompose={onCompose}
+          />
+        </div>
+      );
+    }
+    const { container } = renderWithI18n(<EmptyReader />, { locale: "en" });
+    expect(indexSpy).not.toHaveBeenCalled();
+
+    // Drag-selecting text still invokes wikiSelectionAnchor and opens "Add comment".
+    const p = container.querySelector("p")!;
+    const range = document.createRange();
+    range.setStart(p.firstChild!, 0);
+    range.setEnd(p.firstChild!, 12);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent.mouseUp(p);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+    expect(onCompose).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "text", sectionAnchor: "A", exact: "first needle",
+    }));
+    selection.removeAllRanges();
+  } finally {
+    indexSpy.mockRestore();
+    if (rectDesc) Object.defineProperty(Range.prototype, "getBoundingClientRect", rectDesc);
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  }
 });

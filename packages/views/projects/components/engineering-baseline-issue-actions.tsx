@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { WikiCommentAnchor, WikiThread } from "@multica/core/api";
+import type { WikiThread } from "@multica/core/api";
 import { useCreateIssue } from "@multica/core/issues/mutations";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { projectEngineeringConfigOptions, useWikiCommentAction } from "@multica/core/projects/queries";
@@ -11,37 +11,15 @@ import { IconButton } from "@multica/ui/components/common/icon-button";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
-import { Compass, Link2, Plus, Unlink } from "@multica/ui/icons";
+import { Compass, Link2, Unlink } from "@multica/ui/icons";
 import { useT } from "../../i18n";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { AppLink } from "../../navigation";
 import { wikiStarMapHref } from "./engineering-baseline-issue-links";
+import { WikiIssueButtons, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-buttons";
 
-export type WikiIssueMode = "link" | "create";
-export type WikiIssueTarget = { anchor: WikiCommentAnchor; threadId?: string };
-export type OpenWikiIssue = (mode: WikiIssueMode, target: WikiIssueTarget) => void;
-
-export function WikiIssueButtons({ target, onOpen, compact = false, variant = "ghost", size }: {
-  target: WikiIssueTarget;
-  onOpen: OpenWikiIssue;
-  compact?: boolean;
-  variant?: "ghost" | "outline";
-  size?: "xs" | "sm";
-}) {
-  const { t } = useT("engineering");
-  const link = t(($) => $.wikiIssues.link);
-  const create = t(($) => $.wikiIssues.create);
-  const buttonSize = compact ? "icon-xs" : (size ?? "sm");
-  return <>
-    <Button type="button" variant={variant} size={buttonSize} aria-label={link} title={compact ? link : undefined} onClick={() => onOpen("link", target)}>
-      <Link2 aria-hidden="true" />{compact ? null : link}
-    </Button>
-    <Button type="button" variant={variant} size={buttonSize} aria-label={create} title={compact ? create : undefined} onClick={() => onOpen("create", target)}>
-      <Plus aria-hidden="true" />{compact ? null : create}
-    </Button>
-  </>;
-}
+export { WikiIssueButtons, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget };
 
 export function WikiThreadIssue({ thread, projectId, onRelink, onUnlink }: {
   thread: WikiThread; projectId: string; onRelink?: () => void; onUnlink?: () => void;

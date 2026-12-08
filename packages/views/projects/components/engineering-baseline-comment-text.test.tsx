@@ -54,9 +54,10 @@ describe("shared anchors.json: real WikiMarkdown DOM", () => {
     const meta = new Map([["target", { title: "Preview noise", path: "Path noise", snippet: "Snippet noise", version: 99, updatedAt: "Yesterday" }]]);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(issueKeys.detail(WS, ISSUE_ID), ISSUE);
+    const mentionedIssues = [{ id: ISSUE_ID, identifier: "OL-9", title: "噪音标题不进索引", status: "todo", statusCategory: "unstarted" }];
     const { container, unmount } = renderWithI18n(
       <QueryClientProvider client={queryClient}>
-        <>{segments.map((s) => <div key={s.anchor} data-wiki-comment-section={s.anchor}><WikiMarkdown markdown={s.markdown} links={links} pageMeta={meta} /></div>)}</>
+        <>{segments.map((s) => <div key={s.anchor} data-wiki-comment-section={s.anchor}><WikiMarkdown markdown={s.markdown} links={links} mentionedIssues={mentionedIssues} pageMeta={meta} /></div>)}</>
       </QueryClientProvider>,
     );
     if (fixture.name === "bare issue identifier keeps plain text") {

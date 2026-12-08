@@ -538,6 +538,53 @@ func (q *Queries) LabrastroGetEngineering(ctx context.Context, arg LabrastroGetE
 	return i, err
 }
 
+const labrastroListBaselineIssueSummariesByNumbers = `-- name: LabrastroListBaselineIssueSummariesByNumbers :many
+SELECT id, number, title, status, project_id
+FROM issue
+WHERE workspace_id = $1 AND number = ANY($2::int[])
+ORDER BY number
+`
+
+type LabrastroListBaselineIssueSummariesByNumbersParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Numbers     []int32     `json:"numbers"`
+}
+
+type LabrastroListBaselineIssueSummariesByNumbersRow struct {
+	ID        pgtype.UUID `json:"id"`
+	Number    int32       `json:"number"`
+	Title     string      `json:"title"`
+	Status    string      `json:"status"`
+	ProjectID pgtype.UUID `json:"project_id"`
+}
+
+// Batch lookup of mentioned issue summaries using the (workspace_id, number) unique index.
+func (q *Queries) LabrastroListBaselineIssueSummariesByNumbers(ctx context.Context, arg LabrastroListBaselineIssueSummariesByNumbersParams) ([]LabrastroListBaselineIssueSummariesByNumbersRow, error) {
+	rows, err := q.db.Query(ctx, labrastroListBaselineIssueSummariesByNumbers, arg.WorkspaceID, arg.Numbers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroListBaselineIssueSummariesByNumbersRow{}
+	for rows.Next() {
+		var i LabrastroListBaselineIssueSummariesByNumbersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Status,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroListBaselinePageBodies = `-- name: LabrastroListBaselinePageBodies :many
 SELECT p.id AS page_id, p.slug, p.title, r.revision_number, r.content_markdown
 FROM project_baseline_page p
@@ -618,6 +665,60 @@ func (q *Queries) LabrastroListBaselinePages(ctx context.Context, arg LabrastroL
 			&i.Slug,
 			&i.LastRevisionNumber,
 			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const labrastroListBaselineRevisionMetaByID = `-- name: LabrastroListBaselineRevisionMetaByID :many
+SELECT id, revision_number, revision_kind, change_summary, source_issue_id,
+    created_by_type, created_by_id, created_at
+FROM project_baseline_revision
+WHERE workspace_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])
+`
+
+type LabrastroListBaselineRevisionMetaByIDParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+type LabrastroListBaselineRevisionMetaByIDRow struct {
+	ID             pgtype.UUID        `json:"id"`
+	RevisionNumber int32              `json:"revision_number"`
+	RevisionKind   string             `json:"revision_kind"`
+	ChangeSummary  string             `json:"change_summary"`
+	SourceIssueID  pgtype.UUID        `json:"source_issue_id"`
+	CreatedByType  string             `json:"created_by_type"`
+	CreatedByID    pgtype.UUID        `json:"created_by_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Loads current revision metadata without detoasting content_markdown.
+func (q *Queries) LabrastroListBaselineRevisionMetaByID(ctx context.Context, arg LabrastroListBaselineRevisionMetaByIDParams) ([]LabrastroListBaselineRevisionMetaByIDRow, error) {
+	rows, err := q.db.Query(ctx, labrastroListBaselineRevisionMetaByID, arg.WorkspaceID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroListBaselineRevisionMetaByIDRow{}
+	for rows.Next() {
+		var i LabrastroListBaselineRevisionMetaByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RevisionNumber,
+			&i.RevisionKind,
+			&i.ChangeSummary,
+			&i.SourceIssueID,
+			&i.CreatedByType,
+			&i.CreatedByID,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

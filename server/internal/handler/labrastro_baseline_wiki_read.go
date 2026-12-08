@@ -12,8 +12,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+const wikiMentionedIssuesLimit = 100
+
+var labrastroWikiIndexCache = engineering.NewWikiIndexCache(64)
 
 type wikiTreeSection struct {
 	Anchor string `json:"anchor"`
@@ -40,14 +45,27 @@ type wikiTreePage struct {
 }
 
 func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
-	sections := r.URL.Query().Get("sections")
+	query := r.URL.Query()
+	sections := query.Get("sections")
 	if sections != "" && sections != "true" && sections != "false" {
 		writeEngineeringError(w, baselineError(400, "invalid_request"))
 		return
 	}
+	includeInitial := query.Get("include_initial_page")
+	if includeInitial != "" && includeInitial != "true" && includeInitial != "false" {
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return
+	}
+	initialPageParam := query.Get("initial_page")
 	withSections := sections != "false"
+	wantInitialPage := includeInitial == "true" || initialPageParam != ""
+
 	s, ok := h.engineeringState(w, r, false)
 	if !ok {
+		return
+	}
+	if err := s.wikiRequireEnabled(); err != nil {
+		writeEngineeringError(w, err)
 		return
 	}
 	pages, err := s.q.LabrastroListBaselinePages(r.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
@@ -56,8 +74,9 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]wikiTreePage, 0, len(pages))
+	var cachedIdx *engineering.WikiIndex
 	if len(pages) > 0 {
-		revisions, err := s.wikiCurrentRevisions(r.Context(), pages)
+		revisions, err := s.wikiCurrentRevisionMeta(r.Context(), pages)
 		if err != nil {
 			writeEngineeringError(w, err)
 			return
@@ -66,6 +85,13 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeEngineeringError(w, err)
 			return
+		}
+		if withSections {
+			cachedIdx, err = s.cachedWikiIndex(r.Context(), pages)
+			if err != nil {
+				writeEngineeringError(w, err)
+				return
+			}
 		}
 		countByPage := map[pgtype.UUID]int32{}
 		for _, row := range counts {
@@ -91,18 +117,41 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 					currentJSON.SourceIssueID = &source
 				}
 				entry.Current = currentJSON
-				if withSections && !p.ArchivedAt.Valid {
-					if headings, err := engineering.Index(current.ContentMarkdown); err == nil {
-						for _, heading := range headings {
-							entry.Sections = append(entry.Sections, wikiTreeSection{heading.Anchor, heading.Title, heading.Level})
-						}
+				if withSections && !p.ArchivedAt.Valid && cachedIdx != nil {
+					for _, heading := range cachedIdx.SectionsForSlug(p.Slug) {
+						entry.Sections = append(entry.Sections, wikiTreeSection{heading.Anchor, heading.Title, heading.Level})
 					}
 				}
 			}
 			out = append(out, entry)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"pages": out, "limits": map[string]int{"max_depth": engineering.MaxWikiDepth, "max_pages": engineering.MaxWikiPages}})
+	payload := map[string]any{
+		"pages":  out,
+		"limits": map[string]int{"max_depth": engineering.MaxWikiDepth, "max_pages": engineering.MaxWikiPages},
+	}
+	if wantInitialPage && len(pages) > 0 {
+		targetIdx := -1
+		if initialPageParam != "" {
+			targetIdx = engineering.WikiTree(pages).Resolve(initialPageParam)
+		}
+		if targetIdx < 0 {
+			for i, p := range pages {
+				if !p.ArchivedAt.Valid {
+					targetIdx = i
+					break
+				}
+			}
+		}
+		if targetIdx >= 0 {
+			initialPayload, ok := h.buildWikiPageReadPayload(w, r, s, pages, targetIdx, 0, "", true, true, true, true, cachedIdx)
+			if !ok {
+				return
+			}
+			payload["initial_page"] = initialPayload
+		}
+	}
+	writeJSON(w, 200, payload)
 }
 
 func (s *engineeringState) wikiIndex(ctx context.Context) (*engineering.WikiIndex, []engineering.WikiPageContent, error) {
@@ -117,11 +166,234 @@ func (s *engineeringState) wikiIndex(ctx context.Context) (*engineering.WikiInde
 	return engineering.NewWikiIndex(pages), pages, nil
 }
 
+// wikiBodiesMatchSnapshot verifies that the rows returned by LabrastroListBaselinePageBodies
+// still match the active pages snapshot from which the cache key was hashed, preventing a
+// concurrent write between the two queries from caching under a mismatched digest.
+func wikiBodiesMatchSnapshot(pages []db.ProjectBaselinePage, bodies []db.LabrastroListBaselinePageBodiesRow) bool {
+	j := 0
+	for _, p := range pages {
+		if p.ArchivedAt.Valid {
+			continue
+		}
+		if j >= len(bodies) {
+			return false
+		}
+		b := bodies[j]
+		if b.PageID != p.ID || b.Slug != p.Slug || b.Title != p.Title || b.RevisionNumber != p.LastRevisionNumber {
+			return false
+		}
+		j++
+	}
+	return j == len(bodies)
+}
+
+func (s *engineeringState) cachedWikiIndex(ctx context.Context, pages []db.ProjectBaselinePage) (*engineering.WikiIndex, error) {
+	key := engineering.ComputeWikiIndexKey(s.project.WorkspaceID, s.project.ID, pages)
+	if idx, ok := labrastroWikiIndexCache.Get(key); ok {
+		return idx, nil
+	}
+	bodies, err := s.q.LabrastroListBaselinePageBodies(ctx, db.LabrastroListBaselinePageBodiesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		return nil, err
+	}
+	contents := make([]engineering.WikiPageContent, 0, len(bodies))
+	for _, b := range bodies {
+		contents = append(contents, engineering.WikiPageContent{Slug: b.Slug, Title: b.Title, Content: b.ContentMarkdown})
+	}
+	idx := engineering.NewWikiIndex(contents)
+	idx.StripBodies()
+	if wikiBodiesMatchSnapshot(pages, bodies) {
+		labrastroWikiIndexCache.Put(key, idx)
+	}
+	return idx, nil
+}
+
 type wikiRelatedIssue struct {
-	ID         string `json:"id"`
-	Identifier string `json:"identifier"`
-	Title      string `json:"title"`
-	Status     string `json:"status"`
+	ID             string `json:"id"`
+	Identifier     string `json:"identifier"`
+	Title          string `json:"title"`
+	Status         string `json:"status"`
+	StatusCategory string `json:"status_category,omitempty"`
+}
+
+func (h *Handler) buildWikiPageReadPayload(
+	w http.ResponseWriter,
+	r *http.Request,
+	s *engineeringState,
+	pages []db.ProjectBaselinePage,
+	pageIndex int,
+	number int32,
+	sectionParam string,
+	wantsLinks, wantsBacklinks, wantsRelated, wantsMentioned bool,
+	preloadedIndex *engineering.WikiIndex,
+) (map[string]any, bool) {
+	page := pages[pageIndex]
+	var (
+		revision db.ProjectBaselineRevision
+		err      error
+	)
+	if number == 0 {
+		revision, err = s.q.LabrastroGetBaselineRevision(r.Context(), db.LabrastroGetBaselineRevisionParams{
+			WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: page.CurrentRevisionID,
+		})
+	} else {
+		revision, err = s.wikiRevisionByNumber(r.Context(), page.ID, number)
+	}
+	if err != nil {
+		writeEngineeringError(w, err)
+		return nil, false
+	}
+	response := map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)}
+	// Page artifacts: the body references them by bare filename, so the reader
+	// (and `baseline lint`) resolves `src="..."` against this list. Metadata
+	// only — the HTML body is fetched through /api/attachments/{id}/content.
+	pageAttachments, err := s.q.ListAttachmentsByBaselinePage(r.Context(), db.ListAttachmentsByBaselinePageParams{
+		BaselinePageID: page.ID,
+		WorkspaceID:    s.project.WorkspaceID,
+	})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return nil, false
+	}
+	attachments := make([]AttachmentResponse, 0, len(pageAttachments))
+	for _, att := range pageAttachments {
+		attachments = append(attachments, h.attachmentToResponse(att, attachmentURLModeFromRequest(r)))
+	}
+	response["attachments"] = attachments
+	if sectionParam != "" {
+		// One-hop [[ref]] definitions resolve across every unarchived page;
+		// the page itself reads from the requested revision when historical.
+		_, indexPages, err := s.wikiIndex(r.Context())
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		contents := make([]engineering.PageContent, 0, len(indexPages))
+		for _, indexPage := range indexPages {
+			content := indexPage.Content
+			if indexPage.Slug == page.Slug {
+				content = revision.ContentMarkdown
+			}
+			contents = append(contents, engineering.PageContent{Slug: indexPage.Slug, Content: content})
+		}
+		if !slices.ContainsFunc(contents, func(c engineering.PageContent) bool { return c.Slug == page.Slug }) {
+			// Archived target page: still readable, referenced sections resolve
+			// against the live index only.
+			contents = append(contents, engineering.PageContent{Slug: page.Slug, Content: revision.ContentMarkdown})
+		}
+		slice, err := engineering.ReadSections(contents, page.Slug, sectionParam)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		response["sections"] = slice.Sections
+		response["referenced_sections"] = slice.ReferencedSections
+	} else {
+		response["content_markdown"] = revision.ContentMarkdown
+	}
+	if wantsLinks || wantsBacklinks {
+		index := preloadedIndex
+		if index == nil {
+			index, err = s.cachedWikiIndex(r.Context(), pages)
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
+		}
+		at := index.PageIndex(page.Slug)
+		if wantsLinks {
+			links := []engineering.WikiLink{}
+			if at >= 0 && revision.ID == page.CurrentRevisionID {
+				links = index.LinksFor(at)
+			} else if engineering.ValidateContent(revision.ContentMarkdown) == nil {
+				for _, raw := range engineering.ExtractWikiLinks(revision.ContentMarkdown) {
+					links = append(links, index.ResolveWikiLink(at, raw))
+				}
+			}
+			response["links"] = links
+		}
+		if wantsBacklinks {
+			response["backlinks"] = index.BacklinksFor(page.Slug)
+		}
+	}
+	if wantsRelated || wantsMentioned {
+		statusResolver := issuestatus.NewResolver(s.project.WorkspaceID)
+		statusCategory := func(status string) string {
+			if issuestatus.IsBuiltIn(status) {
+				return status
+			}
+			return issuestatus.WireCategory(status, statusResolver.Category(r.Context(), h.issueStatusCatalog(), status))
+		}
+		relatedByNumber := map[int32]wikiRelatedIssue{}
+		if wantsRelated {
+			issues, err := s.q.LabrastroBaselineRelatedIssues(r.Context(), db.LabrastroBaselineRelatedIssuesParams{
+				WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID,
+			})
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
+			related := make([]wikiRelatedIssue, 0, len(issues))
+			for _, issue := range issues {
+				item := wikiRelatedIssue{
+					ID:             uuidToString(issue.ID),
+					Identifier:     s.issuePrefix + "-" + strconv.FormatInt(int64(issue.Number), 10),
+					Title:          issue.Title,
+					Status:         issue.Status,
+					StatusCategory: statusCategory(issue.Status),
+				}
+				related = append(related, item)
+				relatedByNumber[issue.Number] = item
+			}
+			response["related_issues"] = related
+		}
+		if wantsMentioned {
+			numbers := engineering.ExtractIssueNumbers(revision.ContentMarkdown, s.issuePrefix, wikiMentionedIssuesLimit)
+			mentioned := make([]wikiRelatedIssue, 0, len(numbers))
+			missingNumbers := make([]int32, 0, len(numbers))
+			for _, num := range numbers {
+				if _, ok := relatedByNumber[num]; !ok {
+					missingNumbers = append(missingNumbers, num)
+				}
+			}
+			fetchedByNumber := map[int32]wikiRelatedIssue{}
+			if len(missingNumbers) > 0 {
+				hidden, ok := h.requestHiddenProjects(w, r, uuidToString(s.project.WorkspaceID))
+				if !ok {
+					return nil, false
+				}
+				rows, err := s.q.LabrastroListBaselineIssueSummariesByNumbers(r.Context(), db.LabrastroListBaselineIssueSummariesByNumbersParams{
+					WorkspaceID: s.project.WorkspaceID,
+					Numbers:     missingNumbers,
+				})
+				if err != nil {
+					writeEngineeringError(w, err)
+					return nil, false
+				}
+				for _, row := range rows {
+					if !hidden.CanSeeProject(row.ProjectID) {
+						continue
+					}
+					fetchedByNumber[row.Number] = wikiRelatedIssue{
+						ID:             uuidToString(row.ID),
+						Identifier:     s.issuePrefix + "-" + strconv.FormatInt(int64(row.Number), 10),
+						Title:          row.Title,
+						Status:         row.Status,
+						StatusCategory: statusCategory(row.Status),
+					}
+				}
+			}
+			for _, num := range numbers {
+				if item, ok := relatedByNumber[num]; ok {
+					mentioned = append(mentioned, item)
+				} else if item, ok := fetchedByNumber[num]; ok {
+					mentioned = append(mentioned, item)
+				}
+			}
+			response["mentioned_issues"] = mentioned
+		}
+	}
+	return response, true
 }
 
 func (h *Handler) LabrastroReadWikiPage(w http.ResponseWriter, r *http.Request) {
@@ -147,105 +419,11 @@ func (h *Handler) LabrastroReadWikiPage(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	page := pages[i]
-	if number == 0 {
-		number = page.LastRevisionNumber
-	}
-	revision, err := s.wikiRevisionByNumber(r.Context(), page.ID, number)
-	if err != nil {
-		writeEngineeringError(w, err)
+	wantsRelated := wants("related_issues")
+	wantsMentioned := wants("mentioned_issues") || wantsRelated
+	response, ok := h.buildWikiPageReadPayload(w, r, s, pages, i, number, sectionParam, wants("links"), wants("backlinks"), wantsRelated, wantsMentioned, nil)
+	if !ok {
 		return
-	}
-	response := map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)}
-	// Page artifacts: the body references them by bare filename, so the reader
-	// (and `baseline lint`) resolves `src="..."` against this list. Metadata
-	// only — the HTML body is fetched through /api/attachments/{id}/content.
-	pageAttachments, err := s.q.ListAttachmentsByBaselinePage(r.Context(), db.ListAttachmentsByBaselinePageParams{
-		BaselinePageID: page.ID,
-		WorkspaceID:    s.project.WorkspaceID,
-	})
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
-	attachments := make([]AttachmentResponse, 0, len(pageAttachments))
-	for _, att := range pageAttachments {
-		attachments = append(attachments, h.attachmentToResponse(att, attachmentURLModeFromRequest(r)))
-	}
-	response["attachments"] = attachments
-	if sectionParam != "" {
-		// One-hop [[ref]] definitions resolve across every unarchived page;
-		// the page itself reads from the requested revision when historical.
-		_, indexPages, err := s.wikiIndex(r.Context())
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
-		contents := make([]engineering.PageContent, 0, len(indexPages))
-		for _, indexPage := range indexPages {
-			content := indexPage.Content
-			if indexPage.Slug == page.Slug {
-				content = revision.ContentMarkdown
-			}
-			contents = append(contents, engineering.PageContent{Slug: indexPage.Slug, Content: content})
-		}
-		if !slices.ContainsFunc(contents, func(c engineering.PageContent) bool { return c.Slug == page.Slug }) {
-			// Archived target page: still readable, referenced sections resolve
-			// against the live index only.
-			contents = append(contents, engineering.PageContent{Slug: page.Slug, Content: revision.ContentMarkdown})
-		}
-		slice, err := engineering.ReadSections(contents, page.Slug, sectionParam)
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
-		response["sections"] = slice.Sections
-		response["referenced_sections"] = slice.ReferencedSections
-	} else {
-		response["content_markdown"] = revision.ContentMarkdown
-	}
-	if wants("links") || wants("backlinks") {
-		index, indexPages, err := s.wikiIndex(r.Context())
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
-		at := -1
-		for j, p := range indexPages {
-			if p.Slug == page.Slug {
-				at = j
-				break
-			}
-		}
-		if wants("links") {
-			links := []engineering.WikiLink{}
-			if at >= 0 && revision.RevisionNumber == page.LastRevisionNumber {
-				links = index.LinksFor(at)
-			} else if engineering.ValidateContent(revision.ContentMarkdown) == nil {
-				for _, raw := range engineering.ExtractWikiLinks(revision.ContentMarkdown) {
-					links = append(links, index.ResolveWikiLink(at, raw))
-				}
-			}
-			response["links"] = links
-		}
-		if wants("backlinks") {
-			response["backlinks"] = index.BacklinksFor(page.Slug)
-		}
-	}
-	if wants("related_issues") {
-		issues, err := s.q.LabrastroBaselineRelatedIssues(r.Context(), db.LabrastroBaselineRelatedIssuesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID})
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
-		related := make([]wikiRelatedIssue, 0, len(issues))
-		for _, issue := range issues {
-			related = append(related, wikiRelatedIssue{
-				ID: uuidToString(issue.ID), Identifier: s.issuePrefix + "-" + strconv.FormatInt(int64(issue.Number), 10),
-				Title: issue.Title, Status: issue.Status,
-			})
-		}
-		response["related_issues"] = related
 	}
 	writeJSON(w, 200, response)
 }
@@ -515,18 +693,18 @@ func (h *Handler) LabrastroWikiPageBacklinks(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	index, _, err := s.wikiIndex(r.Context())
+	pages, err := s.q.LabrastroListBaselinePages(r.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	index, err := s.cachedWikiIndex(r.Context(), pages)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
 	}
 	slug := chi.URLParam(r, "page")
 	if id, err := wikiUUID(slug); err == nil {
-		pages, err := s.q.LabrastroListBaselinePages(r.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
 		if i := engineering.WikiTree(pages).IndexByID(id); i >= 0 {
 			slug = pages[i].Slug
 		}

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
+import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
 import type { ApiClient } from "@multica/core/api/client";
 import type { WikiPageRead, WikiTree } from "@multica/core/api";
@@ -91,7 +92,8 @@ function pageRead(): WikiPageRead {
     sections: [], referencedSections: [],
     links: [{ raw: "架构", display: "架构", target: "架构", section: "", kind: "page", state: "resolved", targetSlug: "architecture", sectionAnchor: null, candidates: [] }],
     backlinks: [{ slug: "architecture", title: "架构", sectionAnchor: "", snippet: "引用概览" }],
-    relatedIssues: [{ id: "99999999-9999-4999-8999-999999999999", identifier: "OL-1304", title: "Refund policy", status: "blocked" }],
+    relatedIssues: [{ id: "99999999-9999-4999-8999-999999999999", identifier: "OL-1304", title: "Refund policy", status: "blocked", statusCategory: "blocked" }],
+    mentionedIssues: [],
     attachments: [],
   };
 }
@@ -692,5 +694,47 @@ describe("EngineeringBaselineWiki", () => {
     fireEvent.change(boundInput, { target: { value: " ol-1304 " } });
     fireEvent.click(screen.getByTestId("wiki-editor-save"));
     expect(writeProjectWikiPage).not.toHaveBeenCalled();
+  });
+
+  it("renders bare OL-xxx and footer relatedIssues as navigable chips without firing /api/issues fetches or polluting issueKeys.detail", async () => {
+    const read = pageRead();
+    read.contentMarkdown = "# 项目概览\n\n## Rules\n\n跟踪 OL-1304 与未知 OL-99999，保留 `OL-1304` 代码块。";
+    read.revision.contentMarkdown = read.contentMarkdown;
+    read.mentionedIssues = [
+      { id: "99999999-9999-4999-8999-999999999999", identifier: "OL-1304", title: "Refund policy", status: "blocked", statusCategory: "blocked" },
+    ];
+    getProjectWikiPage.mockResolvedValue(read);
+    const getIssue = vi.fn();
+    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getIssue } as unknown as ApiClient);
+
+    const adapter = {
+      push: vi.fn(), replace, back: vi.fn(),
+      pathname: `/acme/projects/${PROJECT}/engineering`,
+      searchParams, hash: "", openInNewTab: vi.fn(), getShareableUrl: (path: string) => path,
+    } as unknown as NavigationAdapter;
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = renderWithI18n(
+      <QueryClientProvider client={queryClient}>
+        <NavigationProvider value={adapter}>
+          <EngineeringBaselineWiki workspaceSlug="acme" workspaceId={WS} projectId={PROJECT} />
+        </NavigationProvider>
+      </QueryClientProvider>,
+      { locale: "zh-Hans" },
+    );
+
+    const bodyLinks = await waitFor(() => {
+      const links = container.querySelectorAll('[data-wiki-markdown] a[href="/acme/issues/OL-1304"]');
+      expect(links).toHaveLength(1);
+      return links;
+    });
+    expect(bodyLinks[0]).toHaveTextContent("OL-1304");
+    expect(bodyLinks[0]).toHaveTextContent("Refund policy");
+    expect(container.querySelector('[data-wiki-page-footer] a[href="/acme/issues/OL-1304"]')).not.toBeNull();
+    expect(container.querySelector('[data-wiki-markdown] a[href*="OL-99999"]')).toBeNull();
+    const rulesBody = container.querySelector('[data-wiki-comment-section="rules"] [data-wiki-markdown]');
+    expect(rulesBody?.textContent).toContain("OL-99999");
+    expect(rulesBody?.querySelector("code")?.textContent).toBe("OL-1304");
+    expect(getIssue).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(issueKeys.detail(WS, "99999999-9999-4999-8999-999999999999"))).toBeUndefined();
   });
 });
