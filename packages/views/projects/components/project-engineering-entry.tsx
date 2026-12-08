@@ -154,7 +154,9 @@ export function useProjectEngineeringShell({
     enabled: rawTab === "wiki" && !disabled,
     retry: (failureCount, cause) => errorCode(cause) !== "engineering_disabled" && failureCount < 3,
   });
-  const treeEngineeringDisabled = fullTreeQuery.isError && errorCode(fullTreeQuery.error) === "engineering_disabled";
+  const treeEngineeringDisabled = fullTreeQuery.isError
+    && !fullTreeQuery.isFetching
+    && errorCode(fullTreeQuery.error) === "engineering_disabled";
   const wikiDisabled = disabled || treeEngineeringDisabled;
   const tab = wikiDisabled && rawTab === "wiki" ? "overview" : rawTab;
   const permissions = useMemo(
@@ -265,7 +267,7 @@ export function useProjectEngineeringShell({
   const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
   const lightTreeQuery = useQuery({
     ...projectWikiTreeOptions(wsId, projectId, false),
-    enabled: enabled && !treeEngineeringDisabled && tab !== "wiki" && !canReuseFullTree,
+    enabled: enabled && rawTab !== "wiki" && !canReuseFullTree,
   });
   const wikiTreeQuery = tab === "wiki" || canReuseFullTree ? fullTreeQuery : lightTreeQuery;
   const wikiTreeError = wikiTreeQuery.isError && errorCode(wikiTreeQuery.error) !== "engineering_disabled";

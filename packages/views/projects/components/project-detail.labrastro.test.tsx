@@ -441,4 +441,22 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
+
+  it("loads the empty project setup after enabling engineering following a wiki deep link", async () => {
+    const emptyConfig = (enabled: boolean) => ({
+      engineering: { ...engineeringResponse(enabled).engineering, stages: [] },
+    });
+    mocks.engineering = emptyConfig(false);
+    mocks.getProjectWikiTree.mockRejectedValueOnce(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+    const view = renderProjectDetail("tab=wiki", { cacheEngineering: false });
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
+    view.navigate("tab=overview");
+    const enable = await screen.findByRole("button", { name: "Enable Engineering" });
+    await waitFor(() => expect(qc.getQueryState(projectKeys.wikiTree("workspace-1", PROJECT.id, true))?.status).toBe("error"));
+    mocks.updateProjectEngineering.mockImplementation(async () => (mocks.engineering = emptyConfig(true)));
+    fireEvent.click(enable);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Baseline Wiki/ })).toBeInTheDocument());
+    await waitFor(() => expect(mocks.getProjectWikiTree).toHaveBeenCalledWith("workspace-1", PROJECT.id, { sections: false }));
+    expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
+  });
 });
