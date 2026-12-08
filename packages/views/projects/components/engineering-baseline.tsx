@@ -436,15 +436,18 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     const element = document.getElementById(`s-${anchor}`);
     if (!element) return;
     element.scrollIntoView({ behavior: "smooth", block: "start" });
-    element.classList.add("wiki-flash");
-    window.setTimeout(() => element.classList.remove("wiki-flash"), FLASH_MS);
+    // Toggle the flash class on the outer section wrapper so [data-wiki-markdown]
+    // DOM stays immutable for passage-comment anchor invariants even when memoized.
+    const flashTarget = element.closest("[data-wiki-comment-section]") ?? element;
+    flashTarget.classList.add("wiki-flash");
+    window.setTimeout(() => flashTarget.classList.remove("wiki-flash"), FLASH_MS);
   }, []);
 
   const openDiscussion = useCallback((next: WikiDiscussion) => {
     setDiscussion(next);
     if (next.mode !== "outline") setCommentsVisited(true);
     setRightOpen(true);
-    const anchor = next.mode === "compose" ? next.anchor.sectionAnchor : next.mode === "thread" ? threads.find((thread) => thread.id === next.id)?.location.sectionAnchor : undefined;
+    const anchor = next.mode === "thread" ? threads.find((thread) => thread.id === next.id)?.location.sectionAnchor : undefined;
     if (anchor) flashSection(anchor);
   }, [threads, flashSection]);
   const openThread = useCallback((id: string, siblings: string[]) => openDiscussion({ mode: "thread", id, siblings }), [openDiscussion]);
@@ -1104,7 +1107,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       </Dialog>
 
       <style>{`
-        .wiki-flash { animation: wiki-flash-soft 1.6s ease-out; }
+        [data-wiki-comment-section].wiki-flash :is(h1, h2, h3)[id^="s-"], .wiki-flash[id^="s-"] { animation: wiki-flash-soft 1.6s ease-out; }
         @keyframes wiki-flash-soft { 0%, 60% { background-color: color-mix(in srgb, var(--brand) 18%, transparent); } 100% { background-color: transparent; } }
       `}</style>
       {(createPage.isPending || movePage.isPending || renamePage.isPending) ? (

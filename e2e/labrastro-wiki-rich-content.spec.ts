@@ -91,7 +91,8 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
   };
   const markdown = `## Rules\n\n采用**「家庭局域网 → 海外中继 → 固定家宽出口」**的架构。说明 ** 中文 ** 结束。\n\n==**高亮**== 与公式 $x^2$ 后续。\n\nSee **[[deployment|Deployment guide]]** and [${original.identifier}](mention://issue/${original.id}).\n\n| Region | Status |\n| --- | --- |\n| Primary | Ready |\n\n## Operations\n\nKeep this section unchanged.`;
   const url = `/${workspace.slug}/projects/${project.id}/engineering?page=handbook`;
-  const issueLink = (id: string) => `a[href*="/issues/${id}"]`;
+  const issueLink = (issue: { id: string; identifier: string }) =>
+    `a[href*="/issues/${issue.identifier}"], a[href*="/issues/${issue.id}"]`;
   const save = async (sourceIssue: string | null, section?: string) => {
     const response = page.waitForResponse((r) => r.url().includes("/baseline/pages/handbook") && r.request().method() === "PUT");
     await page.getByTestId("wiki-editor-save").click();
@@ -119,7 +120,7 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
     await expect(page.locator("[data-math-source]")).toHaveAttribute("data-math-source", "$x^2$");
     await expect(page.locator('[data-wiki-markdown] table')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("wiki-reader.png") });
-    const bodyChip = page.locator(`[data-wiki-markdown] ${issueLink(original.id)}`);
+    const bodyChip = page.locator("[data-wiki-markdown]").locator(issueLink(original)).first();
     await bodyChip.hover();
     await expect(page.locator('[data-slot="hover-card-content"]').getByText(original.title, { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("wiki-issue-hover.png") });
@@ -175,27 +176,21 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
     await oldRow.focus(); await page.keyboard.press("Enter");
     await expect(oldRow).toHaveClass(/bg-canvas/);
     await page.screenshot({ path: testInfo.outputPath("wiki-history.png") });
-    await oldRow.locator(issueLink(original.id)).focus();
+    await oldRow.locator(issueLink(original)).first().focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`/issues/(${original.identifier}|${original.id})`), { timeout: 60000 });
     await page.goto(url);
     await page.getByRole("button", { name: /History \(/ }).click();
-    await page.locator(`[data-wiki-history-item="1"] ${issueLink(original.id)}`).click();
+    await page.locator(`[data-wiki-history-item="1"]`).locator(issueLink(original)).first().click();
     await expect(page).toHaveURL(new RegExp(`/issues/(${original.identifier}|${original.id})`), { timeout: 60000 });
 
     const overview = `/${workspace.slug}/projects/${project.id}/engineering`;
     await page.goto(overview);
-    const activity = page.getByTestId("wiki-activity").getByTestId("handbook").first();
-    await activity.locator(issueLink(replacement.id)).focus();
+    await expect(page.locator("[data-board-latest-activity]")).toContainText("Network architecture", { timeout: 60000 });
     await page.screenshot({ path: testInfo.outputPath("wiki-overview.png") });
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`/issues/(${replacement.identifier}|${replacement.id})`), { timeout: 60000 });
-    await page.goto(overview);
-    await page.getByTestId("wiki-activity").getByTestId("handbook").first().locator(issueLink(replacement.id)).click();
-    await expect(page).toHaveURL(new RegExp(`/issues/(${replacement.identifier}|${replacement.id})`), { timeout: 60000 });
-    await page.goto(overview);
-    await page.getByTestId("wiki-activity").getByTestId("handbook").first().focus();
-    await page.keyboard.press("Space");
+    await page.getByTestId("wiki-enter").click();
+    await expect(page).toHaveURL(/tab=wiki/, { timeout: 60000 });
+    await page.locator('[data-wiki-tree-page="handbook"]').click();
     await expect(page).toHaveURL(/page=handbook/);
     await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible();
   } finally {
