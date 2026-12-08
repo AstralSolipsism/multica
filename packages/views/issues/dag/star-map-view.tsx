@@ -31,6 +31,7 @@ import {
 } from "@multica/core/issues/stores/view-store-context";
 import { useT } from "../../i18n";
 import { useIssuePeekActions, useIssuePeekOpen } from "../surface/peek-context";
+import { useStatusLabel } from "../utils/status-label";
 import { DagQueryStateBoundary } from "./dag-query-state-boundary";
 import DagSceneCanvas from "./dag-scene-canvas";
 import type { DagSceneCanvasApi, DagSceneCanvasProps, DagLocateRequest } from "./dag-scene-canvas";
@@ -98,6 +99,7 @@ export function StarMapDagView({
 }: StarMapDagViewProps) {
   const { t: tDag } = useT("dag");
   const wsId = useWorkspaceId();
+  const statusLabelOf = useStatusLabel(wsId);
   const catalog = useIssueStatuses(wsId);
   const storeApi = useViewStoreApi();
   const peek = useIssuePeekActions();
@@ -433,6 +435,7 @@ export function StarMapDagView({
           peekOpen={peekOpen}
           reducedMotion={reducedMotion}
           initialCamera={phase === "exiting" ? exitCamera : null}
+          statusLabelOf={statusLabelOf}
           locateRequest={locateRequest}
           scaleCommand={scaleCommand}
           onRequestScene={requestScene}
