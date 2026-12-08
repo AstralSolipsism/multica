@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import { buildStarMapHierarchy, createDagModelIndex, fitStarMapCamera, starMapMacroBounds } from "@multica/core/issues/dag";
+import { buildStarMapHierarchy, computeDagFocus, createDagModelIndex, fitStarMapCamera, starMapMacroBounds } from "@multica/core/issues/dag";
 import { renderWithI18n } from "../../test/i18n";
 import { graphNode, issueGraph } from "./dag-test-fixtures";
 import { starMapScreenRadius } from "@multica/core/issues/dag";
 import { StarMapCanvas, drawStarMapMorphNode, starMapCornerRadius, starMapNodeRect, starMapNodeSize, starMapSpriteRect, starMapTimeScaleTarget, type StarMapCanvasProps } from "./star-map-canvas";
 import { SPRITE_CORE_RATIO } from "./star-map-sprites";
+import type { DagSceneGeometry } from "./dag-scene";
+import { starMapFocusScene } from "./star-map-scene";
 
 const layers = { completed: false, manual: true, wakeup: true, mention: true, stage: true };
 let animationFrames: Map<number, FrameRequestCallback>;
@@ -55,6 +57,7 @@ beforeEach(() => {
     createLinearGradient: () => gradient,
     createRadialGradient: () => gradient,
     measureText: (text: string) => ({ width: text.length * 7 }),
+    fillText: noop,
   }, {
     get: (target, key) => key in target ? target[key as keyof typeof target] : noop,
   });
@@ -202,12 +205,8 @@ describe("star map macro camera", () => {
   });
 });
 
-describe("star map frame scheduling", () => {
-  const hierarchy = buildStarMapHierarchy(createDagModelIndex(issueGraph([
-    graphNode("root"),
-    graphNode("child", { parentIssueId: "root" }),
-  ])), { layout: "constellation", showCompleted: true });
-  const baseProps: StarMapCanvasProps = {
+function starMapTestProps(hierarchy: StarMapCanvasProps["hierarchy"]): StarMapCanvasProps {
+  return {
     hierarchy,
     target: null,
     phase: "orbital",
@@ -229,6 +228,95 @@ describe("star map frame scheduling", () => {
     onAddBlocker: vi.fn(),
     onRemoveBlocker: vi.fn(),
   };
+}
+
+describe("star map canvas text", () => {
+  const longTitle = "混合标题 with an intentionally long English segment 用于验证星图悬浮卡片在长标题下不会横向压缩文字并且第二行仍然有很多内容需要在末尾显示省略号";
+
+  it.each([
+    { title: longTitle, truncated: true },
+    { title: "修复星图悬浮卡片长标题在不同工作区中显示时文字被横向压缩的问题", truncated: false },
+  ])("wraps and truncates a long tooltip without maxWidth and localizes its metadata", ({ title, truncated }) => {
+    const hierarchy = buildStarMapHierarchy(createDagModelIndex(issueGraph([
+      graphNode("root", { identifier: "OL-1", title, status: "backlog", stage: 2 }),
+    ])), { layout: "constellation", showCompleted: true });
+    const statusLabelOf = vi.fn((status: string) => status === "backlog" ? "待规划" : status);
+    const view = renderWithI18n(
+      <StarMapCanvas {...starMapTestProps(hierarchy)} reducedMotion statusLabelOf={statusLabelOf} />,
+      { locale: "zh-Hans" },
+    );
+    flushUntilIdle();
+    const canvas = view.container.querySelector("canvas")!;
+    const context = canvas.getContext("2d")!;
+    vi.spyOn(context, "measureText").mockImplementation((text) => ({ width: [...text].reduce((width, char) => width + (/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(char) ? 12 : 7), 0) }) as TextMetrics);
+    const fillText = vi.spyOn(context, "fillText");
+    const root = hierarchy.nodeById.get("root")!;
+    const camera = fitStarMapCamera(starMapMacroBounds(hierarchy), { width: 800, height: 600 }, {
+      insets: { left: 28, right: 28, top: 64, bottom: 64 }, minZoom: 0.05, maxZoom: 0.45, fill: 0.92,
+    });
+    fireEvent.pointerMove(canvas, {
+      clientX: root.anchor.x * camera.zoom + camera.x,
+      clientY: root.anchor.y * camera.zoom + camera.y,
+      pointerId: 1,
+    });
+    flushUntilIdle();
+
+    const calls = fillText.mock.calls.slice(-3);
+    expect(calls).toHaveLength(3);
+    expect(calls.every((call) => call.length === 3)).toBe(true);
+    expect(calls[0]![0]).toContain("OL-1");
+    expect(calls[0]![0]).toContain(title.slice(0, 2));
+    expect(calls[0]![0]).not.toMatch(/\.\.\.$/);
+    expect(calls[1]![0].endsWith("...")).toBe(truncated);
+    if (!truncated) expect(`${calls[0]![0]}${calls[1]![0]}`).toBe(`OL-1 · ${title}`);
+    expect(calls[1]![2]).toBe(calls[0]![2] + 16);
+    expect(calls[2]![0]).toBe("待规划 · 阶段 2");
+    expect(statusLabelOf).toHaveBeenCalledWith("backlog");
+  });
+
+  it("uses measured single-line text and localized stages on morphed cards", () => {
+    const graph = issueGraph([
+      graphNode("root", { identifier: "OL-1", title: longTitle, stage: 2 }),
+      graphNode("child", { identifier: "OL-2", title: longTitle, parentIssueId: "root", stage: 2 }),
+    ]);
+    const index = createDagModelIndex(graph);
+    const hierarchy = buildStarMapHierarchy(index, { layout: "constellation", showCompleted: true });
+    const scene = starMapFocusScene(computeDagFocus(index, "root"), index);
+    const geometry: DagSceneGeometry = {
+      nodes: Object.fromEntries(scene.plan.input.nodes.map((node, position) => [
+        node.id, { x: position * 200, y: 0, width: 160, height: 116 },
+      ])),
+      frames: Object.fromEntries(scene.plan.input.frames.map((frame, position) => [
+        frame.id, {
+          x: position * 200, y: 180, width: 160, height: 240,
+          bands: [{ stage: 2, start: position * 200, end: position * 200 + 160 }], stageMode: "columns" as const,
+        },
+      ])),
+      ports: {}, routes: {}, segments: [], junctions: [], width: 1000, height: 500, quality: "grid",
+    };
+    const view = renderWithI18n(
+      <StarMapCanvas {...starMapTestProps(hierarchy)} target={{ ...scene, geometry }} phase="entering" reducedMotion />,
+      { locale: "zh-Hans" },
+    );
+    const fillText = vi.spyOn(view.container.querySelector("canvas")!.getContext("2d")!, "fillText");
+    flushUntilIdle();
+
+    const calls = fillText.mock.calls;
+    const texts = calls.map((call) => call[0]);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => call.length === 3)).toBe(true);
+    expect(texts.some((text) => text.endsWith("..."))).toBe(true);
+    expect(texts).toContain("阶段 2");
+    expect(texts).not.toContain("Stage 2");
+  });
+});
+
+describe("star map frame scheduling", () => {
+  const hierarchy = buildStarMapHierarchy(createDagModelIndex(issueGraph([
+    graphNode("root"),
+    graphNode("child", { parentIssueId: "root" }),
+  ])), { layout: "constellation", showCompleted: true });
+  const baseProps = starMapTestProps(hierarchy);
 
   it("lets veils and camera goals finish before sleeping", () => {
     const view = renderWithI18n(<StarMapCanvas {...baseProps} scaleCommand={{ kind: "meso", nonce: 1 }} />);
@@ -284,28 +372,7 @@ describe("star map manual edge interaction", () => {
       showCompleted: true,
     });
     const onRemoveBlocker = vi.fn();
-    const props: StarMapCanvasProps = {
-      hierarchy,
-      target: null,
-      phase: "orbital",
-      layers,
-      layout: "cluster",
-      intent: "line",
-      orbiting: true,
-      linking: false,
-      light: false,
-      peekOpen: false,
-      reducedMotion: false,
-      initialCamera: null,
-      locateRequest: null,
-      scaleCommand: null,
-      onRequestScene: vi.fn(),
-      onMorphComplete: vi.fn(),
-      onExitToOrbit: vi.fn(),
-      onOpenIssue: vi.fn(),
-      onAddBlocker: vi.fn(),
-      onRemoveBlocker,
-    };
+    const props: StarMapCanvasProps = { ...starMapTestProps(hierarchy), orbiting: true, onRemoveBlocker };
     const root = hierarchy.nodeById.get("root")!;
     const done = hierarchy.nodeById.get("done")!;
     const edge = hierarchy.edges[0]!;

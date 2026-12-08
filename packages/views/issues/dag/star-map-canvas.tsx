@@ -120,6 +120,7 @@ export interface StarMapCanvasProps {
   peekOpen: boolean;
   reducedMotion: boolean;
   initialCamera: StarMapViewport | null;
+  statusLabelOf?: (statusKey: string) => string;
   locateRequest: { id: string; nonce: number } | null;
   scaleCommand: { kind: StarMapScale; nonce: number } | null;
   onRequestScene: (issueId: string, intent: StarMapFocusIntent) => void;
@@ -166,6 +167,32 @@ function numericIdentifier(identifier: string) {
 
 function shortTitle(title: string) {
   return title.length > 30 ? `${title.slice(0, 29)}…` : title;
+}
+
+function truncateCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let low = 0, high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (ctx.measureText(`${text.slice(0, mid)}...`).width <= maxWidth) low = mid;
+    else high = mid - 1;
+  }
+  return `${text.slice(0, low).trimEnd()}...`;
+}
+
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  let low = 0, high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (ctx.measureText(text.slice(0, mid)).width <= maxWidth) low = mid;
+    else high = mid - 1;
+  }
+  const wordBreak = text.lastIndexOf(" ", low);
+  const cjkAfterWordBreak = wordBreak >= 0 && /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(text.slice(wordBreak + 1, low));
+  const lineEnd = wordBreak > 0 && !cjkAfterWordBreak ? wordBreak : low;
+  const remaining = text.slice(lineEnd).trimStart();
+  return [text.slice(0, lineEnd).trimEnd(), truncateCanvasText(ctx, remaining, maxWidth)];
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -1125,14 +1152,15 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
       ctx.font = `550 ${Math.max(10, 12 * camera.zoom)}px ${SANS}`;
       ctx.fillStyle = current.light ? "#0f172a" : "#e2e8f0";
       const title = `${frame.issue.identifier}  ${shortTitle(frame.issue.title)}`;
-      ctx.fillText(title, x + 12 * camera.zoom, y + 25 * camera.zoom, Math.max(80, box.width * camera.zoom - 150 * camera.zoom));
+      const titleWidth = Math.max(80, box.width * camera.zoom - 150 * camera.zoom);
+      ctx.fillText(truncateCanvasText(ctx, title, titleWidth), x + 12 * camera.zoom, y + 25 * camera.zoom);
       ctx.textAlign = "right";
       ctx.fillStyle = current.light ? "#64748b" : "#94a3b8";
       ctx.fillText(`${frame.progress.completed} / ${frame.progress.total}`, x + (box.width - 16) * camera.zoom, y + 25 * camera.zoom);
       if (box.stageMode === "columns") {
         ctx.textAlign = "left";
         ctx.font = `550 ${Math.max(9, 11 * camera.zoom)}px ${SANS}`;
-        for (const band of box.bands) ctx.fillText(`Stage ${band.stage}`, x + (band.start - box.x + 12) * camera.zoom, y + (DAG_GROUP_HEADER_HEIGHT + 19) * camera.zoom);
+        for (const band of box.bands) ctx.fillText(tRef.current(($) => $.stage_badge, { number: band.stage }), x + (band.start - box.x + 12) * camera.zoom, y + (DAG_GROUP_HEADER_HEIGHT + 19) * camera.zoom);
       }
     }
     for (const node of runtime.nodes) {
@@ -1142,20 +1170,21 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
       const w = node.w * camera.zoom, h = node.h * camera.zoom;
       if (w < 40 || h < 24) continue;
       const pad = Math.max(5, 10 * camera.zoom);
+      const textWidth = w - pad * 2;
       ctx.globalAlpha = alpha;
       ctx.textAlign = "left"; ctx.textBaseline = "top";
       ctx.font = `500 ${Math.max(9, 11 * camera.zoom)}px ${SANS}`;
       ctx.fillStyle = current.light ? "#475569" : "#94a3b8";
-      ctx.fillText(node.data.issue.identifier, x + pad, y + pad, w - pad * 2);
+      ctx.fillText(truncateCanvasText(ctx, node.data.issue.identifier, textWidth), x + pad, y + pad);
       ctx.font = `500 ${Math.max(10, 12 * camera.zoom)}px ${SANS}`;
       ctx.fillStyle = current.light ? "#0f172a" : "#e2e8f0";
       const title = shortTitle(node.data.issue.title);
-      ctx.fillText(title, x + pad, y + pad + Math.max(15, 20 * camera.zoom), w - pad * 2);
+      ctx.fillText(truncateCanvasText(ctx, title, textWidth), x + pad, y + pad + Math.max(15, 20 * camera.zoom));
       if (h > 70) {
         ctx.font = `450 ${Math.max(9, 10 * camera.zoom)}px ${SANS}`;
         ctx.fillStyle = current.light ? "#64748b" : "#94a3b8";
-        const footer = node.data.issue.stage ? `Stage ${node.data.issue.stage}` : "";
-        ctx.fillText(footer, x + pad, y + h - pad - Math.max(12, 15 * camera.zoom), w - pad * 2);
+        const footer = node.data.issue.stage ? tRef.current(($) => $.stage_badge, { number: node.data.issue.stage }) : "";
+        ctx.fillText(truncateCanvasText(ctx, footer, textWidth), x + pad, y + h - pad - Math.max(12, 15 * camera.zoom));
       }
       if (!closed(node.data)) {
         ctx.fillStyle = rgba(statusRGB(node.data), 0.8);
@@ -1212,7 +1241,7 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
       ? `${node.data.issue.identifier} · ${node.data.issue.title}`
       : `${runtime.byId.get(edge!.source)?.data.issue.identifier ?? edge!.source} → ${runtime.byId.get(edge!.target)?.data.issue.identifier ?? edge!.target}`;
     const meta = node
-      ? `${node.data.issue.status}${node.data.issue.stage ? ` · Stage ${node.data.issue.stage}` : ""}`
+      ? `${current.statusLabelOf?.(node.data.issue.status) ?? node.data.issue.status}${node.data.issue.stage ? ` · ${tRef.current(($) => $.stage_badge, { number: node.data.issue.stage })}` : ""}`
       : edge!.kind === "manual"
         ? tRef.current(($) => $.star_map.manual_hint)
         : edge!.kind === "wakeup"
@@ -1221,17 +1250,19 @@ export function StarMapCanvas(props: StarMapCanvasProps) {
     ctx.save();
     ctx.font = `500 12px ${SANS}`;
     const width = Math.min(360, Math.max(ctx.measureText(title).width, ctx.measureText(meta).width) + 24);
-    const x = Math.min(runtime.width - width - 16, runtime.cursor.x + 16), y = Math.min(runtime.height - 74, runtime.cursor.y + 16);
-    roundRect(ctx, x, y, width, 58, 9);
-    ctx.fillStyle = current.light ? "rgba(255,255,255,.94)" : "rgba(13,17,26,.94)";
+    const titleLines = wrapCanvasText(ctx, title, width - 24);
+    const height = 58 + (titleLines.length - 1) * 16;
+    const x = Math.min(runtime.width - width - 16, runtime.cursor.x + 16), y = Math.min(runtime.height - height - 16, runtime.cursor.y + 16);
+    roundRect(ctx, x, y, width, height, 9);
+    ctx.fillStyle = current.light ? "rgba(255,255,255,.97)" : "rgba(13,17,26,.97)";
     ctx.fill();
     ctx.strokeStyle = current.light ? "rgba(15,23,42,.12)" : "rgba(255,255,255,.12)";
     ctx.stroke();
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.fillStyle = current.light ? "#0f172a" : "#e2e8f0";
-    ctx.fillText(title, x + 12, y + 19, width - 24);
+    titleLines.forEach((line, index) => ctx.fillText(line, x + 12, y + 19 + index * 16));
     ctx.fillStyle = current.light ? "#64748b" : "#94a3b8";
-    ctx.fillText(meta, x + 12, y + 40, width - 24);
+    ctx.fillText(truncateCanvasText(ctx, meta, width - 24), x + 12, y + 40 + (titleLines.length - 1) * 16);
     ctx.restore();
   };
 
