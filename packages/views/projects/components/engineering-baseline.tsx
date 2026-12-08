@@ -37,7 +37,13 @@ import {
   useArchiveWikiPage, useCreateWikiPage, useMoveWikiPage, useRenameWikiPage, useRestoreWikiPage,
   useRollbackWikiPage, useWriteWikiPage,
 } from "@multica/core/projects/mutations";
-import { useActorName } from "@multica/core/workspace/hooks";
+import { buildActorNameResolver } from "@multica/core/workspace/hooks";
+import {
+  agentDetailOptions,
+  agentListOptions,
+  memberListOptions,
+  squadListOptions,
+} from "@multica/core/workspace/queries";
 import { useT } from "../../i18n";
 import { useFormatRelativeDate } from "./labels";
 import type { WikiEditorSourceIssue, WikiSaveOutcome } from "./engineering-baseline-editor";
@@ -71,6 +77,31 @@ const WikiIssueDialog = lazy(() => import("./engineering-baseline-issue-actions"
 const EMPTY_THREADS: WikiThread[] = [];
 const EMPTY_SECTIONS: WikiTreeSection[] = [];
 const EMPTY_ISSUES: WikiRelatedIssue[] = [];
+const EMPTY_ACTORS: never[] = [];
+
+function useWikiActorName(wsId: string, agentAuthorId: string | null, needAgentList: boolean) {
+  const { data: members } = useQuery(memberListOptions(wsId));
+  const { data: agents } = useQuery({ ...agentListOptions(wsId), enabled: needAgentList });
+  const { data: squads } = useQuery({ ...squadListOptions(wsId), enabled: false });
+  const agentAlreadyCached = Boolean(agentAuthorId && agents?.some((agent) => agent.id === agentAuthorId));
+  const { data: singleAgent } = useQuery({
+    ...agentDetailOptions(wsId, agentAuthorId ?? ""),
+    enabled: Boolean(wsId && agentAuthorId && !needAgentList && !agentAlreadyCached),
+  });
+  const resolvedAgents = useMemo(() => {
+    if (agents && (!singleAgent || agentAlreadyCached)) return agents;
+    if (!singleAgent) return EMPTY_ACTORS;
+    return agents ? [...agents, singleAgent] : [singleAgent];
+  }, [agents, agentAlreadyCached, singleAgent]);
+  return useMemo(
+    () => buildActorNameResolver({
+      members: members ?? EMPTY_ACTORS,
+      agents: resolvedAgents,
+      squads: squads ?? EMPTY_ACTORS,
+    }),
+    [members, resolvedAgents, squads],
+  );
+}
 
 
 const FLASH_MS = 1600;
@@ -264,7 +295,6 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
 export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const { t } = useT("engineering");
   const queryClient = useQueryClient();
-  const { getActorName } = useActorName();
   const formatRelativeDate = useFormatRelativeDate();
   const wsId = props.workspaceId;
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
@@ -351,6 +381,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     return pages[0] ?? null;
   }, [pages, archived, urlPage]);
   const selectedTreePage = selected;
+  const agentAuthorId = selected?.current?.createdByType === "agent" ? selected.current.createdById : null;
+  const getActorName = useWikiActorName(wsId, agentAuthorId, editor !== null);
   const threadQuery = useQuery(wikiThreadsOptions(wsId, props.projectId, selected?.id ?? ""));
   const threads = threadQuery.data?.threads ?? EMPTY_THREADS;
   const hasMarginThreads = threads.some((thread) => !thread.resolvedAt && thread.location.state !== "orphaned");
@@ -836,7 +868,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           archived={archived}
           selectedId={selected?.id ?? null}
           loading={treeQuery.isLoading}
-          error={treeQuery.isError}
+          error={treeQuery.isError && errorCode(treeQuery.error) !== "engineering_disabled"}
           renameTargetId={renameTargetId}
           onRenameEnd={() => setRenameTargetId(null)}
           onRetry={() => void treeQuery.refetch()}

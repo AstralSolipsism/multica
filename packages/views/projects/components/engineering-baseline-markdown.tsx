@@ -433,18 +433,20 @@ export function WikiMarkdown({
   const { t } = useT("engineering");
   const cdnDomain = useConfigStore((s) => s.cdnDomain);
   const linkMap = useMemo(() => new Map((links ?? []).map((link) => [link.raw, link])), [links]);
+  const useMentionedIssues = mentionedIssues !== undefined;
   const mentionedIssueMap = useMemo(
     () => new Map((mentionedIssues ?? []).map((issue) => [issue.identifier, issue])),
     [mentionedIssues],
   );
 
-  // Keep autolinkIssueIdentifiers disabled here: matched bare identifiers render
-  // directly from the page's pre-fetched mentionedIssues map without triggering
-  // per-identifier /api/issues lookups. Explicit [label](mention://...) links
-  // still flow through RichLink as before.
+  // When the caller supplies pre-fetched mentionedIssues (the main Wiki reader),
+  // disable bare identifier autolinking so matched identifiers render directly
+  // without per-identifier /api/issues lookups. Secondary views without
+  // mentionedIssues (editor preview, history snapshot, diff) keep default
+  // autolinking intact.
   const processed = useMemo(
-    () => highlightToHtml(preprocessMarkdown(markdown, { cdnDomain, autolinkIssueIdentifiers: false })),
-    [markdown, cdnDomain],
+    () => highlightToHtml(preprocessMarkdown(markdown, { cdnDomain, autolinkIssueIdentifiers: !useMentionedIssues })),
+    [markdown, cdnDomain, useMentionedIssues],
   );
   const closedFences = useMemo(() => computeClosedFences(processed), [processed]);
   const tableSource = useMemo(() => ({ source: markdown, rendered: processed }), [markdown, processed]);

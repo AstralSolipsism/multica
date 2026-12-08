@@ -64,9 +64,11 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.wikiRequireEnabled(); err != nil {
-		writeEngineeringError(w, err)
-		return
+	if wantInitialPage {
+		if err := s.wikiRequireEnabled(); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
 	}
 	pages, err := s.q.LabrastroListBaselinePages(r.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
 	if err != nil {

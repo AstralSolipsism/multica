@@ -11,6 +11,7 @@ import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
 import { ProjectDetail } from "./project-detail";
+import { waitForEngineeringPreloads } from "./project-engineering-entry";
 
 const mocks = vi.hoisted(() => ({
   role: "admin",
@@ -232,7 +233,11 @@ beforeEach(() => {
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
 });
-afterEach(() => { qc.clear(); useModalStore.getState().close(); });
+afterEach(async () => {
+  await waitForEngineeringPreloads();
+  qc.clear();
+  useModalStore.getState().close();
+});
 
 describe("ProjectDetail engineering shell", () => {
   it("shows five project views and only the single header settings action when enabled", async () => {
@@ -423,5 +428,17 @@ describe("ProjectDetail engineering shell", () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("silently falls back to overview when cached config is enabled but tree returns 409 engineering_disabled", async () => {
+    mocks.engineering = engineeringResponse(true);
+    mocks.getProjectWikiTree.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+
+    renderProjectDetail("tab=wiki&page=overview");
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview"));
+    expect(screen.queryByTestId("engineering-baseline-wiki")).not.toBeInTheDocument();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 });

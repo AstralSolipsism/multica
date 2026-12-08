@@ -1127,8 +1127,14 @@ func TestLabrastroBaselineWikiRollbackUnarchives(t *testing.T) {
 
 func TestLabrastroBaselineWikiTreeInitialPageAndDisabled409(t *testing.T) {
 	f := newBaselineWikiFixture(t)
+	// Plain tree read preserves the existing 200 contract when engineering is disabled.
+	testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree", nil, nil)).Want(200)
+	// Requesting inline initial_page enforces 409 engineering_disabled.
 	wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroWikiTree,
 		f.request("session", "GET", "/baseline/tree?sections=true&include_initial_page=true", nil, nil)), 409, "engineering_disabled")
+	wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroWikiTree,
+		f.request("session", "GET", "/baseline/tree?initial_page=first", nil, nil)), 409, "engineering_disabled")
 
 	f.enable()
 	issueID := dbfx.Issue(t, "Visible task", testutil.Cols{"project_id": f.project, "status": "in_progress"})

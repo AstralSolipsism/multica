@@ -13,9 +13,13 @@ import { WikiSearchPalette } from "./engineering-baseline-search";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), mockRestore: vi.fn() } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "11111111-1111-4111-8111-111111111111" }));
-vi.mock("@multica/core/workspace/hooks", () => ({
-  useActorName: () => ({ getActorName: (type: string, id: string) => (type === "agent" ? `Agent ${id}` : "Owner") }),
-}));
+vi.mock("@multica/core/workspace/hooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/workspace/hooks")>();
+  return {
+    ...actual,
+    useActorName: () => ({ getActorName: (type: string, id: string) => (type === "agent" ? `Agent ${id}` : "Owner") }),
+  };
+});
 vi.mock("../../rich-content/rich-code-block", () => ({
   isRichFenceLanguage: (language: string) => language === "mermaid" || language === "html",
   shouldUpgradeFence: (language: string | undefined, isFenceClosed: boolean) =>
@@ -117,6 +121,10 @@ function renderWiki() {
 
 let moveProjectWikiPage: Mock;
 let renameProjectWikiPage: Mock;
+let listMembers: Mock;
+let listAgents: Mock;
+let getAgent: Mock;
+let listSquads: Mock;
 
 beforeEach(() => {
   replace = vi.fn();
@@ -127,8 +135,13 @@ beforeEach(() => {
   createProjectWikiPage = vi.fn(async () => ({ page: tree().pages[1]!, revision: pageRead().revision, rebased: false }));
   moveProjectWikiPage = vi.fn(async () => ({ page: pageRead().page, revision: pageRead().revision, rebased: false }));
   renameProjectWikiPage = vi.fn(async () => ({ page: pageRead().page, revision: pageRead().revision, rebased: false }));
+  listMembers = vi.fn(async () => [{ user_id: "22222222-2222-4222-8222-222222222222", name: "Owner" }]);
+  listAgents = vi.fn(async () => []);
+  getAgent = vi.fn(async (id: string) => ({ id, name: `Agent ${id}` }));
+  listSquads = vi.fn(async () => []);
   setApiInstance({
     getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+    listMembers, listAgents, getAgent, listSquads,
   } as unknown as ApiClient);
 });
 
@@ -705,7 +718,9 @@ describe("EngineeringBaselineWiki", () => {
     ];
     getProjectWikiPage.mockResolvedValue(read);
     const getIssue = vi.fn();
-    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getIssue } as unknown as ApiClient);
+    setApiInstance({
+      getProjectWikiTree, getProjectWikiPage, getIssue, listMembers, listAgents, getAgent, listSquads,
+    } as unknown as ApiClient);
 
     const adapter = {
       push: vi.fn(), replace, back: vi.fn(),
@@ -736,5 +751,31 @@ describe("EngineeringBaselineWiki", () => {
     expect(rulesBody?.querySelector("code")?.textContent).toBe("OL-1304");
     expect(getIssue).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(issueKeys.detail(WS, "99999999-9999-4999-8999-999999999999"))).toBeUndefined();
+    // Cold-cache reader renders the member author name without fetching /api/agents or /api/squads.
+    await waitFor(() => expect(container.querySelector("[data-wiki-page-meta]")).toHaveTextContent("Owner"));
+    expect(listAgents).not.toHaveBeenCalled();
+    expect(getAgent).not.toHaveBeenCalled();
+    expect(listSquads).not.toHaveBeenCalled();
+  });
+
+  it("resolves an agent-authored wiki page via single-agent lookup without calling listAgents and hides 409 tree errors", async () => {
+    const agentTree = tree();
+    agentTree.pages[0]!.current = {
+      ...agentTree.pages[0]!.current!,
+      createdByType: "agent",
+      createdById: RULES_ID,
+    };
+    getProjectWikiTree.mockResolvedValueOnce(agentTree);
+    getAgent.mockResolvedValueOnce({ id: RULES_ID, name: "Agent Alpha" });
+    const { container, unmount } = renderWiki();
+    await waitFor(() => expect(container.querySelector("[data-wiki-page-meta]")).toHaveTextContent("Agent Alpha"));
+    expect(getAgent).toHaveBeenCalledWith(RULES_ID);
+    expect(listAgents).not.toHaveBeenCalled();
+    unmount();
+
+    getProjectWikiTree.mockRejectedValueOnce(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+    renderWiki();
+    await waitFor(() => expect(getProjectWikiTree).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
 });

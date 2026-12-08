@@ -10,6 +10,8 @@ export default defineConfig({
     "comments.spec.ts",
     "labrastro-comments-composer.spec.ts",
     "labrastro-marketing-boundary.spec.ts",
+    "labrastro-wiki-comments.spec.ts",
+    "labrastro-wiki-rich-content.spec.ts",
   ],
   forbidOnly: true,
   workers: 1,

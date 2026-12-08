@@ -75,4 +75,10 @@ func TestExtractIssueNumbers(t *testing.T) {
 	if capped := ExtractIssueNumbers("OL-1 OL-2 OL-3", "OL", 2); !slices.Equal(capped, []int32{1, 2}) {
 		t.Fatalf("capped=%v want [1 2]", capped)
 	}
+	if softBreak := ExtractIssueNumbers("Tickets\nOL-1\nOL-2", "OL", 10); !slices.Equal(softBreak, []int32{1, 2}) {
+		t.Fatalf("soft line break=%v want [1 2]", softBreak)
+	}
+	if hardBreak := ExtractIssueNumbers("Tickets  \nOL-3\\\nOL-4", "OL", 10); !slices.Equal(hardBreak, []int32{3, 4}) {
+		t.Fatalf("hard line break=%v want [3 4]", hardBreak)
+	}
 }

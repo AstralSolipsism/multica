@@ -456,8 +456,14 @@ func ExtractIssueNumbers(content, prefix string, limit int) []int32 {
 			return ast.WalkContinue, nil
 		}
 		switch n.Kind() {
-		case ast.KindText, ast.KindString:
-			buf.Write(n.Text(source))
+		case ast.KindText:
+			t := n.(*ast.Text)
+			buf.Write(t.Segment.Value(source))
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				buf.WriteByte('\n')
+			}
+		case ast.KindString:
+			buf.Write(n.(*ast.String).Value)
 		case ast.KindCodeBlock, ast.KindFencedCodeBlock, ast.KindCodeSpan, ast.KindLink, ast.KindAutoLink, ast.KindImage:
 			flush()
 			return ast.WalkSkipChildren, nil

@@ -41,11 +41,34 @@ import {
   strixnovaSkillBindings,
 } from "./engineering-utils";
 
-const loadIssuePeekHost = () => import("../../issues/components/issue-peek");
-const loadEngineeringBaselineWiki = () => import("./engineering-baseline");
-const IssuePeekHost = lazy(() => loadIssuePeekHost().then((module) => ({ default: module.IssuePeekHost })));
+let issuePeekHostPromise: Promise<{ default: typeof import("../../issues/components/issue-peek").IssuePeekHost }> | null = null;
+let engineeringBaselineWikiPromise: Promise<{ default: typeof import("./engineering-baseline").EngineeringBaselineWiki }> | null = null;
+
+function loadIssuePeekHost() {
+  return (issuePeekHostPromise ??= import("../../issues/components/issue-peek")
+    .then((module) => ({ default: module.IssuePeekHost }))
+    .catch((error) => {
+      issuePeekHostPromise = null;
+      throw error;
+    }));
+}
+
+function loadEngineeringBaselineWiki() {
+  return (engineeringBaselineWikiPromise ??= import("./engineering-baseline")
+    .then((module) => ({ default: module.EngineeringBaselineWiki }))
+    .catch((error) => {
+      engineeringBaselineWikiPromise = null;
+      throw error;
+    }));
+}
+
+export async function waitForEngineeringPreloads(): Promise<void> {
+  await Promise.allSettled([issuePeekHostPromise, engineeringBaselineWikiPromise].filter(Boolean));
+}
+
+const IssuePeekHost = lazy(loadIssuePeekHost);
 const ProjectStarMap = lazy(() => import("./project-star-map").then((module) => ({ default: module.ProjectStarMap })));
-const EngineeringBaselineWiki = lazy(() => loadEngineeringBaselineWiki().then((module) => ({ default: module.EngineeringBaselineWiki })));
+const EngineeringBaselineWiki = lazy(loadEngineeringBaselineWiki);
 const EngineeringBoard = lazy(() => import("./engineering-board").then((module) => ({ default: module.EngineeringBoard })));
 
 function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: string) => ReactNode }) {
@@ -107,7 +130,33 @@ export function useProjectEngineeringShell({
   const config = configQuery.data?.engineering;
   const enabled = config?.enabled === true;
   const disabled = configQuery.isSuccess && !enabled;
-  const tab = disabled && rawTab === "wiki" ? "overview" : rawTab;
+
+  const urlPage = rawTab === "wiki" ? (navigation.searchParams.get("page") ?? undefined) : undefined;
+  const urlPageRef = useRef(urlPage);
+  urlPageRef.current = urlPage;
+
+  // When entering ?tab=wiki directly, fetch tree(sections=true, include_initial_page=true)
+  // in parallel with /engineering config instead of serializing behind it. A 409
+  // engineering_disabled response silently falls back to overview even when a
+  // stale config cache still reports enabled: true.
+  const fullTreeKey = engineeringProjectKeys.wikiTree(wsId, projectId, true);
+  const fullTreeQuery = useQuery({
+    queryKey: fullTreeKey,
+    queryFn: async () => {
+      const result = await api.getProjectWikiTree(wsId, projectId, {
+        sections: true,
+        includeInitialPage: true,
+        initialPage: urlPageRef.current,
+      });
+      seedInitialWikiPage(queryClient, wsId, projectId, result?.initialPage);
+      return result;
+    },
+    enabled: rawTab === "wiki" && !disabled,
+    retry: (failureCount, cause) => errorCode(cause) !== "engineering_disabled" && failureCount < 3,
+  });
+  const treeEngineeringDisabled = fullTreeQuery.isError && errorCode(fullTreeQuery.error) === "engineering_disabled";
+  const wikiDisabled = disabled || treeEngineeringDisabled;
+  const tab = wikiDisabled && rawTab === "wiki" ? "overview" : rawTab;
   const permissions = useMemo(
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
     [config, userId, membersQuery.data, project],
@@ -118,19 +167,21 @@ export function useProjectEngineeringShell({
   const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (tab === "overview" || settingsOpen) });
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
-  const urlPage = rawTab === "wiki" ? (navigation.searchParams.get("page") ?? undefined) : undefined;
-  const urlPageRef = useRef(urlPage);
-  urlPageRef.current = urlPage;
   useEffect(() => {
-    if (rawTab === "wiki" && !disabled) {
-      void loadEngineeringBaselineWiki();
-      void loadIssuePeekHost();
+    if (rawTab === "wiki" && !wikiDisabled) {
+      void loadEngineeringBaselineWiki().catch(() => undefined);
+      void loadIssuePeekHost().catch(() => undefined);
     }
-  }, [rawTab, disabled]);
+  }, [rawTab, wikiDisabled]);
 
   useEffect(() => {
-    if (disabled && rawTab === "wiki") onTabChange("overview");
-  }, [disabled, onTabChange, rawTab]);
+    if (wikiDisabled && rawTab === "wiki") {
+      if (treeEngineeringDisabled) {
+        void queryClient.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, projectId) });
+      }
+      onTabChange("overview");
+    }
+  }, [onTabChange, projectId, queryClient, rawTab, treeEngineeringDisabled, wikiDisabled, wsId]);
 
   const saveConfig = useCallback(async (data: ConfigUpdate): Promise<boolean> => {
     setConfigError(false);
@@ -211,28 +262,10 @@ export function useProjectEngineeringShell({
     [projectNodes, config?.stages, config?.currentStage],
   );
 
-  // When entering ?tab=wiki directly, fetch tree(sections=true, include_initial_page=true)
-  // in parallel with /engineering config instead of serializing behind it. A 409
-  // engineering_disabled response is ignored silently while config routes back to overview.
-  const fullTreeKey = engineeringProjectKeys.wikiTree(wsId, projectId, true);
-  const fullTreeQuery = useQuery({
-    queryKey: fullTreeKey,
-    queryFn: async () => {
-      const result = await api.getProjectWikiTree(wsId, projectId, {
-        sections: true,
-        includeInitialPage: true,
-        initialPage: urlPageRef.current,
-      });
-      seedInitialWikiPage(queryClient, wsId, projectId, result?.initialPage);
-      return result;
-    },
-    enabled: rawTab === "wiki" && !disabled,
-    retry: (failureCount, cause) => errorCode(cause) !== "engineering_disabled" && failureCount < 3,
-  });
   const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
   const lightTreeQuery = useQuery({
     ...projectWikiTreeOptions(wsId, projectId, false),
-    enabled: enabled && tab !== "wiki" && !canReuseFullTree,
+    enabled: enabled && !treeEngineeringDisabled && tab !== "wiki" && !canReuseFullTree,
   });
   const wikiTreeQuery = tab === "wiki" || canReuseFullTree ? fullTreeQuery : lightTreeQuery;
   const wikiTreeError = wikiTreeQuery.isError && errorCode(wikiTreeQuery.error) !== "engineering_disabled";
