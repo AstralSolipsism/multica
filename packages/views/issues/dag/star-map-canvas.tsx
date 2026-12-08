@@ -189,7 +189,8 @@ function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: n
     else high = mid - 1;
   }
   const wordBreak = text.lastIndexOf(" ", low);
-  const lineEnd = wordBreak > 0 ? wordBreak : low;
+  const cjkAfterWordBreak = wordBreak >= 0 && /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(text.slice(wordBreak + 1, low));
+  const lineEnd = wordBreak > 0 && !cjkAfterWordBreak ? wordBreak : low;
   const remaining = text.slice(lineEnd).trimStart();
   return [text.slice(0, lineEnd).trimEnd(), truncateCanvasText(ctx, remaining, maxWidth)];
 }

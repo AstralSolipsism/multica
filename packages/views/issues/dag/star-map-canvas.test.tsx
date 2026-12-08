@@ -233,9 +233,12 @@ function starMapTestProps(hierarchy: StarMapCanvasProps["hierarchy"]): StarMapCa
 describe("star map canvas text", () => {
   const longTitle = "混合标题 with an intentionally long English segment 用于验证星图悬浮卡片在长标题下不会横向压缩文字并且第二行仍然有很多内容需要在末尾显示省略号";
 
-  it("wraps and truncates a long tooltip without maxWidth and localizes its metadata", () => {
+  it.each([
+    { title: longTitle, truncated: true },
+    { title: "修复星图悬浮卡片长标题在不同工作区中显示时文字被横向压缩的问题", truncated: false },
+  ])("wraps and truncates a long tooltip without maxWidth and localizes its metadata", ({ title, truncated }) => {
     const hierarchy = buildStarMapHierarchy(createDagModelIndex(issueGraph([
-      graphNode("root", { identifier: "OL-1", title: longTitle, status: "backlog", stage: 2 }),
+      graphNode("root", { identifier: "OL-1", title, status: "backlog", stage: 2 }),
     ])), { layout: "constellation", showCompleted: true });
     const statusLabelOf = vi.fn((status: string) => status === "backlog" ? "待规划" : status);
     const view = renderWithI18n(
@@ -244,7 +247,9 @@ describe("star map canvas text", () => {
     );
     flushUntilIdle();
     const canvas = view.container.querySelector("canvas")!;
-    const fillText = vi.spyOn(canvas.getContext("2d")!, "fillText");
+    const context = canvas.getContext("2d")!;
+    vi.spyOn(context, "measureText").mockImplementation((text) => ({ width: [...text].reduce((width, char) => width + (/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(char) ? 12 : 7), 0) }) as TextMetrics);
+    const fillText = vi.spyOn(context, "fillText");
     const root = hierarchy.nodeById.get("root")!;
     const camera = fitStarMapCamera(starMapMacroBounds(hierarchy), { width: 800, height: 600 }, {
       insets: { left: 28, right: 28, top: 64, bottom: 64 }, minZoom: 0.05, maxZoom: 0.45, fill: 0.92,
@@ -260,8 +265,10 @@ describe("star map canvas text", () => {
     expect(calls).toHaveLength(3);
     expect(calls.every((call) => call.length === 3)).toBe(true);
     expect(calls[0]![0]).toContain("OL-1");
+    expect(calls[0]![0]).toContain(title.slice(0, 2));
     expect(calls[0]![0]).not.toMatch(/\.\.\.$/);
-    expect(calls[1]![0]).toMatch(/\.\.\.$/);
+    expect(calls[1]![0].endsWith("...")).toBe(truncated);
+    if (!truncated) expect(`${calls[0]![0]}${calls[1]![0]}`).toBe(`OL-1 · ${title}`);
     expect(calls[1]![2]).toBe(calls[0]![2] + 16);
     expect(calls[2]![0]).toBe("待规划 · 阶段 2");
     expect(statusLabelOf).toHaveBeenCalledWith("backlog");
