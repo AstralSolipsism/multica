@@ -270,27 +270,57 @@ describe("createMentionSuggestion", () => {
       members: [{ user_id: "u1", name: "Alice", role: "member" }],
       agents: [{ id: "target", name: "产品经理", archived_at: null }],
     });
-    const suggestion = createMentionSuggestion(qc);
-    expect(suggestion.items!(itemArgs("产"))).toEqual([
+    expect(createMentionSuggestion(qc).items!(itemArgs("产"))).toEqual([
       expect.objectContaining({ label: "产品经理", type: "agent" }),
     ]);
 
-    const editor = new Editor({
-      extensions: createEditorExtensions({ queryClient: qc, disableMentions: true }),
-    });
-    try {
-      editor.commands.focus("end");
-      for (const character of "@产") {
+    const makeEditor = (disableMentions: boolean) => {
+      const element = document.createElement("div");
+      document.body.appendChild(element);
+      return new Editor({
+        element,
+        extensions: createEditorExtensions({ queryClient: qc, disableMentions }),
+      });
+    };
+    const type = (editor: Editor, text: string) => {
+      for (const character of text) {
         const { from, to } = editor.state.selection;
-        editor.view.someProp("handleTextInput", (fn) =>
+        const handled = editor.view.someProp("handleTextInput", (fn) =>
           fn(editor.view, from, to, character, () =>
             editor.state.tr.insertText(character, from, to),
           ),
         );
+        if (!handled) editor.view.dispatch(editor.state.tr.insertText(character, from, to));
       }
-      expect(suggestion.pluginKey?.getState(editor.state)?.active ?? false).toBe(false);
+    };
+    const picker = (editor: Editor) => {
+      const states = editor.state.plugins.map((plugin) =>
+        plugin.getState(editor.state) as
+          | { active?: boolean; query?: string | null }
+          | undefined,
+      );
+      const active = states.find((state) => state?.active === true);
+      return { active: active !== undefined, query: active?.query ?? null };
+    };
+
+    const enabled = makeEditor(false);
+    try {
+      enabled.commands.focus("end");
+      type(enabled, "@产");
+      expect(enabled.getText()).toBe("@产");
+      expect(picker(enabled)).toEqual({ active: true, query: "产" });
     } finally {
-      editor.destroy();
+      enabled.destroy();
+    }
+
+    const disabled = makeEditor(true);
+    try {
+      disabled.commands.focus("end");
+      type(disabled, "@产");
+      expect(disabled.getText()).toBe("@产");
+      expect(picker(disabled).active).toBe(false);
+    } finally {
+      disabled.destroy();
     }
   });
 
