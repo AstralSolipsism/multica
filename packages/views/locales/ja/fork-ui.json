@@ -91,6 +91,9 @@
     "attachment": {
       "preview_after_reply": "返信が完了するとプレビューを読み込みます。",
       "preview_attachment_missing": "ここに HTML 添付ファイル \"{{filename}}\" が見つかりません。"
+    },
+    "mention": {
+      "group_wiki": "ベースライン Wiki"
     }
   },
   "chat": {

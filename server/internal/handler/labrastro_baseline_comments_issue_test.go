@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -93,5 +94,104 @@ func TestBaselineCommentsIssueBindingLifecycle(t *testing.T) {
 	bind(section.Thread.ID, nil).Want(200)
 	if thread := showWikiComment(t, f, section.Thread.ID); thread.IssueID != nil || len(thread.Comments) != 1 {
 		t.Fatalf("unlink must preserve discussion: %+v", thread)
+	}
+}
+
+func TestBaselineIssueRefsIncludesSourceIssueRevisions(t *testing.T) {
+	f := commentFixture(t)
+	issueA := dbfx.Issue(t, "Architecture spec", testutil.Cols{"project_id": f.project})
+	issueB := dbfx.Issue(t, "Rules spec", testutil.Cols{"project_id": f.project})
+	f.create("session", "Architecture", "arch", nil, nil, "## API\ninitial")
+	f.create("session", "Rules", "rules", nil, nil, "## Policy\ninitial")
+
+	// Multiple revisions with the same source_issue_id aggregate into one page-level ref
+	// carrying the latest non-empty change_summary.
+	f.tryWrite("task", "arch", map[string]any{
+		"base_revision_number": 1, "content_markdown": "## API\nv2",
+		"change_summary": "Add auth contract", "source_issue_id": issueA,
+	}).Want(200)
+	f.tryWrite("task", "arch", map[string]any{
+		"base_revision_number": 2, "content_markdown": "## API\nv3",
+		"change_summary": "Refine auth contract", "source_issue_id": issueA,
+	}).Want(200)
+	f.tryWrite("task", "rules", map[string]any{
+		"base_revision_number": 1, "content_markdown": "## Policy\nv2",
+		"change_summary": "Record rule", "source_issue_id": issueB,
+	}).Want(200)
+
+	// Bind a comment thread on a separate page to issueA so both types coexist.
+	bound := createWikiComment(t, f, "member", " ", map[string]any{"carrier_issue_id": issueA})
+
+	read := func(query string) []wikiIssueThreadRef {
+		var out struct {
+			Items []wikiIssueThreadRef `json:"items"`
+		}
+		testutil.Call(t, testHandler.LabrastroWikiIssueThreads, f.request("member", "GET", "/baseline/issue-threads"+query, nil, nil)).Want(200).JSON(&out)
+		return out.Items
+	}
+
+	refsA := read("?issue_id=" + issueA)
+	if len(refsA) != 2 {
+		t.Fatalf("wanted 1 revision ref + 1 thread ref for issueA, got %+v", refsA)
+	}
+	var revRef, threadRef *wikiIssueThreadRef
+	for i := range refsA {
+		if refsA[i].PageSlug == "arch" {
+			revRef = &refsA[i]
+		} else if refsA[i].ThreadID == bound.Thread.ID {
+			threadRef = &refsA[i]
+		}
+	}
+	if revRef == nil || revRef.ThreadID != "" || revRef.SectionAnchor != "" || revRef.SectionTitle != "" ||
+		revRef.QuoteExact != "Refine auth contract" || revRef.AnchorState != "anchored" || revRef.ResolvedAt != nil {
+		t.Fatalf("bad aggregated revision ref: %+v", revRef)
+	}
+	if threadRef == nil {
+		t.Fatalf("missing comment thread ref alongside revision ref: %+v", refsA)
+	}
+
+	// Blank latest change_summary falls back to the most recent non-empty summary.
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE project_baseline_revision SET change_summary = '   ' WHERE project_id = $1 AND source_issue_id = $2 AND revision_number = 3`,
+		f.project, issueA); err != nil {
+		t.Fatalf("blank latest revision summary: %v", err)
+	}
+	for _, item := range read("?issue_id=" + issueA) {
+		if item.PageSlug == "arch" && item.QuoteExact != "Add auth contract" {
+			t.Fatalf("expected fallback to latest non-empty change_summary, got %+v", item)
+		}
+	}
+
+	// Batch read without issue_id (StarMapView) returns refs across all project issues.
+	if all := read(""); len(all) != 3 {
+		t.Fatalf("batch read wanted 3 refs, got %+v", all)
+	}
+	// Resolved state excludes revision refs.
+	if resolved := read("?state=resolved"); len(resolved) != 0 {
+		t.Fatalf("resolved filter must exclude revision refs: %+v", resolved)
+	}
+
+	// Adding an unresolved thread on the same (issueA, arch) deduplicates the page-level revision entry.
+	var samePage wikiCommentWriteOut
+	testutil.Call(t, testHandler.LabrastroCreateWikiThread, f.request("member", "POST", "/baseline/pages/arch/threads", map[string]any{
+		"quote": "v3", "section": "API", "body_markdown": " ", "carrier_issue_id": issueA,
+	}, map[string]string{"page": "arch"})).Want(201).JSON(&samePage)
+	archCount := 0
+	for _, item := range read("?issue_id=" + issueA) {
+		if item.PageSlug == "arch" {
+			archCount++
+			if item.ThreadID != samePage.Thread.ID {
+				t.Fatalf("expected specific thread ref on arch, got %+v", item)
+			}
+		}
+	}
+	if archCount != 1 {
+		t.Fatalf("expected deduplicated arch ref count=1, got %d", archCount)
+	}
+
+	// Archiving a page hides its revision ref.
+	f.flip("session", "rules", 2, nil, true)
+	if len(read("?issue_id="+issueB)) != 0 {
+		t.Fatal("archived page revision ref leaked")
 	}
 }

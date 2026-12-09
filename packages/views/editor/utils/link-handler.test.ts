@@ -244,14 +244,53 @@ describe("parseWorkspaceEntityLink", () => {
   });
 
   // A query string or fragment addresses something narrower than the entity
-  // page, and a chip cannot carry it.
-  it("returns null when the link carries a query string or fragment", () => {
+  // page, and a chip cannot carry it — except project baseline Wiki links.
+  it("returns null when the link carries an unsupported query string or fragment", () => {
     expect(
       parseWorkspaceEntityLink(`/acme/projects/${PROJECT_ID}?tab=issues`),
     ).toBeNull();
     expect(
       parseWorkspaceEntityLink(`/acme/issues/${ISSUE_ID}#comment-3`),
     ).toBeNull();
+    expect(
+      parseWorkspaceEntityLink(`/acme/issues/${ISSUE_ID}?tab=wiki&page=arch`),
+    ).toBeNull();
+    expect(
+      parseWorkspaceEntityLink(`/acme/docs/${PROJECT_ID}?tab=wiki&page=arch`),
+    ).toBeNull();
+    expect(
+      parseWorkspaceEntityLink(`/acme/projects/${PROJECT_ID}?tab=wiki&page=arch#sec`),
+    ).toBeNull();
+  });
+
+  it("parses same-origin project baseline Wiki links with optional section and thread", () => {
+    expect(
+      parseWorkspaceEntityLink(
+        `${APP_ORIGIN}/acme/projects/${PROJECT_ID}?tab=wiki&page=arch&section=api&thread=t1`,
+        APP_ORIGIN,
+      ),
+    ).toEqual({
+      kind: "wiki",
+      id: PROJECT_ID,
+      slug: "acme",
+      wiki: {
+        projectId: PROJECT_ID,
+        pageSlug: "arch",
+        sectionAnchor: "api",
+        threadId: "t1",
+      },
+    });
+    expect(
+      parseWorkspaceEntityLink(`/projects/${PROJECT_ID}?tab=wiki&page=arch`),
+    ).toEqual({
+      kind: "wiki",
+      id: PROJECT_ID,
+      slug: null,
+      wiki: {
+        projectId: PROJECT_ID,
+        pageSlug: "arch",
+      },
+    });
   });
 
   // `copyLink` / `openInNewTab` build `paths.issueDetail(identifier || id)` and

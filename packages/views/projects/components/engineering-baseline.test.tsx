@@ -778,4 +778,19 @@ describe("EngineeringBaselineWiki", () => {
     await waitFor(() => expect(getProjectWikiTree).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
+
+  it("copies a shareable link to the current wiki page from the reader toolbar", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderWiki();
+    const copyBtn = await screen.findByRole("button", { name: "复制页面链接" });
+    fireEvent.click(copyBtn);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`/acme/projects/${PROJECT}?tab=wiki&page=overview`),
+    );
+    expect(toast.success).toHaveBeenCalledWith("链接已复制");
+  });
 });

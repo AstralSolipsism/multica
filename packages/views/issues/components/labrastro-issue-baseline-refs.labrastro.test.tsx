@@ -72,3 +72,33 @@ it("fetches the new binding when opened with an already invalidated empty projec
   expect(await screen.findByRole("link", { name: /Release steps/ })).toBeVisible();
   expect(refs.mock.calls).toEqual([["ws", "project", "task"]]);
 });
+
+it("renders multiple source-issue revision refs with distinct keys and clean wiki page hrefs", async () => {
+  const revA = WikiIssueRefSchema.parse({
+    issue_id: "task", thread_id: "", page_id: "page-a", page_slug: "overview",
+    page_title: "Overview", section_anchor: "", section_title: "",
+    quote_exact: "Updated architecture", anchor_kind: "section", anchor_state: "anchored",
+    resolved_at: null, updated_at: "2026-11-02T00:00:00Z",
+  });
+  const revB = WikiIssueRefSchema.parse({
+    issue_id: "task", thread_id: "", page_id: "page-b", page_slug: "rules",
+    page_title: "Rules", section_anchor: "", section_title: "",
+    quote_exact: "", anchor_kind: "section", anchor_state: "anchored",
+    resolved_at: null, updated_at: "2026-11-01T00:00:00Z",
+  });
+  client.setQueryData(sharedKey, { items: [revA, revB, ref] });
+  renderRefs("project");
+
+  expect(await screen.findByRole("link", { name: /Overview/ })).toHaveAttribute(
+    "href",
+    "/dev/projects/project?tab=wiki&page=overview",
+  );
+  expect(screen.getByRole("link", { name: /Rules/ })).toHaveAttribute(
+    "href",
+    "/dev/projects/project?tab=wiki&page=rules",
+  );
+  expect(screen.getByRole("link", { name: /Release steps/ })).toHaveAttribute(
+    "href",
+    "/dev/projects/project?tab=wiki&page=guide&section=Release+plan&thread=thread",
+  );
+});

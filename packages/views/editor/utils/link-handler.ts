@@ -12,6 +12,7 @@ import {
 } from "@multica/core/paths";
 import { isIssueIdentifier } from "@multica/ui/markdown/issue-identifiers";
 import type { LinkClickIntent } from "../../navigation/click-intent";
+import { parseWikiProjectQuery, type WikiMentionRef } from "../../projects/components/labrastro-wiki-link";
 
 /**
  * Top-level workspace-scoped routes. Used to detect "/{route}/..." paths that
@@ -76,7 +77,7 @@ export function toInternalAppPath(
 
 /** An in-app entity page addressed by a link — the kinds that have a chip. */
 export interface WorkspaceEntityRef {
-  kind: "issue" | "project" | "doc";
+  kind: "issue" | "project" | "doc" | "wiki";
   /**
    * Entity id, decoded from the path. A UUID for either kind, or — for an
    * issue only — a bare identifier (`MUL-123`). Callers dispatch on the shape
@@ -92,6 +93,8 @@ export interface WorkspaceEntityRef {
    * resolvable inside the workspace that owns it.
    */
   slug: string | null;
+  /** Parsed baseline Wiki target when `kind === "wiki"`. */
+  wiki?: WikiMentionRef;
 }
 
 const ENTITY_ROUTE_SEGMENTS: Record<string, WorkspaceEntityRef["kind"]> = {
@@ -150,10 +153,10 @@ const RELATIVE_BASE = "https://link.invalid";
  * relative href resolves: anything carrying a host of its own fails the
  * comparison, which is the safe direction.
  */
-function toSameOriginPath(
+function toSameOriginUrl(
   href: string,
   appOrigin?: string | null,
-): string | null {
+): URL | null {
   const base = appOrigin || RELATIVE_BASE;
   let target: URL;
   let expected: URL;
@@ -166,13 +169,14 @@ function toSameOriginPath(
   // Opaque origins (`javascript:`, `data:`) stringify to "null" and can never
   // equal a real one, so they fall out here too.
   if (target.origin !== expected.origin) return null;
-  return `${target.pathname}${target.search}${target.hash}`;
+  if (target.protocol !== "http:" && target.protocol !== "https:") return null;
+  return target;
 }
 
 /**
- * Parse a link that addresses exactly one issue or project page on this
- * deployment; `null` for everything else — external URLs, list pages, deeper
- * routes, and links carrying a query string or fragment.
+ * Parse a link that addresses exactly one issue, project, doc, or baseline Wiki
+ * page on this deployment; `null` for everything else — external URLs, list
+ * pages, deeper routes, and unsupported query strings or fragments.
  *
  * Accepts a site-relative path and an absolute URL pointing back at this
  * deployment's app origin. Both go through the same origin comparison, so the
@@ -182,15 +186,11 @@ export function parseWorkspaceEntityLink(
   href: string,
   appOrigin?: string | null,
 ): WorkspaceEntityRef | null {
-  const path = toSameOriginPath(href, appOrigin);
-  if (!path) return null;
-  // A query string or fragment addresses something more specific than the
-  // entity page (a saved filter, an anchored comment). Collapsing that to a
-  // plain entity reference would silently drop it.
-  if (path.includes("?") || path.includes("#")) return null;
+  const target = toSameOriginUrl(href, appOrigin);
+  if (!target || target.hash) return null;
 
   const segments: string[] = [];
-  for (const raw of path.split("/").filter(Boolean)) {
+  for (const raw of target.pathname.split("/").filter(Boolean)) {
     const decoded = decodeSegment(raw);
     if (decoded === null) return null;
     segments.push(decoded);
@@ -204,7 +204,7 @@ export function parseWorkspaceEntityLink(
   let id: string | undefined;
   if (segments.length === 3) {
     const [first, second, third] = segments;
-    if (!first || !workspaceSlugForPath(path)) return null;
+    if (!first || !workspaceSlugForPath(target.pathname)) return null;
     slug = first;
     route = second;
     id = third;
@@ -217,6 +217,12 @@ export function parseWorkspaceEntityLink(
 
   const kind = route ? ENTITY_ROUTE_SEGMENTS[route] : undefined;
   if (!kind || !id || !isEntityId(kind, id)) return null;
+  // A query string addresses something more specific than a plain entity page;
+  // only project baseline Wiki links (`?tab=wiki&page=...`) carry chip semantics.
+  if (target.search) {
+    const wiki = kind === "project" ? parseWikiProjectQuery(id, target.searchParams) : null;
+    return wiki ? { kind: "wiki", id: wiki.projectId, slug, wiki } : null;
+  }
   return { kind, id, slug };
 }
 

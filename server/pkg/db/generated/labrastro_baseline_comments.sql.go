@@ -300,6 +300,71 @@ func (q *Queries) LabrastroListBaselineComments(ctx context.Context, arg Labrast
 	return items, nil
 }
 
+const labrastroListBaselineIssueRevisions = `-- name: LabrastroListBaselineIssueRevisions :many
+SELECT
+    r.source_issue_id::uuid AS issue_id,
+    p.id AS page_id,
+    p.slug AS page_slug,
+    p.title AS page_title,
+    max(r.created_at)::timestamptz AS updated_at,
+    COALESCE(
+        (array_agg(r.change_summary ORDER BY r.created_at DESC, r.revision_number DESC)
+            FILTER (WHERE btrim(r.change_summary) <> ''))[1],
+        ''
+    )::text AS change_summary
+FROM project_baseline_revision r
+JOIN issue i ON i.id = r.source_issue_id AND i.workspace_id = r.workspace_id AND i.project_id = r.project_id
+JOIN project_baseline_page p ON p.id = r.page_id AND p.workspace_id = r.workspace_id AND p.project_id = r.project_id
+WHERE r.workspace_id = $1 AND r.project_id = $2
+  AND p.archived_at IS NULL
+  AND r.source_issue_id IS NOT NULL
+  AND ($3::uuid IS NULL OR r.source_issue_id = $3::uuid)
+GROUP BY r.source_issue_id, p.id, p.slug, p.title
+ORDER BY max(r.created_at) DESC, p.id
+`
+
+type LabrastroListBaselineIssueRevisionsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+}
+
+type LabrastroListBaselineIssueRevisionsRow struct {
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	PageID        pgtype.UUID        `json:"page_id"`
+	PageSlug      string             `json:"page_slug"`
+	PageTitle     string             `json:"page_title"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ChangeSummary string             `json:"change_summary"`
+}
+
+func (q *Queries) LabrastroListBaselineIssueRevisions(ctx context.Context, arg LabrastroListBaselineIssueRevisionsParams) ([]LabrastroListBaselineIssueRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, labrastroListBaselineIssueRevisions, arg.WorkspaceID, arg.ProjectID, arg.IssueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroListBaselineIssueRevisionsRow{}
+	for rows.Next() {
+		var i LabrastroListBaselineIssueRevisionsRow
+		if err := rows.Scan(
+			&i.IssueID,
+			&i.PageID,
+			&i.PageSlug,
+			&i.PageTitle,
+			&i.UpdatedAt,
+			&i.ChangeSummary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroListBaselineIssueThreads = `-- name: LabrastroListBaselineIssueThreads :many
 SELECT t.id, t.workspace_id, t.project_id, t.page_id, t.anchor_kind, t.section_anchor, t.section_title, t.quote_exact, t.quote_prefix, t.quote_suffix, t.quote_start, t.anchor_revision_number, t.issue_id, t.resolved_at, t.resolved_by_type, t.resolved_by_id, t.created_by_type, t.created_by_id, t.created_at, t.updated_at, p.slug AS page_slug, p.title AS page_title, p.current_revision_id
 FROM project_baseline_thread t

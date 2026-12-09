@@ -72,13 +72,15 @@ import {
 import { isTriggerArmedAt } from "./suggestion-trigger-arming";
 import { blockedReasonLabel } from "../../issues/blocked-trigger-copy";
 import { stripMentionMarkdown } from "../../issues/utils/strip-mention-markdown";
+import { WikiMentionRow } from "../../projects/components/engineering-baseline-mention-card";
+import { buildWikiMentionItems, isWikiMentionCacheEvent, RESERVED_WIKI_SLOTS, withCachedWikiMentions } from "../../projects/components/labrastro-wiki-mention-suggestion";
 
 // Types
 
 export interface MentionItem {
   id: string;
   label: string;
-  type: "member" | "agent" | "squad" | "issue" | "project" | "doc" | "all";
+  type: "member" | "agent" | "squad" | "issue" | "project" | "doc" | "wiki" | "all";
   /** Optional grouping hint for injected context items. */
   group?: "current" | "recent" | "search";
   /** Secondary text shown beside the label (e.g. issue title) */
@@ -129,6 +131,7 @@ function groupItems(items: MentionItem[], query: string): MentionGroup[] {
   const issues: MentionItem[] = [];
   const projects: MentionItem[] = [];
   const docs: MentionItem[] = [];
+  const wikis: MentionItem[] = [];
   const cancelled: MentionItem[] = [];
 
   for (const item of items) {
@@ -146,6 +149,8 @@ function groupItems(items: MentionItem[], query: string): MentionGroup[] {
       projects.push(item);
     } else if (item.type === "doc") {
       docs.push(item);
+    } else if (item.type === "wiki") {
+      wikis.push(item);
     } else {
       users.push(item);
     }
@@ -159,6 +164,7 @@ function groupItems(items: MentionItem[], query: string): MentionGroup[] {
   if (issues.length > 0) groups.push({ label: "Issues", items: issues });
   if (projects.length > 0) groups.push({ label: "Projects", items: projects });
   if (docs.length > 0) groups.push({ label: "Docs", items: docs });
+  if (wikis.length > 0) groups.push({ label: "Wiki", items: wikis });
   // Always last: no cancelled row of any type may precede a live one.
   if (cancelled.length > 0) groups.push({ label: "Cancelled", items: cancelled });
   return groups;
@@ -300,6 +306,7 @@ function truncateMentionItems(
       .filter((item) => item.type === "project" && !isDemotedCancelled(item, query))
       .slice(0, RESERVED_PROJECT_SLOTS),
     ...items.filter((item) => item.type === "doc").slice(0, RESERVED_DOC_SLOTS),
+    ...items.filter((item) => item.type === "wiki").slice(0, RESERVED_WIKI_SLOTS),
   ]);
   const selected = items.find((item) => mentionItemKey(item) === selectedKey);
   if (selected) kept.add(selected);
@@ -520,6 +527,7 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
       if (label === "Issues") return t(($) => $.mention.group_issues);
       if (label === "Projects") return t(($) => $.mention.group_projects);
       if (label === "Docs") return t(($) => $.mention.group_docs);
+      if (label === "Wiki") return t(($) => $.mention.group_wiki);
       if (label === "Cancelled") return t(($) => $.mention.group_cancelled);
       return label;
     };
@@ -696,6 +704,10 @@ function MentionRow({
     );
   }
 
+  if (item.type === "wiki") {
+    return <WikiMentionRow item={item} selected={selected} onSelect={onSelect} buttonRef={buttonRef} />;
+  }
+
   const disabledMessage = item.disabledReason
     ? blockedReasonLabel(item.disabledReason, issuesT)
     : null;
@@ -834,6 +846,8 @@ interface MentionSuggestionOptions {
   hideGuests?: boolean;
   /** Leave squads out, where a squad cannot be asked (doc discussions). */
   hideSquads?: boolean;
+  /** Resolve the single active project context for on-demand baseline Wiki prefetch. */
+  getWikiActiveProjectId?: () => string | null;
 }
 
 export function createMentionSuggestion(
@@ -965,7 +979,7 @@ export function createMentionSuggestion(
     if (!docTree) void qc.prefetchQuery(docTreeOptions(wsId));
     const docItems = matchDocMentions(docTree?.docs ?? [], query);
 
-    return [...allItem, ...userItems, ...issueItems, ...projectItems, ...docItems];
+    return [...allItem, ...userItems, ...issueItems, ...projectItems, ...docItems, ...buildWikiMentionItems(qc, wsId, query, options)];
   }
 
   // Adds the cached docs matching `query` that `items` (computed at the last
@@ -1013,11 +1027,11 @@ export function createMentionSuggestion(
         if (!wsId || !cache) return () => {};
         const treeKey = JSON.stringify(docKeys.tree(wsId));
         return cache.subscribe((event) => {
-          if (event.type === "updated" && JSON.stringify(event.query.queryKey) === treeKey) refresh();
+          if ((event.type === "updated" && JSON.stringify(event.query.queryKey) === treeKey) || isWikiMentionCacheEvent(wsId, event)) refresh();
         });
       },
       getProps: (props) => ({
-        items: withCachedDocs(props.items, props.query),
+        items: withCachedWikiMentions(qc, withCachedDocs(props.items, props.query), props.query, options),
         query: props.query,
         command: props.command,
         contextSearch: options.mode === "context",

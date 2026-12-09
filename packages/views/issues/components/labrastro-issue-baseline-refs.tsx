@@ -21,8 +21,8 @@ export function BaselineRefs({ projectId, items, className }: {
   return <section className={cn("space-y-1 p-2", className)} aria-label={t(($) => $.wikiIssues.references)} data-issue-baseline-refs>
     <h3 className="px-1 text-caption font-medium">{t(($) => $.wikiIssues.references)}</h3>
     {items.map((ref) => (
-      <AppLink key={ref.threadId}
-        href={wikiAnchorHref(paths.projectDetail(projectId), ref.pageSlug, ref.sectionAnchor, ref.threadId)}
+      <AppLink key={ref.threadId || `revision:${ref.issueId}:${ref.pageId}`}
+        href={wikiAnchorHref(paths.projectDetail(projectId), ref.pageSlug, ref.sectionAnchor || undefined, ref.threadId || undefined)}
         className="flex min-w-0 gap-2 rounded-md p-1 text-caption hover:bg-muted focus-visible:outline-ring"
       >
         <BookOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />

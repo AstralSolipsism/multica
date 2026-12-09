@@ -195,8 +195,13 @@ func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 	if len(mentions) != 1 || mentions[0].ID != agent {
 		t.Fatalf("context activated mention: %v", mentions)
 	}
-	if !strings.Contains(content, "--with-section") || !strings.Contains(content, "thread=") {
-		t.Fatal("missing pull instructions")
+	var description string
+	dbfx.QueryRow(t, `SELECT description FROM issue WHERE id=$1`, carrier).Scan(&description)
+	if !strings.Contains(description, "Wiki: [Discussion page](/") || !strings.Contains(description, "thread="+created.Thread.ID) {
+		t.Fatalf("carrier description missing clickable markdown wiki link: %q", description)
+	}
+	if !strings.Contains(content, "Wiki: [Discussion page](/") || !strings.Contains(content, "--with-section") || !strings.Contains(content, "thread=") {
+		t.Fatalf("missing clickable link or pull instructions: %q", content)
 	}
 	related := f.readPage("discussion", "?with=related_issues").RelatedIssues
 	if len(related) != 1 || related[0].ID != carrier {

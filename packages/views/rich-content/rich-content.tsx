@@ -61,6 +61,7 @@ import { IssueMentionCard } from "../issues/components/issue-mention-card";
 import { useResolveIssueIdentifier } from "../issues/hooks";
 import { ProjectMentionCard } from "../projects/components/project-mention-card";
 import { DocMentionCard } from "../docs/components/doc-mention-card";
+import { renderWikiMentionChip, tryRenderWikiMention } from "../projects/components/engineering-baseline-mention-card";
 import { useLinkHover, LinkHoverCard } from "../editor/link-hover-card";
 import {
   openLink,
@@ -258,6 +259,8 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   const isAttachmentLink = href ? !!attachmentLink.resolve(href) : false;
 
   if (isMentionHref(href)) {
+    const wikiMention = tryRenderWikiMention(href, childrenToLabel(children));
+    if (wikiMention) return wikiMention;
     const match = href.match(/^mention:\/\/(member|agent|issue|project|doc|all)\/(.+)$/);
     if (match?.[1] === "issue" && match[2]) {
       // A bare identifier (from the autolink preprocessor) is carried as the id
@@ -351,6 +354,9 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   }
   if (entity?.kind === "doc") {
     return <DocMentionLink docId={entity.id} />;
+  }
+  if (entity?.kind === "wiki" && entity.wiki) {
+    return renderWikiMentionChip(entity.wiki);
   }
 
   return plainLink;

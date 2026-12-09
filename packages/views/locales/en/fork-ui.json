@@ -93,6 +93,9 @@
     "attachment": {
       "preview_after_reply": "The preview loads when the reply is complete.",
       "preview_attachment_missing": "Couldn't find HTML attachment \"{{filename}}\" here."
+    },
+    "mention": {
+      "group_wiki": "Baseline Wiki"
     }
   },
   "chat": {

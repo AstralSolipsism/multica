@@ -56,6 +56,11 @@ The second is `[Doc Title](mention://doc/<doc-id>)`:
 `doc` is not in the type group either, so a doc link is render-only and
 enqueues nothing. Read the doc it points at with `multica doc get <doc-id>`.
 
+The third is `[Page Title](mention://wiki/<project-id>/<page-slug>)` (with an
+optional `#<section-anchor>` suffix): `wiki` is likewise outside the parser,
+so a project baseline Wiki link is render-only and enqueues nothing. Read the
+page it points at with `multica project baseline read <project-id> --page <page-slug>`.
+
 Everything else in this document is about the four types (plus `all`) the
 parser does recognize.
 

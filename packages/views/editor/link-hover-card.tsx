@@ -79,7 +79,8 @@ function useLinkHover(containerRef: React.RefObject<HTMLElement | null>, disable
       if (
         link.classList.contains("issue-mention") ||
         link.classList.contains("project-mention") ||
-        link.classList.contains("doc-mention")
+        link.classList.contains("doc-mention") ||
+        link.classList.contains("wiki-mention")
       ) {
         return;
       }

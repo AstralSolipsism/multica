@@ -54,3 +54,25 @@ WHERE t.workspace_id = $1 AND t.project_id = $2 AND p.archived_at IS NULL
 AND (sqlc.narg('issue_id')::uuid IS NULL OR t.issue_id = sqlc.narg('issue_id')::uuid)
 AND (sqlc.arg('state')::text = 'all' OR (t.resolved_at IS NOT NULL) = (sqlc.arg('state')::text = 'resolved'))
 ORDER BY t.updated_at DESC, t.id;
+
+-- name: LabrastroListBaselineIssueRevisions :many
+SELECT
+    r.source_issue_id::uuid AS issue_id,
+    p.id AS page_id,
+    p.slug AS page_slug,
+    p.title AS page_title,
+    max(r.created_at)::timestamptz AS updated_at,
+    COALESCE(
+        (array_agg(r.change_summary ORDER BY r.created_at DESC, r.revision_number DESC)
+            FILTER (WHERE btrim(r.change_summary) <> ''))[1],
+        ''
+    )::text AS change_summary
+FROM project_baseline_revision r
+JOIN issue i ON i.id = r.source_issue_id AND i.workspace_id = r.workspace_id AND i.project_id = r.project_id
+JOIN project_baseline_page p ON p.id = r.page_id AND p.workspace_id = r.workspace_id AND p.project_id = r.project_id
+WHERE r.workspace_id = $1 AND r.project_id = $2
+  AND p.archived_at IS NULL
+  AND r.source_issue_id IS NOT NULL
+  AND (sqlc.narg('issue_id')::uuid IS NULL OR r.source_issue_id = sqlc.narg('issue_id')::uuid)
+GROUP BY r.source_issue_id, p.id, p.slug, p.title
+ORDER BY max(r.created_at) DESC, p.id;

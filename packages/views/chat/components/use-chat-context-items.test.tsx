@@ -25,6 +25,11 @@ vi.mock("@multica/core/issues/queries", () => ({
 
 vi.mock("@multica/core/projects/queries", () => ({
   projectDetailOptions: (_wsId: string, id: string) => ({ queryKey: ["project", id] }),
+  projectWikiTreeOptions: (_wsId: string, id: string) => ({ queryKey: ["wiki-tree", id] }),
+}));
+
+vi.mock("@multica/core/docs", () => ({
+  docTreeOptions: (wsId: string) => ({ queryKey: ["doc-tree", wsId] }),
 }));
 
 vi.mock("../../navigation", () => ({
@@ -51,7 +56,7 @@ describe("useChatContextItems", () => {
       { initialProps: { enabled: false } },
     );
 
-    expect(mockUseQuery).toHaveBeenCalledTimes(2);
+    expect(mockUseQuery).toHaveBeenCalledTimes(4);
     for (const [options] of mockUseQuery.mock.calls) {
       expect(options.enabled).toBe(false);
     }
@@ -62,8 +67,8 @@ describe("useChatContextItems", () => {
     rerender({ enabled: true });
 
     expect(
-      mockUseQuery.mock.calls.slice(2).map(([options]) => options.enabled),
-    ).toEqual([true, false]);
+      mockUseQuery.mock.calls.slice(4).map(([options]) => options.enabled),
+    ).toEqual([true, false, false, false]);
     const openQueries = recentQueryCalls().at(-1)?.[0].queries ?? [];
     expect(openQueries.every((options) => options.enabled === true)).toBe(true);
   });
