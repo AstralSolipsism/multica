@@ -1,0 +1,172 @@
+/* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
+import { useLayoutEffect, useState } from "react";
+import type { Agent, User } from "@multica/core/types";
+import { useChatStore } from "@multica/core/chat";
+import {
+  ChatInput,
+  ChatMessageList,
+  ChatMessageSkeleton,
+  ChatQueue,
+  ChatReplyActionsProvider,
+  useChatController,
+} from "@multica/views/chat";
+import {
+  ShanhaiCanvas,
+  ShanhaiGuard,
+  ShanhaiLoading,
+  ShanhaiStandby,
+  ShanhaiTopBar,
+} from "./shell";
+
+const INPUT_PLACEHOLDER = "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]";
+
+export function ShanhaiLockedChat({
+  agent,
+  user,
+}: {
+  agent: Agent;
+  user: User;
+}) {
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const store = useChatStore.getState();
+    store.setSelectedAgentId(agent.id);
+    store.setSelectedProjectId(null);
+    store.setActiveSession(null);
+    setReady(true);
+  }, [agent.id]);
+
+  if (!ready) return <ShanhaiLoading />;
+  return <ShanhaiChat agent={agent} user={user} />;
+}
+
+function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
+  const c = useChatController({ isActive: true });
+  const [confirmNew, setConfirmNew] = useState(false);
+
+  if (!c.agentsSettled) return <ShanhaiLoading />;
+  if (c.activeAgent?.id !== agent.id || c.isAgentAccessRevoked) {
+    return <ShanhaiGuard kind="channel" email={user.email} />;
+  }
+
+  const startNewChat = () => {
+    setConfirmNew(false);
+    c.handleStartNewChat(agent);
+  };
+  const requestNewChat = () => {
+    if (c.pendingTaskId) setConfirmNew(true);
+    else startNewChat();
+  };
+  const unavailable =
+    c.isSessionArchived ||
+    c.isAgentArchived ||
+    !c.isAgentRuntimeBound;
+  const statusBanner = !c.isAgentRuntimeBound
+    ? "山海中枢运行通道未连接"
+    : c.availability === "offline" || c.availability === "unstable"
+      ? "连接已中断，正在重试…"
+      : null;
+
+  return (
+    <ChatReplyActionsProvider handleSend={c.handleSend}>
+      <main className="shanhai-chat-view">
+        <ShanhaiTopBar
+          email={user.email}
+          online={c.availability !== "offline"}
+          onNewChat={requestNewChat}
+        />
+        <ShanhaiCanvas>
+          <div className="shanhai-scroll">
+            {c.showSkeleton ? (
+              <ChatMessageSkeleton />
+            ) : c.hasMessages ? (
+              <ChatMessageList
+                key={c.activeSessionId}
+                revealKey={c.activeSessionId}
+                messages={c.messages}
+                pendingTask={c.pendingTask}
+                availability={c.availability}
+                hasOlderMessages={c.hasOlderMessages}
+                isFetchingOlderMessages={c.isFetchingOlderMessages}
+                onLoadOlderMessages={() => void c.fetchOlderMessages()}
+                resumeFollowNonce={c.resumeFollowNonce}
+                quickActionsDisabled
+              />
+            ) : (
+              <ShanhaiStandby />
+            )}
+          </div>
+          {statusBanner && (
+            <div className="shanhai-status-banner" role="status">
+              {statusBanner}
+            </div>
+          )}
+          <div className="shanhai-dock">
+            <ChatQueue
+              tasks={c.pendingTask?.queued_tasks ?? []}
+              headStatus={c.pendingTask?.status}
+              onSendNow={c.handleSendQueuedTaskNow}
+              sendNowDisabled={c.isAgentAccessRevoked}
+              onEdit={c.handleEditQueuedTask}
+              onRemove={c.handleRemoveQueuedTask}
+              onClear={c.handleClearQueuedTasks}
+            />
+            <section className="shanhai-console" aria-label="指令输入">
+              <i className="shanhai-console-corner-tr" />
+              <i className="shanhai-console-corner-bl" />
+              {c.pendingTaskId && <i className="shanhai-running-line" />}
+              <div className="shanhai-console-head">
+                <span className="shanhai-tab-label">
+                  指令输入<small>INPUT</small>
+                </span>
+                <span className="shanhai-stripes" />
+                <span className="shanhai-console-hint">
+                  <kbd>ENTER</kbd> 发送 / <kbd>SHIFT+ENTER</kbd> 换行
+                </span>
+              </div>
+              <ChatInput
+                onSend={c.handleSend}
+                restoreDraftRequest={c.restoreDraftRequest}
+                conversationStarterRequest={c.conversationStarterRequest}
+                onConversationStarterApplied={c.handleConversationStarterApplied}
+                draftInsertRequest={c.draftInsertRequest}
+                onDraftInsertApplied={c.handleDraftInsertApplied}
+                onRestoreDraftApplied={c.handleRestoreDraftApplied}
+                uploadEnabled={c.uploadEnabled && !c.isAgentAccessRevoked}
+                onStop={c.handleStop}
+                isRunning={!!c.pendingTaskId}
+                allowSubmitWhileRunning={c.pendingTask?.supports_queue === true}
+                canSteerWhileRunning={c.pendingTask?.can_supplement}
+                disabled={unavailable}
+                agentArchived={c.isAgentArchived}
+                agentRuntimeRequired={!c.isAgentRuntimeBound}
+                agentName="山海"
+                placeholder={INPUT_PLACEHOLDER}
+                focusRequest={c.focusInputRequest}
+              />
+            </section>
+          </div>
+        </ShanhaiCanvas>
+        {confirmNew && (
+          <div className="shanhai-confirm" role="dialog" aria-label="新建会话确认">
+            <small>CONFIRM // NEW SESSION</small>
+            <strong>停止当前生成并新建会话？</strong>
+            <p>当前回复将被终止，新会话仍连接山海中枢。</p>
+            <div>
+              <button onClick={() => setConfirmNew(false)}>继续等待</button>
+              <button
+                className="primary shanhai-cut"
+                onClick={() => {
+                  c.handleStop();
+                  startNewChat();
+                }}
+              >
+                停止并新建
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </ChatReplyActionsProvider>
+  );
+}

@@ -153,6 +153,8 @@ interface ChatInputProps {
   agentRuntimeRequired?: boolean;
   /** Name of the currently selected agent, used in the placeholder. */
   agentName?: string;
+  /** Optional surface-specific placeholder; status-specific copy still wins. */
+  placeholder?: string;
   /** Rendered at the bottom-left of the input bar — typically the agent picker. */
   leftAdornment?: ReactNode;
   /** Chat @ suggestions: current/recent issue/project entries. */
@@ -212,6 +214,7 @@ export function ChatInput({
   agentAccessRevoked,
   agentRuntimeRequired,
   agentName,
+  placeholder: placeholderOverride,
   leftAdornment,
   contextItems,
   pageContext,
@@ -774,9 +777,10 @@ export function ChatInput({
         : agentRuntimeRequired
           ? t(($) => $.input.placeholder_runtime_required)
         : t(($) => $.input.placeholder_archived)
-      : agentName
-        ? t(($) => $.input.placeholder_named, { name: agentName })
-        : t(($) => $.input.placeholder_default);
+      : placeholderOverride ??
+        (agentName
+          ? t(($) => $.input.placeholder_named, { name: agentName })
+          : t(($) => $.input.placeholder_default));
 
   const uploadEnabled = !!uploadAllowed && !disabled && !noAgent;
   // Lock only while the send request itself is creating/resolving the target

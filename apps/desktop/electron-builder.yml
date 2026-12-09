@@ -1,5 +1,5 @@
-appId: com.labrastro.desktop
-productName: Labrastro
+appId: com.outlune.shanhai
+productName: 山海
 directories:
   buildResources: build
 files:
@@ -29,10 +29,6 @@ extraResources:
     to: LICENSE
   - from: ../../NOTICE
     to: NOTICE
-protocols:
-  - name: Labrastro
-    schemes:
-      - multica
 asarUnpack:
   - resources/**
 # Publishes `minimumSystemVersion` (Darwin kernel floor) into latest-mac.yml /
@@ -130,7 +126,8 @@ rpm:
 win:
   target:
     - nsis
-  artifactName: labrastro-desktop-${version}-windows-${arch}.${ext}
+  icon: build/shanhai-icon.ico
+  artifactName: shanhai-setup-${version}-${arch}.${ext}
 # Update feed for electron-updater. Points at the internal Labrastro release
 # source — never the upstream multica-ai/multica GitHub Releases, which would
 # let the next update overwrite this customized build with the upstream

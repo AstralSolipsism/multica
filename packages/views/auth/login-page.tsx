@@ -56,6 +56,8 @@ interface CliCallbackConfig {
 interface LoginPageProps {
   /** Logo element rendered above the title */
   logo?: ReactNode;
+  /** Optional product-specific sign-in title. */
+  signInTitle?: ReactNode;
   /** Called after successful login. The workspace list is seeded into React
    *  Query before this fires, so the caller can compute a destination URL. */
   onSuccess: () => void;
@@ -78,6 +80,7 @@ interface LoginPageProps {
 
 export function LoginPage({
   logo,
+  signInTitle,
   onSuccess,
   google,
   cliCallback,
@@ -390,7 +393,7 @@ export function LoginPage({
         <CardHeader className="text-center">
           {logo && <div className="mx-auto mb-4">{logo}</div>}
           <CardTitle className="text-display-sm">
-            {t(($) => $.signin.title)}
+            {signInTitle ?? t(($) => $.signin.title)}
           </CardTitle>
           <CardDescription>
             {t(($) => $.signin.description)}

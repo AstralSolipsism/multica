@@ -1,6 +1,5 @@
 import {
   app,
-  autoUpdater as nativeAutoUpdater,
   BrowserWindow,
   dialog,
   ipcMain,
@@ -13,13 +12,7 @@ import { join } from "path";
 import { pathToFileURL } from "url";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import fixPath from "fix-path";
-import { createElectronBusyInstallPrompt, setupAutoUpdater } from "./updater";
 import { getEffectiveDialogLocale, setAppDialogLocale } from "./dialog-locale";
-import {
-  prepareDaemonForUpdateInstall,
-  resumeDaemonAfterAbortedUpdateInstall,
-  setupDaemonManager,
-} from "./daemon-manager";
 import { setupLocalDirectory } from "./local-directory";
 import { setupThemeFolder } from "./theme-folder";
 import { setupVoiceInput } from "./voice";
@@ -62,11 +55,6 @@ import {
   windowStateFilePath,
   type WindowState,
 } from "./window-state";
-import {
-  encodeIssueWindowArgument,
-  parseIssueWindowRequest,
-  type IssueWindowContext,
-} from "../shared/issue-window";
 import {
   encodeWorkspaceWindowArgument,
   FOCUS_WORKSPACE_WINDOW_CHANNEL,
@@ -134,10 +122,10 @@ function installDownloadSaveDialogHandler(window: BrowserWindow): void {
 // asar), so swap the segment — same pattern as bundledCliPath() in
 // daemon-manager.ts. In dev `__dirname` has no `app.asar`, so the replace
 // is a no-op.
-const BUNDLED_ICON_PATH = join(__dirname, "../../resources/icon.png").replace(
-  "app.asar",
-  "app.asar.unpacked",
-);
+const BUNDLED_ICON_PATH = join(
+  __dirname,
+  "../../resources/shanhai-icon.png",
+).replace("app.asar", "app.asar.unpacked");
 
 // macOS/Linux GUI launches inherit a minimal PATH from launchd that omits
 // the user's shell config (~/.zshrc, Homebrew, nvm, ~/.local/bin, etc.).
@@ -510,9 +498,18 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
       : {}),
     minWidth: 900,
     minHeight: 600,
-    titleBarStyle: "hiddenInset",
-    // Center the native controls in the main window's 40px tab toolbar.
-    trafficLightPosition: { x: 16, y: 13 },
+    titleBarStyle: process.platform === "win32" ? "hidden" : "hiddenInset",
+    ...(process.platform === "win32"
+      ? {
+          titleBarOverlay: {
+            color: "#0F2D6B",
+            symbolColor: "#FFFFFF",
+            height: 52,
+          },
+        }
+      : {}),
+    // Center the native controls in the 52px brand toolbar.
+    trafficLightPosition: { x: 16, y: 18 },
     show: false,
     autoHideMenuBar: true,
     // Windows/Linux pick up the window/taskbar icon from this option.
@@ -660,90 +657,7 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
   return window;
 }
 
-function createIssueWindow(context: IssueWindowContext): void {
-  const systemLocale = getSystemLocale();
-  lastKnownSystemLocale = systemLocale;
-
-  const window = new BrowserWindow({
-    width: 960,
-    height: 760,
-    minWidth: 720,
-    minHeight: 520,
-    title: context.title,
-    titleBarStyle: "hiddenInset",
-    // Center the native controls in the issue page's 48px header, which is
-    // this window's title bar.
-    trafficLightPosition: { x: 16, y: 17 },
-    show: false,
-    autoHideMenuBar: true,
-    ...(is.dev || process.platform === "linux"
-      ? { icon: BUNDLED_ICON_PATH }
-      : {}),
-    webPreferences: createRendererWebPreferences(
-      join(__dirname, "../preload/index.js"),
-      systemLocale,
-      [encodeIssueWindowArgument(context)],
-    ),
-  });
-
-  issueWindows.add(window);
-  authSessionCoordinator.registerIssueWindow(window);
-  window.on("closed", () => {
-    issueWindows.delete(window);
-    authSessionCoordinator.unregisterIssueWindow(window);
-  });
-
-  window.on("ready-to-show", () => window.show());
-  installLocaleRefresh(window);
-  installDownloadSaveDialogHandler(window);
-
-  window.webContents.setWindowOpenHandler((details) => {
-    void openExternalSafely(details.url);
-    return { action: "deny" };
-  });
-  installWindowShortcutHandler(window);
-
-  const initialRouteContext = sanitizeRendererRouteContext({
-    surface: "tab",
-    path: context.path,
-    workspaceSlug: context.workspaceSlug,
-  });
-  if (initialRouteContext) {
-    rendererRouteContexts.set(window.webContents, initialRouteContext);
-  }
-  installRendererRecoveryHandlers(window as unknown as RendererRecoveryWindow, {
-    isDev: is.dev,
-    showReloadPrompt: createElectronReloadPrompt(
-      (options) => dialog.showMessageBox(window, options),
-      getEffectiveLocale,
-    ),
-    getDiagnosticContext: () => {
-      // No `windowUrl`: it is an absolute install path (`/Users/<name>/...`
-      // when installed per-user) and the bucketed route below already says
-      // which page the window was on, which is the part we can act on.
-      const routeContext = rendererRouteContexts.get(window.webContents);
-      return routeContext ? { desktopRoute: routeContext } : {};
-    },
-    persistBreadcrumb: is.dev
-      ? undefined
-      : (payload) =>
-          writeFreezeBreadcrumb(freezeBreadcrumbPath(), {
-            ownerId: `issue:${window.id}`,
-            kind: payload.kind,
-            context: payload.context,
-            ts: Date.now(),
-            version: getAppVersion(),
-          }),
-    clearBreadcrumb: is.dev
-      ? undefined
-      : () =>
-          clearFreezeBreadcrumb(freezeBreadcrumbPath(), `issue:${window.id}`),
-    log: devLog,
-  });
-
-  installContextMenu(window.webContents);
-  loadRenderer(window);
-}
+// Shanhai never opens workbench or Issue subwindows.
 
 // --- Dev / production isolation -------------------------------------------
 // Give dev mode a separate app name and userData path so it gets its own
@@ -752,40 +666,18 @@ function createIssueWindow(context: IssueWindowContext): void {
 // is derived from the userData path. (Same approach VS Code uses for
 // Stable / Insiders coexistence.)
 
-// DESKTOP_APP_SUFFIX lets parallel worktrees run dev Electron side-by-side
-// without fighting for the shared single-instance lock. The suffix is
-// appended to the app name + userData path, so each worktree gets its own
-// lock file. Default (no env var) keeps behavior unchanged — the common
-// single-worktree case still lands at "Multica Canary". The dev-only name
-// keeps its historical value so existing developer profiles (locks, cached
-// PATs) survive the stage-2 production rebrand; only the packaged app is
-// renamed.
+// Dev uses an isolated 山海 profile; production uses 山海 directly. Both are
+// separate from Labrastro's userData and single-instance lock.
 const DEV_APP_NAME = process.env.DESKTOP_APP_SUFFIX
-  ? `Multica Canary ${process.env.DESKTOP_APP_SUFFIX}`
-  : "Multica Canary";
+  ? `山海 Dev ${process.env.DESKTOP_APP_SUFFIX}`
+  : "山海 Dev";
 
 if (is.dev) {
   app.setName(DEV_APP_NAME);
   app.setPath("userData", join(app.getPath("appData"), DEV_APP_NAME));
 } else {
-  // Pin the production app name in code. Electron's Linux WM_CLASS is set
-  // from app.getName() when the first BrowserWindow is realized; the
-  // packaged ASAR's package.json `productName` already steers app.getName()
-  // to "Labrastro", but anchoring it here makes WM_CLASS ↔ StartupWMClass
-  // (declared in electron-builder.yml) survive a regression in
-  // productName / the build pipeline. Must run before requestSingleInstanceLock().
-  app.setName("Labrastro");
-}
-
-// --- Protocol registration -----------------------------------------------
-
-if (process.defaultApp) {
-  // In dev, register with the path to the electron binary + app path
-  app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [
-    app.getAppPath(),
-  ]);
-} else {
-  app.setAsDefaultProtocolClient(PROTOCOL);
+  // Pin the production data directory and single-instance lock to 山海.
+  app.setName("山海");
 }
 
 // --- Single instance lock ------------------------------------------------
@@ -851,7 +743,7 @@ if (!gotTheLock) {
     });
 
     electronApp.setAppUserModelId(
-      is.dev ? "ai.multica.desktop.dev" : "ai.multica.desktop",
+      is.dev ? "com.outlune.shanhai.dev" : "com.outlune.shanhai",
     );
 
     // macOS: replace the default Electron dock icon with the bundled logo
@@ -895,16 +787,8 @@ if (!gotTheLock) {
       BrowserWindow.fromWebContents(event.sender)?.close();
     });
 
-    ipcMain.handle("window:open-issue", (event, request: unknown) => {
-      if (!BrowserWindow.fromWebContents(event.sender)) {
-        return { ok: false, reason: "invalid_request" } as const;
-      }
-      const context = parseIssueWindowRequest(request);
-      if (!context) {
-        return { ok: false, reason: "invalid_request" } as const;
-      }
-      createIssueWindow(context);
-      return { ok: true } as const;
+    ipcMain.handle("window:open-issue", () => {
+      return { ok: false, reason: "unsupported" } as const;
     });
 
     // Labrastro (OL-362): an issue window hands a YSK side chat to the main
@@ -1143,40 +1027,15 @@ if (!gotTheLock) {
       createMainWindow(saved);
     }
 
-    // Register first so the update quit gate can block daemon autoStop.
-    setupAutoUpdater(() => mainWindows.all(), {
-      // Windows only (the updater ignores it elsewhere): stop the bundled
-      // daemon before the installer runs so multica.exe is replaced. #8823
-      daemonGate: {
-        prepare: prepareDaemonForUpdateInstall,
-        resumeAfterAbortedInstall: resumeDaemonAfterAbortedUpdateInstall,
-        confirmInstallWhileBusy: createElectronBusyInstallPrompt((options) => {
-          const parent = mainWindows.mostRecent();
-          return parent && !parent.isDestroyed()
-            ? dialog.showMessageBox(parent, options)
-            : dialog.showMessageBox(options);
-        }, getEffectiveLocale),
-      },
-    });
-    setupDaemonManager(
-      () => mainWindows.mostRecent(),
-      () => mainWindows.all(),
-    );
     setupLocalDirectory(() => mainWindows.mostRecent());
     setupThemeFolder();
     setupVoiceInput();
 
-    // Registered after the updater and daemon gates, so a quit they hold
-    // (busy daemon, pending install) leaves the session writable; only the
-    // quit that actually proceeds freezes it.
+    // Freeze geometry only for the quit that actually proceeds.
     app.on("before-quit", (event) => {
       if (event.defaultPrevented) return;
       freezeWindowSession();
     });
-    // macOS quitAndInstall closes every window before before-quit fires.
-    if (process.platform === "darwin") {
-      nativeAutoUpdater.on("before-quit-for-update", freezeWindowSession);
-    }
 
     app.on("activate", () => {
       const window = ensureMainWindow();

@@ -1,0 +1,258 @@
+:root {
+  --shanhai-navy-900: #0a2463;
+  --shanhai-navy-800: #0f2d6b;
+  --shanhai-navy-700: #14449e;
+  --shanhai-blue: #2368f0;
+  --shanhai-brk: #1b5fc1;
+  --shanhai-cyan: #1ba3e8;
+  --shanhai-cyan-light: #5cd0ff;
+  --shanhai-bg-a: #f6f9fe;
+  --shanhai-bg-b: #e7effa;
+  --shanhai-panel: rgba(255, 255, 255, 0.94);
+  --shanhai-steel: #e4ecf8;
+  --shanhai-steel-2: #d3e2f4;
+  --shanhai-ink: #14284f;
+  --shanhai-mute: #5a6e92;
+  --shanhai-line: #c3d6ef;
+  --shanhai-line-strong: #9db6d6;
+  --shanhai-danger: #d64545;
+  --shanhai-amber: #e08600;
+  --shanhai-cut: 10px;
+  --shanhai-bracket: 24px;
+  --shanhai-bar-h: 52px;
+  --shanhai-notch-h: 64px;
+  --shanhai-grid: 48px;
+  --shanhai-stripe: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 15px);
+  --shanhai-stripe-blue: repeating-linear-gradient(115deg, var(--shanhai-blue) 0 4px, transparent 4px 10px);
+  --shanhai-stripe-soft: repeating-linear-gradient(115deg, rgba(35, 104, 240, 0.07) 0 5px, transparent 5px 12px);
+  --shanhai-font: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --shanhai-mono: "Bahnschrift", "DIN Alternate", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; }
+.shanhai-root, .shanhai-root * { box-sizing: border-box; border-radius: 0 !important; }
+.shanhai-root {
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--shanhai-ink);
+  background: var(--shanhai-bg-a);
+  font: 14px/1.65 var(--shanhai-font);
+  -webkit-font-smoothing: antialiased;
+}
+.shanhai-root button, .shanhai-root input, .shanhai-root textarea { font: inherit; }
+.shanhai-root button { cursor: pointer; }
+.shanhai-root button:disabled { cursor: default; }
+.shanhai-root :focus-visible { outline: 2px solid var(--shanhai-cyan) !important; outline-offset: 2px; }
+.shanhai-root img { user-select: none; -webkit-user-drag: none; }
+.shanhai-root ::selection { color: #fff; background: var(--shanhai-blue); }
+.shanhai-spacer { flex: 1; }
+.shanhai-cut { clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--shanhai-cut)), calc(100% - var(--shanhai-cut)) 100%, 0 100%); }
+.shanhai-stripes { display: inline-block; width: 46px; height: 14px; background: var(--shanhai-stripe-blue); }
+
+.shanhai-canvas {
+  position: relative;
+  background:
+    linear-gradient(115deg, transparent 0 58%, rgba(27, 95, 193, 0.045) 58% 63%, transparent 63%),
+    radial-gradient(900px 380px at 50% -12%, rgba(35, 104, 240, 0.12), transparent 70%),
+    linear-gradient(rgba(20, 80, 180, 0.06) 1px, transparent 1px) 0 0/var(--shanhai-grid) var(--shanhai-grid),
+    linear-gradient(90deg, rgba(20, 80, 180, 0.06) 1px, transparent 1px) 0 0/var(--shanhai-grid) var(--shanhai-grid),
+    linear-gradient(180deg, var(--shanhai-bg-a), var(--shanhai-bg-b));
+}
+.shanhai-corner { position: absolute; z-index: 2; width: 40px; height: 40px; border: 0 solid var(--shanhai-navy-800); pointer-events: none; }
+.shanhai-corner-tl { left: 10px; top: 10px; border-left-width: 3px; border-top-width: 3px; }
+.shanhai-corner-tr { right: 10px; top: 10px; border-right-width: 3px; border-top-width: 3px; }
+.shanhai-corner-bl { left: 10px; bottom: 10px; border-left-width: 3px; border-bottom-width: 3px; }
+.shanhai-corner-br { right: 10px; bottom: 10px; border-right-width: 3px; border-bottom-width: 3px; }
+.shanhai-ruler { position: absolute; z-index: 1; top: 0; bottom: 0; width: 12px; opacity: 0.45; pointer-events: none; background-image: linear-gradient(180deg, var(--shanhai-brk) 1px, transparent 1px), linear-gradient(180deg, var(--shanhai-brk) 1px, transparent 1px); background-size: 6px 12px, 12px 60px; background-repeat: repeat-y; }
+.shanhai-ruler.left { left: 0; background-position: left top; }
+.shanhai-ruler.right { right: 0; background-position: right top; }
+.shanhai-panel { position: relative; background: var(--shanhai-panel); border: 1px solid var(--shanhai-line); }
+.shanhai-panel::before, .shanhai-panel::after { content: ""; position: absolute; z-index: 3; width: var(--shanhai-bracket); height: var(--shanhai-bracket); pointer-events: none; }
+.shanhai-panel::before { left: -2px; top: -2px; border-left: 3px solid var(--shanhai-brk); border-top: 3px solid var(--shanhai-brk); }
+.shanhai-panel::after { right: -2px; bottom: -2px; border-right: 3px solid var(--shanhai-brk); border-bottom: 3px solid var(--shanhai-brk); }
+.shanhai-tab-label { display: inline-flex; align-items: center; height: 30px; padding: 0 30px 0 16px; color: #fff; background: var(--shanhai-stripe), var(--shanhai-blue); clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font-size: 14px; font-weight: 900; letter-spacing: 4px; white-space: nowrap; }
+.shanhai-tab-label small { margin-left: 10px; color: #bfe3ff; font: 600 10px/1 var(--shanhai-mono); letter-spacing: 0.14em; }
+.shanhai-tab-label.warning { background: var(--shanhai-stripe), var(--shanhai-amber); font: 700 11px var(--shanhai-mono); letter-spacing: 0.16em; }
+
+.shanhai-bar { position: relative; z-index: 20; display: flex; flex: none; align-items: center; gap: 16px; height: var(--shanhai-bar-h); color: #fff; background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); -webkit-app-region: drag; }
+.shanhai-bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--shanhai-cyan), var(--shanhai-cyan-light) 45%, var(--shanhai-cyan)); }
+.shanhai-notch { position: relative; z-index: 21; flex: none; align-self: flex-start; width: 268px; height: var(--shanhai-notch-h); margin-left: 22px; }
+.shanhai-notch::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--shanhai-cyan-light), var(--shanhai-cyan)); clip-path: polygon(0 0, 100% 0, calc(100% - 34px) 100%, 34px 100%); }
+.shanhai-notch-in { position: absolute; left: 3px; right: 3px; top: 0; bottom: 3px; display: flex; align-items: center; justify-content: center; gap: 14px; background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); clip-path: polygon(0 0, 100% 0, calc(100% - 32.5px) 100%, 32.5px 100%); }
+.shanhai-notch-in img { width: auto; height: 42px; }
+.shanhai-notch-in span { color: #fff; font-size: 28px; font-weight: 900; letter-spacing: 12px; margin-right: -12px; transform: skewX(-8deg); line-height: 1; white-space: nowrap; }
+.shanhai-flank { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.shanhai-flank .shanhai-stripes { background-color: rgba(255, 255, 255, 0.04); filter: brightness(1.6); }
+.shanhai-telemetry { display: flex; flex-direction: column; gap: 2px; color: #9cc0f5; font: 11px/1.2 var(--shanhai-mono); letter-spacing: 0.16em; white-space: nowrap; }
+.shanhai-link { display: flex; align-items: center; gap: 8px; color: var(--shanhai-cyan-light); }
+.shanhai-link i { width: 8px; height: 8px; background: var(--shanhai-cyan-light); transform: rotate(45deg); box-shadow: 0 0 0 2px rgba(92, 208, 255, 0.28), 0 0 10px var(--shanhai-cyan); }
+.shanhai-link.standby { color: #ffb54d; }
+.shanhai-link.standby i { background: #ffb54d; box-shadow: 0 0 0 2px rgba(255, 181, 77, 0.28); }
+.shanhai-new-chat { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 22px 0 16px; color: #fff; background: linear-gradient(180deg, #34b8f8, var(--shanhai-cyan)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4); font-weight: 800; font-size: 14px; letter-spacing: 0.14em; -webkit-app-region: no-drag; }
+.shanhai-new-chat:hover { filter: brightness(1.1); }
+.shanhai-account { position: relative; -webkit-app-region: no-drag; }
+.shanhai-avatar { display: grid; place-items: center; width: 34px; height: 34px; color: #fff; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.1); font: 700 13px var(--shanhai-mono); }
+.shanhai-avatar:hover, .shanhai-avatar[aria-expanded="true"] { background: rgba(255, 255, 255, 0.24); }
+.shanhai-account-menu { position: absolute; top: 44px; right: 0; width: 236px; color: var(--shanhai-ink); border: 1px solid var(--shanhai-line-strong); border-top: 3px solid var(--shanhai-cyan); background: #fff; box-shadow: 0 14px 34px rgba(10, 36, 99, 0.28); }
+.shanhai-account-menu > div { padding: 10px 14px; border-bottom: 1px solid var(--shanhai-line); background: var(--shanhai-stripe-soft); }
+.shanhai-account-menu small { display: block; color: var(--shanhai-mute); font: 10px var(--shanhai-mono); letter-spacing: 0.16em; }
+.shanhai-account-menu span { display: block; overflow-wrap: anywhere; font-size: 13px; font-weight: 700; }
+.shanhai-account-menu button { width: 100%; padding: 10px 14px; color: var(--shanhai-danger); text-align: left; font-weight: 700; }
+.shanhai-account-menu button:hover { background: var(--shanhai-steel); }
+.shanhai-window-clearance { display: flex; flex: none; align-items: center; justify-content: space-around; width: 138px; height: 52px; color: rgba(255, 255, 255, 0.72); font: 14px/1 var(--shanhai-mono); -webkit-app-region: no-drag; }
+
+.shanhai-login { display: flex; height: 100dvh; min-height: 560px; background: var(--shanhai-bg-a); }
+.shanhai-login-brand { position: relative; display: flex; flex: 0 0 46%; flex-direction: column; align-items: center; justify-content: center; gap: 20px; overflow: hidden; color: #fff; background: linear-gradient(115deg, transparent 0 58%, rgba(92, 208, 255, 0.07) 58% 63%, transparent 63%), linear-gradient(rgba(92, 208, 255, 0.07) 1px, transparent 1px) 0 0/48px 48px, linear-gradient(90deg, rgba(92, 208, 255, 0.07) 1px, transparent 1px) 0 0/48px 48px, repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.055) 0 6px, transparent 6px 15px), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); }
+.shanhai-login-brand::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, var(--shanhai-cyan), var(--shanhai-cyan-light), var(--shanhai-cyan)); }
+.shanhai-login-brand .shanhai-corner { border-color: var(--shanhai-cyan-light); }
+.shanhai-login-brand > img { width: min(310px, 64%); filter: drop-shadow(0 10px 30px rgba(5, 20, 60, 0.55)); }
+.shanhai-login-brand h1 { font-size: 50px; font-weight: 900; letter-spacing: 0.34em; margin-right: -0.34em; transform: skewX(-8deg); line-height: 1; }
+.shanhai-login-brand p { color: var(--shanhai-cyan-light); font-size: 15px; font-weight: 700; letter-spacing: 0.22em; }
+.shanhai-login-brand .shanhai-stripes { width: 120px; height: 12px; filter: brightness(1.7); }
+.shanhai-login-brand code { color: #8fb4f0; font: 11px var(--shanhai-mono); letter-spacing: 0.2em; }
+.shanhai-login-form { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.shanhai-login-drag { flex: none; height: 52px; -webkit-app-region: drag; }
+.shanhai-login-form > .shanhai-window-clearance { position: absolute; top: 0; right: 0; color: var(--shanhai-ink); }
+.shanhai-login-center { display: grid; flex: 1; place-items: center; padding: 0 40px 40px; }
+.shanhai-auth-card { width: 100%; max-width: 410px; padding: 44px 32px 26px; }
+.shanhai-auth-card > .shanhai-tab-label { position: absolute; z-index: 4; left: -1px; top: -1px; }
+.shanhai-auth-card .min-h-svh { display: block; min-height: 0; }
+.shanhai-auth-card [data-slot="card"] { gap: 12px; overflow: visible; border: 0; background: transparent; box-shadow: none; padding: 0; }
+.shanhai-auth-card [data-slot="card-header"] { padding: 0; text-align: left; }
+.shanhai-auth-card [data-slot="card-title"] { color: var(--shanhai-navy-800); font-size: 24px; font-weight: 900; letter-spacing: 0.14em; }
+.shanhai-auth-card [data-slot="card-description"] { color: var(--shanhai-mute); font-size: 13px; }
+.shanhai-auth-card [data-slot="card-content"] { padding: 0; }
+.shanhai-auth-card [data-slot="card-footer"] { flex-direction: column; gap: 12px; padding: 0; }
+.shanhai-auth-card label { color: var(--shanhai-navy-800); font-size: 12px; font-weight: 800; letter-spacing: 0.12em; }
+.shanhai-auth-card input { height: 44px; border: 1px solid var(--shanhai-line-strong); border-left: 3px solid var(--shanhai-line-strong); background: #fff; box-shadow: none; }
+.shanhai-auth-card input:focus { border-color: var(--shanhai-blue); border-left-color: var(--shanhai-cyan); box-shadow: 0 0 0 3px rgba(35, 104, 240, 0.14); }
+.shanhai-auth-card [data-slot="button"] { min-height: 44px; color: #fff; background: var(--shanhai-stripe), linear-gradient(180deg, #2b74f5, var(--shanhai-blue)); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); font-weight: 900; letter-spacing: 0.2em; }
+.shanhai-auth-card [data-slot="button"]:disabled { filter: grayscale(0.6) opacity(0.55); }
+.shanhai-auth-card [data-slot="input-otp-group"] { gap: 5px; }
+.shanhai-auth-card [data-slot="input-otp-slot"] { width: 42px; height: 46px; border: 1px solid var(--shanhai-line-strong); background: #fff; font: 700 18px var(--shanhai-mono); }
+.shanhai-auth-card [data-slot="card-content"] > [data-slot="input-otp"] { margin: 0 auto; }
+.shanhai-auth-card [data-slot="card-content"] > button, .shanhai-auth-card [data-slot="card-footer"] [data-slot="button"][data-variant="ghost"] { color: var(--shanhai-brk); background: transparent; clip-path: none; }
+
+.shanhai-chat-view, .shanhai-guard-view { display: flex; flex-direction: column; height: 100dvh; min-height: 560px; overflow: hidden; }
+.shanhai-main { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.shanhai-scroll { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; scrollbar-color: var(--shanhai-line-strong) transparent; scrollbar-width: thin; }
+.shanhai-scroll::-webkit-scrollbar, .shanhai-scroll [data-tab-scroll-root]::-webkit-scrollbar { width: 8px; }
+.shanhai-scroll::-webkit-scrollbar-thumb, .shanhai-scroll [data-tab-scroll-root]::-webkit-scrollbar-thumb { background: var(--shanhai-line-strong); }
+.shanhai-scroll > div { min-height: 100%; }
+.shanhai-empty { position: relative; display: flex; min-height: 100%; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; padding: 34px 0 10px; }
+.shanhai-empty::before { content: ""; position: absolute; top: 0; bottom: 0; left: -200px; width: 140px; background: linear-gradient(115deg, transparent, rgba(35, 104, 240, 0.09), transparent); animation: shanhai-sweep 9s linear infinite; }
+.shanhai-reactor { position: relative; display: grid; width: min(380px, 48vw); aspect-ratio: 830/650; place-items: center; }
+.shanhai-reactor > img { position: relative; z-index: 2; width: 78%; }
+.shanhai-reactor svg { position: absolute; inset: -20px -34px; width: calc(100% + 68px); height: calc(100% + 40px); overflow: visible; }
+.shanhai-reactor .ring { fill: none; stroke: var(--shanhai-brk); stroke-width: 1; opacity: 0.55; }
+.shanhai-reactor .ticks { fill: none; stroke: var(--shanhai-brk); stroke-width: 8; stroke-dasharray: 1.4 7.1; opacity: 0.55; }
+.shanhai-reactor .cross { fill: none; stroke: var(--shanhai-brk); stroke-width: 1; opacity: 0.55; }
+.shanhai-reactor .brackets { fill: none; stroke: var(--shanhai-navy-800); stroke-width: 3; }
+.shanhai-reactor .spin { transform-origin: 50% 50%; animation: shanhai-rotate 60s linear infinite; }
+.shanhai-empty h1 { margin-top: 14px; color: var(--shanhai-navy-800); font-size: 50px; font-weight: 900; letter-spacing: 0.4em; margin-right: -0.4em; transform: skewX(-8deg); line-height: 1.1; }
+.shanhai-empty > p { display: flex; align-items: center; gap: 14px; margin-top: 10px; color: var(--shanhai-navy-800); font-size: 15px; font-weight: 800; letter-spacing: 0.2em; }
+.shanhai-empty > p .shanhai-stripes { width: 56px; height: 12px; }
+.shanhai-ready { display: flex; gap: 18px; margin-top: 10px; color: var(--shanhai-brk); font: 11px var(--shanhai-mono); letter-spacing: 0.24em; }
+.shanhai-ready strong { color: var(--shanhai-navy-800); }
+
+.shanhai-scroll [data-chat-message-row] { width: min(800px, calc(100% - 80px)) !important; max-width: 800px !important; margin: 0 auto; padding: 14px 0 !important; }
+.shanhai-scroll [data-chat-message-row]::before { display: flex; align-items: center; height: 24px; margin-bottom: 8px; color: var(--shanhai-brk); font: 11px/1 var(--shanhai-mono); letter-spacing: 0.16em; }
+.shanhai-scroll [data-role="user"]::before { content: "INPUT // 指令"; justify-content: flex-end; border-bottom: 1px solid rgba(27, 95, 193, 0.35); }
+.shanhai-scroll [data-role="assistant"]::before { content: "山海 // RESPONSE"; min-height: 40px; padding-left: 50px; color: var(--shanhai-navy-800); background: url("./shanhai-app-icon.png") left 7px center/32px 32px no-repeat; font-weight: 900; letter-spacing: 0.22em; }
+.shanhai-scroll [data-role="user"] [data-mc="chat-bubble"] { position: relative; max-width: 78%; padding: 11px 18px; border: 1px solid var(--shanhai-steel-2); border-right: 3px solid var(--shanhai-blue); background: var(--shanhai-stripe-soft), var(--shanhai-steel); clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%, 0 calc(100% - 14px)); font-weight: 500; }
+.shanhai-scroll [data-role="assistant"] > div:first-child { position: relative; padding: 16px 20px 12px; border: 1px solid var(--shanhai-line); background: var(--shanhai-panel); }
+.shanhai-scroll [data-role="assistant"] > div:first-child::before, .shanhai-scroll [data-role="assistant"] > div:first-child::after { content: ""; position: absolute; z-index: 3; width: 24px; height: 24px; pointer-events: none; }
+.shanhai-scroll [data-role="assistant"] > div:first-child::before { left: -2px; top: -2px; border-left: 3px solid var(--shanhai-brk); border-top: 3px solid var(--shanhai-brk); }
+.shanhai-scroll [data-role="assistant"] > div:first-child::after { right: -2px; bottom: -2px; border-right: 3px solid var(--shanhai-brk); border-bottom: 3px solid var(--shanhai-brk); }
+.shanhai-scroll [data-role="assistant"] [data-slot="button"], .shanhai-scroll [data-role="assistant"] button { color: var(--shanhai-brk); }
+.shanhai-scroll [data-comment-content], .shanhai-scroll [data-role="assistant"] [data-mc="rich-content"] { font-size: 14.5px; line-height: 1.8; }
+.shanhai-scroll table { width: 100%; border: 1px solid var(--shanhai-line-strong); border-collapse: collapse; background: #fff; font-size: 13px; }
+.shanhai-scroll th { padding: 8px 12px; color: #fff; background: var(--shanhai-stripe), var(--shanhai-navy-800); text-align: left; letter-spacing: 0.08em; }
+.shanhai-scroll td { padding: 8px 12px; border-top: 1px solid var(--shanhai-line); }
+.shanhai-scroll tr:nth-child(even) td { background: #f5f9fe; }
+.shanhai-scroll pre { border: 1px solid var(--shanhai-line-strong); background: #0f2d6b; color: #e7effa; }
+.shanhai-scroll code { font-family: var(--shanhai-mono); }
+.shanhai-scroll blockquote { border-left: 3px solid var(--shanhai-cyan); background: var(--shanhai-stripe-soft), #f1f7fe; }
+
+.shanhai-status-banner { flex: none; width: min(800px, calc(100% - 80px)); margin: 0 auto 8px; padding: 8px 14px; color: #8a5200; border-left: 4px solid var(--shanhai-amber); background: #fff4df; font-size: 13px; }
+.shanhai-dock { position: relative; z-index: 5; flex: none; padding: 6px 0 22px; }
+.shanhai-console { position: relative; width: min(800px, calc(100% - 80px)); margin: 0 auto; border: 1px solid var(--shanhai-line-strong); background: #fff; box-shadow: 0 8px 24px rgba(15, 45, 107, 0.1); }
+.shanhai-console::before, .shanhai-console::after, .shanhai-console-corner-tr, .shanhai-console-corner-bl { content: ""; position: absolute; z-index: 12; width: 24px; height: 24px; pointer-events: none; }
+.shanhai-console::before { left: -3px; top: -3px; border-left: 3px solid var(--shanhai-brk); border-top: 3px solid var(--shanhai-brk); }
+.shanhai-console::after { right: -3px; bottom: -3px; border-right: 3px solid var(--shanhai-brk); border-bottom: 3px solid var(--shanhai-brk); }
+.shanhai-console-corner-tr { right: -3px; top: -3px; border-right: 3px solid var(--shanhai-brk); border-top: 3px solid var(--shanhai-brk); }
+.shanhai-console-corner-bl { left: -3px; bottom: -3px; border-left: 3px solid var(--shanhai-brk); border-bottom: 3px solid var(--shanhai-brk); }
+.shanhai-console:focus-within { border-color: var(--shanhai-blue); box-shadow: 0 0 0 3px rgba(35, 104, 240, 0.13), 0 8px 24px rgba(15, 45, 107, 0.12); }
+.shanhai-console-head { display: flex; align-items: center; gap: 12px; height: 30px; padding-right: 14px; border-bottom: 1px solid var(--shanhai-line); background: linear-gradient(180deg, #f3f8ff, #eaf2fd); }
+.shanhai-console-head .shanhai-stripes { width: 52px; height: 12px; }
+.shanhai-console-hint { margin-left: auto; color: var(--shanhai-mute); font: 10.5px var(--shanhai-mono); letter-spacing: 0.12em; }
+.shanhai-console-hint kbd { padding: 0 5px; color: var(--shanhai-navy-800); border: 1px solid var(--shanhai-line-strong); background: #fff; font: inherit; }
+.shanhai-console > div:not(.shanhai-console-head) { max-height: none !important; padding: 0 !important; }
+.shanhai-console [data-mc="chat-input"] { width: 100% !important; max-width: none !important; min-height: 82px; max-height: 220px !important; padding: 0 0 42px !important; border: 0 !important; background: #fff !important; box-shadow: none !important; }
+.shanhai-console [data-mc="chat-input"] > div:first-child { padding: 8px 14px !important; }
+.shanhai-console [data-mc="chat-input"] [contenteditable="true"] { min-height: 42px; font-size: 14.5px; line-height: 1.65; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1\.5, .shanhai-console [data-mc="chat-input"] .absolute.bottom-1 { bottom: 5px !important; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1\.5 { left: 10px !important; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 { right: 10px !important; }
+.shanhai-console [data-mc="chat-input"] button { min-width: 34px; min-height: 34px; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 button:last-of-type { width: 76px; height: 36px; color: #fff; background: var(--shanhai-stripe), linear-gradient(180deg, #2b74f5, var(--shanhai-blue)); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); font-weight: 900; letter-spacing: 0.25em; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 button:last-of-type > span { display: none; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 button:last-of-type::after { content: "发 送"; }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 button[aria-label*="停"]:last-of-type { background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); }
+.shanhai-console [data-mc="chat-input"] .absolute.bottom-1 button[aria-label*="停"]:last-of-type::after { content: "停 止"; }
+.shanhai-running-line { position: absolute; z-index: 13; left: 0; right: 0; top: 0; height: 2px; background: var(--shanhai-stripe-blue); background-size: 20px 2px; animation: shanhai-run 0.8s linear infinite; }
+.shanhai-confirm { position: absolute; z-index: 30; top: 66px; right: 190px; width: 320px; padding: 14px 16px; border: 1px solid var(--shanhai-line-strong); border-top: 3px solid var(--shanhai-cyan); background: #fff; box-shadow: 0 14px 34px rgba(10, 36, 99, 0.3); }
+.shanhai-confirm small { color: var(--shanhai-brk); font: 10px var(--shanhai-mono); letter-spacing: 0.2em; }
+.shanhai-confirm strong { display: block; margin-top: 5px; }
+.shanhai-confirm p { color: var(--shanhai-mute); font-size: 13px; }
+.shanhai-confirm > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.shanhai-confirm button { min-height: 34px; padding: 0 16px; border: 1px solid var(--shanhai-line-strong); font-weight: 800; }
+.shanhai-confirm button.primary { color: #fff; border: 0; background: var(--shanhai-stripe), var(--shanhai-blue); }
+
+.shanhai-guard-body { display: grid; flex: 1; place-items: center; padding: 24px; }
+.shanhai-guard-card { width: min(500px, 100%); padding: 44px 40px 28px; text-align: center; }
+.shanhai-guard-card > .shanhai-tab-label { position: absolute; left: -1px; top: -1px; }
+.shanhai-guard-card > img { width: 170px; margin: 0 auto 14px; }
+.shanhai-guard-status { margin-bottom: 8px; color: var(--shanhai-brk); font: 11px var(--shanhai-mono); letter-spacing: 0.24em; }
+.shanhai-guard-card h1 { color: var(--shanhai-navy-800); font-size: 21px; font-weight: 900; letter-spacing: 0.1em; }
+.shanhai-guard-card p { margin-top: 8px; color: var(--shanhai-mute); }
+.shanhai-guard-account { display: inline-block; margin-top: 18px; padding: 6px 14px; border-left: 3px solid var(--shanhai-cyan); background: var(--shanhai-stripe-soft), var(--shanhai-steel); font: 12px var(--shanhai-mono); }
+.shanhai-guard-actions { display: flex; justify-content: center; gap: 12px; margin-top: 24px; }
+.shanhai-guard-actions button { min-height: 42px; padding: 0 24px; font-weight: 900; letter-spacing: 0.14em; }
+.shanhai-guard-actions .primary { color: #fff; background: var(--shanhai-stripe), linear-gradient(180deg, #2b74f5, var(--shanhai-blue)); }
+.shanhai-guard-actions .secondary { color: #fff; background: var(--shanhai-navy-800); }
+.shanhai-guard-card > small { display: block; margin-top: 16px; color: var(--shanhai-mute); font: 11px var(--shanhai-mono); letter-spacing: 0.14em; }
+
+.shanhai-loading, .shanhai-crash { display: flex; height: 100dvh; min-height: 560px; flex-direction: column; align-items: center; justify-content: center; gap: 20px; color: #fff; background: linear-gradient(rgba(92, 208, 255, 0.07) 1px, transparent 1px) 0 0/48px 48px, linear-gradient(90deg, rgba(92, 208, 255, 0.07) 1px, transparent 1px) 0 0/48px 48px, repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.055) 0 6px, transparent 6px 15px), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); }
+.shanhai-loading { position: relative; }
+.shanhai-loading .shanhai-corner { border-color: var(--shanhai-cyan-light); }
+.shanhai-loading > img { width: 230px; animation: shanhai-breathe 2.4s ease-in-out infinite; }
+.shanhai-loading-segments { display: flex; gap: 4px; }
+.shanhai-loading-segments i { width: 18px; height: 8px; background: rgba(255, 255, 255, 0.18); animation: shanhai-fill 1.6s infinite steps(1); }
+.shanhai-loading-segments i:nth-child(2) { animation-delay: 0.2s; }.shanhai-loading-segments i:nth-child(3) { animation-delay: 0.4s; }.shanhai-loading-segments i:nth-child(4) { animation-delay: 0.6s; }.shanhai-loading-segments i:nth-child(5) { animation-delay: 0.8s; }.shanhai-loading-segments i:nth-child(6) { animation-delay: 1s; }
+.shanhai-loading p, .shanhai-crash small { color: #9cc0f5; font: 12px var(--shanhai-mono); letter-spacing: 0.3em; }
+.shanhai-crash > img { width: 190px; }
+.shanhai-crash h1 { font-size: 24px; }
+.shanhai-crash pre { max-width: min(680px, 80%); max-height: 150px; overflow: auto; padding: 10px; color: #bfe3ff; white-space: pre-wrap; }
+.shanhai-crash button { min-height: 42px; padding: 0 24px; color: var(--shanhai-navy-800); background: #fff; font-weight: 900; }
+
+@keyframes shanhai-sweep { to { left: calc(100% + 200px); } }
+@keyframes shanhai-rotate { to { transform: rotate(360deg); } }
+@keyframes shanhai-run { to { background-position: 20px 0; } }
+@keyframes shanhai-breathe { 50% { opacity: 0.72; } }
+@keyframes shanhai-fill { 0%, 40% { background: var(--shanhai-cyan-light); } 41%, 100% { background: rgba(255, 255, 255, 0.18); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .shanhai-root *, .shanhai-loading, .shanhai-crash { animation: none !important; transition: none !important; }
+}
+@media (max-width: 1000px) {
+  .shanhai-flank { display: none; }
+  .shanhai-notch { width: 230px; }
+  .shanhai-console-hint { display: none; }
+}
+@media (max-width: 900px) {
+  .shanhai-login-brand { display: none; }
+  .shanhai-login-form { flex-basis: 100%; }
+  .shanhai-scroll [data-chat-message-row], .shanhai-console, .shanhai-status-banner { width: calc(100% - 48px) !important; }
+}

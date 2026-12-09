@@ -1,0 +1,126 @@
+import type { ReactNode } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Agent, User } from "@multica/core/types";
+import type { ChatController, ChatInput } from "@multica/views/chat";
+import { ShanhaiLockedChat } from "./chat";
+
+const state = vi.hoisted(() => ({
+  controller: {} as Record<string, unknown>,
+  inputProps: null as Record<string, unknown> | null,
+  setSelectedAgentId: vi.fn(),
+  setSelectedProjectId: vi.fn(),
+  setActiveSession: vi.fn(),
+}));
+
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (value: { logout: () => void }) => unknown) =>
+    selector({ logout: vi.fn() }),
+}));
+
+vi.mock("@multica/core/chat", () => ({
+  useChatStore: Object.assign(() => null, {
+    getState: () => ({
+      setSelectedAgentId: state.setSelectedAgentId,
+      setSelectedProjectId: state.setSelectedProjectId,
+      setActiveSession: state.setActiveSession,
+    }),
+  }),
+}));
+
+vi.mock("@multica/views/chat", () => ({
+  useChatController: () => state.controller,
+  ChatInput: (props: React.ComponentProps<typeof ChatInput>) => {
+    state.inputProps = props as unknown as Record<string, unknown>;
+    return <div>INPUT COMPONENT</div>;
+  },
+  ChatMessageList: () => <div>MESSAGE COMPONENT</div>,
+  ChatMessageSkeleton: () => null,
+  ChatQueue: () => null,
+  ChatReplyActionsProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
+const agent = { id: "target", name: "产品经理", archived_at: null } as Agent;
+const user = { id: "user", email: "lead@example.com" } as User;
+
+function controller(
+  running = false,
+): ChatController {
+  return {
+    agentsSettled: true,
+    activeAgent: agent,
+    isAgentAccessRevoked: false,
+    pendingTaskId: running ? "task-1" : null,
+    pendingTask: running
+      ? {
+          status: "running",
+          queued_tasks: [],
+          supports_queue: false,
+          can_supplement: false,
+        }
+      : null,
+    handleStartNewChat: vi.fn(),
+    handleStop: vi.fn(),
+    isSessionArchived: false,
+    isAgentArchived: false,
+    isAgentRuntimeBound: true,
+    availability: "online",
+    handleSend: vi.fn(),
+    showSkeleton: false,
+    hasMessages: false,
+    messages: [],
+    activeSessionId: null,
+    hasOlderMessages: false,
+    isFetchingOlderMessages: false,
+    fetchOlderMessages: vi.fn(),
+    resumeFollowNonce: 0,
+    handleSendQueuedTaskNow: vi.fn(),
+    handleEditQueuedTask: vi.fn(),
+    handleRemoveQueuedTask: vi.fn(),
+    handleClearQueuedTasks: vi.fn(),
+    uploadEnabled: true,
+    restoreDraftRequest: null,
+    conversationStarterRequest: null,
+    handleConversationStarterApplied: vi.fn(),
+    draftInsertRequest: null,
+    handleDraftInsertApplied: vi.fn(),
+    handleRestoreDraftApplied: vi.fn(),
+    focusInputRequest: 0,
+  } as unknown as ChatController;
+}
+
+beforeEach(() => {
+  state.controller = controller();
+  state.inputProps = null;
+  vi.clearAllMocks();
+});
+
+describe("Shanhai chat contract", () => {
+  it("locks selection and maps the composer to 山海 without project controls or backend identity leakage", () => {
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    expect(state.setSelectedAgentId).toHaveBeenCalledWith("target");
+    expect(state.setSelectedProjectId).toHaveBeenCalledWith(null);
+    expect(state.setActiveSession).toHaveBeenCalledWith(null);
+    expect(screen.getByText("INPUT COMPONENT")).toBeInTheDocument();
+    expect(state.inputProps).toMatchObject({
+      agentName: "山海",
+      placeholder: "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]",
+    });
+    expect(state.inputProps?.projects).toBeUndefined();
+    expect(state.inputProps?.onProjectChange).toBeUndefined();
+    expect(document.body.textContent).not.toContain("产品经理");
+  });
+
+  it("requires confirmation before stopping a running reply and starting fresh", () => {
+    state.controller = controller(true);
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /新建会话/ }));
+    expect(screen.getByRole("dialog", { name: "新建会话确认" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "停止并新建" }));
+
+    expect(state.controller.handleStop).toHaveBeenCalledOnce();
+    expect(state.controller.handleStartNewChat).toHaveBeenCalledWith(agent);
+  });
+});
