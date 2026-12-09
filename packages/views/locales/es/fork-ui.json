@@ -8,6 +8,9 @@
     "attachment": {
       "preview_after_reply": "La vista previa se carga cuando finaliza la respuesta.",
       "preview_attachment_missing": "No se encontró aquí el adjunto HTML \"{{filename}}\"."
+    },
+    "mention": {
+      "group_wiki": "Wiki base"
     }
   },
   "runtimes": {

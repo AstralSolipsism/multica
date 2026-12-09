@@ -93,6 +93,9 @@
     "attachment": {
       "preview_after_reply": "L'aperçu se charge une fois la réponse terminée.",
       "preview_attachment_missing": "Impossible de trouver ici la pièce jointe HTML \"{{filename}}\"."
+    },
+    "mention": {
+      "group_wiki": "Wiki de référence"
     }
   },
   "chat": {

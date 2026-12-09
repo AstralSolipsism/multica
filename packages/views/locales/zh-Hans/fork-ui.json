@@ -91,6 +91,9 @@
     "attachment": {
       "preview_after_reply": "回复完成后加载预览。",
       "preview_attachment_missing": "此处找不到 HTML 附件 \"{{filename}}\"。"
+    },
+    "mention": {
+      "group_wiki": "基线 Wiki"
     }
   },
   "chat": {

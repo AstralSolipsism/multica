@@ -78,6 +78,8 @@ import { insertDictation } from "./utils/insert-dictation";
 import { useLinkHover, LinkHoverCard } from "./link-hover-card";
 import { useOpenAttachmentLink } from "./use-open-attachment-link";
 import { AttachmentDownloadProvider } from "./attachment-download-context";
+import { getCurrentWsId } from "@multica/core/platform";
+import { resolveActiveWikiProjectId } from "../projects/components/labrastro-wiki-mention-suggestion";
 import "katex/dist/katex.min.css";
 import "./styles/index.css";
 
@@ -225,6 +227,8 @@ interface ContentEditorBaseProps {
   mentionHideGuests?: boolean;
   /** Leave squads out of the @ list, for places a squad cannot be asked (doc discussions). */
   mentionHideSquads?: boolean;
+  /** Optional bound project id (e.g. chat session project) for on-demand Wiki @-mention prefetch. */
+  mentionProjectId?: string | null;
   /** Enable the `/` command picker. Defaults false. */
   enableSlashCommands?: boolean;
   /**
@@ -440,6 +444,7 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
       mentionContextItems,
       mentionHideGuests = false,
       mentionHideSquads = false,
+      mentionProjectId,
       enableSlashCommands = false,
       slashCommandMode = "skill",
       showBlockHandles = false,
@@ -584,9 +589,16 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
     openAttachmentLinkRef.current = attachmentLink.open;
     // `openInNewTab` present means Desktop, which has no browser tab to give a
     // modified or middle click; on web those still open the link in one.
-    const desktopTabs = !!useOptionalNavigation()?.openInNewTab;
+    const navigation = useOptionalNavigation();
+    const navigationRef = useRef(navigation);
+    navigationRef.current = navigation;
+    const desktopTabs = !!navigation?.openInNewTab;
     const desktopTabsRef = useRef(desktopTabs);
     desktopTabsRef.current = desktopTabs;
+    const currentIssueIdRef = useRef(currentIssueId);
+    currentIssueIdRef.current = currentIssueId;
+    const mentionProjectIdRef = useRef(mentionProjectId);
+    mentionProjectIdRef.current = mentionProjectId;
 
     // Keep refs in sync without recreating editor
     onUpdateRef.current = onUpdate;
@@ -681,6 +693,14 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
         getMentionContextItems: () => mentionContextItemsRef.current,
         mentionHideGuests,
         mentionHideSquads,
+        getWikiActiveProjectId: () =>
+          resolveActiveWikiProjectId(queryClient, getCurrentWsId(), {
+            explicitProjectId: mentionProjectIdRef.current,
+            currentIssueId: currentIssueIdRef.current,
+            contextItems: mentionContextItemsRef.current,
+            pathname: navigationRef.current?.pathname,
+            searchParams: navigationRef.current?.searchParams,
+          }),
         enableSlashCommands,
         slashCommandMode,
         quickActionMenu: {

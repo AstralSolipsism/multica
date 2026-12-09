@@ -27,7 +27,17 @@ func (p *Patcher) linkReplyReferences(ctx context.Context, workspaceID pgtype.UU
 	var ws db.Workspace
 	var workspaceErr error
 	loaded := false
+	loadWorkspace := func() (db.Workspace, error) {
+		if !loaded {
+			loaded = true
+			ws, workspaceErr = p.queries.GetWorkspace(ctx, workspaceID)
+		}
+		return ws, workspaceErr
+	}
 	return channel.LinkReferences(content, func(kind, reference string) string {
+		if kind == "wiki" {
+			return resolveLabrastroWikiReference(p.cfg.AppURL, reference, workspaceID, loadWorkspace)
+		}
 		switch kind {
 		case "issue", "project", "agent", "squad", "member":
 		default:
@@ -47,10 +57,7 @@ func (p *Patcher) linkReplyReferences(ctx context.Context, workspaceID pgtype.UU
 				return ""
 			}
 		}
-		if !loaded {
-			loaded = true
-			ws, workspaceErr = p.queries.GetWorkspace(ctx, workspaceID)
-		}
+		ws, workspaceErr := loadWorkspace()
 		if workspaceErr != nil || ws.ID != workspaceID || ws.Slug == "" || (prefix != "" && prefix != ws.IssuePrefix) {
 			return ""
 		}

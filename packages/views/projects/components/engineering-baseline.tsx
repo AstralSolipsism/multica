@@ -13,7 +13,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle, ChevronRight, History, LoaderCircle, Menu, Pencil, PanelRightClose,
+  AlertCircle, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { api, errorCode, type WikiLink, type WikiRelatedIssue, type WikiTreePage, type WikiTreeSection } from "@multica/core/api";
 import { issueIdentifierOptions } from "@multica/core/issues/queries";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
+import { paths } from "@multica/core/paths";
 import {
   projectWikiPageOptions,
   projectWikiTreeOptions,
@@ -62,6 +63,7 @@ import type { WikiDiscussion } from "./engineering-baseline-comments";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 import { WikiIssueButtons, type OpenWikiIssue, type WikiIssueMode, type WikiIssueTarget } from "./engineering-baseline-issue-buttons";
+import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 import { WikiReadingHighlights } from "./engineering-baseline-reading-highlights";
 import { EntityAttachmentsProvider } from "../../rich-content";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
@@ -824,6 +826,17 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     setEditor({ scope: "page" });
   }, [pageQuery]);
 
+  const handleCopyPageLink = useCallback(async () => {
+    if (!selected) return;
+    const href = wikiAnchorHref(
+      paths.workspace(props.workspaceSlug).projectDetail(props.projectId),
+      selected.slug,
+    );
+    const copied = await copyText(navigation.getShareableUrl(href));
+    if (copied) toast.success(t(($) => $.wiki.linkCopied));
+    else toast.error(t(($) => $.wiki.linkCopyFailed));
+  }, [selected, props.workspaceSlug, props.projectId, navigation, t]);
+
   const maskOpen = (!treeCollapsed && leftOpen) || (rightOpen && !historyOpen);
 
   // The wiki has no comment composer under the article, so a canvas
@@ -902,6 +915,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           </nav>
           <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => setSearchOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button>
           {selected && !editor && !historyOpen ? <>
+            <Button type="button" variant="ghost" size="icon-sm" title={t(($) => $.wiki.copyLink)} aria-label={t(($) => $.wiki.copyLink)} onClick={() => void handleCopyPageLink()} data-wiki-copy-link><LinkIcon className="size-4" aria-hidden="true" /></Button>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.historyOpen)} onClick={() => changeHistory(true)} data-wiki-open-history><History className="size-4" aria-hidden="true" /></Button>
             <Button type="button" size="sm" onClick={() => void openPageEditor()} data-testid="wiki-edit-page"><Pencil className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.editPage)}</span></Button>
           </> : null}

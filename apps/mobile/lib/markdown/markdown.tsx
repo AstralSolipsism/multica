@@ -48,6 +48,7 @@ import { useMarkdownStyle } from "./markdown-style";
 import { splitMarkdown } from "./split-markdown";
 import { CodeBlock } from "./code-block";
 import { MarkdownImage } from "./markdown-image";
+import { buildMobileWikiMentionUrl } from "./labrastro-wiki-mention";
 
 interface Props {
   content: string;
@@ -166,6 +167,9 @@ export function Markdown({
             if (webUrl) {
               Linking.openURL(`${webUrl}/${wsSlug}/docs/${id}`).catch(() => {});
             }
+          } else if (type === "wiki") {
+            const wikiUrl = buildMobileWikiMentionUrl(process.env.EXPO_PUBLIC_WEB_URL, wsSlug, id);
+            if (wikiUrl) Linking.openURL(wikiUrl).catch(() => {});
           }
         }
         return;

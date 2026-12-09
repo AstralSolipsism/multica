@@ -9,6 +9,11 @@ import { projectDetailOptions } from "@multica/core/projects/queries";
 import type { Issue, Project } from "@multica/core/types";
 import type { MentionItem } from "../../editor/extensions/mention-suggestion";
 import { useNavigation } from "../../navigation";
+import {
+  parseLabrastroContextRoute,
+  useLabrastroChatPageContext,
+  type LabrastroExtraContextRoute,
+} from "./labrastro-chat-page-context";
 
 const MAX_RECENT_MENTION_ITEMS = 8;
 
@@ -66,7 +71,13 @@ function hydrateRecentEntry(entry: RecentContextEntry, data: Issue | Project | u
     : projectToMentionItem(data as Project, "recent");
 }
 
-export function parseCurrentContextRoute(pathname: string, searchParams: URLSearchParams): { type: "issue" | "project"; id: string } | null {
+export function parseCurrentContextRoute(
+  pathname: string,
+  searchParams: URLSearchParams,
+): { type: "issue" | "project"; id: string } | LabrastroExtraContextRoute | null {
+  const extraRoute = parseLabrastroContextRoute(pathname, searchParams);
+  if (extraRoute) return extraRoute;
+
   const issueMatch = pathname.match(/^\/[^/]+\/issues\/([^/]+)$/);
   if (issueMatch?.[1]) return { type: "issue", id: decodeURIComponent(issueMatch[1]) };
 
@@ -95,9 +106,19 @@ export function useChatContextItems(wsId: string, enabled: boolean): MentionItem
   });
 
   const { data: currentProject } = useQuery({
-    ...projectDetailOptions(wsId, currentRoute?.type === "project" ? currentRoute.id : ""),
-    enabled: enabled && currentRoute?.type === "project",
+    ...projectDetailOptions(
+      wsId,
+      currentRoute?.type === "project" || currentRoute?.type === "wiki" ? currentRoute.id : "",
+    ),
+    enabled: enabled && (currentRoute?.type === "project" || currentRoute?.type === "wiki"),
   });
+
+  const extraCurrentItem = useLabrastroChatPageContext(
+    wsId,
+    currentRoute,
+    enabled,
+    currentProject?.title,
+  );
 
   const recentQueries = useQueries({
     queries: visibleRecentEntries.map((entry) => ({
@@ -112,7 +133,10 @@ export function useChatContextItems(wsId: string, enabled: boolean): MentionItem
   return useMemo(() => {
     const currentItems: MentionItem[] = [];
     if (currentIssue) currentItems.push(issueToMentionItem(currentIssue, "current"));
-    if (currentProject) currentItems.push(projectToMentionItem(currentProject, "current"));
+    if (extraCurrentItem) currentItems.push(extraCurrentItem);
+    else if (currentProject && currentRoute?.type === "project") {
+      currentItems.push(projectToMentionItem(currentProject, "current"));
+    }
 
     const hidden = new Set(currentItems.map(mentionKey));
     const recentItems = visibleRecentEntries
@@ -121,6 +145,6 @@ export function useChatContextItems(wsId: string, enabled: boolean): MentionItem
       .slice(0, MAX_RECENT_MENTION_ITEMS);
 
     return [...currentItems, ...recentItems];
-  }, [currentIssue, currentProject, recentQueries, visibleRecentEntries]);
+  }, [currentIssue, currentProject, currentRoute?.type, extraCurrentItem, recentQueries, visibleRecentEntries]);
 }
 

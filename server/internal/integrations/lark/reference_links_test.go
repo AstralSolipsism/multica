@@ -507,3 +507,21 @@ func TestLinkReplyReferencesCanceledContext(t *testing.T) {
 		t.Fatalf("reply=%q, reads=%d", got, q.workspaceReads)
 	}
 }
+
+func TestLinkReplyReferencesWiki(t *testing.T) {
+	p, q := referenceLinkFixture(t)
+	body := "见 [架构](mention://wiki/" + referenceUUID + "/arch) 与 [接口](mention://wiki/" + referenceUUID + "/arch#接口契约)"
+	want := "见 [架构](https://deployment.example/feedback/projects/" + referenceUUID + "?tab=wiki&page=arch) 与 [接口](https://deployment.example/feedback/projects/" + referenceUUID + "?tab=wiki&page=arch&section=%E6%8E%A5%E5%8F%A3%E5%A5%91%E7%BA%A6)"
+	if got := p.linkReplyReferences(context.Background(), q.workspace.ID, body); got != want {
+		t.Fatalf("wiki reply=%q, want=%q", got, want)
+	}
+	if q.workspaceReads != 1 {
+		t.Fatalf("workspace reads=%d", q.workspaceReads)
+	}
+
+	p2, q2 := referenceLinkFixture(t)
+	invalid := "[Bad](mention://wiki/not-a-uuid/arch) [Empty](mention://wiki/" + referenceUUID + "/)"
+	if got := p2.linkReplyReferences(context.Background(), q2.workspace.ID, invalid); got != invalid || q2.workspaceReads != 0 {
+		t.Fatalf("invalid wiki changed or queried workspace: got=%q reads=%d", got, q2.workspaceReads)
+	}
+}

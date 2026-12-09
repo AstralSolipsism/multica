@@ -181,6 +181,19 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
 | `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
+| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `tryUnfurlWikiLink` (`engineering-baseline-mention-card.tsx`) | 5 |
+| `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
+| `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 12 |
+| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & tree subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiTreeQueryKey`, `RESERVED_WIKI_SLOTS` | 17 |
+| `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
+| `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 21 |
+| `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 2 |
+| `packages/views/editor/styles/prose.css` | strip generic link underline on `a.wiki-mention` and clamp `span.wiki-chip` in table cells | — (`wiki-mention`, `wiki-chip`) | 6 |
+| `packages/views/chat/components/use-chat-context-items.ts` | current-page `wiki` (`?tab=wiki`) & `doc` context route resolution | `parseLabrastroContextRoute`, `useLabrastroChatPageContext` (`labrastro-chat-page-context.ts`) | 27 |
+| `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 7 |
+| `apps/mobile/lib/markdown/markdown.tsx` | open `mention://wiki/...` deep link on web | `buildMobileWikiMentionUrl` (`labrastro-wiki-mention.ts`) | 4 |
+| `server/internal/integrations/lark/reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 11 |
+| `server/internal/service/builtin_skills/multica-platform/references/mentions.md` | document render-only `mention://wiki/...` protocol & CLI read command | — (`mention://wiki/`) | 4 |
 | `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
 | `server/cmd/multica/main.go` | baseline CLI exit code hook | `labrastroBaselineExitCode` | 1 |
 | `server/cmd/multica/cmd_project.go` | CLI subcommand registration | `newLabrastroProjectBaselineCmd`, `newLabrastroProjectEngineeringCmd` | 2 |

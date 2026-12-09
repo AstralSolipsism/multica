@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -243,48 +244,94 @@ func (h *Handler) LabrastroWikiIssueThreads(w http.ResponseWriter, r *http.Reque
 		writeEngineeringError(w, err)
 		return
 	}
-	// Fetch each matching snapshot once even when several threads share it.
-	if len(rows) == 0 {
-		writeJSON(w, 200, map[string]any{"items": items})
-		return
+	type timedIssueRef struct {
+		ref wikiIssueThreadRef
+		at  time.Time
 	}
-	seen := make(map[pgtype.UUID]bool)
-	var revisionIDs []pgtype.UUID
-	for _, row := range rows {
-		if !seen[row.CurrentRevisionID] {
-			seen[row.CurrentRevisionID] = true
-			revisionIDs = append(revisionIDs, row.CurrentRevisionID)
-		}
-	}
-	revisions, err := s.q.LabrastroListBaselineRevisionsByID(r.Context(), db.LabrastroListBaselineRevisionsByIDParams{
-		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Ids: revisionIDs,
-	})
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
-	byRevision := make(map[pgtype.UUID][]engineering.CommentSection, len(revisions))
-	for _, rev := range revisions {
-		byRevision[rev.ID] = engineering.CommentSections(rev.ContentMarkdown)
-	}
-	for _, row := range rows {
-		t := row.ProjectBaselineThread
-		sections := byRevision[row.CurrentRevisionID]
-		location := engineering.LocateComment(sections, wikiThreadSelector(t))
-		title := t.SectionTitle
-		for _, section := range sections {
-			if section.Anchor == location.SectionAnchor {
-				title = section.Title
-				break
+	var merged []timedIssueRef
+	openThreadPairs := make(map[[2]pgtype.UUID]bool)
+	if len(rows) > 0 {
+		// Fetch each matching snapshot once even when several threads share it.
+		seen := make(map[pgtype.UUID]bool)
+		var revisionIDs []pgtype.UUID
+		for _, row := range rows {
+			if !seen[row.CurrentRevisionID] {
+				seen[row.CurrentRevisionID] = true
+				revisionIDs = append(revisionIDs, row.CurrentRevisionID)
 			}
 		}
-		items = append(items, wikiIssueThreadRef{
-			ThreadID: uuidToString(t.ID), IssueID: uuidToString(t.IssueID), PageID: uuidToString(t.PageID),
-			PageSlug: row.PageSlug, PageTitle: row.PageTitle, AnchorKind: t.AnchorKind,
-			SectionAnchor: location.SectionAnchor, SectionTitle: title, QuoteExact: t.QuoteExact,
-			AnchorState: location.State, ResolvedAt: wikiCommentTime(t.ResolvedAt),
-			UpdatedAt: t.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+		revisions, err := s.q.LabrastroListBaselineRevisionsByID(r.Context(), db.LabrastroListBaselineRevisionsByIDParams{
+			WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Ids: revisionIDs,
 		})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		byRevision := make(map[pgtype.UUID][]engineering.CommentSection, len(revisions))
+		for _, rev := range revisions {
+			byRevision[rev.ID] = engineering.CommentSections(rev.ContentMarkdown)
+		}
+		for _, row := range rows {
+			t := row.ProjectBaselineThread
+			if !t.ResolvedAt.Valid {
+				openThreadPairs[[2]pgtype.UUID{t.IssueID, t.PageID}] = true
+			}
+			sections := byRevision[row.CurrentRevisionID]
+			location := engineering.LocateComment(sections, wikiThreadSelector(t))
+			title := t.SectionTitle
+			for _, section := range sections {
+				if section.Anchor == location.SectionAnchor {
+					title = section.Title
+					break
+				}
+			}
+			merged = append(merged, timedIssueRef{
+				ref: wikiIssueThreadRef{
+					ThreadID: uuidToString(t.ID), IssueID: uuidToString(t.IssueID), PageID: uuidToString(t.PageID),
+					PageSlug: row.PageSlug, PageTitle: row.PageTitle, AnchorKind: t.AnchorKind,
+					SectionAnchor: location.SectionAnchor, SectionTitle: title, QuoteExact: t.QuoteExact,
+					AnchorState: location.State, ResolvedAt: wikiCommentTime(t.ResolvedAt),
+					UpdatedAt: t.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+				},
+				at: t.UpdatedAt.Time.UTC(),
+			})
+		}
+	}
+	if state == "open" || state == "all" {
+		revRows, err := s.q.LabrastroListBaselineIssueRevisions(r.Context(), db.LabrastroListBaselineIssueRevisionsParams{
+			WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, IssueID: issue,
+		})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		for _, revRow := range revRows {
+			if openThreadPairs[[2]pgtype.UUID{revRow.IssueID, revRow.PageID}] {
+				continue
+			}
+			merged = append(merged, timedIssueRef{
+				ref: wikiIssueThreadRef{
+					ThreadID: "", IssueID: uuidToString(revRow.IssueID), PageID: uuidToString(revRow.PageID),
+					PageSlug: revRow.PageSlug, PageTitle: revRow.PageTitle, AnchorKind: "section",
+					SectionAnchor: "", SectionTitle: "", QuoteExact: revRow.ChangeSummary,
+					AnchorState: "anchored", ResolvedAt: nil,
+					UpdatedAt: revRow.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
+				},
+				at: revRow.UpdatedAt.Time.UTC(),
+			})
+		}
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		if !merged[i].at.Equal(merged[j].at) {
+			return merged[i].at.After(merged[j].at)
+		}
+		if merged[i].ref.PageID != merged[j].ref.PageID {
+			return merged[i].ref.PageID < merged[j].ref.PageID
+		}
+		return merged[i].ref.ThreadID < merged[j].ref.ThreadID
+	})
+	for _, entry := range merged {
+		items = append(items, entry.ref)
 	}
 	writeJSON(w, 200, map[string]any{"items": items})
 }
@@ -698,7 +745,11 @@ func (h *Handler) wakeWikiComment(r *http.Request, s *engineeringState, page db.
 	if workspaceErr != nil {
 		return failed()
 	}
-	description := fmt.Sprintf("Wiki: /%s/projects/%s?%s\n\nThread: %s\n\n`multica project baseline comment show %s --thread %s --with-section`\n\n`multica project baseline comment reply %s --thread %s --content-file reply.md`", url.PathEscape(workspace.Slug), pid, deep.Encode(), tid, pid, tid, pid, tid)
+	linkLabel := inert(page.Title)
+	if linkLabel == "" {
+		linkLabel = page.Slug
+	}
+	description := fmt.Sprintf("Wiki: [%s](/%s/projects/%s?%s)\n\nThread: %s\n\n`multica project baseline comment show %s --thread %s --with-section`\n\n`multica project baseline comment reply %s --thread %s --content-file reply.md`", linkLabel, url.PathEscape(workspace.Slug), pid, deep.Encode(), tid, pid, tid, pid, tid)
 	var issue db.Issue
 	var err error
 	if thread.IssueID.Valid {
