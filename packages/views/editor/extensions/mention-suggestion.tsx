@@ -73,7 +73,7 @@ import { isTriggerArmedAt } from "./suggestion-trigger-arming";
 import { blockedReasonLabel } from "../../issues/blocked-trigger-copy";
 import { stripMentionMarkdown } from "../../issues/utils/strip-mention-markdown";
 import { WikiMentionRow } from "../../projects/components/engineering-baseline-mention-card";
-import { buildWikiMentionItems, isWikiTreeQueryKey, RESERVED_WIKI_SLOTS, withCachedWikiMentions } from "../../projects/components/labrastro-wiki-mention-suggestion";
+import { buildWikiMentionItems, isWikiMentionCacheEvent, RESERVED_WIKI_SLOTS, withCachedWikiMentions } from "../../projects/components/labrastro-wiki-mention-suggestion";
 
 // Types
 
@@ -1027,7 +1027,7 @@ export function createMentionSuggestion(
         if (!wsId || !cache) return () => {};
         const treeKey = JSON.stringify(docKeys.tree(wsId));
         return cache.subscribe((event) => {
-          if (event.type === "updated" && (JSON.stringify(event.query.queryKey) === treeKey || isWikiTreeQueryKey(wsId, event.query.queryKey))) refresh();
+          if ((event.type === "updated" && JSON.stringify(event.query.queryKey) === treeKey) || isWikiMentionCacheEvent(wsId, event)) refresh();
         });
       },
       getProps: (props) => ({

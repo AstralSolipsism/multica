@@ -181,10 +181,11 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
 | `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
-| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `tryUnfurlWikiLink` (`engineering-baseline-mention-card.tsx`) | 5 |
+| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 6 |
+| `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 21 |
 | `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
 | `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 12 |
-| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & tree subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiTreeQueryKey`, `RESERVED_WIKI_SLOTS` | 17 |
+| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & cache subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 17 |
 | `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
 | `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 21 |
 | `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 2 |

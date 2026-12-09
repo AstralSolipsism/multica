@@ -34,8 +34,26 @@ function isWikiTreeKey(wsId: string, queryKey: readonly unknown[]): queryKey is 
   );
 }
 
-export function isWikiTreeQueryKey(wsId: string, queryKey: readonly unknown[]): boolean {
-  return isWikiTreeKey(wsId, queryKey);
+function isEngineeringConfigKey(
+  wsId: string,
+  queryKey: readonly unknown[],
+): boolean {
+  return (
+    queryKey.length === 4 &&
+    queryKey[0] === "project-engineering" &&
+    queryKey[1] === wsId &&
+    typeof queryKey[2] === "string" &&
+    queryKey[3] === "config"
+  );
+}
+
+export function isWikiMentionCacheEvent(
+  wsId: string,
+  event: { type: string; query: { queryKey: readonly unknown[] } },
+): boolean {
+  if (event.type !== "updated" && event.type !== "removed") return false;
+  const { queryKey } = event.query;
+  return isWikiTreeKey(wsId, queryKey) || isEngineeringConfigKey(wsId, queryKey);
 }
 
 /** Synchronous cache-only issue lookup; never triggers network fetches or writes issueKeys.detail. */
@@ -154,9 +172,21 @@ function isEngineeringDisabledError(error: unknown): boolean {
   );
 }
 
+function hasFreshWikiTree(qc: QueryClient, wsId: string, projectId: string): boolean {
+  for (const sections of [false, true] as const) {
+    const key = projectKeys.wikiTree(wsId, projectId, sections);
+    const data = qc.getQueryData<WikiTree | null>(key);
+    const state = qc.getQueryState?.(key);
+    if (data != null && state?.status !== "error" && !state?.isInvalidated) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Prefetch the light wiki tree (`sections=false`) for at most ONE active project.
- * Skips when any tree is already cached, engineering is known disabled, a fetch is
+ * Skips when a fresh tree is already cached, engineering is known disabled, a fetch is
  * in flight, or a prior terminal error (e.g. 409 engineering_disabled) is cached.
  */
 export function prefetchActiveProjectWikiTree(
@@ -170,10 +200,7 @@ export function prefetchActiveProjectWikiTree(
   );
   if (config?.engineering?.enabled === false) return;
 
-  if (
-    qc.getQueryData(projectKeys.wikiTree(wsId, activeProjectId, false)) ||
-    qc.getQueryData(projectKeys.wikiTree(wsId, activeProjectId, true))
-  ) {
+  if (hasFreshWikiTree(qc, wsId, activeProjectId)) {
     return;
   }
 
@@ -201,10 +228,26 @@ interface CachedWikiEntry {
   updatedAt: string;
 }
 
+interface WikiTreeSnapshot {
+  tree: WikiTree;
+  isInvalidated: boolean;
+  dataUpdatedAt: number;
+  dataUpdateCount: number;
+  order: number;
+}
+
+function isNewerWikiSnapshot(next: WikiTreeSnapshot, prev: WikiTreeSnapshot): boolean {
+  if (next.isInvalidated !== prev.isInvalidated) return !next.isInvalidated;
+  if (next.dataUpdatedAt !== prev.dataUpdatedAt) return next.dataUpdatedAt > prev.dataUpdatedAt;
+  if (next.dataUpdateCount !== prev.dataUpdateCount) return next.dataUpdateCount > prev.dataUpdateCount;
+  return next.order > prev.order;
+}
+
 /**
  * Synchronously collect cached baseline Wiki pages across projects already in
- * `queryClient` for `wsId`, filtering out archived/untitled pages and matching
- * title or project name by substring or pinyin.
+ * `queryClient` for `wsId`, picking each project's latest valid tree snapshot
+ * before filtering out archived/untitled pages and matching title or project
+ * name by substring or pinyin.
  */
 export function collectCachedWikiMentions(
   qc: QueryClient,
@@ -216,31 +259,64 @@ export function collectCachedWikiMentions(
     qc.getQueryData<ListProjectsResponse>(projectKeys.list(wsId))?.projects ?? [];
   const projectTitles = new Map(cachedProjects.map((p) => [p.id, p.title]));
 
-  const entries: CachedWikiEntry[] = [];
-  const seen = new Set<string>();
+  const snapshots = new Map<string, WikiTreeSnapshot>();
+  const latestErrorAt = new Map<string, number>();
   const rawTrees =
     qc.getQueriesData?.<WikiTree | null>({
       queryKey: projectKeys.engineeringRoot(wsId),
     }) ?? [];
 
-  for (const [queryKey, tree] of rawTrees) {
-    if (!isWikiTreeKey(wsId, queryKey) || !tree?.pages?.length) continue;
+  for (let order = 0; order < rawTrees.length; order++) {
+    const [queryKey, tree] = rawTrees[order]!;
+    if (!isWikiTreeKey(wsId, queryKey)) continue;
     const projectId = queryKey[2];
-    const config = qc.getQueryData<{ engineering?: { enabled?: boolean } }>(
-      projectKeys.engineeringConfig(wsId, projectId),
-    );
-    if (config?.engineering?.enabled === false) continue;
+    const configKey = projectKeys.engineeringConfig(wsId, projectId);
+    const config = qc.getQueryData<{ engineering?: { enabled?: boolean } }>(configKey);
+    const configState = qc.getQueryState?.(configKey);
+    if (config?.engineering?.enabled === false || configState?.status === "error") continue;
+
+    const state = qc.getQueryState?.(queryKey);
+    if (state?.status === "error") {
+      const errAt = state.errorUpdatedAt ?? 0;
+      const prevErr = latestErrorAt.get(projectId);
+      if (prevErr === undefined || errAt > prevErr) {
+        latestErrorAt.set(projectId, errAt);
+      }
+      continue;
+    }
+    if (!tree || !Array.isArray(tree.pages)) continue;
+
+    const candidate: WikiTreeSnapshot = {
+      tree,
+      isInvalidated: Boolean(state?.isInvalidated),
+      dataUpdatedAt: state?.dataUpdatedAt ?? 0,
+      dataUpdateCount: state?.dataUpdateCount ?? 0,
+      order,
+    };
+    const prev = snapshots.get(projectId);
+    if (!prev || isNewerWikiSnapshot(candidate, prev)) {
+      snapshots.set(projectId, candidate);
+    }
+  }
+
+  const entries: CachedWikiEntry[] = [];
+  for (const [projectId, snapshot] of snapshots) {
+    const errAt = latestErrorAt.get(projectId);
+    if (
+      errAt !== undefined &&
+      (errAt > snapshot.dataUpdatedAt ||
+        (snapshot.isInvalidated && errAt >= snapshot.dataUpdatedAt))
+    ) {
+      continue;
+    }
 
     const projectTitle =
       projectTitles.get(projectId) ??
       qc.getQueryData<Project>(projectKeys.detail(wsId, projectId))?.title ??
       "";
 
-    for (const page of tree.pages) {
+    for (const page of snapshot.tree.pages) {
       if (page.archivedAt !== null || page.title.trim() === "") continue;
-      const dedupeKey = `${projectId}/${page.slug}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
       entries.push({
         projectId,
         slug: page.slug,
@@ -285,7 +361,12 @@ export function collectCachedWikiMentions(
   }));
 }
 
-/** Merge newly arrived cached Wiki pages into open `@` suggestion items without duplicates. */
+/**
+ * Synchronize cached Wiki search items into an open `@` suggestion list:
+ * replaces prior search Wiki items with the latest cached matches so newly
+ * arrived pages appear and archived/renamed/disabled pages disappear, while
+ * preserving curated `current` / `recent` context items.
+ */
 export function mergeCachedWikiMentions(
   qc: QueryClient,
   wsId: string | null,
@@ -295,13 +376,28 @@ export function mergeCachedWikiMentions(
   contextMode: boolean,
 ): MentionItem[] {
   if (!wsId || (contextMode && !query.trim())) return items;
-  const listed = new Set(
-    items.filter((item) => item.type === "wiki").map((item) => item.id),
+  const isSearchWikiItem = (item: MentionItem) =>
+    item.type === "wiki" && item.group !== "current" && item.group !== "recent";
+  const preserved = items.filter((item) => !isSearchWikiItem(item));
+  const pinnedWikiIds = new Set(
+    preserved.filter((item) => item.type === "wiki").map((item) => item.id),
   );
   const fresh = collectCachedWikiMentions(qc, wsId, query, activeProjectId).filter(
-    (item) => !listed.has(item.id),
+    (item) => !pinnedWikiIds.has(item.id),
   );
-  return fresh.length > 0 ? [...items, ...fresh] : items;
+  const prevSearchWiki = items.filter(isSearchWikiItem);
+  if (
+    prevSearchWiki.length === fresh.length &&
+    prevSearchWiki.every(
+      (item, index) =>
+        item.id === fresh[index]?.id &&
+        item.label === fresh[index]?.label &&
+        item.description === fresh[index]?.description,
+    )
+  ) {
+    return items;
+  }
+  return [...preserved, ...fresh];
 }
 
 interface WikiSuggestionAdapterOptions {

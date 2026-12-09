@@ -4,13 +4,15 @@ import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { projectWikiTreeOptions } from "@multica/core/projects/queries";
+import {
+  projectEngineeringConfigOptions,
+  projectWikiTreeOptions,
+} from "@multica/core/projects/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "../../navigation";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 import {
-  parseUnfurlableWikiLink,
   parseWikiMentionHref,
   parseWikiMentionId,
   type WikiMentionRef,
@@ -24,7 +26,8 @@ export interface WikiPageMentionCardProps extends WikiMentionRef {
  * Navigable baseline Wiki chip for `mention://wiki/<projectId>/<pageSlug>[#<section>]`
  * and pasted in-app Wiki URLs. Matches DocMentionCard / ProjectMentionCard sizing,
  * typography and a11y contracts; silently falls back to `fallbackLabel || pageSlug`
- * when the project is inaccessible, engineering is disabled (409), or the page is missing.
+ * when the project is inaccessible, engineering is disabled, a refresh fails, or the
+ * page is missing.
  */
 export function WikiPageMentionCard({
   projectId,
@@ -35,13 +38,24 @@ export function WikiPageMentionCard({
 }: WikiPageMentionCardProps) {
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
-  const { data: tree } = useQuery({
+  const hasTarget = Boolean(wsId && projectId);
+  const configQuery = useQuery({
+    ...projectEngineeringConfigOptions(wsId, projectId),
+    enabled: hasTarget,
+    retry: false,
+    refetchOnWindowFocus: (query) => query.state.status !== "error",
+  });
+  const engineeringEnabled =
+    configQuery.isSuccess && configQuery.data?.engineering.enabled === true;
+  const treeQuery = useQuery({
     ...projectWikiTreeOptions(wsId, projectId, Boolean(sectionAnchor)),
-    enabled: Boolean(wsId && projectId),
+    enabled: hasTarget && engineeringEnabled,
     retry: false,
     refetchOnWindowFocus: (query) => query.state.status !== "error",
   });
 
+  const tree =
+    engineeringEnabled && treeQuery.isSuccess ? treeQuery.data : undefined;
   const page = tree?.pages.find((item) => item.slug === pageSlug);
   const pageTitle = page?.title.trim();
   const sectionTitle =
@@ -114,17 +128,16 @@ export function tryRenderWikiMention(
   return <WikiMentionChipLink {...ref} fallbackLabel={label} />;
 }
 
-/** Thin plug for RichLink unfurling bare same-workspace Wiki URLs. */
-export function tryUnfurlWikiLink(
-  href: string | undefined,
-  label: string | undefined,
-  currentSlug: string | null,
-  appOrigin: string | null,
-): ReactElement | null {
-  if (!href) return null;
-  const ref = parseUnfurlableWikiLink(href, label, currentSlug, appOrigin);
-  if (!ref) return null;
-  return <WikiMentionChipLink {...ref} />;
+/** Thin plug for RichLink rendering a parsed bare Wiki entity link. */
+export function renderWikiMentionChip(ref: WikiMentionRef): ReactElement {
+  return (
+    <WikiMentionChipLink
+      projectId={ref.projectId}
+      pageSlug={ref.pageSlug}
+      sectionAnchor={ref.sectionAnchor}
+      threadId={ref.threadId}
+    />
+  );
 }
 
 /** Thin plug row renderer for `item.type === "wiki"` inside MentionList. */

@@ -12,6 +12,7 @@ import { projectKeys } from "@multica/core/projects/queries";
 import { createMentionSuggestion, type MentionItem } from "../../editor/extensions/mention-suggestion";
 import { SuggestionTriggerArmingExtension } from "../../editor/extensions/suggestion-trigger-arming";
 import { renderWithI18n } from "../../test/i18n";
+import { collectCachedWikiMentions, mergeCachedWikiMentions } from "./labrastro-wiki-mention-suggestion";
 
 vi.mock("@multica/core/platform", async (original) => ({
   ...(await original<object>()),
@@ -164,5 +165,70 @@ describe("wiki @-mention suggestion", () => {
     await act(async () => resolveTree(treeA));
     expect(await screen.findByText("基线 Wiki")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /架构设计/ })).toBeInTheDocument();
+
+    // Archiving the page in the active full tree while the @ menu is open removes it.
+    const archivedTreeA: WikiTree = {
+      ...treeA,
+      pages: treeA.pages.map((page) =>
+        page.slug === "arch"
+          ? { ...page, archivedAt: "2026-12-09T04:15:00Z" }
+          : page,
+      ),
+    };
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: projectKeys.wikiRoot("ws-1", PROJECT_A) });
+      qc.setQueryData(projectKeys.wikiTree("ws-1", PROJECT_A, true), archivedTreeA);
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /架构设计/ })).toBeNull(),
+    );
+  });
+
+  it("picks each project's latest valid tree snapshot so archived pages vanish without refetching other projects", async () => {
+    const archivedTreeA: WikiTree = {
+      ...treeA,
+      pages: treeA.pages.map((page) =>
+        page.slug === "arch"
+          ? { ...page, archivedAt: "2026-12-09T04:15:00Z" }
+          : page,
+      ),
+    };
+    // Stale light tree cached first (e.g. from an earlier @ on an issue), then
+    // invalidated and superseded by the active full tree after archiving.
+    qc.setQueryData(projectKeys.wikiTree("ws-1", PROJECT_A, false), treeA);
+    await qc.invalidateQueries({ queryKey: projectKeys.wikiRoot("ws-1", PROJECT_A) });
+    qc.setQueryData(projectKeys.wikiTree("ws-1", PROJECT_A, true), archivedTreeA);
+
+    expect(collectCachedWikiMentions(qc, "ws-1", "架构", PROJECT_A)).toEqual([]);
+
+    // Active-project prefetch cap still holds: fresh full tree needs 0 fetches
+    // for PROJECT_A and never prefetches non-active PROJECT_B.
+    const suggestion = createMentionSuggestion(qc, {
+      getWikiActiveProjectId: () => PROJECT_A,
+    });
+    const items = suggestion.items!({
+      query: "架构",
+      editor: {} as never,
+      signal: new AbortController().signal,
+    }) as MentionItem[];
+    expect(items.some((item) => item.id === `${PROJECT_A}/arch`)).toBe(false);
+    expect(getProjectWikiTree).not.toHaveBeenCalled();
+
+    // Context-mode refresh drops stale search hits while preserving curated current items.
+    const currentItem: MentionItem = {
+      id: `${PROJECT_B}/overview`,
+      label: "当前页",
+      type: "wiki",
+      group: "current",
+    };
+    const merged = mergeCachedWikiMentions(
+      qc,
+      "ws-1",
+      [currentItem, { id: `${PROJECT_A}/arch`, label: "架构设计", type: "wiki" }],
+      "架构",
+      PROJECT_A,
+      true,
+    );
+    expect(merged).toEqual([currentItem]);
   });
 });

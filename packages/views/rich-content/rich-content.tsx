@@ -61,7 +61,7 @@ import { IssueMentionCard } from "../issues/components/issue-mention-card";
 import { useResolveIssueIdentifier } from "../issues/hooks";
 import { ProjectMentionCard } from "../projects/components/project-mention-card";
 import { DocMentionCard } from "../docs/components/doc-mention-card";
-import { tryRenderWikiMention, tryUnfurlWikiLink } from "../projects/components/engineering-baseline-mention-card";
+import { renderWikiMentionChip, tryRenderWikiMention } from "../projects/components/engineering-baseline-mention-card";
 import { useLinkHover, LinkHoverCard } from "../editor/link-hover-card";
 import {
   openLink,
@@ -355,8 +355,9 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   if (entity?.kind === "doc") {
     return <DocMentionLink docId={entity.id} />;
   }
-  const wikiLink = tryUnfurlWikiLink(href, childrenToLabel(children), slug, appOrigin);
-  if (wikiLink) return wikiLink;
+  if (entity?.kind === "wiki" && entity.wiki) {
+    return renderWikiMentionChip(entity.wiki);
+  }
 
   return plainLink;
 }
