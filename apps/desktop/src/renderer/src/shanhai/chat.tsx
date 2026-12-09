@@ -1,7 +1,12 @@
 /* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
 import { useLayoutEffect, useState } from "react";
-import type { Agent, User } from "@multica/core/types";
+import type { Agent, ChatMessage, User } from "@multica/core/types";
 import { useChatStore } from "@multica/core/chat";
+import { useVoiceSettingsStore } from "@multica/core/voice";
+import {
+  createShortcutChord,
+  useShortcutStore,
+} from "@multica/core/shortcuts";
 import {
   ChatInput,
   ChatMessageList,
@@ -19,6 +24,26 @@ import {
 } from "./shell";
 
 const INPUT_PLACEHOLDER = "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]";
+const INPUT_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function renderShanhaiUserMessageHeader(
+  message: ChatMessage,
+  ordinal: number,
+) {
+  return (
+    <div className="shanhai-message-meta">
+      <span>{`${String(ordinal).padStart(2, "0")} // INPUT`}</span>
+      <time dateTime={message.created_at}>
+        {INPUT_TIME_FORMATTER.format(new Date(message.created_at))}
+      </time>
+    </div>
+  );
+}
 
 export function ShanhaiLockedChat({
   agent,
@@ -29,6 +54,12 @@ export function ShanhaiLockedChat({
 }) {
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
+    if (localStorage.getItem("multica_voice_input") === null) {
+      useVoiceSettingsStore.getState().update({ enabled: true });
+    }
+    useShortcutStore
+      .getState()
+      .setShortcut("send", createShortcutChord("Enter"));
     const store = useChatStore.getState();
     store.setSelectedAgentId(agent.id);
     store.setSelectedProjectId(null);
@@ -43,7 +74,20 @@ export function ShanhaiLockedChat({
 function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
   const c = useChatController({ isActive: true });
   const [confirmNew, setConfirmNew] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [stopFailed, setStopFailed] = useState(false);
 
+  if (c.agentContextError) {
+    return (
+      <ShanhaiGuard
+        kind="channel"
+        email={user.email}
+        title="山海中枢信息暂时无法同步"
+        description="权限信息尚未完成同步，请重试；不会在信息缺失时切换通道。"
+        onRetry={() => void c.retryAgentContext()}
+      />
+    );
+  }
   if (!c.agentsSettled) return <ShanhaiLoading />;
   if (c.activeAgent?.id !== agent.id || c.isAgentAccessRevoked) {
     return <ShanhaiGuard kind="channel" email={user.email} />;
@@ -51,11 +95,24 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
 
   const startNewChat = () => {
     setConfirmNew(false);
+    setStopFailed(false);
     c.handleStartNewChat(agent);
   };
   const requestNewChat = () => {
+    setStopFailed(false);
     if (c.pendingTaskId) setConfirmNew(true);
     else startNewChat();
+  };
+  const stopAndStartNewChat = async () => {
+    setStopping(true);
+    setStopFailed(false);
+    const stopped = await c.handleStop();
+    setStopping(false);
+    if (!stopped) {
+      setStopFailed(true);
+      return;
+    }
+    startNewChat();
   };
   const unavailable =
     c.isSessionArchived ||
@@ -84,6 +141,7 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
                 key={c.activeSessionId}
                 revealKey={c.activeSessionId}
                 messages={c.messages}
+                renderUserMessageHeader={renderShanhaiUserMessageHeader}
                 pendingTask={c.pendingTask}
                 availability={c.availability}
                 hasOlderMessages={c.hasOlderMessages}
@@ -142,6 +200,7 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
                 agentRuntimeRequired={!c.isAgentRuntimeBound}
                 agentName="山海"
                 placeholder={INPUT_PLACEHOLDER}
+                disableMentions
                 focusRequest={c.focusInputRequest}
               />
             </section>
@@ -152,16 +211,19 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
             <small>CONFIRM // NEW SESSION</small>
             <strong>停止当前生成并新建会话？</strong>
             <p>当前回复将被终止，新会话仍连接山海中枢。</p>
+            {stopFailed && (
+              <p role="alert">停止请求未确认，原会话已保留。请重试。</p>
+            )}
             <div>
-              <button onClick={() => setConfirmNew(false)}>继续等待</button>
+              <button disabled={stopping} onClick={() => setConfirmNew(false)}>
+                继续等待
+              </button>
               <button
                 className="primary shanhai-cut"
-                onClick={() => {
-                  c.handleStop();
-                  startNewChat();
-                }}
+                disabled={stopping}
+                onClick={() => void stopAndStartNewChat()}
               >
-                停止并新建
+                {stopping ? "停止确认中…" : stopFailed ? "重试停止" : "停止并新建"}
               </button>
             </div>
           </div>

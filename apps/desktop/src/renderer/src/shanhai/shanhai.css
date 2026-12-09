@@ -31,7 +31,7 @@
 
 html, body, #root { height: 100%; }
 body { margin: 0; overflow: hidden; }
-.shanhai-root, .shanhai-root * { box-sizing: border-box; border-radius: 0 !important; }
+.shanhai-root, .shanhai-active, .shanhai-active * { box-sizing: border-box; border-radius: 0 !important; }
 .shanhai-root {
   height: 100dvh;
   overflow: hidden;
@@ -156,10 +156,13 @@ body { margin: 0; overflow: hidden; }
 .shanhai-ready { display: flex; gap: 18px; margin-top: 10px; color: var(--shanhai-brk); font: 11px var(--shanhai-mono); letter-spacing: 0.24em; }
 .shanhai-ready strong { color: var(--shanhai-navy-800); }
 
-.shanhai-scroll [data-chat-message-row] { width: min(800px, calc(100% - 80px)) !important; max-width: 800px !important; margin: 0 auto; padding: 14px 0 !important; }
-.shanhai-scroll [data-chat-message-row]::before { display: flex; align-items: center; height: 24px; margin-bottom: 8px; color: var(--shanhai-brk); font: 11px/1 var(--shanhai-mono); letter-spacing: 0.16em; }
-.shanhai-scroll [data-role="user"]::before { content: "INPUT // 指令"; justify-content: flex-end; border-bottom: 1px solid rgba(27, 95, 193, 0.35); }
-.shanhai-scroll [data-role="assistant"]::before { content: "山海 // RESPONSE"; min-height: 40px; padding-left: 50px; color: var(--shanhai-navy-800); background: url("./shanhai-app-icon.png") left 7px center/32px 32px no-repeat; font-weight: 900; letter-spacing: 0.22em; }
+.shanhai-scroll [data-chat-message-row] { position: relative; width: min(800px, calc(100% - 80px)) !important; max-width: 800px !important; margin: 0 auto; padding: 14px 0 !important; }
+.shanhai-scroll [data-role="assistant"]::before { display: flex; align-items: center; height: 24px; margin-bottom: 8px; color: var(--shanhai-brk); font: 11px/1 var(--shanhai-mono); letter-spacing: 0.16em; }
+.shanhai-message-meta { display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 24px; margin-bottom: 8px; color: var(--shanhai-brk); border-bottom: 1px solid rgba(27, 95, 193, 0.35); font: 11px/1 var(--shanhai-mono); letter-spacing: 0.16em; }
+.shanhai-message-meta::before { content: ""; width: 60px; height: 1px; margin-right: auto; background: linear-gradient(270deg, rgba(27, 95, 193, 0.6), rgba(27, 95, 193, 0)); }
+.shanhai-message-meta time { color: var(--shanhai-mute); font-variant-numeric: tabular-nums; }
+.shanhai-scroll [data-role="assistant"]::before { content: "山海 // RESPONSE"; position: relative; min-height: 40px; padding-left: 50px; color: var(--shanhai-navy-800); font-weight: 900; letter-spacing: 0.22em; }
+.shanhai-scroll [data-role="assistant"]::after { content: ""; position: absolute; left: 0; top: 14px; width: 40px; height: 40px; background: url("./shanhai-mark-dark.png") center/30px auto no-repeat, linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); box-shadow: inset 0 0 0 1px var(--shanhai-cyan); }
 .shanhai-scroll [data-role="user"] [data-mc="chat-bubble"] { position: relative; max-width: 78%; padding: 11px 18px; border: 1px solid var(--shanhai-steel-2); border-right: 3px solid var(--shanhai-blue); background: var(--shanhai-stripe-soft), var(--shanhai-steel); clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%, 0 calc(100% - 14px)); font-weight: 500; }
 .shanhai-scroll [data-role="assistant"] > div:first-child { position: relative; padding: 16px 20px 12px; border: 1px solid var(--shanhai-line); background: var(--shanhai-panel); }
 .shanhai-scroll [data-role="assistant"] > div:first-child::before, .shanhai-scroll [data-role="assistant"] > div:first-child::after { content: ""; position: absolute; z-index: 3; width: 24px; height: 24px; pointer-events: none; }

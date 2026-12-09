@@ -93,6 +93,8 @@ vi.mock("../../common/actor-avatar", () => ({
   ),
 }));
 
+import { Editor } from "@tiptap/core";
+import { createEditorExtensions } from "./index";
 import {
   createMentionSuggestion,
   MentionList,
@@ -261,6 +263,35 @@ describe("createMentionSuggestion", () => {
     const items = result as MentionItem[];
     expect(items.some((i) => i.type === "member" && i.label === "Alice")).toBe(true);
     expect(items.some((i) => i.type === "agent" && i.label === "Aegis")).toBe(true);
+  });
+
+  it("disables real editor candidates without exposing backend agent names", () => {
+    const qc = fakeQc({
+      members: [{ user_id: "u1", name: "Alice", role: "member" }],
+      agents: [{ id: "target", name: "产品经理", archived_at: null }],
+    });
+    const suggestion = createMentionSuggestion(qc);
+    expect(suggestion.items!(itemArgs("产"))).toEqual([
+      expect.objectContaining({ label: "产品经理", type: "agent" }),
+    ]);
+
+    const editor = new Editor({
+      extensions: createEditorExtensions({ queryClient: qc, disableMentions: true }),
+    });
+    try {
+      editor.commands.focus("end");
+      for (const character of "@产") {
+        const { from, to } = editor.state.selection;
+        editor.view.someProp("handleTextInput", (fn) =>
+          fn(editor.view, from, to, character, () =>
+            editor.state.tr.insertText(character, from, to),
+          ),
+        );
+      }
+      expect(suggestion.pluginKey?.getState(editor.state)?.active ?? false).toBe(false);
+    } finally {
+      editor.destroy();
+    }
   });
 
   it("keeps an unbound agent discoverable but marks it as unselectable", () => {

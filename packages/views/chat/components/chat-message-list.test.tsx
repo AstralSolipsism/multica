@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { chatKeys } from "@multica/core/chat/queries";
 import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
-import type { Attachment, ChatQuickAction, TaskMessagePayload } from "@multica/core/types";
+import type { Attachment, ChatMessage, ChatQuickAction, TaskMessagePayload } from "@multica/core/types";
 import type { ReactElement } from "react";
 import { getTestResources } from "../../test/i18n";
 import enChat from "../../locales/en/chat.json";
@@ -157,6 +157,65 @@ describe("ChatMessageList live follow (#6697)", () => {
       "data-follow-at-bottom",
       "false",
     );
+  });
+});
+
+describe("ChatMessageList tactical message headers", () => {
+  it("passes real message ordinals and timestamps to user headers", () => {
+    const messages: ChatMessage[] = [
+      {
+        id: "user-1",
+        chat_session_id: "session-1",
+        role: "user",
+        content: "First",
+        task_id: null,
+        created_at: "2026-12-09T14:32:08Z",
+      },
+      {
+        id: "assistant-1",
+        chat_session_id: "session-1",
+        role: "assistant",
+        content: "Reply",
+        task_id: null,
+        created_at: "2026-12-09T14:32:15Z",
+      },
+      {
+        id: "user-2",
+        chat_session_id: "session-1",
+        role: "user",
+        content: "Second",
+        task_id: null,
+        created_at: "2026-12-09T14:33:40Z",
+      },
+    ];
+    const header = vi.fn((message: ChatMessage, ordinal: number) => (
+      <div data-testid={`header-${message.id}`}>
+        {`${String(ordinal).padStart(2, "0")} // INPUT · ${message.created_at}`}
+      </div>
+    ));
+    render(
+      <TooltipProvider>
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <QueryClientProvider client={new QueryClient()}>
+            <ChatMessageList
+              messages={messages}
+              renderUserMessageHeader={header}
+              pendingTask={null}
+              availability="online"
+            />
+          </QueryClientProvider>
+        </I18nProvider>
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByTestId("header-user-1")).toHaveTextContent(
+      "01 // INPUT · 2026-12-09T14:32:08Z",
+    );
+    expect(screen.getByTestId("header-user-2")).toHaveTextContent(
+      "03 // INPUT · 2026-12-09T14:33:40Z",
+    );
+    expect(header).toHaveBeenCalledWith(messages[0], 1);
+    expect(header).toHaveBeenCalledWith(messages[2], 3);
   });
 });
 

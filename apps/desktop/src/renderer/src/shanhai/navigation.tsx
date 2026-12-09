@@ -13,6 +13,7 @@ function blockWorkbenchNavigation(event: Event): void {
 
 export function ShanhaiNavigation({ children }: { children: ReactNode }) {
   useEffect(() => {
+    document.documentElement.classList.add("shanhai-active");
     const blockSearchShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -22,6 +23,7 @@ export function ShanhaiNavigation({ children }: { children: ReactNode }) {
     window.addEventListener("multica:navigate", blockWorkbenchNavigation, true);
     window.addEventListener("keydown", blockSearchShortcut, true);
     return () => {
+      document.documentElement.classList.remove("shanhai-active");
       window.removeEventListener(
         "multica:navigate",
         blockWorkbenchNavigation,

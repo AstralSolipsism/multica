@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, User } from "@multica/core/types";
+import { useVoiceSettingsStore } from "@multica/core/voice";
+import {
+  createShortcutChord,
+  getShortcut,
+  shortcutMatchesEvent,
+} from "@multica/core/shortcuts";
 import type { ChatController, ChatInput } from "@multica/views/chat";
 import { ShanhaiLockedChat } from "./chat";
 
@@ -48,6 +54,8 @@ function controller(
 ): ChatController {
   return {
     agentsSettled: true,
+    agentContextError: false,
+    retryAgentContext: vi.fn(async () => undefined),
     activeAgent: agent,
     isAgentAccessRevoked: false,
     pendingTaskId: running ? "task-1" : null,
@@ -60,7 +68,7 @@ function controller(
         }
       : null,
     handleStartNewChat: vi.fn(),
-    handleStop: vi.fn(),
+    handleStop: vi.fn(async () => true),
     isSessionArchived: false,
     isAgentArchived: false,
     isAgentRuntimeBound: true,
@@ -92,6 +100,8 @@ function controller(
 beforeEach(() => {
   state.controller = controller();
   state.inputProps = null;
+  useVoiceSettingsStore.setState({ enabled: false });
+  localStorage.removeItem("multica_voice_input");
   vi.clearAllMocks();
 });
 
@@ -106,13 +116,53 @@ describe("Shanhai chat contract", () => {
     expect(state.inputProps).toMatchObject({
       agentName: "山海",
       placeholder: "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]",
+      disableMentions: true,
     });
     expect(state.inputProps?.projects).toBeUndefined();
     expect(state.inputProps?.onProjectChange).toBeUndefined();
     expect(document.body.textContent).not.toContain("产品经理");
   });
 
-  it("requires confirmation before stopping a running reply and starting fresh", () => {
+  it("enables voice for a fresh profile without overriding an explicit later choice", () => {
+    const first = render(<ShanhaiLockedChat agent={agent} user={user} />);
+    expect(useVoiceSettingsStore.getState().enabled).toBe(true);
+    first.unmount();
+
+    useVoiceSettingsStore.getState().update({ enabled: false });
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+    expect(useVoiceSettingsStore.getState().enabled).toBe(false);
+  });
+
+  it("configures Enter to send while leaving Shift+Enter to the editor newline", () => {
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    const chord = getShortcut("send");
+    expect(chord).toEqual(createShortcutChord("Enter"));
+    expect(
+      shortcutMatchesEvent(chord, new KeyboardEvent("keydown", { key: "Enter" })),
+    ).toBe(true);
+    expect(
+      shortcutMatchesEvent(
+        chord,
+        new KeyboardEvent("keydown", { key: "Enter", shiftKey: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("offers retry when member permissions fail instead of blocking forever", () => {
+    state.controller = {
+      ...controller(),
+      agentsSettled: false,
+      agentContextError: true,
+    };
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    expect(screen.getByText("山海中枢信息暂时无法同步")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    expect(state.controller.retryAgentContext).toHaveBeenCalledOnce();
+  });
+
+  it("requires confirmation before stopping a running reply and starting fresh", async () => {
     state.controller = controller(true);
     render(<ShanhaiLockedChat agent={agent} user={user} />);
 
@@ -120,7 +170,27 @@ describe("Shanhai chat contract", () => {
     expect(screen.getByRole("dialog", { name: "新建会话确认" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "停止并新建" }));
 
-    expect(state.controller.handleStop).toHaveBeenCalledOnce();
-    expect(state.controller.handleStartNewChat).toHaveBeenCalledWith(agent);
+    await waitFor(() => {
+      expect(state.controller.handleStop).toHaveBeenCalledOnce();
+      expect(state.controller.handleStartNewChat).toHaveBeenCalledWith(agent);
+    });
+  });
+
+  it("keeps the original session and offers retry when stop is not confirmed", async () => {
+    state.controller = {
+      ...controller(true),
+      activeSessionId: "session-1",
+      hasMessages: true,
+      handleStop: vi.fn(async () => false),
+    };
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /新建会话/ }));
+    fireEvent.click(screen.getByRole("button", { name: "停止并新建" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("原会话已保留");
+    expect(screen.getByText("MESSAGE COMPONENT")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重试停止" })).toBeInTheDocument();
+    expect(state.controller.handleStartNewChat).not.toHaveBeenCalled();
   });
 });

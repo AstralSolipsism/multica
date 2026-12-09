@@ -34,6 +34,8 @@ describe("Shanhai navigation isolation", () => {
     });
     window.dispatchEvent(search);
     expect(search.defaultPrevented).toBe(true);
+    expect(document.documentElement).toHaveClass("shanhai-active");
     unmount();
+    expect(document.documentElement).not.toHaveClass("shanhai-active");
   });
 });

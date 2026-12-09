@@ -203,12 +203,18 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const setSelectedAgentId = useChatStore((s) => s.setSelectedAgentId);
   const setSelectedProjectId = useChatStore((s) => s.setSelectedProjectId);
   const user = useAuthStore((s) => s.user);
-  const { data: agents = [], isSuccess: agentsLoaded } = useQuery(
-    agentListOptions(wsId),
-  );
-  const { data: members = [], isSuccess: membersLoaded } = useQuery(
-    memberListOptions(wsId),
-  );
+  const {
+    data: agents = [],
+    isSuccess: agentsLoaded,
+    isError: agentsFailed,
+    refetch: refetchAgents,
+  } = useQuery(agentListOptions(wsId));
+  const {
+    data: members = [],
+    isSuccess: membersLoaded,
+    isError: membersFailed,
+    refetch: refetchMembers,
+  } = useQuery(memberListOptions(wsId));
   const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery(
     chatSessionsOptions(wsId),
   );
@@ -334,6 +340,10 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const availableAgents = agents.filter(
     (a) => !a.archived_at && canAssignAgent(a, user?.id, memberRole),
   );
+  const retryAgentContext = useCallback(async () => {
+    await Promise.all([refetchAgents(), refetchMembers()]);
+  }, [refetchAgents, refetchMembers]);
+  const agentContextError = agentsFailed || membersFailed;
   // `availableAgents` is only trustworthy once BOTH queries above succeeded:
   // the permission filter reads the member role, so agents-without-members
   // misreports a public_to agent as unavailable. Consumers that must tell
@@ -697,10 +707,10 @@ export function useChatController(opts?: { isActive?: boolean }) {
     ],
   );
 
-  const handleStop = useCallback(() => {
+  const handleStop = useCallback(async (): Promise<boolean> => {
     if (!pendingTaskId || !activeSessionId) {
       apiLogger.debug("cancelTask skipped: no pending task");
-      return;
+      return true;
     }
     if (!isTaskMessageTaskId(pendingTaskId)) {
       stopRequestedBeforeTaskRef.current = true;
@@ -708,12 +718,13 @@ export function useChatController(opts?: { isActive?: boolean }) {
         taskId: pendingTaskId,
         sessionId: activeSessionId,
       });
-      return;
+      return false;
     }
-    void cancelChatTask(pendingTaskId, activeSessionId, {
+    const result = await cancelChatTask(pendingTaskId, activeSessionId, {
       restoreDraftToInput: true,
       source: "active-input",
     });
+    return result !== null;
   }, [pendingTaskId, activeSessionId, cancelChatTask]);
 
   const handleNewChat = useCallback(() => {
@@ -896,6 +907,8 @@ export function useChatController(opts?: { isActive?: boolean }) {
     agents,
     availableAgents,
     agentsSettled,
+    agentContextError,
+    retryAgentContext,
     sessions,
     projects,
     activeSessionId,

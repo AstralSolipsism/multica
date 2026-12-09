@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { toast } from "sonner";
@@ -105,6 +106,8 @@ interface ChatMessageListProps {
   /** The list became visible to the reader — on reveal, and on each reactivation after it. */
   onRevealed?: () => void;
   messages: ChatMessage[];
+  /** Optional tactical header for a user message; ordinal includes assistant turns. */
+  renderUserMessageHeader?: (message: ChatMessage, ordinal: number) => ReactNode;
   /**
    * Server-authoritative pending-task snapshot. `null` / undefined means
    * no in-flight task — list renders without StatusPill.
@@ -177,7 +180,7 @@ interface ChatListContext {
  * Mermaid diagram or HTML iframe mounted across task completion.
  */
 type ChatRenderItem =
-  | { key: string; kind: "message"; message: ChatMessage; taskId: string | null }
+  | { key: string; kind: "message"; message: ChatMessage; taskId: string | null; ordinal: number }
   | { key: string; kind: "live"; taskId: string };
 
 /**
@@ -244,6 +247,7 @@ export function ChatMessageList({
   enterTransition = null,
   onRevealed,
   messages,
+  renderUserMessageHeader,
   pendingTask,
   availability,
   resumeFollowNonce = 0,
@@ -361,11 +365,12 @@ export function ChatMessageList({
   const renderItems: ChatRenderItem[] = useMemo(() => {
     const items: ChatRenderItem[] = messages
       .filter((message) => message.message_kind !== "onboarding_kickoff")
-      .map((message) => ({
+      .map((message, index) => ({
         key: messageRowKey(message),
         kind: "message" as const,
         message,
         taskId: message.task_id ?? null,
+        ordinal: index + 1,
       }));
     if (hasLive && pendingTaskId) {
       items.push({ key: `task:${pendingTaskId}`, kind: "live", taskId: pendingTaskId });
@@ -516,6 +521,9 @@ export function ChatMessageList({
             data-role={item.kind === "live" ? "assistant" : item.message.role}
             {...(item.key === liveEndKey ? { [LIVE_END_ROW_ATTR]: "" } : {})}
           >
+            {item.kind === "message" &&
+              item.message.role === "user" &&
+              renderUserMessageHeader?.(item.message, item.ordinal)}
             <MessageBubble
               item={item}
               isPending={!!pendingTaskId && item.taskId === pendingTaskId}

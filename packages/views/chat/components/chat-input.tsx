@@ -155,6 +155,8 @@ interface ChatInputProps {
   agentName?: string;
   /** Optional surface-specific placeholder; status-specific copy still wins. */
   placeholder?: string;
+  /** Disable creating @ mentions while preserving any already present in content. */
+  disableMentions?: boolean;
   /** Rendered at the bottom-left of the input bar — typically the agent picker. */
   leftAdornment?: ReactNode;
   /** Chat @ suggestions: current/recent issue/project entries. */
@@ -215,6 +217,7 @@ export function ChatInput({
   agentRuntimeRequired,
   agentName,
   placeholder: placeholderOverride,
+  disableMentions = false,
   leftAdornment,
   contextItems,
   pageContext,
@@ -968,6 +971,7 @@ export function ChatInput({
             attachments={draftAttachments}
             debounceMs={100}
             mentionMode={contextItems ? "context" : "default"}
+            disableMentions={disableMentions}
             mentionContextItems={contextItems}
             mentionProjectId={projectId}
             enableSlashCommands

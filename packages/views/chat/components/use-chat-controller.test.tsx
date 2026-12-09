@@ -718,7 +718,9 @@ describe("useChatController queued task actions", () => {
     } as Awaited<ReturnType<typeof api.cancelTaskById>>);
     const result = setup("sA", [sA], [agentA], pending);
 
-    act(() => result.current.handleStop());
+    await act(async () => {
+      await result.current.handleStop();
+    });
 
     await waitFor(() => {
       expect(api.cancelTaskById).toHaveBeenCalledWith(taskId, {
@@ -748,7 +750,9 @@ describe("useChatController queued task actions", () => {
     } as Awaited<ReturnType<typeof api.cancelTaskById>>);
     const result = setup("sA", [sA], [agentA], pending);
 
-    act(() => result.current.handleStop());
+    await act(async () => {
+      await result.current.handleStop();
+    });
 
     await waitFor(() => {
       expect(api.cancelTaskById).toHaveBeenCalledWith(taskId, undefined);
@@ -756,6 +760,26 @@ describe("useChatController queued task actions", () => {
         expect.objectContaining({ content: "Keep this prompt" }),
       );
     });
+  });
+
+  it("reports an unconfirmed Stop without claiming cancellation", async () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const pending: ChatPendingTask = {
+      task_id: taskId,
+      status: "running",
+      queued_tasks: [],
+    };
+    h.queryClient.getQueryData.mockReturnValue(pending);
+    vi.mocked(api.cancelTaskById).mockRejectedValue(new Error("offline"));
+    const result = setup("sA", [sA], [agentA], pending);
+
+    let stopped: boolean | undefined;
+    await act(async () => {
+      stopped = await result.current.handleStop();
+    });
+
+    expect(stopped).toBe(false);
+    expect(api.cancelTaskById).toHaveBeenCalledWith(taskId, undefined);
   });
 
   it("falls back to active cancellation when a derived queued Stop loses the claim race", async () => {
@@ -781,7 +805,9 @@ describe("useChatController queued task actions", () => {
       } as Awaited<ReturnType<typeof api.cancelTaskById>>);
     const result = setup("sA", [sA], [agentA], pending);
 
-    act(() => result.current.handleStop());
+    await act(async () => {
+      await result.current.handleStop();
+    });
 
     await waitFor(() => {
       expect(api.cancelTaskById).toHaveBeenNthCalledWith(1, taskId, {
