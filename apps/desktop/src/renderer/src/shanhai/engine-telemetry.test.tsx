@@ -186,6 +186,28 @@ describe("Shanhai engine telemetry parser", () => {
     expect(channels[0]?.evidence[0]?.output).toBe("permission denied by policy");
   });
 
+  it("attributes errors only to their unfinished call and preserves verified receipts", () => {
+    const attributed = parseShanhaiEngineTelemetry([
+      use(1, "run_command", alarmCommand, "alarm"),
+      result(2, "run_command", alarmEvidence, "alarm"),
+      use(3, "run_command", { command: "python3 shanhai_query.py breaker-diag" }, "breaker"),
+      { seq: 4, type: "error", tool: "run_command", callId: "breaker", content: "breaker failed" } as Entry,
+    ]);
+    expect(attributed.find((channel) => channel.engine === "DC-KNOWLEDGE")?.status).toBe("VERIFIED");
+    expect(attributed.find((channel) => channel.engine === "PROJECT-DC")).toMatchObject({
+      status: "ERROR",
+      evidence: [{ output: "breaker failed" }],
+    });
+
+    const disconnected = parseShanhaiEngineTelemetry([
+      use(1, "run_command", alarmCommand, "alarm"),
+      result(2, "run_command", alarmEvidence, "alarm"),
+      { seq: 3, type: "error", content: "session disconnected" } as Entry,
+    ]);
+    expect(disconnected.every((channel) => channel.status === "VERIFIED")).toBe(true);
+    expect(disconnected[0]?.evidence[0]?.output).toBe(alarmEvidence);
+  });
+
   it("does not flag a quoted Tool error in successful evidence, but parses structured failures", () => {
     const successful = [
       use(1, "run_command", alarmCommand),

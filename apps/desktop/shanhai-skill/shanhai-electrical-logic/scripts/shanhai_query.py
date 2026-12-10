@@ -216,29 +216,26 @@ def _alarm(args):
     return _captured(call)
 
 
-def _pure_logic(drawing, sheet):
-    path = drawing / "schematic_logic" / "pure_logic" / f"{sheet}_pure_logic.json"
-    if path.is_file():
-        with path.open(encoding="utf-8") as stream:
-            return json.load(stream)
-    index_path = drawing / "schematic_logic" / "pure_logic" / "board_index.json"
-    if index_path.is_file():
-        with index_path.open(encoding="utf-8") as stream:
-            index = json.load(stream)
-        return index.get("sheets", {}).get(sheet, {})
-    return {}
+def _table_result(station, args):
+    query = args.query or args.filter
+    if not (args.query and args.filter):
+        return station.query_cabinet_wiring_and_scd(query=query, table=args.table, limit=args.limit, offset=args.offset)
 
+    rows = []
+    offset = 0
+    while True:
+        result = station.query_cabinet_wiring_and_scd(query=args.query, table=args.table, limit=50, offset=offset)
+        rows.extend(result.get("rows", []))
+        offset = result.get("next_offset")
+        if offset is None:
+            break
 
-def _filter_table_result(result, args):
-    if not args.filter:
-        return result
     needle = args.filter.casefold()
-    rows = [row for row in result.get("rows", []) if needle in json.dumps(row.get("record", row), ensure_ascii=False, sort_keys=True).casefold()]
-    result["rows"] = rows
-    result["total"] = len(rows)
-    result["returned"] = len(rows)
-    result["next_offset"] = args.offset + len(rows) if args.offset + len(rows) < result["total"] else None
-    result["truncated"] = args.offset + len(rows) < result["total"]
+    rows = [row for row in rows if needle in json.dumps(row.get("record", row), ensure_ascii=False, sort_keys=True).casefold()]
+    total = len(rows)
+    selected = rows[args.offset:args.offset + args.limit]
+    next_offset = args.offset + len(selected) if args.offset + len(selected) < total else None
+    result.update(total=total, limit=args.limit, offset=args.offset, returned=len(selected), next_offset=next_offset, rows=selected, truncated=next_offset is not None)
     return result
 
 
@@ -250,7 +247,7 @@ def _circuit(args):
     def call():
         with _station(dc, drawing) as station:
             if args.table != "all":
-                return station.query_cabinet_wiring_and_scd(query=args.query or args.filter, table=args.table, limit=args.limit, offset=args.offset)
+                return _table_result(station, args)
             result = station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
             result_rows = result.get("rows", [])
             first_sheet_id = result_rows[0].get("sheet_id") if result_rows else args.query or args.sheet
@@ -260,30 +257,18 @@ def _circuit(args):
             for row in result_rows:
                 sheet_id = row.get("sheet_id")
                 index = row.get("index")
-                complete_records = station.sheets.get(sheet_id, {}).get("electrical_circuits", [])
-                if isinstance(index, int) and 0 <= index < len(complete_records):
-                    row["record"] = complete_records[index]
+                records = station.sheets.get(sheet_id, {}).get(row.get("kind"), [])
+                if isinstance(records, dict) and index == 0:
+                    row["record"] = records
+                    row["record_complete"] = True
+                elif isinstance(records, list) and isinstance(index, int) and 0 <= index < len(records):
+                    row["record"] = records[index]
                     row["record_complete"] = True
             return result
 
     result = _captured(call)
     if args.table != "all":
         result["query"] = args.query or args.filter
-        return _filter_table_result(result, args)
-    if not external_drawing:
-        return result
-    pure = _pure_logic(drawing, result.get("rows", [{}])[0].get("sheet_id", args.query or args.sheet) if result.get("rows") else args.query or args.sheet)
-    if pure.get("drawing_metadata"):
-        result["drawing_metadata"] = pure["drawing_metadata"]
-    complete_records = {
-        record.get("id", record.get("circuit_id")): record
-        for record in pure.get("electrical_circuits", [])
-    }
-    for row in result.get("rows", []):
-        record_id = row.get("record", {}).get("id", row.get("record", {}).get("circuit_id"))
-        if record_id in complete_records:
-            row["record"] = complete_records[record_id]
-            row["record_complete"] = True
     return result
 
 
@@ -397,15 +382,20 @@ def _external_bay(args, current_groups, voltage_groups):
         raise RuntimeError(f"bay {bay!r} does not match CFG bay_key values; candidates: {' | '.join(candidates)}")
     if bay:
         return bay
-    complete_i = _complete_groups(current_groups)
-    complete_u = _complete_groups(voltage_groups)
-    if len(complete_i) == 1 and len(complete_u) == 1:
-        return complete_i[0][0]
     return None
 
 
 def _group_channels(groups, bay):
     return next((channels for name, channels in groups if name == bay), None)
+
+
+def _unique_group_channels(groups):
+    complete = _complete_groups(groups)
+    return complete[0][1] if len(complete) == 1 else None
+
+
+def _select_group_channels(groups, bay):
+    return _group_channels(groups, bay) if bay else _unique_group_channels(groups)
 
 
 def _mapping_error(cfg, current_groups, voltage_groups):
@@ -425,8 +415,8 @@ def _external_channels(args, cfg):
     current_groups = _bay_channel_groups(cfg, "A")
     voltage_groups = _bay_channel_groups(cfg, "V")
     bay = _external_bay(args, current_groups, voltage_groups)
-    i_channels = _channels(args.i_channels, None) or _group_channels(current_groups, bay)
-    u_channels = _channels(args.u_channels, None) or _group_channels(voltage_groups, bay)
+    i_channels = _channels(args.i_channels, None) or _select_group_channels(current_groups, bay)
+    u_channels = _channels(args.u_channels, None) or _select_group_channels(voltage_groups, bay)
     if not bay and i_channels:
         bay = _bay_from_current(cfg, i_channels)
     known_channels = {analog["an"] for analog in cfg["analogs"]}

@@ -338,7 +338,8 @@ class CliAndSchemaTests(unittest.TestCase):
             *[{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 750, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")],
             *[{"an": channel, "id": f"BAY电压{phase}", "unit": "V", "primary": 525000, "secondary": 100} for channel, phase in zip((1, 2, 3), "ABC")],
         ]
-        with mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("BAY", (9, 10, 11))], [("BAY", (1, 2, 3))]]):
+        modules = {"digital_gate": mock.Mock(bay_key=lambda _value: "BAY")}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("BAY", (9, 10, 11))], [("BAY", (1, 2, 3))]]):
             mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/unique.cfg"), {"analogs": analogs})
         self.assertEqual(mapping["bay"], "BAY")
         self.assertEqual(mapping["i_channels"], (9, 10, 11))
@@ -346,6 +347,19 @@ class CliAndSchemaTests(unittest.TestCase):
         with mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("BAY_A", (9, 10, 11)), ("BAY_B", (13, 14, 15))], [("BAY_A", (1, 2, 3))]]):
             with self.assertRaisesRegex(RuntimeError, "BAY_B"):
                 shanhai._resolve_breaker_mapping(ambiguous, Path("/tmp/ambiguous.cfg"), {"analogs": analogs})
+
+    def test_external_cfg_selects_unique_current_and_voltage_groups_independently(self):
+        args = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/gui-kai.cfg"])
+        analogs = [
+            *[{"an": channel, "id": f"桂凯线电流{phase}", "unit": "A", "primary": 750, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")],
+            *[{"an": channel, "id": f"母线电压{phase}", "unit": "V", "primary": 525000, "secondary": 100} for channel, phase in zip((33, 34, 35), "ABC")],
+        ]
+        modules = {"digital_gate": mock.Mock(bay_key=lambda _value: "桂凯线")}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("桂凯线", (9, 10, 11))], [("母线", (33, 34, 35))]]):
+            mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/gui-kai.cfg"), {"analogs": analogs})
+        self.assertEqual(mapping["bay"], "桂凯线")
+        self.assertEqual(mapping["i_channels"], (9, 10, 11))
+        self.assertEqual(mapping["u_channels"], (33, 34, 35))
 
 
 class FakeStation:
@@ -390,7 +404,7 @@ class DirectStationTests(unittest.TestCase):
             roots.append((dc, drawing))
             yield station
 
-        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station), mock.patch.object(shanhai, "_pure_logic", return_value={}):
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
             args = shanhai.parser().parse_args(["circuit-logic"])
             shanhai._circuit(args)
             self.assertEqual(roots, [(Path("/dc"), Path("/dc/drawing_contracts"))])
@@ -402,27 +416,56 @@ class DirectStationTests(unittest.TestCase):
         self.assertEqual(result["query"], "空开")
         self.assertEqual(station.calls, [("query_cabinet_wiring_and_scd", (), {"query": "空开", "table": "breaker_plates", "limit": 50, "offset": 0})])
 
-    def test_breaker_plate_filter_updates_total_and_returned_rows(self):
+    def test_breaker_plate_single_filter_keeps_station_pagination(self):
         station = FakeStation()
-        station.query_cabinet_wiring_and_scd = lambda *args, **kwargs: {
-            "total": 2,
-            "returned": 2,
-            "rows": [
-                {"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF1"]}},
-                {"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF2"]}},
-            ],
-        }
+        rows = [{"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF2" if index == 21 else "QF1"]}} for index in range(22)]
+        calls = []
+
+        def query_table(query, table, limit, offset):
+            calls.append({"query": query, "table": table, "limit": limit, "offset": offset})
+            selected = rows[offset:offset + limit]
+            next_offset = offset + len(selected) if offset + len(selected) < len(rows) else None
+            return {"query": query, "total": len(rows), "returned": len(selected), "next_offset": next_offset, "rows": selected}
+
+        station.query_cabinet_wiring_and_scd = query_table
 
         @contextlib.contextmanager
         def open_station(*_):
             yield station
 
         with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
-            args = shanhai.parser().parse_args(["circuit-logic", "空开", "--table", "breaker_plates", "--filter", "QF2"])
+            args = shanhai.parser().parse_args(["circuit-logic", "--table", "breaker_plates", "--filter", "表5-3-1", "--limit", "1"])
+            result = shanhai._circuit(args)
+        self.assertEqual(result["total"], 22)
+        self.assertEqual(result["returned"], 1)
+        self.assertEqual(result["next_offset"], 1)
+        self.assertEqual(calls, [{"query": "表5-3-1", "table": "breaker_plates", "limit": 1, "offset": 0}])
+
+    def test_breaker_plate_dual_filter_intersects_before_pagination(self):
+        station = FakeStation()
+        rows = [{"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF2" if index == 21 else "QF1"]}} for index in range(22)]
+        calls = []
+
+        def query_table(query, table, limit, offset):
+            calls.append({"query": query, "table": table, "limit": limit, "offset": offset})
+            selected = rows[offset:offset + limit]
+            next_offset = offset + len(selected) if offset + len(selected) < len(rows) else None
+            return {"query": query, "total": len(rows), "returned": len(selected), "next_offset": next_offset, "rows": selected}
+
+        station.query_cabinet_wiring_and_scd = query_table
+
+        @contextlib.contextmanager
+        def open_station(*_):
+            yield station
+
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
+            args = shanhai.parser().parse_args(["circuit-logic", "表5-3-1", "--table", "breaker_plates", "--filter", "QF2", "--limit", "1"])
             result = shanhai._circuit(args)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["returned"], 1)
+        self.assertIsNone(result["next_offset"])
         self.assertEqual(result["rows"][0]["record"]["values"], ["QF2"])
+        self.assertEqual(calls, [{"query": "表5-3-1", "table": "breaker_plates", "limit": 50, "offset": 0}])
 
     def test_positional_sheet_metadata_follows_first_hit(self):
         station = FakeStation()
@@ -430,7 +473,12 @@ class DirectStationTests(unittest.TestCase):
             "73028-001": {"drawing_metadata": {"sheet_id": "73028-001"}, "electrical_circuits": [{"id": "ALARM-1"}]},
             "73084-042": {"drawing_metadata": {"sheet_id": "73084-042"}, "electrical_circuits": [{"id": "DI-01"}]},
         }
-        station.get_schematic_circuit_logic = lambda *args, **kwargs: {"rows": [{"sheet_id": "73028-001", "index": 0, "record": {"id": "COMPACT"}}]}
+
+        def get_logic(query, **_kwargs):
+            self.assertEqual(query, "73028-001")
+            return {"rows": [{"sheet_id": query, "kind": "electrical_circuits", "index": 0, "record": {"id": "COMPACT"}}]}
+
+        station.get_schematic_circuit_logic = get_logic
 
         @contextlib.contextmanager
         def open_station(*_):
@@ -442,6 +490,35 @@ class DirectStationTests(unittest.TestCase):
         self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-001")
         self.assertEqual(result["rows"][0]["record"]["id"], "ALARM-1")
         self.assertTrue(result["rows"][0]["record_complete"])
+
+    def test_circuit_completion_uses_each_row_sheet_kind_and_index(self):
+        station = FakeStation()
+        station.sheets = {
+            "73028-001": {
+                "drawing_metadata": {"sheet_id": "73028-001"},
+                "devices": [{"id": "DEVICE-001"}],
+                "electrical_circuits": [{"id": "CIRCUIT-001"}],
+            },
+            "73040-003": {
+                "drawing_metadata": {"sheet_id": "73040-003"},
+                "devices": [{"id": "OTHER"}, {"id": "DEVICE-73040"}],
+                "electrical_circuits": [{"id": "CIRCUIT-001"}, {"id": "CIRCUIT-73040"}],
+            },
+        }
+        station.get_schematic_circuit_logic = lambda *_args, **_kwargs: {"rows": [
+            {"sheet_id": "73028-001", "kind": "devices", "index": 0, "record": {"id": "COMPACT"}},
+            {"sheet_id": "73040-003", "kind": "devices", "index": 1, "record": {"id": "CIRCUIT-001"}},
+        ]}
+
+        @contextlib.contextmanager
+        def open_station(*_):
+            yield station
+
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
+            args = shanhai.parser().parse_args(["circuit-logic", "屏", "--section", "devices"])
+            result = shanhai._circuit(args)
+        self.assertEqual([row["record"]["id"] for row in result["rows"]], ["DEVICE-001", "DEVICE-73040"])
+        self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-001")
 
     def test_all_six_methods_use_exact_api_and_close(self):
         expected = {
