@@ -15,6 +15,7 @@ const ENGINE_LABELS: Record<ShanhaiEngine, string> = {
 
 function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
   const running = channel.status === "EXEC";
+  const failed = channel.status === "FAILED";
   return (
     <details
       className="shanhai-engine-channel"
@@ -24,8 +25,12 @@ function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
       <summary>
         <span className="shanhai-engine-name">{ENGINE_LABELS[channel.engine]}</span>
         <span
-          className={running ? "shanhai-engine-status exec" : "shanhai-engine-status verified"}
-          aria-label={running ? "引擎执行中" : "引擎回执已核验"}
+          className={running
+            ? "shanhai-engine-status exec"
+            : failed
+              ? "shanhai-engine-status failed"
+              : "shanhai-engine-status verified"}
+          aria-label={running ? "引擎执行中" : failed ? "引擎执行失败" : "引擎回执已核验"}
         >
           <i aria-hidden="true" />{channel.status}
         </span>
@@ -35,7 +40,7 @@ function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
           </span>
         )}
         <span className="shanhai-engine-evidence-action">
-          {running ? "等待回执" : "原始证据"}<b aria-hidden="true">＋</b>
+          {running ? "等待回执" : failed ? "错误原文" : "原始证据"}<b aria-hidden="true">＋</b>
         </span>
       </summary>
       <div className="shanhai-engine-evidence">
@@ -43,6 +48,11 @@ function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
         {channel.evidence.map((evidence) => (
           <section key={evidence.id}>
             <header>ENGINE STDOUT // {evidence.tool}</header>
+            {evidence.truncated && (
+              <p className="shanhai-engine-truncated" role="note">
+                输出内容过长，只保留了开头部分。
+              </p>
+            )}
             <pre>{[
               evidence.command && `$ ${evidence.command}`,
               evidence.output || (running ? "等待引擎原始回执…" : ""),

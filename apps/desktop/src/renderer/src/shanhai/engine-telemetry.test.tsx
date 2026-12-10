@@ -4,7 +4,7 @@ import type { ChatTimelineItem } from "@multica/core/chat";
 import { parseShanhaiEngineTelemetry } from "./engine-telemetry";
 import { ShanhaiEngineTelemetry } from "./engine-telemetry-view";
 
-type Entry = ChatTimelineItem & { callId?: string };
+type Entry = ChatTimelineItem & { callId?: string; output_truncated?: boolean };
 
 function use(
   seq: number,
@@ -136,5 +136,45 @@ describe("Shanhai engine telemetry parser", () => {
     expect(historical).toHaveLength(1);
     expect(historical[0]).toMatchObject({ engine: "PROJECT-DC", status: "VERIFIED", summary: "B相重击穿" });
     expect(historical[0]?.evidence[0]?.output).toContain('"off_ms":117.2');
+  });
+
+  it("infers hyphenated script actions before any receipt arrives", () => {
+    const drawing = parseShanhaiEngineTelemetry([
+      use(1, "run_command", { command: "python3 shanhai_query.py drawing-logic" }),
+    ]);
+    expect(drawing).toMatchObject([{ engine: "DRAWING-KB", status: "EXEC" }]);
+
+    const station = parseShanhaiEngineTelemetry([
+      use(2, "run_command", { command: "python3 shanhai_query.py resolve-station-entity" }),
+    ]);
+    expect(station).toMatchObject([{ engine: "DC-KNOWLEDGE", status: "EXEC" }]);
+  });
+
+  it("marks tool errors as FAILED and keeps the original error output", () => {
+    const items = [
+      use(1, "run_command", alarmCommand),
+      result(2, "run_command", "Tool error: tool failed\nRuntimeError: engine evidence unavailable"),
+    ];
+    const channels = parseShanhaiEngineTelemetry(items);
+    expect(channels.every((channel) => channel.status === "FAILED")).toBe(true);
+    expect(channels[0]?.evidence[0]?.output).toContain("RuntimeError: engine evidence unavailable");
+
+    render(<ShanhaiEngineTelemetry items={items} />);
+    expect(screen.getAllByText("FAILED")).toHaveLength(2);
+    const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
+    fireEvent.click(within(channel).getByText(/错误原文/));
+    expect(within(channel).getByText(/RuntimeError: engine evidence unavailable/)).toBeInTheDocument();
+  });
+
+  it("shows the transcript truncation notice instead of implying complete evidence", () => {
+    const truncated = { ...result(2, "Bash", alarmEvidence, undefined), output_truncated: true };
+    const items = [use(1, "Bash", alarmCommand), truncated];
+    const channels = parseShanhaiEngineTelemetry(items);
+    expect(channels[0]?.evidence[0]?.truncated).toBe(true);
+
+    render(<ShanhaiEngineTelemetry items={items} />);
+    const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
+    fireEvent.click(within(channel).getByText(/原始证据/));
+    expect(within(channel).getByRole("note")).toHaveTextContent("输出内容过长，只保留了开头部分。");
   });
 });

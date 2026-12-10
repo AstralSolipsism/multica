@@ -21,6 +21,8 @@
       "hardware_terminals": [
         {
           "sheet_id": "73040-026",
+          "board_tag": "-H2.12",
+          "board_pin": "X1:10",
           "cabinet_tag": "=20BL00+CI1",
           "local_terminal": "-X212:13",
           "loop_no": "711",
@@ -32,6 +34,8 @@
         },
         {
           "sheet_id": "73040-051",
+          "board_tag": "-H2.12",
+          "board_pin": "X1:10",
           "cabinet_tag": "=20BL00+CI2",
           "local_terminal": "-X212:13",
           "loop_no": "711",

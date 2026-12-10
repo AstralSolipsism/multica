@@ -26,14 +26,14 @@ Use professional 山海 engineering language. Distinguish observed evidence from
 ### Three visual investigations
 
 - `alarm-trace [alarm text]`: trace one SER alarm through GHCX, board, cabinet terminal, cable/core, and field terminal. Options: `--host S2DCC`, `--text <canonical alarm>`, `--depth 32`. A positional alarm overrides `--text`. Header: `DC-KNOWLEDGE`; its path also loads `Drawing_Recognition`.
-- `circuit-logic [query]`: query schematic electrical circuits. The query is selected by `--sheet 73084-042` (the positional query is for direct Station methods). Options: `--sheet`, `--section electrical_circuits`, `--filter <case-insensitive evidence filter>`, `--limit 50`, `--offset 0`. Header: `DRAWING-KB`.
-- `breaker-diag`: load and analyze a real COMTRADE record. Options: `--record n5021|puer581|mawo283|hechi` (default `n5021`), `--cfg <explicit CFG>`, `--bay <bay>`, `--i-channels 9,10,11`, `--u-channels 1,2,3`, `--ct-ratio 2500`, `--win-ms 80`, `--seg 0`. Header: `PROJECT-DC`. Defaults preserve the registered channel map, window, and segment; `n5021` deliberately uses segment 0 and CT ratio 2500, while other records derive per-phase CT ratios from CFG primary/secondary values unless `--ct-ratio` overrides them. Output includes actual downsampled time/current arrays and min/max envelope samples, never synthesized sine waves. Upstream restrike evidence is flattened from `det.phases[*].evidence`; there is no assumed upstream `restrikes` field.
+- `circuit-logic [query]`: query schematic electrical circuits. The query is selected by `--sheet 73084-042` (the positional query is for direct Station methods). Options: `--sheet`, `--section electrical_circuits`, `--filter <case-insensitive evidence filter>`, `--limit 50`, `--offset 0`. Header: `DRAWING-KB`. Full standalone pure-logic records replace the Station's truncated `nodes`/`edges`; the SVG follows every returned edge and never truncates branches, inserts bypass wires, or borrows a coil from another record.
+- `breaker-diag`: load and analyze a real COMTRADE record. Options: `--record n5021|puer581|mawo283|hechi` (default `n5021` when `--cfg` is absent), `--cfg <explicit CFG>`, `--bay <bay>`, `--i-channels 9,10,11`, `--u-channels 1,2,3`, `--ct-ratio 2500`, `--win-ms 80`, `--seg 0`. `--record` and `--cfg` are mutually exclusive. An explicit CFG resolves only canonical-path or exact `rec_id` matches; unknown records require `--bay`, both channel mappings, and valid CFG or explicit CT ratios. Output identity, station, rec ID, channels, mapping source, and ratios are preserved. Direct detector times are shifted once onto the record-global waveform axis using the actual segment start; process/sequence output remains whole-record. Output includes actual downsampled time/current arrays and min/max envelope samples, never synthesized sine waves. Upstream restrike evidence is flattened from `det.phases[*].evidence`; there is no assumed upstream `restrikes` field. Header: `PROJECT-DC`.
 
 Append `--emit-html` to any of these three actions for interactive SVG/HTML. Click, Enter, or Space on cabinets, terminals, sheets, contacts/plates, and breaker panels posts a question to the desktop comment composer.
 
 ### Six direct Station methods
 
-These call `ghcx_decoded.mcp_server.data.Station` directly, then close it. Header: `DC-KNOWLEDGE`.
+These call `ghcx_decoded.mcp_server.data.Station` directly, then close it. They use only the DC repository's own `drawing_contracts`; a separate Drawing_Recognition checkout is not required. Header: `DC-KNOWLEDGE`.
 
 - `resolve-station-entity <query>` → `resolve_station_entity(query, limit, offset)`.
 - `trace-end-to-end-chain <query>` → `trace_end_to_end_chain(query=..., limit=3, offset=0, section='summary')`.
@@ -59,7 +59,7 @@ Explicit flags win over environment variables:
 | ProjectDC | `--project-root` | `PROJECT_DC_ROOT` |
 | checkout cache | `--cache-dir` | `SHANHAI_CACHE_DIR` |
 
-Otherwise the script locates existing cwd/ancestor, adjacent `.scratch-*`, script-relative, and cache checkouts. If absent, it tries the quoted executable in `MULTICA_CLI_PATH` as argv with `repo checkout https://github.com/AstralSolipsism/<Repo>`, then falls back to `gh repo clone AstralSolipsism/<Repo> <cache>/<Repo> -- --depth 1`. It never invokes a shell. The default cache is `~/.cache/multica/shanhai`.
+Otherwise the script locates existing cwd/ancestor, adjacent `.scratch-*`, script-relative, and cache checkouts. If absent, it invokes the single executable named by `MULTICA_CLI_PATH` as argv (never `shlex.split` or a shell) with `repo checkout https://github.com/AstralSolipsism/<Repo>`, uses the checkout directory returned by the CLI, then falls back to `gh repo clone AstralSolipsism/<Repo> <cache>/<Repo> -- --depth 1`. The default cache is `.shanhai-cache` inside the current task working directory, not a user-home directory rejected by the daemon.
 
 ## ProjectDC dependency preflight
 
@@ -89,7 +89,7 @@ python3 <skill_dir>/scripts/shanhai_query.py alarm-trace --emit-html
 # 73084-042: 500kV站用变风冷控制箱回路图六,
 # drawing 40-BA07271Z-D02054-041, cabinet =20T10.CO.
 # Records include PWR-501 and actual NO/NC conditional branches; 32 total.
-python3 <skill_dir>/scripts/shanhai_query.py circuit-logic --sheet 73084-042 --emit-html
+python3 <skill_dir>/scripts/shanhai_query.py circuit-logic --sheet 73084-042 --filter DI-01 --emit-html
 
 # Raw standalone pure logic is also accepted.
 python3 <skill_dir>/scripts/shanhai_query.py drawing-logic \

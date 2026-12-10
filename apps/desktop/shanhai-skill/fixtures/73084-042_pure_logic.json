@@ -15,15 +15,49 @@
     },
     {
       "id": "DI-01",
-      "name": "风冷控制输入",
-      "logic_expression": "AZ:I0.0 := -Q1(54-53 NC) OR -Q1(98-97 NO) OR -K6(34-33 NO)",
-      "nodes": ["BUS:501+", "BUS:501-", "AZ:I0.0"]
+      "name": "1#风机故障综合判别输入",
+      "loop_no": "303",
+      "plc_port": "AZ:I0.0",
+      "destination": "AZ:I0.0",
+      "action_result": "导通至 AZ:I0.0",
+      "logic_expression": "AZ.I0.0(303) := -Q1(54-53 NC) OR -Q1(98-97 NO) OR (-K6(34-33 NO) AND -KM1(62-61 NC))",
+      "conduction_path_description": "三条并联支路任一导通即向 I0.0（回路303）送入 301+ 正电。",
+      "human_story": "三条并联支路任一导通即向 I0.0（回路303）送入 301+ 正电。",
+      "nodes": ["BUS:301+", "-Q1:54", "-Q1:53", "-Q1:98", "-Q1:97", "-K6:34", "-K6:33", "-KM1:62", "-KM1:61", "AZ:I0.0", "AZ:1M", "BUS:301-"],
+      "edges": [
+        {"from": "BUS:301+", "to": "-Q1:54", "via": "301+"},
+        {"from": "-Q1:54", "to": "-Q1:53", "via": "-Q1_NC_54_53"},
+        {"from": "-Q1:53", "to": "AZ:I0.0", "via": "303"},
+        {"from": "BUS:301+", "to": "-Q1:98", "via": "301+"},
+        {"from": "-Q1:98", "to": "-Q1:97", "via": "-Q1_NO_98_97"},
+        {"from": "-Q1:97", "to": "AZ:I0.0", "via": "303"},
+        {"from": "BUS:301+", "to": "-K6:34", "via": "301+"},
+        {"from": "-K6:34", "to": "-K6:33", "via": "-K6_NO_34_33"},
+        {"from": "-K6:33", "to": "-KM1:62", "via": "-K6_-KM1_SER"},
+        {"from": "-KM1:62", "to": "-KM1:61", "via": "-KM1_NC_62_61"},
+        {"from": "-KM1:61", "to": "AZ:I0.0", "via": "303"},
+        {"from": "AZ:I0.0", "to": "AZ:1M", "via": "AZ_I0.0_DI"},
+        {"from": "AZ:1M", "to": "BUS:301-", "via": "301-"}
+      ]
     },
     {
       "id": "DO-01",
-      "name": "风机接触器出口",
-      "logic_expression": "DO-01 := -K6(34-33 NO)",
-      "nodes": ["BUS:501+", "BUS:501-", "AZ:Q0.0"]
+      "name": "风扇电机启动（第一组）指令输出",
+      "loop_no": "402",
+      "plc_port": "AZ:Q0.0",
+      "destination": "-KC1 线圈 (14-13) -> 触点去 /8.4:C",
+      "action_result": "导通至 -KC1 线圈 (14-13) -> 触点去 /8.4:C",
+      "logic_expression": "-KC1(14-13) := AZ.Q0.0 & BUS(401+, 401-)",
+      "conduction_path_description": "Q0.0 输出正电进入 -KC1 的 14 脚，13 脚回 401-。",
+      "human_story": "Q0.0 输出正电进入 -KC1 的 14 脚，13 脚回 401-。",
+      "nodes": ["BUS:401+", "AZ:1L", "AZ:Q0.0", "-KC1:14", "-KC1:13", "BUS:401-"],
+      "edges": [
+        {"from": "BUS:401+", "to": "AZ:1L", "via": "401+"},
+        {"from": "AZ:1L", "to": "AZ:Q0.0", "via": "AZ_Q0.0_DO"},
+        {"from": "AZ:Q0.0", "to": "-KC1:14", "via": "402"},
+        {"from": "-KC1:14", "to": "-KC1:13", "via": "-KC1_COIL"},
+        {"from": "-KC1:13", "to": "BUS:401-", "via": "401-"}
+      ]
     }
   ]
 }

@@ -1,5 +1,5 @@
 import type { ChatTimelineItem } from "@multica/core/chat";
-import { buildSteps, type TimelineItem } from "@multica/views/common/task-transcript";
+import { buildSteps, isOutputTruncated, type TimelineItem } from "@multica/views/common/task-transcript";
 
 export type ShanhaiEngine = "DC-KNOWLEDGE" | "DRAWING-KB" | "PROJECT-DC";
 
@@ -8,11 +8,12 @@ export interface ShanhaiEngineEvidence {
   tool: string;
   command: string;
   output: string;
+  truncated: boolean;
 }
 
 export interface ShanhaiEngineChannel {
   engine: ShanhaiEngine;
-  status: "EXEC" | "VERIFIED";
+  status: "EXEC" | "VERIFIED" | "FAILED";
   summary: string;
   entities: string[];
   evidence: ShanhaiEngineEvidence[];
@@ -39,6 +40,12 @@ const MARKERS: Record<ShanhaiEngine, string[]> = {
     "alarm_tracer",
     "ghcx_decoded",
     ...DC_METHODS,
+    "resolve-station-entity",
+    "trace-end-to-end-chain",
+    "inspect-ghcx-logic-and-vterm",
+    "get-schematic-circuit-logic",
+    "query-equipment-protection-matrix",
+    "query-cabinet-wiring-and-scd",
     "alarm-trace",
   ],
   "DRAWING-KB": [
@@ -47,6 +54,7 @@ const MARKERS: Record<ShanhaiEngine, string[]> = {
     "primary_topology",
     "board_index.json",
     "circuit-logic",
+    "drawing-logic",
   ],
   "PROJECT-DC": [
     "projectdc",
@@ -127,6 +135,14 @@ function markerEngines(value: string): Set<ShanhaiEngine> {
   return engines;
 }
 
+function isFailedResult(output: string): boolean {
+  return (
+    /\bTool error:\s*tool failed\b/i.test(output) ||
+    /"ok"\s*:\s*false/.test(output) ||
+    /\[SHANHAI-ENGINE:(?:DC-KNOWLEDGE|DRAWING-KB|PROJECT-DC)\][^\r\n]*"summary"\s*:\s*"ERROR:/.test(output)
+  );
+}
+
 function appendEnvelopeEntities(
   payload: Record<string, unknown>,
   key: "targets" | "sheets" | "terminals",
@@ -201,7 +217,11 @@ export function parseShanhaiEngineTelemetry(
 
   return [...channels.entries()].map(([engine, channel]) => ({
     engine,
-    status: channel.calls.some((call) => !call.result) ? "EXEC" : "VERIFIED",
+    status: channel.calls.some((call) => !call.result)
+      ? "EXEC"
+      : channel.calls.some((call) => call.result && isFailedResult(resultText(call.result)))
+        ? "FAILED"
+        : "VERIFIED",
     summary: channel.summaries.at(-1) ?? "",
     entities: [...channel.entities],
     evidence: channel.calls.map((call, index) => ({
@@ -209,6 +229,7 @@ export function parseShanhaiEngineTelemetry(
       tool: call.use?.tool ?? call.result?.tool ?? "engine",
       command: inputText(call.use),
       output: resultText(call.result),
+      truncated: call.result ? isOutputTruncated(call.result) : false,
     })),
   }));
 }

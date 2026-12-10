@@ -2,8 +2,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -53,13 +56,31 @@ class RendererTests(unittest.TestCase):
         fragment = shanhai.render_alarm(data)
         self.assert_visual_contract(fragment)
         for evidence in (
-            "EVENTIN_3.ghcx", "Unpack32", "Enable", "OR/threshold: pending",
-            "DBI", "X1:10", "input 9", "=20BL00+CI1", "-X212:13",
+            "EVENTIN_3.ghcx", "Unpack32", "Enable", "OR/threshold: 待核",
+            "DBI", "X1:10", "开入 9", "=20BL00+CI1", "-X212:13",
             "-X212:1", "701", "=22B04-R5-W351", "core 2", "=22B04-R5.J:X:4",
             "=20BL00+CI2", "EXACT_MATCH",
         ):
             self.assertIn(evidence, fragment)
         self.assertEqual(fragment, shanhai.render_alarm(data))
+
+    def test_alarm_renderer_uses_every_chain_and_never_invents_board_pins(self):
+        data = fixture("alarm.json")
+        second = json.loads(json.dumps(data["chains"][0]))
+        second["signal"] = "EVENTS2_6_99"
+        second["hardware_terminals"] = [dict(second["hardware_terminals"][0], board_pin="X9:9")]
+        data["chains"].append(second)
+        fragment = shanhai.render_alarm(data)
+        self.assertEqual(fragment.count("01  SER / 事件代码"), 2)
+        self.assertIn("X9:9", fragment)
+
+        empty = fixture("alarm.json")
+        empty["chains"] = [{"physical": {}, "hardware_terminals": []}]
+        fragment = shanhai.render_alarm(empty)
+        self.assertIn("PENDING", fragment)
+        self.assertIn("hardware_terminals 为空", fragment)
+        for fabricated in ("X1:10", "-H2.12", "=20BL00+CI1", "=22B04-R5.J:X:4"):
+            self.assertNotIn(fabricated, fragment)
 
     def test_circuit_renderer_uses_actual_contacts_and_sheet_evidence(self):
         data = fixture("circuit.json")
@@ -68,11 +89,39 @@ class RendererTests(unittest.TestCase):
         for evidence in (
             "73084-042", "500kV站用变风冷控制箱回路图六", "40-BA07271Z-D02054-041",
             "=20T10.CO", "-Q1(54-53 NC)", "-Q1(98-97 NO)", "-K6(34-33 NO)",
-            "AZ:I0.0", "BRANCH 3", "导通表达式", "human_story", "COIL / OUTPUT",
+            "-KM1(62-61 NC)", "301+", "301-", "AZ:I0.0", "303", "BRANCH 3",
+            "导通表达式", "human_story", "RETURN / OUTPUT",
         ):
             self.assertIn(evidence, fragment)
+        self.assertNotIn("-KC1", fragment)
+        self.assertNotIn("AZ:Q0.0", fragment)
+        self.assertEqual(fragment.count('data-lane="BRANCH '), 3)
+        self.assertEqual(fragment.count('data-contact="'), 4)
+        actual_edges = set(re.findall(r'data-from="([^"]*)" data-to="([^"]*)" data-via="([^"]*)"', fragment))
+        expected_edges = {(edge["from"], edge["to"], edge["via"]) for edge in data["rows"][0]["record"]["edges"]}
+        self.assertEqual(actual_edges, expected_edges)
         self.assertIn("PWR-501", json.dumps(data, ensure_ascii=False))
         self.assertEqual(fragment, shanhai.render_circuit(data))
+
+    def test_circuit_renderer_keeps_coil_and_output_in_the_same_record(self):
+        data = fixture("circuit.json")
+        data["rows"] = [data["rows"][1]]
+        fragment = shanhai.render_circuit(data)
+        for evidence in ("AZ:Q0.0", "-KC1(14-13)", "402", "401+", "401-"):
+            self.assertIn(evidence, fragment)
+        self.assertNotIn("AZ:I0.0", fragment)
+        self.assertNotIn("-K6", fragment)
+
+    def test_circuit_renderer_empty_or_unmapped_evidence_stays_pending(self):
+        empty = shanhai.render_circuit({"rows": []})
+        self.assertIn("回路证据 · PENDING", empty)
+        self.assertNotIn("FUSE", empty)
+        self.assertNotIn("data-contact=", empty)
+        unmapped = shanhai.render_circuit({"rows": [{"record": {"id": "PLATE-1", "kind": "breaker_plate", "values": ["QF1", "1#DC220V总电源"]}}]})
+        self.assertIn("拓扑 · PENDING", unmapped)
+        self.assertIn("PLATE-1", unmapped)
+        self.assertIn("QF1", unmapped)
+        self.assertNotIn("data-contact=", unmapped)
 
     def test_breaker_renderer_uses_real_samples_and_n5021_evidence(self):
         data = fixture("breaker.json")
@@ -168,6 +217,59 @@ class CliAndSchemaTests(unittest.TestCase):
                     self.assertEqual(result["returned"], 1)
                     self.assertEqual(result["rows"][0]["record"]["id"], "PWR-501")
                     self.assertEqual(result["drawing_metadata"]["cabinet_tag"], "=20T10.CO")
+    def test_default_cache_stays_inside_task_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            task = Path(temporary) / "task"
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(shanhai.Path, "cwd", return_value=task), mock.patch.object(shanhai, "_root_candidates", return_value=[]), mock.patch.object(shanhai, "_checkout", side_effect=lambda _, cache: cache):
+                resolved = shanhai.resolve_root("dc")
+            self.assertEqual(resolved, task / ".shanhai-cache")
+
+    def test_checkout_uses_single_cli_path_and_returned_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary) / "task-cache"
+            destination = cache / "returned" / "DC-knowledge"
+            marker = destination / "ghcx_decoded" / "mcp_server" / "data.py"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("# test marker\n", encoding="utf-8")
+            cli = "/opt/Multica CLI/multica"
+            completed = subprocess.CompletedProcess(args=[], returncode=0, stdout=f"{destination}\nChecked out\n", stderr="")
+            with mock.patch.dict(os.environ, {"MULTICA_CLI_PATH": cli}), mock.patch.object(shanhai.subprocess, "run", return_value=completed) as run:
+                resolved = shanhai._checkout("dc", cache)
+            self.assertEqual(resolved, destination.resolve())
+            self.assertEqual(run.call_args.args[0][:4], [cli, "repo", "checkout", "https://github.com/AstralSolipsism/DC-knowledge"])
+            self.assertEqual(run.call_args.kwargs["cwd"], cache)
+    def test_filtered_drawing_rows_keep_original_evidence_index(self):
+        source = fixture("73084-042_pure_logic.json")
+        source["electrical_circuits"] = [{"id": "K6" if index == 11 else f"R{index}"} for index in range(13)]
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "logic.json"
+            path.write_text(json.dumps(source), encoding="utf-8")
+            args = shanhai.parser().parse_args(["drawing-logic", "--input", str(path), "--filter", "K6"])
+            result = shanhai.dispatch(args)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["rows"][0]["index"], 11)
+        self.assertEqual(result["rows"][0]["evidence"]["index"], 11)
+    def test_custom_cfg_requires_its_own_channel_mapping(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cfg = Path(temporary) / "external.cfg"
+            cfg.write_text("custom", encoding="utf-8")
+            args = shanhai.parser().parse_args(["breaker-diag", "--cfg", str(cfg)])
+            modules = {name: mock.Mock() for name in ("comtrade_reader", "process_reconstruct", "restrike_detector", "sequence_analyzer")}
+            modules["comtrade_reader"].load_cfg.return_value = {"rec_id": "unknown-external", "station": "External", "analogs": [], "rates": [(1000.0, 1)]}
+            with mock.patch.object(shanhai, "resolve_root", return_value=Path("/project")), mock.patch.dict(sys.modules, modules):
+                with self.assertRaisesRegex(RuntimeError, "--bay, --i-channels and --u-channels"):
+                    shanhai.dispatch(args)
+            conflicting = shanhai.parser().parse_args(["breaker-diag", "--record", "n5021", "--cfg", str(cfg)])
+            with mock.patch.object(shanhai, "resolve_root", return_value=Path("/project")):
+                with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+                    shanhai.dispatch(conflicting)
+
+    def test_recording_time_shift_aligns_events_without_scaling_durations(self):
+        shifted = shanhai._recording_times({"phases": {"B": {"off_ms": 117.2, "evidence": [{"t_ms": 127.0, "pulse_width_ms": 0.8}]}}, "global_off_ms": 120.4}, 501.0)
+        self.assertEqual(shifted["phases"]["B"]["off_ms"], 618.2)
+        self.assertEqual(shifted["phases"]["B"]["evidence"][0]["t_ms"], 628.0)
+        self.assertEqual(shifted["phases"]["B"]["evidence"][0]["pulse_width_ms"], 0.8)
+        self.assertEqual(shifted["global_off_ms"], 621.4)
 
 
 class FakeStation:
@@ -211,11 +313,13 @@ class DirectStationTests(unittest.TestCase):
             "query-equipment-protection-matrix": ("query_equipment_protection_matrix", ("Q",), {"limit": 50, "offset": 0}),
             "query-cabinet-wiring-and-scd": ("query_cabinet_wiring_and_scd", (), {"query": "Q", "table": "all", "limit": 50, "offset": 0}),
         }
+        roots = []
         for action, call in expected.items():
             with self.subTest(action=action):
                 station = FakeStation()
                 args = shanhai.parser().parse_args([action, "Q"])
-                def open_station(*_):
+                def open_station(*call_args):
+                    roots.append(call_args)
                     @contextlib.contextmanager
                     def lifecycle():
                         try:
@@ -224,8 +328,9 @@ class DirectStationTests(unittest.TestCase):
                             station.close()
                     return lifecycle()
 
-                with mock.patch.object(shanhai, "resolve_root", side_effect=[Path("/dc"), Path("/drawing")]), mock.patch.object(shanhai, "_station", side_effect=open_station):
+                with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
                     result = shanhai.dispatch(args)
+                self.assertEqual(roots[-1], (Path("/dc"), Path("/dc/drawing_contracts")))
                 self.assertEqual(result["rows"][0]["method"], call[0])
                 self.assertEqual(station.calls, [call])
                 self.assertTrue(station.closed)

@@ -192,6 +192,8 @@ body { margin: 0; overflow: hidden; }
 .shanhai-engine-status i { width: 7px; height: 7px; background: currentColor; box-shadow: 0 0 0 2px rgba(35, 104, 240, 0.15); }
 .shanhai-engine-status.exec { color: var(--shanhai-amber); animation: shanhai-engine-pulse 0.9s steps(2, end) infinite; }
 .shanhai-engine-status.verified { color: #087b83; }
+.shanhai-engine-status.failed { color: var(--shanhai-danger); }
+.shanhai-engine-truncated { margin: 0; padding: 6px 8px; color: #8a5200; border-bottom: 1px solid var(--shanhai-amber); background: #fff4df; font: 700 11px/1.5 var(--shanhai-font); }
 .shanhai-engine-entities { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .shanhai-engine-entities code { max-width: 100%; padding: 2px 5px; overflow-wrap: anywhere; color: var(--shanhai-navy-700); border: 1px solid var(--shanhai-line); background: var(--shanhai-steel); font: 700 9.5px/1.35 var(--shanhai-mono); }
 .shanhai-engine-evidence-action { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--shanhai-brk); font: 700 10px var(--shanhai-mono); white-space: nowrap; }

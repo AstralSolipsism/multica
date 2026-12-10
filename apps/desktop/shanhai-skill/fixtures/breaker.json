@@ -19,6 +19,10 @@
   },
   "sequence": {"per_action": [{"analysis": {"classification": {"thresholds": {"snr_i": 8, "amp_ratio_min": 3}}}}], "lineage": {"rule_version": "real-engine-rules"}},
   "restrike_summary": [{"phase": "B", "t_ms": 127.0, "amp": 0.9879, "primary_amp_A": 2469.75, "pulse_width_ms": 0.8, "strong_pulse": true, "ct_ratio": 2500}],
+  "i_channels": {"A": 9, "B": 10, "C": 11},
+  "u_channels": {"A": 1, "B": 2, "C": 3},
+  "time_origin": "recording",
+  "process_scope": "whole_record",
   "t_us": [100000, 104000, 108000, 112000, 116000, 120000, 124000, 128000, 132000, 136000, 140000],
   "channels": {
     "9": [-0.007162471, 0.06446275, 0.0429751837, -0.0358125594, -0.0716251699, -0.0143249931, 0.0000000511, 0.0000000511, 0.0000000511, 0.0000000511, 0.0000000511],
