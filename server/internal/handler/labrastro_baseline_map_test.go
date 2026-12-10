@@ -85,8 +85,12 @@ func waitWikiSummary(t *testing.T, project, page string) {
 func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()
+	longSummary := strings.Repeat("规则", 60)
+	expectedStable := strings.Repeat("规则", 40)
 	var calls atomic.Int32
 	var fail atomic.Bool
+	var delayed atomic.Bool
+	release := make(chan struct{})
 	inputs := make(chan map[string]string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -103,6 +107,13 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 			return
 		}
 		inputs <- sections
+		if delayed.Load() {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if fail.Load() {
 			w.WriteHeader(504)
 			return
@@ -113,6 +124,9 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 				t.Errorf("sample too large")
 			}
 			summaries[hash] = "Compiled rule."
+			if strings.Contains(sample, "Keep this.") {
+				summaries[hash] = longSummary
+			}
 		}
 		result, _ := json.Marshal(summaries)
 		w.Header().Set("Content-Type", "application/json")
@@ -121,7 +135,8 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 	defer srv.Close()
 	old := testHandler.LLM
 	retries, _ := llm.Retries(0)
-	testHandler.LLM = llm.New(llm.Config{BaseURL: srv.URL, APIKey: "test", DefaultModel: "summary-test", MaxRetries: retries})
+	client := llm.New(llm.Config{BaseURL: srv.URL, APIKey: "test", DefaultModel: "summary-test", MaxRetries: retries})
+	testHandler.LLM = client
 	defer func() { testHandler.LLM = old }()
 	content := "## Stable\nKeep this.\n## Large\n" + strings.Repeat("中", 3000) + "TAIL"
 	created := f.create("session", "Summary", "summary", nil, nil, content)
@@ -144,7 +159,7 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 		testutil.Call(t, testHandler.LabrastroWikiMap, f.request("task", "GET", "/baseline/map?page=summary", nil, nil)).Want(200).JSON(&out)
 		return out.Pages[0]
 	}
-	if m := read(); m.Map.Sections[0].Summary != "Compiled rule." || m.Map.Sections[1].Summary != "Compiled rule." {
+	if m := read(); m.Map.Sections[0].Summary != expectedStable || m.Map.Sections[1].Summary != "Compiled rule." {
 		t.Fatalf("cache not visible: %+v", m.Map.Sections)
 	}
 	updated := f.fullWrite("session", "summary", created.Revision.RevisionNumber, strings.Replace(content, "TAIL", "NEW", 1))
@@ -162,7 +177,7 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 	f.fullWrite("session", "summary", updated.Revision.RevisionNumber, "## Stable\nKeep this.\n## New\n> Fallback rule.")
 	waitWikiSummary(t, f.project, created.Page.ID)
 	nextInput()
-	if m := read(); m.Map.Sections[0].Summary != "Compiled rule." || m.Map.Sections[1].Summary != "Fallback rule." {
+	if m := read(); m.Map.Sections[0].Summary != expectedStable || m.Map.Sections[1].Summary != "Fallback rule." {
 		t.Fatalf("fallback after error: %+v", m.Map.Sections)
 	}
 	testHandler.LLM = nil
@@ -170,6 +185,22 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 	waitWikiSummary(t, f.project, disabled.Page.ID)
 	if calls.Load() != 3 {
 		t.Fatalf("disabled LLM made request: %d", calls.Load())
+	}
+	// A response arriving after actual project deletion must not re-create cache rows.
+	fail.Store(false)
+	delayed.Store(true)
+	testHandler.LLM = client
+	pending := f.create("session", "Late", "late", nil, nil, "## Late\nNew rule.")
+	select {
+	case <-inputs:
+	case <-time.After(3 * time.Second):
+		t.Fatal("late model job did not start")
+	}
+	testutil.Call(t, testHandler.DeleteProject, f.request("admin", "DELETE", "", nil, nil)).Want(204)
+	close(release)
+	waitWikiSummary(t, f.project, pending.Page.ID)
+	if n := dbfx.Count(t, `SELECT count(*) FROM project_baseline_section_summary WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project); n != 0 {
+		t.Fatalf("project deletion left %d summary rows", n)
 	}
 }
 

@@ -54,3 +54,16 @@ func TestWikiMapAndImpactAfterStripBodies(t *testing.T) {
 		t.Fatalf("slice=%+v err=%v", slice, err)
 	}
 }
+
+func TestWikiImpactCycleAndConvergingPaths(t *testing.T) {
+	idx := NewWikiIndex([]WikiPageContent{
+		{Slug: "a", Content: "## Target\n[[b#Caller]]"},
+		{Slug: "b", Content: "## Caller\n[[a#Target]] [[a#Target]]"},
+		{Slug: "c", Content: "## Other\n[[a#Target]]"},
+		{Slug: "d", Content: "## Shared\n[[b#Caller]] [[c#Other]]"},
+	})
+	got := idx.Impact("a", "Target", 2)
+	if len(got) != 3 || got[0].Slug != "b" || got[0].Depth != 1 || got[1].Slug != "c" || got[1].Depth != 1 || got[2].Slug != "d" || got[2].Section != "Shared" || got[2].Depth != 2 {
+		t.Fatalf("cycle must not return target; duplicate and converging edges must emit one node: %+v", got)
+	}
+}

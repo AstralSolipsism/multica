@@ -110,7 +110,7 @@ legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
   `restored_from_revision_id`, `source_issue_id`, `created_by_*`, `created_at`.
 
 `project_engineering` (configuration, deciders, stages) is unchanged. No
-foreign keys on the original wiki tables; project/workspace deletion cascades in application transactions. The derived summary table (9081/9082) also has a project FK to prevent a late asynchronous job from recreating deleted cache entries.
+foreign keys; project/workspace deletion cleans up dependents in application transactions. Summary writes take the existing workspace lifetime and project share locks in that order, so late asynchronous jobs cannot recreate deleted cache entries.
 Indexes: `idx_project_baseline_doc_id` (kept name), `idx_project_baseline_revision_id`
 (kept), `idx_project_baseline_page_slug` (unique, 9068),
 `idx_project_baseline_revision_page` (unique, 9069),

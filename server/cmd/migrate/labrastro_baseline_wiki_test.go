@@ -60,7 +60,7 @@ func baselineWikiStubTables(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		`CREATE TABLE issue_workflow (id uuid, workspace_id uuid, is_default boolean, steps jsonb, updated_at timestamptz)`,
 		`CREATE TABLE issue_status (workspace_id uuid, key text, position int, is_system boolean, archived_at timestamptz)`,
 		`CREATE TABLE issue (workspace_id uuid, status text, project_id uuid)`,
-		`CREATE TABLE project (id uuid PRIMARY KEY, workspace_id uuid, workflow_id uuid)`,
+		`CREATE TABLE project (id uuid, workspace_id uuid, workflow_id uuid)`,
 		`CREATE TABLE labrastro_message_delivery (workspace_id uuid, route_id uuid, created_at timestamptz, id uuid, autopilot_id uuid)`,
 		`CREATE TABLE channel_installation (channel_type text, config jsonb, updated_at timestamptz)`,
 		`CREATE TABLE agent_task_queue (id uuid, status text, completed_at timestamptz, prepare_lease_expires_at timestamptz,
@@ -295,9 +295,6 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := pool.Exec(ctx, `INSERT INTO project (id,workspace_id) VALUES (`+projectID+`,`+wsID+`) ON CONFLICT DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
 	insert := `INSERT INTO project_baseline_section_summary(workspace_id,project_id,content_sha256,summary) VALUES (` + wsID + `,` + projectID + `,repeat('a',64),'summary')`
 	if _, err := pool.Exec(ctx, insert); err != nil {
 		t.Fatal(err)

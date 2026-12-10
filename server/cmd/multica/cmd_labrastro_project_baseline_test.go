@@ -759,11 +759,17 @@ func TestLabrastroBaselineRegistration(t *testing.T) {
 func TestLabrastroBaselineNavigation(t *testing.T) {
 	big := strings.Repeat("x", 24577)
 	small := strings.Repeat("x", 24576)
-	mapPage := map[string]any{"slug": "overview", "title": "Overview", "current_revision_number": 1, "depth": 1, "map": map[string]any{"bytes": len(big), "tokens": 6145, "summary": "Summary", "sections": []map[string]any{{"anchor": "A", "title": "A", "level": 2, "bytes": 24577, "summary": "Rule."}}}}
+	mapPage := map[string]any{"id": "root", "slug": "overview", "title": "Overview", "current_revision_number": 1, "depth": 1, "map": map[string]any{"bytes": len(big), "tokens": 6145, "summary": "Summary", "sections": []map[string]any{{"anchor": "A", "title": "A", "level": 2, "bytes": 24577, "summary": "Rule.", "links": []any{map[string]any{"raw": "target#Rule"}}}}}}
+	contextData := map[string]any{"breadcrumbs": []string{"root", "parent"}, "outlinks": []any{map[string]any{"slug": "target", "anchor": "Rule", "summary": "Target rule."}, map[string]any{"slug": "plain", "summary": "Plain rule."}}, "backlinks": []any{map[string]any{"slug": "caller", "source_anchor": "Caller", "snippet": "Calls here."}}, "source_issues": []any{map[string]any{"identifier": "OL-7", "title": "Work", "change_summary": "Changed rule."}}, "open_threads": 1, "first_comment": "Review!"}
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/baseline/map"):
-			baselineWriteJSON(w, 200, map[string]any{"pages": []any{mapPage}})
+			if r.URL.Query().Get("page") == "" {
+				child := map[string]any{"id": "child", "parent_id": "root", "slug": "child", "title": "Child", "depth": 2, "current_revision_number": 2, "map": map[string]any{"sections": []any{map[string]any{"title": "Child H2", "level": 2}}}}
+				baselineWriteJSON(w, 200, map[string]any{"pages": []any{child, mapPage}})
+			} else {
+				baselineWriteJSON(w, 200, map[string]any{"pages": []any{mapPage}})
+			}
 		case strings.HasSuffix(r.URL.Path, "/baseline/impact"):
 			baselineWriteJSON(w, 200, map[string]any{"impact": []any{map[string]any{"slug": "caller", "section": "Caller", "depth": 1, "via": "overview"}}, "open_threads": 2, "related_issues": []any{map[string]any{"identifier": "OL-7", "title": "Work"}}})
 		case strings.HasSuffix(r.URL.Path, "/baseline/pages/overview"):
@@ -775,10 +781,10 @@ func TestLabrastroBaselineNavigation(t *testing.T) {
 				if len(sections) != 2 || sections[0] != "A" || sections[1] != "B" {
 					t.Errorf("sections=%v", sections)
 				}
-				baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", ""), "sections": []any{map[string]any{"title": "A", "content_markdown": "## A\nOne."}, map[string]any{"title": "B", "content_markdown": "## B\nTwo."}}, "context": map[string]any{"open_threads": 1, "first_comment": "Review!"}})
+				baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", ""), "sections": []any{map[string]any{"title": "A", "content_markdown": "## A\nOne."}, map[string]any{"title": "B", "content_markdown": "## B\nTwo."}}, "context": contextData})
 				return
 			}
-			baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", big), "content_markdown": big})
+			baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", big), "content_markdown": big, "context": contextData})
 		case strings.HasSuffix(r.URL.Path, "/baseline/pages/small"):
 			baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("small", "Small", 1), "revision": baselineWikiRevision("small", "Small", 1, "create", small), "content_markdown": small})
 		default:
@@ -786,10 +792,17 @@ func TestLabrastroBaselineNavigation(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	})
+	assertContext := func(want string) {
+		t.Helper()
+		if got := calls()[len(calls())-1].Query.Get("context"); got != want {
+			t.Fatalf("context=%q, want %q", got, want)
+		}
+	}
 	out, _, code := executeBaseline(t, "get", baselineTestProject, "--page", "overview")
 	if code != 0 || !strings.Contains(out, "24 KiB") || !strings.Contains(out, "Rule.") || strings.Contains(out, big) {
 		t.Fatalf("automatic map: %d %q", code, out)
 	}
+	assertContext("true")
 	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "small")
 	if code != 0 || !strings.Contains(out, small) {
 		t.Fatal("boundary page was folded")
@@ -802,17 +815,30 @@ func TestLabrastroBaselineNavigation(t *testing.T) {
 	if code != 0 || out != big {
 		t.Fatal("markdown no longer exact")
 	}
+	assertContext("")
 	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--output", "json")
 	if code != 0 || baselineJSON(t, out)["content_markdown"] != big {
 		t.Fatal("JSON lost full body")
 	}
+	assertContext("true")
 	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--section", "A", "--section", "B")
 	if code != 0 || !strings.Contains(out, "One.") || !strings.Contains(out, "Two.") || !strings.Contains(out, "Review!") {
 		t.Fatalf("batch get: %d %s", code, out)
 	}
+	assertContext("true")
+	for _, want := range []string{"Path: root / parent", "→ [[target#Rule]] Target rule.", "→ [[plain]] Plain rule.", "← caller § Caller: Calls here.", "OL-7 Work: Changed rule.", "Open threads: 1 — Review!"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing context %q in %s", want, out)
+		}
+	}
 	out, _, code = executeBaseline(t, "map", baselineTestProject, "--page", "overview")
-	if code != 0 || !strings.Contains(out, "Rule.") {
+	if code != 0 || !strings.Contains(out, "Rule.") || !strings.Contains(out, "→ [[target#Rule]]") {
 		t.Fatalf("map: %d %s", code, out)
+	}
+	out, _, code = executeBaseline(t, "map", baselineTestProject)
+	root, child := strings.Index(out, "overview v1"), strings.Index(out, "  child v2")
+	if code != 0 || root < 0 || child <= root || !strings.Contains(out, "  A\n") || !strings.Contains(out, "Child H2") {
+		t.Fatalf("project map: %d %s", code, out)
 	}
 	out, _, code = executeBaseline(t, "impact", baselineTestProject, "--page", "overview", "--depth", "1")
 	if code != 0 || !strings.Contains(out, "caller") || !strings.Contains(out, "OL-7") {

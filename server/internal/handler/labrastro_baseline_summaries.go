@@ -3,10 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
@@ -101,16 +99,30 @@ func (h *Handler) compileWikiSummary(p db.ProjectBaselinePage, r db.ProjectBasel
 		if json.Unmarshal([]byte(raw), &results) != nil {
 			return
 		}
+		// Lock only the persistence phase, in the same order as wiki writes and teardown.
+		tx, err := h.TxStarter.Begin(ctx)
+		if err != nil {
+			return
+		}
+		defer tx.Rollback(ctx)
+		q := h.Queries.WithTx(tx)
+		if _, err = q.LockWorkspaceForChatSessionCreate(ctx, p.WorkspaceID); err != nil {
+			return
+		}
+		if _, err = q.LabrastroReadEngineeringProject(ctx, db.LabrastroReadEngineeringProjectParams{WorkspaceID: p.WorkspaceID, ID: p.ProjectID}); err != nil {
+			return
+		}
 		for hash, summary := range results {
-			summary = strings.Join(strings.Fields(summary), " ")
-			if _, ok := samples[hash]; !ok || summary == "" || utf8.RuneCountInString(summary) > 80 {
+			summary = wikiShort(summary, 80)
+			if _, ok := samples[hash]; !ok || summary == "" {
 				continue
 			}
-			err = h.Queries.LabrastroInsertBaselineSectionSummary(ctx, db.LabrastroInsertBaselineSectionSummaryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ContentSha256: hash, Summary: summary, Model: wikiShort(client.DefaultModel(), 120)})
+			err = q.LabrastroInsertBaselineSectionSummary(ctx, db.LabrastroInsertBaselineSectionSummaryParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ContentSha256: hash, Summary: summary, Model: wikiShort(client.DefaultModel(), 120)})
 			if err != nil {
 				return
 			}
 		}
+		_ = tx.Commit(ctx)
 	}()
 }
 
