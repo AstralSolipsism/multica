@@ -71,6 +71,17 @@ describe("WikiDiffView rendered diff", () => {
     expect(mod!.querySelector("td")).not.toBeNull();
   });
 
+  it("stacks large table changes instead of creating thousands of word marks", () => {
+    const rows = Array.from({ length: 100 }, (_, i) => `| row ${i} | ${"word ".repeat(50)} |`);
+    const before = ["| Item | Text |", "| --- | --- |", ...rows].join("\n");
+    const after = before.replace("row 0", "changed row 0");
+    const { container } = renderWithI18n(<WikiDiffView before={before} after={after} />);
+    const fallback = container.querySelector("[data-wiki-diff-mod-fallback]");
+    expect(fallback?.querySelectorAll("table")).toHaveLength(2);
+    expect(fallback).toHaveTextContent("changed row 0");
+    expect(fallback?.querySelectorAll("ins, del")).toHaveLength(0);
+  });
+
   it("still renders added and removed blocks as markdown", () => {
     const added = renderWithI18n(<WikiDiffView before={"保留"} after={"保留\n\n## 新标题"} />);
     const addedBlock = added.container.querySelector("[data-wiki-diff-add]");
