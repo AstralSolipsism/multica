@@ -21,14 +21,14 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | --- | --- | --- |
 | GET | `/engineering` | `engineering` configuration plus `chapters: []` (legacy shape kept for old clients); `with_chapters=false` returns only `engineering` |
 | PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks now error `engineering_not_decider`) |
-| GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines and revision counts; `sections=false` drops outlines |
+| GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines, optional 160-rune plain-text excerpts and revision counts; `sections=false` drops outlines and excerpts; `excerpt=false` omits only excerpts |
 | POST | `/baseline/pages` | Create a page; publishes `create` revision v1 |
 | GET | `/baseline/pages/{page}` | Page + revision + bound `attachments` metadata; `?revision=N`, `?section=S`, `?with=links,backlinks,related_issues` |
 | PUT | `/baseline/pages/{page}/content` | Whole-page or single-section write (`section` / `delete_section`), returns `rebased` |
 | PATCH | `/baseline/pages/{page}` | Rename (`title`/`slug`) or move (`parent`/`after`) — one kind per request |
 | POST | `/baseline/pages/{page}/archive` | Soft-delete; `recursive` archives the subtree, one revision per flipped page |
 | POST | `/baseline/pages/{page}/restore` | Undo archive; `recursive` restores the same batch; `parent` retargets |
-| GET | `/baseline/pages/{page}/revisions` | `revisions`, `has_more`, `next_before`; `with_content=false` strips bodies |
+| GET | `/baseline/pages/{page}/revisions` | `revisions`, `has_more`, `next_before`; `with_content=false` strips bodies (default 50/max 200); otherwise default/max 20 |
 | GET | `/baseline/pages/{page}/revisions/{n}` | One revision with content |
 | GET | `/baseline/pages/{page}/diff` | `structure` (only changed fields, `{from,to}`) plus section-level `sections` diff |
 | POST | `/baseline/pages/{page}/rollback` | New `rollback` revision restoring vN (full snapshot default, `content_only` keeps live structure) |
@@ -63,7 +63,7 @@ legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
   `revision_number` (> 0, unique per page), `revision_kind` ∈
   {create, content, rename, move, archive, restore, rollback}, structure
   snapshot columns (`title`, `slug`, `parent_id`, `position`, `archived_at`),
-  `content_markdown` (≤ 64 KiB), `change_summary` (≤ 500), `base_revision_id`,
+  `content_markdown` (≤ 1 MiB), `change_summary` (≤ 500), `base_revision_id`,
   `restored_from_revision_id`, `source_issue_id`, `created_by_*`, `created_at`.
 
 `project_engineering` (configuration, deciders, stages) is unchanged. No
@@ -85,6 +85,12 @@ Indexes: `idx_project_baseline_doc_id` (kept name), `idx_project_baseline_revisi
   rollback) update sibling page rows without creating revisions or consuming
   revision numbers.
 - **I4** slugs are project-unique, archived pages keep theirs.
+- Active current Markdown bodies total at most 32 MiB per project; writes
+  exceeding the budget return `422 baseline_too_large`. Engineering JSON
+  requests are capped at 4 MiB. A stale write more
+  than 20 revisions behind returns `409 baseline_conflict`. Migration 9080
+  rollback refuses to discard any revision over 64 KiB; shorten or explicitly
+  retain those revisions before attempting downgrade.
 - **I5** comment data never enters Project Context, `tree` or page reads.
 
 ## Page artifacts

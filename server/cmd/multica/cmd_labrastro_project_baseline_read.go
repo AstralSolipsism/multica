@@ -12,7 +12,7 @@ import (
 )
 
 func baselineTree(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base string) error {
-	query := url.Values{}
+	query := url.Values{"excerpt": {"false"}}
 	if noSections, _ := cmd.Flags().GetBool("no-sections"); noSections {
 		query.Set("sections", "false")
 	}

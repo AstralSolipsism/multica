@@ -42,6 +42,7 @@ type wikiTreePage struct {
 	Current       *wikiTreeCurrent  `json:"current,omitempty"`
 	RevisionCount int               `json:"revision_count"`
 	Sections      []wikiTreeSection `json:"sections"`
+	Excerpt       *string           `json:"excerpt,omitempty"`
 }
 
 func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +107,7 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 				depth = engineering.WikiTree(pages).Depth(p.ID)
 				depthCache[p.ID] = depth
 			}
-			entry := wikiTreePage{wikiPageJSON(p), depth, nil, int(countByPage[p.ID]), []wikiTreeSection{}}
+			entry := wikiTreePage{wikiPageJSON(p), depth, nil, int(countByPage[p.ID]), []wikiTreeSection{}, nil}
 			if current, ok := revisions[p.CurrentRevisionID]; ok {
 				currentJSON := &wikiTreeCurrent{
 					Number: current.RevisionNumber, Kind: current.RevisionKind,
@@ -120,6 +121,10 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 				}
 				entry.Current = currentJSON
 				if withSections && !p.ArchivedAt.Valid && cachedIdx != nil {
+					if query.Get("excerpt") != "false" {
+						excerpt := cachedIdx.ExcerptForSlug(p.Slug)
+						entry.Excerpt = &excerpt
+					}
 					for _, heading := range cachedIdx.SectionsForSlug(p.Slug) {
 						entry.Sections = append(entry.Sections, wikiTreeSection{heading.Anchor, heading.Title, heading.Level})
 					}
@@ -468,6 +473,9 @@ func (h *Handler) LabrastroWikiPageHistory(w http.ResponseWriter, r *http.Reques
 	pages, i, ok := s.wikiResolvePage(r.Context(), w, chi.URLParam(r, "page"))
 	if !ok {
 		return
+	}
+	if withContent != "false" {
+		limit = min(limit, 20)
 	}
 	page := pages[i]
 	var revisions []db.ProjectBaselineRevision

@@ -27,6 +27,33 @@ describe("diffSequence", () => {
     ]);
   });
 
+  it("aligns large sequences without allocating a quadratic table", () => {
+    const before = Array.from({ length: 20_000 }, (_, i) => String(i));
+    const after = [...before];
+    after[100] = "new";
+    after[19_000] = "another";
+    const ops = diffSequence(before, after, (a, b) => a === b);
+    expect(ops.filter(({ op }) => op !== "same")).toHaveLength(4);
+    expect(ops.flatMap(({ bIndex }) => bIndex === undefined ? [] : [after[bIndex]])).toEqual(after);
+  });
+
+  it("preserves the middle alignment when edits are far apart and D exceeds 128", () => {
+    const before = Array.from({ length: 1000 }, (_, i) => `line ${i}`);
+    const after = [...before];
+    after[990] = "changed";
+    after.splice(10, 0, ...Array.from({ length: 130 }, (_, i) => `inserted ${i}`));
+    const ops = diffSequence(before, after, (a, b) => a === b);
+    expect(ops.filter(({ op }) => op === "same")).toHaveLength(999);
+    expect(ops).toContainEqual({ op: "same", aIndex: 500, bIndex: 630 });
+    expect(ops.flatMap(({ aIndex }) => aIndex === undefined ? [] : [before[aIndex]])).toEqual(before);
+    expect(ops.flatMap(({ bIndex }) => bIndex === undefined ? [] : [after[bIndex]])).toEqual(after);
+  });
+
+  it("keeps a large source-only change visible", () => {
+    const before = "a ".repeat(150_000);
+    expect(diffWikiMarkdown(before, before + "b").some(({ op }) => op !== "same")).toBe(true);
+  });
+
   it("handles empty sides", () => {
     expect(diffSequence([], ["x"], (a, b) => a === b)).toEqual([{ op: "add", bIndex: 0 }]);
     expect(diffSequence(["x"], [], (a, b) => a === b)).toEqual([{ op: "del", aIndex: 0 }]);
@@ -176,6 +203,17 @@ describe("mod pairing threshold (#3)", () => {
 });
 
 describe("GFM attribute changes (#4)", () => {
+  it("pairs a table with inserted rows and a distant cell edit", () => {
+    const header = ["| Name | Value | Detail |", "| --- | --- | --- |"];
+    const rows = Array.from({ length: 60 }, (_, i) => `| Row ${i} | Value ${i} | Detail ${i} |`);
+    const edited = [...rows];
+    edited[56] = edited[56]!.replace("Value 56", "Revised 56");
+    edited.splice(5, 0, ...Array.from({ length: 9 }, (_, i) => `| New ${i} | Extra ${i} | Inserted ${i} |`));
+    const diff = diffWikiMarkdown([...header, ...rows].join("\n"), [...header, ...edited].join("\n"));
+    expect(diff).toHaveLength(1);
+    expect(modEntries(diff)[0]?.before.kind).toBe("table");
+  });
+
   it("pairs table alignment changes as a mod with an align badge (threshold 0.34)", () => {
     const before = "| a | b |\n| :--- | ---: |\n| 1 | 2 |";
     const after = "| a | b |\n| --- | --- |\n| 1 | 2 |";

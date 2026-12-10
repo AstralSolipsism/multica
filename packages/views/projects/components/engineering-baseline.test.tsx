@@ -146,6 +146,18 @@ beforeEach(() => {
 });
 
 describe("EngineeringBaselineWiki", () => {
+  it("uses the tree excerpt without fetching a linked body", async () => {
+    const result = tree();
+    result.pages[1]!.excerpt = "Cached summary.";
+    getProjectWikiTree.mockResolvedValue(result);
+    const { container } = renderWiki();
+    const chip = await screen.findByRole("button", { name: "架构" });
+    fireEvent.pointerEnter(chip);
+    fireEvent.focus(chip);
+    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toHaveTextContent("Cached summary.");
+    expect(getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture")).toHaveLength(0);
+  });
+
   it.each(["pointerEnter", "focus"])("loads a clean hover excerpt on %s and reuses its cached query", async (interaction) => {
     const read = pageRead();
     read.backlinks[0]!.snippet = "截断边界](mention://issue/9999) __重点__";

@@ -75,7 +75,7 @@ func TestDiffChangesWithoutWarnings(t *testing.T) {
 
 func TestDiffValidation(t *testing.T) {
 	for _, tt := range []struct{ content, code string }{
-		{strings.Repeat("字", 21846), "baseline_too_large"},
+		{strings.Repeat("字", MaxWikiContentBytes/3+1), "baseline_too_large"},
 		{"\x00", "baseline_content_invalid"}, {string([]byte{0xff}), "baseline_content_invalid"},
 	} {
 		_, err := Parse(tt.content)
@@ -84,7 +84,7 @@ func TestDiffValidation(t *testing.T) {
 			t.Fatalf("error=%v want=%s", err, tt.code)
 		}
 	}
-	for _, text := range []string{"", strings.Repeat("x", 65536), "### [Stage-] title", "### [X-" + strings.Repeat("字", 65) + "] title"} {
+	for _, text := range []string{"", strings.Repeat("x", MaxWikiContentBytes), "### [Stage-] title", "### [X-" + strings.Repeat("字", 65) + "] title"} {
 		if _, err := Parse(text); err != nil {
 			t.Fatal(err)
 		}

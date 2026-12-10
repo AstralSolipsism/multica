@@ -45,7 +45,7 @@ failure; the command exits 1 and names the failed files.
 
 `--content-file` reads a regular file inside the current directory only
 (`filepath.IsLocal` + `os.OpenRoot`, in-directory symlinks allowed), capped at
-64 KiB of NUL-free UTF-8. `--attachment` uses the same directory confinement
+1 MiB of NUL-free UTF-8. `--attachment` uses the same directory confinement
 and caps at the server's 100 MiB upload limit; every attachment is read before
 the page write commits, so a bad path never leaves a new revision behind. `--source-issue` accepts an `OL-xxx` identifier or a
 UUID; the server validates it belongs to the project. Writes never auto-retry.

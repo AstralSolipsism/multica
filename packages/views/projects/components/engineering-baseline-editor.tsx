@@ -158,8 +158,8 @@ export function WikiEditor(props: WikiEditorProps) {
   }
   const dirty = value !== props.initialMarkdown || sourceIssueChange.action !== "keep";
   const draftLinks = useMemo(
-    () => resolveWikiLinks(props.linkIndex, props.pageSlug, value),
-    [props.linkIndex, props.pageSlug, value],
+    () => tab === "preview" || latestSnapshot ? resolveWikiLinks(props.linkIndex, props.pageSlug, value) : [],
+    [props.linkIndex, props.pageSlug, value, tab, latestSnapshot],
   );
   const conflictLinks = useMemo(
     () => resolveWikiLinks(props.linkIndex, props.pageSlug, conflictDiff ? [conflictDiff.before, conflictDiff.after] : []),

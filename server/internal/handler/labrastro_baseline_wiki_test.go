@@ -14,6 +14,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // ---------- fixture ----------
@@ -928,9 +929,34 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	// A root created after the deep chain must not be truncated either.
 	f.create("session", "后根", "claim-root-2", nil, nil, "正文")
 
+	pages, err := testHandler.Queries.LabrastroListBaselinePages(t.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(f.project)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := engineering.ComputeWikiIndexKey(parseUUID(testWorkspaceID), parseUUID(f.project), pages)
+	if _, hit := labrastroWikiIndexCache.Get(key); hit {
+		t.Fatal("new project unexpectedly has a cached wiki index")
+	}
 	got, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
 	if err != nil {
 		t.Fatal(err)
+	}
+	idx, hit := labrastroWikiIndexCache.Get(key)
+	if !hit || idx.ExcerptForSlug("claim-overview") != "交付正文" || idx.Pages[0].Content != "" {
+		t.Fatal("cold claim did not populate a stripped cached wiki index")
+	}
+	// Give the warm cache a distinctive outline, so a body re-query cannot
+	// accidentally satisfy the assertion by leaving the cache untouched.
+	sentinel := engineering.NewWikiIndex([]engineering.WikiPageContent{{Slug: "claim-overview", Content: "## 缓存哨兵"}})
+	sentinel.StripBodies()
+	labrastroWikiIndexCache.Put(key, sentinel)
+	warm, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	labrastroWikiIndexCache.Put(key, idx)
+	if !strings.Contains(warm.Description, "缓存哨兵") {
+		t.Fatal("warm claim did not consume the cached outline")
 	}
 	description := got.Description
 	for _, want := range []string{
@@ -1174,6 +1200,38 @@ func TestLabrastroBaselineWikiTreeInitialPageAndDisabled409(t *testing.T) {
 	if len(light.Pages[0].Sections) != 0 || light.Pages[0].RevisionCount != 2 {
 		t.Fatalf("sections=false should omit sections and preserve revision_count=2: %+v", light.Pages[0])
 	}
+}
+
+func TestLabrastroBaselineWikiContentLimit(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	body := strings.Repeat("字", engineering.MaxWikiContentBytes/3) + "x"
+	f.create("session", "Large", "large", nil, nil, body)
+	wantBaselineWikiCode(t, f.tryWrite("session", "large", map[string]any{
+		"base_revision_number": 1, "content_markdown": body + "x",
+	}), 422, "baseline_too_large")
+	got := f.currentPage("large")
+	if got.Excerpt == nil || utf8.RuneCountInString(*got.Excerpt) != 160 {
+		t.Fatalf("tree lacks bounded excerpt: %+v", got.Excerpt)
+	}
+}
+
+func TestLabrastroBaselineWikiProjectContentBudget(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	body := strings.Repeat("x", engineering.MaxWikiContentBytes)
+	for i := 0; i < engineering.MaxWikiProjectContentBytes/len(body); i++ {
+		slug := "large-" + strconv.Itoa(i)
+		f.create("session", slug, slug, nil, nil, body)
+	}
+	wantBaselineWikiCode(t, f.tryCreate("session", map[string]any{
+		"title": "Over budget", "slug": "over-budget", "content_markdown": "x",
+	}), 422, "baseline_too_large")
+	f.fullWrite("session", "large-0", 1, "")
+	f.create("session", "Replacement", "replacement", nil, nil, body)
+	wantBaselineWikiCode(t, f.tryRollback("session", "large-0", map[string]any{
+		"base_revision_number": 2, "revision_number": 1, "content_only": true,
+	}), 422, "baseline_too_large")
 }
 
 func TestLabrastroBaselineWikiIndexCacheZeroStaleReads(t *testing.T) {

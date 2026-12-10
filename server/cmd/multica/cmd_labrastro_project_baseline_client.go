@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/spf13/cobra"
 )
 
@@ -203,7 +204,7 @@ func baselineRequestError(err error, writing bool) error {
 }
 
 func baselineReadContent(path string) (string, error) {
-	return readProjectTextFile(path, "content-file", 65536)
+	return readProjectTextFile(path, "content-file", engineering.MaxWikiContentBytes)
 }
 
 // openProjectInputFile opens a regular file inside the current directory and

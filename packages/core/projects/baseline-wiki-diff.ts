@@ -26,52 +26,108 @@
 
 import type { Content, Heading, List, Code, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { splitCommentSections } from "./baseline-comment-anchors";
 
 // ---------- generic sequence diff (Myers LCS) ----------
 
 export type SequenceOp = { op: "same" | "del" | "add"; aIndex?: number; bIndex?: number };
 
-/** Longest-common-subsequence alignment over any sequence. */
-export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean): SequenceOp[] {
-  const n = a.length;
-  const m = b.length;
-  if (n === 0 && m === 0) return [];
-  if (n === 0) return b.map((_, j) => ({ op: "add" as const, bIndex: j }));
-  if (m === 0) return a.map((_, i) => ({ op: "del" as const, aIndex: i }));
-  // LCS lengths via dynamic programming; inputs are page bodies (bounded).
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      const left = a[i];
-      const right = b[j];
-      const row = lcs[i];
-      if (left !== undefined && right !== undefined && equals(left, right)) {
-        if (row) row[j] = (lcs[i + 1]?.[j + 1] ?? 0) + 1;
-      } else if (row) {
-        row[j] = Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
+// Myers' bidirectional search intersects two shortest-edit frontiers rather
+// than storing the frontier at every distance. Coordinates are relative to
+// the current subrange; both scratch arrays are reused across splits.
+function middleSplit<T>(
+  a: T[], b: T[], equals: (x: T, y: T) => boolean,
+  aStart: number, bStart: number, n: number, m: number,
+  forward: Int32Array, reverse: Int32Array, work: { remaining: number },
+): [number, number] | undefined {
+  const maxD = Math.ceil((n + m) / 2);
+  const offset = maxD + 1;
+  const delta = n - m;
+  const odd = delta % 2 !== 0;
+  forward.fill(-1, 0, 2 * offset + 1);
+  reverse.fill(-1, 0, 2 * offset + 1);
+  forward[offset + 1] = reverse[offset + 1] = 0;
+
+  for (let d = 0; d <= maxD; d++) {
+    for (const backwards of [false, true]) {
+      const frontier = backwards ? reverse : forward;
+      const other = backwards ? forward : reverse;
+      // Paths outside the edit rectangle cannot contribute to the result.
+      for (let k = -d; k <= d; k += 2) {
+        if (--work.remaining < 0) return;
+        const i = offset + k;
+        const left = k > -d ? frontier[i - 1]! : -1;
+        const down = k < d || d === 0 ? frontier[i + 1]! : -1;
+        const deletion = left >= 0 && left < n ? left + 1 : -1;
+        const insertion = down >= 0 && down - k <= m ? down : -1;
+        let x = Math.max(deletion, insertion);
+        let y = x - k;
+        if (x < 0) {
+          frontier[i] = -1;
+          continue;
+        }
+        while (x < n && y < m) {
+          if (--work.remaining < 0) return;
+          const ai = aStart + (backwards ? n - x - 1 : x);
+          const bi = bStart + (backwards ? m - y - 1 : y);
+          if (!equals(a[ai]!, b[bi]!)) break;
+          x++;
+          y++;
+        }
+        frontier[i] = x;
+
+        // Odd delta overlaps the previous reverse layer; even delta the
+        // current forward layer. Their diagonal coordinates sum to delta.
+        if (backwards === odd) continue;
+        const otherK = delta - k;
+        const otherD = backwards ? d : d - 1;
+        if (Math.abs(otherK) > otherD) continue;
+        const otherX = other[offset + otherK]!;
+        if (otherX >= 0 && x + otherX >= n) {
+          return backwards ? [otherX, otherX - otherK] : [x, y];
+        }
       }
     }
   }
-  const out: SequenceOp[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    const left = a[i];
-    const right = b[j];
-    if (left !== undefined && right !== undefined && equals(left, right)) {
-      out.push({ op: "same", aIndex: i, bIndex: j });
-      i++;
-      j++;
-    } else if ((lcs[i + 1]?.[j] ?? 0) >= (lcs[i]?.[j + 1] ?? 0)) {
-      out.push({ op: "del", aIndex: i });
-      i++;
-    } else {
-      out.push({ op: "add", bIndex: j });
-      j++;
-    }
+  return undefined;
+}
+
+/** Myers LCS alignment: O((N+M)D) work and O(N+M) space (including output). */
+export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean): SequenceOp[] {
+  const matches = new Int32Array(a.length).fill(-1);
+  const size = 2 * (Math.ceil((a.length + b.length) / 2) + 1) + 1;
+  const forward = new Int32Array(size);
+  const reverse = new Int32Array(size);
+  // Bound actual search work, not edit distance. Only an extremely divergent
+  // unresolved subrange falls back to replacement, retaining known matches.
+  const work = { remaining: 16_000_000 };
+  const pending: [number, number, number, number][] = [[0, a.length, 0, b.length]];
+  while (pending.length) {
+    let [as, ae, bs, be] = pending.pop()!;
+    while (as < ae && bs < be && equals(a[as]!, b[bs]!)) matches[as++] = bs++;
+    while (as < ae && bs < be && equals(a[ae - 1]!, b[be - 1]!)) matches[--ae] = --be;
+    if (as === ae || bs === be || work.remaining < 0) continue;
+
+    const split = middleSplit(a, b, equals, as, bs, ae - as, be - bs, forward, reverse, work);
+    if (!split) continue;
+    const x = as + split[0], y = bs + split[1];
+    // With equal ends removed, a terminal overlap has no interior match.
+    if ((x === as && y === bs) || (x === ae && y === be)) continue;
+    pending.push([x, ae, y, be], [as, x, bs, y]);
   }
-  while (i < n) out.push({ op: "del", aIndex: i++ });
-  while (j < m) out.push({ op: "add", bIndex: j++ });
+
+  // Emit each unmatched run as deletions then insertions for block pairing.
+  const out: SequenceOp[] = [];
+  let i = 0, j = 0;
+  for (let x = 0; x < matches.length; x++) {
+    const y = matches[x]!;
+    if (y < 0) continue;
+    while (i < x) out.push({ op: "del", aIndex: i++ });
+    while (j < y) out.push({ op: "add", bIndex: j++ });
+    out.push({ op: "same", aIndex: i++, bIndex: j++ });
+  }
+  while (i < a.length) out.push({ op: "del", aIndex: i++ });
+  while (j < b.length) out.push({ op: "add", bIndex: j++ });
   return out;
 }
 
@@ -163,6 +219,16 @@ const taskMarker = /(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\][ \t]/;
 
 /** Split markdown into top-level blocks with source ranges from mdast positions. */
 export function splitWikiBlocks(markdown: string): WikiBlock[] {
+  if (markdown.length > 200_000) {
+    const sections = splitCommentSections(markdown);
+    let offset = markdown.length - sections.reduce((sum, section) => sum + section.markdown.length, 0);
+    return sections.flatMap(({ markdown: section }) => {
+      const start = offset;
+      offset += section.length;
+      const blocks = section.length > 200_000 ? [wholeBodyBlock(section)] : splitWikiBlocks(section);
+      return blocks.map((block) => ({ ...block, position: { start: start + block.position.start, end: start + block.position.end } }));
+    });
+  }
   const tree = fromMarkdown(markdown);
   const blocks: WikiBlock[] = [];
   for (const node of tree.children) {
@@ -287,9 +353,11 @@ function blockEquals(a: WikiBlock, b: WikiBlock): boolean {
  * becomes a "mod" when the blocks are genuinely mostly the same text.
  */
 function tokenHitRate(a: WikiBlock, b: WikiBlock): number {
+  if (a.source.length > 200_000 || b.source.length > 200_000) return 1;
   const before = tokenizeWikiBlock(a.source);
   const after = tokenizeWikiBlock(b.source);
   const total = Math.max(before.length, after.length);
+  if (total > 4000) return 1;
   if (total === 0) return 1;
   const sameCount = diffSequence(before, after, (x, y) => x.text === y.text && x.signature === y.signature)
     .filter((op) => op.op === "same").length;

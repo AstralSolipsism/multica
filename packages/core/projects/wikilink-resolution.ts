@@ -58,6 +58,7 @@ export interface WikiLinkIndex {
 export function scanSections(content: string): WikiLinkSection[] {
   const out: WikiLinkSection[] = [];
   const seen = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   let parent = "";
   let inFence = false;
   for (const line of content.split(/\r?\n/)) {
@@ -80,7 +81,10 @@ export function scanSections(content: string): WikiLinkSection[] {
       key = `${parent} / ${key}`;
     }
     const base = key;
-    for (let n = 2; seen.has(key); n++) key = `${base} (${n})`;
+    for (let n = nextSuffix.get(base) ?? 2; seen.has(key); n++) {
+      key = `${base} (${n})`;
+      nextSuffix.set(base, n + 1);
+    }
     seen.add(key);
     if (level < 3) parent = key;
     out.push({ anchor: key, title });
