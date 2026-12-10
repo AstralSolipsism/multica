@@ -86,9 +86,6 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 	query := url.Values{}
 	page, revision := mustString(cmd, "page"), mustString(cmd, "revision")
 	sections, _ := cmd.Flags().GetStringArray("section")
-	if page != "" {
-		query.Set("page", "")
-	}
 	output := mustString(cmd, "output")
 	if len(sections) > 0 && page == "" {
 		// Cross-page section lookup falls back to tree + per-page reads.
@@ -133,13 +130,6 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 			Title  string `json:"title"`
 			Body   string `json:"content_markdown"`
 		} `json:"sections"`
-		ReferencedSections []struct {
-			Page       string `json:"page"`
-			Anchor     string `json:"anchor"`
-			Title      string `json:"title"`
-			Definition string `json:"definition"`
-			Why        string `json:"why"`
-		} `json:"referenced_sections"`
 	}
 	if json.Unmarshal(raw, &out) != nil {
 		return baselineFailure(1, "invalid baseline page response")
@@ -150,10 +140,6 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 	}
 	if out.Page.Slug == "" {
 		return baselineFailure(1, "invalid baseline page response")
-	}
-	if output == "text" && len(sections) == 0 && !full && revision == "" && len(out.Content) > 24576 && out.Page.ArchivedAt == nil {
-		fmt.Fprintf(cmd.OutOrStdout(), "Page is large (%.1f KiB > 24 KiB); showing navigation map. Use --section or --full.\n", float64(len(out.Content))/1024)
-		return baselineMapOutput(ctx, cmd, client, base, page)
 	}
 	// The version header gives agents the --base number straight from `get`.
 	// Markdown stdout must stay byte-identical to the page body so
@@ -408,7 +394,16 @@ func printBaselineMap(cmd *cobra.Command, pages []baselineNavigationPage, detail
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", s.Title)
 				continue
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s%s [%d B / ~%d tok | tables:%d code:%d c4:%d gates:%d in:%d] %s\n", strings.Repeat("  ", s.Level), s.Anchor, s.Bytes, s.Tokens, s.Tables, s.CodeBlocks, s.C4, s.Gates, s.Inbound, s.Summary)
+			features := ""
+			for _, f := range []struct {
+				name  string
+				count int
+			}{{"tables", s.Tables}, {"code", s.CodeBlocks}, {"c4", s.C4}, {"gates", s.Gates}, {"in", s.Inbound}} {
+				if f.count > 0 {
+					features += fmt.Sprintf(" %s:%d", f.name, f.count)
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s%s [%d B / ~%d tok%s] %s\n", strings.Repeat("  ", s.Level), s.Anchor, s.Bytes, s.Tokens, features, s.Summary)
 			for _, link := range s.Links {
 				fmt.Fprintf(cmd.OutOrStdout(), "  → [[%s]]\n", link.Raw)
 			}

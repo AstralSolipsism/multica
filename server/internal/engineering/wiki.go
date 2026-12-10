@@ -56,6 +56,7 @@ type WikiIndex struct {
 	byTitle   map[string][]int
 	sections  map[int][]Heading
 	excerpts  []string
+	leads     []bool // the excerpt precedes the first heading: the page has a lead of its own
 	outlines  [][]MapSection
 	sizes     []int
 	byAnchor  map[string][]WikiSectionAddr
@@ -66,7 +67,7 @@ type WikiIndex struct {
 func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	idx := &WikiIndex{
 		Pages:    pages,
-		excerpts: make([]string, len(pages)),
+		excerpts: make([]string, len(pages)), leads: make([]bool, len(pages)),
 		outlines: make([][]MapSection, len(pages)), sizes: make([]int, len(pages)),
 		bySlug:    map[string]int{},
 		byTitle:   map[string][]int{},
@@ -91,14 +92,14 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 			}
 		}
 		idx.sections[i] = legacy
-		idx.excerpts[i] = wikiExcerpt(p.Content)
+		excerpt, at := wikiExcerpt(p.Content)
+		idx.excerpts[i], idx.leads[i] = excerpt, len(headings) > 0 && at < headings[0].start
 		idx.outlines[i] = sectionOutline(p.Content, headings)
 		idx.sizes[i] = len(p.Content)
 		// A heading registers its anchor key and its title; identical keys
 		// collapse so one section never double-counts toward ambiguity.
 		seen := map[string]bool{}
-		for _, section := range idx.outlines[i] {
-			h := section.Heading
+		for _, h := range idx.sections[i] {
 			for _, key := range []string{strings.ToLower(h.Anchor), strings.ToLower(h.Title)} {
 				if key == "" || seen[key] {
 					continue
@@ -180,10 +181,12 @@ func (idx *WikiIndex) ExcerptForSlug(slug string) string {
 	return ""
 }
 
-func wikiExcerpt(content string) string {
+// at is where the excerpt starts: before the first heading it is a page lead,
+// inside a section it is that section's body.
+func wikiExcerpt(content string) (excerpt string, at int) {
 	input := []byte(content)
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(input))
-	var excerpt string
+	at = len(content)
 	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -192,6 +195,7 @@ func wikiExcerpt(content string) string {
 		if !ok {
 			return ast.WalkContinue, nil
 		}
+		at = int(paragraph.Lines().At(0).Start)
 		var source strings.Builder
 		for i := 0; i < paragraph.Lines().Len(); i++ {
 			segment := paragraph.Lines().At(i)
@@ -201,7 +205,7 @@ func wikiExcerpt(content string) string {
 		excerpt = string(runes[:min(160, len(runes))])
 		return ast.WalkStop, nil
 	})
-	return excerpt
+	return excerpt, at
 }
 
 // StripBodies drops raw markdown strings after links/backlinks/sections have
@@ -312,14 +316,16 @@ func (idx *WikiIndex) ResolveWikiLink(fromPage int, raw string) WikiLink {
 	return link
 }
 
+// resolveSection matches H1–H3 link anchors only; H4 stays a map/`get --section`
+// navigation level, as in the frontend's wikilink-resolution.ts.
 func (idx *WikiIndex) resolveSection(link WikiLink, page int) WikiLink {
-	for _, section := range idx.outlines[page] {
+	for _, section := range idx.sections[page] {
 		if strings.EqualFold(section.Anchor, link.Section) {
 			link.State, link.TargetSlug, link.SectionAnchor = "resolved", idx.Pages[page].Slug, section.Anchor
 			return link
 		}
 	}
-	for _, section := range idx.outlines[page] {
+	for _, section := range idx.sections[page] {
 		if strings.EqualFold(section.Title, link.Section) {
 			link.State, link.TargetSlug, link.SectionAnchor = "resolved", idx.Pages[page].Slug, section.Anchor
 			return link

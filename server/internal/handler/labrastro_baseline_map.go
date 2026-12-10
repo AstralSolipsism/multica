@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/multica-ai/multica/server/internal/engineering"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -56,7 +57,7 @@ func (h *Handler) LabrastroWikiMap(w http.ResponseWriter, r *http.Request) {
 	summaries, _ := h.summaryValues(r.Context(), s.project.WorkspaceID, s.project.ID, hashes)
 	for i := range out {
 		m := &out[i].Map
-		if len(m.Sections) > 0 {
+		if m.AdoptsFirstSummary() {
 			if summary, ok := summaries[m.Sections[0].SHA]; ok {
 				m.Summary = summary
 			}
@@ -96,14 +97,30 @@ func (h *Handler) LabrastroWikiImpact(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	section := q.Get("section")
-	if section != "" {
-		link := idx.ResolveWikiLink(idx.PageIndex(p.Slug), "#"+section)
-		if link.State != "resolved" {
+	section := ""
+	if ref := q.Get("section"); ref != "" {
+		// Impact targets match the H1–H4 outline directly; H4 is not a link anchor.
+		// Anchors outrank titles, as in link resolution: an earlier `#### Retry`
+		// must not shadow a later `## Retry`.
+		outline := idx.Map(p.Slug).Sections
+		for _, heading := range outline {
+			if strings.EqualFold(heading.Anchor, ref) {
+				section = heading.Anchor
+				break
+			}
+		}
+		if section == "" {
+			for _, heading := range outline {
+				if strings.EqualFold(heading.Title, ref) {
+					section = heading.Anchor
+					break
+				}
+			}
+		}
+		if section == "" {
 			writeEngineeringError(w, baselineError(404, "baseline_section_not_found"))
 			return
 		}
-		section = link.SectionAnchor
 	}
 	nodes := idx.Impact(p.Slug, section, depth)
 	anchors := map[string]bool{}

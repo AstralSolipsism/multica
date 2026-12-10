@@ -51,7 +51,8 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
   counts, page summary and H2 titles). With `page`, `map.sections` includes
   H1–H4 anchors, subtree size, structural counts (table, fenced code, C4, gate),
   inbound count, summary and explicit outbound links. H1–H3 write/comment
-  anchors retain their existing rules; H4 is an additional read-navigation level.
+  anchors retain their existing rules; H4 is a read-navigation level only, never
+  a `[[link#section]]` target.
 - `GET /baseline/pages/{page}?navigation=true` returns `navigation` in the
   same page-map shape instead of the body for a current active page larger
   than 24 KiB, when no section is requested. Normal reads (including JSON and
@@ -167,10 +168,10 @@ the objects after it commits.
 `GET /baseline/pages/{page}` returns every artifact ever bound to the page,
 oldest first. Readers resolve a fence by bare filename against the newest
 upload, exactly like Issue and Chat; the same-name row with the latest
-`created_at` wins. `baseline get` still prints only the Markdown body, so no
-HTML enters an agent's context. The inline text preview limit
-(`MULTICA_MAX_PREVIEW_SIZE`, 8 MiB default, 16 MiB maximum) is sized for a
-~3.7 MiB LikeC4 single-file canvas.
+`created_at` wins. `baseline get` never inlines the artifact HTML (the fence
+keeps its one-line fallback hint), so no HTML enters an agent's context. The
+inline text preview limit (`MULTICA_MAX_PREVIEW_SIZE`, 8 MiB default, 16 MiB
+maximum) is sized for a ~3.7 MiB LikeC4 single-file canvas.
 
 ## Write model
 

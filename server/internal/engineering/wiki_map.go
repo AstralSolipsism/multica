@@ -132,6 +132,7 @@ type PageMap struct {
 	Inbound  int          `json:"inbound"`
 	Outbound int          `json:"outbound"`
 	Sections []MapSection `json:"sections"`
+	lead     bool
 }
 
 func (idx *WikiIndex) Map(slug string) PageMap {
@@ -139,7 +140,7 @@ func (idx *WikiIndex) Map(slug string) PageMap {
 	if i < 0 {
 		return PageMap{Slug: slug}
 	}
-	p := PageMap{Slug: slug, Bytes: idx.sizes[i], Tokens: (idx.sizes[i] + 3) / 4, Summary: wikiMicroSummary(idx.excerpts[i]), Inbound: len(idx.BacklinksFor(slug)), Sections: idx.outlines[i]}
+	p := PageMap{Slug: slug, Bytes: idx.sizes[i], Tokens: (idx.sizes[i] + 3) / 4, Summary: wikiMicroSummary(idx.excerpts[i]), lead: idx.leads[i], Inbound: len(idx.BacklinksFor(slug)), Sections: idx.outlines[i]}
 	for _, link := range idx.LinksFor(i) {
 		if link.Kind == "page" && link.State == "resolved" {
 			p.Outbound++
@@ -149,6 +150,12 @@ func (idx *WikiIndex) Map(slug string) PageMap {
 		p.Summary = p.Sections[0].Summary
 	}
 	return p
+}
+
+// AdoptsFirstSummary reports whether the first section speaks for the whole
+// page: it is the H1 title section, or the page opens with no lead paragraph.
+func (m PageMap) AdoptsFirstSummary() bool {
+	return len(m.Sections) > 0 && (m.Sections[0].Level == 1 || !m.lead)
 }
 
 type ImpactNode struct {

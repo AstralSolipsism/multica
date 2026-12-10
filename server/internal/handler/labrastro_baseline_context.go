@@ -76,36 +76,49 @@ func (h *Handler) buildWikiContext(ctx context.Context, s *engineeringState, pag
 			contents = append(contents, section.ContentMarkdown)
 		}
 	}
-	seen := map[string]bool{}
-	mapped := map[string]engineering.PageMap{}
+	// One batched lookup completes every target; the index skeleton is the fallback.
+	type target struct {
+		link wikiContextLink
+		hash string // section whose cached model summary replaces the fallback
+	}
+	targets, seen := []target{}, map[string]bool{}
 	for _, content := range contents {
 		for _, raw := range engineering.ExtractWikiLinks(content) {
 			link := idx.ResolveWikiLink(idx.PageIndex(page.Slug), raw)
 			key := link.TargetSlug + "\x00" + link.SectionAnchor
-			if link.Kind != "page" || link.State != "resolved" || seen[key] || len(result.Outlinks) >= 20 {
+			if link.Kind != "page" || link.State != "resolved" || seen[key] || len(targets) >= 20 {
 				continue
 			}
 			seen[key] = true
-			target := tree.Resolve(link.TargetSlug)
-			if target < 0 {
+			if tree.Resolve(link.TargetSlug) < 0 {
 				continue
 			}
-			m, ok := mapped[link.TargetSlug]
-			if !ok {
-				m = h.enrichWikiMap(ctx, pages[target], idx.Map(link.TargetSlug))
-				mapped[link.TargetSlug] = m
+			m := idx.Map(link.TargetSlug)
+			summary, hash := m.Summary, ""
+			if m.AdoptsFirstSummary() {
+				hash = m.Sections[0].SHA
 			}
-			summary := m.Summary
-			if link.SectionAnchor != "" {
-				for _, section := range m.Sections {
-					if section.Anchor == link.SectionAnchor {
-						summary = section.Summary
-						break
-					}
+			for _, section := range m.Sections {
+				if link.SectionAnchor != "" && section.Anchor == link.SectionAnchor {
+					summary, hash = section.Summary, section.SHA
+					break
 				}
 			}
-			result.Outlinks = append(result.Outlinks, wikiContextLink{link.TargetSlug, link.SectionAnchor, summary})
+			targets = append(targets, target{wikiContextLink{link.TargetSlug, link.SectionAnchor, summary}, hash})
 		}
+	}
+	hashes := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if t.hash != "" {
+			hashes = append(hashes, t.hash)
+		}
+	}
+	summaries, _ := h.summaryValues(ctx, page.WorkspaceID, page.ProjectID, hashes)
+	for _, t := range targets {
+		if summary, ok := summaries[t.hash]; ok {
+			t.link.Summary = summary
+		}
+		result.Outlinks = append(result.Outlinks, t.link)
 	}
 	for _, edge := range idx.BacklinksFor(page.Slug) {
 		if len(result.Backlinks) >= 20 {
