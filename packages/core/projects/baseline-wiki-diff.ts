@@ -32,77 +32,102 @@ import { splitCommentSections } from "./baseline-comment-anchors";
 
 export type SequenceOp = { op: "same" | "del" | "add"; aIndex?: number; bIndex?: number };
 
-/** Longest-common-subsequence alignment over any sequence. */
-export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean): SequenceOp[] {
-  const n = a.length;
-  const m = b.length;
-  // Bounded Myers frontier: a fixed edit budget caps trace storage and work.
-  // On highly divergent inputs, preserve common ends and show the middle as
-  // a replacement rather than exhausting memory on an optimal alignment.
-  const budget = 128;
-  let prefix = 0;
-  while (prefix < n && prefix < m && equals(a[prefix]!, b[prefix]!)) prefix++;
-  let suffix = 0;
-  while (suffix < n - prefix && suffix < m - prefix &&
-    equals(a[n - suffix - 1]!, b[m - suffix - 1]!)) suffix++;
-  const out: SequenceOp[] = Array.from({ length: prefix }, (_, i) => ({ op: "same", aIndex: i, bIndex: i }));
-  const an = n - prefix - suffix;
-  const bn = m - prefix - suffix;
-  const trace: Int32Array[] = [];
-  const offset = budget + 1;
-  let frontier = new Int32Array(2 * offset + 1).fill(-1);
-  frontier[offset + 1] = 0;
-  let distance = -1;
-  outer: for (let d = 0; d <= budget; d++) {
-    const next = frontier.slice();
-    for (let k = -d; k <= d; k += 2) {
-      const i = offset + k;
-      let x = k === -d || (k !== d && frontier[i - 1]! < frontier[i + 1]!)
-        ? frontier[i + 1]! : frontier[i - 1]! + 1;
-      let y = x - k;
-      while (x < an && y < bn && equals(a[prefix + x]!, b[prefix + y]!)) { x++; y++; }
-      next[i] = x;
-      if (x >= an && y >= bn) {
-        distance = d;
-        break outer;
+// Myers' bidirectional search intersects two shortest-edit frontiers rather
+// than storing the frontier at every distance. Coordinates are relative to
+// the current subrange; both scratch arrays are reused across splits.
+function middleSplit<T>(
+  a: T[], b: T[], equals: (x: T, y: T) => boolean,
+  aStart: number, bStart: number, n: number, m: number,
+  forward: Int32Array, reverse: Int32Array, work: { remaining: number },
+): [number, number] | undefined {
+  const maxD = Math.ceil((n + m) / 2);
+  const offset = maxD + 1;
+  const delta = n - m;
+  const odd = delta % 2 !== 0;
+  forward.fill(-1, 0, 2 * offset + 1);
+  reverse.fill(-1, 0, 2 * offset + 1);
+  forward[offset + 1] = reverse[offset + 1] = 0;
+
+  for (let d = 0; d <= maxD; d++) {
+    for (const backwards of [false, true]) {
+      const frontier = backwards ? reverse : forward;
+      const other = backwards ? forward : reverse;
+      // Paths outside the edit rectangle cannot contribute to the result.
+      for (let k = -d; k <= d; k += 2) {
+        if (--work.remaining < 0) return;
+        const i = offset + k;
+        const left = k > -d ? frontier[i - 1]! : -1;
+        const down = k < d || d === 0 ? frontier[i + 1]! : -1;
+        const deletion = left >= 0 && left < n ? left + 1 : -1;
+        const insertion = down >= 0 && down - k <= m ? down : -1;
+        let x = Math.max(deletion, insertion);
+        let y = x - k;
+        if (x < 0) {
+          frontier[i] = -1;
+          continue;
+        }
+        while (x < n && y < m) {
+          if (--work.remaining < 0) return;
+          const ai = aStart + (backwards ? n - x - 1 : x);
+          const bi = bStart + (backwards ? m - y - 1 : y);
+          if (!equals(a[ai]!, b[bi]!)) break;
+          x++;
+          y++;
+        }
+        frontier[i] = x;
+
+        // Odd delta overlaps the previous reverse layer; even delta the
+        // current forward layer. Their diagonal coordinates sum to delta.
+        if (backwards === odd) continue;
+        const otherK = delta - k;
+        const otherD = backwards ? d : d - 1;
+        if (Math.abs(otherK) > otherD) continue;
+        const otherX = other[offset + otherK]!;
+        if (otherX >= 0 && x + otherX >= n) {
+          return backwards ? [otherX, otherX - otherK] : [x, y];
+        }
       }
     }
-    trace.push(next);
-    frontier = next;
   }
-  if (distance < 0) {
-    for (let i = 0; i < an; i++) out.push({ op: "del", aIndex: prefix + i });
-    for (let j = 0; j < bn; j++) out.push({ op: "add", bIndex: prefix + j });
-  } else {
-    const middle: SequenceOp[] = [];
-    let x = an;
-    let y = bn;
-    for (let d = distance; d > 0; d--) {
-      const prev = trace[d - 1]!;
-      const k = x - y;
-      const i = offset + k;
-      const insert = k === -d || (k !== d && prev[i - 1]! < prev[i + 1]!);
-      const prevK = insert ? k + 1 : k - 1;
-      const prevX = prev[offset + prevK]!;
-      const prevY = prevX - prevK;
-      while (x > prevX && y > prevY) middle.push({ op: "same", aIndex: prefix + --x, bIndex: prefix + --y });
-      if (insert) middle.push({ op: "add", bIndex: prefix + --y });
-      else middle.push({ op: "del", aIndex: prefix + --x });
-    }
-    while (x > 0 && y > 0) middle.push({ op: "same", aIndex: prefix + --x, bIndex: prefix + --y });
-    middle.reverse();
-    // Keep deletion before insertion within an unmatched run, as block pairing expects.
-    let i = 0;
-    while (i < middle.length) {
-      if (middle[i]!.op === "same") { out.push(middle[i++]!); continue; }
-      let j = i;
-      while (j < middle.length && middle[j]!.op !== "same") j++;
-      for (const op of middle.slice(i, j)) if (op.op === "del") out.push(op);
-      for (const op of middle.slice(i, j)) if (op.op === "add") out.push(op);
-      i = j;
-    }
+  return undefined;
+}
+
+/** Myers LCS alignment: O((N+M)D) work and O(N+M) space (including output). */
+export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean): SequenceOp[] {
+  const matches = new Int32Array(a.length).fill(-1);
+  const size = 2 * (Math.ceil((a.length + b.length) / 2) + 1) + 1;
+  const forward = new Int32Array(size);
+  const reverse = new Int32Array(size);
+  // Bound actual search work, not edit distance. Only an extremely divergent
+  // unresolved subrange falls back to replacement, retaining known matches.
+  const work = { remaining: 16_000_000 };
+  const pending: [number, number, number, number][] = [[0, a.length, 0, b.length]];
+  while (pending.length) {
+    let [as, ae, bs, be] = pending.pop()!;
+    while (as < ae && bs < be && equals(a[as]!, b[bs]!)) matches[as++] = bs++;
+    while (as < ae && bs < be && equals(a[ae - 1]!, b[be - 1]!)) matches[--ae] = --be;
+    if (as === ae || bs === be || work.remaining < 0) continue;
+
+    const split = middleSplit(a, b, equals, as, bs, ae - as, be - bs, forward, reverse, work);
+    if (!split) continue;
+    const x = as + split[0], y = bs + split[1];
+    // With equal ends removed, a terminal overlap has no interior match.
+    if ((x === as && y === bs) || (x === ae && y === be)) continue;
+    pending.push([x, ae, y, be], [as, x, bs, y]);
   }
-  for (let i = suffix; i > 0; i--) out.push({ op: "same", aIndex: n - i, bIndex: m - i });
+
+  // Emit each unmatched run as deletions then insertions for block pairing.
+  const out: SequenceOp[] = [];
+  let i = 0, j = 0;
+  for (let x = 0; x < matches.length; x++) {
+    const y = matches[x]!;
+    if (y < 0) continue;
+    while (i < x) out.push({ op: "del", aIndex: i++ });
+    while (j < y) out.push({ op: "add", bIndex: j++ });
+    out.push({ op: "same", aIndex: i++, bIndex: j++ });
+  }
+  while (i < a.length) out.push({ op: "del", aIndex: i++ });
+  while (j < b.length) out.push({ op: "add", bIndex: j++ });
   return out;
 }
 

@@ -929,22 +929,34 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	// A root created after the deep chain must not be truncated either.
 	f.create("session", "后根", "claim-root-2", nil, nil, "正文")
 
-	f.tree() // Populate the same cache the claim path must reuse.
 	pages, err := testHandler.Queries.LabrastroListBaselinePages(t.Context(), db.LabrastroListBaselinePagesParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(f.project)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := engineering.ComputeWikiIndexKey(parseUUID(testWorkspaceID), parseUUID(f.project), pages)
-	idx, ok := labrastroWikiIndexCache.Get(key)
-	if !ok || idx.ExcerptForSlug("claim-overview") != "交付正文" || idx.Pages[0].Content != "" {
-		t.Fatal("tree did not populate a stripped cached wiki index")
+	if _, hit := labrastroWikiIndexCache.Get(key); hit {
+		t.Fatal("new project unexpectedly has a cached wiki index")
 	}
 	got, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after, hit := labrastroWikiIndexCache.Get(key); !hit || after != idx {
-		t.Fatal("claim replaced the existing cached wiki index")
+	idx, hit := labrastroWikiIndexCache.Get(key)
+	if !hit || idx.ExcerptForSlug("claim-overview") != "交付正文" || idx.Pages[0].Content != "" {
+		t.Fatal("cold claim did not populate a stripped cached wiki index")
+	}
+	// Give the warm cache a distinctive outline, so a body re-query cannot
+	// accidentally satisfy the assertion by leaving the cache untouched.
+	sentinel := engineering.NewWikiIndex([]engineering.WikiPageContent{{Slug: "claim-overview", Content: "## 缓存哨兵"}})
+	sentinel.StripBodies()
+	labrastroWikiIndexCache.Put(key, sentinel)
+	warm, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	labrastroWikiIndexCache.Put(key, idx)
+	if !strings.Contains(warm.Description, "缓存哨兵") {
+		t.Fatal("warm claim did not consume the cached outline")
 	}
 	description := got.Description
 	for _, want := range []string{
