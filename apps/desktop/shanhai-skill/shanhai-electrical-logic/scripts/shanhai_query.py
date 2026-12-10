@@ -605,22 +605,19 @@ def _text(x, y, value, size=14, cls="label", anchor="start"):
 
 def _wrapped(x, y, value, width=95, size=13, cls="label", max_lines=3):
     value = str(value or "pending")
-    lines = textwrap.wrap(value, width=width, break_on_hyphens=False)[:max_lines]
+    lines = textwrap.wrap(value, width=width, break_on_hyphens=False, break_long_words=False)[:max_lines]
     return "".join(_text(x, y + i * (size + 5), line, size, cls) for i, line in enumerate(lines))
 
 
-def _source_text(value):
+def _source_text(value, detail=None):
+    full = "出处溯源  /  " + (detail or value)
     text = "出处溯源  /  " + value
-    cut = len(text) // 2
-    before = text.rfind(" ", 0, cut)
-    after = text.find(" ", cut)
-    spaces = [position for position in (before, after) if position > 0]
-    if spaces:
-        cut = min(spaces, key=lambda position: abs(position - cut))
-    lines = (text[:cut], text[cut:].lstrip())
-    longest = max(1, *(len(line) for line in lines))
-    size = max(4, min(9, 1160 / (longest * 0.58)))
-    return _text(18, 204, lines[0], size, "source") + _text(18, 217, lines[1], size, "source")
+    size = 11
+    if len(text) > 125:
+        text = text[:58] + " … " + text[-52:]
+        size = 10
+    return (f'<g><desc>{_esc(full)}</desc><rect x="8" y="198" width="1184" height="18" fill="#F6F9FE" opacity=".94"/>'
+            + _text(18, 212, text, size, "source") + "</g>")
 
 
 def _node(x, y, w, h, label, detail, accent="blue"):
@@ -628,14 +625,14 @@ def _node(x, y, w, h, label, detail, accent="blue"):
     width = max(12, int((w - 20) / 12))
     return (f'<g class="node {accent}"><polygon points="{points}"/>'
             + _text(x + 10, y + 20, label, 12, "node-title")
-            + _wrapped(x + 10, y + 40, detail, width, 11, "node-detail", 3) + "</g>")
+            + _wrapped(x + 10, y + 40, detail, width, 11, "node-detail", 4) + "</g>")
 
 
 def _arrow(x1, y1, x2, y2, cls="flow"):
     return f'<path d="M{x1} {y1}L{x2} {y2}" class="{cls}"/><path d="M{x2-7} {y2-4}L{x2} {y2}L{x2-7} {y2+4}" class="{cls}"/>'
 
 
-def _document(action, data, body, source, aria):
+def _document(action, data, body, source, aria, source_detail=None):
     payload = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     uid = "sh" + hashlib.sha256((action + payload).encode("utf-8")).hexdigest()[:12]
     defs = (f'<defs><linearGradient id="{uid}-surface" x1="0" y1="0" x2="1" y2="1">'
@@ -647,7 +644,7 @@ def _document(action, data, body, source, aria):
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{_esc(aria)}">'
            + defs + f'<rect width="1200" height="194" fill="url(#{uid}-surface)"/>'
            + body + f'<path d="M0 194H1200V220H0Z" fill="url(#{uid}-hatch)"/>'
-           + _source_text(source) + "</svg>")
+           + _source_text(source, source_detail) + "</svg>")
     return ('<div class="shanhai-electrical"><style>'
             'html,body{margin:0;padding:0}'
             '.shanhai-electrical{background:#F6F9FE;color:#0F2D6B;font-family:Arial,"Microsoft YaHei",sans-serif;padding:0;}'
@@ -729,28 +726,40 @@ def _alarm_drawing_nodes(chain):
 
 
 def _alarm_nodes(data, chain, hit):
-    pages = _unique([hit.get("page"), *(edge.get("child", {}).get("page") for edge in chain.get("logic_edges", []))])
+    pages = _unique([hit.get("page"), *(edge.get("child", {}).get("page") for edge in chain.get("logic_edges", []) if edge.get("type") in {"Enable", "Unpack32"})])
+    page_names = [page.rsplit("/", 1)[-1] for page in pages]
     signal = hit.get("signal") or chain.get("signal") or "待核"
-    nodes = [("GHCX host", f"{data.get('host') or '待核'} · {signal} · {' · '.join(pages) or '.ghcx 待核'}")]
+    nodes = [("GHCX host", f"{data.get('host') or '待核'} · {signal} · {' · '.join(page_names) or '.ghcx 待核'}")]
     scd_node = _alarm_scd_node(data, chain)
     if scd_node:
         nodes.append(scd_node)
     physical = chain.get("physical") or {}
-    logic = _unique(edge.get("type") for edge in chain.get("logic_edges", []))
+    logic = _unique(edge.get("type") for edge in chain.get("logic_edges", []) if edge.get("type") in {"Enable", "Unpack32"})
     if physical or logic:
-        detail = f"{' / '.join(logic) or '逻辑待核'} · OR/threshold: {_alarm_threshold(chain)} · {physical.get('cabinet_abbr', '板位待核')} 开入 {physical.get('input_no', chain.get('bit', '待核'))}"
+        detail = f"{physical.get('cabinet_abbr', '板位待核')} 开入 {physical.get('input_no', chain.get('bit', '待核'))} · OR/threshold: {_alarm_threshold(chain)} · {' / '.join(logic) or '逻辑待核'}"
         nodes.append(("DC-KNOWLEDGE · 五步链路", detail))
     nodes.extend(_alarm_drawing_nodes(chain))
     return nodes[:5]
 
 
-def _alarm_source(chains, hits, chain):
-    chain_evidence = [_alarm_chain_evidence(item) for item in chains]
+def _alarm_page_names(chains, hits):
     pages = _unique([
         *(item.get("page") for item in hits),
         *(edge.get("child", {}).get("page") for item in chains for edge in item.get("logic_edges", [])),
     ])
-    page_names = [page.rsplit("/", 1)[-1] for page in pages]
+    return [page.rsplit("/", 1)[-1] for page in pages]
+
+
+def _alarm_source(chains, hits, chain):
+    page_names = _alarm_page_names(chains, hits)
+    terminals = _alarm_terminals(chain)
+    sheet = terminals[0].get("sheet_id", "待核") if terminals else "待核"
+    return f"DC-knowledge · {' / '.join(page_names) or 'GHCX 待核'} · 图纸 {sheet} · {len(chains)} 链"
+
+
+def _alarm_source_detail(chains, hits, chain):
+    chain_evidence = [_alarm_chain_evidence(item) for item in chains]
+    page_names = _alarm_page_names(chains, hits)
     return f"DC-knowledge · {' · '.join(page_names) or '待核'} · OR/threshold: {_alarm_threshold(chain)} · {' | '.join(chain_evidence) or '待核'}"
 
 
@@ -765,13 +774,14 @@ def render_alarm(data):
     gap, width = 18, (1160 - 18 * (len(nodes) - 1)) / len(nodes)
     for index, (label, detail) in enumerate(nodes):
         x = 20 + index * (width + gap)
-        parts.append(_node(x, 62, width, 92, f"{index + 1:02d}  {label}", detail, "blue" if index == 0 else ""))
+        parts.append(_node(x, 62, width, 104, f"{index + 1:02d}  {label}", detail, "blue" if index == 0 else ""))
         if index + 1 < len(nodes):
-            parts.append(_arrow(x + width + 2, 108, x + width + gap - 2, 108))
+            parts.append(_arrow(x + width + 2, 114, x + width + gap - 2, 114))
     parts += [_text(20, 49, "[ SER命中 ] → [ 逻辑/SCD ] → [ 图纸端子 ] → [ 现场落点 ]", 11, "muted"),
               _text(20, 181, f"分段括注：{data.get('alarm') or hit.get('status') or '告警文本待核'}", 11, "label")]
     source = _alarm_source(chains, hits, chain)
-    return _document("alarm-trace", data, "".join(parts), source, "告警GHCX到物理端子静态证据链")
+    source_detail = _alarm_source_detail(chains, hits, chain)
+    return _document("alarm-trace", data, "".join(parts), source, "告警GHCX到物理端子静态证据链", source_detail)
 
 
 def _circuit_edge_label(edge):
@@ -789,13 +799,14 @@ def _circuit_edge(x1, x2, y, edge, active):
     kind = "NC" if "_NC_" in via.upper() else "NO" if "_NO_" in via.upper() else "COIL" if "_COIL" in via.upper() else ""
     cls = "flow" if active else "inactive"
     middle = (x1 + x2) / 2
-    label = _circuit_edge_label(edge)
+    serial = via.upper().endswith("_SER")
+    label = "AND" if serial else _circuit_edge_label(edge)
     parts = [f'<path d="M{x1:.1f} {y:.1f}H{x2:.1f}" class="{cls}"/>']
     if kind:
-        parts += [f'<rect x="{middle-48:.1f}" y="{y-14:.1f}" width="96" height="28" fill="#FFFFFF" stroke="#1BA3E8" class="{cls}"/>',
+        parts += [f'<rect x="{middle-48:.1f}" y="{y-14:.1f}" width="96" height="28" style="fill:#FFFFFF" stroke="#1BA3E8" class="{cls}"/>',
                   _text(middle, y + 3, label, 10, "label", "middle")]
     else:
-        parts.append(_text(middle, y - 5, label, 10, "muted", "middle"))
+        parts.append(_text(middle, y - 5, label, 10, "node-title" if serial else "muted", "middle"))
     return "".join(parts)
 
 
@@ -886,14 +897,15 @@ def _circuit_pending(data, detail):
 
 def _circuit_branches(paths, top, bottom):
     step_y = (bottom - top) / max(1, len(paths) - 1)
+    main_index = max(range(len(paths)), key=lambda index: len(paths[index]))
     parts = []
     for index, path in enumerate(paths):
         y = top + index * step_y
-        parts += [f'<rect x="63" y="{y-11:.1f}" width="22" height="22" fill="#0F2D6B"/>', _text(74, y + 4, index + 1, 11, "inverse", "middle"),
-                  _arrow(850, y, 891, y)]
+        parts += [f'<rect x="63" y="{y-11:.1f}" width="22" height="22" fill="#0F2D6B"/>', _text(74, y + 4, index + 1, 11, "inverse", "middle")]
         for edge_index, edge in enumerate(path):
             x1, x2 = 100 + edge_index * 730 / len(path), 100 + (edge_index + 1) * 730 / len(path)
-            parts.append(_circuit_edge(x1, x2, y, edge, index == 0))
+            parts.append(_circuit_edge(x1, x2, y, edge, index == main_index))
+        parts.append(_arrow(830, y, 854, y))
     return parts
 
 
@@ -906,7 +918,7 @@ def _render_circuit_graph(data, selected, metadata):
     parts = [_text(20, 28, metadata.get("title", "二次回路"), 18, "title"),
              _text(1180, 27, f"{selected.get('id', '待核')} · {len(branch_paths)} 支路", 11, "muted", "end"),
              _text(20, 49, f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no', '图号待核')} · {metadata.get('cabinet_tag', '屏柜待核')}", 11, "muted")]
-    parts += [_text(38, 55, _bus_label(nodes, "+"), 11, "node-title", "middle"), _text(1155, 55, _bus_label(nodes, "-"), 11, "node-title", "middle"),
+    parts += [_text(38, 68, _bus_label(nodes, "+"), 11, "node-title", "middle"), _text(1155, 68, _bus_label(nodes, "-"), 11, "node-title", "middle"),
               f'<path d="M48 {top-18}V{bottom+12}" class="flow"/><path d="M1150 {top-18}V{bottom+12}" class="flow"/>']
     parts += _circuit_branches(branch_paths, top, bottom)
     output = selected.get("plc_port") or join_node or selected.get("action_result") or "出口待核"
@@ -914,6 +926,7 @@ def _render_circuit_graph(data, selected, metadata):
         output = f"{selected['plc_port']} → {join_node}"
     parts += [f'<rect x="858" y="{top-18}" width="58" height="{bottom-top+36}" fill="#E4F6F8" stroke="#1BA3E8"/>',
               _text(887, (top + bottom) / 2, "OR", 14, "node-title", "middle"),
+              _arrow(916, (top + bottom) / 2, 924, (top + bottom) / 2),
               f'<rect x="928" y="{top-18}" width="174" height="{bottom-top+36}" fill="#0F2D6B"/>',
               _wrapped(940, top + 2, output, 18, 11, "inverse", 3), _arrow(1102, (top + bottom) / 2, 1148, (top + bottom) / 2)]
     if return_paths or remaining:

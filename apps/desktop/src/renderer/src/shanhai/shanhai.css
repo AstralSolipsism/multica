@@ -172,8 +172,8 @@ body { margin: 0; overflow: hidden; }
 .shanhai-scroll [data-role="assistant"] > div:first-child::before { left: -2px; top: -2px; border-left: 3px solid var(--shanhai-brk); border-top: 3px solid var(--shanhai-brk); }
 .shanhai-scroll [data-role="assistant"] > div:first-child::after { right: -2px; bottom: -2px; border-right: 3px solid var(--shanhai-brk); border-bottom: 3px solid var(--shanhai-brk); }
 .shanhai-scroll [data-role="assistant"] [data-slot="button"], .shanhai-scroll [data-role="assistant"] button { color: var(--shanhai-brk); }
-.shanhai-scroll [data-role="assistant"] > div:first-child > [data-comment-content] { padding: 6px 26px 2px; }
-.shanhai-scroll [data-role="assistant"] > div:first-child > [data-comment-content]:first-child { padding: 6px 26px 5px; }
+.shanhai-scroll [data-role="assistant"] > div:first-child > div:has(> [data-rich-content]) { padding: 6px 26px 5px; }
+.shanhai-scroll [data-role="assistant"] > div:first-child:has(> [data-slot="collapsible"]) > div:has(> [data-rich-content]) { padding-bottom: 2px; }
 .shanhai-scroll [data-role="assistant"] > div:first-child > div.flex.items-center.gap-1\.5 { min-height: 28px; padding: 0 26px; border-top: 1px solid var(--shanhai-line); font: 600 12px/1 var(--shanhai-mono); letter-spacing: 0.04em; }
 .shanhai-scroll [data-role="assistant"] > div:first-child > div.flex.items-center.gap-1\.5 button { width: 24px; height: 24px; min-height: 24px; padding: 0; }
 .shanhai-scroll [data-comment-content], .shanhai-scroll [data-role="assistant"] [data-mc="rich-content"] { font-size: 16px; line-height: 1.72; }
@@ -198,7 +198,7 @@ body { margin: 0; overflow: hidden; }
 .shanhai-scroll [data-role="assistant"] [data-slot="collapsible"] > [data-slot="collapsible-content"] > div { margin: 0 26px 8px; border-color: var(--shanhai-line); background: #f3f7fc; }
 
 .shanhai-scroll [data-tab-scroll-root] .pb-4:empty { padding-bottom: 0; }
-.shanhai-scroll [data-dynamic-block][data-dynamic-block-frameless] { margin: 0 0 8px; overflow: visible; border: 0; background: transparent; box-shadow: none; }
+.shanhai-scroll [data-dynamic-block][data-dynamic-block-frameless] { margin: 0 0 6px; overflow: visible; border: 0; background: transparent; box-shadow: none; }
 .shanhai-scroll [data-dynamic-block][data-dynamic-block-frameless] iframe { display: block; background: transparent; }
 
 .shanhai-root [aria-live="polite"] > svg[viewBox="0 0 100 100"] { display: none; }
