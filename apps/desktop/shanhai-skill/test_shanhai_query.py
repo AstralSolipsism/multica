@@ -372,6 +372,10 @@ class CliAndSchemaTests(unittest.TestCase):
         self.assertEqual(mapping["bay"], "桂凯线")
         self.assertEqual(mapping["u_channels"], (33, 34, 35))
 
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("桂凯线", (9, 10, 11))], [("母线", (33, 34, 35)), ("第二组母线", (37, 38, 39))]]):
+            with self.assertRaisesRegex(RuntimeError, "第二组母线"):
+                shanhai._resolve_breaker_mapping(args_with_bay, Path("/tmp/gui-kai.cfg"), {"analogs": analogs})
+
 
 class FakeStation:
     def __init__(self):

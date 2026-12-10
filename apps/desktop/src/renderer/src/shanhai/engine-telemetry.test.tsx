@@ -176,14 +176,27 @@ describe("Shanhai engine telemetry parser", () => {
     expect(within(channel).getByText(/RuntimeError: engine evidence unavailable/)).toBeInTheDocument();
   });
 
-  it("marks typed error timeline entries as ERROR and preserves the reason", () => {
-    const items = [
-      use(1, "run_command", alarmCommand),
-      { seq: 2, type: "error", content: "permission denied by policy" } as Entry,
-    ];
-    const channels = parseShanhaiEngineTelemetry(items);
-    expect(channels.every((channel) => channel.status === "ERROR")).toBe(true);
-    expect(channels[0]?.evidence[0]?.output).toBe("permission denied by policy");
+  it("attributes anonymous session errors only to the latest compatible unfinished legacy call", () => {
+    const command = { command: "python3 shanhai_query.py breaker-diag" };
+    const channels = parseShanhaiEngineTelemetry([
+      use(1, "Bash", command),
+      { seq: 2, type: "error", content: "session disconnected" } as Entry,
+    ]);
+    expect(channels).toHaveLength(1);
+    expect(channels[0]).toMatchObject({ engine: "PROJECT-DC", status: "ERROR" });
+    expect(channels[0]?.evidence[0]?.output).toBe("session disconnected");
+
+    const identified = parseShanhaiEngineTelemetry([
+      use(1, "Bash", command, "identified"),
+      { seq: 2, type: "error", content: "session disconnected" } as Entry,
+    ]);
+    expect(identified[0]?.status).toBe("EXEC");
+
+    const mismatchedTool = parseShanhaiEngineTelemetry([
+      use(1, "Bash", command),
+      { seq: 2, type: "error", tool: "run_command", content: "session disconnected" } as Entry,
+    ]);
+    expect(mismatchedTool[0]?.status).toBe("EXEC");
   });
 
   it("attributes errors only to their unfinished call and preserves verified receipts", () => {

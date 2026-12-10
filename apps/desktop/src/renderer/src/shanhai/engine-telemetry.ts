@@ -178,12 +178,13 @@ export function parseShanhaiEngineTelemetry(
   for (const step of buildSteps(items as TimelineItem[])) {
     if (step.kind === "error") {
       const callId = step.item.callId;
+      const tool = step.item.tool;
       for (let index = calls.length - 1; index >= 0; index -= 1) {
         const call = calls[index]!;
         if (call.engines.size === 0 || call.result) continue;
         if (callId) {
           if (call.use?.callId !== callId) continue;
-        } else if (call.use?.callId) {
+        } else if (call.use?.callId || (tool && call.use?.tool !== tool)) {
           continue;
         }
         call.result = step.item;
