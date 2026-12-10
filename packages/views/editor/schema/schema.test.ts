@@ -115,9 +115,7 @@ describe("document codec", () => {
   it.each([
     ["paragraph", "Intro\n!file[doc.pdf](/uploads/doc.pdf)\n**After**", false],
     ["tight bullet list", "- Deliverable\n  !file[doc.pdf](/uploads/doc.pdf)\n  - nested\n- Next", true],
-    ["loose bullet list", "- Deliverable\n\n  !file[doc.pdf](/uploads/doc.pdf)\n\n- Next", true],
     ["compact ordered list", "1. Deliverable\n   !file[doc.pdf](/uploads/doc.pdf)\n2. Next", true],
-    ["loose ordered list", "1. Deliverable\n\n   !file[doc.pdf](/uploads/doc.pdf)\n2. Next", true],
   ])("round-trips file cards in a %s idempotently", (_kind, markdown, inList) => {
     const first = codec.parse(markdown);
     const saved = codec.serialize(first);

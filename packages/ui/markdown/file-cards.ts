@@ -107,7 +107,7 @@ function findFencedCodeRanges(markdown: string): Array<{ start: number; end: num
     const start = node.position?.start.offset
     const end = node.position?.end.offset
     // Only skip fenced blocks; 4-space indented file cards still convert.
-    if (start !== undefined && end !== undefined && (markdown.startsWith('```', start) || markdown.startsWith('~~~', start))) {
+    if (start !== undefined && end !== undefined && /^ {0,3}(?:`{3}|~{3})/.test(markdown.slice(start))) {
       ranges.push({ start, end })
     }
   })
@@ -124,7 +124,7 @@ function findFencedCodeRanges(markdown: string): Array<{ start: number; end: num
  * @param cdnDomain CDN hostname for legacy link detection (e.g. "multica-static.copilothub.ai")
  */
 export function preprocessFileCards(markdown: string, cdnDomain: string): string {
-  if (!markdown || (!markdown.includes('!file[') && (!cdnDomain || !markdown.includes('](http')))) {
+  if (!markdown || (!markdown.includes('!file[') && !markdown.includes('](http'))) {
     return markdown
   }
 

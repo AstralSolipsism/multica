@@ -731,9 +731,7 @@ describe("ReadonlyContent file-card routing", () => {
     expect(parentItem?.contains(getByText("prototype.html"))).toBe(true);
     expect(parentItem?.querySelector("ul > li strong")?.textContent).toBe("Screenshots");
     expect(parentItem?.querySelector("img")?.getAttribute("src")).toBe("/uploads/state-1.png");
-    expect(container.querySelector("pre code")?.textContent).toContain(
-      "!file[example.pdf](/uploads/example.pdf)",
-    );
+    expect(container.querySelector("pre code")?.textContent).toContain("!file[example.pdf](/uploads/example.pdf)");
   });
 });
 
