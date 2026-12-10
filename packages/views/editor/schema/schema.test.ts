@@ -112,6 +112,16 @@ describe("document codec", () => {
     expect(JSON.stringify(codec.parse(markdown))).not.toMatch(/"text":" /);
   });
 
+  it.each([
+    ["paragraph", "Intro\n!file[doc.pdf](/uploads/doc.pdf)\n**After**"],
+    ["tight list", "- Deliverable\n  !file[doc.pdf](/uploads/doc.pdf)\n  - nested\n- Next"],
+    ["loose list", "- Deliverable\n\n  !file[doc.pdf](/uploads/doc.pdf)\n\n- Next"],
+  ])("round-trips file cards in a %s idempotently", (_kind, markdown) => {
+    const saved = codec.serialize(codec.parse(markdown));
+    expect(saved).toContain("!file[doc.pdf](/uploads/doc.pdf)");
+    expect(codec.serialize(codec.parse(saved))).toBe(saved);
+  });
+
   it("keeps an empty document editable", () => {
     const ydoc = codec.createYDoc("");
     expect(ydoc.getXmlFragment(COLLAB_FIELD).length).toBe(1);

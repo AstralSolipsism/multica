@@ -117,4 +117,35 @@ describe("preprocessFileCards (integration)", () => {
     const out = preprocessFileCards("!file[name](/api/internal/x)", cdn);
     expect(out).not.toContain('data-type="fileCard"');
   });
+
+  it("terminates the HTML block only before a non-blank line", () => {
+    const div = '<div data-type="fileCard" data-href="/uploads/a.md" data-filename="a.md"></div>';
+    expect(preprocessFileCards("!file[a.md](/uploads/a.md)\n**bold**", cdn)).toBe(`${div}\n\n**bold**`);
+    expect(preprocessFileCards("!file[a.md](/uploads/a.md)\n\nnext", cdn)).toBe(`${div}\n\nnext`);
+    expect(preprocessFileCards("!file[a.md](/uploads/a.md)", cdn)).toBe(div);
+  });
+
+  it("preserves 1-3 spaces of list indent and flushes 4+ spaces", () => {
+    const div = '<div data-type="fileCard" data-href="/uploads/a.md" data-filename="a.md"></div>';
+    expect(preprocessFileCards("- item\n  !file[a.md](/uploads/a.md)\n  - child", cdn)).toBe(
+      `- item\n  ${div}\n\n  - child`,
+    );
+    expect(preprocessFileCards("    !file[a.md](/uploads/a.md)", cdn)).toBe(div);
+  });
+
+  it("skips file cards inside fenced code blocks while converting cards outside", () => {
+    const input = [
+      "```md",
+      "!file[in-backtick.pdf](/uploads/in-backtick.pdf)",
+      "```",
+      "~~~",
+      "[legacy.pdf](https://bucket.s3.amazonaws.com/legacy.pdf)",
+      "~~~",
+      "!file[outside.pdf](/uploads/outside.pdf)",
+    ].join("\n");
+    const out = preprocessFileCards(input, "");
+    expect(out).toContain("!file[in-backtick.pdf](/uploads/in-backtick.pdf)");
+    expect(out).toContain("[legacy.pdf](https://bucket.s3.amazonaws.com/legacy.pdf)");
+    expect(out).toContain('data-filename="outside.pdf"');
+  });
 });
