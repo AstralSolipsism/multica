@@ -136,12 +136,22 @@ function markerEngines(value: string): Set<ShanhaiEngine> {
 }
 
 function isFailedResult(output: string, result?: TimelineItem): boolean {
-  return (
-    result?.type === "error" ||
-    /^\s*Tool error:/i.test(output) ||
-    /"ok"\s*:\s*false/.test(output) ||
-    /\[SHANHAI-ENGINE:(?:DC-KNOWLEDGE|DRAWING-KB|PROJECT-DC)\][^\r\n]*"summary"\s*:\s*"ERROR:/.test(output)
-  );
+  if (result?.type === "error" || /^\s*Tool error:/i.test(output)) return true;
+  if (envelopePayloads(output).some(({ payload }) =>
+    payload.ok === false ||
+    (typeof payload.summary === "string" && payload.summary.startsWith("ERROR:")),
+  )) return true;
+
+  const headerEnd = output.indexOf("\n");
+  if (headerEnd < 0) return false;
+  const candidate = output.slice(headerEnd + 1).split("```html", 1)[0]!.trim();
+  if (!candidate) return false;
+  try {
+    const parsed: unknown = JSON.parse(candidate);
+    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed) && "ok" in parsed && parsed.ok === false;
+  } catch {
+    return false;
+  }
 }
 
 function appendEnvelopeEntities(

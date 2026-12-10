@@ -229,6 +229,19 @@ def _pure_logic(drawing, sheet):
     return {}
 
 
+def _filter_table_result(result, args):
+    if not args.filter:
+        return result
+    needle = args.filter.casefold()
+    rows = [row for row in result.get("rows", []) if needle in json.dumps(row.get("record", row), ensure_ascii=False, sort_keys=True).casefold()]
+    result["rows"] = rows
+    result["total"] = len(rows)
+    result["returned"] = len(rows)
+    result["next_offset"] = args.offset + len(rows) if args.offset + len(rows) < result["total"] else None
+    result["truncated"] = args.offset + len(rows) < result["total"]
+    return result
+
+
 def _circuit(args):
     dc = resolve_root("dc", args.dc_root, args.cache_dir)
     external_drawing = args.drawing_root or os.environ.get("DRAWING_RECOGNITION_ROOT")
@@ -239,12 +252,15 @@ def _circuit(args):
             if args.table != "all":
                 return station.query_cabinet_wiring_and_scd(query=args.query or args.filter, table=args.table, limit=args.limit, offset=args.offset)
             result = station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
-            sheet = station.sheets.get(args.sheet, {})
+            result_rows = result.get("rows", [])
+            first_sheet_id = result_rows[0].get("sheet_id") if result_rows else args.query or args.sheet
+            sheet = station.sheets.get(first_sheet_id, {})
             if sheet.get("drawing_metadata"):
                 result["drawing_metadata"] = sheet["drawing_metadata"]
-            complete_records = sheet.get("electrical_circuits", [])
-            for row in result.get("rows", []):
+            for row in result_rows:
+                sheet_id = row.get("sheet_id")
                 index = row.get("index")
+                complete_records = station.sheets.get(sheet_id, {}).get("electrical_circuits", [])
                 if isinstance(index, int) and 0 <= index < len(complete_records):
                     row["record"] = complete_records[index]
                     row["record_complete"] = True
@@ -253,10 +269,10 @@ def _circuit(args):
     result = _captured(call)
     if args.table != "all":
         result["query"] = args.query or args.filter
-        return result
+        return _filter_table_result(result, args)
     if not external_drawing:
         return result
-    pure = _pure_logic(drawing, args.sheet)
+    pure = _pure_logic(drawing, result.get("rows", [{}])[0].get("sheet_id", args.query or args.sheet) if result.get("rows") else args.query or args.sheet)
     if pure.get("drawing_metadata"):
         result["drawing_metadata"] = pure["drawing_metadata"]
     complete_records = {
@@ -397,12 +413,26 @@ def _mapping_error(cfg, current_groups, voltage_groups):
     raise RuntimeError(f"cannot resolve a unique A/B/C mapping from {cfg.get('path', 'selected CFG')}; pass --bay or explicit channels; candidates: {evidence}")
 
 
+def _bay_from_current(cfg, i_channels):
+    if not i_channels:
+        return None
+    from digital_gate import bay_key
+    analog = next((item for item in cfg["analogs"] if item["an"] == i_channels[0]), None)
+    return bay_key(analog["id"]) if analog else None
+
+
 def _external_channels(args, cfg):
     current_groups = _bay_channel_groups(cfg, "A")
     voltage_groups = _bay_channel_groups(cfg, "V")
     bay = _external_bay(args, current_groups, voltage_groups)
     i_channels = _channels(args.i_channels, None) or _group_channels(current_groups, bay)
     u_channels = _channels(args.u_channels, None) or _group_channels(voltage_groups, bay)
+    if not bay and i_channels:
+        bay = _bay_from_current(cfg, i_channels)
+    known_channels = {analog["an"] for analog in cfg["analogs"]}
+    unknown = [channel for channel in (*i_channels, *u_channels) if channel not in known_channels] if i_channels and u_channels else []
+    if unknown:
+        raise RuntimeError(f"channels {unknown} are absent from {cfg.get('path', 'selected CFG')}; available analog channels: {sorted(known_channels)}")
     if not i_channels or not u_channels or any(channel is None for channel in (*i_channels, *u_channels)):
         _mapping_error(cfg, current_groups, voltage_groups)
     return bay, i_channels, u_channels
@@ -816,6 +846,7 @@ def _build_circuit_layout(selected):
     return {
         "lanes": lanes,
         "branch_count": len(branch_paths),
+        "return_count": len(return_paths),
         "has_return": bool(return_paths),
         "join_node": join_node,
         "x_join": x_join,
@@ -886,13 +917,13 @@ def _circuit_chrome(layout, plc):
         parts.append(_text(1100, 116, str(plc), 11, "muted", "middle"))
     if layout["has_return"]:
         first_branch_y = 210
-        last_branch_y = 210 + (layout["branch_count"] - 1) * 130
-        parts += [f'<path d="M{layout["x_join"]} {first_branch_y}V{last_branch_y}" class="flow"/>',
+        last_join_y = 210 + (layout["branch_count"] + layout["return_count"] - 1) * 130
+        parts += [f'<path d="M{layout["x_join"]} {first_branch_y}V{last_join_y}" class="flow"/>',
                   _text(layout["x_join"], first_branch_y - 48, str(layout["join_node"]), 11, "muted", "middle")]
     return parts
 
 
-def _circuit_lane_svgs(lanes, x_join, sheet, circuit_id):
+def _render_circuit_lanes(lanes, x_join, sheet, circuit_id):
     parts = []
     for index, lane in enumerate(lanes):
         y = 210 + index * 130
@@ -918,7 +949,7 @@ def _render_circuit_graph(data, selected, metadata, layout=None):
              _node(900, 24, 260, 72, "图纸证据 / SHEET", f"{sheet} · {data.get('returned', 0)}/{data.get('total', 0)} circuits · {selected.get('id', '待核')}", f"请打开图纸 {sheet} 并核对回路 {selected.get('id', '')}"),
              _text(70, 112, f"实际母线 {layout['positive'] or '待核'} / {layout['negative'] or '待核'} · 仅绘制记录 edges", 13, "muted")]
     parts += _circuit_chrome(layout, selected.get("plc_port"))
-    parts += _circuit_lane_svgs(layout["lanes"], layout["x_join"], sheet, selected.get("id", ""))
+    parts += _render_circuit_lanes(layout["lanes"], layout["x_join"], sheet, selected.get("id", ""))
     for offset, text, size, css_class, max_lines in _circuit_prose_lines(selected):
         parts.append(_wrapped(48, layout["text_y"] + offset, text, 112, size, css_class, max_lines))
     parts.append("</svg>")

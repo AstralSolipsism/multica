@@ -186,6 +186,20 @@ describe("Shanhai engine telemetry parser", () => {
     expect(channels[0]?.evidence[0]?.output).toBe("permission denied by policy");
   });
 
+  it("does not flag a quoted Tool error in successful evidence, but parses structured failures", () => {
+    const successful = [
+      use(1, "run_command", alarmCommand),
+      result(2, "run_command", `${alarmEnvelope}\n{"ok":true,"note":"Tool error: permission denied is only a quoted example"}`),
+    ];
+    expect(parseShanhaiEngineTelemetry(successful).every((channel) => channel.status === "VERIFIED")).toBe(true);
+
+    const failed = [
+      use(1, "run_command", alarmCommand),
+      result(2, "run_command", `${alarmEnvelope}\n{"ok":false,"error":{"message":"permission denied"}}`),
+    ];
+    expect(parseShanhaiEngineTelemetry(failed).every((channel) => channel.status === "ERROR")).toBe(true);
+  });
+
   it("shows the transcript truncation notice instead of implying complete evidence", () => {
     const truncated = { ...result(2, "Bash", alarmEvidence, undefined), output_truncated: true };
     const items = [use(1, "Bash", alarmCommand), truncated];

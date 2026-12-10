@@ -101,7 +101,7 @@ class RendererTests(unittest.TestCase):
         expected_edges = {(edge["from"], edge["to"], edge["via"]) for edge in data["rows"][0]["record"]["edges"]}
         self.assertEqual(actual_edges, expected_edges)
         self.assertIn('data-lane="RETURN / OUTPUT" data-start-x="760" data-end-x="1100"', fragment)
-        self.assertIn('M760 210V470', fragment)
+        self.assertIn('M760 210V600', fragment)
         self.assertNotIn("human_story", fragment)
         self.assertEqual(fragment.count("三条并联支路任一导通"), 1)
         self.assertIn("PWR-501", json.dumps(data, ensure_ascii=False))
@@ -304,7 +304,10 @@ class CliAndSchemaTests(unittest.TestCase):
         self.assertEqual(shanhai._breaker_display_window(data, {"A": {"off_ms": 559.0}, "B": {"off_ms": 749.0}, "C": {"off_ms": 629.0}}, [], waveforms), (501.0, 970.0))
     def test_external_cfg_mapping_uses_file_identity_bay_channels_and_ratios(self):
         args = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/custom.cfg", "--bay", "BAY"])
-        analogs = [{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 2500, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")]
+        analogs = [
+            *[{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 2500, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")],
+            *[{"an": channel, "id": f"BAY电压{phase}", "unit": "V", "primary": 525000, "secondary": 100} for channel, phase in zip((1, 2, 3), "ABC")],
+        ]
         with mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("BAY", (9, 10, 11))], [("BAY", (1, 2, 3))]]):
             mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/custom.cfg"), {"analogs": analogs})
         self.assertEqual(mapping["record"], "custom")
@@ -314,9 +317,27 @@ class CliAndSchemaTests(unittest.TestCase):
         self.assertEqual(mapping["ratios"], {"A": 2500.0, "B": 2500.0, "C": 2500.0})
         self.assertEqual(mapping["mapping_source"], "cfg")
 
+    def test_external_cfg_explicit_channels_do_not_require_bay(self):
+        args = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/custom.cfg", "--i-channels", "9,10,11", "--u-channels", "1,2,3"])
+        analogs = [
+            *[{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 2500, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")],
+            *[{"an": channel, "id": f"BAY电压{phase}", "unit": "V", "primary": 525000, "secondary": 100} for channel, phase in zip((1, 2, 3), "ABC")],
+        ]
+        modules = {"digital_gate": mock.Mock(bay_key=lambda value: value)}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", return_value=[]):
+            mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/custom.cfg"), {"analogs": analogs})
+        self.assertEqual(mapping["record"], "custom")
+        self.assertEqual(mapping["bay"], "BAY电流A")
+        self.assertEqual(mapping["i_channels"], (9, 10, 11))
+        self.assertEqual(mapping["u_channels"], (1, 2, 3))
+        self.assertEqual(mapping["ratios"], {"A": 2500.0, "B": 2500.0, "C": 2500.0})
+
     def test_external_cfg_unique_group_and_ambiguous_candidates(self):
         args = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/unique.cfg"])
-        analogs = [{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 750, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")]
+        analogs = [
+            *[{"an": channel, "id": f"BAY电流{phase}", "unit": "A", "primary": 750, "secondary": 1} for channel, phase in zip((9, 10, 11), "ABC")],
+            *[{"an": channel, "id": f"BAY电压{phase}", "unit": "V", "primary": 525000, "secondary": 100} for channel, phase in zip((1, 2, 3), "ABC")],
+        ]
         with mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("BAY", (9, 10, 11))], [("BAY", (1, 2, 3))]]):
             mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/unique.cfg"), {"analogs": analogs})
         self.assertEqual(mapping["bay"], "BAY")
@@ -380,6 +401,47 @@ class DirectStationTests(unittest.TestCase):
             result = shanhai._circuit(args)
         self.assertEqual(result["query"], "空开")
         self.assertEqual(station.calls, [("query_cabinet_wiring_and_scd", (), {"query": "空开", "table": "breaker_plates", "limit": 50, "offset": 0})])
+
+    def test_breaker_plate_filter_updates_total_and_returned_rows(self):
+        station = FakeStation()
+        station.query_cabinet_wiring_and_scd = lambda *args, **kwargs: {
+            "total": 2,
+            "returned": 2,
+            "rows": [
+                {"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF1"]}},
+                {"table": "breaker_plates", "record": {"kind": "breaker_plate", "values": ["QF2"]}},
+            ],
+        }
+
+        @contextlib.contextmanager
+        def open_station(*_):
+            yield station
+
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
+            args = shanhai.parser().parse_args(["circuit-logic", "空开", "--table", "breaker_plates", "--filter", "QF2"])
+            result = shanhai._circuit(args)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["returned"], 1)
+        self.assertEqual(result["rows"][0]["record"]["values"], ["QF2"])
+
+    def test_positional_sheet_metadata_follows_first_hit(self):
+        station = FakeStation()
+        station.sheets = {
+            "73028-001": {"drawing_metadata": {"sheet_id": "73028-001"}, "electrical_circuits": [{"id": "ALARM-1"}]},
+            "73084-042": {"drawing_metadata": {"sheet_id": "73084-042"}, "electrical_circuits": [{"id": "DI-01"}]},
+        }
+        station.get_schematic_circuit_logic = lambda *args, **kwargs: {"rows": [{"sheet_id": "73028-001", "index": 0, "record": {"id": "COMPACT"}}]}
+
+        @contextlib.contextmanager
+        def open_station(*_):
+            yield station
+
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
+            args = shanhai.parser().parse_args(["circuit-logic", "73028-001", "--limit", "1"])
+            result = shanhai._circuit(args)
+        self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-001")
+        self.assertEqual(result["rows"][0]["record"]["id"], "ALARM-1")
+        self.assertTrue(result["rows"][0]["record_complete"])
 
     def test_all_six_methods_use_exact_api_and_close(self):
         expected = {
