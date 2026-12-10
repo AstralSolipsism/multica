@@ -1,5 +1,5 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import type { Nodes } from 'mdast'
+import { visit } from 'unist-util-visit'
 
 /**
  * File card preprocessing for markdown content.
@@ -103,20 +103,14 @@ const LIST_INDENT_RE = /^( {1,3})(?=\S)/
 
 function findFencedCodeRanges(markdown: string): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = []
-  const pending: Nodes[] = [fromMarkdown(markdown)]
-  while (pending.length > 0) {
-    const node = pending.pop()!
-    if (node.type === 'code') {
-      const start = node.position?.start.offset
-      const end = node.position?.end.offset
-      // Only skip fenced blocks; 4-space indented file cards still convert.
-      if (start !== undefined && end !== undefined && (markdown.startsWith('```', start) || markdown.startsWith('~~~', start))) {
-        ranges.push({ start, end })
-      }
-    } else if ('children' in node) {
-      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]!)
+  visit(fromMarkdown(markdown), 'code', (node) => {
+    const start = node.position?.start.offset
+    const end = node.position?.end.offset
+    // Only skip fenced blocks; 4-space indented file cards still convert.
+    if (start !== undefined && end !== undefined && (markdown.startsWith('```', start) || markdown.startsWith('~~~', start))) {
+      ranges.push({ start, end })
     }
-  }
+  })
   return ranges
 }
 
@@ -130,7 +124,7 @@ function findFencedCodeRanges(markdown: string): Array<{ start: number; end: num
  * @param cdnDomain CDN hostname for legacy link detection (e.g. "multica-static.copilothub.ai")
  */
 export function preprocessFileCards(markdown: string, cdnDomain: string): string {
-  if (!markdown || (!markdown.includes('!file[') && !(markdown.includes('](http') && (cdnDomain || /\.amazonaws\.com/i.test(markdown))))) {
+  if (!markdown || (!markdown.includes('!file[') && (!cdnDomain || !markdown.includes('](http')))) {
     return markdown
   }
 
@@ -163,9 +157,13 @@ export function preprocessFileCards(markdown: string, cdnDomain: string): string
     if (rangeIdx < fencedRanges.length && lineStart >= fencedRanges[rangeIdx]!.start) continue
 
     const indent = LIST_INDENT_RE.exec(line)?.[1] ?? ''
-    // CommonMark type-6 HTML blocks (`<div>`) end at a blank line; insert one before a non-blank line.
-    const terminator = lines[i + 1]?.trim() ? '\n' : ''
-    lines[i] = `${indent}${html}${terminator}`
+    // Separate indented cards from preceding text so ordered-list parsing treats
+    // the div as a block node, and close the CommonMark type-6 HTML block before
+    // a non-blank following line.
+    const prevLine = lines[i - 1]
+    const leading = indent && prevLine?.trim() && !prevLine.endsWith('\n') ? '\n' : ''
+    const trailing = lines[i + 1]?.trim() ? '\n' : ''
+    lines[i] = `${leading}${indent}${html}${trailing}`
     changed = true
   }
 

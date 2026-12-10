@@ -128,24 +128,26 @@ describe("preprocessFileCards (integration)", () => {
   it("preserves 1-3 spaces of list indent and flushes 4+ spaces", () => {
     const div = '<div data-type="fileCard" data-href="/uploads/a.md" data-filename="a.md"></div>';
     expect(preprocessFileCards("- item\n  !file[a.md](/uploads/a.md)\n  - child", cdn)).toBe(
-      `- item\n  ${div}\n\n  - child`,
+      `- item\n\n  ${div}\n\n  - child`,
     );
     expect(preprocessFileCards("    !file[a.md](/uploads/a.md)", cdn)).toBe(div);
   });
 
-  it("skips file cards inside fenced code blocks while converting cards outside", () => {
+  it("skips file cards inside fenced code blocks and skips legacy checks when cdnDomain is empty", () => {
     const input = [
       "```md",
       "!file[in-backtick.pdf](/uploads/in-backtick.pdf)",
       "```",
       "~~~",
-      "[legacy.pdf](https://bucket.s3.amazonaws.com/legacy.pdf)",
+      `[legacy.pdf](https://${cdn}/legacy.pdf)`,
       "~~~",
       "!file[outside.pdf](/uploads/outside.pdf)",
     ].join("\n");
-    const out = preprocessFileCards(input, "");
+    const out = preprocessFileCards(input, cdn);
     expect(out).toContain("!file[in-backtick.pdf](/uploads/in-backtick.pdf)");
-    expect(out).toContain("[legacy.pdf](https://bucket.s3.amazonaws.com/legacy.pdf)");
+    expect(out).toContain(`[legacy.pdf](https://${cdn}/legacy.pdf)`);
     expect(out).toContain('data-filename="outside.pdf"');
+    const s3 = "[doc.pdf](https://bucket.s3.amazonaws.com/doc.pdf)";
+    expect(preprocessFileCards(s3, "")).toBe(s3);
   });
 });

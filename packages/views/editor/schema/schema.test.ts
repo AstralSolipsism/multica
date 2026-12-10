@@ -113,13 +113,23 @@ describe("document codec", () => {
   });
 
   it.each([
-    ["paragraph", "Intro\n!file[doc.pdf](/uploads/doc.pdf)\n**After**"],
-    ["tight list", "- Deliverable\n  !file[doc.pdf](/uploads/doc.pdf)\n  - nested\n- Next"],
-    ["loose list", "- Deliverable\n\n  !file[doc.pdf](/uploads/doc.pdf)\n\n- Next"],
-  ])("round-trips file cards in a %s idempotently", (_kind, markdown) => {
-    const saved = codec.serialize(codec.parse(markdown));
+    ["paragraph", "Intro\n!file[doc.pdf](/uploads/doc.pdf)\n**After**", false],
+    ["tight bullet list", "- Deliverable\n  !file[doc.pdf](/uploads/doc.pdf)\n  - nested\n- Next", true],
+    ["loose bullet list", "- Deliverable\n\n  !file[doc.pdf](/uploads/doc.pdf)\n\n- Next", true],
+    ["compact ordered list", "1. Deliverable\n   !file[doc.pdf](/uploads/doc.pdf)\n2. Next", true],
+    ["loose ordered list", "1. Deliverable\n\n   !file[doc.pdf](/uploads/doc.pdf)\n2. Next", true],
+  ])("round-trips file cards in a %s idempotently", (_kind, markdown, inList) => {
+    const first = codec.parse(markdown);
+    const saved = codec.serialize(first);
+    const second = codec.parse(saved);
+    expect(codec.serialize(second)).toBe(saved);
     expect(saved).toContain("!file[doc.pdf](/uploads/doc.pdf)");
-    expect(codec.serialize(codec.parse(saved))).toBe(saved);
+    if (inList) {
+      for (const doc of [first, second]) {
+        const card = doc.content?.[0]?.content?.[0]?.content?.find((n) => n.type === "fileCard");
+        expect(card?.attrs).toMatchObject({ filename: "doc.pdf", href: "/uploads/doc.pdf" });
+      }
+    }
   });
 
   it("keeps an empty document editable", () => {
