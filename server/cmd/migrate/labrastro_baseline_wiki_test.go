@@ -46,6 +46,8 @@ var baselineWikiVersions = []string{
 	"9069_labrastro_baseline_revision_page_index",
 	"9070_labrastro_baseline_revision_activity_index",
 	"9080_labrastro_baseline_content_limit_1m",
+	"9081_labrastro_baseline_section_summaries",
+	"9082_labrastro_baseline_section_summary_index",
 }
 
 // baselineWikiStubTables creates minimal local stand-ins for the unrelated
@@ -132,7 +134,7 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		tables := []string{
-			"project_baseline_revision", "project_baseline_page", "project_baseline_doc",
+			"project_baseline_section_summary", "project_baseline_revision", "project_baseline_page", "project_baseline_doc",
 			"project_baseline_annotation", "project_baseline_review", "project_baseline_annotation_batch",
 			"project_engineering", "quota_source",
 			"agent_runtime", "issue_workflow", "issue_status", "issue", "project",
@@ -293,8 +295,16 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	insert := `INSERT INTO project_baseline_section_summary(workspace_id,project_id,content_sha256,summary) VALUES (` + wsID + `,` + projectID + `,repeat('a',64),'summary')`
+	if _, err := pool.Exec(ctx, insert); err != nil {
+		t.Fatal(err)
+	}
+	baselineWikiCheckRejects(t, pool, insert)
+	baselineWikiCheckRejects(t, pool, `UPDATE project_baseline_section_summary SET summary=''`)
+	assertIndexExists(t, pool, schema, "idx_baseline_section_summary", true)
+
 	// Roll the wiki migrations back: legacy skeletons return, empty.
-	reversed := []string{"9080_labrastro_baseline_content_limit_1m", "9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
+	reversed := []string{"9082_labrastro_baseline_section_summary_index", "9081_labrastro_baseline_section_summaries", "9080_labrastro_baseline_content_limit_1m", "9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
 		"9068_labrastro_baseline_page_slug_index", "9067_labrastro_baseline_wiki_pages"}
 	run("down", reversed)
 	if !baselineWikiTableExists(t, pool, schema, "project_baseline_doc", "project_baseline_page") {

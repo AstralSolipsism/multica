@@ -100,6 +100,65 @@ func (q *Queries) LabrastroBaselineActivity(ctx context.Context, arg LabrastroBa
 	return items, nil
 }
 
+const labrastroBaselineImpactIssues = `-- name: LabrastroBaselineImpactIssues :many
+WITH refs AS (
+    SELECT r.source_issue_id AS id, r.created_at AS at FROM project_baseline_revision r
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.page_id = ANY($4::uuid[]) AND r.source_issue_id IS NOT NULL
+    UNION ALL
+    SELECT t.issue_id AS id, t.updated_at AS at FROM project_baseline_thread t
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.page_id = ANY($4::uuid[]) AND t.issue_id IS NOT NULL
+), related AS (
+    SELECT refs.id, max(refs.at) AS at FROM refs GROUP BY refs.id
+)
+SELECT i.id, i.number, i.title, i.status FROM related r JOIN issue i ON i.id = r.id
+WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.status = ANY($3::text[])
+ORDER BY r.at DESC, i.id LIMIT 100
+`
+
+type LabrastroBaselineImpactIssuesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	StatusKeys  []string      `json:"status_keys"`
+	PageIds     []pgtype.UUID `json:"page_ids"`
+}
+
+type LabrastroBaselineImpactIssuesRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Number int32       `json:"number"`
+	Title  string      `json:"title"`
+	Status string      `json:"status"`
+}
+
+func (q *Queries) LabrastroBaselineImpactIssues(ctx context.Context, arg LabrastroBaselineImpactIssuesParams) ([]LabrastroBaselineImpactIssuesRow, error) {
+	rows, err := q.db.Query(ctx, labrastroBaselineImpactIssues,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.StatusKeys,
+		arg.PageIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroBaselineImpactIssuesRow{}
+	for rows.Next() {
+		var i LabrastroBaselineImpactIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroBaselineOpenIssues = `-- name: LabrastroBaselineOpenIssues :many
 SELECT i.id, i.title, i.status, i.number, i.assignee_type, i.assignee_id
 FROM issue i WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.status = ANY($3::text[])
@@ -192,6 +251,86 @@ func (q *Queries) LabrastroBaselineRelatedIssues(ctx context.Context, arg Labras
 			&i.Title,
 			&i.Status,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const labrastroBaselineSectionSummaries = `-- name: LabrastroBaselineSectionSummaries :many
+SELECT content_sha256, summary FROM project_baseline_section_summary
+WHERE workspace_id = $1 AND project_id = $2 AND content_sha256 = ANY($3::text[])
+`
+
+type LabrastroBaselineSectionSummariesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	Hashes      []string    `json:"hashes"`
+}
+
+type LabrastroBaselineSectionSummariesRow struct {
+	ContentSha256 string `json:"content_sha256"`
+	Summary       string `json:"summary"`
+}
+
+func (q *Queries) LabrastroBaselineSectionSummaries(ctx context.Context, arg LabrastroBaselineSectionSummariesParams) ([]LabrastroBaselineSectionSummariesRow, error) {
+	rows, err := q.db.Query(ctx, labrastroBaselineSectionSummaries, arg.WorkspaceID, arg.ProjectID, arg.Hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroBaselineSectionSummariesRow{}
+	for rows.Next() {
+		var i LabrastroBaselineSectionSummariesRow
+		if err := rows.Scan(&i.ContentSha256, &i.Summary); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const labrastroBaselineSourceIssues = `-- name: LabrastroBaselineSourceIssues :many
+SELECT i.number, i.title, src.change_summary
+FROM (
+    SELECT DISTINCT ON (r.source_issue_id) r.source_issue_id, r.change_summary, r.created_at
+    FROM project_baseline_revision r
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.page_id = $3 AND r.source_issue_id IS NOT NULL
+    ORDER BY r.source_issue_id, r.created_at DESC, r.revision_number DESC
+) src
+JOIN issue i ON i.id = src.source_issue_id AND i.workspace_id = $1 AND i.project_id = $2
+ORDER BY src.created_at DESC, i.id LIMIT 3
+`
+
+type LabrastroBaselineSourceIssuesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	PageID      pgtype.UUID `json:"page_id"`
+}
+
+type LabrastroBaselineSourceIssuesRow struct {
+	Number        int32  `json:"number"`
+	Title         string `json:"title"`
+	ChangeSummary string `json:"change_summary"`
+}
+
+func (q *Queries) LabrastroBaselineSourceIssues(ctx context.Context, arg LabrastroBaselineSourceIssuesParams) ([]LabrastroBaselineSourceIssuesRow, error) {
+	rows, err := q.db.Query(ctx, labrastroBaselineSourceIssues, arg.WorkspaceID, arg.ProjectID, arg.PageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroBaselineSourceIssuesRow{}
+	for rows.Next() {
+		var i LabrastroBaselineSourceIssuesRow
+		if err := rows.Scan(&i.Number, &i.Title, &i.ChangeSummary); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -362,7 +501,8 @@ func (q *Queries) LabrastroCreateBaselineWikiRevision(ctx context.Context, arg L
 }
 
 const labrastroDeleteProjectEngineering = `-- name: LabrastroDeleteProjectEngineering :exec
-WITH comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
+WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
+comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1 AND project_id = $2),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
     WHERE a.baseline_page_id = p.id AND p.workspace_id = $1 AND p.project_id = $2),
@@ -382,7 +522,8 @@ func (q *Queries) LabrastroDeleteProjectEngineering(ctx context.Context, arg Lab
 }
 
 const labrastroDeleteWorkspaceEngineering = `-- name: LabrastroDeleteWorkspaceEngineering :exec
-WITH comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
+WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
+comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
     WHERE a.baseline_page_id = p.id AND p.workspace_id = $1),
@@ -536,6 +677,31 @@ func (q *Queries) LabrastroGetEngineering(ctx context.Context, arg LabrastroGetE
 		&i.Stages,
 	)
 	return i, err
+}
+
+const labrastroInsertBaselineSectionSummary = `-- name: LabrastroInsertBaselineSectionSummary :exec
+INSERT INTO project_baseline_section_summary (workspace_id, project_id, content_sha256, summary, model)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (workspace_id, project_id, content_sha256) DO NOTHING
+`
+
+type LabrastroInsertBaselineSectionSummaryParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	ProjectID     pgtype.UUID `json:"project_id"`
+	ContentSha256 string      `json:"content_sha256"`
+	Summary       string      `json:"summary"`
+	Model         string      `json:"model"`
+}
+
+func (q *Queries) LabrastroInsertBaselineSectionSummary(ctx context.Context, arg LabrastroInsertBaselineSectionSummaryParams) error {
+	_, err := q.db.Exec(ctx, labrastroInsertBaselineSectionSummary,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.ContentSha256,
+		arg.Summary,
+		arg.Model,
+	)
+	return err
 }
 
 const labrastroListBaselineIssueSummariesByNumbers = `-- name: LabrastroListBaselineIssueSummariesByNumbers :many

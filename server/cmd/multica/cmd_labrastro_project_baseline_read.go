@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/spf13/cobra"
 )
 
@@ -83,14 +84,15 @@ func (p baselineCLITreePage) currentRevision() int32 {
 
 func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base string) error {
 	query := url.Values{}
-	page, section, revision := mustString(cmd, "page"), mustString(cmd, "section"), mustString(cmd, "revision")
+	page, revision := mustString(cmd, "page"), mustString(cmd, "revision")
+	sections, _ := cmd.Flags().GetStringArray("section")
 	if page != "" {
 		query.Set("page", "")
 	}
 	output := mustString(cmd, "output")
-	if section != "" && page == "" {
+	if len(sections) > 0 && page == "" {
 		// Cross-page section lookup falls back to tree + per-page reads.
-		return baselineGetSectionAcrossPages(ctx, cmd, client, base, section)
+		return baselineGetSectionAcrossPages(ctx, cmd, client, base, sections[0])
 	}
 	if page == "" {
 		return baselineFailure(2, "--page is required (or --section for a cross-page lookup)")
@@ -99,11 +101,18 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 	if revision != "" {
 		query.Set("revision", revision)
 	}
-	if section != "" {
-		query.Set("section", section)
+	for _, section := range sections {
+		query.Add("section", section)
 	}
 	if output == "json" {
 		query.Set("with", "links,backlinks,related_issues")
+	}
+	full, _ := cmd.Flags().GetBool("full")
+	if output != "markdown" {
+		query.Set("context", "true")
+	}
+	if output == "text" && !full && len(sections) == 0 && revision == "" {
+		query.Set("navigation", "true")
 	}
 	var raw json.RawMessage
 	if err := client.GetJSON(ctx, path+"?"+query.Encode(), &raw); err != nil {
@@ -113,10 +122,12 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
 	}
 	var out struct {
-		Page     baselineCLIPage     `json:"page"`
-		Revision baselineCLIRevision `json:"revision"`
-		Content  string              `json:"content_markdown"`
-		Sections []struct {
+		Navigation *baselineNavigationPage `json:"navigation"`
+		Context    baselineReadContext     `json:"context"`
+		Page       baselineCLIPage         `json:"page"`
+		Revision   baselineCLIRevision     `json:"revision"`
+		Content    string                  `json:"content_markdown"`
+		Sections   []struct {
 			Page   string `json:"page"`
 			Anchor string `json:"anchor"`
 			Title  string `json:"title"`
@@ -130,12 +141,23 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 			Why        string `json:"why"`
 		} `json:"referenced_sections"`
 	}
-	if json.Unmarshal(raw, &out) != nil || out.Page.Slug == "" {
+	if json.Unmarshal(raw, &out) != nil {
 		return baselineFailure(1, "invalid baseline page response")
+	}
+	if out.Navigation != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "Page is large (%.1f KiB > 24 KiB); showing navigation map. Use --section or --full.\n", float64(out.Navigation.Map.Bytes)/1024)
+		return printBaselineMap(cmd, []baselineNavigationPage{*out.Navigation}, true)
+	}
+	if out.Page.Slug == "" {
+		return baselineFailure(1, "invalid baseline page response")
+	}
+	if output == "text" && len(sections) == 0 && !full && revision == "" && len(out.Content) > 24576 && out.Page.ArchivedAt == nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "Page is large (%.1f KiB > 24 KiB); showing navigation map. Use --section or --full.\n", float64(len(out.Content))/1024)
+		return baselineMapOutput(ctx, cmd, client, base, page)
 	}
 	// The version header gives agents the --base number straight from `get`.
 	// Markdown stdout must stay byte-identical to the page body so
-	// `get > page.md` → edit → `write --content-file page.md` round-trips
+	// `get --output markdown > page.md` → edit → `write --content-file page.md` round-trips
 	// without polluting the body; the header goes to stderr there.
 	if output == "markdown" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s v%d · %s\n\n", out.Page.Slug, out.Revision.Number, out.Page.Title)
@@ -144,19 +166,22 @@ func baselineGet(ctx context.Context, cmd *cobra.Command, client *cli.APIClient,
 	}
 	if len(out.Sections) > 0 {
 		for _, s := range out.Sections {
-			fmt.Fprintf(cmd.OutOrStdout(), "# %s\n\n%s\n", s.Title, s.Body)
-		}
-		for _, ref := range out.ReferencedSections {
-			fmt.Fprintf(cmd.OutOrStdout(), "→ [%s] %s\n", ref.Page, ref.Title)
-			if ref.Definition != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", ref.Definition)
+			if output == "markdown" {
+				fmt.Fprint(cmd.OutOrStdout(), s.Body)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "# %s\n\n%s\n", s.Title, s.Body)
 			}
 		}
+		if output == "markdown" {
+			return nil
+		}
+		printBaselineContext(cmd, out.Context)
 		return nil
 	}
 	fmt.Fprint(cmd.OutOrStdout(), out.Content)
 	if output == "text" {
 		fmt.Fprintln(cmd.OutOrStdout())
+		printBaselineContext(cmd, out.Context)
 	}
 	return nil
 }
@@ -171,8 +196,11 @@ func baselineGetSectionAcrossPages(ctx context.Context, cmd *cobra.Command, clie
 	}
 	query := strings.ToLower(section)
 	matched := false
-	seenRefs := map[string]bool{}
+	output := mustString(cmd, "output")
 	for _, page := range tree.Pages {
+		if page.ArchivedAt != nil {
+			continue
+		}
 		pageMatches := false
 		for _, s := range page.Sections {
 			if strings.Contains(strings.ToLower(s.Title), query) || strings.Contains(strings.ToLower(s.Anchor), query) {
@@ -185,7 +213,11 @@ func baselineGetSectionAcrossPages(ctx context.Context, cmd *cobra.Command, clie
 		}
 		matched = true
 		var raw json.RawMessage
-		path := base + "/pages/" + url.PathEscape(page.Slug) + "?" + url.Values{"section": {section}}.Encode()
+		q := url.Values{"section": {section}}
+		if output == "text" {
+			q.Set("context", "true")
+		}
+		path := base + "/pages/" + url.PathEscape(page.Slug) + "?" + q.Encode()
 		if err := client.GetJSON(ctx, path, &raw); err != nil {
 			return baselineRequestError(err, false)
 		}
@@ -194,31 +226,22 @@ func baselineGetSectionAcrossPages(ctx context.Context, cmd *cobra.Command, clie
 				Title string `json:"title"`
 				Body  string `json:"content_markdown"`
 			} `json:"sections"`
-			ReferencedSections []struct {
-				Page       string `json:"page"`
-				Title      string `json:"title"`
-				Definition string `json:"definition"`
-				Why        string `json:"why"`
-			} `json:"referenced_sections"`
+			Context baselineReadContext `json:"context"`
 		}
 		if json.Unmarshal(raw, &out) != nil {
 			return baselineFailure(1, "invalid baseline section response")
 		}
 		for _, s := range out.Sections {
-			fmt.Fprintf(cmd.OutOrStdout(), "[%s] # %s\n\n%s\n", page.Slug, s.Title, s.Body)
-		}
-		for _, ref := range out.ReferencedSections {
-			key := ref.Page + "\x00" + ref.Title
-			if seenRefs[key] {
-				continue
+			if output == "markdown" {
+				fmt.Fprint(cmd.OutOrStdout(), s.Body)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "[%s] # %s\n\n%s\n", page.Slug, s.Title, s.Body)
 			}
-			seenRefs[key] = true
-			fmt.Fprintf(cmd.OutOrStdout(), "→ [%s] %s", ref.Page, ref.Title)
-			if ref.Why != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), " — %s", ref.Why)
-			}
-			fmt.Fprintln(cmd.OutOrStdout())
 		}
+		if output == "text" {
+			printBaselineContext(cmd, out.Context)
+		}
+
 	}
 	if !matched {
 		return baselineFailure(2, "no section matches %q; run `multica project baseline tree <project-id>` for the outline", section)
@@ -301,4 +324,131 @@ func baselineDiff(ctx context.Context, cmd *cobra.Command, client *cli.APIClient
 		fmt.Fprintf(cmd.OutOrStdout(), "- %v\n", section["title"])
 	}
 	return nil
+}
+
+func baselineNavigate(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base string) error {
+	page := mustString(cmd, "page")
+	if cmd.Name() == "map" {
+		return baselineMapOutput(ctx, cmd, client, base, page)
+	}
+	depth, _ := cmd.Flags().GetInt("depth")
+	q := url.Values{"page": {page}, "section": {mustString(cmd, "section")}, "depth": {fmt.Sprint(depth)}}
+	var raw json.RawMessage
+	if err := client.GetJSON(ctx, base+"/impact?"+q.Encode(), &raw); err != nil {
+		return baselineRequestError(err, false)
+	}
+	if mustString(cmd, "output") == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
+	var out struct {
+		Impact      []engineering.ImpactNode             `json:"impact"`
+		OpenThreads int                                  `json:"open_threads"`
+		Issues      []struct{ Identifier, Title string } `json:"related_issues"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	for _, n := range out.Impact {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s%s § %s ← %s § %s: %s\n", strings.Repeat("  ", n.Depth-1), n.Slug, n.Section, n.Via, n.ViaSection, n.Snippet)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Open threads: %d\n", out.OpenThreads)
+	for _, issue := range out.Issues {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", issue.Identifier, issue.Title)
+	}
+	return nil
+}
+func baselineMapOutput(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base, page string) error {
+	var raw json.RawMessage
+	if err := client.GetJSON(ctx, base+"/map?"+url.Values{"page": {page}}.Encode(), &raw); err != nil {
+		return baselineRequestError(err, false)
+	}
+	if mustString(cmd, "output") == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
+	var out struct {
+		Pages []baselineNavigationPage `json:"pages"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	return printBaselineMap(cmd, out.Pages, page != "")
+}
+
+type baselineNavigationPage struct {
+	baselineCLIPage
+	Depth int
+	Map   engineering.PageMap `json:"map"`
+}
+
+func printBaselineMap(cmd *cobra.Command, pages []baselineNavigationPage, detail bool) error {
+	if !detail {
+		children := map[string][]baselineNavigationPage{}
+		for _, p := range pages {
+			key := ""
+			if p.ParentID != nil {
+				key = *p.ParentID
+			}
+			children[key] = append(children[key], p)
+		}
+		ordered := make([]baselineNavigationPage, 0, len(pages))
+		var walk func(string)
+		walk = func(parent string) {
+			for _, p := range children[parent] {
+				ordered = append(ordered, p)
+				walk(p.ID)
+			}
+		}
+		walk("")
+		pages = ordered
+	}
+	for _, p := range pages {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s%s v%d %s [%d B / ~%d tok | in:%d out:%d] %s\n", strings.Repeat("  ", max(0, p.Depth-1)), p.Slug, p.CurrentRevisionNumber, p.Title, p.Map.Bytes, p.Map.Tokens, p.Map.Inbound, p.Map.Outbound, p.Map.Summary)
+		for _, s := range p.Map.Sections {
+			if !detail {
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", s.Title)
+				continue
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s%s [%d B / ~%d tok | tables:%d code:%d c4:%d gates:%d in:%d] %s\n", strings.Repeat("  ", s.Level), s.Anchor, s.Bytes, s.Tokens, s.Tables, s.CodeBlocks, s.C4, s.Gates, s.Inbound, s.Summary)
+			for _, link := range s.Links {
+				fmt.Fprintf(cmd.OutOrStdout(), "  → [[%s]]\n", link.Raw)
+			}
+		}
+	}
+	return nil
+}
+
+type baselineReadContext struct {
+	Breadcrumbs []string                                 `json:"breadcrumbs"`
+	Outlinks    []struct{ Slug, Anchor, Summary string } `json:"outlinks"`
+	Backlinks   []engineering.Backlink                   `json:"backlinks"`
+	Sources     []struct {
+		Identifier, Title string
+		ChangeSummary     string `json:"change_summary"`
+	} `json:"source_issues"`
+	OpenThreads  int    `json:"open_threads"`
+	FirstComment string `json:"first_comment"`
+}
+
+func printBaselineContext(cmd *cobra.Command, c baselineReadContext) {
+	w := cmd.OutOrStdout()
+	if len(c.Breadcrumbs) > 0 {
+		fmt.Fprintln(w, "Path:", strings.Join(c.Breadcrumbs, " / "))
+	}
+	for _, link := range c.Outlinks {
+		fmt.Fprintf(w, "→ [[%s%s]] %s\n", link.Slug, func() string {
+			if link.Anchor != "" {
+				return "#" + link.Anchor
+			}
+			return ""
+		}(), link.Summary)
+	}
+	for _, link := range c.Backlinks {
+		fmt.Fprintf(w, "← %s § %s: %s\n", link.Slug, link.SourceAnchor, link.Snippet)
+	}
+	for _, source := range c.Sources {
+		fmt.Fprintf(w, "%s %s: %s\n", source.Identifier, source.Title, source.ChangeSummary)
+	}
+	if c.OpenThreads > 0 {
+		fmt.Fprintf(w, "Open threads: %d — %s\n", c.OpenThreads, c.FirstComment)
+	}
 }

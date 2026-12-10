@@ -137,11 +137,13 @@ func runLabrastroProjectBaseline(cmd *cobra.Command, args []string) error {
 		return baselineFailure(2, "%s", err)
 	}
 	base := "/api/projects/" + project.ID + "/baseline"
-	writing := action != "tree" && action != "get" && action != "history" && action != "diff" && action != "activity" && action != "search" && action != "export"
+	writing := action != "tree" && action != "map" && action != "impact" && action != "get" && action != "history" && action != "diff" && action != "activity" && action != "search" && action != "export"
 
 	switch action {
 	case "tree":
 		return baselineTree(ctx, cmd, client, base)
+	case "map", "impact":
+		return baselineNavigate(ctx, cmd, client, base)
 	case "get":
 		return baselineGet(ctx, cmd, client, base)
 	case "create":

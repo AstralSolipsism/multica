@@ -163,7 +163,8 @@ FROM issue i WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.status = ANY(
 ORDER BY i.created_at, i.id LIMIT 201;
 
 -- name: LabrastroDeleteProjectEngineering :exec
-WITH comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
+WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
+comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1 AND project_id = $2),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
     WHERE a.baseline_page_id = p.id AND p.workspace_id = $1 AND p.project_id = $2),
@@ -172,10 +173,45 @@ pages AS (DELETE FROM project_baseline_page WHERE project_baseline_page.workspac
 DELETE FROM project_engineering WHERE project_engineering.workspace_id = $1 AND project_engineering.project_id = $2;
 
 -- name: LabrastroDeleteWorkspaceEngineering :exec
-WITH comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
+WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
+comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
     WHERE a.baseline_page_id = p.id AND p.workspace_id = $1),
 revisions AS (DELETE FROM project_baseline_revision WHERE project_baseline_revision.workspace_id = $1),
 pages AS (DELETE FROM project_baseline_page WHERE project_baseline_page.workspace_id = $1)
 DELETE FROM project_engineering WHERE project_engineering.workspace_id = $1;
+
+-- name: LabrastroBaselineSectionSummaries :many
+SELECT content_sha256, summary FROM project_baseline_section_summary
+WHERE workspace_id = $1 AND project_id = $2 AND content_sha256 = ANY(sqlc.arg('hashes')::text[]);
+
+-- name: LabrastroInsertBaselineSectionSummary :exec
+INSERT INTO project_baseline_section_summary (workspace_id, project_id, content_sha256, summary, model)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (workspace_id, project_id, content_sha256) DO NOTHING;
+
+-- name: LabrastroBaselineSourceIssues :many
+SELECT i.number, i.title, src.change_summary
+FROM (
+    SELECT DISTINCT ON (r.source_issue_id) r.source_issue_id, r.change_summary, r.created_at
+    FROM project_baseline_revision r
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.page_id = $3 AND r.source_issue_id IS NOT NULL
+    ORDER BY r.source_issue_id, r.created_at DESC, r.revision_number DESC
+) src
+JOIN issue i ON i.id = src.source_issue_id AND i.workspace_id = $1 AND i.project_id = $2
+ORDER BY src.created_at DESC, i.id LIMIT 3;
+
+-- name: LabrastroBaselineImpactIssues :many
+WITH refs AS (
+    SELECT r.source_issue_id AS id, r.created_at AS at FROM project_baseline_revision r
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.page_id = ANY(sqlc.arg('page_ids')::uuid[]) AND r.source_issue_id IS NOT NULL
+    UNION ALL
+    SELECT t.issue_id AS id, t.updated_at AS at FROM project_baseline_thread t
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.page_id = ANY(sqlc.arg('page_ids')::uuid[]) AND t.issue_id IS NOT NULL
+), related AS (
+    SELECT refs.id, max(refs.at) AS at FROM refs GROUP BY refs.id
+)
+SELECT i.id, i.number, i.title, i.status FROM related r JOIN issue i ON i.id = r.id
+WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.status = ANY(sqlc.arg('status_keys')::text[])
+ORDER BY r.at DESC, i.id LIMIT 100;

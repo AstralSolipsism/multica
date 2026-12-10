@@ -2138,6 +2138,15 @@ type ProjectBaselineRevision struct {
 	RestoredFromRevisionID pgtype.UUID        `json:"restored_from_revision_id"`
 }
 
+type ProjectBaselineSectionSummary struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	ContentSha256 string             `json:"content_sha256"`
+	Summary       string             `json:"summary"`
+	Model         string             `json:"model"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProjectBaselineThread struct {
 	ID                   pgtype.UUID        `json:"id"`
 	WorkspaceID          pgtype.UUID        `json:"workspace_id"`

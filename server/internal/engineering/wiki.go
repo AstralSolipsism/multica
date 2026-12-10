@@ -56,6 +56,8 @@ type WikiIndex struct {
 	byTitle   map[string][]int
 	sections  map[int][]Heading
 	excerpts  []string
+	outlines  [][]MapSection
+	sizes     []int
 	byAnchor  map[string][]WikiSectionAddr
 	links     [][]WikiLink
 	backlinks map[string][]Backlink
@@ -63,8 +65,9 @@ type WikiIndex struct {
 
 func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	idx := &WikiIndex{
-		Pages:     pages,
-		excerpts:  make([]string, len(pages)),
+		Pages:    pages,
+		excerpts: make([]string, len(pages)),
+		outlines: make([][]MapSection, len(pages)), sizes: make([]int, len(pages)),
 		bySlug:    map[string]int{},
 		byTitle:   map[string][]int{},
 		sections:  map[int][]Heading{},
@@ -72,19 +75,30 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 		links:     make([][]WikiLink, len(pages)),
 		backlinks: map[string][]Backlink{},
 	}
+	headingsByPage := make([][]documentHeading, len(pages))
 	for i, p := range pages {
 		idx.bySlug[p.Slug] = i
 		idx.byTitle[strings.ToLower(p.Title)] = append(idx.byTitle[strings.ToLower(p.Title)], i)
-		headings, err := Index(p.Content)
-		if err != nil {
+		if validate(p.Content) != nil {
 			continue
 		}
-		idx.sections[i] = headings
+		headings := scanHeadingLevels(p.Content, true)
+		headingsByPage[i] = headings
+		legacy := []Heading{}
+		for _, h := range headings {
+			if h.Level <= 3 {
+				legacy = append(legacy, h.Heading)
+			}
+		}
+		idx.sections[i] = legacy
 		idx.excerpts[i] = wikiExcerpt(p.Content)
+		idx.outlines[i] = sectionOutline(p.Content, headings)
+		idx.sizes[i] = len(p.Content)
 		// A heading registers its anchor key and its title; identical keys
 		// collapse so one section never double-counts toward ambiguity.
 		seen := map[string]bool{}
-		for _, h := range headings {
+		for _, section := range idx.outlines[i] {
+			h := section.Heading
 			for _, key := range []string{strings.ToLower(h.Anchor), strings.ToLower(h.Title)} {
 				if key == "" || seen[key] {
 					continue
@@ -96,24 +110,44 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	}
 	// Precompute forward links and backlinks once so cached lookups never re-parse markdown.
 	for i, p := range pages {
-		if !strings.Contains(p.Content, "[[") {
+		if idx.outlines[i] == nil || !strings.Contains(p.Content, "[[") {
 			idx.links[i] = []WikiLink{}
 			continue
 		}
 		resolved := []WikiLink{}
+		headings := headingsByPage[i]
+		section := -1
 		extractWikiLinks(p.Content, func(raw string, offset int) {
+			for section+1 < len(headings) && headings[section+1].start <= offset {
+				section++
+			}
 			link := idx.ResolveWikiLink(i, raw)
 			resolved = append(resolved, link)
+			source := ""
+			if section >= 0 {
+				source = headings[section].Anchor
+				idx.outlines[i][section].Links = append(idx.outlines[i][section].Links, link)
+			}
 			if link.Kind == "page" && link.State == "resolved" && link.TargetSlug != "" && link.TargetSlug != p.Slug {
 				idx.backlinks[link.TargetSlug] = append(idx.backlinks[link.TargetSlug], Backlink{
 					Slug:          p.Slug,
 					Title:         p.Title,
 					SectionAnchor: link.SectionAnchor,
+					SourceAnchor:  source,
 					Snippet:       wikiLinkSnippet(p.Content, link.Raw, offset),
 				})
 			}
 		})
 		idx.links[i] = resolved
+	}
+	for i, p := range pages {
+		counts := map[string]int{}
+		for _, edge := range idx.BacklinksFor(p.Slug) {
+			counts[edge.SectionAnchor]++
+		}
+		for j := range idx.outlines[i] {
+			idx.outlines[i][j].Inbound = counts[idx.outlines[i][j].Anchor]
+		}
 	}
 	return idx
 }
@@ -279,9 +313,15 @@ func (idx *WikiIndex) ResolveWikiLink(fromPage int, raw string) WikiLink {
 }
 
 func (idx *WikiIndex) resolveSection(link WikiLink, page int) WikiLink {
-	for _, h := range idx.sections[page] {
-		if strings.EqualFold(h.Anchor, link.Section) || strings.EqualFold(h.Title, link.Section) {
-			link.State, link.TargetSlug, link.SectionAnchor = "resolved", idx.Pages[page].Slug, h.Anchor
+	for _, section := range idx.outlines[page] {
+		if strings.EqualFold(section.Anchor, link.Section) {
+			link.State, link.TargetSlug, link.SectionAnchor = "resolved", idx.Pages[page].Slug, section.Anchor
+			return link
+		}
+	}
+	for _, section := range idx.outlines[page] {
+		if strings.EqualFold(section.Title, link.Section) {
+			link.State, link.TargetSlug, link.SectionAnchor = "resolved", idx.Pages[page].Slug, section.Anchor
 			return link
 		}
 	}
@@ -360,6 +400,7 @@ type Backlink struct {
 	Title         string `json:"title"`
 	SectionAnchor string `json:"section_anchor,omitempty"`
 	Snippet       string `json:"snippet"`
+	SourceAnchor  string `json:"source_anchor,omitempty"`
 }
 
 func wikiLinkSnippet(content, raw string, offset int) string {
