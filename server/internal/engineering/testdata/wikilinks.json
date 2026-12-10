@@ -4,7 +4,7 @@
     {
       "slug": "overview",
       "title": "项目概览",
-      "content": "# 项目概览\n\n项目简介。\n\n## [KEY-1] 目标与边界\n\n目标正文。\n\n## 核心流程\n\n流程正文。"
+      "content": "# 项目概览\n\n项目简介。\n\n## [KEY-1] 目标与边界\n\n目标正文。\n\n## 核心流程\n\n流程正文。\n\n#### [KEY-9] 叶子规则\n\n叶子正文。"
     },
     {
       "slug": "architecture",
@@ -150,6 +150,19 @@
       "state": "resolved",
       "target_slug": "selfref",
       "section_anchor": "自身小节"
+    },
+    {
+      "page": "architecture",
+      "raw": "overview#KEY-9",
+      "kind": "page",
+      "state": "missing",
+      "target_slug": "overview"
+    },
+    {
+      "page": "architecture",
+      "raw": "KEY-9",
+      "kind": "page",
+      "state": "missing"
     }
   ],
   "backlinks": [

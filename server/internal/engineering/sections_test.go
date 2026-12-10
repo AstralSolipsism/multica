@@ -20,49 +20,21 @@ func TestSlugValidation(t *testing.T) {
 }
 
 func TestSectionIndexAndOneHopRead(t *testing.T) {
-	pages := []PageContent{
-		{"billing", "# Billing\nIntro\n## Pay\nUses [[Term-1]] and Ledger.\n### Retry\nAgain\n## Pay later\nOther\n```\n## Fake\n```"},
-		{"domain_rules", "## [Term-1] Account\nA customer account.\n\n为什么：Traceability.\n\nReferences [[Second hop]].\n## Ledger\nJournal of entries.\n\n### Why\nAuditability.\n## Second hop\nNever fetched recursively."},
+	pages := []WikiPageContent{
+		{Slug: "billing", Content: "# Billing\nIntro\n## Pay\nUses [[Term-1]] and Ledger.\n### Retry\nAgain\n## Pay later\nOther\n```\n## Fake\n```"},
+		{Slug: "domain_rules", Content: "## [Term-1] Account\nA customer account.\n\n为什么：Traceability.\n\nReferences [[Second hop]].\n## Ledger\nJournal of entries.\n\n### Why\nAuditability.\n## Second hop\nNever fetched recursively."},
 	}
 	index, err := Index(pages[0].Content)
 	if err != nil || len(index) != 4 || index[2].Anchor != "Pay / Retry" || index[2].Level != 3 {
 		t.Fatalf("index=%+v err=%v", index, err)
 	}
-	got, err := ReadSections(pages, "billing", "Pay")
+	got, err := NewWikiIndex(pages).ReadPageSections("billing", pages[0].Content, []string{"Pay"})
 	if err != nil || len(got.Sections) != 1 || !strings.Contains(got.Sections[0].ContentMarkdown, "### Retry") || strings.Contains(got.Sections[0].ContentMarkdown, "Pay later") {
 		t.Fatalf("slice=%+v err=%v", got, err)
 	}
 	if len(got.ReferencedSections) != 1 || got.ReferencedSections[0].Definition != "A customer account." || got.ReferencedSections[0].Why != "Traceability." {
 		t.Fatalf("references=%+v", got.ReferencedSections)
 	}
-	got, err = ReadSections(pages, "", "pAy")
-	if err != nil || len(got.Sections) != 3 {
-		t.Fatalf("partial=%+v err=%v", got, err)
-	}
-	got, err = ReadSections(pages, "", "Term-1")
-	if err != nil || got.Sections[0].Title != "Account" {
-		t.Fatalf("anchor=%+v err=%v", got, err)
-	}
-	t.Run("same chapter and overlapping cross chapter offsets", func(t *testing.T) {
-		pages := []PageContent{
-			{"billing", "## Selected\nUses [[Term-1]], Plain concept and Cross concept.\n## [Term-1] Account\nSame-chapter anchor reference.\n## Plain concept\nSame-chapter title reference."},
-			// This heading starts at byte 0, inside the selected section's byte range
-			// in the other chapter. Offsets alone must not mark it as selected.
-			{"domain_rules", "## Cross concept\nCross-chapter reference."},
-		}
-		got, err := ReadSections(pages, "billing", "Selected")
-		if err != nil || len(got.Sections) != 1 || len(got.ReferencedSections) != 1 {
-			t.Fatalf("slice=%+v err=%v", got, err)
-		}
-		for i, want := range []struct{ chapter, anchor, definition string }{
-			{"billing", "Term-1", "Same-chapter anchor reference."},
-		} {
-			ref := got.ReferencedSections[i]
-			if ref.Page != want.chapter || ref.Anchor != want.anchor || ref.Definition != want.definition {
-				t.Errorf("reference[%d]=%+v, want %+v", i, ref, want)
-			}
-		}
-	})
 }
 
 func TestMergeSectionPreservesOtherBytesAndDiff(t *testing.T) {

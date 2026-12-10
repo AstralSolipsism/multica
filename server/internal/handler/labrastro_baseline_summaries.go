@@ -149,7 +149,7 @@ func (h *Handler) enrichWikiMap(ctx context.Context, p db.ProjectBaselinePage, m
 	for i, s := range m.Sections {
 		if summary, ok := summaries[s.SHA]; ok {
 			m.Sections[i].Summary = summary
-			if i == 0 {
+			if i == 0 && m.AdoptsFirstSummary() {
 				m.Summary = summary
 			}
 		}

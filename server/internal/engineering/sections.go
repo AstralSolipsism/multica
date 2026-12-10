@@ -212,11 +212,6 @@ func MergeSection(before, query, replacement string, deleting bool) (string, err
 	return merged, nil
 }
 
-type PageContent struct {
-	Slug    string
-	Content string
-}
-
 type SectionSlice struct {
 	Page string `json:"page"`
 	Heading
@@ -249,90 +244,6 @@ func sectionWhy(body string) string {
 		}
 	}
 	return ""
-}
-
-func ReadSections(pages []PageContent, page, query string) (Slice, error) {
-	wikiPages := make([]WikiPageContent, 0, len(pages))
-	for _, p := range pages {
-		wikiPages = append(wikiPages, WikiPageContent{Slug: p.Slug, Content: p.Content})
-	}
-	return ReadWikiSections(wikiPages, page, []string{query})
-}
-
-func ReadWikiSections(pages []WikiPageContent, page string, queries []string) (Slice, error) {
-	out := Slice{Sections: []SectionSlice{}, ReferencedSections: []ReferencedSection{}}
-	if page != "" {
-		idx := NewWikiIndex(pages)
-		for _, p := range pages {
-			if p.Slug == page {
-				return idx.ReadPageSections(page, p.Content, queries)
-			}
-		}
-		return out, &Error{"baseline_section_not_found"}
-	}
-	type located struct {
-		page, content string
-		documentHeading
-	}
-	all, scope := []located{}, []documentHeading{}
-	scopeIDs := []int{}
-	for _, c := range pages {
-		if err := validate(c.Content); err != nil {
-			return out, err
-		}
-		for _, h := range scanHeadingLevels(c.Content, true) {
-			all = append(all, located{c.Slug, c.Content, h})
-			if page == "" || page == c.Slug {
-				scope = append(scope, h)
-				scopeIDs = append(scopeIDs, len(all)-1)
-			}
-		}
-	}
-	matches := []int{}
-	seenMatches := map[int]bool{}
-	for _, query := range queries {
-		if strings.TrimSpace(query) == "" {
-			return out, &Error{"invalid_request"}
-		}
-		found := matchingHeadings(scope, query)
-		if len(found) == 0 {
-			return out, &Error{"baseline_section_not_found"}
-		}
-		for _, i := range found {
-			if !seenMatches[i] {
-				seenMatches[i] = true
-				matches = append(matches, i)
-			}
-		}
-	}
-	selected := map[int]bool{}
-	idx := NewWikiIndex(pages)
-	refs := map[string]bool{}
-	for _, match := range matches {
-		i := scopeIDs[match]
-		s := all[i]
-		out.Sections = append(out.Sections, SectionSlice{s.page, s.Heading, s.content[s.start:s.end]})
-		for _, raw := range ExtractWikiLinks(s.content[s.bodyStart:s.end]) {
-			link := idx.ResolveWikiLink(idx.PageIndex(s.page), raw)
-			if link.Kind == "page" && link.State == "resolved" {
-				refs[link.TargetSlug+"\x00"+link.SectionAnchor] = true
-			}
-		}
-		for j, other := range all {
-			if other.page == s.page && other.start >= s.start && other.start < s.end {
-				selected[j] = true
-			}
-		}
-	}
-	for i, s := range all {
-		if selected[i] {
-			continue
-		}
-		if refs[s.page+"\x00"+s.Anchor] {
-			out.ReferencedSections = append(out.ReferencedSections, ReferencedSection{s.page, s.Heading, strings.Clone(truncateWikiRunes(paragraph(s.content[s.bodyStart:s.ownEnd]), 240)), strings.Clone(truncateWikiRunes(sectionWhy(s.content[s.bodyStart:s.end]), 240))})
-		}
-	}
-	return out, nil
 }
 
 // ReadPageSections scans only the selected page; target definitions and link resolution

@@ -832,7 +832,7 @@ func TestLabrastroBaselineNavigation(t *testing.T) {
 		}
 	}
 	out, _, code = executeBaseline(t, "map", baselineTestProject, "--page", "overview")
-	if code != 0 || !strings.Contains(out, "Rule.") || !strings.Contains(out, "→ [[target#Rule]]") {
+	if code != 0 || !strings.Contains(out, "A [24577 B / ~0 tok] Rule.") || !strings.Contains(out, "→ [[target#Rule]]") {
 		t.Fatalf("map: %d %s", code, out)
 	}
 	out, _, code = executeBaseline(t, "map", baselineTestProject)

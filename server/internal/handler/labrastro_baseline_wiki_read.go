@@ -161,16 +161,16 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, payload)
 }
 
-func (s *engineeringState) wikiIndex(ctx context.Context) (*engineering.WikiIndex, []engineering.WikiPageContent, error) {
+func (s *engineeringState) wikiContents(ctx context.Context) ([]engineering.WikiPageContent, error) {
 	bodies, err := s.q.LabrastroListBaselinePageBodies(ctx, db.LabrastroListBaselinePageBodiesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	pages := make([]engineering.WikiPageContent, 0, len(bodies))
 	for _, b := range bodies {
 		pages = append(pages, engineering.WikiPageContent{Slug: b.Slug, Title: b.Title, Content: b.ContentMarkdown})
 	}
-	return engineering.NewWikiIndex(pages), pages, nil
+	return pages, nil
 }
 
 // wikiBodiesMatchSnapshot verifies that the rows returned by LabrastroListBaselinePageBodies
@@ -293,7 +293,7 @@ func (h *Handler) buildWikiPageReadPayload(
 			preloadedIndex = index
 		} else {
 			// Historical reads resolve the selected revision against the live project.
-			_, contents, err := s.wikiIndex(r.Context())
+			contents, err := s.wikiContents(r.Context())
 			if err != nil {
 				writeEngineeringError(w, err)
 				return nil, false
@@ -308,7 +308,7 @@ func (h *Handler) buildWikiPageReadPayload(
 			if !replaced {
 				contents = append(contents, engineering.WikiPageContent{Slug: page.Slug, Title: page.Title, Content: revision.ContentMarkdown})
 			}
-			slice, err = engineering.ReadWikiSections(contents, page.Slug, r.URL.Query()["section"])
+			slice, err = engineering.NewWikiIndex(contents).ReadPageSections(page.Slug, revision.ContentMarkdown, r.URL.Query()["section"])
 			if err != nil {
 				writeEngineeringError(w, err)
 				return nil, false

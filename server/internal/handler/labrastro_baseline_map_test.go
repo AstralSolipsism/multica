@@ -23,7 +23,7 @@ func TestLabrastroBaselineWikiNavigationContextAndImpact(t *testing.T) {
 	f.enable()
 	f.create("session", "Rule", "rule", nil, nil, "## Contract\n> Stable contract.\n")
 	parent := "rule"
-	body := "## A\n[[rule#Contract]]\n" + strings.Repeat("x", 24576) + "\n## B\n#### Leaf\nDistinct content."
+	body := "## A\n[[rule#Contract]] [[implicit]]\n" + strings.Repeat("x", 24576) + "\n## B\n#### Leaf\nDistinct content."
 	issue := dbfx.Issue(t, "Active client change", testutil.Cols{"project_id": f.project, "status": "in_progress"})
 	closed := dbfx.Issue(t, "Closed downstream change", testutil.Cols{"project_id": f.project, "status": "done"})
 	f.tryCreate("session", map[string]any{"title": "Client", "slug": "client", "parent": parent, "content_markdown": body, "source_issue_id": issue, "change_summary": "Client contract update"}).Want(201)
@@ -32,11 +32,19 @@ func TestLabrastroBaselineWikiNavigationContextAndImpact(t *testing.T) {
 	dbfx.Cleanup(t, `DELETE FROM project_baseline_comment WHERE project_id=$1`, f.project)
 	testutil.Call(t, testHandler.LabrastroCreateWikiThread, f.request("session", "POST", "/baseline/pages/client/threads", map[string]any{"section": "A", "body_markdown": "Client needs review."}, map[string]string{"page": "client"})).Want(201)
 	testutil.Call(t, testHandler.LabrastroCreateWikiThread, f.request("session", "POST", "/baseline/pages/rule/threads", map[string]any{"section": "Contract", "body_markdown": "Contract needs review."}, map[string]string{"page": "rule"})).Want(201)
-	f.create("session", "Implicit", "implicit", nil, nil, "## Contract\nNo explicit link.")
+	f.create("session", "Implicit", "implicit", nil, nil, "Implicit lead.\n\n## Contract\nNo explicit link.")
+	// Cached model summaries: a page without a lead adopts its first section's; a page lead stays.
+	sha := func(content string) string { return engineering.SectionOutline(content)[0].SHA }
+	dbfx.Exec(t, `INSERT INTO project_baseline_section_summary (workspace_id, project_id, content_sha256, summary) VALUES ($1, $2, $3, 'Compiled contract.'), ($1, $2, $4, 'Compiled implicit.')`, testWorkspaceID, f.project, sha("## Contract\n> Stable contract.\n"), sha("Implicit lead.\n\n## Contract\nNo explicit link."))
+	dbfx.Cleanup(t, `DELETE FROM project_baseline_section_summary WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
 	var all struct{ Pages []wikiMapPage }
 	testutil.Call(t, testHandler.LabrastroWikiMap, f.request("task", "GET", "/baseline/map", nil, nil)).Want(200).JSON(&all)
-	if len(all.Pages) != 4 {
-		t.Fatalf("project map: %+v", all)
+	summaries := map[string]string{}
+	for _, p := range all.Pages {
+		summaries[p.Slug] = p.Map.Summary
+	}
+	if len(all.Pages) != 4 || summaries["rule"] != "Compiled contract." || summaries["implicit"] != "Implicit lead." {
+		t.Fatalf("project map: %+v", summaries)
 	}
 	var navigation struct {
 		Navigation *wikiMapPage
@@ -52,7 +60,7 @@ func TestLabrastroBaselineWikiNavigationContextAndImpact(t *testing.T) {
 		Revision wikiRevisionResponse
 	}
 	testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("task", "GET", "/baseline/pages/client?section=A&section=B&context=true", nil, map[string]string{"page": "client"})).Want(200).JSON(&read)
-	if len(read.Sections) != 2 || read.Revision.ContentMarkdown != "" || len(read.Context.Outlinks) != 1 || read.Context.Outlinks[0].Slug != "rule" || read.Context.Outlinks[0].Summary != "Stable contract." || len(read.Context.Backlinks) != 1 || read.Context.Backlinks[0].SourceAnchor != "Caller" || len(read.Context.Breadcrumbs) != 1 || read.Context.Breadcrumbs[0] != "rule" || read.Context.OpenThreads != 1 || read.Context.FirstComment != "Client needs review." || len(read.Context.Sources) != 1 || read.Context.Sources[0].Title != "Active client change" || read.Context.Sources[0].ChangeSummary != "Client contract update" {
+	if len(read.Sections) != 2 || read.Revision.ContentMarkdown != "" || len(read.Context.Outlinks) != 2 || read.Context.Outlinks[0].Slug != "rule" || read.Context.Outlinks[0].Summary != "Compiled contract." || read.Context.Outlinks[1].Slug != "implicit" || read.Context.Outlinks[1].Summary != "Implicit lead." || len(read.Context.Backlinks) != 1 || read.Context.Backlinks[0].SourceAnchor != "Caller" || len(read.Context.Breadcrumbs) != 1 || read.Context.Breadcrumbs[0] != "rule" || read.Context.OpenThreads != 1 || read.Context.FirstComment != "Client needs review." || len(read.Context.Sources) != 1 || read.Context.Sources[0].Title != "Active client change" || read.Context.Sources[0].ChangeSummary != "Client contract update" {
 		t.Fatalf("read context=%+v", read.Context)
 	}
 	var impact struct {
@@ -64,6 +72,8 @@ func TestLabrastroBaselineWikiNavigationContextAndImpact(t *testing.T) {
 	if len(impact.Impact) != 2 || impact.Impact[0].Slug != "client" || impact.Impact[1].Slug != "downstream" || impact.Impact[1].Depth != 2 || impact.OpenThreads != 1 || len(impact.Issues) != 1 || impact.Issues[0].ID != issue {
 		t.Fatalf("impact=%+v", impact)
 	}
+	// H4 names an impact target although it is not a link anchor.
+	testutil.Call(t, testHandler.LabrastroWikiImpact, f.request("task", "GET", "/baseline/impact?page=client&section=Leaf", nil, nil)).Want(200)
 }
 
 func waitWikiSummary(t *testing.T, project, page string) {
@@ -138,7 +148,7 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 	client := llm.New(llm.Config{BaseURL: srv.URL, APIKey: "test", DefaultModel: "summary-test", MaxRetries: retries})
 	testHandler.LLM = client
 	defer func() { testHandler.LLM = old }()
-	content := "## Stable\nKeep this.\n## Large\n" + strings.Repeat("中", 3000) + "TAIL"
+	content := "Page lead.\n\n## Stable\nKeep this.\n## Large\n" + strings.Repeat("中", 3000) + "TAIL"
 	created := f.create("session", "Summary", "summary", nil, nil, content)
 	waitWikiSummary(t, f.project, created.Page.ID)
 	nextInput := func() map[string]string {
@@ -159,7 +169,7 @@ func TestLabrastroBaselineWikiSummaryIncrementalAndFallback(t *testing.T) {
 		testutil.Call(t, testHandler.LabrastroWikiMap, f.request("task", "GET", "/baseline/map?page=summary", nil, nil)).Want(200).JSON(&out)
 		return out.Pages[0]
 	}
-	if m := read(); m.Map.Sections[0].Summary != expectedStable || m.Map.Sections[1].Summary != "Compiled rule." {
+	if m := read(); m.Map.Summary != "Page lead." || m.Map.Sections[0].Summary != expectedStable || m.Map.Sections[1].Summary != "Compiled rule." {
 		t.Fatalf("cache not visible: %+v", m.Map.Sections)
 	}
 	updated := f.fullWrite("session", "summary", created.Revision.RevisionNumber, strings.Replace(content, "TAIL", "NEW", 1))
