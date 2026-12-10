@@ -29,6 +29,8 @@ describe("code boundaries in editor and read-only preprocessing", () => {
       expect.soft(preprocessLinks(source)).toBe(source);
       const cardInFence = "Intro\n\n- ```\n\t!file[doc.md](/uploads/doc.md)\n\t```\n\nOutro";
       expect.soft(preprocessFileCards(cardInFence, "")).toBe(cardInFence);
+      const indentedFence = "  ```md\n  !file[a.md](/uploads/a.md)\n  ```\n\n- item\n\n   ```md\n   !file[b.md](/uploads/b.md)\n   ```";
+      expect.soft(preprocessFileCards(indentedFence, "")).toBe(indentedFence);
     } finally {
       editor.destroy();
     }

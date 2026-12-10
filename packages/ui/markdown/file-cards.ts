@@ -1,5 +1,5 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import { visit } from 'unist-util-visit'
+import type { Nodes } from 'mdast'
 
 /**
  * File card preprocessing for markdown content.
@@ -103,14 +103,20 @@ const LIST_INDENT_RE = /^( {1,3})(?=\S)/
 
 function findFencedCodeRanges(markdown: string): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = []
-  visit(fromMarkdown(markdown), 'code', (node) => {
-    const start = node.position?.start.offset
-    const end = node.position?.end.offset
-    // Only skip fenced blocks; 4-space indented file cards still convert.
-    if (start !== undefined && end !== undefined && (markdown.startsWith('```', start) || markdown.startsWith('~~~', start))) {
-      ranges.push({ start, end })
+  const pending: Nodes[] = [fromMarkdown(markdown)]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'code') {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      // Only skip fenced blocks; 4-space indented file cards still convert.
+      if (start !== undefined && end !== undefined && /^ {0,3}(?:`{3}|~{3})/.test(markdown.slice(start))) {
+        ranges.push({ start, end })
+      }
+    } else if ('children' in node) {
+      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]!)
     }
-  })
+  }
   return ranges
 }
 
@@ -124,7 +130,7 @@ function findFencedCodeRanges(markdown: string): Array<{ start: number; end: num
  * @param cdnDomain CDN hostname for legacy link detection (e.g. "multica-static.copilothub.ai")
  */
 export function preprocessFileCards(markdown: string, cdnDomain: string): string {
-  if (!markdown || (!markdown.includes('!file[') && (!cdnDomain || !markdown.includes('](http')))) {
+  if (!markdown || (!markdown.includes('!file[') && !markdown.includes('](http'))) {
     return markdown
   }
 
