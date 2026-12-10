@@ -96,7 +96,7 @@ func (h *Handler) buildWikiContext(ctx context.Context, s *engineeringState, pag
 			m := idx.Map(link.TargetSlug)
 			summary, hash := m.Summary, ""
 			if m.AdoptsFirstSummary() {
-				summary, hash = m.Sections[0].Summary, m.Sections[0].SHA
+				hash = m.Sections[0].SHA
 			}
 			for _, section := range m.Sections {
 				if link.SectionAnchor != "" && section.Anchor == link.SectionAnchor {

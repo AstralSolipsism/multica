@@ -100,10 +100,21 @@ func (h *Handler) LabrastroWikiImpact(w http.ResponseWriter, r *http.Request) {
 	section := ""
 	if ref := q.Get("section"); ref != "" {
 		// Impact targets match the H1–H4 outline directly; H4 is not a link anchor.
-		for _, heading := range idx.Map(p.Slug).Sections {
-			if strings.EqualFold(heading.Anchor, ref) || strings.EqualFold(heading.Title, ref) {
+		// Anchors outrank titles, as in link resolution: an earlier `#### Retry`
+		// must not shadow a later `## Retry`.
+		outline := idx.Map(p.Slug).Sections
+		for _, heading := range outline {
+			if strings.EqualFold(heading.Anchor, ref) {
 				section = heading.Anchor
 				break
+			}
+		}
+		if section == "" {
+			for _, heading := range outline {
+				if strings.EqualFold(heading.Title, ref) {
+					section = heading.Anchor
+					break
+				}
 			}
 		}
 		if section == "" {
