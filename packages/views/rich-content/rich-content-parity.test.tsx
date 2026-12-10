@@ -379,35 +379,50 @@ describe("native inline entity markers", () => {
 
 describe("frameless streaming rich fences", () => {
   const OPEN_HTML = "Answer\n\n```html\n<svg><text>unfinished source</text></svg>\n";
+  const runningTask = { task_id: TASK_ID, status: "running" } as never;
 
-  it.each(["html", "mermaid"])("holds an open %s fence in a static placeholder without highlighting", (language) => {
+  it.each(["html", "mermaid"])("holds a live open %s fence in a static placeholder without highlighting", (language) => {
     const source = language === "html" ? "<svg><text>unfinished source</text></svg>" : "flowchart LR\n A --> B";
+    const client = makeClient();
+    seedTimeline(client, `Answer\n\n\`\`\`${language}\n${source}\n`);
     const { container } = render(
-      <DynamicBlockFramelessProvider>
-        <ReadonlyContent content={`Answer\n\n\`\`\`${language}\n${source}\n`} />
-      </DynamicBlockFramelessProvider>,
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[]} pendingTask={runningTask} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Rendering...");
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).toHaveTextContent("Rendering...");
     expect(container.querySelector("pre")).toBeNull();
     expect(container.querySelector("code")).toBeNull();
     expect(container.textContent).not.toContain(source);
     expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
   });
 
-  it("upgrades an open HTML fence to the real preview when the closing fence arrives", async () => {
+  it("upgrades a live open HTML fence to the real preview when the closing fence arrives", async () => {
+    const client = makeClient();
+    seedTimeline(client, OPEN_HTML);
     const { container, rerender } = render(
-      <DynamicBlockFramelessProvider>
-        <ReadonlyContent content={OPEN_HTML} />
-      </DynamicBlockFramelessProvider>,
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[]} pendingTask={runningTask} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
     );
     expect(container.querySelector("[data-rich-content-streaming-fence]")).not.toBeNull();
     expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
 
+    seedTimeline(client, `${OPEN_HTML}\`\`\`\n`);
     rerender(
-      <DynamicBlockFramelessProvider>
-        <ReadonlyContent content={`${OPEN_HTML}\`\`\`\n`} />
-      </DynamicBlockFramelessProvider>,
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[]} pendingTask={runningTask} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
     );
 
     await waitFor(() => expect(container.querySelector("iframe")).not.toBeNull());
@@ -416,14 +431,49 @@ describe("frameless streaming rich fences", () => {
     expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
   });
 
-  it("preserves the ordinary source shell outside frameless mode", async () => {
-    const { container } = render(<ReadonlyContent content={OPEN_HTML} />);
+  it("reveals readable source when the same open fence reaches a persisted terminal reply", async () => {
+    const client = makeClient();
+    seedTimeline(client, OPEN_HTML);
+    const { container, rerender } = render(
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[]} pendingTask={runningTask} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
+    );
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).not.toBeNull();
+
+    rerender(
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[assistantMessage(OPEN_HTML)] as never} pendingTask={null} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
+    );
 
     await waitFor(() => expect(container.querySelector("code.hljs")).not.toBeNull());
-    expect(container.querySelector("pre")).not.toBeNull();
-    expect(container.textContent).toContain("unfinished source");
     expect(container.querySelector("[data-rich-content-streaming-fence]")).toBeNull();
+    expect(container.textContent).toContain("unfinished source");
+    expect(container.querySelector("iframe")).toBeNull();
     expect(highlightCodeHtmlMock).toHaveBeenCalled();
+  });
+
+  it("keeps an unclosed fence in a persisted user message readable", async () => {
+    const client = makeClient();
+    const { container } = render(
+      withClient(
+        <DynamicBlockFramelessProvider>
+          <ChatMessageList messages={[userMessage(OPEN_HTML)] as never} pendingTask={null} availability={undefined} />
+        </DynamicBlockFramelessProvider>,
+        client,
+      ),
+    );
+
+    await waitFor(() => expect(container.querySelector("code.hljs")).not.toBeNull());
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).toBeNull();
+    expect(container.textContent).toContain("unfinished source");
   });
 });
 

@@ -102,6 +102,8 @@ import "./rich-content.css";
 export type RichContentDensity = "compact" | "document";
 export type RichContentPhase = "streaming" | "settled";
 
+const RichContentPhaseContext = createContext<RichContentPhase>("settled");
+
 // Fence gate context
 //
 // The closed-fence offsets travel by context rather than by rebuilding the
@@ -421,8 +423,9 @@ export function RichCode({ className, children, node, ...props }: RichCodeProps)
   const isBlock = isMultiLineNode(node);
   const fence = useClosedFence(nodeStartOffset(node));
   const frameless = useDynamicBlockFrameless();
+  const streaming = useContext(RichContentPhaseContext) === "streaming";
 
-  if (frameless && isBlock && isRichFenceLanguage(language) && fence == null) {
+  if (streaming && frameless && isBlock && isRichFenceLanguage(language) && fence == null) {
     return <StreamingRichFencePlaceholder />;
   }
 
@@ -487,8 +490,11 @@ export function RichPre({ children }: RichPreProps) {
   const { language, offset } = readFencedCodeChild(children);
   const isFenceClosed = useClosedFence(offset) != null;
   const frameless = useDynamicBlockFrameless();
+  const streaming = useContext(RichContentPhaseContext) === "streaming";
 
-  if (frameless && isRichFenceLanguage(language) && !isFenceClosed) {
+  // Only live frameless replies suppress incomplete source; settled history
+  // must remain readable even when its final fence never closed.
+  if (streaming && frameless && isRichFenceLanguage(language) && !isFenceClosed) {
     return <StreamingRichFencePlaceholder />;
   }
 
@@ -756,7 +762,9 @@ function MarkdownContent(props: RichContentProps) {
     <EntityAttachmentsProvider attachments={attachments} phase={phase}>
       <AttachmentDownloadProvider attachments={downloadAttachments}>
         <div ref={wrapperRef} {...contentWrapperProps(props)}>
-          {markdown}
+          <RichContentPhaseContext.Provider value={phase}>
+            {markdown}
+          </RichContentPhaseContext.Provider>
           <LinkHoverCard {...hover} />
         </div>
       </AttachmentDownloadProvider>
