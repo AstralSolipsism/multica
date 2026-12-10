@@ -237,12 +237,24 @@ def _circuit(args):
     def call():
         with _station(dc, drawing) as station:
             if args.table != "all":
-                return station.query_cabinet_wiring_and_scd(query=args.query, table=args.table, limit=args.limit, offset=args.offset)
-            return station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
+                return station.query_cabinet_wiring_and_scd(query=args.query or args.filter, table=args.table, limit=args.limit, offset=args.offset)
+            result = station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
+            sheet = station.sheets.get(args.sheet, {})
+            if sheet.get("drawing_metadata"):
+                result["drawing_metadata"] = sheet["drawing_metadata"]
+            complete_records = sheet.get("electrical_circuits", [])
+            for row in result.get("rows", []):
+                index = row.get("index")
+                if isinstance(index, int) and 0 <= index < len(complete_records):
+                    row["record"] = complete_records[index]
+                    row["record_complete"] = True
+            return result
 
     result = _captured(call)
     if args.table != "all":
-        result["query"] = args.query
+        result["query"] = args.query or args.filter
+        return result
+    if not external_drawing:
         return result
     pure = _pure_logic(drawing, args.sheet)
     if pure.get("drawing_metadata"):
@@ -329,15 +341,109 @@ def _envelope(t, values, buckets=450):
     return {"t_us": times, "current": currents}
 
 
-def _infer_record(root, cfg_path, cfg):
-    canonical = [name for name, spec in RECORDS.items() if cfg_path == (root / spec["cfg"]).resolve()]
-    if len(canonical) == 1:
-        return canonical[0]
-    rec_id = cfg.get("rec_id", "")
-    if not rec_id:
-        return None
-    matches = [name for name, spec in RECORDS.items() if rec_id == spec.get("rec_id")]
-    return matches[0] if len(matches) == 1 else None
+def _bay_channel_groups(cfg, kind):
+    from digital_gate import bay_key
+    from sequence_analyzer import _bay_channels
+    groups = []
+    bays = sorted({bay_key(analog["id"]) for analog in cfg["analogs"] if bay_key(analog["id"])})
+    for bay in bays:
+        channels = _bay_channels(cfg, bay, kind)
+        groups.append((bay, tuple(channels.get(phase) for phase in "ABC")))
+    return groups
+
+
+def _registered_mapping(args, cfg):
+    record = args.record or "n5021"
+    spec = RECORDS[record]
+    return {
+        "record": record,
+        "bay": args.bay or spec.get("bay") or cfg.get("station") or cfg.get("rec_id") or Path(cfg["path"]).stem,
+        "i_channels": _channels(args.i_channels, spec.get("i")),
+        "u_channels": _channels(args.u_channels, spec.get("u")),
+        "ratio": args.ct_ratio if args.ct_ratio is not None else spec.get("ct"),
+        "win_ms": args.win_ms if args.win_ms is not None else spec.get("win", 80.0),
+        "mapping_source": "registered",
+    }
+
+
+def _complete_groups(groups):
+    return [(name, channels) for name, channels in groups if all(channel is not None for channel in channels)]
+
+
+def _external_bay(args, current_groups, voltage_groups):
+    bay = args.bay
+    candidates = sorted({name for name, _ in [*current_groups, *voltage_groups]})
+    if bay and candidates and bay not in candidates:
+        from digital_gate import bay_key
+        canonical = bay_key(bay)
+        if canonical in candidates:
+            return canonical
+        raise RuntimeError(f"bay {bay!r} does not match CFG bay_key values; candidates: {' | '.join(candidates)}")
+    if bay:
+        return bay
+    complete_i = _complete_groups(current_groups)
+    complete_u = _complete_groups(voltage_groups)
+    if len(complete_i) == 1 and len(complete_u) == 1:
+        return complete_i[0][0]
+    return None
+
+
+def _group_channels(groups, bay):
+    return next((channels for name, channels in groups if name == bay), None)
+
+
+def _mapping_error(cfg, current_groups, voltage_groups):
+    evidence = " | ".join(f"{name}:I={current} U={dict(voltage_groups).get(name)}" for name, current in current_groups) or "no complete A/B/C group"
+    raise RuntimeError(f"cannot resolve a unique A/B/C mapping from {cfg.get('path', 'selected CFG')}; pass --bay or explicit channels; candidates: {evidence}")
+
+
+def _external_channels(args, cfg):
+    current_groups = _bay_channel_groups(cfg, "A")
+    voltage_groups = _bay_channel_groups(cfg, "V")
+    bay = _external_bay(args, current_groups, voltage_groups)
+    i_channels = _channels(args.i_channels, None) or _group_channels(current_groups, bay)
+    u_channels = _channels(args.u_channels, None) or _group_channels(voltage_groups, bay)
+    if not i_channels or not u_channels or any(channel is None for channel in (*i_channels, *u_channels)):
+        _mapping_error(cfg, current_groups, voltage_groups)
+    return bay, i_channels, u_channels
+
+
+def _mapping_ratios(args, cfg_path, cfg, i_channels, ratio):
+    if ratio is not None:
+        return dict.fromkeys("ABC", ratio)
+    ratios = {}
+    for phase, channel in zip("ABC", i_channels):
+        analog = next((item for item in cfg["analogs"] if item["an"] == channel), None)
+        if analog is None:
+            raise RuntimeError(f"current channel {channel} is absent from {cfg_path.name}; pass --i-channels matching this file")
+        primary, secondary = float(analog["primary"]), float(analog["secondary"])
+        value = primary / secondary if secondary > 0 else 0.0
+        if not math.isfinite(value) or value <= 0:
+            raise RuntimeError(f"cannot derive a positive CT ratio for phase {phase} from {cfg_path.name}; pass --ct-ratio")
+        ratios[phase] = value
+    return ratios
+
+
+def _resolve_breaker_mapping(args, cfg_path, cfg):
+    if args.cfg:
+        record, mapping_source = cfg_path.stem, "cfg"
+        bay, i_channels, u_channels = _external_channels(args, cfg)
+        ratio, win_ms = args.ct_ratio, args.win_ms if args.win_ms is not None else 80.0
+    else:
+        registered = _registered_mapping(args, cfg)
+        record, bay = registered["record"], registered["bay"]
+        i_channels, u_channels = registered["i_channels"], registered["u_channels"]
+        ratio, win_ms = registered["ratio"], registered["win_ms"]
+        mapping_source = registered["mapping_source"]
+    return {
+        "record": record,
+        "bay": bay,
+        "i_channels": i_channels,
+        "u_channels": u_channels,
+        "ratios": _mapping_ratios(args, cfg_path, cfg, i_channels, ratio),
+        "win_ms": win_ms,
+        "mapping_source": mapping_source,
+    }
 
 
 RECORDING_TIME_KEYS = {"off_ms", "global_off_ms", "t_ms", "t0_ms", "t1_ms", "onset_ms", "peak_ms"}
@@ -373,50 +479,18 @@ def _breaker(args):
                 from comtrade_reader import load_analog, load_cfg
                 from process_reconstruct import reconstruct
                 from restrike_detector import analyze_record
-                from sequence_analyzer import _bay_channels, analyze_sequence
-                from digital_gate import bay_key
+                from sequence_analyzer import analyze_sequence
             except ImportError as exc:
                 raise RuntimeError("ProjectDC dependencies missing; use its Python environment with NumPy, PyWavelets, SciPy and matplotlib installed") from exc
             cfg = load_cfg(str(cfg_path))
-            resolved_record = _infer_record(root, cfg_path, cfg) or cfg.get("rec_id") or cfg_path.stem if args.cfg else record
-            canonical_record = next((name for name, registered in RECORDS.items() if cfg_path == (root / registered["cfg"]).resolve()), None)
-            spec = RECORDS.get(canonical_record, {}) if canonical_record else ({} if args.cfg else RECORDS.get(resolved_record, {}))
-            mapping_source = "registered-path" if canonical_record else ("cfg" if args.cfg else "registered")
-            bay_candidates = sorted({bay_key(analog["id"]) for analog in cfg["analogs"] if bay_key(analog["id"])}) if args.cfg and not canonical_record else []
-            if bay_candidates and args.bay and args.bay not in bay_candidates:
-                raise RuntimeError(f"bay {args.bay!r} does not match CFG bay_key values; candidates: {' | '.join(bay_candidates)}")
-            if args.cfg and not canonical_record and not args.bay and len(bay_candidates) != 1:
-                raise RuntimeError(f"CFG requires an explicit --bay; candidates: {' | '.join(bay_candidates) or 'none'}")
-            bay = args.bay or (bay_candidates[0] if bay_candidates else spec.get("bay") or cfg.get("station") or cfg.get("rec_id") or cfg_path.stem)
-            i_channels = _channels(args.i_channels, spec.get("i"))
-            u_channels = _channels(args.u_channels, spec.get("u"))
-            if args.bay and not i_channels:
-                derived = _bay_channels(cfg, args.bay, "A")
-                i_channels = tuple(derived.get(phase) for phase in "ABC")
-            if args.bay and not u_channels:
-                derived = _bay_channels(cfg, args.bay, "V")
-                u_channels = tuple(derived.get(phase) for phase in "ABC")
-            if args.bay and (not i_channels or not u_channels or any(channel is None for channel in (*i_channels, *u_channels))):
-                candidates = sorted({str(analog.get("id", analog["an"])) for analog in cfg["analogs"]})
-                raise RuntimeError(f"bay {args.bay!r} does not provide complete A/B/C current and voltage channels; candidates: {' | '.join(candidates)}")
-            if not i_channels or not u_channels:
-                raise RuntimeError("custom --cfg requires complete A/B/C channel mappings from --bay, --i-channels and --u-channels")
-            ratio = args.ct_ratio if args.ct_ratio is not None else spec.get("ct")
-            win_ms = args.win_ms if args.win_ms is not None else spec.get("win", 80.0)
-            bay = args.bay or spec.get("bay") or cfg.get("station") or cfg.get("rec_id") or cfg_path.stem
-            if ratio is None:
-                ratios = {}
-                for phase, channel in zip("ABC", i_channels):
-                    analog = next((item for item in cfg["analogs"] if item["an"] == channel), None)
-                    if analog is None:
-                        raise RuntimeError(f"current channel {channel} is absent from {cfg_path.name}; pass --i-channels matching this file")
-                    primary, secondary = float(analog["primary"]), float(analog["secondary"])
-                    value = primary / secondary if secondary > 0 else 0.0
-                    if not math.isfinite(value) or value <= 0:
-                        raise RuntimeError(f"cannot derive a positive CT ratio for phase {phase} from {cfg_path.name}; pass --ct-ratio")
-                    ratios[phase] = value
-            else:
-                ratios = dict.fromkeys("ABC", ratio)
+            mapping = _resolve_breaker_mapping(args, cfg_path, cfg)
+            resolved_record = mapping["record"]
+            bay = mapping["bay"]
+            i_channels = mapping["i_channels"]
+            u_channels = mapping["u_channels"]
+            ratios = mapping["ratios"]
+            win_ms = mapping["win_ms"]
+            mapping_source = mapping["mapping_source"]
             loaded = load_analog(cfg, channels=[*i_channels, *u_channels], seg=args.seg)
             if not loaded:
                 raise RuntimeError(f"COMTRADE segment {args.seg} has no samples")
@@ -694,9 +768,85 @@ def _edge_paths(nodes, edges, starts, goals):
     return paths
 
 
-def _render_plate_records(data):
-    rows = data.get("rows") or []
+def _circuit_targets(selected, edges, sinks):
+    coil_edges = [edge for edge in edges if "_COIL" in str(edge.get("via", "")).upper()]
+    plc = selected.get("plc_port")
+    targets = {coil_edges[0].get("from")} if coil_edges else {plc} if plc else set(sinks)
+    return targets, plc
+
+
+def _remaining_circuit_edges(edges, branch_paths, return_paths):
+    used = {id(edge) for path in [*branch_paths, *return_paths] for edge in path}
+    return [edge for edge in edges if id(edge) not in used]
+
+
+def _circuit_path_data(selected):
+    nodes = selected.get("nodes") or []
+    edges = selected.get("edges") or []
+    outgoing = {edge.get("from") for edge in edges}
+    incoming = {edge.get("to") for edge in edges}
+    roots = [node for node in nodes if node not in incoming]
+    sinks = [node for node in nodes if node not in outgoing]
+    targets, plc = _circuit_targets(selected, edges, sinks)
+    branch_paths = _edge_paths(nodes, edges, roots, targets)
+    return_paths = _edge_paths(nodes, edges, targets, set(sinks)) if targets != set(sinks) else []
+    remaining = _remaining_circuit_edges(edges, branch_paths, return_paths)
+    return branch_paths, return_paths, remaining, next(iter(targets), plc or "")
+
+
+def _circuit_lanes(branch_paths, return_paths, remaining):
+    x_join = 760 if return_paths else 1100
+    lanes = [{"label": f"BRANCH {index + 1}", "path": path, "start_x": 100, "end_x": x_join} for index, path in enumerate(branch_paths)]
+    lanes += [{"label": "RETURN / OUTPUT", "path": path, "start_x": x_join, "end_x": 1100} for path in return_paths]
+    if remaining:
+        lanes.append({"label": "OTHER EVIDENCE EDGES", "path": remaining, "start_x": 100, "end_x": 1100})
+    last_y = 210 + (len(lanes) - 1) * 130 if lanes else 210
+    text_y = last_y + 180
+    return lanes, x_join, last_y, text_y, text_y + 190
+
+
+def _bus_label(nodes, suffix):
+    return next((str(node).split(":", 1)[1] for node in nodes if str(node).startswith("BUS:") and str(node).endswith(suffix)), "")
+
+
+def _build_circuit_layout(selected):
+    branch_paths, return_paths, remaining, join_node = _circuit_path_data(selected)
+    lanes, x_join, last_y, text_y, height = _circuit_lanes(branch_paths, return_paths, remaining)
+    nodes = selected.get("nodes") or []
+    return {
+        "lanes": lanes,
+        "branch_count": len(branch_paths),
+        "has_return": bool(return_paths),
+        "join_node": join_node,
+        "x_join": x_join,
+        "positive": _bus_label(nodes, "+"),
+        "negative": _bus_label(nodes, "-"),
+        "last_y": last_y,
+        "text_y": text_y,
+        "height": height,
+    }
+
+
+def _circuit_prose_lines(selected):
+    expression = str(selected.get("logic_expression", selected.get("trigger_condition", "待核")))
+    conduction = str(selected.get("conduction_path_description", selected.get("human_story", "待核")))
+    story = str(selected.get("human_story", conduction))
+    lines = [(0, "导通表达式 · " + expression, 13, "label", 2)]
+    if conduction == story:
+        lines.append((54, "导电路径 · " + conduction, 12, "muted", 3))
+    else:
+        lines.append((54, "导电路径 · " + conduction, 12, "muted", 3))
+        lines.append((124, "回路说明 · " + story, 12, "label", 3))
+    return lines
+
+
+def _render_plate_schematic(data, rows):
     query = data.get("query", "空开")
+    if not rows:
+        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="压板空开缺证">'
+                         + _text(38, 40, "山海 · 屏柜压板 / 空开台账", 22, "title")
+                         + _node(38, 90, 1124, 100, "压板证据 · PENDING", f"查询 {query} 未命中任何空开或压板记录。", f"请核对查询 {query} 的屏柜、表号与压板名称")
+                         + "</svg>")
     height = 150 + 130 * len(rows)
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {height}" role="img" aria-label="屏柜压板空开台账">',
              _text(38, 40, "山海 · 屏柜压板 / 空开台账", 22, "title"),
@@ -706,10 +856,71 @@ def _render_plate_records(data):
         source = record.get("source") or row.get("reference") or {}
         values = record.get("values") or []
         table_id = source.get("table_id", record.get("table_id", row.get("table", "待核")))
+        table_title = source.get("table_title", record.get("context", "规程表待核"))
+        cabinets = record.get("cabinets") or []
+        cabinet = cabinets[0].get("name", cabinets[0].get("design_id", "屏柜待核")) if cabinets else record.get("cabinet_tag", "屏柜待核")
         row_no = source.get("row", "待核")
         detail = " · ".join(str(value) for value in values) or json.dumps(record, ensure_ascii=False, sort_keys=True)
-        question = f"请核对查询 {query} 在屏柜/表号 {table_id} 第 {row_no} 行的压板记录 {detail}：状态、图号依据与操作要求"
-        parts.append(_node(38, 100 + index * 130, 1124, 104, f"{row.get('table', 'breaker_plates')} · {table_id} · row {row_no}", detail, question, "amber"))
+        question = f"请核对查询 {query} 在屏柜 {cabinet} 的 {table_id}（{table_title}）第 {row_no} 行压板 {detail}：状态、图号依据与操作要求"
+        parts.append(_node(38, 100 + index * 130, 1124, 104, f"{row.get('table', 'breaker_plates')} · {table_id} · row {row_no}", f"{table_title} · {cabinet} · {detail}", question, "amber"))
+    parts.append("</svg>")
+    return _document("circuit", "".join(parts))
+
+
+def _circuit_pending(title, subtitle, detail, question, record=None):
+    parts = [_text(38, 40, title, 22, "title"), _text(38, 66, subtitle, 13, "muted"),
+             _node(38, 100, 1124, 100, "拓扑 · PENDING", detail, question)]
+    if record is not None:
+        parts.append(_wrapped(48, 250, "记录内容 · " + json.dumps(record, ensure_ascii=False, sort_keys=True), 112, 12, "muted", 8))
+    parts.append("</svg>")
+    return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="图纸电气回路拓扑待核">' + "".join(parts))
+
+
+def _circuit_chrome(layout, plc):
+    parts = []
+    if layout["positive"]:
+        parts += [f'<path d="M100 145V{layout["last_y"]}" class="flow"/>', _text(100, 136, layout["positive"], 13, "node-title", "middle")]
+    if layout["negative"]:
+        parts += [f'<path d="M1100 145V{layout["last_y"]}" class="flow"/>', _text(1100, 136, layout["negative"], 13, "node-title", "middle")]
+    if plc:
+        parts.append(_text(1100, 116, str(plc), 11, "muted", "middle"))
+    if layout["has_return"]:
+        first_branch_y = 210
+        last_branch_y = 210 + (layout["branch_count"] - 1) * 130
+        parts += [f'<path d="M{layout["x_join"]} {first_branch_y}V{last_branch_y}" class="flow"/>',
+                  _text(layout["x_join"], first_branch_y - 48, str(layout["join_node"]), 11, "muted", "middle")]
+    return parts
+
+
+def _circuit_lane_svgs(lanes, x_join, sheet, circuit_id):
+    parts = []
+    for index, lane in enumerate(lanes):
+        y = 210 + index * 130
+        start_x, end_x = lane["start_x"], lane["end_x"]
+        label = lane["label"]
+        parts.append(f'<g data-lane="{_esc(label)}" data-start-x="{start_x}" data-end-x="{end_x}">')
+        label_x = x_join if label == "RETURN / OUTPUT" else 116
+        parts.append(_text(label_x, y - 48, label, 11, "muted", "end" if label == "RETURN / OUTPUT" else "start"))
+        step = (end_x - start_x) / len(lane["path"])
+        for edge_index, edge in enumerate(lane["path"]):
+            parts.append(_circuit_edge(start_x + edge_index * step, start_x + (edge_index + 1) * step, y, edge, sheet, circuit_id))
+        parts.append("</g>")
+    return parts
+
+
+def _render_circuit_graph(data, selected, metadata, layout=None):
+    layout = layout or _build_circuit_layout(selected)
+    sheet = data.get("query", metadata.get("sheet_id", "待核"))
+    title = metadata.get("title", f"图纸 {sheet} 电气回路")
+    subtitle = f"{sheet} · {metadata.get('drawing_no', 'drawing pending')} · {metadata.get('cabinet_tag', 'cabinet pending')}"
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {layout["height"]}" role="img" aria-label="图纸电气回路逻辑">',
+             _text(38, 40, title, 22, "title"), _text(38, 66, subtitle, 13, "muted"),
+             _node(900, 24, 260, 72, "图纸证据 / SHEET", f"{sheet} · {data.get('returned', 0)}/{data.get('total', 0)} circuits · {selected.get('id', '待核')}", f"请打开图纸 {sheet} 并核对回路 {selected.get('id', '')}"),
+             _text(70, 112, f"实际母线 {layout['positive'] or '待核'} / {layout['negative'] or '待核'} · 仅绘制记录 edges", 13, "muted")]
+    parts += _circuit_chrome(layout, selected.get("plc_port"))
+    parts += _circuit_lane_svgs(layout["lanes"], layout["x_join"], sheet, selected.get("id", ""))
+    for offset, text, size, css_class, max_lines in _circuit_prose_lines(selected):
+        parts.append(_wrapped(48, layout["text_y"] + offset, text, 112, size, css_class, max_lines))
     parts.append("</svg>")
     return _document("circuit", "".join(parts))
 
@@ -722,104 +933,121 @@ def render_circuit(data):
     title = metadata.get("title", f"图纸 {sheet} 电气回路")
     subtitle = f"{sheet} · {metadata.get('drawing_no', 'drawing pending')} · {metadata.get('cabinet_tag', 'cabinet pending')}"
     if not selected:
-        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="图纸电气回路待核">'
-                         + _text(38, 40, title, 22, "title") + _text(38, 66, subtitle, 13, "muted")
-                         + _node(38, 100, 1124, 100, "回路证据 · PENDING", "当前查询没有返回触点、回路或压板记录；不绘制猜测接线。", f"请补充图纸 {sheet} 的回路记录")
-                         + "</svg>")
+        return _circuit_pending(title, subtitle, "当前查询没有返回触点、回路或压板记录；不绘制猜测接线。", f"请补充图纸 {sheet} 的回路记录")
+    if any(row.get("table") == "breaker_plates" or row.get("record", {}).get("kind") == "breaker_plate" for row in rows):
+        return _render_plate_schematic(data, rows)
 
     expression = selected.get("logic_expression", selected.get("trigger_condition", "待核"))
-    if rows and (rows[0].get("table") == "breaker_plates" or selected.get("kind") == "breaker_plate"):
-        return _render_plate_records(data)
-    nodes = selected.get("nodes") or []
-    edges = selected.get("edges") or []
     omitted = rows[0].get("detail_omitted", []) if rows else []
     incomplete_graph = any(str(item.get("path", "")).startswith(("/record/nodes", "/record/edges")) for item in omitted)
     if incomplete_graph and not rows[0].get("record_complete"):
-        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="图纸电气回路拓扑待核">'
-                         + _text(38, 40, title, 22, "title") + _text(38, 66, subtitle, 13, "muted")
-                         + _node(38, 100, 1124, 100, "拓扑 · PENDING", "引擎返回的 nodes/edges 被截断，且未找到完整 pure_logic 记录；不按残缺路径猜测接线。", f"请提供图纸 {sheet} 回路 {selected.get('id', '')} 的完整 pure_logic 记录")
-                         + "</svg>")
-    if not edges:
+        return _circuit_pending(title, subtitle, "引擎返回的 nodes/edges 被截断，且未找到完整 pure_logic 记录；不按残缺路径猜测接线。", f"请提供图纸 {sheet} 回路 {selected.get('id', '')} 的完整 pure_logic 记录")
+    if not selected.get("edges"):
         detail = f"{selected.get('id', '记录待核')} · {expression} · {selected.get('action_result', '出口待核')}"
-        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="图纸电气回路拓扑待核">'
-                         + _text(38, 40, title, 22, "title") + _text(38, 66, subtitle, 13, "muted")
-                         + _node(38, 100, 1124, 100, "拓扑 · PENDING", detail, f"请补充图纸 {sheet} 回路 {selected.get('id', '')} 的 nodes/edges 拓扑证据")
-                         + _wrapped(48, 250, "记录内容 · " + json.dumps(selected, ensure_ascii=False, sort_keys=True), 112, 12, "muted", 8)
-                         + "</svg>")
+        return _circuit_pending(title, subtitle, detail, f"请补充图纸 {sheet} 回路 {selected.get('id', '')} 的 nodes/edges 拓扑证据", selected)
 
-    outgoing = {edge.get("from") for edge in edges}
-    incoming = {edge.get("to") for edge in edges}
-    roots = [node for node in nodes if node not in incoming]
-    sinks = [node for node in nodes if node not in outgoing]
-    coil_edges = [edge for edge in edges if "_COIL" in str(edge.get("via", "")).upper()]
-    plc = selected.get("plc_port")
-    targets = {coil_edges[0].get("from")} if coil_edges else {plc} if plc else set(sinks)
-    branch_paths = _edge_paths(nodes, edges, roots, targets)
-    return_paths = _edge_paths(nodes, edges, targets, set(sinks)) if targets != set(sinks) else []
-    if not branch_paths:
+    layout = _build_circuit_layout(selected)
+    if layout["branch_count"] == 0:
         detail = f"{selected.get('id', '记录待核')} · {expression} · 现有 nodes/edges 无法形成出口路径"
-        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="图纸电气回路拓扑待核">'
-                         + _text(38, 40, title, 22, "title") + _text(38, 66, subtitle, 13, "muted")
-                         + _node(38, 100, 1124, 100, "拓扑 · PENDING", detail, f"请核对图纸 {sheet} 回路 {selected.get('id', '')} 的原始接线")
-                         + _wrapped(48, 250, "记录内容 · " + json.dumps(selected, ensure_ascii=False, sort_keys=True), 112, 12, "muted", 8)
-                         + "</svg>")
+        return _circuit_pending(title, subtitle, detail, f"请核对图纸 {sheet} 回路 {selected.get('id', '')} 的原始接线", selected)
 
-    used = {id(edge) for path in [*branch_paths, *return_paths] for edge in path}
-    remaining = [edge for edge in edges if id(edge) not in used]
-    lanes = [(f"BRANCH {index + 1}", path) for index, path in enumerate(branch_paths)]
-    lanes += [("RETURN / OUTPUT", path) for path in return_paths]
-    if remaining:
-        lanes.append(("OTHER EVIDENCE EDGES", remaining))
-    last_y = 190 + (len(lanes) - 1) * 130
-    text_y = last_y + 180
-    height = text_y + 190
-    positive = next((str(node).split(":", 1)[1] for node in nodes if str(node).startswith("BUS:") and str(node).endswith("+")), "")
-    negative = next((str(node).split(":", 1)[1] for node in nodes if str(node).startswith("BUS:") and str(node).endswith("-")), "")
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {height}" role="img" aria-label="图纸电气回路逻辑">',
-             _text(38, 40, title, 22, "title"), _text(38, 66, subtitle, 13, "muted"),
-             _node(900, 24, 260, 72, "图纸证据 / SHEET", f"{sheet} · {data.get('returned', 0)}/{data.get('total', 0)} circuits · {selected.get('id', '待核')}", f"请打开图纸 {sheet} 并核对回路 {selected.get('id', '')}"),
-             _text(70, 112, f"实际母线 {positive or '待核'} / {negative or '待核'} · 仅绘制记录 edges", 13, "muted")]
-    if positive:
-        parts += [f'<path d="M100 145V{last_y}" class="flow"/>', _text(100, 136, positive, 13, "node-title", "middle")]
-    if negative:
-        parts += [f'<path d="M1100 145V{last_y}" class="flow"/>', _text(1100, 136, negative, 13, "node-title", "middle")]
-    if plc:
-        parts.append(_text(1100, 116, str(plc), 11, "muted", "middle"))
-    for index, (label, path) in enumerate(lanes):
-        y = 190 + index * 130
-        start_x, end_x = (1000, 1100) if label == "RETURN / OUTPUT" else (100, 1000)
-        parts.append(f'<g data-lane="{_esc(label)}" data-start-x="{start_x}" data-end-x="{end_x}">')
-        parts.append(_text(1000 if label == "RETURN / OUTPUT" else 116, y - 48, label, 11, "muted", "end" if label == "RETURN / OUTPUT" else "start"))
-        step = (end_x - start_x) / len(path)
-        for edge_index, edge in enumerate(path):
-            parts.append(_circuit_edge(start_x + edge_index * step, start_x + (edge_index + 1) * step, y, edge, sheet, selected.get("id", "")))
-        parts.append("</g>")
-    story = str(selected.get("human_story", selected.get("conduction_path_description", "待核")))
-    conduction = str(selected.get("conduction_path_description", story))
-    parts.append(_wrapped(48, text_y, "导通表达式 · " + str(expression), 112, 13, "label", 2))
-    if conduction != story:
-        parts.append(_wrapped(48, text_y + 54, "导电路径 · " + conduction, 112, 12, "muted", 3))
-    parts += [_wrapped(48, text_y + (124 if conduction != story else 54), "判据说明 · " + story, 112, 12, "label", 3),
-              "</svg>"]
-    return _document("circuit", "".join(parts))
+    return _render_circuit_graph(data, selected, metadata, layout)
 
 
 def _polyline(points):
     return " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
 
 
-def _breaker_window(times, pulse_times, waveforms):
+def _breaker_display_window(data, phases, restrikes, waveforms):
+    times = [value.get("off_ms") for value in phases.values() if value.get("off_ms") is not None]
+    pulse_times = [event.get("t_ms") for event in restrikes if event.get("t_ms") is not None]
     waveform_times = [float(t) / 1000 for wave in waveforms.values() for t in wave.get("t_us", [])]
-    if waveform_times:
-        sample_min, sample_max = min(waveform_times), max(waveform_times)
-        markers = [*times, *pulse_times]
-        if markers:
-            return max(sample_min, min(markers) - 70), min(sample_max, max(markers) * 1.45)
-        return sample_min, sample_max
-    if times or pulse_times:
-        markers = [*times, *pulse_times]
-        return max(0, min(markers) - 70), max(markers) * 1.45
-    return 0, 100
+    seg_min = data.get("segment_start_us")
+    seg_max = data.get("segment_end_us")
+    seg_min = float(seg_min) / 1000 if seg_min is not None else min(waveform_times or [0])
+    seg_max = float(seg_max) / 1000 if seg_max is not None else max(waveform_times or [seg_min + 1])
+    markers = [*times, *pulse_times]
+    if markers:
+        raw_min = max(seg_min, min(markers) - 70)
+        raw_max = min(seg_max, max(markers) * 1.45)
+    else:
+        raw_min, raw_max = seg_min, seg_max
+    x_min, x_max = max(seg_min, raw_min), min(seg_max, raw_max)
+    return x_min, x_max if x_max > x_min else x_min + 1
+
+
+def _render_breaker_lane(phase, info, wave, x_min, x_max, y0, restrikes):
+    raw_t = wave.get("t_us", [])
+    raw_i = wave.get("current", [])
+    amplitude = max([abs(float(v)) for v in raw_i] + [0.001])
+    points = []
+    for t, current in zip(raw_t, raw_i):
+        ms = float(t) / 1000
+        if x_min <= ms <= x_max:
+            x = 180 + (ms - x_min) / (x_max - x_min) * 820
+            y = y0 + 48 - float(current) / amplitude * 40
+            points.append((x, y))
+    parts = [_text(55, y0 + 45, f"{phase} 相", 20, "title"), _text(55, y0 + 67, info.get("verdict", "pending"), 12, "muted"),
+             f'<path d="M180 {y0+48}H1000M180 {y0+8}H1000M180 {y0+88}H1000" class="frame" opacity=".18"/>']
+    if points:
+        parts.append(f'<polyline points="{_polyline(points)}" class="wave"/>')
+    off = info.get("off_ms")
+    if off is not None and x_min <= off <= x_max:
+        x = 180 + (off - x_min) / (x_max - x_min) * 820
+        parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="alarm-line"/>', _text(x + 4, y0 + 14, f"off {off:.1f}ms", 11, "label")]
+    for event in [event for event in restrikes if event.get("phase") == phase]:
+        t_ms = event.get("t_ms")
+        if t_ms is None:
+            continue
+        x = 180 + (t_ms - x_min) / (x_max - x_min) * 820
+        primary = event.get("primary_amp_A")
+        primary_text = f"{primary:.0f}A" if primary is not None else "一次电流待核"
+        width = event.get("pulse_width_ms")
+        width_text = f"{width:.1f}ms" if width is not None else "脉宽待核"
+        parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="danger"/>',
+                  _text(min(x + 5, 780), y0 + 96, f"{t_ms:.1f}ms · {primary_text} · {width_text}", 11, "label")]
+    return parts
+
+
+def _breaker_restrikes(data, phases):
+    restrikes = data.get("restrike_summary")
+    if restrikes is not None:
+        return restrikes
+    restrikes = []
+    ratios = (data.get("sequence", {}).get("per_action", [{}])[0].get("analysis", {}).get("wear", {}).get("phases", {}))
+    for phase, info in phases.items():
+        ratio = ratios.get(phase, {}).get("ratio")
+        for evidence in info.get("evidence", []):
+            amp = evidence.get("amp")
+            primary = amp * ratio if amp is not None and ratio is not None else None
+            restrikes.append({**evidence, "phase": phase, "primary_amp_A": primary, "ct_ratio": ratio})
+    return restrikes
+
+
+def _breaker_waveforms(data):
+    waveforms = data.get("waveforms")
+    if waveforms:
+        return waveforms
+    waveforms = {}
+    channels = data.get("channels") or {}
+    current_channels = (data.get("i_channels") or {})
+    for phase in "ABC":
+        channel = current_channels.get(phase)
+        if channel is not None and str(channel) in channels:
+            waveforms[phase] = _envelope(data.get("t_us", []), channels[str(channel)])
+    return waveforms
+
+
+def _breaker_panels(data, det, process, action, restrikes):
+    criteria = det.get("classification", {}).get("thresholds", {})
+    if not criteria:
+        per_action = data.get("sequence", {}).get("per_action") or []
+        if per_action:
+            criteria = per_action[0].get("analysis", {}).get("classification", {}).get("thresholds", {})
+    return [_node(40, 580, 350, 145, "过程判据 / VERDICT · 全记录", f"{process.get('verdict', 'pending')} · {action.get('kind', '')} {action.get('t_ms', 'pending')}ms · {process.get('timeline_text', '')}", f"请解释全记录动作 {action.get('t_ms', '')}ms 的判据与不同期性"),
+            _node(425, 580, 350, 145, "重击穿 / RESTRIKE", f"{det.get('overall', 'pending')} · {len(restrikes)} 条相位证据 · strong pulse / width / primary current", "请列出各相重击穿的时间、一次电流与脉宽", "amber"),
+            _node(810, 580, 350, 145, "CRITERIA / 定值血缘", f"SNR {criteria.get('snr_i', 'engine rule')} · amp ratio {criteria.get('amp_ratio_min', 'engine rule')} · {data.get('sequence', {}).get('lineage', {}).get('rule_version', 'engine rules')}", "请展示本次诊断采用的规则版本、阈值与样本血缘"),
+            _wrapped(45, 758, f"序列动作: {process.get('timeline_text', 'pending')} · 全局熄弧 {det.get('global_off_ms', 'pending')}ms", 115, 12, "muted", 1), "</svg>"]
 
 
 def render_breaker(data):
@@ -828,82 +1056,23 @@ def render_breaker(data):
     process = data.get("process") or {}
     actions = process.get("actions") or [{}]
     action = actions[0] if actions else {}
-    restrikes = data.get("restrike_summary")
-    if restrikes is None:
-        restrikes = []
-        ratios = (data.get("sequence", {}).get("per_action", [{}])[0].get("analysis", {}).get("wear", {}).get("phases", {}))
-        for phase, info in phases.items():
-            ratio = ratios.get(phase, {}).get("ratio")
-            for evidence in info.get("evidence", []):
-                amp = evidence.get("amp")
-                primary = amp * ratio if amp is not None and ratio is not None else None
-                restrikes.append({**evidence, "phase": phase, "primary_amp_A": primary, "ct_ratio": ratio})
-    waveforms = data.get("waveforms")
-    if not waveforms:
-        waveforms = {}
-        channels = data.get("channels") or {}
-        current_channels = (data.get("i_channels") or {})
-        for phase in "ABC":
-            channel = current_channels.get(phase)
-            if channel is not None and str(channel) in channels:
-                waveforms[phase] = _envelope(data.get("t_us", []), channels[str(channel)])
+    restrikes = _breaker_restrikes(data, phases)
+    waveforms = _breaker_waveforms(data)
     times = [value.get("off_ms") for value in phases.values() if value.get("off_ms") is not None]
-    pulse_times = [event.get("t_ms") for event in restrikes if event.get("t_ms") is not None]
-    x_min, x_max = _breaker_window(times, pulse_times, waveforms)
-    if x_max <= x_min:
-        x_max = x_min + 1
+    x_min, x_max = _breaker_display_window(data, phases, restrikes, waveforms)
     parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" role="img" aria-label="断路器分闸与重击穿诊断">',
              _text(38, 40, f"山海 · 断路器健康诊断 · {data.get('record', data.get('bay', 'COMTRADE'))}", 22, "title"),
              _node(820, 22, 340, 62, "BREAKER / COMTRADE", f"{data.get('bay', '')} · {process.get('verdict', 'pending')}", f"请分析 {data.get('bay', '')} 的分闸同期性与重击穿证据", "amber"),
              _text(50, 104, "实际录波包络（二次A）", 13, "muted")]
     for lane, phase in enumerate("ABC"):
-        info = phases.get(phase, {})
-        wave = waveforms.get(phase, {})
-        raw_t = wave.get("t_us", [])
-        raw_i = wave.get("current", [])
-        y0 = 150 + lane * 140
-        amplitude = max([abs(float(v)) for v in raw_i] + [0.001])
-        points = []
-        for t, current in zip(raw_t, raw_i):
-            ms = float(t) / 1000
-            if x_min <= ms <= x_max:
-                x = 180 + (ms - x_min) / (x_max - x_min) * 820
-                y = y0 + 48 - float(current) / amplitude * 40
-                points.append((x, y))
-        parts += [_text(55, y0 + 45, f"{phase} 相", 20, "title"), _text(55, y0 + 67, info.get("verdict", "pending"), 12, "muted"),
-                  f'<path d="M180 {y0+48}H1000M180 {y0+8}H1000M180 {y0+88}H1000" class="frame" opacity=".18"/>']
-        if points:
-            parts.append(f'<polyline points="{_polyline(points)}" class="wave"/>')
-        off = info.get("off_ms")
-        if off is not None and x_min <= off <= x_max:
-            x = 180 + (off - x_min) / (x_max - x_min) * 820
-            parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="alarm-line"/>', _text(x + 4, y0 + 14, f"off {off:.1f}ms", 11, "label")]
-        for event in [event for event in restrikes if event.get("phase") == phase]:
-            t_ms = event.get("t_ms")
-            if t_ms is None:
-                continue
-            x = 180 + (t_ms - x_min) / (x_max - x_min) * 820
-            primary = event.get("primary_amp_A")
-            primary_text = f"{primary:.0f}A" if primary is not None else "一次电流待核"
-            width = event.get("pulse_width_ms")
-            width_text = f"{width:.1f}ms" if width is not None else "脉宽待核"
-            parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="danger"/>',
-                      _text(min(x + 5, 780), y0 + 96, f"{t_ms:.1f}ms · {primary_text} · {width_text}", 11, "label")]
+        parts += _render_breaker_lane(phase, phases.get(phase, {}), waveforms.get(phase, {}), x_min, x_max, 150 + lane * 140, restrikes)
     if len(times) >= 2:
         low, high = min(times), max(times)
         x1 = 180 + (low - x_min) / (x_max - x_min) * 820
         x2 = 180 + (high - x_min) / (x_max - x_min) * 820
         parts += [f'<path d="M{x1:.2f} 120H{x2:.2f}M{x1:.2f} 114V126M{x2:.2f} 114V126" class="danger"/>',
                   _text((x1 + x2) / 2, 116, f"同期性差 {high-low:.1f}ms", 11, "label", "middle")]
-    criteria = det.get("classification", {}).get("thresholds", {})
-    if not criteria:
-        per_action = data.get("sequence", {}).get("per_action") or []
-        if per_action:
-            criteria = per_action[0].get("analysis", {}).get("classification", {}).get("thresholds", {})
-    parts += [_node(40, 580, 350, 145, "过程判据 / VERDICT · 全记录", f"{process.get('verdict', 'pending')} · {action.get('kind', '')} {action.get('t_ms', 'pending')}ms · {process.get('timeline_text', '')}", f"请解释全记录动作 {action.get('t_ms', '')}ms 的判据与不同期性"),
-              _node(425, 580, 350, 145, "重击穿 / RESTRIKE", f"{det.get('overall', 'pending')} · {len(restrikes)} 条相位证据 · strong pulse / width / primary current", "请列出各相重击穿的时间、一次电流与脉宽", "amber"),
-              _node(810, 580, 350, 145, "CRITERIA / 定值血缘", f"SNR {criteria.get('snr_i', 'engine rule')} · amp ratio {criteria.get('amp_ratio_min', 'engine rule')} · {data.get('sequence', {}).get('lineage', {}).get('rule_version', 'engine rules')}", "请展示本次诊断采用的规则版本、阈值与样本血缘"),
-              _wrapped(45, 758, f"序列动作: {process.get('timeline_text', 'pending')} · 全局熄弧 {det.get('global_off_ms', 'pending')}ms", 115, 12, "muted", 1), "</svg>"]
+    parts += _breaker_panels(data, det, process, action, restrikes)
     return _document("breaker", "".join(parts))
 
 

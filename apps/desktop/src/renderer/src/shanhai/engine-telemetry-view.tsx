@@ -17,7 +17,7 @@ const ENGINE_LABELS: Record<ShanhaiEngine, string> = {
 function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
   const { t } = useT("agents");
   const running = channel.status === "EXEC";
-  const failed = channel.status === "FAILED";
+  const failed = channel.status === "ERROR";
   return (
     <details
       className="shanhai-engine-channel"
@@ -30,7 +30,7 @@ function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
           className={running
             ? "shanhai-engine-status exec"
             : failed
-              ? "shanhai-engine-status failed"
+              ? "shanhai-engine-status error"
               : "shanhai-engine-status verified"}
           aria-label={running ? "引擎执行中" : failed ? "引擎执行失败" : "引擎回执已核验"}
         >

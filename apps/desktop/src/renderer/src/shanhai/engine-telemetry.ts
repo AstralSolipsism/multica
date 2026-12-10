@@ -13,7 +13,7 @@ export interface ShanhaiEngineEvidence {
 
 export interface ShanhaiEngineChannel {
   engine: ShanhaiEngine;
-  status: "EXEC" | "VERIFIED" | "FAILED";
+  status: "EXEC" | "VERIFIED" | "ERROR";
   summary: string;
   entities: string[];
   evidence: ShanhaiEngineEvidence[];
@@ -135,9 +135,10 @@ function markerEngines(value: string): Set<ShanhaiEngine> {
   return engines;
 }
 
-function isFailedResult(output: string): boolean {
+function isFailedResult(output: string, result?: TimelineItem): boolean {
   return (
-    /\bTool error:/i.test(output) ||
+    result?.type === "error" ||
+    /^\s*Tool error:/i.test(output) ||
     /"ok"\s*:\s*false/.test(output) ||
     /\[SHANHAI-ENGINE:(?:DC-KNOWLEDGE|DRAWING-KB|PROJECT-DC)\][^\r\n]*"summary"\s*:\s*"ERROR:/.test(output)
   );
@@ -165,6 +166,15 @@ export function parseShanhaiEngineTelemetry(
   const calls: EngineCall[] = [];
 
   for (const step of buildSteps(items as TimelineItem[])) {
+    if (step.kind === "error") {
+      for (let index = calls.length - 1; index >= 0; index -= 1) {
+        if (calls[index]!.engines.size > 0) {
+          calls[index]!.result = step.item;
+          break;
+        }
+      }
+      continue;
+    }
     if (step.kind !== "call") continue;
     const output = resultText(step.result);
     const envelopes = envelopePayloads(output);
@@ -219,8 +229,8 @@ export function parseShanhaiEngineTelemetry(
     engine,
     status: channel.calls.some((call) => !call.result)
       ? "EXEC"
-      : channel.calls.some((call) => call.result && isFailedResult(resultText(call.result)))
-        ? "FAILED"
+      : channel.calls.some((call) => call.result && isFailedResult(resultText(call.result), call.result))
+        ? "ERROR"
         : "VERIFIED",
     summary: channel.summaries.at(-1) ?? "",
     entities: [...channel.entities],

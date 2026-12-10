@@ -160,20 +160,30 @@ describe("Shanhai engine telemetry parser", () => {
     expect(station).toMatchObject([{ engine: "DC-KNOWLEDGE", status: "EXEC" }]);
   });
 
-  it.each(["tool failed", "permission denied"])("marks Tool error: %s as FAILED and keeps the original error output", (reason) => {
+  it.each(["tool failed", "permission denied", "exit 1"])("marks Tool error: %s as ERROR and keeps the original error output", (reason) => {
     const items = [
       use(1, "run_command", alarmCommand),
       result(2, "run_command", `Tool error: ${reason}\nRuntimeError: engine evidence unavailable`),
     ];
     const channels = parseShanhaiEngineTelemetry(items);
-    expect(channels.every((channel) => channel.status === "FAILED")).toBe(true);
+    expect(channels.every((channel) => channel.status === "ERROR")).toBe(true);
     expect(channels[0]?.evidence[0]?.output).toContain("RuntimeError: engine evidence unavailable");
 
     renderTelemetry(items);
-    expect(screen.getAllByText("FAILED")).toHaveLength(2);
+    expect(screen.getAllByText("ERROR")).toHaveLength(2);
     const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
     fireEvent.click(within(channel).getByText(/错误原文/));
     expect(within(channel).getByText(/RuntimeError: engine evidence unavailable/)).toBeInTheDocument();
+  });
+
+  it("marks typed error timeline entries as ERROR and preserves the reason", () => {
+    const items = [
+      use(1, "run_command", alarmCommand),
+      { seq: 2, type: "error", tool: "run_command", content: "permission denied by policy" } as Entry,
+    ];
+    const channels = parseShanhaiEngineTelemetry(items);
+    expect(channels.every((channel) => channel.status === "ERROR")).toBe(true);
+    expect(channels[0]?.evidence[0]?.output).toBe("permission denied by policy");
   });
 
   it("shows the transcript truncation notice instead of implying complete evidence", () => {
