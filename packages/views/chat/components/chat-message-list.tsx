@@ -108,8 +108,6 @@ interface ChatMessageListProps {
   messages: ChatMessage[];
   /** Optional tactical header for a user message; ordinal includes assistant turns. */
   renderUserMessageHeader?: (message: ChatMessage, ordinal: number) => ReactNode;
-  /** Optional surface-specific telemetry above one assistant turn's process and answer. */
-  renderProcessTelemetry?: (items: readonly ChatTimelineItem[]) => ReactNode;
   /**
    * Server-authoritative pending-task snapshot. `null` / undefined means
    * no in-flight task — list renders without StatusPill.
@@ -250,7 +248,6 @@ export function ChatMessageList({
   onRevealed,
   messages,
   renderUserMessageHeader,
-  renderProcessTelemetry,
   pendingTask,
   availability,
   resumeFollowNonce = 0,
@@ -531,7 +528,6 @@ export function ChatMessageList({
               item={item}
               isPending={!!pendingTaskId && item.taskId === pendingTaskId}
               transformContent={transformContent}
-              renderProcessTelemetry={renderProcessTelemetry}
               onQuickAction={onQuickAction}
               onEditQuickAction={onEditQuickAction}
               quickActionsDisabled={quickActionsDisabled}
@@ -616,7 +612,6 @@ const MessageBubble = memo(function MessageBubble({
   item,
   isPending,
   transformContent,
-  renderProcessTelemetry,
   onQuickAction,
   onEditQuickAction,
   quickActionsDisabled,
@@ -631,7 +626,6 @@ const MessageBubble = memo(function MessageBubble({
   item: ChatRenderItem;
   isPending: boolean;
   transformContent?: (content: string) => string;
-  renderProcessTelemetry?: (items: readonly ChatTimelineItem[]) => ReactNode;
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   onEditQuickAction?: (action: ChatQuickAction) => void;
   quickActionsDisabled: boolean;
@@ -656,7 +650,6 @@ const MessageBubble = memo(function MessageBubble({
           taskId={item.taskId}
           isPending={isPending}
           transformContent={transformContent}
-          renderProcessTelemetry={renderProcessTelemetry}
           onQuickAction={onQuickAction}
           quickActionsDisabled={quickActionsDisabled}
         />
@@ -707,7 +700,6 @@ const MessageBubble = memo(function MessageBubble({
         message={message}
         isPending={isPending}
         transformContent={transformContent}
-        renderProcessTelemetry={renderProcessTelemetry}
         onQuickAction={onQuickAction}
         onEditQuickAction={onEditQuickAction}
         quickActionsDisabled={quickActionsDisabled}
@@ -744,7 +736,6 @@ function AssistantMessage({
   message,
   isPending,
   transformContent,
-  renderProcessTelemetry,
   onQuickAction,
   onEditQuickAction,
   quickActionsDisabled,
@@ -758,7 +749,6 @@ function AssistantMessage({
   message?: ChatMessage;
   isPending: boolean;
   transformContent?: (content: string) => string;
-  renderProcessTelemetry?: (items: readonly ChatTimelineItem[]) => ReactNode;
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   onEditQuickAction?: (action: ChatQuickAction) => void;
   quickActionsDisabled: boolean;
@@ -773,7 +763,6 @@ function AssistantMessage({
   const { processOpen, taskMessages, historyProcess } = useHistoryProcess(
     taskId,
     message,
-    renderProcessTelemetry !== undefined,
   );
 
   // Memoized on the cache array identity: mergeTaskMessagesBySeq preserves the
@@ -795,7 +784,6 @@ function AssistantMessage({
   if (message?.failure_reason) {
     return (
       <>
-        {renderProcessTelemetry?.(timeline)}
         <FailureBubble
           reason={message.failure_reason}
           rawError={message.content}
@@ -821,7 +809,6 @@ function AssistantMessage({
 
   return (
     <div className="w-full space-y-1.5">
-      {renderProcessTelemetry?.(timeline)}
       {(timeline.length > 0 || historyProcess) && (
         <TimelineView
           items={timeline}

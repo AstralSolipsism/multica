@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import html
 import io
 import json
@@ -201,6 +202,15 @@ def _station_action(action, args):
     return _captured(call)
 
 
+def _alarm_scd_lookup(dc, drawing, result):
+    query = str(result.get("event") or "").strip()
+    if not query:
+        return {"query": "", "table": "scd", "total": 0, "returned": 0, "rows": []}
+    with _station(dc, drawing) as station:
+        matches = station.query_cabinet_wiring_and_scd(query=query, table="scd", limit=3, offset=0)
+    return {"query": query, "table": "scd", "total": matches.get("total", 0), "returned": matches.get("returned", 0), "rows": matches.get("rows", [])}
+
+
 def _alarm(args):
     dc = resolve_root("dc", args.dc_root, args.cache_dir)
     drawing = resolve_root("drawing", args.drawing_root, args.cache_dir)
@@ -209,7 +219,10 @@ def _alarm(args):
         sys.path.insert(0, str(dc))
         try:
             from ghcx_decoded.tools.alarm_tracer import trace_one
-            return trace_one(args.host, args.query or args.text, depth=args.depth, verbose=False, data_root=str(dc), drawing_root=str(drawing), record_review=False)
+            result = trace_one(args.host, args.query or args.text, depth=args.depth, verbose=False, data_root=str(dc), drawing_root=str(drawing), record_review=False)
+            if result.get("ok"):
+                result["scd_search"] = _alarm_scd_lookup(dc, drawing, result)
+            return result
         finally:
             sys.path.pop(0)
 
@@ -582,43 +595,6 @@ def _unique(values):
     return sorted({str(value) for value in values if value not in (None, "")})
 
 
-def _walk_keys(value, keys):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if key in keys:
-                if isinstance(item, list):
-                    for sub in item:
-                        if isinstance(sub, dict):
-                            yield from _walk_keys(sub, keys)
-                        else:
-                            yield sub
-                elif not isinstance(item, dict):
-                    yield item
-            yield from _walk_keys(item, keys)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _walk_keys(item, keys)
-
-
-def telemetry(action, data):
-    sheets = _unique(_walk_keys(data, {"sheet_id", "page"}))
-    terminals = _unique(_walk_keys(data, {"local_terminal", "remote_terminal", "board_pin"}))
-    if action == "alarm-trace":
-        targets = _unique([data.get("host"), *(chain.get("signal") for chain in data.get("chains", []))])
-        summary = f"{len(data.get('chains', []))} chain(s) · {len(data.get('event_hits', []))} event hit(s) · {data.get('chains', [{}])[0].get('drawing_status', 'PENDING') if data.get('chains') else 'PENDING'}"
-    elif action in {"circuit-logic", "drawing-logic"}:
-        targets = [data.get("query", "")]
-        summary = f"{data.get('total', 0)} circuit(s) · {data.get('returned', 0)} returned"
-    elif action == "breaker-diag":
-        targets = _unique([data.get("record"), data.get("bay")])
-        summary = f"{data.get('process', {}).get('verdict', 'unknown')} · {data.get('det', {}).get('overall', 'unknown')} · {len(data.get('restrike_summary', []))} restrike evidence"
-    else:
-        targets = [data.get("query", "")]
-        total = data.get("total", len(data.get("rows", [])) if isinstance(data, dict) else 0)
-        summary = f"Station evidence · {total} result(s)"
-    return {"action": action, "targets": targets, "sheets": sheets[:40], "terminals": terminals[:60], "summary": summary}
-
-
 def _esc(value):
     return html.escape(str(value if value is not None else "pending"), quote=True)
 
@@ -633,152 +609,194 @@ def _wrapped(x, y, value, width=95, size=13, cls="label", max_lines=3):
     return "".join(_text(x, y + i * (size + 5), line, size, cls) for i, line in enumerate(lines))
 
 
-def _node(x, y, w, h, label, detail, question, accent="blue"):
-    question = _esc(question)
+def _source_text(value):
+    text = "出处溯源  /  " + value
+    cut = len(text) // 2
+    before = text.rfind(" ", 0, cut)
+    after = text.find(" ", cut)
+    spaces = [position for position in (before, after) if position > 0]
+    if spaces:
+        cut = min(spaces, key=lambda position: abs(position - cut))
+    lines = (text[:cut], text[cut:].lstrip())
+    longest = max(1, *(len(line) for line in lines))
+    size = max(4, min(9, 1160 / (longest * 0.58)))
+    return _text(18, 204, lines[0], size, "source") + _text(18, 217, lines[1], size, "source")
+
+
+def _node(x, y, w, h, label, detail, accent="blue"):
     points = f"{x+8},{y} {x+w},{y} {x+w},{y+h-8} {x+w-8},{y+h} {x},{y+h} {x},{y+8}"
-    return (f'<g class="shanhai-node {accent}" data-question="{question}" role="button" tabindex="0" aria-label="{question}">'
-            f'<polygon points="{points}"/><path d="M{x} {y+18}V{y}H{x+18}M{x+w-18} {y+h}H{x+w}V{y+h-18}" class="bracket"/>'
-            + _text(x + 12, y + 24, label, 14, "node-title") + _wrapped(x + 12, y + 44, detail, max(14, int(w / 13)), 11, "node-detail", 2) + "</g>")
+    width = max(12, int((w - 20) / 12))
+    return (f'<g class="node {accent}"><polygon points="{points}"/>'
+            + _text(x + 10, y + 20, label, 12, "node-title")
+            + _wrapped(x + 10, y + 40, detail, width, 11, "node-detail", 3) + "</g>")
 
 
 def _arrow(x1, y1, x2, y2, cls="flow"):
     return f'<path d="M{x1} {y1}L{x2} {y2}" class="{cls}"/><path d="M{x2-7} {y2-4}L{x2} {y2}L{x2-7} {y2+4}" class="{cls}"/>'
 
 
-def _document(title, svg):
-    # The only HTML bridge is the desktop fill-comment protocol.
-    return (f'<div class="shanhai-electrical"><style>'
-            '.shanhai-electrical{background:#F6F9FE;color:#0F2D6B;font-family:Arial,"Microsoft YaHei",sans-serif;padding:8px;}'
-            '.shanhai-electrical svg{display:block;width:100%;height:auto;background:#F6F9FE;background-image:linear-gradient(rgba(20,68,158,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(20,68,158,.08) 1px,transparent 1px);background-size:24px 24px;}'
-            '.shanhai-electrical .frame{fill:none;stroke:#14449E;stroke-width:1.5}'
-            '.shanhai-electrical .flow{fill:none;stroke:#2368F0;stroke-width:2}.shanhai-electrical .alarm-line{fill:none;stroke:#E08600;stroke-width:2}'
-            '.shanhai-electrical .danger{fill:none;stroke:#C43D4B;stroke-width:2}.shanhai-electrical .label{fill:#0F2D6B}'
-            '.shanhai-electrical .title{fill:#0F2D6B;font-weight:700}.shanhai-electrical .muted{fill:#55709D}'
-            '.shanhai-electrical .node-title{fill:#0F2D6B;font-weight:700}.shanhai-electrical .node-detail{fill:#14449E}'
-            '.shanhai-electrical .shanhai-node{cursor:pointer;outline:none}.shanhai-electrical .shanhai-node polygon{fill:#fff;stroke:#2368F0;stroke-width:1.5}'
-            '.shanhai-electrical .shanhai-node.amber polygon{stroke:#E08600}.shanhai-electrical .shanhai-node:hover polygon,.shanhai-electrical .shanhai-node:focus polygon,.shanhai-electrical .shanhai-node.selected polygon{fill:#DDF3FF;stroke:#1BA3E8;stroke-width:3}'
-            '.shanhai-electrical .bracket{fill:none;stroke:#5CD0FF;stroke-width:2}.shanhai-electrical .wave{fill:none;stroke:#2368F0;stroke-width:1.4}'
-            '</style>' + svg + '<script>(function(){const root=document.currentScript.parentElement;'
-            "function activate(node){root.querySelectorAll('[data-question]').forEach(function(item){item.classList.remove('selected');});node.classList.add('selected');const question=node.getAttribute('data-question');parent.postMessage({__multicaHtmlBlock:1,type:'fill-comment',content:question},'*');}"
-            "root.addEventListener('click',function(event){const node=event.target.closest('[data-question]');if(node){activate(node);}});"
-            "root.addEventListener('keydown',function(event){const node=event.target.closest('[data-question]');if(node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();activate(node);}});"
-            '})();</script></div>')
+def _document(action, data, body, source, aria):
+    payload = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    uid = "sh" + hashlib.sha256((action + payload).encode("utf-8")).hexdigest()[:12]
+    defs = (f'<defs><linearGradient id="{uid}-surface" x1="0" y1="0" x2="1" y2="1">'
+            '<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EAF3F8"/></linearGradient>'
+            f'<pattern id="{uid}-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">'
+            '<rect width="10" height="10" fill="#DCE8EF"/><path d="M0 0V10" stroke="#A8BECC" stroke-width="3"/></pattern>'
+            f'<filter id="{uid}-shadow" x="-10%" y="-20%" width="120%" height="140%">'
+            '<feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#071C3C" flood-opacity=".14"/></filter></defs>')
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{_esc(aria)}">'
+           + defs + f'<rect width="1200" height="194" fill="url(#{uid}-surface)"/>'
+           + body + f'<path d="M0 194H1200V220H0Z" fill="url(#{uid}-hatch)"/>'
+           + _source_text(source) + "</svg>")
+    return ('<div class="shanhai-electrical"><style>'
+            'html,body{margin:0;padding:0}'
+            '.shanhai-electrical{background:#F6F9FE;color:#0F2D6B;font-family:Arial,"Microsoft YaHei",sans-serif;padding:0;}'
+            '.shanhai-electrical svg{display:block;width:100%;height:auto;max-height:220px}'
+            '.shanhai-electrical .title{fill:#0F2D6B;font-weight:700}.shanhai-electrical .label{fill:#14284F}'
+            '.shanhai-electrical .muted{fill:#5A6E92}.shanhai-electrical .source{fill:#0F2D6B;font-weight:700}.shanhai-electrical .inverse{fill:#FFFFFF;font-weight:700}'
+            '.shanhai-electrical .node{filter:drop-shadow(0 2px 2px rgba(15,45,107,.14))}'
+            '.shanhai-electrical .node polygon{fill:#FFFFFF;stroke:#9DB6D6;stroke-width:1.3}'
+            '.shanhai-electrical .node.blue polygon{stroke:#2368F0}.shanhai-electrical .node.amber polygon{stroke:#E08600}'
+            '.shanhai-electrical .node.blue .node-title{fill:#14449E}'
+            '.shanhai-electrical .node-title{fill:#0F2D6B;font-weight:700}.shanhai-electrical .node-detail{fill:#14284F}'
+            '.shanhai-electrical .flow{fill:none;stroke:#1BA3E8;stroke-width:2}.shanhai-electrical .inactive{fill:none;stroke:#9DB6D6;stroke-width:1.5}'
+            '.shanhai-electrical .danger{fill:none;stroke:#D64545;stroke-width:1.5}.shanhai-electrical .alarm-line{fill:none;stroke:#E08600;stroke-width:1.5}'
+            '.shanhai-electrical .wave{fill:none;stroke:#0C8896;stroke-width:1.5}.shanhai-electrical .frame{fill:none;stroke:#5CD0FF;stroke-width:1}'
+            '</style>' + svg + '</div>')
+
+
+def _alarm_terminals(chain):
+    terminals = chain.get("hardware_terminals") or []
+    if isinstance(terminals, dict):
+        return [item for value in terminals.values() for item in (value if isinstance(value, list) else [value])]
+    return terminals
+
+
+def _alarm_terminal_evidence(terminal, chain):
+    values = [terminal.get(key) for key in ("sheet_id", "board_tag", "board_pin", "cabinet_tag", "local_terminal", "loop_no", "external_cable_id")]
+    values += [f"core {terminal['core_no']}" if terminal.get("core_no") is not None else None,
+               f"→ {terminal['remote_terminal']}" if terminal.get("remote_terminal") else None,
+               terminal.get("match_type") or chain.get("drawing_status")]
+    fields = [" · ".join(str(value) for value in values if value not in (None, ""))]
+    for common in terminal.get("common_supply_terminal") or []:
+        fields.append(f"公共 {common.get('local_terminal', '待核')}/{common.get('loop_no', '待核')}" + (f" → {common['remote_terminal']}" if common.get("remote_terminal") else ""))
+    return fields
+
+
+def _alarm_chain_evidence(chain):
+    fields = [chain.get("signal") or "信号待核"]
+    logic = _unique(edge.get("type") for edge in chain.get("logic_edges", []))
+    if logic:
+        fields.append(" / ".join(logic))
+    physical = chain.get("physical") or {}
+    if physical:
+        fields.append(f"{physical.get('cabinet_abbr', '板位待核')} 开入 {physical.get('input_no', chain.get('bit', '待核'))}")
+    for terminal in _alarm_terminals(chain):
+        fields.extend(_alarm_terminal_evidence(terminal, chain))
+    return " | ".join(str(field) for field in fields if field)
+
+
+def _alarm_threshold(chain):
+    for edge in chain.get("logic_edges", []):
+        label = str(edge.get("type", ""))
+        if label.upper() == "OR" or "threshold" in label.lower():
+            return label
+    return "待核"
+
+
+def _alarm_scd_node(data, chain):
+    search = data.get("scd_search") or chain.get("scd_search")
+    if search:
+        total = search.get("total", 0)
+        detail = f"{total} 候选 · 精确映射待核"
+        return ("SCD scd", detail)
+    scd = chain.get("scd") or data.get("scd") or {}
+    dataset = scd.get("dataset") or chain.get("dataset") or data.get("dataset")
+    table = scd.get("table") or chain.get("virtual_terminal_table") or data.get("virtual_terminal_table")
+    if not (dataset or table):
+        return None
+    return ("SCD dataset/table", f"{dataset or 'dataset 待核'} · {table or 'virtual_terminal_table 待核'}")
+
+
+def _alarm_drawing_nodes(chain):
+    terminals = _alarm_terminals(chain)
+    terminal = terminals[0] if terminals else {}
+    drawing = f"{terminal.get('sheet_id', '待核')} · {terminal.get('board_tag', '板卡待核')}:{terminal.get('board_pin', '针脚待核')} · {terminal.get('local_terminal', '端子待核')}"
+    if chain and not terminals:
+        drawing = f"{chain.get('drawing_status', 'PENDING')} · hardware_terminals 为空"
+    landing = f"{terminal.get('external_cable_id', '电缆待核')} / {terminal.get('core_no', '线芯待核')} → {terminal.get('remote_terminal') or chain.get('destination') or '现场落点待核'}"
+    return [("图纸 sheet", drawing), ("现场 / 落点", landing)]
+
+
+def _alarm_nodes(data, chain, hit):
+    pages = _unique([hit.get("page"), *(edge.get("child", {}).get("page") for edge in chain.get("logic_edges", []))])
+    signal = hit.get("signal") or chain.get("signal") or "待核"
+    nodes = [("GHCX host", f"{data.get('host') or '待核'} · {signal} · {' · '.join(pages) or '.ghcx 待核'}")]
+    scd_node = _alarm_scd_node(data, chain)
+    if scd_node:
+        nodes.append(scd_node)
+    physical = chain.get("physical") or {}
+    logic = _unique(edge.get("type") for edge in chain.get("logic_edges", []))
+    if physical or logic:
+        detail = f"{' / '.join(logic) or '逻辑待核'} · OR/threshold: {_alarm_threshold(chain)} · {physical.get('cabinet_abbr', '板位待核')} 开入 {physical.get('input_no', chain.get('bit', '待核'))}"
+        nodes.append(("DC-KNOWLEDGE · 五步链路", detail))
+    nodes.extend(_alarm_drawing_nodes(chain))
+    return nodes[:5]
+
+
+def _alarm_source(chains, hits, chain):
+    chain_evidence = [_alarm_chain_evidence(item) for item in chains]
+    pages = _unique([
+        *(item.get("page") for item in hits),
+        *(edge.get("child", {}).get("page") for item in chains for edge in item.get("logic_edges", [])),
+    ])
+    page_names = [page.rsplit("/", 1)[-1] for page in pages]
+    return f"DC-knowledge · {' · '.join(page_names) or '待核'} · OR/threshold: {_alarm_threshold(chain)} · {' | '.join(chain_evidence) or '待核'}"
 
 
 def render_alarm(data):
     chains = data.get("branches") or data.get("chains") or []
+    chain = chains[0] if chains else {}
     hits = data.get("event_hits") or []
-    if not chains:
-        return _document("alarm", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-label="告警溯源待核">'
-                         + _text(38, 42, "山海 · 控制保护告警物理追溯", 22, "title")
-                         + _node(38, 70, 1124, 100, "告警溯源 · PENDING", "请先返回该告警的 SER/GHCX 链；当前没有可绘制的事件、逻辑或物理端子证据。", "请补充该告警的 SER、GHCX 与物理端子证据")
-                         + "</svg>")
-    parts = [_text(38, 42, "山海 · 控制保护告警物理追溯", 22, "title")]
-    cursor = 65
-    for chain in chains:
-        signal = chain.get("signal", "")
-        hit = next((item for item in hits if item.get("signal") == signal), hits[0] if len(chains) == 1 and hits else {})
-        physical = chain.get("physical") or {}
-        raw_terminals = chain.get("hardware_terminals") or []
-        if isinstance(raw_terminals, dict):
-            terminals = [item for value in raw_terminals.values() for item in (value if isinstance(value, list) else [value])]
-        else:
-            terminals = raw_terminals
-
-        parts += [_node(38, cursor, 1124, 65, "01  SER / 事件代码", f"{data.get('host', '主机待核')} · {hit.get('signal', signal or '事件待核')} · {data.get('alarm', hit.get('status', '告警文本待核'))}", f"请核对 {data.get('host', '')} 告警 {hit.get('signal', signal)} 的SER与事件代码映射"),
-                  _arrow(600, cursor + 65, 600, cursor + 83)]
-        logic_types = _unique(edge.get("type", "") for edge in chain.get("logic_edges", []))
-        logic_pages = _unique(edge.get("child", {}).get("page", "") for edge in chain.get("logic_edges", []))
-        logic_detail = " · ".join(logic_types) if logic_types else "逻辑块待核"
-        if not any(str(kind).lower() in {"or", "threshold"} for kind in logic_types):
-            logic_detail += " · OR/threshold: 待核（本链未命中）"
-        parts += [_node(38, cursor + 85, 1124, 78, "02  GHCX 逻辑 / 位解包", logic_detail, f"请展开 {hit.get('page', '待核图页')} 的 {signal or '待核信号'} GHCX逻辑与Enable条件"),
-                  _text(58, cursor + 151, "真实页: " + (" · ".join(_unique([hit.get("page", ""), *logic_pages])) or "待核"), 11, "muted"),
-                  _arrow(600, cursor + 163, 600, cursor + 181)]
-
-        physical_parts = []
-        if physical.get("cabinet_abbr"):
-            physical_parts.append(str(physical["cabinet_abbr"]))
-        if physical.get("rack") is not None:
-            physical_parts.append(f"机箱 {physical['rack']}")
-        if physical.get("board") is not None:
-            physical_parts.append(f"板卡 {physical['board']}")
-        input_no = physical.get("input_no", chain.get("bit", "待核"))
-        physical_parts.extend([f"开入 {input_no}", (chain.get("io_rx") or {}).get("com_way", "链路待核")])
-        board_detail = " · ".join(physical_parts) if physical else "软件开入位置待核；不得由软件板号推导图纸针脚"
-        board_question = f"请核对 {signal or '该告警'} 的软件开入位置与图纸通道对应关系；软件位置不替代 board_tag/board_pin"
-        parts.append(_node(38, cursor + 183, 1124, 68, "03  软件开入位置" + ("" if physical else " · PENDING"), board_detail, board_question, "amber"))
-        if physical and terminals:
-            parts.append(_arrow(600, cursor + 251, 600, cursor + 271))
-        if not terminals:
-            conflicts = " · ".join(str(item) for item in chain.get("conflict_warnings", [])) or "无冲突记录"
-            pending_detail = f"{chain.get('drawing_status', 'PENDING')} · {conflicts} · hardware_terminals 为空"
-            parts.append(_node(38, cursor + 275, 1124, 108, "04  图纸端子证据 · PENDING", pending_detail, f"请补充信号 {signal or '待核'} 的图纸板卡引脚、柜内端子、电缆和远端端子证据；当前 hardware_terminals 为空，不能绘制物理接线"))
-            cursor += 275 + 150 + 25
-            continue
-
-        for index, terminal in enumerate(terminals):
-            y = cursor + 275 + index * 150
-            common_rows = terminal.get("common_supply_terminal") or []
-            common = "；".join(f"{row.get('local_terminal', '待核')} / {row.get('loop_no', '待核')} / {row.get('sheet_id', '待核')}" for row in common_rows) or "公共电源端子待核"
-            match = terminal.get("match_type", chain.get("drawing_status", "PENDING"))
-            cabinet = terminal.get("cabinet_tag", "屏柜待核")
-            local = terminal.get("local_terminal", "端子待核")
-            cable = terminal.get("external_cable_id", "电缆待核")
-            core = terminal.get("core_no", "待核")
-            remote = terminal.get("remote_terminal", "现场端子待核")
-            board = f"{terminal.get('board_tag', '板卡待核')}:{terminal.get('board_pin', '针脚待核')}"
-            board_detail = f"{terminal.get('sheet_id', '图号待核')} · {cabinet} · {board} · 图纸通道 {terminal.get('channel_no', '待核')} · {terminal.get('match_basis', '匹配依据待核')}"
-            parts += [_node(38, y, 230, 108, f"04  图纸板卡 / 屏柜 · {match}", board_detail, f"请核对图纸 {terminal.get('sheet_id', '待核')} 中 {cabinet} 的 {board}（通道 {terminal.get('channel_no', '待核')}）与软件开入的对应关系；匹配依据为 {match}/{terminal.get('match_basis', '待核')}", "amber"),
-                      _arrow(268, y + 54, 292, y + 54),
-                      _node(294, y, 280, 108, "04B  柜内端子 / 公共电源端子", f"{local} · loop {terminal.get('loop_no', '待核')} · common {common}", f"请说明 {cabinet} 的信号端子 {local} 及各公共电源端子的接线；不得由其他电缆或回路补全"),
-                      _arrow(574, y + 54, 598, y + 54),
-                      _node(600, y, 250, 108, "05  电缆 / 线芯", f"{cable} · core {core} · sheet {terminal.get('sheet_id', '待核')}", f"请追踪电缆 {cable} 第{core}芯从 {local} 到 {terminal.get('remote_panel', '远端屏柜待核')} {remote} 的两侧端子"),
-                      _arrow(850, y + 54, 874, y + 54),
-                      _node(876, y, 286, 108, "06  远端屏柜 / 现场端子", f"{terminal.get('remote_panel', '屏柜待核')} · {remote} · {terminal.get('signal_name', '信号待核')}", f"请核实 {terminal.get('remote_panel', '')} {remote} 是否属于 {terminal.get('signal_name', '待核')} 的现场回路")]
-        cursor += 275 + 150 * len(terminals) + 25
-    height = cursor + 55
-    opening = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {height}" role="img" aria-label="SER到物理端子证据链">',
-               f'<path d="M20 50V20H50M1150 20H1180V50M20 {height-50}V{height-20}H50M1150 {height-20}H1180V{height-50}" class="frame"/>']
-    return _document("alarm", "".join([*opening, *parts, "</svg>"]))
+    hit = next((item for item in hits if item.get("signal") == chain.get("signal")), hits[0] if hits else {})
+    nodes = _alarm_nodes(data, chain, hit)
+    parts = [_text(20, 28, "告警证据链 · v3.1", 18, "title"),
+             _text(1180, 27, f"{len(chains)} 链 / {len(hits)} 命中 · 缺证待核", 11, "muted", "end")]
+    gap, width = 18, (1160 - 18 * (len(nodes) - 1)) / len(nodes)
+    for index, (label, detail) in enumerate(nodes):
+        x = 20 + index * (width + gap)
+        parts.append(_node(x, 62, width, 92, f"{index + 1:02d}  {label}", detail, "blue" if index == 0 else ""))
+        if index + 1 < len(nodes):
+            parts.append(_arrow(x + width + 2, 108, x + width + gap - 2, 108))
+    parts += [_text(20, 49, "[ SER命中 ] → [ 逻辑/SCD ] → [ 图纸端子 ] → [ 现场落点 ]", 11, "muted"),
+              _text(20, 181, f"分段括注：{data.get('alarm') or hit.get('status') or '告警文本待核'}", 11, "label")]
+    source = _alarm_source(chains, hits, chain)
+    return _document("alarm-trace", data, "".join(parts), source, "告警GHCX到物理端子静态证据链")
 
 
-def _contact(x, y, label, kind, question):
-    slash = '<path d="M-10 12L12 -14" class="flow"/>' if kind == "NC" else ""
-    return (f'<g class="shanhai-node" transform="translate({x} {y})" data-question="{_esc(question)}" role="button" tabindex="0" aria-label="{_esc(question)}">'
-            f'<path d="M-58 0H-18M18 0H58M-18 8L18 -8" class="flow"/>{slash}'
-            + _text(0, -24, label, 12, "node-title", "middle") + _text(0, 30, kind, 11, "muted", "middle") + "</g>")
-
-
-def _circuit_edge(x1, x2, y, edge, sheet, circuit_id):
-    source = str(edge.get("from", "待核"))
-    target = str(edge.get("to", "待核"))
-    via = str(edge.get("via", "待核"))
-    attributes = f'data-from="{_esc(source)}" data-to="{_esc(target)}" data-via="{_esc(via)}"'
-    middle = (x1 + x2) / 2
+def _circuit_edge_label(edge):
+    source, target, via = (str(edge.get(key, "待核")) for key in ("from", "to", "via"))
     upper = via.upper()
-    kind = "NC" if "_NC_" in upper else "NO" if "_NO_" in upper else ""
-    question = f"请解释图纸 {sheet} 回路 {circuit_id} 中 {source} 到 {target} 经 {via} 的导通条件"
+    kind = "NC" if "_NC_" in upper else "NO" if "_NO_" in upper else "COIL" if "_COIL" in upper else ""
+    if not kind:
+        return via
+    pins = f"{source.split(':', 1)[-1]}-{target.split(':', 1)[-1]}"
+    return f"{source.split(':', 1)[0]}({pins}{'' if kind == 'COIL' else f' {kind}'})"
+
+
+def _circuit_edge(x1, x2, y, edge, active):
+    via = str(edge.get("via", "待核"))
+    kind = "NC" if "_NC_" in via.upper() else "NO" if "_NO_" in via.upper() else "COIL" if "_COIL" in via.upper() else ""
+    cls = "flow" if active else "inactive"
+    middle = (x1 + x2) / 2
+    label = _circuit_edge_label(edge)
+    parts = [f'<path d="M{x1:.1f} {y:.1f}H{x2:.1f}" class="{cls}"/>']
     if kind:
-        source_pin = source.split(":", 1)[-1]
-        target_pin = target.split(":", 1)[-1]
-        device = source.split(":", 1)[0]
-        label = f"{device}({source_pin}-{target_pin} {kind})"
-        return (f'<g class="evidence-edge" {attributes} data-contact="{kind}">'
-                f'<path d="M{x1} {y}H{middle-58}M{middle+58} {y}H{x2}" class="flow"/>'
-                + _contact(middle, y, label, kind, question) + "</g>")
-    if "_COIL" in upper:
-        source_pin = source.split(":", 1)[-1]
-        target_pin = target.split(":", 1)[-1]
-        device = source.split(":", 1)[0]
-        label = f"{device}({source_pin}-{target_pin})"
-        return (f'<g class="shanhai-node evidence-edge" {attributes} data-question="{_esc(question)}" role="button" tabindex="0" aria-label="{_esc(question)}">'
-                f'<path d="M{x1} {y}H{middle-42}M{middle+42} {y}H{x2}" class="flow"/>'
-                f'<path d="M{middle-42} {y-28}H{middle+34}L{middle+42} {y+28}H{middle-34}Z" fill="#fff" stroke="#2368F0" stroke-width="2"/>'
-                + _text(middle, y + 5, label, 11, "node-title", "middle") + "</g>")
-    return (f'<g class="evidence-edge" {attributes}>'
-            f'<path d="M{x1} {y}H{x2}" class="flow"/>'
-            + _text(middle, y - 10, via, 10, "muted", "middle") + "</g>")
+        parts += [f'<rect x="{middle-48:.1f}" y="{y-14:.1f}" width="96" height="28" fill="#FFFFFF" stroke="#1BA3E8" class="{cls}"/>',
+                  _text(middle, y + 3, label, 10, "label", "middle")]
+    else:
+        parts.append(_text(middle, y - 5, label, 10, "muted", "middle"))
+    return "".join(parts)
 
 
 def _edge_paths(nodes, edges, starts, goals):
@@ -832,165 +850,95 @@ def _circuit_path_data(selected):
     return branch_paths, return_paths, remaining, next(iter(targets), plc or "")
 
 
-def _circuit_lanes(branch_paths, return_paths, remaining):
-    x_join = 760 if return_paths else 1100
-    lanes = [{"label": f"BRANCH {index + 1}", "path": path, "start_x": 100, "end_x": x_join} for index, path in enumerate(branch_paths)]
-    lanes += [{"label": "RETURN / OUTPUT", "path": path, "start_x": x_join, "end_x": 1100} for path in return_paths]
-    if remaining:
-        lanes.append({"label": "OTHER EVIDENCE EDGES", "path": remaining, "start_x": 100, "end_x": 1100})
-    last_y = 210 + (len(lanes) - 1) * 130 if lanes else 210
-    text_y = last_y + 180
-    return lanes, x_join, last_y, text_y, text_y + 190
-
-
 def _bus_label(nodes, suffix):
-    return next((str(node).split(":", 1)[1] for node in nodes if str(node).startswith("BUS:") and str(node).endswith(suffix)), "")
+    return next((str(node).split(":", 1)[1] for node in nodes if str(node).startswith("BUS:") and str(node).endswith(suffix)), "待核")
 
 
-def _build_circuit_layout(selected):
-    branch_paths, return_paths, remaining, join_node = _circuit_path_data(selected)
-    lanes, x_join, last_y, text_y, height = _circuit_lanes(branch_paths, return_paths, remaining)
-    nodes = selected.get("nodes") or []
-    return {
-        "lanes": lanes,
-        "branch_count": len(branch_paths),
-        "return_count": len(return_paths),
-        "has_return": bool(return_paths),
-        "join_node": join_node,
-        "x_join": x_join,
-        "positive": _bus_label(nodes, "+"),
-        "negative": _bus_label(nodes, "-"),
-        "last_y": last_y,
-        "text_y": text_y,
-        "height": height,
-    }
+def _plate_row(row):
+    record = row.get("record", {})
+    source = record.get("source") or row.get("reference") or {}
+    cabinets = record.get("cabinets") or []
+    cabinet = cabinets[0].get("name", cabinets[0].get("design_id", "屏柜待核")) if cabinets else record.get("cabinet_tag", "屏柜待核")
+    values = " · ".join(str(value) for value in record.get("values") or [])
+    return source, cabinet, values or json.dumps(record, ensure_ascii=False, sort_keys=True)
 
 
-def _circuit_prose_lines(selected):
-    expression = str(selected.get("logic_expression", selected.get("trigger_condition", "待核")))
-    conduction = str(selected.get("conduction_path_description", selected.get("human_story", "待核")))
-    story = str(selected.get("human_story", conduction))
-    lines = [(0, "导通表达式 · " + expression, 13, "label", 2)]
-    if conduction == story:
-        lines.append((54, "导电路径 · " + conduction, 12, "muted", 3))
-    else:
-        lines.append((54, "导电路径 · " + conduction, 12, "muted", 3))
-        lines.append((124, "回路说明 · " + story, 12, "label", 3))
-    return lines
-
-
-def _render_plate_schematic(data, rows):
-    query = data.get("query", "空开")
+def _render_plates(data, rows):
+    parts = [_text(20, 28, "压板 / 空开台账 · v3.1", 18, "title"),
+             _text(1180, 27, f"breaker_plates · {data.get('returned', 0)}/{data.get('total', 0)} 条", 11, "muted", "end")]
     if not rows:
-        return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="压板空开缺证">'
-                         + _text(38, 40, "山海 · 屏柜压板 / 空开台账", 22, "title")
-                         + _node(38, 90, 1124, 100, "压板证据 · PENDING", f"查询 {query} 未命中任何空开或压板记录。", f"请核对查询 {query} 的屏柜、表号与压板名称")
-                         + "</svg>")
-    height = 150 + 130 * len(rows)
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {height}" role="img" aria-label="屏柜压板空开台账">',
-             _text(38, 40, "山海 · 屏柜压板 / 空开台账", 22, "title"),
-             _text(38, 66, f"查询 {query} · breaker_plates · {data.get('returned', 0)}/{data.get('total', 0)} 条命中记录", 13, "muted")]
-    for index, row in enumerate(rows):
-        record = row.get("record", {})
-        source = record.get("source") or row.get("reference") or {}
-        values = record.get("values") or []
-        table_id = source.get("table_id", record.get("table_id", row.get("table", "待核")))
-        table_title = source.get("table_title", record.get("context", "规程表待核"))
-        cabinets = record.get("cabinets") or []
-        cabinet = cabinets[0].get("name", cabinets[0].get("design_id", "屏柜待核")) if cabinets else record.get("cabinet_tag", "屏柜待核")
-        row_no = source.get("row", "待核")
-        detail = " · ".join(str(value) for value in values) or json.dumps(record, ensure_ascii=False, sort_keys=True)
-        question = f"请核对查询 {query} 在屏柜 {cabinet} 的 {table_id}（{table_title}）第 {row_no} 行压板 {detail}：状态、图号依据与操作要求"
-        parts.append(_node(38, 100 + index * 130, 1124, 104, f"{row.get('table', 'breaker_plates')} · {table_id} · row {row_no}", f"{table_title} · {cabinet} · {detail}", question, "amber"))
-    parts.append("</svg>")
-    return _document("circuit", "".join(parts))
+        parts.append(_node(20, 58, 1160, 104, "压板证据 · 待核", f"查询 {data.get('query', '')} 未命中记录；不补写压板或空开。", "amber"))
+    for index, row in enumerate(rows[:3]):
+        source, cabinet, values = _plate_row(row)
+        y = 57 + index * 41
+        parts += [f'<path d="M20 {y}H1180V{y+34}H20Z" fill="#FFFFFF" stroke="#8CA5B6"/>',
+                  _text(30, y + 21, f"{source.get('table_id', row.get('table', '待核'))} / row {source.get('row', '待核')}", 11, "node-title"),
+                  _text(220, y + 21, cabinet, 11, "muted"), _text(520, y + 21, values, 11, "label")]
+    if len(rows) > 3:
+        parts.append(_text(1180, 181, f"其余 {len(rows) - 3} 条见查询结果", 11, "muted", "end"))
+    return _document("circuit-logic", data, "".join(parts), f"DC-knowledge · breaker_plates · {data.get('query') or '待核'}", "屏柜压板空开静态台账")
 
 
-def _circuit_pending(title, subtitle, detail, question, record=None):
-    parts = [_text(38, 40, title, 22, "title"), _text(38, 66, subtitle, 13, "muted"),
-             _node(38, 100, 1124, 100, "拓扑 · PENDING", detail, question)]
-    if record is not None:
-        parts.append(_wrapped(48, 250, "记录内容 · " + json.dumps(record, ensure_ascii=False, sort_keys=True), 112, 12, "muted", 8))
-    parts.append("</svg>")
-    return _document("circuit", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="图纸电气回路拓扑待核">' + "".join(parts))
+def _circuit_pending(data, detail):
+    body = _text(20, 28, "二次回路 · 拓扑待核", 18, "title") + _node(20, 58, 1160, 104, "PENDING / 不猜测接线", detail, "amber")
+    return _document("circuit-logic", data, body, f"图纸 {data.get('query') or '待核'}", "电气回路拓扑待核")
 
 
-def _circuit_chrome(layout, plc):
+def _circuit_branches(paths, top, bottom):
+    step_y = (bottom - top) / max(1, len(paths) - 1)
     parts = []
-    if layout["positive"]:
-        parts += [f'<path d="M100 145V{layout["last_y"]}" class="flow"/>', _text(100, 136, layout["positive"], 13, "node-title", "middle")]
-    if layout["negative"]:
-        parts += [f'<path d="M1100 145V{layout["last_y"]}" class="flow"/>', _text(1100, 136, layout["negative"], 13, "node-title", "middle")]
-    if plc:
-        parts.append(_text(1100, 116, str(plc), 11, "muted", "middle"))
-    if layout["has_return"]:
-        first_branch_y = 210
-        last_join_y = 210 + (layout["branch_count"] + layout["return_count"] - 1) * 130
-        parts += [f'<path d="M{layout["x_join"]} {first_branch_y}V{last_join_y}" class="flow"/>',
-                  _text(layout["x_join"], first_branch_y - 48, str(layout["join_node"]), 11, "muted", "middle")]
+    for index, path in enumerate(paths):
+        y = top + index * step_y
+        parts += [f'<rect x="63" y="{y-11:.1f}" width="22" height="22" fill="#0F2D6B"/>', _text(74, y + 4, index + 1, 11, "inverse", "middle"),
+                  _arrow(850, y, 891, y)]
+        for edge_index, edge in enumerate(path):
+            x1, x2 = 100 + edge_index * 730 / len(path), 100 + (edge_index + 1) * 730 / len(path)
+            parts.append(_circuit_edge(x1, x2, y, edge, index == 0))
     return parts
 
 
-def _render_circuit_lanes(lanes, x_join, sheet, circuit_id):
-    parts = []
-    for index, lane in enumerate(lanes):
-        y = 210 + index * 130
-        start_x, end_x = lane["start_x"], lane["end_x"]
-        label = lane["label"]
-        parts.append(f'<g data-lane="{_esc(label)}" data-start-x="{start_x}" data-end-x="{end_x}">')
-        label_x = x_join if label == "RETURN / OUTPUT" else 116
-        parts.append(_text(label_x, y - 48, label, 11, "muted", "end" if label == "RETURN / OUTPUT" else "start"))
-        step = (end_x - start_x) / len(lane["path"])
-        for edge_index, edge in enumerate(lane["path"]):
-            parts.append(_circuit_edge(start_x + edge_index * step, start_x + (edge_index + 1) * step, y, edge, sheet, circuit_id))
-        parts.append("</g>")
-    return parts
-
-
-def _render_circuit_graph(data, selected, metadata, layout=None):
-    layout = layout or _build_circuit_layout(selected)
-    sheet = data.get("query", metadata.get("sheet_id", "待核"))
-    title = metadata.get("title", f"图纸 {sheet} 电气回路")
-    subtitle = f"{sheet} · {metadata.get('drawing_no', 'drawing pending')} · {metadata.get('cabinet_tag', 'cabinet pending')}"
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {layout["height"]}" role="img" aria-label="图纸电气回路逻辑">',
-             _text(38, 40, title, 22, "title"), _text(38, 66, subtitle, 13, "muted"),
-             _node(900, 24, 260, 72, "图纸证据 / SHEET", f"{sheet} · {data.get('returned', 0)}/{data.get('total', 0)} circuits · {selected.get('id', '待核')}", f"请打开图纸 {sheet} 并核对回路 {selected.get('id', '')}"),
-             _text(70, 112, f"实际母线 {layout['positive'] or '待核'} / {layout['negative'] or '待核'} · 仅绘制记录 edges", 13, "muted")]
-    parts += _circuit_chrome(layout, selected.get("plc_port"))
-    parts += _render_circuit_lanes(layout["lanes"], layout["x_join"], sheet, selected.get("id", ""))
-    for offset, text, size, css_class, max_lines in _circuit_prose_lines(selected):
-        parts.append(_wrapped(48, layout["text_y"] + offset, text, 112, size, css_class, max_lines))
-    parts.append("</svg>")
-    return _document("circuit", "".join(parts))
+def _render_circuit_graph(data, selected, metadata):
+    branch_paths, return_paths, remaining, join_node = _circuit_path_data(selected)
+    if not branch_paths:
+        return _circuit_pending(data, f"{selected.get('id', '记录待核')} · nodes/edges 无法形成出口路径")
+    nodes = selected.get("nodes") or []
+    top, bottom = 78, 163
+    parts = [_text(20, 28, metadata.get("title", "二次回路"), 18, "title"),
+             _text(1180, 27, f"{selected.get('id', '待核')} · {len(branch_paths)} 支路", 11, "muted", "end"),
+             _text(20, 49, f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no', '图号待核')} · {metadata.get('cabinet_tag', '屏柜待核')}", 11, "muted")]
+    parts += [_text(38, 55, _bus_label(nodes, "+"), 11, "node-title", "middle"), _text(1155, 55, _bus_label(nodes, "-"), 11, "node-title", "middle"),
+              f'<path d="M48 {top-18}V{bottom+12}" class="flow"/><path d="M1150 {top-18}V{bottom+12}" class="flow"/>']
+    parts += _circuit_branches(branch_paths, top, bottom)
+    output = selected.get("plc_port") or join_node or selected.get("action_result") or "出口待核"
+    if selected.get("plc_port") and join_node and selected["plc_port"] != join_node:
+        output = f"{selected['plc_port']} → {join_node}"
+    parts += [f'<rect x="858" y="{top-18}" width="58" height="{bottom-top+36}" fill="#E4F6F8" stroke="#1BA3E8"/>',
+              _text(887, (top + bottom) / 2, "OR", 14, "node-title", "middle"),
+              f'<rect x="928" y="{top-18}" width="174" height="{bottom-top+36}" fill="#0F2D6B"/>',
+              _wrapped(940, top + 2, output, 18, 11, "inverse", 3), _arrow(1102, (top + bottom) / 2, 1148, (top + bottom) / 2)]
+    if return_paths or remaining:
+        returns = " → ".join(_circuit_edge_label(edge) for edge in return_paths[0]) if return_paths else "待核"
+        extra = f" · 其余返回 {len(return_paths) - 1}" if len(return_paths) > 1 else ""
+        parts.append(_text(20, 184, f"返回：{returns}{extra} · 其他实边 {len(remaining)}", 10, "muted"))
+    source = f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no') or '图号待核'} · {selected.get('id') or '待核'}"
+    return _document("circuit-logic", data, "".join(parts), source, "真实nodes与edges驱动的二次回路")
 
 
 def render_circuit(data):
     rows = data.get("rows") or []
-    selected = rows[0].get("record", {}) if rows else {}
-    metadata = data.get("drawing_metadata") or {}
-    sheet = data.get("query", metadata.get("sheet_id", "待核"))
-    title = metadata.get("title", f"图纸 {sheet} 电气回路")
-    subtitle = f"{sheet} · {metadata.get('drawing_no', 'drawing pending')} · {metadata.get('cabinet_tag', 'cabinet pending')}"
-    if not selected:
-        return _circuit_pending(title, subtitle, "当前查询没有返回触点、回路或压板记录；不绘制猜测接线。", f"请补充图纸 {sheet} 的回路记录")
     if any(row.get("table") == "breaker_plates" or row.get("record", {}).get("kind") == "breaker_plate" for row in rows):
-        return _render_plate_schematic(data, rows)
-
-    expression = selected.get("logic_expression", selected.get("trigger_condition", "待核"))
-    omitted = rows[0].get("detail_omitted", []) if rows else []
-    incomplete_graph = any(str(item.get("path", "")).startswith(("/record/nodes", "/record/edges")) for item in omitted)
-    if incomplete_graph and not rows[0].get("record_complete"):
-        return _circuit_pending(title, subtitle, "引擎返回的 nodes/edges 被截断，且未找到完整 pure_logic 记录；不按残缺路径猜测接线。", f"请提供图纸 {sheet} 回路 {selected.get('id', '')} 的完整 pure_logic 记录")
+        return _render_plates(data, rows)
+    if not rows:
+        return _circuit_pending(data, "当前查询没有返回回路记录")
+    selected = rows[0].get("record", {})
+    omitted = rows[0].get("detail_omitted", [])
+    incomplete = any(str(item.get("path", "")).startswith(("/record/nodes", "/record/edges")) for item in omitted)
+    if incomplete and not rows[0].get("record_complete"):
+        return _circuit_pending(data, "nodes/edges 被截断，未找到完整 pure_logic 记录")
     if not selected.get("edges"):
-        detail = f"{selected.get('id', '记录待核')} · {expression} · {selected.get('action_result', '出口待核')}"
-        return _circuit_pending(title, subtitle, detail, f"请补充图纸 {sheet} 回路 {selected.get('id', '')} 的 nodes/edges 拓扑证据", selected)
-
-    layout = _build_circuit_layout(selected)
-    if layout["branch_count"] == 0:
-        detail = f"{selected.get('id', '记录待核')} · {expression} · 现有 nodes/edges 无法形成出口路径"
-        return _circuit_pending(title, subtitle, detail, f"请核对图纸 {sheet} 回路 {selected.get('id', '')} 的原始接线", selected)
-
-    return _render_circuit_graph(data, selected, metadata, layout)
+        detail = selected.get("logic_expression") or selected.get("trigger_condition") or " · ".join(str(value) for value in selected.get("values") or []) or "待核"
+        return _circuit_pending(data, f"{selected.get('id', '记录待核')} · {detail}")
+    return _render_circuit_graph(data, selected, data.get("drawing_metadata") or {})
 
 
 def _polyline(points):
@@ -1016,35 +964,25 @@ def _breaker_display_window(data, phases, restrikes, waveforms):
 
 
 def _render_breaker_lane(phase, info, wave, x_min, x_max, y0, restrikes):
-    raw_t = wave.get("t_us", [])
-    raw_i = wave.get("current", [])
-    amplitude = max([abs(float(v)) for v in raw_i] + [0.001])
+    raw_t, raw_i = wave.get("t_us", []), wave.get("current", [])
+    amplitude = max([abs(float(value)) for value in raw_i] + [0.001])
     points = []
-    for t, current in zip(raw_t, raw_i):
-        ms = float(t) / 1000
+    for time, current in zip(raw_t, raw_i):
+        ms = float(time) / 1000
         if x_min <= ms <= x_max:
-            x = 180 + (ms - x_min) / (x_max - x_min) * 820
-            y = y0 + 48 - float(current) / amplitude * 40
-            points.append((x, y))
-    parts = [_text(55, y0 + 45, f"{phase} 相", 20, "title"), _text(55, y0 + 67, info.get("verdict", "pending"), 12, "muted"),
-             f'<path d="M180 {y0+48}H1000M180 {y0+8}H1000M180 {y0+88}H1000" class="frame" opacity=".18"/>']
+            points.append((205 + (ms - x_min) / (x_max - x_min) * 710, y0 - float(current) / amplitude * 12))
+    off = info.get("off_ms")
+    parts = [_text(24, y0 + 4, f"{phase} 相", 13, "node-title"), _text(68, y0 + 4, info.get("verdict", "待核"), 10, "muted"),
+             f'<path d="M205 {y0}H915" class="frame" opacity=".35"/>']
     if points:
         parts.append(f'<polyline points="{_polyline(points)}" class="wave"/>')
-    off = info.get("off_ms")
-    if off is not None and x_min <= off <= x_max:
-        x = 180 + (off - x_min) / (x_max - x_min) * 820
-        parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="alarm-line"/>', _text(x + 4, y0 + 14, f"off {off:.1f}ms", 11, "label")]
-    for event in [event for event in restrikes if event.get("phase") == phase]:
-        t_ms = event.get("t_ms")
-        if t_ms is None:
-            continue
-        x = 180 + (t_ms - x_min) / (x_max - x_min) * 820
+    if off is not None:
+        parts.append(_text(930, y0 + 4, f"off {off:.1f}ms", 11, "label"))
+    for event in [item for item in restrikes if item.get("phase") == phase and item.get("t_ms") is not None]:
+        x = 205 + (event["t_ms"] - x_min) / (x_max - x_min) * 710
         primary = event.get("primary_amp_A")
-        primary_text = f"{primary:.0f}A" if primary is not None else "一次电流待核"
-        width = event.get("pulse_width_ms")
-        width_text = f"{width:.1f}ms" if width is not None else "脉宽待核"
-        parts += [f'<path d="M{x:.2f} {y0}V{y0+100}" class="danger"/>',
-                  _text(min(x + 5, 780), y0 + 96, f"{t_ms:.1f}ms · {primary_text} · {width_text}", 11, "label")]
+        detail = f"{event['t_ms']:.1f}ms / {primary:.0f}A" if primary is not None else f"{event['t_ms']:.1f}ms"
+        parts += [f'<path d="M{x:.2f} {y0-15}V{y0+15}" class="danger"/>', _text(min(x + 4, 820), y0 - 16, detail, 9, "label")]
     return parts
 
 
@@ -1077,42 +1015,24 @@ def _breaker_waveforms(data):
     return waveforms
 
 
-def _breaker_panels(data, det, process, action, restrikes):
-    criteria = det.get("classification", {}).get("thresholds", {})
-    if not criteria:
-        per_action = data.get("sequence", {}).get("per_action") or []
-        if per_action:
-            criteria = per_action[0].get("analysis", {}).get("classification", {}).get("thresholds", {})
-    return [_node(40, 580, 350, 145, "过程判据 / VERDICT · 全记录", f"{process.get('verdict', 'pending')} · {action.get('kind', '')} {action.get('t_ms', 'pending')}ms · {process.get('timeline_text', '')}", f"请解释全记录动作 {action.get('t_ms', '')}ms 的判据与不同期性"),
-            _node(425, 580, 350, 145, "重击穿 / RESTRIKE", f"{det.get('overall', 'pending')} · {len(restrikes)} 条相位证据 · strong pulse / width / primary current", "请列出各相重击穿的时间、一次电流与脉宽", "amber"),
-            _node(810, 580, 350, 145, "CRITERIA / 定值血缘", f"SNR {criteria.get('snr_i', 'engine rule')} · amp ratio {criteria.get('amp_ratio_min', 'engine rule')} · {data.get('sequence', {}).get('lineage', {}).get('rule_version', 'engine rules')}", "请展示本次诊断采用的规则版本、阈值与样本血缘"),
-            _wrapped(45, 758, f"序列动作: {process.get('timeline_text', 'pending')} · 全局熄弧 {det.get('global_off_ms', 'pending')}ms", 115, 12, "muted", 1), "</svg>"]
-
-
 def render_breaker(data):
-    det = data.get("det") or {}
-    phases = det.get("phases") or {}
+    det, phases = data.get("det") or {}, (data.get("det") or {}).get("phases") or {}
     process = data.get("process") or {}
-    actions = process.get("actions") or [{}]
-    action = actions[0] if actions else {}
     restrikes = _breaker_restrikes(data, phases)
     waveforms = _breaker_waveforms(data)
     times = [value.get("off_ms") for value in phases.values() if value.get("off_ms") is not None]
     x_min, x_max = _breaker_display_window(data, phases, restrikes, waveforms)
-    parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" role="img" aria-label="断路器分闸与重击穿诊断">',
-             _text(38, 40, f"山海 · 断路器健康诊断 · {data.get('record', data.get('bay', 'COMTRADE'))}", 22, "title"),
-             _node(820, 22, 340, 62, "BREAKER / COMTRADE", f"{data.get('bay', '')} · {process.get('verdict', 'pending')}", f"请分析 {data.get('bay', '')} 的分闸同期性与重击穿证据", "amber"),
-             _text(50, 104, "实际录波包络（二次A）", 13, "muted")]
+    parts = [_text(20, 28, f"断路器诊断 · {data.get('record') or data.get('bay') or 'COMTRADE'}", 18, "title"),
+             _text(1180, 27, f"{process.get('verdict', '待核')} · {det.get('overall', '待核')}", 11, "node-title", "end"),
+             _text(20, 48, f"{data.get('bay', '间隔待核')} · 实际录波包络（二次A） · 采样段 {data.get('seg', 0)}", 11, "muted")]
     for lane, phase in enumerate("ABC"):
-        parts += _render_breaker_lane(phase, phases.get(phase, {}), waveforms.get(phase, {}), x_min, x_max, 150 + lane * 140, restrikes)
+        parts += _render_breaker_lane(phase, phases.get(phase, {}), waveforms.get(phase, {}), x_min, x_max, 83 + lane * 39, restrikes)
     if len(times) >= 2:
-        low, high = min(times), max(times)
-        x1 = 180 + (low - x_min) / (x_max - x_min) * 820
-        x2 = 180 + (high - x_min) / (x_max - x_min) * 820
-        parts += [f'<path d="M{x1:.2f} 120H{x2:.2f}M{x1:.2f} 114V126M{x2:.2f} 114V126" class="danger"/>',
-                  _text((x1 + x2) / 2, 116, f"同期性差 {high-low:.1f}ms", 11, "label", "middle")]
-    parts += _breaker_panels(data, det, process, action, restrikes)
-    return _document("breaker", "".join(parts))
+        parts.append(_text(1180, 181, f"同期性差 {max(times)-min(times):.1f}ms", 11, "label", "end"))
+    pulse = next((event.get("pulse_width_ms") for event in restrikes if event.get("pulse_width_ms") is not None), "待核")
+    parts.append(_text(20, 181, f"全记录：{process.get('timeline_text', '待核')} · 全局熄弧 {det.get('global_off_ms', '待核')}ms · 重击穿脉宽 {pulse}ms", 11, "label"))
+    source = f"ProjectDC · {data.get('cfg') or data.get('record') or 'COMTRADE'} · I {data.get('i_channels') or '待核'}"
+    return _document("breaker-diag", data, "".join(parts), source, "断路器真实COMTRADE分闸与重击穿诊断")
 
 
 def render_html(action, data):
@@ -1141,13 +1061,10 @@ def dispatch(args):
 
 def format_output(action, data, emit_html=False):
     normalized = normalize(data)
-    envelope = json.dumps(telemetry(action, normalized), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    output = f"[SHANHAI-ENGINE:{ENGINES[action]}] {envelope}\n"
-    output += json.dumps(normalized, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
     if emit_html:
         title = {"alarm-trace": "山海告警物理链", "circuit-logic": "山海图纸回路", "drawing-logic": "山海图纸回路", "breaker-diag": "山海断路器诊断"}.get(action, action)
-        output += f'\n```html title="{title}"\n{render_html(action, normalized)}\n```'
-    return output
+        return f'```html title="{title}"\n{render_html(action, normalized)}\n```'
+    return json.dumps(normalized, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -1198,8 +1115,6 @@ def main(argv=None):
         return 0
     except Exception as exc:
         error = {"ok": False, "error": {"type": type(exc).__name__, "message": str(exc)}}
-        envelope = {"action": action, "targets": [], "sheets": [], "terminals": [], "summary": f"ERROR: {exc}"}
-        sys.stdout.write(f"[SHANHAI-ENGINE:{ENGINES[action]}] " + json.dumps(envelope, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
         sys.stdout.write(json.dumps(error, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
         sys.stderr.write(f"{type(exc).__name__}: {exc}\n")
         return 1

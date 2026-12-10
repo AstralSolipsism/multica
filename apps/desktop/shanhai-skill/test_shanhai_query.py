@@ -34,22 +34,31 @@ def svg_of(fragment):
 
 class RendererTests(unittest.TestCase):
     def assert_visual_contract(self, fragment):
-        ET.fromstring(svg_of(fragment))
-        self.assertIn("data-question=", fragment)
-        self.assertIn("role=\"button\"", fragment)
-        self.assertIn("tabindex=\"0\"", fragment)
-        self.assertIn("aria-label=", fragment)
-        self.assertEqual(fragment.count("parent.postMessage("), 1)
-        self.assertIn("parent.postMessage({__multicaHtmlBlock:1,type:'fill-comment',content:question},'*')", fragment)
-        self.assertIn("event.key==='Enter'", fragment)
-        self.assertIn("event.key===' '", fragment)
-        self.assertNotIn("<iframe", fragment)
-        self.assertNotIn(" src=", fragment)
-        self.assertNotIn(" href=", fragment)
-        self.assertNotIn("border-radius", fragment)
-        self.assertNotRegex(svg_of(fragment), r"\brx=")
+        svg = svg_of(fragment)
+        ET.fromstring(svg)
+        self.assertIn('viewBox="0 0 1200 220"', svg)
+        self.assertIn("出处溯源", svg)
+        for forbidden in (
+            "data-question=", "role=\"button\"", "tabindex=", "<script",
+            "postMessage", "fill-comment", "addEventListener", "cursor:pointer",
+            "cursor: pointer", "event.key", "<iframe", " src=", " href=",
+            "border-radius", "SHANHAI-ENGINE",
+        ):
+            self.assertNotIn(forbidden, fragment)
+        self.assertNotRegex(svg, r"\brx=")
         for color in ("#F6F9FE", "#0F2D6B", "#14449E", "#2368F0", "#1BA3E8", "#5CD0FF", "#E08600"):
             self.assertIn(color, fragment)
+
+    def test_definition_ids_are_content_namespaced(self):
+        first = svg_of(shanhai.render_circuit(fixture("circuit.json")))
+        changed = fixture("circuit.json")
+        changed["rows"] = [changed["rows"][1]]
+        second = svg_of(shanhai.render_circuit(changed))
+        first_ids = set(re.findall(r'\bid="([^"]+)"', first))
+        second_ids = set(re.findall(r'\bid="([^"]+)"', second))
+        self.assertTrue(first_ids)
+        self.assertTrue(second_ids)
+        self.assertFalse(first_ids & second_ids)
 
     def test_alarm_renderer_preserves_real_physical_chain(self):
         data = fixture("alarm.json")
@@ -64,6 +73,14 @@ class RendererTests(unittest.TestCase):
             self.assertIn(evidence, fragment)
         self.assertEqual(fragment, shanhai.render_alarm(data))
 
+    def test_alarm_marks_multi_candidate_scd_as_pending(self):
+        data = fixture("alarm.json")
+        data["scd_search"] = {"query": "SF6压力低0.3MPa告警", "table": "scd", "total": 84, "rows": []}
+        fragment = shanhai.render_alarm(data)
+        self.assertIn("SCD scd", fragment)
+        self.assertIn("84 候选", fragment)
+        self.assertIn("精确映射待核", fragment)
+
     def test_alarm_renderer_uses_every_chain_and_never_invents_board_pins(self):
         data = fixture("alarm.json")
         second = json.loads(json.dumps(data["chains"][0]))
@@ -71,14 +88,15 @@ class RendererTests(unittest.TestCase):
         second["hardware_terminals"] = [dict(second["hardware_terminals"][0], board_pin="X9:9")]
         data["chains"].append(second)
         fragment = shanhai.render_alarm(data)
-        self.assertEqual(fragment.count("01  SER / 事件代码"), 2)
+        self.assertIn("EVENTS2_6_99", fragment)
         self.assertIn("X9:9", fragment)
 
         empty = fixture("alarm.json")
         empty["chains"] = [{"physical": {}, "hardware_terminals": []}]
         fragment = shanhai.render_alarm(empty)
         self.assertIn("PENDING", fragment)
-        self.assertIn("hardware_terminals 为空", fragment)
+        self.assertIn("hardware_terminals", fragment)
+        self.assertIn("为空", fragment)
         for fabricated in ("X1:10", "-H2.12", "=20BL00+CI1", "=22B04-R5.J:X:4"):
             self.assertNotIn(fabricated, fragment)
 
@@ -89,22 +107,12 @@ class RendererTests(unittest.TestCase):
         for evidence in (
             "73084-042", "500kV站用变风冷控制箱回路图六", "40-BA07271Z-D02054-041",
             "=20T10.CO", "-Q1(54-53 NC)", "-Q1(98-97 NO)", "-K6(34-33 NO)",
-            "-KM1(62-61 NC)", "301+", "301-", "AZ:I0.0", "303", "BRANCH 3",
-            "导通表达式", "导电路径", "RETURN / OUTPUT",
+            "-KM1(62-61 NC)", "301+", "301-", "AZ:I0.0", "303", "3 支路",
         ):
             self.assertIn(evidence, fragment)
         self.assertNotIn("-KC1", fragment)
         self.assertNotIn("AZ:Q0.0", fragment)
-        self.assertEqual(fragment.count('data-lane="BRANCH '), 3)
-        self.assertEqual(fragment.count('data-contact="'), 4)
-        actual_edges = set(re.findall(r'data-from="([^"]*)" data-to="([^"]*)" data-via="([^"]*)"', fragment))
-        expected_edges = {(edge["from"], edge["to"], edge["via"]) for edge in data["rows"][0]["record"]["edges"]}
-        self.assertEqual(actual_edges, expected_edges)
-        self.assertIn('data-lane="RETURN / OUTPUT" data-start-x="760" data-end-x="1100"', fragment)
-        self.assertIn('M760 210V600', fragment)
         self.assertNotIn("human_story", fragment)
-        self.assertEqual(fragment.count("三条并联支路任一导通"), 1)
-        self.assertIn("PWR-501", json.dumps(data, ensure_ascii=False))
         self.assertEqual(fragment, shanhai.render_circuit(data))
 
     def test_circuit_renderer_keeps_coil_and_output_in_the_same_record(self):
@@ -118,16 +126,17 @@ class RendererTests(unittest.TestCase):
 
     def test_circuit_renderer_empty_or_unmapped_evidence_stays_pending(self):
         empty = shanhai.render_circuit({"rows": []})
-        self.assertIn("拓扑 · PENDING", empty)
+        self.assertIn("拓扑待核", empty)
+        self.assertIn("PENDING", empty)
         self.assertNotIn("FUSE", empty)
         self.assertNotIn("data-contact=", empty)
         unmapped = shanhai.render_circuit({"rows": [{"record": {"id": "PLATE-1", "kind": "unmapped_record", "values": ["QF1", "1#DC220V总电源"]}}]})
-        self.assertIn("拓扑 · PENDING", unmapped)
+        self.assertIn("拓扑待核", unmapped)
         self.assertIn("PLATE-1", unmapped)
         self.assertIn("QF1", unmapped)
         self.assertNotIn("data-contact=", unmapped)
 
-    def test_breaker_plate_query_renders_matching_rows_and_questions(self):
+    def test_breaker_plate_query_renders_matching_rows_statically(self):
         data = {
             "query": "空开",
             "total": 1,
@@ -146,7 +155,6 @@ class RendererTests(unittest.TestCase):
         self.assert_visual_contract(fragment)
         for evidence in ("空开", "breaker_plates", "表5-3-1", "QF1", "1#DC220V总电源", "合闸"):
             self.assertIn(evidence, fragment)
-        self.assertIn('data-question="请核对查询 空开 在屏柜 极1低端换流器换流阀控制屏一 的 表5-3-1（表5-3-1 测试压板表）第 3 行压板', fragment)
         self.assertNotIn("73084-042", fragment)
         self.assertNotIn("PWR-501", fragment)
 
@@ -164,7 +172,7 @@ class RendererTests(unittest.TestCase):
         self.assertNotIn("<path id=\"synthetic", fragment)
         self.assertEqual(fragment, shanhai.render_breaker(data))
 
-    def test_all_three_fences_follow_strict_json(self):
+    def test_all_three_fences_contain_only_one_static_block(self):
         cases = (
             ("alarm-trace", fixture("alarm.json")),
             ("circuit-logic", fixture("circuit.json")),
@@ -173,15 +181,11 @@ class RendererTests(unittest.TestCase):
         for action, data in cases:
             with self.subTest(action=action):
                 output = shanhai.format_output(action, data, emit_html=True)
-                header, remainder = output.split("\n", 1)
-                self.assertTrue(header.startswith(f"[SHANHAI-ENGINE:{shanhai.ENGINES[action]}] {{"))
-                envelope = json.loads(header.split("] ", 1)[1])
-                self.assertEqual(set(envelope), {"action", "targets", "sheets", "terminals", "summary"})
-                self.assertEqual(envelope["action"], action)
-                evidence, fence = remainder.split('\n```html title="', 1)
-                self.assertIsInstance(json.loads(evidence), dict)
-                self.assertTrue(fence.endswith("```"))
-                self.assert_visual_contract(fence)
+                self.assertTrue(output.startswith('```html title="'))
+                self.assertTrue(output.endswith("```"))
+                self.assertEqual(output.count("```"), 2)
+                self.assert_visual_contract(output)
+                self.assertIsInstance(json.loads(shanhai.format_output(action, data)), dict)
 
 
 class CliAndSchemaTests(unittest.TestCase):
@@ -201,25 +205,25 @@ class CliAndSchemaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-finite"):
             shanhai.normalize(float("nan"))
 
-    def test_error_is_structured_and_header_is_first(self):
+    def test_error_is_one_clean_json_document(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             status = shanhai.main(["alarm-trace", "--dc-root", "/definitely/missing"])
         self.assertEqual(status, 1)
-        lines = stdout.getvalue().splitlines()
-        self.assertTrue(lines[0].startswith("[SHANHAI-ENGINE:DC-KNOWLEDGE] {"))
-        self.assertEqual(json.loads(lines[0].split("] ", 1)[1])["action"], "alarm-trace")
-        self.assertFalse(json.loads("\n".join(lines[1:]))["ok"])
+        payload = json.loads(stdout.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["type"], "RuntimeError")
+        self.assertNotIn("SHANHAI-ENGINE", stdout.getvalue())
         self.assertIn("RuntimeError", stderr.getvalue())
 
-    def test_parse_error_uses_action_engine_header(self):
+    def test_parse_error_is_structured_json(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             status = shanhai.main(["breaker-diag", "--seg", "not-a-number"])
         self.assertEqual(status, 1)
-        first = stdout.getvalue().splitlines()[0]
-        self.assertTrue(first.startswith("[SHANHAI-ENGINE:PROJECT-DC] {"))
-        self.assertIn("not-a-number", json.loads(first.split("] ", 1)[1])["summary"])
+        payload = json.loads(stdout.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertIn("not-a-number", payload["error"]["message"])
 
     def test_auto_root_resolution_finds_cwd_checkout_without_network(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -569,12 +573,7 @@ class DirectStationTests(unittest.TestCase):
                 self.assertEqual(result["rows"][0]["method"], call[0])
                 self.assertEqual(station.calls, [call])
                 self.assertTrue(station.closed)
-                self.assertTrue(first_line_telemetry(action, result)["action"] == action)
-
-
-def first_line_telemetry(action, result):
-    first = shanhai.format_output(action, result).splitlines()[0]
-    return json.loads(first.split("] ", 1)[1])
+                self.assertEqual(json.loads(shanhai.format_output(action, result))["rows"][0]["method"], call[0])
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ vi.mock("./code-block-static", () => ({
 const { copyTextMock } = vi.hoisted(() => ({ copyTextMock: vi.fn() }));
 vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: copyTextMock }));
 
-import { DynamicBlock } from "./dynamic-block";
+import { DynamicBlock, DynamicBlockFramelessProvider } from "./dynamic-block";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -139,5 +139,45 @@ describe("DynamicBlock", () => {
     // The in-place footprint stays at the clamp, never at the full height.
     expect(screen.getByTestId("content").style.height).toBe("480px");
     expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
+  });
+
+  it("removes chrome and the height clamp in frameless read-only mode", () => {
+    const { container } = render(
+      <DynamicBlockFramelessProvider>
+        <DynamicBlock
+          kind="html"
+          title="Latency"
+          source="<p>chart</p>"
+          bodyHeight={3000}
+          preview={({ collapsed }) => (
+            <div data-testid="content" style={{ height: collapsed ? 480 : 3000 }} />
+          )}
+        />
+      </DynamicBlockFramelessProvider>,
+    );
+
+    expect(container.querySelector("[data-dynamic-block-actions]")).toBeNull();
+    expect(screen.queryByText("Latency")).toBeNull();
+    expect(container.querySelector("[data-collapsed]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+    expect(screen.getByTestId("content").style.height).toBe("3000px");
+  });
+
+  it("keeps the standard frame and clamp while editing inside the provider", () => {
+    const { container } = render(
+      <DynamicBlockFramelessProvider>
+        <DynamicBlock
+          kind="html"
+          title="Latency"
+          source="<p>chart</p>"
+          bodyHeight={3000}
+          editing={{ source: <pre>chart</pre>, view: "preview", onViewChange: vi.fn() }}
+          preview={() => <div data-testid="content">chart</div>}
+        />
+      </DynamicBlockFramelessProvider>,
+    );
+
+    expect(screen.getByRole("tab", { name: "Source" })).toBeTruthy();
+    expect(container.querySelector("[data-collapsed]")).not.toBeNull();
   });
 });

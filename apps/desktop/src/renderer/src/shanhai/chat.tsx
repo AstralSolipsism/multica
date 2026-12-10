@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Agent, ChatMessage, User } from "@multica/core/types";
 import { useChatStore } from "@multica/core/chat";
 import { useVoiceSettingsStore } from "@multica/core/voice";
@@ -15,6 +15,7 @@ import {
   ChatReplyActionsProvider,
   useChatController,
 } from "@multica/views/chat";
+import { DynamicBlockFramelessProvider } from "@multica/views/editor";
 import {
   ShanhaiCanvas,
   ShanhaiGuard,
@@ -22,7 +23,6 @@ import {
   ShanhaiStandby,
   ShanhaiTopBar,
 } from "./shell";
-import { renderShanhaiEngineTelemetry } from "./engine-telemetry-view";
 
 const INPUT_PLACEHOLDER = "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]";
 const INPUT_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
@@ -77,6 +77,32 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
   const [confirmNew, setConfirmNew] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesReady = c.hasMessages && !c.showSkeleton;
+
+  useLayoutEffect(() => {
+    if (!messagesReady) return;
+    const root = scrollRef.current;
+    if (!root) return;
+    const markEntities = () => {
+      for (const code of root.querySelectorAll<HTMLElement>(":not(pre) > code")) {
+        const text = code.textContent?.trimStart() ?? "";
+        const entity = text.startsWith("图纸")
+          ? "dwg"
+          : text.startsWith("GHCX")
+            ? "ghcx"
+            : text.startsWith("SCD")
+              ? "scd"
+              : null;
+        if (entity) code.dataset.shanhaiEntity = entity;
+        else code.removeAttribute("data-shanhai-entity");
+      }
+    };
+    markEntities();
+    const observer = new MutationObserver(markEntities);
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [messagesReady, c.activeSessionId]);
 
   if (c.agentContextError) {
     return (
@@ -134,24 +160,25 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
           onNewChat={requestNewChat}
         />
         <ShanhaiCanvas>
-          <div className="shanhai-scroll">
+          <div ref={scrollRef} className="shanhai-scroll">
             {c.showSkeleton ? (
               <ChatMessageSkeleton />
             ) : c.hasMessages ? (
-              <ChatMessageList
-                key={c.activeSessionId}
-                revealKey={c.activeSessionId}
-                messages={c.messages}
-                renderUserMessageHeader={renderShanhaiUserMessageHeader}
-                renderProcessTelemetry={renderShanhaiEngineTelemetry}
-                pendingTask={c.pendingTask}
-                availability={c.availability}
-                hasOlderMessages={c.hasOlderMessages}
-                isFetchingOlderMessages={c.isFetchingOlderMessages}
-                onLoadOlderMessages={() => void c.fetchOlderMessages()}
-                resumeFollowNonce={c.resumeFollowNonce}
-                quickActionsDisabled
-              />
+              <DynamicBlockFramelessProvider>
+                <ChatMessageList
+                  key={c.activeSessionId}
+                  revealKey={c.activeSessionId}
+                  messages={c.messages}
+                  renderUserMessageHeader={renderShanhaiUserMessageHeader}
+                  pendingTask={c.pendingTask}
+                  availability={c.availability}
+                  hasOlderMessages={c.hasOlderMessages}
+                  isFetchingOlderMessages={c.isFetchingOlderMessages}
+                  onLoadOlderMessages={() => void c.fetchOlderMessages()}
+                  resumeFollowNonce={c.resumeFollowNonce}
+                  quickActionsDisabled
+                />
+              </DynamicBlockFramelessProvider>
             ) : (
               <ShanhaiStandby />
             )}

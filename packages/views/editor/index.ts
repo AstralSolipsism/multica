@@ -1,3 +1,4 @@
+export { DynamicBlockFramelessProvider } from "./dynamic-block";
 export {
   ContentEditor,
   type ContentEditorProps,

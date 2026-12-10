@@ -22,17 +22,13 @@ export interface HistoryProcess {
   retry: () => void;
 }
 
-/** History transcripts stay lazy unless a fold or surface telemetry needs them. */
-export function useHistoryProcess(
-  taskId: string | null,
-  message: ChatMessage | undefined,
-  telemetryRequired = false,
-) {
+/** History transcripts stay out of the request path until their fold is opened. */
+export function useHistoryProcess(taskId: string | null, message: ChatMessage | undefined) {
   const canFetchTaskMessages = isTaskMessageTaskId(taskId);
   const [processOpen, setProcessOpen] = useState(false);
   const taskQuery = useQuery({
     ...taskMessagesOptions(taskId ?? ""),
-    enabled: canFetchTaskMessages && (!message || processOpen || telemetryRequired),
+    enabled: canFetchTaskMessages && (!message || processOpen),
   });
   const historyProcess: HistoryProcess | undefined = message && canFetchTaskMessages
     ? {

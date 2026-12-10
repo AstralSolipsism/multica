@@ -40,7 +40,13 @@ vi.mock("@multica/views/chat", () => ({
     state.inputProps = props as unknown as Record<string, unknown>;
     return <div>INPUT COMPONENT</div>;
   },
-  ChatMessageList: () => <div>MESSAGE COMPONENT</div>,
+  ChatMessageList: () => (
+    <div>
+      <code>图纸 73040-026 / -X212:13</code>
+      <code>GHCX EVENTIN_3.ghcx</code>
+      <code>普通代码</code>
+    </div>
+  ),
   ChatMessageSkeleton: () => null,
   ChatQueue: () => null,
   ChatReplyActionsProvider: ({ children }: { children: ReactNode }) => children,
@@ -189,8 +195,32 @@ describe("Shanhai chat contract", () => {
     fireEvent.click(screen.getByRole("button", { name: "停止并新建" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("原会话已保留");
-    expect(screen.getByText("MESSAGE COMPONENT")).toBeInTheDocument();
+    expect(screen.getByText("普通代码")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试停止" })).toBeInTheDocument();
     expect(state.controller.handleStartNewChat).not.toHaveBeenCalled();
+  });
+
+  it("marks streamed inline entities without touching ordinary code", async () => {
+    state.controller = {
+      ...controller(),
+      activeSessionId: "session-1",
+      hasMessages: true,
+    };
+    render(<ShanhaiLockedChat agent={agent} user={user} />);
+
+    expect(screen.getByText("图纸 73040-026 / -X212:13")).toHaveAttribute(
+      "data-shanhai-entity",
+      "dwg",
+    );
+    expect(screen.getByText("GHCX EVENTIN_3.ghcx")).toHaveAttribute(
+      "data-shanhai-entity",
+      "ghcx",
+    );
+    expect(screen.getByText("普通代码")).not.toHaveAttribute("data-shanhai-entity");
+
+    const scd = document.createElement("code");
+    scd.textContent = "SCD ACC1A/QACY2.LARMAPP33372";
+    document.querySelector(".shanhai-scroll")!.append(scd);
+    await waitFor(() => expect(scd).toHaveAttribute("data-shanhai-entity", "scd"));
   });
 });

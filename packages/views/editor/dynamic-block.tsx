@@ -21,7 +21,9 @@
  */
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -59,6 +61,17 @@ export const DYNAMIC_BLOCK_COLLAPSE_AT_PX = 480;
 export const DYNAMIC_BLOCK_MIN_BODY_PX = 120;
 /** Title bar (36px) plus the frame's top and bottom borders. */
 export const DYNAMIC_BLOCK_CHROME_PX = 38;
+
+const DynamicBlockFramelessContext = createContext(false);
+
+/** Read-only embeds can opt out of the frame without changing editor blocks. */
+export function DynamicBlockFramelessProvider({ children }: { children: ReactNode }) {
+  return (
+    <DynamicBlockFramelessContext.Provider value>
+      {children}
+    </DynamicBlockFramelessContext.Provider>
+  );
+}
 
 // Kind names are identifiers (the fence language), not translatable copy.
 const KIND_LABEL: Record<DynamicBlockKind, string> = {
@@ -171,6 +184,7 @@ export function DynamicBlock({
   className,
 }: DynamicBlockProps) {
   const { t } = useT("editor");
+  const frameless = useContext(DynamicBlockFramelessContext) && !editing;
   const [ownView, setOwnView] = useState<DynamicBlockView>("preview");
   const view = editing?.view ?? ownView;
   const setView = editing?.onViewChange ?? setOwnView;
@@ -183,7 +197,7 @@ export function DynamicBlock({
   const measuredBodyRef = useRef<HTMLDivElement>(null);
   const [measuredOverflowing, setMeasuredOverflowing] = useState(false);
   useLayoutEffect(() => {
-    if (bodyHeight != null) return;
+    if (frameless || bodyHeight != null) return;
     const el = measuredBodyRef.current;
     if (!el) return;
     const measure = () =>
@@ -193,7 +207,7 @@ export function DynamicBlock({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [bodyHeight]);
+  }, [bodyHeight, frameless]);
   const overflowing =
     bodyHeight != null
       ? bodyHeight > DYNAMIC_BLOCK_COLLAPSE_AT_PX
@@ -203,7 +217,7 @@ export function DynamicBlock({
   // its own box, while the in-place footprint keeps holding the clamp —
   // dropping the clip for the enlargement would re-expand the timeline for as
   // long as the dialog is open, the very height jump this frame prevents.
-  const collapsed = overflowing && !expanded;
+  const collapsed = !frameless && overflowing && !expanded;
   const Icon = KIND_ICON[kind];
   const kindLabel = KIND_LABEL[kind];
   const trimmedTitle = title?.trim();
@@ -226,6 +240,7 @@ export function DynamicBlock({
       value={view}
       onValueChange={(value) => setView(value as DynamicBlockView)}
       data-dynamic-block={kind}
+      data-dynamic-block-frameless={frameless ? "" : undefined}
       // Read by the editor's arrow keys (CodeBlockExtension).
       data-dynamic-block-view={editing ? view : undefined}
       // No outer margin: the lazy shell around the block owns that spacing.
@@ -236,6 +251,7 @@ export function DynamicBlock({
         className,
       )}
     >
+      {(!frameless || !!error) && (
       <div
         contentEditable={chromeEditable}
         suppressContentEditableWarning
@@ -327,6 +343,7 @@ export function DynamicBlock({
           </IconButton>
         </div>
       </div>
+      )}
       <TabsContent
         value="preview"
         keepMounted
