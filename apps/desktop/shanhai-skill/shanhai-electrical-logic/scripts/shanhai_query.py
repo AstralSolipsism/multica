@@ -854,11 +854,11 @@ def _circuit_path_data(selected):
     incoming = {edge.get("to") for edge in edges}
     roots = [node for node in nodes if node not in incoming]
     sinks = [node for node in nodes if node not in outgoing]
-    targets, plc = _circuit_targets(selected, edges, sinks)
+    targets, _ = _circuit_targets(selected, edges, sinks)
     branch_paths = _edge_paths(nodes, edges, roots, targets)
     return_paths = _edge_paths(nodes, edges, targets, set(sinks)) if targets != set(sinks) else []
     remaining = _remaining_circuit_edges(edges, branch_paths, return_paths)
-    return branch_paths, return_paths, remaining, next(iter(targets), plc or "")
+    return branch_paths, return_paths, remaining, next(iter(targets)) if len(targets) == 1 else ""
 
 
 def _bus_label(nodes, suffix):
@@ -895,17 +895,72 @@ def _circuit_pending(data, detail):
     return _document("circuit-logic", data, body, f"图纸 {data.get('query') or '待核'}", "电气回路拓扑待核")
 
 
-def _circuit_branches(paths, top, bottom):
+def _circuit_outputs(paths):
+    return [str(path[-1].get("to") or "出口待核") for path in paths]
+
+
+def _circuit_buses(nodes, top, bottom, shared):
+    if not shared or not any(str(node).startswith("BUS:") for node in nodes):
+        return []
+    return [_text(38, 68, _bus_label(nodes, "+"), 11, "node-title", "middle"), _text(1155, 68, _bus_label(nodes, "-"), 11, "node-title", "middle"),
+            f'<path d="M48 {top-18}V{bottom+12}" class="flow"/><path d="M1150 {top-18}V{bottom+12}" class="flow"/>']
+
+
+def _circuit_header(data, selected, metadata, path_count):
+    return [_text(20, 28, metadata.get("title", "二次回路"), 18, "title"),
+            _text(1180, 27, f"{selected.get('id', '待核')} · {path_count} 支路", 11, "muted", "end"),
+            _text(20, 49, f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no', '图号待核')} · {metadata.get('cabinet_tag', '屏柜待核')}", 11, "muted")]
+
+
+def _circuit_common_output(selected, outputs, join_node, top, bottom, shared, show_or, with_return_bus):
+    if not shared:
+        return []
+    plc = selected.get("plc_port")
+    join = join_node or outputs[0]
+    output = f"{plc} → {join}" if plc and join and plc != join else plc or join or selected.get("action_result") or "出口待核"
+    parts = []
+    if show_or:
+        parts += [f'<rect x="858" y="{top-18}" width="58" height="{bottom-top+36}" fill="#E4F6F8" stroke="#1BA3E8"/>',
+                  _text(887, (top + bottom) / 2, "OR", 14, "node-title", "middle"),
+                  _arrow(916, (top + bottom) / 2, 924, (top + bottom) / 2)]
+        x, width, wrap_width = 928, 174, 18
+    else:
+        x, width, wrap_width = 858, 244, 30
+    parts += [f'<rect x="{x}" y="{top-18}" width="{width}" height="{bottom-top+36}" fill="#0F2D6B"/>',
+              _wrapped(x + 12, top + 2, output, wrap_width, 11, "inverse", 3)]
+    if with_return_bus:
+        parts.append(_arrow(1102, (top + bottom) / 2, 1148, (top + bottom) / 2))
+    return parts
+
+
+def _circuit_return_note(return_paths, remaining):
+    if not (return_paths or remaining):
+        return []
+    returns = " → ".join(_circuit_edge_label(edge) for edge in return_paths[0]) if return_paths else "待核"
+    extra = f" · 其余返回 {len(return_paths) - 1}" if len(return_paths) > 1 else ""
+    return [_text(20, 184, f"返回：{returns}{extra} · 其他实边 {len(remaining)}", 10, "muted")]
+
+
+def _circuit_branches(paths, top, bottom, shared, outputs):
     step_y = (bottom - top) / max(1, len(paths) - 1)
     main_index = max(range(len(paths)), key=lambda index: len(paths[index]))
     parts = []
     for index, path in enumerate(paths):
         y = top + index * step_y
-        parts += [f'<rect x="63" y="{y-11:.1f}" width="22" height="22" fill="#0F2D6B"/>', _text(74, y + 4, index + 1, 11, "inverse", "middle")]
+        cls = "flow" if index == main_index else "inactive"
+        parts += [f'<path d="M48 {y}H63" class="{cls}"/>',
+                  f'<rect x="63" y="{y-11:.1f}" width="22" height="22" fill="#0F2D6B"/>',
+                  _text(74, y + 4, index + 1, 11, "inverse", "middle"),
+                  f'<path d="M85 {y}H100" class="{cls}"/>']
         for edge_index, edge in enumerate(path):
             x1, x2 = 100 + edge_index * 730 / len(path), 100 + (edge_index + 1) * 730 / len(path)
             parts.append(_circuit_edge(x1, x2, y, edge, index == main_index))
-        parts.append(_arrow(830, y, 854, y))
+        if shared:
+            parts.append(_arrow(830, y, 854, y))
+        else:
+            parts += [_arrow(830, y, 900, y),
+                      f'<rect x="912" y="{y-16:.1f}" width="190" height="32" fill="#0F2D6B"/>',
+                      _wrapped(922, y - 4, outputs[index], 24, 10, "inverse", 2)]
     return parts
 
 
@@ -914,27 +969,30 @@ def _render_circuit_graph(data, selected, metadata):
     if not branch_paths:
         return _circuit_pending(data, f"{selected.get('id', '记录待核')} · nodes/edges 无法形成出口路径")
     nodes = selected.get("nodes") or []
+    outputs = _circuit_outputs(branch_paths)
+    shared = len(set(outputs)) == 1
+    show_or = shared and len(branch_paths) > 1
+    with_return_bus = any(str(node).startswith("BUS:") for node in nodes)
     top, bottom = 78, 163
-    parts = [_text(20, 28, metadata.get("title", "二次回路"), 18, "title"),
-             _text(1180, 27, f"{selected.get('id', '待核')} · {len(branch_paths)} 支路", 11, "muted", "end"),
-             _text(20, 49, f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no', '图号待核')} · {metadata.get('cabinet_tag', '屏柜待核')}", 11, "muted")]
-    parts += [_text(38, 68, _bus_label(nodes, "+"), 11, "node-title", "middle"), _text(1155, 68, _bus_label(nodes, "-"), 11, "node-title", "middle"),
-              f'<path d="M48 {top-18}V{bottom+12}" class="flow"/><path d="M1150 {top-18}V{bottom+12}" class="flow"/>']
-    parts += _circuit_branches(branch_paths, top, bottom)
-    output = selected.get("plc_port") or join_node or selected.get("action_result") or "出口待核"
-    if selected.get("plc_port") and join_node and selected["plc_port"] != join_node:
-        output = f"{selected['plc_port']} → {join_node}"
-    parts += [f'<rect x="858" y="{top-18}" width="58" height="{bottom-top+36}" fill="#E4F6F8" stroke="#1BA3E8"/>',
-              _text(887, (top + bottom) / 2, "OR", 14, "node-title", "middle"),
-              _arrow(916, (top + bottom) / 2, 924, (top + bottom) / 2),
-              f'<rect x="928" y="{top-18}" width="174" height="{bottom-top+36}" fill="#0F2D6B"/>',
-              _wrapped(940, top + 2, output, 18, 11, "inverse", 3), _arrow(1102, (top + bottom) / 2, 1148, (top + bottom) / 2)]
-    if return_paths or remaining:
-        returns = " → ".join(_circuit_edge_label(edge) for edge in return_paths[0]) if return_paths else "待核"
-        extra = f" · 其余返回 {len(return_paths) - 1}" if len(return_paths) > 1 else ""
-        parts.append(_text(20, 184, f"返回：{returns}{extra} · 其他实边 {len(remaining)}", 10, "muted"))
+    parts = _circuit_header(data, selected, metadata, len(branch_paths))
+    parts += _circuit_buses(nodes, top, bottom, shared)
+    parts += _circuit_branches(branch_paths, top, bottom, shared, outputs)
+    parts += _circuit_common_output(selected, outputs, join_node, top, bottom, shared, show_or, with_return_bus)
+    parts += _circuit_return_note(return_paths, remaining)
     source = f"{data.get('query') or metadata.get('sheet_id') or '待核'} · {metadata.get('drawing_no') or '图号待核'} · {selected.get('id') or '待核'}"
     return _document("circuit-logic", data, "".join(parts), source, "真实nodes与edges驱动的二次回路")
+
+
+def _circuit_record_pending(data, row):
+    selected = row.get("record", {})
+    omitted = row.get("detail_omitted", [])
+    incomplete = any(str(item.get("path", "")).startswith(("/record/nodes", "/record/edges")) for item in omitted)
+    if incomplete and not row.get("record_complete"):
+        return _circuit_pending(data, "nodes/edges 被截断，未找到完整 pure_logic 记录")
+    if selected.get("edges"):
+        return None
+    detail = selected.get("logic_expression") or selected.get("trigger_condition") or " · ".join(str(value) for value in selected.get("values") or []) or "待核"
+    return _circuit_pending(data, f"{selected.get('id', '记录待核')} · {detail}")
 
 
 def render_circuit(data):
@@ -943,15 +1001,10 @@ def render_circuit(data):
         return _render_plates(data, rows)
     if not rows:
         return _circuit_pending(data, "当前查询没有返回回路记录")
-    selected = rows[0].get("record", {})
-    omitted = rows[0].get("detail_omitted", [])
-    incomplete = any(str(item.get("path", "")).startswith(("/record/nodes", "/record/edges")) for item in omitted)
-    if incomplete and not rows[0].get("record_complete"):
-        return _circuit_pending(data, "nodes/edges 被截断，未找到完整 pure_logic 记录")
-    if not selected.get("edges"):
-        detail = selected.get("logic_expression") or selected.get("trigger_condition") or " · ".join(str(value) for value in selected.get("values") or []) or "待核"
-        return _circuit_pending(data, f"{selected.get('id', '记录待核')} · {detail}")
-    return _render_circuit_graph(data, selected, data.get("drawing_metadata") or {})
+    pending = _circuit_record_pending(data, rows[0])
+    if pending:
+        return pending
+    return _render_circuit_graph(data, rows[0].get("record", {}), data.get("drawing_metadata") or {})
 
 
 def _polyline(points):
@@ -1028,6 +1081,21 @@ def _breaker_waveforms(data):
     return waveforms
 
 
+def _breaker_header(data, det, process):
+    return [_text(20, 28, f"断路器诊断 · {data.get('record') or data.get('bay') or 'COMTRADE'}", 18, "title"),
+            _text(1180, 27, f"{process.get('verdict', '待核')} · {det.get('overall', '待核')}", 11, "node-title", "end"),
+            _text(20, 48, f"{data.get('bay', '间隔待核')} · 实际录波包络（二次A） · 采样段 {data.get('seg', 0)}", 11, "muted")]
+
+
+def _breaker_summary(data, det, process, times, restrikes):
+    parts = []
+    if len(times) >= 2:
+        parts.append(_text(1180, 181, f"同期性差 {max(times)-min(times):.1f}ms", 11, "label", "end"))
+    pulse = next((event.get("pulse_width_ms") for event in restrikes if event.get("pulse_width_ms") is not None), "待核")
+    parts.append(_text(20, 181, f"全记录：{process.get('timeline_text', '待核')} · 全局熄弧 {det.get('global_off_ms', '待核')}ms · 重击穿脉宽 {pulse}ms", 11, "label"))
+    return parts
+
+
 def render_breaker(data):
     det, phases = data.get("det") or {}, (data.get("det") or {}).get("phases") or {}
     process = data.get("process") or {}
@@ -1035,15 +1103,10 @@ def render_breaker(data):
     waveforms = _breaker_waveforms(data)
     times = [value.get("off_ms") for value in phases.values() if value.get("off_ms") is not None]
     x_min, x_max = _breaker_display_window(data, phases, restrikes, waveforms)
-    parts = [_text(20, 28, f"断路器诊断 · {data.get('record') or data.get('bay') or 'COMTRADE'}", 18, "title"),
-             _text(1180, 27, f"{process.get('verdict', '待核')} · {det.get('overall', '待核')}", 11, "node-title", "end"),
-             _text(20, 48, f"{data.get('bay', '间隔待核')} · 实际录波包络（二次A） · 采样段 {data.get('seg', 0)}", 11, "muted")]
+    parts = _breaker_header(data, det, process)
     for lane, phase in enumerate("ABC"):
         parts += _render_breaker_lane(phase, phases.get(phase, {}), waveforms.get(phase, {}), x_min, x_max, 83 + lane * 39, restrikes)
-    if len(times) >= 2:
-        parts.append(_text(1180, 181, f"同期性差 {max(times)-min(times):.1f}ms", 11, "label", "end"))
-    pulse = next((event.get("pulse_width_ms") for event in restrikes if event.get("pulse_width_ms") is not None), "待核")
-    parts.append(_text(20, 181, f"全记录：{process.get('timeline_text', '待核')} · 全局熄弧 {det.get('global_off_ms', '待核')}ms · 重击穿脉宽 {pulse}ms", 11, "label"))
+    parts += _breaker_summary(data, det, process, times, restrikes)
     source = f"ProjectDC · {data.get('cfg') or data.get('record') or 'COMTRADE'} · I {data.get('i_channels') or '待核'}"
     return _document("breaker-diag", data, "".join(parts), source, "断路器真实COMTRADE分闸与重击穿诊断")
 

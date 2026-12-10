@@ -115,6 +115,22 @@ class RendererTests(unittest.TestCase):
         self.assertNotIn("human_story", fragment)
         self.assertEqual(fragment, shanhai.render_circuit(data))
 
+    def test_circuit_or_requires_a_shared_join(self):
+        cases = [
+            ([('A', 'B')], 0),
+            ([('A', 'B'), ('C', 'D')], 0),
+            ([('A', 'B'), ('C', 'B')], 1),
+        ]
+        for pairs, expected_or in cases:
+            with self.subTest(pairs=pairs):
+                nodes = list(dict.fromkeys(node for pair in pairs for node in pair))
+                edges = [{"from": source, "to": target, "via": f"{source}-{target}"} for source, target in pairs]
+                fragment = shanhai.render_circuit({"rows": [{"record": {"id": "JOIN", "nodes": nodes, "edges": edges}}]})
+                self.assertEqual(fragment.count(">OR</text>"), expected_or)
+                if len({target for _, target in pairs}) > 1:
+                    self.assertIn(">B</text>", fragment)
+                    self.assertIn(">D</text>", fragment)
+
     def test_circuit_renderer_keeps_coil_and_output_in_the_same_record(self):
         data = fixture("circuit.json")
         data["rows"] = [data["rows"][1]]
