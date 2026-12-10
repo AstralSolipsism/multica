@@ -1,6 +1,7 @@
 /* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
 import { useMemo } from "react";
 import type { ChatTimelineItem } from "@multica/core/chat";
+import { useT } from "@multica/views/i18n";
 import {
   parseShanhaiEngineTelemetry,
   type ShanhaiEngine,
@@ -14,6 +15,7 @@ const ENGINE_LABELS: Record<ShanhaiEngine, string> = {
 };
 
 function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
+  const { t } = useT("agents");
   const running = channel.status === "EXEC";
   const failed = channel.status === "FAILED";
   return (
@@ -50,7 +52,7 @@ function EngineChannel({ channel }: { channel: ShanhaiEngineChannel }) {
             <header>ENGINE STDOUT // {evidence.tool}</header>
             {evidence.truncated && (
               <p className="shanhai-engine-truncated" role="note">
-                输出内容过长，只保留了开头部分。
+                {t(($) => $.transcript.output_truncated_note)}
               </p>
             )}
             <pre>{[

@@ -218,21 +218,32 @@ def _alarm(args):
 
 def _pure_logic(drawing, sheet):
     path = drawing / "schematic_logic" / "pure_logic" / f"{sheet}_pure_logic.json"
-    if not path.is_file():
-        return {}
-    with path.open(encoding="utf-8") as stream:
-        return json.load(stream)
+    if path.is_file():
+        with path.open(encoding="utf-8") as stream:
+            return json.load(stream)
+    index_path = drawing / "schematic_logic" / "pure_logic" / "board_index.json"
+    if index_path.is_file():
+        with index_path.open(encoding="utf-8") as stream:
+            index = json.load(stream)
+        return index.get("sheets", {}).get(sheet, {})
+    return {}
 
 
 def _circuit(args):
     dc = resolve_root("dc", args.dc_root, args.cache_dir)
-    drawing = resolve_root("drawing", args.drawing_root, args.cache_dir)
+    external_drawing = args.drawing_root or os.environ.get("DRAWING_RECOGNITION_ROOT")
+    drawing = resolve_root("drawing", external_drawing, args.cache_dir) if external_drawing else dc / "drawing_contracts"
 
     def call():
         with _station(dc, drawing) as station:
-            return station.get_schematic_circuit_logic(args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
+            if args.table != "all":
+                return station.query_cabinet_wiring_and_scd(query=args.query, table=args.table, limit=args.limit, offset=args.offset)
+            return station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
 
     result = _captured(call)
+    if args.table != "all":
+        result["query"] = args.query
+        return result
     pure = _pure_logic(drawing, args.sheet)
     if pure.get("drawing_metadata"):
         result["drawing_metadata"] = pure["drawing_metadata"]
@@ -362,19 +373,34 @@ def _breaker(args):
                 from comtrade_reader import load_analog, load_cfg
                 from process_reconstruct import reconstruct
                 from restrike_detector import analyze_record
-                from sequence_analyzer import analyze_sequence
+                from sequence_analyzer import _bay_channels, analyze_sequence
+                from digital_gate import bay_key
             except ImportError as exc:
                 raise RuntimeError("ProjectDC dependencies missing; use its Python environment with NumPy, PyWavelets, SciPy and matplotlib installed") from exc
             cfg = load_cfg(str(cfg_path))
             resolved_record = _infer_record(root, cfg_path, cfg) or cfg.get("rec_id") or cfg_path.stem if args.cfg else record
-            spec = RECORDS.get(resolved_record, {})
-            mapping_source = "registered" if resolved_record in RECORDS else "manual-cfg"
+            canonical_record = next((name for name, registered in RECORDS.items() if cfg_path == (root / registered["cfg"]).resolve()), None)
+            spec = RECORDS.get(canonical_record, {}) if canonical_record else ({} if args.cfg else RECORDS.get(resolved_record, {}))
+            mapping_source = "registered-path" if canonical_record else ("cfg" if args.cfg else "registered")
+            bay_candidates = sorted({bay_key(analog["id"]) for analog in cfg["analogs"] if bay_key(analog["id"])}) if args.cfg and not canonical_record else []
+            if bay_candidates and args.bay and args.bay not in bay_candidates:
+                raise RuntimeError(f"bay {args.bay!r} does not match CFG bay_key values; candidates: {' | '.join(bay_candidates)}")
+            if args.cfg and not canonical_record and not args.bay and len(bay_candidates) != 1:
+                raise RuntimeError(f"CFG requires an explicit --bay; candidates: {' | '.join(bay_candidates) or 'none'}")
+            bay = args.bay or (bay_candidates[0] if bay_candidates else spec.get("bay") or cfg.get("station") or cfg.get("rec_id") or cfg_path.stem)
             i_channels = _channels(args.i_channels, spec.get("i"))
             u_channels = _channels(args.u_channels, spec.get("u"))
-            if mapping_source == "manual-cfg" and not args.bay:
-                raise RuntimeError("custom --cfg requires --bay, --i-channels and --u-channels when no exact registered identity matches")
+            if args.bay and not i_channels:
+                derived = _bay_channels(cfg, args.bay, "A")
+                i_channels = tuple(derived.get(phase) for phase in "ABC")
+            if args.bay and not u_channels:
+                derived = _bay_channels(cfg, args.bay, "V")
+                u_channels = tuple(derived.get(phase) for phase in "ABC")
+            if args.bay and (not i_channels or not u_channels or any(channel is None for channel in (*i_channels, *u_channels))):
+                candidates = sorted({str(analog.get("id", analog["an"])) for analog in cfg["analogs"]})
+                raise RuntimeError(f"bay {args.bay!r} does not provide complete A/B/C current and voltage channels; candidates: {' | '.join(candidates)}")
             if not i_channels or not u_channels:
-                raise RuntimeError("custom --cfg requires --bay, --i-channels and --u-channels when no exact registered identity matches")
+                raise RuntimeError("custom --cfg requires complete A/B/C channel mappings from --bay, --i-channels and --u-channels")
             ratio = args.ct_ratio if args.ct_ratio is not None else spec.get("ct")
             win_ms = args.win_ms if args.win_ms is not None else spec.get("win", 80.0)
             bay = args.bay or spec.get("bay") or cfg.get("station") or cfg.get("rec_id") or cfg_path.stem
@@ -668,6 +694,26 @@ def _edge_paths(nodes, edges, starts, goals):
     return paths
 
 
+def _render_plate_records(data):
+    rows = data.get("rows") or []
+    query = data.get("query", "空开")
+    height = 150 + 130 * len(rows)
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 {height}" role="img" aria-label="屏柜压板空开台账">',
+             _text(38, 40, "山海 · 屏柜压板 / 空开台账", 22, "title"),
+             _text(38, 66, f"查询 {query} · breaker_plates · {data.get('returned', 0)}/{data.get('total', 0)} 条命中记录", 13, "muted")]
+    for index, row in enumerate(rows):
+        record = row.get("record", {})
+        source = record.get("source") or row.get("reference") or {}
+        values = record.get("values") or []
+        table_id = source.get("table_id", record.get("table_id", row.get("table", "待核")))
+        row_no = source.get("row", "待核")
+        detail = " · ".join(str(value) for value in values) or json.dumps(record, ensure_ascii=False, sort_keys=True)
+        question = f"请核对查询 {query} 在屏柜/表号 {table_id} 第 {row_no} 行的压板记录 {detail}：状态、图号依据与操作要求"
+        parts.append(_node(38, 100 + index * 130, 1124, 104, f"{row.get('table', 'breaker_plates')} · {table_id} · row {row_no}", detail, question, "amber"))
+    parts.append("</svg>")
+    return _document("circuit", "".join(parts))
+
+
 def render_circuit(data):
     rows = data.get("rows") or []
     selected = rows[0].get("record", {}) if rows else {}
@@ -682,6 +728,8 @@ def render_circuit(data):
                          + "</svg>")
 
     expression = selected.get("logic_expression", selected.get("trigger_condition", "待核"))
+    if rows and (rows[0].get("table") == "breaker_plates" or selected.get("kind") == "breaker_plate"):
+        return _render_plate_records(data)
     nodes = selected.get("nodes") or []
     edges = selected.get("edges") or []
     omitted = rows[0].get("detail_omitted", []) if rows else []
@@ -739,21 +787,39 @@ def render_circuit(data):
         parts.append(_text(1100, 116, str(plc), 11, "muted", "middle"))
     for index, (label, path) in enumerate(lanes):
         y = 190 + index * 130
-        parts.append(f'<g data-lane="{_esc(label)}">')
-        parts.append(_text(48, y - 48, label, 11, "muted"))
-        step = 900 / len(path)
+        start_x, end_x = (1000, 1100) if label == "RETURN / OUTPUT" else (100, 1000)
+        parts.append(f'<g data-lane="{_esc(label)}" data-start-x="{start_x}" data-end-x="{end_x}">')
+        parts.append(_text(1000 if label == "RETURN / OUTPUT" else 116, y - 48, label, 11, "muted", "end" if label == "RETURN / OUTPUT" else "start"))
+        step = (end_x - start_x) / len(path)
         for edge_index, edge in enumerate(path):
-            parts.append(_circuit_edge(100 + edge_index * step, 100 + (edge_index + 1) * step, y, edge, sheet, selected.get("id", "")))
+            parts.append(_circuit_edge(start_x + edge_index * step, start_x + (edge_index + 1) * step, y, edge, sheet, selected.get("id", "")))
         parts.append("</g>")
-    parts += [_wrapped(48, text_y, "导通表达式 · " + str(expression), 112, 13, "label", 2),
-              _wrapped(48, text_y + 54, "导电路径 · " + str(selected.get("conduction_path_description", "待核")), 112, 12, "muted", 3),
-              _wrapped(48, text_y + 124, "human_story · " + str(selected.get("human_story", selected.get("conduction_path_description", "待核"))), 112, 12, "label", 3),
+    story = str(selected.get("human_story", selected.get("conduction_path_description", "待核")))
+    conduction = str(selected.get("conduction_path_description", story))
+    parts.append(_wrapped(48, text_y, "导通表达式 · " + str(expression), 112, 13, "label", 2))
+    if conduction != story:
+        parts.append(_wrapped(48, text_y + 54, "导电路径 · " + conduction, 112, 12, "muted", 3))
+    parts += [_wrapped(48, text_y + (124 if conduction != story else 54), "判据说明 · " + story, 112, 12, "label", 3),
               "</svg>"]
     return _document("circuit", "".join(parts))
 
 
 def _polyline(points):
     return " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+
+
+def _breaker_window(times, pulse_times, waveforms):
+    waveform_times = [float(t) / 1000 for wave in waveforms.values() for t in wave.get("t_us", [])]
+    if waveform_times:
+        sample_min, sample_max = min(waveform_times), max(waveform_times)
+        markers = [*times, *pulse_times]
+        if markers:
+            return max(sample_min, min(markers) - 70), min(sample_max, max(markers) * 1.45)
+        return sample_min, sample_max
+    if times or pulse_times:
+        markers = [*times, *pulse_times]
+        return max(0, min(markers) - 70), max(markers) * 1.45
+    return 0, 100
 
 
 def render_breaker(data):
@@ -783,14 +849,7 @@ def render_breaker(data):
                 waveforms[phase] = _envelope(data.get("t_us", []), channels[str(channel)])
     times = [value.get("off_ms") for value in phases.values() if value.get("off_ms") is not None]
     pulse_times = [event.get("t_ms") for event in restrikes if event.get("t_ms") is not None]
-    waveform_times = [float(t) / 1000 for wave in waveforms.values() for t in wave.get("t_us", [])]
-    if times or pulse_times:
-        x_max = max([*times, *pulse_times]) * 1.45
-        x_min = max(0, min([*times, *pulse_times]) - 70)
-    elif waveform_times:
-        x_min, x_max = min(waveform_times), max(waveform_times)
-    else:
-        x_min, x_max = 0, 100
+    x_min, x_max = _breaker_window(times, pulse_times, waveforms)
     if x_max <= x_min:
         x_max = x_min + 1
     parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" role="img" aria-label="断路器分闸与重击穿诊断">',

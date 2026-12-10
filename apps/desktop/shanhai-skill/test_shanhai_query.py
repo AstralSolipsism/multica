@@ -90,7 +90,7 @@ class RendererTests(unittest.TestCase):
             "73084-042", "500kV站用变风冷控制箱回路图六", "40-BA07271Z-D02054-041",
             "=20T10.CO", "-Q1(54-53 NC)", "-Q1(98-97 NO)", "-K6(34-33 NO)",
             "-KM1(62-61 NC)", "301+", "301-", "AZ:I0.0", "303", "BRANCH 3",
-            "导通表达式", "human_story", "RETURN / OUTPUT",
+            "导通表达式", "判据说明", "RETURN / OUTPUT",
         ):
             self.assertIn(evidence, fragment)
         self.assertNotIn("-KC1", fragment)
@@ -100,6 +100,9 @@ class RendererTests(unittest.TestCase):
         actual_edges = set(re.findall(r'data-from="([^"]*)" data-to="([^"]*)" data-via="([^"]*)"', fragment))
         expected_edges = {(edge["from"], edge["to"], edge["via"]) for edge in data["rows"][0]["record"]["edges"]}
         self.assertEqual(actual_edges, expected_edges)
+        self.assertIn('data-lane="RETURN / OUTPUT" data-start-x="1000" data-end-x="1100"', fragment)
+        self.assertNotIn("human_story", fragment)
+        self.assertEqual(fragment.count("三条并联支路任一导通"), 1)
         self.assertIn("PWR-501", json.dumps(data, ensure_ascii=False))
         self.assertEqual(fragment, shanhai.render_circuit(data))
 
@@ -117,11 +120,33 @@ class RendererTests(unittest.TestCase):
         self.assertIn("回路证据 · PENDING", empty)
         self.assertNotIn("FUSE", empty)
         self.assertNotIn("data-contact=", empty)
-        unmapped = shanhai.render_circuit({"rows": [{"record": {"id": "PLATE-1", "kind": "breaker_plate", "values": ["QF1", "1#DC220V总电源"]}}]})
+        unmapped = shanhai.render_circuit({"rows": [{"record": {"id": "PLATE-1", "kind": "unmapped_record", "values": ["QF1", "1#DC220V总电源"]}}]})
         self.assertIn("拓扑 · PENDING", unmapped)
         self.assertIn("PLATE-1", unmapped)
         self.assertIn("QF1", unmapped)
         self.assertNotIn("data-contact=", unmapped)
+
+    def test_breaker_plate_query_renders_matching_rows_and_questions(self):
+        data = {
+            "query": "空开",
+            "total": 1,
+            "returned": 1,
+            "rows": [{
+                "table": "breaker_plates",
+                "record": {
+                    "kind": "breaker_plate",
+                    "source": {"table_id": "表5-3-1", "row": 3},
+                    "values": ["QF1", "1#DC220V总电源", "直流空开", "合闸"],
+                },
+            }],
+        }
+        fragment = shanhai.render_circuit(data)
+        self.assert_visual_contract(fragment)
+        for evidence in ("空开", "breaker_plates", "表5-3-1", "QF1", "1#DC220V总电源", "合闸"):
+            self.assertIn(evidence, fragment)
+        self.assertIn('data-question="请核对查询 空开 在屏柜/表号 表5-3-1 第 3 行的压板记录', fragment)
+        self.assertNotIn("73084-042", fragment)
+        self.assertNotIn("PWR-501", fragment)
 
     def test_breaker_renderer_uses_real_samples_and_n5021_evidence(self):
         data = fixture("breaker.json")
@@ -254,10 +279,11 @@ class CliAndSchemaTests(unittest.TestCase):
             cfg = Path(temporary) / "external.cfg"
             cfg.write_text("custom", encoding="utf-8")
             args = shanhai.parser().parse_args(["breaker-diag", "--cfg", str(cfg)])
-            modules = {name: mock.Mock() for name in ("comtrade_reader", "process_reconstruct", "restrike_detector", "sequence_analyzer")}
+            modules = {name: mock.Mock() for name in ("comtrade_reader", "process_reconstruct", "restrike_detector", "sequence_analyzer", "digital_gate")}
             modules["comtrade_reader"].load_cfg.return_value = {"rec_id": "unknown-external", "station": "External", "analogs": [], "rates": [(1000.0, 1)]}
+            modules["digital_gate"].bay_key.side_effect = lambda value: value
             with mock.patch.object(shanhai, "resolve_root", return_value=Path("/project")), mock.patch.dict(sys.modules, modules):
-                with self.assertRaisesRegex(RuntimeError, "--bay, --i-channels and --u-channels"):
+                with self.assertRaisesRegex(RuntimeError, "CFG requires an explicit --bay"):
                     shanhai.dispatch(args)
             conflicting = shanhai.parser().parse_args(["breaker-diag", "--record", "n5021", "--cfg", str(cfg)])
             with mock.patch.object(shanhai, "resolve_root", return_value=Path("/project")):
@@ -270,6 +296,9 @@ class CliAndSchemaTests(unittest.TestCase):
         self.assertEqual(shifted["phases"]["B"]["evidence"][0]["t_ms"], 628.0)
         self.assertEqual(shifted["phases"]["B"]["evidence"][0]["pulse_width_ms"], 0.8)
         self.assertEqual(shifted["global_off_ms"], 621.4)
+    def test_breaker_window_clamps_to_actual_segment_bounds(self):
+        waveforms = {"A": {"t_us": [501000, 700000, 970000]}}
+        self.assertEqual(shanhai._breaker_window([559.0, 749.0, 629.0], [], waveforms), (501.0, 970.0))
 
 
 class FakeStation:
@@ -304,6 +333,27 @@ class FakeStation:
 
 
 class DirectStationTests(unittest.TestCase):
+    def test_circuit_defaults_to_embedded_contracts_and_routes_breaker_plates(self):
+        station = FakeStation()
+        roots = []
+
+        @contextlib.contextmanager
+        def open_station(dc, drawing):
+            roots.append((dc, drawing))
+            yield station
+
+        with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station), mock.patch.object(shanhai, "_pure_logic", return_value={}):
+            args = shanhai.parser().parse_args(["circuit-logic"])
+            shanhai._circuit(args)
+            self.assertEqual(roots, [(Path("/dc"), Path("/dc/drawing_contracts"))])
+            self.assertEqual(station.calls[0][0], "get_schematic_circuit_logic")
+
+            station.calls.clear()
+            args = shanhai.parser().parse_args(["circuit-logic", "空开", "--table", "breaker_plates"])
+            result = shanhai._circuit(args)
+        self.assertEqual(result["query"], "空开")
+        self.assertEqual(station.calls, [("query_cabinet_wiring_and_scd", (), {"query": "空开", "table": "breaker_plates", "limit": 50, "offset": 0})])
+
     def test_all_six_methods_use_exact_api_and_close(self):
         expected = {
             "resolve-station-entity": ("resolve_station_entity", ("Q", 50, 0), {}),

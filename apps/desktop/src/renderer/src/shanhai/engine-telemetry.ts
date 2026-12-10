@@ -137,7 +137,7 @@ function markerEngines(value: string): Set<ShanhaiEngine> {
 
 function isFailedResult(output: string): boolean {
   return (
-    /\bTool error:\s*tool failed\b/i.test(output) ||
+    /\bTool error:/i.test(output) ||
     /"ok"\s*:\s*false/.test(output) ||
     /\[SHANHAI-ENGINE:(?:DC-KNOWLEDGE|DRAWING-KB|PROJECT-DC)\][^\r\n]*"summary"\s*:\s*"ERROR:/.test(output)
   );

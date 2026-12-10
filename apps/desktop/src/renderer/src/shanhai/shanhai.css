@@ -216,8 +216,8 @@ body { margin: 0; overflow: hidden; }
 .shanhai-scroll [data-dynamic-block] > div:first-child > span.bg-secondary, .shanhai-scroll [data-dynamic-block] > div:first-child > span[class*="bg-secondary"] { color: var(--shanhai-cyan-light); border: 1px solid rgba(92, 208, 255, 0.45); background: rgba(10, 36, 99, 0.5); }
 .shanhai-scroll [data-dynamic-block-actions] { opacity: 1; }
 .shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-list"] { border: 1px solid rgba(92, 208, 255, 0.35); background: rgba(10, 36, 99, 0.45); }
-.shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-trigger"], .shanhai-scroll [data-dynamic-block-actions] button { color: #c8edff; }
-.shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-trigger"][data-active] { color: var(--shanhai-navy-900); background: var(--shanhai-cyan-light); }
+.shanhai-scroll [data-role="assistant"] [data-dynamic-block] [data-dynamic-block-actions] [data-slot="tabs-trigger"], .shanhai-scroll [data-role="assistant"] [data-dynamic-block] [data-dynamic-block-actions] button { color: #c8edff; }
+.shanhai-scroll [data-role="assistant"] [data-dynamic-block] [data-dynamic-block-actions] [data-slot="tabs-trigger"][data-active] { color: var(--shanhai-navy-900); background: var(--shanhai-cyan-light); }
 .shanhai-scroll [data-dynamic-block] iframe { background: #f6f9fe; }
 .shanhai-scroll dialog[open] { border: 2px solid var(--shanhai-cyan) !important; background: #f6f9fe; box-shadow: 0 24px 64px rgba(10, 36, 99, 0.3); }
 .shanhai-scroll dialog[open]::before { content: "[ 电气逻辑拓扑视图 // FULLSCREEN SCHEMATIC ]"; position: absolute; z-index: 2; inset: 0 0 auto; display: flex; align-items: center; height: 42px; padding: 0 110px 0 16px; color: #fff; border-bottom: 1px solid var(--shanhai-cyan-light); background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); font: 800 11px var(--shanhai-mono); letter-spacing: 0.1em; }

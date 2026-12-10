@@ -1,10 +1,20 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ChatTimelineItem } from "@multica/core/chat";
+import { I18nProvider } from "@multica/core/i18n/react";
+import { RESOURCES } from "@multica/views/locales";
 import { parseShanhaiEngineTelemetry } from "./engine-telemetry";
 import { ShanhaiEngineTelemetry } from "./engine-telemetry-view";
 
 type Entry = ChatTimelineItem & { callId?: string; output_truncated?: boolean };
+
+function renderTelemetry(items: readonly ChatTimelineItem[]) {
+  return render(
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": RESOURCES["zh-Hans"] }}>
+      <ShanhaiEngineTelemetry items={items} />
+    </I18nProvider>,
+  );
+}
 
 function use(
   seq: number,
@@ -38,7 +48,7 @@ describe("Shanhai engine telemetry parser", () => {
       { seq: 3, type: "text", content: "ProjectDC and Drawing_Recognition are not invoked here" },
     ];
     expect(parseShanhaiEngineTelemetry(items)).toEqual([]);
-    const { container } = render(<ShanhaiEngineTelemetry items={items} />);
+    const { container } = renderTelemetry(items);
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -49,7 +59,7 @@ describe("Shanhai engine telemetry parser", () => {
       ["DC-KNOWLEDGE", "EXEC"],
       ["DRAWING-KB", "EXEC"],
     ]);
-    render(<ShanhaiEngineTelemetry items={[use(1, "run_command", alarmCommand)]} />);
+    renderTelemetry([use(1, "run_command", alarmCommand)]);
     expect(screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE")).toBeInTheDocument();
     expect(screen.getByText("一二次图纸拓扑 // DRAWING-KB")).toBeInTheDocument();
     expect(screen.queryByText("断路器白盒机理 // PROJECT-DC")).not.toBeInTheDocument();
@@ -83,7 +93,7 @@ describe("Shanhai engine telemetry parser", () => {
       "-11-16T03:03:45Z",
     ]));
 
-    render(<ShanhaiEngineTelemetry items={items} />);
+    renderTelemetry(items);
     const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
     expect(channel.open).toBe(false);
     fireEvent.click(within(channel).getByText(/原始证据/));
@@ -150,16 +160,16 @@ describe("Shanhai engine telemetry parser", () => {
     expect(station).toMatchObject([{ engine: "DC-KNOWLEDGE", status: "EXEC" }]);
   });
 
-  it("marks tool errors as FAILED and keeps the original error output", () => {
+  it.each(["tool failed", "permission denied"])("marks Tool error: %s as FAILED and keeps the original error output", (reason) => {
     const items = [
       use(1, "run_command", alarmCommand),
-      result(2, "run_command", "Tool error: tool failed\nRuntimeError: engine evidence unavailable"),
+      result(2, "run_command", `Tool error: ${reason}\nRuntimeError: engine evidence unavailable`),
     ];
     const channels = parseShanhaiEngineTelemetry(items);
     expect(channels.every((channel) => channel.status === "FAILED")).toBe(true);
     expect(channels[0]?.evidence[0]?.output).toContain("RuntimeError: engine evidence unavailable");
 
-    render(<ShanhaiEngineTelemetry items={items} />);
+    renderTelemetry(items);
     expect(screen.getAllByText("FAILED")).toHaveLength(2);
     const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
     fireEvent.click(within(channel).getByText(/错误原文/));
@@ -172,7 +182,7 @@ describe("Shanhai engine telemetry parser", () => {
     const channels = parseShanhaiEngineTelemetry(items);
     expect(channels[0]?.evidence[0]?.truncated).toBe(true);
 
-    render(<ShanhaiEngineTelemetry items={items} />);
+    renderTelemetry(items);
     const channel = screen.getByText("控保逻辑溯源 // DC-KNOWLEDGE").closest("details")!;
     fireEvent.click(within(channel).getByText(/原始证据/));
     expect(within(channel).getByRole("note")).toHaveTextContent("输出内容过长，只保留了开头部分。");
