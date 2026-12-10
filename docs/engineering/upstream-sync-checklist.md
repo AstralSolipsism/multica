@@ -194,7 +194,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 7 |
 | `apps/mobile/lib/markdown/markdown.tsx` | open `mention://wiki/...` deep link on web | `buildMobileWikiMentionUrl` (`labrastro-wiki-mention.ts`) | 4 |
 | `server/internal/integrations/lark/reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 11 |
-| `server/internal/service/builtin_skills/multica-platform/SKILL.md` | route baseline Wiki tool contracts | `references/project-baseline.md` | 1 |
+| `server/internal/service/builtin_skills/multica-platform/SKILL.md` | route baseline Wiki tool contracts & docs/baseline boundary | `references/project-baseline.md` | 2 |
 | `server/internal/service/builtin_skills/multica-platform/references/mentions.md` | document render-only `mention://wiki/...` protocol & CLI read command | — (`mention://wiki/`) | 4 |
 | `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
 | `server/cmd/multica/main.go` | baseline CLI exit code hook | `labrastroBaselineExitCode` | 1 |
