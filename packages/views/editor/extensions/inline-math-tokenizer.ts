@@ -1,6 +1,6 @@
 import type { JSONContent, MarkdownParseHelpers, MarkdownToken, MarkdownTokenizer } from "@tiptap/core";
 import { decodeString } from "micromark-util-decode-string";
-import { findInlineMath, type SourceRange } from "@multica/ui/markdown/inline-math";
+import { findInlineMath, type SourceRange } from "../../rich-content/inline-math";
 import { mathPlaceholderPattern, mathPlaceholderPrefix } from "./math-placeholders";
 
 const isolated = new Set(["codespan", "code", "link", "image", "html"]);

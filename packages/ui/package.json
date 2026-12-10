@@ -16,8 +16,6 @@
     "./markdown/*": "./markdown/*.tsx",
     "./markdown/linkify": "./markdown/linkify.ts",
     "./markdown/mentions": "./markdown/mentions.ts",
-    "./markdown/inline-math": "./markdown/inline-math.ts",
-    "./markdown/single-dollar-math": "./markdown/single-dollar-math.ts",
     "./markdown/file-cards": "./markdown/file-cards.ts",
     "./markdown/issue-identifiers": "./markdown/issue-identifiers.ts",
     "./markdown/sanitize": "./markdown/sanitize.ts",
@@ -65,8 +63,7 @@
     "remark-math": "catalog:",
     "shiki": "^3.21.0",
     "sonner": "catalog:",
-    "tailwind-merge": "catalog:",
-    "unist-util-visit": "catalog:"
+    "tailwind-merge": "catalog:"
   },
   "peerDependencies": {
     "i18next": "catalog:",
@@ -89,11 +86,7 @@
     "@vitejs/plugin-react": "catalog:",
     "esbuild": "^0.25.12",
     "jsdom": "catalog:",
-    "micromark-extension-math": "catalog:",
-    "micromark-util-types": "^2.0.2",
-    "remark-parse": "catalog:",
     "typescript": "catalog:",
-    "unified": "catalog:",
     "vitest": "catalog:"
   }
 }

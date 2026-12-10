@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { Markdown } from "@multica/ui/markdown";
 import { ReadonlyContent } from "./readonly-content";
 import { RichContent } from "../rich-content";
 import { mathParagraphs } from "./math-fixtures";
 
 const renderers = {
-  Markdown: (content: string) => <Markdown>{content}</Markdown>,
   ReadonlyContent: (content: string) => <ReadonlyContent content={content} />,
   RichContent: (content: string) => (
     <RichContent content={content} density="compact" phase="streaming" />
