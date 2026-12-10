@@ -79,7 +79,10 @@ entries have deterministic summaries immediately and no model is required.
 `MULTICA_LLM_BASE_URL` enables the configured model endpoint, Wiki create,
 body-write and rollback asynchronously send a batch of only uncached section
 hashes and bounded section text (heading/structural skeleton, first 1,000 and
-last 500 runes, at most 2,000 runes per section). No attachments are sent.
+last 500 runes, at most 2,000 runes per section). Each save submits at most 12
+uncached sections in one request (at most 24,000 sample runes); remaining
+sections use the structural fallback and can be filled by later saves. No
+attachments are sent.
 The job uses the configured model, a 10-second deadline, a global eight-job
 ceiling, and cancellation of superseded page revisions. Missing, failed or
 shed jobs always leave the structural fallback usable. Disable both environment

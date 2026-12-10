@@ -251,3 +251,79 @@ func TestLabrastroBaselineWikiSummaryShedsAndTimesOut(t *testing.T) {
 		t.Fatalf("timeout lost deterministic fallback: %+v", out.Pages)
 	}
 }
+
+func TestLabrastroBaselineWikiSummaryLargePageBudget(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	dbfx.Cleanup(t, `DELETE FROM project_baseline_section_summary WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
+	requests := make(chan map[string]string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) < 2 {
+			t.Errorf("invalid request: %v", err)
+			w.WriteHeader(400)
+			return
+		}
+		samples := map[string]string{}
+		if err := json.Unmarshal([]byte(req.Messages[len(req.Messages)-1].Content), &samples); err != nil {
+			t.Errorf("invalid samples: %v", err)
+			w.WriteHeader(400)
+			return
+		}
+		requests <- samples
+		result := map[string]string{}
+		for hash := range samples {
+			result[hash] = "Compiled rule."
+		}
+		raw, _ := json.Marshal(result)
+		finish := "stop"
+		if len(samples) > 12 {
+			finish = "length"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "summary", "object": "chat.completion", "model": "test", "choices": []any{map[string]any{"index": 0, "finish_reason": finish, "message": map[string]any{"role": "assistant", "content": string(raw)}}}})
+	}))
+	defer srv.Close()
+	old := testHandler.LLM
+	retries, _ := llm.Retries(0)
+	testHandler.LLM = llm.New(llm.Config{BaseURL: srv.URL, APIKey: "test", DefaultModel: "summary-test", MaxRetries: retries})
+	defer func() { testHandler.LLM = old }()
+	var body strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&body, "## Section %d\n> Rule %d.\n%s\n", i, i, strings.Repeat("x", 1000))
+	}
+	content := body.String()
+	created := f.create("session", "Large", "large", nil, nil, content)
+	check := func(want int) map[string]string {
+		t.Helper()
+		waitWikiSummary(t, f.project, created.Page.ID)
+		var batch map[string]string
+		select {
+		case batch = <-requests:
+		default:
+			t.Fatal("expected model request")
+		}
+		if len(batch) != 12 || len(requests) != 0 {
+			t.Fatalf("expected one 12-section batch, got %d sections and %d extra calls", len(batch), len(requests))
+		}
+		if n := dbfx.Count(t, `SELECT count(*) FROM project_baseline_section_summary WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project); n != want {
+			t.Fatalf("cached %d, want %d", n, want)
+		}
+		return batch
+	}
+	first := check(12)
+	// Change an uncached section, keeping all first-batch hashes unchanged.
+	for _, section := range engineering.SectionOutline(content) {
+		if _, cached := first[section.SHA]; !cached {
+			content = strings.Replace(content, section.Title+"\n", section.Title+" updated\n", 1)
+			break
+		}
+	}
+	f.fullWrite("session", "large", created.Revision.RevisionNumber, content)
+	second := check(24)
+	for hash := range second {
+		if _, cached := first[hash]; cached {
+			t.Fatal("cached section sent again")
+		}
+	}
+}

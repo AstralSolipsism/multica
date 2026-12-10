@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -10,6 +12,9 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+// Each sample is at most 2,000 runes; twelve keep a single request bounded.
+const wikiSummaryBatchLimit = 12
 
 var wikiSummarySlots = make(chan struct{}, 8)
 var wikiSummaryTasks sync.Map
@@ -86,6 +91,11 @@ func (h *Handler) compileWikiSummary(p db.ProjectBaselinePage, r db.ProjectBasel
 		}
 		if len(samples) == 0 {
 			return
+		}
+		// Only submit a bounded batch of misses; later saves can fill the rest.
+		pending := slices.Sorted(maps.Keys(samples))
+		for _, hash := range pending[min(len(pending), wikiSummaryBatchLimit):] {
+			delete(samples, hash)
 		}
 		prompt, err := json.Marshal(samples)
 		if err != nil {
