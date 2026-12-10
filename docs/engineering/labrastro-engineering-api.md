@@ -22,8 +22,10 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | GET | `/engineering` | `engineering` configuration plus `chapters: []` (legacy shape kept for old clients); `with_chapters=false` returns only `engineering` |
 | PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks now error `engineering_not_decider`) |
 | GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines, optional 160-rune plain-text excerpts and revision counts; `sections=false` drops outlines and excerpts; `excerpt=false` omits only excerpts |
+| GET | `/baseline/map` | Active page tree, page sizes and summaries; `?page=<slug-or-id>` selects the H1–H4 section map |
+| GET | `/baseline/impact` | `?page=<slug-or-id>&section=S&depth=2` — reverse explicit-link graph (depth 1 or 2), open thread count and active related issues |
 | POST | `/baseline/pages` | Create a page; publishes `create` revision v1 |
-| GET | `/baseline/pages/{page}` | Page + revision + bound `attachments` metadata; `?revision=N`, `?section=S`, `?with=links,backlinks,related_issues` |
+| GET | `/baseline/pages/{page}` | Page + revision + bound `attachments` metadata; `?revision=N`, repeatable `?section=S`, `?with=links,backlinks,related_issues`, `?context=true`, `?navigation=true` |
 | PUT | `/baseline/pages/{page}/content` | Whole-page or single-section write (`section` / `delete_section`), returns `rebased` |
 | PATCH | `/baseline/pages/{page}` | Rename (`title`/`slug`) or move (`parent`/`after`) — one kind per request |
 | POST | `/baseline/pages/{page}/archive` | Soft-delete; `recursive` archives the subtree, one revision per flipped page |
@@ -42,9 +44,50 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 `GET /baseline/annotation-batches…`, `POST /baseline/annotations/*` — return
 410 `baseline_api_retired`.
 
+## Agent navigation and summaries
+
+- `GET /baseline/map` returns active page records with `depth` and `map`
+  (UTF-8 bytes, estimated tokens at four bytes/token, incoming/outgoing link
+  counts, page summary and H2 titles). With `page`, `map.sections` includes
+  H1–H4 anchors, subtree size, structural counts (table, fenced code, C4, gate),
+  inbound count, summary and explicit outbound links. H1–H3 write/comment
+  anchors retain their existing rules; H4 is an additional read-navigation level.
+- `GET /baseline/pages/{page}?navigation=true` returns `navigation` in the
+  same page-map shape instead of the body for a current active page larger
+  than 24 KiB, when no section is requested. Normal reads (including JSON and
+  Markdown export) retain the full body. Repeat `section` to read several
+  subtrees in one response; the revision metadata does not duplicate the full body.
+- With `context=true`, normal reads add `context`: parent breadcrumbs, up to 20
+  distinct explicit outgoing link target summaries, up to 20 inbound references
+  (source section and snippet), three recent distinct source issues with their
+  last change summaries, and the open thread count/first comment excerpt.
+  A section read scopes links and threads to its subtree. Plain-text mentions,
+  inline code and fenced code do not create relationships.
+- `GET /baseline/impact?page=<slug>&section=<anchor-or-title>&depth=2` traverses
+  up to 100 deduplicated reverse-link section nodes, with source and target
+  anchors and depth, plus the target's open-thread count and at most 100
+  related issues in unstarted/started lifecycle categories.
+
+Migration 9081 creates `project_baseline_section_summary`; 9082 adds the unique
+`(workspace_id, project_id, content_sha256)` concurrent index. It is a derived
+cache, never a revision update. The SHA-256 covers each heading's own Markdown,
+so changes to a different section do not invalidate its summary. Reads overlay
+cached model summaries on the immutable WikiIndex skeleton; new or missing
+entries have deterministic summaries immediately and no model is required.
+
+**Model data flow:** if the existing `MULTICA_LLM_API_KEY` or
+`MULTICA_LLM_BASE_URL` enables the configured model endpoint, Wiki create,
+body-write and rollback asynchronously send a batch of only uncached section
+hashes and bounded section text (heading/structural skeleton, first 1,000 and
+last 500 runes, at most 2,000 runes per section). No attachments are sent.
+The job uses the configured model, a 10-second deadline, a global eight-job
+ceiling, and cancellation of superseded page revisions. Missing, failed or
+shed jobs always leave the structural fallback usable. Disable both environment
+variables if policy prohibits sending Wiki text to the configured endpoint.
+
 ## Data model
 
-Two tables (migrations 9039–9048 created them; 9067 wiped the test-only
+Wiki pages and revisions (migrations 9039–9048 created them; 9067 wiped the test-only
 legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
 
 - `project_baseline_page`: `id`, `parent_id` (NULL = root,
@@ -67,7 +110,7 @@ legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
   `restored_from_revision_id`, `source_issue_id`, `created_by_*`, `created_at`.
 
 `project_engineering` (configuration, deciders, stages) is unchanged. No
-foreign keys; project/workspace deletion cascades in application transactions.
+foreign keys on the original wiki tables; project/workspace deletion cascades in application transactions. The derived summary table (9081/9082) also has a project FK to prevent a late asynchronous job from recreating deleted cache entries.
 Indexes: `idx_project_baseline_doc_id` (kept name), `idx_project_baseline_revision_id`
 (kept), `idx_project_baseline_page_slug` (unique, 9068),
 `idx_project_baseline_revision_page` (unique, 9069),

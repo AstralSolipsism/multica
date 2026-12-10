@@ -18,7 +18,7 @@ func baselineNumber(s string) (int32, error) {
 func baselineValidate(cmd *cobra.Command) error {
 	action, output := cmd.Name(), mustString(cmd, "output")
 	valid := map[string][]string{
-		"tree": {"text", "json"}, "get": {"markdown", "text", "json"}, "create": {"text", "json"},
+		"tree": {"text", "json"}, "map": {"text", "json"}, "impact": {"text", "json"}, "get": {"markdown", "text", "json"}, "create": {"text", "json"},
 		"write": {"text", "json"}, "rename": {"text", "json"}, "move": {"text", "json"},
 		"archive": {"text", "json"}, "restore": {"text", "json"}, "history": {"text", "json"},
 		"diff": {"text", "json"}, "rollback": {"text", "json"}, "activity": {"text", "json"},
@@ -51,9 +51,14 @@ func baselineValidate(cmd *cobra.Command) error {
 		if chapter := mustString(cmd, "chapter"); chapter != "" {
 			return baselineFailure(2, "--chapter is retired: use `get --page %s`; module:<name> becomes --page <name>, or run `tree` first when the slug was hashed or renamed", baselineChapterHint(chapter))
 		}
-		section := mustString(cmd, "section")
-		if cmd.Flags().Changed("section") && strings.TrimSpace(section) == "" {
-			return baselineFailure(2, "--section must not be empty")
+		sections, _ := cmd.Flags().GetStringArray("section")
+		for _, section := range sections {
+			if strings.TrimSpace(section) == "" {
+				return baselineFailure(2, "--section must not be empty")
+			}
+		}
+		if len(sections) > 1 && mustString(cmd, "page") == "" {
+			return baselineFailure(2, "multiple --section values require --page")
 		}
 		if cmd.Flags().Changed("revision") {
 			if strings.Contains(mustString(cmd, "revision"), ":") {
@@ -65,6 +70,14 @@ func baselineValidate(cmd *cobra.Command) error {
 			if mustString(cmd, "page") == "" {
 				return baselineFailure(2, "--revision requires --page")
 			}
+		}
+	case "impact":
+		if mustString(cmd, "page") == "" {
+			return baselineFailure(2, "--page is required")
+		}
+		depth, _ := cmd.Flags().GetInt("depth")
+		if depth < 1 || depth > 2 {
+			return baselineFailure(2, "--depth must be 1 or 2")
 		}
 	case "create":
 		if strings.TrimSpace(mustString(cmd, "title")) == "" {

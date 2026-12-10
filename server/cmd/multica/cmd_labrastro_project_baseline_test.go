@@ -351,7 +351,7 @@ func TestLabrastroBaselineGet(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	})
-	out, stderr, code := executeBaseline(t, "get", baselineTestProject, "--page", "overview")
+	out, stderr, code := executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--output", "markdown")
 	if code != 0 || !strings.Contains(out, body) {
 		t.Fatalf("get markdown: %d %q %q", code, out, stderr)
 	}
@@ -753,5 +753,72 @@ func TestLabrastroBaselineRegistration(t *testing.T) {
 		if err != nil || cmd.Name() != action {
 			t.Fatalf("%s is not registered", action)
 		}
+	}
+}
+
+func TestLabrastroBaselineNavigation(t *testing.T) {
+	big := strings.Repeat("x", 24577)
+	small := strings.Repeat("x", 24576)
+	mapPage := map[string]any{"slug": "overview", "title": "Overview", "current_revision_number": 1, "depth": 1, "map": map[string]any{"bytes": len(big), "tokens": 6145, "summary": "Summary", "sections": []map[string]any{{"anchor": "A", "title": "A", "level": 2, "bytes": 24577, "summary": "Rule."}}}}
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/baseline/map"):
+			baselineWriteJSON(w, 200, map[string]any{"pages": []any{mapPage}})
+		case strings.HasSuffix(r.URL.Path, "/baseline/impact"):
+			baselineWriteJSON(w, 200, map[string]any{"impact": []any{map[string]any{"slug": "caller", "section": "Caller", "depth": 1, "via": "overview"}}, "open_threads": 2, "related_issues": []any{map[string]any{"identifier": "OL-7", "title": "Work"}}})
+		case strings.HasSuffix(r.URL.Path, "/baseline/pages/overview"):
+			if r.URL.Query().Get("navigation") == "true" {
+				baselineWriteJSON(w, 200, map[string]any{"navigation": mapPage})
+				return
+			}
+			if sections := r.URL.Query()["section"]; len(sections) > 0 {
+				if len(sections) != 2 || sections[0] != "A" || sections[1] != "B" {
+					t.Errorf("sections=%v", sections)
+				}
+				baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", ""), "sections": []any{map[string]any{"title": "A", "content_markdown": "## A\nOne."}, map[string]any{"title": "B", "content_markdown": "## B\nTwo."}}, "context": map[string]any{"open_threads": 1, "first_comment": "Review!"}})
+				return
+			}
+			baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("overview", "Overview", 1), "revision": baselineWikiRevision("overview", "Overview", 1, "create", big), "content_markdown": big})
+		case strings.HasSuffix(r.URL.Path, "/baseline/pages/small"):
+			baselineWriteJSON(w, 200, map[string]any{"page": baselineWikiPage("small", "Small", 1), "revision": baselineWikiRevision("small", "Small", 1, "create", small), "content_markdown": small})
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	out, _, code := executeBaseline(t, "get", baselineTestProject, "--page", "overview")
+	if code != 0 || !strings.Contains(out, "24 KiB") || !strings.Contains(out, "Rule.") || strings.Contains(out, big) {
+		t.Fatalf("automatic map: %d %q", code, out)
+	}
+	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "small")
+	if code != 0 || !strings.Contains(out, small) {
+		t.Fatal("boundary page was folded")
+	}
+	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--full")
+	if code != 0 || !strings.Contains(out, big) {
+		t.Fatal("--full lost content")
+	}
+	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--output", "markdown")
+	if code != 0 || out != big {
+		t.Fatal("markdown no longer exact")
+	}
+	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--output", "json")
+	if code != 0 || baselineJSON(t, out)["content_markdown"] != big {
+		t.Fatal("JSON lost full body")
+	}
+	out, _, code = executeBaseline(t, "get", baselineTestProject, "--page", "overview", "--section", "A", "--section", "B")
+	if code != 0 || !strings.Contains(out, "One.") || !strings.Contains(out, "Two.") || !strings.Contains(out, "Review!") {
+		t.Fatalf("batch get: %d %s", code, out)
+	}
+	out, _, code = executeBaseline(t, "map", baselineTestProject, "--page", "overview")
+	if code != 0 || !strings.Contains(out, "Rule.") {
+		t.Fatalf("map: %d %s", code, out)
+	}
+	out, _, code = executeBaseline(t, "impact", baselineTestProject, "--page", "overview", "--depth", "1")
+	if code != 0 || !strings.Contains(out, "caller") || !strings.Contains(out, "OL-7") {
+		t.Fatalf("impact: %d %s", code, out)
+	}
+	if got := calls()[len(calls())-1].Query.Get("depth"); got != "1" {
+		t.Fatalf("depth=%s", got)
 	}
 }

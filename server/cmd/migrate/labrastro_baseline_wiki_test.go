@@ -46,6 +46,8 @@ var baselineWikiVersions = []string{
 	"9069_labrastro_baseline_revision_page_index",
 	"9070_labrastro_baseline_revision_activity_index",
 	"9080_labrastro_baseline_content_limit_1m",
+	"9081_labrastro_baseline_section_summaries",
+	"9082_labrastro_baseline_section_summary_index",
 }
 
 // baselineWikiStubTables creates minimal local stand-ins for the unrelated
@@ -58,7 +60,7 @@ func baselineWikiStubTables(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 		`CREATE TABLE issue_workflow (id uuid, workspace_id uuid, is_default boolean, steps jsonb, updated_at timestamptz)`,
 		`CREATE TABLE issue_status (workspace_id uuid, key text, position int, is_system boolean, archived_at timestamptz)`,
 		`CREATE TABLE issue (workspace_id uuid, status text, project_id uuid)`,
-		`CREATE TABLE project (id uuid, workspace_id uuid, workflow_id uuid)`,
+		`CREATE TABLE project (id uuid PRIMARY KEY, workspace_id uuid, workflow_id uuid)`,
 		`CREATE TABLE labrastro_message_delivery (workspace_id uuid, route_id uuid, created_at timestamptz, id uuid, autopilot_id uuid)`,
 		`CREATE TABLE channel_installation (channel_type text, config jsonb, updated_at timestamptz)`,
 		`CREATE TABLE agent_task_queue (id uuid, status text, completed_at timestamptz, prepare_lease_expires_at timestamptz,
@@ -132,7 +134,7 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		tables := []string{
-			"project_baseline_revision", "project_baseline_page", "project_baseline_doc",
+			"project_baseline_section_summary", "project_baseline_revision", "project_baseline_page", "project_baseline_doc",
 			"project_baseline_annotation", "project_baseline_review", "project_baseline_annotation_batch",
 			"project_engineering", "quota_source",
 			"agent_runtime", "issue_workflow", "issue_status", "issue", "project",
@@ -293,8 +295,19 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := pool.Exec(ctx, `INSERT INTO project (id,workspace_id) VALUES (`+projectID+`,`+wsID+`) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	insert := `INSERT INTO project_baseline_section_summary(workspace_id,project_id,content_sha256,summary) VALUES (` + wsID + `,` + projectID + `,repeat('a',64),'summary')`
+	if _, err := pool.Exec(ctx, insert); err != nil {
+		t.Fatal(err)
+	}
+	baselineWikiCheckRejects(t, pool, insert)
+	baselineWikiCheckRejects(t, pool, `UPDATE project_baseline_section_summary SET summary=''`)
+	assertIndexExists(t, pool, schema, "idx_baseline_section_summary", true)
+
 	// Roll the wiki migrations back: legacy skeletons return, empty.
-	reversed := []string{"9080_labrastro_baseline_content_limit_1m", "9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
+	reversed := []string{"9082_labrastro_baseline_section_summary_index", "9081_labrastro_baseline_section_summaries", "9080_labrastro_baseline_content_limit_1m", "9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
 		"9068_labrastro_baseline_page_slug_index", "9067_labrastro_baseline_wiki_pages"}
 	run("down", reversed)
 	if !baselineWikiTableExists(t, pool, schema, "project_baseline_doc", "project_baseline_page") {

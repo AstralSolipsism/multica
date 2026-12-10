@@ -9,7 +9,7 @@ import (
 func newLabrastroProjectBaselineCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "baseline", Short: "Read and write the project baseline wiki tree"}
 	cmd.AddCommand(newLabrastroBaselineCommentCmd())
-	actions := []string{"tree", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "lint"}
+	actions := []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "lint"}
 	for _, action := range actions {
 		sub := &cobra.Command{Use: actionUsage(action), Args: func(cmd *cobra.Command, args []string) error {
 			if action == "lint" {
@@ -37,10 +37,17 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 		case "tree":
 			sub.Short = "Print the page tree with slugs, titles, versions and section outlines"
 			sub.Flags().Bool("no-sections", false, "Omit section outlines")
+		case "map", "impact":
+			sub.Flags().String("page", "", "Page slug or UUID")
+			if action == "impact" {
+				sub.Flags().String("section", "", "Section anchor")
+				sub.Flags().Int("depth", 2, "Impact depth (1 or 2)")
+			}
 		case "get":
+			sub.Flags().Bool("full", false, "Read the full page")
 			sub.Short = "Read a page, one section, or a historical revision"
 			sub.Flags().String("page", "", "Page slug or UUID")
-			sub.Flags().String("section", "", "Read matching sections and one-hop referenced definitions")
+			sub.Flags().StringArray("section", nil, "Read matching sections and one-hop referenced definitions")
 			sub.Flags().String("revision", "", "Historical revision number")
 			// Retired pre-wiki flags kept hidden so old invocations get a
 			// migration hint instead of "unknown flag".
@@ -139,7 +146,7 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("single-file", "", "Write everything to one Markdown file instead of --dir")
 		}
 		if action == "get" {
-			sub.Flags().String("output", "markdown", "Output format: markdown, text or json")
+			sub.Flags().String("output", "text", "Output format: markdown, text or json")
 		} else {
 			sub.Flags().String("output", "text", "Output format: text or json")
 		}
@@ -170,7 +177,7 @@ func actionUsage(action string) string {
 		return "lint [<project-id>] [--dir <local-export-dir>]"
 	case "search":
 		return "search <project-id> <query>"
-	case "tree", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "export":
+	case "tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "export":
 		return action + " <project-id>"
 	}
 	return action

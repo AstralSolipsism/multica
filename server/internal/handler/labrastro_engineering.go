@@ -186,6 +186,8 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	r.Delete("/api/projects/{id}/baseline/comments/{comment}", h.LabrastroDeleteWikiComment)
 	r.Post("/api/projects/{id}/baseline/threads/{thread}/resolve", h.LabrastroResolveWikiThread)
 	r.Get("/api/projects/{id}/baseline/tree", h.LabrastroWikiTree)
+	r.Get("/api/projects/{id}/baseline/map", h.LabrastroWikiMap)
+	r.Get("/api/projects/{id}/baseline/impact", h.LabrastroWikiImpact)
 	r.Post("/api/projects/{id}/baseline/pages", h.LabrastroCreateWikiPage)
 	r.Get("/api/projects/{id}/baseline/pages/{page}", h.LabrastroReadWikiPage)
 	r.Put("/api/projects/{id}/baseline/pages/{page}/content", h.LabrastroWriteWikiPageContent)

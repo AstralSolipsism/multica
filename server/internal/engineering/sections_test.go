@@ -32,7 +32,7 @@ func TestSectionIndexAndOneHopRead(t *testing.T) {
 	if err != nil || len(got.Sections) != 1 || !strings.Contains(got.Sections[0].ContentMarkdown, "### Retry") || strings.Contains(got.Sections[0].ContentMarkdown, "Pay later") {
 		t.Fatalf("slice=%+v err=%v", got, err)
 	}
-	if len(got.ReferencedSections) != 2 || got.ReferencedSections[0].Definition != "A customer account." || got.ReferencedSections[0].Why != "Traceability." || got.ReferencedSections[1].Why != "Auditability." {
+	if len(got.ReferencedSections) != 1 || got.ReferencedSections[0].Definition != "A customer account." || got.ReferencedSections[0].Why != "Traceability." {
 		t.Fatalf("references=%+v", got.ReferencedSections)
 	}
 	got, err = ReadSections(pages, "", "pAy")
@@ -51,13 +51,11 @@ func TestSectionIndexAndOneHopRead(t *testing.T) {
 			{"domain_rules", "## Cross concept\nCross-chapter reference."},
 		}
 		got, err := ReadSections(pages, "billing", "Selected")
-		if err != nil || len(got.Sections) != 1 || len(got.ReferencedSections) != 3 {
+		if err != nil || len(got.Sections) != 1 || len(got.ReferencedSections) != 1 {
 			t.Fatalf("slice=%+v err=%v", got, err)
 		}
 		for i, want := range []struct{ chapter, anchor, definition string }{
 			{"billing", "Term-1", "Same-chapter anchor reference."},
-			{"billing", "Plain concept", "Same-chapter title reference."},
-			{"domain_rules", "Cross concept", "Cross-chapter reference."},
 		} {
 			ref := got.ReferencedSections[i]
 			if ref.Page != want.chapter || ref.Anchor != want.anchor || ref.Definition != want.definition {

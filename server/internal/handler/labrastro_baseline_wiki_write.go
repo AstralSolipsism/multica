@@ -161,6 +161,7 @@ func (h *Handler) LabrastroWriteWikiPageContent(w http.ResponseWriter, r *http.R
 		return
 	}
 	h.wikiChanged(s, actor, page, "content", revision.RevisionNumber)
+	h.compileWikiSummary(page, revision)
 	writeJSON(w, 200, map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision), "rebased": rebased})
 }
 
@@ -214,6 +215,7 @@ func (h *Handler) LabrastroRollbackWikiPage(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		h.wikiChanged(s, actor, page, "content", revision.RevisionNumber)
+		h.compileWikiSummary(page, revision)
 		writeJSON(w, 201, map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)})
 		return
 	}
@@ -282,6 +284,7 @@ func (h *Handler) LabrastroRollbackWikiPage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.wikiChanged(s, actor, page, "content", revision.RevisionNumber)
+	h.compileWikiSummary(page, revision)
 	writeJSON(w, 201, map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)})
 }
 
@@ -396,6 +399,7 @@ func (h *Handler) LabrastroCreateWikiPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.wikiChanged(s, actor, page, "tree", revision.RevisionNumber)
+	h.compileWikiSummary(page, revision)
 	writeJSON(w, 201, map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)})
 }
 

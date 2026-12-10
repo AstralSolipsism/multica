@@ -158,6 +158,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_baseline_thread":            workspaceDelete,
 	"project_baseline_comment":           workspaceDelete,
 	"project_baseline_page":              workspaceDelete,
+	"project_baseline_section_summary":   workspaceDelete,
 	"project_baseline_revision":          workspaceDelete,
 	"project_folder":                     workspaceDelete,
 	"project_member":                     workspaceDelete,

@@ -136,6 +136,19 @@ func Lint(pages []LintPage, page string) LintResult {
 			parent.lintConservation(child)
 		}
 	}
+	firstRoot := ""
+	children := map[string]bool{}
+	for _, p := range pages {
+		if p.Parent == "" && firstRoot == "" {
+			firstRoot = p.Slug
+		}
+		children[p.Parent] = true
+	}
+	for i, p := range pages {
+		if p.Slug != firstRoot && !children[p.Slug] && len(index.BacklinksFor(p.Slug)) == 0 {
+			linters[i].add("warning", "wiki_orphan_page", 0, "No incoming wiki links; link this page from a relevant topic")
+		}
+	}
 	out := LintResult{OK: true, Diagnostics: []LintDiagnostic{}}
 	for _, l := range linters {
 		for _, d := range l.diagnostics {

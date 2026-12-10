@@ -23,7 +23,9 @@ Lint uses the read-only exit contract [below](#read-only-lint).
 | Command | Purpose | Key flags |
 | --- | --- | --- |
 | `tree <pid>` | page tree with slugs, titles, `vN`, depths and H2/H3 outlines | `--no-sections`, `--output text\|json` |
-| `get <pid>` | read one page / section / historical revision | `--page <slug>`, `--section "<小节>"` (without `--page` searches across pages), `--revision N`, `--output markdown\|text\|json` (json adds `links`, `backlinks`, `related_issues`) |
+| `map <pid>` | high-density page/section navigation | `--page <slug>` (optional), `--output text\|json` |
+| `impact <pid>` | 1–2-hop incoming Wiki-link impact and active related issues | `--page <slug>`, `--section "<小节>"`, `--depth 1\|2` (default 2), `--output text\|json` |
+| `get <pid>` | read one page / section / historical revision | `--page <slug>`, repeatable `--section "<小节>"` (one across-page selector without `--page`), `--revision N`, `--full`, `--output text\|markdown\|json` |
 | `create <pid>` | create a page (publishes `create` v1) | `--title`, `--slug`, `--parent`, `--after`, `--content-file`, `--summary`, `--source-issue` |
 | `write <pid>` | whole-page or section write, optionally binding page artifacts | `--page`, `--base N` (required), `--content-file` (alone or with `--section`), `--attachment <path>` (repeatable), `--delete-section`, `--summary`, `--source-issue` |
 | `rename <pid>` | change title or slug | `--page`, `--base N`, `--title`, `--slug`, `--summary`, `--source-issue` |
@@ -66,10 +68,35 @@ code 2 and print a migration hint. Map old invocations:
 | `diff --chapter c --from --to` | `diff --page <slug> --from --to` |
 | `annotations` / `respond` | `comment list` / `comment show` / `comment reply`; the retired commands remain rejected |
 
+## Read a baseline efficiently
+
+```bash
+multica project baseline map <pid>
+multica project baseline map <pid> --page architecture
+multica project baseline get <pid> --page architecture --section "分层" --section "边界"
+multica project baseline impact <pid> --page architecture --section "分层" --depth 2
+```
+
+The default output of `get` is now text. A current active page larger than
+24 KiB switches to its section map instead of printing the full body; use
+`--section` for focused reads or `--full` to opt into full text. At or below
+24 KiB text reads show the whole body. Text and JSON expose one-hop explicit
+Wiki-link summaries, backlinks, recent source issues and open discussion
+warnings. `--output json` without section selectors always retains the full
+body. For lossless file round-trips use explicit `--output markdown`:
+
+```bash
+multica project baseline get <pid> --page architecture --output markdown > architecture.md
+```
+
+Markdown stdout contains only the selected Markdown bytes (with the version
+header on stderr), and `export` keeps its existing format. The map uses cached
+model summaries where available and a deterministic structural outline otherwise.
+
 ## Typical loop
 
 ```bash
-multica project baseline tree <pid>                       # outline + current vN per page
+multica project baseline map <pid>                        # outline + current vN per page
 multica project baseline get <pid> --page architecture --section "分层"
 multica project baseline write <pid> --page architecture --section "分层" \
   --content-file ./edit.md --base 5 --summary "补充分层规则" --source-issue OL-1304
@@ -134,6 +161,8 @@ export frontmatter), matching online diagnostics.
 
 The checks are deterministic:
 
+- Unlinked leaf pages other than the first root are reported as non-blocking
+  `wiki_orphan_page` warnings (never affect save or exit status).
 - Wiki links use the same slug/title/section resolver and Markdown exclusions as
   previews and backlinks. Missing or archived targets, missing sections and
   ambiguous page titles are errors. `[[...]]` in a fence is a warning: put

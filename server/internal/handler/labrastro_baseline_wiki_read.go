@@ -250,7 +250,17 @@ func (h *Handler) buildWikiPageReadPayload(
 		writeEngineeringError(w, err)
 		return nil, false
 	}
+	if r.URL.Query().Get("navigation") == "true" && number == 0 && sectionParam == "" && len(revision.ContentMarkdown) > 24576 && !page.ArchivedAt.Valid {
+		index, err := s.cachedWikiIndex(r.Context(), pages)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		m := h.enrichWikiMap(r.Context(), page, index.Map(page.Slug))
+		return map[string]any{"navigation": wikiMapPage{wikiPageJSON(page), m, engineering.WikiTree(pages).Depth(page.ID)}}, true
+	}
 	response := map[string]any{"page": wikiPageJSON(page), "revision": wikiRevisionJSON(revision)}
+	var selected []engineering.SectionSlice
 	// Page artifacts: the body references them by bare filename, so the reader
 	// (and `baseline lint`) resolves `src="..."` against this list. Metadata
 	// only — the HTML body is fetched through /api/attachments/{id}/content.
@@ -268,31 +278,47 @@ func (h *Handler) buildWikiPageReadPayload(
 	}
 	response["attachments"] = attachments
 	if sectionParam != "" {
-		// One-hop [[ref]] definitions resolve across every unarchived page;
-		// the page itself reads from the requested revision when historical.
-		_, indexPages, err := s.wikiIndex(r.Context())
-		if err != nil {
-			writeEngineeringError(w, err)
-			return nil, false
-		}
-		contents := make([]engineering.PageContent, 0, len(indexPages))
-		for _, indexPage := range indexPages {
-			content := indexPage.Content
-			if indexPage.Slug == page.Slug {
-				content = revision.ContentMarkdown
+		var slice engineering.Slice
+		if revision.ID == page.CurrentRevisionID && !page.ArchivedAt.Valid {
+			index, err := s.cachedWikiIndex(r.Context(), pages)
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
 			}
-			contents = append(contents, engineering.PageContent{Slug: indexPage.Slug, Content: content})
+			slice, err = index.ReadPageSections(page.Slug, revision.ContentMarkdown, r.URL.Query()["section"])
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
+			preloadedIndex = index
+		} else {
+			// Historical reads resolve the selected revision against the live project.
+			_, contents, err := s.wikiIndex(r.Context())
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
+			replaced := false
+			for i, p := range contents {
+				if p.Slug == page.Slug {
+					contents[i].Content = revision.ContentMarkdown
+					replaced = true
+				}
+			}
+			if !replaced {
+				contents = append(contents, engineering.WikiPageContent{Slug: page.Slug, Title: page.Title, Content: revision.ContentMarkdown})
+			}
+			slice, err = engineering.ReadWikiSections(contents, page.Slug, r.URL.Query()["section"])
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
 		}
-		if !slices.ContainsFunc(contents, func(c engineering.PageContent) bool { return c.Slug == page.Slug }) {
-			// Archived target page: still readable, referenced sections resolve
-			// against the live index only.
-			contents = append(contents, engineering.PageContent{Slug: page.Slug, Content: revision.ContentMarkdown})
-		}
-		slice, err := engineering.ReadSections(contents, page.Slug, sectionParam)
-		if err != nil {
-			writeEngineeringError(w, err)
-			return nil, false
-		}
+		// Section reads must not echo the entire page again in revision metadata.
+		metadata := wikiRevisionJSON(revision)
+		metadata.ContentMarkdown = ""
+		response["revision"] = metadata
+		selected = slice.Sections
 		response["sections"] = slice.Sections
 		response["referenced_sections"] = slice.ReferencedSections
 	} else {
@@ -399,6 +425,22 @@ func (h *Handler) buildWikiPageReadPayload(
 			}
 			response["mentioned_issues"] = mentioned
 		}
+	}
+	if r.URL.Query().Get("context") == "true" {
+		index := preloadedIndex
+		if index == nil {
+			index, err = s.cachedWikiIndex(r.Context(), pages)
+			if err != nil {
+				writeEngineeringError(w, err)
+				return nil, false
+			}
+		}
+		readContext, err := h.buildWikiContext(r.Context(), s, pages, page, revision.ContentMarkdown, selected, index)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		response["context"] = readContext
 	}
 	return response, true
 }

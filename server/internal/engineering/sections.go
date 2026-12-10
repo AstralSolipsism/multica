@@ -20,7 +20,25 @@ type documentHeading struct {
 
 // The Diff, index and edits share anchors. Offsets refer to the original bytes
 // so a local edit leaves unrelated whitespace and line endings untouched.
-func scanHeadings(content string) []documentHeading {
+func scanHeadings(content string) []documentHeading { return scanHeadingLevels(content, false) }
+
+var mapHeadingPattern = regexp.MustCompile(`^ {0,3}(#{1,4})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$`)
+
+func scanHeadingLevels(content string, extended bool) []documentHeading {
+	pattern := headingPattern
+	if extended {
+		pattern = mapHeadingPattern
+	}
+	parent3 := ""
+	var legacy []documentHeading
+	legacyAt := 0
+	reserved := map[string]bool{}
+	if extended {
+		legacy = scanHeadings(content)
+		for _, h := range legacy {
+			reserved[h.Anchor] = true
+		}
+	}
 	headings := []documentHeading{}
 	seen := map[string]bool{}
 	nextSuffix := map[string]int{}
@@ -52,7 +70,7 @@ func scanHeadings(content string) []documentHeading {
 		}
 		// Cheap prefilter for headingPattern's `^ {0,3}#`: most lines are body text.
 		if !inFence && len(line)-len(trimmed) <= 3 && strings.HasPrefix(trimmed, "#") {
-			if match := headingPattern.FindStringSubmatch(strings.TrimRight(line, " \t")); match != nil {
+			if match := pattern.FindStringSubmatch(strings.TrimRight(line, " \t")); match != nil {
 				if len(headings) == 0 && normalize(content[:start]) != "" {
 					seen["_preamble"] = true
 				}
@@ -60,24 +78,34 @@ func scanHeadings(content string) []documentHeading {
 				key := title
 				if explicit := explicitKeyPattern.FindStringSubmatch(strings.TrimSpace(match[2])); explicit != nil {
 					key, title = explicit[1], explicit[2]
+				} else if len(match[1]) == 4 && parent3 != "" {
+					key = parent3 + " / " + key
 				} else if len(match[1]) == 3 && parent != "" {
 					key = parent + " / " + key
 				}
 				base := key
-				for n := max(2, nextSuffix[base]); seen[key]; n++ {
-					key = base + " (" + strconv.Itoa(n) + ")"
-					nextSuffix[base] = n + 1
+				if extended && len(match[1]) != 4 {
+					key = legacy[legacyAt].Anchor
+					legacyAt++
+				} else {
+					for n := max(2, nextSuffix[base]); seen[key] || reserved[key]; n++ {
+						key = base + " (" + strconv.Itoa(n) + ")"
+						nextSuffix[base] = n + 1
+					}
 				}
 				seen[key] = true
 				if len(match[1]) < 3 {
 					parent = key
+					parent3 = key
+				} else if len(match[1]) == 3 {
+					parent3 = key
 				}
-				headings = append(headings, documentHeading{Heading: Heading{key, title, len(match[1])}, start: start, bodyStart: next, ownEnd: len(content), end: len(content), line: line})
+				headings = append(headings, documentHeading{Heading: Heading{strings.Clone(key), strings.Clone(title), len(match[1])}, start: start, bodyStart: next, ownEnd: len(content), end: len(content), line: line})
 			}
 		}
 		start = next
 	}
-	var next [4]int
+	var next [5]int
 	for i := range next {
 		next[i] = len(content)
 	}
@@ -207,7 +235,6 @@ type Slice struct {
 	ReferencedSections []ReferencedSection `json:"referenced_sections"`
 }
 
-var wikiReferencePattern = regexp.MustCompile(`\[\[([^\]\r\n]+)\]\]`)
 var whyPattern = regexp.MustCompile(`(?i)^(?:#{1,6}[ \t]+)?(?:[-*][ \t]+)?(?:\*\*)?(?:为什么这样规定|为什么|原因|理由|why|rationale)(?:\*\*)?(?:[ \t]*[：:][ \t]*(?:\*\*)?[ \t]*|[ \t]+|$)(.*)$`)
 
 func paragraph(body string) string {
@@ -225,9 +252,23 @@ func sectionWhy(body string) string {
 }
 
 func ReadSections(pages []PageContent, page, query string) (Slice, error) {
+	wikiPages := make([]WikiPageContent, 0, len(pages))
+	for _, p := range pages {
+		wikiPages = append(wikiPages, WikiPageContent{Slug: p.Slug, Content: p.Content})
+	}
+	return ReadWikiSections(wikiPages, page, []string{query})
+}
+
+func ReadWikiSections(pages []WikiPageContent, page string, queries []string) (Slice, error) {
 	out := Slice{Sections: []SectionSlice{}, ReferencedSections: []ReferencedSection{}}
-	if strings.TrimSpace(query) == "" {
-		return out, &Error{"invalid_request"}
+	if page != "" {
+		idx := NewWikiIndex(pages)
+		for _, p := range pages {
+			if p.Slug == page {
+				return idx.ReadPageSections(page, p.Content, queries)
+			}
+		}
+		return out, &Error{"baseline_section_not_found"}
 	}
 	type located struct {
 		page, content string
@@ -239,7 +280,7 @@ func ReadSections(pages []PageContent, page, query string) (Slice, error) {
 		if err := validate(c.Content); err != nil {
 			return out, err
 		}
-		for _, h := range scanHeadings(c.Content) {
+		for _, h := range scanHeadingLevels(c.Content, true) {
 			all = append(all, located{c.Slug, c.Content, h})
 			if page == "" || page == c.Slug {
 				scope = append(scope, h)
@@ -247,38 +288,121 @@ func ReadSections(pages []PageContent, page, query string) (Slice, error) {
 			}
 		}
 	}
-	matches := matchingHeadings(scope, query)
-	if len(matches) == 0 {
-		return out, &Error{"baseline_section_not_found"}
+	matches := []int{}
+	seenMatches := map[int]bool{}
+	for _, query := range queries {
+		if strings.TrimSpace(query) == "" {
+			return out, &Error{"invalid_request"}
+		}
+		found := matchingHeadings(scope, query)
+		if len(found) == 0 {
+			return out, &Error{"baseline_section_not_found"}
+		}
+		for _, i := range found {
+			if !seenMatches[i] {
+				seenMatches[i] = true
+				matches = append(matches, i)
+			}
+		}
 	}
 	selected := map[int]bool{}
-	var bodies []string
+	idx := NewWikiIndex(pages)
+	refs := map[string]bool{}
 	for _, match := range matches {
 		i := scopeIDs[match]
 		s := all[i]
 		out.Sections = append(out.Sections, SectionSlice{s.page, s.Heading, s.content[s.start:s.end]})
-		bodies = append(bodies, s.content[s.bodyStart:s.end])
+		for _, raw := range ExtractWikiLinks(s.content[s.bodyStart:s.end]) {
+			link := idx.ResolveWikiLink(idx.PageIndex(s.page), raw)
+			if link.Kind == "page" && link.State == "resolved" {
+				refs[link.TargetSlug+"\x00"+link.SectionAnchor] = true
+			}
+		}
 		for j, other := range all {
 			if other.page == s.page && other.start >= s.start && other.start < s.end {
 				selected[j] = true
 			}
 		}
 	}
-	body := strings.Join(bodies, "\n")
-	lowerBody := strings.ToLower(body)
-	refs := map[string]bool{}
-	for _, m := range wikiReferencePattern.FindAllStringSubmatch(body, -1) {
-		refs[strings.ToLower(strings.TrimSpace(m[1]))] = true
-	}
 	for i, s := range all {
 		if selected[i] {
 			continue
 		}
-		if refs[strings.ToLower(s.Anchor)] || refs[strings.ToLower(s.Title)] || s.Title != "" && strings.Contains(lowerBody, strings.ToLower(s.Title)) {
-			out.ReferencedSections = append(out.ReferencedSections, ReferencedSection{s.page, s.Heading, paragraph(s.content[s.bodyStart:s.ownEnd]), sectionWhy(s.content[s.bodyStart:s.end])})
+		if refs[s.page+"\x00"+s.Anchor] {
+			out.ReferencedSections = append(out.ReferencedSections, ReferencedSection{s.page, s.Heading, strings.Clone(truncateWikiRunes(paragraph(s.content[s.bodyStart:s.ownEnd]), 240)), strings.Clone(truncateWikiRunes(sectionWhy(s.content[s.bodyStart:s.end]), 240))})
 		}
 	}
 	return out, nil
+}
+
+// ReadPageSections scans only the selected page; target definitions and link resolution
+// use the immutable project index, including after StripBodies.
+func (idx *WikiIndex) ReadPageSections(page, content string, queries []string) (Slice, error) {
+	out := Slice{Sections: []SectionSlice{}, ReferencedSections: []ReferencedSection{}}
+	if err := validate(content); err != nil {
+		return out, err
+	}
+	headings := scanHeadingLevels(content, true)
+	seen := map[int]bool{}
+	for _, query := range queries {
+		if strings.TrimSpace(query) == "" {
+			return out, &Error{"invalid_request"}
+		}
+		matches := matchingHeadings(headings, query)
+		if len(matches) == 0 {
+			return out, &Error{"baseline_section_not_found"}
+		}
+		for _, i := range matches {
+			if !seen[i] {
+				seen[i] = true
+				h := headings[i]
+				out.Sections = append(out.Sections, SectionSlice{page, h.Heading, content[h.start:h.end]})
+			}
+		}
+	}
+	selected := SectionScopeAnchors(content, out.Sections)
+	refs := map[string]bool{}
+	for _, section := range out.Sections {
+		for _, raw := range ExtractWikiLinks(section.ContentMarkdown) {
+			link := idx.ResolveWikiLink(idx.PageIndex(page), raw)
+			if link.Kind != "page" || link.State != "resolved" || link.SectionAnchor == "" || link.TargetSlug == page && selected[link.SectionAnchor] {
+				continue
+			}
+			refs[link.TargetSlug+"\x00"+link.SectionAnchor] = true
+		}
+	}
+	for _, p := range idx.Pages {
+		for _, target := range idx.Map(p.Slug).Sections {
+			if refs[p.Slug+"\x00"+target.Anchor] && len(out.ReferencedSections) < 20 {
+				out.ReferencedSections = append(out.ReferencedSections, ReferencedSection{p.Slug, target.Heading, target.definition, target.why})
+			}
+		}
+	}
+	return out, nil
+}
+
+func SectionScopeAnchors(content string, sections []SectionSlice) map[string]bool {
+	if len(sections) == 0 {
+		return map[string]bool{}
+	}
+	selected := map[string]bool{}
+	for _, s := range sections {
+		selected[s.Anchor] = true
+	}
+	out := map[string]bool{}
+	scopeLevel := 0
+	for _, h := range scanHeadingLevels(content, true) {
+		if scopeLevel != 0 && h.Level <= scopeLevel {
+			scopeLevel = 0
+		}
+		if selected[h.Anchor] && scopeLevel == 0 {
+			scopeLevel = h.Level
+		}
+		if scopeLevel != 0 {
+			out[h.Anchor] = true
+		}
+	}
+	return out
 }
 
 // SectionSubtree returns a section's markdown including descendants; section

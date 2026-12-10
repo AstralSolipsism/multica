@@ -100,10 +100,13 @@ func TestLintLinksUseWikiResolutionAndOffsets(t *testing.T) {
 		{WikiPageContent: WikiPageContent{Slug: "other", Title: "Shared"}},
 	}
 	result := Lint(pages, "")
-	if result.ErrorCount != 2 || result.WarningCount != 1 {
+	if result.ErrorCount != 2 || result.WarningCount != 2 {
 		t.Fatalf("%+v", result)
 	}
 	for _, d := range result.Diagnostics {
+		if d.Code == "wiki_orphan_page" {
+			continue
+		}
 		if d.Section != "S-1" || d.Severity == "error" && d.Line != 6 || d.Severity == "warning" && d.Line != 4 {
 			t.Fatalf("wrong location: %+v", d)
 		}
