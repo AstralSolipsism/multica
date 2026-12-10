@@ -64,6 +64,10 @@ export const DYNAMIC_BLOCK_CHROME_PX = 38;
 
 const DynamicBlockFramelessContext = createContext(false);
 
+export function useDynamicBlockFrameless(): boolean {
+  return useContext(DynamicBlockFramelessContext);
+}
+
 /** Read-only embeds can opt out of the frame without changing editor blocks. */
 export function DynamicBlockFramelessProvider({ children }: { children: ReactNode }) {
   return (
@@ -184,7 +188,7 @@ export function DynamicBlock({
   className,
 }: DynamicBlockProps) {
   const { t } = useT("editor");
-  const frameless = useContext(DynamicBlockFramelessContext) && !editing;
+  const frameless = useDynamicBlockFrameless() && !editing;
   const [ownView, setOwnView] = useState<DynamicBlockView>("preview");
   const view = editing?.view ?? ownView;
   const setView = editing?.onViewChange ?? setOwnView;

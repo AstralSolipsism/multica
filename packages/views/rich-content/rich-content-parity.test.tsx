@@ -15,11 +15,19 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
+import type * as SyntaxHighlight from "../editor/syntax-highlight";
 
-const { resolveIssueIdentifierMock, mermaidRenderMock } = vi.hoisted(() => ({
+const { resolveIssueIdentifierMock, mermaidRenderMock, highlightCodeHtmlMock } = vi.hoisted(() => ({
   resolveIssueIdentifierMock: vi.fn(),
   mermaidRenderMock: vi.fn(),
+  highlightCodeHtmlMock: vi.fn(),
 }));
+
+vi.mock("../editor/syntax-highlight", async (importOriginal) => {
+  const actual = await importOriginal<typeof SyntaxHighlight>();
+  highlightCodeHtmlMock.mockImplementation(actual.highlightCodeHtml);
+  return { ...actual, highlightCodeHtml: highlightCodeHtmlMock };
+});
 
 vi.mock("../issues/hooks", () => ({
   useResolveIssueIdentifier: (identifier: string) =>
@@ -127,6 +135,7 @@ Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
 });
 
 import { ReadonlyContent } from "../editor/readonly-content";
+import { DynamicBlockFramelessProvider } from "../editor/dynamic-block";
 import { ChatMessageList } from "../chat/components/chat-message-list";
 import { taskMessagesOptions } from "@multica/core/chat/queries";
 
@@ -352,6 +361,69 @@ describe("streaming fence gate in Chat", () => {
       expect(container.querySelector("code")).not.toBeNull();
     });
     expect(mermaidRenderMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("native inline entity markers", () => {
+  it("marks drawing, GHCX and SCD code on the first render without touching ordinary code", () => {
+    render(
+      <ReadonlyContent content={"`图纸 73040-026` `GHCX EVENTIN_3.ghcx` `SCD joined.csv` `plain`"} />,
+    );
+
+    expect(screen.getByText("图纸 73040-026")).toHaveAttribute("data-shanhai-entity", "dwg");
+    expect(screen.getByText("GHCX EVENTIN_3.ghcx")).toHaveAttribute("data-shanhai-entity", "ghcx");
+    expect(screen.getByText("SCD joined.csv")).toHaveAttribute("data-shanhai-entity", "scd");
+    expect(screen.getByText("plain")).not.toHaveAttribute("data-shanhai-entity");
+  });
+});
+
+describe("frameless streaming rich fences", () => {
+  const OPEN_HTML = "Answer\n\n```html\n<svg><text>unfinished source</text></svg>\n";
+
+  it.each(["html", "mermaid"])("holds an open %s fence in a static placeholder without highlighting", (language) => {
+    const source = language === "html" ? "<svg><text>unfinished source</text></svg>" : "flowchart LR\n A --> B";
+    const { container } = render(
+      <DynamicBlockFramelessProvider>
+        <ReadonlyContent content={`Answer\n\n\`\`\`${language}\n${source}\n`} />
+      </DynamicBlockFramelessProvider>,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Rendering...");
+    expect(container.querySelector("pre")).toBeNull();
+    expect(container.querySelector("code")).toBeNull();
+    expect(container.textContent).not.toContain(source);
+    expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
+  });
+
+  it("upgrades an open HTML fence to the real preview when the closing fence arrives", async () => {
+    const { container, rerender } = render(
+      <DynamicBlockFramelessProvider>
+        <ReadonlyContent content={OPEN_HTML} />
+      </DynamicBlockFramelessProvider>,
+    );
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).not.toBeNull();
+    expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
+
+    rerender(
+      <DynamicBlockFramelessProvider>
+        <ReadonlyContent content={`${OPEN_HTML}\`\`\`\n`} />
+      </DynamicBlockFramelessProvider>,
+    );
+
+    await waitFor(() => expect(container.querySelector("iframe")).not.toBeNull());
+    expect(container.querySelector("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).toBeNull();
+    expect(highlightCodeHtmlMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves the ordinary source shell outside frameless mode", async () => {
+    const { container } = render(<ReadonlyContent content={OPEN_HTML} />);
+
+    await waitFor(() => expect(container.querySelector("code.hljs")).not.toBeNull());
+    expect(container.querySelector("pre")).not.toBeNull();
+    expect(container.textContent).toContain("unfinished source");
+    expect(container.querySelector("[data-rich-content-streaming-fence]")).toBeNull();
+    expect(highlightCodeHtmlMock).toHaveBeenCalled();
   });
 });
 

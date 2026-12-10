@@ -78,6 +78,7 @@ import {
   type EntityAttachment,
 } from "./entity-attachments-context";
 import { useOpenAttachmentLink } from "../editor/use-open-attachment-link";
+import { useDynamicBlockFrameless } from "../editor/dynamic-block";
 import { Attachment as AttachmentRenderer } from "../editor/attachment";
 import { computeClosedFences, type ClosedFence } from "./streaming-fence";
 import { remarkRepairCjkStrongTrailingWhitespace } from "./cjk-emphasis";
@@ -396,6 +397,19 @@ function isMultiLineNode(node: ExtraProps["node"]): boolean {
   return position != null && position.start.line !== position.end.line;
 }
 
+function StreamingRichFencePlaceholder() {
+  const { t } = useT("editor");
+  return (
+    <div
+      data-rich-content-streaming-fence
+      role="status"
+      className="flex h-24 items-center justify-center border border-surface-border bg-surface-raised text-sm text-muted-foreground"
+    >
+      {t(($) => $.dynamic_block.rendering)}
+    </div>
+  );
+}
+
 /**
  * `code` renderer. Returns the rich leaf directly for an upgraded fence and
  * relies on the `pre` renderer below to unwrap it — react-markdown otherwise
@@ -406,6 +420,11 @@ export function RichCode({ className, children, node, ...props }: RichCodeProps)
   const language = /language-(\w+)/.exec(className || "")?.[1];
   const isBlock = isMultiLineNode(node);
   const fence = useClosedFence(nodeStartOffset(node));
+  const frameless = useDynamicBlockFrameless();
+
+  if (frameless && isBlock && isRichFenceLanguage(language) && fence == null) {
+    return <StreamingRichFencePlaceholder />;
+  }
 
   if (isBlock && shouldUpgradeFence(language, fence != null)) {
     // isRichFenceLanguage is re-checked for the type narrow; shouldUpgradeFence
@@ -424,7 +443,16 @@ export function RichCode({ className, children, node, ...props }: RichCodeProps)
 
   if (!isBlock && !language) {
     // Inline code — CSS handles styling via .rich-text-editor code
-    return <code {...props}>{children}</code>;
+    const first = Array.isArray(children) ? children[0] : children;
+    const text = typeof first === "string" ? first.trimStart() : "";
+    const entity = text.startsWith("图纸")
+      ? "dwg"
+      : text.startsWith("GHCX")
+        ? "ghcx"
+        : text.startsWith("SCD")
+          ? "scd"
+          : undefined;
+    return <code {...props} data-shanhai-entity={entity}>{children}</code>;
   }
 
   return <StaticCodeBody language={language} body={String(children)} />;
@@ -458,10 +486,15 @@ export function readFencedCodeChild(children: ReactNode): {
 export function RichPre({ children }: RichPreProps) {
   const { language, offset } = readFencedCodeChild(children);
   const isFenceClosed = useClosedFence(offset) != null;
+  const frameless = useDynamicBlockFrameless();
 
-  // Upgraded fences escape the <pre><code> envelope entirely. An OPEN
-  // mermaid/html fence deliberately falls through to the normal code shell, so
-  // a half-streamed diagram reads as ordinary source with copy chrome.
+  if (frameless && isRichFenceLanguage(language) && !isFenceClosed) {
+    return <StreamingRichFencePlaceholder />;
+  }
+
+  // Upgraded fences escape the <pre><code> envelope entirely. Outside
+  // frameless embeds, an OPEN mermaid/html fence deliberately falls through
+  // to the normal code shell so a half-streamed diagram reads as source.
   if (shouldUpgradeFence(language, isFenceClosed)) {
     return <>{children}</>;
   }

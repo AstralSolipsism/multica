@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { Agent, ChatMessage, User } from "@multica/core/types";
 import { useChatStore } from "@multica/core/chat";
 import { useVoiceSettingsStore } from "@multica/core/voice";
@@ -77,32 +77,6 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
   const [confirmNew, setConfirmNew] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const messagesReady = c.hasMessages && !c.showSkeleton;
-
-  useLayoutEffect(() => {
-    if (!messagesReady) return;
-    const root = scrollRef.current;
-    if (!root) return;
-    const markEntities = () => {
-      for (const code of root.querySelectorAll<HTMLElement>(":not(pre) > code")) {
-        const text = code.textContent?.trimStart() ?? "";
-        const entity = text.startsWith("图纸")
-          ? "dwg"
-          : text.startsWith("GHCX")
-            ? "ghcx"
-            : text.startsWith("SCD")
-              ? "scd"
-              : null;
-        if (entity) code.dataset.shanhaiEntity = entity;
-        else code.removeAttribute("data-shanhai-entity");
-      }
-    };
-    markEntities();
-    const observer = new MutationObserver(markEntities);
-    observer.observe(root, { childList: true, subtree: true, characterData: true });
-    return () => observer.disconnect();
-  }, [messagesReady, c.activeSessionId]);
 
   if (c.agentContextError) {
     return (
@@ -160,7 +134,7 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
           onNewChat={requestNewChat}
         />
         <ShanhaiCanvas>
-          <div ref={scrollRef} className="shanhai-scroll">
+          <div className="shanhai-scroll">
             {c.showSkeleton ? (
               <ChatMessageSkeleton />
             ) : c.hasMessages ? (
