@@ -75,6 +75,7 @@ import { rehypeMathSource } from "./math-source";
 import { AttachmentDownloadProvider } from "../editor/attachment-download-context";
 import {
   EntityAttachmentsProvider,
+  useEntityAttachments,
   type EntityAttachment,
 } from "./entity-attachments-context";
 import { useOpenAttachmentLink } from "../editor/use-open-attachment-link";
@@ -101,8 +102,6 @@ import "./rich-content.css";
 
 export type RichContentDensity = "compact" | "document";
 export type RichContentPhase = "streaming" | "settled";
-
-const RichContentPhaseContext = createContext<RichContentPhase>("settled");
 
 // Fence gate context
 //
@@ -423,7 +422,7 @@ export function RichCode({ className, children, node, ...props }: RichCodeProps)
   const isBlock = isMultiLineNode(node);
   const fence = useClosedFence(nodeStartOffset(node));
   const frameless = useDynamicBlockFrameless();
-  const streaming = useContext(RichContentPhaseContext) === "streaming";
+  const streaming = useEntityAttachments().phase === "streaming";
 
   if (streaming && frameless && isBlock && isRichFenceLanguage(language) && fence == null) {
     return <StreamingRichFencePlaceholder />;
@@ -490,7 +489,7 @@ export function RichPre({ children }: RichPreProps) {
   const { language, offset } = readFencedCodeChild(children);
   const isFenceClosed = useClosedFence(offset) != null;
   const frameless = useDynamicBlockFrameless();
-  const streaming = useContext(RichContentPhaseContext) === "streaming";
+  const streaming = useEntityAttachments().phase === "streaming";
 
   // Only live frameless replies suppress incomplete source; settled history
   // must remain readable even when its final fence never closed.
@@ -762,9 +761,7 @@ function MarkdownContent(props: RichContentProps) {
     <EntityAttachmentsProvider attachments={attachments} phase={phase}>
       <AttachmentDownloadProvider attachments={downloadAttachments}>
         <div ref={wrapperRef} {...contentWrapperProps(props)}>
-          <RichContentPhaseContext.Provider value={phase}>
-            {markdown}
-          </RichContentPhaseContext.Provider>
+          {markdown}
           <LinkHoverCard {...hover} />
         </div>
       </AttachmentDownloadProvider>
