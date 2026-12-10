@@ -182,6 +182,20 @@ describe("history transcript loading (OL-1166)", () => {
     request.mockRestore();
   });
 
+  it("loads a persisted transcript immediately when surface telemetry needs it", async () => {
+    const request = vi.spyOn(api, "listTaskMessages").mockResolvedValue(INITIAL_MESSAGES);
+    const qc = queryClient();
+    const { result } = renderHook(() => useHistoryProcess(TASK_ID, historyMessage(), true), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.taskMessages).toEqual(INITIAL_MESSAGES));
+    expect(result.current.processOpen).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+    request.mockRestore();
+  });
+
   it("does not insert a fold or remount the answer when another observer fills the cache", async () => {
     const request = vi.spyOn(api, "listTaskMessages").mockResolvedValue(INITIAL_MESSAGES);
     const qc = queryClient();

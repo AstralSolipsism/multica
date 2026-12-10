@@ -22,6 +22,7 @@ import {
   ShanhaiStandby,
   ShanhaiTopBar,
 } from "./shell";
+import { renderShanhaiEngineTelemetry } from "./engine-telemetry-view";
 
 const INPUT_PLACEHOLDER = "输入指令或问题… [ENTER 发送 / SHIFT+ENTER 换行]";
 const INPUT_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
@@ -142,6 +143,7 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
                 revealKey={c.activeSessionId}
                 messages={c.messages}
                 renderUserMessageHeader={renderShanhaiUserMessageHeader}
+                renderProcessTelemetry={renderShanhaiEngineTelemetry}
                 pendingTask={c.pendingTask}
                 availability={c.availability}
                 hasOlderMessages={c.hasOlderMessages}

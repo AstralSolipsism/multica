@@ -1,0 +1,29 @@
+{
+  "drawing_metadata": {
+    "sheet_id": "73084-042",
+    "drawing_no": "40-BA07271Z-D02054-041",
+    "title": "500kV站用变风冷控制箱回路图六",
+    "cabinet_tag": "=20T10.CO"
+  },
+  "schema_version": "2.1-pure-agent-logic",
+  "electrical_circuits": [
+    {
+      "id": "PWR-501",
+      "name": "PLC CPU226 工作电源",
+      "logic_expression": "L+ := 501+ (DC24V+) ; M := 501- (DC24V-)",
+      "nodes": ["BUS:501+", "BUS:501-", "AZ:L+"]
+    },
+    {
+      "id": "DI-01",
+      "name": "风冷控制输入",
+      "logic_expression": "AZ:I0.0 := -Q1(54-53 NC) OR -Q1(98-97 NO) OR -K6(34-33 NO)",
+      "nodes": ["BUS:501+", "BUS:501-", "AZ:I0.0"]
+    },
+    {
+      "id": "DO-01",
+      "name": "风机接触器出口",
+      "logic_expression": "DO-01 := -K6(34-33 NO)",
+      "nodes": ["BUS:501+", "BUS:501-", "AZ:Q0.0"]
+    }
+  ]
+}

@@ -178,6 +178,56 @@ body { margin: 0; overflow: hidden; }
 .shanhai-scroll code { font-family: var(--shanhai-mono); }
 .shanhai-scroll blockquote { border-left: 3px solid var(--shanhai-cyan); background: var(--shanhai-stripe-soft), #f1f7fe; }
 
+.shanhai-engine-telemetry { position: relative; z-index: 4; margin: 0 0 10px; border: 1px solid var(--shanhai-navy-700); background: #fff; box-shadow: 0 8px 24px rgba(15, 45, 107, 0.1); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); }
+.shanhai-engine-telemetry > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding: 5px 12px; color: #d9f3ff; background: var(--shanhai-stripe), var(--shanhai-navy-800); border-bottom: 1px solid var(--shanhai-cyan-light); font: 700 10px/1.3 var(--shanhai-mono); letter-spacing: 0.13em; }
+.shanhai-engine-telemetry > header span:last-child { color: var(--shanhai-cyan-light); white-space: nowrap; }
+.shanhai-engine-channel { border-bottom: 1px solid var(--shanhai-line); }
+.shanhai-engine-channel:last-child { border-bottom: 0; }
+.shanhai-engine-channel > summary { display: grid; grid-template-columns: minmax(205px, auto) 82px minmax(0, 1fr) 88px; align-items: center; gap: 9px; min-height: 46px; padding: 6px 12px; color: var(--shanhai-navy-800); background: linear-gradient(90deg, #edf6ff, #fff); cursor: pointer; list-style: none; }
+.shanhai-engine-channel > summary::-webkit-details-marker { display: none; }
+.shanhai-engine-channel > summary:hover { background: var(--shanhai-stripe-soft), #e5f2ff; }
+.shanhai-engine-channel[open] > summary { box-shadow: inset 3px 0 0 var(--shanhai-cyan); }
+.shanhai-engine-name { font: 800 11px/1.45 var(--shanhai-mono); letter-spacing: 0.035em; }
+.shanhai-engine-status { display: inline-flex; align-items: center; gap: 6px; color: var(--shanhai-brk); font: 800 10px/1 var(--shanhai-mono); letter-spacing: 0.08em; }
+.shanhai-engine-status i { width: 7px; height: 7px; background: currentColor; box-shadow: 0 0 0 2px rgba(35, 104, 240, 0.15); }
+.shanhai-engine-status.exec { color: var(--shanhai-amber); animation: shanhai-engine-pulse 0.9s steps(2, end) infinite; }
+.shanhai-engine-status.verified { color: #087b83; }
+.shanhai-engine-entities { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.shanhai-engine-entities code { max-width: 100%; padding: 2px 5px; overflow-wrap: anywhere; color: var(--shanhai-navy-700); border: 1px solid var(--shanhai-line); background: var(--shanhai-steel); font: 700 9.5px/1.35 var(--shanhai-mono); }
+.shanhai-engine-evidence-action { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--shanhai-brk); font: 700 10px var(--shanhai-mono); white-space: nowrap; }
+.shanhai-engine-evidence-action b { display: inline-block; color: var(--shanhai-cyan); font-size: 16px; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.shanhai-engine-channel[open] .shanhai-engine-evidence-action b { transform: rotate(45deg); }
+.shanhai-engine-evidence { padding: 10px 12px 12px; border-top: 1px solid var(--shanhai-line); background: var(--shanhai-stripe-soft), #f6f9fe; }
+.shanhai-engine-evidence > p { margin: 0 0 8px; color: var(--shanhai-navy-700); font-size: 12px; font-weight: 700; }
+.shanhai-engine-evidence section + section { margin-top: 10px; }
+.shanhai-engine-evidence section > header { padding: 4px 8px; color: var(--shanhai-cyan-light); background: var(--shanhai-navy-800); font: 700 9.5px var(--shanhai-mono); letter-spacing: 0.1em; }
+.shanhai-engine-evidence pre { max-height: 280px; margin: 0; padding: 10px 12px; overflow: auto; color: #ecf7ff; border: 1px solid var(--shanhai-navy-700); border-top: 0; background: #0f2d6b; font: 11px/1.55 var(--shanhai-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.shanhai-scroll [data-role="assistant"] [data-slot="collapsible"] > [data-slot="collapsible-trigger"] { min-height: 32px; max-width: 100%; padding: 4px 9px; color: var(--shanhai-brk); border: 1px solid var(--shanhai-line); background: var(--shanhai-stripe-soft), #edf4fd; font: 700 10.5px var(--shanhai-mono); letter-spacing: 0.04em; }
+.shanhai-scroll [data-role="assistant"] [data-slot="collapsible"] > [data-slot="collapsible-trigger"]:hover { color: var(--shanhai-navy-800); border-color: var(--shanhai-cyan); }
+.shanhai-scroll [data-role="assistant"] [data-slot="collapsible"] > [data-slot="collapsible-content"] > div { border-color: var(--shanhai-line); background: #f3f7fc; }
+
+.shanhai-scroll [data-dynamic-block] { border: 1px solid var(--shanhai-navy-700); background: #f6f9fe; box-shadow: 0 8px 24px rgba(15, 45, 107, 0.12); }
+.shanhai-scroll [data-dynamic-block] > div:first-child { height: 40px; padding-left: 12px; color: #fff; border-bottom: 1px solid var(--shanhai-cyan-light); background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); }
+.shanhai-scroll [data-dynamic-block] > div:first-child > svg { color: var(--shanhai-cyan-light); }
+.shanhai-scroll [data-dynamic-block] > div:first-child > span { color: #eaf7ff; font: 700 11px var(--shanhai-mono); letter-spacing: 0.05em; }
+.shanhai-scroll [data-dynamic-block] > div:first-child > span.bg-secondary, .shanhai-scroll [data-dynamic-block] > div:first-child > span[class*="bg-secondary"] { color: var(--shanhai-cyan-light); border: 1px solid rgba(92, 208, 255, 0.45); background: rgba(10, 36, 99, 0.5); }
+.shanhai-scroll [data-dynamic-block-actions] { opacity: 1; }
+.shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-list"] { border: 1px solid rgba(92, 208, 255, 0.35); background: rgba(10, 36, 99, 0.45); }
+.shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-trigger"], .shanhai-scroll [data-dynamic-block-actions] button { color: #c8edff; }
+.shanhai-scroll [data-dynamic-block-actions] [data-slot="tabs-trigger"][data-active] { color: var(--shanhai-navy-900); background: var(--shanhai-cyan-light); }
+.shanhai-scroll [data-dynamic-block] iframe { background: #f6f9fe; }
+.shanhai-scroll dialog[open] { border: 2px solid var(--shanhai-cyan) !important; background: #f6f9fe; box-shadow: 0 24px 64px rgba(10, 36, 99, 0.3); }
+.shanhai-scroll dialog[open]::before { content: "[ 电气逻辑拓扑视图 // FULLSCREEN SCHEMATIC ]"; position: absolute; z-index: 2; inset: 0 0 auto; display: flex; align-items: center; height: 42px; padding: 0 110px 0 16px; color: #fff; border-bottom: 1px solid var(--shanhai-cyan-light); background: var(--shanhai-stripe), linear-gradient(180deg, var(--shanhai-navy-700), var(--shanhai-navy-900)); font: 800 11px var(--shanhai-mono); letter-spacing: 0.1em; }
+.shanhai-scroll dialog[open] > div.relative.min-h-0 { padding-top: 42px; }
+.shanhai-scroll dialog[open] > .absolute.top-2.right-2 { top: 5px; right: 8px; z-index: 3; }
+.shanhai-scroll dialog[open] > .absolute.top-2.right-2 button { width: 32px; height: 32px; color: #fff; }
+.shanhai-scroll dialog[open]::backdrop { background: rgba(5, 20, 60, 0.68); }
+
+.shanhai-root [aria-live="polite"] > svg[viewBox="0 0 100 100"] { display: none; }
+.shanhai-root [aria-live="polite"] > svg[viewBox="0 0 100 100"] + span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--shanhai-cyan); box-shadow: 0 0 0 2px rgba(27, 163, 232, 0.18); animation: shanhai-status-pulse 0.9s steps(2, end) infinite; }
+.shanhai-root [aria-live="polite"] { color: var(--shanhai-brk); font-family: var(--shanhai-mono); letter-spacing: 0.05em; }
+
 .shanhai-status-banner { flex: none; width: min(800px, calc(100% - 80px)); margin: 0 auto 8px; padding: 8px 14px; color: #8a5200; border-left: 4px solid var(--shanhai-amber); background: #fff4df; font-size: 13px; }
 .shanhai-dock { position: relative; z-index: 5; flex: none; padding: 6px 0 22px; }
 .shanhai-console { position: relative; width: min(800px, calc(100% - 80px)); margin: 0 auto; border: 1px solid var(--shanhai-line-strong); background: #fff; box-shadow: 0 8px 24px rgba(15, 45, 107, 0.1); }
@@ -240,6 +290,8 @@ body { margin: 0; overflow: hidden; }
 .shanhai-crash pre { max-width: min(680px, 80%); max-height: 150px; overflow: auto; padding: 10px; color: #bfe3ff; white-space: pre-wrap; }
 .shanhai-crash button { min-height: 42px; padding: 0 24px; color: var(--shanhai-navy-800); background: #fff; font-weight: 900; }
 
+@keyframes shanhai-engine-pulse { 50% { opacity: 0.35; } }
+@keyframes shanhai-status-pulse { 50% { opacity: 0.35; } }
 @keyframes shanhai-sweep { to { left: calc(100% + 200px); } }
 @keyframes shanhai-rotate { to { transform: rotate(360deg); } }
 @keyframes shanhai-run { to { background-position: 20px 0; } }
@@ -257,5 +309,8 @@ body { margin: 0; overflow: hidden; }
 @media (max-width: 900px) {
   .shanhai-login-brand { display: none; }
   .shanhai-login-form { flex-basis: 100%; }
+  .shanhai-engine-channel > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .shanhai-engine-entities { grid-column: 1 / -1; grid-row: 2; }
+  .shanhai-engine-evidence-action { grid-column: 1 / -1; justify-content: flex-start; }
   .shanhai-scroll [data-chat-message-row], .shanhai-console, .shanhai-status-banner { width: calc(100% - 48px) !important; }
 }

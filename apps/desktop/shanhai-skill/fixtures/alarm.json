@@ -1,0 +1,47 @@
+{
+  "host": "S2DCC",
+  "alarm": "极2汇流母线直流电压(UDL_BUS)测量装置 SF6压力低0.3MPa告警 出现",
+  "event_hits": [
+    {
+      "signal": "EVENTS2_6_86",
+      "page": "DCC/program/IOCTRL/Main/SSQ/EVENTS2_6.ghcx",
+      "status": "SF6压力低0.3MPa告警 出现"
+    }
+  ],
+  "chains": [
+    {
+      "signal": "EVENTS2_6_86",
+      "drawing_status": "EXACT_MATCH",
+      "logic_edges": [
+        {"type": "Unpack32", "child": {"page": "DCC/program/IOCTRL/Main/SSQ/EVENTIN_3.ghcx"}},
+        {"type": "Enable", "child": {"page": "DCC/program/IOCTRL/Main/SSQ/EVENTIN_3.ghcx"}}
+      ],
+      "physical": {"cabinet_abbr": "DBI", "rack": "2", "board": "12", "input_no": 9},
+      "io_rx": {"com_way": "ETH12"},
+      "hardware_terminals": [
+        {
+          "sheet_id": "73040-026",
+          "cabinet_tag": "=20BL00+CI1",
+          "local_terminal": "-X212:13",
+          "loop_no": "711",
+          "external_cable_id": "=22B04-R5-W351",
+          "core_no": "2",
+          "remote_terminal": "=22B04-R5.J:X:4",
+          "match_type": "EXACT_MATCH",
+          "common_supply_terminal": [{"local_terminal": "-X212:1", "loop_no": "701"}]
+        },
+        {
+          "sheet_id": "73040-051",
+          "cabinet_tag": "=20BL00+CI2",
+          "local_terminal": "-X212:13",
+          "loop_no": "711",
+          "external_cable_id": "=22B04-R5-W451",
+          "core_no": "2",
+          "remote_terminal": "=22B04-R5.J:X:10",
+          "match_type": "EXACT_MATCH",
+          "common_supply_terminal": [{"local_terminal": "-X212:1", "loop_no": "701", "remote_terminal": "=22B04-R5.J:X:7"}]
+        }
+      ]
+    }
+  ]
+}

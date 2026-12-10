@@ -31,4 +31,16 @@ if (typeof window !== "undefined") {
       disconnect() {}
     } as unknown as typeof ResizeObserver;
   }
+
+  // Real ChatInput tests dispatch ProseMirror selections; jsdom has no caret layout.
+  if (typeof Element.prototype.scrollIntoView !== "function") {
+    Element.prototype.scrollIntoView = () => {};
+  }
+  if (typeof Range.prototype.getClientRects !== "function") {
+    Range.prototype.getClientRects = () =>
+      ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
+  }
+  if (typeof Range.prototype.getBoundingClientRect !== "function") {
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  }
 }
