@@ -51,7 +51,7 @@ import {
   markdownSanitizeSchema,
   markdownUrlTransform,
 } from "@multica/ui/markdown/sanitize";
-import { remarkSingleDollarMath } from "@multica/ui/markdown/single-dollar-math";
+import { remarkSingleDollarMath } from "./single-dollar-math";
 import {
   resolveClickIntent,
   useAppOrigin,

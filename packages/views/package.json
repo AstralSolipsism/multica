@@ -204,7 +204,10 @@
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",
     "jsdom": "catalog:",
+    "micromark-util-types": "^2.0.2",
+    "remark-parse": "catalog:",
     "typescript": "catalog:",
+    "unified": "catalog:",
     "vitest": "catalog:"
   }
 }
