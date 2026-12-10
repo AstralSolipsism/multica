@@ -191,7 +191,7 @@ func TestLabrastroBaselineFlagValidation(t *testing.T) {
 		{"search without query", []string{"search", baselineTestProject}, "exactly one project ID and one query string"},
 		{"two project args", []string{"tree", baselineTestProject, "extra"}, "exactly one project ID"},
 		{"bad output", []string{"tree", baselineTestProject, "--output", "yaml"}, "unsupported --output"},
-		{"get retired index flag", []string{"get", baselineTestProject, "--index"}, "--index is retired"},
+		{"get retired index flag", []string{"get", baselineTestProject, "--index"}, "--index is retired: use `multica project baseline map <project-id>`"},
 		{"get retired candidate flag", []string{"get", baselineTestProject, "--candidate"}, "--candidate is retired"},
 		{"get retired chapter module key", []string{"get", baselineTestProject, "--chapter", "module:overview"}, "use `get --page overview`"},
 		{"get retired chapter slug", []string{"get", baselineTestProject, "--chapter", "overview"}, "use `get --page overview`"},
@@ -327,6 +327,10 @@ func TestLabrastroBaselineTreeEmpty(t *testing.T) {
 	out, _, code := executeBaseline(t, "tree", baselineTestProject)
 	if code != 0 || !strings.Contains(out, "(no pages") {
 		t.Fatalf("empty tree: %d %q", code, out)
+	}
+	out, stderr, code := executeBaseline(t, "get", baselineTestProject, "--section", "missing")
+	if code != 2 || out != "" || !strings.Contains(stderr, "multica project baseline map <project-id>") {
+		t.Fatalf("missing section: %d %q %q", code, out, stderr)
 	}
 }
 
@@ -527,7 +531,7 @@ func TestLabrastroBaselineRetiredCommands(t *testing.T) {
 	} {
 		args := append([]string{tc.name, baselineTestProject}, tc.args...)
 		out, stderr, code := executeBaseline(t, args...)
-		if code != 2 || out != "" || !strings.Contains(stderr, "retired") || !strings.Contains(stderr, tc.hint) {
+		if code != 2 || out != "" || !strings.Contains(stderr, "retired") || !strings.Contains(stderr, tc.hint) || !strings.Contains(stderr, "multica project baseline map <project-id>") {
 			t.Fatalf("%s %v: exit=%d out=%q stderr=%q", tc.name, tc.args, code, out, stderr)
 		}
 	}
@@ -744,13 +748,13 @@ func TestLabrastroBaselineMalformedResponses(t *testing.T) {
 }
 
 func TestLabrastroBaselineRegistration(t *testing.T) {
-	for _, action := range []string{"tree", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "propose", "adopt", "annotations", "respond"} {
+	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "propose", "adopt", "annotations", "respond"} {
 		root := &cobra.Command{Use: "multica"}
 		project := &cobra.Command{Use: "project"}
 		project.AddCommand(newLabrastroProjectBaselineCmd())
 		root.AddCommand(project)
 		cmd, _, err := root.Find([]string{"project", "baseline", action})
-		if err != nil || cmd.Name() != action {
+		if err != nil || cmd.Name() != action || cmd.Short == "" {
 			t.Fatalf("%s is not registered", action)
 		}
 	}

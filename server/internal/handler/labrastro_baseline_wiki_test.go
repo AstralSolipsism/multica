@@ -966,7 +966,11 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 		"-     claim-detail 细节 v1",
 		"-     claim-deep-2 深处二 v1",
 		"- claim-root-2 后根 v1",
-		"- 另有 1 页，用 `multica project baseline tree " + f.project + "` 查看",
+		"- 另有 1 页，用 `multica project baseline map " + f.project + "` 查看",
+		"multica project baseline map " + f.project + " [--page <slug>]",
+		"multica project baseline get " + f.project + " --page <slug>",
+		"--output markdown",
+		"multica project baseline impact " + f.project + " --page <slug>",
 		"multica project baseline write " + f.project,
 	} {
 		if !strings.Contains(description, want) {

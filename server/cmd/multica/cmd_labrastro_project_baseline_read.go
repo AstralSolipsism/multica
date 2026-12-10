@@ -230,7 +230,7 @@ func baselineGetSectionAcrossPages(ctx context.Context, cmd *cobra.Command, clie
 
 	}
 	if !matched {
-		return baselineFailure(2, "no section matches %q; run `multica project baseline tree <project-id>` for the outline", section)
+		return baselineFailure(2, "no section matches %q; run `multica project baseline map <project-id>` for the outline", section)
 	}
 	return nil
 }
