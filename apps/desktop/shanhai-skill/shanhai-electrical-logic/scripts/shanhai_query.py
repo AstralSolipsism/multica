@@ -216,6 +216,19 @@ def _alarm(args):
     return _captured(call)
 
 
+def _pure_logic(drawing, sheet):
+    path = drawing / "schematic_logic" / "pure_logic" / f"{sheet}_pure_logic.json"
+    if path.is_file():
+        with path.open(encoding="utf-8") as stream:
+            return json.load(stream)
+    index_path = drawing / "schematic_logic" / "pure_logic" / "board_index.json"
+    if index_path.is_file():
+        with index_path.open(encoding="utf-8") as stream:
+            index = json.load(stream)
+        return index.get("sheets", {}).get(sheet, {})
+    return {}
+
+
 def _table_result(station, args):
     query = args.query or args.filter
     if not (args.query and args.filter):
@@ -250,18 +263,24 @@ def _circuit(args):
                 return _table_result(station, args)
             result = station.get_schematic_circuit_logic(args.query or args.sheet, filter=args.filter, section=args.section, limit=args.limit, offset=args.offset)
             result_rows = result.get("rows", [])
-            first_sheet_id = result_rows[0].get("sheet_id") if result_rows else args.query or args.sheet
-            sheet = station.sheets.get(first_sheet_id, {})
+            sheet_sources = {}
+
+            def source_for(sheet_id):
+                if sheet_id not in sheet_sources:
+                    sheet_sources[sheet_id] = (_pure_logic(drawing, sheet_id) if external_drawing else {}) or station.sheets.get(sheet_id, {})
+                return sheet_sources[sheet_id]
+
+            first_row = next(iter(result_rows), {})
+            first_sheet_id = first_row.get("sheet_id") or args.query or args.sheet
+            sheet = source_for(first_sheet_id)
             if sheet.get("drawing_metadata"):
                 result["drawing_metadata"] = sheet["drawing_metadata"]
             for row in result_rows:
                 sheet_id = row.get("sheet_id")
                 index = row.get("index")
-                records = station.sheets.get(sheet_id, {}).get(row.get("kind"), [])
-                if isinstance(records, dict) and index == 0:
-                    row["record"] = records
-                    row["record_complete"] = True
-                elif isinstance(records, list) and isinstance(index, int) and 0 <= index < len(records):
+                kind = row.get("kind") or args.section
+                records = source_for(sheet_id).get(kind)
+                if isinstance(records, list) and isinstance(index, int) and 0 <= index < len(records):
                     row["record"] = records[index]
                     row["record_complete"] = True
             return result
@@ -385,21 +404,21 @@ def _external_bay(args, current_groups, voltage_groups):
     return None
 
 
-def _group_channels(groups, bay):
-    return next((channels for name, channels in groups if name == bay), None)
-
-
-def _unique_group_channels(groups):
+def _select_unit_channels(explicit, bay, groups):
+    if explicit:
+        return explicit
     complete = _complete_groups(groups)
+    if bay:
+        selected = dict(complete).get(bay)
+        if selected:
+            return selected
     return complete[0][1] if len(complete) == 1 else None
 
 
-def _select_group_channels(groups, bay):
-    return _group_channels(groups, bay) if bay else _unique_group_channels(groups)
-
-
 def _mapping_error(cfg, current_groups, voltage_groups):
-    evidence = " | ".join(f"{name}:I={current} U={dict(voltage_groups).get(name)}" for name, current in current_groups) or "no complete A/B/C group"
+    current = [f"I:{name}={channels}" for name, channels in current_groups]
+    voltage = [f"U:{name}={channels}" for name, channels in voltage_groups]
+    evidence = " | ".join(current + voltage) or "no complete A/B/C group"
     raise RuntimeError(f"cannot resolve a unique A/B/C mapping from {cfg.get('path', 'selected CFG')}; pass --bay or explicit channels; candidates: {evidence}")
 
 
@@ -411,14 +430,13 @@ def _bay_from_current(cfg, i_channels):
     return bay_key(analog["id"]) if analog else None
 
 
-def _external_channels(args, cfg):
+def _external_channels(args, cfg_path, cfg):
     current_groups = _bay_channel_groups(cfg, "A")
     voltage_groups = _bay_channel_groups(cfg, "V")
-    bay = _external_bay(args, current_groups, voltage_groups)
-    i_channels = _channels(args.i_channels, None) or _select_group_channels(current_groups, bay)
-    u_channels = _channels(args.u_channels, None) or _select_group_channels(voltage_groups, bay)
-    if not bay and i_channels:
-        bay = _bay_from_current(cfg, i_channels)
+    validated_bay = _external_bay(args, current_groups, voltage_groups)
+    i_channels = _select_unit_channels(_channels(args.i_channels, None), validated_bay, current_groups)
+    u_channels = _select_unit_channels(_channels(args.u_channels, None), validated_bay, voltage_groups)
+    bay = validated_bay or _bay_from_current(cfg, i_channels) or cfg.get("station") or cfg.get("rec_id") or cfg_path.stem
     known_channels = {analog["an"] for analog in cfg["analogs"]}
     unknown = [channel for channel in (*i_channels, *u_channels) if channel not in known_channels] if i_channels and u_channels else []
     if unknown:
@@ -447,7 +465,7 @@ def _mapping_ratios(args, cfg_path, cfg, i_channels, ratio):
 def _resolve_breaker_mapping(args, cfg_path, cfg):
     if args.cfg:
         record, mapping_source = cfg_path.stem, "cfg"
-        bay, i_channels, u_channels = _external_channels(args, cfg)
+        bay, i_channels, u_channels = _external_channels(args, cfg_path, cfg)
         ratio, win_ms = args.ct_ratio, args.win_ms if args.win_ms is not None else 80.0
     else:
         registered = _registered_mapping(args, cfg)

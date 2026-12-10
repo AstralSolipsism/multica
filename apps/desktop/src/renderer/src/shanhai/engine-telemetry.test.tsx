@@ -179,7 +179,7 @@ describe("Shanhai engine telemetry parser", () => {
   it("marks typed error timeline entries as ERROR and preserves the reason", () => {
     const items = [
       use(1, "run_command", alarmCommand),
-      { seq: 2, type: "error", tool: "run_command", content: "permission denied by policy" } as Entry,
+      { seq: 2, type: "error", content: "permission denied by policy" } as Entry,
     ];
     const channels = parseShanhaiEngineTelemetry(items);
     expect(channels.every((channel) => channel.status === "ERROR")).toBe(true);

@@ -332,6 +332,11 @@ class CliAndSchemaTests(unittest.TestCase):
         self.assertEqual(mapping["u_channels"], (1, 2, 3))
         self.assertEqual(mapping["ratios"], {"A": 2500.0, "B": 2500.0, "C": 2500.0})
 
+        modules["digital_gate"].bay_key = lambda _value: ""
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", return_value=[]):
+            fallback = shanhai._resolve_breaker_mapping(args, Path("/tmp/custom.cfg"), {"analogs": analogs, "station": "External station"})
+        self.assertEqual(fallback["bay"], "External station")
+
     def test_external_cfg_unique_group_and_ambiguous_candidates(self):
         args = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/unique.cfg"])
         analogs = [
@@ -359,6 +364,12 @@ class CliAndSchemaTests(unittest.TestCase):
             mapping = shanhai._resolve_breaker_mapping(args, Path("/tmp/gui-kai.cfg"), {"analogs": analogs})
         self.assertEqual(mapping["bay"], "桂凯线")
         self.assertEqual(mapping["i_channels"], (9, 10, 11))
+        self.assertEqual(mapping["u_channels"], (33, 34, 35))
+
+        args_with_bay = shanhai.parser().parse_args(["breaker-diag", "--cfg", "/tmp/gui-kai.cfg", "--bay", "桂凯线"])
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(shanhai, "_bay_channel_groups", side_effect=[[("桂凯线", (9, 10, 11))], [("母线", (33, 34, 35))]]):
+            mapping = shanhai._resolve_breaker_mapping(args_with_bay, Path("/tmp/gui-kai.cfg"), {"analogs": analogs})
+        self.assertEqual(mapping["bay"], "桂凯线")
         self.assertEqual(mapping["u_channels"], (33, 34, 35))
 
 
@@ -470,13 +481,18 @@ class DirectStationTests(unittest.TestCase):
     def test_positional_sheet_metadata_follows_first_hit(self):
         station = FakeStation()
         station.sheets = {
-            "73028-001": {"drawing_metadata": {"sheet_id": "73028-001"}, "electrical_circuits": [{"id": "ALARM-1"}]},
+            "73028-001": {
+                "drawing_metadata": {"sheet_id": "73028-001"},
+                "devices": [{"id": "DEVICE-001"}],
+                "electrical_circuits": [{"id": "ALARM-1"}],
+            },
             "73084-042": {"drawing_metadata": {"sheet_id": "73084-042"}, "electrical_circuits": [{"id": "DI-01"}]},
         }
 
-        def get_logic(query, **_kwargs):
+        def get_logic(query, **kwargs):
             self.assertEqual(query, "73028-001")
-            return {"rows": [{"sheet_id": query, "kind": "electrical_circuits", "index": 0, "record": {"id": "COMPACT"}}]}
+            self.assertEqual(kwargs["section"], "devices")
+            return {"rows": [{"sheet_id": query, "kind": "devices", "index": 0, "record": station.sheets[query]["devices"][0]}]}
 
         station.get_schematic_circuit_logic = get_logic
 
@@ -485,29 +501,28 @@ class DirectStationTests(unittest.TestCase):
             yield station
 
         with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
-            args = shanhai.parser().parse_args(["circuit-logic", "73028-001", "--limit", "1"])
+            args = shanhai.parser().parse_args(["circuit-logic", "73028-001", "--section", "devices", "--limit", "1"])
             result = shanhai._circuit(args)
         self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-001")
-        self.assertEqual(result["rows"][0]["record"]["id"], "ALARM-1")
+        self.assertEqual(result["rows"][0]["record"]["id"], "DEVICE-001")
+        self.assertNotEqual(result["rows"][0]["record"]["id"], "ALARM-1")
         self.assertTrue(result["rows"][0]["record_complete"])
 
     def test_circuit_completion_uses_each_row_sheet_kind_and_index(self):
         station = FakeStation()
         station.sheets = {
-            "73028-001": {
-                "drawing_metadata": {"sheet_id": "73028-001"},
-                "devices": [{"id": "DEVICE-001"}],
-                "electrical_circuits": [{"id": "CIRCUIT-001"}],
+            "73028-003": {
+                "drawing_metadata": {"sheet_id": "73028-003"},
+                "electrical_circuits": [{"id": "DOC-003-LAYOUT", "name": "73028-003 屏面布置"}],
             },
             "73040-003": {
                 "drawing_metadata": {"sheet_id": "73040-003"},
-                "devices": [{"id": "OTHER"}, {"id": "DEVICE-73040"}],
-                "electrical_circuits": [{"id": "CIRCUIT-001"}, {"id": "CIRCUIT-73040"}],
+                "electrical_circuits": [{"id": "OTHER"}, {"id": "DOC-003-LAYOUT", "name": "73040-003 屏柜布置"}],
             },
         }
         station.get_schematic_circuit_logic = lambda *_args, **_kwargs: {"rows": [
-            {"sheet_id": "73028-001", "kind": "devices", "index": 0, "record": {"id": "COMPACT"}},
-            {"sheet_id": "73040-003", "kind": "devices", "index": 1, "record": {"id": "CIRCUIT-001"}},
+            {"sheet_id": "73028-003", "kind": "electrical_circuits", "index": 0, "record": {"id": "DOC-003-LAYOUT"}},
+            {"sheet_id": "73040-003", "kind": "electrical_circuits", "index": 1, "record": {"id": "DOC-003-LAYOUT"}},
         ]}
 
         @contextlib.contextmanager
@@ -515,10 +530,10 @@ class DirectStationTests(unittest.TestCase):
             yield station
 
         with mock.patch.object(shanhai, "resolve_root", return_value=Path("/dc")), mock.patch.object(shanhai, "_station", side_effect=open_station):
-            args = shanhai.parser().parse_args(["circuit-logic", "屏", "--section", "devices"])
+            args = shanhai.parser().parse_args(["circuit-logic", "屏", "--filter", "DOC-003-LAYOUT"])
             result = shanhai._circuit(args)
-        self.assertEqual([row["record"]["id"] for row in result["rows"]], ["DEVICE-001", "DEVICE-73040"])
-        self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-001")
+        self.assertEqual([row["record"]["name"] for row in result["rows"]], ["73028-003 屏面布置", "73040-003 屏柜布置"])
+        self.assertEqual(result["drawing_metadata"]["sheet_id"], "73028-003")
 
     def test_all_six_methods_use_exact_api_and_close(self):
         expected = {
