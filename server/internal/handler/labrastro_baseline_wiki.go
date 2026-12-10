@@ -61,6 +61,20 @@ func wikiZeroUUID() pgtype.UUID { return pgtype.UUID{Bytes: [16]byte{}, Valid: t
 // wikiInsertRevision allocates the next number and stores a complete snapshot
 // taken from the post-operation page row (I2a).
 func (s *engineeringState) wikiInsertRevision(ctx context.Context, page *db.ProjectBaselinePage, kind, content, summary string, base, restored, source pgtype.UUID, actor baselineActor) (db.ProjectBaselineRevision, error) {
+	if !page.ArchivedAt.Valid && (kind == "create" || kind == "content" || kind == "rollback" || kind == "restore") {
+		// Project row is locked for the write transaction.
+		var total int64
+		err := s.tx.QueryRow(ctx, `SELECT COALESCE(sum(octet_length(r.content_markdown)), 0)
+            FROM project_baseline_page p JOIN project_baseline_revision r ON r.id = p.current_revision_id
+            WHERE p.workspace_id = $1 AND p.project_id = $2 AND p.archived_at IS NULL AND p.id <> $3`,
+			s.project.WorkspaceID, s.project.ID, page.ID).Scan(&total)
+		if err != nil {
+			return db.ProjectBaselineRevision{}, err
+		}
+		if total+int64(len(content)) > engineering.MaxWikiProjectContentBytes {
+			return db.ProjectBaselineRevision{}, baselineError(422, "baseline_too_large")
+		}
+	}
 	number, err := s.q.LabrastroAllocateBaselineRevisionNumber(ctx, db.LabrastroAllocateBaselineRevisionNumberParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: page.ID})
 	if err != nil {
 		return db.ProjectBaselineRevision{}, err
@@ -129,6 +143,9 @@ func (s *engineeringState) wikiCurrentRevisionMeta(ctx context.Context, pages []
 // wikiWindow loads the half-open (base, current] revision window used by the
 // orthogonal auto-rebase rules.
 func (s *engineeringState) wikiWindow(ctx context.Context, pageID pgtype.UUID, base, current int32) ([]db.ProjectBaselineRevision, error) {
+	if current-base > 20 {
+		return nil, baselineError(409, "baseline_conflict")
+	}
 	if base >= current {
 		return nil, nil
 	}

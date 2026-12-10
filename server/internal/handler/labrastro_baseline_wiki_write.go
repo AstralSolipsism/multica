@@ -41,7 +41,7 @@ func (s *engineeringState) wikiWriteTarget(ctx context.Context, w http.ResponseW
 		writeEngineeringError(w, baselineError(409, "baseline_page_archived"))
 		return nil, false
 	}
-	if base < 1 || base > page.LastRevisionNumber {
+	if base < 1 || base > page.LastRevisionNumber || page.LastRevisionNumber-base > 20 {
 		s.writeWikiConflict(w, current)
 		return nil, false
 	}

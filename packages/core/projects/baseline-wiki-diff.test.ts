@@ -27,6 +27,21 @@ describe("diffSequence", () => {
     ]);
   });
 
+  it("aligns large sequences without allocating a quadratic table", () => {
+    const before = Array.from({ length: 20_000 }, (_, i) => String(i));
+    const after = [...before];
+    after[100] = "new";
+    after[19_000] = "another";
+    const ops = diffSequence(before, after, (a, b) => a === b);
+    expect(ops.filter(({ op }) => op !== "same")).toHaveLength(4);
+    expect(ops.flatMap(({ bIndex }) => bIndex === undefined ? [] : [after[bIndex]])).toEqual(after);
+  });
+
+  it("keeps a large source-only change visible", () => {
+    const before = "a ".repeat(150_000);
+    expect(diffWikiMarkdown(before, before + "b").some(({ op }) => op !== "same")).toBe(true);
+  });
+
   it("handles empty sides", () => {
     expect(diffSequence([], ["x"], (a, b) => a === b)).toEqual([{ op: "add", bIndex: 0 }]);
     expect(diffSequence(["x"], [], (a, b) => a === b)).toEqual([{ op: "del", aIndex: 0 }]);

@@ -7,6 +7,7 @@ export interface CommentMarkdownSection { anchor: string; title: string; level: 
 export function splitCommentSections(content: string): CommentMarkdownSection[] {
   const headings: { anchor: string; title: string; level: number; start: number }[] = [];
   const seen = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   let parent = "", fence = "", offset = 0;
   for (const match of content.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
     const line = match[0].replace(/[\r\n]+$/, "");
@@ -28,7 +29,10 @@ export function splitCommentSections(content: string): CommentMarkdownSection[] 
       if (explicit) { key = explicit[1]!; title = explicit[2]!; }
       else if (level === 3 && parent) key = `${parent} / ${key}`;
       const base = key;
-      for (let n = 2; seen.has(key); n++) key = `${base} (${n})`;
+      for (let n = nextSuffix.get(base) ?? 2; seen.has(key); n++) {
+      key = `${base} (${n})`;
+      nextSuffix.set(base, n + 1);
+    }
       seen.add(key);
       if (level < 3) parent = key;
       headings.push({ anchor: key, title, level, start: offset });

@@ -26,6 +26,7 @@
 
 import type { Content, Heading, List, Code, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { splitCommentSections } from "./baseline-comment-anchors";
 
 // ---------- generic sequence diff (Myers LCS) ----------
 
@@ -35,43 +36,73 @@ export type SequenceOp = { op: "same" | "del" | "add"; aIndex?: number; bIndex?:
 export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean): SequenceOp[] {
   const n = a.length;
   const m = b.length;
-  if (n === 0 && m === 0) return [];
-  if (n === 0) return b.map((_, j) => ({ op: "add" as const, bIndex: j }));
-  if (m === 0) return a.map((_, i) => ({ op: "del" as const, aIndex: i }));
-  // LCS lengths via dynamic programming; inputs are page bodies (bounded).
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      const left = a[i];
-      const right = b[j];
-      const row = lcs[i];
-      if (left !== undefined && right !== undefined && equals(left, right)) {
-        if (row) row[j] = (lcs[i + 1]?.[j + 1] ?? 0) + 1;
-      } else if (row) {
-        row[j] = Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
+  // Bounded Myers frontier: a fixed edit budget caps trace storage and work.
+  // On highly divergent inputs, preserve common ends and show the middle as
+  // a replacement rather than exhausting memory on an optimal alignment.
+  const budget = 128;
+  let prefix = 0;
+  while (prefix < n && prefix < m && equals(a[prefix]!, b[prefix]!)) prefix++;
+  let suffix = 0;
+  while (suffix < n - prefix && suffix < m - prefix &&
+    equals(a[n - suffix - 1]!, b[m - suffix - 1]!)) suffix++;
+  const out: SequenceOp[] = Array.from({ length: prefix }, (_, i) => ({ op: "same", aIndex: i, bIndex: i }));
+  const an = n - prefix - suffix;
+  const bn = m - prefix - suffix;
+  const trace: Int32Array[] = [];
+  const offset = budget + 1;
+  let frontier = new Int32Array(2 * offset + 1).fill(-1);
+  frontier[offset + 1] = 0;
+  let distance = -1;
+  outer: for (let d = 0; d <= budget; d++) {
+    const next = frontier.slice();
+    for (let k = -d; k <= d; k += 2) {
+      const i = offset + k;
+      let x = k === -d || (k !== d && frontier[i - 1]! < frontier[i + 1]!)
+        ? frontier[i + 1]! : frontier[i - 1]! + 1;
+      let y = x - k;
+      while (x < an && y < bn && equals(a[prefix + x]!, b[prefix + y]!)) { x++; y++; }
+      next[i] = x;
+      if (x >= an && y >= bn) {
+        distance = d;
+        break outer;
       }
     }
+    trace.push(next);
+    frontier = next;
   }
-  const out: SequenceOp[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    const left = a[i];
-    const right = b[j];
-    if (left !== undefined && right !== undefined && equals(left, right)) {
-      out.push({ op: "same", aIndex: i, bIndex: j });
-      i++;
-      j++;
-    } else if ((lcs[i + 1]?.[j] ?? 0) >= (lcs[i]?.[j + 1] ?? 0)) {
-      out.push({ op: "del", aIndex: i });
-      i++;
-    } else {
-      out.push({ op: "add", bIndex: j });
-      j++;
+  if (distance < 0) {
+    for (let i = 0; i < an; i++) out.push({ op: "del", aIndex: prefix + i });
+    for (let j = 0; j < bn; j++) out.push({ op: "add", bIndex: prefix + j });
+  } else {
+    const middle: SequenceOp[] = [];
+    let x = an;
+    let y = bn;
+    for (let d = distance; d > 0; d--) {
+      const prev = trace[d - 1]!;
+      const k = x - y;
+      const i = offset + k;
+      const insert = k === -d || (k !== d && prev[i - 1]! < prev[i + 1]!);
+      const prevK = insert ? k + 1 : k - 1;
+      const prevX = prev[offset + prevK]!;
+      const prevY = prevX - prevK;
+      while (x > prevX && y > prevY) middle.push({ op: "same", aIndex: prefix + --x, bIndex: prefix + --y });
+      if (insert) middle.push({ op: "add", bIndex: prefix + --y });
+      else middle.push({ op: "del", aIndex: prefix + --x });
+    }
+    while (x > 0 && y > 0) middle.push({ op: "same", aIndex: prefix + --x, bIndex: prefix + --y });
+    middle.reverse();
+    // Keep deletion before insertion within an unmatched run, as block pairing expects.
+    let i = 0;
+    while (i < middle.length) {
+      if (middle[i]!.op === "same") { out.push(middle[i++]!); continue; }
+      let j = i;
+      while (j < middle.length && middle[j]!.op !== "same") j++;
+      for (const op of middle.slice(i, j)) if (op.op === "del") out.push(op);
+      for (const op of middle.slice(i, j)) if (op.op === "add") out.push(op);
+      i = j;
     }
   }
-  while (i < n) out.push({ op: "del", aIndex: i++ });
-  while (j < m) out.push({ op: "add", bIndex: j++ });
+  for (let i = suffix; i > 0; i--) out.push({ op: "same", aIndex: n - i, bIndex: m - i });
   return out;
 }
 
@@ -163,6 +194,16 @@ const taskMarker = /(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\][ \t]/;
 
 /** Split markdown into top-level blocks with source ranges from mdast positions. */
 export function splitWikiBlocks(markdown: string): WikiBlock[] {
+  if (markdown.length > 200_000) {
+    const sections = splitCommentSections(markdown);
+    let offset = markdown.length - sections.reduce((sum, section) => sum + section.markdown.length, 0);
+    return sections.flatMap(({ markdown: section }) => {
+      const start = offset;
+      offset += section.length;
+      const blocks = section.length > 200_000 ? [wholeBodyBlock(section)] : splitWikiBlocks(section);
+      return blocks.map((block) => ({ ...block, position: { start: start + block.position.start, end: start + block.position.end } }));
+    });
+  }
   const tree = fromMarkdown(markdown);
   const blocks: WikiBlock[] = [];
   for (const node of tree.children) {
@@ -287,9 +328,11 @@ function blockEquals(a: WikiBlock, b: WikiBlock): boolean {
  * becomes a "mod" when the blocks are genuinely mostly the same text.
  */
 function tokenHitRate(a: WikiBlock, b: WikiBlock): number {
+  if (a.source.length > 200_000 || b.source.length > 200_000) return 1;
   const before = tokenizeWikiBlock(a.source);
   const after = tokenizeWikiBlock(b.source);
   const total = Math.max(before.length, after.length);
+  if (total > 4000) return 1;
   if (total === 0) return 1;
   const sameCount = diffSequence(before, after, (x, y) => x.text === y.text && x.signature === y.signature)
     .filter((op) => op.op === "same").length;

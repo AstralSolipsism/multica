@@ -54,6 +54,7 @@ import {
   shouldUpgradeFence,
   useClosedFence,
 } from "../../rich-content";
+import { rendersAsPlainText } from "../../rich-content/markdown-limit";
 import { RichTableSourceContext } from "../../rich-content/rich-table";
 import { getTextContent } from "../../rich-content/rich-table-model";
 import { preprocessMarkdown } from "../../editor/utils/preprocess";
@@ -413,7 +414,12 @@ function withWikiLinks(
   return Children.map(children, visit);
 }
 
-export function WikiMarkdown({
+export function WikiMarkdown(props: WikiMarkdownProps) {
+  if (rendersAsPlainText(props.markdown)) return <pre id={props.sections?.[0] ? `s-${props.sections[0].anchor}` : undefined} className={cn("max-h-[70vh] overflow-auto whitespace-pre-wrap break-words text-caption", props.className)}>{props.markdown}</pre>;
+  return <RichWikiMarkdown {...props} />;
+}
+
+function RichWikiMarkdown({
   markdown,
   sections,
   links,

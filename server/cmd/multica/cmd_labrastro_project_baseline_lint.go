@@ -78,7 +78,7 @@ func baselineLintReadDir(dir string) ([]engineering.LintPage, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
 			continue
 		}
-		data, err := readProjectTextFile(filepath.Join(dir, entry.Name()), "dir", 65536+4096)
+		data, err := readProjectTextFile(filepath.Join(dir, entry.Name()), "dir", engineering.MaxWikiContentBytes+4096)
 		if err != nil {
 			return nil, err
 		}

@@ -56,8 +56,11 @@ func normalize(s string) string {
 }
 
 // validate holds Parse's input checks for callers that never use the sections.
+const MaxWikiContentBytes = 1 << 20
+const MaxWikiProjectContentBytes = 32 << 20
+
 func validate(content string) error {
-	if len(content) > 65536 {
+	if len(content) > MaxWikiContentBytes {
 		return &Error{"baseline_too_large"}
 	}
 	if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {

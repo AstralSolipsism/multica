@@ -130,7 +130,7 @@ function firstParagraph(markdown: string): string {
     }
     lines.push(trimmed);
   }
-  return plainWikiExcerpt(lines.join(" "), 160);
+  return plainWikiExcerpt(lines.join(" ").slice(0, 4096), 160);
 }
 
 function OutlineRail({ sections, threads, contentKey, className }: { sections: readonly { anchor: string; title: string; level: number }[]; threads: WikiThread[]; contentKey: string; className?: string }) {
@@ -722,13 +722,14 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   // shows, while the cached body still serves the link when it returns.
   const [previewSlugs, setPreviewSlugs] = useState<string[]>([]);
   const loadPreview = useCallback((slug: string) => {
+    if (pages.some((page) => page.slug === slug && page.excerpt !== undefined)) return;
     setPreviewSlugs((current) => current.includes(slug) ? current : [...current, slug]);
-  }, []);
+  }, [pages]);
   const activePreviewSlugs = useMemo(() => {
     if (editing) return [];
     const linked = new Set(read?.links.flatMap((link) => link.targetSlug ? [link.targetSlug] : []));
-    return previewSlugs.filter((slug) => linked.has(slug));
-  }, [editing, read?.links, previewSlugs]);
+    return previewSlugs.filter((slug) => linked.has(slug) && !pages.some((page) => page.slug === slug && page.excerpt !== undefined));
+  }, [editing, read?.links, previewSlugs, pages]);
   useEffect(() => {
     const active = new Set(activePreviewSlugs);
     setPreviewSlugs((current) => {
@@ -754,7 +755,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         chain.unshift(cursor.title);
         cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
       }
-      const snippet = snippets.get(page.slug);
+      const snippet = page.excerpt ?? snippets.get(page.slug);
       return [page.slug, {
         title: page.title,
         path: chain.join(" / "),

@@ -99,7 +99,7 @@ func TestSectionEditErrors(t *testing.T) {
 		{"## One", "", "Text", false, "invalid_request"},
 		{"## One", "One", "Text", true, "invalid_request"},
 		{"## One", "One", "## One\nBody\n## Unrelated\nOops", false, "invalid_request"},
-		{"## One\n" + strings.Repeat("x", 65520), "New", strings.Repeat("y", 100), false, "baseline_too_large"},
+		{"## One\n" + strings.Repeat("x", MaxWikiContentBytes-16), "New", strings.Repeat("y", 100), false, "baseline_too_large"},
 	} {
 		_, err := MergeSection(tt.before, tt.query, tt.replacement, tt.deleting)
 		var invalid *Error

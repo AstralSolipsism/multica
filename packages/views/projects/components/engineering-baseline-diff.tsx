@@ -6,14 +6,14 @@
 // add/del/mod token palette; they are expressed as arbitrary values so the
 // wiki owns them without adding global UI tokens.
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@multica/ui/lib/utils";
 import {
   diffSequence,
   diffWikiMarkdown,
   diffWikiSourceLines,
   segmentWikiText,
-  wikiDiffHasChanges,
+  tokenizeWikiBlock,
   type WikiBlockDiffEntry,
   type WikiStructureChange,
 } from "@multica/core/projects/baseline-wiki-diff";
@@ -179,7 +179,9 @@ function applyRenderedDiff(beforeRoot: HTMLElement, afterRoot: HTMLElement): boo
   clearDiffMarks(afterRoot);
   const before = tokenizeRendered(beforeRoot);
   const after = tokenizeRendered(afterRoot);
+  if (before.tokens.length > 4000 || after.tokens.length > 4000) return false;
   const ops = diffSequence(before.tokens, after.tokens, (a, b) => a.text === b.text && a.signature === b.signature);
+  if (ops.filter((op) => op.op !== "same").length > 128) return false;
   const runs: DomRun[] = [];
   for (const op of ops) {
     // same/add runs must carry AFTER-side tokens: anchorAfter() turns their
@@ -363,7 +365,10 @@ function ModBlock({ entry, links, onNavigate }: { entry: ModDiffEntry; links?: r
   // Fenced code (plain, mermaid, html) renders into code shells or sandboxed
   // iframes with no comparable text nodes, and the contract wants whole-block
   // old/new compare there anyway (§7.4 item 5) — skip word-level entirely.
-  const fenceCompare = entry.before.kind === "code" || entry.after.kind === "code";
+  const fenceCompare = useMemo(() => entry.before.kind === "code" || entry.after.kind === "code" ||
+    beforeSource.length > 200_000 || afterSource.length > 200_000 ||
+    tokenizeWikiBlock(beforeSource).length > 4000 || tokenizeWikiBlock(afterSource).length > 4000,
+  [entry.before.kind, entry.after.kind, beforeSource, afterSource]);
   useLayoutEffect(() => {
     if (failed || fenceCompare) return;
     const beforeRoot = beforeRef.current;
@@ -444,6 +449,7 @@ function BlockDiff({ entry, links, onNavigate, onExpandFold }: { entry: FoldedDi
 export interface WikiDiffViewProps {
   before: string;
   after: string;
+  entries?: readonly WikiBlockDiffEntry[];
   /** Fold unchanged runs (仅看变更); defaults to true per the UX spec. */
   changesOnly?: boolean;
   /** Wiki link resolution data so both diff sides render chips, not `[[…]]` source. */
@@ -479,9 +485,9 @@ function foldEntries(entries: readonly WikiBlockDiffEntry[], context = 1): Folde
   return out;
 }
 
-export function WikiDiffView({ before, after, changesOnly = true, links, onNavigate, className }: WikiDiffViewProps) {
+export function WikiDiffView({ before, after, entries: sharedEntries, changesOnly = true, links, onNavigate, className }: WikiDiffViewProps) {
   const [expanded, setExpanded] = useState(false);
-  const entries = diffWikiMarkdown(before, after);
+  const entries = useMemo(() => sharedEntries ?? diffWikiMarkdown(before, after), [sharedEntries, before, after]);
   const folded = changesOnly && !expanded ? foldEntries(entries) : entries;
   return (
     <div className={className} data-wiki-diff-view>
@@ -492,13 +498,13 @@ export function WikiDiffView({ before, after, changesOnly = true, links, onNavig
   );
 }
 
-export function WikiDiffSummary({ before, after }: { before: string; after: string }) {
+export function WikiDiffSummary({ before, after, entries }: { before: string; after: string; entries?: readonly WikiBlockDiffEntry[] }) {
   const { t } = useT("engineering");
-  const stats = wikiDiffStats(diffWikiMarkdown(before, after));
+  const stats = wikiDiffStats(entries ?? diffWikiMarkdown(before, after));
   return (
     <span className="text-caption text-muted-foreground" data-wiki-diff-summary>
       {t(($) => $.wiki.diffSummary, { added: stats.added, removed: stats.removed, modified: stats.modified })}
-      {wikiDiffHasChanges(before, after, []) ? null : ` · ${t(($) => $.wiki.diffNoChanges)}`}
+      {before !== after ? null : ` · ${t(($) => $.wiki.diffNoChanges)}`}
     </span>
   );
 }
@@ -520,7 +526,11 @@ export function WikiStructureBar({ changes }: { changes: readonly WikiStructureC
 export function WikiSourceDiff({ before, after }: { before: string; after: string }) {
   const { t } = useT("engineering");
   const [open, setOpen] = useState(false);
-  const ops = diffWikiSourceLines(before, after);
+  const ops = useMemo(() => {
+    if (!open) return [];
+    if (before.split("\n").length + after.split("\n").length > 8000) return null;
+    return diffWikiSourceLines(before, after);
+  }, [open, before, after]);
   return (
     <div className="mt-4 border-t pt-2" data-wiki-source-diff>
       <button type="button" className="text-caption text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -528,7 +538,7 @@ export function WikiSourceDiff({ before, after }: { before: string; after: strin
       </button>
       {open ? (
         <pre className="mt-2 overflow-x-auto text-mono text-caption leading-5">
-          {ops.map((op, index) => (
+          {ops === null ? "Source diff: > 8,000 lines" : ops.map((op, index) => (
             <div
               key={index}
               className={cn(

@@ -55,6 +55,7 @@ type WikiIndex struct {
 	bySlug    map[string]int
 	byTitle   map[string][]int
 	sections  map[int][]Heading
+	excerpts  []string
 	byAnchor  map[string][]WikiSectionAddr
 	links     [][]WikiLink
 	backlinks map[string][]Backlink
@@ -63,6 +64,7 @@ type WikiIndex struct {
 func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	idx := &WikiIndex{
 		Pages:     pages,
+		excerpts:  make([]string, len(pages)),
 		bySlug:    map[string]int{},
 		byTitle:   map[string][]int{},
 		sections:  map[int][]Heading{},
@@ -78,6 +80,7 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 			continue
 		}
 		idx.sections[i] = headings
+		idx.excerpts[i] = wikiExcerpt(p.Content)
 		// A heading registers its anchor key and its title; identical keys
 		// collapse so one section never double-counts toward ambiguity.
 		seen := map[string]bool{}
@@ -97,9 +100,8 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 			idx.links[i] = []WikiLink{}
 			continue
 		}
-		raws := ExtractWikiLinks(p.Content)
-		resolved := make([]WikiLink, 0, len(raws))
-		for _, raw := range raws {
+		resolved := []WikiLink{}
+		extractWikiLinks(p.Content, func(raw string, offset int) {
 			link := idx.ResolveWikiLink(i, raw)
 			resolved = append(resolved, link)
 			if link.Kind == "page" && link.State == "resolved" && link.TargetSlug != "" && link.TargetSlug != p.Slug {
@@ -107,10 +109,10 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 					Slug:          p.Slug,
 					Title:         p.Title,
 					SectionAnchor: link.SectionAnchor,
-					Snippet:       wikiLinkSnippet(p.Content, link.Raw),
+					Snippet:       wikiLinkSnippet(p.Content, link.Raw, offset),
 				})
 			}
-		}
+		})
 		idx.links[i] = resolved
 	}
 	return idx
@@ -135,6 +137,37 @@ func (idx *WikiIndex) SectionsForSlug(slug string) []Heading {
 		return idx.SectionHeadings(i)
 	}
 	return []Heading{}
+}
+
+func (idx *WikiIndex) ExcerptForSlug(slug string) string {
+	if i, ok := idx.bySlug[slug]; ok {
+		return idx.excerpts[i]
+	}
+	return ""
+}
+
+func wikiExcerpt(content string) string {
+	input := []byte(content)
+	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(input))
+	var excerpt string
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		paragraph, ok := node.(*ast.Paragraph)
+		if !ok {
+			return ast.WalkContinue, nil
+		}
+		var source strings.Builder
+		for i := 0; i < paragraph.Lines().Len(); i++ {
+			segment := paragraph.Lines().At(i)
+			source.Write(segment.Value(input))
+		}
+		runes := []rune(renderedCommentText(source.String()))
+		excerpt = string(runes[:min(160, len(runes))])
+		return ast.WalkStop, nil
+	})
+	return excerpt
 }
 
 // StripBodies drops raw markdown strings after links/backlinks/sections have
@@ -329,20 +362,18 @@ type Backlink struct {
 	Snippet       string `json:"snippet"`
 }
 
-func wikiLinkSnippet(content, raw string) string {
-	runes := []rune(content)
-	at := strings.Index(content, "[["+raw+"]")
-	atRunes := 0
-	if at >= 0 {
-		atRunes = utf8.RuneCountInString(content[:at])
+func wikiLinkSnippet(content, raw string, offset int) string {
+	start, end := offset, min(len(content), offset+len(raw)+4)
+	for i := 0; i < 60 && start > 0; i++ {
+		_, size := utf8.DecodeLastRuneInString(content[:start])
+		start -= size
 	}
-	start := max(0, atRunes-60)
-	end := min(len(runes), atRunes+utf8.RuneCountInString("[["+raw+"]]")+60)
-	snippet := strings.Join(strings.Fields(string(runes[start:end])), " ")
-	if utf8.RuneCountInString(snippet) > 160 {
-		snippet = string([]rune(snippet)[:160])
+	for i := 0; i < 60 && end < len(content); i++ {
+		_, size := utf8.DecodeRuneInString(content[end:])
+		end += size
 	}
-	return snippet
+	snippet := []rune(strings.Join(strings.Fields(content[start:end]), " "))
+	return string(snippet[:min(len(snippet), 160)])
 }
 
 // BacklinksFor returns every other page's resolved links pointing at slug.

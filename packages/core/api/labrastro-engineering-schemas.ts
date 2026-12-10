@@ -46,9 +46,10 @@ export const WikiTreePageSchema = wikiPageBase.extend({
   current: WikiTreeCurrentSchema.nullable().default(null),
   revision_count: z.number().int().nonnegative().default(0),
   sections: z.array(WikiTreeSectionSchema).default([]),
+  excerpt: z.string().optional(),
 }).transform((v) => ({
   ...wikiPageTransform(v),
-  depth: v.depth, current: v.current, revisionCount: v.revision_count, sections: v.sections,
+  depth: v.depth, current: v.current, revisionCount: v.revision_count, sections: v.sections, ...(v.excerpt === undefined ? {} : { excerpt: v.excerpt }),
 }));
 export type WikiTreePage = z.infer<typeof WikiTreePageSchema>;
 

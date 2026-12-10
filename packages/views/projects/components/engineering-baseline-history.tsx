@@ -20,7 +20,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { api, type WikiTreePage } from "@multica/core/api";
 import { projectWikiRevisionOptions, projectKeys } from "@multica/core/projects/queries";
-import { diffWikiStructure } from "@multica/core/projects/baseline-wiki-diff";
+import { diffWikiMarkdown, diffWikiStructure } from "@multica/core/projects/baseline-wiki-diff";
 import { resolveWikiLinks, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
@@ -85,6 +85,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
   const baseRevision = baseQuery.data?.revision;
   const before = baseRevision?.contentMarkdown ?? "";
   const after = selectedRevision?.contentMarkdown ?? "";
+  const entries = useMemo(() => diffWikiMarkdown(before, after), [before, after]);
   const diffLinks = useMemo(
     () => resolveWikiLinks(props.linkIndex, props.page.slug, [before, after]),
     [props.linkIndex, props.page.slug, before, after],
@@ -204,7 +205,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
           </label>
           <div className="ml-auto flex items-center gap-2">
             <WikiDiffLegend />
-            <WikiDiffSummary before={before} after={after} />
+            <WikiDiffSummary before={before} after={after} entries={entries} />
             <Button type="button" size="sm" disabled={selected === props.page.currentRevisionNumber || props.saving} title={selected === props.page.currentRevisionNumber ? t(($) => $.wiki.rollbackCurrentHint) : undefined} onClick={() => setRollbackOpen(true)} data-wiki-rollback>
               <RotateCcw aria-hidden="true" />{t(($) => $.wiki.rollbackTo, { number: selected })}
             </Button>
@@ -214,7 +215,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
           {selectedQuery.isLoading || baseQuery.isLoading ? <Skeleton className="h-40 w-full" /> : tab === "rendered" ? (
             <>
               <WikiStructureBar changes={structureChanges} />
-              <WikiDiffView before={before} after={after} changesOnly={changesOnly} links={diffLinks} onNavigate={props.onNavigate} />
+              <WikiDiffView before={before} after={after} entries={entries} changesOnly={changesOnly} links={diffLinks} onNavigate={props.onNavigate} />
               <WikiSourceDiff before={before} after={after} />
             </>
           ) : (

@@ -23,6 +23,7 @@ type documentHeading struct {
 func scanHeadings(content string) []documentHeading {
 	headings := []documentHeading{}
 	seen := map[string]bool{}
+	nextSuffix := map[string]int{}
 	parent, fence := "", ""
 	for start := 0; start < len(content); {
 		end := len(content)
@@ -63,8 +64,9 @@ func scanHeadings(content string) []documentHeading {
 					key = parent + " / " + key
 				}
 				base := key
-				for n := 2; seen[key]; n++ {
+				for n := max(2, nextSuffix[base]); seen[key]; n++ {
 					key = base + " (" + strconv.Itoa(n) + ")"
+					nextSuffix[base] = n + 1
 				}
 				seen[key] = true
 				if len(match[1]) < 3 {
@@ -75,15 +77,18 @@ func scanHeadings(content string) []documentHeading {
 		}
 		start = next
 	}
-	for i := range headings {
+	var next [4]int
+	for i := range next {
+		next[i] = len(content)
+	}
+	for i := len(headings) - 1; i >= 0; i-- {
 		if i+1 < len(headings) {
 			headings[i].ownEnd = headings[i+1].start
 		}
-		for j := i + 1; j < len(headings); j++ {
-			if headings[j].Level <= headings[i].Level {
-				headings[i].end = headings[j].start
-				break
-			}
+		level := headings[i].Level
+		headings[i].end = next[level]
+		for j := level; j < len(next); j++ {
+			next[j] = headings[i].start
 		}
 	}
 	return headings

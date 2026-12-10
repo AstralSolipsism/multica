@@ -37,16 +37,12 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	if err != nil {
 		return baseDescription
 	}
-	bodies, err := h.Queries.LabrastroListBaselinePageBodies(ctx, db.LabrastroListBaselinePageBodiesParams{WorkspaceID: workspaceID, ProjectID: projectID})
+	state := engineeringState{q: h.Queries, project: db.Project{ID: projectID, WorkspaceID: workspaceID}}
+	idx, err := state.cachedWikiIndex(ctx, pages)
 	if err != nil {
 		return baseDescription
 	}
 	pid := uuidToString(projectID)
-	numbers, contents := map[string]int32{}, map[string]string{}
-	for _, b := range bodies {
-		numbers[b.Slug] = b.RevisionNumber
-		contents[b.Slug] = b.ContentMarkdown
-	}
 
 	stageLine := fmt.Sprintf("当前主攻：Stage %d", config.CurrentStage)
 	for _, stage := range stages {
@@ -80,19 +76,17 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		if depth > engineering.MaxWikiDepth {
 			return
 		}
-		line := fmt.Sprintf("%s %s v%d", page.Slug, engineeringContextText(page.Title, 60), numbers[page.Slug])
+		line := fmt.Sprintf("%s %s v%d", page.Slug, engineeringContextText(page.Title, 60), page.LastRevisionNumber)
 		if depth == 1 {
-			headings, err := engineering.Index(contents[page.Slug])
-			if err == nil {
-				var titles []string
-				for _, heading := range headings {
-					if heading.Title != "" && heading.Level <= 2 {
-						titles = append(titles, heading.Title)
-					}
+			headings := idx.SectionsForSlug(page.Slug)
+			var titles []string
+			for _, heading := range headings {
+				if heading.Title != "" && heading.Level <= 2 {
+					titles = append(titles, heading.Title)
 				}
-				if outline := engineeringContextText(strings.Join(titles, "；"), 120); outline != "" {
-					line += "：" + outline
-				}
+			}
+			if outline := engineeringContextText(strings.Join(titles, "；"), 120); outline != "" {
+				line += "：" + outline
 			}
 		}
 		flat = append(flat, treeLine{line, depth})
@@ -267,7 +261,7 @@ func writeEngineeringError(w http.ResponseWriter, err error) {
 }
 
 func decodeEngineering(w http.ResponseWriter, r *http.Request, out any) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil || len(body) == 0 || body[0] != '{' {
 		writeErrorCode(w, 400, "invalid_request", "expected one JSON object")
 		return false

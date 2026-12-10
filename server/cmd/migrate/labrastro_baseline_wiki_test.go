@@ -45,6 +45,7 @@ var baselineWikiVersions = []string{
 	"9068_labrastro_baseline_page_slug_index",
 	"9069_labrastro_baseline_revision_page_index",
 	"9070_labrastro_baseline_revision_activity_index",
+	"9080_labrastro_baseline_content_limit_1m",
 }
 
 // baselineWikiStubTables creates minimal local stand-ins for the unrelated
@@ -284,8 +285,16 @@ func TestLabrastroBaselineWikiMigrations(t *testing.T) {
 		VALUES (`+wsID+`, `+projectID+`, NULL, '00000000-0000-0000-0000-000000000000', '坏', 0,
 		'12345678-1234-1234-1234-123456789012', 0)`)
 
+	if _, err := pool.Exec(ctx, `UPDATE project_baseline_revision SET content_markdown = repeat('x', 1048576)`); err != nil {
+		t.Fatal(err)
+	}
+	baselineWikiCheckRejects(t, pool, `UPDATE project_baseline_revision SET content_markdown = repeat('x', 1048577)`)
+	if _, err := pool.Exec(ctx, `UPDATE project_baseline_revision SET content_markdown = '正文'`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Roll the wiki migrations back: legacy skeletons return, empty.
-	reversed := []string{"9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
+	reversed := []string{"9080_labrastro_baseline_content_limit_1m", "9070_labrastro_baseline_revision_activity_index", "9069_labrastro_baseline_revision_page_index",
 		"9068_labrastro_baseline_page_slug_index", "9067_labrastro_baseline_wiki_pages"}
 	run("down", reversed)
 	if !baselineWikiTableExists(t, pool, schema, "project_baseline_doc", "project_baseline_page") {
