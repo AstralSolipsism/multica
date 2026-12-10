@@ -40,8 +40,11 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 		case "map", "impact":
 			sub.Flags().String("page", "", "Page slug or UUID")
 			if action == "impact" {
+				sub.Short = "Trace 1–2-hop incoming wiki-link impact and active related issues"
 				sub.Flags().String("section", "", "Section anchor")
 				sub.Flags().Int("depth", 2, "Impact depth (1 or 2)")
+			} else {
+				sub.Short = "Print the page and section navigation map with sizes, link counts and summaries"
 			}
 		case "get":
 			sub.Flags().Bool("full", false, "Read the full page")
@@ -165,7 +168,7 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 		// prints (propose --chapter … --content-file …); parsing is disabled
 		// so the migration pointer always reaches the caller.
 		cmd.AddCommand(&cobra.Command{Use: legacy.name + " <project-id>", Short: "Retired", DisableFlagParsing: true, Args: cobra.ArbitraryArgs, RunE: func(cmd *cobra.Command, args []string) error {
-			return baselineFailure(2, "%s is retired: %s; run `multica project baseline tree <project-id>` and `multica project baseline --help` for the new commands", cmd.Name(), legacy.hint)
+			return baselineFailure(2, "%s is retired: %s; run `multica project baseline map <project-id>` and `multica project baseline --help` for the new commands", cmd.Name(), legacy.hint)
 		}})
 	}
 	return cmd

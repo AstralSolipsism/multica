@@ -43,7 +43,7 @@ func baselineValidate(cmd *cobra.Command) error {
 	switch action {
 	case "get":
 		if index, _ := cmd.Flags().GetBool("index"); index {
-			return baselineFailure(2, "--index is retired: use `multica project baseline tree <project-id>` for the page outline")
+			return baselineFailure(2, "--index is retired: use `multica project baseline map <project-id>` for the page outline")
 		}
 		if candidate, _ := cmd.Flags().GetBool("candidate"); candidate {
 			return baselineFailure(2, "--candidate is retired: writes publish immediately; use `history` and `diff` instead")
