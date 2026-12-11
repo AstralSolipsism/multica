@@ -41,12 +41,12 @@ func TestAgentAdaptValidation(t *testing.T) {
 			cases = append(cases, validationCase{name: provider + "/" + model, provider: provider, model: model, rejection: rejection})
 		}
 	}
-	for _, provider := range []string{"antigravity", "cursor", "copilot", "qwen", "qwenpaw", "qoder", "qoderclicn", "traecli", "openclaw", "mcode", "codearts", "zeroclaw", "unknown"} {
+	for _, provider := range []string{"antigravity", "cursor", "copilot", "qwen", "qwenpaw", "qoder", "qoderclicn", "traecli", "openclaw", "codearts", "zeroclaw", "unknown"} {
 		for _, model := range []string{"", "test/model"} {
 			cases = append(cases, validationCase{name: provider + "/" + model, provider: provider, model: model, rejection: thinkingCapabilityRejection(provider)})
 		}
 	}
-	for _, provider := range []string{"reasonix", "hermes", "dim"} {
+	for _, provider := range []string{"reasonix", "hermes", "dim", "mcode"} {
 		for _, model := range []string{"", "test/model"} {
 			cases = append(cases, validationCase{
 				name: provider + "/no catalog/" + model, provider: provider, model: model,

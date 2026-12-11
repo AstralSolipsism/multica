@@ -108,7 +108,7 @@ func writeCloudUserResponse(w http.ResponseWriter, r *http.Request, resp *cloudc
 	if resp.StatusCode == http.StatusUnauthorized {
 		slog.Error("multica cloud rejected this server's credentials; check MULTICA_CLOUD_SERVICE_TOKEN",
 			append(logger.RequestAttrs(r), "cloud_request_id", resp.Header.Get("X-Request-ID"))...)
-		writeError(w, http.StatusBadGateway, "Multica Cloud request failed")
+		writeError(w, http.StatusBadGateway, "Labrastro Cloud request failed")
 		return
 	}
 	writeCloudResponse(w, resp)
