@@ -58,7 +58,6 @@ export interface AppMenuCopy {
   bringAllToFront: string;
   help: string;
   documentation: string;
-  reportIssue: string;
 }
 
 const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
@@ -116,7 +115,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "Bring All to Front",
     help: "Help",
     documentation: "Documentation",
-    reportIssue: "Report an Issue",
   },
   "zh-Hans": {
     about: (appName) => `关于 ${appName}`,
@@ -172,7 +170,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "前置全部窗口",
     help: "帮助",
     documentation: "文档",
-    reportIssue: "反馈问题",
   },
   "zh-Hant": {
     about: (appName) => `關於 ${appName}`,
@@ -228,7 +225,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "將此程式所有視窗移至最前",
     help: "說明",
     documentation: "文件",
-    reportIssue: "回報問題",
   },
   ja: {
     about: (appName) => `${appName} について`,
@@ -284,7 +280,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "すべてを手前に移動",
     help: "ヘルプ",
     documentation: "ドキュメント",
-    reportIssue: "問題を報告",
   },
   ko: {
     about: (appName) => `${appName}에 관하여`,
@@ -340,7 +335,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "모두 앞으로 가져오기",
     help: "도움말",
     documentation: "문서",
-    reportIssue: "문제 신고",
   },
   fr: {
     about: (appName) => `À propos de ${appName}`,
@@ -396,7 +390,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "Tout ramener au premier plan",
     help: "Aide",
     documentation: "Documentation",
-    reportIssue: "Signaler un problème",
   },
   es: {
     about: (appName) => `Acerca de ${appName}`,
@@ -452,7 +445,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "Traer todo al frente",
     help: "Ayuda",
     documentation: "Documentación",
-    reportIssue: "Informar de un problema",
   },
   ru: {
     about: (appName) => `О приложении ${appName}`,
@@ -508,7 +500,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "Все окна на передний план",
     help: "Справка",
     documentation: "Документация",
-    reportIssue: "Сообщить о проблеме",
   },
   "pt-BR": {
     about: (appName) => `Sobre o ${appName}`,
@@ -564,7 +555,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     bringAllToFront: "Trazer tudo para a frente",
     help: "Ajuda",
     documentation: "Documentação",
-    reportIssue: "Relatar um problema",
   },
 };
 
@@ -590,7 +580,6 @@ export interface BuildApplicationMenuOptions {
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
   onOpenDocs: () => void;
-  onReportIssue: () => void;
 }
 
 /**
@@ -625,7 +614,6 @@ export function buildApplicationMenuTemplate(
     onCheckForUpdates,
     onInstallUpdate,
     onOpenDocs,
-    onReportIssue,
   } = options;
 
   const isMac = platform === "darwin";
@@ -824,7 +812,6 @@ export function buildApplicationMenuTemplate(
 
   const helpSubmenu: MenuItemConstructorOptions[] = [
     { label: copy.documentation, click: () => onOpenDocs() },
-    { label: copy.reportIssue, click: () => onReportIssue() },
     ...(!isMac
       ? ([
           { type: "separator" },
@@ -897,7 +884,6 @@ export function setupApplicationMenu(options: {
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
   onOpenDocs: () => void;
-  onReportIssue: () => void;
 }): ApplicationMenuController {
   const platform = options.platform ?? process.platform;
   let locale = options.initialLocale;
@@ -920,7 +906,6 @@ export function setupApplicationMenu(options: {
       onCheckForUpdates: options.onCheckForUpdates,
       onInstallUpdate: options.onInstallUpdate,
       onOpenDocs: options.onOpenDocs,
-      onReportIssue: options.onReportIssue,
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   };

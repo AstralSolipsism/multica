@@ -1429,9 +1429,6 @@ if (!gotTheLock) {
       onOpenDocs: () => {
         void openExternalSafely("https://multica.outlune.com/docs");
       },
-      onReportIssue: () => {
-        void openExternalSafely("https://github.com/multica-ai/multica/issues");
-      },
     });
 
     daemonTrayController = setupDaemonTray({
