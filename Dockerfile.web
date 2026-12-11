@@ -66,7 +66,9 @@ ENV NEXT_ASSET_PREFIX=$NEXT_ASSET_PREFIX
 ENV STANDALONE=true
 
 # Build the web app (standalone output for minimal runtime)
-RUN pnpm --filter @multica/web build && \
+# Raise the V8 heap limit to 6 GB for `next build` only; scoped to this RUN so
+# it never reaches the runtime image.
+RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @multica/web build && \
     VERSION="$VERSION" COMMIT="$COMMIT" DATE="$DATE" node -e \
       'require("fs").writeFileSync("build-info.json", JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, date: process.env.DATE, node: process.version, pnpm: require("./package.json").packageManager}) + "\n")'
 
@@ -99,6 +101,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
 # Ship the license and attribution notices with the image (LICENSE condition 1b)
 COPY --chown=nextjs:nodejs LICENSE NOTICE ./
 COPY --from=builder --chown=nextjs:nodejs /app/build-info.json ./
+COPY --chown=nextjs:nodejs packages/ee/LICENSE ./packages/ee/LICENSE
 
 USER nextjs
 

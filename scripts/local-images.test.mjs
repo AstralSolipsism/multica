@@ -561,7 +561,8 @@ test("command lists stay in sync: local-images BACKEND_COMMANDS equals build-bac
 
 test("command lists stay in sync: local-images SOURCE_BINARIES matches Dockerfile", () => {
   const dockerfile = readFileSync(join(root, "Dockerfile"), "utf8");
-  const built = dockerfile.match(/for command in ([^;]+); do/)[1].trim().split(/\s+/);
+  // The single build invocation names every package it compiles.
+  const built = [...dockerfile.matchAll(/\.\/cmd\/([a-z0-9_]+)/g)].map(([, command]) => command);
   assert.deepEqual([...built, "go-build-info.txt"], SOURCE_BINARIES, "local-images.mjs SOURCE_BINARIES and Dockerfile differ");
 });
 test("#19: a web image whose sharp native module fails to load fails verification", t => {

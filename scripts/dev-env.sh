@@ -913,17 +913,23 @@ Run 'make down' here first — a leftover instance answers /health with 200 and 
   # Taken before the compile starts, so an edit made while it runs reads as
   # stale next time instead of being assumed compiled in.
   fingerprint="$(api_source_fingerprint)"
+  # On Linux a non-dumpable process's /proc/<pid>/fd is root-only, so neither
+  # lsof nor ss can name the api as the :$BACKEND_PORT listener, and the
+  # ownership check below would stop every api it launches.
+  #
   # COMMIT is passed as a make argument, not an environment variable: a
   # variable on the outer make command line (e.g. make up COMMIT=<short>)
   # travels into this inner make through MAKEFLAGS and outranks the
   # environment, re-desyncing the injected commit from the one
   # checkout_commit just compared against.
   if [ -n "$collab_url" ]; then
-    launch_detached api env COLLAB_INTERNAL_URL="$collab_url" COLLAB_SECRET="$(collab_secret)" \
+    launch_detached api env MULTICA_ALLOW_PROCESS_DUMP=1 \
+      COLLAB_INTERNAL_URL="$collab_url" COLLAB_SECRET="$(collab_secret)" \
       COLLAB_CALLBACK_ADDR="127.0.0.1:$(collab_callback_port)" \
       make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
   else
-    launch_detached api env COLLAB_INTERNAL_URL= make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
+    launch_detached api env MULTICA_ALLOW_PROCESS_DUMP=1 COLLAB_INTERNAL_URL= \
+      make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
   fi
   printf '%s %s\n' "$(cat "$(pid_file api)")" "$fingerprint" > "$(api_build_file)"
   printf '%s\n' "$collab_url" > "$(api_collab_file)"

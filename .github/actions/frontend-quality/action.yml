@@ -25,6 +25,14 @@ runs:
       shell: bash
       run: pnpm test:ysk
 
+    - name: Check UI visual tokens
+      shell: bash
+      run: node scripts/check-ui-visual-tokens.mjs
+
+    - name: Check UI reduced-motion utilities
+      shell: bash
+      run: node scripts/check-ui-reduced-motion.mjs
+
     - name: Check UI transition properties
       shell: bash
       run: node scripts/check-ui-transition-properties.mjs

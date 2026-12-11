@@ -2,7 +2,6 @@
 
 import { Suspense } from "react";
 import { DashboardLayout } from "@multica/views/layout";
-import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 import { SearchCommand } from "@multica/views/search";
 import { FloatingChat } from "@multica/views/chat/floating-chat";
 import { WhatsNewDeck } from "@multica/views/whats-new";
@@ -19,7 +18,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <WorkspaceDocumentTitle />
       </Suspense>
       <DashboardLayout
-        loadingIndicator={<MulticaIcon mode="think" size={40} />}
         extra={
           <>
             <SearchCommand />
