@@ -1751,7 +1751,8 @@ describe("useToggleCommentReaction — 0ms optimistic updates & rollback", () =>
   });
 
   it("adds an optimistic reaction synchronously in timeline and thread caches and reconciles with server response", async () => {
-    const { promise: addPromise, resolve: resolveAdd } = Promise.withResolvers<Reaction>();
+    let resolveAdd!: (value: Reaction) => void;
+    const addPromise = new Promise<Reaction>((resolve) => { resolveAdd = resolve; });
     const addReaction = vi.fn(() => addPromise);
     setApiInstance({ addReaction } as unknown as ApiClient);
 
@@ -1814,7 +1815,8 @@ describe("useToggleCommentReaction — 0ms optimistic updates & rollback", () =>
       emoji: "🔥",
       created_at: "2026-08-19T00:00:00Z",
     };
-    const { promise: addPromise, reject: rejectAdd } = Promise.withResolvers<Reaction>();
+    let rejectAdd!: (err: Error) => void;
+    const addPromise = new Promise<Reaction>((_resolve, reject) => { rejectAdd = reject; });
     const addReaction = vi.fn(() => addPromise);
     setApiInstance({ addReaction } as unknown as ApiClient);
 
@@ -1868,7 +1870,8 @@ describe("useToggleCommentReaction — 0ms optimistic updates & rollback", () =>
       emoji: "🎉",
       created_at: "2026-08-19T00:00:01Z",
     };
-    const { promise: removePromise, reject: rejectRemove } = Promise.withResolvers<void>();
+    let rejectRemove!: (err: Error) => void;
+    const removePromise = new Promise<void>((_resolve, reject) => { rejectRemove = reject; });
     const removeReaction = vi.fn(() => removePromise);
     setApiInstance({ removeReaction } as unknown as ApiClient);
 
@@ -1921,7 +1924,8 @@ describe("useToggleIssueReaction — 0ms optimistic updates & rollback", () => {
   });
 
   it("adds an optimistic issue reaction synchronously and deduplicates when WS arrives before HTTP settles", async () => {
-    const { promise: addPromise, resolve: resolveAdd } = Promise.withResolvers<IssueReaction & { issue_revision?: number }>();
+    let resolveAdd!: (value: IssueReaction & { issue_revision?: number }) => void;
+    const addPromise = new Promise<IssueReaction & { issue_revision?: number }>((resolve) => { resolveAdd = resolve; });
     const addIssueReaction = vi.fn(() => addPromise);
     setApiInstance({ addIssueReaction } as unknown as ApiClient);
 
@@ -1974,7 +1978,8 @@ describe("useToggleIssueReaction — 0ms optimistic updates & rollback", () => {
   });
 
   it("rolls back optimistic issue reaction add on error without clobbering concurrent field updates", async () => {
-    const { promise: addPromise, reject: rejectAdd } = Promise.withResolvers<IssueReaction>();
+    let rejectAdd!: (err: Error) => void;
+    const addPromise = new Promise<IssueReaction>((_resolve, reject) => { rejectAdd = reject; });
     const addIssueReaction = vi.fn(() => addPromise);
     setApiInstance({ addIssueReaction } as unknown as ApiClient);
 
@@ -2026,7 +2031,8 @@ describe("useToggleIssueReaction — 0ms optimistic updates & rollback", () => {
       emoji: "❤️",
       created_at: "2026-08-19T00:00:01Z",
     };
-    const { promise: removePromise, reject: rejectRemove } = Promise.withResolvers<void>();
+    let rejectRemove!: (err: Error) => void;
+    const removePromise = new Promise<void>((_resolve, reject) => { rejectRemove = reject; });
     const removeIssueReaction = vi.fn(() => removePromise);
     setApiInstance({ removeIssueReaction } as unknown as ApiClient);
 
@@ -2075,8 +2081,13 @@ describe("useCreateComment — optimistic pending comments, steer receipts & unm
   });
 
   it("enqueues a pending comment immediately, preserves steer receipts when WS arrives early, and clears on settle even after unmount", async () => {
-    const { promise: createPromise, resolve: resolveCreate } = Promise.withResolvers<Comment>();
-    const createComment = vi.fn(() => createPromise);
+    let resolveCreate!: (comment: Comment) => void;
+    const createComment = vi.fn(
+      () =>
+        new Promise<Comment>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
     setApiInstance({ createComment } as unknown as ApiClient);
     qc.setQueryData<TimelineEntry[]>(issueKeys.timeline(ISSUE_ID), []);
 

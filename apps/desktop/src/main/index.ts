@@ -128,6 +128,7 @@ import {
   NotificationGate,
   parseNativeNotificationPayload,
 } from "./notification-gate";
+import { DEPLOYMENT_URL } from "@multica/core/deployment";
 import {
   OPEN_CHAT_SESSION_REQUEST_CHANNEL,
 } from "../shared/chat-session-handoff";
@@ -1427,7 +1428,7 @@ if (!gotTheLock) {
       onCheckForUpdates: handleCheckForUpdates,
       onInstallUpdate: handleInstallUpdate,
       onOpenDocs: () => {
-        void openExternalSafely("https://multica.outlune.com/docs");
+        void openExternalSafely(`${DEPLOYMENT_URL}/docs`);
       },
     });
 

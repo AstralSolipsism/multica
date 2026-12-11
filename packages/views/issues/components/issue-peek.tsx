@@ -172,6 +172,7 @@ export function IssuePeekHost({
     return origin;
   }, []);
 
+
   const storedWidth = useIssueOpeningStore((state) => state.dockedPeekWidth);
   // Follows the pointer while the divider is dragged; saved on release. It
   // reaches the panel and the content as a CSS variable, so a drag re-renders

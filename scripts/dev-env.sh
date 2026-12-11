@@ -227,21 +227,15 @@ EOF
 # a function aborts the script under `set -e` when fn's last command fails, and
 # "no process is listening" is the normal answer here, not an error.
 #
-# lsof alone is not enough: it silently skips any process whose comm contains an
-# unmatched `(` — next-server sets its title to "next-server (v16.3.4)", which
-# /proc truncates to "next-server (v1", and the web listener becomes invisible.
-# ss reports the same listeners (its socket-to-pid mapping comes from
-# /proc/net/tcp{,6} plus netlink, not from parsing comm), so when lsof finds
-# nothing the port is cross-checked against ss before being called free.
+# lsof before 4.94 (Ubuntu 22.04 ships 4.93.2) skips a process whose name
+# contains a space, and Next.js names itself "next-server (v…)". ss reads the
+# same sockets over netlink, so it answers on Linux when lsof comes back empty.
 port_listener_pid() {
   local pid
   pid="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
   if [ -z "$pid" ] && command -v ss >/dev/null 2>&1; then
-    # Plain grep, not grep -P: BusyBox grep lacks PCRE and would only fail
-    # into the || true, silently disabling the fallback.
-    pid="$(ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"
+    pid="$(ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"
   fi
-  [ -n "$pid" ] || return 0
   printf '%s' "$pid"
 }
 
