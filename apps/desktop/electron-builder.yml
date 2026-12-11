@@ -1,5 +1,7 @@
-appId: com.outlune.shanhai
+appId: com.outlune.shanhai.client
 productName: 山海
+extraMetadata:
+  name: shanhai-desktop
 directories:
   buildResources: build
 files:

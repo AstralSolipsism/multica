@@ -678,6 +678,7 @@ if (is.dev) {
 } else {
   // Pin the production data directory and single-instance lock to 山海.
   app.setName("山海");
+  app.setPath("userData", join(app.getPath("appData"), "山海"));
 }
 
 // --- Single instance lock ------------------------------------------------
@@ -743,7 +744,7 @@ if (!gotTheLock) {
     });
 
     electronApp.setAppUserModelId(
-      is.dev ? "com.outlune.shanhai.dev" : "com.outlune.shanhai",
+      is.dev ? "com.outlune.shanhai.dev" : "com.outlune.shanhai.client",
     );
 
     // macOS: replace the default Electron dock icon with the bundled logo
