@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ShanhaiNavigation } from "./navigation";
+import { useOptionalNavigation } from "@multica/views/navigation";
 
 beforeEach(() => {
   window.desktopAPI = {
@@ -37,5 +38,17 @@ describe("Shanhai navigation isolation", () => {
     expect(document.documentElement).toHaveClass("shanhai-active");
     unmount();
     expect(document.documentElement).not.toHaveClass("shanhai-active");
+  });
+
+  it("omits shareable workbench URLs from the navigation adapter", () => {
+    const capture = vi.fn();
+    function CaptureNavigation() {
+      capture(useOptionalNavigation());
+      return null;
+    }
+    render(<ShanhaiNavigation><CaptureNavigation /></ShanhaiNavigation>);
+
+    expect(capture).toHaveBeenCalled();
+    expect(capture.mock.calls[0]![0].getShareableUrl).toBeUndefined();
   });
 });

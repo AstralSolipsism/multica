@@ -52,11 +52,9 @@ export function ShanhaiNavigation({ children }: { children: ReactNode }) {
       pathname: SHANHAI_CHAT_PATH,
       searchParams: new URLSearchParams(),
       hash: "",
-      getShareableUrl: (path) => {
-        const runtime = window.desktopAPI.runtimeConfig;
-        return `${runtime.ok ? runtime.config.appUrl : "https://multica.outlune.com"}${path}`;
-      },
-    };
+      // The main-shell type still requires this capability. Shanhai omits it
+      // deliberately so shared consumers disable external workbench links.
+    } as NavigationAdapter;
   }, []);
 
   return <NavigationProvider value={adapter}>{children}</NavigationProvider>;

@@ -125,7 +125,7 @@ export function ShanhaiLogin() {
         <ShanhaiCorners />
         <img src={darkMark} alt="山海标志" />
         <h1>山 海</h1>
-        <p>以人工智能融合机理 · 知识 · 数据</p>
+        <p>山海为脉 智驭西东</p>
         <span className="shanhai-stripes" />
         <code>SYS // SHANHAI · SECURE ACCESS</code>
       </section>
@@ -226,7 +226,7 @@ export function ShanhaiStandby() {
       <h1>山 海</h1>
       <p>
         <span className="shanhai-stripes" />
-        以人工智能融合机理 · 知识 · 数据
+        山海为脉 智驭西东
         <span className="shanhai-stripes" />
       </p>
       <div className="shanhai-ready">

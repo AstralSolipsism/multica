@@ -100,6 +100,7 @@ function renderList(
     onPrefetchSession = vi.fn(),
     renderedSessions = sessions,
     renderedAgents = [agent],
+    showAgentIdentity = true,
   } = {},
 ) {
   const makeUi = (list: ChatSession[], activeId: string | null) => (
@@ -112,6 +113,7 @@ function renderList(
           onSelectSession={onSelectSession}
           onArchive={onArchive}
           onPrefetchSession={onPrefetchSession}
+          showAgentIdentity={showAgentIdentity}
         />
       </I18nProvider>
     </VirtuosoMockContext.Provider>
@@ -231,6 +233,26 @@ describe("ChatThreadList agent identity", () => {
     expect(name.className).toContain("max-w-[40%]");
     expect(name.className).toContain("truncate");
     expect(screen.getByText("Latest project update")).toBeInTheDocument();
+  });
+
+  it("hides agent avatars and name prefixes for a single-channel surface", () => {
+    const session = makeSession({
+      id: "single-channel",
+      last_message: {
+        content: "Preview remains visible",
+        role: "assistant",
+        created_at: "2026-07-08T03:00:00Z",
+      },
+    });
+
+    renderList(null, {
+      renderedSessions: [session],
+      showAgentIdentity: false,
+    });
+
+    expect(screen.queryByTestId("avatar-agent-1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.getByText("Preview remains visible")).toBeInTheDocument();
   });
 
   it("keeps the existing preview when the session agent is unavailable", () => {

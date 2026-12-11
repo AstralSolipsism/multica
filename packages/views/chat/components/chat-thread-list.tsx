@@ -101,6 +101,7 @@ export function ChatThreadList({
   onSelectSession,
   onArchive,
   onPrefetchSession,
+  showAgentIdentity = true,
 }: {
   sessions: ChatSession[];
   agents: Agent[];
@@ -112,6 +113,8 @@ export function ChatThreadList({
   onArchive: (session: ChatSession) => void;
   /** Warm a session's messages and context on pointer hover or keyboard focus. */
   onPrefetchSession?: (sessionId: string) => void;
+  /** Single-channel surfaces can hide agent avatars and name prefixes. */
+  showAgentIdentity?: boolean;
 }) {
   const { t } = useT("chat");
   const { t: tLayout } = useT("layout");
@@ -458,11 +461,12 @@ export function ChatThreadList({
       >
         {/* Thin ring keeps photo + fallback avatars reading as the same circle
             (the fallback's faint bg otherwise looks smaller). */}
-        {agent ? (
-          <ActorAvatar actorType="agent" actorId={agent.id} size="lg" enableHoverCard className="ring-1 ring-inset ring-border" />
-        ) : (
-          <span className="size-8 shrink-0" />
-        )}
+        {showAgentIdentity &&
+          (agent ? (
+            <ActorAvatar actorType="agent" actorId={agent.id} size="lg" enableHoverCard className="ring-1 ring-inset ring-border" />
+          ) : (
+            <span className="size-8 shrink-0" />
+          ))}
 
         <div className="min-w-0 flex-1">
           {/* Line 1: name + time (time stays put; hover actions overlay below) */}
@@ -526,7 +530,7 @@ export function ChatThreadList({
               ) : (
                 <>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-caption">
-                    {agentName && (
+                    {showAgentIdentity && agentName && (
                       <>
                         <span className="max-w-[40%] shrink-0 truncate font-medium text-muted-foreground">
                           {agentName}

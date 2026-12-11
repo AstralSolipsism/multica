@@ -1,7 +1,9 @@
 /* eslint-disable no-restricted-syntax -- Approved Shanhai custom comp intentionally uses fixed zh-CN copy. */
-import { useLayoutEffect, useState } from "react";
-import type { Agent, ChatMessage, User } from "@multica/core/types";
+import { useLayoutEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { Agent, ChatMessage, ChatSession, User } from "@multica/core/types";
 import { useChatStore } from "@multica/core/chat";
+import { pendingChatTasksOptions, sortChatSessions } from "@multica/core/chat/queries";
 import { useVoiceSettingsStore } from "@multica/core/voice";
 import {
   createShortcutChord,
@@ -13,8 +15,19 @@ import {
   ChatMessageSkeleton,
   ChatQueue,
   ChatReplyActionsProvider,
+  ChatThreadList,
   useChatController,
+  useChatSessionPrefetch,
 } from "@multica/views/chat";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@multica/ui/components/ui/sheet";
+import { ChevronLeft, List } from "@multica/ui/icons";
 import { DynamicBlockFramelessProvider } from "@multica/views/editor";
 import {
   ShanhaiCanvas,
@@ -77,6 +90,35 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
   const [confirmNew, setConfirmNew] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const shanhaiSessions = useMemo(
+    () => c.sessions.filter((session) => session.agent_id === agent.id),
+    [c.sessions, agent.id],
+  );
+  const historySessions = useMemo(
+    () =>
+      sortChatSessions(
+        shanhaiSessions.filter((session) => session.status !== "archived"),
+      ),
+    [shanhaiSessions],
+  );
+  const shanhaiAgents = useMemo(() => [agent], [agent]);
+  const { data: pendingTasks } = useQuery(pendingChatTasksOptions(c.wsId));
+  const prefetchSession = useChatSessionPrefetch({
+    wsId: c.wsId,
+    sessions: shanhaiSessions,
+    activeSessionId: c.activeSessionId,
+  });
+  const hasSessionActivity = useMemo(() => {
+    const runningSessionIds = new Set(
+      (pendingTasks?.tasks ?? []).map((task) => task.chat_session_id),
+    );
+    return shanhaiSessions.some(
+      (session) =>
+        session.id !== c.activeSessionId &&
+        ((session.unread_count ?? 0) > 0 || runningSessionIds.has(session.id)),
+    );
+  }, [shanhaiSessions, c.activeSessionId, pendingTasks?.tasks]);
 
   if (c.agentContextError) {
     return (
@@ -95,11 +137,13 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
   }
 
   const startNewChat = () => {
+    setDrawerOpen(false);
     setConfirmNew(false);
     setStopFailed(false);
     c.handleStartNewChat(agent);
   };
   const requestNewChat = () => {
+    setDrawerOpen(false);
     setStopFailed(false);
     if (c.pendingTaskId) setConfirmNew(true);
     else startNewChat();
@@ -115,6 +159,20 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
     }
     startNewChat();
   };
+  const selectChatSession = (session: ChatSession) => {
+    c.handleSelectSession(session);
+    setDrawerOpen(false);
+  };
+  const archiveChatSession = (session: ChatSession) => {
+    c.archiveSession(session.id);
+    if (c.activeSessionId !== session.id) return;
+    setDrawerOpen(false);
+    const index = historySessions.findIndex((item) => item.id === session.id);
+    const target = historySessions[index + 1] ?? historySessions[index - 1];
+    if (target) c.handleSelectSession(target);
+    else startNewChat();
+  };
+  const sessionCount = String(historySessions.length).padStart(2, "0");
   const unavailable =
     c.isSessionArchived ||
     c.isAgentArchived ||
@@ -133,6 +191,66 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
           online={c.availability !== "offline"}
           onNewChat={requestNewChat}
         />
+        <button
+          type="button"
+          className="shanhai-session-handle"
+          aria-label="会话"
+          aria-controls="shanhai-session-drawer"
+          aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen(true)}
+        >
+          <span className="shanhai-session-handle-face">
+            <List aria-hidden="true" />
+            <span className="shanhai-session-handle-label">会话</span>
+            <span className="shanhai-session-handle-count">{sessionCount}</span>
+          </span>
+          {hasSessionActivity && (
+            <i className="shanhai-session-handle-dot" aria-hidden="true" />
+          )}
+        </button>
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetContent
+            id="shanhai-session-drawer"
+            side="left"
+            showCloseButton={false}
+            className="shanhai-session-sheet"
+            overlayClassName="shanhai-session-overlay"
+          >
+            <SheetHeader className="shanhai-session-header">
+              <div className="shanhai-session-heading">
+                <SheetTitle className="shanhai-tab-label">
+                  历史会话<small>SESSIONS</small>
+                </SheetTitle>
+                <span className="shanhai-session-count">{sessionCount}</span>
+                <SheetClose
+                  type="button"
+                  className="shanhai-session-close"
+                  aria-label="收起会话抽屉"
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </SheetClose>
+              </div>
+              <div className="shanhai-session-subhead">
+                <span>SYS // SESSION INDEX</span>
+                <span className="shanhai-stripes" />
+              </div>
+              <SheetDescription className="sr-only">
+                查看并切换山海历史会话
+              </SheetDescription>
+            </SheetHeader>
+            <div className="shanhai-session-list">
+              <ChatThreadList
+                sessions={shanhaiSessions}
+                agents={shanhaiAgents}
+                activeSessionId={c.activeSessionId}
+                onSelectSession={selectChatSession}
+                onArchive={archiveChatSession}
+                onPrefetchSession={prefetchSession}
+                showAgentIdentity={false}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
         <ShanhaiCanvas>
           <div className="shanhai-scroll">
             {c.showSkeleton ? (
