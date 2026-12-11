@@ -48,7 +48,7 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     # Shown in the macOS prompt the first time voice input opens the mic.
-    NSMicrophoneUsageDescription: Multica uses the microphone for voice input when you dictate into chat or comments.
+    NSMicrophoneUsageDescription: Labrastro uses the microphone for voice input when you dictate into chat or comments.
   target:
     - dmg
     - zip

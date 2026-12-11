@@ -126,7 +126,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
               tabIndex={0}
               className={cn(
                 "mb-1 grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-2 rounded-md border p-2 text-left",
-                isSelected ? "border-border bg-canvas shadow-sm" : "border-transparent hover:bg-muted/50",
+                isSelected ? "border-border bg-canvas shadow-surface" : "border-transparent hover:bg-muted/50",
               )}
               onClick={() => { setSelected(revision.revisionNumber); props.onRevisionChange?.(revision.revisionNumber); }}
               onKeyDown={(event) => {
@@ -162,7 +162,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
         })}
         {historyQuery.hasNextPage ? (
           <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => void historyQuery.fetchNextPage()} disabled={historyQuery.isFetchingNextPage}>
-            {historyQuery.isFetchingNextPage ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+            {historyQuery.isFetchingNextPage ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
             {t(($) => $.wiki.historyMore)}
           </Button>
         ) : null}

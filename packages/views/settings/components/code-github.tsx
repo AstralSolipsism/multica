@@ -79,7 +79,7 @@ export function GitHubConnectButton({
         : t(($) => $.github.connect_github);
   const content = (
     <>
-      {busy ? <LoaderCircle className="animate-spin" /> : null}
+      {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : null}
       {label}
     </>
   );

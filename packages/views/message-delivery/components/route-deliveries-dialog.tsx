@@ -201,7 +201,7 @@ function DeliveryRowBody({ delivery }: { delivery: MessageSourceDelivery }) {
   return (
     <>
       <StatusIcon
-        className={cn("h-4 w-4 shrink-0", visual.color, visual.spin && "animate-spin")}
+        className={cn("h-4 w-4 shrink-0", visual.color, visual.spin && "animate-spin motion-reduce:animate-none")}
       />
       <span className="w-24 shrink-0 text-caption font-medium text-foreground">
         {t(($) => $.deliveries.status[messageDeliveryStatusKey(delivery.status)])}

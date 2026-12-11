@@ -39,7 +39,7 @@ function makeOptions(
 ): BuildApplicationMenuOptions {
   return {
     platform: "darwin",
-    appName: "Multica",
+    appName: "Labrastro",
     locale: "en",
     isDev: false,
     updateState: { status: "idle" },
@@ -66,6 +66,7 @@ describe("buildApplicationMenuTemplate", () => {
     const template = buildApplicationMenuTemplate(makeOptions({ isDev: false }));
     const all = flatten(template);
 
+    expect(all.some((i) => i.label === "About Labrastro")).toBe(true);
     expect(
       all.some((i) => i.role === "reload" || i.role === "forceReload"),
     ).toBe(false);
@@ -163,7 +164,7 @@ describe("setupApplicationMenu", () => {
   it("rebuilds when locale or downloaded update state changes", () => {
     const controller = setupApplicationMenu({
       platform: "darwin",
-      appName: "Multica",
+      appName: "Labrastro",
       initialLocale: "en",
       isDev: false,
       onCommand: vi.fn(),

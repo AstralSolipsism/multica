@@ -133,7 +133,7 @@ export function DeliveryDetailDialog({
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <StatusIcon
-                className={cn("h-4 w-4 shrink-0", status.color, status.spin && "animate-spin")}
+                className={cn("h-4 w-4 shrink-0", status.color, status.spin && "animate-spin motion-reduce:animate-none")}
               />
               <span className={cn("text-body font-medium", status.labelClassName)}>
                 {status.label}
@@ -251,7 +251,7 @@ export function DeliveryDetailDialog({
               onClick={action.onClick}
             >
               <RotateCw
-                className={cn("h-3.5 w-3.5 mr-1", action.pending && "animate-spin")}
+                className={cn("h-3.5 w-3.5 mr-1", action.pending && "animate-spin motion-reduce:animate-none")}
               />
               {action.pending ? action.pendingLabel : action.label}
             </Button>

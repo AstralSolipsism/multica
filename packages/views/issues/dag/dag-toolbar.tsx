@@ -245,7 +245,7 @@ export function DagToolbar({
       <span className="flex shrink-0 items-center gap-1">
         {pending && (
           <span className="inline-flex items-center gap-1.5" role="status">
-            <Loader2 className="size-3 animate-spin" />
+            <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
             {tDag(($) => $.layout_pending)}
             {pendingLong && (
               <Button size="sm" variant="ghost" onClick={onCancelLayout}>

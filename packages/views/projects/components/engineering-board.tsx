@@ -171,7 +171,7 @@ export function EngineeringBoard({
           </Button>
         </div>
         {strategyOpen ? (
-          <div className="absolute right-4 top-full z-30 w-[560px] max-w-[calc(100vw-2rem)] rounded-b-md border border-t-0 bg-surface-raised px-4 py-3 text-body text-muted-foreground shadow-[var(--menu-shadow)]" data-strategy-popover>
+          <div className="absolute right-4 top-full z-30 w-[560px] max-w-[calc(100vw-2rem)] rounded-b-md border border-t-0 bg-surface-raised px-4 py-3 text-body text-muted-foreground shadow-menu" data-strategy-popover>
             {strategyEditing ? (
               <>
                 <Textarea aria-label={t(($) => $.stage.summaryLabel)} value={strategyDraft} onChange={(event) => setStrategyDraft(event.target.value)} maxLength={280} rows={3} disabled={saving} autoFocus />
@@ -271,7 +271,7 @@ export function EngineeringBoard({
                   });
                 }}
               >
-                {saving ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+                {saving ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
                 {t(($) => $.stage.confirmAdvance, { next: current.stage + 1 })}
               </AlertDialogAction>
             </AlertDialogFooter>

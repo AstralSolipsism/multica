@@ -477,7 +477,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
             <DropdownMenuTrigger
               render={<Button size="sm" aria-busy={gitHubConnectBusy || undefined} />}
             >
-              {gitHubConnectBusy ? <LoaderCircle className="animate-spin" /> : <Plus />}
+              {gitHubConnectBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Plus />}
               {t(($) => $.repositories.add)}
               <ChevronDown />
             </DropdownMenuTrigger>
@@ -737,7 +737,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
           <div className="min-h-0 flex-1 overflow-y-auto border-y">
             {githubRepositoriesQuery.isPending ? (
               <div className="flex items-center justify-center gap-2 px-6 py-12 text-body text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" />
+                <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
                 {t(($) => $.repositories.github_loading)}
               </div>
             ) : githubRepositoriesQuery.isError ? (

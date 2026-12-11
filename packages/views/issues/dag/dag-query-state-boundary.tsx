@@ -33,7 +33,7 @@ export function DagQueryStateBoundary({
   if (query.isPending) {
     return (
       <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground" role="status">
-        <Loader2 className="h-6 w-6 animate-spin text-faint-foreground" />
+        <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none text-faint-foreground" />
         <p className="text-body">{tDag(($) => $.loading)}</p>
       </div>
     );

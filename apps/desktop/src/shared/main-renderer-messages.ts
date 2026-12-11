@@ -1,4 +1,6 @@
 import { OPEN_CHAT_SESSION_CHANNEL } from "./chat-session-handoff";
+import { APP_MENU_COMMAND_CHANNEL } from "./app-menu";
+import { APP_CONNECT_CALLBACK_CHANNEL } from "./app-connect-deep-link";
 
 /**
  * Main-process messages that must wait until a main renderer has installed
@@ -34,12 +36,14 @@ export const MAIN_RENDERER_MESSAGE_CHANNELS = [
   "auth:callback-rejected",
   "invite:open",
   "issue:open",
+  APP_CONNECT_CALLBACK_CHANNEL,
   "inbox:open",
   "settings:open",
   TAB_SELECTION_SHORTCUT_CHANNEL,
   OPEN_CHAT_SESSION_CHANNEL,
   WORKSPACE_OPEN_PATH_CHANNEL,
   NEW_WINDOW_SHORTCUT_CHANNEL,
+  APP_MENU_COMMAND_CHANNEL,
 ] as const;
 
 export type MainRendererMessageChannel =

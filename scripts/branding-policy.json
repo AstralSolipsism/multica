@@ -25,7 +25,8 @@
     { "path": "apps/web/features/landing/i18n/ja.ts", "reason": "Japanese upstream legal/privacy notices and retired marketing dictionary." },
     { "path": "apps/web/features/landing/i18n/ko.ts", "reason": "Korean upstream legal/privacy notices and retired marketing dictionary." },
     { "path": "apps/web/app/(landing)/licensing/page.tsx", "reason": "Upstream software licensing notice must retain its original legal subject." },
-    { "path": "apps/web/app/(landing)/privacy/page.tsx", "reason": "Upstream privacy notice identifies the upstream service; do not misattribute it to this deployment." }
+    { "path": "apps/web/app/(landing)/privacy/page.tsx", "reason": "Upstream privacy notice identifies the upstream service; do not misattribute it to this deployment." },
+    { "path": "apps/web/features/landing/terms-content.ts", "reason": "Upstream terms of service identify the original hosted-service legal subject; the dormant source remains byte-for-byte while /terms is retired by the fork route policy." }
   ],
   "identifierRules": [
     { "value": "multica", "reason": "The lowercase executable name, resource paths, domains, API keys and database values remain compatible." },

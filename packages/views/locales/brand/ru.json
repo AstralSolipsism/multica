@@ -160,8 +160,7 @@
   },
   "billing": {
     "launch": {
-      "eyebrow": "Labrastro Pro · Business",
-      "intro": "В Labrastro Cloud появились три тарифа: Free, Pro и Business. Агенты, среды выполнения и запуски, которые вы начинаете сами, не ограничены ни на одном тарифе."
+      "headline": "Представляем тарифы Labrastro"
     },
     "return_page": {
       "go_to_app": "Перейти в Labrastro"

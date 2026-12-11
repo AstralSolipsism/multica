@@ -1,1 +1,1 @@
-Multica — The team workspace for your coding agents.
+Labrastro — The team workspace for your coding agents.

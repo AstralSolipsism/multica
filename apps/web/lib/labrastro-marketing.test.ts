@@ -6,10 +6,10 @@ describe("retired marketing route trees", () => {
   it.each([
     "/about", "/homepage", "/changelog", "/contact-sales", "/llms.txt", "/usecases",
     "/blog", "/careers", "/customers", "/press", "/pricing", "/product",
-    "/security", "/solutions", "/about/", "/usecases/auto-data-analysis",
+    "/security", "/solutions", "/terms", "/about/", "/usecases/auto-data-analysis",
     "/usecases/auto-data-analysis.en", "/ABOUT", "/%61bout",
     "/usecases%2Fauto-data-analysis", "/about/%zz", "/zh", "/ja", "/ko",
-    "/zh/about", "/ja/pricing", "/ko/product/desktop",
+    "/zh/about", "/ja/pricing", "/ko/product/desktop", "/zh/terms",
   ])("retires %s", (path) => {
     expect(isRetiredMarketingPath(path)).toBe(true);
   });

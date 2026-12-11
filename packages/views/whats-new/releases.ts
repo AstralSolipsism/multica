@@ -146,39 +146,39 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
         copy: {
           en: {
             title: "Check local runs from the menu bar",
-            body: "In the desktop app, click the Multica icon in the macOS menu bar or the Windows and Linux system tray to see runs in progress on this computer, jump to one, or start, restart, or stop the local daemon.",
+            body: "In the desktop app, click the Labrastro icon in the macOS menu bar or the Windows and Linux system tray to see runs in progress on this computer, jump to one, or start, restart, or stop the local daemon.",
           },
           "zh-Hans": {
             title: "在菜单栏查看本地运行",
-            body: "在桌面端点击 macOS 菜单栏或 Windows、Linux 系统托盘里的 Multica 图标，可查看这台电脑上正在进行的运行并直接跳转，也能启动、重启或停止本地守护进程。",
+            body: "在桌面端点击 macOS 菜单栏或 Windows、Linux 系统托盘里的 Labrastro 图标，可查看这台电脑上正在进行的运行并直接跳转，也能启动、重启或停止本地守护进程。",
           },
           "zh-Hant": {
             title: "在選單列查看本地執行",
-            body: "在桌面端點選 macOS 選單列或 Windows、Linux 系統匣中的 Multica 圖示，可查看這台電腦上正在進行的執行並直接跳轉，也能啟動、重新啟動或停止本地守護程序。",
+            body: "在桌面端點選 macOS 選單列或 Windows、Linux 系統匣中的 Labrastro 圖示，可查看這台電腦上正在進行的執行並直接跳轉，也能啟動、重新啟動或停止本地守護程序。",
           },
           ja: {
             title: "メニューバーからローカルの実行を確認",
-            body: "デスクトップアプリで、macOS のメニューバーか Windows・Linux のシステムトレイにある Multica アイコンをクリックすると、このコンピューターで進行中の実行を確認して移動したり、ローカルデーモンを起動・再起動・停止したりできます。",
+            body: "デスクトップアプリで、macOS のメニューバーか Windows・Linux のシステムトレイにある Labrastro アイコンをクリックすると、このコンピューターで進行中の実行を確認して移動したり、ローカルデーモンを起動・再起動・停止したりできます。",
           },
           ko: {
             title: "메뉴 막대에서 로컬 실행 확인하기",
-            body: "데스크톱 앱에서 macOS 메뉴 막대나 Windows·Linux 시스템 트레이의 Multica 아이콘을 누르면, 이 컴퓨터에서 진행 중인 실행을 보고 바로 이동하거나 로컬 데몬을 시작, 재시작, 중지할 수 있습니다.",
+            body: "데스크톱 앱에서 macOS 메뉴 막대나 Windows·Linux 시스템 트레이의 Labrastro 아이콘을 누르면, 이 컴퓨터에서 진행 중인 실행을 보고 바로 이동하거나 로컬 데몬을 시작, 재시작, 중지할 수 있습니다.",
           },
           fr: {
             title: "Suivez les exécutions locales depuis la barre des menus",
-            body: "Dans l'app de bureau, cliquez sur l'icône Multica dans la barre des menus de macOS ou la zone de notification de Windows et Linux pour voir les exécutions en cours sur cet ordinateur, ouvrir l'une d'elles, ou démarrer, redémarrer ou arrêter le daemon local.",
+            body: "Dans l'app de bureau, cliquez sur l'icône Labrastro dans la barre des menus de macOS ou la zone de notification de Windows et Linux pour voir les exécutions en cours sur cet ordinateur, ouvrir l'une d'elles, ou démarrer, redémarrer ou arrêter le daemon local.",
           },
           es: {
             title: "Consulta las ejecuciones locales desde la barra de menús",
-            body: "En la app de escritorio, haz clic en el icono de Multica en la barra de menús de macOS o en la bandeja del sistema de Windows y Linux para ver las ejecuciones en curso en este equipo, abrir una, o iniciar, reiniciar o detener el daemon local.",
+            body: "En la app de escritorio, haz clic en el icono de Labrastro en la barra de menús de macOS o en la bandeja del sistema de Windows y Linux para ver las ejecuciones en curso en este equipo, abrir una, o iniciar, reiniciar o detener el daemon local.",
           },
           ru: {
             title: "Следите за локальными запусками из строки меню",
-            body: "В десктопном приложении нажмите значок Multica в строке меню macOS или в системном трее Windows и Linux, чтобы увидеть текущие запуски на этом компьютере, перейти к любому из них, а также запустить, перезапустить или остановить локальный демон.",
+            body: "В десктопном приложении нажмите значок Labrastro в строке меню macOS или в системном трее Windows и Linux, чтобы увидеть текущие запуски на этом компьютере, перейти к любому из них, а также запустить, перезапустить или остановить локальный демон.",
           },
           "pt-BR": {
             title: "Acompanhe execuções locais pela barra de menus",
-            body: "No app desktop, clique no ícone do Multica na barra de menus do macOS ou na bandeja do sistema do Windows e do Linux para ver as execuções em andamento neste computador, abrir uma delas, ou iniciar, reiniciar ou parar o daemon local.",
+            body: "No app desktop, clique no ícone do Labrastro na barra de menus do macOS ou na bandeja do sistema do Windows e do Linux para ver as execuções em andamento neste computador, abrir uma delas, ou iniciar, reiniciar ou parar o daemon local.",
           },
         },
       },

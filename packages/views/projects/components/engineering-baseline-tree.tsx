@@ -372,7 +372,7 @@ export function WikiTreePanel(props: WikiTreePanelProps) {
                 onClick={() => props.onCreateGuide()}
                 data-wiki-guide-create
               >
-                {props.guidePending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                {props.guidePending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Plus aria-hidden="true" />}
                 {t(($) => $.wiki.guideBootstrap)}
               </Button>
             </div>

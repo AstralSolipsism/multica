@@ -87,4 +87,26 @@ describe("ContentEditor math", () => {
     await waitFor(() => expect(ref.current?.getMarkdown()).toContain("$120/mo"));
     expect(container.querySelector(".katex")).toBeNull();
   });
+
+  it("composes single-dollar math with callouts and toggles", async () => {
+    const markdown = [
+      "> [!NOTE]",
+      "> Formula $x_i$",
+      "",
+      "<details>",
+      "<summary>Summary $y_j$</summary>",
+      "",
+      "Body $z_k$",
+      "",
+      "</details>",
+    ].join("\n");
+    const { container, ref } = mountEditor(markdown);
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".math-node.inline .katex")).toHaveLength(3);
+    });
+    expect(container.querySelector(".callout-node .katex")).not.toBeNull();
+    expect(container.querySelector(".toggle-summary .katex, summary .katex")).not.toBeNull();
+    expect(ref.current?.getMarkdown()).toBe(markdown);
+  });
 });

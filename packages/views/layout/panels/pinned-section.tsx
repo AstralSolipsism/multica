@@ -39,12 +39,14 @@ import {
   ISSUE_ROW_LINK_CLASS,
   IssueAgentBadge,
   IssueUnreadDot,
+  IssueWaitingBadge,
   PrivateProjectLock,
   SIDEBAR_SHIMMER_CLASS,
   SidebarIssueStatus,
   issueRowMenuOpenClass,
   unreadIssueHref,
   useIssueAgentState,
+  useIssueWaitingWakeup,
 } from "./sidebar-tree";
 
 // Stable empty default: an inline `= []` on useQuery is a new reference every
@@ -277,7 +279,7 @@ function SortablePinItem({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("group/pin relative transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none", isDragging && "opacity-30")}
+      className={cn("group/pin relative transition-opacity duration-150 ease-ui-out motion-reduce:transition-none", isDragging && "opacity-30")}
       {...attributes}
       {...listeners}
     >
@@ -326,7 +328,9 @@ function PinRow({
   const isIssue = pin.item_type === "issue";
   const open = useSpacePanelOpen();
   const agents = useIssueAgentState(wsId, open && isIssue ? pin.item_id : "");
+  const waitingWakeup = useIssueWaitingWakeup(wsId, open && isIssue && !agents ? pin.item_id : "");
   const unread = useIssueUnread(wsId, isIssue ? pin.item_id : "", open);
+  const inFlight = Boolean(agents || waitingWakeup);
   const statusCatalog = useIssueStatuses(wsId, open);
   const statusLabel = useStatusLabel(wsId, open);
   const issueQuery = useQuery({ ...issueDetailOptions(wsId, pin.item_id), enabled: open && isIssue });
@@ -356,8 +360,16 @@ function PinRow({
         label={issue.title}
         active={active}
         running={!!agents?.running}
-        unread={!agents && !!unread}
-        trailing={agents ? <IssueAgentBadge agents={agents} /> : unread && <IssueUnreadDot unread={unread} />}
+        unread={!inFlight && !!unread}
+        trailing={
+          agents ? (
+            <IssueAgentBadge agents={agents} />
+          ) : waitingWakeup ? (
+            <IssueWaitingBadge wsId={wsId} wakeup={waitingWakeup} />
+          ) : (
+            unread && <IssueUnreadDot unread={unread} />
+          )
+        }
         issue={issue}
         iconNode={
           <SidebarIssueStatus

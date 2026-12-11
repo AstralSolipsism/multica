@@ -38,7 +38,7 @@ export function DagRunBadge({ issue }: { issue: DagIssue }) {
       )}
       title={running ? t(($) => $.run_active) : t(($) => $.run_queued)}
     >
-      <Loader2 className={cn("size-3 shrink-0", running && "animate-spin")} />
+      <Loader2 className={cn("size-3 shrink-0", running && "animate-spin motion-reduce:animate-none")} />
       <span className="truncate">{running ? t(($) => $.run_active) : t(($) => $.run_queued)}</span>
     </span>
   );
@@ -100,7 +100,7 @@ export const DagTaskCard = memo(
     return (
       <div
         className={cn(
-          "nopan flex h-full w-full flex-col gap-1 rounded-lg border bg-card px-2.5 py-2 text-left shadow-xs transition-opacity",
+          "nopan flex h-full w-full flex-col gap-1 rounded-lg border bg-card px-2.5 py-2 text-left shadow-surface transition-opacity",
           "border-border hover:border-foreground/30",
           done && "opacity-55",
           task.role === "context" && "border-dashed",

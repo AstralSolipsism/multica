@@ -18,6 +18,7 @@ export const RETIRED_MARKETING_PATHS = [
   "/product",
   "/security",
   "/solutions",
+  "/terms",
 ] as const;
 
 export function isRetiredMarketingPath(pathname: string): boolean {

@@ -58,7 +58,7 @@ export function EngineeringColdStart({ projectId, saving, onSaveStrategy, onOpen
                   setStrategyDone(true);
                   setEditingStrategy(false);
                 }
-              }}>{saving ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}{t(($) => $.actions.save)}</Button></div>
+              }}>{saving ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}{t(($) => $.actions.save)}</Button></div>
             </div>
           ) : null}
         </section>
@@ -68,7 +68,7 @@ export function EngineeringColdStart({ projectId, saving, onSaveStrategy, onOpen
             <div className="min-w-0 flex-1"><h2 className="text-label font-medium">{t(($) => $.cold.wikiStep)}</h2><p className="mt-1 text-caption text-muted-foreground">{t(($) => $.cold.wikiHint)}</p></div>
             {!wikiDone ? <div className="flex shrink-0 flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" size="sm" disabled={wikiPending !== null} onClick={async () => { if (await createBlank()) setWikiDone(true); }}>{t(($) => $.cold.createBlank)}</Button>
-              <Button type="button" size="sm" disabled={wikiPending !== null} onClick={async () => { if (await createGuide()) setWikiDone(true); }}>{wikiPending === "guide" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}{t(($) => $.cold.createGuide)}</Button>
+              <Button type="button" size="sm" disabled={wikiPending !== null} onClick={async () => { if (await createGuide()) setWikiDone(true); }}>{wikiPending === "guide" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}{t(($) => $.cold.createGuide)}</Button>
             </div> : null}
           </div>
         </section>

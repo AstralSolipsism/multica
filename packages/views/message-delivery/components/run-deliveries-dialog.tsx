@@ -88,7 +88,7 @@ export function RunDeliveriesDialog({
                       className={cn(
                         "h-4 w-4 shrink-0",
                         visual.color,
-                        visual.spin && "animate-spin",
+                        visual.spin && "animate-spin motion-reduce:animate-none",
                       )}
                     />
                     <span className="w-24 shrink-0 text-caption font-medium text-foreground">

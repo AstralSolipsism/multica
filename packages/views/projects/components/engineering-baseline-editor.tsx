@@ -362,7 +362,7 @@ export function WikiEditor(props: WikiEditorProps) {
           />
           {wikiSuggest && suggestMatches.length ? (
             <ul
-              className="absolute bottom-full left-2 z-20 mb-1 max-h-48 w-72 overflow-y-auto rounded-md border bg-canvas p-1 shadow-md"
+              className="absolute bottom-full left-2 z-20 mb-1 max-h-48 w-72 overflow-y-auto rounded-md border bg-canvas p-1 shadow-menu"
               role="listbox"
               aria-label={t(($) => $.wiki.editorAutocompleteLabel)}
               data-wiki-suggest

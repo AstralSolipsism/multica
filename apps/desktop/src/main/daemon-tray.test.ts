@@ -93,7 +93,7 @@ beforeEach(() => {
 
 const SAMPLE_TASK: TrayActiveTaskSummary = {
   taskId: "task-1",
-  agentName: "Lambda",
+  agentName: "Mizuki",
   identifier: "MUL-10800",
   title: "Desktop native menu & tray",
   workspaceSlug: "acme",
@@ -113,7 +113,7 @@ describe("sanitizeTrayActiveTasks", () => {
       {
         ...SAMPLE_TASK,
         taskId: "task-2",
-        agentName: "Emacs",
+        agentName: "Mizuki",
         title: "  Review   PR  ",
         identifier: "",
         path: "/acme/issues/MUL-10799",
@@ -124,7 +124,7 @@ describe("sanitizeTrayActiveTasks", () => {
       SAMPLE_TASK,
       {
         taskId: "task-2",
-        agentName: "Emacs",
+        agentName: "Mizuki",
         title: "Review PR",
         workspaceSlug: "acme",
         path: "/acme/issues/MUL-10799",
@@ -230,7 +230,7 @@ describe("buildDaemonTrayMenuTemplate", () => {
     }));
 
     const items = buildDaemonTrayMenuTemplate({
-      appName: "Multica",
+      appName: "Labrastro",
       locale: "en",
       status: {
         state: "running",
@@ -254,6 +254,9 @@ describe("buildDaemonTrayMenuTemplate", () => {
 
     const firstTaskItem = items.find((i) => i.label?.includes("MUL-10800"));
     expect(firstTaskItem).toBeDefined();
+    expect(firstTaskItem?.label).toContain("(Mizuki)");
+    expect(items.some((i) => i.label === "Open / Focus Labrastro")).toBe(true);
+    expect(items.some((i) => i.label?.includes("Multica"))).toBe(false);
     expect(items.some((i) => i.label?.includes("MUL-10805"))).toBe(false);
     expect(items.some((i) => i.label === "+1 more active…")).toBe(true);
 
@@ -270,7 +273,7 @@ describe("buildDaemonTrayMenuTemplate", () => {
 
   it("disables lifecycle actions when daemon is externally managed (WSL2)", () => {
     const items = buildDaemonTrayMenuTemplate({
-      appName: "Multica",
+      appName: "Labrastro",
       locale: "en",
       status: { state: "running", externallyManaged: true },
       activeTasks: [],
@@ -299,7 +302,7 @@ describe("buildDaemonTrayMenuTemplate", () => {
     const onStartDaemon = vi.fn();
     const onInstallUpdate = vi.fn();
     const items = buildDaemonTrayMenuTemplate({
-      appName: "Multica",
+      appName: "Labrastro",
       locale: "zh-Hans",
       status: { state: "stopped" },
       activeTasks: [],
@@ -331,7 +334,7 @@ describe("setupDaemonTray", () => {
   it("syncs status, window tasks, and destroys cleanly on quit", () => {
     const controller = setupDaemonTray({
       platform: "darwin",
-      appName: "Multica",
+      appName: "Labrastro",
       initialLocale: "en",
       initialIsDark: false,
       onFocusApp: vi.fn(),

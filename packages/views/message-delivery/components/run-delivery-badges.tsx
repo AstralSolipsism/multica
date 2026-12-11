@@ -90,7 +90,7 @@ export function RunDeliveryBadges({
             className="rounded-sm p-0.5 hover:bg-accent transition-colors"
           >
             <StatusIcon
-              className={cn("h-3.5 w-3.5", visual.color, visual.spin && "animate-spin")}
+              className={cn("h-3.5 w-3.5", visual.color, visual.spin && "animate-spin motion-reduce:animate-none")}
             />
           </button>
         );

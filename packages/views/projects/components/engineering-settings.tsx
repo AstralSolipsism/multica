@@ -152,7 +152,7 @@ export function EngineeringSettings({
             {t(($) => $.actions.cancel)}
           </Button>
           <Button type="button" size="sm" disabled={pending || !editing.title.trim()} onClick={() => void saveStage()}>
-            {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+            {pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
             {t(($) => $.actions.save)}
           </Button>
         </div>
@@ -164,7 +164,7 @@ export function EngineeringSettings({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" overlayClassName="bg-black/24 supports-backdrop-filter:backdrop-blur-none" className="w-[420px] max-w-[92%] gap-0 p-0 sm:max-w-[420px]" data-engineering-region="settings">
         <SheetHeader className="border-b pr-12">
-          <SheetTitle className="flex items-center gap-2">{pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}{t(($) => $.settings.title)}</SheetTitle>
+          <SheetTitle className="flex items-center gap-2">{pending ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}{t(($) => $.settings.title)}</SheetTitle>
           <SheetDescription>{t(($) => $.messages.serverAuthoritative)}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">

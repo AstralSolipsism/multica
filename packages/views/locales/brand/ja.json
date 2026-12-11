@@ -157,8 +157,7 @@
   },
   "billing": {
     "launch": {
-      "eyebrow": "Labrastro Pro · Business",
-      "intro": "Labrastro Cloud に Free、Pro、Business の 3 つのプランが登場しました。エージェント、ランタイム、手動で開始した実行はどのプランでも無制限です。"
+      "headline": "Labrastro に料金プランが登場"
     },
     "return_page": {
       "go_to_app": "Labrastro を開く"
