@@ -424,7 +424,7 @@ describe("LaunchOfferDialog", () => {
     const { unmount } = renderWithI18n(<WorkspaceTrialNotices />);
 
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("Introducing Multica plans");
+    expect(dialog).toHaveTextContent("Introducing Labrastro plans");
     expect(dialog).toHaveTextContent("Your workspace is on Free — agents and runtimes stay unlimited.");
     expect(dialog).toHaveTextContent("Free · Pro · Business");
     expect(dialog).toHaveTextContent("Try Business free for 14 days");

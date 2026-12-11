@@ -252,11 +252,11 @@ test.describe("Comments", () => {
         await page.evaluate(() => !!document.activeElement?.closest?.(".ProseMirror")),
       ).toBe(true);
 
-      // Release POST and confirm the pending bubble reconciles into one server reply.
+      // Release POST and confirm the pending bubble reconciles into one confirmed server reply.
       releaseSend!();
       await expect(pendingBubble).toHaveCount(0, { timeout: 15000 });
       await expect(
-        page.locator("[data-comment-block]", { hasText: "first reply body" }),
+        page.locator("[data-comment-block]:not([data-optimistic-status])", { hasText: "first reply body" }),
       ).toHaveCount(1, { timeout: 15000 });
     } finally {
       releaseSend?.();
