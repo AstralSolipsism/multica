@@ -30,6 +30,7 @@ def main():
             shutil.copyfile(ROOT / name, path)
         for name, content in {"apps/web/package.json": '{"version":"1.2.3"}',
                               ".gitignore": "dist/\nignored.go\n", "LICENSE": "fixture license\n", "NOTICE": "fixture notice\n",
+                              "server/ee/LICENSE": "fixture ee license\n",
                               "server/go.mod": "module example.invalid/backendfixture\n\ngo 1.26.9\n",
                               "server/migrations/001_first.up.sql": "SELECT 1;\n",
                               "server/migrations/001_second.up.sql": "SELECT 2;\n",
@@ -96,11 +97,12 @@ def main():
                 raise AssertionError(f"{label} was accepted")
             print(f"rejected: {label}")
 
-        for name in [*backend.COMMANDS, "NOTICE", "migrations/001_second.up.sql"]:
+        for name in [*backend.COMMANDS, "NOTICE", "ee/LICENSE", "migrations/001_second.up.sql"]:
             rejected(f"missing {name}", lambda f, n=name: f.pop(n), "missing")
         rejected("unsafe path", lambda f: f.update({"../outside": b"bad"}), "unsafe")
         rejected("tampered bytes", lambda f: f.update({"migrate": b"bad"}), "checksums")
         rejected("rehashed different migration", lambda f: f.update({"migrations/001_first.up.sql": b"SELECT 9;"}), "content differs", True)
+        rejected("rehashed modified ee license", lambda f: f.update({"ee/LICENSE": b"stripped license\n"}), "content differs", True)
         rejected("wrong executable", lambda f: f.update({"server": f["migrate"]}), "wrong executable", True)
         rejected("wrong metadata", lambda f: f.update({"build-info.json": json.dumps({**identity, "version": "dev"}).encode()}), "identity differs", True)
         # Same source SHA and valid checksums must not conceal wrong linked

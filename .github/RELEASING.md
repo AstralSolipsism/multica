@@ -312,6 +312,8 @@ root, LICENSE and NOTICE; GoReleaser also includes README. Both CLI naming schem
 must describe the same target/version. Backend archives contain `server`,
 `multica`, `migrate`, existing required backfill tools, complete `migrations/`,
 LICENSE and NOTICE. Web/Desktop must preserve Labrastro branding and notices.
+The backend and web archives and images also carry the unmodified `ee/LICENSE`
+(web: `packages/ee/LICENSE`) that the EE redistribution terms require.
 
 Keep existing manifest identity fields `tag`, `version`, `commit`, `prepared_at`,
 `release_state: "draft"`, `release_url` (fork only), `internal_upload_complete`,

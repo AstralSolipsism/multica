@@ -49,6 +49,9 @@ def source_files(root):
     require(any(name.endswith(".up.sql") for name in names), "no tracked up migrations")
     paths = {name.removeprefix("server/"): root / name for name in names}
     paths.update({name: root / name for name in ("LICENSE", "NOTICE")})
+    # EE redistribution (ee/LICENSE section 3): the compiled EE code ships with
+    # the unmodified license, at ee/LICENSE as under server/ in the repository.
+    paths["ee/LICENSE"] = root / "server/ee/LICENSE"
     for name, path in paths.items():
         require(path.is_file() and not path.is_symlink() and path.stat().st_size > 0,
                 f"missing, empty or linked required source file: {name}")

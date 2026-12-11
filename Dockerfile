@@ -68,7 +68,7 @@ COPY server/ee/LICENSE ./ee/LICENSE
 COPY docker/entrypoint.sh .
 RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh && \
     sha256sum server multica migrate maintenance backfill_task_usage_hourly backfill_codex_usage_cache agent_secrets rekey_secrets \
-      LICENSE NOTICE entrypoint.sh go-build-info.txt migrations/* > checksums.txt
+      LICENSE NOTICE ee/LICENSE entrypoint.sh go-build-info.txt migrations/* > checksums.txt
 
 EXPOSE 8080
 

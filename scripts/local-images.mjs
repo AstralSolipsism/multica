@@ -13,9 +13,10 @@
 //
 // Contract note: the backend archive ships exactly build-backend.py's COMMANDS
 // (including `maintenance`, which has no --version output and is exempt from
-// version-execution checks there and here) plus migrations, notices and
-// evidence files — but NOT `go-build-info.txt`. scripts/build-backend.py's
-// command set is the single source of truth for what an archive image contains.
+// version-execution checks there and here) plus migrations, notices (LICENSE,
+// NOTICE and the unmodified ee/LICENSE) and evidence files — but NOT
+// `go-build-info.txt`. scripts/build-backend.py's command set is the single
+// source of truth for what an archive image contains.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
@@ -35,6 +36,10 @@ const VERSION_CHECKED = ["server", "migrate", "backfill_task_usage_hourly", "bac
 export const SOURCE_BINARIES = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache", "agent_secrets", "rekey_secrets", "go-build-info.txt"];
 // File set the backend archive ships per build-backend.py's exact member check.
 const ARCHIVE_BINARIES = [...BACKEND_COMMANDS, "build-info.json", "expected-migrations.txt"];
+// Notice files the web image ships at their repository paths. EE
+// redistribution (ee/LICENSE section 3) requires the unmodified license next
+// to the compiled @multica/ee code, so it is verified like LICENSE and NOTICE.
+const WEB_NOTICES = ["LICENSE", "NOTICE", "packages/ee/LICENSE"];
 
 export { BACKEND_COMMANDS };
 
@@ -101,7 +106,7 @@ COPY entrypoint.sh ./
 # own build-info.json stays as the in-image evidence.
 RUN sed -i 's/\\r$//' entrypoint.sh && chmod +x entrypoint.sh && \\
     mv checksums.txt archive-checksums.txt && \\
-    sha256sum ${[...BACKEND_COMMANDS, "LICENSE", "NOTICE", "entrypoint.sh", "build-info.json", "expected-migrations.txt"].join(" ")} \\
+    sha256sum ${[...BACKEND_COMMANDS, "LICENSE", "NOTICE", "ee/LICENSE", "entrypoint.sh", "build-info.json", "expected-migrations.txt"].join(" ")} \\
       migrations/* > checksums.txt
 
 EXPOSE 8080
@@ -229,7 +234,7 @@ function verifyImages(identity, arch) {
       // Check migration/license bytes against the source too, not just a
       // checksum list produced inside a potentially stale image.
       const tracked = execFileSync("git", ["ls-tree", "-r", "--name-only", identity.commit, "server/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
-      const expected = [...tracked, "LICENSE", "NOTICE", "docker/entrypoint.sh"].map(path => {
+      const expected = [...tracked, "LICENSE", "NOTICE", "server/ee/LICENSE", "docker/entrypoint.sh"].map(path => {
         const bytes = execFileSync("git", ["show", `${identity.commit}:${path}`]);
         return `${createHash("sha256").update(bytes).digest("hex")}  ${path.replace(/^(server|docker)\//, "")}`;
       });
@@ -274,7 +279,7 @@ function verifyImages(identity, arch) {
     } else {
       const metadata = JSON.parse(execute("node", ["-p", "require('fs').readFileSync('/app/build-info.json','utf8')"]));
       for (const key of ["version", "commit", "date"]) requireThat(metadata[key] === identity[key], `Web ${key} differs`);
-      for (const name of ["LICENSE", "NOTICE"]) {
+      for (const name of WEB_NOTICES) {
         const expected = createHash("sha256").update(execFileSync("git", ["show", `${identity.commit}:${name}`])).digest("hex");
         requireThat(execute("sha256sum", [`/app/${name}`]).startsWith(expected + "  "), `Web ${name} differs from source`);
       }
@@ -284,7 +289,7 @@ function verifyImages(identity, arch) {
         function matches(dir) { return fs.readdirSync(dir,{withFileTypes:true}).some(e =>
           e.isDirectory() ? matches(path.join(dir,e.name)) : e.name.endsWith('.js') && fs.readFileSync(path.join(dir,e.name),'utf8').includes(JSON.stringify(version))); }
         if (!matches('/app/apps/web/.next/static')) throw Error('compiled Web version missing');
-        for (const name of ['LICENSE','NOTICE']) if (!fs.statSync('/app/'+name).size) throw Error(name+' missing');`]);
+        for (const name of ${JSON.stringify(WEB_NOTICES)}) if (!fs.statSync('/app/'+name).size) throw Error(name+' missing');`]);
       // Native-dependency probe (#19): the standalone server traces sharp into
       // node_modules; load it for real on the image's own runtime (no network,
       // read-only). A glibc/musl mismatch fails closed here instead of at the

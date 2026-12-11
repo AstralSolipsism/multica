@@ -156,14 +156,16 @@ test("new image labels cannot conceal a stale CLI or backfill identity; no succe
 
 
 
+// ee/LICENSE bytes at both repository locations and in both component archives.
+const EE_LICENSE = "fixture ee license";
 const ARCHIVE_TEST_COMMANDS = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 
 function archiveFixture(t) {
   // Build a git fixture plus candidate component archives whose member sets
   // match the REAL builder contracts: backend archive members are exactly
-  // build-backend.py COMMANDS + migrations + notices + evidence files (no
-  // go-build-info.txt, maintenance included); web archive is the standalone
-  // tree with web-build.json inside.
+  // build-backend.py COMMANDS + migrations + notices (LICENSE, NOTICE and the
+  // ee license) + evidence files (no go-build-info.txt, maintenance included);
+  // web archive is the standalone tree with web-build.json inside.
   const dir = mkdtempSync(join(tmpdir(), "local-image-archives-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -172,10 +174,14 @@ function archiveFixture(t) {
   git("config", "commit.gpgsign", "false"); git("config", "tag.gpgsign", "false");
   git("remote", "add", "origin", "https://github.com/AstralSolipsism/multica");
   mkdirSync(join(dir, "server/migrations"), { recursive: true });
+  mkdirSync(join(dir, "server/ee"), { recursive: true });
   writeFileSync(join(dir, "server/migrations/001_init.up.sql"), "SELECT 1;");
   writeFileSync(join(dir, ".gitignore"), "dist/\n.env\n.next/\n");
   writeFileSync(join(dir, "LICENSE"), "fixture license");
   writeFileSync(join(dir, "NOTICE"), "fixture notice");
+  writeFileSync(join(dir, "server/ee/LICENSE"), EE_LICENSE);
+  mkdirSync(join(dir, "packages/ee"), { recursive: true });
+  writeFileSync(join(dir, "packages/ee/LICENSE"), EE_LICENSE);
   mkdirSync(join(dir, "docker"), { recursive: true });
   writeFileSync(join(dir, "docker/entrypoint.sh"), "#!/bin/sh\nexit 0\n");
   mkdirSync(join(dir, "apps/web"), { recursive: true });
@@ -202,10 +208,12 @@ function archiveFixture(t) {
   mkdirSync(assets, { recursive: true });
   const backendRoot = join(dir, "dist/scratch/backend-flat");
   mkdirSync(join(backendRoot, "migrations"), { recursive: true });
+  mkdirSync(join(backendRoot, "ee"), { recursive: true });
   const backendFiles = {
     ...Object.fromEntries(ARCHIVE_TEST_COMMANDS.map(command => [command, `binary-${command}\n`])),
     "build-info.json": JSON.stringify({ ...commitIdentity, os: "linux", arch: "amd64", go: "go1.27.3" }) + "\n",
     "expected-migrations.txt": "001_init.up.sql\n", "LICENSE": "fixture license", "NOTICE": "fixture notice",
+    "ee/LICENSE": EE_LICENSE,
     "migrations/001_init.up.sql": "SELECT 1;" };
   let archiveChecksums = "";
   for (const [name, body] of Object.entries(backendFiles)) {
@@ -222,6 +230,8 @@ function archiveFixture(t) {
   writeFileSync(join(webRoot, "apps/web/.next/static/main.js"), `console.log(${JSON.stringify(identity.version)})\n`);
   writeFileSync(join(webRoot, "LICENSE"), "fixture license");
   writeFileSync(join(webRoot, "NOTICE"), "fixture notice");
+  mkdirSync(join(webRoot, "packages/ee"), { recursive: true });
+  writeFileSync(join(webRoot, "packages/ee/LICENSE"), EE_LICENSE);
   writeFileSync(join(webRoot, "web-build.json"), JSON.stringify({ ...commitIdentity }) + "\n");
   // pnpm-shaped native module tree: sharp only as next's optionalDependency
   // sibling under .pnpm, exporting sharp's real factory API shape.
@@ -284,6 +294,14 @@ function writeDockerStub(t, fixture, variant = {}) {
     binaries = stale;
     imageList = imageChecksumList(stale, entrypoint);
   }
+  // Web notice files are verified against the reviewed commit, so the stub
+  // answers with their committed hashes.
+  const webNoticeLines = ["LICENSE", "NOTICE", "packages/ee/LICENSE"]
+    .map(name => `${createHash("sha256").update(fixture.git("show", `${fixture.sha}:${name}`)).digest("hex")}  ${name}`)
+    .join("\n");
+  if (variant.tamperedEeLicense) {
+    imageList = imageList.replace(/^[a-f0-9]{64}(  ee\/LICENSE)$/m, `${"f".repeat(64)}$1`);
+  }
   const info = { Id: "sha256:" + "c".repeat(64), Os: "linux", Architecture: "amd64", Config: { Labels: {
     "org.opencontainers.image.version": commitIdentity.version, "org.opencontainers.image.revision": commitIdentity.commit,
     "org.opencontainers.image.created": commitIdentity.date, "org.opencontainers.image.source": "https://github.com/AstralSolipsism/multica",
@@ -300,12 +318,14 @@ function writeDockerStub(t, fixture, variant = {}) {
     const identity=${JSON.stringify(commitIdentity)};
     const commands=${JSON.stringify(ARCHIVE_TEST_COMMANDS)};
     const binaries=${JSON.stringify(binaries)};
-    const binaryHashOverride=${JSON.stringify(variant.tamperedBinary ? { maintenance: "f".repeat(64) } : null)};
+    const binaryHashOverride=${JSON.stringify(variant.tamperedBinary ? { maintenance: "f".repeat(64) }
+      : variant.tamperedWebEeLicense ? { "packages/ee/LICENSE": "f".repeat(64) } : null)};
     const goBuildInfoBody=${JSON.stringify("go1.27.3\n")};
     const archiveBuildInfoBody=${JSON.stringify(archiveBuildInfo)};
     const webBuild=fs.readFileSync(path.join(process.cwd(),'dist','stub-web-build.json'),'utf8');
     // webBuildBody is prepared outside to avoid template-escape drift.
     const imageBuildInfo=${JSON.stringify(imageBuildInfo)};
+    const webNoticeLines=${JSON.stringify(webNoticeLines)};
     const state=path.join(process.cwd(),'dist/built');
     if(args[0]==='image') { if(!fs.existsSync(state)) process.exit(1); console.log(JSON.stringify([info])); }
     else if(args[0]==='info') console.log('{}');
@@ -388,7 +408,7 @@ function writeDockerStub(t, fixture, variant = {}) {
         const answer=targets.map(a=>{
           const name=a.slice(5);
           if(binaryHashOverride && name in binaryHashOverride) return binaryHashOverride[name]+'  '+a;
-          const line=[...archiveChecksums.split('\\n'),...imageChecksums.split('\\n')].find(l=>l.endsWith('  '+name));
+          const line=[...archiveChecksums.split('\\n'),...imageChecksums.split('\\n'),...webNoticeLines.split('\\n')].find(l=>l.endsWith('  '+name));
           return line ? line.slice(0,64)+'  '+a : '';
         }).filter(Boolean);
         if(!answer.length) throw Error('sha256sum stub miss: '+targets.join(','));
@@ -455,6 +475,7 @@ test("--from-archives packages verified archives without recompiling; wrong arch
   const producedList = readFileSync(join(runDir, "checksums.txt"), "utf8");
   for (const command of ARCHIVE_TEST_COMMANDS) assert.match(producedList, new RegExp(`  ${command}\\n`), `RUN list missing ${command}`);
   assert.match(producedList, /  entrypoint\.sh\n/);
+  assert.match(producedList, /  ee\/LICENSE\n/, "RUN list missing ee/LICENSE");
   assert.doesNotMatch(producedList, /go-build-info\.txt/, "RUN must not reference go-build-info.txt");
   rmSync(runDir, { recursive: true, force: true });
   const evidenceFile = JSON.parse(readFileSync(imagesJson, "utf8"));
@@ -515,6 +536,7 @@ test("generated archive Dockerfiles mirror the source runtime stages", () => {
   assert.match(backend, /archive-checksums\.txt/);
   assert.match(backend, new RegExp(`FROM ${runtimePins(source).base.replace(/\./g, "\\.")}`));
   assert.ok(backend.includes("maintenance"), "archive image checksums cover maintenance");
+  assert.ok(backend.includes("ee/LICENSE"), "archive image checksums cover the ee license");
   assert.match(web, new RegExp(`FROM ${runtimePins(sourceWeb).base.replace(/\./g, "\\.")}`));
   assert.match(web, /CMD \["node", "apps\/web\/server\.js"\]/);
   // A bumped source pin must change the generated Dockerfile (drift guard).
@@ -548,6 +570,20 @@ test("R3: image web-build.json differing from the archive copy fails", t => {
   const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"]);
   assert.notEqual(result.status, 0, "tampered web-build.json must fail");
   assert.match(result.stderr, /web-build\.json differs from the verified candidate archive/);
+});
+
+test("a modified ee/LICENSE fails image verification", t => {
+  for (const [variant, message] of [
+    [{ tamperedEeLicense: true }, /image migration\/license content differs from source/],
+    [{ tamperedWebEeLicense: true }, /Web packages\/ee\/LICENSE differs from source/],
+  ]) {
+    const fixture = archiveFixture(t);
+    writeDockerStub(t, fixture, variant);
+    writeFileSync(join(fixture.dir, "dist/built"), "built");
+    const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"]);
+    assert.notEqual(result.status, 0, JSON.stringify(variant));
+    assert.match(result.stderr, message);
+  }
 });
 
 test("command lists stay in sync: local-images BACKEND_COMMANDS equals build-backend COMMANDS", () => {

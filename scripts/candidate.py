@@ -300,7 +300,9 @@ def assemble_tree(inputs, output, meta, ctx, needs):
         unpacked = Path(temp) / tree
         require(read(unpacked / "web-build.json") == web, "Web archive evidence differs")
         require((unpacked / "apps/web/server.js").is_file(), "Web entry missing")
-        for notice in ("LICENSE", "NOTICE"):
+        # packages/ee/LICENSE ships with the compiled @multica/ee code and must
+        # stay unmodified (EE redistribution, section 3).
+        for notice in ("LICENSE", "NOTICE", "packages/ee/LICENSE"):
             require((unpacked / notice).read_bytes() == (ROOT / notice).read_bytes(), "Web notices differ")
         literal = json.dumps(meta["version"]).encode()
         require(any(literal in p.read_bytes() for p in (unpacked / "apps/web/.next/static").rglob("*.js")), "Web client version missing")

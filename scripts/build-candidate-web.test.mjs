@@ -182,10 +182,12 @@ test("verifyStandaloneBuild requires the standalone entry and static assets", t 
 
 test("assembleWebCandidate packs the runnable tree, evidence and inventory", t => {
   const { root, webRoot, artifactDir } = fixture(t);
-  // The assembler reads LICENSE/NOTICE from the repository root; point it at
-  // the fixture root by providing them there.
+  // The assembler reads LICENSE/NOTICE and packages/ee/LICENSE from the
+  // repository root; point it at the fixture root by providing them there.
   writeFileSync(join(root, "LICENSE"), "license\n");
   writeFileSync(join(root, "NOTICE"), "notice\n");
+  mkdirSync(join(root, "packages", "ee"), { recursive: true });
+  writeFileSync(join(root, "packages", "ee", "LICENSE"), "ee license\n");
   const { artifacts, evidence } = assembleWebCandidate({
     metadata: metadata(),
     artifactDir,
@@ -211,10 +213,15 @@ test("assembleWebCandidate packs the runnable tree, evidence and inventory", t =
     `${treeName}/apps/web/public/favicon.ico`,
     `${treeName}/LICENSE`,
     `${treeName}/NOTICE`,
-    `${treeName}/web-build.json`,
+    `${treeName}/packages/ee/LICENSE`,
   ]) {
     assert.ok(members.includes(expected), `missing ${expected}`);
   }
+  // EE redistribution requires the license unmodified.
+  assert.equal(
+    execFileSync("tar", ["-xOzf", archive, `${treeName}/packages/ee/LICENSE`], { encoding: "utf8" }),
+    "ee license\n",
+  );
   // The static assets must land at the runtime location inside the tree.
   assert.ok(
     members.every((m) => m.startsWith(`${treeName}/`)),
