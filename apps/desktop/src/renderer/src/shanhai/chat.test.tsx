@@ -191,6 +191,8 @@ describe("Shanhai chat contract", () => {
     expect(state.threadListProps).toMatchObject({
       sessions: [own],
       showAgentIdentity: false,
+      allowExternalNavigation: false,
+      archiveEntryPosition: "bottom",
     });
     expect(screen.getByRole("button", { name: "山海链路核验" })).toBeInTheDocument();
     expect(screen.queryByText("其他智能体会话")).not.toBeInTheDocument();

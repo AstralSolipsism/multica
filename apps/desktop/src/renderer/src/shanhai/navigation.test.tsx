@@ -40,7 +40,7 @@ describe("Shanhai navigation isolation", () => {
     expect(document.documentElement).not.toHaveClass("shanhai-active");
   });
 
-  it("omits shareable workbench URLs from the navigation adapter", () => {
+  it("provides working shareable URLs for attachment preview actions", () => {
     const capture = vi.fn();
     function CaptureNavigation() {
       capture(useOptionalNavigation());
@@ -48,7 +48,9 @@ describe("Shanhai navigation isolation", () => {
     }
     render(<ShanhaiNavigation><CaptureNavigation /></ShanhaiNavigation>);
 
-    expect(capture).toHaveBeenCalled();
-    expect(capture.mock.calls[0]![0].getShareableUrl).toBeUndefined();
+    const adapter = capture.mock.calls[0]![0];
+    expect(adapter.getShareableUrl("/ppt-master/attachments/att-1/preview")).toBe(
+      "https://multica.outlune.com/ppt-master/attachments/att-1/preview",
+    );
   });
 });

@@ -247,6 +247,8 @@ function ShanhaiChat({ agent, user }: { agent: Agent; user: User }) {
                 onArchive={archiveChatSession}
                 onPrefetchSession={prefetchSession}
                 showAgentIdentity={false}
+                allowExternalNavigation={false}
+                archiveEntryPosition="bottom"
               />
             </div>
           </SheetContent>

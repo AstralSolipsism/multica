@@ -239,7 +239,6 @@ body { margin: 0; overflow: hidden; }
 .shanhai-session-subhead { display: flex; flex: none; align-items: center; gap: 10px; height: 26px; padding: 0 14px; color: var(--shanhai-mute); border-bottom: 1px solid var(--shanhai-line); font: 10px/1 var(--shanhai-mono); letter-spacing: 0.18em; }
 .shanhai-session-subhead .shanhai-stripes { width: 34px; height: 8px; margin-left: auto; }
 .shanhai-session-list { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
-.shanhai-session-list:has(button[class~="h-10"]) { padding-bottom: 42px; }
 .shanhai-session-list > [data-chat-session-scroller] { flex: 1; min-height: 0; scrollbar-color: var(--shanhai-line-strong) transparent; scrollbar-width: thin; }
 .shanhai-session-sheet [data-chat-thread-row] { gap: 4px; height: 56px; padding: 0 10px; border-bottom: 1px solid #e3ecf8; }
 .shanhai-session-sheet [data-chat-thread-row]:hover, .shanhai-session-sheet [data-chat-thread-row]:focus-visible { background: #f1f7fe; }
@@ -250,7 +249,7 @@ body { margin: 0; overflow: hidden; }
 .shanhai-session-sheet [data-chat-thread-row] > div.absolute { background: linear-gradient(90deg, transparent, #f1f7fe 28px); }
 .shanhai-session-sheet [data-chat-thread-row][aria-current="true"] > div.absolute { background: linear-gradient(90deg, transparent, #eaf2fd 28px); }
 .shanhai-session-sheet [data-chat-thread-row] > div.absolute button { border: 1px solid var(--shanhai-line-strong); background: #fff; }
-.shanhai-session-sheet button[class~="h-10"] { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; flex: none; width: 100%; min-height: 42px; margin-top: 0; padding: 0 12px; color: var(--shanhai-navy-800); border-top: 1px solid var(--shanhai-line-strong); background: #f3f8ff; }
+.shanhai-session-sheet button[class~="h-10"] { position: static; flex: none; width: 100%; min-height: 42px; margin-top: 0; padding: 0 12px; color: var(--shanhai-navy-800); border-top: 1px solid var(--shanhai-line-strong); background: #f3f8ff; }
 .shanhai-session-sheet button[class~="h-10"]:hover { background: var(--shanhai-steel); }
 @media (prefers-reduced-motion: reduce) {
   .shanhai-session-handle-face, .shanhai-session-sheet, .shanhai-session-overlay { transition: none !important; }

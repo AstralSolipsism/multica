@@ -102,6 +102,8 @@ export function ChatThreadList({
   onArchive,
   onPrefetchSession,
   showAgentIdentity = true,
+  allowExternalNavigation = true,
+  archiveEntryPosition = "inline",
 }: {
   sessions: ChatSession[];
   agents: Agent[];
@@ -115,6 +117,10 @@ export function ChatThreadList({
   onPrefetchSession?: (sessionId: string) => void;
   /** Single-channel surfaces can hide agent avatars and name prefixes. */
   showAgentIdentity?: boolean;
+  /** Disable copy-link, modifier-click, and middle-click external navigation. */
+  allowExternalNavigation?: boolean;
+  /** Keep the archive entry outside the scroll list when anchored at the bottom. */
+  archiveEntryPosition?: "inline" | "bottom";
 }) {
   const { t } = useT("chat");
   const { t: tLayout } = useT("layout");
@@ -130,7 +136,9 @@ export function ChatThreadList({
   // modifier-click affordance stays off (desktop keeps selection anyway).
   const navigation = useOptionalNavigation();
   const openInNewTab = navigation?.openInNewTab;
-  const getShareableUrl = navigation?.getShareableUrl;
+  const getShareableUrl = allowExternalNavigation
+    ? navigation?.getShareableUrl
+    : undefined;
   const agentById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
 
   // Split the flat cache locally: active chats fill the default history view,
@@ -653,7 +661,12 @@ export function ChatThreadList({
   if (historySessions.length === 0) {
     return (
       <>
-        <div className="px-3 py-1.5 text-caption text-muted-foreground">
+        <div
+          className={cn(
+            "px-3 py-1.5 text-caption text-muted-foreground",
+            archiveEntryPosition === "bottom" && "mb-auto",
+          )}
+        >
           {t(($) => $.window.no_previous)}
         </div>
         {archivedEntry}
@@ -667,9 +680,10 @@ export function ChatThreadList({
         key="history"
         sessions={historySessions}
         renderRow={renderRow}
-        footer={archivedEntry}
+        footer={archiveEntryPosition === "inline" ? archivedEntry : undefined}
         animateExit
       />
+      {archiveEntryPosition === "bottom" && archivedEntry}
       {rowContextMenu}
     </>
   );

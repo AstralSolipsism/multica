@@ -6,6 +6,8 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import type { Agent, ChatSession } from "@multica/core/types";
 import enChat from "../../locales/en/chat.json";
 import enIssues from "../../locales/en/issues.json";
+import enLayout from "../../locales/en/layout.json";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
 
 // --- Mocks ------------------------------------------------------------------
 // The list no longer owns the archive-advance behavior — the parent (ChatPage)
@@ -62,8 +64,10 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
 
 import { ChatThreadList } from "./chat-thread-list";
 import { SESSION_LIST_VIRTUALIZE_AFTER } from "./session-history-list";
+import { NavigationProvider } from "../../navigation";
+import type { NavigationAdapter } from "../../navigation";
 
-const TEST_RESOURCES = { en: { chat: enChat, issues: enIssues } };
+const TEST_RESOURCES = { en: { chat: enChat, issues: enIssues, layout: enLayout } };
 
 function makeSession(overrides: Partial<ChatSession> & Pick<ChatSession, "id">): ChatSession {
   return {
@@ -101,23 +105,41 @@ function renderList(
     renderedSessions = sessions,
     renderedAgents = [agent],
     showAgentIdentity = true,
+    allowExternalNavigation = true,
+    archiveEntryPosition = "inline" as "inline" | "bottom",
+    navigation = null as NavigationAdapter | null,
   } = {},
 ) {
-  const makeUi = (list: ChatSession[], activeId: string | null) => (
-    <VirtuosoMockContext.Provider value={{ viewportHeight: 560, itemHeight: 56 }}>
-      <I18nProvider locale="en" resources={TEST_RESOURCES}>
-        <ChatThreadList
-          sessions={list}
-          agents={renderedAgents}
-          activeSessionId={activeId}
-          onSelectSession={onSelectSession}
-          onArchive={onArchive}
-          onPrefetchSession={onPrefetchSession}
-          showAgentIdentity={showAgentIdentity}
-        />
-      </I18nProvider>
-    </VirtuosoMockContext.Provider>
-  );
+  const makeUi = (list: ChatSession[], activeId: string | null) => {
+    const threadList = (
+      <ChatThreadList
+        sessions={list}
+        agents={renderedAgents}
+        activeSessionId={activeId}
+        onSelectSession={onSelectSession}
+        onArchive={onArchive}
+        onPrefetchSession={onPrefetchSession}
+        showAgentIdentity={showAgentIdentity}
+        allowExternalNavigation={allowExternalNavigation}
+        archiveEntryPosition={archiveEntryPosition}
+      />
+    );
+    return (
+      <VirtuosoMockContext.Provider value={{ viewportHeight: 560, itemHeight: 56 }}>
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          {navigation ? (
+            <NavigationProvider value={navigation}>
+              <WorkspaceSlugProvider slug="ppt-master">
+                {threadList}
+              </WorkspaceSlugProvider>
+            </NavigationProvider>
+          ) : (
+            threadList
+          )}
+        </I18nProvider>
+      </VirtuosoMockContext.Provider>
+    );
+  };
   const view = render(makeUi(renderedSessions, activeSessionId));
   return {
     onArchive,
@@ -152,6 +174,27 @@ describe("ChatThreadList windowing", () => {
     expect(screen.getAllByTestId("avatar-agent-1").length).toBeLessThan(30);
     expect(screen.queryByText("Chat archived-199")).not.toBeInTheDocument();
   });
+});
+
+describe("ChatThreadList bottom archive entry", () => {
+  it.each([8, 60, 61])(
+    "keeps the entry outside the scroller with %i active sessions",
+    (count) => {
+      const renderedSessions = [
+        ...Array.from({ length: count }, (_, index) =>
+          makeSession({ id: `bottom-${index}` }),
+        ),
+        makeSession({ id: "bottom-archived", status: "archived" }),
+      ];
+      renderList(null, { renderedSessions, archiveEntryPosition: "bottom" });
+
+      const entry = screen.getByRole("button", { name: /Archived.*1/ });
+      const scroller = document.querySelector("[data-chat-session-scroller]");
+      expect(scroller).not.toBeNull();
+      expect(entry.closest("[data-chat-session-scroller]")).toBeNull();
+      expect(entry.parentElement).toBe(scroller!.parentElement);
+    },
+  );
 });
 
 describe("ChatThreadList archive delegation", () => {
@@ -357,6 +400,52 @@ describe("ChatThreadList row keyboard semantics", () => {
 describe("ChatThreadList right-click menu", () => {
   beforeEach(() => {
     archiveMutate.mockClear();
+  });
+
+  function capableNavigation() {
+    const getShareableUrl = vi.fn((path: string) => `https://app.example${path}`);
+    const navigation: NavigationAdapter = {
+      push: vi.fn(),
+      replace: vi.fn(),
+      back: vi.fn(),
+      pathname: "/ppt-master/chat",
+      searchParams: new URLSearchParams(),
+      hash: "",
+      getShareableUrl,
+    };
+    return { navigation, getShareableUrl };
+  }
+
+  it("shows copy link with a capable adapter by default", async () => {
+    const { navigation } = capableNavigation();
+    renderList(null, { navigation });
+
+    fireEvent.contextMenu(screen.getByText("Chat s2"), { clientX: 30, clientY: 90 });
+    expect(
+      await screen.findByRole("menuitem", { name: enLayout.rail.copy_link }),
+    ).toBeInTheDocument();
+  });
+
+  it("disables the real menu and middle-click navigation when external navigation is off", async () => {
+    const { navigation, getShareableUrl } = capableNavigation();
+    const windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+    renderList(null, { navigation, allowExternalNavigation: false });
+
+    fireEvent.contextMenu(screen.getByText("Chat s2"), { clientX: 30, clientY: 90 });
+    const menu = await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: enLayout.rail.copy_link })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: enChat.header.rename })).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: "Escape" });
+
+    const row = screen.getByText("Chat s2").closest("[data-chat-thread-row]")!;
+    fireEvent(
+      row,
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
+    fireEvent.click(row, { metaKey: true });
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(getShareableUrl).not.toHaveBeenCalled();
+    windowOpen.mockRestore();
   });
 
   it("keeps the row's actions available after pointer departure and acts on that row", async () => {
