@@ -39,7 +39,8 @@ func renderedCommentText(source string) string {
 			if codeDepth == 0 {
 				value = commentWikiLinks.ReplaceAllStringFunc(value, func(raw string) string {
 					inner := raw[2 : len(raw)-2]
-					if raw[0] == '!' {
+					embedded := raw[0] == '!'
+					if embedded {
 						inner = raw[3 : len(raw)-2]
 						if _, ok := AttachmentEmbedFilename(inner); ok {
 							return " "
@@ -49,7 +50,10 @@ func renderedCommentText(source string) string {
 					if section != "" {
 						display += " › " + section
 					}
-					return " " + display + " "
+					if embedded {
+						return " " + display + " "
+					}
+					return display
 				})
 			}
 			text.WriteString(value)

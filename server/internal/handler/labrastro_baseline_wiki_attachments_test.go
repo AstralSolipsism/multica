@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +142,49 @@ func TestBaselineWikiPageReadIncludesCrossPageEmbeds(t *testing.T) {
 	}
 	if byFilename["shared.png"] != newest.ID || byFilename["shared.png"] == old.ID || byFilename["canvas.html"] != canvas.ID {
 		t.Fatalf("cross-page attachments=%+v", read.Attachments)
+	}
+}
+
+func TestBaselineWikiPageReadIncludesEveryMissingCrossPageFilename(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	filenames := make([]string, 11)
+	var content strings.Builder
+	for i := range filenames {
+		filenames[i] = fmt.Sprintf("image-%02d.png", i)
+		fmt.Fprintf(&content, "![[%s]]\n", filenames[i])
+	}
+	source := f.create("session", "引用页", "source", nil, nil, content.String())
+	pageIDs := []string{source.Page.ID}
+
+	store := &mockStorage{}
+	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
+	testHandler.Storage, testHandler.CFSigner = store, nil
+	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), "DELETE FROM attachment WHERE baseline_page_id = ANY($1::uuid[])", pageIDs)
+	})
+	for i, filename := range filenames {
+		target := f.create("session", fmt.Sprintf("附件页 %d", i), fmt.Sprintf("target-%02d", i), nil, nil, "attachments")
+		pageIDs = append(pageIDs, target.Page.ID)
+		uploadBaselineAttachment(t, filename, []byte(filename), map[string]string{
+			"baseline_page_id": target.Page.ID, "baseline_revision_id": target.Revision.ID,
+		}).Want(200)
+	}
+
+	var read baselineWikiAttachmentsOut
+	testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("session", "GET", "/baseline/pages/source", nil, map[string]string{"page": "source"})).Want(200).JSON(&read)
+	if len(read.Attachments) != len(filenames) {
+		t.Fatalf("cross-page attachments=%+v", read.Attachments)
+	}
+	byFilename := map[string]bool{}
+	for _, attachment := range read.Attachments {
+		byFilename[attachment.Filename] = true
+	}
+	for _, filename := range filenames {
+		if !byFilename[filename] {
+			t.Errorf("missing attachment %q in %+v", filename, read.Attachments)
+		}
 	}
 }
 

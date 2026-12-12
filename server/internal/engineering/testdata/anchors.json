@@ -1782,5 +1782,63 @@
       "section_anchor": "_preamble",
       "start": 14
     }
+  },
+  {
+    "name": "plain wikilinks do not add embed token boundaries",
+    "markdown": "前[[架构]]后",
+    "links": [
+      {
+        "raw": "架构",
+        "display": "架构",
+        "target": "架构",
+        "target_slug": "architecture"
+      }
+    ],
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "前架构后"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "后",
+      "prefix": "前架构",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 3
+    }
+  },
+  {
+    "name": "nested blockquote recognizes its own first callout paragraph",
+    "markdown": "> 外层\n>\n> > [!tip]- 提示\n> > 正文 needle",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "外层 提示 正文 needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "needle",
+      "prefix": "正文 ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 9
+    }
   }
 ]

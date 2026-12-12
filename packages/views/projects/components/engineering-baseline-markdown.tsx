@@ -71,7 +71,7 @@ import { AppLink, useOptionalNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { remarkCallout } from "../../rich-content/remark-callout";
 import { remarkWikiCallout, WikiCallout, WikiCalloutTitle } from "./engineering-baseline-callout";
-import { remarkWikiEmbed, WikiEmbed, WikiEmbedRuntimeContext, type WikiEmbedRenderInput, type WikiEmbedRuntime } from "./engineering-baseline-embed";
+import { remarkWikiEmbed, WikiEmbed, WikiEmbedDepthContext, WikiEmbedRuntimeContext, type WikiEmbedRenderInput, type WikiEmbedRuntime } from "./engineering-baseline-embed";
 import { WikiMermaidBlock } from "./engineering-baseline-mermaid";
 
 export interface WikiLinkTarget {
@@ -514,6 +514,7 @@ function RichWikiMarkdown({
   className,
 }: WikiMarkdownProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const embedDepth = useContext(WikiEmbedDepthContext);
   const hover = useLinkHover(wrapperRef, disableLinkHover);
   const { t } = useT("engineering");
   const cdnDomain = useConfigStore((s) => s.cdnDomain);
@@ -546,8 +547,8 @@ function RichWikiMarkdown({
 
   // Assign IDs during Markdown processing so React can render a heading more than once.
   const rehypePlugins = useMemo<typeof REHYPE_PLUGINS>(
-    () => [...WIKI_REHYPE_PLUGINS, [rehypeWikiHeadingAnchors, headingAnchors]] as typeof REHYPE_PLUGINS,
-    [headingAnchors],
+    () => [...WIKI_REHYPE_PLUGINS, [rehypeWikiHeadingAnchors, embedDepth > 0 ? [] : headingAnchors]] as typeof REHYPE_PLUGINS,
+    [headingAnchors, embedDepth],
   );
   // Keep component identities stable when a preview arrives, preserving focused links.
   const renderInput = useRef<WikiInlineRenderInput>({
@@ -594,6 +595,7 @@ function RichWikiMarkdown({
     sectionAnchor: currentSectionAnchor,
     links: linkMap,
     onNavigate,
+    renderLink: (link, raw) => <WikiLinkChip link={link} raw={raw} meta={pageMeta} onPreview={onPreview} onNavigate={onNavigate} onCreateMissing={onCreateMissing} />,
     render: ({ markdown: targetMarkdown, pageSlug, links: targetLinks, mentionedIssues: targetIssues }: WikiEmbedRenderInput) => (
       <WikiMarkdown
         markdown={targetMarkdown}

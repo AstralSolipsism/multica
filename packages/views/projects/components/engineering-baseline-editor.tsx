@@ -269,6 +269,7 @@ export function WikiEditor(props: WikiEditorProps) {
   const behind = !conflict && props.latestRevisionNumber !== undefined && props.latestRevisionNumber > base;
 
   const save = async (baseRevisionNumber: number) => {
+    if (uploading) return;
     if (!dirty) {
       toast.info(t(($) => $.wiki.editorNoChange));
       return;
@@ -511,7 +512,7 @@ export function WikiEditor(props: WikiEditorProps) {
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void loadConflictDiff()}>{t(($) => $.wiki.conflictShowTheirs)}</Button>
             <Button type="button" size="sm" onClick={() => void rebaseOntoCurrent()}>{t(($) => $.wiki.conflictLoadCurrent)}</Button>
-            <Button type="button" variant="outline" size="sm" disabled={props.saving} onClick={() => void save(conflict.revisionNumber)}>{t(($) => $.wiki.conflictOverwrite)}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={props.saving || uploading} onClick={() => void save(conflict.revisionNumber)}>{t(($) => $.wiki.conflictOverwrite)}</Button>
           </div>
           {diffLoading ? <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.wiki.conflictDiffLoading)}</p> : null}
           {conflictDiff ? <WikiDiffView className="mt-3 rounded-md bg-canvas p-2" before={conflictDiff.before} after={conflictDiff.after} links={conflictLinks} onNavigate={props.onNavigate} /> : null}
@@ -535,7 +536,7 @@ export function WikiEditor(props: WikiEditorProps) {
               size="sm"
               onClick={() => (dirty ? setConfirmDiscard(true) : props.onCancel())}
             >{t(($) => $.wiki.editorCancel)}</Button>
-            <Button type="button" size="sm" disabled={props.saving} onClick={() => void save(base)} data-testid="wiki-editor-save">
+            <Button type="button" size="sm" disabled={props.saving || uploading} onClick={() => void save(base)} data-testid="wiki-editor-save">
               {t(($) => $.wiki.editorSave)}
             </Button>
           </>

@@ -26,6 +26,7 @@ func TestFrontmatterRejectsInvalidOrNonMappingBlocks(t *testing.T) {
 	for _, source := range []string{
 		" ---\ntags: [go]\n---\nBody",
 		"---\ntags: [go\n---\nBody",
+		"---\ntags: [one]\ntags: [two]\n---\nBody",
 		"---\n- one\n---\nBody",
 		"---\ntags: [go]\nBody",
 		"---\n" + strings.Repeat(" ", 65536) + "\n---\nBody",
@@ -36,6 +37,13 @@ func TestFrontmatterRejectsInvalidOrNonMappingBlocks(t *testing.T) {
 	}
 	if got := ParseFrontmatter("---\n---\nBody"); got.EndOffset != 8 {
 		t.Fatalf("empty mapping: %+v", got)
+	}
+}
+
+func TestFrontmatterAcceptsOnlyStringAliasesAndTags(t *testing.T) {
+	got := ParseFrontmatter("---\ntags: [2026, guide]\naliases: [2026, Guide]\n---\nBody")
+	if !reflect.DeepEqual(got.Tags, []string{"guide"}) || !reflect.DeepEqual(got.Aliases, []string{"Guide"}) {
+		t.Fatalf("frontmatter=%+v", got)
 	}
 }
 

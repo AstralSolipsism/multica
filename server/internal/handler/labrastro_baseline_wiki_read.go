@@ -285,7 +285,7 @@ func (h *Handler) buildWikiPageReadPayload(
 	}
 	missingFilenames := []string{}
 	for _, filename := range engineering.ExtractAttachmentEmbedFilenames(revision.ContentMarkdown) {
-		if !ownFilenames[filename] && len(missingFilenames) < 10 {
+		if !ownFilenames[filename] {
 			missingFilenames = append(missingFilenames, filename)
 		}
 	}

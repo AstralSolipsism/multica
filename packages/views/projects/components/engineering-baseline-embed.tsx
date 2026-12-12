@@ -4,7 +4,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, LoaderCircle } from "@multica/ui/icons";
 import type { WikiLink, WikiRelatedIssue } from "@multica/core/api";
-import { projectWikiPageOptions, splitCommentSections, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
+import { extractSectionSubtree, projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
 import { parseWikiLinkRaw, wikiAttachmentEmbedKind } from "@multica/core/projects/wikilink-resolution";
 import { Attachment } from "../../editor/attachment";
@@ -75,22 +75,15 @@ export interface WikiEmbedRuntime {
   autoTargets?: ReadonlySet<string>;
   links: ReadonlyMap<string, WikiLink>;
   onNavigate?: (target: { slug: string; anchor?: string }) => void;
+  renderLink: (link: WikiLink | undefined, raw: string) => ReactNode;
   render: (input: WikiEmbedRenderInput) => ReactNode;
 }
 export const WikiEmbedRuntimeContext = createContext<WikiEmbedRuntime | null>(null);
 export const WikiEmbedDepthContext = createContext(0);
 
-function StaticEmbed({ label, link, onNavigate }: { label: string; link?: WikiLink; onNavigate?: WikiEmbedRuntime["onNavigate"] }) {
-  const resolved = link?.state === "resolved" && (link.kind === "stage" || link.targetSlug);
-  if (!resolved) return <span className="rounded-sm border border-dashed border-muted-foreground/50 px-1.5 py-0.5 text-[0.9em] text-muted-foreground">{label}</span>;
-  return (
-    <button
-      type="button"
-      data-wiki-link={link?.targetSlug ?? link?.target}
-      className="rounded-sm bg-brand/10 px-1.5 py-0.5 text-[0.9em] text-brand hover:bg-brand/20"
-      onClick={() => onNavigate?.({ slug: link.targetSlug || link.target, ...(link.sectionAnchor ? { anchor: link.sectionAnchor } : {}) })}
-    >{label}</button>
-  );
+function StaticEmbed({ label, raw, link, runtime }: { label: string; raw: string; link?: WikiLink; runtime?: WikiEmbedRuntime }) {
+  if (runtime) return runtime.renderLink(link, raw);
+  return <span className="rounded-sm border border-dashed border-muted-foreground/50 px-1.5 py-0.5 text-[0.9em] text-muted-foreground">{label}</span>;
 }
 
 function AttachmentEmbed({ raw, block }: { raw: string; block: boolean }) {
@@ -128,15 +121,6 @@ function AttachmentEmbed({ raw, block }: { raw: string; block: boolean }) {
   );
 }
 
-function sectionSubtree(markdown: string, link: WikiLink): string | null {
-  const segments = splitCommentSections(markdown);
-  const section = segments.find((item) =>
-    (link.sectionAnchor && item.anchor === link.sectionAnchor) ||
-    (!!link.section && (item.title.toLowerCase() === link.section.toLowerCase() || item.anchor.toLowerCase() === link.section.toLowerCase()))
-  );
-  return section?.markdown ?? null;
-}
-
 function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; runtime: WikiEmbedRuntime }) {
   const { t } = useT("engineering");
   const [manual, setManual] = useState(false);
@@ -152,7 +136,7 @@ function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; run
   });
   const { display, section } = parseWikiLinkRaw(raw);
   const label = section ? `${display} › ${section}` : display;
-  if (selfSection) return <span data-wiki-comment-source={label}><StaticEmbed label={label} link={link} onNavigate={runtime.onNavigate} /></span>;
+  if (selfSection) return <span data-wiki-comment-source={label}><StaticEmbed label={label} raw={raw} link={link} runtime={runtime} /></span>;
   if (!automatic && !manual) {
     return (
       <div className="my-3 border-l-2 border-brand/60 pl-3" data-wiki-comment-source={label}>
@@ -166,7 +150,7 @@ function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; run
   const targetLinks = samePage ? [...runtime.links.values()] : query.data?.links;
   const targetIssues = samePage ? undefined : query.data?.mentionedIssues;
   let content = source ? parseWikiFrontmatter(source).body : null;
-  if (source && link.sectionAnchor) content = sectionSubtree(source, link);
+  if (source && link.sectionAnchor) content = extractSectionSubtree(source, link.sectionAnchor);
   const title = (samePage ? link.display : query.data?.page.title || link.display) + (section ? ` § ${section}` : "");
   const embedded = content ? (
     <WikiEmbedDepthContext.Provider value={1}>
@@ -188,7 +172,7 @@ function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; run
           <EntityAttachmentsProvider attachments={query.data?.attachments} phase="settled">
             <AttachmentDownloadProvider attachments={query.data?.attachments}>{embedded}</AttachmentDownloadProvider>
           </EntityAttachmentsProvider>
-        ) : <span data-comment-ignore><StaticEmbed label={label} link={link} onNavigate={runtime.onNavigate} /></span>}
+        ) : <span data-comment-ignore><StaticEmbed label={label} raw={raw} link={link} runtime={runtime} /></span>}
     </div>
   );
 }
@@ -204,7 +188,7 @@ export function WikiEmbed({ raw, block }: { raw: string; block: boolean }) {
   const resolved = link?.kind === "page" && link.state === "resolved" && !!link.targetSlug;
   const self = resolved && link.targetSlug === runtime?.pageSlug && !section && !link?.sectionAnchor;
   if (!runtime || !block || depth >= 1 || !resolved || self) {
-    return <span data-wiki-comment-source={label}><StaticEmbed label={label} link={link} onNavigate={runtime?.onNavigate} /></span>;
+    return <span data-wiki-comment-source={label}><StaticEmbed label={label} raw={raw} link={link} runtime={runtime ?? undefined} /></span>;
   }
   return <Transclusion raw={raw} link={link} runtime={runtime} />;
 }

@@ -66,8 +66,13 @@ func ParseFrontmatter(content string) Frontmatter {
 	if mapping == nil {
 		return out
 	}
+	seenKeys := make(map[string]bool, len(mapping.Content)/2)
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key, value := mapping.Content[i].Value, mapping.Content[i+1]
+		if seenKeys[key] {
+			return emptyFrontmatter()
+		}
+		seenKeys[key] = true
 		switch key {
 		case "tags":
 			out.Tags = frontmatterTags(value)
@@ -86,13 +91,10 @@ func ParseFrontmatter(content string) Frontmatter {
 	return out
 }
 
-func frontmatterScalarValues(value *yaml.Node, splitTags bool) ([]string, bool) {
+func frontmatterScalarValues(value *yaml.Node) ([]string, bool) {
 	if value.Kind == yaml.ScalarNode {
 		if value.Tag == "!!null" {
 			return nil, false
-		}
-		if splitTags {
-			return strings.FieldsFunc(value.Value, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), true
 		}
 		return []string{value.Value}, true
 	}
@@ -110,27 +112,40 @@ func frontmatterScalarValues(value *yaml.Node, splitTags bool) ([]string, bool) 
 }
 
 func frontmatterPropertyValues(value *yaml.Node) ([]string, bool) {
-	values, ok := frontmatterScalarValues(value, false)
+	values, ok := frontmatterScalarValues(value)
 	return values, ok && len(values) > 0
 }
 
 func frontmatterStrings(value *yaml.Node, splitTags bool) []string {
-	values, ok := frontmatterScalarValues(value, splitTags)
-	if !ok {
+	sequence := value.Kind == yaml.SequenceNode
+	if value.Kind != yaml.ScalarNode && !sequence {
 		return []string{}
+	}
+	items := []*yaml.Node{value}
+	if sequence {
+		items = value.Content
 	}
 	out := []string{}
 	seen := map[string]bool{}
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if splitTags {
-			value = strings.TrimSpace(strings.Trim(value, "#"))
-		}
-		if value == "" || seen[value] {
+	for _, item := range items {
+		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
 			continue
 		}
-		seen[value] = true
-		out = append(out, value)
+		parts := []string{item.Value}
+		if splitTags && !sequence {
+			parts = strings.FieldsFunc(item.Value, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+		}
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if splitTags {
+				part = strings.TrimSpace(strings.Trim(part, "#"))
+			}
+			if part == "" || seen[part] {
+				continue
+			}
+			seen[part] = true
+			out = append(out, part)
+		}
 	}
 	return out
 }

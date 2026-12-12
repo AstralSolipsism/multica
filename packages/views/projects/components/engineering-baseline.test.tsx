@@ -267,6 +267,31 @@ describe("EngineeringBaselineWiki", () => {
     expect(screen.getByLabelText("On this page")).toBeInTheDocument();
   });
 
+  it("scrolls the outline to the host section instead of a duplicate embedded heading", async () => {
+    const read = pageRead();
+    read.contentMarkdown = "![[architecture#Rules]]\n\n## Rules\n\nHost rules";
+    read.revision.contentMarkdown = read.contentMarkdown;
+    read.links = [{ raw: "architecture#Rules", display: "架构", target: "architecture", section: "Rules", kind: "page", state: "resolved", targetSlug: "architecture", sectionAnchor: "Rules", candidates: [] }];
+    const target = pageRead();
+    target.page = { ...target.page, id: CHILD_ID, slug: "architecture", title: "架构" };
+    target.contentMarkdown = "## Rules\n\nEmbedded rules";
+    target.revision.contentMarkdown = target.contentMarkdown;
+    target.links = [];
+    getProjectWikiPage.mockImplementation(async (_ws, _project, slug) => slug === "architecture" ? target : read);
+    renderWiki();
+    expect(await screen.findByText("Embedded rules")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { name: "Rules" });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).not.toHaveAttribute("id");
+    const host = document.getElementById("s-rules");
+    expect(host).toBe(headings[1]);
+    const scrollIntoView = vi.fn();
+    host!.scrollIntoView = scrollIntoView;
+    const link = within(screen.getByLabelText("On this page")).getByRole("link", { name: "Rules" });
+    fireEvent.click(link);
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth" });
+  });
+
   it("keeps an archived page's history and rollback bound to the requested slug", async () => {
     const archivedTree = tree();
     archivedTree.pages[1]!.archivedAt = "2026-11-24T00:00:00Z";

@@ -27,21 +27,20 @@ var commentBlankLine = regexp.MustCompile(`\r?\n[ \t]*\r?\n`)
 
 var commentCallout = regexp.MustCompile(`^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?(?:[ \t]+|$)`)
 
-func commentCalloutContainer(line string) (prefix, body string, ok bool) {
+func commentCalloutContainer(line string) (prefix, body string, quoteDepth int) {
 	i := 0
 	for i < len(line) && line[i] == ' ' {
 		i++
 	}
 	if i > 3 {
-		return "", "", false
+		return "", "", 0
 	}
-	quote := false
 	for {
 		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
 			i++
 		}
 		if i < len(line) && line[i] == '>' {
-			quote = true
+			quoteDepth++
 			i++
 			continue
 		}
@@ -63,7 +62,7 @@ func commentCalloutContainer(line string) (prefix, body string, ok bool) {
 			break
 		}
 	}
-	return strings.TrimRight(line[:i], " \t"), line[i:], quote
+	return strings.TrimRight(line[:i], " \t"), line[i:], quoteDepth
 }
 
 // Callout markers and default titles are presentation metadata, not selectable
@@ -74,7 +73,7 @@ func rewriteCommentCallouts(source string) string {
 	}
 	var out strings.Builder
 	fence := ""
-	blockquoteFirst := true
+	blockquoteSeen := map[int]bool{}
 	for len(source) > 0 {
 		line := source
 		if end := strings.IndexByte(source, '\n'); end >= 0 {
@@ -96,21 +95,31 @@ func rewriteCommentCallouts(source string) string {
 		}
 		content := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		newline := line[len(content):]
-		prefix, body, isQuote := commentCalloutContainer(content)
-		if !isQuote {
-			blockquoteFirst = true
-		}
-		if fence == "" && isQuote && blockquoteFirst {
-			blockquoteFirst = false
-			if match := commentCallout.FindStringSubmatch(body); match != nil {
-				marker := commentCallout.FindString(body)
-				title := strings.TrimSpace(body[len(marker):])
-				if title == "" {
-					out.WriteString(prefix + newline)
-				} else {
-					out.WriteString(prefix + " " + title + "\n" + prefix + newline)
+		prefix, body, quoteDepth := commentCalloutContainer(content)
+		if quoteDepth == 0 {
+			clear(blockquoteSeen)
+		} else if fence == "" {
+			// Each nested quote has its own first paragraph. Leaving a nested
+			// quote ends that depth, so a later sibling can be a callout too.
+			for depth := range blockquoteSeen {
+				if depth > quoteDepth {
+					delete(blockquoteSeen, depth)
 				}
-				continue
+			}
+			if !blockquoteSeen[quoteDepth] {
+				if strings.TrimSpace(body) != "" {
+					blockquoteSeen[quoteDepth] = true
+				}
+				if match := commentCallout.FindStringSubmatch(body); match != nil {
+					marker := commentCallout.FindString(body)
+					title := strings.TrimSpace(body[len(marker):])
+					if title == "" {
+						out.WriteString(prefix + newline)
+					} else {
+						out.WriteString(prefix + " " + title + "\n" + prefix + newline)
+					}
+					continue
+				}
 			}
 		}
 		out.WriteString(line)

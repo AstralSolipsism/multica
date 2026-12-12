@@ -20,6 +20,7 @@ describe("parseWikiFrontmatter", () => {
   it.each([
     "\n---\ntags: [late]\n---\nbody",
     "---\ntags: [unclosed\n---\nbody",
+    "---\ntags: [one]\ntags: [two]\n---\nbody",
     "---\nplain text\n---\nbody",
     "---\n- list\n---\nbody",
     "---\ntags: [no-close]\nbody",
@@ -30,6 +31,12 @@ describe("parseWikiFrontmatter", () => {
   it("splits only scalar tags and trims surrounding hashes like the Go parser", () => {
     expect(parseWikiFrontmatter("---\ntags: [\"release candidate\", \"#中文#\"]\n---\nBody").tags).toEqual(["release candidate", "中文"]);
     expect(parseWikiFrontmatter("---\ntags: \"#one, two three\"\n---\nBody").tags).toEqual(["one", "two", "three"]);
+  });
+
+  it("accepts only string aliases and tags", () => {
+    const parsed = parseWikiFrontmatter("---\ntags: [2026, guide]\naliases: [2026, Guide]\n---\nBody");
+    expect(parsed.tags).toEqual(["guide"]);
+    expect(parsed.aliases).toEqual(["Guide"]);
   });
 
   it("does not treat later thematic breaks as frontmatter", () => {

@@ -48,6 +48,22 @@ export function splitCommentSections(content: string): CommentMarkdownSection[] 
   return out;
 }
 
+/** Include a heading's full descendant subtree, stopping at the next peer or parent. */
+export function extractSectionSubtree(content: string, anchor: string): string | null {
+  const sections = splitCommentSections(content);
+  const index = sections.findIndex((section) => section.anchor === anchor);
+  if (index < 0) return null;
+  const level = sections[index]!.level;
+  let end = sections.length;
+  for (let i = index + 1; i < sections.length; i++) {
+    if (sections[i]!.level > 0 && sections[i]!.level <= level) {
+      end = i;
+      break;
+    }
+  }
+  return sections.slice(index, end).map((section) => section.markdown).join("");
+}
+
 export const normalizeCommentText = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function occurrences(text: string, exact: string): number[] {
