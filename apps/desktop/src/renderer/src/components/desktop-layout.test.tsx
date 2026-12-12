@@ -87,7 +87,7 @@ vi.mock("@multica/views/modals/registry", () => ({ ModalRegistry: () => null }))
 vi.mock("@multica/views/search", () => ({
   SearchCommand: () => null,
 }));
-vi.mock("@multica/views/chat", () => ({ FloatingChat: () => null }));
+vi.mock("@multica/views/chat/floating-chat", () => ({ FloatingChat: () => null }));
 vi.mock("@/platform/chat-session-handoff", () => ({ DesktopChatSessionBridge: () => null }));
 vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => <div data-testid="whats-new-deck" /> }));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));

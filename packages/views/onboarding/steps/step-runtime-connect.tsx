@@ -22,6 +22,7 @@ import {
 } from "../components/step-shell";
 import { useRuntimePicker } from "../components/use-runtime-picker";
 import { MikaRuntimeChoice } from "../../runtimes/components/mika-runtime-choice";
+import { PanelDisclosure } from "../../layout/panel-nav";
 import { useT } from "../../i18n";
 
 /**
@@ -275,7 +276,7 @@ function FancyView({
       </div>
 
       <StepFooter hint={footerHint}>
-        {phase === "found" && (
+        <PanelDisclosure open={phase === "found"}>
           <Button
             className="w-full"
             disabled={!canContinue || submitting}
@@ -286,7 +287,7 @@ function FancyView({
             )}
             {t(($) => $.step_runtime.continue)}
           </Button>
-        )}
+        </PanelDisclosure>
         {phase !== "empty" && (
           <Button
             variant="ghost"

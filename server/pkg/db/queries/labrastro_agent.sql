@@ -7,6 +7,7 @@ WITH history AS (
            COALESCE(completed_at, started_at, dispatched_at, created_at) AS terminal_at
     FROM agent_task_queue
     WHERE agent_id = $1 AND issue_id = $2
+      AND (NOT @thread_scoped::boolean OR comment_thread_id IS NOT DISTINCT FROM sqlc.narg('comment_thread_id')::uuid)
       AND COALESCE(context->>'type', '') <> 'triage'
       AND status IN ('completed', 'failed', 'cancelled')
 )

@@ -154,7 +154,7 @@ describe("IssueWindow", () => {
     render(<IssueWindow context={context} />);
 
     expect(await screen.findByTestId("ysk-provider")).toContainElement(
-      screen.getByTestId("issue-detail"),
+      await screen.findByTestId("issue-detail"),
     );
   });
 

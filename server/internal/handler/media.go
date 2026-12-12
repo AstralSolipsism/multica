@@ -33,6 +33,10 @@ func (h *Handler) mediaCaller(w http.ResponseWriter, r *http.Request) (pgtype.UU
 	if !ok {
 		return pgtype.UUID{}, pgtype.UUID{}, false
 	}
+	if patBoundToOtherWorkspace(r, uuidToString(ws)) {
+		writeError(w, http.StatusForbidden, "token is bound to a different workspace")
+		return pgtype.UUID{}, pgtype.UUID{}, false
+	}
 	if _, err := h.getWorkspaceMember(r.Context(), user, uuidToString(ws)); err != nil {
 		writeError(w, 403, "workspace access denied")
 		return ws, pgtype.UUID{}, false

@@ -42,6 +42,7 @@ import {
 import {
   assigneeTypesForActorKind,
   type IssueScope,
+  type WorkspaceIssueActorKind,
 } from "@multica/core/issues/surface/scope";
 import {
   combineFilterDependencies,
@@ -240,10 +241,25 @@ export function useIssueSurfaceController({
   search = "",
 }: UseIssueSurfaceControllerInput): IssueSurfaceController {
   const wsId = useWorkspaceId();
-  const queryPlan = useMemo<IssueSurfaceQueryPlan>(
-    () => buildIssueSurfaceQueryPlan(scope),
-    [scope],
-  );
+  const storedAssigneeTypeFilter = useViewStore((s) => s.assigneeTypeFilter);
+  const canFilterAssigneeType = scope.type === "workspace" || scope.type === "project";
+  const assigneeTypeFilter: WorkspaceIssueActorKind = canFilterAssigneeType
+    ? storedAssigneeTypeFilter
+    : "all";
+  const effectiveActorKind: WorkspaceIssueActorKind = canFilterAssigneeType
+    ? scope.actorKind && scope.actorKind !== "all"
+      ? scope.actorKind
+      : assigneeTypeFilter
+    : "all";
+  const queryPlan = useMemo<IssueSurfaceQueryPlan>(() => {
+    const base = buildIssueSurfaceQueryPlan(scope);
+    const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
+    if (!assigneeTypes || base.queryFilter.assignee_types) return base;
+    return {
+      ...base,
+      queryFilter: { ...base.queryFilter, assignee_types: assigneeTypes },
+    };
+  }, [effectiveActorKind, scope]);
   const scopeKey = queryPlan.scopeKey;
   const projectId = scope.type === "project" ? scope.projectId : undefined;
 
@@ -527,6 +543,7 @@ export function useIssueSurfaceController({
   // out: they have their own affordances and clearing filters would not undo
   // them.
   const hasActiveFilters =
+    assigneeTypeFilter !== "all" ||
     statusFilters.length > 0 ||
     priorityFilters.length > 0 ||
     assigneeFilters.length > 0 ||
@@ -605,7 +622,7 @@ export function useIssueSurfaceController({
     let queryScope: IssueTableQuerySpec["scope"];
     switch (scope.type) {
       case "workspace": {
-        const assigneeTypes = assigneeTypesForActorKind(scope.actorKind);
+        const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
         queryScope = {
           kind: "workspace",
           ...(assigneeTypes ? { assignee_types: assigneeTypes } : {}),
@@ -613,7 +630,7 @@ export function useIssueSurfaceController({
         break;
       }
       case "project": {
-        const assigneeTypes = assigneeTypesForActorKind(scope.actorKind);
+        const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
         queryScope = {
           kind: "project",
           project_id: scope.projectId,
@@ -707,6 +724,7 @@ export function useIssueSurfaceController({
     dateParams,
     debouncedActiveSearch,
     dueDateFilters,
+    effectiveActorKind,
     effectivePropertyFilters,
     includeNoAssignee,
     labelFilters,
@@ -898,6 +916,7 @@ export function useIssueSurfaceController({
   const membershipKey = useMemo(
     () =>
       JSON.stringify([
+        effectiveActorKind,
         statusFilters,
         priorityFilters,
         assigneeFilters,
@@ -930,6 +949,7 @@ export function useIssueSurfaceController({
       dateParams,
       debouncedActiveSearch,
       dueDateFilters,
+      effectiveActorKind,
       effectivePropertyFilters,
       includeNoAssignee,
       labelFilters,
@@ -959,6 +979,7 @@ export function useIssueSurfaceController({
     serverStatusBranches,
     serverGroupBranches,
     ganttShowCompleted,
+    assigneeTypeFilter: effectiveActorKind,
     statusFilters,
     hiddenStatusKeys,
     statusDependency,

@@ -1,11 +1,15 @@
 # Unmodified upstream Go files that are not gofmt-clean.
-# Source: multica-ai/multica at 5258ad93a0001852ce81596c5bafcce2adaec56f (v0.14.3)
+# Source: multica-ai/multica at 48a217c011aeb486cb7207b5183a30bba51a1b4f (v0.15.0 plus main)
 # Format: Git blob ID, then a literal repository-relative Go path (no whitespace).
 # A changed file loses its exemption automatically. Never refresh a hash from fork content.
 # Reconcile with docs/engineering/upstream-sync-checklist.md on every upstream sync.
 36a670cfb9c0fe4fb4c7976644d6db6bdaee7611 server/cmd/multica/cmd_quick_action_test.go
 eda4419b3475e58bc2d86a9b39814da1e4d2c6ba server/cmd/multica/cmd_squad_test.go
 b3416678cfbf7eeee1376dab6578075bf70e2972 server/internal/auth/membership_cache_test.go
+9ac7176a46e918b3dcedc1911f6a81fe094c612b server/internal/daemon/lark_sidecar.go
+fcd5f1a3367161e225c8155a5408f7deb2a8e0f0 server/internal/daemon/repocache/sparse_checkout_test.go
+60bf9b666d40762bf0ce08696df6473ba5df7f29 server/internal/daemon/worktreemat/worktreemat_test.go
+f2eaf15b2a02e2871d8ecf59e757d2d3f27bf3ee server/internal/handler/activity.go
 097c229bf5bb34176f08a1d2c302cd8e971535fa server/internal/handler/auth_google_error_code_test.go
 6d3aaff63967ef2bceaa1325fcf02928f9e06a04 server/internal/handler/chat_task_access_test.go
 3a150c8fa80e491326e3399d4560e62e19a6ecc8 server/internal/handler/comment_self_mention_test.go
@@ -19,11 +23,10 @@ ccbbf010abe5c8224b638a86c3dcfe0e2bb97065 server/internal/handler/inbox_write_acc
 168ed5df75018a3e2072dc51528c69083a4fa239 server/internal/handler/reassign_task_test.go
 41bb9a8feb7d7430a545c488a3ccb7e9b5e50a14 server/internal/handler/team_app_feature_test.go
 926c065fa5f300055089f77308905a7df7660573 server/internal/handler/workspace_test.go
-fa16c63ab8b87beda8104898b29b06a96e7d340d server/internal/integrations/lark/markdown_detect.go
 31e8b12d48ef29d696024552dede3a9c3931fd65 server/internal/integrations/lark/ws_frame_test.go
-e102d06ab49071d78aaeeab6643e1971a2cc666c server/internal/metrics/pricing.go
-bb70ef81214ed24ba905a2500d2f0b4179c3302e server/internal/middleware/auth_test.go
+79f1ee90cce6df5f5e76d289041993cf49399765 server/internal/metrics/pricing.go
 3ae6c5fc9dee0de5c0b822fe048fc20c3c69aa92 server/internal/middleware/cloudfront_test.go
 8827858c55fe51759b5edb27bf295a3432b1b533 server/internal/service/comment_limit_test.go
 216dc53c5c3fe81028cd86f13a10f9cde952b682 server/internal/service/task_reassign.go
-620746cb12de71098d96282a23dc0c6331677b8f server/pkg/featureflag/eval_context_test.go
+f42031e23ddc42e613799aca6a4ea6df72771321 server/pkg/db/generated/comment_row.go
+d36ed9d99f8a86e1e906b57b74d34a718d340146 server/pkg/featureflag/eval_context_test.go

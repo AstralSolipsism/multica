@@ -115,7 +115,7 @@ vi.mock("@multica/views/search", () => ({
   },
 }));
 
-vi.mock("@multica/views/chat", () => ({
+vi.mock("@multica/views/chat/floating-chat", () => ({
   FloatingChat: () => <div data-testid="floating-chat" />,
 }));
 

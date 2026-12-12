@@ -41,6 +41,34 @@
     "desktop": {
       "daemon": {
         "auto_start_description": "Автоматически запускать локальный демон при открытии Labrastro Desktop"
+      },
+      "storage": {
+        "description": "Labrastro automatically clears completed task caches and idle workspaces.",
+        "description_with_quota": "Labrastro automatically clears completed task caches and frees idle workspaces above {{quota}}."
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "Укажите email, привязанный к вашему Git-хостингу. Email входа в Labrastro не используется автоматически."
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "Токены зашифрованы на сервере Labrastro и обновляются автоматически.",
+        "capabilities_note": "Ограничено выданными правами Feishu / Lark и правилами прокси Labrastro. Поддерживается прямая работа с локальными файлами; постоянные подписки на события и локальные команды конфигурации отключены."
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} сразу потеряет доступ к Labrastro MCP."
+      },
+      "oauth_hint": {
+        "claude": "Выполните /mcp после добавления — в браузере откроется страница подтверждения Labrastro."
       }
     }
   },
@@ -188,6 +216,10 @@
         "stale": "Срок действия ссылки для входа истёк или она уже использована. Начните вход заново в Labrastro Desktop.",
         "missing_nonce": "Ваш сервер Labrastro пока не поддерживает безопасный вход в Desktop. Попросите администратора обновить сервер или войдите с кодом из письма."
       }
+    },
+    "mcp_oauth": {
+      "title": "Разрешить {{client}} доступ к Labrastro",
+      "footer_note": "Управлять подключениями можно в Настройки → Labrastro MCP"
     }
   },
   "chat": {

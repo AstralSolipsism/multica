@@ -30,6 +30,7 @@ import {
   User,
   UserMinus,
   UserPen,
+  Users,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -127,6 +128,7 @@ import {
   type AdvancedFilterGroup,
 } from "@multica/core/issues/stores/filter-tree";
 import { actorFilterKey, type IssueViewBaseline } from "@multica/core/issue-views/baseline";
+import type { WorkspaceIssueActorKind } from "@multica/core/issues/surface/scope";
 import { dateOnlyToLocalDate, formatDateOnly, toDateOnly } from "@multica/core/issues/date";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@multica/ui/components/ui/tooltip";
 import { useT } from "../../i18n";
@@ -154,8 +156,11 @@ type LocalDateRange = {
 
 // Helpers
 
+const ASSIGNEE_TYPE_OPTIONS: WorkspaceIssueActorKind[] = ["all", "members", "agents"];
+
 function getActiveFilterCount(
   state: {
+    assigneeTypeFilter?: WorkspaceIssueActorKind;
     statusFilters: string[];
     priorityFilters: string[];
     assigneeFilters: ActorFilterValue[];
@@ -186,6 +191,13 @@ function getActiveFilterCount(
     baseline && baseline.negated.has(dimension) === negated.has(dimension) ? fixed : undefined;
   const delta = (values: string[], fixed?: Set<string>) =>
     fixed ? values.filter((v) => !fixed.has(v)).length : values.length;
+  if (
+    state.assigneeTypeFilter &&
+    state.assigneeTypeFilter !== "all" &&
+    state.assigneeTypeFilter !== (baseline?.assigneeType ?? "all")
+  ) {
+    count++;
+  }
   if (delta(state.statusFilters, fixedFor("status", baseline?.status)) > 0) count++;
   if (delta(state.priorityFilters, fixedFor("priority", baseline?.priority)) > 0) count++;
   const assigneeFixed = fixedFor("assignee", baseline?.assignee);
@@ -1036,6 +1048,7 @@ export function IssueFilterMenu({
   viewBaseline,
   leadingSections,
   align = "end",
+  showAssigneeType = false,
   showRelation = true,
   hiddenFields,
   modifiedKeys,
@@ -1046,6 +1059,9 @@ export function IssueFilterMenu({
   /** Rendered above the filter dimensions, e.g. the surface's scope axis. */
   leadingSections?: React.ReactNode;
   tooltip?: string;
+  /** Offer "assignee type" (members / agents). Shown on workspace and project
+   *  surfaces; hidden on "my" and actor-scoped surfaces. */
+  showAssigneeType?: boolean;
   /** Offer "relation to me". A surface already scoped to me hides it. */
   showRelation?: boolean;
   /** Fields the scope already fixes, left out of search and advanced mode. */
@@ -1077,6 +1093,7 @@ export function IssueFilterMenu({
   const { t } = useT("issues");
   const triggerRef = useRef<HTMLElement>(null);
   const [frozenAnchor, setFrozenAnchor] = useState<{ getBoundingClientRect: () => DOMRect } | null>(null);
+  const assigneeTypeFilter = useViewStore((s) => s.assigneeTypeFilter);
   const statusFilters = useViewStore((s) => s.statusFilters);
   const priorityFilters = useViewStore((s) => s.priorityFilters);
   const assigneeFilters = useViewStore((s) => s.assigneeFilters);
@@ -1141,6 +1158,7 @@ export function IssueFilterMenu({
   const hasActiveFilters =
     getActiveFilterCount(
       {
+        assigneeTypeFilter: showAssigneeType ? assigneeTypeFilter : "all",
         statusFilters,
         priorityFilters,
         propertyFilters: effectivePropertyFilters,
@@ -1165,7 +1183,11 @@ export function IssueFilterMenu({
   const fixedTitle = viewBaseline ? t(($) => $.filters.in_view) : undefined;
   const relationsFixed = (viewBaseline?.relation.size ?? 0) > 0;
   const { chips: allChips } = useFilterChips(showDateFilter ? dateFilter : null, onDateFilterChange, viewBaseline);
-  const chips = showRelation ? allChips : allChips.filter((chip) => chip.key !== "relation");
+  const chips = allChips.filter(
+    (chip) =>
+      (showRelation || chip.key !== "relation") &&
+      (showAssigneeType || chip.key !== "assigneeType"),
+  );
   const chipByKey = new Map(chips.map((chip) => [chip.key, chip]));
   const triggerValue = (key: string) => (
     <FilterTriggerValue chip={chipByKey.get(key)} modified={modifiedKeys?.has(key)} />
@@ -1195,7 +1217,9 @@ export function IssueFilterMenu({
   const inPass = (key: string, pass: "active" | "rest") =>
     activeKeys.has(key) === (pass === "active");
   const sectionLabel = (key: string) =>
-    key === "date"
+    key === "assigneeType"
+      ? `${t(($) => $.save_view.scope_label_workspace)} ${t(($) => $.save_view.variant_all)} ${t(($) => $.save_view.variant_members)} ${t(($) => $.save_view.variant_agents)}`
+      : key === "date"
       ? t(($) => $.filters.section_date)
       : key === "agentRunning"
         ? `${t(($) => $.filters.section_agent_status)} ${t(($) => $.filters.agent_status_running)} ${t(($) => $.filters.agent_status_idle)}`
@@ -1209,6 +1233,35 @@ export function IssueFilterMenu({
       pass === "search" ? matchesFilterQuery(sectionLabel(key), query) : inPass(key, pass);
     return (
           <>
+            {/* Assignee type */}
+            {showAssigneeType && show("assigneeType") && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Users className="size-3.5" />
+                <span className="flex-1">{t(($) => $.save_view.scope_label_workspace)}</span>
+                {triggerValue("assigneeType")}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-auto min-w-44">
+                <DropdownMenuRadioGroup
+                  value={assigneeTypeFilter}
+                  onValueChange={(next) => act.setAssigneeTypeFilter(next as WorkspaceIssueActorKind)}
+                >
+                  {ASSIGNEE_TYPE_OPTIONS.map((value) => (
+                    <DropdownMenuRadioItem
+                      key={value}
+                      value={value}
+                      closeOnClick={false}
+                      disabled={viewBaseline !== undefined && viewBaseline.assigneeType !== "all"}
+                      title={viewBaseline !== undefined && viewBaseline.assigneeType !== "all" ? fixedTitle : undefined}
+                    >
+                      {t(($) => $.save_view[value === "all" ? "variant_all" : value === "members" ? "variant_members" : "variant_agents"])}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            )}
+
             {/* Status */}
             {show("status") && (
             <DropdownMenuSub
@@ -1653,6 +1706,7 @@ export function IssueFilterMenu({
     return viewBaseline[field].has(value);
   };
   const sectionKeys = [
+    ...(showAssigneeType ? ["assigneeType"] : []),
     ...searchFields.filter((field) => field !== "relation" || showRelation),
     "agentRunning",
     "unread",

@@ -210,7 +210,16 @@ func TestQoderManagedRegistrationAndRevocation(t *testing.T) {
 	daemonID := "qoder-managed-" + testWorkspaceID
 	req := newDaemonTokenRequest("POST", "/api/daemon/register", map[string]any{"workspace_id": testWorkspaceID, "daemon_id": daemonID, "runtimes": []map[string]any{{"name": "QCA", "type": "qoder_cloud", "runtime_mode": "cloud", "status": "online"}}}, testWorkspaceID, daemonID)
 	req.Header.Set("Authorization", "Bearer "+cfg.MulticaToken)
-	testutil.Call(t, testHandler.DaemonRegister, req).Want(200)
+	var registered struct {
+		Runtimes []AgentRuntimeResponse `json:"runtimes"`
+	}
+	testutil.Call(t, testHandler.DaemonRegister, req).Want(200).JSON(&registered)
+	if len(registered.Runtimes) != 1 {
+		t.Fatalf("register returned %d runtimes, want 1", len(registered.Runtimes))
+	}
+	t.Cleanup(func() {
+		dbfx.Exec(t, `DELETE FROM agent_runtime WHERE id = $1`, registered.Runtimes[0].ID)
+	})
 	testutil.Call(t, testHandler.StopQoderConnection, vcsHandlerRequest("POST", "/qoder/stop", nil, "")).Want(200)
 	allowed, err := testHandler.qoderCredentialAllowed(req, testWorkspaceID, daemonID)
 	if err != nil || allowed {
