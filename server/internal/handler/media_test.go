@@ -48,6 +48,19 @@ func claimTestMediaJob(t *testing.T, h *Handler, runtimeID string) *protocol.Med
 	return out.Assignment
 }
 
+func TestMediaJobWorkspaceBoundPAT(t *testing.T) {
+	job := createTestMediaJob(t, testHandler, protocol.MediaRequest{Capability: "image-generate", Prompt: "image"})
+	req := withURLParam(newRequest(http.MethodGet, "/api/media/jobs/"+job.ID, nil), "id", job.ID)
+
+	testutil.Call(t, testHandler.GetMediaJob, withBoundPAT(req, boundPATWorkspaceID)).Want(http.StatusForbidden)
+
+	var got protocol.MediaJob
+	testutil.Call(t, testHandler.GetMediaJob, withBoundPAT(req, testWorkspaceID)).Want(http.StatusOK).JSON(&got)
+	if got.ID != job.ID {
+		t.Fatalf("media job ID = %q, want %q", got.ID, job.ID)
+	}
+}
+
 func TestMediaRoutingReceiptAndCancellation(t *testing.T) {
 	h := *testHandler
 	first := mediaTestRuntime(t, "codex", 5)
