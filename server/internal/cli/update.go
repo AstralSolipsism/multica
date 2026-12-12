@@ -117,7 +117,7 @@ type latestManifest struct {
 // FetchLatestVersion returns the latest release tag published on the internal
 // release source (e.g. "v0.4.40-labrastro.2").
 func FetchLatestVersion() (string, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: DefaultTransport()}
 	resp, err := client.Get(latestManifestURL())
 	if err != nil {
 		return "", err
@@ -292,7 +292,7 @@ func updateDownloadTimeoutOrDefault(timeout time.Duration) time.Duration {
 // archive (single-digit MB). The checksum verification path requires buffered
 // bytes so streaming would just push the buffer into the caller anyway.
 func fetchURLBytes(url string, timeout time.Duration) ([]byte, error) {
-	client := &http.Client{Timeout: updateDownloadTimeoutOrDefault(timeout)}
+	client := &http.Client{Timeout: updateDownloadTimeoutOrDefault(timeout), Transport: DefaultTransport()}
 	resp, err := client.Get(url)
 	if err != nil {
 		return nil, err

@@ -26,7 +26,7 @@
     "docs/assets/logo-dark.svg": "8358a962c3f36b5322daef22e2efc3c72e7035fab6ac3e68de1db9df767eb286",
     "docs/assets/logo-light.gif": "98a124e417a793752fbf6d1b05273c701b64c7253c04e82f87622fdff7cdf756",
     "docs/assets/logo-light.svg": "79dace36a386e97d425e688e05e760b96951f646373261a673bde4f3cc9e1efa",
-    "packages/ui/components/common/multica-icon.tsx": "d84ade9f9336bad0b426e92901c92c4a41eb5917680a49b480fd9d41ef8379bc",
+    "packages/ui/components/common/multica-icon.tsx": "95d5fd7ee72e6a7b6a8748635ebca046cf4d7d6e923de5b6b5fe16b63037ce25",
     "packages/ui/components/common/multica-wordmark.tsx": "b8dceb0910c12931c462e7845acc5de1362f71f06b4425949ad9267fc75b06b5"
   },
   "cliBrand": "<div class=\"brand\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\" width=\"24\" height=\"24\" fill=\"currentColor\" aria-hidden=\"true\">      <ellipse cx=\"18.5\" cy=\"42\" rx=\"10.5\" ry=\"14\" transform=\"rotate(-24 18.5 42)\" />      <ellipse cx=\"38.5\" cy=\"27\" rx=\"10.5\" ry=\"14\" transform=\"rotate(-8 38.5 27)\" />      <ellipse cx=\"61.5\" cy=\"27\" rx=\"10.5\" ry=\"14\" transform=\"rotate(8 61.5 27)\" />      <ellipse cx=\"81.5\" cy=\"42\" rx=\"10.5\" ry=\"14\" transform=\"rotate(24 81.5 42)\" />      <ellipse cx=\"50\" cy=\"70\" rx=\"24\" ry=\"19\" /></svg><span>Labrastro</span></div>"

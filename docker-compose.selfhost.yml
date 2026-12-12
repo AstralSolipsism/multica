@@ -133,6 +133,7 @@ services:
       # Managed Cloud stays off for self-hosting. All managed Cloud clients use
       # this single URL when it is configured.
       MULTICA_CLOUD_URL: ${MULTICA_CLOUD_URL:-}
+      MULTICA_CLOUD_SERVICE_TOKEN: ${MULTICA_CLOUD_SERVICE_TOKEN:-}
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
       # Required for new connections: verify the installing user's access.
@@ -291,7 +292,7 @@ services:
   # /collab WebSocket, so it publishes no port. Every open doc lives in this
   # process's memory: run exactly one.
   collab:
-    image: ${MULTICA_COLLAB_IMAGE:-ghcr.io/multica-ai/multica-collab}:${MULTICA_COLLAB_IMAGE_TAG:-v0.14.1}
+    image: ${MULTICA_COLLAB_IMAGE:-ghcr.io/multica-ai/multica-collab}:${MULTICA_COLLAB_IMAGE_TAG:-v0.14.3}
     profiles: ["collab"]
     depends_on:
       - backend

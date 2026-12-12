@@ -157,8 +157,7 @@
   },
   "billing": {
     "launch": {
-      "eyebrow": "Labrastro Pro · Business",
-      "intro": "Labrastro Cloud에 Free, Pro, Business 세 가지 요금제가 생겼습니다. 에이전트, 런타임, 직접 시작한 실행은 모든 요금제에서 무제한입니다."
+      "headline": "Labrastro 요금제를 소개합니다"
     },
     "return_page": {
       "go_to_app": "Labrastro로 이동"

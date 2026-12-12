@@ -47,7 +47,6 @@ const CLOSE_DELAY_MS = 150;
 
 interface IssueAgentActivityIndicatorProps {
   issueId: string;
-  className?: string;
   // Avatar tier. Kept very small — this is a corner-of-card cue, not a
   // primary control. Default xs (16 px) reads as a dot at typical board
   // densities while still showing the agent's face on hover-zoom.
@@ -55,6 +54,7 @@ interface IssueAgentActivityIndicatorProps {
   // Whether hovering opens the activity card. Opt OUT where the card's only
   // incremental information is not worth a popup (Inbox — see below).
   hoverCard?: boolean;
+  className?: string;
   // You-should-know tip anchor (OL-193). Opt-in per surface: pass it on
   // issue rows (list / board / table / sub-issue rows) so the stack
   // registers as a `row`-level anchor while a task is RUNNING (queued-only
@@ -102,9 +102,9 @@ interface IssueAgentActivityIndicatorProps {
 export const IssueAgentActivityIndicator = memo(
   function IssueAgentActivityIndicator({
     issueId,
-    className,
     size = "xs",
     hoverCard = true,
+    className,
     tipAnchor = false,
   }: IssueAgentActivityIndicatorProps) {
     const { t } = useT("issues");
@@ -258,7 +258,10 @@ export const IssueAgentActivityIndicator = memo(
               aria-label={`${label}${wakeupTriggered ? ` · ${t(($) => $.wakeups.triggered_by_wakeup)}` : ""}${wakeupCount ? ` · ${t(($) => $.wakeups.upcoming, { count: wakeupCount })}` : ""}`}
               onFocus={() => setOpen(true)}
               onBlur={() => setOpen(false)}
-              className={cn("inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-ring", className)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-ring",
+                className,
+              )}
             />
           }
         >

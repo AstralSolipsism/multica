@@ -6,6 +6,8 @@ import {
   parseTabSelectionShortcutKey,
   TAB_SELECTION_SHORTCUT_CHANNEL,
 } from "./main-renderer-messages";
+import { APP_MENU_COMMAND_CHANNEL } from "./app-menu";
+import { APP_CONNECT_CALLBACK_CHANNEL } from "./app-connect-deep-link";
 
 function createQueue(live: Set<string> = new Set(["a", "b"])) {
   const send = vi.fn();
@@ -127,6 +129,12 @@ describe("parseMainRendererChannelState", () => {
         ready: true,
       }),
     ).toEqual({ channel: TAB_SELECTION_SHORTCUT_CHANNEL, ready: true });
+    expect(
+      parseMainRendererChannelState({ channel: APP_MENU_COMMAND_CHANNEL, ready: true }),
+    ).toEqual({ channel: APP_MENU_COMMAND_CHANNEL, ready: true });
+    expect(
+      parseMainRendererChannelState({ channel: APP_CONNECT_CALLBACK_CHANNEL, ready: true }),
+    ).toEqual({ channel: APP_CONNECT_CALLBACK_CHANNEL, ready: true });
   });
 });
 

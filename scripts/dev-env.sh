@@ -227,21 +227,15 @@ EOF
 # a function aborts the script under `set -e` when fn's last command fails, and
 # "no process is listening" is the normal answer here, not an error.
 #
-# lsof alone is not enough: it silently skips any process whose comm contains an
-# unmatched `(` — next-server sets its title to "next-server (v16.3.4)", which
-# /proc truncates to "next-server (v1", and the web listener becomes invisible.
-# ss reports the same listeners (its socket-to-pid mapping comes from
-# /proc/net/tcp{,6} plus netlink, not from parsing comm), so when lsof finds
-# nothing the port is cross-checked against ss before being called free.
+# lsof before 4.94 (Ubuntu 22.04 ships 4.93.2) skips a process whose name
+# contains a space, and Next.js names itself "next-server (v…)". ss reads the
+# same sockets over netlink, so it answers on Linux when lsof comes back empty.
 port_listener_pid() {
   local pid
   pid="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
   if [ -z "$pid" ] && command -v ss >/dev/null 2>&1; then
-    # Plain grep, not grep -P: BusyBox grep lacks PCRE and would only fail
-    # into the || true, silently disabling the fallback.
-    pid="$(ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"
+    pid="$(ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true)"
   fi
-  [ -n "$pid" ] || return 0
   printf '%s' "$pid"
 }
 
@@ -913,17 +907,23 @@ Run 'make down' here first — a leftover instance answers /health with 200 and 
   # Taken before the compile starts, so an edit made while it runs reads as
   # stale next time instead of being assumed compiled in.
   fingerprint="$(api_source_fingerprint)"
+  # On Linux a non-dumpable process's /proc/<pid>/fd is root-only, so neither
+  # lsof nor ss can name the api as the :$BACKEND_PORT listener, and the
+  # ownership check below would stop every api it launches.
+  #
   # COMMIT is passed as a make argument, not an environment variable: a
   # variable on the outer make command line (e.g. make up COMMIT=<short>)
   # travels into this inner make through MAKEFLAGS and outranks the
   # environment, re-desyncing the injected commit from the one
   # checkout_commit just compared against.
   if [ -n "$collab_url" ]; then
-    launch_detached api env COLLAB_INTERNAL_URL="$collab_url" COLLAB_SECRET="$(collab_secret)" \
+    launch_detached api env MULTICA_ALLOW_PROCESS_DUMP=1 \
+      COLLAB_INTERNAL_URL="$collab_url" COLLAB_SECRET="$(collab_secret)" \
       COLLAB_CALLBACK_ADDR="127.0.0.1:$(collab_callback_port)" \
       make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
   else
-    launch_detached api env COLLAB_INTERNAL_URL= make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
+    launch_detached api env MULTICA_ALLOW_PROCESS_DUMP=1 COLLAB_INTERNAL_URL= \
+      make -C "$REPO_ROOT" -s api-dev ENV_FILE="$ENV_FILE" COMMIT="$expected_commit"
   fi
   printf '%s %s\n' "$(cat "$(pid_file api)")" "$fingerprint" > "$(api_build_file)"
   printf '%s\n' "$collab_url" > "$(api_collab_file)"

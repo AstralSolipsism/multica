@@ -9,10 +9,12 @@ usage() {
   echo "usage: $0 [--race] [--only regular|agent]" >&2
 }
 
-# Regular packages keep the default parallelism, except message-delivery runs
-# afterwards: its tests and service tests reset the same global scan cursors.
-# Agent packages run separately with throttled parallelism (see below). `--only`
-# selects one CI group; the default runs both for make test and check.sh.
+# Regular packages keep the default parallelism, except migration and
+# message-delivery tests, which run afterwards: migration fixtures each hold
+# admin and schema pools, and message-delivery tests and service tests reset
+# the same global scan cursors. Agent packages run separately with throttled
+# parallelism (see below). `--only` selects one CI group; the default runs both
+# for make test, check.sh and the release checks.
 go_test_args=(test)
 only=all
 while [ "$#" -gt 0 ]; do
@@ -45,12 +47,16 @@ if [ "$only" != agent ]; then
   regular_packages=()
   for package in $packages; do
     case "$package" in
-      */pkg/agent|*/pkg/agent/*) ;;
+      */cmd/migrate|*/pkg/agent|*/pkg/agent/*) ;;
       */internal/messagedelivery|*/internal/messagedelivery/*) ;;
       *) regular_packages+=("$package") ;;
     esac
   done
   "$GUARD_SCRIPT" -- go "${go_test_args[@]}" "${regular_packages[@]}"
+  # Parallel migration fixtures each hold admin and schema pools, and index
+  # cleanup hooks open additional connections. Keep them within the shared
+  # Postgres budget without reducing the explicit concurrent-runner tests.
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -parallel 2 ./cmd/migrate
   "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 ./internal/messagedelivery/...
 fi
 

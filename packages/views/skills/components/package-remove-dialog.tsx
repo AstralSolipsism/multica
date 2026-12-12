@@ -140,7 +140,7 @@ export function PackageRemoveDialog({
 
         {state.status === "loading" && (
           <div className="flex items-center justify-center py-4">
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
           </div>
         )}
         {state.status === "error" && (
@@ -200,7 +200,7 @@ export function PackageRemoveDialog({
           >
             {working ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                 {t(($) => $.remove.working)}
               </>
             ) : mode === "dissolve" ? (

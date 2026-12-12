@@ -457,6 +457,10 @@ vi.mock("@multica/core/issues/stores", async () => ({
   ...(await vi.importActual<
     typeof import("@multica/core/issues/stores/issue-sidebar-sections-store")
   >("@multica/core/issues/stores/issue-sidebar-sections-store")),
+  // Real store, in-memory: single-comment body folding & reader modal state.
+  ...(await vi.importActual<
+    typeof import("@multica/core/issues/stores/comment-body-fold-store")
+  >("@multica/core/issues/stores/comment-body-fold-store")),
   useRecentIssuesStore: Object.assign(
     (selector?: any) => {
       const state = { byWorkspace: {}, recordVisit: S.mockRecordVisit, pruneWorkspaces: vi.fn() };

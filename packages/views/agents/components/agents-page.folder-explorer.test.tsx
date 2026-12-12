@@ -4,6 +4,7 @@ import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Agent } from "@multica/core/types";
 import type { AgentFolderTree } from "@multica/core/api/schemas";
 import { renderWithI18n } from "../../test/i18n";
@@ -49,7 +50,8 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: (options: { queryKey?: readonly unknown[] }) => {
     const key = options.queryKey ?? [];
     if (key[0] === "agents") {
@@ -323,10 +325,13 @@ function renderPage(initialPath = "/acme/agents") {
     replace: vi.fn<(path: string) => void>(),
     back: vi.fn<() => void>(),
   };
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = renderWithI18n(
-    <NavigationHarness controller={controller} initialPath={initialPath}>
-      <AgentsPage />
-    </NavigationHarness>,
+    <QueryClientProvider client={queryClient}>
+      <NavigationHarness controller={controller} initialPath={initialPath}>
+        <AgentsPage />
+      </NavigationHarness>
+    </QueryClientProvider>,
   );
   return { ...result, controller };
 }

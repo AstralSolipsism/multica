@@ -18,8 +18,9 @@
 //     /_next/static; unset builds stay same-origin.
 //   - The archive labrastro-web-<version>-linux-amd64-node-standalone.tar.gz
 //     contains the standalone output with .next/static and public assets
-//     merged into their runtime locations, LICENSE/NOTICE, and a build
-//     evidence file (source identity + tool versions + actual build times).
+//     merged into their runtime locations, LICENSE/NOTICE, the unmodified
+//     packages/ee/LICENSE, and a build evidence file (source identity + tool
+//     versions + actual build times).
 //   - A build whose output cannot be proven to belong to THIS version fails
 //     closed: a stale or reused .next directory is not a candidate.
 //
@@ -212,7 +213,10 @@ export function assembleWebCandidate({
       verbatimSymlinks: true,
     });
   }
-  for (const name of ["LICENSE", "NOTICE"]) {
+  // EE redistribution (ee/LICENSE section 3): the compiled @multica/ee code
+  // ships with the unmodified license, at the path it has in the repository.
+  for (const name of ["LICENSE", "NOTICE", "packages/ee/LICENSE"]) {
+    mkdirSync(dirname(join(treeRoot, name)), { recursive: true });
     cpSync(join(sourceRoot, name), join(treeRoot, name));
   }
   const evidenceBody = {

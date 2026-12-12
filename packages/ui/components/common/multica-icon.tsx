@@ -30,7 +30,7 @@ export function MulticaIcon({
         "inline-block shrink-0",
         size == null && "size-[1em]",
         shape === "circle" && "rounded-full",
-        (mode === "think" || mode === "launch") && "animate-pulse",
+        (mode === "think" || mode === "launch") && "animate-pulse motion-reduce:animate-none",
         mode === "intro" && "multica-pop",
         className,
       )}

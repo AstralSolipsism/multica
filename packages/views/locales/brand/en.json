@@ -155,8 +155,7 @@
   },
   "billing": {
     "launch": {
-      "eyebrow": "Labrastro Pro · Business",
-      "intro": "Labrastro Cloud now has three plans: Free, Pro, and Business. Agents, runtimes, and the runs you start yourself are unlimited on every plan."
+      "headline": "Introducing Labrastro plans"
     },
     "return_page": {
       "go_to_app": "Go to Labrastro"

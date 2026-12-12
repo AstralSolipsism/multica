@@ -293,7 +293,7 @@ function WikiLinkChip({ link, raw, meta, onPreview, onNavigate, onCreateMissing 
     <span className="group/wiki-link relative inline-block">
       <button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onPointerEnter={preview} onFocus={preview} onClick={navigate}>{label}</button>
       <span
-        className="pointer-events-none absolute bottom-full left-0 z-30 w-72 -translate-y-1 rounded-md border bg-canvas p-2 text-body opacity-0 shadow-md transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100"
+        className="pointer-events-none absolute bottom-full left-0 z-30 w-72 -translate-y-1 rounded-md border bg-canvas p-2 text-body opacity-0 shadow-menu transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100"
         data-wiki-link-preview
       >
         <span className="block text-micro text-muted-foreground">{info?.path ?? label}</span>

@@ -70,7 +70,7 @@ export function LabrastroImageToolbar({
             content={t(($) => $.image.download)}
             trigger={
               <button type="button" onClick={onDownload} disabled={downloading} aria-busy={downloading} aria-label={t(($) => $.image.download)}>
-                {downloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                {downloading ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Download className="size-3.5" />}
               </button>
             }
           />

@@ -42,6 +42,7 @@ def fixture(root):
     for name, value in {".gitignore": "dist/\nnode_modules\n.next/\n__pycache__/\n", "apps/web/package.json": '{"version":"1.2.3"}',
                         "apps/desktop/package.json": '{"name":"fixture"}', "server/go.mod": "module example.invalid/candidatefixture\n\ngo 1.26.6\n",
                         "LICENSE": "fixture license", "NOTICE": "fixture notice", "README.md": "fixture readme", "README.zh.md": "translated fixture readme",
+                        "server/ee/LICENSE": "fixture ee license", "packages/ee/LICENSE": "fixture ee license",
                         "server/migrations/001_init.up.sql": "SELECT 1;"}.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)

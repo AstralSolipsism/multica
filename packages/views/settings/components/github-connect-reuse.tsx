@@ -365,7 +365,7 @@ export function GitHubRepositoryConnectItems({
             disabled={connectDisabled}
             aria-busy={busy || undefined}
           >
-            {busy ? <LoaderCircle className="animate-spin" /> : <GitHubMark className="size-4" />}
+            {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitHubMark className="size-4" />}
             {connectLabel}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
@@ -384,7 +384,7 @@ export function GitHubRepositoryConnectItems({
           aria-busy={busy || undefined}
           onClick={() => void connect()}
         >
-          {busy ? <LoaderCircle className="animate-spin" /> : <GitHubMark className="size-4" />}
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitHubMark className="size-4" />}
           {installations.length === 0 && !browseConfigured ? (
             <span className="flex flex-col">
               <span>{connectLabel}</span>

@@ -12,15 +12,29 @@ RUN cd server && go mod download
 # Copy server source
 COPY server/ ./server/
 
-# Build binaries
+# Build all binaries in one go invocation so shared packages compile once and in
+# parallel. The Go build cache lives in a BuildKit cache mount, so it persists
+# across builds on the same builder even though changes to server/ sources or the
+# VERSION build-arg invalidate this layer. Modules stay in the go mod download
+# layer above (no cache mount there): GHA layer caching in the release workflow
+# does not save cache mounts, so mounting the module cache would make CI
+# re-download every module on each run.
+#
+# One -ldflags for all binaries: -X is a no-op for binaries that don't declare
+# main.version / main.commit / main.buildCommit / main.date (cmd/server and
+# cmd/multica do).
 ARG VERSION
 ARG COMMIT
 ARG DATE
 RUN test -n "$VERSION" && test -n "$COMMIT" && test -n "$DATE"
-RUN cd server && for command in server multica migrate maintenance backfill_task_usage_hourly backfill_codex_usage_cache agent_secrets rekey_secrets; do \
-      CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildCommit=${COMMIT} -X main.date=${DATE}" \
-        -o "bin/$command" "./cmd/$command" || exit 1; \
-    done && go version -m bin/* > bin/go-build-info.txt
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    cd server && CGO_ENABLED=0 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildCommit=${COMMIT} -X main.date=${DATE}" \
+      -o bin/ \
+      ./cmd/server ./cmd/multica ./cmd/migrate ./cmd/maintenance \
+      ./cmd/backfill_task_usage_hourly ./cmd/backfill_codex_usage_cache \
+      ./cmd/agent_secrets ./cmd/rekey_secrets && \
+    go version -m bin/* > bin/go-build-info.txt
 
 # --- Runtime stage ---
 FROM debian:bookworm-slim AS runner
@@ -48,10 +62,13 @@ COPY --from=builder /src/server/bin/rekey_secrets .
 COPY --from=builder /src/server/bin/go-build-info.txt .
 COPY server/migrations/ ./migrations/
 COPY LICENSE NOTICE ./
+# /app is the server root (/app/server is the server binary), so the ee
+# LICENSE sits at ee/LICENSE, as it does under server/ in the repository.
+COPY server/ee/LICENSE ./ee/LICENSE
 COPY docker/entrypoint.sh .
 RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh && \
     sha256sum server multica migrate maintenance backfill_task_usage_hourly backfill_codex_usage_cache agent_secrets rekey_secrets \
-      LICENSE NOTICE entrypoint.sh go-build-info.txt migrations/* > checksums.txt
+      LICENSE NOTICE ee/LICENSE entrypoint.sh go-build-info.txt migrations/* > checksums.txt
 
 EXPOSE 8080
 

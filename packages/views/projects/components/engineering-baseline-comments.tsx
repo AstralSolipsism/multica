@@ -39,7 +39,7 @@ function WikiCommentComposer({ initial = "", busy, onSend, editing = false }: { 
       <ContentEditor ref={editor} defaultValue={initial} debounceMs={0} onUpdate={setBody} onSubmit={() => void send()} placeholder={t(($) => $.wikiComments.placeholder)} className="min-h-20 text-body" />
     </div>
     <p className="text-micro text-muted-foreground">{editing ? t(($) => $.wikiComments.editHint) : /mention:\/\/(agent|squad)\//.test(body) ? t(($) => $.wikiComments.wakeHint) : t(($) => $.wikiComments.quietHint)}</p>
-    <Button type="button" size="sm" disabled={busy || !body.trim() || [...body].length > 4000} onClick={() => void send()}>{busy ? <LoaderCircle className="size-3 animate-spin" /> : null}{t(($) => $.wikiComments.send)}</Button>
+    <Button type="button" size="sm" disabled={busy || !body.trim() || [...body].length > 4000} onClick={() => void send()}>{busy ? <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" /> : null}{t(($) => $.wikiComments.send)}</Button>
   </div>;
 }
 
@@ -109,7 +109,7 @@ export function WikiCommentsPanel({ workspaceId, projectId, pageId, pageSlug, th
   return <div className="flex h-full min-h-0 flex-col" data-wiki-comments>
     {discussion.mode !== "list" ? <div className="shrink-0 p-3"><Button type="button" size="sm" variant="ghost" onClick={() => onDiscussion({ mode: "list" })}><ArrowLeft className="size-3.5" />{t(($) => $.wikiComments.all)}</Button></div> : null}
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-      {loading ? <LoaderCircle className="size-4 animate-spin" /> : null}
+      {loading ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> : null}
       {loadError || error ? <p role="alert" className="mb-2 text-caption text-destructive">{t(($) => $.wikiComments.failed)}</p> : null}
       {discussion.mode === "list" ? <>
         <div className="mb-3 flex gap-1">{(["open", "resolved"] as const).map((state) => <Button key={state} type="button" size="sm" variant={state === filter ? "brandSubtle" : "ghost"} onClick={() => setFilter(state)}>{state === "open" ? t(($) => $.wikiComments.open) : t(($) => $.wikiComments.resolved)} ({threads.filter((thread) => !!thread.resolvedAt === (state === "resolved")).length})</Button>)}</div>

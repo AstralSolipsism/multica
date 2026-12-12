@@ -154,4 +154,39 @@ describe("Labrastro attachment image errors", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalled();
   });
+
+  it("drops resize handles and display width on a broken image while keeping caption editing", () => {
+    const onResize = vi.fn();
+    const onCaptionChange = vi.fn();
+    renderWithQuery(
+      <Attachment
+        attachment={{
+          kind: "url",
+          url: "https://cdn.example.test/broken.png",
+          filename: "diagram.png",
+          displayWidth: 480,
+          caption: "Before",
+          forceKind: "image",
+        }}
+        editable
+        selected
+        onResize={onResize}
+        onCaptionChange={onCaptionChange}
+      />,
+    );
+
+    fireEvent.error(document.querySelector("img")!);
+    const figure = document.querySelector(".image-figure") as HTMLElement;
+    expect(figure.dataset.error).toBe("true");
+    expect(figure.hasAttribute("data-display-sized")).toBe(false);
+    expect(figure.style.getPropertyValue("--image-display-width")).toBe("");
+    expect(figure.querySelector(".image-error-fallback")).not.toBeNull();
+    expect(screen.queryByLabelText("Resize image from left edge")).toBeNull();
+    expect(screen.queryByLabelText("Resize image from right edge")).toBeNull();
+
+    const caption = screen.getByLabelText("Image caption");
+    fireEvent.change(caption, { target: { value: "  After  " } });
+    fireEvent.blur(caption);
+    expect(onCaptionChange).toHaveBeenCalledWith("After");
+  });
 });

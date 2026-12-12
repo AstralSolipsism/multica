@@ -95,9 +95,10 @@ Every archive contains `server`, `multica`, `migrate`, `maintenance`
 `backfill_task_usage_hourly`, `backfill_codex_usage_cache`, the complete tracked
 `migrations/` directory, LICENSE, NOTICE, `build-info.json`, `checksums.txt` and
 `expected-migrations.txt` (all complete up filenames, sorted; duplicate numeric
-prefixes are valid). The metadata includes version, full source SHA, source
-date, target, actual Go toolchain and build time. `checksums.txt` covers every
-other file inside the archive.
+prefixes are valid), plus the unmodified `ee/LICENSE` copied from
+`server/ee/LICENSE`, as the EE redistribution terms require. The metadata
+includes version, full source SHA, source date, target, actual Go toolchain and
+build time. `checksums.txt` covers every other file inside the archive.
 
 ```bash
 python3 scripts/build-backend.py --verify
@@ -154,6 +155,10 @@ It verifies the actual version and full SHA of all five backend programs,
 including both backfills built from the Git-free source snapshot, file checksums and
 source migration/notices, plus Web build metadata and the version embedded in
 compiled client JavaScript. A new label wrapped around any stale binary fails.
+The EE license ships unmodified with both components and is verified like the
+other notices: `ee/LICENSE` (backend) and `packages/ee/LICENSE` (web) are
+compared byte-for-byte with the reviewed commit, in the archives and in both
+image build paths.
 
 The default path builds from a `git archive` source snapshot
 (`build_method: "local_from_source"`). `--from-archives backend,web` instead

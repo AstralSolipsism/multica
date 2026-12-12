@@ -15,7 +15,7 @@ export function EngineeringSkills({ bindings, loading, error, onRetry }: {
   return (
     <section aria-label={t(($) => $.skills.title)} data-engineering-skills>
       <div className="flex items-start gap-2">
-        {loading ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" /> : <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {loading ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none text-muted-foreground" aria-hidden="true" /> : <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
         <div className="min-w-0 flex-1">
           <h2 className="text-caption font-medium">{t(($) => $.skills.title)}</h2>
           {loading ? <p className="mt-1 text-caption text-muted-foreground">{t(($) => $.skills.loading)}</p> : null}

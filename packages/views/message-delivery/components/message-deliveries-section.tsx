@@ -211,7 +211,7 @@ function DeliveryRow({
         className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-accent/30 transition-colors"
       >
         <StatusIcon
-          className={cn("h-4 w-4 shrink-0", visual.color, visual.spin && "animate-spin")}
+          className={cn("h-4 w-4 shrink-0", visual.color, visual.spin && "animate-spin motion-reduce:animate-none")}
         />
         <span className="w-24 shrink-0 text-caption font-medium text-foreground">
           {t(($) => $.deliveries.status[messageDeliveryStatusKey(delivery.status)])}

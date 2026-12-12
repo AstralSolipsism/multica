@@ -221,7 +221,7 @@ export function TipLayer({
       <div
         data-motion={reducedMotion ? "none" : "fade"}
         className={cn(
-          "flex flex-col gap-0.5 rounded-lg bg-popover px-2.5 py-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10",
+          "flex flex-col gap-0.5 rounded-lg bg-popover px-2.5 py-1.5 text-popover-foreground shadow-tooltip ring-1 ring-foreground/10",
           // One quiet fade on the way in, nothing looping: a pulse or shimmer
           // reads as nervous next to working agents (see
           // issue-agent-activity-indicator.tsx). Reduced motion: none at all.

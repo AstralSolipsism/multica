@@ -172,7 +172,7 @@ export function FolderFormDialog<F extends { id: string; name: string }>({
           >
             {saving ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                 {copy.saving}
               </>
             ) : state.mode === "create" ? (
@@ -321,7 +321,7 @@ export function FolderMoveDialog<F extends FolderExplorerFolder>({
           <Button type="button" onClick={() => void submit()} disabled={moving} aria-busy={moving}>
             {moving ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                 {copy.moving}
               </>
             ) : (
@@ -410,7 +410,7 @@ export function FolderDeleteDialog({
           >
             {deleting ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                 {copy.deleting}
               </>
             ) : (
@@ -564,7 +564,7 @@ export function MoveEntitiesDialog<E, F extends FolderExplorerFolder>({
           >
             {moving ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                 {copy.moving}
               </>
             ) : (

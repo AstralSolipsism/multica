@@ -494,6 +494,16 @@ ORDER BY i.id
 LIMIT sqlc.arg('limit');
 
 -- =====================
+-- Source record lookups
+-- =====================
+
+-- name: GetActivity :one
+-- Upstream pruned its own GetActivity as unreachable (MUL-10742); the
+-- team-source gate still reads the activity row a delivery was decided from.
+SELECT * FROM activity_log
+WHERE id = $1;
+
+-- =====================
 -- Member binding (installation-precise)
 -- =====================
 

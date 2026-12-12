@@ -84,15 +84,6 @@ export interface WebhookEventFilter {
   conditions?: WebhookPayloadCondition[];
 }
 
-// Detail-only, additive (OL-77 backend). Absent on older servers — callers
-// must treat a missing context as "suggestions unavailable", never guess one
-// from the raw body. `unavailable_reason` is a server-driven enum
-// ("raw_body_missing" | "raw_body_invalid" | "event_empty"); switch with a
-// default arm, a future value is possible. `matches` is null without a draft
-// query (?event_filters=) or when the stored body cannot be normalized — it
-// never means "no match".
-
-
 export interface AutopilotSubscriber {
   user_type: "member";
   user_id: string;
@@ -251,8 +242,7 @@ export interface ListAutopilotRunsResponse {
 }
 
 // Webhook delivery enum is server-canonical. The frontend MUST `default`
-// any switch on it to a generic fallback — see API Response Compatibility
-// rules in CLAUDE.md. PR1 collapsed `skipped` into `dispatched` (the run
+// any switch on it to a generic fallback. `skipped` was collapsed into `dispatched` (the run
 // itself carries the skip state); a future server may add new values.
 export type WebhookDeliveryStatus =
   | "queued"
@@ -306,7 +296,6 @@ export interface WebhookDelivery {
   selected_headers?: Record<string, unknown> | null;
   raw_body?: string | null;
   response_body?: string | null;
-  // Detail-only, additive (OL-77). Absent on older servers.
 }
 
 export interface ListWebhookDeliveriesResponse {

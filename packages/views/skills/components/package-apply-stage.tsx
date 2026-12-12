@@ -250,7 +250,7 @@ export function PackageApplyStage({
         >
           {applying ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
               {t(($) => $.preview.applying)}
             </>
           ) : selected.size > 0 ? (

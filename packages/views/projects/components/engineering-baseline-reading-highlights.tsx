@@ -245,7 +245,7 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         ) : null}
       </div>;
     })}
-    {selection ? <div data-comment-ignore className="absolute z-20 flex flex-wrap items-center gap-1 rounded-md border bg-page-canvas p-1 shadow-md"
+    {selection ? <div data-comment-ignore className="absolute z-20 flex flex-wrap items-center gap-1 rounded-md border bg-page-canvas p-1 shadow-menu"
       style={{ top: selection.top, left: selection.left, maxWidth: `calc(100% - ${selection.left + 8}px)` }} onMouseDown={(event) => event.preventDefault()}>
       <Button type="button" variant="ghost" size="sm" onClick={() => { onCompose(selection.anchor); setSelection(null); window.getSelection()?.removeAllRanges(); }}>
         <MessageSquare className="size-3.5" />{t(($) => $.wikiComments.add)}

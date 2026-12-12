@@ -6,8 +6,8 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.14.1**, commit
-`49e38a0be816eccb2da9fe466aeda74e791cc410`. Each sync's merge lineage,
+Current upstream baseline: **v0.14.3**, commit
+`5258ad93a0001852ce81596c5bafcce2adaec56f`. Each sync's merge lineage,
 migration evidence and measurements are recorded in its sync PR and upgrade
 issue, not in per-sync ledger files under `docs/engineering/` (OL-1539).
 
@@ -116,7 +116,7 @@ flows or replace their absence tests with upstream expectations.
 - Marketing retirement (OL-14, OL-133) is enforced at fork-owned gates while
   the upstream implementations stay in the tree, `0-diff` and dormant:
   - `apps/web/lib/labrastro-marketing.ts` owns the retired public route trees
-    (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/usecases` and
+    (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/terms`, `/usecases` and
     descendants); `proxy.ts` applies it first and rewrites to Next's not-found
     page (404 + noindex, matcher covers dotted slugs) and `app/sitemap.ts`
     filters upstream entries through the same policy and uses the instance's
@@ -206,7 +206,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `49e38a0be816eccb2da9fe466aeda74e791cc410` (v0.14.1) that match
+upstream base `5258ad93a0001852ce81596c5bafcce2adaec56f` (v0.14.3) that match
 `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent` (case-insensitive) in
 `git diff -U0 <base> HEAD -- <file>`. Exclude unrelated YSK lines and tab
 persistence's `tabStorage?.setBaseline`. When a file's residual exceeds its
@@ -236,7 +236,7 @@ with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
 file keeps exactly three non-dependency differences from upstream
-`49e38a0be816eccb2da9fe466aeda74e791cc410`; after every sync,
+`5258ad93a0001852ce81596c5bafcce2adaec56f`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -253,12 +253,12 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 467), `d.initLabrastro()` (~line 873), `d.startLabrastroLoops()` (~line 2260), `d.closeThinkingSamples()` (~line 2271) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
-| `runHeartbeatTick` (~line 4761) and `handlePendingWorkHint` (~line 4918): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
-| `runTask` terminal report (~line 9998): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
-| Terminal usage conversion (~line 10006): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1535, 1605, 1615): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
-| DSH reason consts `dshMissingProfileReason` (~line 2532) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+| `Daemon` embedded `daemonLabrastroState` (~line 513), `d.initLabrastro()` (~line 919), `d.startLabrastroLoops()` (~line 2306), `d.closeThinkingSamples()` (~line 2319) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `runHeartbeatTick` (~line 4807) and `handlePendingWorkHint` (~line 4964): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
+| `runTask` terminal report (~line 10138): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
+| Terminal usage conversion (~line 10146): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1581, 1651, 1661): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
+| DSH reason consts `dshMissingProfileReason` (~line 2578) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean

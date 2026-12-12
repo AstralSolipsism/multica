@@ -195,7 +195,7 @@ export function QuotaSourcesDialog({
                                     className="font-normal"
                                   >
                                     {(updating || refreshing) && (
-                                      <Loader2 aria-hidden="true" className="animate-spin" />
+                                      <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
                                     )}
                                     {status}
                                   </Badge>
@@ -257,7 +257,7 @@ export function QuotaSourcesDialog({
                                   }
                                 }}
                               >
-                                <RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
+                                <RefreshCw aria-hidden="true" className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined} />
                               </Button>
                               <Button
                                 variant="ghost"
@@ -346,7 +346,7 @@ export function QuotaSourcesDialog({
                 }
               }}
             >
-              {deleteSource.isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {deleteSource.isPending && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
               {deleteSource.isPending
                 ? t(($) => $.quota_sources.delete.deleting)
                 : t(($) => $.quota_sources.delete.confirm)}

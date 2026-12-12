@@ -366,14 +366,20 @@ describe("comment composers", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("panel answer", undefined, undefined, undefined));
   });
 
-  it("keeps dirty editor text when a completed upload appends to the persisted draft", async () => {
+  it("adopts external draft appends into an idle editor (v0.14.3 #12272)", async () => {
     const { container, onSubmit } = renderCommentInput();
     activateComposer("comment-composer-shell");
     fireEvent.change(screen.getByTestId("editor"), { target: { value: "latest typing" } });
+    // v0.14.3 (#12272) adopts persistedDraft updates into the editor when no
+    // upload is in flight so failed optimistic comment "Edit" can restore text.
     act(() => useCommentDraftStore.getState().appendToDraftContent("new:issue-1", "![upload](https://cdn.example/finished.png)"));
-    expect(screen.getByTestId("editor")).toHaveValue("latest typing");
+    await waitFor(() =>
+      expect(screen.getByTestId("editor")).toHaveValue("latest typing\n\n![upload](https://cdn.example/finished.png)"),
+    );
     fireEvent.click(getSubmitButton(container));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("latest typing", undefined, undefined, undefined));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith("latest typing\n\n![upload](https://cdn.example/finished.png)", undefined, undefined, undefined),
+    );
   });
 
 });

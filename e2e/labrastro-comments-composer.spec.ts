@@ -1,5 +1,5 @@
 // Fork counterpart of e2e/comments.spec.ts (kept 0-diff against upstream):
-// the composer cursor and send-lock contracts from OL-998.
+// the composer cursor and reply-handoff contracts from OL-998 / v0.14.3 (#12272).
 import { test, expect, type Locator } from "@playwright/test";
 import { createTestApi, loginAsDefault, waitForPageText } from "./helpers";
 import type { TestApiClient } from "./fixtures";
@@ -197,11 +197,12 @@ test.describe("Comments", () => {
     expect((await probe(replySendBox.x + replySendBox.width / 2, replySendBox.y + replySendBox.height / 2))!.cursor).toBe("pointer");
   });
 
-  // OL-998 review — the send lock (pointer-events-none + dimmed editor host)
-  // must hold while a reply is in flight: pressing the dimmed editor must not
-  // focus it, typed text must not land, and an accepted send must still clear
-  // the box.
-  test("reply composer send lock holds against presses mid-send", async ({ page }) => {
+  // v0.14.3 (#12272) hands issue thread replies off optimistically in 0ms
+  // (non-optimistic ReplyInput send-lock remains covered by
+  // comment-composers.labrastro.test.tsx): while POST /comments is in flight,
+  // the reply appears as a pending bubble, the composer clears immediately and
+  // its padding surface stays clickable, and reconciliation leaves one reply.
+  test("reply composer hands off optimistically and stays focusable mid-send", async ({ page }) => {
     test.setTimeout(120000);
     await api.createComment(issueId, "root comment body for lock test");
     await page.goto(`/${workspaceSlug}/issues/${issueId}`, { waitUntil: "domcontentloaded" });
@@ -209,49 +210,56 @@ test.describe("Comments", () => {
     // Canonicalization remounts the composers (key={id}) — settle it first.
     await page.waitForURL((u) => !/\/issues\/[0-9a-f-]{36}/.test(u.pathname), { timeout: 15000 });
 
-    // Stretch the in-flight window so the locked state is observable.
+    // Hold the POST in flight so the optimistic pending state is observable.
+    let releaseSend: (() => void) | null = null;
+    const sendHeld = new Promise<void>((resolve) => {
+      releaseSend = resolve;
+    });
     await page.route("**/api/issues/*/comments", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
-      await new Promise((r) => setTimeout(r, 4000));
+      await sendHeld;
       return route.continue();
     });
 
-    const shell = page.getByTestId("reply-composer-shell").first();
-    await shell.scrollIntoViewIfNeeded();
-    await shell.click();
-    const pm = page.getByTestId("reply-text-surface").locator(".ProseMirror").first();
-    await expect(pm).toBeVisible();
-    await pm.pressSequentially("first reply body", { delay: 5 });
+    try {
+      const shell = page.getByTestId("reply-composer-shell").first();
+      await shell.scrollIntoViewIfNeeded();
+      await shell.click();
+      const pm = page.getByTestId("reply-text-surface").locator(".ProseMirror").first();
+      await expect(pm).toBeVisible();
+      await pm.pressSequentially("first reply body", { delay: 5 });
 
-    const sendBtn = page.getByTestId("reply-text-surface").locator("button:has(svg.icon-arrow-up)").first();
-    await expect(sendBtn).toBeEnabled();
-    await sendBtn.click();
+      const sendBtn = page.getByTestId("reply-text-surface").locator("button:has(svg.icon-arrow-up)").first();
+      await expect(sendBtn).toBeEnabled();
+      await sendBtn.click();
 
-    // Locked: the editor host is pointer-events-none + dimmed.
-    const host = pm.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]');
-    await expect(host).toHaveClass(/pointer-events-none/);
+      // 0ms optimistic handoff: pending bubble appears while POST is held, and
+      // the composer clears immediately without staying pointer-events-none.
+      const pendingBubble = page.locator('[data-comment-block][data-optimistic-status="pending"]');
+      await expect(pendingBubble).toHaveCount(1);
+      await expect(pendingBubble).toContainText("first reply body");
+      const host = pm.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]');
+      await expect(host).not.toHaveClass(/pointer-events-none/);
+      await expect(pm).toHaveText("");
 
-    // Press the dimmed editor's first line: it falls through to the column,
-    // and the text surface must not take it over — focus leaves the editor.
-    const pmBox = await pm.boundingBox();
-    if (!pmBox) throw new Error("reply editor has no bounding box");
-    await page.mouse.click(pmBox.x + 10, pmBox.y + 8);
-    expect(
-      await page.evaluate(() => !!document.activeElement?.closest?.(".ProseMirror")),
-    ).toBe(false);
-    await page.keyboard.type("ZZ");
-    await expect(pm).toHaveText("first reply body");
+      // After optimistic clear, the surface's padding band still focuses the
+      // cleared editor for a follow-up reply.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      const surfaceBox = await page.getByTestId("reply-text-surface").boundingBox();
+      if (!surfaceBox) throw new Error("reply text surface has no bounding box");
+      await page.mouse.click(surfaceBox.x + surfaceBox.width / 2, surfaceBox.y + 3);
+      expect(
+        await page.evaluate(() => !!document.activeElement?.closest?.(".ProseMirror")),
+      ).toBe(true);
 
-    // The surface's own padding band also stands down while the lock is on.
-    const surfaceBox = await page.getByTestId("reply-text-surface").boundingBox();
-    if (!surfaceBox) throw new Error("reply text surface has no bounding box");
-    await page.mouse.click(surfaceBox.x + surfaceBox.width / 2, surfaceBox.y + 3);
-    expect(
-      await page.evaluate(() => !!document.activeElement?.closest?.(".ProseMirror")),
-    ).toBe(false);
-    await expect(pm).toHaveText("first reply body");
-
-    // Once the server accepts, the box clears (thread replies stay mounted).
-    await expect(pm).toHaveText("", { timeout: 15000 });
+      // Release POST and confirm the pending bubble reconciles into one confirmed server reply.
+      releaseSend!();
+      await expect(pendingBubble).toHaveCount(0, { timeout: 15000 });
+      await expect(
+        page.locator("[data-comment-block]:not([data-optimistic-status])", { hasText: "first reply body" }),
+      ).toHaveCount(1, { timeout: 15000 });
+    } finally {
+      releaseSend?.();
+    }
   });
 });

@@ -494,7 +494,7 @@ export function QuotaSourceForm({
           {t(($) => $.quota_sources.form.cancel)}
         </Button>
         <Button type="submit" disabled={saving} aria-busy={saving}>
-          {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+          {saving && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
           {saving
             ? t(($) => $.quota_sources.form.saving)
             : t(($) => $.quota_sources.form.save)}

@@ -7,5 +7,5 @@ export const SHARE_IMAGE = {
   url: "/opengraph-image.png",
   width: 1200,
   height: 630,
-  alt: "Labrastro — People and agents, working as one team.",
+  alt: "Labrastro — The team workspace for your coding agents.",
 } as const;

@@ -129,7 +129,7 @@ node -e '
   want("backend COLLAB_SECRET", backend.COLLAB_SECRET, "collab-secret-from-env");
   want("collab COLLAB_SECRET", collab.environment.COLLAB_SECRET, "collab-secret-from-env");
   want("collab MULTICA_API_URL", collab.environment.MULTICA_API_URL, "http://backend:8096");
-  want("collab image", collab.image, "ghcr.io/multica-ai/multica-collab:v0.14.1");
+  want("collab image", collab.image, "ghcr.io/multica-ai/multica-collab:v0.14.3");
   want("backend FF_ISSUE_DESCRIPTION_LIVE", backend.FF_ISSUE_DESCRIPTION_LIVE, "true");
   if (collab.ports && collab.ports.length) throw new Error("collab must not publish a port; editors reach it through the backend");
 ' "$collab_config"

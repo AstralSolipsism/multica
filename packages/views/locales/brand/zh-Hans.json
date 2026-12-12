@@ -143,8 +143,7 @@
   },
   "billing": {
     "launch": {
-      "eyebrow": "Labrastro Pro · Business",
-      "intro": "Labrastro Cloud 推出 Free、Pro 和 Business 三个套餐。智能体、运行时和你手动发起的运行，在所有套餐都不限量。"
+      "headline": "Labrastro 推出全新套餐"
     },
     "return_page": {
       "go_to_app": "前往 Labrastro"

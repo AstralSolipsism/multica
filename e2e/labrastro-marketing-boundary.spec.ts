@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.use({ viewport: { width: 1440, height: 900 } });
 
 for (const pathname of [
-  "/about", "/homepage", "/changelog", "/contact-sales", "/llms.txt", "/usecases",
+  "/about", "/homepage", "/changelog", "/contact-sales", "/llms.txt", "/terms", "/usecases",
   "/usecases/auto-data-analysis", "/usecases/auto-data-analysis.en", "/%61bout", "/ABOUT",
 ]) {
   test("retired marketing route " + pathname + " shows not found", async ({ page }) => {
@@ -20,7 +20,7 @@ test("sitemap excludes retired marketing routes", async ({ request }) => {
   const response = await request.get("/sitemap.xml");
   expect(response.ok()).toBe(true);
   const xml = await response.text();
-  for (const route of ["about", "homepage", "changelog", "contact-sales", "llms.txt", "usecases"]) {
+  for (const route of ["about", "homepage", "changelog", "contact-sales", "llms.txt", "terms", "usecases"]) {
     expect(xml).not.toContain("/" + route + "</loc>");
   }
 });

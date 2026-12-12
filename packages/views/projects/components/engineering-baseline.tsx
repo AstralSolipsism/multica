@@ -1126,7 +1126,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         @keyframes wiki-flash-soft { 0%, 60% { background-color: color-mix(in srgb, var(--brand) 18%, transparent); } 100% { background-color: transparent; } }
       `}</style>
       {(createPage.isPending || movePage.isPending || renamePage.isPending) ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-1 opacity-70" aria-hidden="true"><LoaderCircle className="size-4 animate-spin text-muted-foreground" /></div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-1 opacity-70" aria-hidden="true"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" /></div>
       ) : null}
     </div>
     </WikiPageMetaContext.Provider>

@@ -1415,6 +1415,33 @@ func (q *Queries) GetActiveLabrastroMessageSourceApprovedTarget(ctx context.Cont
 	return i, err
 }
 
+const getActivity = `-- name: GetActivity :one
+
+SELECT id, workspace_id, issue_id, actor_type, actor_id, action, details, created_at FROM activity_log
+WHERE id = $1
+`
+
+// =====================
+// Source record lookups
+// =====================
+// Upstream pruned its own GetActivity as unreachable (MUL-10742); the
+// team-source gate still reads the activity row a delivery was decided from.
+func (q *Queries) GetActivity(ctx context.Context, id pgtype.UUID) (ActivityLog, error) {
+	row := q.db.QueryRow(ctx, getActivity, id)
+	var i ActivityLog
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.IssueID,
+		&i.ActorType,
+		&i.ActorID,
+		&i.Action,
+		&i.Details,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getChannelUserBindingForDelivery = `-- name: GetChannelUserBindingForDelivery :one
 
 SELECT b.id, b.workspace_id, b.multica_user_id, b.installation_id, b.channel_type, b.channel_user_id, b.config, b.bound_at FROM channel_user_binding b
