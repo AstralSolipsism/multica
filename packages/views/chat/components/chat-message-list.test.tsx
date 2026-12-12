@@ -7,7 +7,6 @@ import { chatKeys } from "@multica/core/chat/queries";
 import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
 import type { Attachment, ChatQuickAction, TaskMessagePayload } from "@multica/core/types";
 import type { ReactElement } from "react";
-import { getTestResources } from "../../test/i18n";
 import enChat from "../../locales/en/chat.json";
 import zhHansAgents from "../../locales/zh-Hans/agents.json";
 import zhHansChat from "../../locales/zh-Hans/chat.json";
@@ -53,7 +52,7 @@ vi.mock("react-virtuoso", () => ({
 
 import { ChatMessageList } from "./chat-message-list";
 
-const TEST_RESOURCES = getTestResources();
+const TEST_RESOURCES = { en: { chat: enChat } };
 const TASK_ID = "6af44cbe-80ab-4dfe-b07d-bd3cfd588f4d";
 
 function taskMsg(
@@ -95,17 +94,15 @@ const INITIAL_MESSAGES: TaskMessagePayload[] = [
 function renderList(qc: QueryClient) {
   qc.setQueryData(chatKeys.taskMessages(TASK_ID), INITIAL_MESSAGES);
   return render(
-    <TooltipProvider>
-      <I18nProvider locale="en" resources={TEST_RESOURCES}>
-        <QueryClientProvider client={qc}>
-          <ChatMessageList
-            messages={[]}
-            pendingTask={{ task_id: TASK_ID, status: "running" }}
-            availability={undefined}
-          />
-        </QueryClientProvider>
-      </I18nProvider>
-    </TooltipProvider>,
+    <I18nProvider locale="en" resources={TEST_RESOURCES}>
+      <QueryClientProvider client={qc}>
+        <ChatMessageList
+          messages={[]}
+          pendingTask={{ task_id: TASK_ID, status: "running" }}
+          availability={undefined}
+        />
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 

@@ -15,10 +15,6 @@ const surfaceContext = vi.hoisted(() => ({
   summaryScopeIssues: [{ id: "issue-1", identifier: "TES-1" }],
 }));
 
-vi.mock("@multica/core/issues/stores/issues-scope-store", () => ({
-  useIssuesScope: () => "all",
-}));
-
 vi.mock("../../chat/use-start-chat-with-draft", () => ({
   useStartChatWithDraft: () => null,
 }));
