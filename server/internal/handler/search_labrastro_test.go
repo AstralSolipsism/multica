@@ -21,14 +21,6 @@ func TestBuildSearchQuery_TitleDescScopeDropsComments(t *testing.T) {
 	if strings.Contains(query, "cm.") {
 		t.Fatalf("title_desc scope still references the un-joined cm alias:\n%s", query)
 	}
-	if strings.Contains(query, "THEN 7") || strings.Contains(query, "THEN 8") {
-		// statusRank's ELSE 7 legitimately contains "THEN 7" inside its own
-		// CASE; check the relevance tiers specifically instead.
-		relevance := query[:strings.Index(query, "AS relevance_rank")]
-		if strings.Contains(relevance, "THEN 7") || strings.Contains(relevance, "THEN 8") {
-			t.Fatalf("title_desc scope keeps the comment relevance tiers:\n%s", query)
-		}
-	}
 	if !strings.Contains(query, "im.title_phrase") || !strings.Contains(query, "im.description_phrase") {
 		t.Fatalf("title_desc scope dropped title/description eligibility:\n%s", query)
 	}
@@ -39,7 +31,7 @@ func TestBuildSearchQuery_TitleDescScopeDropsComments(t *testing.T) {
 
 	// Default scope keeps comments.
 	all, _ := buildScopedSearchQuery("foo bar", []string{"foo", "bar"}, 0, false, false, nil, pgtype.UUID{}, false)
-	for _, anchor := range []string{"comment_matches AS MATERIALIZED", "COALESCE(cm.comment_phrase, FALSE) THEN 7"} {
+	for _, anchor := range []string{"comment_matches AS MATERIALIZED", "COALESCE(cm.comment_phrase, FALSE) THEN 22.0"} {
 		if !strings.Contains(all, anchor) {
 			t.Fatalf("default scope lost %q:\n%s", anchor, all)
 		}

@@ -221,8 +221,14 @@ function Invoke-WebRequest {
         [int]$TimeoutSec
     )
     Add-Content -Path $ProbeLog -Value $Uri
+    if ($env:MULTICA_TEST_HEALTH_UNAVAILABLE -and $Uri -like "*/health") {
+        throw "connection refused"
+    }
     return [pscustomobject]@{ StatusCode = 200 }
 }
+
+# The health-check retry loop must not actually wait in tests.
+function Start-Sleep { }
 
 # The CLI install itself is out of scope for the port contract.
 function Install-Cli { }
@@ -230,6 +236,8 @@ function Test-Docker { }
 
 Start-LocalInstall
 '@ | Set-Content -Path $runnerScript -Encoding UTF8
+
+$cases += @{ Label = "health timeout"; Mutation = $null; Env = @{ MULTICA_TEST_HEALTH_UNAVAILABLE = "1" }; Backend = "8080"; Frontend = "3000" }
 
 foreach ($case in $cases) {
     $workDir = Join-Path ([System.IO.Path]::GetTempPath()) ("multica-ps1-" + [guid]::NewGuid().ToString("N"))
@@ -262,7 +270,7 @@ foreach ($case in $cases) {
     # Control the ambient environment explicitly so a CI runner's own PORT
     # cannot leak into the matrix. Absent must mean absent: an empty string is a
     # different input, and the chain treats it as "set but no value".
-    $portVars = @("PORT", "BACKEND_PORT", "API_PORT", "SERVER_PORT", "FRONTEND_PORT")
+    $portVars = @("PORT", "BACKEND_PORT", "API_PORT", "SERVER_PORT", "FRONTEND_PORT", "MULTICA_TEST_HEALTH_UNAVAILABLE")
     $previous = @{}
     foreach ($key in $portVars) {
         $previous[$key] = [System.Environment]::GetEnvironmentVariable($key)
@@ -303,6 +311,20 @@ foreach ($case in $cases) {
         Write-Host "  health check probed: $probedPort"
         Write-Host "  printed:             backend=$printedBackend frontend=$printedFrontend"
         Fail-Test "[$($case.Label)] installer ports disagree with the port Compose published"
+    }
+
+    if ($case.Env.ContainsKey("MULTICA_TEST_HEALTH_UNAVAILABLE")) {
+        if ($rendered -match "Labrastro server is running" -or
+            $rendered -notmatch "Backend readiness was not confirmed" -or
+            $rendered -notmatch "did not pass its health check" -or
+            $rendered -notmatch "docker compose -f docker-compose.selfhost.yml logs" -or
+            @(Get-Content $probeLog).Count -ne 45) {
+            Write-Host $rendered
+            Fail-Test "[$($case.Label)] expected a health timeout and recovery instructions"
+        }
+    } elseif ($rendered -notmatch "Labrastro server is running and CLI is ready!") {
+        Write-Host $rendered
+        Fail-Test "[$($case.Label)] expected a ready backend"
     }
 
     Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
