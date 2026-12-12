@@ -547,13 +547,13 @@ describe("AgentsPage URL and flat-view contracts", () => {
     await expandFolder("Growth");
     const header = screen.getAllByRole("row")[0]!;
     await userEvent.click(within(header).getByRole("checkbox", { name: "Select all" }));
-    expect(await screen.findByText("5 selected")).toBeTruthy();
+    expect(await screen.findByRole("toolbar", { name: "5 selected" })).toBeTruthy();
 
     const search = screen.getByRole("textbox", { name: "Search agents" });
     await userEvent.type(search, "dual");
     const flatRow = (await screen.findByText("dual-agent")).closest("[role='row']") as HTMLElement;
     expect(flatRow.getAttribute("data-row-id")).toBe("agent-root-a-both");
     expect(within(flatRow).getByRole("checkbox", { name: "Select row" })).toBeChecked();
-    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "1 selected" })).toBeTruthy();
   });
 });

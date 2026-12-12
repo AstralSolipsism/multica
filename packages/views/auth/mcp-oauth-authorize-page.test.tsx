@@ -84,7 +84,7 @@ describe("McpOAuthAuthorizePage", () => {
     const { onRedirect } = renderPage();
 
     expect(
-      await screen.findByText("Authorize Cursor to access Multica"),
+      await screen.findByText("Authorize Cursor to access Labrastro"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("oauth-locked-workspace")).toHaveTextContent("Acme");
     expect(screen.getByTestId("oauth-redirect-host")).toHaveTextContent(
@@ -113,7 +113,7 @@ describe("McpOAuthAuthorizePage", () => {
 
   it("redirects with access_denied when cancelled", async () => {
     const { onRedirect } = renderPage();
-    await screen.findByText("Authorize Cursor to access Multica");
+    await screen.findByText("Authorize Cursor to access Labrastro");
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 

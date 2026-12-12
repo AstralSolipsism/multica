@@ -468,8 +468,14 @@ func TestLabrastroMigrationStaleAndRollback(t *testing.T) {
 				f.target = labrastroPackageDBFixture(t)
 			case "constraint":
 				constraint := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-				f.target.Exec(t, fmt.Sprintf("ALTER TABLE labrastro_skill_placement ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR skill_id <> '%s'::uuid) NOT VALID", constraint, f.target.WorkspaceID, f.skills["alpha"]))
-				f.target.Cleanup(t, "ALTER TABLE labrastro_skill_placement DROP CONSTRAINT "+constraint)
+				if err := testutil.ExecDDL(t.Context(), f.target.Pool, fmt.Sprintf("ALTER TABLE labrastro_skill_placement ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR skill_id <> '%s'::uuid) NOT VALID", constraint, f.target.WorkspaceID, f.skills["alpha"])); err != nil {
+					t.Fatalf("add constraint %s: %v", constraint, err)
+				}
+				t.Cleanup(func() {
+					if err := testutil.ExecDDL(context.Background(), f.target.Pool, "ALTER TABLE labrastro_skill_placement DROP CONSTRAINT IF EXISTS "+constraint); err != nil {
+						t.Errorf("drop constraint %s: %v", constraint, err)
+					}
+				})
 			}
 			before := migrationRows(t, f.target, true)
 			immutable := migrationRows(t, f.target, false)
@@ -842,8 +848,14 @@ func TestLabrastroMigrationReordersExistingRoots(t *testing.T) {
 			before := migrationRows(t, f.target, true)
 			if mode == "rollback" {
 				constraint := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-				f.target.Exec(t, fmt.Sprintf("ALTER TABLE labrastro_skill_folder ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR name <> 'Zeta') NOT VALID", constraint, f.target.WorkspaceID))
-				f.target.Cleanup(t, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT "+constraint)
+				if err := testutil.ExecDDL(t.Context(), f.target.Pool, fmt.Sprintf("ALTER TABLE labrastro_skill_folder ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR name <> 'Zeta') NOT VALID", constraint, f.target.WorkspaceID)); err != nil {
+					t.Fatalf("add constraint %s: %v", constraint, err)
+				}
+				t.Cleanup(func() {
+					if err := testutil.ExecDDL(context.Background(), f.target.Pool, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT IF EXISTS "+constraint); err != nil {
+						t.Errorf("drop constraint %s: %v", constraint, err)
+					}
+				})
 				migrationApply(t, &h, f.target, f.snapshot, p.PreviewID, 500)
 				if before != migrationRows(t, f.target, true) {
 					t.Fatal("failed final rename left temporary names or partial creates")
