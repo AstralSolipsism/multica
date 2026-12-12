@@ -110,6 +110,40 @@ func TestBaselineWikiPageAttachmentReadAndUpload(t *testing.T) {
 	}
 }
 
+func TestBaselineWikiPageReadIncludesCrossPageEmbeds(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	source := f.create("session", "引用页", "source", nil, nil, "![[shared.png]]\n![[assets/canvas.html]]\n![[shared.png]]")
+	target := f.create("session", "附件页", "target", nil, nil, "attachments")
+
+	store := &mockStorage{}
+	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
+	testHandler.Storage, testHandler.CFSigner = store, nil
+	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), "DELETE FROM attachment WHERE baseline_page_id = ANY($1::uuid[])", []string{source.Page.ID, target.Page.ID})
+	})
+
+	var old, newest, canvas AttachmentResponse
+	fields := map[string]string{"baseline_page_id": target.Page.ID, "baseline_revision_id": target.Revision.ID}
+	uploadBaselineAttachment(t, "shared.png", []byte("old"), fields).Want(200).JSON(&old)
+	uploadBaselineAttachment(t, "canvas.html", []byte("<html></html>"), fields).Want(200).JSON(&canvas)
+	uploadBaselineAttachment(t, "shared.png", []byte("newest"), fields).Want(200).JSON(&newest)
+
+	var read baselineWikiAttachmentsOut
+	testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("session", "GET", "/baseline/pages/source", nil, map[string]string{"page": "source"})).Want(200).JSON(&read)
+	if len(read.Attachments) != 2 {
+		t.Fatalf("cross-page attachments=%+v", read.Attachments)
+	}
+	byFilename := map[string]string{}
+	for _, attachment := range read.Attachments {
+		byFilename[attachment.Filename] = attachment.ID
+	}
+	if byFilename["shared.png"] != newest.ID || byFilename["shared.png"] == old.ID || byFilename["canvas.html"] != canvas.ID {
+		t.Fatalf("cross-page attachments=%+v", read.Attachments)
+	}
+}
+
 func TestBaselineWikiAttachmentUploadRejectsForeignOwners(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()

@@ -143,6 +143,7 @@ describe("WikiPageMentionCard in RichContent", () => {
         depth: 1,
         revisionCount: 2,
         sections: [{ anchor: "api", title: "接口契约", level: 2 }],
+        tags: [], aliases: [],
         current: null,
       },
     ],

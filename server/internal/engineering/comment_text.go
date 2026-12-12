@@ -38,11 +38,18 @@ func renderedCommentText(source string) string {
 			value := string(z.Text())
 			if codeDepth == 0 {
 				value = commentWikiLinks.ReplaceAllStringFunc(value, func(raw string) string {
-					_, section, display := ParseWikiLinkRaw(raw[2 : len(raw)-2])
+					inner := raw[2 : len(raw)-2]
+					if raw[0] == '!' {
+						inner = raw[3 : len(raw)-2]
+						if _, ok := AttachmentEmbedFilename(inner); ok {
+							return " "
+						}
+					}
+					_, section, display := ParseWikiLinkRaw(inner)
 					if section != "" {
 						display += " › " + section
 					}
-					return display
+					return " " + display + " "
 				})
 			}
 			text.WriteString(value)

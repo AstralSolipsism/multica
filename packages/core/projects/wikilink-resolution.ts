@@ -7,6 +7,7 @@
 // module with tree sections, without revision-API changes or extra requests.
 
 import type { WikiLink } from "../api/labrastro-engineering-schemas";
+import { parseWikiFrontmatter } from "./wiki-frontmatter";
 
 export interface WikiLinkPageInput {
   slug: string;
@@ -14,6 +15,8 @@ export interface WikiLinkPageInput {
   /** Full content is optional when the tree already supplied parsed sections. */
   content?: string;
   sections?: readonly WikiLinkSection[];
+  aliases?: readonly string[];
+  tags?: readonly string[];
   archived?: boolean;
 }
 
@@ -61,7 +64,7 @@ export function scanSections(content: string): WikiLinkSection[] {
   const nextSuffix = new Map<string, number>();
   let parent = "";
   let inFence = false;
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of parseWikiFrontmatter(content).body.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       inFence = !inFence || !trimmed.match(/^(```|~~~)\s*$/);
@@ -96,10 +99,9 @@ export function scanSections(content: string): WikiLinkSection[] {
  * Goldmark-AST-equivalent extraction: `[[…]]` outside inline code and fences,
  * in document order.
  */
-export function extractLinks(content: string): string[] {
-  const out: string[] = [];
+function scanLinks(content: string, visit: (raw: string, embed: boolean) => void): void {
   let inFence = false;
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of parseWikiFrontmatter(content).body.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       inFence = !inFence || !trimmed.match(/^(```|~~~)\s*$/);
@@ -109,15 +111,31 @@ export function extractLinks(content: string): string[] {
     // Strip inline code spans before scanning, mirroring the AST skip.
     const withoutCode = line.replace(/`[^`\n]*`/g, " ");
     for (const match of withoutCode.matchAll(/\[\[([^\][\r\n]+)\]\]/g)) {
-      out.push(match[1] as string);
+      const raw = match[1] as string;
+      const embed = match.index > 0 && withoutCode[match.index - 1] === "!";
+      if (embed && wikiAttachmentEmbedKind(raw)) continue;
+      visit(raw, embed);
     }
   }
+}
+
+export function extractLinks(content: string): string[] {
+  const out: string[] = [];
+  scanLinks(content, (raw) => out.push(raw));
+  return out;
+}
+
+/** Standalone and inline page embeds; attachment embeds never become page edges. */
+export function extractWikiEmbeds(content: string): string[] {
+  const out: string[] = [];
+  scanLinks(content, (raw, embed) => { if (embed) out.push(raw); });
   return out;
 }
 
 interface WikiLinkLookup {
   bySlug: Map<string, number>;
   byTitle: Map<string, number[]>;
+  byAlias: Map<string, number[]>;
   byAnchor: Map<string, { page: number; anchor: string }[]>;
 }
 
@@ -128,11 +146,22 @@ function buildLookup(pages: readonly WikiLinkPageInput[]): WikiLinkLookup {
   if (cached) return cached;
   const bySlug = new Map(pages.map((page, i) => [page.slug, i]));
   const byTitle = new Map<string, number[]>();
+  const byAlias = new Map<string, number[]>();
   const byAnchor = new Map<string, { page: number; anchor: string }[]>();
   pages.forEach((page, i) => {
     const titles = byTitle.get(page.title.toLowerCase()) ?? [];
     titles.push(i);
     byTitle.set(page.title.toLowerCase(), titles);
+    const aliases = page.aliases ?? (page.content ? parseWikiFrontmatter(page.content).aliases : []);
+    const seenAliases = new Set<string>();
+    for (const alias of aliases) {
+      const key = alias.toLowerCase();
+      if (!key || seenAliases.has(key)) continue;
+      seenAliases.add(key);
+      const matches = byAlias.get(key) ?? [];
+      matches.push(i);
+      byAlias.set(key, matches);
+    }
     const seen = new Set<string>();
     for (const sec of page.sections ?? scanSections(page.content ?? "")) {
       for (const key of [sec.anchor.toLowerCase(), sec.title.toLowerCase()]) {
@@ -144,18 +173,31 @@ function buildLookup(pages: readonly WikiLinkPageInput[]): WikiLinkLookup {
       }
     }
   });
-  const lookup = { bySlug, byTitle, byAnchor };
+  const lookup = { bySlug, byTitle, byAlias, byAnchor };
   lookupCache.set(pages, lookup);
   return lookup;
 }
 
-function parseWikiLinkRaw(raw: string): { target: string; section: string; display: string } {
+export function parseWikiLinkRaw(raw: string): { target: string; section: string; display: string } {
   const [targetWithSection, rawDisplay] = raw.split("|") as [string, string | undefined];
   const display = rawDisplay !== undefined && rawDisplay.trim() !== "" ? rawDisplay : targetWithSection;
   const hash = targetWithSection.indexOf("#");
   const target = (hash === -1 ? targetWithSection : targetWithSection.slice(0, hash)).trim();
   const section = hash === -1 ? "" : targetWithSection.slice(hash + 1).trim();
   return { target, section, display };
+}
+
+const IMAGE_EMBED = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
+const HTML_EMBED = /\.html?$/i;
+
+/** Attachment wins only for a bare filename without a section; paths stay page targets. */
+export function wikiAttachmentEmbedKind(raw: string): "image" | "html" | null {
+  const { target, section } = parseWikiLinkRaw(raw);
+  const clean = target.replace(/^assets\//, "");
+  if (section || /[\\/]/.test(clean)) return null;
+  if (IMAGE_EMBED.test(clean)) return "image";
+  if (HTML_EMBED.test(clean)) return "html";
+  return null;
 }
 
 /** Resolve `[[raw]]` written on the page identified by `fromSlug`. */
@@ -165,7 +207,7 @@ export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: str
   const { target, section, display } = parseWikiLinkRaw(raw);
   const result: WikiLinkResolution = { kind: "page", state: "missing", targetSlug: "", sectionAnchor: "", display };
   if (/^stage:[1-9][0-9]*$/.test(raw)) return { ...result, kind: "stage", state: "resolved" };
-  const { bySlug, byTitle, byAnchor } = buildLookup(pages);
+  const { bySlug, byTitle, byAlias, byAnchor } = buildLookup(pages);
   const resolveSection = (pageIndex: number): WikiLinkResolution => {
     const page = pages[pageIndex];
     if (!page) return result;
@@ -191,6 +233,15 @@ export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: str
     const titlePage = pages[titleIndex];
     if (titlePage) {
       return section === "" ? { ...result, state: "resolved", targetSlug: titlePage.slug } : resolveSection(titleIndex);
+    }
+  }
+  const aliasMatches = byAlias.get(target.toLowerCase()) ?? [];
+  if (aliasMatches.length > 1) return { ...result, state: "ambiguous" };
+  const aliasIndex = aliasMatches[0];
+  if (aliasIndex !== undefined) {
+    const aliasPage = pages[aliasIndex];
+    if (aliasPage) {
+      return section === "" ? { ...result, state: "resolved", targetSlug: aliasPage.slug } : resolveSection(aliasIndex);
     }
   }
   if (section === "") {

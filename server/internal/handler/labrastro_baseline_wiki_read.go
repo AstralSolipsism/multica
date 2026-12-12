@@ -43,6 +43,8 @@ type wikiTreePage struct {
 	RevisionCount int               `json:"revision_count"`
 	Sections      []wikiTreeSection `json:"sections"`
 	Excerpt       *string           `json:"excerpt,omitempty"`
+	Tags          []string          `json:"tags"`
+	Aliases       []string          `json:"aliases"`
 }
 
 func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +109,7 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 				depth = engineering.WikiTree(pages).Depth(p.ID)
 				depthCache[p.ID] = depth
 			}
-			entry := wikiTreePage{wikiPageJSON(p), depth, nil, int(countByPage[p.ID]), []wikiTreeSection{}, nil}
+			entry := wikiTreePage{wikiPageJSON(p), depth, nil, int(countByPage[p.ID]), []wikiTreeSection{}, nil, []string{}, []string{}}
 			if current, ok := revisions[p.CurrentRevisionID]; ok {
 				currentJSON := &wikiTreeCurrent{
 					Number: current.RevisionNumber, Kind: current.RevisionKind,
@@ -121,6 +123,9 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 				}
 				entry.Current = currentJSON
 				if withSections && !p.ArchivedAt.Valid && cachedIdx != nil {
+					if at := cachedIdx.PageIndex(p.Slug); at >= 0 {
+						entry.Tags, entry.Aliases = cachedIdx.Pages[at].Tags, cachedIdx.Pages[at].Aliases
+					}
 					if query.Get("excerpt") != "false" {
 						excerpt := cachedIdx.ExcerptForSlug(p.Slug)
 						entry.Excerpt = &excerpt
@@ -273,8 +278,28 @@ func (h *Handler) buildWikiPageReadPayload(
 		return nil, false
 	}
 	attachments := make([]AttachmentResponse, 0, len(pageAttachments))
+	ownFilenames := map[string]bool{}
 	for _, att := range pageAttachments {
+		ownFilenames[att.Filename] = true
 		attachments = append(attachments, h.attachmentToResponse(att, attachmentURLModeFromRequest(r)))
+	}
+	missingFilenames := []string{}
+	for _, filename := range engineering.ExtractAttachmentEmbedFilenames(revision.ContentMarkdown) {
+		if !ownFilenames[filename] && len(missingFilenames) < 10 {
+			missingFilenames = append(missingFilenames, filename)
+		}
+	}
+	if len(missingFilenames) > 0 {
+		crossPage, err := s.q.LabrastroListProjectAttachmentsByFilenames(r.Context(), db.LabrastroListProjectAttachmentsByFilenamesParams{
+			WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Filenames: missingFilenames,
+		})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return nil, false
+		}
+		for _, att := range crossPage {
+			attachments = append(attachments, h.attachmentToResponse(att, attachmentURLModeFromRequest(r)))
+		}
 	}
 	response["attachments"] = attachments
 	if sectionParam != "" {

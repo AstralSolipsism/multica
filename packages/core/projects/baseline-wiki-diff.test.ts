@@ -80,6 +80,17 @@ describe("block splitting", () => {
     expect(splitWikiBlocks("a | b\nstill text")[0]?.kind).toBe("paragraph");
   });
 
+  it("keeps frontmatter as its own block without parsing it as Setext content", () => {
+    const blocks = splitWikiBlocks("---\ntags: [one]\n---\n## Heading\nBody");
+    expect(blocks.map((block) => block.kind)).toEqual(["frontmatter", "heading", "paragraph"]);
+    expect(blocks[0]?.source).toBe("---\ntags: [one]\n---\n");
+    expect(blocks[1]?.source).toBe("## Heading");
+  });
+
+  it("surfaces frontmatter-only edits", () => {
+    expect(diffWikiMarkdown("---\nstatus: draft\n---\nBody", "---\nstatus: done\n---\nBody").some(({ op }) => op !== "same")).toBe(true);
+  });
+
   it("detects task-list checked state from the marker", () => {
     expect(splitWikiBlocks("- [ ] 任务")[0]?.attrs.checked).toBe("false");
     expect(splitWikiBlocks("- [x] 任务")[0]?.attrs.checked).toBe("true");

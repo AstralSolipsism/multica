@@ -27,6 +27,7 @@
 import type { Content, Heading, List, Code, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { splitCommentSections } from "./baseline-comment-anchors";
+import { parseWikiFrontmatter } from "./wiki-frontmatter";
 
 // ---------- generic sequence diff (Myers LCS) ----------
 
@@ -133,7 +134,7 @@ export function diffSequence<T>(a: T[], b: T[], equals: (x: T, y: T) => boolean)
 
 // ---------- top-level blocks ----------
 
-export type WikiBlockKind = "heading" | "paragraph" | "list" | "code" | "table" | "blockquote" | "thematicBreak" | "html" | "other";
+export type WikiBlockKind = "frontmatter" | "heading" | "paragraph" | "list" | "code" | "table" | "blockquote" | "thematicBreak" | "html" | "other";
 
 export interface WikiBlock {
   kind: WikiBlockKind;
@@ -219,21 +220,26 @@ const taskMarker = /(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\][ \t]/;
 
 /** Split markdown into top-level blocks with source ranges from mdast positions. */
 export function splitWikiBlocks(markdown: string): WikiBlock[] {
+  const bodyOffset = parseWikiFrontmatter(markdown).bodyOffset;
+  const frontmatter: WikiBlock[] = bodyOffset ? [{
+    kind: "frontmatter", source: markdown.slice(0, bodyOffset), signature: "frontmatter", attrs: {},
+    position: { start: 0, end: bodyOffset },
+  }] : [];
   if (markdown.length > 200_000) {
     const sections = splitCommentSections(markdown);
-    let offset = markdown.length - sections.reduce((sum, section) => sum + section.markdown.length, 0);
-    return sections.flatMap(({ markdown: section }) => {
+    let offset = bodyOffset;
+    return [...frontmatter, ...sections.flatMap(({ markdown: section }) => {
       const start = offset;
       offset += section.length;
       const blocks = section.length > 200_000 ? [wholeBodyBlock(section)] : splitWikiBlocks(section);
       return blocks.map((block) => ({ ...block, position: { start: start + block.position.start, end: start + block.position.end } }));
-    });
+    })];
   }
-  const tree = fromMarkdown(markdown);
-  const blocks: WikiBlock[] = [];
+  const tree = fromMarkdown(markdown.slice(bodyOffset));
+  const blocks: WikiBlock[] = [...frontmatter];
   for (const node of tree.children) {
-    const start = node.position?.start?.offset ?? 0;
-    const end = node.position?.end?.offset ?? markdown.length;
+    const start = bodyOffset + (node.position?.start?.offset ?? 0);
+    const end = bodyOffset + (node.position?.end?.offset ?? markdown.length - bodyOffset);
     const source = markdown.slice(start, end);
     let kind = kindOf(node);
     const { attrs } = blockSignature(kind, node);

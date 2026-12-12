@@ -43,7 +43,8 @@ func scanHeadingLevels(content string, extended bool) []documentHeading {
 	seen := map[string]bool{}
 	nextSuffix := map[string]int{}
 	parent, fence := "", ""
-	for start := 0; start < len(content); {
+	frontmatterEnd := ParseFrontmatter(content).EndOffset
+	for start := frontmatterEnd; start < len(content); {
 		end := len(content)
 		if n := strings.IndexAny(content[start:], "\r\n"); n >= 0 {
 			end = start + n
@@ -71,7 +72,7 @@ func scanHeadingLevels(content string, extended bool) []documentHeading {
 		// Cheap prefilter for headingPattern's `^ {0,3}#`: most lines are body text.
 		if !inFence && len(line)-len(trimmed) <= 3 && strings.HasPrefix(trimmed, "#") {
 			if match := pattern.FindStringSubmatch(strings.TrimRight(line, " \t")); match != nil {
-				if len(headings) == 0 && normalize(content[:start]) != "" {
+				if len(headings) == 0 && normalize(content[frontmatterEnd:start]) != "" {
 					seen["_preamble"] = true
 				}
 				title := strings.Join(strings.Fields(match[2]), " ")

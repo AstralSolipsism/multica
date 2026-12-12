@@ -23,6 +23,7 @@ export {
   WikiDiffSchema,
   WikiSearchHitSchema,
   WikiConflictSchema,
+  WikiAttachmentSchema,
 } from "./labrastro-engineering-schemas";
 export type {
   EngineeringConfig,
@@ -45,6 +46,7 @@ export type {
   WikiDiff,
   WikiSearchHit,
   WikiConflict,
+  WikiAttachment,
 } from "./labrastro-engineering-schemas";
 
 export * from "./labrastro-baseline-comment-schemas";

@@ -3,6 +3,8 @@ package engineering
 import (
 	"encoding/json"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -115,6 +117,36 @@ func TestWikiBacklinksMatchResolvedForwardLinks(t *testing.T) {
 		if got := len(idx.BacklinksFor(target.Slug)); got != want {
 			t.Fatalf("backlinks(%s) = %d entries, forward links say %d", target.Slug, got, want)
 		}
+	}
+}
+
+func TestWikiAttachmentEmbedsAreNotPageLinks(t *testing.T) {
+	content := "[[image.png]] ![[image.png]] ![[assets/view.HTML]] ![[overview#核心流程]] `![[code.png]]`"
+	links := ExtractWikiLinks(content)
+	if !reflect.DeepEqual(links, []string{"image.png", "overview#核心流程"}) {
+		t.Fatalf("links=%v", links)
+	}
+	attachments := ExtractAttachmentEmbedFilenames(content)
+	if !reflect.DeepEqual(attachments, []string{"image.png", "view.HTML"}) {
+		t.Fatalf("attachments=%v", attachments)
+	}
+}
+
+func TestWikiReferencesSkipFrontmatterAndKeepOriginalOffsets(t *testing.T) {
+	pages := []WikiPageContent{
+		{Slug: "source", Content: "---\nnote: \"[[target]]\"\ncanvas: \"![[hidden.png]]\"\n---\n## Section\n![[visible.png]] ![[target]]"},
+		{Slug: "target", Content: "Target"},
+	}
+	idx := NewWikiIndex(pages)
+	if got := ExtractWikiLinks(pages[0].Content); !reflect.DeepEqual(got, []string{"target"}) {
+		t.Fatalf("links=%v", got)
+	}
+	if got := ExtractAttachmentEmbedFilenames(pages[0].Content); !reflect.DeepEqual(got, []string{"visible.png"}) {
+		t.Fatalf("attachments=%v", got)
+	}
+	backlinks := idx.BacklinksFor("target")
+	if len(backlinks) != 1 || backlinks[0].SourceAnchor != "Section" || !strings.Contains(backlinks[0].Snippet, "![[visible.png]] ![[target]]") {
+		t.Fatalf("backlinks=%+v", backlinks)
 	}
 }
 

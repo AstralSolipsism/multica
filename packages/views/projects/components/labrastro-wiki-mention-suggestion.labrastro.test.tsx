@@ -49,6 +49,8 @@ const treeA: WikiTree = {
       depth: 1,
       revisionCount: 1,
       sections: [],
+      tags: [],
+      aliases: [],
       current: null,
     },
     {
@@ -64,6 +66,8 @@ const treeA: WikiTree = {
       depth: 1,
       revisionCount: 1,
       sections: [],
+      tags: [],
+      aliases: [],
       current: null,
     },
   ],

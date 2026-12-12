@@ -24,6 +24,19 @@ export function clientFetch<T>(client: ApiClient, path: string, init?: RequestIn
   return (client as unknown as { fetch: ApiClient["fetch"] }).fetch<T>(path, init);
 }
 
+/** Raw transport for fork-owned multipart uploads and downloads. */
+export function clientFetchRaw(
+  client: ApiClient,
+  path: string,
+  init?: RequestInit & { extraHeaders?: Record<string, string>; readOnly?: boolean },
+): Promise<Response> {
+  // ApiClient.fetchRaw is TS-private; this fork module intentionally reuses its transport.
+  const transport = client as unknown as {
+    fetchRaw: (path: string, init?: RequestInit & { extraHeaders?: Record<string, string>; readOnly?: boolean }) => Promise<Response>;
+  };
+  return transport.fetchRaw(path, init);
+}
+
 /** Reject collisions before installing any method, including inherited names. */
 export function installLabrastroApiMethods(
   target: { prototype: object },

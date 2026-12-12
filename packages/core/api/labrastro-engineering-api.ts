@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { labrastroBaselineCommentApi } from "./labrastro-baseline-comment-api";
 import type { ApiClient } from "./client";
-import { clientFetch, installLabrastroApiMethods } from "./labrastro-api-helpers";
+import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
   EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
-  WikiBacklinkSchema,
+  WikiBacklinkSchema, WikiAttachmentSchema, type WikiAttachment,
 } from "./labrastro-engineering-schemas";
 
 const headers = (workspaceId: string) => ({ "X-Workspace-ID": workspaceId, "X-Workspace-Slug": "" });
@@ -15,6 +15,21 @@ const baselinePath = (projectId: string) => `${projectPath(projectId)}/baseline`
 
 const labrastroEngineeringApi = {
  ...labrastroBaselineCommentApi,
+  async uploadProjectWikiAttachment(
+    this: ApiClient,
+    workspaceId: string,
+    file: File,
+    options: { baselinePageId: string },
+  ): Promise<WikiAttachment> {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("baseline_page_id", options.baselinePageId);
+    const response = await clientFetchRaw(this, "/api/upload-file", {
+      method: "POST", headers: headers(workspaceId), body,
+    });
+    const raw: unknown = await response.json();
+    return parseRequiredResponse<WikiAttachment>(raw, WikiAttachmentSchema, "POST /api/upload-file");
+  },
   async getProjectEngineeringConfig(this: ApiClient, workspaceId: string, projectId: string) {
     const endpoint = `${projectPath(projectId)}/engineering?with_chapters=false`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });

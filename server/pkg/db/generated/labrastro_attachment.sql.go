@@ -11,6 +11,65 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const labrastroListProjectAttachmentsByFilenames = `-- name: LabrastroListProjectAttachmentsByFilenames :many
+SELECT DISTINCT ON (a.baseline_page_id, a.filename) a.id, a.workspace_id, a.issue_id, a.comment_id, a.uploader_type, a.uploader_id, a.filename, a.url, a.content_type, a.size_bytes, a.created_at, a.chat_session_id, a.chat_message_id, a.task_id, a.source_context_id, a.width, a.height, a.baseline_page_id, a.baseline_revision_id
+FROM attachment a
+JOIN project_baseline_page p ON p.id = a.baseline_page_id
+WHERE a.workspace_id = $1
+  AND p.workspace_id = $1
+  AND p.project_id = $2
+  AND p.archived_at IS NULL
+  AND a.filename = ANY($3::text[])
+ORDER BY a.baseline_page_id, a.filename, a.created_at DESC, a.id DESC
+`
+
+type LabrastroListProjectAttachmentsByFilenamesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	Filenames   []string    `json:"filenames"`
+}
+
+// One bounded read for embeds that resolve against another active page.
+func (q *Queries) LabrastroListProjectAttachmentsByFilenames(ctx context.Context, arg LabrastroListProjectAttachmentsByFilenamesParams) ([]Attachment, error) {
+	rows, err := q.db.Query(ctx, labrastroListProjectAttachmentsByFilenames, arg.WorkspaceID, arg.ProjectID, arg.Filenames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Attachment{}
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.IssueID,
+			&i.CommentID,
+			&i.UploaderType,
+			&i.UploaderID,
+			&i.Filename,
+			&i.Url,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.CreatedAt,
+			&i.ChatSessionID,
+			&i.ChatMessageID,
+			&i.TaskID,
+			&i.SourceContextID,
+			&i.Width,
+			&i.Height,
+			&i.BaselinePageID,
+			&i.BaselineRevisionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAttachmentsByBaselinePage = `-- name: ListAttachmentsByBaselinePage :many
 SELECT id, workspace_id, issue_id, comment_id, uploader_type, uploader_id, filename, url, content_type, size_bytes, created_at, chat_session_id, chat_message_id, task_id, source_context_id, width, height, baseline_page_id, baseline_revision_id FROM attachment
 WHERE baseline_page_id = $1 AND workspace_id = $2

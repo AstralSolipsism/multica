@@ -33,7 +33,8 @@ import {
   seedInitialWikiPage,
   WIKI_PAGE_READ_OPTIONS,
 } from "@multica/core/projects/queries";
-import { buildWikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
+import { buildWikiLinkIndex, extractWikiEmbeds } from "@multica/core/projects/wikilink-resolution";
+import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
 import {
   useArchiveWikiPage, useCreateWikiPage, useMoveWikiPage, useRenameWikiPage, useRestoreWikiPage,
   useRollbackWikiPage, useWriteWikiPage,
@@ -52,7 +53,9 @@ import {
   WikiIssueChip,
   WikiMarkdown,
   WikiPageMetaContext,
+  WikiProperties,
   type WikiLinkTarget,
+  type WikiMarkdownProps,
 } from "./engineering-baseline-markdown";
 import { useNavigation } from "../../navigation";
 import { type WikiMoveIntent, WikiTreePanel } from "./engineering-baseline-tree";
@@ -67,6 +70,7 @@ import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 import { WikiReadingHighlights } from "./engineering-baseline-reading-highlights";
 import { EntityAttachmentsProvider } from "../../rich-content";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
+import { AttachmentDownloadProvider } from "../../editor/attachment-download-context";
 import { useLinkHover, LinkHoverCard } from "../../editor/link-hover-card";
 import { useEngineeringWikiPages, wikiConflictFromError } from "./use-engineering-wiki-pages";
 
@@ -118,7 +122,7 @@ export interface EngineeringBaselineWikiProps {
 function firstParagraph(markdown: string): string {
   let inFence = false;
   const lines: string[] = [];
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const line of parseWikiFrontmatter(markdown).body.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       inFence = !inFence;
@@ -214,6 +218,7 @@ interface WikiSectionBlockProps {
   onCreateMissing: (title: string) => void;
   onOpenIssue: OpenWikiIssue;
   onEditSection: (anchor: string, title: string) => void;
+  embedContext?: WikiMarkdownProps["embedContext"];
 }
 
 const WikiSectionBlock = memo(function WikiSectionBlock({
@@ -233,6 +238,7 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
   onCreateMissing,
   onOpenIssue,
   onEditSection,
+  embedContext,
 }: WikiSectionBlockProps) {
   const { t } = useT("engineering");
   const sectionList = useMemo<readonly WikiTreeSection[]>(
@@ -288,6 +294,8 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
         onPreview={onPreview}
         onNavigate={onNavigate}
         onCreateMissing={onCreateMissing}
+        embedContext={embedContext}
+        currentSectionAnchor={anchor}
         disableLinkHover
       />
     </div>
@@ -327,6 +335,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     slug: page.slug,
     title: page.title,
     sections: page.sections,
+    aliases: page.aliases,
     archived: page.archivedAt !== null,
   }))), [treeQuery.data?.pages]);
 
@@ -768,6 +777,22 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   }, [pages, activePreviewSlugs, previewQueries, formatRelativeDate]);
 
   const selectedSections = selected?.sections;
+  const readBody = useMemo(
+    () => read?.contentMarkdown ? parseWikiFrontmatter(read.contentMarkdown).body : "",
+    [read?.contentMarkdown],
+  );
+  const embedContext = useMemo<WikiMarkdownProps["embedContext"]>(() => {
+    if (!read?.contentMarkdown || !selected) return undefined;
+    const links = new Map(read.links.map((link) => [link.raw, link]));
+    const autoTargets = new Set<string>();
+    for (const raw of extractWikiEmbeds(read.contentMarkdown)) {
+      const link = links.get(raw);
+      if (link?.kind !== "page" || link.state !== "resolved" || !link.targetSlug || link.targetSlug === selected.slug) continue;
+      autoTargets.add(link.targetSlug);
+      if (autoTargets.size >= 10) break;
+    }
+    return { workspaceId: wsId, projectId: props.projectId, pageSlug: selected.slug, pageMarkdown: read.contentMarkdown, autoTargets };
+  }, [read?.contentMarkdown, read?.links, selected, wsId, props.projectId]);
   const sectionSegments = useMemo(() => {
     if (!read?.contentMarkdown?.trim() || !selectedSections) return null;
     const unmatched = [...selectedSections];
@@ -801,6 +826,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         onCreateMissing={onCreateMissing}
         onOpenIssue={openIssue}
         onEditSection={onEditSection}
+        embedContext={embedContext}
       />
     ));
   }, [
@@ -815,6 +841,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     onCreateMissing,
     openIssue,
     onEditSection,
+    embedContext,
   ]);
 
   const suggestPages = useMemo(() => pages.map((page) => ({ slug: page.slug, title: page.title })), [pages]);
@@ -854,6 +881,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
   return (
     <EntityAttachmentsProvider attachments={read?.attachments} phase="settled">
+    <AttachmentDownloadProvider attachments={read?.attachments}>
     <HtmlBlockHostActionsProvider value={canvasHostActions}>
     <WikiPageMetaContext.Provider value={pageMetaMap}>
     {selected && read && issueDialog?.pageId === selected.id ? (
@@ -994,6 +1022,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                   </>
                 ) : null}
               </p>
+              {!editing && read?.contentMarkdown ? <WikiProperties markdown={read.contentMarkdown} /> : null}
 
               {editing ? (
                 <Suspense fallback={<div className="space-y-2"><Skeleton className="h-40 w-full" /></div>}>
@@ -1007,6 +1036,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                         initialMarkdown={sectionQuery.data.sections[0]!.contentMarkdown}
                         initialSourceIssueId={sectionQuery.data.revision.sourceIssueId}
                         suggestPages={suggestPages}
+                        pageId={selected.id}
+                        onAttachmentUploaded={() => void pageQuery.refetch()}
                         saving={writingPending}
                         actorName={getActorName}
                         onSave={handleSave}
@@ -1029,6 +1060,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                         initialMarkdown={read.contentMarkdown ?? ""}
                         initialSourceIssueId={read.revision.sourceIssueId}
                         suggestPages={suggestPages}
+                        pageId={selected.id}
+                        onAttachmentUploaded={() => void pageQuery.refetch()}
                         saving={writingPending}
                         actorName={getActorName}
                         onSave={handleSave}
@@ -1044,7 +1077,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                 </Suspense>
               ) : pageQuery.isLoading ? <div className="space-y-2"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-40 w-full" /></div>
                 : pageQuery.isError ? <p className="text-caption text-destructive">{t(($) => $.wiki.pageLoadError)}</p>
-                : read?.contentMarkdown?.trim() ? sectionReader
+                : readBody.trim() ? sectionReader
                 : (
                   <div className="rounded-md border border-dashed p-8 text-center">
                     <p className="text-body text-muted-foreground">{t(($) => $.wiki.pageEmpty)}</p>
@@ -1131,6 +1164,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     </div>
     </WikiPageMetaContext.Provider>
     </HtmlBlockHostActionsProvider>
+    </AttachmentDownloadProvider>
     </EntityAttachmentsProvider>
   );
 }
