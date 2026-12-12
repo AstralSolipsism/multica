@@ -3,11 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "@multica/views/locales";
 import type enAuthJson from "@multica/views/locales/en/auth.json";
-const enAuth = RESOURCES.en.auth as typeof enAuthJson;
 import {
   buildDesktopAppConnectCallbackUrl,
   OPEN_DESKTOP_FALLBACK_URL,
 } from "./desktop-handoff";
+
+const enAuth = RESOURCES.en.auth as typeof enAuthJson;
 
 const { searchParamsState } = vi.hoisted(() => ({
   searchParamsState: { params: new URLSearchParams() },

@@ -38,8 +38,8 @@ case "${1:-}" in
     ;;
   test)
     printf '%s\n' "$*" >>"$MULTICA_TEST_GO_CALLS"
-    for arg in "$@"; do
-      if [ "$arg" = "${MULTICA_TEST_GO_FAIL_PACKAGE:-}" ]; then
+    for argument in "$@"; do
+      if [ "$argument" = "${MULTICA_TEST_GO_FAIL_PACKAGE:-}" ]; then
         exit 23
       fi
     done

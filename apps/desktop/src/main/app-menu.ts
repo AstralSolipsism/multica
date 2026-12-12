@@ -57,7 +57,6 @@ export interface AppMenuCopy {
   zoom: string;
   bringAllToFront: string;
   help: string;
-  documentation: string;
 }
 
 const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
@@ -114,7 +113,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "Zoom",
     bringAllToFront: "Bring All to Front",
     help: "Help",
-    documentation: "Documentation",
   },
   "zh-Hans": {
     about: (appName) => `关于 ${appName}`,
@@ -169,7 +167,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "缩放",
     bringAllToFront: "前置全部窗口",
     help: "帮助",
-    documentation: "文档",
   },
   "zh-Hant": {
     about: (appName) => `關於 ${appName}`,
@@ -224,7 +221,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "縮放",
     bringAllToFront: "將此程式所有視窗移至最前",
     help: "說明",
-    documentation: "文件",
   },
   ja: {
     about: (appName) => `${appName} について`,
@@ -279,7 +275,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "拡大/縮小",
     bringAllToFront: "すべてを手前に移動",
     help: "ヘルプ",
-    documentation: "ドキュメント",
   },
   ko: {
     about: (appName) => `${appName}에 관하여`,
@@ -334,7 +329,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "확대/축소",
     bringAllToFront: "모두 앞으로 가져오기",
     help: "도움말",
-    documentation: "문서",
   },
   fr: {
     about: (appName) => `À propos de ${appName}`,
@@ -389,7 +383,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "Zoom",
     bringAllToFront: "Tout ramener au premier plan",
     help: "Aide",
-    documentation: "Documentation",
   },
   es: {
     about: (appName) => `Acerca de ${appName}`,
@@ -444,7 +437,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "Zoom",
     bringAllToFront: "Traer todo al frente",
     help: "Ayuda",
-    documentation: "Documentación",
   },
   ru: {
     about: (appName) => `О приложении ${appName}`,
@@ -499,7 +491,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "Масштаб",
     bringAllToFront: "Все окна на передний план",
     help: "Справка",
-    documentation: "Документация",
   },
   "pt-BR": {
     about: (appName) => `Sobre o ${appName}`,
@@ -554,7 +545,6 @@ const APP_MENU_COPY: Record<DialogLocale, AppMenuCopy> = {
     zoom: "Zoom",
     bringAllToFront: "Trazer tudo para a frente",
     help: "Ajuda",
-    documentation: "Documentação",
   },
 };
 
@@ -579,7 +569,6 @@ export interface BuildApplicationMenuOptions {
   onZoom: (action: "in" | "out" | "reset") => void;
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
-  onOpenDocs: () => void;
 }
 
 /**
@@ -613,7 +602,6 @@ export function buildApplicationMenuTemplate(
     onZoom,
     onCheckForUpdates,
     onInstallUpdate,
-    onOpenDocs,
   } = options;
 
   const isMac = platform === "darwin";
@@ -810,16 +798,12 @@ export function buildApplicationMenuTemplate(
       ]
     : [{ role: "minimize", label: copy.minimize }];
 
-  const helpSubmenu: MenuItemConstructorOptions[] = [
-    { label: copy.documentation, click: () => onOpenDocs() },
-    ...(!isMac
-      ? ([
-          { type: "separator" },
-          updateItem,
-          { role: "about", label: copy.about(appName) },
-        ] satisfies MenuItemConstructorOptions[])
-      : []),
-  ];
+  const helpSubmenu: MenuItemConstructorOptions[] = isMac
+    ? []
+    : [
+        updateItem,
+        { role: "about", label: copy.about(appName) },
+      ];
 
   const template: MenuItemConstructorOptions[] = [];
 
@@ -883,7 +867,6 @@ export function setupApplicationMenu(options: {
   onZoom: (action: "in" | "out" | "reset") => void;
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
-  onOpenDocs: () => void;
 }): ApplicationMenuController {
   const platform = options.platform ?? process.platform;
   let locale = options.initialLocale;
@@ -905,7 +888,6 @@ export function setupApplicationMenu(options: {
       onZoom: options.onZoom,
       onCheckForUpdates: options.onCheckForUpdates,
       onInstallUpdate: options.onInstallUpdate,
-      onOpenDocs: options.onOpenDocs,
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   };

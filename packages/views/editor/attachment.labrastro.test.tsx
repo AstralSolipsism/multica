@@ -155,7 +155,7 @@ describe("Labrastro attachment image errors", () => {
     expect(onDelete).toHaveBeenCalled();
   });
 
-  it("keeps resize and inline caption controls with the compact error fallback", () => {
+  it("drops resize handles and display width on a broken image while keeping caption editing", () => {
     const onResize = vi.fn();
     const onCaptionChange = vi.fn();
     renderWithQuery(
@@ -178,11 +178,11 @@ describe("Labrastro attachment image errors", () => {
     fireEvent.error(document.querySelector("img")!);
     const figure = document.querySelector(".image-figure") as HTMLElement;
     expect(figure.dataset.error).toBe("true");
-    expect(figure.dataset.displaySized).toBe("");
-    expect(figure.style.getPropertyValue("--image-display-width")).toBe("480px");
+    expect(figure.hasAttribute("data-display-sized")).toBe(false);
+    expect(figure.style.getPropertyValue("--image-display-width")).toBe("");
     expect(figure.querySelector(".image-error-fallback")).not.toBeNull();
-    expect(screen.getByLabelText("Resize image from left edge")).toBeInTheDocument();
-    expect(screen.getByLabelText("Resize image from right edge")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Resize image from left edge")).toBeNull();
+    expect(screen.queryByLabelText("Resize image from right edge")).toBeNull();
 
     const caption = screen.getByLabelText("Image caption");
     fireEvent.change(caption, { target: { value: "  After  " } });

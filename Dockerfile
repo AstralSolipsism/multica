@@ -18,7 +18,7 @@ COPY server/ ./server/
 # VERSION build-arg invalidate this layer. Modules stay in the go mod download
 # layer above (no cache mount there): GHA layer caching in the release workflow
 # does not save cache mounts, so mounting the module cache would make CI
-# re-download every module on each build.
+# re-download every module on each run.
 #
 # One -ldflags for all binaries: -X is a no-op for binaries that don't declare
 # main.version / main.commit / main.buildCommit / main.date (cmd/server and

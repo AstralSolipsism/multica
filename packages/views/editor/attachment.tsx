@@ -746,7 +746,7 @@ function ImageAttachmentView({
     if (!captionFocused) setCaptionDraft(caption ?? "");
   }, [caption, captionFocused]);
 
-  const canResize = !!editable && !uploading && !!onResize;
+  const canResize = !!editable && !uploading && !failed && !!onResize;
   const startResize = (side: "left" | "right", event: React.PointerEvent<HTMLSpanElement>) => {
     if (!canResize || !figureRef.current) return;
     event.preventDefault();
@@ -806,7 +806,7 @@ function ImageAttachmentView({
     window.addEventListener("pointercancel", onPointerCancel);
   };
 
-  const activeWidth = dragState?.width ?? displayWidth;
+  const activeWidth = failed ? undefined : (dragState?.width ?? displayWidth);
   const clickable = !editable && !uploading && !failed;
   const sized = !!width && !!height && !failed;
   const pending = !loaded && !failed && !sized && !uploading && !activeWidth;

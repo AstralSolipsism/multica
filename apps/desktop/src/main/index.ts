@@ -128,7 +128,6 @@ import {
   NotificationGate,
   parseNativeNotificationPayload,
 } from "./notification-gate";
-import { DEPLOYMENT_URL } from "@multica/core/deployment";
 import {
   OPEN_CHAT_SESSION_REQUEST_CHANNEL,
 } from "../shared/chat-session-handoff";
@@ -1427,9 +1426,6 @@ if (!gotTheLock) {
       onZoom: handleZoom,
       onCheckForUpdates: handleCheckForUpdates,
       onInstallUpdate: handleInstallUpdate,
-      onOpenDocs: () => {
-        void openExternalSafely(`${DEPLOYMENT_URL}/docs`);
-      },
     });
 
     daemonTrayController = setupDaemonTray({

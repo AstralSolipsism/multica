@@ -406,9 +406,10 @@ describe("useUnarchiveInbox", () => {
 });
 
 /**
- * Cached active groups provide an immediate optimistic delta, with snapshots
- * restored on failure. Every mutation still refreshes the server-owned summary
- * on settle, so concurrent writes and other workspaces converge on server truth.
+ * The badge reads the server's cross-workspace summary. Rows stay optimistic;
+ * the badge deliberately does NOT, so there is exactly one writer for it
+ * (MUL-6967). These pin the property that replaces the old local recompute:
+ * whatever races, the badge converges on the server's value.
  */
 describe("unread summary is server-owned", () => {
   let queryClient: QueryClient;

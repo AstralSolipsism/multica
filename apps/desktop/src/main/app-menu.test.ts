@@ -50,7 +50,6 @@ function makeOptions(
     onZoom: vi.fn(),
     onCheckForUpdates: vi.fn(),
     onInstallUpdate: vi.fn(),
-    onOpenDocs: vi.fn(),
     ...overrides,
   };
 }
@@ -66,7 +65,8 @@ describe("buildApplicationMenuTemplate", () => {
     const all = flatten(template);
 
     expect(all.some((i) => i.label === "About Labrastro")).toBe(true);
-    // Desktop feedback stays in the internal modal; never expose the upstream issue tracker.
+    // Desktop help links follow SHOW_MULTICA_HELP_LINKS=false; feedback stays in the internal modal.
+    expect(all.some((i) => i.label === "Documentation")).toBe(false);
     expect(all.some((i) => i.label === "Report an Issue")).toBe(false);
     expect(
       all.some((i) => i.role === "reload" || i.role === "forceReload"),
@@ -175,7 +175,6 @@ describe("setupApplicationMenu", () => {
       onZoom: vi.fn(),
       onCheckForUpdates: vi.fn(),
       onInstallUpdate: vi.fn(),
-      onOpenDocs: vi.fn(),
     });
 
     expect(electronMock.setApplicationMenu).toHaveBeenCalledTimes(1);
