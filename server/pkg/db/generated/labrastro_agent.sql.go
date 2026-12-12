@@ -17,6 +17,7 @@ WITH history AS (
            COALESCE(completed_at, started_at, dispatched_at, created_at) AS terminal_at
     FROM agent_task_queue
     WHERE agent_id = $1 AND issue_id = $2
+      AND (NOT $3::boolean OR comment_thread_id IS NOT DISTINCT FROM $4::uuid)
       AND COALESCE(context->>'type', '') <> 'triage'
       AND status IN ('completed', 'failed', 'cancelled')
 )
@@ -28,8 +29,10 @@ LIMIT 1
 `
 
 type GetLatestIssueSessionCandidateParams struct {
-	AgentID pgtype.UUID `json:"agent_id"`
-	IssueID pgtype.UUID `json:"issue_id"`
+	AgentID         pgtype.UUID `json:"agent_id"`
+	IssueID         pgtype.UUID `json:"issue_id"`
+	ThreadScoped    bool        `json:"thread_scoped"`
+	CommentThreadID pgtype.UUID `json:"comment_thread_id"`
 }
 
 type GetLatestIssueSessionCandidateRow struct {
@@ -41,7 +44,12 @@ type GetLatestIssueSessionCandidateRow struct {
 // reveals an excluded latest session without duplicating the resume guards.
 // The workdir comes from the most recent run, independently of its session.
 func (q *Queries) GetLatestIssueSessionCandidate(ctx context.Context, arg GetLatestIssueSessionCandidateParams) (GetLatestIssueSessionCandidateRow, error) {
-	row := q.db.QueryRow(ctx, getLatestIssueSessionCandidate, arg.AgentID, arg.IssueID)
+	row := q.db.QueryRow(ctx, getLatestIssueSessionCandidate,
+		arg.AgentID,
+		arg.IssueID,
+		arg.ThreadScoped,
+		arg.CommentThreadID,
+	)
 	var i GetLatestIssueSessionCandidateRow
 	err := row.Scan(&i.SessionID, &i.WorkDir)
 	return i, err

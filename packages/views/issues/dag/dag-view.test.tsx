@@ -519,6 +519,7 @@ describe("DagView error and refresh handling", () => {
 
   it("clears filters back to the open view's baseline instead of empty", async () => {
     const raw: FilterSnapshot = {
+      assigneeTypeFilter: "all",
       statusFilters: ["done"],
       priorityFilters: [],
       assigneeFilters: [],
@@ -539,6 +540,7 @@ describe("DagView error and refresh handling", () => {
       propertyFilters: {},
     };
     const baseline: IssueViewBaseline = {
+      assigneeType: "all",
       status: new Set(["done"]),
       priority: new Set(),
       assignee: new Set(),

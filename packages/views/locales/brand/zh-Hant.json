@@ -41,6 +41,34 @@
     "desktop": {
       "daemon": {
         "auto_start_description": "開啟 Labrastro 桌面端時自動啟動本機守護程序"
+      },
+      "storage": {
+        "description": "Labrastro 會自動回收已完成的任務快取與閒置工作區。",
+        "description_with_quota": "Labrastro 會自動回收已完成的任務快取，並在佔用超過 {{quota}} 時自動清理閒置目錄。"
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "請填寫你在程式碼託管平台綁定的信箱（不會自動沿用 Labrastro 登入信箱）。"
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "授權後憑證加密託管於 Labrastro 伺服器並自動續期；後續可隨時增補權限。",
+        "capabilities_note": "同時受飛書 / Lark 授權域與 Labrastro 代理規則約束。支援直接讀寫工作區本地檔案；預設停用事件長連線與本地設定指令。"
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} 將立即失去 Labrastro MCP 存取權限。"
+      },
+      "oauth_hint": {
+        "claude": "在終端機執行後輸入 /mcp，瀏覽器將自動開啟 Labrastro 授權確認頁。"
       }
     }
   },
@@ -176,6 +204,10 @@
         "stale": "此登入連結已過期或已被使用，請在 Labrastro Desktop 中重新登入。",
         "missing_nonce": "你的 Labrastro 伺服器尚不支援 Desktop 安全登入。請聯絡管理員升級伺服器，或改用電子郵件驗證碼登入。"
       }
+    },
+    "mcp_oauth": {
+      "title": "授權 {{client}} 存取 Labrastro",
+      "footer_note": "隨時可在 設定 → Labrastro MCP 中管理或中斷連線"
     }
   },
   "chat": {

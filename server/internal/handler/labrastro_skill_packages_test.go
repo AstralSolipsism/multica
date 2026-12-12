@@ -174,8 +174,14 @@ func TestLabrastroPackagePermissionChangeAndAtomicPartialFailure(t *testing.T) {
 	fx.Exec(t, "UPDATE member SET role='member' WHERE workspace_id=$1 AND user_id=$2", fx.WorkspaceID, testUserID)
 	labrastroCall(t, fx, testUserID, testHandler.LabrastroApplyPackage, "POST", map[string]any{"url": source.url(), "preview_id": preview.PreviewID}).Want(409)
 	constraint := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	fx.Exec(t, fmt.Sprintf("ALTER TABLE labrastro_skill_placement ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR source_path <> 'skills/alpha') NOT VALID", constraint, fx.WorkspaceID))
-	fx.Cleanup(t, "ALTER TABLE labrastro_skill_placement DROP CONSTRAINT "+constraint)
+	if err := testutil.ExecDDL(t.Context(), fx.Pool, fmt.Sprintf("ALTER TABLE labrastro_skill_placement ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR source_path <> 'skills/alpha') NOT VALID", constraint, fx.WorkspaceID)); err != nil {
+		t.Fatalf("add constraint %s: %v", constraint, err)
+	}
+	t.Cleanup(func() {
+		if err := testutil.ExecDDL(context.Background(), fx.Pool, "ALTER TABLE labrastro_skill_placement DROP CONSTRAINT IF EXISTS "+constraint); err != nil {
+			t.Errorf("drop constraint %s: %v", constraint, err)
+		}
+	})
 	preview = labrastroPreview(t, fx, testUserID, source.url())
 	report := labrastroApply(t, fx, testUserID, source.url(), preview.PreviewID, nil)
 	if !report.Failed || report.Results[0].Status != "failed" || report.Results[1].Status != "created" {
@@ -340,13 +346,21 @@ func TestLabrastroPackageDeleteAtomicAndDetachedSurvival(t *testing.T) {
 	// Force a late failure while removing managed folder markers. Earlier
 	// skill/binding deletes must roll back together with package metadata.
 	constraint := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	fx.Exec(t, fmt.Sprintf("ALTER TABLE labrastro_skill_folder ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR package_id IS NOT NULL) NOT VALID", constraint, fx.WorkspaceID))
-	fx.Cleanup(t, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT IF EXISTS "+constraint)
+	if err := testutil.ExecDDL(t.Context(), fx.Pool, fmt.Sprintf("ALTER TABLE labrastro_skill_folder ADD CONSTRAINT %s CHECK (workspace_id <> '%s'::uuid OR package_id IS NOT NULL) NOT VALID", constraint, fx.WorkspaceID)); err != nil {
+		t.Fatalf("add constraint %s: %v", constraint, err)
+	}
+	t.Cleanup(func() {
+		if err := testutil.ExecDDL(context.Background(), fx.Pool, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT IF EXISTS "+constraint); err != nil {
+			t.Errorf("drop constraint %s: %v", constraint, err)
+		}
+	})
 	labrastroCall(t, fx, testUserID, testHandler.LabrastroDeletePackage, "DELETE", map[string]string{"preview_id": impact.PreviewID}, "packageId", report.Package.ID).Want(500)
 	if fx.Count(t, "SELECT count(*) FROM skill WHERE id=$1", beta) != 1 || fx.Count(t, "SELECT count(*) FROM agent_skill WHERE skill_id=$1", beta) != 1 || fx.Count(t, "SELECT count(*) FROM labrastro_skill_package WHERE id=$1", report.Package.ID) != 1 {
 		t.Fatal("failed delete left partially removed objects")
 	}
-	fx.Exec(t, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT "+constraint)
+	if err := testutil.ExecDDL(t.Context(), fx.Pool, "ALTER TABLE labrastro_skill_folder DROP CONSTRAINT "+constraint); err != nil {
+		t.Fatalf("drop constraint %s: %v", constraint, err)
+	}
 	labrastroCall(t, fx, testUserID, testHandler.LabrastroDeletePackage, "DELETE", map[string]string{"preview_id": impact.PreviewID}, "packageId", report.Package.ID).Want(200)
 	if fx.Count(t, "SELECT count(*) FROM skill WHERE id=$1", beta) != 0 || fx.Count(t, "SELECT count(*) FROM agent_skill WHERE skill_id=$1", beta) != 0 || fx.Count(t, "SELECT count(*) FROM skill WHERE id=$1", alpha) != 1 {
 		t.Fatal("delete affected detached skill or left bindings")

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import {
   createMemoryRouter,
   RouterProvider,
@@ -20,11 +20,14 @@ import { useT } from "@multica/views/i18n";
 import { YouShouldKnowProvider } from "@multica/views/you-should-know";
 import type { IssueWindowContext } from "../../../shared/issue-window";
 import { DesktopAuthRecoveryPage } from "../pages/auth-recovery";
-import { IssueDetailPage } from "../pages/issue-detail-page";
 import { useMainWindowChatOpener } from "../platform/chat-session-handoff";
 import { IssueWindowNavigationProvider } from "../platform/issue-window-navigation";
 import { DocumentTitleSync } from "./document-title-sync";
 import { useWindowChrome } from "@/hooks/use-window-chrome";
+
+const IssueDetailPage = lazy(() =>
+  import("../pages/issue-detail-page").then((m) => ({ default: m.IssueDetailPage })),
+);
 
 export function IssueWindow({ context }: { context: IssueWindowContext }) {
   const router = useMemo(
@@ -93,7 +96,9 @@ function IssueWindowRoute() {
         <VoiceWorkspaceWords />
         <IssueWindowFrame pageOwnsTitleBar>
           <YouShouldKnowProvider openSideChat={openSideChat}>
-            <IssueDetailPage onDelete={() => window.desktopAPI.closeWindow()} />
+            <Suspense fallback={null}>
+              <IssueDetailPage onDelete={() => window.desktopAPI.closeWindow()} />
+            </Suspense>
           </YouShouldKnowProvider>
         </IssueWindowFrame>
         <ModalRegistry />

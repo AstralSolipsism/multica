@@ -33,9 +33,9 @@ func issueSearchCommentProjection(titleDescOnly bool) (selectColumns, join strin
 	if !titleDescOnly {
 		commentJoin = "\n		LEFT JOIN comment_matches cm ON cm.issue_id = im.issue_id"
 	}
-	rankedSelect := "im.issue_id, im.updated_at, cm.snippet_comment_id"
+	rankedSelect := "im.issue_id, im.activity_at, cm.snippet_comment_id"
 	if titleDescOnly {
-		rankedSelect = "im.issue_id, im.updated_at, NULL::uuid AS snippet_comment_id"
+		rankedSelect = "im.issue_id, im.activity_at, NULL::uuid AS snippet_comment_id"
 	}
 	return rankedSelect, commentJoin
 }

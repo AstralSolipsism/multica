@@ -55,6 +55,7 @@ const baseTask: AgentTask = {
   id: "task-1", agent_id: "", runtime_id: "", issue_id: "issue-1", status: "completed",
   priority: 0, dispatched_at: null, started_at: "2026-06-08T08:00:00Z",
   completed_at: "2026-06-08T08:01:00Z", result: null, error: null, created_at: "2026-06-08T08:00:00Z",
+  usage: [],
 };
 const liveTask: AgentTask = { ...baseTask, runtime_id: "runtime-1", status: "running", completed_at: null };
 const items: TimelineItem[] = [{ seq: 1, type: "text", content: "Agent summary" }];
@@ -73,6 +74,7 @@ function renderDialog(dialogItems: TimelineItem[] = items, options: {
         onOpenChange={vi.fn()}
         task={options.task ?? baseTask}
         items={dialogItems}
+        steers={[]}
         messages={options.messages}
         agentName="Codex"
         isLive={options.isLive}

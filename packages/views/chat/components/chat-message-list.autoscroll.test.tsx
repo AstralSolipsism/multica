@@ -740,7 +740,7 @@ describe("ChatMessageList auto-scroll", () => {
     streamChunk(1);
     scroll.grow(180);
 
-    // 30px wheel ticks, each under the edge threshold on its own and each
+    // 30px wheel ticks, each under the release threshold on its own and each
     // answered by a chunk that pins the reader back — but the displacement
     // they actually took accumulates across the pins, so the second tick
     // crosses the threshold and releases.

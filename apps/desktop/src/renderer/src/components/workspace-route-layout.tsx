@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
@@ -169,7 +169,11 @@ export function WorkspaceRouteLayout() {
       <DocumentTitleSync />
       <WorkspacePresencePrefetch />
       <VoiceWorkspaceWords />
-      <YouShouldKnowProvider><Outlet /></YouShouldKnowProvider>
+      <YouShouldKnowProvider>
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
+      </YouShouldKnowProvider>
     </WorkspaceSlugProvider>
   );
 }

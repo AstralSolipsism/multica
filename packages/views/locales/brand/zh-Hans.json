@@ -37,6 +37,36 @@
     },
     "chat": {
       "ask_agent_label": "\"问 Labrastro\"的智能体"
+    },
+    "desktop": {
+      "storage": {
+        "description": "Labrastro 会自动回收已完成的任务缓存与闲置工作区。",
+        "description_with_quota": "Labrastro 会自动回收已完成的任务缓存，并在占用超过 {{quota}} 时自动清理闲置目录。"
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "请填写你在代码托管平台绑定的邮箱（不会自动沿用 Labrastro 登录邮箱）。"
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "授权后凭证加密托管在 Labrastro 服务端并自动续期；后续缺域可按需增量补授。",
+        "capabilities_note": "通过飞书 / Lark 授权域与 Labrastro 代理路径规则双重约束。支持直接读写工作区本地文件；默认禁用事件长连接与本地配置命令。"
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} 将立即失去 Labrastro MCP 访问权限。"
+      },
+      "oauth_hint": {
+        "claude": "在终端执行后运行 /mcp，浏览器将自动打开 Labrastro 授权确认页。"
+      }
     }
   },
   "common": {
@@ -171,6 +201,10 @@
         "stale": "该登录链接已过期或已被使用，请在 Labrastro Desktop 中重新登录。",
         "missing_nonce": "你的 Labrastro 服务端暂不支持 Desktop 安全登录。请联系管理员升级服务端，或改用邮箱验证码登录。"
       }
+    },
+    "mcp_oauth": {
+      "title": "授权 {{client}} 访问 Labrastro",
+      "footer_note": "随时可在 设置 → Labrastro MCP 中管理或一键断开连接"
     }
   },
   "chat": {

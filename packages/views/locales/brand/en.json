@@ -37,6 +37,36 @@
     },
     "chat": {
       "ask_agent_label": "Ask Labrastro agent"
+    },
+    "desktop": {
+      "storage": {
+        "description": "Labrastro automatically clears completed task caches and idle workspaces.",
+        "description_with_quota": "Labrastro automatically clears completed task caches and frees idle workspaces above {{quota}}."
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "Use an email linked to your Git host. Your Labrastro login email is never used automatically."
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "Tokens are encrypted on the Labrastro server and refreshed automatically. You can add domains later.",
+        "capabilities_note": "Constrained by both Feishu / Lark granted scopes and Labrastro proxy policy rules. Local file upload and download work directly in the task workspace; long-lived event subscriptions and local config commands are disabled."
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} will immediately lose access to Labrastro MCP."
+      },
+      "oauth_hint": {
+        "claude": "Run /mcp after adding — your browser will open Labrastro to authorize."
+      }
     }
   },
   "common": {
@@ -183,6 +213,10 @@
         "stale": "This sign-in link has expired or was already used. Start signing in again from Labrastro Desktop.",
         "missing_nonce": "Your Labrastro server doesn't support secure Desktop sign-in yet. Ask your admin to update the server, or sign in with an email code."
       }
+    },
+    "mcp_oauth": {
+      "title": "Authorize {{client}} to access Labrastro",
+      "footer_note": "Manage or disconnect anytime in Settings → Labrastro MCP"
     }
   },
   "chat": {

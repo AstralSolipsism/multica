@@ -36,6 +36,34 @@
     "desktop": {
       "daemon": {
         "auto_start_description": "Inicia automáticamente el daemon local al abrir Labrastro Desktop"
+      },
+      "storage": {
+        "description": "Labrastro automatically clears completed task caches and idle workspaces.",
+        "description_with_quota": "Labrastro automatically clears completed task caches and frees idle workspaces above {{quota}}."
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "Usa un correo vinculado a tu proveedor Git. Nunca se usa automáticamente tu correo de inicio de sesión en Labrastro."
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "Los tokens se cifran en el servidor de Labrastro y se renuevan automáticamente.",
+        "capabilities_note": "Regido por los permisos otorgados en Feishu / Lark y las reglas del proxy de Labrastro. Soporta archivos locales directamente; las suscripciones de eventos y comandos locales de configuración están deshabilitados."
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} perderá inmediatamente el acceso a Labrastro MCP."
+      },
+      "oauth_hint": {
+        "claude": "Ejecuta /mcp después de añadirlo: el navegador abrirá Labrastro para autorizar."
       }
     }
   },
@@ -185,6 +213,10 @@
         "stale": "Este enlace de inicio de sesión caducó o ya se usó. Vuelve a iniciar sesión desde Labrastro Desktop.",
         "missing_nonce": "Tu servidor de Labrastro aún no admite el inicio de sesión seguro en Desktop. Pide a tu administrador que lo actualice o inicia sesión con un código por correo."
       }
+    },
+    "mcp_oauth": {
+      "title": "Autorizar a {{client}} a acceder a Labrastro",
+      "footer_note": "Administra o desconecta en cualquier momento en Configuración → Labrastro MCP"
     }
   },
   "chat": {
