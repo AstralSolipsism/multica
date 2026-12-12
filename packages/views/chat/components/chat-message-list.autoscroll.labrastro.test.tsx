@@ -29,23 +29,26 @@ function taskMsg(seq: number, content: string): TaskMessagePayload {
 function renderStreamingChat() {
   const qc = new QueryClient();
   qc.setQueryData(chatKeys.taskMessages(TASK_ID), [taskMsg(0, "Looking into it. ")]);
-  const view = render(
+  const tree = (resumeFollowNonce = 0) => (
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
       <QueryClientProvider client={qc}>
         <ChatMessageList
           messages={[]}
           pendingTask={{ task_id: TASK_ID, status: "running" }}
           availability={undefined}
+          resumeFollowNonce={resumeFollowNonce}
         />
       </QueryClientProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+  const view = render(tree());
   const el = view.container.querySelector<HTMLElement>("[data-tab-scroll-root]");
   if (!el) throw new Error("chat list did not render a scroll container");
   return {
     scroll: chatListScroller(el),
     followsAtBottom: () =>
       view.container.querySelector("[data-follow-at-bottom]")?.getAttribute("data-follow-at-bottom"),
+    sendOwnMessage: () => act(() => view.rerender(tree(1))),
     streamChunk: (seq: number) => {
       act(() => {
         qc.setQueryData<TaskMessagePayload[]>(
@@ -96,6 +99,19 @@ describe("ChatMessageList Labrastro auto-scroll (OL-272)", () => {
     gestureSettles();
     streamChunk(1);
     scroll.grow(180);
+    expect(scroll.distanceFromBottom()).toBe(0);
+  });
+
+  it("resumes following when the reader sends from a scrolled-up position", () => {
+    const { scroll, streamChunk, sendOwnMessage, followsAtBottom } = renderStreamingChat();
+    scroll.readerScrollsUp(100);
+    expect(followsAtBottom()).toBe("false");
+    sendOwnMessage();
+    expect(scroll.pinCalls()).toEqual([{ index: "LAST", align: "end" }]);
+    expect(scroll.distanceFromBottom()).toBe(0);
+    streamChunk(9);
+    scroll.grow(180);
+    expect(scroll.pinCalls()).toHaveLength(2);
     expect(scroll.distanceFromBottom()).toBe(0);
   });
 });

@@ -70,6 +70,13 @@ import { TaskStatusPill } from "./task-status-pill";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./chat-column";
 import { FOLLOW_EDGE_THRESHOLD } from "../../common/task-transcript/transcript-follow";
 import { LIVE_END_ROW_ATTR, useStickToBottom } from "./stick-to-bottom";
+import { useReadingAnchor } from "./use-reading-anchor";
+import { useChatMessageWindowIndex } from "./chat-message-window";
+import {
+  HistoryProcessContent,
+  useHistoryProcess,
+  type HistoryProcess,
+} from "./labrastro-history-process";
 import { JumpToLiveEndButton, useJumpToLiveEnd } from "./jump-to-live-end";
 import { formatElapsedMs, formatMessageTime } from "../lib/format";
 import {
@@ -113,7 +120,6 @@ interface ChatMessageListProps {
   pendingTask: ChatPendingTask | null | undefined;
   /** Resolved presence; pass `undefined` while loading to keep the pill copy neutral. */
   availability: AgentAvailability | undefined;
-  firstItemIndex?: number;
   hasOlderMessages?: boolean;
   isFetchingOlderMessages?: boolean;
   onLoadOlderMessages?: () => void;
@@ -137,6 +143,8 @@ interface ChatMessageListProps {
    * that reply until chat:quick_actions resolves it.
    */
   quickActionsPendingMessageId?: string | null;
+  /** Bump-on-send nonce: re-engages live-end follow after 1-line release (OL-272). */
+  resumeFollowNonce?: number;
   /** Lets the reader annotate settled assistant replies into the next message. */
   annotations?: Pick<ChatAnnotations, "cardRef" | "captureProps" | "popup" | "revealSourceRef">;
   /** The conversation's wakeups: dividers for wakeup turns, cards under the replies that made them. */
@@ -187,13 +195,17 @@ function messageRowKey(message: ChatMessage): string {
 
 function ChatListHeader({ context }: { context?: ChatListContext }) {
   const { t } = useT("chat");
+  // Keep slot height constant so older-page loads never push visible rows (OL-272).
   return (
     <div className={cn(CHAT_COLUMN, "pt-4")}>
-      {context?.isFetchingOlderMessages && (
-        <div className="text-center text-caption text-muted-foreground">
-          {t(($) => $.message_list.loading_older)}
-        </div>
-      )}
+      <div
+        className={cn(
+          "text-center text-caption text-muted-foreground",
+          !context?.isFetchingOlderMessages && "invisible",
+        )}
+      >
+        {t(($) => $.message_list.loading_older)}
+      </div>
     </div>
   );
 }
@@ -270,7 +282,7 @@ export function ChatMessageList({
   messages,
   pendingTask,
   availability,
-  firstItemIndex = 0,
+  resumeFollowNonce = 0,
   hasOlderMessages = false,
   isFetchingOlderMessages = false,
   onLoadOlderMessages,
@@ -296,12 +308,18 @@ export function ChatMessageList({
   const pinToLiveEnd = useCallback(() => {
     virtuosoRef.current?.scrollToIndex({ index: "LAST", align: "end" });
   }, []);
-  const { isFollowing, onContentHeightChanged, disengage, hasReachedLiveEnd } = useStickToBottom(
+  const { isFollowing, onContentHeightChanged, resumeLiveEnd, disengage, hasReachedLiveEnd } =
+    useStickToBottom(scrollContainerEl, pinToLiveEnd, active, revealKey);
+  const restoreReadingAnchor = useReadingAnchor(
     scrollContainerEl,
-    pinToLiveEnd,
+    isFollowing,
+    (top) => virtuosoRef.current?.scrollBy({ top, behavior: "auto" }),
     active,
-    revealKey,
   );
+  const mountNonceRef = useRef(resumeFollowNonce);
+  useEffect(() => {
+    if (resumeFollowNonce !== mountNonceRef.current) resumeLiveEnd();
+  }, [resumeFollowNonce, resumeLiveEnd]);
   useEffect(() => {
     if (active && hasReachedLiveEnd) onRevealed?.();
   }, [active, hasReachedLiveEnd, onRevealed]);
@@ -401,7 +419,8 @@ export function ChatMessageList({
     return () => { revealSourceRef.current = null; };
   }, [revealSourceRef, renderItems, disengage]);
 
-  const firstIndex = renderItems.length > 0 ? firstItemIndex : 0;
+  const renderKeys = useMemo(() => renderItems.map((item) => item.key), [renderItems]);
+  const firstIndex = useChatMessageWindowIndex(renderKeys);
   const tailItem = renderItems[renderItems.length - 1];
   const liveEndKey = tailItem?.key ?? null;
   // Changes when the last row is new or a live reply streamed more output.
@@ -460,7 +479,7 @@ export function ChatMessageList({
       // container paints nothing for that whole window anyway — the rows are
       // not measured yet — so this costs no visible time and spares the
       // reader a frame of the wrong messages (see stick-to-bottom.ts).
-      className={cn("flex-1 overflow-y-auto", CHAT_GUTTER, !hasReachedLiveEnd && "invisible", enterClass)}
+      className={cn("flex-1 overflow-y-auto [overflow-anchor:none]", CHAT_GUTTER, !hasReachedLiveEnd && "invisible", enterClass)}
     >
       {/* Already inside the gutter + column, so this pre-mount frame renders the
        *  skeleton BODY rather than <ChatMessageSkeleton>, which brings its own
@@ -489,7 +508,14 @@ export function ChatMessageList({
         // the bottom. `align: "end"` bottom-aligns even a last message taller
         // than the viewport, so switching sessions always shows the latest reply.
         initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-        increaseViewportBy={{ top: 400, bottom: 600 }}
+        defaultItemHeight={160}
+        increaseViewportBy={{ top: 600, bottom: 600 }}
+        atTopThreshold={400}
+        atTopStateChange={(atTop) => {
+          if (active && hasReachedLiveEnd && atTop && hasOlderMessages && !isFetchingOlderMessages) {
+            onLoadOlderMessages?.();
+          }
+        }}
         atBottomThreshold={FOLLOW_EDGE_THRESHOLD}
         // Follow rapid streamed output only while Virtuoso says the reader is
         // at the live end. An in-flight smooth animation temporarily reports
@@ -503,17 +529,16 @@ export function ChatMessageList({
         // `followOutput` never fires for a single row growing mid-stream, so
         // content resizes route to the bottom-stick through Virtuoso's own
         // height signal instead.
-        totalListHeightChanged={onContentHeightChanged}
-        startReached={() => {
-          if (hasOlderMessages && !isFetchingOlderMessages) {
-            onLoadOlderMessages?.();
-          }
+        totalListHeightChanged={() => {
+          onContentHeightChanged();
+          restoreReadingAnchor();
         }}
         computeItemKey={(_, item) => item.key}
         context={listContext}
         components={LIST_COMPONENTS}
         itemContent={(_, item) => (
           <div
+            data-chat-message-row=""
             className={cn(CHAT_COLUMN, "py-2")}
             data-mc="chat-message"
             data-role={item.kind === "live" ? "assistant" : item.message.role}
@@ -760,15 +785,7 @@ function AssistantMessage({
   /** Annotation source id for the settled answer text. */
   sourceId?: string;
 }) {
-  const canFetchTaskMessages = isTaskMessageTaskId(taskId);
-
-  // Use the shared taskMessagesOptions so this cache entry is the same one
-  // seeded by useRealtimeSync during task execution — zero refetch when the
-  // task finishes, since WS already populated it.
-  const { data: taskMessages } = useQuery({
-    ...taskMessagesOptions(taskId ?? ""),
-    enabled: canFetchTaskMessages,
-  });
+  const { processOpen, taskMessages, historyProcess } = useHistoryProcess(taskId, message);
 
   // Memoized on the cache array identity: mergeTaskMessagesBySeq preserves the
   // array reference when a duplicate event arrives, so this recomputes only
@@ -793,6 +810,7 @@ function AssistantMessage({
         rawError={message.content}
         timeline={timeline}
         elapsedMs={message.elapsed_ms}
+        historyProcess={historyProcess}
         createdAt={message.created_at}
       />
     );
@@ -805,27 +823,26 @@ function AssistantMessage({
   const settledContent = message
     ? canonicalAnswerText(message, transformContent)
     : undefined;
-  // Empty persisted content is valid for attachment-only/no-response turns and
-  // for legacy rows whose transcript is the only remaining text source. Only
-  // a non-empty canonical answer replaces timeline text after settlement.
-  const canonicalAnswer =
-    !isNoResponse && settledContent?.trim() ? settledContent : undefined;
+  // History always renders the saved answer, even while the transcript cache
+  // fills. Empty/legacy transcript-only turns remain inspectable in the fold.
+  const canonicalAnswer = message ? (isNoResponse ? "" : settledContent ?? "") : undefined;
 
   return (
     <div className="w-full space-y-1.5">
-      {timeline.length > 0 && (
+      {(timeline.length > 0 || historyProcess) && (
         <TimelineView
           items={timeline}
           attachments={message?.attachments}
           phase={phase}
           isStreaming={!message}
           settledContent={canonicalAnswer}
+          historyProcess={historyProcess}
           sourceId={sourceId}
         />
       )}
       {isNoResponse ? (
         <NoResponseNotice />
-      ) : message && timeline.length === 0 ? (
+      ) : message && timeline.length === 0 && !historyProcess ? (
         <div data-comment-content={sourceId}>
           <RichContent
             content={settledContent ?? message.content}
@@ -844,7 +861,7 @@ function AssistantMessage({
           />
           <MessageFooter
             message={message}
-            timeline={timeline}
+            timeline={processOpen ? timeline : []}
             isPending={isPending}
             transformContent={transformContent}
           />
@@ -1240,12 +1257,14 @@ function FailureBubble({
   rawError,
   timeline,
   elapsedMs,
+  historyProcess,
   createdAt,
 }: {
   reason: string;
   rawError: string;
   timeline: ChatTimelineItem[];
   elapsedMs?: number | null;
+  historyProcess?: HistoryProcess;
   createdAt?: string;
 }) {
   const { t } = useT("chat");
@@ -1335,7 +1354,9 @@ function FailureBubble({
           )}
         </div>
       </div>
-      {timeline.length > 0 && <TimelineView items={timeline} />}
+      {(timeline.length > 0 || historyProcess) && (
+        <TimelineView items={timeline} settledContent="" historyProcess={historyProcess} />
+      )}
       {elapsedMs != null || timeLabel ? (
         elapsedMs != null ? (
           <ElapsedCaption variant="failed" elapsedMs={elapsedMs} timeLabel={timeLabel || undefined} />
@@ -1366,6 +1387,7 @@ function TimelineView({
   attachments,
   phase = "settled",
   settledContent,
+  historyProcess,
   sourceId,
 }: {
   items: ChatTimelineItem[];
@@ -1373,14 +1395,15 @@ function TimelineView({
   attachments?: import("@multica/core/types").Attachment[];
   phase?: "streaming" | "settled";
   settledContent?: string;
+  historyProcess?: HistoryProcess;
   sourceId?: string;
 }) {
   if (phase === "settled" && settledContent !== undefined) {
     const { preface, middle } = splitTimeline(items);
-    const processItems = [...preface, ...middle];
+    const processItems = settledContent ? [...preface, ...middle] : items;
     return (
       <>
-        {processItems.length > 0 && (
+        {(processItems.length > 0 || historyProcess) && (
           <OuterProcessFold
             key="process"
             items={processItems}
@@ -1388,6 +1411,7 @@ function TimelineView({
             attachments={attachments}
             phase="settled"
             stepCount={middle.length}
+            historyProcess={historyProcess}
           />
         )}
         <div key="answer" data-comment-content={sourceId}>
@@ -1503,12 +1527,14 @@ function OuterProcessFold({
   attachments,
   phase = "settled",
   stepCount,
+  historyProcess,
 }: {
   items: ChatTimelineItem[];
   isStreaming?: boolean;
   attachments?: import("@multica/core/types").Attachment[];
   phase?: "streaming" | "settled";
   stepCount?: number;
+  historyProcess?: HistoryProcess;
 }) {
   const { t } = useT("chat");
   const { t: tAgents } = useT("agents");
@@ -1525,6 +1551,10 @@ function OuterProcessFold({
     if (wasStreaming.current && !isStreaming) setOpen(false);
     wasStreaming.current = !!isStreaming;
   }, [isStreaming]);
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    historyProcess?.onOpenChange(next);
+  };
   const displayedStepCount = stepCount ?? items.length;
   const badgeKinds = useMemo(() => {
     const seen: ProcessBadgeKind[] = [];
@@ -1537,7 +1567,9 @@ function OuterProcessFold({
     }
     return seen;
   }, [items]);
-  const stepLabel = t(($) => $.message_list.process_steps, { count: displayedStepCount });
+  const stepLabel = historyProcess
+    ? t(($) => $.message_list.process_history)
+    : t(($) => $.message_list.process_steps, { count: displayedStepCount });
 
   // Streaming header: the latest step's one-line summary. Tool results are
   // skipped (an unnamed empty one would otherwise blank the label or flush
@@ -1563,7 +1595,7 @@ function OuterProcessFold({
   const tooltip = [latestLabel, latestSummary].filter(Boolean).join(" · ");
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={handleOpenChange}>
       <TruncatedTooltip content={tooltip}>
         <CollapsibleTrigger className="flex max-w-full min-w-0 items-center gap-1.5 text-caption text-muted-foreground hover:text-foreground transition-colors">
           <ChevronRight
@@ -1572,7 +1604,7 @@ function OuterProcessFold({
               open && "rotate-90",
             )}
           />
-          {badgeKinds.length > 0 && (
+          {!historyProcess && badgeKinds.length > 0 && (
             <span
               aria-hidden="true"
               data-slot="process-badges"
@@ -1591,10 +1623,16 @@ function OuterProcessFold({
               })}
             </span>
           )}
-          <span className="sr-only">{stepLabel}</span>
-          <span aria-hidden="true" className="shrink-0">
-            {renderAnimatedStepLabel(stepLabel, displayedStepCount)}
-          </span>
+          {historyProcess ? (
+            <span className="shrink-0">{stepLabel}</span>
+          ) : (
+            <>
+              <span className="sr-only">{stepLabel}</span>
+              <span aria-hidden="true" className="shrink-0">
+                {renderAnimatedStepLabel(stepLabel, displayedStepCount)}
+              </span>
+            </>
+          )}
           {(latestLabel || latestSummary) && (
             <span aria-hidden="true" className="shrink-0">
               ·
@@ -1610,24 +1648,26 @@ function OuterProcessFold({
       </TruncatedTooltip>
       <CollapsibleContent>
         <div className="mt-1 rounded-lg border bg-muted/20 p-2 space-y-0.5">
-          {items.map((item) => (
-            <div
-              key={item.seq}
-              className={cn(
-                isStreaming && "animate-in fade-in-0 duration-150 ease-ui-out motion-reduce:animate-none",
-              )}
-            >
-              {item.type === "text" ? (
-                <MiddleTextRow
-                  item={item}
-                  attachments={attachments}
-                  phase={phase}
-                />
-              ) : (
-                <ItemRow item={item} />
-              )}
-            </div>
-          ))}
+          <HistoryProcessContent historyProcess={historyProcess} itemCount={items.length}>
+            {items.map((item) => (
+              <div
+                key={item.seq}
+                className={cn(
+                  isStreaming && "animate-in fade-in-0 duration-150 ease-ui-out motion-reduce:animate-none",
+                )}
+              >
+                {item.type === "text" ? (
+                  <MiddleTextRow
+                    item={item}
+                    attachments={attachments}
+                    phase={phase}
+                  />
+                ) : (
+                  <ItemRow item={item} />
+                )}
+              </div>
+            ))}
+          </HistoryProcessContent>
         </div>
       </CollapsibleContent>
     </Collapsible>

@@ -8,7 +8,13 @@ import type { ChatMessage } from "@multica/core/types";
 import { ChatMessageList } from "../../packages/views/chat/components/chat-message-list";
 import enChat from "../../packages/views/locales/en/chat.json";
 import enEditor from "../../packages/views/locales/en/editor.json";
+import enForkUi from "../../packages/views/locales/en/fork-ui.json";
 import "./chat-history-browser.css";
+
+const TEST_CHAT_LOCALE = {
+  ...enChat,
+  message_list: { ...enChat.message_list, ...enForkUi.chat.message_list },
+};
 
 setApiInstance(new ApiClient(window.location.origin));
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -24,7 +30,7 @@ function Fixture() {
   const [messages, setMessages] = useState(() => Array.from({ length: 50 }, (_, i) => message(i + 50)));
   const [fetching, setFetching] = useState(false);
   return (
-    <I18nProvider locale="en" resources={{ en: { chat: enChat, editor: enEditor } }}>
+    <I18nProvider locale="en" resources={{ en: { chat: TEST_CHAT_LOCALE, editor: enEditor } }}>
       <QueryClientProvider client={qc}>
         <output id="message-count" style={{ display: "none" }}>{messages.length}</output>
         <div style={{ height: 600, width: 760, display: "flex", flexDirection: "column" }}>

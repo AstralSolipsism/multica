@@ -7,6 +7,7 @@ import { chatKeys } from "@multica/core/chat/queries";
 import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
 import type { Attachment, ChatQuickAction, TaskMessagePayload } from "@multica/core/types";
 import type { ReactElement } from "react";
+import { getTestResources } from "../../test/i18n";
 import enChat from "../../locales/en/chat.json";
 import zhHansAgents from "../../locales/zh-Hans/agents.json";
 import zhHansChat from "../../locales/zh-Hans/chat.json";
@@ -52,7 +53,7 @@ vi.mock("react-virtuoso", () => ({
 
 import { ChatMessageList } from "./chat-message-list";
 
-const TEST_RESOURCES = { en: { chat: enChat } };
+const TEST_RESOURCES = getTestResources();
 const TASK_ID = "6af44cbe-80ab-4dfe-b07d-bd3cfd588f4d";
 
 function taskMsg(
@@ -228,7 +229,7 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
       task_id: TASK_ID,
       created_at: "2026-09-17T00:00:00Z",
     }], null));
-    const settledTrigger = await screen.findByText("3 steps");
+    const settledTrigger = await screen.findByText("Execution process");
     expect(settledTrigger.closest("button")).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Bash result: ok")).not.toBeInTheDocument();
   });
@@ -457,7 +458,7 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
 
     expect(await screen.findByText("Complete canonical answer")).toBeInTheDocument();
     expect(screen.getAllByText("Complete canonical answer")).toHaveLength(1);
-    const foldTrigger = screen.getByText("1 step");
+    const foldTrigger = screen.getByText("Execution process");
     expect(screen.queryByText("first timeline fragment")).not.toBeInTheDocument();
     expect(screen.queryByText("second timeline fragment")).not.toBeInTheDocument();
 
@@ -495,7 +496,7 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
     }], null));
 
     expect(await screen.findByText("Stable final answer")).toBe(answerBefore);
-    expect(screen.getByText("3 steps")).toBeInTheDocument();
+    expect(screen.getByText("Execution process").closest("button")).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Intermediate narration")).not.toBeInTheDocument();
   });
 
@@ -587,7 +588,7 @@ describe("ChatMessageList tool rows (#8835 regression)", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(await screen.findByText("3 steps"));
+    fireEvent.click(await screen.findByText("Execution process"));
 
     expect(screen.getByText("mcp__treg__call")).toBeInTheDocument();
     expect(screen.getByText("zerobounce.people.email.verify")).toBeInTheDocument();

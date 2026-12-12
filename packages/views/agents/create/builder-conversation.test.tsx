@@ -10,9 +10,14 @@ import {
 import { renderWithI18n } from "../../test/i18n";
 import { BuilderConversation } from "./builder-conversation";
 
-// The studio's preview conversation shares ChatMessageList and ChatInput.
-// This suite covers the builder's send forwarding without coupling it to
-// ChatMessageList's internal live-end follow behavior.
+// OL-420: the studio's preview conversation shares ChatMessageList with the
+// chat surfaces, whose follow now releases after one line of upward scrolling
+// (OL-272). The builder's send path must bump `resumeFollowNonce` so an
+// accepted send re-engages the live-end follow — otherwise a reader who
+// peeked up one notch would have their own message and the streaming reply
+// growing silently below the fold. The nonce-to-pin behavior itself is
+// canonical in chat-message-list.autoscroll.test.tsx; this suite covers the
+// builder wiring: detach follow → send → land back at the live end.
 
 vi.mock("react-virtuoso", async () => {
   const { ChatListVirtuosoMock } = await import(
@@ -21,7 +26,8 @@ vi.mock("react-virtuoso", async () => {
   return { Virtuoso: ChatListVirtuosoMock };
 });
 
-// A single Send button stands in for the composer.
+// The composer is not under test — only that the send it triggers goes
+// through the nonce-bumping path. A single Send button stands in for it.
 vi.mock("../../chat/components/chat-input", () => ({
   ChatInput: ({
     onSend,
@@ -106,15 +112,63 @@ function renderBuilderConversation(onSend: (content: string, commitInput?: () =>
   };
 }
 
-describe("BuilderConversation send wiring", () => {
-  it("forwards the composer content and commit callback to the owner", async () => {
-    const onSend = vi.fn().mockResolvedValue(true);
-    renderBuilderConversation(onSend);
+describe("BuilderConversation send-follow wiring", () => {
+  // Acceptance 1: a send accepted by the server jumps the list to the
+  // reader's own message and re-engages the follow, so the streaming reply
+  // keeps the live end pinned.
+  it("resumes following at the live end once the send is accepted", async () => {
+    let resolveSend!: (sent: boolean) => void;
+    const onSend = vi.fn(
+      () => new Promise<boolean>((resolve) => (resolveSend = resolve)),
+    );
+    const { scroll, streamChunk, followsAtBottom } = renderBuilderConversation(onSend);
+
+    // One wheel notch up releases the follow (OL-272) — the reader is now
+    // parked above the live end while the reply streams on below.
+    scroll.readerScrollsUp(100);
+    expect(followsAtBottom()).toBe("false");
+    expect(scroll.distanceFromBottom()).toBe(100);
 
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledWith("hello", expect.any(Function));
+    // The bump waits for the server to accept the send — a still-pending
+    // roundtrip must not move the reader.
+    expect(scroll.pinCalls()).toHaveLength(0);
+    expect(scroll.distanceFromBottom()).toBe(100);
+
     await act(async () => {
-      await onSend.mock.results[0]!.value;
+      resolveSend(true);
     });
+    expect(scroll.pinCalls()).toEqual([{ index: "LAST", align: "end" }]);
+    expect(scroll.distanceFromBottom()).toBe(0);
+
+    // The reply streaming in after their send keeps them pinned.
+    streamChunk(1);
+    scroll.grow(180);
+    expect(scroll.pinCalls()).toHaveLength(2);
+    expect(scroll.distanceFromBottom()).toBe(0);
+  });
+
+  // Acceptance 2's builder side: a send the server rejects is not the
+  // reader's message arriving — the parked position must not be disturbed.
+  it("leaves a scrolled-up reader alone when the send fails", async () => {
+    let resolveSend!: (sent: boolean) => void;
+    const onSend = vi.fn(
+      () => new Promise<boolean>((resolve) => (resolveSend = resolve)),
+    );
+    const { scroll, streamChunk } = renderBuilderConversation(onSend);
+
+    scroll.readerScrollsUp(100);
+    const parked = scroll.scrollTop;
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(async () => {
+      resolveSend(false);
+    });
+
+    expect(scroll.pinCalls()).toHaveLength(0);
+    streamChunk(1);
+    scroll.grow(180);
+    expect(scroll.scrollTop).toBe(parked);
   });
 });
