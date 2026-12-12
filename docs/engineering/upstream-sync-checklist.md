@@ -6,10 +6,12 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.14.3**, commit
-`5258ad93a0001852ce81596c5bafcce2adaec56f`. Each sync's merge lineage,
-migration evidence and measurements are recorded in its sync PR and upgrade
-issue, not in per-sync ledger files under `docs/engineering/` (OL-1539).
+Current upstream baseline: **v0.15.0 + `main` snapshot**, commit
+`48a217c011aeb486cb7207b5183a30bba51a1b4f` (tag `v0.15.0`
+`2e230d5e40549caa4ccafa71fb444274dfaccfbd` + 12 post-tag commits). Each sync's
+merge lineage, migration evidence and measurements are recorded in its sync PR
+and upgrade issue, not in per-sync ledger files under `docs/engineering/`
+(OL-1539).
 
 ## Migration identity and execution order
 
@@ -206,11 +208,12 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `5258ad93a0001852ce81596c5bafcce2adaec56f` (v0.14.3) that match
-`engineering|baseline|wikilink|wikiTab|LabrastroWSEvent` (case-insensitive) in
-`git diff -U0 <base> HEAD -- <file>`. Exclude unrelated YSK lines and tab
-persistence's `tabStorage?.setBaseline`. When a file's residual exceeds its
-expected value after a sync, restore the thin plug before merging.
+upstream base `48a217c011aeb486cb7207b5183a30bba51a1b4f` (v0.15.0 + `main`
+snapshot) that match `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent`
+(case-insensitive) in `git diff -U0 <base> HEAD -- <file>`. Exclude unrelated
+YSK lines and tab persistence's `tabStorage?.setBaseline`. When a file's
+residual exceeds its expected value after a sync, restore the thin plug before
+merging.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`
@@ -236,7 +239,7 @@ with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
 file keeps exactly three non-dependency differences from upstream
-`5258ad93a0001852ce81596c5bafcce2adaec56f`; after every sync,
+`48a217c011aeb486cb7207b5183a30bba51a1b4f`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -253,12 +256,12 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 513), `d.initLabrastro()` (~line 919), `d.startLabrastroLoops()` (~line 2306), `d.closeThinkingSamples()` (~line 2319) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
-| `runHeartbeatTick` (~line 4807) and `handlePendingWorkHint` (~line 4964): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
-| `runTask` terminal report (~line 10138): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
-| Terminal usage conversion (~line 10146): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1581, 1651, 1661): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
-| DSH reason consts `dshMissingProfileReason` (~line 2578) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+| `Daemon` embedded `daemonLabrastroState` (~line 515), `d.initLabrastro()` (~line 947), `d.startLabrastroLoops()` (~line 2352), `d.closeThinkingSamples()` (~line 2365) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `runHeartbeatTick` (~line 5021) and `handlePendingWorkHint` (~line 5178): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
+| `runTask` terminal report (~line 10480): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
+| Terminal usage conversion (~line 10488): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1624, 1694, 1704): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
+| DSH reason consts `dshMissingProfileReason` (~line 2624) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
@@ -268,7 +271,7 @@ it up" while reshuffling any daemon code.
 
 | Upstream file | Plug & invariant | Fork symbol / file |
 | --- | --- | --- |
-| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task`, cached `pat` and DB `pat` authentication branches alongside upstream `NewTaskRun` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
+| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task` and unified `pat` (cached + DB via `resolvePAT`, forwarding `PATAuth.expiresAt`) authentication branches alongside upstream `NewTaskRun` and `withPersonalAccessToken` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
 | `server/internal/handler/account_deletion_cleanup.go` | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
 
 Line numbers drift with every sync — the symbol names are the stable anchors.
