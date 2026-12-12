@@ -29,7 +29,7 @@ describe("getInstallRuntimeIssue", () => {
 
   it("keeps guide translations independent from Mika's supported kickoff languages", () => {
     expect(pickContentLang("ru")).toBe("en");
-    expect(getInstallRuntimeIssue("ru").description).toContain("Добро пожаловать в Multica.");
+    expect(getInstallRuntimeIssue("ru").description).toContain("Добро пожаловать в Labrastro.");
   });
 });
 

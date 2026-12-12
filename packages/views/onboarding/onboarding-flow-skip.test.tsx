@@ -141,8 +141,8 @@ describe("OnboardingFlow — skipping runtime setup", () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(mockCreateIssue).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Подключите среду выполнения, чтобы начать работу с Mika",
-        description: expect.stringContaining("Добро пожаловать в Multica."),
+        title: "Подключите среду выполнения, чтобы начать работу с Mizuki",
+        description: expect.stringContaining("Добро пожаловать в Labrastro."),
         assignee_type: "member",
         assignee_id: "u-1",
       }),

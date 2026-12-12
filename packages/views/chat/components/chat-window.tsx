@@ -406,7 +406,6 @@ export function ChatWindow() {
               c.noAgent
             }
             quickActionsPendingMessageId={quickActionsPending?.message_id ?? null}
-            resumeFollowNonce={c.resumeFollowNonce}
             onReady={markContentReady}
             annotations={annotations}
           >

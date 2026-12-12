@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+
 import { api } from "@multica/core/api";
 import {
   resolveChatSendAttemptSession,
   sendChatMessageAttempt,
 } from "./labrastro-chat-send-attempt";
-import { useChatResumeFollow } from "./labrastro-chat-resume-follow";
 
 vi.mock("@multica/core/api", () => ({ api: { sendChatMessage: vi.fn() } }));
 
@@ -26,19 +25,5 @@ describe("chat controller send attempts", () => {
     expect(ensureSession).toHaveBeenCalledOnce();
     expect(api.sendChatMessage).toHaveBeenNthCalledWith(1, "new-session", "hello", undefined, "stable-submission-id");
     expect(api.sendChatMessage).toHaveBeenNthCalledWith(2, "new-session", "hello", undefined, "stable-submission-id");
-  });
-});
-
-describe("chat controller follow resume", () => {
-  it("bumps the follow-resume nonce when the send's session stays in view", () => {
-    const { result } = renderHook(() => useChatResumeFollow());
-    act(() => result.current.resumeFollow(true));
-    expect(result.current.resumeFollowNonce).toBe(1);
-  });
-
-  it("keeps the follow alone when the user navigated to another session mid-send", () => {
-    const { result } = renderHook(() => useChatResumeFollow());
-    act(() => result.current.resumeFollow(false));
-    expect(result.current.resumeFollowNonce).toBe(0);
   });
 });

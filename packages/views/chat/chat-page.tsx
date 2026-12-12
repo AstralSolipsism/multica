@@ -437,12 +437,12 @@ export function ChatPage() {
           messages={c.messages}
           pendingTask={c.pendingTask}
           availability={c.availability}
+          firstItemIndex={c.firstItemIndex}
           hasOlderMessages={c.hasOlderMessages}
           isFetchingOlderMessages={c.isFetchingOlderMessages}
           onLoadOlderMessages={() => void c.fetchOlderMessages()}
           onQuickAction={(action) => c.handleSend(action.prompt)}
           onEditQuickAction={(action) => c.insertIntoDraft(action.prompt)}
-          resumeFollowNonce={c.resumeFollowNonce}
           quickActionsDisabled={
             !!c.pendingTaskId ||
             c.isSessionArchived ||

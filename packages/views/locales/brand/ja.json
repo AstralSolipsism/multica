@@ -41,6 +41,34 @@
     "desktop": {
       "daemon": {
         "auto_start_description": "Labrastro Desktop の起動時にローカルデーモンを自動起動します"
+      },
+      "storage": {
+        "description": "Labrastro automatically clears completed task caches and idle workspaces.",
+        "description_with_quota": "Labrastro automatically clears completed task caches and frees idle workspaces above {{quota}}."
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "Git ホストに登録されたメールアドレスを入力してください（Labrastro のログインメールは自動使用されません）。"
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "トークンは Labrastro サーバーで暗号化管理され自動更新されます。後からドメインを追加できます。",
+        "capabilities_note": "Feishu / Lark の許可スコープと Labrastro プロキシポリシーの両方で制限されます。ローカルファイルの送受信に対応し、常時接続イベント購読とローカル設定コマンドは無効です。"
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} は Labrastro MCP へのアクセス権を直ちに失います。"
+      },
+      "oauth_hint": {
+        "claude": "追加後に /mcp を実行すると、ブラウザで Labrastro の認可画面が開きます。"
       }
     }
   },
@@ -185,6 +213,10 @@
         "stale": "このサインインリンクは期限切れか、すでに使用されています。Labrastro Desktop からもう一度サインインしてください。",
         "missing_nonce": "お使いの Labrastro サーバーは、Desktop の安全なサインインにまだ対応していません。管理者にサーバーの更新を依頼するか、メールのコードでサインインしてください。"
       }
+    },
+    "mcp_oauth": {
+      "title": "{{client}} に Labrastro へのアクセスを許可",
+      "footer_note": "設定 → Labrastro MCP からいつでも管理・切断できます"
     }
   },
   "chat": {

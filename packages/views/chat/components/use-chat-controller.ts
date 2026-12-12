@@ -57,7 +57,6 @@ import {
   resolveChatSendAttemptSession,
   sendChatMessageAttempt,
 } from "./labrastro-chat-send-attempt";
-import { useChatResumeFollow } from "./labrastro-chat-resume-follow";
 import { useT } from "../../i18n";
 import { useAppForeground } from "../../common/use-app-foreground";
 
@@ -179,6 +178,8 @@ export function seedAcceptedPendingTask(
   qc.invalidateQueries({ queryKey: chatKeys.pendingTask(sessionId) });
 }
 
+const CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX = 1_000_000;
+
 /**
  * Layout-agnostic chat controller. Holds every piece of chat conversation
  * state and behavior — agent resolution, session lookup, the await-then-render
@@ -237,6 +238,13 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const showSkeleton =
     !!activeSessionId && (messagesLoading || pendingTaskLoading);
   const messages = hideQueuedChatMessages(allMessages, pendingTask);
+  const olderMessageCount = messagePages
+    .slice(1)
+    .reduce((sum, page) => sum + page.messages.length, 0);
+  const firstItemIndex =
+    messages.length > 0
+      ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
+      : 0;
   const pendingTaskId = pendingTask?.task_id ?? null;
   const stopRequestedBeforeTaskRef = useRef(false);
   // Durable deferred-cancellation draft restores (#5219). The whole lifecycle —
@@ -262,7 +270,6 @@ export function useChatController(opts?: { isActive?: boolean }) {
   // chat starts (new chat, agent switch, project change, conversation
   // starter), so selecting an existing chat or a deep link never steals focus.
   const [focusInputRequest, setFocusInputRequest] = useState(0);
-  const { resumeFollowNonce, resumeFollow } = useChatResumeFollow();
   const requestInputFocus = useCallback(
     () => setFocusInputRequest((n) => n + 1),
     [],
@@ -669,7 +676,6 @@ export function useChatController(opts?: { isActive?: boolean }) {
         setActiveSession(sessionId);
       }
       commitInput?.({ extraDraftKeys: [sessionId], clearEditor: stillOnSourceSession });
-      resumeFollow(stillOnSourceSession);
 
       if (stopRequestedBeforeTaskRef.current) {
         stopRequestedBeforeTaskRef.current = false;
@@ -705,7 +711,6 @@ export function useChatController(opts?: { isActive?: boolean }) {
       pendingTaskId,
       isAgentRuntimeBound,
       ensureSession,
-      resumeFollow,
       cancelChatTask,
       qc,
       setActiveSession,
@@ -936,8 +941,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
     pendingTaskId,
     showSkeleton,
     hasMessages,
-    // live-end follow resume nonce (bumped on accepted send)
-    resumeFollowNonce,
+    firstItemIndex,
     hasOlderMessages: !!hasOlderMessages,
     isFetchingOlderMessages,
     fetchOlderMessages,

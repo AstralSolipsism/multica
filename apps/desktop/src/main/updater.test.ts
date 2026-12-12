@@ -294,6 +294,10 @@ describe("setupAutoUpdater", () => {
   });
 
   it("targets only the preferred window for auto-open and syncs dismissal across all windows", async () => {
+    writeFileSync(
+      updaterPreferencesPath(ctx.userDataPath),
+      JSON.stringify({ automaticUpdates: true }),
+    );
     const secondary = makeWindow();
     const focused = makeWindow({ focused: true });
     setupAutoUpdater(() => [secondary.win, focused.win], {
@@ -414,10 +418,12 @@ describe("setupAutoUpdater", () => {
     process.on("unhandledRejection", onUnhandled);
     try {
       const prefsPath = updaterPreferencesPath(ctx.userDataPath);
+      writeFileSync(prefsPath, JSON.stringify({ automaticUpdates: true }));
       setupAutoUpdater(() => []);
       await invokeIpc("updater:get-preferences");
 
       // Block atomic rename onto updater-preferences.json with a directory.
+      rmSync(prefsPath, { force: true });
       mkdirSync(prefsPath);
       await expect(
         invokeIpc("updater:set-automatic-updates", false),

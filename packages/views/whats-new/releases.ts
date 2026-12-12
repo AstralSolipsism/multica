@@ -62,40 +62,40 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
         action: { kind: "route", to: (p) => `${p.settings()}?tab=multica-mcp` },
         copy: {
           en: {
-            title: "Connect your AI tools to Multica",
-            body: "Open Settings → Multica MCP, copy the URL into Claude Code, Codex, Cursor, or another MCP client, and approve it in your browser. The client can then read and update your issues and docs.",
+            title: "Connect your AI tools to Labrastro",
+            body: "Open Settings → Labrastro MCP, copy the URL into Claude Code, Codex, Cursor, or another MCP client, and approve it in your browser. The client can then read and update your issues and docs.",
           },
           "zh-Hans": {
-            title: "把你的 AI 工具连接到 Multica",
-            body: "打开「设置 → Multica MCP」，把 URL 复制到 Claude Code、Codex、Cursor 或其他 MCP 客户端，再在浏览器里授权。之后客户端就能读取和更新你的任务与文档。",
+            title: "把你的 AI 工具连接到 Labrastro",
+            body: "打开「设置 → Labrastro MCP」，把 URL 复制到 Claude Code、Codex、Cursor 或其他 MCP 客户端，再在浏览器里授权。之后客户端就能读取和更新你的任务与文档。",
           },
           "zh-Hant": {
-            title: "把你的 AI 工具連接到 Multica",
-            body: "打開「設定 → Multica MCP」，把 URL 複製到 Claude Code、Codex、Cursor 或其他 MCP 用戶端，再在瀏覽器中授權。之後用戶端就能讀取和更新你的任務與文件。",
+            title: "把你的 AI 工具連接到 Labrastro",
+            body: "打開「設定 → Labrastro MCP」，把 URL 複製到 Claude Code、Codex、Cursor 或其他 MCP 用戶端，再在瀏覽器中授權。之後用戶端就能讀取和更新你的任務與文件。",
           },
           ja: {
-            title: "AI ツールを Multica に接続",
-            body: "「設定 → Multica MCP」で URL をコピーして Claude Code、Codex、Cursor などの MCP クライアントに貼り付け、ブラウザーで承認します。以降はクライアントからタスクやドキュメントを読んだり更新したりできます。",
+            title: "AI ツールを Labrastro に接続",
+            body: "「設定 → Labrastro MCP」で URL をコピーして Claude Code、Codex、Cursor などの MCP クライアントに貼り付け、ブラウザーで承認します。以降はクライアントからタスクやドキュメントを読んだり更新したりできます。",
           },
           ko: {
-            title: "AI 도구를 Multica에 연결하기",
-            body: "'설정 → Multica MCP'에서 URL을 복사해 Claude Code, Codex, Cursor 등 MCP 클라이언트에 붙여 넣고 브라우저에서 승인하세요. 이후 클라이언트에서 태스크와 문서를 읽고 수정할 수 있습니다.",
+            title: "AI 도구를 Labrastro에 연결하기",
+            body: "'설정 → Labrastro MCP'에서 URL을 복사해 Claude Code, Codex, Cursor 등 MCP 클라이언트에 붙여 넣고 브라우저에서 승인하세요. 이후 클라이언트에서 태스크와 문서를 읽고 수정할 수 있습니다.",
           },
           fr: {
-            title: "Connectez vos outils d'IA à Multica",
-            body: "Ouvrez Paramètres → Multica MCP, copiez l'URL dans Claude Code, Codex, Cursor ou un autre client MCP, puis autorisez-le dans votre navigateur. Le client peut ensuite lire et modifier vos tâches et vos documents.",
+            title: "Connectez vos outils d'IA à Labrastro",
+            body: "Ouvrez Paramètres → Labrastro MCP, copiez l'URL dans Claude Code, Codex, Cursor ou un autre client MCP, puis autorisez-le dans votre navigateur. Le client peut ensuite lire et modifier vos tâches et vos documents.",
           },
           es: {
-            title: "Conecta tus herramientas de IA a Multica",
-            body: "Abre Configuración → Multica MCP, copia la URL en Claude Code, Codex, Cursor u otro cliente MCP y autorízalo en tu navegador. Después, el cliente podrá leer y actualizar tus tareas y documentos.",
+            title: "Conecta tus herramientas de IA a Labrastro",
+            body: "Abre Configuración → Labrastro MCP, copia la URL en Claude Code, Codex, Cursor u otro cliente MCP y autorízalo en tu navegador. Después, el cliente podrá leer y actualizar tus tareas y documentos.",
           },
           ru: {
-            title: "Подключите свои ИИ-инструменты к Multica",
-            body: "Откройте «Настройки → Multica MCP», скопируйте URL в Claude Code, Codex, Cursor или другой MCP-клиент и подтвердите доступ в браузере. После этого клиент сможет читать и обновлять ваши задачи и документы.",
+            title: "Подключите свои ИИ-инструменты к Labrastro",
+            body: "Откройте «Настройки → Labrastro MCP», скопируйте URL в Claude Code, Codex, Cursor или другой MCP-клиент и подтвердите доступ в браузере. После этого клиент сможет читать и обновлять ваши задачи и документы.",
           },
           "pt-BR": {
-            title: "Conecte suas ferramentas de IA ao Multica",
-            body: "Abra Configurações → Multica MCP, copie a URL para o Claude Code, o Codex, o Cursor ou outro cliente MCP e autorize no navegador. Depois, o cliente pode ler e atualizar suas tarefas e documentos.",
+            title: "Conecte suas ferramentas de IA ao Labrastro",
+            body: "Abra Configurações → Labrastro MCP, copie a URL para o Claude Code, o Codex, o Cursor ou outro cliente MCP e autorize no navegador. Depois, o cliente pode ler e atualizar suas tarefas e documentos.",
           },
         },
       },

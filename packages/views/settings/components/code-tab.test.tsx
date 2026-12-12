@@ -475,11 +475,7 @@ describe("CodeTab — pull requests", () => {
 
   it("defaults existing workspaces to host identity mode and lets admins switch to Managed Bot", async () => {
     const user = userEvent.setup();
-    installationsRef.current = {
-      installations: [{ id: "inst-1", account_login: "acme", connected_by: "Alice" }],
-      configured: true,
-      can_manage: true,
-    };
+    connect();
     mockUpdateWorkspace.mockResolvedValueOnce({
       ...workspaceRef.current,
       settings: { agent_git_identity_mode: "bot" },

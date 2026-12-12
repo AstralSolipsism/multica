@@ -41,6 +41,34 @@
     "desktop": {
       "daemon": {
         "auto_start_description": "Démarre automatiquement le daemon local au lancement de Labrastro Desktop"
+      },
+      "storage": {
+        "description": "Labrastro automatically clears completed task caches and idle workspaces.",
+        "description_with_quota": "Labrastro automatically clears completed task caches and frees idle workspaces above {{quota}}."
+      }
+    },
+    "page": {
+      "tabs": {
+        "multica_mcp": "Labrastro MCP"
+      }
+    },
+    "account": {
+      "git_identity": {
+        "git_email_hint": "Utilisez une adresse liée à votre hébergeur Git. Votre e-mail de connexion Labrastro n'est jamais utilisé automatiquement."
+      }
+    },
+    "connected_apps": {
+      "lark_connect": {
+        "token_managed_note": "Les jetons sont chiffrés sur le serveur Labrastro et renouvelés automatiquement.",
+        "capabilities_note": "Encadré par les droits Feishu / Lark et les règles du proxy Labrastro. Les fichiers locaux fonctionnent directement ; les abonnements permanents et commandes locales de configuration sont désactivés."
+      }
+    },
+    "multica_mcp": {
+      "disconnect_dialog": {
+        "description": "{{name}} perdra immédiatement l’accès à Labrastro MCP."
+      },
+      "oauth_hint": {
+        "claude": "Lancez /mcp après l’ajout : votre navigateur ouvrira la page d’autorisation Labrastro."
       }
     }
   },
@@ -188,6 +216,10 @@
         "stale": "Ce lien de connexion a expiré ou a déjà été utilisé. Relancez la connexion depuis Labrastro Desktop.",
         "missing_nonce": "Votre serveur Labrastro ne prend pas encore en charge la connexion sécurisée de Desktop. Demandez à votre administrateur de le mettre à jour, ou connectez-vous avec un code reçu par e-mail."
       }
+    },
+    "mcp_oauth": {
+      "title": "Autoriser {{client}} à accéder à Labrastro",
+      "footer_note": "Gérez ou déconnectez à tout moment dans Paramètres → Labrastro MCP"
     }
   },
   "chat": {

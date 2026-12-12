@@ -72,7 +72,7 @@ export function MentionView({ node }: NodeViewProps) {
     return (
       <NodeViewWrapper
         as="span"
-        className="inline"
+        className="inline align-middle"
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
       >
         <WikiMentionCardById id={id} fallbackLabel={label} />

@@ -141,7 +141,7 @@ const SAMPLE = {
   webApp: "Web app",
   desktopApp: "Desktop app",
   agent: "Builder",
-  mcpUrl: "https://api.multica.ai/w/acme/mcp",
+  mcpUrl: "https://example.com/w/acme/mcp",
 };
 
 /* ── Community themes: the theme store ─────────────────────────────── */
