@@ -166,7 +166,7 @@ function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; run
         </button>
       </div>
       {!shouldQuery && !samePage ? null : query.isPending && !samePage ? (
-        <div className="flex items-center gap-2 py-2 text-caption text-muted-foreground"><LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />{t(($) => $.wiki.embedLoading)}</div>
+        <div className="flex items-center gap-2 py-2 text-caption text-muted-foreground"><LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{t(($) => $.wiki.embedLoading)}</div>
       ) : query.isError || (shouldQuery && !source) ? <p className="py-1 text-caption text-destructive">{t(($) => $.wiki.pageLoadError)}</p>
         : embedded ? samePage ? embedded : (
           <EntityAttachmentsProvider attachments={query.data?.attachments} phase="settled">
