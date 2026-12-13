@@ -129,3 +129,16 @@ export function useRollbackWikiPage() {
     onSettled: (_data, _error, { projectId }) => invalidate(projectId),
   });
 }
+
+export function useImportWikiObsidianVault() {
+  const wsId = useWorkspaceId();
+  const invalidate = useInvalidateWiki();
+  return useMutation({
+    mutationFn: ({ projectId, file, dryRun }: { projectId: string; file: File; dryRun: boolean }) =>
+      api.importProjectWikiObsidianZip(wsId, projectId, file, dryRun),
+    retry: false,
+    onSuccess: (result, { projectId, dryRun }) => {
+      if (!dryRun && result.ok) invalidate(projectId);
+    },
+  });
+}

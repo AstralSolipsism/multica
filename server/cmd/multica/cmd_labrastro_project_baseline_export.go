@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/spf13/cobra"
 )
 
@@ -123,4 +126,68 @@ func baselineSnapshotHeader(page baselineSnapshotPage) string {
 		header = strings.Replace(header, "\nrevision:", "\nparent: "+page.Parent+"\nrevision:", 1)
 	}
 	return header
+}
+
+func baselineExportVault(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, base string) error {
+	zipPath := mustString(cmd, "zip")
+	tempDir := ""
+	if zipPath != "" {
+		tempDir = filepath.Dir(zipPath)
+	}
+	file, err := os.CreateTemp(tempDir, ".baseline-vault-*.zip")
+	if err != nil {
+		return baselineFailure(1, "cannot create Vault ZIP: %v", err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := client.DownloadBaselineVault(ctx, base+"/export.zip", file); err != nil {
+		return baselineRequestError(err, false)
+	}
+	if zipPath != "" {
+		if err := file.Close(); err != nil {
+			return baselineFailure(1, "cannot close Vault ZIP: %v", err)
+		}
+		if err := os.Rename(file.Name(), zipPath); err != nil {
+			return baselineFailure(1, "cannot save Vault ZIP: %v", err)
+		}
+		return baselinePrintVaultDestination(cmd, zipPath)
+	}
+	size, err := file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return baselineFailure(1, "cannot read Vault ZIP: %v", err)
+	}
+	files, err := engineering.ReadVaultZIP(file, size)
+	if err != nil {
+		return baselineFailure(1, "invalid Vault ZIP: %v", err)
+	}
+	dir := mustString(cmd, "dir")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return baselineFailure(1, "cannot create Vault directory: %v", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return baselineFailure(1, "cannot open Vault directory: %v", err)
+	}
+	defer root.Close()
+	for name, data := range files {
+		filename := filepath.FromSlash(name)
+		if !filepath.IsLocal(filename) {
+			return baselineFailure(1, "unsafe Vault path %q", name)
+		}
+		if err := root.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+			return baselineFailure(1, "cannot create Vault subdirectory: %v", err)
+		}
+		if err := root.WriteFile(filename, data, 0o644); err != nil {
+			return baselineFailure(1, "cannot write Vault file: %v", err)
+		}
+	}
+	return baselinePrintVaultDestination(cmd, dir)
+}
+
+func baselinePrintVaultDestination(cmd *cobra.Command, path string) error {
+	if mustString(cmd, "output") == "json" {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"path": path})
+	}
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), path)
+	return err
 }

@@ -142,6 +142,27 @@
     "exclusions_and_risks": "Exclusiones y riesgos"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Importar y exportar Obsidian",
+      "description": "Transfiere la wiki del proyecto entre Labrastro y una bóveda de Obsidian.",
+      "import": "Importar",
+      "export": "Exportar",
+      "choose": "Selecciona o arrastra un archivo ZIP",
+      "working": "Leyendo la bóveda...",
+      "invalidFile": "Selecciona un ZIP de hasta 128 MiB.",
+      "preview": "Vista previa de la importación",
+      "pageCounts": "{{added}} nuevas · {{updated}} actualizadas · {{restored}} restauradas",
+      "attachmentCounts": "Adjuntos · {{added}} nuevos · {{reused}} reutilizados",
+      "create": "Nueva",
+      "update": "Actualizar",
+      "restore": "Restaurar",
+      "confirm": "Confirmar importación",
+      "exportHint": "El ZIP incluye las carpetas, páginas Markdown y adjuntos de la wiki. Descomprímelo y abre la carpeta en Obsidian.",
+      "download": "Descargar ZIP",
+      "failed": "La operación falló. Inténtalo de nuevo.",
+      "changed": "La wiki cambió durante la importación. Selecciona el ZIP otra vez para actualizar la vista previa.",
+      "imported": "Bóveda de Obsidian importada"
+    },
     "treeLabel": "Árbol de páginas",
     "untitled": "Sin título",
     "treeExpand": "Expandir o contraer «{{title}}»",

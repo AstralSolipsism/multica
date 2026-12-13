@@ -142,6 +142,27 @@
     "exclusions_and_risks": "対象外とリスク"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Obsidian のインポートとエクスポート",
+      "description": "プロジェクトの Wiki と Obsidian 保管庫の間で文書を移行します。",
+      "import": "インポート",
+      "export": "エクスポート",
+      "choose": "ZIP ファイルを選択またはドロップ",
+      "working": "保管庫を読み込み中…",
+      "invalidFile": "128 MiB 以下の ZIP ファイルを選択してください。",
+      "preview": "インポートのプレビュー",
+      "pageCounts": "新規 {{added}} 件 · 更新 {{updated}} 件 · 復元 {{restored}} 件",
+      "attachmentCounts": "添付ファイル · 新規 {{added}} 件 · 再利用 {{reused}} 件",
+      "create": "新規",
+      "update": "更新",
+      "restore": "復元",
+      "confirm": "インポートを確定",
+      "exportHint": "ZIP には Wiki のフォルダー構造、Markdown ページ、添付ファイルが含まれます。展開して Obsidian で開いてください。",
+      "download": "ZIP をダウンロード",
+      "failed": "処理に失敗しました。もう一度お試しください。",
+      "changed": "インポート中に Wiki が変更されました。ZIP を再選択してプレビューを更新してください。",
+      "imported": "Obsidian 保管庫をインポートしました"
+    },
     "treeLabel": "ページツリー",
     "untitled": "無題",
     "treeExpand": "「{{title}}」を展開・折りたたむ",

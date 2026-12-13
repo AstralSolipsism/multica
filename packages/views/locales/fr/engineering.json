@@ -142,6 +142,27 @@
     "exclusions_and_risks": "Exclusions et risques"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Import et export Obsidian",
+      "description": "Transférez le wiki du projet vers ou depuis un coffre Obsidian.",
+      "import": "Importer",
+      "export": "Exporter",
+      "choose": "Choisir ou déposer un fichier ZIP",
+      "working": "Lecture du coffre…",
+      "invalidFile": "Choisissez un fichier ZIP de 128 Mio maximum.",
+      "preview": "Aperçu de l’import",
+      "pageCounts": "{{added}} créations · {{updated}} mises à jour · {{restored}} restaurations",
+      "attachmentCounts": "Pièces jointes · {{added}} nouvelles · {{reused}} réutilisées",
+      "create": "Créer",
+      "update": "Mettre à jour",
+      "restore": "Restaurer",
+      "confirm": "Confirmer l’import",
+      "exportHint": "Le ZIP contient les dossiers, les pages Markdown et les pièces jointes. Décompressez-le et ouvrez le dossier dans Obsidian.",
+      "download": "Télécharger le ZIP",
+      "failed": "L’opération a échoué. Réessayez.",
+      "changed": "Le wiki a changé pendant l’import. Choisissez à nouveau le ZIP pour actualiser l’aperçu.",
+      "imported": "Coffre Obsidian importé"
+    },
     "treeLabel": "Arborescence des pages",
     "untitled": "Sans titre",
     "treeExpand": "Développer ou réduire « {{title}} »",

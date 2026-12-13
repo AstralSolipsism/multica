@@ -56,3 +56,5 @@ export type {
 } from "./labrastro-engineering-schemas";
 
 export * from "./labrastro-baseline-comment-schemas";
+
+export type { WikiVaultImport } from "./labrastro-engineering-schemas";

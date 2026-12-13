@@ -75,6 +75,12 @@ func (s *engineeringState) wikiInsertRevision(ctx context.Context, page *db.Proj
 			return db.ProjectBaselineRevision{}, baselineError(422, "baseline_too_large")
 		}
 	}
+	return s.wikiAppendRevision(ctx, page, kind, content, summary, base, restored, source, actor)
+}
+
+// wikiAppendRevision also serves bulk writes that validate the complete final
+// tree and content budget before changing any row.
+func (s *engineeringState) wikiAppendRevision(ctx context.Context, page *db.ProjectBaselinePage, kind, content, summary string, base, restored, source pgtype.UUID, actor baselineActor) (db.ProjectBaselineRevision, error) {
 	number, err := s.q.LabrastroAllocateBaselineRevisionNumber(ctx, db.LabrastroAllocateBaselineRevisionNumberParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: page.ID})
 	if err != nil {
 		return db.ProjectBaselineRevision{}, err

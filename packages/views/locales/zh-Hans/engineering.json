@@ -142,6 +142,27 @@
     "exclusions_and_risks": "明确不做、延后与风险"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Obsidian 导入与导出",
+      "description": "在项目基线 Wiki 和 Obsidian 库之间迁移文档。",
+      "import": "导入",
+      "export": "导出",
+      "choose": "选择或拖入 ZIP 文件",
+      "working": "正在读取文档库...",
+      "invalidFile": "请选择不超过 128 MiB 的 ZIP 文件。",
+      "preview": "导入预览",
+      "pageCounts": "新建 {{added}} 页 · 更新 {{updated}} 页 · 恢复 {{restored}} 页",
+      "attachmentCounts": "附件 · 新增 {{added}} 个 · 复用 {{reused}} 个",
+      "create": "新建",
+      "update": "更新",
+      "restore": "恢复",
+      "confirm": "确认导入",
+      "exportHint": "ZIP 包含基线 Wiki 的目录、Markdown 页面和附件。解压后可用 Obsidian 打开该文件夹。",
+      "download": "下载 ZIP",
+      "failed": "操作失败，请重试。",
+      "changed": "导入期间 Wiki 已发生变化。请重新选择 ZIP 查看最新预览。",
+      "imported": "Obsidian 库已导入"
+    },
     "treeLabel": "页面树",
     "untitled": "无标题",
     "treeExpand": "展开或收起 \"{{title}}\"",

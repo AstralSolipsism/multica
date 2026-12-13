@@ -104,8 +104,8 @@ func (h *Handler) publishBaselineAttachment(baselinePage *db.ProjectBaselinePage
 }
 
 // createBaselinePageAttachment writes a page-owned attachment under a fixed
-// lock order: workspace share lock, the permission-bearing member rows (sorted),
-// the project row, project-member rows, then a fresh page revalidation; the
+// lock order: workspace share lock, project row, permission-bearing member
+// rows (sorted), project-member rows, then a fresh page revalidation. The
 // revision binding is immutable and was checked before the bytes uploaded.
 // Member removal and project deletion either land before these locks (and the
 // revalidation refuses) or wait until the attachment commits; an upload that
@@ -121,93 +121,8 @@ func (h *Handler) createBaselinePageAttachment(ctx context.Context, r *http.Requ
 		}); err != nil {
 			return db.CreateAttachmentRow{}, err
 		}
-		// Re-check the CURRENT principals, not the snapshot from before the
-		// bytes uploaded: membership and private-project access may have been
-		// revoked in the meantime. An agent run is bounded by the same two
-		// humans as hiddenProjectsForAgentRun (task originator/accountable user
-		// and the agent owner); a human upload by that user alone.
-		principals := make([]pgtype.UUID, 0, 2)
-		if params.UploaderType == "agent" {
-			if r.Header.Get("X-Actor-Source") != "task_token" {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-			taskUUID, err := util.ParseUUID(r.Header.Get("X-Task-ID"))
-			if err != nil {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-			task, err := q.GetAgentTask(ctx, taskUUID)
-			if err != nil {
-				return db.CreateAttachmentRow{}, err
-			}
-			agent, err := q.GetAgent(ctx, params.UploaderID)
-			if err != nil {
-				return db.CreateAttachmentRow{}, err
-			}
-			// Liveness gate: a cancelled task or an archived agent must not
-			// keep writing through a stale capability. Both rows are read in
-			// this transaction after the project lock.
-			if task.AgentID != params.UploaderID || task.Status == "cancelled" {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-			if agent.WorkspaceID != params.WorkspaceID || agent.ArchivedAt.Valid {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-			principals = append(principals, projectaccess.RunPrincipals(task, agent.OwnerID)...)
-			// A task with no human originator/accountable principal must not
-			// collapse to the agent owner alone.
-			if len(principals) == 0 || !principals[0].Valid {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-		} else {
-			userUUID, err := util.ParseUUID(requestUserID(r))
-			if err != nil {
-				return db.CreateAttachmentRow{}, pgx.ErrNoRows
-			}
-			principals = append(principals, userUUID)
-		}
-		seen := map[[16]byte]struct{}{}
-		unique := principals[:0]
-		for _, principal := range principals {
-			if !principal.Valid {
-				continue
-			}
-			if _, ok := seen[principal.Bytes]; ok {
-				continue
-			}
-			seen[principal.Bytes] = struct{}{}
-			unique = append(unique, principal)
-		}
-		if len(unique) == 0 {
-			return db.CreateAttachmentRow{}, pgx.ErrNoRows
-		}
-		// Lock order is fixed as workspace -> project -> member ->
-		// project_member. Member revocation takes a member row FOR UPDATE and
-		// private-project removal takes a project_member row, so a revocation
-		// either lands before these reads (and the upload is refused) or waits
-		// until the attachment commits.
-		lockedMembers, err := q.LockAttachmentAccessMembers(ctx, db.LockAttachmentAccessMembersParams{
-			WorkspaceID: params.WorkspaceID,
-			UserIds:     unique,
-		})
-		if err != nil {
+		if err := lockBaselineAttachmentAccess(ctx, r, q, params, projectID); err != nil {
 			return db.CreateAttachmentRow{}, err
-		}
-		if len(lockedMembers) != len(unique) {
-			return db.CreateAttachmentRow{}, pgx.ErrNoRows
-		}
-		if _, err := q.LockAttachmentAccessProjectMembers(ctx, db.LockAttachmentAccessProjectMembersParams{
-			WorkspaceID: params.WorkspaceID,
-			ProjectID:   projectID,
-			UserIds:     unique,
-		}); err != nil {
-			return db.CreateAttachmentRow{}, err
-		}
-		hidden, err := projectaccess.ForPrincipals(ctx, q, params.WorkspaceID, unique...)
-		if err != nil {
-			return db.CreateAttachmentRow{}, err
-		}
-		if !hidden.CanSeeProject(projectID) {
-			return db.CreateAttachmentRow{}, pgx.ErrNoRows
 		}
 		page, err := q.LabrastroGetBaselinePage(ctx, db.LabrastroGetBaselinePageParams{
 			WorkspaceID: params.WorkspaceID,
@@ -221,6 +136,98 @@ func (h *Handler) createBaselinePageAttachment(ctx context.Context, r *http.Requ
 		}
 		return q.CreateAttachment(ctx, params)
 	})
+}
+
+func lockBaselineAttachmentAccess(ctx context.Context, r *http.Request, q *db.Queries, params db.CreateAttachmentParams, projectID pgtype.UUID) error {
+	// Re-check the CURRENT principals, not the snapshot from before the
+	// bytes uploaded: membership and private-project access may have been
+	// revoked in the meantime. An agent run is bounded by the same two
+	// humans as hiddenProjectsForAgentRun (task originator/accountable user
+	// and the agent owner); a human upload by that user alone.
+	principals := make([]pgtype.UUID, 0, 2)
+	if params.UploaderType == "agent" {
+		if r.Header.Get("X-Actor-Source") != "task_token" {
+			return pgx.ErrNoRows
+		}
+		taskUUID, err := util.ParseUUID(r.Header.Get("X-Task-ID"))
+		if err != nil {
+			return pgx.ErrNoRows
+		}
+		task, err := q.GetAgentTask(ctx, taskUUID)
+		if err != nil {
+			return err
+		}
+		agent, err := q.GetAgent(ctx, params.UploaderID)
+		if err != nil {
+			return err
+		}
+		// Liveness gate: a cancelled task or an archived agent must not
+		// keep writing through a stale capability. Both rows are read in
+		// this transaction after the project lock.
+		if task.AgentID != params.UploaderID || task.Status == "cancelled" {
+			return pgx.ErrNoRows
+		}
+		if agent.WorkspaceID != params.WorkspaceID || agent.ArchivedAt.Valid {
+			return pgx.ErrNoRows
+		}
+		principals = append(principals, projectaccess.RunPrincipals(task, agent.OwnerID)...)
+		// A task with no human originator/accountable principal must not
+		// collapse to the agent owner alone.
+		if len(principals) == 0 || !principals[0].Valid {
+			return pgx.ErrNoRows
+		}
+	} else {
+		userUUID, err := util.ParseUUID(requestUserID(r))
+		if err != nil {
+			return pgx.ErrNoRows
+		}
+		principals = append(principals, userUUID)
+	}
+	seen := map[[16]byte]struct{}{}
+	unique := principals[:0]
+	for _, principal := range principals {
+		if !principal.Valid {
+			continue
+		}
+		if _, ok := seen[principal.Bytes]; ok {
+			continue
+		}
+		seen[principal.Bytes] = struct{}{}
+		unique = append(unique, principal)
+	}
+	if len(unique) == 0 {
+		return pgx.ErrNoRows
+	}
+	// Lock order is fixed as workspace -> project -> member ->
+	// project_member. Member revocation takes a member row FOR UPDATE and
+	// private-project removal takes a project_member row, so a revocation
+	// either lands before these reads (and the upload is refused) or waits
+	// until the attachment commits.
+	lockedMembers, err := q.LockAttachmentAccessMembers(ctx, db.LockAttachmentAccessMembersParams{
+		WorkspaceID: params.WorkspaceID,
+		UserIds:     unique,
+	})
+	if err != nil {
+		return err
+	}
+	if len(lockedMembers) != len(unique) {
+		return pgx.ErrNoRows
+	}
+	if _, err := q.LockAttachmentAccessProjectMembers(ctx, db.LockAttachmentAccessProjectMembersParams{
+		WorkspaceID: params.WorkspaceID,
+		ProjectID:   projectID,
+		UserIds:     unique,
+	}); err != nil {
+		return err
+	}
+	hidden, err := projectaccess.ForPrincipals(ctx, q, params.WorkspaceID, unique...)
+	if err != nil {
+		return err
+	}
+	if !hidden.CanSeeProject(projectID) {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // attachmentInHiddenProject reports whether an attachment belongs to an issue,

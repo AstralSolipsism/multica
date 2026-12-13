@@ -169,7 +169,12 @@ func runLabrastroProjectBaseline(cmd *cobra.Command, args []string) error {
 	case "lint":
 		return baselineLintOnline(ctx, cmd, client, base)
 	case "export":
+		if mustString(cmd, "format") == "obsidian" {
+			return baselineExportVault(ctx, cmd, client, base)
+		}
 		return baselineExport(ctx, cmd, client, base)
+	case "import":
+		return baselineImportVault(ctx, cmd, client, base)
 	}
 	return baselineFailure(2, "unknown baseline subcommand %q (writing=%v)", action, writing)
 }
