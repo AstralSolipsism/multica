@@ -53,7 +53,25 @@ func (c *APIClient) ImportBaselineVault(ctx context.Context, endpoint string, ar
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnprocessableEntity {
 		return newHTTPError(http.MethodPost, endpoint, resp)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
+	const maxResultBytes = 8 << 20
+	if resp.StatusCode == http.StatusOK {
+		return json.NewDecoder(io.LimitReader(resp.Body, maxResultBytes)).Decode(out)
+	}
+	data, err = io.ReadAll(io.LimitReader(resp.Body, maxResultBytes+1))
+	if err != nil {
+		return err
+	}
+	var result struct {
+		OK      *bool             `json:"ok"`
+		Summary map[string]int    `json:"summary"`
+		Errors  []json.RawMessage `json:"errors"`
+	}
+	if len(data) <= maxResultBytes && json.Unmarshal(data, &result) == nil &&
+		result.OK != nil && !*result.OK && result.Summary != nil && len(result.Errors) > 0 {
+		return json.Unmarshal(data, out)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	return newHTTPError(http.MethodPost, endpoint, resp)
 }
 
 func (c *APIClient) baselineVaultRequest(ctx context.Context, method, endpoint, contentType string, body io.Reader, length int64) (*http.Response, error) {

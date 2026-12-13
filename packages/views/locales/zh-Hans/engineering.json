@@ -148,7 +148,7 @@
       "import": "导入",
       "export": "导出",
       "choose": "选择或拖入 ZIP 文件",
-      "working": "正在读取文档库…",
+      "working": "正在读取文档库...",
       "invalidFile": "请选择不超过 128 MiB 的 ZIP 文件。",
       "preview": "导入预览",
       "pageCounts": "新建 {{added}} 页 · 更新 {{updated}} 页 · 恢复 {{restored}} 页",

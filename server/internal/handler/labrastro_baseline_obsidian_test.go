@@ -22,14 +22,22 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 
 	brand := "Platform / Core"
 	original := "---\ntags: [core]\naliases: [Original]\ncustom: {priority: 1}\n---\n# Platform\n\nRead [[guides|the guide]].\n\n图 ![[logo.png|Logo]]\n\n`![[logo.png]]`\n"
+	canvasFence := "\n```html src=\"architecture.html\"\nArchitecture canvas\n```\n"
+	original += canvasFence
 	parent := f.create("session", brand, "platform", nil, nil, original)
 	parentSlug := "platform"
-	f.create("session", "Guides", "guides", &parentSlug, nil, "Existing guide\n")
+	guide := f.create("session", "Guides", "guides", &parentSlug, nil, "Existing guide\n"+canvasFence)
 	picture := []byte("fixture image bytes")
 	dbfx.Cleanup(t, "DELETE FROM attachment WHERE baseline_page_id IN (SELECT id FROM project_baseline_page WHERE project_id=$1)", f.project)
 	uploadBaselineAttachment(t, "logo.png", picture, map[string]string{
 		"baseline_page_id": parent.Page.ID, "baseline_revision_id": parent.Revision.ID,
 	}).Want(200)
+
+	for _, page := range []baselineWikiWriteOut{parent, guide} {
+		uploadBaselineAttachment(t, "architecture.html", []byte("<p>"+page.Page.Title+"</p>"), map[string]string{
+			"baseline_page_id": page.Page.ID, "baseline_revision_id": page.Revision.ID,
+		}).Want(200)
+	}
 
 	archive := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).
 		Want(200).Body.Bytes()
@@ -42,11 +50,16 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	if _, ok := files[child]; !ok || !bytes.Equal(files["assets/logo.png"], picture) {
 		t.Fatalf("wrong Vault layout: %v", files)
 	}
+	if string(files["assets/architecture.html"]) != "<p>Platform / Core</p>" ||
+		string(files["assets/guides--architecture.html"]) != "<p>Guides</p>" {
+		t.Fatal("Vault must keep both same-named canvases under distinct paths")
+	}
+
 	if text := string(files[root]); !strings.Contains(text, "[[Platform - Core/Guides|the guide]]") || !strings.Contains(text, "图 ![[assets/logo.png|Logo]]") || !strings.Contains(text, "`![[logo.png]]`") {
 		t.Fatalf("incorrect attachment rewrite: %s", text)
 	}
 	preview := callVaultImport(t, f, archive, true, http.StatusOK)
-	if !preview.OK || preview.Summary.Unchanged != 2 || preview.Summary.Reuse != 1 {
+	if !preview.OK || preview.Summary.Unchanged != 2 || preview.Summary.Reuse != 3 {
 		t.Fatalf("unchanged Vault preview = %+v", preview)
 	}
 
@@ -60,7 +73,7 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 
 	edited := testVaultArchive(t, files)
 	preview = callVaultImport(t, f, edited, true, 200)
-	if !preview.OK || preview.Summary.Create != 2 || preview.Summary.Update != 1 || preview.Summary.Upload != 2 || preview.Summary.Reuse != 1 ||
+	if !preview.OK || preview.Summary.Create != 2 || preview.Summary.Update != 1 || preview.Summary.Upload != 2 || preview.Summary.Reuse != 3 ||
 		len(f.tree().Pages) != 2 || f.currentPage("platform").CurrentRevisionNumber != 1 {
 		t.Fatalf("preview changed persisted state or was incomplete: %+v", preview)
 	}
@@ -96,7 +109,7 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 		t.Fatalf("new page attachments = %+v, error = %v", attachments, err)
 	}
 	retry := callVaultImport(t, f, edited, false, 200)
-	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 3 {
+	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 5 {
 		t.Fatalf("retry should be idempotent: %+v", retry)
 	}
 }
@@ -117,6 +130,16 @@ func TestLabrastroBaselineVaultRejectsConflictingIdentities(t *testing.T) {
 		if result.OK || len(result.Errors) != 1 || result.Errors[0].Code != "baseline_import_conflict" || len(f.tree().Pages) != 0 {
 			t.Fatalf("conflicting Vault result = %+v", result)
 		}
+	}
+}
+
+func TestLabrastroBaselineVaultUnsafePathIsUnprocessableOnDryRun(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	files := map[string][]byte{"Handbook.md": []byte("# Handbook"), "../Outside.md": []byte("# Outside")}
+	result := callVaultImport(t, f, testVaultArchive(t, files), true, http.StatusUnprocessableEntity)
+	if result.OK || !result.DryRun || len(result.Errors) != 1 || result.Errors[0].Code != "baseline_import_unsafe_path" || len(f.tree().Pages) != 0 {
+		t.Fatalf("unsafe Vault result = %+v", result)
 	}
 }
 

@@ -145,15 +145,22 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 		i := plan.indices[at]
 		page := plan.pages[i]
 		bindings := map[string]string{}
+		localNames := map[string]bool{}
 		for asset, name := range note.Assets {
 			if _, exists := assets[asset]; exists {
 				bindings[asset] = name
+				localNames[name] = true
 				used[asset] = true
 			} else {
 				out.Warnings = append(out.Warnings, engineering.VaultProblem{Code: "missing_asset", Path: asset, Message: "An attachment listed in page metadata is missing"})
 			}
 		}
 		bind := func(target string) string {
+			// Exported fences retain the page-local filename even when the
+			// archive entry is renamed to avoid a cross-page collision.
+			if localNames[target] {
+				return target
+			}
 			asset := vaultRelativeAsset(assets, assetNames, note.Path, target)
 			if asset == "" {
 				return ""

@@ -144,11 +144,11 @@
   "wiki": {
     "obsidian": {
       "title": "Importar y exportar Obsidian",
-      "description": "Transfiere la wiki del proyecto entre Multica y una bóveda de Obsidian.",
+      "description": "Transfiere la wiki del proyecto entre Labrastro y una bóveda de Obsidian.",
       "import": "Importar",
       "export": "Exportar",
       "choose": "Selecciona o arrastra un archivo ZIP",
-      "working": "Leyendo la bóveda…",
+      "working": "Leyendo la bóveda...",
       "invalidFile": "Selecciona un ZIP de hasta 128 MiB.",
       "preview": "Vista previa de la importación",
       "pageCounts": "{{added}} nuevas · {{updated}} actualizadas · {{restored}} restauradas",

@@ -875,6 +875,18 @@ func TestLabrastroBaselineVaultTransport(t *testing.T) {
 			w.Header().Set("Content-Type", "application/zip")
 			w.Write(archive.Bytes())
 		case strings.HasSuffix(r.URL.Path, "/baseline/import"):
+			switch r.FormValue("change_summary") {
+			case "Rejected summary":
+				baselineWriteJSON(w, 422, map[string]any{"code": "invalid_request", "error": "change summary exceeds 500 characters"})
+				return
+			case "Vault conflict":
+				baselineWriteJSON(w, 422, map[string]any{
+					"ok": false, "summary": map[string]int{},
+					"errors": []map[string]string{{"code": "baseline_import_conflict", "path": "Handbook.md", "message": "Duplicate page"}},
+				})
+				return
+			}
+
 			file, _, err := r.FormFile("file")
 			if err != nil {
 				t.Error(err)
@@ -901,5 +913,14 @@ func TestLabrastroBaselineVaultTransport(t *testing.T) {
 	recorded := calls()
 	if len(recorded) != 2 || recorded[1].Query.Get("dry_run") != "true" {
 		t.Fatalf("wrong Vault request sequence: %+v", recorded)
+	}
+
+	stdout, stderr, code = executeBaseline(t, "import", baselineTestProject, "--zip", "vault.zip", "--summary", "Rejected summary", "--output", "json")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "invalid_request") || !strings.Contains(stderr, "change summary exceeds 500 characters") {
+		t.Fatalf("ordinary 422 lost its diagnostic: %d %q %q", code, stdout, stderr)
+	}
+	stdout, stderr, code = executeBaseline(t, "import", baselineTestProject, "--zip", "vault.zip", "--summary", "Vault conflict", "--output", "json")
+	if code != 2 || !strings.Contains(stdout, "baseline_import_conflict") || !strings.Contains(stderr, "Vault import validation failed") {
+		t.Fatalf("Vault 422 lost structured diagnostics: %d %q %q", code, stdout, stderr)
 	}
 }

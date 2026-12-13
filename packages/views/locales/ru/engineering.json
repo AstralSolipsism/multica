@@ -144,11 +144,11 @@
   "wiki": {
     "obsidian": {
       "title": "Импорт и экспорт Obsidian",
-      "description": "Переносите вики проекта между Multica и хранилищем Obsidian.",
+      "description": "Переносите вики проекта между Labrastro и хранилищем Obsidian.",
       "import": "Импорт",
       "export": "Экспорт",
       "choose": "Выберите или перетащите ZIP-файл",
-      "working": "Чтение хранилища…",
+      "working": "Чтение хранилища...",
       "invalidFile": "Выберите ZIP-файл размером не более 128 МиБ.",
       "preview": "Предпросмотр импорта",
       "pageCounts": "Новых: {{added}} · обновлённых: {{updated}} · восстановленных: {{restored}}",

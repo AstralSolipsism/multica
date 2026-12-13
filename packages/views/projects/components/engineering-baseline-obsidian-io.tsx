@@ -99,7 +99,7 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
                 select(event.dataTransfer.files[0]);
               }}
             >
-              {mutation.isPending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
+              {mutation.isPending ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
               <span>{mutation.isPending ? t(($) => $.wiki.obsidian.working) : t(($) => $.wiki.obsidian.choose)}</span>
             </Button>
             {file && <p className="truncate text-caption text-muted-foreground" title={file.name}>{file.name}</p>}
@@ -149,7 +149,7 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
             </div>
             <div className="flex justify-end">
               <Button type="button" onClick={() => void exportVault()} disabled={busy}>
-                {downloading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
+                {downloading ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
                 {t(($) => $.wiki.obsidian.download)}
               </Button>
             </div>

@@ -144,11 +144,11 @@
   "wiki": {
     "obsidian": {
       "title": "Obsidian import and export",
-      "description": "Move this project’s Wiki between Multica and an Obsidian vault.",
+      "description": "Move this project’s Wiki between Labrastro and an Obsidian vault.",
       "import": "Import",
       "export": "Export",
       "choose": "Choose or drop a ZIP file",
-      "working": "Reading the vault…",
+      "working": "Reading the vault...",
       "invalidFile": "Choose a ZIP file up to 128 MiB.",
       "preview": "Import preview",
       "pageCounts": "{{added}} new · {{updated}} updated · {{restored}} restored",

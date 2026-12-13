@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 
@@ -46,6 +48,14 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 	endpoint := fmt.Sprintf("%s/import?dry_run=%t", base, dryRun)
 	var raw json.RawMessage
 	if err := client.ImportBaselineVault(ctx, endpoint, file, size, fields, &raw); err != nil {
+		var httpErr *cli.HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnprocessableEntity {
+			message := cli.FormatError(httpErr, false)
+			if code := cli.ServerErrorCode(httpErr); code != "" {
+				message = fmt.Sprintf("%s (%s)", message, code)
+			}
+			return baselineFailure(2, "%s", message)
+		}
 		return baselineRequestError(err, true)
 	}
 	var result struct {
