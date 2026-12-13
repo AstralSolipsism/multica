@@ -79,6 +79,25 @@ type WireframeMaterial = Material & { wireframe?: boolean };
 
 class GlbKTX2Loader extends KTX2Loader {
   failure: Error | null = null;
+  private disposed = false;
+
+  override init(): Promise<void> {
+    // A late texture task must not create workers after teardown.
+    if (this.disposed) {
+      return Promise.reject(new DOMException("The GLB preview was cancelled.", "AbortError"));
+    }
+    return super.init();
+  }
+
+  override dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const pending = this.transcoderPending;
+    if (pending) {
+      // An initialized loader releases its workers after the pending transcode settles.
+      void pending.catch(() => {}).finally(() => super.dispose());
+    }
+  }
 
   override parse(
     buffer: ArrayBuffer,
@@ -407,13 +426,7 @@ export class LabrastroGlbEngine {
     this.mixer?.stopAllAction();
     if (this.model && this.mixer) this.mixer.uncacheRoot(this.model);
 
-    const ktx2 = this.ktx2;
-    if (ktx2?.transcoderPending) {
-      // Disposing an in-flight transcoder immediately would let its promise
-      // recreate workers after teardown. Finish or reject first, then release.
-      // A PBR-only model never init()s its loader and has nothing to dispose.
-      void ktx2.transcoderPending.catch(() => {}).finally(() => ktx2.dispose());
-    }
+    this.ktx2?.dispose();
 
     disposeGlbObject(this.scene);
     this.scene.clear();

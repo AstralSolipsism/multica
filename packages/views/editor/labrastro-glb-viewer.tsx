@@ -199,17 +199,18 @@ export default function LabrastroGlbViewer({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (
+      target.closest("button, input, select, textarea, [role='menu'], [contenteditable='true']") ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
+    ) return;
+
     if (event.key === "Escape" && pick) {
       event.preventDefault();
       event.stopPropagation();
       clearSelection();
       return;
     }
-    const target = event.target as HTMLElement;
-    if (
-      target.closest("button, input, select, textarea, [role='menu'], [contenteditable='true']") ||
-      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
-    ) return;
 
     const key = event.key.toLowerCase();
     if (key === "r") {

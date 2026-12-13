@@ -382,6 +382,21 @@ describe("GLB viewer contracts", () => {
     expect(screen.getByText("Left-drag to rotate").parentElement).toHaveAttribute("data-interacted", "true");
   });
 
+  it("keeps picked coordinates when Escape closes the animation menu", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByRole("button", { name: "Pause" });
+    act(() => engineState.options?.onPick([0.1, 0.2, 0.3]));
+    await user.click(screen.getByRole("button", { name: "Animation clip" }));
+    const menu = await screen.findByRole("menu");
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(engineState.instance.clearPick).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "Escape" });
+    expect(engineState.instance.clearPick).toHaveBeenCalledTimes(1);
+  });
+
   it("does not start parsing bytes that arrive after unmount", async () => {
     const response = Promise.withResolvers<Response>();
     fetchMock.mockReturnValue(response.promise);

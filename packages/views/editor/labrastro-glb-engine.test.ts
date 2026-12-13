@@ -108,6 +108,37 @@ function embeddedGlb(json: object, binary: Uint8Array): ArrayBuffer {
   return buffer;
 }
 
+function requiredKtx2Glb(): ArrayBuffer {
+  const binary = new Uint8Array(40);
+  new Float32Array(binary.buffer, 0, 9).set([-1, 0, 0, 1, 0, 0, 0, 1, 0]);
+  binary.set([0, 1, 2, 3], 36);
+  return embeddedGlb({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    textures: [{ extensions: { KHR_texture_basisu: { source: 0 } } }],
+    images: [{ bufferView: 1, mimeType: "image/ktx2" }],
+    buffers: [{ byteLength: 40 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
+      { buffer: 0, byteOffset: 36, byteLength: 4 },
+    ],
+    accessors: [{
+      bufferView: 0,
+      componentType: 5126,
+      count: 3,
+      type: "VEC3",
+      min: [-1, 0, 0],
+      max: [1, 1, 0],
+    }],
+    extensionsUsed: ["KHR_texture_basisu"],
+    extensionsRequired: ["KHR_texture_basisu"],
+  }, binary);
+}
+
 beforeEach(() => {
   rafId = 0;
   rafCallbacks = new Map();
@@ -177,33 +208,18 @@ describe("GLB engine interaction regressions", () => {
     vi.spyOn(KTX2Loader.prototype, "parse").mockImplementation((_buffer, _onLoad, onError) => {
       onError?.(new Error("corrupt texture"));
     });
-    const binary = new Uint8Array(40);
-    new Float32Array(binary.buffer, 0, 9).set([-1, 0, 0, 1, 0, 0, 0, 1, 0]);
-    binary.set([0, 1, 2, 3], 36);
-    const buffer = embeddedGlb({
-      asset: { version: "2.0" },
-      scene: 0,
-      scenes: [{ nodes: [0] }],
-      nodes: [{ mesh: 0 }],
-      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
-      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
-      textures: [{ extensions: { KHR_texture_basisu: { source: 0 } } }],
-      images: [{ bufferView: 1, mimeType: "image/ktx2" }],
-      buffers: [{ byteLength: 40 }],
-      bufferViews: [
-        { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
-        { buffer: 0, byteOffset: 36, byteLength: 4 },
-      ],
-      accessors: [{
-        bufferView: 0,
-        componentType: 5126,
-        count: 3,
-        type: "VEC3",
-        min: [-1, 0, 0],
-        max: [1, 1, 0],
-      }],
-      extensionsUsed: ["KHR_texture_basisu"],
-    }, binary);
-    await expect(engine.load(buffer)).rejects.toThrow("corrupt texture");
+    await expect(engine.load(requiredKtx2Glb())).rejects.toThrow("corrupt texture");
+  });
+
+  it("does not initialize a transcoder after engine disposal", async () => {
+    const { engine } = createEngine();
+    const init = vi.spyOn(KTX2Loader.prototype, "init");
+    vi.spyOn(KTX2Loader.prototype, "parse").mockImplementation(function (this: KTX2Loader, _buffer, _onLoad, onError) {
+      void this.init().catch(onError);
+    });
+    const loading = engine.load(requiredKtx2Glb());
+    engine.dispose();
+    await expect(loading).rejects.toMatchObject({ name: "AbortError" });
+    expect(init).not.toHaveBeenCalled();
   });
 });
