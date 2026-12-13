@@ -1677,5 +1677,193 @@
       "section_anchor": "Rules",
       "start": 6
     }
+  },
+  {
+    "name": "frontmatter embeds and UTF-16 offsets",
+    "markdown": "---\ntags: [one]\naliases: [短]\n---\n## 标题\n😀 ![[img.png]] ![[target#Part|显示]] 核心",
+    "texts": [
+      {
+        "anchor": "标题",
+        "title": "标题",
+        "text": "标题 😀 显示 › Part 核心"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "标题",
+      "section_title": "标题",
+      "exact": "核心",
+      "prefix": "Part ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "标题",
+      "start": 16
+    }
+  },
+  {
+    "name": "non-mapping frontmatter stays markdown",
+    "markdown": "---\nplain\n---\n## A\nneedle",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "plain"
+      },
+      {
+        "anchor": "A",
+        "title": "A",
+        "text": "A needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "A",
+      "section_title": "A",
+      "exact": "needle",
+      "prefix": "A ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "A",
+      "start": 2
+    }
+  },
+  {
+    "name": "foldable callout titles and CJK",
+    "markdown": "> [!warning]-\n> 默认😀\n\n> [!NOTE]+ 核心 **结论**\n> 正文 needle",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "默认😀 核心 结论 正文 needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "needle",
+      "prefix": "正文 ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 14
+    }
+  },
+  {
+    "name": "nested list foldable callouts preserve UTF-16 text",
+    "markdown": "- > [!warning]-\n  > 默认😀\n\n- > [!NOTE]+ 核心 **结论**\n  > 正文 needle",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "默认😀 核心 结论 正文 needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "needle",
+      "prefix": "正文 ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 14
+    }
+  },
+  {
+    "name": "plain wikilinks do not add embed token boundaries",
+    "markdown": "前[[架构]]后",
+    "links": [
+      {
+        "raw": "架构",
+        "display": "架构",
+        "target": "架构",
+        "target_slug": "architecture"
+      }
+    ],
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "前架构后"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "后",
+      "prefix": "前架构",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 3
+    }
+  },
+  {
+    "name": "nested blockquote recognizes its own first callout paragraph",
+    "markdown": "> 外层\n>\n> > [!tip]- 提示\n> > 正文 needle",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "外层 提示 正文 needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "needle",
+      "prefix": "正文 ",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 9
+    }
+  },
+  {
+    "name": "quoted fence preserves literal callout example",
+    "markdown": "> ```markdown\n> > [!tip] Example\n> ```",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "> [!tip] Example"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "[!tip]",
+      "prefix": "> ",
+      "suffix": " Example",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 2
+    }
   }
 ]

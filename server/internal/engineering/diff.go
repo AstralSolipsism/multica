@@ -76,11 +76,15 @@ func Parse(content string) ([]Section, error) {
 	}
 	headings := scanHeadings(content)
 	sections := []Section{}
+	frontmatterEnd := ParseFrontmatter(content).EndOffset
+	if frontmatterEnd > 0 {
+		sections = append(sections, Section{Anchor: "_frontmatter", Body: normalize(content[:frontmatterEnd])})
+	}
 	preambleEnd := len(content)
 	if len(headings) > 0 {
 		preambleEnd = headings[0].start
 	}
-	if body := normalize(content[:preambleEnd]); body != "" {
+	if body := normalize(content[frontmatterEnd:preambleEnd]); body != "" {
 		sections = append(sections, Section{Anchor: "_preamble", Body: body})
 	}
 	for _, h := range headings {

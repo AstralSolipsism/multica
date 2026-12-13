@@ -22,6 +22,26 @@
       "content": "# 任务调度\n\n见 [[认证服务]] 与 [[archived-page]]，阶段见 [[stage:2]]。\n\n## 重名小节\n\n重名正文B。"
     },
     {
+      "slug": "aliased",
+      "title": "真实标题",
+      "content": "---\ntags: [go, 中文]\naliases: [快捷, 冲突]\n---\n## 细节\n别名正文。"
+    },
+    {
+      "slug": "alias-title",
+      "title": "快捷",
+      "content": "---\naliases: [冲突]\n---\n标题优先。"
+    },
+    {
+      "slug": "journal",
+      "title": "会议记录",
+      "content": "---\naliases: [2026-12-13]\n---\n# 会议记录\n当日纪要。"
+    },
+    {
+      "slug": "embed-source",
+      "title": "嵌入来源",
+      "content": "![[overview]]\n![[overview#核心流程|流程]]\n![[image.PNG]]\n![[assets/canvas.html]]\n![[stage:2]]"
+    },
+    {
       "slug": "archived-page",
       "title": "已归档页",
       "archived": true,
@@ -56,6 +76,14 @@
     "selfref": [
       "selfref",
       "selfref#自身小节"
+    ],
+    "aliased": [],
+    "alias-title": [],
+    "journal": [],
+    "embed-source": [
+      "overview",
+      "overview#核心流程|流程",
+      "stage:2"
     ]
   },
   "cases": [
@@ -163,6 +191,40 @@
       "raw": "KEY-9",
       "kind": "page",
       "state": "missing"
+    },
+    {
+      "page": "architecture",
+      "raw": "真实标题",
+      "kind": "page",
+      "state": "resolved",
+      "target_slug": "aliased"
+    },
+    {
+      "page": "architecture",
+      "raw": "快捷",
+      "kind": "page",
+      "state": "resolved",
+      "target_slug": "alias-title"
+    },
+    {
+      "page": "architecture",
+      "raw": "冲突",
+      "kind": "page",
+      "state": "ambiguous"
+    },
+    {
+      "page": "architecture",
+      "raw": "快捷#细节",
+      "kind": "page",
+      "state": "missing",
+      "target_slug": "alias-title"
+    },
+    {
+      "page": "architecture",
+      "raw": "2026-12-13",
+      "kind": "page",
+      "state": "resolved",
+      "target_slug": "journal"
     }
   ],
   "backlinks": [
@@ -188,6 +250,14 @@
         {
           "slug": "auth",
           "section_anchor": "KEY-1"
+        },
+        {
+          "slug": "embed-source",
+          "section_anchor": ""
+        },
+        {
+          "slug": "embed-source",
+          "section_anchor": "核心流程"
         }
       ]
     },

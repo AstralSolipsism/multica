@@ -26,6 +26,18 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 ORDER BY user_id
 FOR SHARE;
 
+-- name: LabrastroListProjectAttachmentsByFilenames :many
+-- One bounded read for embeds that resolve against another active page.
+SELECT DISTINCT ON (a.baseline_page_id, a.filename) a.*
+FROM attachment a
+JOIN project_baseline_page p ON p.id = a.baseline_page_id
+WHERE a.workspace_id = sqlc.arg(workspace_id)
+  AND p.workspace_id = sqlc.arg(workspace_id)
+  AND p.project_id = sqlc.arg(project_id)
+  AND p.archived_at IS NULL
+  AND a.filename = ANY(sqlc.arg(filenames)::text[])
+ORDER BY a.baseline_page_id, a.filename, a.created_at DESC, a.id DESC;
+
 -- name: ListAttachmentsByBaselinePage :many
 -- Every artifact ever bound to the page, oldest first. Readers resolve a
 -- `src="name.html"` fence by filename against the newest row (the same rule

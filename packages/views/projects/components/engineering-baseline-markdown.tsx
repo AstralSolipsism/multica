@@ -29,8 +29,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
-import type { ComponentPropsWithoutRef } from "react";
+import ReactMarkdown, { type Components, type ExtraProps, type Options as ReactMarkdownOptions } from "react-markdown";
+import rehypeSanitize from "rehype-sanitize";
+import type { ComponentPropsWithoutRef, ComponentType } from "react";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { cn } from "@multica/ui/lib/utils";
@@ -39,8 +40,11 @@ import { issueStatusCategory } from "@multica/core/issues";
 import { issueRouteRef, paths, useWorkspaceSlug } from "@multica/core/paths";
 import type { Issue, IssueStatus } from "@multica/core/types";
 import { markdownUrlTransform } from "@multica/ui/markdown";
+import { markdownSanitizeSchema } from "@multica/ui/markdown/sanitize";
+import { ChevronRight, List } from "@multica/ui/icons";
 import type { WikiLink, WikiRelatedIssue, WikiTreeSection } from "@multica/core/api";
 import { scanSections } from "@multica/core/projects/wikilink-resolution";
+import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
 import {
   COMPONENTS,
   REMARK_PLUGINS,
@@ -65,6 +69,10 @@ import { IssueHoverCard } from "../../issues/components/issue-hover-card";
 import { useIssuePeekActions } from "../../issues/surface/peek-context";
 import { AppLink, useOptionalNavigation } from "../../navigation";
 import { useT } from "../../i18n";
+import { remarkCallout } from "../../rich-content/remark-callout";
+import { remarkWikiCallout, WikiCallout, WikiCalloutTitle } from "./engineering-baseline-callout";
+import { remarkWikiEmbed, WikiEmbed, WikiEmbedDepthContext, WikiEmbedRuntimeContext, type WikiEmbedRenderInput, type WikiEmbedRuntime } from "./engineering-baseline-embed";
+import { WikiMermaidBlock } from "./engineering-baseline-mermaid";
 
 export interface WikiLinkTarget {
   slug: string;
@@ -101,11 +109,38 @@ export interface WikiMarkdownProps {
   onCreateMissing?: (title: string) => void;
   /** When true, skip per-instance useLinkHover + LinkHoverCard (hoisted to outer article). */
   disableLinkHover?: boolean;
+  /** Full-page context shared by every section renderer for depth=1 transclusions. */
+  embedContext?: {
+    workspaceId: string;
+    projectId: string;
+    pageSlug: string;
+    pageMarkdown: string;
+    autoTargets: ReadonlySet<string>;
+  };
+  currentSectionAnchor?: string;
   className?: string;
 }
 
 /** Provides wiki link hover-preview metadata without triggering section ReactMarkdown re-renders. */
 export const WikiPageMetaContext = createContext<ReadonlyMap<string, WikiPageMeta> | undefined>(undefined);
+
+const WIKI_REMARK_PLUGINS: typeof REMARK_PLUGINS = REMARK_PLUGINS.map((plugin) =>
+  plugin === remarkCallout ? remarkWikiCallout : plugin
+);
+WIKI_REMARK_PLUGINS.splice(WIKI_REMARK_PLUGINS.indexOf(remarkWikiCallout) + 1, 0, remarkWikiEmbed);
+
+const wikiSanitizeSchema = {
+  ...markdownSanitizeSchema,
+  attributes: {
+    ...markdownSanitizeSchema.attributes,
+    blockquote: [...(markdownSanitizeSchema.attributes?.blockquote ?? []), "dataCalloutType", "dataCalloutFold"],
+    div: [...(markdownSanitizeSchema.attributes?.div ?? []), "dataCalloutTitle", "dataEmbedRaw"],
+    span: [...(markdownSanitizeSchema.attributes?.span ?? []), "dataEmbedRaw"],
+  },
+};
+const WIKI_REHYPE_PLUGINS: NonNullable<ReactMarkdownOptions["rehypePlugins"]> = REHYPE_PLUGINS.map((plugin) =>
+  Array.isArray(plugin) && plugin[0] === rehypeSanitize ? [rehypeSanitize, wikiSanitizeSchema] : plugin
+);
 
 const WIKI_LINK_PATTERN = /\[\[([^\]]+)\]\]/g;
 const BARE_ISSUE_IDENTIFIER_PATTERN = /(?<![A-Za-z0-9_.-])([A-Z][A-Z0-9]*-\d+)(?![A-Za-z0-9_-])/g;
@@ -318,6 +353,16 @@ function WikiLinkChip({ link, raw, meta, onPreview, onNavigate, onCreateMissing 
  * keep indexing the raw source — the contract the server's
  * `renderedCommentText` reproduces.
  */
+function WikiCode({ className, children, node, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
+  const language = /language-(\w+)/.exec(className || "")?.[1];
+  const isBlock = !!node?.position && node.position.start.line !== node.position.end.line;
+  const fence = useClosedFence(node?.position?.start.offset);
+  if (isBlock && language === "mermaid" && shouldUpgradeFence(language, fence != null)) {
+    return <WikiMermaidBlock body={String(children).replace(/\n$/, "")} title={fence?.title} />;
+  }
+  return <RichCode className={className} node={node} {...props}>{children}</RichCode>;
+}
+
 function WikiPre({ children }: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
   const { language, offset } = readFencedCodeChild(children);
   const fence = useClosedFence(offset);
@@ -333,7 +378,7 @@ function isPropsWithChildren(value: unknown): value is { children?: unknown } {
 
 /** Elements whose children never carry wiki links or bare issue chips:
  * code/pre/a and the chips and entity cards the pipeline already rendered. */
-const WIKI_LINK_STOP_TYPES = new Set<unknown>(["code", "pre", "a", RichCode, RichLink, WikiLinkChip, WikiIssueChip]);
+const WIKI_LINK_STOP_TYPES = new Set<unknown>(["code", "pre", "a", RichCode, WikiCode, RichLink, WikiLinkChip, WikiIssueChip]);
 
 type WikiInlineRenderInput = Pick<
   WikiMarkdownProps,
@@ -414,9 +459,41 @@ function withWikiLinks(
   return Children.map(children, visit);
 }
 
+export function WikiProperties({ markdown }: { markdown: string }) {
+  const { t } = useT("engineering");
+  const parsed = useMemo(() => parseWikiFrontmatter(markdown), [markdown]);
+  const [collapsed, setCollapsed] = useState(false);
+  if (!parsed.properties.length) return null;
+  return (
+    <section className="metadata-container mb-4 border-b pb-2" data-comment-ignore data-wiki-properties>
+      <button type="button" className="mb-1 -ml-1 inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}>
+        <ChevronRight className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")} aria-hidden="true" />
+        {t(($) => $.wiki.propertiesTitle)}
+      </button>
+      <div className="grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none" style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}>
+        <div className="min-h-0 overflow-hidden">
+          {parsed.properties.map((property) => (
+            <div key={property.key} className="-mx-1 grid min-h-7 grid-cols-[110px_minmax(0,1fr)] items-center gap-2 rounded-sm px-1 py-0.5 text-caption hover:bg-muted/60" data-wiki-property={property.key}>
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"><List className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{property.key}</span></span>
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {property.values.map((value) => property.key === "tags"
+                  ? <span key={value} className="rounded-full bg-brand/10 px-1.5 py-0.5 text-micro text-brand">#{value}</span>
+                  : property.key === "aliases"
+                    ? <span key={value} className="rounded-sm bg-muted px-1.5 py-0.5 text-micro">{value}</span>
+                    : <span key={value} className="min-w-0 break-words">{value}</span>)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function WikiMarkdown(props: WikiMarkdownProps) {
-  if (rendersAsPlainText(props.markdown)) return <pre id={props.sections?.[0] ? `s-${props.sections[0].anchor}` : undefined} className={cn("max-h-[70vh] overflow-auto whitespace-pre-wrap break-words text-caption", props.className)}>{props.markdown}</pre>;
-  return <RichWikiMarkdown {...props} />;
+  const body = useMemo(() => parseWikiFrontmatter(props.markdown).body, [props.markdown]);
+  if (rendersAsPlainText(body)) return <pre id={props.sections?.[0] ? `s-${props.sections[0].anchor}` : undefined} className={cn("max-h-[70vh] overflow-auto whitespace-pre-wrap break-words text-caption", props.className)}>{body}</pre>;
+  return <RichWikiMarkdown {...props} markdown={body} />;
 }
 
 function RichWikiMarkdown({
@@ -432,9 +509,12 @@ function RichWikiMarkdown({
   onNavigate,
   onCreateMissing,
   disableLinkHover = false,
+  embedContext,
+  currentSectionAnchor,
   className,
 }: WikiMarkdownProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const embedDepth = useContext(WikiEmbedDepthContext);
   const hover = useLinkHover(wrapperRef, disableLinkHover);
   const { t } = useT("engineering");
   const cdnDomain = useConfigStore((s) => s.cdnDomain);
@@ -467,8 +547,8 @@ function RichWikiMarkdown({
 
   // Assign IDs during Markdown processing so React can render a heading more than once.
   const rehypePlugins = useMemo<typeof REHYPE_PLUGINS>(
-    () => [...REHYPE_PLUGINS, [rehypeWikiHeadingAnchors, headingAnchors]],
-    [headingAnchors],
+    () => [...WIKI_REHYPE_PLUGINS, [rehypeWikiHeadingAnchors, embedDepth > 0 ? [] : headingAnchors]] as typeof REHYPE_PLUGINS,
+    [headingAnchors, embedDepth],
   );
   // Keep component identities stable when a preview arrives, preserving focused links.
   const renderInput = useRef<WikiInlineRenderInput>({
@@ -482,18 +562,57 @@ function RichWikiMarkdown({
       function WikiMarkdownHeading({ id, children }: ComponentPropsWithoutRef<"h2">) {
         return <Tag id={id} className="scroll-mt-16">{withWikiLinks(children, linkMap, mentionedIssueMap, renderInput.current)}</Tag>;
       };
-    const inline = (Tag: "p" | "li" | "blockquote" | "td" | "th") =>
+    const inline = (Tag: "p" | "li" | "td" | "th") =>
       function WikiMarkdownInline({ children }: { children?: ReactNode }) {
         return <Tag>{withWikiLinks(children, linkMap, mentionedIssueMap, renderInput.current)}</Tag>;
       };
+    // The shared map defines a React div renderer; Partial<Components> loses that tag correlation.
+    const SharedDiv = COMPONENTS.div as ComponentType<ComponentPropsWithoutRef<"div"> & ExtraProps> | undefined;
+    const div = ({ node, children, ...props }: ComponentPropsWithoutRef<"div"> & ExtraProps) => {
+      const raw = node?.properties.dataEmbedRaw;
+      if (typeof raw === "string") return <WikiEmbed raw={raw} block />;
+      const title = node?.properties.dataCalloutTitle;
+      if (title === "custom" || title === "default") {
+        return <WikiCalloutTitle custom={title === "custom"}>{title === "custom" ? withWikiLinks(children, linkMap, mentionedIssueMap, renderInput.current) : children}</WikiCalloutTitle>;
+      }
+      return SharedDiv ? <SharedDiv node={node} {...props}>{children}</SharedDiv> : <div {...props}>{children}</div>;
+    };
+    const span = ({ node, children, ...props }: ComponentPropsWithoutRef<"span"> & ExtraProps) => {
+      const raw = node?.properties.dataEmbedRaw;
+      return typeof raw === "string" ? <WikiEmbed raw={raw} block={false} /> : <span {...props}>{children}</span>;
+    };
     return {
       ...COMPONENTS,
       h1: wrap("h1"), h2: wrap("h2"), h3: wrap("h3"),
       h4: wrap("h4"), h5: wrap("h5"), h6: wrap("h6"),
-      p: inline("p"), li: inline("li"), blockquote: inline("blockquote"), td: inline("td"), th: inline("th"),
-      pre: WikiPre,
+      p: inline("p"), li: inline("li"), td: inline("td"), th: inline("th"),
+      div, span, blockquote: WikiCallout, code: WikiCode, pre: WikiPre,
     };
   }, [linkMap, mentionedIssueMap]);
+
+  const embedRuntime = useMemo<WikiEmbedRuntime>(() => ({
+    ...embedContext,
+    sectionAnchor: currentSectionAnchor,
+    links: linkMap,
+    onNavigate,
+    renderLink: (link, raw) => <WikiLinkChip link={link} raw={raw} meta={pageMeta} onPreview={onPreview} onNavigate={onNavigate} onCreateMissing={onCreateMissing} />,
+    render: ({ markdown: targetMarkdown, pageSlug, links: targetLinks, mentionedIssues: targetIssues }: WikiEmbedRenderInput) => (
+      <WikiMarkdown
+        markdown={targetMarkdown}
+        links={targetLinks}
+        mentionedIssues={targetIssues ?? mentionedIssues}
+        workspaceSlug={workspaceSlug}
+        statusColorOf={statusColorOf}
+        statusIconOf={statusIconOf}
+        pageMeta={pageMeta}
+        onPreview={onPreview}
+        onNavigate={onNavigate}
+        onCreateMissing={onCreateMissing}
+        disableLinkHover
+        embedContext={embedContext ? { ...embedContext, pageSlug, pageMarkdown: targetMarkdown } : undefined}
+      />
+    ),
+  }), [embedContext, currentSectionAnchor, linkMap, onNavigate, mentionedIssues, workspaceSlug, statusColorOf, statusIconOf, pageMeta, onPreview, onCreateMissing]);
 
   if (!markdown.trim()) return null;
   return (
@@ -506,14 +625,16 @@ function RichWikiMarkdown({
     >
       <ClosedFenceContext.Provider value={closedFences}>
         <RichTableSourceContext.Provider value={tableSource}>
-          <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={rehypePlugins}
-            urlTransform={markdownUrlTransform}
-            components={components}
-          >
-            {processed}
-          </ReactMarkdown>
+          <WikiEmbedRuntimeContext.Provider value={embedRuntime}>
+            <ReactMarkdown
+              remarkPlugins={WIKI_REMARK_PLUGINS}
+              rehypePlugins={rehypePlugins}
+              urlTransform={markdownUrlTransform}
+              components={components}
+            >
+              {processed}
+            </ReactMarkdown>
+          </WikiEmbedRuntimeContext.Provider>
         </RichTableSourceContext.Provider>
       </ClosedFenceContext.Provider>
       {!disableLinkHover ? <LinkHoverCard {...hover} /> : null}

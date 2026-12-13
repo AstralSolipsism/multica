@@ -6,7 +6,7 @@ import (
 	"unicode/utf16"
 )
 
-var commentWikiLinks = regexp.MustCompile(`\[\[([^\]\r\n]+)\]\]`)
+var commentWikiLinks = regexp.MustCompile(`!?\[\[([^\]\r\n]+)\]\]`)
 
 // Match ECMAScript whitespace so browser and server offsets agree, including NBSP.
 func NormalizeCommentText(s string) string {
@@ -38,12 +38,13 @@ type CommentSection struct {
 func CommentSections(content string) []CommentSection {
 	headings := scanHeadings(content)
 	out := []CommentSection{}
+	start := ParseFrontmatter(content).EndOffset
 	end := len(content)
 	if len(headings) > 0 {
 		end = headings[0].start
 	}
-	if strings.TrimSpace(content[:end]) != "" {
-		out = append(out, CommentSection{Heading{"_preamble", "", 0}, content[:end], renderedCommentText(content[:end])})
+	if strings.TrimSpace(content[start:end]) != "" {
+		out = append(out, CommentSection{Heading{"_preamble", "", 0}, content[start:end], renderedCommentText(content[start:end])})
 	}
 	for _, h := range headings {
 		own := content[h.start:h.ownEnd]

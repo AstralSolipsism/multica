@@ -129,6 +129,7 @@
     "./projects/mutations": "./projects/mutations.ts",
     "./projects/baseline-wiki-diff": "./projects/baseline-wiki-diff.ts",
     "./projects/wikilink-resolution": "./projects/wikilink-resolution.ts",
+    "./projects/wiki-frontmatter": "./projects/wiki-frontmatter.ts",
     "./projects/access": "./projects/access.ts",
     "./projects/config": "./projects/config.ts",
     "./projects/folder-tree": "./projects/folder-tree.ts",

@@ -10,6 +10,7 @@ import { IssueChip } from "../../issues/components/issue-chip";
 import { indexWikiCommentText, wikiSelectionAnchor } from "./engineering-baseline-comment-text";
 import { useT } from "../../i18n";
 import { WikiIssueButtons, type OpenWikiIssue } from "./engineering-baseline-issue-buttons";
+import { WIKI_CALLOUT_EXPAND_EVENT } from "./engineering-baseline-callout";
 
 const WIDE_RAIL_BREAKPOINT = 760;
 const MARK_ROW_HEIGHT = 24;
@@ -46,6 +47,12 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       return;
     }
     let located: { id: string; range: Range; count: number; linked: boolean; highlight: boolean; resolved: boolean }[] = [];
+    let deepLinkFrame = 0;
+    const expandCallout = (range: Range) => {
+      const node = range.startContainer;
+      const element = node instanceof Element ? node : node.parentElement;
+      element?.closest(".wiki-callout[data-collapsed='true']")?.dispatchEvent(new Event(WIKI_CALLOUT_EXPAND_EVENT));
+    };
     const update = () => {
       const sections = [...root.querySelectorAll<HTMLElement>("[data-wiki-comment-section]")].flatMap((element) => {
         const body = element.querySelector<HTMLElement>("[data-wiki-markdown]"); if (!body) return [];
@@ -79,11 +86,15 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         CSS.highlights.set(`${name}-pending`, new Highlight(...(pending ? [pending.range] : [])));
       }
       if (!deepLinkedThreadId) lastDeepLink.current = undefined;
+      const active = located.find((mark) => mark.id === activeThreadId);
+      if (active) expandCallout(active.range);
       const deepLink = located.find((m) => m.id === deepLinkedThreadId);
       if (deepLink && lastDeepLink.current !== deepLink.id) {
         lastDeepLink.current = deepLink.id;
+        expandCallout(deepLink.range);
         const node = deepLink.range.startContainer;
-        (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: "center" });
+        const element = node instanceof Element ? node : node.parentElement;
+        deepLinkFrame = requestAnimationFrame(() => element?.scrollIntoView?.({ block: "center" }));
       }
       const rect = root.getBoundingClientRect();
       const shell = root.closest<HTMLElement>("[data-wiki-shell]");
@@ -140,7 +151,7 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
     if (shell && shell !== root) observer?.observe(shell);
     window.addEventListener("resize", update);
     return () => {
-      observer?.disconnect(); root.removeEventListener("click", click); window.removeEventListener("resize", update);
+      observer?.disconnect(); cancelAnimationFrame(deepLinkFrame); root.removeEventListener("click", click); window.removeEventListener("resize", update);
       if (canHighlight) { CSS.highlights.delete(name); CSS.highlights.delete(`${name}-active`); CSS.highlights.delete(`${name}-pending`); }
     };
   }, [readerRef, threads, contentKey, activeThreadId, pendingAnchor, name, onThread, deepLinkedThreadId, projectId]);

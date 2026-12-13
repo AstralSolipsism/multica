@@ -1,4 +1,5 @@
 import type { WikiCommentAnchor, WikiCommentLocation } from "../api/labrastro-baseline-comment-schemas";
+import { parseWikiFrontmatter } from "./wiki-frontmatter";
 
 export interface CommentTextSection { anchor: string; title: string; text: string }
 export interface CommentMarkdownSection { anchor: string; title: string; level: number; markdown: string }
@@ -6,10 +7,11 @@ export interface CommentMarkdownSection { anchor: string; title: string; level: 
 /** Mirror scanHeadings: fenced examples are inert, and own text stops at H1–H3. */
 export function splitCommentSections(content: string): CommentMarkdownSection[] {
   const headings: { anchor: string; title: string; level: number; start: number }[] = [];
+  const bodyOffset = parseWikiFrontmatter(content).bodyOffset;
   const seen = new Set<string>();
   const nextSuffix = new Map<string, number>();
-  let parent = "", fence = "", offset = 0;
-  for (const match of content.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
+  let parent = "", fence = "", offset = bodyOffset;
+  for (const match of content.slice(offset).matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
     const line = match[0].replace(/[\r\n]+$/, "");
     const trimmed = line.replace(/^ +/, "");
     let inFence = fence !== "";
@@ -21,7 +23,7 @@ export function splitCommentSections(content: string): CommentMarkdownSection[] 
     }
     const heading = !inFence ? /^ {0,3}(#{1,3})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line) : null;
     if (heading) {
-      if (!headings.length && content.slice(0, offset).trim()) seen.add("_preamble");
+      if (!headings.length && content.slice(bodyOffset, offset).trim()) seen.add("_preamble");
       let title = heading[2]!.replace(/\s+/g, " ").trim();
       let key = title;
       const explicit = /^\[([\p{L}\p{N}_]+-[^\]\r\n]{1,64})\][ \t]*(.*)$/u.exec(heading[2]!.trim());
@@ -40,10 +42,26 @@ export function splitCommentSections(content: string): CommentMarkdownSection[] 
     offset += match[0].length;
   }
   const out: CommentMarkdownSection[] = [];
-  const preamble = content.slice(0, headings[0]?.start ?? content.length);
+  const preamble = content.slice(bodyOffset, headings[0]?.start ?? content.length);
   if (preamble.trim()) out.push({ anchor: "_preamble", title: "", level: 0, markdown: preamble });
   headings.forEach((h, i) => out.push({ ...h, markdown: content.slice(h.start, headings[i + 1]?.start ?? content.length) }));
   return out;
+}
+
+/** Include a heading's full descendant subtree, stopping at the next peer or parent. */
+export function extractSectionSubtree(content: string, anchor: string): string | null {
+  const sections = splitCommentSections(content);
+  const index = sections.findIndex((section) => section.anchor === anchor);
+  if (index < 0) return null;
+  const level = sections[index]!.level;
+  let end = sections.length;
+  for (let i = index + 1; i < sections.length; i++) {
+    if (sections[i]!.level > 0 && sections[i]!.level <= level) {
+      end = i;
+      break;
+    }
+  }
+  return sections.slice(index, end).map((section) => section.markdown).join("");
 }
 
 export const normalizeCommentText = (text: string) => text.replace(/\s+/g, " ").trim();

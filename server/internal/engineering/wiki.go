@@ -1,6 +1,7 @@
 package engineering
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,6 +38,8 @@ type WikiPageContent struct {
 	Slug    string
 	Title   string
 	Content string
+	Tags    []string
+	Aliases []string
 }
 
 // WikiSectionAddr locates one heading inside the index.
@@ -54,6 +57,7 @@ type WikiIndex struct {
 	Pages     []WikiPageContent
 	bySlug    map[string]int
 	byTitle   map[string][]int
+	byAlias   map[string][]int
 	sections  map[int][]Heading
 	excerpts  []string
 	leads     []bool // the excerpt precedes the first heading: the page has a lead of its own
@@ -71,6 +75,7 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 		outlines: make([][]MapSection, len(pages)), sizes: make([]int, len(pages)),
 		bySlug:    map[string]int{},
 		byTitle:   map[string][]int{},
+		byAlias:   map[string][]int{},
 		sections:  map[int][]Heading{},
 		byAnchor:  map[string][]WikiSectionAddr{},
 		links:     make([][]WikiLink, len(pages)),
@@ -80,6 +85,16 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 	for i, p := range pages {
 		idx.bySlug[p.Slug] = i
 		idx.byTitle[strings.ToLower(p.Title)] = append(idx.byTitle[strings.ToLower(p.Title)], i)
+		frontmatter := ParseFrontmatter(p.Content)
+		idx.Pages[i].Tags, idx.Pages[i].Aliases = frontmatter.Tags, frontmatter.Aliases
+		seenAliases := map[string]bool{}
+		for _, alias := range frontmatter.Aliases {
+			key := strings.ToLower(alias)
+			if key != "" && !seenAliases[key] {
+				seenAliases[key] = true
+				idx.byAlias[key] = append(idx.byAlias[key], i)
+			}
+		}
 		if validate(p.Content) != nil {
 			continue
 		}
@@ -118,7 +133,10 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 		resolved := []WikiLink{}
 		headings := headingsByPage[i]
 		section := -1
-		extractWikiLinks(p.Content, func(raw string, offset int) {
+		extractWikiReferences(p.Content, func(raw string, offset int, embed bool) {
+			if _, attachment := AttachmentEmbedFilename(raw); embed && attachment {
+				return
+			}
 			for section+1 < len(headings) && headings[section+1].start <= offset {
 				section++
 			}
@@ -184,7 +202,8 @@ func (idx *WikiIndex) ExcerptForSlug(slug string) string {
 // at is where the excerpt starts: before the first heading it is a page lead,
 // inside a section it is that section's body.
 func wikiExcerpt(content string) (excerpt string, at int) {
-	input := []byte(content)
+	frontmatterEnd := ParseFrontmatter(content).EndOffset
+	input := []byte(content[frontmatterEnd:])
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(input))
 	at = len(content)
 	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -195,7 +214,7 @@ func wikiExcerpt(content string) (excerpt string, at int) {
 		if !ok {
 			return ast.WalkContinue, nil
 		}
-		at = int(paragraph.Lines().At(0).Start)
+		at = frontmatterEnd + int(paragraph.Lines().At(0).Start)
 		var source strings.Builder
 		for i := 0; i < paragraph.Lines().Len(); i++ {
 			segment := paragraph.Lines().At(i)
@@ -216,7 +235,7 @@ func (idx *WikiIndex) StripBodies() {
 	}
 	stripped := make([]WikiPageContent, len(idx.Pages))
 	for i, p := range idx.Pages {
-		stripped[i] = WikiPageContent{Slug: p.Slug, Title: p.Title}
+		stripped[i] = WikiPageContent{Slug: p.Slug, Title: p.Title, Tags: p.Tags, Aliases: p.Aliases}
 	}
 	idx.Pages = stripped
 }
@@ -236,6 +255,25 @@ type WikiLink struct {
 
 var wikiLinkTextPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
 var stageLinkPattern = regexp.MustCompile(`^stage:([1-9][0-9]*)$`)
+
+var attachmentEmbedExtensions = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
+	".svg": true, ".avif": true, ".bmp": true, ".ico": true, ".html": true, ".htm": true,
+}
+
+// AttachmentEmbedFilename classifies only bare image/HTML embeds. Page and
+// section embeds continue through normal wiki resolution.
+func AttachmentEmbedFilename(raw string) (string, bool) {
+	target, section, _ := ParseWikiLinkRaw(raw)
+	if section != "" {
+		return "", false
+	}
+	target = strings.TrimPrefix(target, "assets/")
+	if target == "" || strings.ContainsAny(target, `/\\`) || !attachmentEmbedExtensions[strings.ToLower(path.Ext(target))] {
+		return "", false
+	}
+	return target, true
+}
 
 // ParseWikiLinkRaw splits the inside of one `[[…]]` into target/section/display.
 func ParseWikiLinkRaw(raw string) (target, section, display string) {
@@ -278,6 +316,21 @@ func (idx *WikiIndex) ResolveWikiLink(fromPage int, raw string) WikiLink {
 		return idx.resolveSection(link, i)
 	}
 	if matches := idx.byTitle[strings.ToLower(target)]; len(matches) > 0 {
+		if len(matches) > 1 {
+			link.State = "ambiguous"
+			for _, i := range matches {
+				link.Candidates = append(link.Candidates, idx.Pages[i].Slug)
+			}
+			return link
+		}
+		i := matches[0]
+		if section == "" {
+			link.State, link.TargetSlug = "resolved", idx.Pages[i].Slug
+			return link
+		}
+		return idx.resolveSection(link, i)
+	}
+	if matches := idx.byAlias[strings.ToLower(target)]; len(matches) > 0 {
 		if len(matches) > 1 {
 			link.State = "ambiguous"
 			for _, i := range matches {
@@ -343,16 +396,37 @@ var wikiMarkdownParser = goldmark.New(goldmark.WithParserOptions(parser.WithAuto
 // joined and every structural node boundary flushes the buffer.
 func ExtractWikiLinks(content string) []string {
 	var out []string
-	extractWikiLinks(content, func(raw string, _ int) { out = append(out, raw) })
+	extractWikiReferences(content, func(raw string, _ int, embed bool) {
+		if _, attachment := AttachmentEmbedFilename(raw); !embed || !attachment {
+			out = append(out, raw)
+		}
+	})
+	return out
+}
+
+func ExtractAttachmentEmbedFilenames(content string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	extractWikiReferences(content, func(raw string, _ int, embed bool) {
+		if filename, ok := AttachmentEmbedFilename(raw); embed && ok && !seen[filename] {
+			seen[filename] = true
+			out = append(out, filename)
+		}
+	})
 	return out
 }
 
 // Offsets let read-only diagnostics use the same AST exclusions as backlinks.
 func extractWikiLinks(content string, visit func(raw string, offset int)) {
-	if !strings.Contains(content, "[[") {
+	extractWikiReferences(content, func(raw string, offset int, _ bool) { visit(raw, offset) })
+}
+
+func extractWikiReferences(content string, visit func(raw string, offset int, embed bool)) {
+	base := ParseFrontmatter(content).EndOffset
+	if !strings.Contains(content[base:], "[[") {
 		return
 	}
-	source := []byte(content)
+	source := []byte(content[base:])
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
 	var buf strings.Builder
 	var offsets []int
@@ -360,8 +434,9 @@ func extractWikiLinks(content string, visit func(raw string, offset int)) {
 		if buf.Len() == 0 {
 			return
 		}
-		for _, m := range wikiLinkTextPattern.FindAllStringSubmatchIndex(buf.String(), -1) {
-			visit(buf.String()[m[2]:m[3]], offsets[m[0]])
+		value := buf.String()
+		for _, m := range wikiLinkTextPattern.FindAllStringSubmatchIndex(value, -1) {
+			visit(value[m[2]:m[3]], base+offsets[m[0]], m[0] > 0 && value[m[0]-1] == '!')
 		}
 		buf.Reset()
 		offsets = offsets[:0]

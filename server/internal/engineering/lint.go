@@ -41,6 +41,7 @@ type LintResult struct {
 type pageLinter struct {
 	page        LintPage
 	headings    []documentHeading
+	bodyOffset  int
 	diagnostics []LintDiagnostic
 	graphs      []lintGraph
 	links       map[string]bool
@@ -68,15 +69,33 @@ func Lint(pages []LintPage, page string) LintResult {
 		bodies[i] = p.WikiPageContent
 	}
 	index := NewWikiIndex(bodies)
+	projectAttachments := map[string]bool{}
+	for _, p := range pages {
+		for _, filename := range p.Attachments {
+			projectAttachments[filename] = true
+		}
+	}
 	linters := make([]pageLinter, len(pages))
 	for i, p := range pages {
 		l := &linters[i]
-		*l = pageLinter{page: p, headings: scanHeadings(p.Content), links: map[string]bool{}}
+		bodyOffset := ParseFrontmatter(p.Content).EndOffset
+		*l = pageLinter{page: p, headings: scanHeadings(p.Content), bodyOffset: bodyOffset, links: map[string]bool{}}
 		if err := validate(p.Content); err != nil {
 			l.add("error", "page_content", 0, err.Error())
 			continue
 		}
-		extractWikiLinks(p.Content, func(raw string, offset int) {
+		extractWikiReferences(p.Content[bodyOffset:], func(raw string, offset int, embed bool) {
+			offset += bodyOffset
+			if filename, attachment := AttachmentEmbedFilename(raw); embed && attachment {
+				if p.Attachments != nil && !projectAttachments[filename] {
+					code := "attachment_embed_missing"
+					if attachmentHtmlExt.MatchString(filename) {
+						code = "html_attachment_missing"
+					}
+					l.add("error", code, offset, fmt.Sprintf("![[%s]]: attachment not found", raw))
+				}
+				return
+			}
 			link := index.ResolveWikiLink(i, raw)
 			if link.State != "resolved" {
 				l.add("error", "wiki_link_"+link.State, offset, fmt.Sprintf("[[%s]]: %s page or section", raw, link.State))
@@ -84,7 +103,7 @@ func Lint(pages []LintPage, page string) LintResult {
 				l.links[link.TargetSlug] = true
 			}
 		})
-		source := []byte(p.Content)
+		source := []byte(p.Content[bodyOffset:])
 		doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
 		ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
@@ -97,22 +116,22 @@ func Lint(pages []LintPage, page string) LintResult {
 				for j := 0; j < block.Lines().Len(); j++ {
 					segment := block.Lines().At(j)
 					value := string(segment.Value(source))
-					lines = append(lines, lintSourceLine{value, segment.Start})
+					lines = append(lines, lintSourceLine{value, bodyOffset + segment.Start})
 					for _, m := range wikiLinkTextPattern.FindAllStringIndex(value, -1) {
 						// Mermaid's native subprocess shape ID[[label]] is not a wiki link.
 						if mermaid && m[0] > 0 && mermaidIDByte(value[m[0]-1]) {
 							continue
 						}
-						l.add("warning", "wiki_link_in_fence", segment.Start+m[0], "Move [[...]] to a navigation line immediately below the diagram; fenced links have no preview or backlinks")
+						l.add("warning", "wiki_link_in_fence", bodyOffset+segment.Start+m[0], "Move [[...]] to a navigation line immediately below the diagram; fenced links have no preview or backlinks")
 					}
 				}
 				switch language {
 				case "mermaid":
 					l.lintMermaid(lines)
 				case "likec4", "c4":
-					l.lintC4Source(lines, fenceOffset(block))
+					l.lintC4Source(lines, bodyOffset+fenceOffset(block))
 				case "html":
-					l.lintHtmlFence(fenceAttribute(fenceInfo(block, source), "src"), fenceOffset(block))
+					l.lintHtmlFence(fenceAttribute(fenceInfo(block, source), "src"), bodyOffset+fenceOffset(block))
 				}
 				return ast.WalkSkipChildren, nil
 			}
@@ -191,7 +210,7 @@ func (l *pageLinter) lintGates(doc ast.Node, source []byte) {
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering && n.Kind() == ast.KindListItem {
 			if first := n.FirstChild(); first != nil && first.Lines().Len() > 0 {
-				pos := first.Lines().At(0).Start
+				pos := l.bodyOffset + first.Lines().At(0).Start
 				start := strings.LastIndex(l.page.Content[:pos], "\n") + 1
 				listLines[start] = true
 			}

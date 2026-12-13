@@ -25,10 +25,121 @@ type commentLiteral struct {
 var commentMathLiteral = regexp.MustCompile(`(?s)\$\$.*?\$\$|\$[^$\r\n]+\$`)
 var commentBlankLine = regexp.MustCompile(`\r?\n[ \t]*\r?\n`)
 
+var commentCallout = regexp.MustCompile(`^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?(?:[ \t]+|$)`)
+
+func commentCalloutContainer(line string) (prefix, body string, quoteDepth int) {
+	i := 0
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i > 3 {
+		return "", "", 0
+	}
+	for {
+		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+		if i < len(line) && line[i] == '>' {
+			quoteDepth++
+			i++
+			continue
+		}
+		start := i
+		if i < len(line) && strings.ContainsRune("-+*", rune(line[i])) {
+			i++
+		} else {
+			for i < len(line) && line[i] >= '0' && line[i] <= '9' {
+				i++
+			}
+			if i > start && i < len(line) && (line[i] == '.' || line[i] == ')') {
+				i++
+			} else {
+				i = start
+			}
+		}
+		if i == start || i >= len(line) || line[i] != ' ' && line[i] != '\t' {
+			i = start
+			break
+		}
+	}
+	return strings.TrimRight(line[:i], " \t"), line[i:], quoteDepth
+}
+
+// Callout markers and default titles are presentation metadata, not selectable
+// text. A custom title stays inline Markdown and gets its own blockquote block.
+func rewriteCommentCallouts(source string) string {
+	if !strings.Contains(source, "[!") {
+		return source
+	}
+	var out strings.Builder
+	fence := ""
+	fenceQuoteDepth := 0
+	blockquoteSeen := map[int]bool{}
+	for len(source) > 0 {
+		line := source
+		if end := strings.IndexByte(source, '\n'); end >= 0 {
+			line, source = source[:end+1], source[end+1:]
+		} else {
+			source = ""
+		}
+		content := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		newline := line[len(content):]
+		prefix, body, quoteDepth := commentCalloutContainer(content)
+		fenceLine := strings.TrimLeft(line, " ")
+		if quoteDepth > 0 {
+			fenceLine = strings.TrimLeft(body, " \t")
+		}
+		if fence != "" && quoteDepth < fenceQuoteDepth && strings.TrimSpace(content) != "" {
+			fence = ""
+		}
+		if strings.HasPrefix(fenceLine, "```") || strings.HasPrefix(fenceLine, "~~~") {
+			marker := fenceLine[:1]
+			count := len(fenceLine) - len(strings.TrimLeft(fenceLine, marker))
+			if fence == "" {
+				fence = strings.Repeat(marker, count)
+				fenceQuoteDepth = quoteDepth
+			} else if quoteDepth == fenceQuoteDepth && strings.HasPrefix(fenceLine, fence) {
+				fence = ""
+			}
+			out.WriteString(line)
+			continue
+		}
+		if quoteDepth == 0 {
+			clear(blockquoteSeen)
+		} else if fence == "" {
+			// Each nested quote has its own first paragraph. Leaving a nested
+			// quote ends that depth, so a later sibling can be a callout too.
+			for depth := range blockquoteSeen {
+				if depth > quoteDepth {
+					delete(blockquoteSeen, depth)
+				}
+			}
+			if !blockquoteSeen[quoteDepth] {
+				if strings.TrimSpace(body) != "" {
+					blockquoteSeen[quoteDepth] = true
+				}
+				if match := commentCallout.FindStringSubmatch(body); match != nil {
+					marker := commentCallout.FindString(body)
+					title := strings.TrimSpace(body[len(marker):])
+					if title == "" {
+						out.WriteString(prefix + newline)
+					} else {
+						out.WriteString(prefix + " " + title + "\n" + prefix + newline)
+					}
+					continue
+				}
+			}
+		}
+		out.WriteString(line)
+	}
+	return out.String()
+}
+
 // The source-level highlight rules mirror editor/utils/highlight-match.ts:
 // no inner edge whitespace, no blank lines, and no delimiters inside literals.
 // Math is indexed as authored source, atomically, just like data-math-source.
 func commentMarkdown(source string) string {
+	source = rewriteCommentCallouts(source)
 	if !strings.Contains(source, "==") && !strings.Contains(source, "$") {
 		return source
 	}

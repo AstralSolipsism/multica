@@ -232,6 +232,22 @@ func TestLintRejectsEmptyC4SourceFence(t *testing.T) {
 	}
 }
 
+func TestLintAttachmentEmbedsUseProjectSnapshotAndSourceLines(t *testing.T) {
+	pages := []LintPage{
+		{WikiPageContent: WikiPageContent{Slug: "source", Content: "---\ntags: [go]\n---\n![[shared.png]]\n![[missing.png]]\n![[missing.html]]"}, Attachments: []string{}},
+		{WikiPageContent: WikiPageContent{Slug: "target", Content: "Attachments"}, Attachments: []string{"shared.png"}},
+	}
+	result := Lint(pages, "source")
+	if result.ErrorCount != 2 || !lintHas(result, "attachment_embed_missing") || !lintHas(result, "html_attachment_missing") {
+		t.Fatalf("%+v", result)
+	}
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.Severity == "error" && diagnostic.Line != 5 && diagnostic.Line != 6 {
+			t.Fatalf("frontmatter shifted diagnostic line: %+v", diagnostic)
+		}
+	}
+}
+
 func TestLintHtmlAttachmentFence(t *testing.T) {
 	hint := "Interactive canvas follows."
 	cases := []struct {

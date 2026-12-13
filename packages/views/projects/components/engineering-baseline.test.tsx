@@ -58,7 +58,7 @@ function tree(): WikiTree {
       {
         id: PAGE_ID, slug: "overview", title: "项目概览", parentId: null, position: 0,
         archivedAt: null, currentRevisionNumber: 6, createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z",
-        depth: 1, revisionCount: 6, sections: [{ anchor: "rules", title: "Rules", level: 2 }],
+        depth: 1, revisionCount: 6, sections: [{ anchor: "rules", title: "Rules", level: 2 }], tags: [], aliases: [],
         current: {
           number: 6, kind: "content", createdAt: "2026-11-01T00:00:00Z", createdByType: "member",
           createdById: "22222222-2222-4222-8222-222222222222", changeSummary: "Tighten rules", sourceIssueId: null,
@@ -67,12 +67,12 @@ function tree(): WikiTree {
       {
         id: CHILD_ID, slug: "architecture", title: "架构", parentId: PAGE_ID, position: 0,
         archivedAt: null, currentRevisionNumber: 2, createdAt: "2026-10-02T00:00:00Z", updatedAt: "2026-11-02T00:00:00Z",
-        depth: 2, revisionCount: 2, sections: [], current: null,
+        depth: 2, revisionCount: 2, sections: [], tags: [], aliases: [], current: null,
       },
       {
         id: RULES_ID, slug: "rules", title: "规则", parentId: PAGE_ID, position: 1,
         archivedAt: null, currentRevisionNumber: 1, createdAt: "2026-10-03T00:00:00Z", updatedAt: "2026-11-03T00:00:00Z",
-        depth: 2, revisionCount: 1, sections: [], current: null,
+        depth: 2, revisionCount: 1, sections: [], tags: [], aliases: [], current: null,
       },
     ],
     limits: { maxDepth: 6, maxPages: 500 },
@@ -265,6 +265,31 @@ describe("EngineeringBaselineWiki", () => {
     expect(screen.getByText("引用概览")).toBeInTheDocument(); // backlink card
     expect(screen.getByText("OL-1304")).toBeInTheDocument(); // related issue chip
     expect(screen.getByLabelText("On this page")).toBeInTheDocument();
+  });
+
+  it("scrolls the outline to the host section instead of a duplicate embedded heading", async () => {
+    const read = pageRead();
+    read.contentMarkdown = "![[architecture#Rules]]\n\n## Rules\n\nHost rules";
+    read.revision.contentMarkdown = read.contentMarkdown;
+    read.links = [{ raw: "architecture#Rules", display: "架构", target: "architecture", section: "Rules", kind: "page", state: "resolved", targetSlug: "architecture", sectionAnchor: "Rules", candidates: [] }];
+    const target = pageRead();
+    target.page = { ...target.page, id: CHILD_ID, slug: "architecture", title: "架构" };
+    target.contentMarkdown = "## Rules\n\nEmbedded rules";
+    target.revision.contentMarkdown = target.contentMarkdown;
+    target.links = [];
+    getProjectWikiPage.mockImplementation(async (_ws, _project, slug) => slug === "architecture" ? target : read);
+    renderWiki();
+    expect(await screen.findByText("Embedded rules")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { name: "Rules" });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).not.toHaveAttribute("id");
+    const host = document.getElementById("s-rules");
+    expect(host).toBe(headings[1]);
+    const scrollIntoView = vi.fn();
+    host!.scrollIntoView = scrollIntoView;
+    const link = within(screen.getByLabelText("On this page")).getByRole("link", { name: "Rules" });
+    fireEvent.click(link);
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth" });
   });
 
   it("keeps an archived page's history and rollback bound to the requested slug", async () => {

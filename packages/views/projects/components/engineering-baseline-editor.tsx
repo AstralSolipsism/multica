@@ -12,11 +12,12 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
-import { Bold, Code, Heading2, Heading3, Link, List, ListOrdered, Table2 } from "@multica/ui/icons";
+import { Bold, Code, Heading2, Heading3, Link, List, ListOrdered, LoaderCircle, Paperclip, Table2 } from "@multica/ui/icons";
+import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { useT } from "../../i18n";
-import { resolveWikiLinks, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
+import { resolveWikiLinks, wikiAttachmentEmbedKind, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import { WikiDiffView } from "./engineering-baseline-diff";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 
@@ -59,6 +60,9 @@ export interface WikiEditorProps {
   suggestPages?: readonly { slug: string; title: string }[];
   /** Reports draft dirtiness so the host can guard navigation. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Enables page-bound image/HTML uploads in the lightweight source editor. */
+  pageId?: string;
+  onAttachmentUploaded?: () => void;
 }
 
 /**
@@ -132,7 +136,11 @@ export function WikiEditor(props: WikiEditorProps) {
   const [latestSnapshot, setLatestSnapshot] = useState<{ base: number; markdown: string } | null>(null);
   const [wikiSuggest, setWikiSuggest] = useState<{ anchor: number; caret: number; query: string } | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
+  const [uploading, setUploading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const valueRef = useRef(value);
+  useEffect(() => { valueRef.current = value; }, [value]);
   const baseSnapshot = useRef(props.initialMarkdown);
   // Echo of the loaded binding: identifier only, for the input's value.
   const initialIssueQuery = useQuery({
@@ -173,6 +181,45 @@ export function WikiEditor(props: WikiEditorProps) {
   useEffect(() => {
     props.onDirtyChange?.(dirty);
   }, [dirty, props.onDirtyChange]);
+
+  const uploadFiles = async (input: File[]) => {
+    if (!props.pageId || uploading) return;
+    const files = input.filter((file) => wikiAttachmentEmbedKind(file.name) !== null);
+    if (!files.length) return;
+    setUploading(true);
+    const uploaded: { kind: "image" | "html"; attachment: { filename: string } }[] = [];
+    for (const file of files) {
+      try {
+        const attachment = await api.uploadProjectWikiAttachment(wsId, file, { baselinePageId: props.pageId });
+        uploaded.push({ kind: wikiAttachmentEmbedKind(file.name)!, attachment });
+      } catch {
+        toast.error(t(($) => $.wiki.attachmentUploadFailed, { filename: file.name }));
+      }
+    }
+    if (uploaded.length) {
+      const textarea = textareaRef.current;
+      const current = valueRef.current;
+      const start = textarea?.selectionStart ?? current.length;
+      const end = textarea?.selectionEnd ?? start;
+      const onlyInlineImage = uploaded.length === 1 && uploaded[0]!.kind === "image" &&
+        !!current.slice(current.lastIndexOf("\n", start - 1) + 1, start).trim();
+      const body = uploaded.map(({ kind, attachment }) => {
+        if (kind === "image") return `![[${attachment.filename}]]`;
+        const stem = attachment.filename.replace(/\.[^.]+$/, "");
+        return `\`\`\`html src="${attachment.filename}" title="${stem}"\n${t(($) => $.wiki.attachmentHtmlFallback)}\n\`\`\``;
+      }).join("\n");
+      const insert = onlyInlineImage ? body : `${start > 0 && !current.slice(0, start).endsWith("\n") ? "\n" : ""}${body}\n`;
+      const next = current.slice(0, start) + insert + current.slice(end);
+      valueRef.current = next;
+      setValue(next);
+      props.onAttachmentUploaded?.();
+      requestAnimationFrame(() => {
+        textarea?.focus();
+        textarea?.setSelectionRange(start + insert.length, start + insert.length);
+      });
+    }
+    setUploading(false);
+  };
 
   const suggestMatches = useMemo(() => {
     if (!wikiSuggest || !props.suggestPages?.length) return [];
@@ -222,6 +269,7 @@ export function WikiEditor(props: WikiEditorProps) {
   const behind = !conflict && props.latestRevisionNumber !== undefined && props.latestRevisionNumber > base;
 
   const save = async (baseRevisionNumber: number) => {
+    if (uploading) return;
     if (!dirty) {
       toast.info(t(($) => $.wiki.editorNoChange));
       return;
@@ -312,6 +360,29 @@ export function WikiEditor(props: WikiEditorProps) {
                 <Icon className="size-4" aria-hidden="true" />
               </button>
             ))}
+            <button
+              type="button"
+              className="rounded-sm p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+              aria-label={t(($) => uploading ? $.wiki.attachmentUploading : $.wiki.toolbarAttachment)}
+              title={t(($) => uploading ? $.wiki.attachmentUploading : $.wiki.toolbarAttachment)}
+              disabled={!props.pageId || uploading}
+              onClick={() => fileInputRef.current?.click()}
+              data-wiki-upload-attachment
+            >
+              {uploading ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Paperclip className="size-4" aria-hidden="true" />}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.gif,.webp,.svg,.avif,.bmp,.ico,.html,.htm"
+              multiple
+              className="hidden"
+              data-wiki-attachment-input
+              onChange={(event) => {
+                void uploadFiles(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
           </div>
         ) : null}
       </div>
@@ -321,6 +392,21 @@ export function WikiEditor(props: WikiEditorProps) {
             ref={textareaRef}
             value={value}
             onChange={(event) => handleSourceChange(event.target.value, event.target.selectionStart)}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (!files.length) return;
+              event.preventDefault();
+              void uploadFiles(files);
+            }}
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              const files = Array.from(event.dataTransfer.files);
+              if (!files.length) return;
+              event.preventDefault();
+              void uploadFiles(files);
+            }}
             onKeyDown={(event) => {
               if (wikiSuggest && suggestMatches.length) {
                 if (event.key === "ArrowDown") {
@@ -426,7 +512,7 @@ export function WikiEditor(props: WikiEditorProps) {
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void loadConflictDiff()}>{t(($) => $.wiki.conflictShowTheirs)}</Button>
             <Button type="button" size="sm" onClick={() => void rebaseOntoCurrent()}>{t(($) => $.wiki.conflictLoadCurrent)}</Button>
-            <Button type="button" variant="outline" size="sm" disabled={props.saving} onClick={() => void save(conflict.revisionNumber)}>{t(($) => $.wiki.conflictOverwrite)}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={props.saving || uploading} onClick={() => void save(conflict.revisionNumber)}>{t(($) => $.wiki.conflictOverwrite)}</Button>
           </div>
           {diffLoading ? <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.wiki.conflictDiffLoading)}</p> : null}
           {conflictDiff ? <WikiDiffView className="mt-3 rounded-md bg-canvas p-2" before={conflictDiff.before} after={conflictDiff.after} links={conflictLinks} onNavigate={props.onNavigate} /> : null}
@@ -450,7 +536,7 @@ export function WikiEditor(props: WikiEditorProps) {
               size="sm"
               onClick={() => (dirty ? setConfirmDiscard(true) : props.onCancel())}
             >{t(($) => $.wiki.editorCancel)}</Button>
-            <Button type="button" size="sm" disabled={props.saving} onClick={() => void save(base)} data-testid="wiki-editor-save">
+            <Button type="button" size="sm" disabled={props.saving || uploading} onClick={() => void save(base)} data-testid="wiki-editor-save">
               {t(($) => $.wiki.editorSave)}
             </Button>
           </>

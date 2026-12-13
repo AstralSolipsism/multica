@@ -1174,15 +1174,18 @@ func TestLabrastroBaselineWikiTreeInitialPageAndDisabled409(t *testing.T) {
 		t.Fatal(err)
 	}
 	ident := prefix + "-" + strconv.Itoa(int(num))
-	f.create("session", "首页", "first", nil, nil, "## 概述\n关联 "+ident+" 与 [[second]]。")
+	f.create("session", "首页", "first", nil, nil, "---\ntags: [guide, go]\naliases: [首页别名]\n---\n## 概述\n关联 "+ident+" 与 [[second]]。")
 	f.create("session", "次页", "second", nil, nil, "## 详情\n回到 [[first]]。")
-	f.fullWrite("session", "first", 1, "## 概述\n更新关联 "+ident+" 与 [[second]]。")
+	f.fullWrite("session", "first", 1, "---\ntags: [guide, go]\naliases: [首页别名]\n---\n## 概述\n更新关联 "+ident+" 与 [[second]]。")
 
 	var out baselineWikiTreeOut
 	testutil.Call(t, testHandler.LabrastroWikiTree,
 		f.request("session", "GET", "/baseline/tree?sections=true&include_initial_page=true", nil, nil)).Want(200).JSON(&out)
 	if out.InitialPage == nil || out.InitialPage.Page.Slug != "first" {
 		t.Fatalf("expected initial_page=first, got %+v", out.InitialPage)
+	}
+	if len(out.Pages[0].Tags) != 2 || len(out.Pages[0].Aliases) != 1 || out.Pages[0].Aliases[0] != "首页别名" {
+		t.Fatalf("tree frontmatter metadata=%+v", out.Pages[0])
 	}
 	if len(out.InitialPage.Links) != 1 || len(out.InitialPage.Backlinks) != 1 || len(out.InitialPage.MentionedIssues) != 1 {
 		t.Fatalf("initial_page missing links/backlinks/mentioned: %+v", out.InitialPage)

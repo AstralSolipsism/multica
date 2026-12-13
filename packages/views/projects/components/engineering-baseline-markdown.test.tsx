@@ -203,6 +203,26 @@ describe("WikiMarkdown", () => {
     expect(document.querySelector("[data-issue-chip-title]")).toHaveTextContent("Fix parser");
   });
 
+  it("renders all 15 callout types and keeps a collapsed body anchored in the DOM", () => {
+    const types = ["note", "tip", "important", "warning", "caution", "info", "abstract", "todo", "success", "question", "failure", "danger", "bug", "example", "quote"];
+    const source = types.map((type) => `> [!${type}]${type === "warning" ? "-" : ""}\n> ${type} body`).join("\n\n");
+    const { container } = renderWithI18n(<WikiMarkdown markdown={source} />);
+    expect([...container.querySelectorAll(".wiki-callout")].map((node) => node.getAttribute("data-callout"))).toEqual(types);
+    const warning = container.querySelector('[data-callout="warning"]')!;
+    expect(warning).toHaveAttribute("data-collapsed", "true");
+    expect(screen.getByText("warning body")).not.toHaveAttribute("hidden");
+    expect(warning.querySelector(".wiki-callout-content-wrap")).not.toHaveAttribute("aria-hidden");
+    fireEvent.click(warning.querySelector(".wiki-callout-fold")!);
+    expect(warning).toHaveAttribute("data-collapsed", "false");
+  });
+
+  it("indexes custom callout titles but ignores generated default titles", () => {
+    const { container } = renderWithI18n(<WikiMarkdown markdown={"> [!NOTE]\n> Body\n\n> [!tip]+ 核心 **结论**\n> Text"} />);
+    expect(container.querySelector('[data-callout="note"] .wiki-callout-title > .wiki-callout-title-inner')).toHaveAttribute("data-comment-ignore");
+    expect(container.querySelector('[data-callout="tip"] .wiki-callout-title-inner')).not.toHaveAttribute("data-comment-ignore");
+    expect(container.querySelector('[data-callout="tip"] strong')).toHaveTextContent("结论");
+  });
+
   it("repairs CJK strong emphasis left literal by CommonMark", () => {
     renderWithI18n(<WikiMarkdown markdown="采用**「家庭」**的架构" />);
     expect(document.querySelector("strong")?.textContent).toBe("「家庭」");
