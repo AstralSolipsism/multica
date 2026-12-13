@@ -32,6 +32,11 @@
       "content": "---\naliases: [冲突]\n---\n标题优先。"
     },
     {
+      "slug": "journal",
+      "title": "会议记录",
+      "content": "---\naliases: [2026-12-13]\n---\n# 会议记录\n当日纪要。"
+    },
+    {
       "slug": "embed-source",
       "title": "嵌入来源",
       "content": "![[overview]]\n![[overview#核心流程|流程]]\n![[image.PNG]]\n![[assets/canvas.html]]\n![[stage:2]]"
@@ -74,6 +79,7 @@
     ],
     "aliased": [],
     "alias-title": [],
+    "journal": [],
     "embed-source": [
       "overview",
       "overview#核心流程|流程",
@@ -212,6 +218,13 @@
       "kind": "page",
       "state": "missing",
       "target_slug": "alias-title"
+    },
+    {
+      "page": "architecture",
+      "raw": "2026-12-13",
+      "kind": "page",
+      "state": "resolved",
+      "target_slug": "journal"
     }
   ],
   "backlinks": [

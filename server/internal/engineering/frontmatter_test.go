@@ -40,9 +40,9 @@ func TestFrontmatterRejectsInvalidOrNonMappingBlocks(t *testing.T) {
 	}
 }
 
-func TestFrontmatterAcceptsOnlyStringAliasesAndTags(t *testing.T) {
-	got := ParseFrontmatter("---\ntags: [2026, guide]\naliases: [2026, Guide]\n---\nBody")
-	if !reflect.DeepEqual(got.Tags, []string{"guide"}) || !reflect.DeepEqual(got.Aliases, []string{"Guide"}) {
+func TestFrontmatterAcceptsOnlyStringAndDateAliasesAndTags(t *testing.T) {
+	got := ParseFrontmatter("---\ntags: [2026, 2026-12-13, guide]\naliases: [2026, 2026-12-13, Guide]\n---\nBody")
+	if !reflect.DeepEqual(got.Tags, []string{"2026-12-13", "guide"}) || !reflect.DeepEqual(got.Aliases, []string{"2026-12-13", "Guide"}) {
 		t.Fatalf("frontmatter=%+v", got)
 	}
 }

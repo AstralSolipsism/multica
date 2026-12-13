@@ -73,6 +73,7 @@ func rewriteCommentCallouts(source string) string {
 	}
 	var out strings.Builder
 	fence := ""
+	fenceQuoteDepth := 0
 	blockquoteSeen := map[int]bool{}
 	for len(source) > 0 {
 		line := source
@@ -81,21 +82,28 @@ func rewriteCommentCallouts(source string) string {
 		} else {
 			source = ""
 		}
-		trimmed := strings.TrimLeft(line, " ")
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			marker := trimmed[:1]
-			count := len(trimmed) - len(strings.TrimLeft(trimmed, marker))
+		content := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		newline := line[len(content):]
+		prefix, body, quoteDepth := commentCalloutContainer(content)
+		fenceLine := strings.TrimLeft(line, " ")
+		if quoteDepth > 0 {
+			fenceLine = strings.TrimLeft(body, " \t")
+		}
+		if fence != "" && quoteDepth < fenceQuoteDepth && strings.TrimSpace(content) != "" {
+			fence = ""
+		}
+		if strings.HasPrefix(fenceLine, "```") || strings.HasPrefix(fenceLine, "~~~") {
+			marker := fenceLine[:1]
+			count := len(fenceLine) - len(strings.TrimLeft(fenceLine, marker))
 			if fence == "" {
 				fence = strings.Repeat(marker, count)
-			} else if strings.HasPrefix(trimmed, fence) {
+				fenceQuoteDepth = quoteDepth
+			} else if quoteDepth == fenceQuoteDepth && strings.HasPrefix(fenceLine, fence) {
 				fence = ""
 			}
 			out.WriteString(line)
 			continue
 		}
-		content := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		newline := line[len(content):]
-		prefix, body, quoteDepth := commentCalloutContainer(content)
 		if quoteDepth == 0 {
 			clear(blockquoteSeen)
 		} else if fence == "" {

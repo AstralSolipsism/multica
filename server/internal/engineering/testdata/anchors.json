@@ -1840,5 +1840,30 @@
       "section_anchor": "_preamble",
       "start": 9
     }
+  },
+  {
+    "name": "quoted fence preserves literal callout example",
+    "markdown": "> ```markdown\n> > [!tip] Example\n> ```",
+    "texts": [
+      {
+        "anchor": "_preamble",
+        "title": "",
+        "text": "> [!tip] Example"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "_preamble",
+      "section_title": "",
+      "exact": "[!tip]",
+      "prefix": "> ",
+      "suffix": " Example",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "_preamble",
+      "start": 2
+    }
   }
 ]

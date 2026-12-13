@@ -128,7 +128,7 @@ func frontmatterStrings(value *yaml.Node, splitTags bool) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, item := range items {
-		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
+		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" && item.Tag != "!!timestamp" {
 			continue
 		}
 		parts := []string{item.Value}
