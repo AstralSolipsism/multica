@@ -12,6 +12,10 @@ import { EngineeringBaselineWiki } from "./engineering-baseline";
 import { WikiSearchPalette } from "./engineering-baseline-search";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), mockRestore: vi.fn() } }));
+vi.mock("./engineering-baseline-graph", () => ({
+  WikiGlobalGraph: () => <div data-testid="wiki-global-graph" />,
+  WikiLocalGraph: () => <div data-testid="wiki-local-graph" />,
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "11111111-1111-4111-8111-111111111111" }));
 vi.mock("@multica/core/workspace/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/workspace/hooks")>();
@@ -49,6 +53,7 @@ let replace = vi.fn();
 let searchParams = new URLSearchParams();
 let getProjectWikiTree: Mock;
 let getProjectWikiPage: Mock;
+let getProjectWikiGraph: Mock;
 let writeProjectWikiPage: Mock;
 let createProjectWikiPage: Mock;
 
@@ -131,6 +136,7 @@ beforeEach(() => {
   searchParams = new URLSearchParams();
   getProjectWikiTree = vi.fn(async () => tree());
   getProjectWikiPage = vi.fn(async () => pageRead());
+  getProjectWikiGraph = vi.fn(async () => ({ nodes: [], edges: [] }));
   writeProjectWikiPage = vi.fn(async () => ({ page: pageRead().page, revision: pageRead().revision, rebased: false }));
   createProjectWikiPage = vi.fn(async () => ({ page: tree().pages[1]!, revision: pageRead().revision, rebased: false }));
   moveProjectWikiPage = vi.fn(async () => ({ page: pageRead().page, revision: pageRead().revision, rebased: false }));
@@ -140,7 +146,7 @@ beforeEach(() => {
   getAgent = vi.fn(async (id: string) => ({ id, name: `Agent ${id}` }));
   listSquads = vi.fn(async () => []);
   setApiInstance({
-    getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+    getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
     listMembers, listAgents, getAgent, listSquads,
   } as unknown as ApiClient);
 });
@@ -304,7 +310,7 @@ describe("EngineeringBaselineWiki", () => {
     }));
     const rollbackProjectWikiPage = vi.fn(async () => null);
     setApiInstance({
-      getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
       getProjectWikiPageRevision,
       getProjectWikiPageHistory: vi.fn(async () => ({ revisions: [{ ...pageRead().revision, revisionNumber: 2 }], hasMore: false, nextBefore: null })),
       rollbackProjectWikiPage,
@@ -336,7 +342,7 @@ describe("EngineeringBaselineWiki", () => {
       revision: { ...pageRead().revision, id: `revision-${revision}`, revisionNumber: revision, contentMarkdown: `Revision ${revision}` },
     }));
     setApiInstance({
-      getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
       getProjectWikiPageRevision,
       getProjectWikiPageHistory: vi.fn(async () => ({ revisions: [{ ...pageRead().revision, revisionNumber: 4 }], hasMore: false, nextBefore: null })),
     } as unknown as ApiClient);
@@ -361,7 +367,7 @@ describe("EngineeringBaselineWiki", () => {
       revision: { ...pageRead().revision, id: `revision-${revision}`, revisionNumber: revision, contentMarkdown: revision === 6 ? after : before },
     }));
     setApiInstance({
-      getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
       getProjectWikiPageRevision,
       getProjectWikiPageHistory: vi.fn(async () => ({ revisions: [pageRead().revision], hasMore: false, nextBefore: null })),
     } as unknown as ApiClient);
@@ -644,7 +650,7 @@ describe("EngineeringBaselineWiki", () => {
       if (id === SOURCE_ISSUE_ID) return { id: SOURCE_ISSUE_ID, identifier: "OL-1304", title: "Refund policy" };
       return undefined;
     });
-    setApiInstance({ getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
+    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
     renderWiki();
     await screen.findByRole("heading", { name: "Rules" });
     fireEvent.click(screen.getByTestId("wiki-edit-page"));
@@ -666,7 +672,7 @@ describe("EngineeringBaselineWiki", () => {
       if (id === SOURCE_ISSUE_ID) return { id: SOURCE_ISSUE_ID, identifier: "OL-1304", title: "Refund policy" };
       return undefined;
     });
-    setApiInstance({ getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
+    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
     renderWiki();
     await screen.findByRole("heading", { name: "Rules" });
     fireEvent.click(screen.getByTestId("wiki-edit-page"));
@@ -695,7 +701,7 @@ describe("EngineeringBaselineWiki", () => {
     const getIssue = vi.fn(async (id: string) => id === SOURCE_ISSUE_ID
       ? { id, identifier: "OL-1304", title: "Refund policy" }
       : { id: replacementId, identifier: "OL-1305", title: "Replacement" });
-    setApiInstance({ getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, getIssue } as unknown as ApiClient);
+    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, getIssue } as unknown as ApiClient);
     renderWiki();
     await screen.findByRole("heading", { name: "Rules" });
     fireEvent.click(document.querySelector('[data-wiki-edit-section="rules"]')!);
@@ -735,7 +741,7 @@ describe("EngineeringBaselineWiki", () => {
     getProjectWikiPage.mockResolvedValue(read);
     const getIssue = vi.fn(async (id: string) =>
       id === SOURCE_ISSUE_ID ? { id: SOURCE_ISSUE_ID, identifier: "OL-1304", title: "Refund policy" } : undefined);
-    setApiInstance({ getProjectWikiTree, getProjectWikiPage, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
+    setApiInstance({ getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage, getIssue } as unknown as ApiClient);
     renderWiki();
     const editButtons = await screen.findAllByTestId("wiki-edit-page");
     fireEvent.click(editButtons.at(-1)!);
@@ -756,7 +762,7 @@ describe("EngineeringBaselineWiki", () => {
     getProjectWikiPage.mockResolvedValue(read);
     const getIssue = vi.fn();
     setApiInstance({
-      getProjectWikiTree, getProjectWikiPage, getIssue, listMembers, listAgents, getAgent, listSquads,
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, getIssue, listMembers, listAgents, getAgent, listSquads,
     } as unknown as ApiClient);
 
     const adapter = {

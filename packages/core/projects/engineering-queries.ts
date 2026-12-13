@@ -82,6 +82,14 @@ export function projectWikiTreeOptions(
   });
 }
 
+export function projectWikiGraphOptions(wsId: string, projectId: string) {
+  return queryOptions({
+    queryKey: engineeringProjectKeys.wikiGraph(wsId, projectId),
+    queryFn: () => api.getProjectWikiGraph(wsId, projectId),
+    staleTime: 60_000,
+  });
+}
+
 export function projectWikiPageOptions(
   wsId: string,
   projectId: string,

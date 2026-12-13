@@ -75,7 +75,7 @@ function EngineeringWorkspaceView({ children }: { children: (workspaceSlug: stri
   return <>{children(useRequiredWorkspaceSlug())}</>;
 }
 
-const WIKI_PARAMS = ["page", "section", "thread", "history", "rev"] as const;
+const WIKI_PARAMS = ["page", "section", "thread", "history", "rev", "view"] as const;
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
 const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
