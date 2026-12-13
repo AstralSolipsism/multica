@@ -202,7 +202,7 @@ export default function LabrastroGlbViewer({
       </div>
 
       {status === "ready" && modelInfo && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 @max-md/stage:p-2">
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 @max-3xl/stage:p-2">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className={cn(GLASS_CLASS, "inline-flex h-7 items-center gap-2 rounded-full px-3 text-caption whitespace-nowrap tabular-nums text-muted-foreground")}>
               <span><strong className="font-medium text-foreground">{modelInfo.triangles.toLocaleString()}</strong> {t(($) => $.attachment.glb_triangles)}</span>
@@ -210,39 +210,39 @@ export default function LabrastroGlbViewer({
               <span>{modelInfo.clips.length > 0
                 ? <><strong className="font-medium text-foreground">{modelInfo.clips.length}</strong> {t(($) => $.attachment.glb_clips)}</>
                 : t(($) => $.attachment.glb_static)}</span>
-              <i className="size-0.5 rounded-full bg-faint-foreground @max-md/stage:hidden" aria-hidden />
-              <span className="@max-md/stage:hidden"><strong className="font-medium text-foreground">{formatBytes(modelInfo.sizeBytes)}</strong></span>
+              <i className="size-0.5 rounded-full bg-faint-foreground @max-3xl/stage:hidden" aria-hidden />
+              <span className="@max-3xl/stage:hidden"><strong className="font-medium text-foreground">{formatBytes(modelInfo.sizeBytes)}</strong></span>
             </div>
             <div className={cn(GLASS_CLASS, "inline-flex gap-0.5 rounded-lg p-0.5")}>
               <Control
                 label={t(($) => $.attachment.glb_reset_view)} shortcut="R" side="bottom"
-                className="size-8 @max-md/stage:size-11" aria-label={t(($) => $.attachment.glb_reset_view)}
+                className="size-8 @max-3xl/stage:size-11" aria-label={t(($) => $.attachment.glb_reset_view)}
                 aria-keyshortcuts="R" onClick={() => engineRef.current?.resetView()}
               ><RotateCcw className="size-4" /></Control>
               <Control
                 label={t(($) => $.attachment.glb_wireframe)} shortcut="W" side="bottom"
-                className="relative size-8 after:absolute after:top-1.25 after:right-1.25 after:hidden after:size-1 after:rounded-full after:bg-brand aria-pressed:bg-secondary aria-pressed:text-brand aria-pressed:after:block @max-md/stage:size-11"
+                className="relative size-8 after:absolute after:top-1.25 after:right-1.25 after:hidden after:size-1 after:rounded-full after:bg-brand aria-pressed:bg-secondary aria-pressed:text-brand aria-pressed:after:block @max-3xl/stage:size-11"
                 aria-label={t(($) => $.attachment.glb_wireframe)} aria-keyshortcuts="W" aria-pressed={wireframe} onClick={toggleWireframe}
               ><Box className="size-4" /></Control>
             </div>
           </div>
 
-          <div className="relative flex min-w-0 flex-col items-center justify-end gap-2 @max-md/stage:items-stretch">
+          <div className="relative flex min-w-0 flex-col items-center justify-end gap-2 @max-3xl/stage:items-stretch">
             <div
-              className="pointer-events-auto self-start px-0.5 py-1 text-caption text-faint-foreground transition-opacity duration-150 data-[interacted=true]:opacity-45 motion-reduce:transition-none @max-md/stage:self-center @max-md/stage:p-0 @max-md/stage:pb-0.5 @max-md/stage:text-center @max-md/stage:data-[interacted=true]:hidden [&>span+span]:before:mx-1.5 [&>span+span]:before:opacity-60 [&>span+span]:before:content-['·']"
+              className="pointer-events-auto self-start px-0.5 py-1 text-caption text-faint-foreground transition-opacity duration-150 data-[interacted=true]:opacity-45 motion-reduce:transition-none @max-3xl/stage:self-center @max-3xl/stage:p-0 @max-3xl/stage:pb-0.5 @max-3xl/stage:text-center @max-3xl/stage:data-[interacted=true]:hidden [&>span+span]:before:mx-1.5 [&>span+span]:before:opacity-60 [&>span+span]:before:content-['·']"
               data-interacted={interacted}
             >
-              <span className="@max-md/stage:hidden">{t(($) => $.attachment.glb_hint_rotate)}</span>
-              <span className="@max-md/stage:hidden">{t(($) => $.attachment.glb_hint_zoom)}</span>
-              <span className="@max-md/stage:hidden">{t(($) => $.attachment.glb_hint_pan)}</span>
-              <span className="@max-md/stage:hidden">{t(($) => $.attachment.glb_hint_pick)}</span>
-              <span className="hidden @max-md/stage:inline">{t(($) => $.attachment.glb_hint_touch)}</span>
+              <span className="@max-3xl/stage:hidden">{t(($) => $.attachment.glb_hint_rotate)}</span>
+              <span className="@max-3xl/stage:hidden">{t(($) => $.attachment.glb_hint_zoom)}</span>
+              <span className="@max-3xl/stage:hidden">{t(($) => $.attachment.glb_hint_pan)}</span>
+              <span className="@max-3xl/stage:hidden">{t(($) => $.attachment.glb_hint_pick)}</span>
+              <span className="hidden @max-3xl/stage:inline">{t(($) => $.attachment.glb_hint_touch)}</span>
             </div>
 
             {pick && (
-              <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-180 ease-ui-out motion-reduce:animate-none @max-md/stage:w-full @max-md/stage:flex-wrap @max-md/stage:gap-1.5 @max-md/stage:p-1.5")}>
-                <LocateFixed className="size-4 w-7 text-brand @max-md/stage:hidden" />
-                <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-md/stage:flex-[1_0_100%] @max-md/stage:justify-between @max-md/stage:gap-1.5 @max-md/stage:px-1.5 @max-md/stage:pt-0.5 @max-md/stage:pb-0">
+              <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-180 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
+                <LocateFixed className="size-4 w-7 text-brand @max-3xl/stage:hidden" />
+                <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
                   {pick.map((value, index) => (
                     <span className="inline-flex gap-1.25" key={index}>
                       <small className="font-mono text-label font-medium text-faint-foreground">{"XYZ"[index]}</small>{formatGlbCoordinate(value)}
@@ -252,7 +252,7 @@ export default function LabrastroGlbViewer({
                 <button
                   type="button"
                   className={cn(
-                    "inline-flex h-7 items-center justify-center gap-1.5 rounded-md bg-secondary px-2.5 text-caption whitespace-nowrap outline-none transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none @max-md/stage:h-11 @max-md/stage:flex-1",
+                    "inline-flex h-7 items-center justify-center gap-1.5 rounded-md bg-secondary px-2.5 text-caption whitespace-nowrap outline-none transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-brand motion-reduce:transition-none @max-3xl/stage:h-11 @max-3xl/stage:flex-1",
                     copied ? "text-success" : "text-foreground",
                   )}
                   data-copied={copied} onClick={copyCoordinates}
@@ -261,17 +261,17 @@ export default function LabrastroGlbViewer({
                   {copied ? t(($) => $.attachment.glb_copied) : t(($) => $.attachment.glb_copy_coordinates)}
                 </button>
                 <Control
-                  label={t(($) => $.attachment.glb_clear_pick)} className="size-7 @max-md/stage:size-11"
+                  label={t(($) => $.attachment.glb_clear_pick)} className="size-7 @max-3xl/stage:size-11"
                   aria-label={t(($) => $.attachment.glb_clear_pick)} onClick={clearSelection}
                 ><X className="size-4" /></Control>
               </div>
             )}
 
             {modelInfo.clips.length > 0 && (
-              <div className={cn(GLASS_CLASS, "relative flex h-10 w-fit max-w-full items-center gap-1 rounded-lg py-0.75 pr-3 pl-0.75 @max-md/stage:h-12.5 @max-md/stage:w-full @max-md/stage:justify-start @max-md/stage:pr-2.5")} data-playing={playing}>
+              <div className={cn(GLASS_CLASS, "relative flex h-10 w-fit max-w-full items-center gap-1 rounded-lg py-0.75 pr-3 pl-0.75 @max-3xl/stage:h-12.5 @max-3xl/stage:w-full @max-3xl/stage:justify-start @max-3xl/stage:pr-2.5")} data-playing={playing}>
                 <Control
                   label={playing ? t(($) => $.attachment.glb_pause) : t(($) => $.attachment.glb_play)}
-                  shortcut="Space" className="size-8.5 text-foreground @max-md/stage:size-11"
+                  shortcut="Space" className="size-8.5 text-foreground @max-3xl/stage:size-11"
                   aria-label={playing ? t(($) => $.attachment.glb_pause) : t(($) => $.attachment.glb_play)}
                   aria-keyshortcuts="Space" onClick={togglePlaying}
                 >{playing ? <Pause className="size-4" /> : <Play className="size-4" />}</Control>
@@ -280,7 +280,7 @@ export default function LabrastroGlbViewer({
                     render={
                       <button
                         type="button"
-                        className="inline-flex h-8.5 min-w-28 max-w-55 items-center justify-between gap-1.5 rounded-md pr-2 pl-2.5 text-label font-medium outline-none transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-brand data-[state=open]:bg-secondary motion-reduce:transition-none @max-md/stage:h-11 @max-md/stage:max-w-none @max-md/stage:flex-1"
+                        className="inline-flex h-8.5 min-w-28 max-w-55 items-center justify-between gap-1.5 rounded-md pr-2 pl-2.5 text-label font-medium outline-none transition-colors duration-150 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-brand data-[state=open]:bg-secondary motion-reduce:transition-none @max-3xl/stage:h-11 @max-3xl/stage:max-w-none @max-3xl/stage:flex-1"
                         aria-label={t(($) => $.attachment.glb_animation_clip)}
                       >
                         <span className="truncate">{modelInfo.clips[activeClip]?.name}</span>
@@ -302,7 +302,7 @@ export default function LabrastroGlbViewer({
                     </DropdownMenuRadioGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <div className="ml-1.5 inline-flex min-w-33 items-center gap-1.5 border-l border-input pl-3 text-caption whitespace-nowrap tabular-nums text-muted-foreground @max-md/stage:ml-0 @max-md/stage:min-w-0 @max-md/stage:pl-2">
+                <div className="ml-1.5 inline-flex min-w-33 items-center gap-1.5 border-l border-input pl-3 text-caption whitespace-nowrap tabular-nums text-muted-foreground @max-3xl/stage:ml-0 @max-3xl/stage:min-w-0 @max-3xl/stage:pl-2">
                   <span className={cn("size-1.5 shrink-0 rounded-full", playing ? "bg-success" : "bg-faint-foreground")} aria-hidden />
                   <span>{playing ? t(($) => $.attachment.glb_playing) : t(($) => $.attachment.glb_paused)}</span>
                 </div>
@@ -311,7 +311,7 @@ export default function LabrastroGlbViewer({
                   role="progressbar" aria-label={modelInfo.clips[activeClip]?.name}
                   aria-valuemin={0} aria-valuemax={1} aria-valuenow={0}
                 >
-                  <div ref={progressRef} className="size-full origin-left scale-x-0 bg-foreground/40" />
+                  <div ref={progressRef} className="size-full origin-left bg-foreground/40" style={{ transform: "scaleX(0)" }} />
                 </div>
               </div>
             )}

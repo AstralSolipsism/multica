@@ -297,7 +297,7 @@ describe("fresh image access on proxy storage", () => {
     expect(h.result.current.pending).toBe(false);
     expect(h.result.current.failed).toBe(false);
     expect(getAttachment).toHaveBeenCalledTimes(1);
-    expect(getAttachmentBlob).toHaveBeenCalledWith(id);
+    expect(getAttachmentBlob).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   });
   it("does not show a blob from an earlier QueryClient before current authentication succeeds", async () => {
     getAttachment.mockResolvedValueOnce({ id, download_url: stable });

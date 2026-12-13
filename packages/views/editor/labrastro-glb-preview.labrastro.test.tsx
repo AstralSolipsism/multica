@@ -1,11 +1,13 @@
 import { Profiler, type ReactNode } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileLoader, GridHelper } from "three";
+import { FileLoader, GridHelper, Raycaster, SkinnedMesh } from "three";
 import type { BufferGeometry, Camera, Material, Mesh, PerspectiveCamera, Scene } from "three";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import { ApiError } from "@multica/core/api/client";
+import { configStore } from "@multica/core/config";
 import LabrastroGlbViewer from "./labrastro-glb-viewer";
 import { AttachmentPreviewModal } from "./attachment-preview-modal";
 import type * as GlbEngineModule from "./labrastro-glb-engine";
@@ -146,6 +148,7 @@ function prepareCanvas(canvas: HTMLCanvasElement): void {
   Object.defineProperties(canvas, {
     clientWidth: { value: 800 }, clientHeight: { value: 600 },
     setPointerCapture: { value: vi.fn() }, releasePointerCapture: { value: vi.fn() },
+    getBoundingClientRect: { value: () => ({ left: 0, top: 0, width: 800, height: 600 }) },
   });
 }
 
@@ -157,14 +160,13 @@ function createEngine() {
   prepareCanvas(canvas);
   container.append(canvas, marker);
   document.body.append(container);
-  const onInteract = vi.fn();
+  const onPick = vi.fn(); const onProgress = vi.fn(); const onInteract = vi.fn();
   const engine = new RealGlbEngine({
-    canvas, container, marker,
-    onPick: vi.fn(), onProgress: vi.fn(), onInteract,
+    canvas, container, marker, onPick, onProgress, onInteract,
   });
   engines.push(engine);
   engineContainers.push(container);
-  return { engine, canvas, onInteract };
+  return { engine, canvas, marker, onPick, onProgress, onInteract };
 }
 
 function embeddedGlb(json: object, binary: Uint8Array): ArrayBuffer {
@@ -202,7 +204,7 @@ function modelGlb(external?: "buffer" | "image"): ArrayBuffer {
       materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
       textures: [{ source: 0 }], images: [{ uri: "https://files.example.test/texture.png" }],
     } : {}),
-    buffers: [{ byteLength: 40, ...(external === "buffer" ? { uri: "mesh.bin" } : {}) }],
+    buffers: [{ byteLength: 40, ...(external === "buffer" ? { uri: "basis_transcoder.evil.wasm" } : {}) }],
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
       { buffer: 0, byteOffset: 36, byteLength: 4 },
@@ -236,6 +238,38 @@ function requiredKtx2Glb(): ArrayBuffer {
       min: [-1, 0, 0], max: [1, 1, 0],
     }],
     extensionsUsed: ["KHR_texture_basisu"], extensionsRequired: ["KHR_texture_basisu"],
+  }, binary);
+}
+
+function skinnedAnimatedGlb(): ArrayBuffer {
+  const binary = new Uint8Array(96);
+  new Float32Array(binary.buffer, 0, 9).set([-1, 0, 0, 1, 0, 0, 0, 1, 0]);
+  binary.set([0, 1, 2, 3], 36);
+  binary.set([255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0], 52);
+  new Float32Array(binary.buffer, 64, 2).set([0, 1]);
+  new Float32Array(binary.buffer, 72, 6).set([0, 0, 0, 0, 1, 0]);
+  return embeddedGlb({
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [{ mesh: 0, skin: 0 }, {}], skins: [{ joints: [1] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 2, WEIGHTS_0: 3 } }] }],
+    buffers: [{ byteLength: 96 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
+      { buffer: 0, byteOffset: 36, byteLength: 4 },
+      { buffer: 0, byteOffset: 40, byteLength: 12 },
+      { buffer: 0, byteOffset: 52, byteLength: 12 },
+      { buffer: 0, byteOffset: 64, byteLength: 8 },
+      { buffer: 0, byteOffset: 72, byteLength: 24 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-1, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+      { bufferView: 2, componentType: 5121, count: 3, type: "VEC4" },
+      { bufferView: 3, componentType: 5121, count: 3, type: "VEC4", normalized: true },
+      { bufferView: 4, componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+      { bufferView: 5, componentType: 5126, count: 2, type: "VEC3" },
+    ],
+    animations: [{ name: "Idle", samplers: [{ input: 4, output: 5 }], channels: [{ sampler: 0, target: { node: 1, path: "translation" } }] }],
   }, binary);
 }
 
@@ -394,6 +428,30 @@ describe("GLB engine", () => {
     engine.dispose();
     await expect(loading).rejects.toMatchObject({ name: "AbortError" });
     expect(init).not.toHaveBeenCalled();
+  });
+
+  it("picks a real skinned surface once without per-frame bounds or occlusion work", async () => {
+    const { engine, canvas, marker, onPick, onProgress } = createEngine();
+    const bounds = vi.spyOn(SkinnedMesh.prototype, "computeBoundingBox");
+    await engine.load(skinnedAnimatedGlb());
+    stepFrame(0);
+    bounds.mockClear();
+    const rays = vi.spyOn(Raycaster.prototype, "intersectObject");
+    const batchRays = vi.spyOn(Raycaster.prototype, "intersectObjects");
+    canvas.dispatchEvent(pointerEvent("pointerdown", 400, 300));
+    canvas.dispatchEvent(pointerEvent("pointerup", 400, 300));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    const point = onPick.mock.calls[0]?.[0] as GlbPoint;
+    expect(point).toHaveLength(3);
+    expect(point.every(Number.isFinite)).toBe(true);
+    expect(bounds).toHaveBeenCalledTimes(1);
+    expect(rays.mock.calls.length + batchRays.mock.calls.length).toBe(1);
+    expect(marker.hidden).toBe(false);
+    expect(marker.style.transform).toContain("translate(");
+    for (let frame = 1; frame <= 30; frame += 1) stepFrame(frame * 16.67);
+    expect(onProgress.mock.calls.at(-1)?.[0]).toBeGreaterThan(0);
+    expect(bounds).toHaveBeenCalledTimes(1);
+    expect(rays.mock.calls.length + batchRays.mock.calls.length).toBe(1);
   });
 
   it("settles after real OrbitControls receives pointerup", () => {
@@ -596,7 +654,55 @@ describe("GLB viewer", () => {
     expect(apiMocks.getAttachment).toHaveBeenCalledTimes(1);
     expect(apiMocks.getAttachmentBlob).toHaveBeenCalledTimes(1);
     expect(apiMocks.getAttachmentBlob.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^blob:/);
+  });
+
+  it("withholds cached bytes during reauthorization and fails closed on 403", async () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    const signed = "https://cdn.example.test/signed/robot.glb";
+    apiMocks.getAttachmentForDownload.mockResolvedValue({ id, download_url: signed });
+    const client = queryClient();
+    const props = {
+      attachmentId: id, workspaceId: null, mediaUrl: "/api/attachments/11111111-2222-3333-4444-555555555555/download",
+      metadataSource: "markdown-link" as const,
+    };
+    const first = renderViewer(props, client);
+    await screen.findByRole("button", { name: "Pause" });
+    first.unmount();
+    engineState.instance.load.mockClear();
+    client.removeQueries({ queryKey: ["attachment-inline-resign", id, "markdown-link"] });
+    client.removeQueries({ queryKey: ["attachment-glb-resign", id, "markdown-link", null] });
+    const authorization = Promise.withResolvers<unknown>();
+    apiMocks.getAttachmentForDownload.mockReturnValue(authorization.promise);
+    renderViewer(props, client);
+    await waitFor(() => expect(apiMocks.getAttachmentForDownload).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Loading preview")).toBeInTheDocument();
+    expect(engineState.instance.load).not.toHaveBeenCalled();
+    await act(async () => {
+      authorization.reject(new ApiError("denied", 403, "Forbidden"));
+      await authorization.promise.catch(() => {});
+    });
+    expect(await screen.findByText("Couldn't load this 3D model.")).toBeInTheDocument();
+    expect(engineState.instance.load).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("authorizes a CDN-only cross-workspace URL through markdown-link metadata", async () => {
+    const previousDomain = configStore.getState().cdnDomain;
+    configStore.setState({ cdnDomain: "cdn.example.test" });
+    const id = "11111111-2222-3333-4444-555555555555";
+    const url = `https://cdn.example.test/workspaces/aaaaaaaa-2222-3333-4444-555555555555/${id}.glb`;
+    apiMocks.getAttachmentForDownload.mockResolvedValue({ id, download_url: "https://signed.example.test/robot.glb" });
+    try {
+      render(withQuery(<AttachmentPreviewModal source={{ kind: "url", url, filename: "robot.glb" }} open onClose={() => {}} />));
+      expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+      expect(apiMocks.getAttachmentForDownload).toHaveBeenCalledWith(id);
+      expect(apiMocks.getAttachment).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith("https://signed.example.test/robot.glb", { signal: expect.any(AbortSignal) });
+    } finally {
+      configStore.setState({ cdnDomain: previousDomain });
+    }
   });
 
   it("uses markdown-link metadata and a signed external URL without authenticated bytes", async () => {

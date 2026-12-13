@@ -1778,7 +1778,7 @@ function PreviewContent({
           mediaUrl={state.mediaUrl}
           attachmentId={state.attachmentId}
           workspaceId={state.workspaceId}
-          metadataSource={source.kind === "url" && state.attachmentId ? "markdown-link" : "workspace"}
+          metadataSource={source.kind === "url" ? "markdown-link" : "workspace"}
           loading={<PreviewLoading />}
           renderFallback={(message) => (
             <UnsupportedFallback message={message} onDownload={onDownload} downloading={downloading} />

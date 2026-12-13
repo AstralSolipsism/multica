@@ -173,7 +173,7 @@ export function useResignedInlineMedia(
     !!fresh && !(refreshOnMount && (metadataPending || freshFailed || invalidMetadata));
   const { data: blob, isError: blobFailed } = useQuery({
     queryKey: ["attachment-inline-blob", resignAttachmentId],
-    queryFn: () => api.getAttachmentBlob(resignAttachmentId as string),
+    queryFn: ({ signal }) => api.getAttachmentBlob(resignAttachmentId as string, signal),
     enabled: needsResign && blobFallback && isAuthenticated && signedUrl === "",
     staleTime: Infinity,
     gcTime: INLINE_BLOB_GC_MS,
@@ -357,34 +357,16 @@ export function useGlbArrayBuffer(
     attachmentIdFromLocalUploadURL(pickedUrl) ??
     attachmentIdFromStorageURL(pickedUrl, cdnDomain) ??
     null;
-  const metadataQuery = useQuery({
-    queryKey: ["attachment-glb-resign", id, metadataSource, workspaceId],
-    queryFn: () => metadataSource === "markdown-link"
-      ? api.getAttachmentForDownload(id as string)
-      : workspaceId
-        ? api.getAttachment(id as string, { workspaceId })
-        : api.getAttachment(id as string),
+  const authorized = useResignedInlineMedia(id ?? undefined, pickedUrl, true, {
     enabled: !!id,
-    staleTime: PREVIEW_RESIGN_STALE_MS,
-    gcTime: RESIGN_STALE_MS,
-    retry: retryAttachmentPreview,
-    retryDelay: (attempt) => 1000 * 2 ** attempt,
-    refetchOnWindowFocus: recoverFailedPreview,
-    refetchOnReconnect: recoverFailedPreview,
+    refreshOnMount: true,
+    metadataSource,
+    workspaceId: workspaceId ?? undefined,
   });
-
-  const fresh = metadataQuery.data;
-  const freshUrl = fresh?.download_url || fresh?.markdown_url || fresh?.url || pickedUrl;
-  const signedExternalURL = !!fresh && /^https?:\/\//i.test(freshUrl) &&
-    attachmentIdFromDownloadURL(freshUrl) === undefined;
-  const useProxy = !!id && !!fresh && !signedExternalURL;
-  const directUrl = id ? (signedExternalURL ? freshUrl : "") : pickedUrl;
-  const bytesEnabled = useProxy || !!directUrl;
   const bytesQuery = useQuery({
-    queryKey: ["attachment-glb-buffer", id ?? pickedUrl],
+    queryKey: ["attachment-glb-buffer", id ?? authorized.url],
     queryFn: async ({ signal }) => {
-      if (useProxy) return (await api.getAttachmentBlob(id as string, signal)).arrayBuffer();
-      const response = await fetch(directUrl, { signal });
+      const response = await fetch(authorized.url, { signal });
       if (!response.ok) {
         throw new ApiError(
           `GLB download failed (${response.status})`,
@@ -394,7 +376,7 @@ export function useGlbArrayBuffer(
       }
       return response.arrayBuffer();
     },
-    enabled: bytesEnabled,
+    enabled: !!authorized.url && !authorized.pending && !authorized.failed,
     staleTime: Infinity,
     gcTime: INLINE_BLOB_GC_MS,
     retry: retryAttachmentPreview,
@@ -403,12 +385,9 @@ export function useGlbArrayBuffer(
     refetchOnReconnect: recoverFailedPreview,
   });
 
-  const failed = !bytesQuery.data && (metadataQuery.isError || bytesQuery.isError);
-  return {
-    buffer: bytesQuery.data,
-    pending: !failed && ((!!id && !fresh) || (bytesEnabled && !bytesQuery.data)),
-    failed,
-  };
+  const failed = authorized.failed || (!authorized.pending && bytesQuery.isError);
+  const pending = !failed && (authorized.pending || (!!authorized.url && !bytesQuery.data));
+  return { buffer: pending || failed ? undefined : bytesQuery.data, pending, failed };
 }
 
 function isPermanentAttachmentError(error: unknown): boolean {

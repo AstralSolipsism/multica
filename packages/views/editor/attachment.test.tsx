@@ -375,7 +375,7 @@ describe("Attachment — image dispatch", () => {
     );
 
     await waitFor(() => expect(document.querySelector("img")?.getAttribute("src")).toBe(mediaUrl));
-    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id);
+    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id, expect.any(AbortSignal));
 
     fireEvent.click(screen.getByRole("button", { name: "View" }));
 
@@ -399,7 +399,7 @@ describe("Attachment — image dispatch", () => {
     getAttachmentBlobMock.mockResolvedValue(new Blob(["image"], { type: "image/png" }));
     renderWithQuery(<Attachment attachment={source === "draft" ? { kind: "record", attachment: att } : { kind: "url", url: `https://old-host.test${raw}`, filename: "shot.png", forceKind: "image" }} />);
     await waitFor(() => expect(document.querySelector("img")?.getAttribute("src")).toBe(OBJECT_URL));
-    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id);
+    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   });
 
   it("opens preview with the same resolved media URL when a reopened draft record has no download_url", async () => {
@@ -616,7 +616,7 @@ describe("Attachment — image dispatch", () => {
     await waitFor(() => {
       expect(document.querySelector("img")?.getAttribute("src")).toBe(OBJECT_URL);
     });
-    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id);
+    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id, expect.any(AbortSignal));
     expect(createObjectURLMock).toHaveBeenCalledWith(blob);
 
     // The bytes are scheduled for release 5 min after last unmount.

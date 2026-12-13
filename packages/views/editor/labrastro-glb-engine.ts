@@ -31,12 +31,12 @@ function isGlbSurfaceClick(state: GlbPointerUpState): boolean {
     !state.blocked && !state.moved && !state.shiftKey && !state.ctrlKey && !state.altKey && !state.metaKey &&
     Math.hypot(state.clientX - state.start.x, state.clientY - state.start.y) < 4;
 }
-function createGlbLoadingManager(onExternal: (error: Error) => void): LoadingManager {
+function createGlbLoadingManager(externalResources: Set<string>, onExternal: (error: Error) => void): LoadingManager {
   const manager = new LoadingManager();
   manager.resolveURL = (url) => {
     if (/^(data|blob):/i.test(url)) return url;
     const asset = new URL(url, window.location.href);
-    if (/\/basis_transcoder[.-]/.test(asset.pathname)) {
+    if (!externalResources.has(url) && !externalResources.has(asset.href) && /\/basis_transcoder[.-]/.test(asset.pathname)) {
       if (asset.protocol === "file:" && window.location.protocol === "file:") return asset.href;
       if (/^https?:$/.test(asset.protocol) && /^https?:$/.test(window.location.protocol)) {
         return `${window.location.origin}${asset.pathname}${asset.search}`;
@@ -179,9 +179,16 @@ export class LabrastroGlbEngine {
   async load(buffer: ArrayBuffer): Promise<GlbModelInfo> {
     if (this.disposed) throw new DOMException("The GLB preview was cancelled.", "AbortError");
     let externalError: Error | null = null;
-    const manager = createGlbLoadingManager((error) => { externalError = error; });
+    const externalResources = new Set<string>();
+    const manager = createGlbLoadingManager(externalResources, (error) => { externalError = error; });
     const ktx2 = new GlbKTX2Loader(manager).setWorkerLimit(1).detectSupport(this.renderer);
     this.ktx2 = ktx2; const loader = new GLTFLoader(manager).setKTX2Loader(ktx2);
+    loader.register((parser) => {
+      for (const resource of [...(parser.json.buffers ?? []), ...(parser.json.images ?? [])] as { uri?: string }[]) {
+        if (resource.uri) externalResources.add(resource.uri);
+      }
+      return { name: "MULTICA_SINGLE_FILE_RESOURCE_GUARD" };
+    });
     const { promise, resolve, reject } = Promise.withResolvers<GlbModelInfo>();
     loader.parse(buffer, "", (gltf) => {
       if (this.disposed) {
