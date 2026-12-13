@@ -96,7 +96,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "Предпросмотр загрузится после завершения ответа.",
-      "preview_attachment_missing": "Не удалось найти здесь HTML-вложение «{{filename}}»."
+      "preview_attachment_missing": "Не удалось найти здесь HTML-вложение «{{filename}}».",
+      "glb_reset_view": "Сбросить вид",
+      "glb_wireframe": "Каркасный режим",
+      "glb_reset_view_title": "Сбросить вид (R)",
+      "glb_wireframe_title": "Каркасный режим (W)",
+      "glb_play": "Воспроизвести",
+      "glb_pause": "Пауза",
+      "glb_animation_clip": "Анимационный клип",
+      "glb_triangles": "треугольников",
+      "glb_clips": "клипов",
+      "glb_static": "Статичная модель",
+      "glb_copy_coordinates": "Копировать координаты",
+      "glb_copied": "Скопировано",
+      "glb_clear_pick": "Очистить выбранную точку",
+      "glb_canvas_label": "Область 3D-модели",
+      "glb_hint_rotate": "Вращение левой кнопкой мыши",
+      "glb_hint_zoom": "Масштабирование колесом",
+      "glb_hint_pan": "Панорамирование правой кнопкой мыши",
+      "glb_hint_pick": "Нажмите на модель, чтобы получить координаты",
+      "glb_hint_touch": "Один палец — вращение · Два — масштаб/панорама · Касание — координаты",
+      "glb_playing": "Воспроизведение",
+      "glb_paused": "Пауза",
+      "glb_preview_failed": "Не удалось загрузить эту 3D-модель. Скачайте её, чтобы открыть в другом просмотрщике.",
+      "glb_webgl_unavailable": "WebGL недоступен, поэтому предпросмотр 3D-модели невозможен. Скачайте её, чтобы открыть в другом просмотрщике."
     },
     "mention": {
       "group_wiki": "Базовая вики"

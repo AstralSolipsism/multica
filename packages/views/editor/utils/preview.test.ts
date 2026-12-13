@@ -23,6 +23,15 @@ describe("getPreviewKind", () => {
     ["video/mp4", "clip.mp4", "video"],
     ["audio/mpeg", "note.mp3", "audio"],
 
+    // Binary glTF only — never its multi-file or native DCC siblings.
+    ["model/gltf-binary", "model", "glb"],
+    ["application/octet-stream", "ROBOT.GLB", "glb"],
+    ["model/gltf+json", "robot.gltf", null],
+    ["application/octet-stream", "robot.fbx", null],
+    ["application/octet-stream", "robot.obj", null],
+    ["application/octet-stream", "robot.blend", null],
+    ["application/octet-stream", "robot.step", null],
+
     // Markdown — both well-typed and sniffer-fallback paths
     ["text/markdown", "README", "markdown"],
     ["text/plain", "README.md", "markdown"],

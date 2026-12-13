@@ -24,6 +24,7 @@ export type PreviewKind =
   | "pdf"
   | "video"
   | "audio"
+  | "glb"
   | "markdown"
   | "html"
   // CSV / TSV — a sortable table.
@@ -181,6 +182,7 @@ export function getPreviewKind(
   if (ct === "application/pdf" || ext === "pdf") return "pdf";
   if (ct.startsWith("video/") || (ext && VIDEO_EXTS.has(ext))) return "video";
   if (ct.startsWith("audio/") || (ext && AUDIO_EXTS.has(ext))) return "audio";
+  if (ct === "model/gltf-binary" || ext === "glb") return "glb";
 
   // Image — must come BEFORE the html/text branches because svg is
   // text-like (XML), and image/* content-types include text/svg variants
@@ -245,6 +247,7 @@ const URL_PREVIEWABLE_KINDS: ReadonlySet<PreviewKind> = new Set<PreviewKind>([
   "pdf",
   "video",
   "audio",
+  "glb",
 ]);
 
 /** Whether the viewer can open `kind`, given whether the record is known. */

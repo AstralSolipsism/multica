@@ -7,7 +7,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "回覆完成後載入預覽。",
-      "preview_attachment_missing": "此處找不到 HTML 附件 \"{{filename}}\"。"
+      "preview_attachment_missing": "此處找不到 HTML 附件 \"{{filename}}\"。",
+      "glb_reset_view": "重設視角",
+      "glb_wireframe": "線框模式",
+      "glb_reset_view_title": "重設視角 (R)",
+      "glb_wireframe_title": "線框模式 (W)",
+      "glb_play": "播放",
+      "glb_pause": "暫停",
+      "glb_animation_clip": "動畫片段",
+      "glb_triangles": "三角面",
+      "glb_clips": "片段",
+      "glb_static": "靜態",
+      "glb_copy_coordinates": "複製座標",
+      "glb_copied": "已複製",
+      "glb_clear_pick": "清除選點",
+      "glb_canvas_label": "3D 模型視口",
+      "glb_hint_rotate": "左鍵旋轉",
+      "glb_hint_zoom": "滾輪縮放",
+      "glb_hint_pan": "右鍵平移",
+      "glb_hint_pick": "單擊模型拾取座標",
+      "glb_hint_touch": "單指旋轉 · 雙指縮放/平移 · 輕點拾取座標",
+      "glb_playing": "播放中",
+      "glb_paused": "已暫停",
+      "glb_preview_failed": "無法載入此 3D 模型，請下載後使用其他檢視器檢查。",
+      "glb_webgl_unavailable": "WebGL 無法使用，無法預覽此 3D 模型，請下載後使用其他檢視器檢查。"
     },
     "mention": {
       "group_wiki": "基線 Wiki"

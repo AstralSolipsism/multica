@@ -90,7 +90,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "답변이 완료되면 미리보기를 불러옵니다.",
-      "preview_attachment_missing": "여기에서 HTML 첨부 파일 \"{{filename}}\"을(를) 찾을 수 없습니다."
+      "preview_attachment_missing": "여기에서 HTML 첨부 파일 \"{{filename}}\"을(를) 찾을 수 없습니다.",
+      "glb_reset_view": "시점 재설정",
+      "glb_wireframe": "와이어프레임",
+      "glb_reset_view_title": "시점 재설정 (R)",
+      "glb_wireframe_title": "와이어프레임 (W)",
+      "glb_play": "재생",
+      "glb_pause": "일시 정지",
+      "glb_animation_clip": "애니메이션 클립",
+      "glb_triangles": "삼각형",
+      "glb_clips": "클립",
+      "glb_static": "정적",
+      "glb_copy_coordinates": "좌표 복사",
+      "glb_copied": "복사됨",
+      "glb_clear_pick": "선택 지점 지우기",
+      "glb_canvas_label": "3D 모델 뷰포트",
+      "glb_hint_rotate": "왼쪽 드래그로 회전",
+      "glb_hint_zoom": "스크롤로 확대/축소",
+      "glb_hint_pan": "오른쪽 드래그로 이동",
+      "glb_hint_pick": "모델을 클릭해 좌표 선택",
+      "glb_hint_touch": "한 손가락으로 회전 · 두 손가락으로 확대/이동 · 탭하여 좌표 선택",
+      "glb_playing": "재생 중",
+      "glb_paused": "일시 정지됨",
+      "glb_preview_failed": "이 3D 모델을 불러오지 못했습니다. 다운로드하여 다른 뷰어에서 확인하세요.",
+      "glb_webgl_unavailable": "WebGL을 사용할 수 없어 이 3D 모델을 미리 볼 수 없습니다. 다운로드하여 다른 뷰어에서 확인하세요."
     },
     "mention": {
       "group_wiki": "베이스라인 Wiki"

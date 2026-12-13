@@ -92,7 +92,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "The preview loads when the reply is complete.",
-      "preview_attachment_missing": "Couldn't find HTML attachment \"{{filename}}\" here."
+      "preview_attachment_missing": "Couldn't find HTML attachment \"{{filename}}\" here.",
+      "glb_reset_view": "Reset view",
+      "glb_wireframe": "Wireframe",
+      "glb_reset_view_title": "Reset view (R)",
+      "glb_wireframe_title": "Wireframe (W)",
+      "glb_play": "Play",
+      "glb_pause": "Pause",
+      "glb_animation_clip": "Animation clip",
+      "glb_triangles": "tris",
+      "glb_clips": "clips",
+      "glb_static": "Static",
+      "glb_copy_coordinates": "Copy coordinates",
+      "glb_copied": "Copied",
+      "glb_clear_pick": "Clear selected point",
+      "glb_canvas_label": "3D model viewport",
+      "glb_hint_rotate": "Left-drag to rotate",
+      "glb_hint_zoom": "Scroll to zoom",
+      "glb_hint_pan": "Right-drag to pan",
+      "glb_hint_pick": "Click the model to pick coordinates",
+      "glb_hint_touch": "One finger to rotate · Pinch to zoom/pan · Tap to pick coordinates",
+      "glb_playing": "Playing",
+      "glb_paused": "Paused",
+      "glb_preview_failed": "Couldn't load this 3D model. Download it to inspect it in another viewer.",
+      "glb_webgl_unavailable": "WebGL is unavailable, so this 3D model can't be previewed. Download it to inspect it in another viewer."
     },
     "mention": {
       "group_wiki": "Baseline Wiki"

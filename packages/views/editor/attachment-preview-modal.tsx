@@ -29,6 +29,7 @@ import {
 } from "@multica/core/api";
 import {
   ArrowLeft,
+  Box,
   ChevronLeft,
   ChevronRight,
   Code,
@@ -134,6 +135,7 @@ import {
   type HtmlViewport,
 } from "./html-viewport-frame";
 import { withWidthBridge } from "./utils/iframe-width-bridge";
+import { LabrastroGlbPreview } from "./labrastro-glb-preview";
 
 // Preview source — full attachment, or URL-only (media types only)
 //
@@ -143,9 +145,9 @@ import { withWidthBridge } from "./utils/iframe-width-bridge";
 // `url` carries just the signed URL + filename. It is what NodeViews fall back
 // to when `resolveAttachment(href)` returns undefined — typical when the URL
 // was copy-pasted across comments so the attachment record isn't reachable
-// from the current entity's `attachments` prop. Only media kinds (pdf / video
-// / audio) can be opened from a `url` source because those render directly
-// from the URL without hitting the text-content proxy.
+// from the current entity's `attachments` prop. Streamed/binary kinds (pdf /
+// video / audio / glb) can be opened from a `url` source because those render
+// from the URL or authenticated bytes without hitting the text-content proxy.
 
 export type PreviewSource =
   | { kind: "full"; attachment: Attachment }
@@ -692,6 +694,7 @@ const KIND_ICONS: Record<PreviewKind, IconComponent> = {
   pdf: FileText,
   video: FileVideo,
   audio: FileAudio,
+  glb: Box,
   markdown: FileText,
   html: FileCode,
   table: FileSpreadsheet,
@@ -1765,6 +1768,21 @@ function PreviewContent({
           onExpired={onStreamError}
           onDownload={onDownload}
           downloading={downloading}
+        />
+      );
+    case "glb":
+      return (
+        <LabrastroGlbPreview
+          key={state.attachmentId ?? state.mediaUrl}
+          filename={state.filename}
+          mediaUrl={state.mediaUrl}
+          attachmentId={state.attachmentId}
+          workspaceId={state.workspaceId}
+          metadataSource={source.kind === "url" && state.attachmentId ? "markdown-link" : "workspace"}
+          loading={<PreviewLoading />}
+          renderFallback={(message) => (
+            <UnsupportedFallback message={message} onDownload={onDownload} downloading={downloading} />
+          )}
         />
       );
     case "markdown":

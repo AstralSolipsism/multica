@@ -4,6 +4,7 @@
  */
 
 import {
+  Box,
   File,
   FileArchive,
   FileAudio,
@@ -51,6 +52,8 @@ export function fileIcon(contentType: string, filename: string): IconComponent {
       return FileVideo;
     case "audio":
       return FileAudio;
+    case "glb":
+      return Box;
     case "pdf":
     case "markdown":
       return FileText;

@@ -7,7 +7,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "La vista previa se carga cuando finaliza la respuesta.",
-      "preview_attachment_missing": "No se encontró aquí el adjunto HTML \"{{filename}}\"."
+      "preview_attachment_missing": "No se encontró aquí el adjunto HTML \"{{filename}}\".",
+      "glb_reset_view": "Restablecer vista",
+      "glb_wireframe": "Modo alámbrico",
+      "glb_reset_view_title": "Restablecer vista (R)",
+      "glb_wireframe_title": "Modo alámbrico (W)",
+      "glb_play": "Reproducir",
+      "glb_pause": "Pausar",
+      "glb_animation_clip": "Clip de animación",
+      "glb_triangles": "triángulos",
+      "glb_clips": "clips",
+      "glb_static": "Estático",
+      "glb_copy_coordinates": "Copiar coordenadas",
+      "glb_copied": "Copiado",
+      "glb_clear_pick": "Borrar punto seleccionado",
+      "glb_canvas_label": "Ventana del modelo 3D",
+      "glb_hint_rotate": "Arrastra con el botón izquierdo para girar",
+      "glb_hint_zoom": "Desplázate para acercar",
+      "glb_hint_pan": "Arrastra con el botón derecho para desplazar",
+      "glb_hint_pick": "Haz clic en el modelo para obtener coordenadas",
+      "glb_hint_touch": "Un dedo para girar · Pellizca para acercar/desplazar · Toca para obtener coordenadas",
+      "glb_playing": "Reproduciendo",
+      "glb_paused": "En pausa",
+      "glb_preview_failed": "No se pudo cargar este modelo 3D. Descárgalo para examinarlo en otro visor.",
+      "glb_webgl_unavailable": "WebGL no está disponible, por lo que no se puede previsualizar este modelo 3D. Descárgalo para examinarlo en otro visor."
     },
     "mention": {
       "group_wiki": "Wiki base"
