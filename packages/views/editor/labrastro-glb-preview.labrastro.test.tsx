@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Bone,
@@ -30,6 +31,7 @@ import {
   type GlbPoint,
 } from "./labrastro-glb-engine";
 import LabrastroGlbViewer from "./labrastro-glb-viewer";
+import { AttachmentPreviewModal } from "./attachment-preview-modal";
 
 const {
   apiMocks,
@@ -42,6 +44,7 @@ const {
     getAttachment: vi.fn(),
     getAttachmentForDownload: vi.fn(),
     getAttachmentBlob: vi.fn(),
+    getBaseUrl: vi.fn(() => ""),
   },
   copyTextMock: vi.fn(async (_text: string) => true),
   toastErrorMock: vi.fn(),
@@ -67,10 +70,22 @@ const {
 vi.mock("@multica/core/api", () => ({ api: apiMocks }));
 vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: copyTextMock }));
 vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
+vi.mock("../navigation", () => ({
+  useNavigation: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    pathname: "/issues",
+    searchParams: new URLSearchParams(),
+    hash: "",
+    getShareableUrl: (path: string) => path,
+  }),
+}));
 vi.mock("../i18n", () => ({
   useT: () => ({
     t: (selector: (resources: Record<string, Record<string, string>>) => string) =>
       selector({
+        image: { download: "Download" },
         attachment: {
           copy_failed: "Copy failed",
           glb_reset_view: "Reset view",
@@ -155,6 +170,7 @@ beforeEach(() => {
   for (const mock of Object.values(apiMocks)) mock.mockReset();
   engineState.options = null;
   for (const mock of Object.values(engineState.instance)) mock.mockReset();
+  engineState.instance.clearPick.mockImplementation(() => engineState.options?.onPick(null));
   engineState.instance.load.mockResolvedValue({
     triangles: 12,
     clips: [
@@ -354,6 +370,32 @@ describe("GLB viewer contracts", () => {
     view.unmount();
     expect(engineState.instance.dispose).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+  });
+
+  it("clears the pick before Escape closes the actual preview from the copy button", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AttachmentPreviewModal
+          source={{ kind: "url", url: "https://cdn.example.test/robot.glb", filename: "robot.glb" }}
+          open
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Pause" });
+    act(() => engineState.options?.onPick([1, 2, 3]));
+    const copyButton = screen.getByRole("button", { name: "Copy coordinates" });
+    await user.click(copyButton);
+    expect(copyButton).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(engineState.instance.clearPick).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("lets pointerup reach document-level OrbitControls listeners", async () => {

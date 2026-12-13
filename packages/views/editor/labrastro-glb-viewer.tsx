@@ -200,10 +200,7 @@ export default function LabrastroGlbViewer({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (
-      target.closest("button, input, select, textarea, [role='menu'], [contenteditable='true']") ||
-      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
-    ) return;
+    if (target.closest("[role='menu']")) return;
 
     if (event.key === "Escape" && pick) {
       event.preventDefault();
@@ -211,6 +208,11 @@ export default function LabrastroGlbViewer({
       clearSelection();
       return;
     }
+
+    if (
+      target.closest("button, input, select, textarea, [contenteditable='true']") ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
+    ) return;
 
     const key = event.key.toLowerCase();
     if (key === "r") {
