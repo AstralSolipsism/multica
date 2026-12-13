@@ -41,9 +41,19 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 
 	archive := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).
 		Want(200).Body.Bytes()
-	files, err := engineering.ReadVaultZIP(bytes.NewReader(archive), int64(len(archive)))
+	entries, err := engineering.ReadVaultZIP(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for name, file := range entries {
+		err := engineering.ReadVaultEntry(file, func(r io.Reader) error { var err error; files[name], err = io.ReadAll(r); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(name, ".md") && (bytes.Count(files[name], []byte("labrastro_")) != 1 || !bytes.Contains(files[name], []byte("labrastro_slug: "))) {
+			t.Fatalf("unexpected Vault properties: %s", files[name])
+		}
 	}
 	root := "Platform - Core.md"
 	child := "Platform - Core/Guides.md"
@@ -55,7 +65,7 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 		t.Fatal("Vault must keep both same-named canvases under distinct paths")
 	}
 
-	if text := string(files[root]); !strings.Contains(text, "[[Platform - Core/Guides|the guide]]") || !strings.Contains(text, "图 ![[assets/logo.png|Logo]]") || !strings.Contains(text, "`![[logo.png]]`") {
+	if text := string(files[root]); !strings.Contains(text, "aliases: [Original]") || !strings.Contains(text, "[[Platform - Core/Guides|the guide]]") || !strings.Contains(text, "图 ![[assets/logo.png|Logo]]") || !strings.Contains(text, "`![[logo.png]]`") {
 		t.Fatalf("incorrect attachment rewrite: %s", text)
 	}
 	preview := callVaultImport(t, f, archive, true, http.StatusOK)
@@ -186,4 +196,20 @@ func testVaultArchive(t *testing.T, files map[string][]byte) []byte {
 		t.Fatal(err)
 	}
 	return body.Bytes()
+}
+
+func TestVaultKeepsSiblingOrderAndDisambiguatedTitles(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Z/A", "first", nil, nil, "[[second]]")
+	f.create("session", "Z:A", "second", nil, nil, "Existing")
+	files := map[string][]byte{
+		"Z-A.md":          []byte("---\nlabrastro_slug: first\n---\n[[Z-A (second)|second]]"),
+		"Z-A (second).md": []byte("---\nlabrastro_slug: second\n---\nExisting"),
+		"A.md":            []byte("New"),
+	}
+	result := callVaultImport(t, f, testVaultArchive(t, files), false, 200)
+	if result.Summary.Unchanged != 2 || result.Summary.Create != 1 || f.currentPage("a").Position != 2 {
+		t.Fatalf("unexpected order or revisions: %+v", result)
+	}
 }

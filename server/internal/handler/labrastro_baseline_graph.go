@@ -9,10 +9,6 @@ import (
 )
 
 func (h *Handler) LabrastroWikiGraph(w http.ResponseWriter, r *http.Request) {
-	if len(r.URL.Query()) != 0 {
-		writeEngineeringError(w, baselineError(400, "invalid_request"))
-		return
-	}
 	s, ok := h.engineeringState(w, r, false)
 	if !ok {
 		return

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -177,7 +179,21 @@ func baselineExportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 		if err := root.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
 			return baselineFailure(1, "cannot create Vault subdirectory: %v", err)
 		}
-		if err := root.WriteFile(filename, data, 0o644); err != nil {
+		// Verify the stream before replacing an existing note or attachment.
+		temp := filepath.Join(filepath.Dir(filename), ".vault-"+rand.Text())
+		dest, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return baselineFailure(1, "cannot create Vault file: %v", err)
+		}
+		err = engineering.ReadVaultEntry(data, func(r io.Reader) error {
+			_, err := io.Copy(dest, r)
+			return err
+		})
+		if err = errors.Join(err, dest.Close()); err == nil {
+			err = root.Rename(temp, filename)
+		}
+		if err != nil {
+			root.Remove(temp)
 			return baselineFailure(1, "cannot write Vault file: %v", err)
 		}
 	}

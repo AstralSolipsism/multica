@@ -27,111 +27,37 @@ var commentBlankLine = regexp.MustCompile(`\r?\n[ \t]*\r?\n`)
 
 var commentCallout = regexp.MustCompile(`^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?(?:[ \t]+|$)`)
 
-func commentCalloutContainer(line string) (prefix, body string, quoteDepth int) {
-	i := 0
-	for i < len(line) && line[i] == ' ' {
-		i++
-	}
-	if i > 3 {
-		return "", "", 0
-	}
-	for {
-		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-			i++
-		}
-		if i < len(line) && line[i] == '>' {
-			quoteDepth++
-			i++
-			continue
-		}
-		start := i
-		if i < len(line) && strings.ContainsRune("-+*", rune(line[i])) {
-			i++
-		} else {
-			for i < len(line) && line[i] >= '0' && line[i] <= '9' {
-				i++
-			}
-			if i > start && i < len(line) && (line[i] == '.' || line[i] == ')') {
-				i++
-			} else {
-				i = start
-			}
-		}
-		if i == start || i >= len(line) || line[i] != ' ' && line[i] != '\t' {
-			i = start
-			break
-		}
-	}
-	return strings.TrimRight(line[:i], " \t"), line[i:], quoteDepth
-}
-
-// Callout markers and default titles are presentation metadata, not selectable
-// text. A custom title stays inline Markdown and gets its own blockquote block.
 func rewriteCommentCallouts(source string) string {
 	if !strings.Contains(source, "[!") {
 		return source
 	}
+	doc := wikiMarkdownParser.Parser().Parse(text.NewReader([]byte(source)))
 	var out strings.Builder
-	fence := ""
-	fenceQuoteDepth := 0
-	blockquoteSeen := map[int]bool{}
-	for len(source) > 0 {
-		line := source
-		if end := strings.IndexByte(source, '\n'); end >= 0 {
-			line, source = source[:end+1], source[end+1:]
-		} else {
-			source = ""
+	cursor := 0
+	ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || node.Kind() != ast.KindBlockquote {
+			return ast.WalkContinue, nil
 		}
-		content := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		newline := line[len(content):]
-		prefix, body, quoteDepth := commentCalloutContainer(content)
-		fenceLine := strings.TrimLeft(line, " ")
-		if quoteDepth > 0 {
-			fenceLine = strings.TrimLeft(body, " \t")
+		paragraph, ok := node.FirstChild().(*ast.Paragraph)
+		if !ok {
+			return ast.WalkContinue, nil
 		}
-		if fence != "" && quoteDepth < fenceQuoteDepth && strings.TrimSpace(content) != "" {
-			fence = ""
-		}
-		if strings.HasPrefix(fenceLine, "```") || strings.HasPrefix(fenceLine, "~~~") {
-			marker := fenceLine[:1]
-			count := len(fenceLine) - len(strings.TrimLeft(fenceLine, marker))
-			if fence == "" {
-				fence = strings.Repeat(marker, count)
-				fenceQuoteDepth = quoteDepth
-			} else if quoteDepth == fenceQuoteDepth && strings.HasPrefix(fenceLine, fence) {
-				fence = ""
+		line := paragraph.Lines().At(0)
+		body := strings.TrimRight(source[line.Start:line.Stop], "\r\n")
+		if marker := commentCallout.FindString(body); marker != "" {
+			// Separate the selectable title from the body inside the same quote.
+			start := strings.LastIndexByte(source[:line.Start], '\n') + 1
+			prefix := strings.TrimRight(source[start:line.Start], " \t")
+			out.WriteString(source[cursor:start])
+			if title := strings.TrimSpace(body[len(marker):]); title != "" {
+				out.WriteString(prefix + " " + title + "\n")
 			}
-			out.WriteString(line)
-			continue
+			out.WriteString(prefix)
+			cursor = line.Start + len(body)
 		}
-		if quoteDepth == 0 {
-			clear(blockquoteSeen)
-		} else if fence == "" {
-			// Each nested quote has its own first paragraph. Leaving a nested
-			// quote ends that depth, so a later sibling can be a callout too.
-			for depth := range blockquoteSeen {
-				if depth > quoteDepth {
-					delete(blockquoteSeen, depth)
-				}
-			}
-			if !blockquoteSeen[quoteDepth] {
-				if strings.TrimSpace(body) != "" {
-					blockquoteSeen[quoteDepth] = true
-				}
-				if match := commentCallout.FindStringSubmatch(body); match != nil {
-					marker := commentCallout.FindString(body)
-					title := strings.TrimSpace(body[len(marker):])
-					if title == "" {
-						out.WriteString(prefix + newline)
-					} else {
-						out.WriteString(prefix + " " + title + "\n" + prefix + newline)
-					}
-					continue
-				}
-			}
-		}
-		out.WriteString(line)
-	}
+		return ast.WalkContinue, nil
+	})
+	out.WriteString(source[cursor:])
 	return out.String()
 }
 

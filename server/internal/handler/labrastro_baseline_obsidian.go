@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -44,9 +45,9 @@ func (s *engineeringState) vaultAttachments(ctx context.Context, pageID pgtype.U
 }
 
 type vaultExportNote struct {
-	page           db.ProjectBaselinePage
-	stem, filename string
-	assets         map[string]string // attachment name -> archive path
+	page     db.ProjectBaselinePage
+	filename string
+	assets   map[string]string // attachment name -> archive path
 }
 
 func (h *Handler) LabrastroExportVault(w http.ResponseWriter, r *http.Request) {
@@ -96,27 +97,36 @@ func (h *Handler) LabrastroExportVault(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("Cache-Control", "no-store")
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
 	http.ServeContent(w, r, name, time.Time{}, file)
 }
 
-func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, output io.Writer, pages engineering.WikiTree, revisions map[pgtype.UUID]db.ProjectBaselineRevision) error {
-	z := zip.NewWriter(output)
+func vaultExportNotes(pages engineering.WikiTree) []vaultExportNote {
 	notes := []vaultExportNote{}
 	var walk func(pgtype.UUID, string)
 	walk = func(parent pgtype.UUID, dir string) {
 		used := map[string]bool{"index": dir != "", "assets": dir == ""}
 		for _, i := range pages.Siblings(parent) {
 			page := pages[i]
+			if page.ArchivedAt.Valid {
+				continue
+			}
 			stem := engineering.VaultUniqueName(used, engineering.SanitizeObsidianName(page.Title, page.Slug), page.Slug, "")
-			notes = append(notes, vaultExportNote{page, stem, path.Join(dir, stem+".md"), map[string]string{}})
+			notes = append(notes, vaultExportNote{page, path.Join(dir, stem+".md"), map[string]string{}})
 			walk(page.ID, path.Join(dir, stem))
 		}
 	}
 	walk(pgtype.UUID{}, "")
+	return notes
+}
+
+func vaultAssetStems(slug, name string) (plain, prefixed string) {
+	plain = engineering.SanitizeObsidianName(strings.TrimSuffix(name, path.Ext(name)), slug)
+	return plain, engineering.SanitizeObsidianName(slug+"--"+plain, slug)
+}
+
+func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, output io.Writer, pages engineering.WikiTree, revisions map[pgtype.UUID]db.ProjectBaselineRevision) error {
+	z := zip.NewWriter(output)
+	notes := vaultExportNotes(pages)
 	assetNames := map[string]bool{}
 	globalNames, assetURLs := map[string]string{}, map[string]string{}
 	remaining := int64(engineering.MaxVaultExpandedBytes)
@@ -126,17 +136,12 @@ func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, ou
 		if err != nil {
 			return err
 		}
-		names := make([]string, 0, len(attachments))
-		for name := range attachments {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
+		for _, name := range slices.Sorted(maps.Keys(attachments)) {
 			att := attachments[name]
 			ext := path.Ext(name)
-			stem := engineering.SanitizeObsidianName(strings.TrimSuffix(name, ext), note.page.Slug)
+			stem, prefixed := vaultAssetStems(note.page.Slug, name)
 			if assetNames[strings.ToLower(stem+ext)] {
-				stem = engineering.SanitizeObsidianName(note.page.Slug+"--"+stem, note.page.Slug)
+				stem = prefixed
 			}
 			asset := path.Join("assets", engineering.VaultUniqueName(assetNames, stem, note.page.Slug, ext))
 			note.assets[name] = asset
@@ -186,7 +191,7 @@ func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, ou
 	}
 	index := engineering.NewWikiIndex(wikiPages)
 	for i, note := range notes {
-		links := map[string]string{}
+
 		content := engineering.RewriteVaultReferences(wikiPages[i].Content, func(raw string, embedded bool) string {
 			target, display, _ := strings.Cut(raw, "|")
 			name := strings.TrimPrefix(strings.TrimSpace(target), "assets/")
@@ -207,10 +212,7 @@ func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, ou
 			if link.Section != "" {
 				resolved += "#" + link.Section
 			}
-			rewritten := engineering.VaultLinkTarget(resolved, link.Display)
-			links[rewritten] = raw
-			return rewritten
-
+			return engineering.VaultLinkTarget(resolved, link.Display)
 		}, func(target, display string) string {
 			asset := assetURLs[target]
 			if asset == "" {
@@ -222,15 +224,8 @@ func (h *Handler) writeVaultArchive(ctx context.Context, s *engineeringState, ou
 				return ""
 			}
 			return engineering.VaultEmbed(asset, display)
-		}, nil)
-		assets := map[string]string{}
-		for name, asset := range note.assets {
-			assets[asset] = name
-		}
-		content, err := engineering.EncodeVaultNote(engineering.VaultNote{
-			Slug: note.page.Slug, Title: note.page.Title, Position: &note.page.Position,
-			Content: content, Assets: assets, Links: links,
-		}, note.stem)
+		}, func(target string) string { return note.assets[target] })
+		content, err := engineering.EncodeVaultNote(content, note.page.Slug)
 		if err != nil {
 			return err
 		}
@@ -405,15 +400,20 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 		attachment.params.ID = pgtype.UUID{Bytes: id, Valid: true}
 		attachment.params.Filename = attachment.name
 		attachment.params.ContentType = engineering.VaultAttachmentType(attachment.name)
-		attachment.params.SizeBytes = int64(len(assets[attachment.asset]))
+		attachment.params.SizeBytes = int64(assets[attachment.asset].UncompressedSize64)
 		key := "workspaces/" + uuidToString(params.WorkspaceID) + "/" + id.String() + path.Ext(attachment.name)
-		link, err := h.uploadAttachmentStream(ctx, key, bytes.NewReader(assets[attachment.asset]), attachment.params.SizeBytes, attachment.params.ContentType, attachment.name)
+		err = engineering.ReadVaultEntry(assets[attachment.asset], func(reader io.Reader) error {
+			link, err := h.uploadAttachmentStream(ctx, key, reader, attachment.params.SizeBytes, attachment.params.ContentType, attachment.name)
+			if err == nil {
+				attachment.params.Url = link
+				uploaded = append(uploaded, link)
+			}
+			return err
+		})
 		if err != nil {
-			writeEngineeringError(w, err)
+			out.writeError(w, err)
 			return
 		}
-		attachment.params.Url = link
-		uploaded = append(uploaded, link)
 	}
 	s, ok = h.engineeringStateWithAccess(w, r, true, func(q *db.Queries, project db.Project) error {
 		return lockBaselineAttachmentAccess(ctx, r, q, params, project.ID)
@@ -459,7 +459,7 @@ func vaultIssue(code, name, message string) error {
 	return &engineering.VaultProblem{Code: code, Path: name, Message: message}
 }
 
-func vaultRelativeAsset(assets map[string][]byte, names map[string]string, notePath, target string) string {
+func vaultRelativeAsset(assets engineering.VaultFiles, names map[string]string, notePath, target string) string {
 	if unescaped, err := url.PathUnescape(target); err == nil {
 		target = unescaped
 	}
@@ -476,8 +476,8 @@ func vaultRelativeAsset(assets map[string][]byte, names map[string]string, noteP
 	return names[target]
 }
 
-func (h *Handler) vaultAssetMatches(ctx context.Context, old db.Attachment, data []byte) (bool, error) {
-	if !old.ID.Valid || old.SizeBytes != int64(len(data)) {
+func (h *Handler) vaultAssetMatches(ctx context.Context, old db.Attachment, file *zip.File) (bool, error) {
+	if !old.ID.Valid || old.SizeBytes != int64(file.UncompressedSize64) {
 		return false, nil
 	}
 	if h.Storage == nil {
@@ -492,6 +492,8 @@ func (h *Handler) vaultAssetMatches(ctx context.Context, old db.Attachment, data
 	if _, err := io.Copy(digest, io.LimitReader(reader, old.SizeBytes+1)); err != nil {
 		return false, err
 	}
-	sum := sha256.Sum256(data)
-	return bytes.Equal(digest.Sum(nil), sum[:]), nil
+	sum := digest.Sum(nil)
+	digest.Reset()
+	err = engineering.ReadVaultEntry(file, func(r io.Reader) error { _, err := io.Copy(digest, r); return err })
+	return bytes.Equal(digest.Sum(nil), sum), err
 }

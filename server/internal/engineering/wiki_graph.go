@@ -66,7 +66,6 @@ func BuildWikiGraph(pages []db.ProjectBaselinePage, idx *WikiIndex, signals map[
 		if parentIndex, ok := activeByID[p.ParentID]; ok {
 			parentSlug := pages[parentIndex].Slug
 			node.ParentSlug = &parentSlug
-			graph.Edges = append(graph.Edges, WikiGraphEdge{Source: parentSlug, Target: p.Slug, Kind: "hierarchy"})
 			for parentIndex >= 0 {
 				node.Depth++
 				parentID := pages[parentIndex].ParentID
