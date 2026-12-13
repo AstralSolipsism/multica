@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"strings"
@@ -55,7 +56,8 @@ func TestVaultProperties(t *testing.T) {
 	}
 }
 
-func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
+func vaultTestFiles(t *testing.T) (VaultFiles, []byte) {
+	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	for _, name := range []string{"Page.md", "assets/x.png"} {
@@ -74,6 +76,11 @@ func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return files, buf.Bytes()
+}
+
+func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
+	files, _ := vaultTestFiles(t)
 	files["assets/x.png"].UncompressedSize64--
 	notes, assets, err := ParseVault(files)
 	if err != nil || len(notes) != 1 {
@@ -86,5 +93,31 @@ func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
 	var problem *VaultProblem
 	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
 		t.Fatalf("forged size: %v", err)
+	}
+}
+
+func TestVaultEntryErrorOrigin(t *testing.T) {
+	files, data := vaultTestFiles(t)
+	file := files["assets/x.png"]
+	if err := ReadVaultEntry(file, func(io.Reader) error { return io.ErrUnexpectedEOF }); err != io.ErrUnexpectedEOF {
+		t.Errorf("storage failure was misclassified: %v", err)
+	}
+	file.CRC32++
+	err := ReadVaultEntry(file, func(r io.Reader) error {
+		_, err := io.Copy(io.Discard, r)
+		return fmt.Errorf("upload: %w", err)
+	})
+	var problem *VaultProblem
+	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
+		t.Errorf("wrapped checksum error: %v", err)
+	}
+	offset, err := files["Page.md"].DataOffset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[offset] |= 0x06 // Deflate block type 3 is reserved.
+	_, _, err = ParseVault(files)
+	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
+		t.Errorf("corrupt Deflate stream: %v", err)
 	}
 }

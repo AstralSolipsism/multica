@@ -112,6 +112,21 @@ func VaultAttachmentType(name string) string {
 
 type VaultFiles map[string]*zip.File
 
+// Track errors at the ZIP boundary, before storage can wrap them or return
+// an unrelated write error of the same type.
+type vaultEntryReader struct {
+	io.LimitedReader
+	invalid bool
+}
+
+func (r *vaultEntryReader) Read(p []byte) (int, error) {
+	n, err := r.LimitedReader.Read(p)
+	if err != nil && (err != io.EOF || r.N != 1) {
+		r.invalid = true
+	}
+	return n, err
+}
+
 // Check EOF even for consumers that stop after the declared Content-Length.
 func ReadVaultEntry(file *zip.File, consume func(io.Reader) error) error {
 	src, err := file.Open()
@@ -119,15 +134,18 @@ func ReadVaultEntry(file *zip.File, consume func(io.Reader) error) error {
 		return vaultProblem("baseline_import_invalid_zip", file.Name, "Unable to open ZIP entry")
 	}
 	defer src.Close()
-	limited := &io.LimitedReader{R: src, N: int64(file.UncompressedSize64) + 1}
-	err = consume(limited)
-	if err != nil && err != zip.ErrFormat && err != zip.ErrChecksum && err != io.ErrUnexpectedEOF {
-		return err
+	reader := &vaultEntryReader{LimitedReader: io.LimitedReader{R: src, N: int64(file.UncompressedSize64) + 1}}
+	err = consume(reader)
+	if err == nil {
+		n, end := reader.Read(make([]byte, 1))
+		if n != 0 || end != io.EOF {
+			reader.invalid = true
+		}
 	}
-	if _, end := limited.Read(make([]byte, 1)); err != nil || end != io.EOF || limited.N != 1 {
+	if reader.invalid {
 		return vaultProblem("baseline_import_invalid_zip", file.Name, "Invalid ZIP entry size or checksum")
 	}
-	return nil
+	return err
 }
 
 func ReadVaultZIP(input io.ReaderAt, size int64) (VaultFiles, error) {
