@@ -9,7 +9,7 @@ import (
 func newLabrastroProjectBaselineCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "baseline", Short: "Read and write the project baseline wiki tree"}
 	cmd.AddCommand(newLabrastroBaselineCommentCmd())
-	actions := []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "lint"}
+	actions := []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import", "lint"}
 	for _, action := range actions {
 		sub := &cobra.Command{Use: actionUsage(action), Args: func(cmd *cobra.Command, args []string) error {
 			if action == "lint" {
@@ -147,6 +147,15 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Short = "Export pages as Markdown files with YAML headers"
 			sub.Flags().String("dir", "./docs/baseline", "Directory for <slug>.md files")
 			sub.Flags().String("single-file", "", "Write everything to one Markdown file instead of --dir")
+			sub.Flags().String("format", "flat", "Export format: flat or obsidian")
+			sub.Flags().String("zip", "", "Save an Obsidian Vault ZIP instead of --dir")
+		case "import":
+			sub.Short = "Import an Obsidian Vault from a directory or ZIP"
+			sub.Flags().String("dir", "", "Vault directory inside the current directory")
+			sub.Flags().String("zip", "", "Vault ZIP inside the current directory")
+			sub.Flags().Bool("dry-run", false, "Preview changes without writing")
+			sub.Flags().String("summary", "", "Change summary")
+			sub.Flags().String("source-issue", "", "Source issue identifier or UUID")
 		}
 		if action == "get" {
 			sub.Flags().String("output", "text", "Output format: markdown, text or json")
@@ -180,7 +189,7 @@ func actionUsage(action string) string {
 		return "lint [<project-id>] [--dir <local-export-dir>]"
 	case "search":
 		return "search <project-id> <query>"
-	case "tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "export":
+	case "tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "export", "import":
 		return action + " <project-id>"
 	}
 	return action

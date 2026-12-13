@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { labrastroBaselineCommentApi } from "./labrastro-baseline-comment-api";
-import type { ApiClient } from "./client";
+import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
   EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
-  WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, type WikiAttachment,
+  WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, WikiVaultImportSchema, type WikiAttachment, type WikiVaultImport,
 } from "./labrastro-engineering-schemas";
 
 const headers = (workspaceId: string) => ({ "X-Workspace-ID": workspaceId, "X-Workspace-Slug": "" });
@@ -29,6 +29,30 @@ const labrastroEngineeringApi = {
     });
     const raw: unknown = await response.json();
     return parseRequiredResponse<WikiAttachment>(raw, WikiAttachmentSchema, "POST /api/upload-file");
+  },
+  async exportProjectWikiObsidianZip(this: ApiClient, workspaceId: string, projectId: string) {
+    const endpoint = `${baselinePath(projectId)}/export.zip`;
+    const response = await clientFetchRaw(this, endpoint, { headers: headers(workspaceId) });
+    const filename = /filename="?([^";]+)"?/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return { blob: await response.blob(), filename: filename || "obsidian-vault.zip" };
+  },
+  async importProjectWikiObsidianZip(this: ApiClient, workspaceId: string, projectId: string, file: File, dryRun: boolean) {
+    const endpoint = `${baselinePath(projectId)}/import?dry_run=${dryRun}`;
+    const body = new FormData();
+    body.append("file", file);
+    let raw: unknown;
+    try {
+      const response = await clientFetchRaw(this, endpoint, {
+        method: "POST", headers: headers(workspaceId), body, readOnly: dryRun,
+      });
+      raw = await response.json();
+    } catch (error) {
+      const apiError = error as Partial<ApiError> | null;
+      const parsed = WikiVaultImportSchema.safeParse(apiError?.body);
+      if (apiError?.status === 422 && parsed.success) return parsed.data;
+      throw error;
+    }
+    return parseRequiredResponse<WikiVaultImport>(raw, WikiVaultImportSchema, endpoint);
   },
   async getProjectEngineeringConfig(this: ApiClient, workspaceId: string, projectId: string) {
     const endpoint = `${projectPath(projectId)}/engineering?with_chapters=false`;

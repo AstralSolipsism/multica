@@ -37,7 +37,8 @@ Lint uses the read-only exit contract [below](#read-only-lint).
 | `activity <pid>` | project-wide recent changes, archived pages included | `--limit`, `--before` |
 | `search <pid> "<q>"` | title/body full-text search with section snippets | `--limit` |
 | `lint [<pid>]` | check links, architecture diagrams and boundary gates | `--dir <export-dir>` (instead of pid), `--page <slug>`, `--output text\|json` |
-| `export <pid>` | export `<slug>.md` files with YAML headers into `--dir`, or one `--single-file` | `--dir ./docs/baseline`, `--single-file <path>` |
+| `export <pid>` | export flat Markdown for offline lint or an Obsidian Vault | `--format flat\|obsidian`, `--dir <path>`, `--single-file <path>` (flat), `--zip <path>` (Obsidian) |
+| `import <pid>` | preview or import an Obsidian Vault | `--dir <path>` or `--zip <path>`, `--dry-run`, `--summary`, `--source-issue`, `--output text\|json` |
 
 `--attachment` results are reported on stderr in text mode; with
 `--output json` the write response grows `attachments` (the uploaded
@@ -158,6 +159,22 @@ rejected. Older exports without `parent` remain readable as root pages; export
 again to check their parent/child boundaries. Use the directory export, not
 `--single-file`. Locations are 1-based lines in the Markdown body (excluding
 export frontmatter), matching online diagnostics.
+
+### Obsidian Vault exchange
+
+```sh
+multica project baseline export <project-id> --format obsidian --zip handbook.zip
+multica project baseline export <project-id> --format obsidian --dir ./handbook
+multica project baseline import <project-id> --dir ./handbook --dry-run --output json
+multica project baseline import <project-id> --zip handbook.zip --summary "Update the handbook"
+```
+
+Open the exported directory, or unzip the archive and open its directory, as an
+Obsidian Vault. Preserve the `labrastro_*` metadata when moving or renaming
+notes so imports can match them to existing pages and append to their history.
+Inspect `--dry-run` for the page and attachment changes before applying them.
+Import paths are resolved inside the current directory.
+
 
 The checks are deterministic:
 

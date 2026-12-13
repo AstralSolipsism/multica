@@ -188,6 +188,8 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	r.Get("/api/projects/{id}/baseline/tree", h.LabrastroWikiTree)
 	r.Get("/api/projects/{id}/baseline/map", h.LabrastroWikiMap)
 	r.Get("/api/projects/{id}/baseline/graph", h.LabrastroWikiGraph)
+	r.Get("/api/projects/{id}/baseline/export.zip", h.LabrastroExportVault)
+	r.Post("/api/projects/{id}/baseline/import", h.LabrastroImportVault)
 	r.Get("/api/projects/{id}/baseline/impact", h.LabrastroWikiImpact)
 	r.Post("/api/projects/{id}/baseline/pages", h.LabrastroCreateWikiPage)
 	r.Get("/api/projects/{id}/baseline/pages/{page}", h.LabrastroReadWikiPage)
@@ -336,6 +338,12 @@ type engineeringState struct {
 }
 
 func (h *Handler) engineeringState(w http.ResponseWriter, r *http.Request, write bool) (*engineeringState, bool) {
+	return h.engineeringStateWithAccess(w, r, write, nil)
+}
+
+// A bulk import locks all permission-bearing principals together after the
+// project lock. Other callers retain the existing single-member check.
+func (h *Handler) engineeringStateWithAccess(w http.ResponseWriter, r *http.Request, write bool, lockAccess func(*db.Queries, db.Project) error) (*engineeringState, bool) {
 	project, ok := h.loadProjectForResource(w, r, chi.URLParam(r, "id"))
 	if !ok {
 		return nil, false
@@ -360,7 +368,12 @@ func (h *Handler) engineeringState(w http.ResponseWriter, r *http.Request, write
 		if s.project, err = s.q.LabrastroLockEngineeringProject(r.Context(), db.LabrastroLockEngineeringProjectParams{WorkspaceID: project.WorkspaceID, ID: project.ID}); err != nil {
 			return s.fail(w, r, err)
 		}
-		if s.member, err = s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID}); err != nil {
+		if lockAccess != nil {
+			err = lockAccess(s.q, s.project)
+		} else {
+			s.member, err = s.q.LabrastroLockEngineeringMember(r.Context(), db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: member.UserID})
+		}
+		if err != nil {
 			return s.fail(w, r, err)
 		}
 	}

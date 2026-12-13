@@ -308,3 +308,29 @@ export const EngineeringConfigSchema = z.object({
 export const EngineeringUpdatedSchema = z.object({ engineering: EngineeringConfigSchema });
 
 export type EngineeringConfig = z.infer<typeof EngineeringConfigSchema>;
+
+const WikiVaultProblemSchema = z.object({
+  code: z.string().catch(""),
+  path: z.string().catch(""),
+  message: z.string(),
+});
+
+export const WikiVaultImportSchema = z.object({
+  ok: z.boolean(),
+  summary: z.object({
+    create_count: z.number().catch(0),
+    update_count: z.number().catch(0),
+    restore_count: z.number().catch(0),
+    attachment_upload_count: z.number().catch(0),
+    attachment_reuse_count: z.number().catch(0),
+  }),
+  changes: z.array(z.object({
+    action: z.string().catch(""),
+    vault_path: z.string().catch(""),
+    title: z.string().catch(""),
+  })).catch([]),
+  warnings: z.array(WikiVaultProblemSchema).catch([]),
+  errors: z.array(WikiVaultProblemSchema).catch([]),
+});
+
+export type WikiVaultImport = z.infer<typeof WikiVaultImportSchema>;

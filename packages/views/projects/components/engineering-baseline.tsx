@@ -13,7 +13,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle, BookOpen, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
+  AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -75,6 +75,7 @@ import { AttachmentDownloadProvider } from "../../editor/attachment-download-con
 import { useLinkHover, LinkHoverCard } from "../../editor/link-hover-card";
 import { useEngineeringWikiPages, wikiConflictFromError } from "./use-engineering-wiki-pages";
 
+const WikiObsidianIo = lazy(() => import("./engineering-baseline-obsidian-io"));
 const WikiEditor = lazy(() => import("./engineering-baseline-editor").then((module) => ({ default: module.WikiEditor })));
 const WikiHistoryView = lazy(() => import("./engineering-baseline-history").then((module) => ({ default: module.WikiHistoryView })));
 const WikiSearchPalette = lazy(() => import("./engineering-baseline-search").then((module) => ({ default: module.WikiSearchPalette })));
@@ -345,6 +346,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [obsidianOpen, setObsidianOpen] = useState(false);
   const [issueDialog, setIssueDialog] = useState<{ mode: WikiIssueMode; target: WikiIssueTarget; pageId: string } | null>(null);
   const [discussion, setDiscussion] = useState<WikiDiscussion>({ mode: "outline" });
   const [commentsVisited, setCommentsVisited] = useState(false);
@@ -918,6 +920,11 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     <AttachmentDownloadProvider attachments={read?.attachments}>
     <HtmlBlockHostActionsProvider value={canvasHostActions}>
     <WikiPageMetaContext.Provider value={pageMetaMap}>
+    {obsidianOpen ? (
+      <Suspense fallback={null}>
+        <WikiObsidianIo workspaceId={wsId} projectId={props.projectId} onDismiss={() => setObsidianOpen(false)} />
+      </Suspense>
+    ) : null}
     {selected && read && issueDialog?.pageId === selected.id ? (
       <Suspense fallback={null}>
         <WikiIssueDialog
@@ -981,6 +988,12 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
             {historyOpen ? <><ChevronRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate font-medium text-foreground">{t(($) => $.wiki.historyTabTitle)}</span></> : null}
           </nav>
           {!graphView ? <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => setSearchOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button> : null}
+          {!editor && !historyOpen ? (
+            <Button type="button" variant="ghost" size="icon-sm" className="ml-auto shrink-0"
+              aria-label={t(($) => $.wiki.obsidian.title)} title={t(($) => $.wiki.obsidian.title)} onClick={() => setObsidianOpen(true)}>
+              <ArrowUpDown className="size-4" aria-hidden="true" />
+            </Button>
+          ) : null}
           {selected && !editor && !historyOpen && !graphView ? <>
             <Button type="button" variant="ghost" size="icon-sm" title={t(($) => $.wiki.copyLink)} aria-label={t(($) => $.wiki.copyLink)} onClick={() => void handleCopyPageLink()} data-wiki-copy-link><LinkIcon className="size-4" aria-hidden="true" /></Button>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.historyOpen)} onClick={() => changeHistory(true)} data-wiki-open-history><History className="size-4" aria-hidden="true" /></Button>

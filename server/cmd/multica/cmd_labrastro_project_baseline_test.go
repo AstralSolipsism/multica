@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -748,7 +750,7 @@ func TestLabrastroBaselineMalformedResponses(t *testing.T) {
 }
 
 func TestLabrastroBaselineRegistration(t *testing.T) {
-	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "propose", "adopt", "annotations", "respond"} {
+	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import", "propose", "adopt", "annotations", "respond"} {
 		root := &cobra.Command{Use: "multica"}
 		project := &cobra.Command{Use: "project"}
 		project.AddCommand(newLabrastroProjectBaselineCmd())
@@ -850,5 +852,54 @@ func TestLabrastroBaselineNavigation(t *testing.T) {
 	}
 	if got := calls()[len(calls())-1].Query.Get("depth"); got != "1" {
 		t.Fatalf("depth=%s", got)
+	}
+}
+
+func TestLabrastroBaselineVaultTransport(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var archive bytes.Buffer
+	z := zip.NewWriter(&archive)
+	entry, err := z.Create("Handbook.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(entry, "# Handbook"); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/export.zip"):
+			w.Header().Set("Content-Type", "application/zip")
+			w.Write(archive.Bytes())
+		case strings.HasSuffix(r.URL.Path, "/baseline/import"):
+			file, _, err := r.FormFile("file")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			data, err := io.ReadAll(file)
+			file.Close()
+			if err != nil || !bytes.Equal(data, archive.Bytes()) || r.FormValue("change_summary") != "Local edits" {
+				t.Errorf("wrong Vault multipart content or summary: %v", err)
+			}
+			baselineWriteJSON(w, 200, map[string]any{"ok": true, "dry_run": true, "summary": map[string]int{"create_count": 1}})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	if _, stderr, code := executeBaseline(t, "export", baselineTestProject, "--format", "obsidian", "--zip", "vault.zip"); code != 0 {
+		t.Fatalf("export failed: %d %s", code, stderr)
+	}
+	stdout, stderr, code := executeBaseline(t, "import", baselineTestProject, "--zip", "vault.zip", "--dry-run", "--summary", "Local edits", "--output", "json")
+	if code != 0 || !strings.Contains(stdout, `"create_count":1`) {
+		t.Fatalf("import preview failed: %d %s %s", code, stdout, stderr)
+	}
+	recorded := calls()
+	if len(recorded) != 2 || recorded[1].Query.Get("dry_run") != "true" {
+		t.Fatalf("wrong Vault request sequence: %+v", recorded)
 	}
 }

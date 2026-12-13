@@ -22,6 +22,8 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | GET | `/engineering` | `engineering` configuration plus `chapters: []` (legacy shape kept for old clients); `with_chapters=false` returns only `engineering` |
 | PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks now error `engineering_not_decider`) |
 | GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines, optional 160-rune plain-text excerpts and revision counts; `sections=false` drops outlines and excerpts; `excerpt=false` omits only excerpts |
+| GET | `/baseline/export.zip` | Download active Wiki pages and their attachments as an Obsidian Vault |
+| POST | `/baseline/import` | Preview or apply an incremental Obsidian Vault ZIP import |
 | GET | `/baseline/map` | Active page tree, page sizes and summaries; `?page=<slug-or-id>` selects the H1–H4 section map |
 | GET | `/baseline/impact` | `?page=<slug-or-id>&section=S&depth=2` — reverse explicit-link graph (depth 1 or 2), open thread count and active related issues |
 | POST | `/baseline/pages` | Create a page; publishes `create` revision v1 |
@@ -236,3 +238,42 @@ outline (≤ 120 runes), overflow collapses into 「另有 K 页」, archived pa
 are skipped, candidate and comment data contribute zero bytes, and the tail
 carries the `tree` / `get` / `write --base` CLI hints. Any read failure leaves
 the original description unchanged.
+
+
+## Obsidian Vault
+
+`GET /api/projects/{id}/baseline/export.zip` returns `application/zip` with
+`Content-Disposition: attachment` and `Cache-Control: no-store`. An active parent
+can have both `Parent.md` and `Parent/` at the same level. Title-based filenames
+are made portable and deduplicated within each folder. Attachments are stored
+under `assets/`. Exported Wikilinks use the Vault paths of resolved notes, with
+the original spelling retained for reimport. Business frontmatter travels with
+each note. The `labrastro_*` keys carry identity, order and reversible reference
+metadata and are removed before the Markdown is saved.
+
+`POST /api/projects/{id}/baseline/import` accepts `multipart/form-data` with:
+
+- `file` containing a Vault ZIP
+- `dry_run` as a query or form boolean, defaulting to false
+- Optional `change_summary` (up to 500 characters) and `source_issue_id` (an issue
+  UUID in the same project)
+
+The response includes `ok`, `dry_run`, `summary`, `changes`, `warnings` and
+`errors`. The summary counts created, updated, restored and unchanged pages,
+uploaded and reused attachments, and final active page count, depth and
+Markdown bytes. A change contains its `action`, `vault_path`, `slug`, `title`,
+`parent_slug` and attachment names, with base and next revision numbers when
+applicable. Warnings and errors contain `code`, `path` and `message`.
+
+Validation failures return `ok: false` with HTTP 200 for a dry run and HTTP 422
+for execution. Unsafe archive paths return HTTP 422 in either mode. Archives
+are limited to 128 MiB compressed, 256 MiB expanded, 4,000 entries, 1 MiB per
+Markdown page plus up to 64 KiB of archive metadata, and 64 MiB per attachment. The resulting Wiki is limited to 500
+active pages, six levels, 200 siblings and 32 MiB of active Markdown.
+
+An import matches by stable slug first, then by a unique title under the same
+parent. A matched archived page is restored, and edits append a snapshot to
+existing history. Files missing from the Vault leave existing pages in place.
+The write is atomic. If the project changes while the server prepares an
+import, the request returns HTTP 409 (`baseline_changed`) and can be previewed
+again.

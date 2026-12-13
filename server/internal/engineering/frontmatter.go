@@ -31,39 +31,9 @@ func emptyFrontmatter() Frontmatter {
 // BOM). EndOffset always refers to the original source, including the closer.
 func ParseFrontmatter(content string) Frontmatter {
 	out := emptyFrontmatter()
-	start := 0
-	if strings.HasPrefix(content, "\uFEFF") {
-		start = len("\uFEFF")
-	}
-	open := frontmatterOpen.FindStringIndex(content[start:])
-	if open == nil || open[0] != 0 {
-		return out
-	}
-	bodyStart := start + open[1]
-	searchEnd := min(len(content), 65536)
-	if bodyStart > searchEnd {
-		return out
-	}
-	close := frontmatterClose.FindStringIndex(content[bodyStart:searchEnd])
-	if close == nil {
-		return out
-	}
-	bodyEnd := bodyStart + close[0]
-	endOffset := bodyStart + close[1]
-
-	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(content[bodyStart:bodyEnd]), &document); err != nil || len(document.Content) > 1 {
-		return emptyFrontmatter()
-	}
-	var mapping *yaml.Node
-	if len(document.Content) == 1 {
-		mapping = document.Content[0]
-		if mapping.Kind != yaml.MappingNode {
-			return emptyFrontmatter()
-		}
-	}
+	mapping, _, _, endOffset := splitWikiFrontmatter(content, 65536)
 	out.EndOffset = endOffset
-	if mapping == nil {
+	if endOffset == 0 {
 		return out
 	}
 	seenKeys := make(map[string]bool, len(mapping.Content)/2)
@@ -89,6 +59,45 @@ func ParseFrontmatter(content string) Frontmatter {
 		}
 	}
 	return out
+}
+
+// splitWikiFrontmatter locates the original YAML span and parses its mapping.
+func splitWikiFrontmatter(content string, limit int) (*yaml.Node, int, int, int) {
+	start := 0
+	if strings.HasPrefix(content, "\uFEFF") {
+		start = len("\uFEFF")
+	}
+	open := frontmatterOpen.FindStringIndex(content[start:])
+	if open == nil || open[0] != 0 {
+		return nil, 0, 0, 0
+	}
+	bodyStart := start + open[1]
+	searchEnd := min(len(content), limit)
+	if bodyStart > searchEnd {
+		return nil, 0, 0, 0
+	}
+	close := frontmatterClose.FindStringIndex(content[bodyStart:searchEnd])
+	if close == nil {
+		return nil, 0, 0, 0
+	}
+	bodyEnd := bodyStart + close[0]
+	endOffset := bodyStart + close[1]
+
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(content[bodyStart:bodyEnd]), &document); err != nil || len(document.Content) > 1 {
+		return nil, 0, 0, 0
+	}
+	var mapping *yaml.Node
+	if len(document.Content) == 1 {
+		mapping = document.Content[0]
+		if mapping.Kind != yaml.MappingNode {
+			return nil, 0, 0, 0
+		}
+	}
+	if mapping == nil {
+		mapping = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	}
+	return mapping, bodyStart, bodyEnd, endOffset
 }
 
 func frontmatterScalarValues(value *yaml.Node) ([]string, bool) {

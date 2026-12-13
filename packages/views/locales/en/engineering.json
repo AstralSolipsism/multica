@@ -142,6 +142,27 @@
     "exclusions_and_risks": "Exclusions and risks"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Obsidian import and export",
+      "description": "Move this project’s Wiki between Multica and an Obsidian vault.",
+      "import": "Import",
+      "export": "Export",
+      "choose": "Choose or drop a ZIP file",
+      "working": "Reading the vault…",
+      "invalidFile": "Choose a ZIP file up to 128 MiB.",
+      "preview": "Import preview",
+      "pageCounts": "{{added}} new · {{updated}} updated · {{restored}} restored",
+      "attachmentCounts": "Attachments · {{added}} new · {{reused}} reused",
+      "create": "New",
+      "update": "Update",
+      "restore": "Restore",
+      "confirm": "Confirm import",
+      "exportHint": "The ZIP contains the Wiki’s folder structure, Markdown pages, and assets. Unzip it and open the folder as a vault in Obsidian.",
+      "download": "Download ZIP",
+      "failed": "The vault operation failed. Try again.",
+      "changed": "The Wiki changed during import. Select the ZIP again for a fresh preview.",
+      "imported": "Obsidian vault imported"
+    },
     "treeLabel": "Page tree",
     "untitled": "Untitled",
     "treeExpand": "Expand or collapse “{{title}}”",

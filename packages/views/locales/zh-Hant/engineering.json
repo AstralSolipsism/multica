@@ -142,6 +142,27 @@
     "exclusions_and_risks": "明確不做、延後與風險"
   },
   "wiki": {
+    "obsidian": {
+      "title": "Obsidian 匯入與匯出",
+      "description": "在專案基線 Wiki 和 Obsidian 庫之間移轉文件。",
+      "import": "匯入",
+      "export": "匯出",
+      "choose": "選擇或拖入 ZIP 檔案",
+      "working": "正在讀取文件庫…",
+      "invalidFile": "請選擇不超過 128 MiB 的 ZIP 檔案。",
+      "preview": "匯入預覽",
+      "pageCounts": "新增 {{added}} 頁 · 更新 {{updated}} 頁 · 還原 {{restored}} 頁",
+      "attachmentCounts": "附件 · 新增 {{added}} 個 · 重用 {{reused}} 個",
+      "create": "新增",
+      "update": "更新",
+      "restore": "還原",
+      "confirm": "確認匯入",
+      "exportHint": "ZIP 包含基線 Wiki 的目錄、Markdown 頁面和附件。解壓縮後可用 Obsidian 開啟該資料夾。",
+      "download": "下載 ZIP",
+      "failed": "操作失敗，請重試。",
+      "changed": "匯入期間 Wiki 已變更。請重新選擇 ZIP 查看最新預覽。",
+      "imported": "Obsidian 庫已匯入"
+    },
     "treeLabel": "頁面樹",
     "untitled": "無標題",
     "treeExpand": "展開或收起「{{title}}」",

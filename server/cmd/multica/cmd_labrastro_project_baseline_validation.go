@@ -22,7 +22,7 @@ func baselineValidate(cmd *cobra.Command) error {
 		"write": {"text", "json"}, "rename": {"text", "json"}, "move": {"text", "json"},
 		"archive": {"text", "json"}, "restore": {"text", "json"}, "history": {"text", "json"},
 		"diff": {"text", "json"}, "rollback": {"text", "json"}, "activity": {"text", "json"},
-		"search": {"text", "json"}, "export": {"text", "json"}, "lint": {"text", "json"},
+		"search": {"text", "json"}, "export": {"text", "json"}, "import": {"text", "json"}, "lint": {"text", "json"},
 	}
 	if !contains(valid[action], output) {
 		return baselineFailure(2, "unsupported --output format")
@@ -148,7 +148,21 @@ func baselineValidate(cmd *cobra.Command) error {
 				return err
 			}
 		}
+	case "import":
+		if (mustString(cmd, "dir") != "") == (mustString(cmd, "zip") != "") {
+			return baselineFailure(2, "specify exactly one of --dir or --zip")
+		}
 	case "export":
+		format := mustString(cmd, "format")
+		if format != "flat" && format != "obsidian" {
+			return baselineFailure(2, "--format must be flat or obsidian")
+		}
+		if cmd.Flags().Changed("zip") && (format != "obsidian" || mustString(cmd, "zip") == "" || cmd.Flags().Changed("dir") || cmd.Flags().Changed("single-file")) {
+			return baselineFailure(2, "--zip requires --format obsidian and replaces --dir or --single-file")
+		}
+		if format == "obsidian" && cmd.Flags().Changed("single-file") {
+			return baselineFailure(2, "--format obsidian supports --dir or --zip")
+		}
 		if cmd.Flags().Changed("single-file") && (mustString(cmd, "single-file") == "" || cmd.Flags().Changed("dir")) {
 			return baselineFailure(2, "use either a non-empty --single-file or --dir")
 		}
