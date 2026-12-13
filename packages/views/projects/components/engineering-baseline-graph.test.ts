@@ -25,7 +25,6 @@ const graph: WikiGraph = {
     { source: "b", target: "c", kind: "wikilink" },
     { source: "c", target: "b", kind: "wikilink" },
     { source: "c", target: "d", kind: "wikilink" },
-    { source: "a", target: "e", kind: "hierarchy" },
   ],
 };
 
@@ -47,9 +46,8 @@ describe("sliceLocalWikiGraph", () => {
     expect(result.edges).not.toContainEqual({ source: "c", target: "d", kind: "wikilink" });
   });
 
-  it("excludes hierarchy by default and supports an explicit edge filter", () => {
-    expect(sliceLocalWikiGraph(graph, "a", 1).nodes.map((node) => node.slug)).not.toContain("e");
-    expect(sliceLocalWikiGraph(graph, "a", 1, () => true).nodes.map((node) => node.slug)).toEqual(["a", "b", "e"]);
+  it("supports an explicit edge filter", () => {
+    expect(sliceLocalWikiGraph(graph, "a", 1, (edge) => edge.source === "b").edges).toEqual([{ source: "b", target: "a", kind: "wikilink" }]);
   });
 
   it("returns an isolated center and handles a missing center without inventing nodes", () => {

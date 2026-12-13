@@ -84,7 +84,7 @@ export type WikiGraphNode = z.infer<typeof WikiGraphNodeSchema>;
 export const WikiGraphEdgeSchema = z.object({
   source: z.string(),
   target: z.string(),
-  kind: z.enum(["hierarchy", "wikilink"]),
+  kind: z.literal("wikilink"),
 });
 export type WikiGraphEdge = z.infer<typeof WikiGraphEdgeSchema>;
 

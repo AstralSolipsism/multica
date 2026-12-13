@@ -44,7 +44,6 @@ func TestWikiGraphActiveTopologyAndDegrees(t *testing.T) {
 		t.Fatalf("signals = %+v", graph.Nodes)
 	}
 	wantEdges := []engineering.WikiGraphEdge{
-		{Source: "root", Target: "child", Kind: "hierarchy"},
 		{Source: "root", Target: "child", Kind: "wikilink"},
 		{Source: "child", Target: "root", Kind: "wikilink"},
 		{Source: "child", Target: "other", Kind: "wikilink"},
