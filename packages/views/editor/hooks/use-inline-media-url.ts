@@ -13,12 +13,15 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { ApiError } from "@multica/core/api/client";
+import { useConfigStore } from "@multica/core/config";
 import type { Attachment } from "@multica/core/types";
 import {
   attachmentDownloadPath,
   attachmentIdFromDownloadURL,
   attachmentIdFromLocalUploadURL,
+  attachmentIdFromStorageURL,
 } from "@multica/core/types/attachment-url";
+import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 
 // Keep refetches well inside the server's signed-URL TTL (30 min default,
 // server/internal/handler/file.go) so a re-render never serves an expired
@@ -334,6 +337,78 @@ export function useFreshStreamedMediaURL(
   }
   const privatePDF = pdf && (attachmentIdFromDownloadURL(pickedUrl) !== undefined || capabilityExpiresAt(pickedUrl) !== undefined);
   return { url: pickedUrl, pending: !isError, failed: privatePDF && isError, refreshIfExpired };
+}
+
+export function useGlbArrayBuffer(
+  attachmentId: string | null,
+  mediaUrl: string,
+  {
+    workspaceId,
+    metadataSource,
+  }: {
+    workspaceId: string | null;
+    metadataSource: "workspace" | "markdown-link";
+  },
+): { buffer: ArrayBuffer | undefined; pending: boolean; failed: boolean } {
+  const cdnDomain = useConfigStore((s) => s.cdnDomain);
+  const pickedUrl = resolvePublicFileUrl(mediaUrl) ?? mediaUrl;
+  const id = attachmentId ??
+    attachmentIdFromDownloadURL(pickedUrl) ??
+    attachmentIdFromLocalUploadURL(pickedUrl) ??
+    attachmentIdFromStorageURL(pickedUrl, cdnDomain) ??
+    null;
+  const metadataQuery = useQuery({
+    queryKey: ["attachment-glb-resign", id, metadataSource, workspaceId],
+    queryFn: () => metadataSource === "markdown-link"
+      ? api.getAttachmentForDownload(id as string)
+      : workspaceId
+        ? api.getAttachment(id as string, { workspaceId })
+        : api.getAttachment(id as string),
+    enabled: !!id,
+    staleTime: PREVIEW_RESIGN_STALE_MS,
+    gcTime: RESIGN_STALE_MS,
+    retry: retryAttachmentPreview,
+    retryDelay: (attempt) => 1000 * 2 ** attempt,
+    refetchOnWindowFocus: recoverFailedPreview,
+    refetchOnReconnect: recoverFailedPreview,
+  });
+
+  const fresh = metadataQuery.data;
+  const freshUrl = fresh?.download_url || fresh?.markdown_url || fresh?.url || pickedUrl;
+  const signedExternalURL = !!fresh && /^https?:\/\//i.test(freshUrl) &&
+    attachmentIdFromDownloadURL(freshUrl) === undefined;
+  const useProxy = !!id && !!fresh && !signedExternalURL;
+  const directUrl = id ? (signedExternalURL ? freshUrl : "") : pickedUrl;
+  const bytesEnabled = useProxy || !!directUrl;
+  const bytesQuery = useQuery({
+    queryKey: ["attachment-glb-buffer", id ?? pickedUrl],
+    queryFn: async ({ signal }) => {
+      if (useProxy) return (await api.getAttachmentBlob(id as string, signal)).arrayBuffer();
+      const response = await fetch(directUrl, { signal });
+      if (!response.ok) {
+        throw new ApiError(
+          `GLB download failed (${response.status})`,
+          response.status,
+          response.statusText,
+        );
+      }
+      return response.arrayBuffer();
+    },
+    enabled: bytesEnabled,
+    staleTime: Infinity,
+    gcTime: INLINE_BLOB_GC_MS,
+    retry: retryAttachmentPreview,
+    retryDelay: (attempt) => 1000 * 2 ** attempt,
+    refetchOnWindowFocus: recoverFailedPreview,
+    refetchOnReconnect: recoverFailedPreview,
+  });
+
+  const failed = !bytesQuery.data && (metadataQuery.isError || bytesQuery.isError);
+  return {
+    buffer: bytesQuery.data,
+    pending: !failed && ((!!id && !fresh) || (bytesEnabled && !bytesQuery.data)),
+    failed,
+  };
 }
 
 function isPermanentAttachmentError(error: unknown): boolean {

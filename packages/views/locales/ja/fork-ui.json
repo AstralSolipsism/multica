@@ -93,8 +93,6 @@
       "preview_attachment_missing": "ここに HTML 添付ファイル \"{{filename}}\" が見つかりません。",
       "glb_reset_view": "視点をリセット",
       "glb_wireframe": "ワイヤーフレーム",
-      "glb_reset_view_title": "視点をリセット (R)",
-      "glb_wireframe_title": "ワイヤーフレーム (W)",
       "glb_play": "再生",
       "glb_pause": "一時停止",
       "glb_animation_clip": "アニメーションクリップ",

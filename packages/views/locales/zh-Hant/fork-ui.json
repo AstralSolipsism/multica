@@ -10,8 +10,6 @@
       "preview_attachment_missing": "此處找不到 HTML 附件 \"{{filename}}\"。",
       "glb_reset_view": "重設視角",
       "glb_wireframe": "線框模式",
-      "glb_reset_view_title": "重設視角 (R)",
-      "glb_wireframe_title": "線框模式 (W)",
       "glb_play": "播放",
       "glb_pause": "暫停",
       "glb_animation_clip": "動畫片段",

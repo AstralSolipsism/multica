@@ -285,11 +285,11 @@ in the Eclipse Public License, v. 2.0 are satisfied: GNU General Public License 
 > You may add additional accurate notices of copyright ownership.
 
 
-Third-party component: Basis Universal transcoder (bundled with Three.js r187)
+Third-party component: Basis Universal transcoder (bundled with Three.js)
 Copyright 2019-2026 Binomial LLC
 Source: https://github.com/BinomialLLC/basis_universal
 The Basis Universal transcoder is provided under the Apache License 2.0.
-The unmodified license and attribution are included beside the redistributed
-transcoder at apps/web/public/basis/LICENSE and
-apps/desktop/src/renderer/public/basis/LICENSE; they do not change the license
-of Multica.
+The unmodified transcoder is bundled from the npm three package by KTX2Loader.
+Its license and attribution are available in three/examples/jsm/libs/basis/README.md
+and at https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE;
+they do not change the license of Multica.

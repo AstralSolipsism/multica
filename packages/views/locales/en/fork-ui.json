@@ -95,8 +95,6 @@
       "preview_attachment_missing": "Couldn't find HTML attachment \"{{filename}}\" here.",
       "glb_reset_view": "Reset view",
       "glb_wireframe": "Wireframe",
-      "glb_reset_view_title": "Reset view (R)",
-      "glb_wireframe_title": "Wireframe (W)",
       "glb_play": "Play",
       "glb_pause": "Pause",
       "glb_animation_clip": "Animation clip",
