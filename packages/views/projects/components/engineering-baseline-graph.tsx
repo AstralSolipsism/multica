@@ -404,13 +404,20 @@ async function renderGraph(
         .stroke({ alpha: link.alpha, width: 1, color: link.color });
     }
     app.renderer.render(stage);
-    if (tweenGroup.getAll().length > 0) requestDraw();
+    if (!tweenGroup.allStopped()) requestDraw();
   }
   simulation.on("tick", requestDraw);
 
   const canvasSelection = select<HTMLCanvasElement, SimulationNode | undefined>(app.canvas);
   const zoomBehavior = zoom<HTMLCanvasElement, SimulationNode | undefined>()
-    .filter((event) => event.type !== "mousedown" || hovered === null)
+    .filter((event) => {
+      if (event.type === "touchstart" && event.touches.length === 1) {
+        const touch = event.touches[0]!;
+        const bounds = app.canvas.getBoundingClientRect();
+        return !hitTest(touch.clientX - bounds.left, touch.clientY - bounds.top);
+      }
+      return event.type !== "mousedown" || hovered === null;
+    })
     .extent([[0, 0], [width, height]])
     .scaleExtent([0.25, 4])
     .on("zoom", ({ transform: next }) => {
@@ -437,19 +444,18 @@ async function renderGraph(
     return nearest;
   };
 
-  let dragStarted = 0;
   let dragOrigin = { x: 0, y: 0 };
   const dragBehavior = drag<HTMLCanvasElement, SimulationNode | undefined>()
     .container(() => app.canvas)
     .filter(() => hovered !== null)
     .subject((event) => hitTest(event.x, event.y))
+    .touchable(() => false)
     .on("start", (event) => {
       if (!event.subject) return;
       if (!event.active) simulation.alphaTarget(0.3).restart();
       event.subject.fx = event.subject.x ?? 0;
       event.subject.fy = event.subject.y ?? 0;
       event.subject.__initialDragPos = { x: event.subject.x ?? 0, y: event.subject.y ?? 0, fx: event.subject.fx, fy: event.subject.fy };
-      dragStarted = Date.now();
       dragOrigin = { x: event.x, y: event.y };
       dragging = true;
       hovered = event.subject.id;
@@ -464,13 +470,11 @@ async function renderGraph(
     .on("end", (event) => {
       if (!event.subject) return;
       if (!event.active) simulation.alphaTarget(0);
-      const moved = Math.hypot(event.x - dragOrigin.x, event.y - dragOrigin.y);
       if (event.subject.id === currentSlug && local) { event.subject.fx = 0; event.subject.fy = 0; }
       else { event.subject.fx = null; event.subject.fy = null; }
       dragging = false;
       hovered = null;
       renderVisuals();
-      if (Date.now() - dragStarted < 500 && moved < 5) callbacks.onSelect(event.subject.id);
     });
   canvasSelection.call(dragBehavior);
 
@@ -506,9 +510,11 @@ async function renderGraph(
       .translate(width / 2 - ((node.x ?? 0) + width / 2) * scale, height / 2 - ((node.y ?? 0) + height / 2) * scale)
       .scale(scale));
   };
-  const blankClick = (event: MouseEvent) => {
+  const canvasClick = (event: MouseEvent) => {
     const bounds = app.canvas.getBoundingClientRect();
-    if (!hitTest(event.clientX - bounds.left, event.clientY - bounds.top)) callbacks.onBlank();
+    const node = hitTest(event.clientX - bounds.left, event.clientY - bounds.top);
+    if (node) callbacks.onSelect(node.id);
+    else callbacks.onBlank();
   };
   const keyboard = (event: KeyboardEvent) => {
     if (event.key === "+" || event.key === "=") { event.preventDefault(); zoomBy(1.25); }
@@ -516,7 +522,7 @@ async function renderGraph(
     else if (event.key === "0") { event.preventDefault(); fit(); }
     else if (event.key === "Escape") callbacks.onBlank();
   };
-  app.canvas.addEventListener("click", blankClick);
+  app.canvas.addEventListener("click", canvasClick);
   app.canvas.addEventListener("keydown", keyboard);
 
   const resizeObserver = new ResizeObserver(() => {
@@ -560,7 +566,7 @@ async function renderGraph(
       simulation.stop();
       tweenGroup.getAll().forEach((tween) => tween.stop());
       resizeObserver.disconnect();
-      app.canvas.removeEventListener("click", blankClick);
+      app.canvas.removeEventListener("click", canvasClick);
       app.canvas.removeEventListener("keydown", keyboard);
       canvasSelection.on(".drag", null).on(".zoom", null);
       app.destroy(true, { children: true });
@@ -958,7 +964,7 @@ export function WikiLocalGraph({ graph, loading, error, onRetry, currentSlug, on
         </div>
         <Button type="button" variant="ghost" size="icon-sm" className="size-6" aria-label={t(($) => $.wiki.graph.expandGlobal)} onClick={onExpand} data-wiki-local-expand><Maximize2 aria-hidden="true" /></Button>
       </div>
-      <div className="relative h-[210px] overflow-hidden rounded-[5px] border bg-[var(--wiki-graph-bg)]">
+      <div className="relative h-[210px] overflow-hidden rounded-md border bg-[var(--wiki-graph-bg)]">
         {display.nodes.length && !failed ? <WikiGraphCanvas graph={display} currentSlug={currentSlug} local config={config} ariaLabel={t(($) => $.wiki.graph.localCanvasLabel, { count: display.nodes.length })} onSelect={onNavigate} onError={() => setRenderError(true)} /> : null}
         {loading ? <GraphMessage loading title={t(($) => $.wiki.graph.loading)} /> : null}
         {!loading && failed ? <GraphMessage title={t(($) => $.wiki.graph.error)} error onRetry={() => { setRenderError(false); onRetry(); }} retryLabel={t(($) => $.actions.retry)} /> : null}
