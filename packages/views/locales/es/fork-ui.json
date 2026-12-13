@@ -10,8 +10,6 @@
       "preview_attachment_missing": "No se encontró aquí el adjunto HTML \"{{filename}}\".",
       "glb_reset_view": "Restablecer vista",
       "glb_wireframe": "Modo alámbrico",
-      "glb_reset_view_title": "Restablecer vista (R)",
-      "glb_wireframe_title": "Modo alámbrico (W)",
       "glb_play": "Reproducir",
       "glb_pause": "Pausar",
       "glb_animation_clip": "Clip de animación",

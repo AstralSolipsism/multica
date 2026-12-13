@@ -11,8 +11,7 @@ const TESTS = ["**/*.test.{ts,tsx}", "**/test/**/*.{ts,tsx}"];
 
 export default [
   ...nextConfig,
-  // Third-party transcoder assets are downloaded at runtime, not application source.
-  { ignores: [".next/", ".source/", "public/basis/"] },
+  { ignores: [".next/", ".source/"] },
   {
     // The root-layout provider chain must stay leaf-only: the issues
     // components barrel drags the whole issue-detail graph (editors

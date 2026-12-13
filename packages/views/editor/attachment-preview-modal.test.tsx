@@ -504,7 +504,7 @@ describe("AttachmentPreviewModal — server-relative download_url resolution (MU
           "blob:authenticated-image",
         ),
       );
-      expect(getAttachmentBlobMock).toHaveBeenCalledWith(att.id);
+      expect(getAttachmentBlobMock).toHaveBeenCalledWith(att.id, expect.any(AbortSignal));
     });
 
   it("waits for the re-sign before loading an auth-gated image", async () => {

@@ -93,8 +93,6 @@
       "preview_attachment_missing": "여기에서 HTML 첨부 파일 \"{{filename}}\"을(를) 찾을 수 없습니다.",
       "glb_reset_view": "시점 재설정",
       "glb_wireframe": "와이어프레임",
-      "glb_reset_view_title": "시점 재설정 (R)",
-      "glb_wireframe_title": "와이어프레임 (W)",
       "glb_play": "재생",
       "glb_pause": "일시 정지",
       "glb_animation_clip": "애니메이션 클립",

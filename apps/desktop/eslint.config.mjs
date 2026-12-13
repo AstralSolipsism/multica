@@ -12,8 +12,7 @@ import {
 
 export default [
   ...reactConfig,
-  // Third-party transcoder assets are downloaded at runtime, not application source.
-  { ignores: ["out/", "dist/", "src/renderer/public/basis/"] },
+  { ignores: ["out/", "dist/"] },
   {
     files: ["scripts/**/*.{mjs,js,cjs}"],
     languageOptions: {
