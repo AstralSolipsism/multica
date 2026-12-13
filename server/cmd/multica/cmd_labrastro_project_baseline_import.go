@@ -118,38 +118,21 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 		return nil, 0, err
 	}
 	z := zip.NewWriter(file)
-	remaining := int64(engineering.MaxVaultExpandedBytes)
-	entries := 0
+	var budget engineering.VaultBudget
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
-		if engineering.IgnoreVaultPath(name) {
-			if entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if err := engineering.ValidateVaultPath(name); err != nil {
-			return err
-		}
-		if !entry.Type().IsRegular() && !entry.IsDir() {
-			return fmt.Errorf("refusing non-regular Vault entry %q", name)
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		entries++
-		if entries > engineering.MaxVaultEntries {
-			return fmt.Errorf("Vault contains more than 4000 files")
-		}
-		limit := min(remaining, int64(engineering.MaxVaultAttachmentBytes))
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		if info.Size() > limit {
-			return fmt.Errorf("Vault file %q exceeds the archive size budget", name)
+		keep, err := budget.Add(name, info)
+		if !keep && entry.IsDir() && err == nil {
+			return fs.SkipDir
+		}
+		if err != nil || !keep || entry.IsDir() {
+			return err
 		}
 		source, err := root.Open(name)
 		if err != nil {
@@ -160,11 +143,10 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 		if err != nil {
 			return err
 		}
-		n, err := io.Copy(dest, io.LimitReader(source, limit+1))
-		if n > limit {
-			return fmt.Errorf("Vault file %q exceeds the archive size budget", name)
+		n, err := io.Copy(dest, io.LimitReader(source, info.Size()+1))
+		if err == nil && n != info.Size() {
+			return fmt.Errorf("Vault file %q changed size", name)
 		}
-		remaining -= n
 		return err
 	})
 	if err == nil {

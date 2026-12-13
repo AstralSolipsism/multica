@@ -45,3 +45,46 @@ func TestReadVaultZIPRejectsUnsafeOrOversizedEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestVaultProperties(t *testing.T) {
+	for _, aliases := range []string{"", "aliases: Core\n", "aliases: [Core, Platform]\n"} {
+		got, err := EncodeVaultNote("---\n"+aliases+"tags: [one]\nlabrastro_title: old\nlabrastro_slug: stale\n---\nBody", "platform")
+		if err != nil || got != "---\n"+aliases+"tags: [one]\nlabrastro_slug: platform\n---\nBody" {
+			t.Fatalf("exported properties = %q, %v", got, err)
+		}
+	}
+}
+
+func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for _, name := range []string{"Page.md", "assets/x.png"} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(w, "![[assets/x.png]]"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := ReadVaultZIP(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["assets/x.png"].UncompressedSize64--
+	notes, assets, err := ParseVault(files)
+	if err != nil || len(notes) != 1 {
+		t.Fatalf("planning read a corrupt attachment: %v", err)
+	}
+	err = ReadVaultEntry(assets["assets/x.png"], func(r io.Reader) error {
+		_, err := io.Copy(io.Discard, r)
+		return err
+	})
+	var problem *VaultProblem
+	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
+		t.Fatalf("forged size: %v", err)
+	}
+}

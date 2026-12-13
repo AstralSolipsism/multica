@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -224,5 +225,34 @@ func TestLabrastroBaselineWritePartialAttachmentFailureJSON(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "upload failed") || !strings.Contains(stderr, "1 of 2 attachments failed") {
 		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+func TestVaultDirectoryRoundTrip(t *testing.T) {
+	note, asset := writeBaselineArchive(t)
+	file, _, err := baselinePackVault(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		w.Header().Set("Content-Type", "application/zip")
+		if _, err := io.Copy(w, file); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, stderr, code := executeBaseline(t, "export", baselineTestProject, "--format", "obsidian", "--dir", "vault"); code != 0 {
+		t.Fatalf("export failed: %s", stderr)
+	}
+	for _, name := range []string{note, asset} {
+		want, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join("vault", name))
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("round trip %s = %q, %v", name, got, err)
+		}
 	}
 }

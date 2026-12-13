@@ -31,7 +31,7 @@ type vaultImportPlan struct {
 	uploadBytes   int64
 }
 
-func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, notes []engineering.VaultNote, assets map[string][]byte, out *vaultImportResult) (*vaultImportPlan, error) {
+func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, notes []engineering.VaultNote, assets engineering.VaultFiles, out *vaultImportResult) (*vaultImportPlan, error) {
 	original, err := s.vaultPages(ctx)
 	if err != nil {
 		return nil, err
@@ -53,8 +53,13 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 	}
 	byPath := map[string]pgtype.UUID{}
 	assigned := map[int]bool{}
-	groups := map[pgtype.UUID][]int{}
-	positions := map[int]*int32{}
+	noteTargets := map[string]string{}
+	exportNames := map[string]string{}
+	for _, note := range vaultExportNotes(original) {
+		name := strings.TrimSuffix(note.filename, ".md")
+		exportNames[note.page.Slug] = path.Base(name)
+		noteTargets[name] = note.page.Slug
+	}
 	for _, note := range notes {
 		parent := byPath[note.ParentPath]
 		i := -1
@@ -62,6 +67,9 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 		if slug != "" {
 			if match, exists := slugs[slug]; exists {
 				i = match
+				if note.Title == exportNames[slug] || note.Title == engineering.SanitizeObsidianName(original[i].Title, slug) {
+					note.Title = original[i].Title
+				}
 			}
 		} else {
 			for j, page := range original {
@@ -90,14 +98,21 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 			slugs[slug] = i
 		}
 		page := &plan.pages[i]
-		page.ParentID, page.Title, page.ArchivedAt = parent, note.Title, pgtype.Timestamptz{}
+		if i >= len(original) || page.ParentID != parent {
+			if i < len(original) {
+				for pos, j := range plan.pages.SiblingsExcept(page.ParentID, i) {
+					plan.pages[j].Position = int32(pos)
+				}
+			}
+			page.Position = int32(len(plan.pages.SiblingsExcept(parent, i)))
+			page.ParentID = parent
+		}
+		page.Title, page.ArchivedAt = note.Title, pgtype.Timestamptz{}
 		assigned[i] = true
 		byPath[note.Path] = page.ID
-		groups[parent] = append(groups[parent], i)
-		positions[i] = note.Position
 		plan.indices = append(plan.indices, i)
 	}
-	plan.orderPages(groups, positions)
+
 	currentPages := make([]db.ProjectBaselinePage, 0, engineering.MaxWikiPages)
 	for i, page := range original {
 		if !page.ArchivedAt.Valid || assigned[i] {
@@ -111,7 +126,7 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 
 	assetNames := map[string]string{}
 	used := map[string]bool{}
-	originalNames := map[string]string{}
+
 	for name := range assets {
 		base := path.Base(name)
 		if _, exists := assetNames[base]; exists {
@@ -120,12 +135,6 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 			assetNames[base] = name
 		}
 	}
-	for _, note := range notes {
-		for asset, filename := range note.Assets {
-			originalNames[asset] = filename
-		}
-	}
-	noteTargets := map[string]string{}
 	stems := map[string]string{}
 	for i, note := range notes {
 		key := strings.TrimSuffix(note.Path, path.Ext(note.Path))
@@ -145,41 +154,33 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 		i := plan.indices[at]
 		page := plan.pages[i]
 		bindings := map[string]string{}
-		localNames := map[string]bool{}
-		for asset, name := range note.Assets {
-			if _, exists := assets[asset]; exists {
-				bindings[asset] = name
-				localNames[name] = true
-				used[asset] = true
-			} else {
-				out.Warnings = append(out.Warnings, engineering.VaultProblem{Code: "missing_asset", Path: asset, Message: "An attachment listed in page metadata is missing"})
-			}
-		}
+		var latest map[string]db.Attachment
+		var lookupErr error
+		var originals map[string]string
 		bind := func(target string) string {
-			// Exported fences retain the page-local filename even when the
-			// archive entry is renamed to avoid a cross-page collision.
-			if localNames[target] {
-				return target
-			}
 			asset := vaultRelativeAsset(assets, assetNames, note.Path, target)
 			if asset == "" {
 				return ""
 			}
-			name := bindings[asset]
-			if name == "" {
-				name = originalNames[asset]
-				if name == "" {
-					name = path.Base(asset)
+			if i < len(original) && latest == nil && lookupErr == nil {
+				latest, lookupErr = s.vaultAttachments(ctx, page.ID)
+				originals = map[string]string{}
+				for _, name := range slices.Sorted(maps.Keys(latest)) {
+					plain, prefixed := vaultAssetStems(page.Slug, name)
+					ext := path.Ext(name)
+					originals["assets/"+plain+ext] = name
+					originals["assets/"+prefixed+ext] = name
 				}
-				bindings[asset] = name
 			}
+			name := originals[asset]
+			if name == "" || latest[path.Base(asset)].ID.Valid {
+				name = path.Base(asset)
+			}
+			bindings[asset] = name
 			used[asset] = true
 			return name
 		}
 		content := engineering.RewriteVaultReferences(note.Content, func(raw string, embedded bool) string {
-			if original := note.Links[raw]; original != "" {
-				return original
-			}
 			target, display, _ := strings.Cut(raw, "|")
 			if embedded && engineering.VaultAttachmentType(target) != "" {
 				if name := bind(strings.TrimSpace(target)); name != "" {
@@ -187,16 +188,16 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 				}
 			}
 			destination, section, _ := engineering.ParseWikiLinkRaw(raw)
-			if destination == "" || vaultSlugTaken(slugs, destination) {
+			if destination == "" {
 				return ""
 			}
 			destination = strings.TrimSuffix(destination, ".md")
-			slug := noteTargets[path.Join(path.Dir(note.Path), destination)]
+			slug := noteTargets[destination]
 			if slug == "" {
-				slug = noteTargets[destination]
+				slug = noteTargets[path.Join(path.Dir(note.Path), destination)]
 			}
 			if slug == "" {
-				slug = stems[destination]
+				slug = stems[path.Base(destination)]
 			}
 			if slug == "" || slug == destination {
 				return ""
@@ -204,7 +205,9 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 			if section != "" {
 				slug += "#" + section
 			}
-			if display == "" {
+			if display == slug {
+				display = ""
+			} else if display == "" {
 				display = target
 			}
 			return engineering.VaultLinkTarget(slug, display)
@@ -215,6 +218,9 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 			}
 			return ""
 		}, bind)
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
 		if err := engineering.ValidateContent(content); err != nil {
 			return nil, vaultIssue("baseline_import_invalid_content", note.Path, err.Error())
 		}
@@ -223,10 +229,8 @@ func (h *Handler) planVaultImport(ctx context.Context, s *engineeringState, note
 		if page.ParentID.Valid {
 			change.Parent = &plan.pages[plan.pages.IndexByID(page.ParentID)].Slug
 		}
-		if len(bindings) > 0 {
-			if err := h.planVaultAttachments(ctx, s, plan, i, page, bindings, assets, &change, &out.Summary); err != nil {
-				return nil, err
-			}
+		if err := h.planVaultAttachments(ctx, latest, plan, i, bindings, assets, &change, &out.Summary); err != nil {
+			return nil, err
 		}
 		if i >= len(original) {
 			plan.kinds[i] = "create"
@@ -284,39 +288,6 @@ func vaultSlugTaken(slugs map[string]int, slug string) bool {
 	return exists
 }
 
-func (p *vaultImportPlan) orderPages(groups map[pgtype.UUID][]int, positions map[int]*int32) {
-	for _, old := range p.original {
-		if _, exists := groups[old.ParentID]; !exists {
-			groups[old.ParentID] = nil
-		}
-	}
-	for parent, imports := range groups {
-		order := p.pages.Siblings(parent)
-		reposition := map[int]bool{}
-		for _, i := range imports {
-			if i >= len(p.original) || p.original[i].ParentID != parent || positions[i] != nil {
-				reposition[i] = true
-			}
-		}
-		order = slices.DeleteFunc(order, func(i int) bool { return reposition[i] })
-		previous := -1
-		for _, i := range imports {
-			if !reposition[i] {
-				continue
-			}
-			position := len(order)
-			if positions[i] != nil {
-				position = min(position, max(int(*positions[i]), previous+1))
-			}
-			order = slices.Insert(order, position, i)
-			previous = position
-		}
-		for pos, i := range order {
-			p.pages[i].Position = int32(pos)
-		}
-	}
-}
-
 func (p *vaultImportPlan) validateBudget(revisions map[pgtype.UUID]db.ProjectBaselineRevision, summary *vaultImportSummary) error {
 	counts := map[pgtype.UUID]int{}
 	for i, page := range p.pages {
@@ -354,23 +325,13 @@ func (p *vaultImportPlan) validateBudget(revisions map[pgtype.UUID]db.ProjectBas
 	return nil
 }
 
-func (h *Handler) planVaultAttachments(ctx context.Context, s *engineeringState, plan *vaultImportPlan, index int, page db.ProjectBaselinePage, bindings map[string]string, assets map[string][]byte, change *vaultImportChange, summary *vaultImportSummary) error {
-	latest := map[string]db.Attachment{}
-	if index < len(plan.original) {
-		var err error
-		latest, err = s.vaultAttachments(ctx, page.ID)
-		if err != nil {
-			return err
-		}
-		plan.attachmentIDs[page.ID] = vaultAttachmentIDs(latest)
+func (h *Handler) planVaultAttachments(ctx context.Context, latest map[string]db.Attachment, plan *vaultImportPlan, index int, bindings map[string]string, assets engineering.VaultFiles, change *vaultImportChange, summary *vaultImportSummary) error {
+	if latest != nil {
+		plan.attachmentIDs[plan.pages[index].ID] = vaultAttachmentIDs(latest)
 	}
-	paths := slices.Sorted(maps.Keys(bindings))
 	names := map[string]bool{}
-	for _, asset := range paths {
+	for _, asset := range slices.Sorted(maps.Keys(bindings)) {
 		name := bindings[asset]
-		if engineering.VaultAttachmentType(name) != engineering.VaultAttachmentType(asset) {
-			return vaultIssue("baseline_import_invalid_attachment", asset, "Attachment filename and archive entry must have the same file type")
-		}
 		if names[name] {
 			return vaultIssue("baseline_import_conflict", asset, "Two attachments on this page have the same filename")
 		}
@@ -383,7 +344,7 @@ func (h *Handler) planVaultAttachments(ctx context.Context, s *engineeringState,
 			summary.Reuse++
 		} else {
 			summary.Upload++
-			plan.uploadBytes += int64(len(assets[asset]))
+			plan.uploadBytes += int64(assets[asset].UncompressedSize64)
 			if plan.uploadBytes > engineering.MaxVaultExpandedBytes || summary.Upload > engineering.MaxVaultEntries {
 				return vaultIssue("baseline_import_too_large", asset, "Attachment bindings exceed the import budget")
 			}

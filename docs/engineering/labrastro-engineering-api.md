@@ -25,6 +25,7 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | GET | `/baseline/export.zip` | Download active Wiki pages and their attachments as an Obsidian Vault |
 | POST | `/baseline/import` | Preview or apply an incremental Obsidian Vault ZIP import |
 | GET | `/baseline/map` | Active page tree, page sizes and summaries; `?page=<slug-or-id>` selects the H1–H4 section map |
+| GET | `/baseline/graph` | Active pages with folder grouping via `parent_slug` and distinct directed `wikilink` edges between pages |
 | GET | `/baseline/impact` | `?page=<slug-or-id>&section=S&depth=2` — reverse explicit-link graph (depth 1 or 2), open thread count and active related issues |
 | POST | `/baseline/pages` | Create a page; publishes `create` revision v1 |
 | GET | `/baseline/pages/{page}` | Page + revision + bound `attachments` metadata; `?revision=N`, repeatable `?section=S`, `?with=links,backlinks,related_issues`, `?context=true`, `?navigation=true` |
@@ -246,10 +247,12 @@ the original description unchanged.
 `Content-Disposition: attachment` and `Cache-Control: no-store`. An active parent
 can have both `Parent.md` and `Parent/` at the same level. Title-based filenames
 are made portable and deduplicated within each folder. Attachments are stored
-under `assets/`. Exported Wikilinks use the Vault paths of resolved notes, with
-the original spelling retained for reimport. Business frontmatter travels with
-each note. The `labrastro_*` keys carry identity, order and reversible reference
-metadata and are removed before the Markdown is saved.
+under `assets/`. Wikilinks point to resolved note paths. Export adds only
+`labrastro_slug` to user frontmatter and leaves aliases intact. Import removes
+reserved `labrastro_*` keys, resolves paths back to page slugs and binds referenced
+assets to pages. On the same project, unchanged export filenames preserve the
+original titles. Existing siblings retain their relative order, with new pages
+appended at the end.
 
 `POST /api/projects/{id}/baseline/import` accepts `multipart/form-data` with:
 

@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -37,25 +39,48 @@ func vaultProblem(code, name, message string) *VaultProblem {
 	return &VaultProblem{Code: code, Path: name, Message: message}
 }
 
-func ValidateVaultPath(name string) error {
+type VaultBudget struct {
+	seen     map[string]bool
+	expanded int64
+}
+
+func (b *VaultBudget) Add(name string, info fs.FileInfo) (bool, error) {
 	if len(name) > 4096 || !utf8.ValidString(name) || strings.ContainsAny(name, "\\:") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
+		return false, vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
 	}
 	for part := range strings.SplitSeq(name, "/") {
 		if part == "" || part == "." || part == ".." {
-			return vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
+			return false, vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
 		}
 	}
-	return nil
-}
-
-func IgnoreVaultPath(name string) bool {
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return false, vaultProblem("baseline_import_unsafe_path", name, "Expected a regular file or directory")
+	}
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.HasPrefix(part, ".") || strings.EqualFold(part, "__MACOSX") || strings.EqualFold(part, "Thumbs.db") {
-			return true
+			return false, nil
 		}
 	}
-	return false
+	if info.IsDir() {
+		return true, nil
+	}
+	if b.seen == nil {
+		b.seen = map[string]bool{}
+	}
+	key := strings.ToLower(name)
+	if b.seen[key] {
+		return false, vaultProblem("baseline_import_conflict", name, "Duplicate archive path")
+	}
+	b.seen[key] = true
+	limit := int64(MaxVaultAttachmentBytes)
+	if strings.EqualFold(path.Ext(name), ".md") {
+		limit = MaxVaultNoteBytes
+	}
+	if len(b.seen) > MaxVaultEntries || info.Size() < 0 || info.Size() > min(limit, MaxVaultExpandedBytes-b.expanded) {
+		return false, vaultProblem("baseline_import_too_large", name, "Entry exceeds the archive budget")
+	}
+	b.expanded += info.Size()
+	return true, nil
 }
 
 func VaultAttachmentType(name string) string {
@@ -85,9 +110,27 @@ func VaultAttachmentType(name string) string {
 	}
 }
 
-// ReadVaultZIP bounds the actual decompressed data and works on ReaderAt so
-// multipart uploads and local archives can be read directly from disk.
-func ReadVaultZIP(input io.ReaderAt, size int64) (map[string][]byte, error) {
+type VaultFiles map[string]*zip.File
+
+// Check EOF even for consumers that stop after the declared Content-Length.
+func ReadVaultEntry(file *zip.File, consume func(io.Reader) error) error {
+	src, err := file.Open()
+	if err != nil {
+		return vaultProblem("baseline_import_invalid_zip", file.Name, "Unable to open ZIP entry")
+	}
+	defer src.Close()
+	limited := &io.LimitedReader{R: src, N: int64(file.UncompressedSize64) + 1}
+	err = consume(limited)
+	if err != nil && err != zip.ErrFormat && err != zip.ErrChecksum && err != io.ErrUnexpectedEOF {
+		return err
+	}
+	if _, end := limited.Read(make([]byte, 1)); err != nil || end != io.EOF || limited.N != 1 {
+		return vaultProblem("baseline_import_invalid_zip", file.Name, "Invalid ZIP entry size or checksum")
+	}
+	return nil
+}
+
+func ReadVaultZIP(input io.ReaderAt, size int64) (VaultFiles, error) {
 	if size > MaxVaultZIPBytes {
 		return nil, vaultProblem("baseline_import_too_large", "", "ZIP exceeds 128 MiB")
 	}
@@ -98,47 +141,16 @@ func ReadVaultZIP(input io.ReaderAt, size int64) (map[string][]byte, error) {
 	if len(z.File) > MaxVaultEntries {
 		return nil, vaultProblem("baseline_import_too_large", "", "ZIP exceeds 4000 entries")
 	}
-	files := make(map[string][]byte)
-	seen := make(map[string]bool)
-	remaining := int64(MaxVaultExpandedBytes)
+	files := VaultFiles{}
+	var budget VaultBudget
 	for _, entry := range z.File {
 		name := strings.TrimSuffix(entry.Name, "/")
-		if err := ValidateVaultPath(name); err != nil {
+		keep, err := budget.Add(name, entry.FileInfo())
+		if err != nil {
 			return nil, err
 		}
-		if !entry.Mode().IsRegular() && !entry.Mode().IsDir() {
-			return nil, vaultProblem("baseline_import_unsafe_path", name, "ZIP entries must be regular files or directories")
-		}
-		if entry.FileInfo().IsDir() {
-			continue
-		}
-		key := strings.ToLower(name)
-		if seen[key] {
-			return nil, vaultProblem("baseline_import_conflict", name, "Duplicate archive path")
-		}
-		seen[key] = true
-		if IgnoreVaultPath(name) {
-			continue
-		}
-		limit := min(int64(MaxVaultAttachmentBytes), remaining)
-		if strings.EqualFold(path.Ext(name), ".md") {
-			limit = min(int64(MaxVaultNoteBytes), remaining)
-		}
-		if entry.UncompressedSize64 > uint64(limit) {
-			return nil, vaultProblem("baseline_import_too_large", name, "Entry exceeds the decompressed size limit")
-		}
-		reader, err := entry.Open()
-		if err != nil {
-			return nil, vaultProblem("baseline_import_invalid_zip", name, "Unable to open ZIP entry")
-		}
-		data, err := io.ReadAll(io.LimitReader(reader, limit+1))
-		reader.Close()
-		if err != nil || int64(len(data)) > limit {
-			return nil, vaultProblem("baseline_import_invalid_zip", name, "Unable to decompress ZIP entry within its size limit")
-		}
-		remaining -= int64(len(data))
-		if strings.EqualFold(path.Ext(name), ".md") || VaultAttachmentType(name) != "" {
-			files[name] = data
+		if keep && !entry.Mode().IsDir() && (strings.EqualFold(path.Ext(name), ".md") || VaultAttachmentType(name) != "") {
+			files[name] = entry
 		}
 	}
 	return files, nil
@@ -189,23 +201,6 @@ func VaultUniqueName(used map[string]bool, stem, slug, ext string) string {
 type VaultNote struct {
 	Path, ParentPath     string
 	Slug, Title, Content string
-	Position             *int32
-	Assets               map[string]string // ZIP path -> page attachment filename
-	Links                map[string]string // exported link target -> original wiki reference
-}
-
-// The title and stem allow an unedited, sanitized path to round-trip the
-// original title while an Obsidian file rename still changes the title.
-type vaultMetadata struct {
-	Slug        string            `yaml:"labrastro_slug,omitempty"`
-	Title       string            `yaml:"labrastro_title,omitempty"`
-	Stem        string            `yaml:"labrastro_stem,omitempty"`
-	Position    *int32            `yaml:"labrastro_position,omitempty"`
-	Assets      map[string]string `yaml:"labrastro_assets,omitempty"`
-	AddedAlias  bool              `yaml:"labrastro_added_alias,omitempty"`
-	EmptyHeader bool              `yaml:"labrastro_empty_header,omitempty"`
-	Links       map[string]string `yaml:"labrastro_links,omitempty"`
-	AliasForm   string            `yaml:"labrastro_alias_form,omitempty"`
 }
 
 func vaultYAML(content string) (*yaml.Node, string) {
@@ -229,106 +224,54 @@ func vaultEncode(mapping *yaml.Node, body string) (string, error) {
 	return "---\n" + out.String() + "---\n" + body, nil
 }
 
-func EncodeVaultNote(note VaultNote, stem string) (string, error) {
-	mapping, body := vaultYAML(note.Content)
-	meta := vaultMetadata{Slug: note.Slug, Title: note.Title, Stem: stem, Position: note.Position, Assets: note.Assets, Links: note.Links,
-		EmptyHeader: body != note.Content && len(mapping.Content) == 0}
-	if !strings.EqualFold(stem, note.Slug) {
-		var aliases *yaml.Node
-		for i := 0; i < len(mapping.Content); i += 2 {
-			if mapping.Content[i].Value == "aliases" {
-				aliases = mapping.Content[i+1]
-				break
-			}
-		}
-		if aliases == nil {
-			aliases = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-			mapping.Content = append(mapping.Content, vaultString("aliases"), aliases)
-			meta.AliasForm = "absent"
-		} else if aliases.Kind == yaml.ScalarNode && aliases.Tag == "!!str" {
-			if aliases.Value != note.Slug {
-				original := *aliases
-				*aliases = yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{&original}}
-				meta.AliasForm = "scalar"
-			}
-		}
-		if aliases.Kind == yaml.SequenceNode && !slices.Contains(frontmatterStrings(aliases, false), note.Slug) {
-			aliases.Content = append(aliases.Content, vaultString(note.Slug))
-			meta.AddedAlias = true
-		}
-	}
-	var fields yaml.Node
-	if err := fields.Encode(meta); err != nil {
-		return "", err
-	}
-	business := mapping.Content[:0]
+// Strip reserved fields in both directions without interpreting user properties.
+func stripVaultProperties(mapping *yaml.Node) *yaml.Node {
+	var slug *yaml.Node
+	fields := mapping.Content[:0]
 	for i := 0; i < len(mapping.Content); i += 2 {
-		if !strings.HasPrefix(mapping.Content[i].Value, "labrastro_") {
-			business = append(business, mapping.Content[i:i+2]...)
+		key := mapping.Content[i].Value
+		if key == "labrastro_slug" {
+			slug = mapping.Content[i+1]
+		}
+		if !strings.HasPrefix(key, "labrastro_") {
+			fields = append(fields, mapping.Content[i:i+2]...)
 		}
 	}
-	mapping.Content = append(business, fields.Content...)
+	mapping.Content = fields
+	return slug
+}
+
+func EncodeVaultNote(content, slug string) (string, error) {
+	mapping, body := vaultYAML(content)
+	stripVaultProperties(mapping)
+	for _, value := range []string{"labrastro_slug", slug} {
+		mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
+	}
 	return vaultEncode(mapping, body)
 }
 
-func vaultString(value string) *yaml.Node {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
-}
-
-func parseVaultNote(name string, data []byte) (VaultNote, error) {
-	stem := strings.TrimSuffix(path.Base(name), path.Ext(name))
-	note := VaultNote{Path: name, Title: stem, Content: string(data), Assets: map[string]string{}}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+func parseVaultNote(name string, file *zip.File) (VaultNote, error) {
+	note := VaultNote{Path: name, Title: strings.TrimSuffix(path.Base(name), path.Ext(name))}
+	var data strings.Builder
+	err := ReadVaultEntry(file, func(r io.Reader) error {
+		_, err := io.Copy(&data, r)
+		return err
+	})
+	if err != nil {
+		return note, err
+	}
+	note.Content = data.String()
+	if !utf8.ValidString(note.Content) || strings.ContainsRune(note.Content, 0) {
 		return note, vaultProblem("baseline_import_invalid_content", name, "Markdown must be UTF-8 without NUL bytes")
 	}
 	mapping, body := vaultYAML(note.Content)
-	metaNode := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	business := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for i := 0; i < len(mapping.Content); i += 2 {
-		dest := business
-		if strings.HasPrefix(mapping.Content[i].Value, "labrastro_") {
-			dest = metaNode
-		}
-		dest.Content = append(dest.Content, mapping.Content[i:i+2]...)
+	count := len(mapping.Content)
+	if slug := stripVaultProperties(mapping); slug != nil && (slug.Decode(&note.Slug) != nil || note.Slug != "" && !ValidSlug(note.Slug)) {
+		return note, vaultProblem("baseline_import_invalid_metadata", name, "Invalid Vault slug")
 	}
-	if len(metaNode.Content) == 0 {
-		return note, nil
+	if len(mapping.Content) != count {
+		note.Content, err = vaultEncode(mapping, body)
 	}
-	var meta vaultMetadata
-	if err := metaNode.Decode(&meta); err != nil || meta.Slug != "" && !ValidSlug(meta.Slug) || meta.Position != nil && *meta.Position < 0 {
-		return note, vaultProblem("baseline_import_invalid_metadata", name, "Invalid Vault metadata")
-	}
-	note.Slug, note.Position, note.Links = meta.Slug, meta.Position, meta.Links
-	if meta.Stem == stem && meta.Title != "" {
-		note.Title = meta.Title
-	}
-	for asset, filename := range meta.Assets {
-		if ValidateVaultPath(asset) != nil || ValidateVaultPath(filename) != nil || path.Base(filename) != filename {
-			return note, vaultProblem("baseline_import_unsafe_path", name, "Invalid attachment metadata path")
-		}
-		note.Assets[asset] = filename
-	}
-	if meta.AddedAlias {
-		for i := 0; i < len(business.Content); i += 2 {
-			aliases := business.Content[i+1]
-			if business.Content[i].Value != "aliases" || aliases.Kind != yaml.SequenceNode {
-				continue
-			}
-			aliases.Content = slices.DeleteFunc(aliases.Content, func(node *yaml.Node) bool { return node.Kind == yaml.ScalarNode && node.Value == note.Slug })
-			if len(aliases.Content) == 0 && meta.AliasForm == "absent" {
-				business.Content = slices.Delete(business.Content, i, i+2)
-			} else if len(aliases.Content) == 1 && meta.AliasForm == "scalar" {
-				business.Content[i+1] = aliases.Content[0]
-			}
-			break
-		}
-	}
-	if meta.EmptyHeader && len(business.Content) == 0 {
-		note.Content = "---\n---\n" + body
-		return note, nil
-	}
-	var err error
-	note.Content, err = vaultEncode(business, body)
 	return note, err
 }
 
@@ -348,7 +291,7 @@ func EquivalentVaultContent(a, b string) bool {
 	return aerr == nil && berr == nil && ac == bc
 }
 
-func ParseVault(files map[string][]byte) ([]VaultNote, map[string][]byte, error) {
+func ParseVault(files VaultFiles) ([]VaultNote, VaultFiles, error) {
 	root := ""
 	for name := range files {
 		first, _, nested := strings.Cut(name, "/")
@@ -362,7 +305,7 @@ func ParseVault(files map[string][]byte) ([]VaultNote, map[string][]byte, error)
 		root += "/"
 	}
 	notes := map[string]VaultNote{}
-	assets := map[string][]byte{}
+	assets := VaultFiles{}
 	paths := map[string]string{}
 	dirs := map[string]bool{}
 	slugPaths := map[string]string{}
@@ -398,19 +341,14 @@ func ParseVault(files map[string][]byte) ([]VaultNote, map[string][]byte, error)
 		return nil, nil, vaultProblem("baseline_import_empty", "", "Vault contains no Markdown pages")
 	}
 	dirPage := map[string]string{".": ""}
-	directories := make([]string, 0, len(dirs))
-	for dir := range dirs {
-		directories = append(directories, dir)
-	}
-	slices.Sort(directories)
-	for _, dir := range directories {
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		name := paths[strings.ToLower(dir+".md")]
 		if name == "" {
 			name = paths[strings.ToLower(path.Join(dir, "index.md"))]
 		}
 		if name == "" {
 			name = dir + "/"
-			notes[name] = VaultNote{Path: name, Title: path.Base(dir), Assets: map[string]string{}}
+			notes[name] = VaultNote{Path: name, Title: path.Base(dir)}
 		}
 		dirPage[dir] = name
 	}
@@ -440,16 +378,6 @@ func ParseVault(files map[string][]byte) ([]VaultNote, map[string][]byte, error)
 			return vaultProblem("baseline_tree_too_large", parent, "Vault exceeds the depth or sibling limit")
 		}
 		slices.SortFunc(group, func(a, b VaultNote) int {
-			if a.Position != nil && b.Position != nil {
-				if diff := cmp.Compare(*a.Position, *b.Position); diff != 0 {
-					return diff
-				}
-			} else if a.Position != nil || b.Position != nil {
-				if a.Position != nil {
-					return -1
-				}
-				return 1
-			}
 			return cmp.Compare(a.Path, b.Path)
 		})
 		for _, note := range group {
