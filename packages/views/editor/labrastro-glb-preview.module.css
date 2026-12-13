@@ -104,9 +104,7 @@
 }
 
 .hint {
-  position: absolute;
-  left: 0;
-  bottom: 0;
+  position: static;
   align-self: flex-start;
   padding: 4px 2px;
   color: var(--faint-foreground);
@@ -115,7 +113,7 @@
   pointer-events: auto;
 }
 
-.hint span + span::before { content: "·"; margin: 0 6px; opacity: 0.6; }
+.hint .mouseHint + .mouseHint::before { content: "·"; margin: 0 6px; opacity: 0.6; }
 .touchHint { display: none; }
 
 .animationBar {
@@ -186,7 +184,7 @@
   transform-origin: left;
 }
 
-.pickWrap { position: relative; display: flex; justify-content: center; max-width: 100%; }
+.pickWrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
 .pick {
   display: flex;
   align-items: center;
@@ -229,11 +227,8 @@
 .copyButton[data-copied="true"] { color: var(--success); }
 .clearPick { width: 28px; height: 28px; }
 .copiedText {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
+  position: static;
   padding: 3px 8px;
-  transform: translateX(-50%);
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--hud-glass-strong);
@@ -260,7 +255,7 @@
 }
 
 .markerPulse { border: 1.5px solid var(--brand); animation: marker-pulse 1.8s ease-out infinite; }
-.marker[data-occluded="true"] .markerPulse { opacity: 0; animation: none; }
+.marker[data-occluded="true"] .markerPulse { opacity: 0; }
 @keyframes marker-pulse { from { opacity: 0.9; transform: scale(0.7); } to { opacity: 0; transform: scale(2.1); } }
 .markerCore {
   position: absolute;
