@@ -17,6 +17,12 @@
   // version (see apps/mobile/CLAUDE.md). Neither is covered by this config.
   "ignoreWorkspaces": ["apps/mobile"],
 
+  // KTX2Loader downloads these static files at runtime; they are not module imports.
+  "ignore": [
+    "apps/web/public/basis/basis_transcoder.js",
+    "apps/desktop/src/renderer/public/basis/basis_transcoder.js"
+  ],
+
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", "scripts/brand/*.mjs", "scripts/motion/*.mjs"],

@@ -2,11 +2,14 @@ import {
   ACESFilmicToneMapping,
   AnimationMixer,
   Box3,
+  CanvasTexture,
   DirectionalLight,
   Float32BufferAttribute,
-  GridHelper,
   MathUtils,
+  Mesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   PMREMGenerator,
   Raycaster,
   Scene,
@@ -17,10 +20,11 @@ import {
   type AnimationAction,
   type AnimationClip,
   type BufferGeometry,
+  type CompressedTexture,
   type InterleavedBufferAttribute,
   type Material,
-  type Mesh,
   type Object3D,
+  type SkinnedMesh,
   type Texture,
   type WebGLRenderTarget,
 } from "three";
@@ -38,6 +42,7 @@ interface GlbPointerUpState {
   clientY: number;
   singlePointer: boolean;
   blocked: boolean;
+  moved: boolean;
   shiftKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -46,7 +51,7 @@ interface GlbPointerUpState {
 
 export function isGlbSurfaceClick(state: GlbPointerUpState): boolean {
   return !!state.start && state.start.id === state.pointerId &&
-    state.singlePointer && !state.blocked &&
+    state.singlePointer && !state.blocked && !state.moved &&
     !state.shiftKey && !state.ctrlKey && !state.altKey && !state.metaKey &&
     Math.hypot(state.clientX - state.start.x, state.clientY - state.start.y) < 4;
 }
@@ -67,9 +72,28 @@ interface GlbEngineOptions {
   marker: HTMLElement;
   onPick: (point: GlbPoint | null) => void;
   onProgress: (time: number, duration: number) => void;
+  onInteract: () => void;
 }
 
 type WireframeMaterial = Material & { wireframe?: boolean };
+
+class GlbKTX2Loader extends KTX2Loader {
+  failure: Error | null = null;
+
+  override parse(
+    buffer: ArrayBuffer,
+    onLoad?: (texture: CompressedTexture) => void,
+    onError?: (error: unknown) => void,
+  ): void {
+    super.parse(buffer, onLoad, (error) => {
+      const failure = error instanceof Error
+        ? error
+        : new Error("Couldn't decode the KTX2 texture.");
+      this.failure = failure;
+      onError?.(failure);
+    });
+  }
+}
 
 export function formatGlbCoordinate(value: number): string {
   return (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
@@ -77,6 +101,51 @@ export function formatGlbCoordinate(value: number): string {
 
 export function formatGlbCoordinates(point: GlbPoint): string {
   return `(${point.map(formatGlbCoordinate).join(", ")})`;
+}
+
+export function getGlbTranscoderPath(
+  location: Pick<Location, "protocol" | "origin" | "href"> = window.location,
+): string {
+  return location.protocol === "file:"
+    ? new URL("basis/", location.href).href
+    : new URL("/basis/", location.origin).href;
+}
+
+export function assertSelfContainedGlb(buffer: ArrayBuffer): void {
+  if (buffer.byteLength < 20) throw new Error("Invalid GLB header.");
+  const view = new DataView(buffer);
+  if (view.getUint32(0, true) !== 0x46546c67) throw new Error("Invalid GLB header.");
+  const jsonLength = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLength > buffer.byteLength) {
+    throw new Error("Invalid GLB JSON chunk.");
+  }
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength))) as {
+    buffers?: Array<{ uri?: string }>;
+    images?: Array<{ uri?: string }>;
+  };
+  const external = [...(json.buffers ?? []), ...(json.images ?? [])]
+    .some((resource) => resource.uri !== undefined && !/^data:/i.test(resource.uri));
+  if (external) {
+    throw new Error("External GLB buffers and images are not supported in attachment preview.");
+  }
+}
+
+export function refreshGlbSkinnedBounds(root: Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
+  });
+}
+
+export function resetGlbOrbitControls(controls: OrbitControls): void {
+  const damping = controls.enableDamping;
+  // One non-damped update consumes and clears Three's private residual deltas.
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = damping;
+  controls.reset();
 }
 
 export function prepareGlbGeometryForWireframe(geometry: BufferGeometry): void {
@@ -133,6 +202,7 @@ export class LabrastroGlbEngine {
   private readonly marker: HTMLElement;
   private readonly onPick: GlbEngineOptions["onPick"];
   private readonly onProgress: GlbEngineOptions["onProgress"];
+  private readonly onInteract: GlbEngineOptions["onInteract"];
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(40, 1, 0.01, 1000);
@@ -149,7 +219,7 @@ export class LabrastroGlbEngine {
   private readonly activePointers = new Set<number>();
   private readonly keyLight = new DirectionalLight(0xffffff, 2.2);
 
-  private ktx2: KTX2Loader | null = null;
+  private ktx2: GlbKTX2Loader | null = null;
   private model: Object3D | null = null;
   private mixer: AnimationMixer | null = null;
   private action: AnimationAction | null = null;
@@ -166,6 +236,7 @@ export class LabrastroGlbEngine {
   private pickPoint: Vector3 | null = null;
   private pointerStart: { id: number; x: number; y: number } | null = null;
   private gestureBlocked = false;
+  private gestureMoved = false;
 
   constructor(options: GlbEngineOptions) {
     this.canvas = options.canvas;
@@ -173,6 +244,7 @@ export class LabrastroGlbEngine {
     this.marker = options.marker;
     this.onPick = options.onPick;
     this.onProgress = options.onProgress;
+    this.onInteract = options.onInteract;
 
     this.renderer = new WebGLRenderer({
       canvas: this.canvas,
@@ -203,6 +275,7 @@ export class LabrastroGlbEngine {
 
     const listenerOptions = { signal: this.eventAbort.signal };
     this.canvas.addEventListener("pointerdown", this.handlePointerDown, listenerOptions);
+    this.canvas.addEventListener("pointermove", this.handlePointerMove, listenerOptions);
     this.canvas.addEventListener("pointerup", this.handlePointerUp, listenerOptions);
     this.canvas.addEventListener("pointercancel", this.handlePointerCancel, listenerOptions);
 
@@ -212,10 +285,10 @@ export class LabrastroGlbEngine {
   }
 
   async load(buffer: ArrayBuffer): Promise<GlbModelInfo> {
-    // Three r187 resolves its BasisU JS/WASM with import.meta.url when no
-    // transcoder path is set. Both are emitted with the lazy chunk, including
-    // NEXT_ASSET_PREFIX builds and Electron's file:// renderer.
-    const ktx2 = new KTX2Loader()
+    if (this.disposed) throw new DOMException("The GLB preview was cancelled.", "AbortError");
+    assertSelfContainedGlb(buffer);
+    const ktx2 = new GlbKTX2Loader()
+      .setTranscoderPath(getGlbTranscoderPath())
       .setWorkerLimit(1)
       .detectSupport(this.renderer);
     this.ktx2 = ktx2;
@@ -230,6 +303,7 @@ export class LabrastroGlbEngine {
         }
 
         try {
+          if (ktx2.failure) throw ktx2.failure;
           this.model = gltf.scene;
           this.scene.add(gltf.scene);
           gltf.scene.traverse((object) => {
@@ -306,8 +380,8 @@ export class LabrastroGlbEngine {
   }
 
   resetView(): void {
+    resetGlbOrbitControls(this.controls);
     if (this.model) this.fitCamera(this.homeBounds);
-    else this.controls.reset();
     this.invalidate();
   }
 
@@ -372,15 +446,67 @@ export class LabrastroGlbEngine {
   }
 
   private addGround(bounds: Box3): void {
-    const grid = new GridHelper(this.sceneRadius * 12, 24, 0x7b8290, 0x7b8290);
-    grid.position.y = bounds.min.y - this.sceneRadius * 0.01;
-    const materials = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const material of materials) {
-      material.transparent = true;
-      material.opacity = 0.1;
-      material.depthWrite = false;
+    const center = bounds.getCenter(new Vector3());
+    const size = bounds.getSize(new Vector3());
+    const groundY = bounds.min.y - this.sceneRadius * 0.01;
+    const gridCanvas = document.createElement("canvas");
+    gridCanvas.width = gridCanvas.height = 512;
+    const gridContext = gridCanvas.getContext("2d")!;
+    gridContext.strokeStyle = "#7b8290";
+    gridContext.lineWidth = 1;
+    gridContext.beginPath();
+    for (let index = 0; index <= 24; index += 1) {
+      const offset = index * (512 / 24) + 0.5;
+      gridContext.moveTo(offset, 0);
+      gridContext.lineTo(offset, 512);
+      gridContext.moveTo(0, offset);
+      gridContext.lineTo(512, offset);
     }
+    gridContext.stroke();
+    gridContext.globalCompositeOperation = "destination-in";
+    const gridFade = gridContext.createRadialGradient(256, 256, 40, 256, 256, 256);
+    gridFade.addColorStop(0, "rgba(255,255,255,1)");
+    gridFade.addColorStop(0.6, "rgba(255,255,255,0.7)");
+    gridFade.addColorStop(1, "rgba(255,255,255,0)");
+    gridContext.fillStyle = gridFade;
+    gridContext.fillRect(0, 0, 512, 512);
+    const gridTexture = new CanvasTexture(gridCanvas);
+    const grid = new Mesh(
+      new PlaneGeometry(this.sceneRadius * 12, this.sceneRadius * 12),
+      new MeshBasicMaterial({
+        map: gridTexture,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      }),
+    );
+    grid.rotation.x = -Math.PI / 2;
+    grid.position.set(center.x, groundY, center.z);
     this.scene.add(grid);
+
+    const shadowCanvas = document.createElement("canvas");
+    shadowCanvas.width = shadowCanvas.height = 256;
+    const shadowContext = shadowCanvas.getContext("2d")!;
+    const shadowGradient = shadowContext.createRadialGradient(128, 128, 0, 128, 128, 128);
+    shadowGradient.addColorStop(0, "rgba(0,0,0,0.42)");
+    shadowGradient.addColorStop(0.45, "rgba(0,0,0,0.2)");
+    shadowGradient.addColorStop(1, "rgba(0,0,0,0)");
+    shadowContext.fillStyle = shadowGradient;
+    shadowContext.fillRect(0, 0, 256, 256);
+    const shadowTexture = new CanvasTexture(shadowCanvas);
+    const shadowSize = Math.max(size.x, size.z, this.sceneRadius * 0.6) * 1.8;
+    const shadow = new Mesh(
+      new PlaneGeometry(shadowSize, shadowSize),
+      new MeshBasicMaterial({
+        map: shadowTexture,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(center.x, groundY + this.sceneRadius * 0.001, center.z);
+    this.scene.add(shadow);
   }
 
   private resize = (): void => {
@@ -423,6 +549,7 @@ export class LabrastroGlbEngine {
 
   private handleControlStart = (): void => {
     this.interacting = true;
+    this.onInteract();
     this.invalidate();
   };
 
@@ -436,9 +563,11 @@ export class LabrastroGlbEngine {
     this.activePointers.add(event.pointerId);
     if (this.activePointers.size > 1) {
       this.gestureBlocked = true;
+      this.gestureMoved = true;
       this.pointerStart = null;
       return;
     }
+    this.gestureMoved = false;
     if (
       event.button !== 0 || !event.isPrimary || event.shiftKey ||
       event.ctrlKey || event.altKey || event.metaKey
@@ -450,13 +579,28 @@ export class LabrastroGlbEngine {
     this.pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
   };
 
+  private handlePointerMove = (event: PointerEvent): void => {
+    const start = this.pointerStart;
+    if (!start || start.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4) {
+      this.gestureMoved = true;
+    }
+  };
+
   private handlePointerUp = (event: PointerEvent): void => {
     const start = this.pointerStart;
     const singlePointer = this.activePointers.size === 1;
+    const moved = this.gestureMoved || !!start && Math.hypot(
+      event.clientX - start.x,
+      event.clientY - start.y,
+    ) >= 4;
     this.activePointers.delete(event.pointerId);
     this.pointerStart = null;
     const blocked = this.gestureBlocked;
-    if (this.activePointers.size === 0) this.gestureBlocked = false;
+    if (this.activePointers.size === 0) {
+      this.gestureBlocked = false;
+      this.gestureMoved = false;
+    }
     if (!isGlbSurfaceClick({
       start,
       pointerId: event.pointerId,
@@ -464,6 +608,7 @@ export class LabrastroGlbEngine {
       clientY: event.clientY,
       singlePointer,
       blocked,
+      moved,
       shiftKey: event.shiftKey,
       ctrlKey: event.ctrlKey,
       altKey: event.altKey,
@@ -477,6 +622,7 @@ export class LabrastroGlbEngine {
     );
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
     this.scene.updateMatrixWorld(true);
+    if (this.model) refreshGlbSkinnedBounds(this.model);
     const hit = this.model
       ? this.raycaster.intersectObject(this.model, true).find((entry) => (entry.object as Mesh).isMesh)
       : undefined;
@@ -494,7 +640,10 @@ export class LabrastroGlbEngine {
   private handlePointerCancel = (event: PointerEvent): void => {
     this.activePointers.delete(event.pointerId);
     this.pointerStart = null;
-    if (this.activePointers.size === 0) this.gestureBlocked = false;
+    if (this.activePointers.size === 0) {
+      this.gestureBlocked = false;
+      this.gestureMoved = false;
+    }
   };
 
   private updateMarker(time: number): void {
@@ -513,6 +662,8 @@ export class LabrastroGlbEngine {
 
     if (time - this.lastOcclusionCheck < 100 || !this.model) return;
     this.lastOcclusionCheck = time;
+    this.scene.updateMatrixWorld(true);
+    refreshGlbSkinnedBounds(this.model);
     this.occlusionVector.copy(this.pickPoint).sub(this.camera.position);
     const distance = this.occlusionVector.length();
     if (distance === 0) return;

@@ -75,6 +75,7 @@ export default function LabrastroGlbViewer({
   const [pick, setPick] = useState<GlbPoint | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedText, setCopiedText] = useState("");
+  const [interacted, setInteracted] = useState(false);
   pickRef.current = pick;
 
   useEffect(() => {
@@ -95,6 +96,7 @@ export default function LabrastroGlbViewer({
     setPick(null);
     setCopied(false);
     setCopiedText("");
+    setInteracted(false);
     copyVersionRef.current += 1;
 
     try {
@@ -110,8 +112,10 @@ export default function LabrastroGlbViewer({
           setCopiedText("");
         },
         onProgress: (time, duration) => setProgress({ time, duration }),
+        onInteract: () => setInteracted(true),
       });
       engineRef.current = engine;
+      canvas.focus({ preventScroll: true });
     } catch {
       setStatus("webgl-error");
       return () => abort.abort();
@@ -122,10 +126,15 @@ export default function LabrastroGlbViewer({
       { attachmentId, workspaceId, mediaUrl, metadataSource },
       abort.signal,
     )
-      .then(async (buffer) => ({
-        info: await currentEngine.load(buffer),
-        sizeBytes: buffer.byteLength,
-      }))
+      .then(async (buffer) => {
+        if (!active || abort.signal.aborted) {
+          throw new DOMException("The GLB preview was cancelled.", "AbortError");
+        }
+        return {
+          info: await currentEngine.load(buffer),
+          sizeBytes: buffer.byteLength,
+        };
+      })
       .then(({ info, sizeBytes }) => {
         if (!active) return;
         setModelInfo({ ...info, sizeBytes });
@@ -229,7 +238,6 @@ export default function LabrastroGlbViewer({
       data-glb-status={status}
       onKeyDown={handleKeyDown}
       onClick={(event) => event.stopPropagation()}
-      onPointerUp={(event) => event.stopPropagation()}
     >
       <canvas
         ref={canvasRef}
@@ -286,7 +294,7 @@ export default function LabrastroGlbViewer({
           </div>
 
           <div className={styles.hudBottom}>
-            <div className={styles.hint}>
+            <div className={styles.hint} data-interacted={interacted}>
               <span className={styles.mouseHint}>{t(($) => $.attachment.glb_hint_rotate)}</span>
               <span className={styles.mouseHint}>{t(($) => $.attachment.glb_hint_zoom)}</span>
               <span className={styles.mouseHint}>{t(($) => $.attachment.glb_hint_pan)}</span>

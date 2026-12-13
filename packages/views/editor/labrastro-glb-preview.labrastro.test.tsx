@@ -1,23 +1,32 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  Bone,
   BufferGeometry,
   Float32BufferAttribute,
   InterleavedBuffer,
   InterleavedBufferAttribute,
   Mesh,
   MeshStandardMaterial,
+  Raycaster,
   Scene,
+  Skeleton,
+  SkinnedMesh,
   Texture,
+  Uint16BufferAttribute,
+  Vector3,
 } from "three";
 import { fetchGlbArrayBuffer } from "./labrastro-glb-data";
 import {
+  assertSelfContainedGlb,
   countGlbTriangles,
   disposeGlbObject,
   formatGlbCoordinates,
+  getGlbTranscoderPath,
   isGlbSurfaceClick,
   prepareGlbGeometryForWireframe,
+  refreshGlbSkinnedBounds,
   type GlbPoint,
 } from "./labrastro-glb-engine";
 import LabrastroGlbViewer from "./labrastro-glb-viewer";
@@ -41,6 +50,7 @@ const {
     options: null as null | {
       onPick: (point: GlbPoint | null) => void;
       onProgress: (time: number, duration: number) => void;
+      onInteract: () => void;
     },
     instance: {
       load: vi.fn(),
@@ -122,6 +132,21 @@ function renderViewer() {
   );
 }
 
+function glbJsonBuffer(json: object): ArrayBuffer {
+  const source = new TextEncoder().encode(JSON.stringify(json));
+  const length = Math.ceil(source.length / 4) * 4;
+  const buffer = new ArrayBuffer(20 + length);
+  const view = new DataView(buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, buffer.byteLength, true);
+  view.setUint32(12, length, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  new Uint8Array(buffer, 20).fill(0x20);
+  new Uint8Array(buffer, 20).set(source);
+  return buffer;
+}
+
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset().mockResolvedValue(new Response(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8])));
@@ -165,6 +190,7 @@ describe("GLB model utilities", () => {
       clientY: 20,
       singlePointer: true,
       blocked: false,
+      moved: false,
       shiftKey: false,
       ctrlKey: false,
       altKey: false,
@@ -172,10 +198,63 @@ describe("GLB model utilities", () => {
     };
     expect(isGlbSurfaceClick(base)).toBe(true);
     expect(isGlbSurfaceClick({ ...base, clientX: 24 })).toBe(false);
+    expect(isGlbSurfaceClick({ ...base, clientX: 20, moved: true })).toBe(false);
     expect(isGlbSurfaceClick({ ...base, shiftKey: true })).toBe(false);
     expect(isGlbSurfaceClick({ ...base, singlePointer: false })).toBe(false);
     expect(isGlbSurfaceClick({ ...base, blocked: true })).toBe(false);
     expect(isGlbSurfaceClick({ ...base, start: null })).toBe(false);
+  });
+
+  it("rejects external resources but keeps embedded GLB data", () => {
+    expect(() => assertSelfContainedGlb(glbJsonBuffer({
+      buffers: [{ uri: "mesh.bin", byteLength: 12 }],
+    }))).toThrow("External GLB");
+    expect(() => assertSelfContainedGlb(glbJsonBuffer({
+      images: [{ uri: "https://files.example.test/texture.png" }],
+    }))).toThrow("External GLB");
+    expect(() => assertSelfContainedGlb(glbJsonBuffer({
+      buffers: [{ byteLength: 4 }],
+      images: [{ uri: "data:image/png;base64,AA==" }],
+    }))).not.toThrow();
+  });
+
+  it("keeps transcoder URLs same-origin on web and relative on Electron", () => {
+    expect(getGlbTranscoderPath({
+      protocol: "https:",
+      origin: "https://app.example.test",
+      href: "https://app.example.test/issues/1",
+    })).toBe("https://app.example.test/basis/");
+    expect(getGlbTranscoderPath({
+      protocol: "file:",
+      origin: "null",
+      href: "file:///opt/Labrastro/renderer/index.html",
+    })).toBe("file:///opt/Labrastro/renderer/basis/");
+  });
+
+  it("refreshes current-pose skinned bounds before raycasting", () => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute([
+      -1, 0, 0, 1, 0, 0, 0, 1, 0,
+    ], 3));
+    geometry.setAttribute("skinIndex", new Uint16BufferAttribute([
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ], 4));
+    geometry.setAttribute("skinWeight", new Float32BufferAttribute([
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+    ], 4));
+    const bone = new Bone();
+    const mesh = new SkinnedMesh(geometry, new MeshStandardMaterial());
+    mesh.add(bone);
+    mesh.bind(new Skeleton([bone]));
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
+    bone.position.x = 0.4;
+    mesh.updateMatrixWorld(true);
+    mesh.skeleton.update();
+    const raycaster = new Raycaster(new Vector3(1.2, 0.1, 1), new Vector3(0, 0, -1));
+    expect(raycaster.intersectObject(mesh)).toHaveLength(0);
+    refreshGlbSkinnedBounds(mesh);
+    expect(raycaster.intersectObject(mesh)).toHaveLength(1);
   });
 
   it("packs non-indexed interleaved positions for valid wireframe indices", () => {
@@ -275,6 +354,45 @@ describe("GLB viewer contracts", () => {
     view.unmount();
     expect(engineState.instance.dispose).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+  });
+
+  it("lets pointerup reach document-level OrbitControls listeners", async () => {
+    renderViewer();
+    await screen.findByRole("button", { name: "Pause" });
+    const listener = vi.fn();
+    document.addEventListener("pointerup", listener);
+    fireEvent.pointerUp(document.querySelector("canvas")!, { pointerId: 1 });
+    expect(listener).toHaveBeenCalledTimes(1);
+    document.removeEventListener("pointerup", listener);
+  });
+
+  it("focuses the stage for R, W and Space and records first interaction", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByRole("button", { name: "Pause" });
+    const canvas = document.querySelector("canvas")!;
+    expect(canvas).toHaveFocus();
+    await user.keyboard("w");
+    expect(engineState.instance.setWireframe).toHaveBeenCalledWith(true);
+    await user.keyboard("r");
+    expect(engineState.instance.resetView).toHaveBeenCalledTimes(1);
+    await user.keyboard(" ");
+    expect(engineState.instance.setPlaying).toHaveBeenCalledWith(false);
+    act(() => engineState.options?.onInteract());
+    expect(screen.getByText("Left-drag to rotate").parentElement).toHaveAttribute("data-interacted", "true");
+  });
+
+  it("does not start parsing bytes that arrive after unmount", async () => {
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValue(response.promise);
+    const view = renderViewer();
+    view.unmount();
+    await act(async () => {
+      response.resolve(new Response(Uint8Array.from([1, 2, 3])));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(engineState.instance.load).not.toHaveBeenCalled();
   });
 
   it("hides animation controls for a static model", async () => {

@@ -111,7 +111,10 @@
   font-size: 12px;
   line-height: 16px;
   pointer-events: auto;
+  transition: opacity 150ms;
 }
+
+.hint[data-interacted="true"] { opacity: 0.45; }
 
 .hint .mouseHint + .mouseHint::before { content: "·"; margin: 0 6px; opacity: 0.6; }
 .touchHint { display: none; }
@@ -255,7 +258,7 @@
 }
 
 .markerPulse { border: 1.5px solid var(--brand); animation: marker-pulse 1.8s ease-out infinite; }
-.marker[data-occluded="true"] .markerPulse { opacity: 0; }
+.marker[data-occluded="true"] .markerPulse { display: none; }
 @keyframes marker-pulse { from { opacity: 0.9; transform: scale(0.7); } to { opacity: 0; transform: scale(2.1); } }
 .markerCore {
   position: absolute;
@@ -293,6 +296,7 @@
   .optional { display: none; }
   .hudBottom { align-items: stretch; }
   .hint { position: static; align-self: center; padding: 0 0 2px; text-align: center; }
+  .hint[data-interacted="true"] { display: none; }
   .mouseHint { display: none; }
   .touchHint { display: inline; }
   .animationBar { justify-content: flex-start; width: 100%; height: 50px; padding-right: 10px; }
@@ -310,6 +314,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .canvas, .toolButton, .playButton, .clearPick, .clipTrigger, .copyButton { transition: none; }
+  .canvas, .toolButton, .playButton, .clearPick, .clipTrigger, .copyButton, .hint { transition: none; }
   .pick, .markerPulse { animation: none; }
 }
