@@ -74,7 +74,7 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
   const changedPages = preview?.changes.filter((change) => change.action !== "unchanged");
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} onOpenChangeComplete={(next) => { if (!next) onDismiss(); }}>
-      <DialogContent className="max-h-[min(90vh,640px)] overflow-y-auto sm:max-w-md" showCloseButton={!busy}>
+      <DialogContent className="max-h-[min(90%,640px)] overflow-y-auto sm:max-w-md" showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{t(($) => $.wiki.obsidian.title)}</DialogTitle>
           <DialogDescription>{t(($) => $.wiki.obsidian.description)}</DialogDescription>
