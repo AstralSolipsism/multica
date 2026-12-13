@@ -44,9 +44,12 @@ their request to `--provider` based on the actual host execution chain:
   `GPT Image 2.5` / `gpt-image-2`) without a model selector, and `agy` CLI
   `--model` only controls the outer reasoning model while its built-in
   `image-generator` (`generate_image`) uses its native Nano Banana image
-  models. `multica media generate` rejects `--model`; select the model family
-  strictly via `--provider codex|agy`. `--size` and `--aspect` are prompt
-  instructions, not exact pixel guarantees.
+  models: `Nano Banana 3` (`gemini-nano-banana-3`), `Nano Banana 2`
+  (`gemini-nano-banana-2.1`), `Nano Banana Pro` (`nano-banana-pro-preview`)
+  and the original `gemini-2.5-flash-image` (`Nano Banana` / `nanobanana`).
+  `multica media generate` rejects `--model`: `--provider codex|agy` selects
+  only the provider, and the host decides which of its models runs. `--size`
+  and `--aspect` are prompt instructions, not exact pixel guarantees.
 - Output is raster only. The host's native image tools and the platform media
   channel deliver binary images (such as PNG, RGBA transparent PNG, JPEG, WebP,
   GIF); `multica media` cannot deliver a plain-text SVG, because the server
