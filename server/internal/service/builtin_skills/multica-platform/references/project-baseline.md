@@ -28,8 +28,22 @@ multica project baseline comment reply <project-id> --thread <uuid> --content-fi
 
 Saves publish immediately. Pass the revision you read as `--base <N>` on `write`,
 `rename`, `move`, `archive`, `restore` and `rollback`, with `--summary` (and
-`--source-issue` when tied to an issue); see `--help` for flags, `create`, `search` and `export`.
+`--source-issue` when tied to an issue); see `--help` for flags, `create` and `search`.
 
 Exit `3` is a conflict: re-read, check `diff`, and merge — never bump `--base` to
 overwrite. If a write fails or times out (exit `1`), check `history` before retrying.
 In page comment threads, only an explicit `@agent` or `@squad` mention wakes an agent.
+
+## Authoring and sync
+
+- **Frontmatter**: optional leading YAML with `tags` (classification) and `aliases` (wikilink targets); preserve any `labrastro_*` keys untouched.
+- **Links**: cite pages with `[[slug]]` or `[[slug#section]]` to feed the page graph and `impact`, avoid orphan pages, and run `lint` after edits.
+- **Embeds**: reuse cross-page rules via single-level `![[slug#section]]` (or `![[slug]]`) instead of copying prose; embed page attachments via `![[filename]]`.
+- **Callouts**: `> [!type][+|-] [title]` renders collapsible callout blocks (`+` expanded, `-` collapsed).
+
+```bash
+multica project baseline export <project-id> --format obsidian --dir <path>  # nested tree, or --zip <path>
+multica project baseline import <project-id> --dir <path> --dry-run          # or --zip <path>; drop --dry-run to apply
+```
+
+`export` defaults to `--format flat` (for offline `lint --dir`); `import` updates matched pages as new revisions.
