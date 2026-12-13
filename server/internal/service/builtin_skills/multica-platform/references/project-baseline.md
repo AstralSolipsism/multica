@@ -46,4 +46,4 @@ multica project baseline export <project-id> --format obsidian --dir <path>  # n
 multica project baseline import <project-id> --dir <path> --dry-run          # or --zip <path>; drop --dry-run to apply
 ```
 
-`export` defaults to `--format flat` (for offline `lint --dir`); `import` updates matched pages as new revisions.
+`export` defaults to `--format flat` (for offline `lint --dir`); `import` appends revisions only for changed or restored matches.

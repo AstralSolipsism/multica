@@ -118,7 +118,7 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	tail := []string{
 		fmt.Sprintf("已启用工程管理（Project ID: %s）。读：`multica project baseline map %s [--page <slug>]` 概览，`multica project baseline get %s --page <slug> [--section \"<小节>\"]` 精读（整页加 `--output markdown`）；改契约前后用 `multica project baseline impact %s --page <slug> [--section \"<小节>\"]` 查 1～2 跳影响面。", pid, pid, pid, pid),
 		fmt.Sprintf("写（人机同权直写，带所读修订号）：`multica project baseline write %s --page <slug> [--section \"<小节>\"] --content-file <文件> --base <N> [--summary \"…\"] [--source-issue <Issue>]`；退出码 3 为冲突，重读后合并。", pid),
-		"规格、架构与工程基线维护在 multica project baseline Wiki（排版语法与导入导出见 multica-platform 的 references/project-baseline.md）；multica doc 仅存跨项目便签与共享台账。",
+		"规格、架构与工程基线维护在 multica project baseline Wiki（排版语法与导入导出见 multica-platform 的 references/project-baseline.md）；multica doc 仅存跨项目便签、共享台账与临时记录。",
 		"已绑定 strixnova-* 工程 skill 时按对应规程调用。",
 	}
 	if len(flat) == 0 {
