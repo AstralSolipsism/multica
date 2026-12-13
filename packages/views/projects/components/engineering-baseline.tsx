@@ -13,7 +13,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Pencil, PanelRightClose,
+  AlertCircle, BookOpen, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -28,6 +28,7 @@ import { issueIdentifierOptions } from "@multica/core/issues/queries";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { paths } from "@multica/core/paths";
 import {
+  projectWikiGraphOptions,
   projectWikiPageOptions,
   projectWikiTreeOptions,
   seedInitialWikiPage,
@@ -79,6 +80,8 @@ const WikiHistoryView = lazy(() => import("./engineering-baseline-history").then
 const WikiSearchPalette = lazy(() => import("./engineering-baseline-search").then((module) => ({ default: module.WikiSearchPalette })));
 const WikiCommentsPanel = lazy(() => import("./engineering-baseline-comments").then((module) => ({ default: module.WikiCommentsPanel })));
 const WikiIssueDialog = lazy(() => import("./engineering-baseline-issue-actions").then((module) => ({ default: module.WikiIssueDialog })));
+const WikiGlobalGraph = lazy(() => import("./engineering-baseline-graph").then((module) => ({ default: module.WikiGlobalGraph })));
+const WikiLocalGraph = lazy(() => import("./engineering-baseline-graph").then((module) => ({ default: module.WikiLocalGraph })));
 
 const EMPTY_THREADS: WikiThread[] = [];
 const EMPTY_SECTIONS: WikiTreeSection[] = [];
@@ -313,6 +316,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const rawRevision = navigation.searchParams.get("rev");
   const urlRevision = rawRevision && /^[1-9]\d*$/.test(rawRevision) ? Number(rawRevision) : undefined;
   const urlPage = navigation.searchParams.get("page");
+  const graphView = navigation.searchParams.get("view") === "graph";
   const urlPageRef = useRef(urlPage);
   urlPageRef.current = urlPage;
 
@@ -349,19 +353,25 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ scope: "page" | "section"; anchor?: string; title?: string } | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
-  const [pendingLeave, setPendingLeave] = useState<{ slug: string; anchor?: string } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ slug: string; anchor?: string; view?: "reader" | "graph" } | null>(null);
   const readerRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   const rightPanelRef = useRef<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(false);
+  const [layoutMeasured, setLayoutMeasured] = useState(false);
   const [treeOverlay, setTreeOverlay] = useState(false);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
   useEffect(() => {
     const shell = rightPanelRef.current?.parentElement;
-    if (!shell || typeof ResizeObserver === "undefined") return;
+    if (!shell) return;
+    if (typeof ResizeObserver === "undefined") {
+      setLayoutMeasured(true);
+      return;
+    }
     const observer = new ResizeObserver(() => {
       setNarrow(shell.clientWidth < 1024);
       setTreeOverlay(shell.clientWidth < (historyOpen ? 1281 : 1024));
+      setLayoutMeasured(true);
     });
     observer.observe(shell);
     return () => observer.disconnect();
@@ -407,6 +417,10 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const pageQuery = useQuery({
     ...projectWikiPageOptions(wsId, props.projectId, selected?.slug ?? "", WIKI_PAGE_READ_OPTIONS),
     enabled: !!selected,
+  });
+  const graphQuery = useQuery({
+    ...projectWikiGraphOptions(wsId, props.projectId),
+    enabled: graphView || (layoutMeasured && !!selected && !editor && !historyOpen && discussion.mode === "outline" && (!narrow || rightOpen)),
   });
 
   // Section editor needs its slice; fetch only while that scope is open.
@@ -480,10 +494,12 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       toast.error(t(($) => $.wikiIssues.failed));
     }
   };
-  const doNavigate = useCallback((slug: string, anchor?: string) => {
+  const doNavigate = useCallback((slug: string, anchor?: string, view: "reader" | "graph" = "reader") => {
     const params = new URLSearchParams(navigation.searchParams);
     params.set("page", slug);
     params.set("tab", "wiki");
+    if (view === "graph") params.set("view", "graph");
+    else params.delete("view");
     params.delete("history");
     params.delete("rev");
     params.delete("thread");
@@ -513,6 +529,24 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     }
     doNavigate(slug, anchor);
   }, [editor, editorDirty, doNavigate]);
+  const changeView = useCallback((view: "reader" | "graph") => {
+    if (view === "graph" && editor && editorDirty && selected) {
+      setPendingLeave({ slug: selected.slug, view });
+      return;
+    }
+    if (selected) {
+      doNavigate(selected.slug, undefined, view);
+      return;
+    }
+    const params = new URLSearchParams(navigation.searchParams);
+    params.set("tab", "wiki");
+    if (view === "graph") params.set("view", "graph");
+    else params.delete("view");
+    params.delete("history");
+    params.delete("rev");
+    params.delete("thread");
+    navigation.replace(`${navigation.pathname}?${params}`);
+  }, [doNavigate, editor, editorDirty, navigation, selected]);
   const navigateToPageRef = useRef(navigateToPage);
   navigateToPageRef.current = navigateToPage;
   const onWikiLinkNavigate = useCallback((target: WikiLinkTarget) => {
@@ -524,7 +558,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     setPendingLeave(null);
     setEditor(null);
     setEditorDirty(false);
-    if (target) doNavigate(target.slug, target.anchor);
+    if (target) doNavigate(target.slug, target.anchor, target.view);
   }, [pendingLeave, doNavigate]);
 
   const createPage = useCreateWikiPage();
@@ -933,7 +967,11 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex h-[38px] shrink-0 items-center gap-1.5 border-b px-3">
           <button type="button" className="grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-foreground" aria-label={t(($) => treeOverlay || treeCollapsed ? $.wiki.openTreeDrawer : $.wiki.treeCollapse)} aria-expanded={!treeCollapsed} onClick={() => { if (treeOverlay) { setTreeCollapsed(false); setLeftOpen(true); } else setTreeCollapsed((value) => !value); }}><Menu className="size-4" aria-hidden="true" /></button>
-          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption text-muted-foreground" aria-label={t(($) => $.wiki.breadcrumbLabel)}>
+          <div className="flex shrink-0 rounded-sm bg-muted p-0.5" role="group" aria-label={t(($) => $.wiki.graph.viewLabel)}>
+            <button type="button" aria-pressed={!graphView} className={cn("flex h-6 items-center gap-1 rounded-xs px-1.5 text-micro", !graphView ? "bg-background text-foreground shadow-surface" : "text-muted-foreground")} onClick={() => changeView("reader")} data-wiki-reader-view><BookOpen className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.graph.readerView)}</span></button>
+            <button type="button" aria-pressed={graphView} className={cn("flex h-6 items-center gap-1 rounded-xs px-1.5 text-micro", graphView ? "bg-background text-foreground shadow-surface" : "text-muted-foreground")} onClick={() => changeView("graph")} data-wiki-global-view><Network className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.graph.graphView)}</span></button>
+          </div>
+          <nav className={cn("flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption text-muted-foreground", graphView && "hidden")} aria-label={t(($) => $.wiki.breadcrumbLabel)}>
             {breadcrumb.map((page, index) => (
               <span key={page.id} className="flex min-w-0 items-center gap-1">
                 {index > 0 ? <ChevronRight className="size-3 shrink-0" aria-hidden="true" /> : null}
@@ -942,17 +980,21 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
             ))}
             {historyOpen ? <><ChevronRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate font-medium text-foreground">{t(($) => $.wiki.historyTabTitle)}</span></> : null}
           </nav>
-          <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => setSearchOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button>
-          {selected && !editor && !historyOpen ? <>
+          {!graphView ? <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => setSearchOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button> : null}
+          {selected && !editor && !historyOpen && !graphView ? <>
             <Button type="button" variant="ghost" size="icon-sm" title={t(($) => $.wiki.copyLink)} aria-label={t(($) => $.wiki.copyLink)} onClick={() => void handleCopyPageLink()} data-wiki-copy-link><LinkIcon className="size-4" aria-hidden="true" /></Button>
             <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.historyOpen)} onClick={() => changeHistory(true)} data-wiki-open-history><History className="size-4" aria-hidden="true" /></Button>
             <Button type="button" size="sm" onClick={() => void openPageEditor()} data-testid="wiki-edit-page"><Pencil className="size-3.5" aria-hidden="true" /><span className="hidden @[520px]:inline">{t(($) => $.wiki.editPage)}</span></Button>
           </> : null}
-          {!historyOpen ? <button type="button" className="grid size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[1024px]:hidden" aria-label={t(($) => $.wiki.openOutlineDrawer)} onClick={() => setRightOpen(true)}><PanelRightClose className="size-4" aria-hidden="true" /></button> : null}
+          {!historyOpen && !graphView ? <button type="button" className="grid size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[1024px]:hidden" aria-label={t(($) => $.wiki.openOutlineDrawer)} onClick={() => setRightOpen(true)}><PanelRightClose className="size-4" aria-hidden="true" /></button> : null}
         </div>
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto" ref={readerRef} data-wiki-reader>
-          {historyOpen && selected ? (
+        <div className={cn("relative min-h-0 flex-1", graphView ? "overflow-hidden" : "overflow-y-auto")} ref={readerRef} data-wiki-reader>
+          {graphView ? (
+            <Suspense fallback={<div className="grid h-full place-items-center"><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" /></div>}>
+              <WikiGlobalGraph graph={graphQuery.data ?? null} loading={graphQuery.isLoading} error={graphQuery.isError || graphQuery.data === null} currentSlug={selected?.slug ?? null} onRetry={() => void graphQuery.refetch()} onNavigate={navigateToPage} />
+            </Suspense>
+          ) : historyOpen && selected ? (
             <Suspense fallback={<div className="space-y-3 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-64 w-full" /></div>}>
               <WikiHistoryView
                 wsId={wsId}
@@ -1094,8 +1136,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               ) : null}
             </article>
           )}
-          {!editor && !historyOpen && read ? <LinkHoverCard {...linkHover} /> : null}
-          {!editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} /> : null}
+          {!graphView && !editor && !historyOpen && read ? <LinkHoverCard {...linkHover} /> : null}
+          {!graphView && !editor && !historyOpen && read ? <WikiReadingHighlights readerRef={readerRef} threads={threads} contentKey={read.revision.id} revisionNumber={read.revision.revisionNumber} activeThreadId={discussion.mode === "thread" ? discussion.id : undefined} pendingAnchor={discussion.mode === "compose" ? discussion.anchor : undefined} onThread={openThread} onCompose={composeComment} projectId={props.projectId} deepLinkedThreadId={urlThread ?? undefined} onIssue={selected?.archivedAt ? undefined : openIssue} /> : null}
         </div>
       </main>
 
@@ -1105,7 +1147,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           "absolute inset-y-0 right-0 z-40 w-[min(320px,88%)] shrink-0 translate-x-full border-l bg-page-canvas transition-transform duration-200 @[1024px]:static @[1024px]:z-auto @[1024px]:w-60 @[1024px]:translate-x-0 @[1024px]:transition-none @[1200px]:w-[276px]",
           !historyOpen && "flex flex-col",
           rightOpen && "translate-x-0",
-          historyOpen && "hidden",
+          (historyOpen || graphView) && "hidden",
         )}
         ref={rightPanelRef}
         tabIndex={-1}
@@ -1118,7 +1160,14 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           <button type="button" role="tab" aria-selected={discussion.mode === "outline"} className={cn("border-b text-caption", discussion.mode === "outline" ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground")} onClick={() => { setDiscussion({ mode: "outline" }); setRightOpen(true); }}>{t(($) => $.wiki.outlineTab)}</button>
           <button type="button" role="tab" aria-selected={discussion.mode !== "outline"} className={cn("border-b text-caption", discussion.mode !== "outline" ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground")} onClick={() => openDiscussion({ mode: "list" })} data-wiki-open-comments>{t(($) => $.wiki.commentsTab, { count: threads.length })}</button>
         </div>
-        <OutlineRail threads={threads} sections={selected?.sections ?? []} contentKey={read?.revision.id ?? selected?.id ?? ""} className={cn("min-h-0 flex-1", discussion.mode !== "outline" && "hidden")} />
+        <div className={cn("flex min-h-0 flex-1 flex-col", discussion.mode !== "outline" && "hidden")}>
+          {layoutMeasured && selected && !editor && !graphView && !historyOpen && discussion.mode === "outline" && (!narrow || rightOpen) ? (
+            <Suspense fallback={<div className="h-[258px] shrink-0 border-b p-3"><Skeleton className="h-full w-full" /></div>}>
+              <WikiLocalGraph graph={graphQuery.data ?? null} loading={graphQuery.isLoading} error={graphQuery.isError || graphQuery.data === null} onRetry={() => void graphQuery.refetch()} currentSlug={selected.slug} onNavigate={navigateToPage} onExpand={() => changeView("graph")} />
+            </Suspense>
+          ) : null}
+          <OutlineRail threads={threads} sections={selected?.sections ?? []} contentKey={read?.revision.id ?? selected?.id ?? ""} className="min-h-0 flex-1" />
+        </div>
         {selected && commentsVisited ? (
           <div className={cn("min-h-0 flex-1", discussion.mode === "outline" && "hidden")}>
             <Suspense fallback={<div className="space-y-3 p-3"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-24 w-full" /></div>}>

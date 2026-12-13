@@ -6,7 +6,7 @@ import { parseWithFallback } from "./schema";
 import {
   EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
-  WikiBacklinkSchema, WikiAttachmentSchema, type WikiAttachment,
+  WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, type WikiAttachment,
 } from "./labrastro-engineering-schemas";
 
 const headers = (workspaceId: string) => ({ "X-Workspace-ID": workspaceId, "X-Workspace-Slug": "" });
@@ -59,6 +59,11 @@ const labrastroEngineeringApi = {
     const endpoint = `${baselinePath(projectId)}/tree?${query}`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
     return parseWithFallback<z.infer<typeof WikiTreeSchema> | null>(raw, WikiTreeSchema, null, { endpoint });
+  },
+  async getProjectWikiGraph(this: ApiClient, workspaceId: string, projectId: string) {
+    const endpoint = `${baselinePath(projectId)}/graph`;
+    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
+    return parseWithFallback<z.infer<typeof WikiGraphSchema> | null>(raw, WikiGraphSchema, null, { endpoint });
   },
   async getProjectWikiPage(this: ApiClient, workspaceId: string, projectId: string, page: string, options: {
     revision?: number; section?: string; with?: ("links" | "backlinks" | "related_issues" | "mentioned_issues")[];

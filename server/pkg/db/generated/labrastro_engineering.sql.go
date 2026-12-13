@@ -100,6 +100,70 @@ func (q *Queries) LabrastroBaselineActivity(ctx context.Context, arg LabrastroBa
 	return items, nil
 }
 
+const labrastroBaselineGraphSignals = `-- name: LabrastroBaselineGraphSignals :many
+WITH active_pages AS (
+    SELECT p.id FROM project_baseline_page p
+    WHERE p.workspace_id = $1 AND p.project_id = $2 AND p.archived_at IS NULL
+), open_threads AS (
+    SELECT t.page_id FROM project_baseline_thread t
+    JOIN active_pages p ON p.id = t.page_id
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.resolved_at IS NULL
+    GROUP BY t.page_id
+), issue_refs AS (
+    SELECT r.page_id, r.source_issue_id AS issue_id FROM project_baseline_revision r
+    JOIN active_pages p ON p.id = r.page_id
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.source_issue_id IS NOT NULL
+    UNION ALL
+    SELECT t.page_id, t.issue_id FROM project_baseline_thread t
+    JOIN active_pages p ON p.id = t.page_id
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.issue_id IS NOT NULL
+), related_issue_counts AS (
+    SELECT refs.page_id, count(DISTINCT refs.issue_id)::int AS related_issue_count
+    FROM issue_refs refs
+    JOIN issue i ON i.id = refs.issue_id AND i.workspace_id = $1 AND i.project_id = $2
+    GROUP BY refs.page_id
+)
+SELECT p.id AS page_id, (o.page_id IS NOT NULL)::bool AS has_open_threads,
+    coalesce(c.related_issue_count, 0)::int AS related_issue_count
+FROM active_pages p
+LEFT JOIN open_threads o ON o.page_id = p.id
+LEFT JOIN related_issue_counts c ON c.page_id = p.id
+ORDER BY p.id
+`
+
+type LabrastroBaselineGraphSignalsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+type LabrastroBaselineGraphSignalsRow struct {
+	PageID            pgtype.UUID `json:"page_id"`
+	HasOpenThreads    bool        `json:"has_open_threads"`
+	RelatedIssueCount int32       `json:"related_issue_count"`
+}
+
+// Aggregates all graph badges in one round trip; issue references from all
+// revisions and threads collapse to distinct live issues in this project.
+func (q *Queries) LabrastroBaselineGraphSignals(ctx context.Context, arg LabrastroBaselineGraphSignalsParams) ([]LabrastroBaselineGraphSignalsRow, error) {
+	rows, err := q.db.Query(ctx, labrastroBaselineGraphSignals, arg.WorkspaceID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroBaselineGraphSignalsRow{}
+	for rows.Next() {
+		var i LabrastroBaselineGraphSignalsRow
+		if err := rows.Scan(&i.PageID, &i.HasOpenThreads, &i.RelatedIssueCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroBaselineImpactIssues = `-- name: LabrastroBaselineImpactIssues :many
 WITH refs AS (
     SELECT r.source_issue_id AS id, r.created_at AS at FROM project_baseline_revision r

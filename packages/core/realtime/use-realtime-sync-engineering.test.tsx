@@ -85,7 +85,7 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   qc.clear();
 });
 
-it("project_baseline_comment:changed refreshes only the affected page and thread", () => {
+it("project_baseline_comment:changed refreshes the affected page, thread and graph signals", () => {
   const qc = new QueryClient();
   const ws = createMockWs();
   const stores = {
@@ -95,12 +95,14 @@ it("project_baseline_comment:changed refreshes only the affected page and thread
   const pageKey = projectKeys.wikiPageAll("ws-1", "project-1", "overview");
   const otherProjectKey = projectKeys.wikiTree("ws-1", "project-2", false);
   const otherWorkspaceKey = projectKeys.wikiTree("ws-2", "project-1", false);
+  const graphKey = projectKeys.wikiGraph("ws-1", "project-1");
+  const otherProjectGraphKey = projectKeys.wikiGraph("ws-1", "project-2");
   const pageId = "00000000-0000-4000-8000-000000000001";
   const threadsKey = projectKeys.wikiThreads("ws-1", "project-1", pageId);
   const threadKey = projectKeys.wikiThread("ws-1", "project-1", "thread-1");
   const otherThreadKey = projectKeys.wikiThread("ws-1", "project-1", "thread-2");
   const otherPageKey = projectKeys.wikiThreads("ws-1", "project-1", "page-2");
-  for (const key of [wikiKey, otherProjectKey, otherWorkspaceKey, threadsKey, threadKey, otherThreadKey, otherPageKey]) qc.setQueryData(key, null);
+  for (const key of [wikiKey, otherProjectKey, otherWorkspaceKey, graphKey, otherProjectGraphKey, threadsKey, threadKey, otherThreadKey, otherPageKey]) qc.setQueryData(key, null);
   qc.setQueryData(pageKey, { page: { id: pageId } });
   renderHook(() => useRealtimeSync(ws, stores), {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -122,6 +124,8 @@ it("project_baseline_comment:changed refreshes only the affected page and thread
   expect(qc.getQueryState(otherThreadKey)?.isInvalidated).toBe(false);
   expect(qc.getQueryState(otherPageKey)?.isInvalidated).toBe(false);
   expect(qc.getQueryState(pageKey)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(graphKey)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(otherProjectGraphKey)?.isInvalidated).toBe(false);
   expect(qc.getQueryState(otherProjectKey)?.isInvalidated).toBe(false);
   expect(qc.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
   qc.clear();

@@ -25,6 +25,38 @@ RETURNING *;
 SELECT * FROM project_baseline_page WHERE workspace_id = $1 AND project_id = $2
     ORDER BY parent_id NULLS FIRST, position, created_at, id;
 
+-- name: LabrastroBaselineGraphSignals :many
+-- Aggregates all graph badges in one round trip; issue references from all
+-- revisions and threads collapse to distinct live issues in this project.
+WITH active_pages AS (
+    SELECT p.id FROM project_baseline_page p
+    WHERE p.workspace_id = $1 AND p.project_id = $2 AND p.archived_at IS NULL
+), open_threads AS (
+    SELECT t.page_id FROM project_baseline_thread t
+    JOIN active_pages p ON p.id = t.page_id
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.resolved_at IS NULL
+    GROUP BY t.page_id
+), issue_refs AS (
+    SELECT r.page_id, r.source_issue_id AS issue_id FROM project_baseline_revision r
+    JOIN active_pages p ON p.id = r.page_id
+    WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.source_issue_id IS NOT NULL
+    UNION ALL
+    SELECT t.page_id, t.issue_id FROM project_baseline_thread t
+    JOIN active_pages p ON p.id = t.page_id
+    WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.issue_id IS NOT NULL
+), related_issue_counts AS (
+    SELECT refs.page_id, count(DISTINCT refs.issue_id)::int AS related_issue_count
+    FROM issue_refs refs
+    JOIN issue i ON i.id = refs.issue_id AND i.workspace_id = $1 AND i.project_id = $2
+    GROUP BY refs.page_id
+)
+SELECT p.id AS page_id, (o.page_id IS NOT NULL)::bool AS has_open_threads,
+    coalesce(c.related_issue_count, 0)::int AS related_issue_count
+FROM active_pages p
+LEFT JOIN open_threads o ON o.page_id = p.id
+LEFT JOIN related_issue_counts c ON c.page_id = p.id
+ORDER BY p.id;
+
 -- name: LabrastroGetBaselinePage :one
 -- Upload validation resolves an attachment's target page (and from it the
 -- project that owns access) before the row is written.

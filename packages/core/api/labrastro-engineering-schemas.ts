@@ -56,6 +56,44 @@ export const WikiTreePageSchema = wikiPageBase.extend({
 }));
 export type WikiTreePage = z.infer<typeof WikiTreePageSchema>;
 
+export const WikiGraphNodeSchema = z.object({
+  slug: z.string(),
+  title: z.string().default(""),
+  parent_slug: z.string().nullable().default(null),
+  depth: z.number().int().nonnegative().default(0),
+  inbound_count: z.number().int().nonnegative().default(0),
+  outbound_count: z.number().int().nonnegative().default(0),
+  tags: z.array(z.string()).default([]),
+  has_open_threads: z.boolean().default(false),
+  related_issue_count: z.number().int().nonnegative().default(0),
+  excerpt: z.string().default(""),
+}).transform((v) => ({
+  slug: v.slug,
+  title: v.title,
+  parentSlug: v.parent_slug,
+  depth: v.depth,
+  inboundCount: v.inbound_count,
+  outboundCount: v.outbound_count,
+  tags: v.tags,
+  hasOpenThreads: v.has_open_threads,
+  relatedIssueCount: v.related_issue_count,
+  excerpt: v.excerpt,
+}));
+export type WikiGraphNode = z.infer<typeof WikiGraphNodeSchema>;
+
+export const WikiGraphEdgeSchema = z.object({
+  source: z.string(),
+  target: z.string(),
+  kind: z.enum(["hierarchy", "wikilink"]),
+});
+export type WikiGraphEdge = z.infer<typeof WikiGraphEdgeSchema>;
+
+export const WikiGraphSchema = z.object({
+  nodes: z.array(WikiGraphNodeSchema).default([]),
+  edges: z.array(WikiGraphEdgeSchema).default([]),
+});
+export type WikiGraph = z.infer<typeof WikiGraphSchema>;
+
 const revisionKind = z.enum(["create", "content", "rename", "move", "archive", "restore", "rollback", "unknown"]).catch("unknown");
 
 export const WikiRevisionSchema = z.object({

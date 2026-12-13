@@ -43,6 +43,7 @@ export function useWikiCommentAction(wsId: string, projectId: string, pageId: st
         qc.invalidateQueries({ queryKey: keys.wikiThreads(wsId, projectId, pageId) }),
         qc.invalidateQueries({ queryKey: keys.wikiPageAll(wsId, projectId, pageSlug) }),
         qc.invalidateQueries({ queryKey: keys.wikiIssueRefs(wsId, projectId) }),
+        qc.invalidateQueries({ queryKey: keys.wikiGraph(wsId, projectId) }),
         ...(action.kind === "reply" || action.kind === "resolve" || action.kind === "bind" ? [qc.invalidateQueries({ queryKey: keys.wikiThread(wsId, projectId, action.id) })] : []),
       ]);
     },

@@ -182,6 +182,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/i18n/resources-types.ts` | locale resource typing | `engineering.json` | 2 |
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
 | `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
+| `packages/views/package.json` | Quartz graph runtime and TypeScript declarations | `pixi.js`, `@tweenjs/tween.js`, `d3-drag`/`d3-force`/`d3-selection`/`d3-zoom`, four `@types/d3-*` packages | 10 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
 | `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 6 |
 | `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 21 |
@@ -213,7 +214,9 @@ snapshot) that match `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent`
 (case-insensitive) in `git diff -U0 <base> HEAD -- <file>`. Exclude unrelated
 YSK lines and tab persistence's `tabStorage?.setBaseline`. When a file's
 residual exceeds its expected value after a sync, restore the thin plug before
-merging.
+merging. For `packages/views/package.json`, check the ten graph dependency entries
+and their lockfile resolutions directly, then run `pnpm check:deps-catalog` and
+`pnpm --filter @multica/views exec vitest run projects/components/engineering-baseline-graph.test.ts`.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`
