@@ -1,0 +1,319 @@
+.stage {
+  --hud-glass: color-mix(in oklch, var(--background) 62%, transparent);
+  --hud-glass-strong: color-mix(in oklch, var(--background) 78%, transparent);
+  --hud-control: 32px;
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+  container-name: stage;
+  color: var(--foreground);
+  background: radial-gradient(ellipse 75% 70% at 50% 46%, oklch(0.255 0.006 286) 0%, oklch(0.19 0.005 286) 52%, oklch(0.125 0.004 286) 100%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.canvas[data-visible="true"] { opacity: 1; }
+.canvas:active { cursor: grabbing; }
+.canvas:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+.hud {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  pointer-events: none;
+}
+
+.hudTop, .hudBottom { display: flex; gap: 8px; min-width: 0; }
+.hudTop { align-items: flex-start; justify-content: space-between; }
+.hudBottom { position: relative; flex-direction: column; align-items: center; justify-content: flex-end; }
+
+.glass {
+  background: var(--hud-glass);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 26%);
+  pointer-events: auto;
+}
+
+.stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats strong { color: var(--foreground); font-weight: 500; }
+.stats i { width: 2px; height: 2px; border-radius: 50%; background: var(--faint-foreground); }
+.tools { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius); }
+
+.toolButton, .playButton, .clearPick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--hud-control);
+  height: var(--hud-control);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  transition: background-color 150ms, color 150ms, transform 120ms;
+}
+
+.toolButton:hover, .playButton:hover, .clearPick:hover { background: var(--secondary); color: var(--foreground); }
+.toolButton:active, .playButton:active { transform: scale(0.96); }
+.toolButton[aria-pressed="true"] { position: relative; background: var(--secondary); color: var(--brand); }
+.toolButton[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.toolButton:focus-visible, .playButton:focus-visible, .clipTrigger:focus-visible,
+.copyButton:focus-visible, .clearPick:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.hint {
+  position: static;
+  align-self: flex-start;
+  padding: 4px 2px;
+  color: var(--faint-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: auto;
+  transition: opacity 150ms;
+}
+
+.hint[data-interacted="true"] { opacity: 0.45; }
+
+.hint .mouseHint + .mouseHint::before { content: "·"; margin: 0 6px; opacity: 0.6; }
+.touchHint { display: none; }
+
+.animationBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  height: 40px;
+  padding: 3px 12px 3px 3px;
+  border-radius: var(--radius);
+}
+
+.playButton { width: 34px; height: 34px; color: var(--foreground); }
+.clipTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 112px;
+  max-width: 220px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: background-color 150ms;
+}
+
+.clipTrigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clipTrigger:hover, .clipTrigger[data-state="open"] { background: var(--secondary); }
+.clipTrigger > svg { flex: none; color: var(--muted-foreground); }
+
+.animationStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 132px;
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--input);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusDot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--faint-foreground); }
+.animationBar[data-playing="true"] .statusDot { background: var(--success); }
+.animationProgress {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: oklch(1 0 0 / 6%);
+  pointer-events: none;
+}
+
+.animationProgress i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: oklch(1 0 0 / 38%);
+  transform-origin: left;
+}
+
+.pickWrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius);
+  animation: pick-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes pick-enter { from { opacity: 0; transform: translateY(6px); } }
+.pickIcon { width: 28px; color: var(--brand); }
+.coordinates {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 10px 0 2px;
+  font: 500 13px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.coordinates span { display: inline-flex; gap: 5px; }
+.coordinates small { font: inherit; color: var(--faint-foreground); }
+.copyButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--secondary);
+  color: var(--foreground);
+  white-space: nowrap;
+  transition: background-color 150ms, color 150ms;
+}
+
+.copyButton:hover { background: var(--muted); }
+.copyButton[data-copied="true"] { color: var(--success); }
+.clearPick { width: 28px; height: 28px; }
+.copiedText {
+  position: static;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--hud-glass-strong);
+  color: var(--muted-foreground);
+  font: 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.marker { position: absolute; top: 0; left: 0; z-index: 2; width: 0; height: 0; pointer-events: none; }
+.marker[data-occluded="true"] { opacity: 0.4; }
+.markerRing, .markerPulse {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.markerRing {
+  border: 1.5px solid oklch(0.97 0 0 / 95%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%), inset 0 0 0 1px rgb(0 0 0 / 25%);
+}
+
+.markerPulse { border: 1.5px solid var(--brand); animation: marker-pulse 1.8s ease-out infinite; }
+.marker[data-occluded="true"] .markerPulse { display: none; }
+@keyframes marker-pulse { from { opacity: 0.9; transform: scale(0.7); } to { opacity: 0; transform: scale(2.1); } }
+.markerCore {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px oklch(0.97 0 0);
+}
+
+.markerTick { position: absolute; background: oklch(0.97 0 0 / 90%); }
+.markerHorizontal {
+  top: -0.5px;
+  left: -17px;
+  width: 34px;
+  height: 1px;
+  mask: linear-gradient(90deg, #000 0 6px, transparent 6px 28px, #000 28px);
+}
+
+.markerVertical {
+  top: -17px;
+  left: -0.5px;
+  width: 1px;
+  height: 34px;
+  mask: linear-gradient(#000 0 6px, transparent 6px 28px, #000 28px);
+}
+
+.state { position: absolute; inset: 0; }
+.state > * { min-height: 0; }
+
+@container stage (max-width: 767px) {
+  .hud { --hud-control: 44px; padding: 8px; }
+  .optional { display: none; }
+  .hudBottom { align-items: stretch; }
+  .hint { position: static; align-self: center; padding: 0 0 2px; text-align: center; }
+  .hint[data-interacted="true"] { display: none; }
+  .mouseHint { display: none; }
+  .touchHint { display: inline; }
+  .animationBar { justify-content: flex-start; width: 100%; height: 50px; padding-right: 10px; }
+  .playButton, .clipTrigger { height: 44px; }
+  .playButton { width: 44px; }
+  .clipTrigger { flex: 1; max-width: none; }
+  .animationStatus { min-width: 0; margin-left: 0; padding-left: 8px; }
+  .pickWrap { width: 100%; }
+  .pick { flex-wrap: wrap; gap: 6px; width: 100%; padding: 6px; }
+  .pickIcon { display: none; }
+  .coordinates { flex: 1 0 100%; justify-content: space-between; gap: 6px; padding: 2px 6px 0; }
+  .copyButton { flex: 1; height: 44px; }
+  .clearPick { width: 44px; height: 44px; }
+  .copiedText { max-width: 100%; white-space: normal; text-align: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas, .toolButton, .playButton, .clearPick, .clipTrigger, .copyButton, .hint { transition: none; }
+  .pick, .markerPulse { animation: none; }
+}

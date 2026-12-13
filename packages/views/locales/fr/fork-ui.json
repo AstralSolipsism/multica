@@ -92,7 +92,30 @@
   "editor": {
     "attachment": {
       "preview_after_reply": "L'aperçu se charge une fois la réponse terminée.",
-      "preview_attachment_missing": "Impossible de trouver ici la pièce jointe HTML \"{{filename}}\"."
+      "preview_attachment_missing": "Impossible de trouver ici la pièce jointe HTML \"{{filename}}\".",
+      "glb_reset_view": "Réinitialiser la vue",
+      "glb_wireframe": "Fil de fer",
+      "glb_reset_view_title": "Réinitialiser la vue (R)",
+      "glb_wireframe_title": "Fil de fer (W)",
+      "glb_play": "Lecture",
+      "glb_pause": "Pause",
+      "glb_animation_clip": "Clip d’animation",
+      "glb_triangles": "triangles",
+      "glb_clips": "clips",
+      "glb_static": "Statique",
+      "glb_copy_coordinates": "Copier les coordonnées",
+      "glb_copied": "Copié",
+      "glb_clear_pick": "Effacer le point sélectionné",
+      "glb_canvas_label": "Fenêtre du modèle 3D",
+      "glb_hint_rotate": "Glisser avec le bouton gauche pour pivoter",
+      "glb_hint_zoom": "Faire défiler pour zoomer",
+      "glb_hint_pan": "Glisser avec le bouton droit pour déplacer",
+      "glb_hint_pick": "Cliquer sur le modèle pour relever les coordonnées",
+      "glb_hint_touch": "Un doigt pour pivoter · Pincer pour zoomer/déplacer · Toucher pour relever les coordonnées",
+      "glb_playing": "Lecture",
+      "glb_paused": "En pause",
+      "glb_preview_failed": "Impossible de charger ce modèle 3D. Téléchargez-le pour l’examiner dans une autre visionneuse.",
+      "glb_webgl_unavailable": "WebGL est indisponible : ce modèle 3D ne peut pas être prévisualisé. Téléchargez-le pour l’examiner dans une autre visionneuse."
     },
     "mention": {
       "group_wiki": "Wiki de référence"
