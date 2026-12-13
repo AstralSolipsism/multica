@@ -839,7 +839,7 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
       ) : null}
 
       <div className="absolute left-3 top-3 z-10 w-[min(288px,calc(100%-88px))]">
-        <div className="relative rounded-md border bg-popover shadow-sm">
+        <div className="relative rounded-md border bg-popover shadow-surface">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
           <Input
             type="search"
@@ -856,7 +856,7 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
           <span className="pointer-events-none absolute right-2.5 top-2.5 text-micro text-muted-foreground tabular-nums">{display.nodes.length} · {display.edges.length}</span>
         </div>
         {normalizedQuery && !selected ? (
-          <div className="mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
+          <div className="mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-menu">
             {results.length ? results.slice(0, 8).map((node) => (
               <button key={node.id} type="button" className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-caption hover:bg-muted" onClick={() => selectNode(node.id, true)}>
                 {node.page === null ? <span className="size-2 rounded-full border-2 border-[var(--wiki-graph-tag)]" /> : <span className="size-2 rounded-full bg-[var(--wiki-graph-node)]" />}
@@ -868,12 +868,12 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
       </div>
 
       <div className={cn("absolute right-3 top-3 z-20 w-56 transition-[right] duration-200", selected && "right-[294px]")}>
-        <button type="button" className="ml-auto flex h-9 w-full items-center justify-between rounded-md border bg-popover px-2.5 text-caption shadow-sm hover:bg-muted" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} data-wiki-graph-settings>
+        <button type="button" className="ml-auto flex h-9 w-full items-center justify-between rounded-md border bg-popover px-2.5 text-caption shadow-surface hover:bg-muted" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen} data-wiki-graph-settings>
           <span className="flex items-center gap-2"><Settings2 className="size-4" aria-hidden="true" />{t(($) => $.wiki.graph.settings)}</span>
           <ChevronDown className={cn("size-3.5 transition-transform", settingsOpen && "rotate-180")} aria-hidden="true" />
         </button>
         {settingsOpen ? (
-          <div className="mt-1 space-y-3 rounded-md border bg-popover p-3 shadow-md">
+          <div className="mt-1 space-y-3 rounded-md border bg-popover p-3 shadow-menu">
             {[
               { checked: showTags, change: setShowTags, label: t(($) => $.wiki.graph.showTags) },
               { checked: showOrphans, change: setShowOrphans, label: t(($) => $.wiki.graph.showOrphans) },
@@ -899,7 +899,7 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
       </div>
 
       {groups || showTags ? (
-        <div className="absolute bottom-3 left-3 z-10 flex max-w-64 flex-col gap-1 rounded-md border bg-popover px-2.5 py-2 text-micro text-muted-foreground shadow-sm">
+        <div className="absolute bottom-3 left-3 z-10 flex max-w-64 flex-col gap-1 rounded-md border bg-popover px-2.5 py-2 text-micro text-muted-foreground shadow-surface">
           {groupLegend.map((group, index) => {
             const colors = GROUP_COLORS[resolvedTheme === "dark" ? "dark" : "light"];
             return <span key={group.slug} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ backgroundColor: colors[index % colors.length] }} />{group.title}</span>;
@@ -908,14 +908,14 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
         </div>
       ) : null}
 
-      <div className={cn("absolute bottom-3 right-3 z-10 flex rounded-md border bg-popover p-0.5 shadow-sm transition-[right] duration-200", selected && "right-[294px]")}>
+      <div className={cn("absolute bottom-3 right-3 z-10 flex rounded-md border bg-popover p-0.5 shadow-surface transition-[right] duration-200", selected && "right-[294px]")}>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.graph.zoomIn)} onClick={() => canvasRef.current?.zoomBy(1.3)}><Plus aria-hidden="true" /></Button>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.graph.zoomOut)} onClick={() => canvasRef.current?.zoomBy(0.77)}><Minus aria-hidden="true" /></Button>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={t(($) => $.wiki.graph.fit)} onClick={() => canvasRef.current?.fit()}><LocateFixed aria-hidden="true" /></Button>
       </div>
 
       {selected && graph ? (
-        <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(282px,86%)] flex-col gap-3 overflow-y-auto border-l bg-popover p-3 shadow-lg" aria-label={t(($) => $.wiki.graph.details)} data-wiki-graph-details>
+        <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(282px,86%)] flex-col gap-3 overflow-y-auto border-l bg-popover p-3 shadow-floating" aria-label={t(($) => $.wiki.graph.details)} data-wiki-graph-details>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0"><p className="truncate text-micro text-muted-foreground">{pagePath(selected, graph)}</p><h2 className="mt-1 text-title-sm font-medium">{selected.title || selected.slug}</h2></div>
             <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" aria-label={t(($) => $.wiki.graph.closeDetails)} onClick={() => setSelectedSlug(null)}><X aria-hidden="true" /></Button>
@@ -960,7 +960,7 @@ export function WikiLocalGraph({ graph, loading, error, onRetry, currentSlug, on
       <div className="mb-2 flex items-center gap-1">
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-caption font-medium"><Network className="size-3.5" aria-hidden="true" /><span className="truncate">{t(($) => $.wiki.graph.localTitle)}</span></h2>
         <div className="flex rounded-sm bg-muted p-0.5" role="group" aria-label={t(($) => $.wiki.graph.depthLabel)}>
-          {([1, 2] as const).map((value) => <button key={value} type="button" aria-pressed={depth === value} className={cn("rounded-xs px-1.5 py-0.5 text-micro", depth === value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground")} onClick={() => setDepth(value)}>{value}</button>)}
+          {([1, 2] as const).map((value) => <button key={value} type="button" aria-pressed={depth === value} className={cn("rounded-xs px-1.5 py-0.5 text-micro", depth === value ? "bg-background text-foreground shadow-surface" : "text-muted-foreground")} onClick={() => setDepth(value)}>{value}</button>)}
         </div>
         <Button type="button" variant="ghost" size="icon-sm" className="size-6" aria-label={t(($) => $.wiki.graph.expandGlobal)} onClick={onExpand} data-wiki-local-expand><Maximize2 aria-hidden="true" /></Button>
       </div>
