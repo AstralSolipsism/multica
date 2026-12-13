@@ -258,6 +258,11 @@ skills add` like any workspace skill. Read bindings back with `skills list`;
 `skills set` would replace unrelated skills. This is a workspace skill, not a
 universal server built-in, and deleting it is final — no read path resurrects it.
 
+The seeded skill also records a GitHub `config.origin` pointing at its own
+directory on `AstralSolipsism/multica:main`, so the skill's creator or a
+workspace admin can pull the latest main-branch copy with **Update from
+source** in the UI or `multica skill refresh <skill-id>`.
+
 `TestMediaCodexCredentialSeparatedCLI` and
 `TestMediaAntigravityCredentialSeparatedCLI` compile the actual CLI and run it
 with an empty home and only platform authentication against real `httptest`

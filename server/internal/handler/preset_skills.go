@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -21,6 +22,18 @@ import (
 var presetSkillsFS embed.FS
 
 const presetSkillsRoot = "preset_skills"
+
+// presetSkillsOwner/Repo/Ref/Dir locate the presets in their public source
+// repository. seedPresetSkills records that location as each skill's GitHub
+// config.origin — the provenance an import writes — so the native "update
+// from source" (RefreshSkill) can pull later main-branch revisions into
+// existing workspaces without a server restart.
+const (
+	presetSkillsOwner = "AstralSolipsism"
+	presetSkillsRepo  = "multica"
+	presetSkillsRef   = "main"
+	presetSkillsDir   = "server/internal/handler/" + presetSkillsRoot
+)
 
 // errPresetSkillMalformed marks a shipped preset SKILL.md without a usable
 // frontmatter name. The embed test catches it before a release does.
@@ -52,12 +65,23 @@ func seedPresetSkills(ctx context.Context, qtx *db.Queries, workspaceID, creator
 			// advertised skill silently never appears.
 			return fmt.Errorf("preset skill %s: missing frontmatter name: %w", entry.Name(), errPresetSkillMalformed)
 		}
+		path := presetSkillsDir + "/" + entry.Name()
+		config, _ := json.Marshal(map[string]any{
+			"origin": map[string]any{
+				"type":       "github",
+				"source_url": fmt.Sprintf("https://github.com/%s/%s/tree/%s/%s", presetSkillsOwner, presetSkillsRepo, presetSkillsRef, path),
+				"owner":      presetSkillsOwner,
+				"repo":       presetSkillsRepo,
+				"ref":        presetSkillsRef,
+				"path":       path,
+			},
+		})
 		if _, err := qtx.CreateSkill(ctx, db.CreateSkillParams{
 			WorkspaceID: workspaceID,
 			Name:        name,
 			Description: description,
 			Content:     sanitizeNullBytes(string(content)),
-			Config:      []byte("{}"),
+			Config:      config,
 			CreatedBy:   creatorID,
 		}); err != nil {
 			return err

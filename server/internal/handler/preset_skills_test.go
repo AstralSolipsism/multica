@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
@@ -43,7 +44,8 @@ func TestPresetSkillsFrontmatterParses(t *testing.T) {
 // TestCreateWorkspaceSeedsPresetSkills covers OL-1207's acceptance: a newly
 // created workspace lists image-studio in ListSkills without any manual
 // import, created_by is the workspace creator, and deleting it sticks —
-// listing again shows no resurrection.
+// listing again shows no resurrection. The seed also records the GitHub
+// origin that lets the skill be updated from source later (OL-1656).
 func TestCreateWorkspaceSeedsPresetSkills(t *testing.T) {
 	const slug = "handler-create-ws-preset-skills"
 	ctx := context.Background()
@@ -87,6 +89,26 @@ func TestCreateWorkspaceSeedsPresetSkills(t *testing.T) {
 		t.Fatalf("image-studio created_by: expected creator %s, got %v", testUserID, seeded["created_by"])
 	}
 	skillID, _ := seeded["id"].(string)
+
+	// The seed records the GitHub origin an import of its own directory on
+	// main would write. That origin is what lets the UI and
+	// `multica skill refresh` update the preset from source later.
+	const presetDir = "server/internal/handler/preset_skills/image-studio"
+	const sourceURL = "https://github.com/AstralSolipsism/multica/tree/main/" + presetDir
+	wantOrigin := map[string]any{
+		"type": "github", "source_url": sourceURL,
+		"owner": "AstralSolipsism", "repo": "multica", "ref": "main", "path": presetDir,
+	}
+	if got := seeded["config"].(map[string]any)["origin"]; !reflect.DeepEqual(got, wantOrigin) {
+		t.Fatalf("image-studio config.origin: got %v, want %v", got, wantOrigin)
+	}
+	rawConfig, err := json.Marshal(seeded["config"])
+	if err != nil {
+		t.Fatalf("image-studio config: %v", err)
+	}
+	if origin, ok := parseSkillOrigin(rawConfig); !ok || origin != (skillOriginRef{Type: "github", SourceURL: sourceURL}) {
+		t.Fatalf("image-studio origin is not a refreshable GitHub source: (%+v, %v)", origin, ok)
+	}
 
 	// The preset is an ordinary skill row: editing it through UpdateSkill
 	// works like any user skill.
