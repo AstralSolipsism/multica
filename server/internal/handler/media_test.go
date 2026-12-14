@@ -4,14 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/daemonws"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/storage"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -114,6 +119,14 @@ func TestMediaOutputBindingAndTokenScope(t *testing.T) {
 	if a == nil {
 		t.Fatal("no assignment")
 	}
+	raw := strings.TrimPrefix(a.Token, "mjt_")
+	if _, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return auth.JWTSecret(), nil }); !errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+		t.Fatalf("session key must reject media signature: %v", err)
+	}
+	session := httptest.NewRequest("GET", "/api/me", nil)
+	session.Header.Set("Authorization", "Bearer "+raw)
+	testutil.Call(t, middleware.Auth(nil, nil, nil)(http.NotFoundHandler()).ServeHTTP, session).Want(401)
+
 	data := append([]byte{137, 80, 78, 71, 13, 10, 26, 10}, make([]byte, 2048)...)
 	upload := func(token, jobID string) *http.Request {
 		r := withURLParam(httptest.NewRequest("POST", "/?filename=image.png", bytes.NewReader(data)), "id", jobID)

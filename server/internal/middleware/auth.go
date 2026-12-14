@@ -226,7 +226,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 			}
 
 			claims, ok := token.Claims.(jwt.MapClaims)
-			if !ok {
+			if !ok || claims["iss"] == "media-job" {
 				slog.Warn("auth: invalid claims", "path", r.URL.Path)
 				http.Error(w, `{"error":"invalid claims"}`, http.StatusUnauthorized)
 				return

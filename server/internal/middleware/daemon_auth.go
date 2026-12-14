@@ -315,7 +315,7 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 			}
 
 			claims, ok := token.Claims.(jwt.MapClaims)
-			if !ok {
+			if !ok || claims["iss"] == "media-job" {
 				writeError(w, http.StatusUnauthorized, "invalid claims")
 				return
 			}

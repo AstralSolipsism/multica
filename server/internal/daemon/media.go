@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -498,6 +499,38 @@ func (d *Daemon) mediaRequest(ctx context.Context, method string, assignment pro
 	return req, err
 }
 
+var safeMediaExtension = regexp.MustCompile(`^\.[a-z0-9]{1,10}$`)
+
+var standardMediaExtensions = map[string]string{
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+	"image/webp":      ".webp",
+	"image/gif":       ".gif",
+	"video/mp4":       ".mp4",
+	"video/webm":      ".webm",
+	"video/quicktime": ".mov",
+}
+
+func mediaInputExtension(header http.Header) string {
+	_, params, err := mime.ParseMediaType(header.Get("Content-Disposition"))
+	if err == nil {
+		if ext := strings.ToLower(filepath.Ext(params["filename"])); safeMediaExtension.MatchString(ext) {
+			return ext
+		}
+	}
+	contentType, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
+	if ext := standardMediaExtensions[contentType]; ext != "" {
+		return ext
+	}
+	exts, _ := mime.ExtensionsByType(contentType)
+	for _, ext := range exts {
+		if safeMediaExtension.MatchString(ext) {
+			return ext
+		}
+	}
+	return ".bin"
+}
+
 func (d *Daemon) downloadMediaInputs(ctx context.Context, assignment protocol.MediaAssignment, dir string) ([]mediaInput, error) {
 	inputs := make([]mediaInput, 0, len(assignment.Job.Request.Inputs))
 	for i, input := range assignment.Job.Request.Inputs {
@@ -513,10 +546,7 @@ func (d *Daemon) downloadMediaInputs(ctx context.Context, assignment protocol.Me
 			resp.Body.Close()
 			return nil, fmt.Errorf("input HTTP %d", resp.StatusCode)
 		}
-		ext := ".bin"
-		if exts, _ := mime.ExtensionsByType(resp.Header.Get("Content-Type")); len(exts) > 0 {
-			ext = exts[0]
-		}
+		ext := mediaInputExtension(resp.Header)
 		filename := filepath.Join(dir, fmt.Sprintf("input-%d%s", i, ext))
 		f, err := os.OpenFile(filename, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {

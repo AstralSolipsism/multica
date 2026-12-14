@@ -256,15 +256,12 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, job := range jobs {
-		if _, err := h.getWorkspaceMember(r.Context(), uuidToString(job.CallerID), uuidToString(job.WorkspaceID)); err != nil {
-			continue
-		}
 		var request protocol.MediaRequest
 		if json.Unmarshal(job.Request, &request) != nil {
 			continue
 		}
-		selected := service.SelectMediaRuntime(runtimes, job.CallerID, request, time.Now())
-		if selected == nil || selected.ID != rt.ID {
+		selected := service.SelectMediaClaim(runtimes, rt.ID, job, request, time.Now())
+		if selected == nil {
 			continue
 		}
 		access := *h

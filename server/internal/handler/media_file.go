@@ -3,6 +3,8 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/storage"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -30,18 +33,23 @@ type mediaClaims struct {
 	jwt.RegisteredClaims
 }
 
+func mediaJobKey() []byte {
+	mac := hmac.New(sha256.New, auth.JWTSecret())
+	mac.Write([]byte("labrastro-media-job-v1"))
+	return mac.Sum(nil)
+}
+
 func mediaJobToken(job db.MediaJob, owner string) (string, error) {
 	claims := mediaClaims{RuntimeOwner: owner, Workspace: uuidToString(job.WorkspaceID), Attempt: uuidToString(job.Attempt), RegisteredClaims: jwt.RegisteredClaims{Subject: uuidToString(job.ID), Issuer: "media-job", ExpiresAt: jwt.NewNumericDate(job.ExpiresAt.Time)}}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(auth.JWTSecret())
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(mediaJobKey())
 	return "mjt_" + token, err
 }
 
 // Job tokens grant access only to this attempt's declared inputs and output.
-// The mjt_ prefix prevents the ordinary session middleware accepting them.
 func (h *Handler) authorizedMediaAttempt(w http.ResponseWriter, r *http.Request) (db.MediaJob, bool) {
 	raw := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer mjt_")
 	var claims mediaClaims
-	_, err := jwt.ParseWithClaims(raw, &claims, func(t *jwt.Token) (any, error) { return auth.JWTSecret(), nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("media-job"), jwt.WithExpirationRequired())
+	_, err := jwt.ParseWithClaims(raw, &claims, func(t *jwt.Token) (any, error) { return mediaJobKey(), nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("media-job"), jwt.WithExpirationRequired())
 	if err != nil || claims.Subject != chi.URLParam(r, "id") {
 		writeError(w, 401, "invalid media token")
 		return db.MediaJob{}, false
@@ -161,6 +169,7 @@ func (h *Handler) DownloadMediaInput(w http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 	w.Header().Set("Content-Type", att.ContentType)
+	w.Header().Set("Content-Disposition", storage.AttachmentContentDisposition(att.Filename))
 	h.serveProxyRange(w, r, att, reader)
 }
 
@@ -219,7 +228,7 @@ func (h *Handler) UploadMediaOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType := http.DetectContentType(prefix)
-	if !strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "video/") {
+	if !isImageOrVideo(contentType) {
 		writeError(w, 400, "output must be image or video")
 		return
 	}

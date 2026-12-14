@@ -120,3 +120,21 @@ func TestUploadFile_CapCountsTheFileNotTheForm(t *testing.T) {
 // ---------------------------------------------------------------------------
 // GetAttachmentContent tests (preview proxy)
 // ---------------------------------------------------------------------------
+
+func TestUploadMediaLimitUsesFileBytes(t *testing.T) {
+	lowerSizeCap(t, &maxUploadSize, 7)
+	h := *testHandler
+	h.Storage = &mockStorage{}
+	for _, tc := range []struct {
+		name, data string
+		status     int
+	}{
+		{"archive.mp4", "PK\x03\x04data", 413},
+		{"archive.svg", "PK\x03\x04data", 413},
+		{"picture.bin", "\x89PNG\r\n\x1a\n", 200},
+		{"small.bin", "1234567", 200},
+	} {
+		req := newUploadFormRequest(t, "/api/upload-file?media=1", tc.name, []byte(tc.data))
+		testutil.Call(t, h.UploadFile, req).Want(tc.status)
+	}
+}
