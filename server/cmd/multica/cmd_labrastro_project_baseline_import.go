@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/engineering"
@@ -22,7 +21,7 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 	var size int64
 	var err error
 	if name := mustString(cmd, "zip"); name != "" {
-		file, size, err = openProjectInputFile(name, "--zip")
+		file, size, err = openProjectInputFile(name, "zip")
 	} else {
 		file, size, err = baselinePackVault(mustString(cmd, "dir"))
 		if file != nil {
@@ -30,7 +29,7 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 		}
 	}
 	if err != nil {
-		return baselineFailure(2, "cannot read Vault: %v", err)
+		return err
 	}
 	defer file.Close()
 	if size > engineering.MaxVaultZIPBytes {
@@ -46,8 +45,8 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 	}
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	endpoint := fmt.Sprintf("%s/import?dry_run=%t", base, dryRun)
-	var raw json.RawMessage
-	if err := client.ImportBaselineVault(ctx, endpoint, file, size, fields, &raw); err != nil {
+	var result engineering.VaultImportResult
+	if err := client.ImportBaselineVault(ctx, endpoint, file, size, fields, &result); err != nil {
 		var httpErr *cli.HTTPError
 		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnprocessableEntity {
 			message := cli.FormatError(httpErr, false)
@@ -58,28 +57,10 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 		}
 		return baselineRequestError(err, true)
 	}
-	var result struct {
-		OK      bool `json:"ok"`
-		Summary struct {
-			Create    int `json:"create_count"`
-			Update    int `json:"update_count"`
-			Restore   int `json:"restore_count"`
-			Unchanged int `json:"unchanged_count"`
-			Upload    int `json:"attachment_upload_count"`
-			Reuse     int `json:"attachment_reuse_count"`
-		} `json:"summary"`
-		Changes []struct {
-			Action string `json:"action"`
-			Path   string `json:"vault_path"`
-		} `json:"changes"`
-		Errors   []engineering.VaultProblem `json:"errors"`
-		Warnings []engineering.VaultProblem `json:"warnings"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return baselineFailure(1, "invalid Vault import response")
-	}
 	if mustString(cmd, "output") == "json" {
-		fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+		if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
+			return err
+		}
 	} else {
 		summary := result.Summary
 		fmt.Fprintf(cmd.OutOrStdout(), "Create %d, update %d, restore %d, unchanged %d, new attachments %d, reused %d\n",
@@ -100,28 +81,23 @@ func baselineImportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 }
 
 func baselinePackVault(dir string) (*os.File, int64, error) {
-	if !filepath.IsLocal(dir) {
-		return nil, 0, fmt.Errorf("--dir must be inside the current directory")
-	}
-	cwd, err := os.OpenRoot(".")
-	if err != nil {
-		return nil, 0, err
-	}
-	defer cwd.Close()
-	root, err := cwd.OpenRoot(dir)
+	root, err := baselineOpenDir(dir)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer root.Close()
 	file, err := os.CreateTemp("", "baseline-vault-*.zip")
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, baselineFailure(2, "cannot create Vault: %v", err)
 	}
 	z := zip.NewWriter(file)
 	var budget engineering.VaultBudget
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
+		}
+		if entry.Type().IsRegular() && !engineering.SupportedVaultFile(name) {
+			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
@@ -139,15 +115,7 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 			return err
 		}
 		defer source.Close()
-		dest, err := z.Create(name)
-		if err != nil {
-			return err
-		}
-		n, err := io.Copy(dest, io.LimitReader(source, info.Size()+1))
-		if err == nil && n != info.Size() {
-			return fmt.Errorf("Vault file %q changed size", name)
-		}
-		return err
+		return engineering.WriteVaultFile(z, name, source, info.Size())
 	})
 	if err == nil {
 		err = z.Close()
@@ -162,7 +130,7 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 	if err != nil {
 		file.Close()
 		os.Remove(file.Name())
-		return nil, 0, err
+		return nil, 0, baselineFailure(2, "cannot pack Vault: %v", err)
 	}
 	return file, size, nil
 }

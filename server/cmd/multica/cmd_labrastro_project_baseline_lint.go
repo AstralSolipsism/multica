@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -47,29 +47,12 @@ func baselineLintOnline(ctx context.Context, cmd *cobra.Command, client *cli.API
 }
 
 func baselineLintReadDir(dir string) ([]engineering.LintPage, error) {
-	cwd, err := os.Getwd()
+	folder, err := baselineOpenDir(dir)
 	if err != nil {
-		return nil, baselineFailure(2, "cannot locate current directory")
-	}
-	absolute, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, baselineFailure(2, "invalid --dir path")
-	}
-	rel, err := filepath.Rel(cwd, absolute)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, baselineFailure(2, "--dir must be inside the current directory")
-	}
-	root, err := os.OpenRoot(cwd)
-	if err != nil {
-		return nil, baselineFailure(2, "cannot open current directory")
-	}
-	defer root.Close()
-	folder, err := root.Open(rel)
-	if err != nil {
-		return nil, baselineFailure(2, "cannot open --dir inside the current directory")
+		return nil, err
 	}
 	defer folder.Close()
-	entries, err := folder.ReadDir(-1)
+	entries, err := fs.ReadDir(folder.FS(), ".")
 	if err != nil {
 		return nil, baselineFailure(2, "--dir must be a readable directory")
 	}

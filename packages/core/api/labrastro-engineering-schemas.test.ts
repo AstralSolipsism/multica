@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  WikiVaultImportSchema,
   WikiPageReadSchema,
   WikiTreeSchema,
   WikiWriteResultSchema,
@@ -10,6 +11,14 @@ import {
 } from "../api/labrastro-engineering-schemas";
 
 describe("wiki schemas", () => {
+  it("normalizes Vault previews and rejects malformed diagnostics", () => {
+    const response = { ok: false, summary: { create_count: 1 }, changes: [{ action: "create", vault_path: "A.md" }] };
+    expect(WikiVaultImportSchema.parse(response)).toMatchObject({
+      summary: { createCount: 1, attachmentReuseCount: 0 }, changes: [{ vaultPath: "A.md" }], warnings: [],
+    });
+    expect(WikiVaultImportSchema.safeParse({ ...response, errors: [{ message: 1 }] }).success).toBe(false);
+  });
+
   it("parses a tree page and defaults optional fields", () => {
     const parsed = WikiTreeSchema.parse({
       pages: [{

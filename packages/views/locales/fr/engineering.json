@@ -160,7 +160,8 @@
       "exportHint": "Le ZIP contient les dossiers, les pages Markdown et les pièces jointes. Décompressez-le et ouvrez le dossier dans Obsidian.",
       "download": "Télécharger le ZIP",
       "failed": "L’opération a échoué. Réessayez.",
-      "changed": "Le wiki a changé pendant l’import. Choisissez à nouveau le ZIP pour actualiser l’aperçu.",
+      "changed": "Le wiki a changé pendant l’import.",
+      "refresh": "Actualiser l’aperçu",
       "imported": "Coffre Obsidian importé"
     },
     "treeLabel": "Arborescence des pages",

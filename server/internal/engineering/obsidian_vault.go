@@ -27,16 +27,16 @@ const (
 	MaxVaultNoteBytes       = MaxWikiContentBytes + (64 << 10)
 )
 
-type VaultProblem struct {
+type VaultIssue struct {
 	Code    string `json:"code"`
 	Path    string `json:"path"`
 	Message string `json:"message"`
 }
 
-func (p *VaultProblem) Error() string { return fmt.Sprintf("%s: %s", p.Path, p.Message) }
+func (p *VaultIssue) Error() string { return fmt.Sprintf("%s: %s", p.Path, p.Message) }
 
-func vaultProblem(code, name, message string) *VaultProblem {
-	return &VaultProblem{Code: code, Path: name, Message: message}
+func vaultProblem(code, name, message string) *VaultIssue {
+	return &VaultIssue{Code: code, Path: name, Message: message}
 }
 
 type VaultBudget struct {
@@ -45,24 +45,23 @@ type VaultBudget struct {
 }
 
 func (b *VaultBudget) Add(name string, info fs.FileInfo) (bool, error) {
-	if len(name) > 4096 || !utf8.ValidString(name) || strings.ContainsAny(name, "\\:") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+	if len(name) > 4096 || !utf8.ValidString(name) || strings.ContainsRune(name, ':') || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return false, vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
 	}
+	hidden := false
 	for part := range strings.SplitSeq(name, "/") {
 		if part == "" || part == "." || part == ".." {
 			return false, vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
+		}
+		if strings.HasPrefix(part, ".") || strings.EqualFold(part, "__MACOSX") || strings.EqualFold(part, "Thumbs.db") {
+			hidden = true
 		}
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return false, vaultProblem("baseline_import_unsafe_path", name, "Expected a regular file or directory")
 	}
-	for part := range strings.SplitSeq(name, "/") {
-		if strings.HasPrefix(part, ".") || strings.EqualFold(part, "__MACOSX") || strings.EqualFold(part, "Thumbs.db") {
-			return false, nil
-		}
-	}
-	if info.IsDir() {
-		return true, nil
+	if hidden || info.IsDir() {
+		return !hidden, nil
 	}
 	if b.seen == nil {
 		b.seen = map[string]bool{}
@@ -83,31 +82,8 @@ func (b *VaultBudget) Add(name string, info fs.FileInfo) (bool, error) {
 	return true, nil
 }
 
-func VaultAttachmentType(name string) string {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".svg":
-		return "image/svg+xml"
-	case ".avif":
-		return "image/avif"
-	case ".bmp":
-		return "image/bmp"
-	case ".ico":
-		return "image/x-icon"
-	case ".tiff", ".tif":
-		return "image/tiff"
-	case ".html", ".htm":
-		return "text/html"
-	default:
-		return ""
-	}
+func SupportedVaultFile(name string) bool {
+	return strings.EqualFold(path.Ext(name), ".md") || VaultAttachmentType(name) != ""
 }
 
 type VaultFiles map[string]*zip.File
@@ -162,12 +138,13 @@ func ReadVaultZIP(input io.ReaderAt, size int64) (VaultFiles, error) {
 	files := VaultFiles{}
 	var budget VaultBudget
 	for _, entry := range z.File {
+		entry.Name = strings.ReplaceAll(entry.Name, `\`, "/")
 		name := strings.TrimSuffix(entry.Name, "/")
 		keep, err := budget.Add(name, entry.FileInfo())
 		if err != nil {
 			return nil, err
 		}
-		if keep && !entry.Mode().IsDir() && (strings.EqualFold(path.Ext(name), ".md") || VaultAttachmentType(name) != "") {
+		if keep && !entry.FileInfo().IsDir() && SupportedVaultFile(name) {
 			files[name] = entry
 		}
 	}
@@ -279,12 +256,9 @@ func parseVaultNote(name string, file *zip.File) (VaultNote, error) {
 		return note, err
 	}
 	note.Content = data.String()
-	if !utf8.ValidString(note.Content) || strings.ContainsRune(note.Content, 0) {
-		return note, vaultProblem("baseline_import_invalid_content", name, "Markdown must be UTF-8 without NUL bytes")
-	}
 	mapping, body := vaultYAML(note.Content)
 	count := len(mapping.Content)
-	if slug := stripVaultProperties(mapping); slug != nil && (slug.Decode(&note.Slug) != nil || note.Slug != "" && !ValidSlug(note.Slug)) {
+	if slug := stripVaultProperties(mapping); slug != nil && (slug.Decode(&note.Slug) != nil || !ValidSlug(note.Slug)) {
 		return note, vaultProblem("baseline_import_invalid_metadata", name, "Invalid Vault slug")
 	}
 	if len(mapping.Content) != count {
@@ -310,31 +284,30 @@ func EquivalentVaultContent(a, b string) bool {
 }
 
 func ParseVault(files VaultFiles) ([]VaultNote, VaultFiles, error) {
+	// Strip a wrapper directory only when every entry shares it.
 	root := ""
 	for name := range files {
-		first, _, nested := strings.Cut(name, "/")
-		if !nested || root != "" && first != root {
+		prefix, _, nested := strings.Cut(name, "/")
+		if !nested || root != "" && root != prefix+"/" {
 			root = ""
 			break
 		}
-		root = first
-	}
-	if root != "" {
-		root += "/"
+		root = prefix + "/"
 	}
 	notes := map[string]VaultNote{}
 	assets := VaultFiles{}
 	paths := map[string]string{}
-	dirs := map[string]bool{}
+	for name := range files {
+		local := strings.TrimPrefix(name, root)
+		paths[strings.ToLower(local)] = local
+	}
+	dirPage := map[string]string{".": ""}
 	slugPaths := map[string]string{}
 	for name, data := range files {
 		name = strings.TrimPrefix(name, root)
 		if !strings.EqualFold(path.Ext(name), ".md") {
 			assets[name] = data
 			continue
-		}
-		if strings.Count(name, "/") > MaxWikiDepth {
-			return nil, nil, vaultProblem("baseline_tree_too_deep", name, "Vault directory is too deep")
 		}
 		note, err := parseVaultNote(name, data)
 		if err != nil {
@@ -350,70 +323,58 @@ func ParseVault(files VaultFiles) ([]VaultNote, VaultFiles, error) {
 			slugPaths[note.Slug] = name
 		}
 		notes[name] = note
-		paths[strings.ToLower(name)] = name
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			dirs[dir] = true
+		for dir := path.Dir(name); dir != "." && dirPage[dir] == ""; dir = path.Dir(dir) {
+			key := strings.ToLower(dir)
+			page := cmp.Or(paths[key+".md"], paths[key+"/index.md"], dir+"/")
+			if page == dir+"/" {
+				notes[page] = VaultNote{Path: page, Title: path.Base(dir)}
+			}
+			dirPage[dir] = page
+			if len(dirPage) > MaxWikiPages+1 {
+				return nil, nil, vaultProblem("baseline_tree_too_large", name, "Vault exceeds the page limit")
+			}
 		}
 	}
 	if len(notes) == 0 {
 		return nil, nil, vaultProblem("baseline_import_empty", "", "Vault contains no Markdown pages")
 	}
-	dirPage := map[string]string{".": ""}
-	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
-		name := paths[strings.ToLower(dir+".md")]
-		if name == "" {
-			name = paths[strings.ToLower(path.Join(dir, "index.md"))]
-		}
-		if name == "" {
-			name = dir + "/"
-			notes[name] = VaultNote{Path: name, Title: path.Base(dir)}
-		}
-		dirPage[dir] = name
-	}
 	if len(notes) > MaxWikiPages {
 		return nil, nil, vaultProblem("baseline_tree_too_large", "", "Vault exceeds the page limit")
 	}
 	children := map[string][]VaultNote{}
-	for name, note := range notes {
+	for _, name := range slices.Sorted(maps.Keys(notes)) {
+		note := notes[name]
 		dir := path.Dir(strings.TrimSuffix(name, "/"))
 		if dirPage[dir] == name {
 			dir = path.Dir(dir)
 		}
+		if dir != "." && strings.Count(dir, "/")+2 > MaxWikiDepth {
+			return nil, nil, vaultProblem("baseline_tree_too_deep", name, "Vault directory is too deep")
+		}
 		note.ParentPath = dirPage[dir]
+		if len(children[note.ParentPath]) >= MaxWikiSiblings {
+			return nil, nil, vaultProblem("baseline_tree_too_large", note.ParentPath, "Vault exceeds the sibling limit")
+		}
 		if !ValidWikiTitle(note.Title) {
 			return nil, nil, vaultProblem("baseline_import_invalid_title", name, "Invalid page title")
 		}
 		children[note.ParentPath] = append(children[note.ParentPath], note)
 	}
 	ordered := make([]VaultNote, 0, len(notes))
-	var walk func(string, int) error
-	walk = func(parent string, depth int) error {
-		group := children[parent]
-		if len(group) == 0 {
-			return nil
-		}
-		if depth > MaxWikiDepth || len(group) > MaxWikiSiblings {
-			return vaultProblem("baseline_tree_too_large", parent, "Vault exceeds the depth or sibling limit")
-		}
-		slices.SortFunc(group, func(a, b VaultNote) int {
-			return cmp.Compare(a.Path, b.Path)
-		})
-		for _, note := range group {
+	var walk func(string)
+	walk = func(parent string) {
+		for _, note := range children[parent] {
 			ordered = append(ordered, note)
-			if err := walk(note.Path, depth+1); err != nil {
-				return err
-			}
+			walk(note.Path)
 		}
-		return nil
 	}
-	if err := walk("", 1); err != nil {
-		return nil, nil, err
-	}
+	walk("")
 	return ordered, assets, nil
 }
 
 func VaultSlug(title string) string {
-	return strings.Trim(regexpSlugSeparators.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	slug := strings.Trim(regexpSlugSeparators.ReplaceAllString(strings.ToLower(title), "-"), "_-")
+	return strings.TrimRight(slug[:min(len(slug), 63)], "_-")
 }
 
 var regexpSlugSeparators = regexp.MustCompile(`[^a-z0-9_-]+`)

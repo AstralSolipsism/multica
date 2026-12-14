@@ -84,7 +84,7 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 				start--
 				prefix = "!" + prefix
 			}
-			if end > len(source) || !eligible(start, end) || string(source[start:end]) != prefix+raw+"]]" {
+			if end > len(source) || !eligible(start, end) {
 				return
 			}
 			if replacement := wiki(raw, embedded); replacement != "" {
@@ -130,5 +130,8 @@ func VaultLinkTarget(target, display string) string {
 }
 
 func VaultEmbed(target, display string) string {
+	if target == "" {
+		return ""
+	}
 	return "![[" + VaultLinkTarget(target, display) + "]]"
 }

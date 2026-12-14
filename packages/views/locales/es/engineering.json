@@ -160,7 +160,8 @@
       "exportHint": "El ZIP incluye las carpetas, páginas Markdown y adjuntos de la wiki. Descomprímelo y abre la carpeta en Obsidian.",
       "download": "Descargar ZIP",
       "failed": "La operación falló. Inténtalo de nuevo.",
-      "changed": "La wiki cambió durante la importación. Selecciona el ZIP otra vez para actualizar la vista previa.",
+      "changed": "La wiki cambió durante la importación.",
+      "refresh": "Actualizar vista previa",
       "imported": "Bóveda de Obsidian importada"
     },
     "treeLabel": "Árbol de páginas",

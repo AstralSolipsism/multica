@@ -23,13 +23,13 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
   const [open, setOpen] = useState(true);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<WikiVaultImport>();
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<"changed" | "invalidFile" | "failed">();
   const [downloading, setDownloading] = useState(false);
   const mutation = useImportWikiObsidianVault();
   const busy = mutation.isPending || downloading;
 
   async function runImport(archive: File, dryRun: boolean) {
-    setFailure("");
+    setFailure(undefined);
     try {
       const result = await mutation.mutateAsync({ projectId, file: archive, dryRun });
       setPreview(result);
@@ -39,32 +39,31 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
       }
     } catch (error) {
       setPreview(undefined);
-      setFailure(errorCode(error) === "baseline_changed"
-        ? t(($) => $.wiki.obsidian.changed)
-        : t(($) => $.wiki.obsidian.failed));
+      setFailure(errorCode(error) === "baseline_changed" ? "changed" : "failed");
     }
   }
 
   function select(archive: File | undefined) {
     if (!archive || busy) return;
-    setFile(archive);
+    setFile(undefined);
     setPreview(undefined);
-    setFailure("");
-    if (!archive.name.toLowerCase().endsWith(".zip") || archive.size > 128 * 1024 * 1024) {
-      setFailure(t(($) => $.wiki.obsidian.invalidFile));
+    setFailure(undefined);
+    if (!archive.name.toLowerCase().endsWith(".zip") || archive.size === 0 || archive.size > 128 * 1024 * 1024) {
+      setFailure("invalidFile");
       return;
     }
+    setFile(archive);
     void runImport(archive, true);
   }
 
   async function exportVault() {
-    setFailure("");
+    setFailure(undefined);
     setDownloading(true);
     try {
       const { blob, filename } = await api.exportProjectWikiObsidianZip(workspaceId, projectId);
       downloadBlob(blob, filename);
     } catch {
-      setFailure(t(($) => $.wiki.obsidian.failed));
+      setFailure("failed");
     } finally {
       setDownloading(false);
     }
@@ -79,7 +78,7 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
           <DialogTitle>{t(($) => $.wiki.obsidian.title)}</DialogTitle>
           <DialogDescription>{t(($) => $.wiki.obsidian.description)}</DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue="import" onValueChange={() => setFailure("")}>
+        <Tabs defaultValue="import" onValueChange={() => setFailure(undefined)}>
           <TabsList>
             <TabsTrigger value="import" disabled={busy}>{t(($) => $.wiki.obsidian.import)}</TabsTrigger>
             <TabsTrigger value="export" disabled={busy}>{t(($) => $.wiki.obsidian.export)}</TabsTrigger>
@@ -103,22 +102,27 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
               <span>{mutation.isPending ? t(($) => $.wiki.obsidian.working) : t(($) => $.wiki.obsidian.choose)}</span>
             </Button>
             {file && <p className="truncate text-caption text-muted-foreground" title={file.name}>{file.name}</p>}
+            {file && !preview && !busy && (
+              <Button type="button" onClick={() => void runImport(file, true)}>
+                {t(($) => $.wiki.obsidian.refresh)}
+              </Button>
+            )}
             {preview && summary && (
               <>
                 <div aria-live="polite" className="rounded-md border bg-muted/40 p-3">
                   <p className="text-body font-medium">{t(($) => $.wiki.obsidian.preview)}</p>
                   <p className="mt-1 text-caption text-muted-foreground">
-                    {t(($) => $.wiki.obsidian.pageCounts, { added: summary.create_count, updated: summary.update_count, restored: summary.restore_count })}
+                    {t(($) => $.wiki.obsidian.pageCounts, { added: summary.createCount, updated: summary.updateCount, restored: summary.restoreCount })}
                   </p>
                   <p className="text-caption text-muted-foreground">
-                    {t(($) => $.wiki.obsidian.attachmentCounts, { added: summary.attachment_upload_count, reused: summary.attachment_reuse_count })}
+                    {t(($) => $.wiki.obsidian.attachmentCounts, { added: summary.attachmentUploadCount, reused: summary.attachmentReuseCount })}
                   </p>
                 </div>
                 {!!changedPages?.length && (
                   <ul className="max-h-32 divide-y overflow-y-auto rounded-md border px-3">
                     {changedPages.map((change) => (
-                      <li key={change.vault_path} className="flex min-w-0 items-center justify-between gap-3 py-2 text-caption">
-                        <span className="truncate" title={change.vault_path}>{change.vault_path}</span>
+                      <li key={change.vaultPath} className="flex min-w-0 items-center justify-between gap-3 py-2 text-caption">
+                        <span className="truncate" title={change.vaultPath}>{change.vaultPath}</span>
                         <span className="shrink-0 text-muted-foreground">
                           {change.action === "create" ? t(($) => $.wiki.obsidian.create)
                             : change.action === "restore" ? t(($) => $.wiki.obsidian.restore)
@@ -130,8 +134,8 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
                 )}
                 {!!(preview.errors.length || preview.warnings.length) && (
                   <ul className="max-h-24 space-y-1 overflow-y-auto text-caption">
-                    {preview.errors.map((issue, index) => <li key={index} className="break-words text-destructive">{issue.path} {issue.message}</li>)}
-                    {preview.warnings.map((issue, index) => <li key={index} className="break-words text-muted-foreground">{issue.path} {issue.message}</li>)}
+                    {preview.errors.map((issue, index) => <li key={`errors-${index}`} className="break-words text-destructive">{issue.path && `${issue.path} `}{issue.message}</li>)}
+                    {preview.warnings.map((issue, index) => <li key={`warnings-${index}`} className="break-words text-muted-foreground">{issue.path && `${issue.path} `}{issue.message}</li>)}
                   </ul>
                 )}
                 <div className="flex justify-end">
@@ -155,7 +159,7 @@ export default function WikiObsidianIo({ workspaceId, projectId, onDismiss }: Ob
             </div>
           </TabsContent>
         </Tabs>
-        {failure && <p role="alert" className="text-caption text-destructive">{failure}</p>}
+        {failure && <p role="alert" className="text-caption text-destructive">{t(($) => $.wiki.obsidian[failure])}</p>}
       </DialogContent>
     </Dialog>
   );

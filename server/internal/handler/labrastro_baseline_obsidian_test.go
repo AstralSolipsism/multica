@@ -3,6 +3,7 @@ package handler
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,10 +15,23 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+type vaultReadStorage struct {
+	*mockStorage
+	beforeRead func()
+}
+
+func (s *vaultReadStorage) GetReader(ctx context.Context, key string) (io.ReadCloser, error) {
+	if s.beforeRead != nil {
+		s.beforeRead()
+		s.beforeRead = nil
+	}
+	return s.mockStorage.GetReader(ctx, key)
+}
+
 func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()
-	useMockStorage(t)
+	store := useMockStorage(t)
 	ctx := t.Context()
 
 	brand := "Platform / Core"
@@ -37,6 +51,14 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 		uploadBaselineAttachment(t, "architecture.html", []byte("<p>"+page.Page.Title+"</p>"), map[string]string{
 			"baseline_page_id": page.Page.ID, "baseline_revision_id": page.Revision.ID,
 		}).Want(200)
+	}
+
+	storage := testHandler.Storage
+	testHandler.Storage = nil
+	unavailable := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).Want(503).Map()
+	testHandler.Storage = storage
+	if unavailable["code"] != "storage_unavailable" {
+		t.Fatal(unavailable)
 	}
 
 	archive := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).
@@ -118,6 +140,14 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	if err != nil || len(attachments) != 2 {
 		t.Fatalf("new page attachments = %+v, error = %v", attachments, err)
 	}
+	// A concurrent edit during a reuse-only import must be possible and invalidate the plan.
+	testHandler.Storage = &vaultReadStorage{store, func() {
+		if _, err := testPool.Exec(ctx, "SELECT id FROM project WHERE id=$1 FOR UPDATE NOWAIT", f.project); err != nil {
+			t.Fatalf("project locked during storage read: %v", err)
+		}
+		f.create("session", "Concurrent", "concurrent", nil, nil, "New note")
+	}}
+	callVaultImport(t, f, edited, false, http.StatusConflict)
 	retry := callVaultImport(t, f, edited, false, 200)
 	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 5 {
 		t.Fatalf("retry should be idempotent: %+v", retry)
@@ -153,7 +183,7 @@ func TestLabrastroBaselineVaultUnsafePathIsUnprocessableOnDryRun(t *testing.T) {
 	}
 }
 
-func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun bool, status int) vaultImportResult {
+func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun bool, status int) engineering.VaultImportResult {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -174,8 +204,15 @@ func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun
 	req := f.request("session", "POST", endpoint, nil, nil)
 	req.Body = io.NopCloser(&body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	var result vaultImportResult
-	testutil.Call(t, testHandler.LabrastroImportVault, req).Want(status).JSON(&result)
+	var result engineering.VaultImportResult
+	response := testutil.Call(t, testHandler.LabrastroImportVault, req).Want(status)
+	if status == http.StatusConflict {
+		if response.Map()["code"] != "baseline_changed" {
+			t.Fatal(response.Text())
+		}
+	} else {
+		response.JSON(&result)
+	}
 	return result
 }
 

@@ -310,27 +310,25 @@ export const EngineeringUpdatedSchema = z.object({ engineering: EngineeringConfi
 export type EngineeringConfig = z.infer<typeof EngineeringConfigSchema>;
 
 const WikiVaultProblemSchema = z.object({
-  code: z.string().catch(""),
-  path: z.string().catch(""),
+  path: z.string().default(""),
   message: z.string(),
 });
 
+const vaultCount = z.number().int().nonnegative().default(0);
 export const WikiVaultImportSchema = z.object({
   ok: z.boolean(),
   summary: z.object({
-    create_count: z.number().catch(0),
-    update_count: z.number().catch(0),
-    restore_count: z.number().catch(0),
-    attachment_upload_count: z.number().catch(0),
-    attachment_reuse_count: z.number().catch(0),
-  }),
+    create_count: vaultCount, update_count: vaultCount, restore_count: vaultCount,
+    attachment_upload_count: vaultCount, attachment_reuse_count: vaultCount,
+  }).transform((v) => ({
+    createCount: v.create_count, updateCount: v.update_count, restoreCount: v.restore_count,
+    attachmentUploadCount: v.attachment_upload_count, attachmentReuseCount: v.attachment_reuse_count,
+  })),
   changes: z.array(z.object({
-    action: z.string().catch(""),
-    vault_path: z.string().catch(""),
-    title: z.string().catch(""),
-  })).catch([]),
-  warnings: z.array(WikiVaultProblemSchema).catch([]),
-  errors: z.array(WikiVaultProblemSchema).catch([]),
+    action: z.string(), vault_path: z.string(),
+  }).transform((v) => ({ action: v.action, vaultPath: v.vault_path }))).default([]),
+  warnings: z.array(WikiVaultProblemSchema).default([]),
+  errors: z.array(WikiVaultProblemSchema).default([]),
 });
 
 export type WikiVaultImport = z.infer<typeof WikiVaultImportSchema>;

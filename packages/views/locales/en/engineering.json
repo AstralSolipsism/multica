@@ -160,7 +160,8 @@
       "exportHint": "The ZIP contains the Wiki’s folder structure, Markdown pages, and assets. Unzip it and open the folder as a vault in Obsidian.",
       "download": "Download ZIP",
       "failed": "The vault operation failed. Try again.",
-      "changed": "The Wiki changed during import. Select the ZIP again for a fresh preview.",
+      "changed": "The Wiki changed during import.",
+      "refresh": "Refresh preview",
       "imported": "Obsidian vault imported"
     },
     "treeLabel": "Page tree",

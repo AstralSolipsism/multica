@@ -160,7 +160,8 @@
       "exportHint": "ZIP에는 Wiki 폴더 구조, Markdown 페이지와 첨부 파일이 포함됩니다. 압축을 풀고 Obsidian에서 폴더를 여세요.",
       "download": "ZIP 다운로드",
       "failed": "작업에 실패했습니다. 다시 시도하세요.",
-      "changed": "가져오는 동안 Wiki가 변경되었습니다. ZIP을 다시 선택해 미리보기를 갱신하세요.",
+      "changed": "가져오는 동안 Wiki가 변경되었습니다.",
+      "refresh": "미리보기 새로고침",
       "imported": "Obsidian 보관함을 가져왔습니다"
     },
     "treeLabel": "페이지 트리",

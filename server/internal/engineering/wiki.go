@@ -256,9 +256,14 @@ type WikiLink struct {
 var wikiLinkTextPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
 var stageLinkPattern = regexp.MustCompile(`^stage:([1-9][0-9]*)$`)
 
-var attachmentEmbedExtensions = map[string]bool{
-	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
-	".svg": true, ".avif": true, ".bmp": true, ".ico": true, ".html": true, ".htm": true,
+var attachmentEmbedTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+	".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp",
+	".ico": "image/x-icon", ".html": "text/html", ".htm": "text/html",
+}
+
+func VaultAttachmentType(name string) string {
+	return attachmentEmbedTypes[strings.ToLower(path.Ext(name))]
 }
 
 // AttachmentEmbedFilename classifies only bare image/HTML embeds. Page and
@@ -269,7 +274,7 @@ func AttachmentEmbedFilename(raw string) (string, bool) {
 		return "", false
 	}
 	target = strings.TrimPrefix(target, "assets/")
-	if target == "" || strings.ContainsAny(target, `/\\`) || !attachmentEmbedExtensions[strings.ToLower(path.Ext(target))] {
+	if target == "" || strings.ContainsAny(target, `/\\`) || VaultAttachmentType(target) == "" {
 		return "", false
 	}
 	return target, true
