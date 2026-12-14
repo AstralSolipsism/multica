@@ -357,7 +357,7 @@ export function useGlbArrayBuffer(
     attachmentIdFromLocalUploadURL(pickedUrl) ??
     attachmentIdFromStorageURL(pickedUrl, cdnDomain) ??
     null;
-  const authorized = useResignedInlineMedia(id ?? undefined, pickedUrl, true, {
+  const authorized = useResignedInlineMedia(id ?? undefined, pickedUrl, false, {
     enabled: !!id,
     refreshOnMount: true,
     metadataSource,
@@ -366,6 +366,9 @@ export function useGlbArrayBuffer(
   const bytesQuery = useQuery({
     queryKey: ["attachment-glb-buffer", id ?? authorized.url],
     queryFn: async ({ signal }) => {
+      if (!authorized.url && id) {
+        return (await api.getAttachmentBlob(id, signal)).arrayBuffer();
+      }
       const response = await fetch(authorized.url, { signal });
       if (!response.ok) {
         throw new ApiError(
@@ -376,7 +379,7 @@ export function useGlbArrayBuffer(
       }
       return response.arrayBuffer();
     },
-    enabled: !!authorized.url && !authorized.pending && !authorized.failed,
+    enabled: !authorized.pending && !authorized.failed && (!!authorized.url || !!id),
     staleTime: Infinity,
     gcTime: INLINE_BLOB_GC_MS,
     retry: retryAttachmentPreview,
@@ -386,7 +389,7 @@ export function useGlbArrayBuffer(
   });
 
   const failed = authorized.failed || (!authorized.pending && bytesQuery.isError);
-  const pending = !failed && (authorized.pending || (!!authorized.url && !bytesQuery.data));
+  const pending = !failed && (authorized.pending || ((!!authorized.url || !!id) && !bytesQuery.data));
   return { buffer: pending || failed ? undefined : bytesQuery.data, pending, failed };
 }
 
