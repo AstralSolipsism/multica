@@ -19,6 +19,8 @@ func TestReadVaultZIPRejectsUnsafeOrOversizedEntries(t *testing.T) {
 		code       string
 	}{
 		{"parent path", "../Note.md", 0o644, "# Note", "baseline_import_unsafe_path"},
+		{"Windows drive", "C:/Note.md", 0o644, "", "baseline_import_unsafe_path"},
+		{"hidden traversal", ".vault/../Note.md", 0o644, "", "baseline_import_unsafe_path"},
 		{"absolute path", "/Note.md", 0o644, "# Note", "baseline_import_unsafe_path"},
 		{"symlink", "Note.md", fs.ModeSymlink | 0o777, "Other.md", "baseline_import_unsafe_path"},
 		{"expanded size", "Note.md", 0o644, strings.Repeat("x", MaxVaultNoteBytes+1), "baseline_import_too_large"},
@@ -39,7 +41,7 @@ func TestReadVaultZIPRejectsUnsafeOrOversizedEntries(t *testing.T) {
 				t.Fatal(err)
 			}
 			files, err := ReadVaultZIP(bytes.NewReader(archive.Bytes()), int64(archive.Len()))
-			var problem *VaultProblem
+			var problem *VaultIssue
 			if !errors.As(err, &problem) || problem.Code != tc.code || problem.Path != tc.path || files != nil {
 				t.Fatalf("ReadVaultZIP returned %v, want %s for %q", err, tc.code, tc.path)
 			}
@@ -58,14 +60,19 @@ func TestVaultProperties(t *testing.T) {
 
 func vaultTestFiles(t *testing.T) (VaultFiles, []byte) {
 	t.Helper()
+	return makeVaultFiles(t, map[string]string{"Page.md": "![[assets/x.png]]", "assets/x.png": "![[assets/x.png]]"})
+}
+
+func makeVaultFiles(t *testing.T, entries map[string]string) (VaultFiles, []byte) {
+	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	for _, name := range []string{"Page.md", "assets/x.png"} {
+	for name, content := range entries {
 		w, err := z.Create(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = io.WriteString(w, "![[assets/x.png]]"); err != nil {
+		if _, err = io.WriteString(w, content); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +97,7 @@ func TestVaultAttachmentIsCheckedOnRead(t *testing.T) {
 		_, err := io.Copy(io.Discard, r)
 		return err
 	})
-	var problem *VaultProblem
+	var problem *VaultIssue
 	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
 		t.Fatalf("forged size: %v", err)
 	}
@@ -107,7 +114,7 @@ func TestVaultEntryErrorOrigin(t *testing.T) {
 		_, err := io.Copy(io.Discard, r)
 		return fmt.Errorf("upload: %w", err)
 	})
-	var problem *VaultProblem
+	var problem *VaultIssue
 	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
 		t.Errorf("wrapped checksum error: %v", err)
 	}
@@ -119,5 +126,45 @@ func TestVaultEntryErrorOrigin(t *testing.T) {
 	_, _, err = ParseVault(files)
 	if !errors.As(err, &problem) || problem.Code != "baseline_import_invalid_zip" {
 		t.Errorf("corrupt Deflate stream: %v", err)
+	}
+}
+
+func TestVaultWindowsPathsAndAttachmentTypes(t *testing.T) {
+	files, _ := makeVaultFiles(t, map[string]string{
+		`Vault\Guide.md`: "Guide", `Vault\Guide\Start.md`: "Start", `Vault\assets\logo.PNG`: "image", `Vault\.hidden\Skip.md`: "",
+		`Vault\image.tiff`: "ignored", `Vault\image.TIF`: "ignored", "Vault/empty.md/": "",
+	})
+	notes, assets, err := ParseVault(files)
+	if err != nil || len(notes) != 2 || notes[1].ParentPath != "Guide.md" || len(assets) != 1 || assets["assets/logo.PNG"] == nil {
+		t.Fatalf("Windows Vault: %+v %v %v", notes, assets, err)
+	}
+}
+
+func TestVaultSlugBoundaries(t *testing.T) {
+	if got := VaultSlug("_-Hello World-_"); got != "hello-world" {
+		t.Fatal(got)
+	}
+	if got := VaultSlug(strings.Repeat("A", 62) + "-end"); got != strings.Repeat("a", 62) {
+		t.Fatal(got)
+	}
+	files, _ := makeVaultFiles(t, map[string]string{"Page.md": "---\nlabrastro_slug: \"\"\n---\nBody"})
+	_, _, err := ParseVault(files)
+	var issue *VaultIssue
+	if !errors.As(err, &issue) || issue.Code != "baseline_import_invalid_metadata" {
+		t.Fatalf("empty slug: %v", err)
+	}
+}
+
+func TestVaultDirectoryDepth(t *testing.T) {
+	for _, leaf := range []string{"index.md", "Child.md"} {
+		files, _ := makeVaultFiles(t, map[string]string{"Root.md": "", "A/B/C/D/E/F/" + leaf: ""})
+		notes, _, err := ParseVault(files)
+		if leaf == "index.md" {
+			if err != nil || len(notes) != MaxWikiDepth+1 {
+				t.Fatalf("directory index: %v %v", notes, err)
+			}
+		} else if issue, ok := errors.AsType[*VaultIssue](err); !ok || issue.Code != "baseline_tree_too_deep" {
+			t.Fatalf("nested child: %v", err)
+		}
 	}
 }

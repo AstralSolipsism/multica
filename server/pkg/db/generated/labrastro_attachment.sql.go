@@ -182,6 +182,62 @@ func (q *Queries) ListBaselineAttachmentURLsByWorkspace(ctx context.Context, wor
 	return items, nil
 }
 
+const listBaselineVaultAttachments = `-- name: ListBaselineVaultAttachments :many
+SELECT DISTINCT ON (a.baseline_page_id, a.filename) a.id, a.workspace_id, a.issue_id, a.comment_id, a.uploader_type, a.uploader_id, a.filename, a.url, a.content_type, a.size_bytes, a.created_at, a.chat_session_id, a.chat_message_id, a.task_id, a.source_context_id, a.width, a.height, a.baseline_page_id, a.baseline_revision_id
+FROM attachment a
+JOIN project_baseline_page p ON p.id = a.baseline_page_id
+WHERE a.workspace_id = $1
+  AND p.workspace_id = $1
+  AND p.project_id = $2
+ORDER BY a.baseline_page_id, a.filename, a.created_at DESC, a.id DESC
+`
+
+type ListBaselineVaultAttachmentsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+// Include archived pages for restores. Only the latest binding is visible.
+func (q *Queries) ListBaselineVaultAttachments(ctx context.Context, arg ListBaselineVaultAttachmentsParams) ([]Attachment, error) {
+	rows, err := q.db.Query(ctx, listBaselineVaultAttachments, arg.WorkspaceID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Attachment{}
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.IssueID,
+			&i.CommentID,
+			&i.UploaderType,
+			&i.UploaderID,
+			&i.Filename,
+			&i.Url,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.CreatedAt,
+			&i.ChatSessionID,
+			&i.ChatMessageID,
+			&i.TaskID,
+			&i.SourceContextID,
+			&i.Width,
+			&i.Height,
+			&i.BaselinePageID,
+			&i.BaselineRevisionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAttachmentAccessMembers = `-- name: LockAttachmentAccessMembers :many
 SELECT user_id FROM member
 WHERE workspace_id = $1

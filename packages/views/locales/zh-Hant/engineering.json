@@ -160,7 +160,8 @@
       "exportHint": "ZIP 包含基線 Wiki 的目錄、Markdown 頁面和附件。解壓縮後可用 Obsidian 開啟該資料夾。",
       "download": "下載 ZIP",
       "failed": "操作失敗，請重試。",
-      "changed": "匯入期間 Wiki 已變更。請重新選擇 ZIP 查看最新預覽。",
+      "changed": "匯入期間 Wiki 已變更。",
+      "refresh": "重新預檢",
       "imported": "Obsidian 庫已匯入"
     },
     "treeLabel": "頁面樹",

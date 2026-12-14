@@ -56,3 +56,13 @@ WHERE a.workspace_id = sqlc.arg(workspace_id) AND p.project_id = sqlc.arg(projec
 -- name: ListBaselineAttachmentURLsByWorkspace :many
 SELECT url FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id) AND baseline_page_id IS NOT NULL;
+
+-- name: ListBaselineVaultAttachments :many
+-- Include archived pages for restores. Only the latest binding is visible.
+SELECT DISTINCT ON (a.baseline_page_id, a.filename) a.*
+FROM attachment a
+JOIN project_baseline_page p ON p.id = a.baseline_page_id
+WHERE a.workspace_id = sqlc.arg(workspace_id)
+  AND p.workspace_id = sqlc.arg(workspace_id)
+  AND p.project_id = sqlc.arg(project_id)
+ORDER BY a.baseline_page_id, a.filename, a.created_at DESC, a.id DESC;

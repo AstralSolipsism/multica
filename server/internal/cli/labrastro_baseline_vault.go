@@ -28,7 +28,7 @@ func (c *APIClient) DownloadBaselineVault(ctx context.Context, endpoint string, 
 	return err
 }
 
-func (c *APIClient) ImportBaselineVault(ctx context.Context, endpoint string, archive io.Reader, size int64, fields map[string]string, out any) error {
+func (c *APIClient) ImportBaselineVault(ctx context.Context, endpoint string, archive io.Reader, size int64, fields map[string]string, out *engineering.VaultImportResult) error {
 	var envelope bytes.Buffer
 	writer := multipart.NewWriter(&envelope)
 	for key, value := range fields {
@@ -54,21 +54,16 @@ func (c *APIClient) ImportBaselineVault(ctx context.Context, endpoint string, ar
 		return newHTTPError(http.MethodPost, endpoint, resp)
 	}
 	const maxResultBytes = 8 << 20
-	if resp.StatusCode == http.StatusOK {
-		return json.NewDecoder(io.LimitReader(resp.Body, maxResultBytes)).Decode(out)
-	}
 	data, err = io.ReadAll(io.LimitReader(resp.Body, maxResultBytes+1))
 	if err != nil {
 		return err
 	}
-	var result struct {
-		OK      *bool             `json:"ok"`
-		Summary map[string]int    `json:"summary"`
-		Errors  []json.RawMessage `json:"errors"`
+	if len(data) > maxResultBytes {
+		return fmt.Errorf("Vault import response too large")
 	}
-	if len(data) <= maxResultBytes && json.Unmarshal(data, &result) == nil &&
-		result.OK != nil && !*result.OK && result.Summary != nil && len(result.Errors) > 0 {
-		return json.Unmarshal(data, out)
+	err = json.Unmarshal(data, out)
+	if resp.StatusCode == http.StatusOK || (err == nil && !out.OK && len(out.Errors) > 0) {
+		return err
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(data))
 	return newHTTPError(http.MethodPost, endpoint, resp)
@@ -84,6 +79,8 @@ func (c *APIClient) baselineVaultRequest(ctx context.Context, method, endpoint, 
 		req.Header.Set("Content-Type", contentType)
 		req.ContentLength = length
 	}
-	resp, err := c.HTTPClient.Do(req)
+	client := *c.HTTPClient
+	client.Timeout = 0
+	resp, err := client.Do(req)
 	return resp, wrapTransport(req, err)
 }

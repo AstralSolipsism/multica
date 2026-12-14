@@ -39,6 +39,14 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 		}).Want(200)
 	}
 
+	storage := testHandler.Storage
+	testHandler.Storage = nil
+	unavailable := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).Want(503).Map()
+	testHandler.Storage = storage
+	if unavailable["code"] != "storage_unavailable" {
+		t.Fatal(unavailable)
+	}
+
 	archive := testutil.Call(t, testHandler.LabrastroExportVault, f.request("session", "GET", "/baseline/export.zip", nil, nil)).
 		Want(200).Body.Bytes()
 	entries, err := engineering.ReadVaultZIP(bytes.NewReader(archive), int64(len(archive)))
@@ -153,7 +161,7 @@ func TestLabrastroBaselineVaultUnsafePathIsUnprocessableOnDryRun(t *testing.T) {
 	}
 }
 
-func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun bool, status int) vaultImportResult {
+func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun bool, status int) engineering.VaultImportResult {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -174,7 +182,7 @@ func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun
 	req := f.request("session", "POST", endpoint, nil, nil)
 	req.Body = io.NopCloser(&body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	var result vaultImportResult
+	var result engineering.VaultImportResult
 	testutil.Call(t, testHandler.LabrastroImportVault, req).Want(status).JSON(&result)
 	return result
 }

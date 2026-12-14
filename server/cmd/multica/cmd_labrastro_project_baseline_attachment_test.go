@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -230,12 +231,28 @@ func TestLabrastroBaselineWritePartialAttachmentFailureJSON(t *testing.T) {
 
 func TestVaultDirectoryRoundTrip(t *testing.T) {
 	note, asset := writeBaselineArchive(t)
-	file, _, err := baselinePackVault(".")
+	for _, name := range []string{"unused.pdf", "movie.mp4", "board.canvas", "image.tiff"} {
+		if err := os.WriteFile(name, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, size, err := baselinePackVault(cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
+	z, err := zip.NewReader(file, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(z.File) != 2 {
+		t.Fatalf("packed %d files, want just Markdown and HTML", len(z.File))
+	}
 	serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 		w.Header().Set("Content-Type", "application/zip")
 		if _, err := io.Copy(w, file); err != nil {

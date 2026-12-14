@@ -173,9 +173,6 @@ func baselineExportVault(ctx context.Context, cmd *cobra.Command, client *cli.AP
 	defer root.Close()
 	for name, data := range files {
 		filename := filepath.FromSlash(name)
-		if !filepath.IsLocal(filename) {
-			return baselineFailure(1, "unsafe Vault path %q", name)
-		}
 		if err := root.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
 			return baselineFailure(1, "cannot create Vault subdirectory: %v", err)
 		}

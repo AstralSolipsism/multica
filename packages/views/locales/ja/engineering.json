@@ -160,7 +160,8 @@
       "exportHint": "ZIP には Wiki のフォルダー構造、Markdown ページ、添付ファイルが含まれます。展開して Obsidian で開いてください。",
       "download": "ZIP をダウンロード",
       "failed": "処理に失敗しました。もう一度お試しください。",
-      "changed": "インポート中に Wiki が変更されました。ZIP を再選択してプレビューを更新してください。",
+      "changed": "インポート中に Wiki が変更されました。",
+      "refresh": "プレビューを更新",
       "imported": "Obsidian 保管庫をインポートしました"
     },
     "treeLabel": "ページツリー",

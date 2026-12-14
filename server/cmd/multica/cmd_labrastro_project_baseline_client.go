@@ -170,11 +170,11 @@ func runLabrastroProjectBaseline(cmd *cobra.Command, args []string) error {
 		return baselineLintOnline(ctx, cmd, client, base)
 	case "export":
 		if mustString(cmd, "format") == "obsidian" {
-			return baselineExportVault(ctx, cmd, client, base)
+			return baselineExportVault(cmd.Context(), cmd, client, base)
 		}
 		return baselineExport(ctx, cmd, client, base)
 	case "import":
-		return baselineImportVault(ctx, cmd, client, base)
+		return baselineImportVault(cmd.Context(), cmd, client, base)
 	}
 	return baselineFailure(2, "unknown baseline subcommand %q (writing=%v)", action, writing)
 }
@@ -214,25 +214,46 @@ func baselineReadContent(path string) (string, error) {
 	return readProjectTextFile(path, "content-file", engineering.MaxWikiContentBytes)
 }
 
+func projectInputRoot(path, flag string) (*os.Root, string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, "", baselineFailure(2, "cannot locate current directory")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, "", baselineFailure(2, "invalid --%s path", flag)
+	}
+	rel, err := filepath.Rel(cwd, absolute)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, "", baselineFailure(2, "--%s must be inside the current directory", flag)
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, "", baselineFailure(2, "cannot open current directory")
+	}
+	return root, rel, nil
+}
+
+func baselineOpenDir(dir string) (*os.Root, error) {
+	root, rel, err := projectInputRoot(dir, "dir")
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	folder, err := root.OpenRoot(rel)
+	if err != nil {
+		return nil, baselineFailure(2, "cannot open --dir inside the current directory")
+	}
+	return folder, nil
+}
+
 // openProjectInputFile opens a regular file inside the current directory and
 // reports the size stat gave before the open, so a caller can refuse an
 // empty or oversized file without reading it.
 func openProjectInputFile(path, flag string) (*os.File, int64, error) {
-	cwd, err := os.Getwd()
+	root, rel, err := projectInputRoot(path, flag)
 	if err != nil {
-		return nil, 0, baselineFailure(2, "cannot locate current directory")
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return nil, 0, baselineFailure(2, "invalid --%s path", flag)
-	}
-	rel, err := filepath.Rel(cwd, absolute)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, 0, baselineFailure(2, "--%s must be inside the current directory", flag)
-	}
-	root, err := os.OpenRoot(cwd)
-	if err != nil {
-		return nil, 0, baselineFailure(2, "cannot open current directory")
+		return nil, 0, err
 	}
 	defer root.Close()
 	info, err := root.Stat(rel)
