@@ -89,14 +89,9 @@ func (s *Service) Notify() {
 	}
 }
 
-// NotifyDecide hints the scan loop that new persisted sources may exist.
-// The server assembly subscribes it to autopilot:run_done / inbox:new /
-// activity:created / comment:created — wakeups only; the compensation scanner re-derives the
-// missing set from persisted rows, so a lost event is always recovered.
-func (s *Service) NotifyDecide() {
-	if s == nil || s.decideNotify == nil {
-		return
-	}
+// Mark before signaling so even a coalesced wakeup retains every source.
+func (s *Service) notifyDecide(source uint32) {
+	s.dirtySources.Or(source)
 	select {
 	case s.decideNotify <- struct{}{}:
 	default:
@@ -297,10 +292,15 @@ func (s *Service) scanEvery() time.Duration {
 // schedules a rate-limited decide pass — a latency hint only.
 func (s *Service) scanLoop(ctx context.Context) {
 	runScanSchedule(ctx, s.scanEvery(), decideMinInterval, s.decideNotify, func() {
+		s.dirtySources.Store(0) // Events during compensation belong to the next pass.
 		if err := s.ScanOnce(ctx); err != nil {
 			s.logger().Error("messagedelivery: compensation scan", "error", err)
 		}
-	}, func() { s.decideSourcesOnce(ctx) })
+	}, func() {
+		for _, err := range s.decideSelected(ctx, s.dirtySources.Swap(0)) {
+			s.logger().Error("messagedelivery: source decide scan", "error", err)
+		}
+	})
 }
 
 // runScanSchedule keeps one trailing event pass. Repeated events never reset
@@ -354,45 +354,34 @@ func (s *Service) ScanOnce(ctx context.Context) error {
 			}
 		}
 	}
-	if err := s.decideMissing(ctx); err != nil {
-		failures = append(failures, err)
-	}
-	// OL-27: the three persisted personal/team sources advance on their
-	// own cursors, independent of the run machinery and of each other —
-	// one source class's backlog never holds another's position hostage.
-	failures = append(failures, s.decideSourcesErr(ctx)...)
+	failures = append(failures, s.decideSelected(ctx, decideAll)...)
 	return errors.Join(failures...)
 }
 
-// sourceScannerFuncs returns the scanner name → page function pairs.
-func (s *Service) sourceScannerFuncs() map[string]func(context.Context, scanCursor) (scanCursor, error) {
-	return map[string]func(context.Context, scanCursor) (scanCursor, error){
-		scannerInboxSource:    s.scanInboxSourceDecisions,
-		scannerActivitySource: s.scanActivitySourceDecisions,
-		scannerCommentSource:  s.scanCommentSourceDecisions,
-	}
-}
-
-// decideSourcesErr advances every source scanner, containing each failure.
-func (s *Service) decideSourcesErr(ctx context.Context) []error {
+func (s *Service) decideSelected(ctx context.Context, sources uint32) []error {
 	var failures []error
-	for scanner, page := range s.sourceScannerFuncs() {
-		if _, err := s.advanceScanner(ctx, scanner, page); err != nil && !errors.Is(err, errScanCursorMoved) {
+	if sources&decideRuns != 0 {
+		if err := s.decideMissing(ctx); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	for _, source := range []struct {
+		bit     uint32
+		scanner string
+		page    func(context.Context, scanCursor) (scanCursor, error)
+	}{
+		{decideInbox, scannerInboxSource, s.scanInboxSourceDecisions},
+		{decideActivity, scannerActivitySource, s.scanActivitySourceDecisions},
+		{decideComments, scannerCommentSource, s.scanCommentSourceDecisions},
+	} {
+		if sources&source.bit == 0 {
+			continue
+		}
+		if _, err := s.advanceScanner(ctx, source.scanner, source.page); err != nil && !errors.Is(err, errScanCursorMoved) {
 			failures = append(failures, err)
 		}
 	}
 	return failures
-}
-
-// decideSourcesOnce runs one bounded decide pass over the persisted
-// sources — the body a wakeup or a periodic tick executes.
-func (s *Service) decideSourcesOnce(ctx context.Context) {
-	if err := s.decideMissing(ctx); err != nil {
-		s.logger().Error("messagedelivery: run decide scan", "error", err)
-	}
-	for _, err := range s.decideSourcesErr(ctx) {
-		s.logger().Error("messagedelivery: source decide scan", "error", err)
-	}
 }
 
 // ---- persistent per-scanner cursors (repair contract §4, review R4) ----

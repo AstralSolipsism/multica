@@ -40,6 +40,10 @@ vi.mock("@tanstack/react-query", () => ({
     };
   },
   useQuery: (opts: { queryKey: unknown[] }) => {
+    if (opts.queryKey.includes("badges")) {
+      const data = Object.fromEntries(Object.entries(DELIVERIES).map(([id, row]) => [id, [{ ...row, total: 1 }]]));
+      return { data, isLoading: false, isError: false };
+    }
     const key = JSON.stringify(opts.queryKey);
     if (key.includes('"detail"')) {
       const id = opts.queryKey.at(-1) as string;

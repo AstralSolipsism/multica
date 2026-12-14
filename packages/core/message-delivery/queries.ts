@@ -1,5 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api } from "../api";
+import { z } from "zod";
+import { api, ApiError, parseWithFallback } from "../api";
+import { clientFetch } from "../api/labrastro-api-helpers";
+import { MessageDeliverySchema } from "../api/labrastro-message-delivery-schemas";
 import { autopilotKeys } from "../autopilots/queries";
 import type { ListMessageDeliveriesResponse } from "../types";
 
@@ -16,6 +19,9 @@ import type { ListMessageDeliveriesResponse } from "../types";
  * scope is managed by the infinite query's pageParam (offset).
  */
 export const messageDeliveryKeys = {
+  // Unlike the records dialog, settled history batches ignore unrelated
+  // autopilot events. Visible run changes and delivery mutations refresh them.
+  badges: (wsId: string, autopilotId: string) => ["message-deliveries", wsId, autopilotId, "badges"] as const,
   all: (wsId: string) => [...autopilotKeys.all(wsId), "message-delivery"] as const,
   autopilot: (wsId: string, autopilotId: string) =>
     [...messageDeliveryKeys.all(wsId), autopilotId] as const,
@@ -133,30 +139,61 @@ export const RUN_DELIVERIES_SETTLE_MS = 10 * 60_000;
 
 const FINISHED_RUN_STATUSES = new Set(["completed", "failed", "skipped"]);
 
-/**
- * Poll for one run's deliveries in a Run History row. Automatic retries put a
- * delivery back to `queued`, so once the run has finished, nothing is in
- * flight and the settle window has passed, only a manual retry can change the
- * rows — and that invalidates the query for whoever pressed it. Twenty idle
- * rows would otherwise each re-read every 30s for as long as the page is open.
- * Only the latest read succeeding proves the rows settled: a failed first
- * read, or a failed refetch over cached rows, keeps the 30s recovery.
- */
+type HistoryRun = { id: string; status: string; completed_at: string | null };
+
+const badgeResponse = z.object({
+  applied_run_ids: z.array(z.string()),
+  deliveries: z.array(MessageDeliverySchema.extend({
+    run_id: z.string(),
+    total: z.number(),
+    in_flight: z.boolean(),
+  })),
+});
+
+type BadgeResponse = z.infer<typeof badgeResponse>;
+
+async function fetchBadges(autopilotId: string, ids: string[]) {
+  const search = new URLSearchParams({ run_ids: ids.join(",") });
+  const raw = await clientFetch<unknown>(api, `/api/autopilots/${autopilotId}/message-deliveries?${search}`);
+  const page = parseWithFallback<BadgeResponse | null>(raw, badgeResponse, null, {
+    endpoint: "GET /api/autopilots/:id/message-deliveries?run_ids",
+  });
+  // Older servers silently ignore run_ids and return unrelated deliveries.
+  if (!page || page.applied_run_ids.length !== ids.length ||
+      page.applied_run_ids.some((id, index) => id !== ids[index])) return null;
+  return page.deliveries;
+}
+
+export function runDeliveryBadgesOptions(wsId: string, autopilotId: string, runs: HistoryRun[]) {
+  // A run finishing changes this key immediately, even if the visible IDs
+  // stay the same. An unrelated event leaves the current batch untouched.
+  const ordered = [...runs].sort((a, b) => a.id.localeCompare(b.id));
+  const ids = ordered.map((run) => run.id);
+  return queryOptions({
+    queryKey: [...messageDeliveryKeys.badges(wsId, autopilotId), ids, ordered.map((run) => run.status)],
+    enabled: ids.length > 0,
+    retry: false,
+    queryFn: () => fetchBadges(autopilotId, ids),
+    select: (rows) => rows && Object.groupBy(rows, (row) => row.run_id),
+    refetchInterval: ({ state }) => {
+      if (state.error instanceof ApiError && state.error.status === 403) return false;
+      return runDeliveriesRefetchInterval(runs, state, Date.now());
+    },
+  });
+}
+
 export function runDeliveriesRefetchInterval(
-  run: { status: string; completed_at: string | null },
+  runs: readonly Pick<HistoryRun, "status" | "completed_at">[],
   state: {
     status: "pending" | "error" | "success";
-    data?: { pages: readonly ListMessageDeliveriesResponse[] };
+    data?: readonly { in_flight: boolean }[] | null;
   },
   now: number,
 ): number | false {
-  const interval = deliveriesRefetchInterval(state.data?.pages);
-  if (interval !== 30_000 || state.status !== "success" || !FINISHED_RUN_STATUSES.has(run.status)) {
-    return interval;
-  }
-  const completedAt = run.completed_at ? Date.parse(run.completed_at) : Number.NaN;
-  if (!Number.isFinite(completedAt)) return interval;
-  return now - completedAt < RUN_DELIVERIES_SETTLE_MS ? interval : false;
+  if (state.data?.some((row) => row.in_flight)) return 5_000;
+  if (state.status !== "success") return 30_000;
+  return runs.every((run) => FINISHED_RUN_STATUSES.has(run.status) && run.completed_at &&
+    now - Date.parse(run.completed_at) >= RUN_DELIVERIES_SETTLE_MS) ? false : 30_000;
 }
 
 /**

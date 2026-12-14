@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -306,10 +307,38 @@ func (h *Handler) TestMessageRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListMessageDeliveries: GET /api/autopilots/{id}/message-deliveries
-// Query: run_id (optional UUID), status, limit (<=200, default 50), offset.
+// Query: run_ids (comma-separated badge summary) or run_id (optional UUID), status, limit (<=200, default 50), offset.
 func (h *Handler) ListMessageDeliveries(w http.ResponseWriter, r *http.Request) {
 	ap, ok := h.requireMessageRouteAccess(w, r)
 	if !ok {
+		return
+	}
+	if query := r.URL.Query(); query.Has("run_ids") {
+		ids := strings.Split(query.Get("run_ids"), ",")
+		// Run history is capped at 100 rows. Summaries have their own per-run limit.
+		if len(ids) > 100 || len(query["run_ids"]) != 1 || query.Has("run_id") || query.Has("status") || query.Has("offset") || query.Has("limit") {
+			writeError(w, http.StatusBadRequest, "expected run_ids alone with up to 100 UUIDs")
+			return
+		}
+		runIDs := make([]pgtype.UUID, 0, len(ids))
+		for _, raw := range ids {
+			id, ok := parseUUIDOrBadRequest(w, raw, "run_ids")
+			if !ok {
+				return
+			}
+			runIDs = append(runIDs, id)
+		}
+		rows, err := h.MessageDelivery.Queries.ListLabrastroMessageRunBadges(r.Context(), db.ListLabrastroMessageRunBadgesParams{
+			WorkspaceID: ap.WorkspaceID, AutopilotID: ap.ID, RunIds: runIDs,
+		})
+		if err != nil {
+			writeMessageDeliveryError(w, err)
+			return
+		}
+		if rows == nil {
+			rows = []db.ListLabrastroMessageRunBadgesRow{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deliveries": rows, "applied_run_ids": runIDs})
 		return
 	}
 	var runID pgtype.UUID

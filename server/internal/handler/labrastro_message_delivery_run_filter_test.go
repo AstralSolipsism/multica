@@ -162,3 +162,41 @@ func TestMessageDeliveries_RunFilterValidationAndScope(t *testing.T) {
 	req.Header.Set("X-Workspace-ID", otherWS)
 	testutil.Call(t, testHandler.ListMessageDeliveries, req).Want(http.StatusNotFound)
 }
+
+func TestMessageDeliveries_RunBadges(t *testing.T) {
+	fx := newMDFixture(t, "run-badges", "run_only")
+	var runs []string
+	for range 3 {
+		id := dbfx.Insert(t, "autopilot_run", testutil.Cols{"autopilot_id": fx.autopilotID, "source": "schedule", "status": "completed"})
+		runs = append(runs, id)
+		for j, status := range []string{"queued", "failed", "sent", "sent"} {
+			mdRecord(t, fx, testWorkspaceID, id, fmt.Sprintf("group:badge-%d", j), status, "run_only", time.Unix(int64(j), 0))
+		}
+	}
+	request := func(query string) *http.Request {
+		return withURLParams(newRequest("GET", "/api/autopilots/"+fx.autopilotID+"/message-deliveries?run_ids="+query, nil), "id", fx.autopilotID)
+	}
+	var result struct {
+		Rows    []db.ListLabrastroMessageRunBadgesRow `json:"deliveries"`
+		Applied []string                              `json:"applied_run_ids"`
+	}
+	ids := strings.Join(runs[:2], ",")
+	testutil.Call(t, testHandler.ListMessageDeliveries, request(ids)).Want(http.StatusOK).JSON(&result)
+	if strings.Join(result.Applied, ",") != ids || len(result.Rows) != 6 {
+		t.Fatalf("bad batch: %+v", result)
+	}
+	seen := map[string]int{}
+	for _, row := range result.Rows {
+		id := util.UUIDToString(row.RunID)
+		seen[id]++
+		if row.Total != 4 || !row.InFlight || row.Status == "queued" {
+			t.Fatalf("wrong summary: %+v", row)
+		}
+	}
+	if seen[runs[0]] != 3 || seen[runs[1]] != 3 {
+		t.Fatalf("wrong runs: %v", seen)
+	}
+	for _, bad := range []string{"", ids + ",bad", ids + "&run_id=" + runs[0], strings.Repeat(runs[0]+",", 100) + runs[1]} {
+		testutil.Call(t, testHandler.ListMessageDeliveries, request(bad)).Want(http.StatusBadRequest)
+	}
+}

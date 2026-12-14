@@ -340,6 +340,37 @@ WHERE installation_id = sqlc.arg('installation_id')
   AND status = 'queued'
 RETURNING *;
 
+-- name: ListLabrastroMessageRunBadges :many
+-- Count and check pending work across the entire run, including overflow.
+WITH ranked AS (
+    SELECT
+    d.id, d.workspace_id, d.route_id, d.route_revision, d.autopilot_id,
+    d.run_id, d.dedup_key, d.source_kind, d.status, d.attempts,
+    d.next_attempt_at, d.error_code, d.last_error, d.shard_total,
+    d.delivered_at, d.first_attempt_at, d.created_at, d.updated_at,
+    d.installation_id, d.target_key, d.requested_by,
+    count(*) OVER (PARTITION BY d.run_id) AS total,
+    bool_or(d.status IN ('queued', 'sending')) OVER (PARTITION BY d.run_id) AS in_flight,
+    row_number() OVER (PARTITION BY d.run_id ORDER BY d.created_at DESC, d.id DESC) AS position
+    FROM labrastro_message_delivery d
+    WHERE d.workspace_id = sqlc.arg('workspace_id') AND d.autopilot_id = sqlc.arg('autopilot_id')
+      AND d.run_id = ANY(sqlc.arg('run_ids')::uuid[])
+)
+SELECT * FROM ranked WHERE position <= 3 ORDER BY run_id, position;
+
+-- name: ListLabrastroMessageAssignees :many
+WITH refs AS (
+    SELECT DISTINCT unnest(sqlc.arg('workspaces')::uuid[]) AS ws,
+                    unnest(sqlc.arg('ids')::uuid[]) AS entity_id,
+                    unnest(sqlc.arg('kinds')::text[]) AS kind
+)
+SELECT r.ws::uuid AS workspace_id, r.entity_id::uuid AS entity_id, r.kind::text AS kind, coalesce(u.name, a.name, '')::text AS display_name
+FROM refs r
+LEFT JOIN member m ON r.kind = 'member' AND m.workspace_id = r.ws AND m.user_id = r.entity_id
+    AND m.role IN ('owner', 'admin', 'member', 'guest')
+LEFT JOIN "user" u ON u.id = m.user_id
+LEFT JOIN agent a ON r.kind = 'agent' AND a.workspace_id = r.ws AND a.id = r.entity_id;
+
 -- name: ListLabrastroMessageDeliveriesByAutopilot :many
 -- Records API projection. content_snapshot / target_snapshot / source_ref
 -- are deliberately excluded — a page of deliveries must not carry full
@@ -750,6 +781,7 @@ ORDER BY r.created_at, r.id;
 -- next overlapping cycle recovers sources that committed behind the cursor.
 
 -- name: ListLabrastroMessageInboxSourceCandidates :many
+WITH candidates AS (
 SELECT DISTINCT ON (i.id, rt.installation_id, rt.target_key)
     i.id AS item_id, i.workspace_id AS item_workspace_id,
     i.recipient_id, i.type AS item_type, i.severity AS item_severity,
@@ -792,7 +824,28 @@ WHERE i.recipient_type = 'member'
   )
 ORDER BY i.id, rt.installation_id, rt.target_key,
     (cardinality(rt.event_types) = 0 OR i.type = ANY(rt.event_types)) DESC NULLS LAST, rt.created_at, rt.id
-LIMIT sqlc.arg('limit');
+LIMIT sqlc.arg('limit')
+), targets AS (
+    SELECT DISTINCT c.item_workspace_id, c.recipient_id, c.installation_id FROM candidates c
+), metadata AS (
+    SELECT t.*, pref.preferences, binding.channel_user_id
+    FROM targets t
+    LEFT JOIN notification_preference pref
+      ON pref.workspace_id = t.item_workspace_id AND pref.user_id = t.recipient_id
+    LEFT JOIN LATERAL (
+        -- Same pinned installation as GetChannelUserBindingForDelivery.
+        SELECT b.channel_user_id FROM channel_user_binding b
+        JOIN channel_installation ci ON ci.id = b.installation_id
+        JOIN member m ON m.workspace_id = b.workspace_id AND m.user_id = b.multica_user_id
+        WHERE b.workspace_id = t.item_workspace_id AND b.installation_id = t.installation_id
+          AND b.multica_user_id = t.recipient_id AND ci.workspace_id = b.workspace_id
+          AND b.channel_type = ci.channel_type AND ci.status = 'active'
+        LIMIT 1
+    ) binding ON true
+)
+SELECT c.*, md.preferences, coalesce(md.channel_user_id, '')::text AS channel_user_id
+FROM candidates c JOIN metadata md USING (item_workspace_id, recipient_id, installation_id)
+ORDER BY c.item_id, c.installation_id, c.target_key;
 
 -- name: ListLabrastroMessageActivitySourceCandidates :many
 SELECT DISTINCT ON (al.id, rt.installation_id, rt.target_key)

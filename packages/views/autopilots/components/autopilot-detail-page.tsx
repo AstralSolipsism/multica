@@ -87,7 +87,8 @@ import {
   MessageDeliveriesSection,
   MessageDeliverySection,
 } from "../../message-delivery";
-import { RunDeliveryBadges } from "../../message-delivery/components/run-delivery-badges";
+import { runDeliveryBadgesOptions } from "@multica/core/message-delivery/queries";
+import { RunDeliveryBadges, type RunBadges } from "../../message-delivery/components/run-delivery-badges";
 import { useRunHistoryDeliveryHost } from "./run-history-delivery-host";
 import { AgentPicker } from "./pickers/agent-picker";
 import { ProjectPicker } from "../../projects/components/project-picker";
@@ -200,6 +201,7 @@ function StopRunButton({ taskId }: { taskId: string }) {
 }
 
 function RunRow({
+  badges,
   run,
   agentId,
   agentName,
@@ -207,6 +209,7 @@ function RunRow({
   onOpenDelivery,
   onOpenRunDeliveries,
 }: {
+  badges: RunBadges;
   run: AutopilotRun;
   agentId: string;
   agentName: string;
@@ -269,8 +272,8 @@ function RunRow({
           OUTSIDE this row's AppLink subtree — a portal's clicks still bubble
           through the React tree and would otherwise navigate away. */}
       <RunDeliveryBadges
-        autopilotId={run.autopilot_id}
-        run={run}
+        runId={run.id}
+        badges={badges}
         onOpenDelivery={onOpenDelivery}
         onOpenRunList={onOpenRunDeliveries}
       />
@@ -322,14 +325,20 @@ export function RunHistoryList({
   agentName: string;
   canWrite: boolean;
 }) {
-  const deliveryHost = useRunHistoryDeliveryHost(runs[0]?.autopilot_id ?? "", canWrite);
+  const autopilotId = runs[0]?.autopilot_id ?? "";
+  const deliveryHost = useRunHistoryDeliveryHost(autopilotId, canWrite);
+  const [open, setOpen] = useState(false);
   const visibleRuns = runs.filter((run) => run.status !== "skipped");
   const skippedRuns = runs.filter((run) => run.status === "skipped");
+
+  const query = useQuery(runDeliveryBadgesOptions(useWorkspaceId(), autopilotId, open ? runs : visibleRuns));
+  const badges = query.isError ? undefined : query.data;
 
   return (
     <ObjectSectionCard>
       {visibleRuns.map((run) => (
         <RunRow
+          badges={badges}
           key={run.id}
           run={run}
           agentId={agentId}
@@ -341,6 +350,9 @@ export function RunHistoryList({
       ))}
       {skippedRuns.length > 0 && (
         <SkippedRunsGroup
+          badges={badges}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
           runs={skippedRuns}
           agentId={agentId}
           agentName={agentName}
@@ -354,12 +366,18 @@ export function RunHistoryList({
 }
 
 function SkippedRunsGroup({
+  badges,
+  open,
+  onToggle,
   runs,
   agentId,
   agentName,
   onOpenDelivery,
   onOpenRunDeliveries,
 }: {
+  badges: RunBadges;
+  open: boolean;
+  onToggle: () => void;
   runs: AutopilotRun[];
   agentId: string;
   agentName: string;
@@ -367,7 +385,6 @@ function SkippedRunsGroup({
   onOpenRunDeliveries: (runId: string) => void;
 }) {
   const { t, i18n } = useT("autopilots");
-  const [open, setOpen] = useState(false);
   const latestRun = runs[0];
   const ToggleIcon = open ? ChevronDown : ChevronRight;
 
@@ -376,7 +393,7 @@ function SkippedRunsGroup({
       <button
         type="button"
         className="flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-body transition-colors hover:bg-accent/30"
-        onClick={() => setOpen((value) => !value)}
+        onClick={onToggle}
         aria-expanded={open}
       >
         <ToggleIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -396,6 +413,7 @@ function SkippedRunsGroup({
         <div className="divide-y border-t bg-background">
           {runs.map((run) => (
             <RunRow
+              badges={badges}
               key={run.id}
               run={run}
               agentId={agentId}

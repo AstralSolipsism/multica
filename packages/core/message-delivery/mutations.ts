@@ -59,6 +59,7 @@ export function useSetMessageRouteEnabled() {
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.routes(wsId, vars.autopilotId) });
       // Disabling cancels queued sends; enabling restarts eligibility.
+      qc.invalidateQueries({ queryKey: messageDeliveryKeys.badges(wsId, vars.autopilotId) });
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.deliveriesAll(wsId, vars.autopilotId) });
     },
   });
@@ -72,6 +73,7 @@ export function useDeleteMessageRoute() {
       api.deleteMessageRoute(autopilotId, routeId),
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.routes(wsId, vars.autopilotId) });
+      qc.invalidateQueries({ queryKey: messageDeliveryKeys.badges(wsId, vars.autopilotId) });
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.deliveriesAll(wsId, vars.autopilotId) });
     },
   });
@@ -112,6 +114,7 @@ export function useRevokeMessageTarget() {
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.approvedTargets(wsId, vars.autopilotId) });
       // Revocation cancels queued sends against the frozen target.
+      qc.invalidateQueries({ queryKey: messageDeliveryKeys.badges(wsId, vars.autopilotId) });
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.deliveriesAll(wsId, vars.autopilotId) });
     },
   });
@@ -124,6 +127,7 @@ export function useRetryMessageDelivery() {
     mutationFn: ({ autopilotId, deliveryId }: { autopilotId: string; deliveryId: string }) =>
       api.retryMessageDelivery(autopilotId, deliveryId),
     onSettled: (_data, _err, vars) => {
+      qc.invalidateQueries({ queryKey: messageDeliveryKeys.badges(wsId, vars.autopilotId) });
       qc.invalidateQueries({ queryKey: messageDeliveryKeys.deliveriesAll(wsId, vars.autopilotId) });
       qc.invalidateQueries({
         queryKey: messageDeliveryKeys.delivery(wsId, vars.autopilotId, vars.deliveryId),
