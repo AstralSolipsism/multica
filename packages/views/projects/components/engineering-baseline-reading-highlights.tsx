@@ -46,56 +46,55 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
       setMarks((current) => (current.length === 0 ? current : []));
       return;
     }
-    let located: { id: string; range: Range; count: number; linked: boolean; highlight: boolean; resolved: boolean }[] = [];
     let deepLinkFrame = 0;
     const expandCallout = (range: Range) => {
       const node = range.startContainer;
       const element = node instanceof Element ? node : node.parentElement;
       element?.closest(".wiki-callout[data-collapsed='true']")?.dispatchEvent(new Event(WIKI_CALLOUT_EXPAND_EVENT));
     };
-    const update = () => {
-      const sections = [...root.querySelectorAll<HTMLElement>("[data-wiki-comment-section]")].flatMap((element) => {
-        const body = element.querySelector<HTMLElement>("[data-wiki-markdown]"); if (!body) return [];
-        const index = indexWikiCommentText(body);
-        return [{ anchor: element.dataset.wikiCommentSection!, title: element.dataset.sectionTitle ?? "", text: index.text, index, element }];
-      });
-      const locateRange = (anchor: WikiCommentAnchor, sectionFallback = false) => {
-        const location = locateComment(sections, anchor);
-        const section = sections.find((s) => s.anchor === location.sectionAnchor);
-        if (!section) return null;
-        if (anchor.kind === "section" || (location.state === "section_only" && sectionFallback)) {
-          const heading = section.element.querySelector("h1,h2,h3,h4,h5,h6");
-          if (heading) {
-            const range = document.createRange();
-            range.selectNodeContents(heading);
-            return { range, highlight: anchor.kind === "section" };
-          }
+    const sections = [...root.querySelectorAll<HTMLElement>("[data-wiki-comment-section]")].flatMap((element) => {
+      const body = element.querySelector<HTMLElement>("[data-wiki-markdown]"); if (!body) return [];
+      const index = indexWikiCommentText(body);
+      return [{ anchor: element.dataset.wikiCommentSection!, title: element.dataset.sectionTitle ?? "", text: index.text, index, element }];
+    });
+    const locateRange = (anchor: WikiCommentAnchor, sectionFallback = false) => {
+      const location = locateComment(sections, anchor);
+      const section = sections.find((s) => s.anchor === location.sectionAnchor);
+      if (!section) return null;
+      if (anchor.kind === "section" || (location.state === "section_only" && sectionFallback)) {
+        const heading = section.element.querySelector("h1,h2,h3,h4,h5,h6");
+        if (heading) {
+          const range = document.createRange();
+          range.selectNodeContents(heading);
+          return { range, highlight: anchor.kind === "section" };
         }
-        if (location.state === "section_only") return null;
-        const range = section.index.range(location.start ?? 0, anchor.exact.length);
-        return range ? { range, highlight: true } : null;
-      };
-      located = activeThreads.flatMap((thread) => {
-        const match = locateRange(thread.anchor, !!thread.issueId);
-        return match ? [{ id: thread.id, count: thread.comments.length, linked: !!projectId && !!thread.issueId, resolved: !!thread.resolvedAt, ...match }] : [];
-      });
-      const pending = pendingAnchor ? locateRange(pendingAnchor) : null;
-      if (canHighlight) {
-        CSS.highlights.set(name, new Highlight(...located.filter((m) => m.highlight && !m.resolved).map((m) => m.range)));
-        CSS.highlights.set(`${name}-active`, new Highlight(...located.filter((m) => m.id === activeThreadId && m.highlight).map((m) => m.range)));
-        CSS.highlights.set(`${name}-pending`, new Highlight(...(pending ? [pending.range] : [])));
       }
-      if (!deepLinkedThreadId) lastDeepLink.current = undefined;
-      const active = located.find((mark) => mark.id === activeThreadId);
-      if (active) expandCallout(active.range);
-      const deepLink = located.find((m) => m.id === deepLinkedThreadId);
-      if (deepLink && lastDeepLink.current !== deepLink.id) {
-        lastDeepLink.current = deepLink.id;
-        expandCallout(deepLink.range);
-        const node = deepLink.range.startContainer;
-        const element = node instanceof Element ? node : node.parentElement;
-        deepLinkFrame = requestAnimationFrame(() => element?.scrollIntoView?.({ block: "center" }));
-      }
+      if (location.state === "section_only") return null;
+      const range = section.index.range(location.start ?? 0, anchor.exact.length);
+      return range ? { range, highlight: true } : null;
+    };
+    const located = activeThreads.flatMap((thread) => {
+      const match = locateRange(thread.anchor, !!thread.issueId);
+      return match ? [{ id: thread.id, count: thread.comments.length, linked: !!projectId && !!thread.issueId, resolved: !!thread.resolvedAt, ...match }] : [];
+    });
+    const pending = pendingAnchor ? locateRange(pendingAnchor) : null;
+    if (canHighlight) {
+      CSS.highlights.set(name, new Highlight(...located.filter((m) => m.highlight && !m.resolved).map((m) => m.range)));
+      CSS.highlights.set(`${name}-active`, new Highlight(...located.filter((m) => m.id === activeThreadId && m.highlight).map((m) => m.range)));
+      CSS.highlights.set(`${name}-pending`, new Highlight(...(pending ? [pending.range] : [])));
+    }
+    if (!deepLinkedThreadId) lastDeepLink.current = undefined;
+    const active = located.find((mark) => mark.id === activeThreadId);
+    if (active) expandCallout(active.range);
+    const deepLink = located.find((m) => m.id === deepLinkedThreadId);
+    if (deepLink && lastDeepLink.current !== deepLink.id) {
+      lastDeepLink.current = deepLink.id;
+      expandCallout(deepLink.range);
+      const node = deepLink.range.startContainer;
+      const element = node instanceof Element ? node : node.parentElement;
+      deepLinkFrame = requestAnimationFrame(() => element?.scrollIntoView?.({ block: "center" }));
+    }
+    const update = () => {
       const rect = root.getBoundingClientRect();
       const shell = root.closest<HTMLElement>("[data-wiki-shell]");
       const shellWidth = shell?.clientWidth ?? root.clientWidth;

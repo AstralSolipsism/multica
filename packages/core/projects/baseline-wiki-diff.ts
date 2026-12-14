@@ -24,7 +24,7 @@
 //   ignored by tokens; differences confined to them fall through to the
 //   whole-block compare fallback.
 
-import type { Content, Heading, List, Code, Table } from "mdast";
+import type { Content, Heading, List, Code } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { splitCommentSections } from "./baseline-comment-anchors";
 import { parseWikiFrontmatter } from "./wiki-frontmatter";
@@ -150,7 +150,6 @@ function kindOf(node: Content): WikiBlockKind {
     case "heading": return "heading";
     case "list": return "list";
     case "code": return "code";
-    case "table": return "table";
     case "blockquote": return "blockquote";
     case "thematicBreak": return "thematicBreak";
     case "html": return "html";
@@ -159,7 +158,7 @@ function kindOf(node: Content): WikiBlockKind {
   }
 }
 
-function blockSignature(kind: WikiBlockKind, node: Content): { signature: string; attrs: Record<string, string> } {
+function blockAttributes(kind: WikiBlockKind, node: Content): Record<string, string> {
   const attrs: Record<string, string> = {};
   switch (kind) {
     case "heading":
@@ -169,23 +168,15 @@ function blockSignature(kind: WikiBlockKind, node: Content): { signature: string
       const list = node as List;
       attrs.ordered = String(list.ordered ?? false);
       if (list.start != null && list.start !== 1) attrs.start = String(list.start);
-      const first = list.children[0];
-      if (first && first.type === "listItem" && first.checked != null) attrs.checked = String(first.checked);
       break;
     }
     case "code":
       attrs.lang = String((node as Code).lang ?? "");
       break;
-    case "table": {
-      const table = node as Table;
-      attrs.align = (table.align ?? []).map((a) => String(a ?? "none")).join(",");
-      break;
-    }
     default:
       break;
   }
-  const signature = [kind, ...Object.entries(attrs).map(([k, v]) => `${k}=${v}`)].join("|");
-  return { signature, attrs };
+  return attrs;
 }
 
 /** GFM table delimiter cell: `---`, `:---`, `:---:`, `---:`. */
@@ -219,19 +210,18 @@ function tableAlignFromSource(source: string): string | undefined {
 const taskMarker = /(?:^|\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\][ \t]/;
 
 /** Split markdown into top-level blocks with source ranges from mdast positions. */
-export function splitWikiBlocks(markdown: string): WikiBlock[] {
-  const bodyOffset = parseWikiFrontmatter(markdown).bodyOffset;
+export function splitWikiBlocks(markdown: string, bodyOffset = parseWikiFrontmatter(markdown).bodyOffset): WikiBlock[] {
   const frontmatter: WikiBlock[] = bodyOffset ? [{
     kind: "frontmatter", source: markdown.slice(0, bodyOffset), signature: "frontmatter", attrs: {},
     position: { start: 0, end: bodyOffset },
   }] : [];
   if (markdown.length > 200_000) {
-    const sections = splitCommentSections(markdown);
+    const sections = splitCommentSections(markdown, bodyOffset);
     let offset = bodyOffset;
     return [...frontmatter, ...sections.flatMap(({ markdown: section }) => {
       const start = offset;
       offset += section.length;
-      const blocks = section.length > 200_000 ? [wholeBodyBlock(section)] : splitWikiBlocks(section);
+      const blocks = section.length > 200_000 ? [wholeBodyBlock(section)] : splitWikiBlocks(section, 0);
       return blocks.map((block) => ({ ...block, position: { start: start + block.position.start, end: start + block.position.end } }));
     })];
   }
@@ -242,14 +232,14 @@ export function splitWikiBlocks(markdown: string): WikiBlock[] {
     const end = bodyOffset + (node.position?.end?.offset ?? markdown.length - bodyOffset);
     const source = markdown.slice(start, end);
     let kind = kindOf(node);
-    const { attrs } = blockSignature(kind, node);
+    const attrs = blockAttributes(kind, node);
     if (kind === "paragraph") {
       const align = tableAlignFromSource(source);
       if (align !== undefined) {
         kind = "table";
         attrs.align = align;
       }
-    } else if (kind === "list" && attrs.checked === undefined) {
+    } else if (kind === "list") {
       const marker = source.match(taskMarker);
       if (marker && marker[1] !== undefined) attrs.checked = marker[1] === " " ? "false" : "true";
     }
@@ -415,7 +405,7 @@ function diffWikiBlockLists(beforeBlocks: WikiBlock[], afterBlocks: WikiBlock[])
       const next = ops[k + 1];
       const a = beforeBlocks[op.aIndex as number];
       const b = next?.op === "add" ? afterBlocks[next.bIndex as number] : undefined;
-      if (a && b && (a.kind === b.kind || (a.kind === "heading" && b.kind === "heading"))) {
+      if (a && b && a.kind === b.kind) {
         const threshold = a.kind === "table" ? 0.34 : 0.5;
         if (tokenHitRate(a, b) >= threshold) {
           out.push({ op: "mod", before: a, after: b, attrChanges: attrChangeLabels(a, b) });

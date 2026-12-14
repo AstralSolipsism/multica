@@ -5,9 +5,8 @@ export interface CommentTextSection { anchor: string; title: string; text: strin
 export interface CommentMarkdownSection { anchor: string; title: string; level: number; markdown: string }
 
 /** Mirror scanHeadings: fenced examples are inert, and own text stops at H1–H3. */
-export function splitCommentSections(content: string): CommentMarkdownSection[] {
+export function splitCommentSections(content: string, bodyOffset = parseWikiFrontmatter(content).bodyOffset): CommentMarkdownSection[] {
   const headings: { anchor: string; title: string; level: number; start: number }[] = [];
-  const bodyOffset = parseWikiFrontmatter(content).bodyOffset;
   const seen = new Set<string>();
   const nextSuffix = new Map<string, number>();
   let parent = "", fence = "", offset = bodyOffset;

@@ -100,11 +100,14 @@ export function remarkWikiCallout() {
   return (tree: MdastNode) => visit(tree);
 }
 
-export function WikiCallout({ node, children }: ComponentPropsWithoutRef<"blockquote"> & ExtraProps) {
+export function WikiCallout({ node, children, ...rest }: ComponentPropsWithoutRef<"blockquote"> & ExtraProps) {
+  const type = node?.properties.dataCalloutType;
+  if (typeof type !== "string") return <blockquote {...rest}>{children}</blockquote>;
+  return <Callout type={type} fold={node?.properties.dataCalloutFold}>{children}</Callout>;
+}
+
+function Callout({ type, fold, children }: { type: string; fold: unknown; children?: ReactNode }) {
   const { t } = useT("engineering");
-  const calloutType = typeof node?.properties.dataCalloutType === "string" ? node.properties.dataCalloutType : undefined;
-  const type = calloutType ?? "note";
-  const fold = typeof node?.properties.dataCalloutFold === "string" ? node.properties.dataCalloutFold : "";
   const collapsible = fold === "+" || fold === "-";
   const [collapsed, setCollapsed] = useState(fold === "-");
   const rootRef = useRef<HTMLQuoteElement>(null);
@@ -117,7 +120,6 @@ export function WikiCallout({ node, children }: ComponentPropsWithoutRef<"blockq
     root.addEventListener(WIKI_CALLOUT_EXPAND_EVENT, expand);
     return () => root.removeEventListener(WIKI_CALLOUT_EXPAND_EVENT, expand);
   }, []);
-  if (calloutType === undefined) return <blockquote>{children}</blockquote>;
   const parts = Children.toArray(children).filter((part) => typeof part !== "string" || !!part.trim());
   const title = parts[0];
   const body = parts.slice(1);

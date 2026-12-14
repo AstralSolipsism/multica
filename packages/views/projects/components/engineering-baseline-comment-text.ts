@@ -71,18 +71,22 @@ export function wikiSelectionAnchor(root: HTMLElement, selection: Selection | nu
   const textRoot = section.querySelector<HTMLElement>("[data-wiki-markdown]");
   if (!textRoot) return null;
   const index = indexWikiCommentText(textRoot);
-  // Range comparisons also truncate a selection spanning into later sections.
-  let start = -1, end = -1;
-  index.starts.forEach((_point, i) => {
-    const char = index.range(i, 1)!;
-    // comparePoint includes the selection's end, while text offsets exclude it.
-    if (selected.compareBoundaryPoints(Range.END_TO_START, char) < 0 &&
-        selected.compareBoundaryPoints(Range.START_TO_END, char) > 0) {
-      if (start < 0) start = i;
-      end = i + 1;
+  // Intersect half-open ranges, including repeated points for atomic blocks.
+  const first = (points: Point[], atStart: boolean) => {
+    const boundary = selected.cloneRange();
+    boundary.collapse(atStart);
+    let low = 0, high = points.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const point = points[mid]!;
+      const order = boundary.comparePoint(point.node, point.offset);
+      if (atStart ? order > 0 : order >= 0) high = mid;
+      else low = mid + 1;
     }
-  });
-  if (start < 0) return null;
+    return low;
+  };
+  const start = first(index.ends, true);
+  const end = first(index.starts, false);
   const exact = index.text.slice(start, end).trimEnd();
   if ([...exact].length < 2 || [...exact].length > 500) return null;
   const range = index.range(start, exact.length); if (!range) return null;

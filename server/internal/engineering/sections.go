@@ -272,7 +272,7 @@ func (idx *WikiIndex) ReadPageSections(page, content string, queries []string) (
 			}
 		}
 	}
-	selected := SectionScopeAnchors(content, out.Sections)
+	selected := sectionScopeAnchors(headings, out.Sections)
 	refs := map[string]bool{}
 	for _, section := range out.Sections {
 		for _, raw := range ExtractWikiLinks(section.ContentMarkdown) {
@@ -297,13 +297,17 @@ func SectionScopeAnchors(content string, sections []SectionSlice) map[string]boo
 	if len(sections) == 0 {
 		return map[string]bool{}
 	}
+	return sectionScopeAnchors(scanHeadingLevels(content, true), sections)
+}
+
+func sectionScopeAnchors(headings []documentHeading, sections []SectionSlice) map[string]bool {
 	selected := map[string]bool{}
 	for _, s := range sections {
 		selected[s.Anchor] = true
 	}
 	out := map[string]bool{}
 	scopeLevel := 0
-	for _, h := range scanHeadingLevels(content, true) {
+	for _, h := range headings {
 		if scopeLevel != 0 && h.Level <= scopeLevel {
 			scopeLevel = 0
 		}
@@ -327,13 +331,14 @@ func SectionSubtree(content, query string) (string, error) {
 	if err := validate(content); err != nil {
 		return "", err
 	}
-	matches := exactMatchingHeadings(scanHeadings(content), query)
+	headings := scanHeadings(content)
+	matches := exactMatchingHeadings(headings, query)
 	if len(matches) > 1 {
 		return "", &Error{"baseline_section_ambiguous"}
 	}
 	if len(matches) == 0 {
 		return "", &Error{"baseline_section_not_found"}
 	}
-	h := scanHeadings(content)[matches[0]]
+	h := headings[matches[0]]
 	return content[h.start:h.end], nil
 }

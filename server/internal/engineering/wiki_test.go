@@ -152,14 +152,18 @@ func TestWikiReferencesSkipFrontmatterAndKeepOriginalOffsets(t *testing.T) {
 
 func TestWikiSearchSnippet(t *testing.T) {
 	content := "# Page\n\nIntro text here.\n\n## Services\n\nThe scheduler service runs jobs."
-	hit := SearchSnippet("id-1", "scheduler", "Scheduler", content, "scheduler", "body")
+	hit := SearchSnippet("id-1", "scheduler", "Workers", content, "scheduler")
 	if hit.SectionAnchor != "Services" || hit.SectionTitle != "Services" || hit.Match != "body" {
 		t.Fatalf("hit=%+v", hit)
 	}
 	if hit.Snippet == "" {
 		t.Fatal("empty snippet")
 	}
-	titleHit := SearchSnippet("id-1", "scheduler", "Scheduler", content, "sched", "title")
+	sectionHit := SearchSnippet("id-1", "scheduler", "Scheduler", content, "services")
+	if sectionHit.Match != "section" || sectionHit.SectionAnchor != "Services" {
+		t.Fatalf("section hit=%+v", sectionHit)
+	}
+	titleHit := SearchSnippet("id-1", "scheduler", "Scheduler", content, "sched")
 	if titleHit.Match != "title" || titleHit.Snippet == "" {
 		t.Fatalf("title hit=%+v", titleHit)
 	}

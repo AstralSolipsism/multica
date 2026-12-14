@@ -84,8 +84,9 @@ func Lint(pages []LintPage, page string) LintResult {
 			l.add("error", "page_content", 0, err.Error())
 			continue
 		}
-		extractWikiReferences(p.Content[bodyOffset:], func(raw string, offset int, embed bool) {
-			offset += bodyOffset
+		source := []byte(p.Content[bodyOffset:])
+		doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+		scanWikiReferences(doc, source, bodyOffset, func(raw string, offset int, embed bool) {
 			if filename, attachment := AttachmentEmbedFilename(raw); embed && attachment {
 				if p.Attachments != nil && !projectAttachments[filename] {
 					code := "attachment_embed_missing"
@@ -103,8 +104,6 @@ func Lint(pages []LintPage, page string) LintResult {
 				l.links[link.TargetSlug] = true
 			}
 		})
-		source := []byte(p.Content[bodyOffset:])
-		doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
 		ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
 				return ast.WalkContinue, nil
@@ -137,7 +136,7 @@ func Lint(pages []LintPage, page string) LintResult {
 			}
 			return ast.WalkContinue, nil
 		})
-		l.lintGates(doc, source)
+		l.lintGates(doc)
 	}
 	for i := range linters {
 		parent := &linters[i]
@@ -203,7 +202,7 @@ var gateFields = []string{"对外开口", "唯一记忆事实", "死守底线", 
 var gateItemPattern = regexp.MustCompile(`^(\s*)(?:[-+*]|[0-9]+[.)])\s+(.*)$`)
 var gateCounterexample = regexp.MustCompile(`反例\s*[：:]\s*\S|(?:若|如果|当).+(?:则|就|即).*(?:违规|失败|破防|不允许)|.+(?:即|就|算|视为|判为|属于)违规`)
 
-func (l *pageLinter) lintGates(doc ast.Node, source []byte) {
+func (l *pageLinter) lintGates(doc ast.Node) {
 	// Restrict markers to actual Markdown list items; fenced examples and prose
 	// mentioning a gate do not opt an ordinary BDD section into this contract.
 	listLines := map[int]bool{}

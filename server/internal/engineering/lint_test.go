@@ -288,3 +288,15 @@ func TestLintHtmlAttachmentFence(t *testing.T) {
 		})
 	}
 }
+
+func TestReferencesAfterFrontmatter(t *testing.T) {
+	const content = "---\ntags: [go]\n---\n---\nSee: [[gone]]\n---\n"
+	pages := []LintPage{{WikiPageContent: WikiPageContent{Slug: "guide", Content: content}}}
+	if !lintHas(Lint(pages, ""), "wiki_link_missing") {
+		t.Fatal("missing link between thematic breaks was skipped")
+	}
+	got := RewriteVaultReferences(content, func(string, bool) string { return "new" }, nil, nil)
+	if got != strings.Replace(content, "gone", "new", 1) {
+		t.Fatalf("rewrite = %q", got)
+	}
+}

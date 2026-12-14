@@ -15,7 +15,8 @@ export interface WikiFrontmatter {
 }
 
 const FRONTMATTER_START = /^(?:\uFEFF)?---[ \t]*\r?\n/;
-const FRONTMATTER_CLOSE = /^---[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER_CLOSE = /^---[ \t]*(?:\r?\n|$)/m;
+const MAX_HEADER_BYTES = 65_536;
 const encoder = new TextEncoder();
 
 function strings(value: unknown, split = false): string[] {
@@ -54,43 +55,34 @@ function absent(markdown: string): WikiFrontmatter {
 
 /** Parse only a closed YAML mapping at the very start of a Markdown document. */
 export function parseWikiFrontmatter(markdown: string): WikiFrontmatter {
-  const start = FRONTMATTER_START.exec(markdown);
+  const head = markdown.slice(0, MAX_HEADER_BYTES + 1);
+  const start = FRONTMATTER_START.exec(head);
   if (!start) return absent(markdown);
 
   const yamlStart = start[0].length;
-  let cursor = yamlStart;
-  let bytes = encoder.encode(markdown.slice(0, cursor)).length;
-  while (cursor < markdown.length && bytes <= 65_536) {
-    const newline = markdown.indexOf("\n", cursor);
-    const end = newline < 0 ? markdown.length : newline + 1;
-    const line = markdown.slice(cursor, end);
-    if (FRONTMATTER_CLOSE.test(line)) {
-      const source = markdown.slice(yamlStart, cursor);
-      let value: unknown = {};
-      try {
-        value = source.trim() ? parse(source) : {};
-      } catch {
-        return absent(markdown);
-      }
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return absent(markdown);
-      }
-
-      const entries = Object.entries(value as Record<string, unknown>);
-      const rawTags = entries.find(([key]) => key === "tags")?.[1];
-      const rawAliases = entries.find(([key]) => key === "aliases")?.[1];
-      const tags = strings(rawTags, true);
-      const aliases = strings(rawAliases);
-      const properties: WikiFrontmatterProperty[] = [];
-      for (const [key, entry] of entries) {
-        if (key.startsWith("labrastro_")) continue;
-        const values = key === "tags" ? tags : key === "aliases" ? aliases : scalarValues(entry);
-        if (values?.length) properties.push({ key, values });
-      }
-      return { bodyOffset: end, body: markdown.slice(end), tags, aliases, properties };
-    }
-    bytes += encoder.encode(line).length;
-    cursor = end;
+  const close = FRONTMATTER_CLOSE.exec(head.slice(yamlStart));
+  if (!close) return absent(markdown);
+  const end = yamlStart + close.index + close[0].length;
+  if (encoder.encode(head.slice(0, end)).length > MAX_HEADER_BYTES) return absent(markdown);
+  const source = head.slice(yamlStart, yamlStart + close.index);
+  let value: unknown = {};
+  try {
+    value = source.trim() ? parse(source) : {};
+  } catch {
+    return absent(markdown);
   }
-  return absent(markdown);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return absent(markdown);
+  }
+
+  const mapping = value as Record<string, unknown>;
+  const tags = strings(mapping.tags, true);
+  const aliases = strings(mapping.aliases);
+  const properties: WikiFrontmatterProperty[] = [];
+  for (const [key, entry] of Object.entries(mapping)) {
+    if (key.startsWith("labrastro_")) continue;
+    const values = key === "tags" ? tags : key === "aliases" ? aliases : scalarValues(entry);
+    if (values?.length) properties.push({ key, values });
+  }
+  return { bodyOffset: end, body: markdown.slice(end), tags, aliases, properties };
 }

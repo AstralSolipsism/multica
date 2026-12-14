@@ -417,10 +417,6 @@ func ExtractAttachmentEmbedFilenames(content string) []string {
 }
 
 // Offsets let read-only diagnostics use the same AST exclusions as backlinks.
-func extractWikiLinks(content string, visit func(raw string, offset int)) {
-	extractWikiReferences(content, func(raw string, offset int, _ bool) { visit(raw, offset) })
-}
-
 func extractWikiReferences(content string, visit func(raw string, offset int, embed bool)) {
 	base := ParseFrontmatter(content).EndOffset
 	if !strings.Contains(content[base:], "[[") {
@@ -428,6 +424,10 @@ func extractWikiReferences(content string, visit func(raw string, offset int, em
 	}
 	source := []byte(content[base:])
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+	scanWikiReferences(doc, source, base, visit)
+}
+
+func scanWikiReferences(doc ast.Node, source []byte, base int, visit func(string, int, bool)) {
 	var buf strings.Builder
 	var offsets []int
 	flush := func() {
@@ -640,28 +640,22 @@ type SearchHit struct {
 	Match         string `json:"match"` // title | section | body
 }
 
-// SearchSnippet maps a lowercased-content hit offset to its section and builds
-// the ±60 rune snippet. match selects whether the title or body matched.
-func SearchSnippet(pageID, slug, title, content, query, match string) SearchHit {
+// SearchSnippet prioritizes title and heading matches over body text.
+func SearchSnippet(pageID, slug, title, content, query string) SearchHit {
 	needle := strings.ToLower(query)
 	offset := strings.Index(strings.ToLower(content), needle)
-	anchor, sectionTitle := "", ""
-	headings := scanHeadings(content)
+	match := "body"
+	if strings.Contains(strings.ToLower(title), needle) {
+		match = "title"
+	}
 	current := Heading{}
-	for _, h := range headings {
-		if h.start <= offset {
-			current = h.Heading
-		} else {
+	for _, h := range scanHeadings(content) {
+		if match == "body" && strings.Contains(strings.ToLower(h.Title), needle) {
+			match, current, offset = "section", h.Heading, h.start
 			break
 		}
-	}
-	anchor, sectionTitle = current.Anchor, current.Title
-	if match == "section" {
-		for _, h := range headings {
-			if strings.Contains(strings.ToLower(h.Title), needle) {
-				anchor, sectionTitle, offset = h.Anchor, h.Title, h.start
-				break
-			}
+		if h.start <= offset {
+			current = h.Heading
 		}
 	}
 	// ±60 rune window around the hit, not bytes: CJK bodies must keep the
@@ -677,5 +671,5 @@ func SearchSnippet(pageID, slug, title, content, query, match string) SearchHit 
 	if utf8.RuneCountInString(snippet) > 160 {
 		snippet = string([]rune(snippet)[:160])
 	}
-	return SearchHit{PageID: pageID, Slug: slug, Title: title, SectionAnchor: anchor, SectionTitle: sectionTitle, Snippet: snippet, Match: match}
+	return SearchHit{PageID: pageID, Slug: slug, Title: title, SectionAnchor: current.Anchor, SectionTitle: current.Title, Snippet: snippet, Match: match}
 }

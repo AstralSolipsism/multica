@@ -12,7 +12,6 @@ import {
   buildWikiLinkIndex,
   extractLinks,
   resolveWikiLinks,
-  scanSections,
   type WikiLinkPageInput,
 } from "./wikilink-resolution";
 
@@ -56,15 +55,11 @@ describe("wiki links golden fixture", () => {
     }
   });
 
-  it("derives section anchors like the server (explicit keys, H3 nesting, dedupe)", () => {
-    expect(scanSections("## Alpha\n\n### Beta\n\n## Alpha\n\n## [key] Shown Title\n")).toEqual([
-      { anchor: "Alpha", title: "Alpha" },
-      { anchor: "Alpha / Beta", title: "Beta" },
-      { anchor: "Alpha (2)", title: "Alpha" },
-      { anchor: "key", title: "Shown Title" },
-    ]);
-    // Fences are skipped and H1 participates like the server's scanHeadings.
-    expect(scanSections("# Top\n\n```md\n## In Fence\n```\n\n## Real\n").map((s) => s.title)).toEqual(["Top", "Real"]);
+  it("resolves only server-style explicit keys and skips fenced headings", () => {
+    const index = buildWikiLinkIndex([{ slug: "a", title: "A", content: "## [key] Label\n## [DOC-1] Title\n```\n## Hidden\n```" }]);
+    expect(index.resolve("a", "#key").state).toBe("missing");
+    expect(index.resolve("a", "#Title").sectionAnchor).toBe("DOC-1");
+    expect(index.resolve("a", "#Hidden").state).toBe("missing");
   });
 
   it("resolves every case like the server", () => {

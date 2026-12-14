@@ -14,6 +14,7 @@ export function WikiMermaidBlock({ body, title }: { body: string; title?: string
     const root = rootRef.current;
     if (!root) return;
     const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
       if (!event.deltaY) return;
       const controls = root.querySelectorAll<HTMLButtonElement>(".mermaid-diagram-zoom button");
       const button = event.deltaY < 0 ? controls[1] : controls[0];
