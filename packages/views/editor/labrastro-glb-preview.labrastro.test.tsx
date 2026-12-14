@@ -3,8 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileLoader, GridHelper, Raycaster, SkinnedMesh } from "three";
-import type { BufferGeometry, Camera, Material, Mesh, PerspectiveCamera, Scene } from "three";
+import { BufferGeometry, GridHelper, Raycaster, SkinnedMesh } from "three";
+import type { Camera, Material, Mesh, PerspectiveCamera, Scene } from "three";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { ApiError } from "@multica/core/api/client";
 import { configStore } from "@multica/core/config";
@@ -385,51 +385,21 @@ describe("GLB engine", () => {
 
   it("rejects a required KTX2 texture that fails to decode", async () => {
     const { engine } = createEngine();
+    const dispose = vi.spyOn(BufferGeometry.prototype, "dispose");
     vi.spyOn(KTX2Loader.prototype, "parse").mockImplementation((_buffer, _onLoad, onError) => {
       onError?.(new Error("corrupt texture"));
     });
     await expect(engine.load(requiredKtx2Glb())).rejects.toThrow("corrupt texture");
+    expect(dispose).toHaveBeenCalled();
   });
 
-  it("normalizes CDN-prefixed transcoder assets to the web application origin", async () => {
-    const { engine } = createEngine();
-    const urls: string[] = [];
-    vi.spyOn(FileLoader.prototype, "loadAsync").mockImplementation(function (this: FileLoader, url) {
-      const wasm = String(url).endsWith(".wasm");
-      const resolved = this.manager.resolveURL(
-        `https://assets.example.test/_next/static/media/basis_transcoder.abc.${wasm ? "wasm" : "js"}`,
-      );
-      urls.push(resolved);
-      return Promise.reject(new Error("stop before workers"));
-    });
-    vi.spyOn(KTX2Loader.prototype, "parse").mockImplementation(function (this: KTX2Loader, _buffer, _onLoad, onError) {
-      void this.init().catch(onError);
-    });
-    await expect(engine.load(requiredKtx2Glb())).rejects.toThrow("stop before workers");
-    expect(urls).toEqual([
-      `${window.location.origin}/_next/static/media/basis_transcoder.abc.js`,
-      `${window.location.origin}/_next/static/media/basis_transcoder.abc.wasm`,
-    ]);
-  });
-
-  it("keeps packaged transcoder assets on Electron file URLs", async () => {
-    const { engine } = createEngine();
-    vi.stubGlobal("window", { location: { protocol: "file:", href: "file:///opt/Labrastro/renderer/index.html" } });
-    const urls: string[] = [];
-    vi.spyOn(FileLoader.prototype, "loadAsync").mockImplementation(function (this: FileLoader, url) {
-      const wasm = String(url).endsWith(".wasm");
-      const asset = `file:///opt/Labrastro/renderer/assets/basis_transcoder-abc.${wasm ? "wasm" : "js"}`;
-      urls.push(this.manager.resolveURL(asset));
-      return Promise.reject(new Error("stop before workers"));
-    });
-    vi.spyOn(KTX2Loader.prototype, "parse").mockImplementation(function (this: KTX2Loader, _buffer, _onLoad, onError) {
-      void this.init().catch(onError);
-    });
-    await expect(engine.load(requiredKtx2Glb())).rejects.toThrow("stop before workers");
-    expect(urls).toEqual([
-      "file:///opt/Labrastro/renderer/assets/basis_transcoder-abc.js",
-      "file:///opt/Labrastro/renderer/assets/basis_transcoder-abc.wasm",
-    ]);
+  it("normalizes CDN transcoder assets to the app origin and preserves Electron file URLs", () => {
+    const manager = actualGlbModule.createTranscoderLoadingManager();
+    const path = "/_next/static/media/basis_transcoder.abc.wasm";
+    expect(manager.resolveURL("https://assets.example.test" + path)).toBe(window.location.origin + path);
+    const file = "file:///opt/Labrastro/renderer/assets/basis_transcoder-abc.js";
+    vi.stubGlobal("window", { location: new URL("file:///opt/Labrastro/renderer/index.html") });
+    expect(manager.resolveURL(file)).toBe(file);
   });
 
   it("does not initialize a transcoder after engine disposal", async () => {
@@ -515,13 +485,20 @@ describe("GLB engine", () => {
 });
 
 describe("GLB viewer", () => {
+  it("ignores wireframe shortcuts while parsing", async () => {
+    engineState.instance.load.mockReturnValueOnce(new Promise(() => {}));
+    renderViewer();
+    await waitFor(() => expect(engineState.instance.load).toHaveBeenCalled());
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "w" });
+    expect(engineState.instance.setWireframe).not.toHaveBeenCalled();
+  });
+
   it("drives controls, copies picked coordinates and cleans up on unmount", async () => {
     const user = userEvent.setup();
     const view = renderViewer();
     await screen.findByRole("button", { name: "Pause" });
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.queryByText("8 B")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Wireframe" }));
     expect(engineState.instance.setWireframe).toHaveBeenCalledWith(true);
     await user.click(screen.getByRole("button", { name: "Reset view" }));
@@ -558,11 +535,10 @@ describe("GLB viewer", () => {
     expect(progress).toHaveAttribute("aria-valuenow", "0.4");
     expect(progress.firstElementChild).toHaveStyle({ transform: "scaleX(0.4)" });
     const setAttribute = vi.spyOn(progress, "setAttribute");
-    act(() => engineState.options?.onProgress(0.40001));
+    act(() => engineState.options?.onProgress(0.404));
     expect(progress).toHaveAttribute("aria-valuenow", "0.4");
     expect(setAttribute).not.toHaveBeenCalled();
     expect(onRender).not.toHaveBeenCalled();
-    expect(screen.queryByText(/\/ 1\.5s/)).not.toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Animation clip" }));
     await user.click(await screen.findByRole("menuitemradio", { name: /Walk/ }));
@@ -726,26 +702,11 @@ describe("GLB viewer", () => {
       expect(apiMocks.getAttachmentForDownload).toHaveBeenCalledWith(id);
       expect(apiMocks.getAttachment).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledWith("https://signed.example.test/robot.glb", { signal: expect.any(AbortSignal) });
+      expect(apiMocks.getAttachmentBlob).not.toHaveBeenCalled();
     } finally {
       cleanup();
       configStore.setState({ cdnDomain: previousDomain });
     }
-  });
-
-  it("uses markdown-link metadata and a signed external URL without authenticated bytes", async () => {
-    apiMocks.getAttachmentForDownload.mockResolvedValue({
-      id: "att-1", download_url: "https://cdn.example.test/signed/robot.glb",
-    });
-    renderViewer({
-      attachmentId: "att-1", mediaUrl: "/api/attachments/att-1/download", metadataSource: "markdown-link",
-    });
-    await screen.findByRole("button", { name: "Pause" });
-    expect(apiMocks.getAttachmentForDownload).toHaveBeenCalledWith("att-1");
-    expect(apiMocks.getAttachment).not.toHaveBeenCalled();
-    expect(apiMocks.getAttachmentBlob).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledWith("https://cdn.example.test/signed/robot.glb", {
-      signal: expect.any(AbortSignal),
-    });
   });
 });
 

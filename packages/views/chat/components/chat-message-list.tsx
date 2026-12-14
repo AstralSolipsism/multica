@@ -44,7 +44,7 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
 import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
-import { EntityAttachmentsProvider, RichContent } from "../../rich-content";
+import { RichContent } from "../../rich-content";
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { AttachmentList } from "../../issues/components/comment-card";
@@ -544,28 +544,23 @@ export function ChatMessageList({
             data-role={item.kind === "live" ? "assistant" : item.message.role}
             {...(item.key === liveEndKey ? { [LIVE_END_ROW_ATTR]: "" } : {})}
           >
-            <EntityAttachmentsProvider
-              attachments={item.kind === "message" ? item.message.attachments : undefined}
-              phase={item.kind === "live" ? "streaming" : "settled"}
-            >
-              <MessageBubble
-                item={item}
-                isPending={!!pendingTaskId && item.taskId === pendingTaskId}
-                transformContent={transformContent}
-                onQuickAction={onQuickAction}
-                onEditQuickAction={onEditQuickAction}
-                quickActionsDisabled={quickActionsDisabled}
-                onRegenerateQuickActions={onRegenerateQuickActions}
-                latestAssistantMessageId={latestAssistantMessageId}
-                quickActionsPendingMessageId={quickActionsPendingMessageId}
-                starterCardsMessageId={starterCardsMessageId}
-                annotatable={!!annotations}
-                wakeup={item.kind === "message" && item.message.wakeup_id
-                  ? wakeupById.get(item.message.wakeup_id)
-                  : undefined}
-                createdWakeups={item.taskId ? wakeupsBySourceTask.get(item.taskId) : undefined}
-              />
-            </EntityAttachmentsProvider>
+            <MessageBubble
+              item={item}
+              isPending={!!pendingTaskId && item.taskId === pendingTaskId}
+              transformContent={transformContent}
+              onQuickAction={onQuickAction}
+              onEditQuickAction={onEditQuickAction}
+              quickActionsDisabled={quickActionsDisabled}
+              onRegenerateQuickActions={onRegenerateQuickActions}
+              latestAssistantMessageId={latestAssistantMessageId}
+              quickActionsPendingMessageId={quickActionsPendingMessageId}
+              starterCardsMessageId={starterCardsMessageId}
+              annotatable={!!annotations}
+              wakeup={item.kind === "message" && item.message.wakeup_id
+                ? wakeupById.get(item.message.wakeup_id)
+                : undefined}
+              createdWakeups={item.taskId ? wakeupsBySourceTask.get(item.taskId) : undefined}
+            />
           </div>
         )}
       />

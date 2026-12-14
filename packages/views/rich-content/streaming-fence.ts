@@ -78,35 +78,11 @@ function endsWithClosingFence(raw: string): boolean {
 
 function parseFenceMeta(meta: string | null | undefined): ClosedFence {
   let src: string | null = null;
-  let index = 0;
-  while (meta && index < meta.length) {
-    while (/\s/.test(meta[index] ?? "")) index++;
-    const nameStart = index;
-    while (/[^\s=]/.test(meta[index] ?? "")) index++;
-    const name = meta.slice(nameStart, index);
-    if (meta[index] !== "=") continue;
-    index++;
-
-    let value = "";
-    let valid = true;
-    const quote = meta[index];
-    if (quote === '"' || quote === "'") {
-      index++;
-      const valueStart = index;
-      while (index < meta.length && meta[index] !== quote) index++;
-      value = meta.slice(valueStart, index);
-      if (index === meta.length) {
-        valid = false;
-      } else {
-        index++;
-        valid = index === meta.length || /\s/.test(meta[index] ?? "");
-      }
-    } else {
-      const valueStart = index;
-      while (/\S/.test(meta[index] ?? "")) index++;
-      value = meta.slice(valueStart, index);
-    }
-    if (valid && name === "src" && src === null) src = value.trim() || null;
+  const attributes = /(?:^|\s)([^\s=]+)=(?:"([^"]*)"(?=\s|$)|'([^']*)'(?=\s|$)|["'][\s\S]*$|(\S+))/g;
+  for (const [, name, double, single, bare] of (meta ?? "").matchAll(attributes)) {
+    if (name !== "src") continue;
+    src = (double ?? single ?? bare)?.trim() || null;
+    if (src) break;
   }
   return { title: parseFenceTitle(meta), src };
 }

@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { ApiError } from "@multica/core/api/client";
+import { useConfigStore } from "@multica/core/config";
+import { attachmentIdFromDownloadURL, attachmentIdFromLocalUploadURL, attachmentIdFromStorageURL } from "@multica/core/types/attachment-url";
+import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { createShortcutChord } from "@multica/core/shortcuts";
 import { toast } from "sonner";
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
@@ -13,7 +19,9 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
 import { useT } from "../i18n";
-import { useGlbArrayBuffer } from "./hooks/use-inline-media-url";
+import {
+  INLINE_BLOB_GC_MS, recoverFailedPreview, retryAttachmentPreview, useResignedInlineMedia,
+} from "./hooks/use-inline-media-url";
 import {
   formatGlbCoordinate, formatGlbCoordinates, LabrastroGlbEngine, type GlbModelInfo, type GlbPoint,
 } from "./labrastro-glb-engine";
@@ -49,9 +57,53 @@ function Control({ label, shortcut, side, className, ...props }: ControlProps) {
   );
 }
 
-export default function LabrastroGlbViewer({
-  filename, mediaUrl, attachmentId, workspaceId, metadataSource, loading, renderFallback,
+function useGlbArrayBuffer({
+  attachmentId, mediaUrl, workspaceId, metadataSource,
 }: LabrastroGlbViewerProps) {
+  const cdnDomain = useConfigStore((s) => s.cdnDomain);
+  const pickedUrl = resolvePublicFileUrl(mediaUrl) ?? mediaUrl;
+  const id = attachmentId ??
+    attachmentIdFromDownloadURL(pickedUrl) ??
+    attachmentIdFromLocalUploadURL(pickedUrl) ??
+    attachmentIdFromStorageURL(pickedUrl, cdnDomain) ??
+    null;
+  const authorized = useResignedInlineMedia(id ?? undefined, pickedUrl, false, {
+    enabled: !!id,
+    refreshOnMount: true,
+    metadataSource,
+    workspaceId: workspaceId ?? undefined,
+  });
+  const bytesQuery = useQuery({
+    queryKey: ["attachment-glb-buffer", id ?? authorized.url],
+    queryFn: async ({ signal }) => {
+      if (!authorized.url && id) {
+        return (await api.getAttachmentBlob(id, signal)).arrayBuffer();
+      }
+      const response = await fetch(authorized.url, { signal });
+      if (!response.ok) {
+        throw new ApiError(
+          `GLB download failed (${response.status})`,
+          response.status,
+          response.statusText,
+        );
+      }
+      return response.arrayBuffer();
+    },
+    enabled: !authorized.pending && !authorized.failed && (!!authorized.url || !!id),
+    staleTime: Infinity,
+    gcTime: INLINE_BLOB_GC_MS,
+    retry: retryAttachmentPreview,
+    retryDelay: (attempt) => 1000 * 2 ** attempt,
+    refetchOnWindowFocus: recoverFailedPreview,
+    refetchOnReconnect: recoverFailedPreview,
+  });
+
+  const failed = authorized.failed || (!authorized.pending && bytesQuery.isError);
+  return { buffer: authorized.pending || failed ? undefined : bytesQuery.data, failed };
+}
+
+export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
+  const { filename, loading, renderFallback } = props;
   const { t } = useT("editor");
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -68,7 +120,7 @@ export default function LabrastroGlbViewer({
   const [pick, setPick] = useState<GlbPoint | null>(null);
   const [copied, setCopied] = useState(false);
   const [interacted, setInteracted] = useState(false);
-  const { buffer, failed } = useGlbArrayBuffer(attachmentId, mediaUrl, { workspaceId, metadataSource });
+  const { buffer, failed } = useGlbArrayBuffer(props);
   const status = failed ? "load-error" : engineStatus;
   pickRef.current = pick;
 
@@ -92,7 +144,7 @@ export default function LabrastroGlbViewer({
           const progress = progressRef.current;
           if (!progress) return;
           progress.style.transform = `scaleX(${fraction})`;
-          const value = String(Number(fraction.toFixed(3)));
+          const value = String(Number(fraction.toFixed(2)));
           const progressbar = progress.parentElement;
           if (progressbar && progressbar.getAttribute("aria-valuenow") !== value) {
             progressbar.setAttribute("aria-valuenow", value);
@@ -150,6 +202,7 @@ export default function LabrastroGlbViewer({
     } else toast.error(t(($) => $.attachment.copy_failed));
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (status !== "ready") return;
     const target = event.target as HTMLElement;
     if (target.closest("[role='menu']")) return;
     if (event.key === "Escape" && pick) {

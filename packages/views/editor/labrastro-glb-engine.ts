@@ -45,20 +45,6 @@ export interface GlbModelInfo {
   clips: GlbClipInfo[];
 }
 
-interface GlbPointerUpState {
-  start: { id: number; x: number; y: number } | null;
-  pointerId: number;
-  clientX: number;
-  clientY: number;
-  singlePointer: boolean;
-  blocked: boolean;
-  moved: boolean;
-  shiftKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  metaKey: boolean;
-}
-
 interface GlbEngineOptions {
   canvas: HTMLCanvasElement;
   container: HTMLElement;
@@ -69,12 +55,6 @@ interface GlbEngineOptions {
 }
 
 type WireframeMaterial = Material & { wireframe?: boolean };
-
-function isGlbSurfaceClick(state: GlbPointerUpState): boolean {
-  return !!state.start && state.start.id === state.pointerId && state.singlePointer &&
-    !state.blocked && !state.moved && !state.shiftKey && !state.ctrlKey && !state.altKey && !state.metaKey &&
-    Math.hypot(state.clientX - state.start.x, state.clientY - state.start.y) < 4;
-}
 
 function createModelLoadingManager(onExternal: (error: Error) => void): LoadingManager {
   const manager = new LoadingManager();
@@ -87,7 +67,7 @@ function createModelLoadingManager(onExternal: (error: Error) => void): LoadingM
   return manager;
 }
 
-function createTranscoderLoadingManager(): LoadingManager {
+export function createTranscoderLoadingManager(): LoadingManager {
   const manager = new LoadingManager();
   manager.resolveURL = (url) => {
     if (!/(?:^|\/)basis_transcoder[.-]/.test(url)) return url;
@@ -350,6 +330,7 @@ export class LabrastroGlbEngine {
           })),
         });
       } catch (error) {
+        if (!this.model) disposeObject(gltf.scene);
         reject(error);
       }
     }, (error: unknown) => {
@@ -397,7 +378,6 @@ export class LabrastroGlbEngine {
     this.pickPoint = null;
     this.options.marker.hidden = true;
     this.options.onPick(null);
-    this.invalidate();
   }
 
   dispose(): void {
@@ -486,6 +466,8 @@ export class LabrastroGlbEngine {
     }
     if (this.dirty || controlsChanged || this.playing || this.interacting) {
       if (this.frameId === null) this.frameId = requestAnimationFrame(this.renderFrame);
+    } else {
+      this.lastFrame = 0;
     }
   };
 
@@ -527,28 +509,17 @@ export class LabrastroGlbEngine {
 
   private handlePointerUp = (event: PointerEvent): void => {
     const start = this.pointerStart;
-    const singlePointer = this.activePointers.size === 1;
-    const moved = this.gestureMoved || !!start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4;
+    const click = start?.id === event.pointerId && this.activePointers.size === 1 &&
+      !this.gestureBlocked && !this.gestureMoved &&
+      !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4;
     this.activePointers.delete(event.pointerId);
     this.pointerStart = null;
-    const blocked = this.gestureBlocked;
     if (this.activePointers.size === 0) {
       this.gestureBlocked = false;
       this.gestureMoved = false;
     }
-    if (!isGlbSurfaceClick({
-      start,
-      blocked,
-      moved,
-      singlePointer,
-      pointerId: event.pointerId,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      shiftKey: event.shiftKey,
-      ctrlKey: event.ctrlKey,
-      altKey: event.altKey,
-      metaKey: event.metaKey,
-    })) return;
+    if (!click) return;
     const rect = this.options.canvas.getBoundingClientRect();
     this.pointerNDC.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -567,7 +538,6 @@ export class LabrastroGlbEngine {
     this.pickPoint = hit.point.clone();
     this.options.onPick([hit.point.x, hit.point.y, hit.point.z]);
     this.updateMarker();
-    this.invalidate();
   };
 
   private handlePointerCancel = (event: PointerEvent): void => {
