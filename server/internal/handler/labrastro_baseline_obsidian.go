@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -9,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/imagemetadata"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -120,6 +123,19 @@ func (h *Handler) LabrastroExportVault(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, time.Time{}, file)
 }
 
+// DimensionsFromReader only seeks back within the decoded header for JPEG EXIF.
+// Keep that prefix for replay without seeking the compressed ZIP stream.
+type vaultImageHeader struct {
+	io.Reader
+	prefix bytes.Buffer
+}
+
+func (h *vaultImageHeader) Seek(offset int64, whence int) (int64, error) {
+	replay := bytes.NewReader(h.prefix.Bytes())
+	h.Reader = replay
+	return replay.Seek(offset, whence)
+}
+
 func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	actor, err := engineeringActor(r)
@@ -207,8 +223,8 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 				h.deleteS3Objects(cleanup, uploaded)
 			}
 		}()
-		params := actor.attachmentParams(s.project.WorkspaceID)
 		for i, upload := range plan.Uploads {
+			params := actor.attachmentParams(s.project.WorkspaceID)
 			id, err := uuid.NewV7()
 			if err != nil {
 				writeEngineeringError(w, err)
@@ -218,6 +234,15 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 			params.Filename, params.ContentType, params.SizeBytes = upload.Name, engineering.VaultAttachmentType(upload.Name), int64(upload.File.UncompressedSize64)
 			key := "workspaces/" + uuidToString(params.WorkspaceID) + "/" + id.String() + path.Ext(upload.Name)
 			err = engineering.ReadVaultEntry(upload.File, func(reader io.Reader) error {
+				if strings.HasPrefix(params.ContentType, "image/") {
+					var header vaultImageHeader
+					header.Reader = io.TeeReader(reader, &header.prefix)
+					if size, ok := imagemetadata.DimensionsFromReader(&header); ok {
+						params.Width = pgtype.Int4{Int32: size.Width, Valid: true}
+						params.Height = pgtype.Int4{Int32: size.Height, Valid: true}
+					}
+					reader = io.MultiReader(&header.prefix, reader)
+				}
 				link, err := h.uploadAttachmentStream(ctx, key, reader, params.SizeBytes, params.ContentType, params.Filename)
 				if err == nil {
 					params.Url = link
@@ -240,7 +265,7 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 		}
 		defer s.tx.Rollback(ctx)
 	}
-	revisions, err := s.applyVault(ctx, plan, req, summary)
+	revisions, err := h.applyVault(ctx, s, plan, req, summary)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -257,7 +282,7 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-func (s *engineeringState) applyVault(ctx context.Context, p *engineering.VaultPlan, req vaultRequest, summary string) (map[int]db.ProjectBaselineRevision, error) {
+func (h *Handler) applyVault(ctx context.Context, s *engineeringState, p *engineering.VaultPlan, req vaultRequest, summary string) (map[int]db.ProjectBaselineRevision, error) {
 	for i := len(p.Original.Pages); i < len(p.Pages); i++ {
 		page := &p.Pages[i]
 		created, err := s.q.LabrastroCreateBaselinePage(ctx, db.LabrastroCreateBaselinePageParams{
@@ -307,13 +332,24 @@ func (s *engineeringState) applyVault(ctx context.Context, p *engineering.VaultP
 		revisions[edit.Index] = revision
 	}
 
+	var images []db.Attachment
 	for _, upload := range p.Uploads {
 		params := upload.Params
 		page := p.Pages[upload.Page]
 		params.BaselinePageID, params.BaselineRevisionID = page.ID, page.CurrentRevisionID
-		if _, err := s.q.CreateAttachment(ctx, params); err != nil {
+		att, err := s.q.CreateAttachment(ctx, params)
+		if err != nil {
 			return nil, err
 		}
+		if strings.HasPrefix(params.ContentType, "image/") {
+			images = append(images, att.Attachment())
+		}
 	}
-	return revisions, s.tx.Commit(ctx)
+	if err := s.tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	for _, image := range images {
+		h.prewarmAttachmentThumbnail(image)
+	}
+	return revisions, nil
 }

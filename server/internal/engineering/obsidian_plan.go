@@ -196,8 +196,9 @@ func (v VaultSnapshot) PlanImport(notes []VaultNote, assets VaultFiles, open Vau
 		}
 		content := RewriteVaultReferences(note.Content, func(raw string, embedded bool) string {
 			target, display, _ := strings.Cut(raw, "|")
+			target = strings.TrimSpace(target)
 			if embedded && VaultAttachmentType(target) != "" {
-				if name := bind(strings.TrimSpace(target)); name != "" {
+				if name := bind(target); name != "" {
 					return VaultLinkTarget(name, display)
 				}
 			}
