@@ -37,6 +37,18 @@ func TestMediaRouting(t *testing.T) {
 		t.Fatal("ten runtime ranking")
 	}
 	exhausted := runtime("codex", 100)
+	job := db.MediaJob{CallerID: user, CreatedAt: pgtype.Timestamptz{Time: now, Valid: true}}
+	idle := []db.AgentRuntime{one, many[0], exhausted}
+	if SelectMediaClaim(idle, many[0].ID, job, req, now.Add(9*time.Second)) != nil {
+		t.Fatal("lower rank claimed during grace period")
+	}
+	takeover := now.Add(10 * time.Second)
+	if got := SelectMediaClaim(idle, many[0].ID, job, req, takeover); got == nil || got.ID != many[0].ID {
+		t.Fatal("eligible poller did not take over")
+	}
+	if SelectMediaClaim(idle, exhausted.ID, job, req, takeover) != nil {
+		t.Fatal("exhausted poller took over")
+	}
 	agy := runtime("antigravity", 50)
 	if got := SelectMediaRuntime([]db.AgentRuntime{exhausted, agy}, user, req, now); got == nil || got.ID != agy.ID {
 		t.Fatal("auto must cross providers")

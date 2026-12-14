@@ -15,6 +15,24 @@ type MediaRuntimeSelection struct {
 	Tag string
 }
 
+// SelectMediaClaim gives the best idle runtime three polling cycles before
+// another eligible worker can take over. Keep the same idle candidate set.
+func SelectMediaClaim(idle []db.AgentRuntime, polling pgtype.UUID, job db.MediaJob, request protocol.MediaRequest, now time.Time) *MediaRuntimeSelection {
+	if now.Sub(job.CreatedAt.Time) >= 10*time.Second {
+		for i := range idle {
+			if idle[i].ID == polling {
+				return SelectMediaRuntime(idle[i:i+1], job.CallerID, request, now)
+			}
+		}
+		return nil
+	}
+	best := SelectMediaRuntime(idle, job.CallerID, request, now)
+	if best == nil || best.ID != polling {
+		return nil
+	}
+	return best
+}
+
 // SelectMediaRuntime applies machine-owner consent before considering quota.
 // Unknown quota is usable but ranks behind any measured remaining capacity.
 func SelectMediaRuntime(runtimes []db.AgentRuntime, caller pgtype.UUID, request protocol.MediaRequest, now time.Time) *MediaRuntimeSelection {

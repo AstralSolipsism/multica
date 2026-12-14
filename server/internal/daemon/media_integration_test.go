@@ -40,6 +40,9 @@ func (e *fixtureMediaExecutor) Submit(ctx context.Context, req protocol.MediaReq
 	if len(inputs) != 1 || inputs[0].Role != "subject" {
 		return mediaArtifact{}, fmt.Errorf("wrong input manifest")
 	}
+	if filepath.Ext(inputs[0].Path) != ".ref" {
+		return mediaArtifact{}, fmt.Errorf("lost input extension: %s", inputs[0].Path)
+	}
 	data, err := os.ReadFile(inputs[0].Path)
 	if err != nil || string(data) != e.input {
 		return mediaArtifact{}, fmt.Errorf("wrong input bytes")
@@ -134,7 +137,7 @@ func TestMediaEndToEndStreamingRPC(t *testing.T) {
 	server := httptest.NewServer(router)
 	defer server.Close()
 	client := &cli.APIClient{BaseURL: server.URL, WorkspaceID: workspaceID, HTTPClient: server.Client()}
-	inputPath := filepath.Join(t.TempDir(), "source.txt")
+	inputPath := filepath.Join(t.TempDir(), "source.REF")
 	if err := os.WriteFile(inputPath, []byte("fixture input"), 0600); err != nil {
 		t.Fatal(err)
 	}

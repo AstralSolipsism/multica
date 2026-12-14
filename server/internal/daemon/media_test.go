@@ -180,3 +180,22 @@ func TestMediaWorkerReportsDuringShutdown(t *testing.T) {
 		t.Fatal("shutdown claimed another job")
 	}
 }
+
+func TestMediaInputExtension(t *testing.T) {
+	for _, tc := range []struct{ name, mime, want string }{
+		{"photo.JPEG", "image/jpeg", ".jpeg"},
+		{"", "image/jpeg", ".jpg"},
+		{"clip.bad-ext", "video/mp4; codecs=avc1", ".mp4"},
+		{"clip.12345678901", "video/quicktime", ".mov"},
+		{"file", "application/x-unknown-media", ".bin"},
+	} {
+		h := http.Header{}
+		h.Set("Content-Type", tc.mime)
+		if tc.name != "" {
+			h.Set("Content-Disposition", "attachment; filename="+tc.name)
+		}
+		if got := mediaInputExtension(h); got != tc.want {
+			t.Errorf("%q (%s): got %q, want %q", tc.name, tc.mime, got, tc.want)
+		}
+	}
+}

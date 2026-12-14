@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -10,6 +11,10 @@ import (
 var maxUploadSize int64 = 100 << 20
 
 const maxUploadBodySize = (100 << 20) + multipartOverheadBytes
+
+func isImageOrVideo(contentType string) bool {
+	return strings.HasPrefix(contentType, "image/") || strings.HasPrefix(contentType, "video/")
+}
 
 func uploadFileLimit(r *http.Request) int64 {
 	if r.URL.Query().Get("media") == "1" {

@@ -380,3 +380,18 @@ func TestAuth_PATCacheHit(t *testing.T) {
 		t.Fatalf("expected cached X-User-ID, got %q", gotUserID)
 	}
 }
+
+func TestSessionRejectsLegacyMediaIssuer(t *testing.T) {
+	claims := validClaims()
+	claims["iss"] = "media-job"
+	token := generateToken(claims, auth.JWTSecret())
+	for _, mw := range []func(http.Handler) http.Handler{authMiddleware, DaemonAuth(nil, nil, nil)} {
+		req := httptest.NewRequest("GET", "/api/me", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mw(http.NotFoundHandler()).ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("session-signed media token returned %d", w.Code)
+		}
+	}
+}

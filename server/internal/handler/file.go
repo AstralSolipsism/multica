@@ -443,6 +443,11 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType := http.DetectContentType(buf[:n])
+	// Only sniffed bytes can qualify for the larger media limit.
+	if header.Size > maxUploadSize && !isImageOrVideo(contentType) {
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d MiB upload limit", maxUploadSize>>20))
+		return
+	}
 	// Override with extension-based type when the sniffer gets it wrong.
 	if ct, ok := extContentTypes[strings.ToLower(path.Ext(header.Filename))]; ok {
 		contentType = ct
