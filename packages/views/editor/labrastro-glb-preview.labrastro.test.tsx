@@ -1,5 +1,5 @@
 import { Profiler, type ReactNode } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { ApiError } from "@multica/core/api/client";
 import { configStore } from "@multica/core/config";
 import LabrastroGlbViewer from "./labrastro-glb-viewer";
 import { AttachmentPreviewModal } from "./attachment-preview-modal";
+import { __resetInlineMediaBlobCacheForTests } from "./hooks/use-inline-media-url";
 import type * as GlbEngineModule from "./labrastro-glb-engine";
 import type { GlbModelInfo, GlbPoint } from "./labrastro-glb-engine";
 
@@ -189,7 +190,7 @@ function embeddedGlb(json: object, binary: Uint8Array): ArrayBuffer {
   return buffer;
 }
 
-function modelGlb(external?: "buffer" | "image"): ArrayBuffer {
+function modelGlb(external?: "buffer" | "image", imageUri = "https://files.example.test/texture.png"): ArrayBuffer {
   const binary = new Uint8Array(40);
   new Float32Array(binary.buffer, 0, 9).set([-1, 0, 0, 1, 0, 0, 0, 1, 0]);
   binary.set([0, 1, 2, 3], 36);
@@ -202,7 +203,7 @@ function modelGlb(external?: "buffer" | "image"): ArrayBuffer {
     }] }],
     ...(external === "image" ? {
       materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
-      textures: [{ source: 0 }], images: [{ uri: "https://files.example.test/texture.png" }],
+      textures: [{ source: 0 }], images: [{ uri: imageUri }],
     } : {}),
     buffers: [{ byteLength: 40, ...(external === "buffer" ? { uri: "basis_transcoder.evil.wasm" } : {}) }],
     bufferViews: [
@@ -218,7 +219,7 @@ function modelGlb(external?: "buffer" | "image"): ArrayBuffer {
   }, binary);
 }
 
-function requiredKtx2Glb(): ArrayBuffer {
+function requiredKtx2Glb(externalUri?: string): ArrayBuffer {
   const binary = new Uint8Array(40);
   new Float32Array(binary.buffer, 0, 9).set([-1, 0, 0, 1, 0, 0, 0, 1, 0]);
   binary.set([0, 1, 2, 3], 36);
@@ -227,7 +228,7 @@ function requiredKtx2Glb(): ArrayBuffer {
     meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
     materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
     textures: [{ extensions: { KHR_texture_basisu: { source: 0 } } }],
-    images: [{ bufferView: 1, mimeType: "image/ktx2" }],
+    images: [externalUri ? { uri: externalUri, mimeType: "image/ktx2" } : { bufferView: 1, mimeType: "image/ktx2" }],
     buffers: [{ byteLength: 40 }],
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
@@ -323,6 +324,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetInlineMediaBlobCacheForTests();
   for (const engine of engines.splice(0)) engine.dispose();
   for (const container of engineContainers.splice(0)) container.remove();
   for (const client of queryClients.splice(0)) client.clear();
@@ -366,6 +368,18 @@ describe("GLB engine", () => {
   it.each(["buffer", "image"] as const)("rejects an external %s without fetching it", async (external) => {
     const { engine } = createEngine();
     await expect(engine.load(modelGlb(external))).rejects.toThrow("External GLB resources");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed external image URI instead of dropping its texture", async () => {
+    const { engine } = createEngine();
+    await expect(engine.load(modelGlb("image", "http://[::1"))).rejects.toThrow("External GLB resources");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects an external KTX2 texture without fetching it", async () => {
+    const { engine } = createEngine();
+    await expect(engine.load(requiredKtx2Glb("https://files.example.test/texture.ktx2"))).rejects.toThrow("External GLB resources");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -472,6 +486,16 @@ describe("GLB engine", () => {
     expect(camera.position.equals(position)).toBe(true);
   });
 
+  it("does not report animation progress while paused", async () => {
+    const { engine, onProgress } = createEngine();
+    await engine.load(skinnedAnimatedGlb());
+    stepFrame(0);
+    engine.setPlaying(false);
+    onProgress.mockClear();
+    stepFrame(16.67);
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
   it("clears residual orbit and pan deltas through public view reset", async () => {
     const { engine, canvas } = createEngine();
     await engine.load(modelGlb());
@@ -497,7 +521,7 @@ describe("GLB viewer", () => {
     await screen.findByRole("button", { name: "Pause" });
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.getByText("8 B")).toBeInTheDocument();
+    expect(screen.queryByText("8 B")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Wireframe" }));
     expect(engineState.instance.setWireframe).toHaveBeenCalledWith(true);
     await user.click(screen.getByRole("button", { name: "Reset view" }));
@@ -533,6 +557,10 @@ describe("GLB viewer", () => {
     act(() => engineState.options?.onProgress(0.4));
     expect(progress).toHaveAttribute("aria-valuenow", "0.4");
     expect(progress.firstElementChild).toHaveStyle({ transform: "scaleX(0.4)" });
+    const setAttribute = vi.spyOn(progress, "setAttribute");
+    act(() => engineState.options?.onProgress(0.40001));
+    expect(progress).toHaveAttribute("aria-valuenow", "0.4");
+    expect(setAttribute).not.toHaveBeenCalled();
     expect(onRender).not.toHaveBeenCalled();
     expect(screen.queryByText(/\/ 1\.5s/)).not.toBeInTheDocument();
     const user = userEvent.setup();
@@ -654,8 +682,7 @@ describe("GLB viewer", () => {
     expect(apiMocks.getAttachment).toHaveBeenCalledTimes(1);
     expect(apiMocks.getAttachmentBlob).toHaveBeenCalledTimes(1);
     expect(apiMocks.getAttachmentBlob.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^blob:/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("withholds cached bytes during reauthorization and fails closed on 403", async () => {
@@ -672,7 +699,6 @@ describe("GLB viewer", () => {
     first.unmount();
     engineState.instance.load.mockClear();
     client.removeQueries({ queryKey: ["attachment-inline-resign", id, "markdown-link"] });
-    client.removeQueries({ queryKey: ["attachment-glb-resign", id, "markdown-link", null] });
     const authorization = Promise.withResolvers<unknown>();
     apiMocks.getAttachmentForDownload.mockReturnValue(authorization.promise);
     renderViewer(props, client);
@@ -701,6 +727,7 @@ describe("GLB viewer", () => {
       expect(apiMocks.getAttachment).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledWith("https://signed.example.test/robot.glb", { signal: expect.any(AbortSignal) });
     } finally {
+      cleanup();
       configStore.setState({ cdnDomain: previousDomain });
     }
   });

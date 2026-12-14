@@ -12,7 +12,6 @@ import { Box, ChevronUp, LocateFixed, Pause, Play, RotateCcw, X } from "@multica
 import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
-import { formatBytes } from "../common/format-bytes";
 import { useT } from "../i18n";
 import { useGlbArrayBuffer } from "./hooks/use-inline-media-url";
 import {
@@ -28,8 +27,7 @@ export interface LabrastroGlbViewerProps {
   loading: ReactNode;
   renderFallback: (message: string) => ReactNode;
 }
-type ViewerModelInfo = GlbModelInfo & { sizeBytes: number };
-type ViewerStatus = "loading" | "ready" | "load-error" | "webgl-error";
+type EngineStatus = "loading" | "ready" | "parse-error" | "webgl-error";
 type ControlProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   shortcut?: string;
@@ -62,28 +60,20 @@ export default function LabrastroGlbViewer({
   const engineRef = useRef<LabrastroGlbEngine | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const pickRef = useRef<GlbPoint | null>(null);
-  const [status, setStatus] = useState<ViewerStatus>("loading");
-  const [modelInfo, setModelInfo] = useState<ViewerModelInfo | null>(null);
+  const [engineStatus, setEngineStatus] = useState<EngineStatus>("loading");
+  const [modelInfo, setModelInfo] = useState<GlbModelInfo | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [activeClip, setActiveClip] = useState(0);
   const [pick, setPick] = useState<GlbPoint | null>(null);
   const [copied, setCopied] = useState(false);
   const [interacted, setInteracted] = useState(false);
-  const { buffer, pending, failed } = useGlbArrayBuffer(attachmentId, mediaUrl, { workspaceId, metadataSource });
+  const { buffer, failed } = useGlbArrayBuffer(attachmentId, mediaUrl, { workspaceId, metadataSource });
+  const status = failed ? "load-error" : engineStatus;
   pickRef.current = pick;
 
   useEffect(() => {
-    setStatus(failed ? "load-error" : "loading");
-    setModelInfo(null);
-    setWireframe(false);
-    setPlaying(false);
-    setActiveClip(0);
-    setPick(null);
-    setCopied(false);
-    setInteracted(false);
-    clearTimeout(copyTimerRef.current);
-    if (failed || pending || !buffer) return;
+    if (!buffer) return;
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const marker = markerRef.current;
@@ -102,33 +92,38 @@ export default function LabrastroGlbViewer({
           const progress = progressRef.current;
           if (!progress) return;
           progress.style.transform = `scaleX(${fraction})`;
-          progress.parentElement?.setAttribute("aria-valuenow", String(fraction));
+          const value = String(Number(fraction.toFixed(3)));
+          const progressbar = progress.parentElement;
+          if (progressbar && progressbar.getAttribute("aria-valuenow") !== value) {
+            progressbar.setAttribute("aria-valuenow", value);
+          }
         },
         onInteract: () => setInteracted(true),
       });
       engineRef.current = engine;
+      canvas.dataset.autofocused = "";
       canvas.focus({ preventScroll: true });
     } catch {
-      setStatus("webgl-error");
+      setEngineStatus("webgl-error");
       return;
     }
     void engine.load(buffer).then((info) => {
       if (!active) return;
-      setModelInfo({ ...info, sizeBytes: buffer.byteLength });
+      setModelInfo(info);
       setPlaying(info.clips.length > 0);
-      setStatus("ready");
+      setEngineStatus("ready");
     }).catch(() => {
       if (!active) return;
       engine.dispose();
       engineRef.current = null;
-      setStatus("load-error");
+      setEngineStatus("parse-error");
     });
     return () => {
       active = false;
       engine.dispose();
       if (engineRef.current === engine) engineRef.current = null;
     };
-  }, [buffer, failed, pending]);
+  }, [buffer]);
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   const clearSelection = () => engineRef.current?.clearPick();
@@ -189,9 +184,12 @@ export default function LabrastroGlbViewer({
     >
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 block size-full cursor-grab opacity-0 outline-none transition-opacity duration-180 ease-ui-out -outline-offset-2 active:cursor-grabbing data-[visible=true]:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-brand motion-reduce:transition-none"
+        className="absolute inset-0 block size-full cursor-grab opacity-0 outline-none transition-opacity duration-180 ease-ui-out -outline-offset-2 active:cursor-grabbing data-[visible=true]:opacity-100 not-data-[autofocused]:focus-visible:outline-2 not-data-[autofocused]:focus-visible:outline-solid not-data-[autofocused]:focus-visible:outline-brand motion-reduce:transition-none"
         data-visible={status === "ready"} tabIndex={0}
         aria-label={`${t(($) => $.attachment.glb_canvas_label)}: ${filename}`}
+        onBlur={(event) => {
+          delete event.currentTarget.dataset.autofocused;
+        }}
       />
       <div ref={markerRef} className="pointer-events-none absolute top-0 left-0 z-2 size-0" hidden>
         <span className="absolute -top-2.75 -left-2.75 size-5.5 animate-ping rounded-full border-[1.5px] border-brand motion-reduce:animate-none" />
@@ -210,8 +208,6 @@ export default function LabrastroGlbViewer({
               <span>{modelInfo.clips.length > 0
                 ? <><strong className="font-medium text-foreground">{modelInfo.clips.length}</strong> {t(($) => $.attachment.glb_clips)}</>
                 : t(($) => $.attachment.glb_static)}</span>
-              <i className="size-0.5 rounded-full bg-faint-foreground @max-3xl/stage:hidden" aria-hidden />
-              <span className="@max-3xl/stage:hidden"><strong className="font-medium text-foreground">{formatBytes(modelInfo.sizeBytes)}</strong></span>
             </div>
             <div className={cn(GLASS_CLASS, "inline-flex gap-0.5 rounded-lg p-0.5")}>
               <Control
@@ -229,7 +225,7 @@ export default function LabrastroGlbViewer({
 
           <div className="relative flex min-w-0 flex-col items-center justify-end gap-2 @max-3xl/stage:items-stretch">
             <div
-              className="pointer-events-auto self-start px-0.5 py-1 text-caption text-faint-foreground transition-opacity duration-150 data-[interacted=true]:opacity-45 motion-reduce:transition-none @max-3xl/stage:self-center @max-3xl/stage:p-0 @max-3xl/stage:pb-0.5 @max-3xl/stage:text-center @max-3xl/stage:data-[interacted=true]:hidden [&>span+span]:before:mx-1.5 [&>span+span]:before:opacity-60 [&>span+span]:before:content-['·']"
+              className="self-start px-0.5 py-1 text-caption text-muted-foreground transition-opacity duration-150 data-[interacted=true]:opacity-45 motion-reduce:transition-none @max-3xl/stage:self-center @max-3xl/stage:p-0 @max-3xl/stage:pb-0.5 @max-3xl/stage:text-center @max-3xl/stage:data-[interacted=true]:hidden [&>span+span]:before:mx-1.5 [&>span+span]:before:opacity-60 [&>span+span]:before:content-['·']"
               data-interacted={interacted}
             >
               <span className="@max-3xl/stage:hidden">{t(($) => $.attachment.glb_hint_rotate)}</span>
@@ -241,11 +237,11 @@ export default function LabrastroGlbViewer({
 
             {pick && (
               <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-180 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
-                <LocateFixed className="size-4 w-7 text-brand @max-3xl/stage:hidden" />
+                <LocateFixed className="h-4 w-7 shrink-0 text-brand @max-3xl/stage:hidden" />
                 <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
                   {pick.map((value, index) => (
                     <span className="inline-flex gap-1.25" key={index}>
-                      <small className="font-mono text-label font-medium text-faint-foreground">{"XYZ"[index]}</small>{formatGlbCoordinate(value)}
+                      <span className="text-muted-foreground">{"XYZ"[index]}</span>{formatGlbCoordinate(value)}
                     </span>
                   ))}
                 </div>
@@ -319,7 +315,7 @@ export default function LabrastroGlbViewer({
         </div>
       )}
       {status === "loading" && <div className="absolute inset-0 [&>*]:min-h-0">{loading}</div>}
-      {(status === "load-error" || status === "webgl-error") && (
+      {(status === "load-error" || status === "parse-error" || status === "webgl-error") && (
         <div className="absolute inset-0 [&>*]:min-h-0">{renderFallback(failureMessage)}</div>
       )}
     </div>
