@@ -90,7 +90,9 @@ export type WikiGraphEdge = z.infer<typeof WikiGraphEdgeSchema>;
 
 export const WikiGraphSchema = z.object({
   nodes: z.array(WikiGraphNodeSchema).default([]),
-  edges: z.array(WikiGraphEdgeSchema).default([]),
+  edges: z.array(WikiGraphEdgeSchema.extend({ kind: z.string() }))
+    .transform((edges) => edges.filter((edge): edge is WikiGraphEdge => edge.kind === "wikilink"))
+    .default([]),
 });
 export type WikiGraph = z.infer<typeof WikiGraphSchema>;
 

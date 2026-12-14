@@ -44,7 +44,7 @@ type VaultBudget struct {
 	expanded int64
 }
 
-func (b *VaultBudget) Add(name string, info fs.FileInfo) (bool, error) {
+func (b *VaultBudget) Add(name string, info fs.FileInfo) (bool, *VaultIssue) {
 	if len(name) > 4096 || !utf8.ValidString(name) || strings.ContainsRune(name, ':') || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return false, vaultProblem("baseline_import_unsafe_path", name, "Invalid archive path")
 	}
@@ -138,11 +138,11 @@ func ReadVaultZIP(input io.ReaderAt, size int64) (VaultFiles, error) {
 	files := VaultFiles{}
 	var budget VaultBudget
 	for _, entry := range z.File {
-		entry.Name = strings.ReplaceAll(entry.Name, `\`, "/")
-		name := strings.TrimSuffix(entry.Name, "/")
-		keep, err := budget.Add(name, entry.FileInfo())
-		if err != nil {
-			return nil, err
+		name := strings.TrimSuffix(strings.ReplaceAll(entry.Name, `\`, "/"), "/")
+		keep, problem := budget.Add(name, entry.FileInfo())
+		if problem != nil {
+			problem.Path = entry.Name
+			return nil, problem
 		}
 		if keep && !entry.FileInfo().IsDir() && SupportedVaultFile(name) {
 			files[name] = entry

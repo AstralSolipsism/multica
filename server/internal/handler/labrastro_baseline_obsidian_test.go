@@ -4,11 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -99,13 +102,18 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	delete(files, root)
 	files["Core Architecture/Guides.md"] = files[child]
 	delete(files, child)
-	files["Core Architecture/Tutorials/Start.md"] = []byte("# Start\n\n![](../../assets/example.png)\n\n```html src=\"../../assets/board.html\"\nDiagram\n```\n")
-	files["assets/example.png"] = []byte("new image bytes")
+	files["Core Architecture/Tutorials/Start.md"] = []byte("# Start\n\n![](../../assets/example.png)\n\n![[assets/sample.jpg | Photo]]\n\n```html src=\"../../assets/board.html\"\nDiagram\n```\n")
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 23, 17))); err != nil {
+		t.Fatal(err)
+	}
+	files["assets/example.png"] = pngData.Bytes()
+	files["assets/sample.jpg"] = append(testJPEG(t, 42, 29), make([]byte, thumbnailMinSourceBytes)...)
 	files["assets/board.html"] = []byte("<p>Board</p>")
 
 	edited := testVaultArchive(t, files)
 	preview = callVaultImport(t, f, edited, true, 200)
-	if !preview.OK || preview.Summary.Create != 2 || preview.Summary.Update != 1 || preview.Summary.Upload != 2 || preview.Summary.Reuse != 3 ||
+	if !preview.OK || preview.Summary.Create != 2 || preview.Summary.Update != 1 || preview.Summary.Upload != 3 || preview.Summary.Reuse != 3 ||
 		len(f.tree().Pages) != 2 || f.currentPage("platform").CurrentRevisionNumber != 1 {
 		t.Fatalf("preview changed persisted state or was incomplete: %+v", preview)
 	}
@@ -131,14 +139,35 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 		t.Fatalf("new note was not bound to its containing folder: %+v", start)
 	}
 	startBody := f.readPage("start", "").Content
-	if !strings.Contains(startBody, "![[example.png]]") || !strings.Contains(startBody, `src="board.html"`) {
+	if !strings.Contains(startBody, "![[example.png]]") || !strings.Contains(startBody, "![[sample.jpg| Photo]]") || !strings.Contains(startBody, `src="board.html"`) {
 		t.Fatalf("relative references were not normalized: %s", startBody)
 	}
 	attachments, err := testHandler.Queries.ListAttachmentsByBaselinePage(ctx, db.ListAttachmentsByBaselinePageParams{
 		WorkspaceID: parseUUID(testWorkspaceID), BaselinePageID: parseUUID(start.ID),
 	})
-	if err != nil || len(attachments) != 2 {
+	if err != nil || len(attachments) != 3 {
 		t.Fatalf("new page attachments = %+v, error = %v", attachments, err)
+	}
+	want := map[string][2]int32{"example.png": {23, 17}, "sample.jpg": {42, 29}, "board.html": {}}
+	var thumbKey string
+	for _, att := range attachments {
+		if att.Filename == "sample.jpg" {
+			thumbKey = store.KeyFromURL(att.Url) + ".thumb"
+		}
+		size, found := want[att.Filename]
+		if !found || att.Width.Valid != (size[0] > 0) || att.Height.Valid != (size[1] > 0) || att.Width.Int32 != size[0] || att.Height.Int32 != size[1] {
+			t.Fatalf("unexpected dimensions for %s: %v x %v", att.Filename, att.Width, att.Height)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok := readStoredThumbnail(ctx, store, thumbKey); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("missing prewarmed JPEG thumbnail")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	// A concurrent edit during a reuse-only import must be possible and invalidate the plan.
 	testHandler.Storage = &vaultReadStorage{store, func() {
@@ -149,7 +178,7 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	}}
 	callVaultImport(t, f, edited, false, http.StatusConflict)
 	retry := callVaultImport(t, f, edited, false, 200)
-	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 5 {
+	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 6 {
 		t.Fatalf("retry should be idempotent: %+v", retry)
 	}
 }

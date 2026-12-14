@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  WikiGraphSchema,
   WikiVaultImportSchema,
   WikiPageReadSchema,
   WikiTreeSchema,
@@ -11,6 +12,12 @@ import {
 } from "../api/labrastro-engineering-schemas";
 
 describe("wiki schemas", () => {
+  it("keeps known graph edges and rejects malformed kinds", () => {
+    const link = { source: "a", target: "b", kind: "wikilink" };
+    expect(WikiGraphSchema.parse({ edges: [{ ...link, kind: "future" }, link] }).edges).toEqual([link]);
+    expect(WikiGraphSchema.safeParse({ edges: [{ ...link, kind: 1 }] }).success).toBe(false);
+  });
+
   it("normalizes Vault previews and rejects malformed diagnostics", () => {
     const response = { ok: false, summary: { create_count: 1 }, changes: [{ action: "create", vault_path: "A.md" }] };
     expect(WikiVaultImportSchema.parse(response)).toMatchObject({

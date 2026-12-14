@@ -229,6 +229,21 @@ func TestLabrastroBaselineWritePartialAttachmentFailureJSON(t *testing.T) {
 	}
 }
 
+func TestVaultRejectsLiteralBackslash(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("backslash is a path separator")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const name = `folder\note.md`
+	if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := baselinePackVault(dir); err == nil || !strings.Contains(err.Error(), name) {
+		t.Fatalf("pack error = %v", err)
+	}
+}
+
 func TestVaultDirectoryRoundTrip(t *testing.T) {
 	note, asset := writeBaselineArchive(t)
 	for _, name := range []string{"unused.pdf", "movie.mp4", "board.canvas", "image.tiff"} {

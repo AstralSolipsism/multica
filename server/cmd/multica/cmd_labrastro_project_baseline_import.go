@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/engineering"
@@ -96,6 +97,9 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 		if err != nil || name == "." {
 			return err
 		}
+		if strings.Contains(name, `\`) {
+			return fmt.Errorf("invalid Vault path containing a backslash: %s", name)
+		}
 		if entry.Type().IsRegular() && !engineering.SupportedVaultFile(name) {
 			return nil
 		}
@@ -103,12 +107,15 @@ func baselinePackVault(dir string) (*os.File, int64, error) {
 		if err != nil {
 			return err
 		}
-		keep, err := budget.Add(name, info)
-		if !keep && entry.IsDir() && err == nil {
+		keep, problem := budget.Add(name, info)
+		if problem != nil {
+			return problem
+		}
+		if !keep && entry.IsDir() {
 			return fs.SkipDir
 		}
-		if err != nil || !keep || entry.IsDir() {
-			return err
+		if !keep || entry.IsDir() {
+			return nil
 		}
 		source, err := root.Open(name)
 		if err != nil {

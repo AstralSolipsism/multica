@@ -19,7 +19,7 @@ func TestReadVaultZIPRejectsUnsafeOrOversizedEntries(t *testing.T) {
 		code       string
 	}{
 		{"parent path", "../Note.md", 0o644, "# Note", "baseline_import_unsafe_path"},
-		{"Windows drive", "C:/Note.md", 0o644, "", "baseline_import_unsafe_path"},
+		{"Windows drive", `C:\Note.md`, 0o644, "", "baseline_import_unsafe_path"},
 		{"hidden traversal", ".vault/../Note.md", 0o644, "", "baseline_import_unsafe_path"},
 		{"absolute path", "/Note.md", 0o644, "# Note", "baseline_import_unsafe_path"},
 		{"symlink", "Note.md", fs.ModeSymlink | 0o777, "Other.md", "baseline_import_unsafe_path"},
@@ -46,6 +46,13 @@ func TestReadVaultZIPRejectsUnsafeOrOversizedEntries(t *testing.T) {
 				t.Fatalf("ReadVaultZIP returned %v, want %s for %q", err, tc.code, tc.path)
 			}
 		})
+	}
+}
+
+func TestVaultNoteAtSizeLimit(t *testing.T) {
+	files, _ := makeVaultFiles(t, map[string]string{"Note.md": strings.Repeat("x", MaxVaultNoteBytes)})
+	if files["Note.md"] == nil {
+		t.Fatal("note at size limit was dropped")
 	}
 }
 
