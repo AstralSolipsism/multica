@@ -1,5 +1,5 @@
 import { Profiler, type ReactNode } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -727,6 +727,7 @@ describe("GLB viewer", () => {
       expect(apiMocks.getAttachment).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledWith("https://signed.example.test/robot.glb", { signal: expect.any(AbortSignal) });
     } finally {
+      cleanup();
       configStore.setState({ cdnDomain: previousDomain });
     }
   });
