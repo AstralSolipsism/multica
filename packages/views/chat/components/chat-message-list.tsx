@@ -74,6 +74,7 @@ import { useReadingAnchor } from "./use-reading-anchor";
 import { useChatMessageWindowIndex } from "./chat-message-window";
 import {
   HistoryProcessContent,
+  HistoryProcessHeader,
   useHistoryProcess,
   type HistoryProcess,
 } from "./labrastro-history-process";
@@ -120,6 +121,7 @@ interface ChatMessageListProps {
   pendingTask: ChatPendingTask | null | undefined;
   /** Resolved presence; pass `undefined` while loading to keep the pill copy neutral. */
   availability: AgentAvailability | undefined;
+  firstItemIndex?: number;
   hasOlderMessages?: boolean;
   isFetchingOlderMessages?: boolean;
   onLoadOlderMessages?: () => void;
@@ -283,6 +285,7 @@ export function ChatMessageList({
   pendingTask,
   availability,
   resumeFollowNonce = 0,
+  firstItemIndex,
   hasOlderMessages = false,
   isFetchingOlderMessages = false,
   onLoadOlderMessages,
@@ -497,7 +500,7 @@ export function ChatMessageList({
         ref={virtuosoRef}
         customScrollParent={scrollContainerEl}
         data={renderItems}
-        firstItemIndex={firstIndex}
+        firstItemIndex={firstItemIndex ?? firstIndex}
         // Open pinned to the newest message. The list is remounted per session
         // (`key={activeSessionId}` upstream), so this initial position is
         // re-applied on every session switch. Without it a fresh Virtuoso
@@ -1516,6 +1519,19 @@ function renderAnimatedStepLabel(text: string, count: number) {
   );
 }
 
+function ProcessStepLabel({ count }: { count: number }) {
+  const { t } = useT("chat");
+  const stepLabel = t(($) => $.message_list.process_steps, { count });
+  return (
+    <>
+      <span className="sr-only">{stepLabel}</span>
+      <span aria-hidden="true" className="shrink-0">
+        {renderAnimatedStepLabel(stepLabel, count)}
+      </span>
+    </>
+  );
+}
+
 function OuterProcessFold({
   items,
   isStreaming,
@@ -1531,7 +1547,6 @@ function OuterProcessFold({
   stepCount?: number;
   historyProcess?: HistoryProcess;
 }) {
-  const { t } = useT("chat");
   const { t: tAgents } = useT("agents");
   // Collapsed by default — while streaming the header already carries the
   // latest step summary. The user can still open the fold to watch the steps,
@@ -1562,9 +1577,6 @@ function OuterProcessFold({
     }
     return seen;
   }, [items]);
-  const stepLabel = historyProcess
-    ? t(($) => $.message_list.process_history)
-    : t(($) => $.message_list.process_steps, { count: displayedStepCount });
 
   // Streaming header: the latest step's one-line summary. Tool results are
   // skipped (an unnamed empty one would otherwise blank the label or flush
@@ -1599,35 +1611,28 @@ function OuterProcessFold({
               open && "rotate-90",
             )}
           />
-          {!historyProcess && badgeKinds.length > 0 && (
-            <span
-              aria-hidden="true"
-              data-slot="process-badges"
-              className="inline-flex shrink-0 items-center -space-x-1"
-            >
-              {badgeKinds.map((kind) => {
-                const Icon = PROCESS_BADGE_ICONS[kind];
-                return (
-                  <span
-                    key={kind}
-                    className="inline-flex size-4 items-center justify-center rounded-full bg-surface text-muted-foreground ring-1 ring-surface-border animate-in fade-in-0 zoom-in-75 duration-150 ease-ui-out motion-reduce:animate-none"
-                  >
-                    <Icon className="size-2.5" />
-                  </span>
-                );
-              })}
-            </span>
-          )}
-          {historyProcess ? (
-            <span className="shrink-0">{stepLabel}</span>
-          ) : (
-            <>
-              <span className="sr-only">{stepLabel}</span>
-              <span aria-hidden="true" className="shrink-0">
-                {renderAnimatedStepLabel(stepLabel, displayedStepCount)}
+          <HistoryProcessHeader historyProcess={historyProcess}>
+            {badgeKinds.length > 0 && (
+              <span
+                aria-hidden="true"
+                data-slot="process-badges"
+                className="inline-flex shrink-0 items-center -space-x-1"
+              >
+                {badgeKinds.map((kind) => {
+                  const Icon = PROCESS_BADGE_ICONS[kind];
+                  return (
+                    <span
+                      key={kind}
+                      className="inline-flex size-4 items-center justify-center rounded-full bg-surface text-muted-foreground ring-1 ring-surface-border animate-in fade-in-0 zoom-in-75 duration-150 ease-ui-out motion-reduce:animate-none"
+                    >
+                      <Icon className="size-2.5" />
+                    </span>
+                  );
+                })}
               </span>
-            </>
-          )}
+            )}
+            <ProcessStepLabel count={displayedStepCount} />
+          </HistoryProcessHeader>
           {(latestLabel || latestSummary) && (
             <span aria-hidden="true" className="shrink-0">
               ·

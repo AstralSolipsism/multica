@@ -17,7 +17,7 @@ import (
 // An issue write that could have started a run but did not names why, so the
 // write paths can log it (#10845). Writes that never start a run, such as a
 // title edit, carry no reason and therefore log nothing.
-func TestWillEnqueueRunNamesWhyAWriteStartsNoRun(t *testing.T) {
+func TestIssueTriggerWillEnqueueRunNamesWhyAWriteStartsNoRun(t *testing.T) {
 	ctx := context.Background()
 	pool := newResolveOriginatorPool(t)
 	q := db.New(pool)
@@ -55,13 +55,13 @@ func TestWillEnqueueRunNamesWhyAWriteStartsNoRun(t *testing.T) {
 	yes := func(pgtype.UUID) bool { return true }
 
 	for _, tc := range []struct {
-		name        string
-		issue       testutil.Cols
-		input       func(db.Issue) IssueTriggerInput
-		probe       IssueTriggerProbe
-		pendingTask bool
-		wantRun     bool
-		want        dispatch.ReasonCode
+		name       string
+		issue      testutil.Cols
+		input      func(db.Issue) IssueTriggerInput
+		probe      IssueTriggerProbe
+		taskStatus string
+		wantRun    bool
+		want       dispatch.ReasonCode
 	}{
 		{name: "assignment starts a run", issue: assigned("agent", agentID, "todo"), input: assign, wantRun: true},
 		{name: "edit that triggers nothing", issue: assigned("agent", agentID, "todo"), input: edit},
@@ -86,15 +86,19 @@ func TestWillEnqueueRunNamesWhyAWriteStartsNoRun(t *testing.T) {
 			probe: IssueTriggerProbe{IsSelfLoop: yes}, want: dispatch.ReasonAlreadyActive},
 		{name: "agent assigning itself while already active", issue: assigned("agent", agentID, "todo"), input: assign,
 			probe: IssueTriggerProbe{SuppressActiveSelfAssignment: yes}, want: dispatch.ReasonAlreadyActive},
+		{name: "running assignee advances without handoff", issue: assigned("agent", agentID, "in_review"),
+			input: func(issue db.Issue) IssueTriggerInput {
+				return IssueTriggerInput{Issue: issue, PrevStatus: "in_progress", StatusChanged: true}
+			}, probe: IssueTriggerProbe{IsSelfLoop: yes}, taskStatus: "running"},
 		{name: "promotion with a run already pending", issue: assigned("agent", agentID, "todo"), input: promote,
-			pendingTask: true, want: dispatch.ReasonCoalesced},
+			taskStatus: "queued", want: dispatch.ReasonCoalesced},
 		{name: "squad whose leader has no runtime", issue: assigned("squad", squadID, "todo"), input: assign, want: dispatch.ReasonAgentRuntimeRequired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			issueID := f.Issue(t, tc.name, tc.issue)
 			f.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, issueID)
-			if tc.pendingTask {
-				f.Task(t, agentID, testutil.Cols{"issue_id": issueID, "runtime_id": runtimeID, "status": "queued"})
+			if tc.taskStatus != "" {
+				f.Task(t, agentID, testutil.Cols{"issue_id": issueID, "runtime_id": runtimeID, "status": tc.taskStatus})
 			}
 			issue, err := q.GetIssue(ctx, util.MustParseUUID(issueID))
 			if err != nil {

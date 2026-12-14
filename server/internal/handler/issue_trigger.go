@@ -269,7 +269,8 @@ func memberActorUserID(actorType, actorID string) pgtype.UUID {
 type IssueTriggerPreviewRequest struct {
 	// IssueIDs are existing issues to evaluate (single assign, single status,
 	// or a batch). Empty with IsCreate=true evaluates a candidate new issue.
-	IssueIDs []string `json:"issue_ids"`
+	IssueIDs    []string `json:"issue_ids"`
+	SuppressRun bool     `json:"suppress_run"`
 	// IsCreate previews a not-yet-persisted issue from AssigneeType/ID/Status.
 	IsCreate     bool    `json:"is_create"`
 	AssigneeType *string `json:"assignee_type"`
@@ -345,9 +346,13 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 		hasNewAssignee = true
 	}
 
-	actorType, actorID := h.resolveActor(r, userID, workspaceID)
-	resp := IssueTriggerPreviewResponse{Triggers: make([]IssueTriggerPreviewItem, 0)}
+	resp := IssueTriggerPreviewResponse{Triggers: []IssueTriggerPreviewItem{}}
+	if req.SuppressRun {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 
+	actorType, actorID := h.resolveActor(r, userID, workspaceID)
 	appendTrigger := func(issue db.Issue, in service.IssueTriggerInput) {
 		probe := h.issueTriggerPreviewProbe(r, actorType, actorID, workspaceID, issue)
 		if trigger, ok := h.IssueService.WillEnqueueRun(r.Context(), in, probe); ok {

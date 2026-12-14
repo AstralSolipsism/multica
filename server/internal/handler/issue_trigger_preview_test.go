@@ -344,3 +344,42 @@ func TestPreviewIssueTrigger_MalformedBody(t *testing.T) {
 		t.Fatalf("malformed body: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestIssueTriggerSuppressRun(t *testing.T) {
+	agentID := seededReadyAgentID(t)
+	issue := createIssueForTest(t, map[string]any{"title": "silent preview", "status": "todo"})
+	for _, body := range []map[string]any{
+		{"is_create": true}, {"issue_ids": []string{issue.ID}},
+	} {
+		body["assignee_type"], body["assignee_id"], body["suppress_run"] = "agent", agentID, true
+		got := previewIssueTrigger(t, body)
+		if got.TotalCount != 0 || got.Triggers == nil || len(got.Triggers) != 0 {
+			t.Fatalf("suppressed preview = %+v, want empty array", got)
+		}
+	}
+	req := newRequest("POST", "/api/issues/preview-trigger?workspace_id="+testWorkspaceID, map[string]any{"assignee_type": "agent", "assignee_id": "invalid", "suppress_run": true})
+	testutil.Call(t, testHandler.PreviewIssueTrigger, req).Want(http.StatusBadRequest)
+}
+
+func TestIssueTriggerWorkflow(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := seededReadyAgentID(t)
+	projectID := createWorkflowTestProject(t, "trigger steps")
+	setColumnHandoff(t, projectID, "blocked", handToAgent(agentID, "Resolve blocker")).Want(http.StatusOK)
+	issueID := dbfx.Issue(t, "advance", testutil.Cols{"project_id": projectID, "status": "backlog"})
+	resp := updateIssueForOutcome(t, issueID, map[string]any{"status": "todo", "assignee_type": "agent", "assignee_id": agentID})
+	wantRunOutcome(t, resp.RunOutcome, "agent", agentID, DispatchQueued, ReasonQueued)
+	var taskID string
+	dbfx.QueryRow(t, `SELECT id FROM agent_task_queue WHERE issue_id=$1 AND agent_id=$2`, issueID, agentID).Scan(&taskID)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status='running', started_at=now() WHERE id=$1`, taskID)
+	for _, status := range []string{"in_progress", "in_review"} {
+		req := newRequest("POST", "/api/issues/preview-trigger?workspace_id="+testWorkspaceID, map[string]any{"issue_ids": []string{issueID}, "status": status})
+		var preview IssueTriggerPreviewResponse
+		testutil.Call(t, testHandler.PreviewIssueTrigger, actAsRun(req, agentID, taskID)).Want(http.StatusOK).JSON(&preview)
+		var updated IssueResponse
+		agentUpdateIssue(t, issueID, agentID, taskID, map[string]any{"status": status}).Want(http.StatusOK).JSON(&updated)
+		if preview.TotalCount != 0 || updated.RunOutcome != nil || taskWorkflowStep(t, taskID) != status || taskCountFor(t, issueID, agentID) != 1 {
+			t.Fatalf("advance to %s: preview=%+v outcome=%+v step=%q", status, preview, updated.RunOutcome, taskWorkflowStep(t, taskID))
+		}
+	}
+}
