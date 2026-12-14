@@ -243,7 +243,6 @@ func (v VaultSnapshot) PlanImport(notes []VaultNote, assets VaultFiles, open Vau
 		if EquivalentVaultContent(body, content) {
 			edit.Content = body
 		}
-		out.Summary.TotalBytes += len(edit.Content) - len(body)
 		switch {
 		case i >= len(original):
 			edit.Kind, change.Action = "create", "create"
@@ -312,6 +311,10 @@ func (p *VaultPlan) validateBudget(summary *VaultImportSummary) error {
 		summary.TotalPages++
 		summary.MaxDepth = max(summary.MaxDepth, depth)
 		summary.TotalBytes += len(p.Original.Revisions[page.CurrentRevisionID].ContentMarkdown)
+	}
+	// Apply edits only after counting the entire active tree, including restores.
+	for _, edit := range p.Edits {
+		summary.TotalBytes += len(edit.Content) - len(p.Original.Revisions[edit.Base].ContentMarkdown)
 	}
 	if summary.TotalPages > MaxWikiPages || summary.TotalBytes > MaxWikiProjectContentBytes {
 		return vaultProblem("baseline_too_large", "", "The resulting project exceeds its page or Markdown budget")

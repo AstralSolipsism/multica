@@ -3,6 +3,7 @@ package handler
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,10 +15,23 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+type vaultReadStorage struct {
+	*mockStorage
+	beforeRead func()
+}
+
+func (s *vaultReadStorage) GetReader(ctx context.Context, key string) (io.ReadCloser, error) {
+	if s.beforeRead != nil {
+		s.beforeRead()
+		s.beforeRead = nil
+	}
+	return s.mockStorage.GetReader(ctx, key)
+}
+
 func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()
-	useMockStorage(t)
+	store := useMockStorage(t)
 	ctx := t.Context()
 
 	brand := "Platform / Core"
@@ -126,6 +140,14 @@ func TestLabrastroBaselineVaultRoundTrip(t *testing.T) {
 	if err != nil || len(attachments) != 2 {
 		t.Fatalf("new page attachments = %+v, error = %v", attachments, err)
 	}
+	// A concurrent edit during a reuse-only import must be possible and invalidate the plan.
+	testHandler.Storage = &vaultReadStorage{store, func() {
+		if _, err := testPool.Exec(ctx, "SELECT id FROM project WHERE id=$1 FOR UPDATE NOWAIT", f.project); err != nil {
+			t.Fatalf("project locked during storage read: %v", err)
+		}
+		f.create("session", "Concurrent", "concurrent", nil, nil, "New note")
+	}}
+	callVaultImport(t, f, edited, false, http.StatusConflict)
 	retry := callVaultImport(t, f, edited, false, 200)
 	if retry.Summary.Unchanged != 4 || retry.Summary.Reuse != 5 {
 		t.Fatalf("retry should be idempotent: %+v", retry)
@@ -183,7 +205,14 @@ func callVaultImport(t *testing.T, f baselineWikiFixture, archive []byte, dryRun
 	req.Body = io.NopCloser(&body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	var result engineering.VaultImportResult
-	testutil.Call(t, testHandler.LabrastroImportVault, req).Want(status).JSON(&result)
+	response := testutil.Call(t, testHandler.LabrastroImportVault, req).Want(status)
+	if status == http.StatusConflict {
+		if response.Map()["code"] != "baseline_changed" {
+			t.Fatal(response.Text())
+		}
+	} else {
+		response.JSON(&result)
+	}
 	return result
 }
 

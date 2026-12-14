@@ -170,7 +170,8 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req := vaultRequest{notes: notes, source: source, actor: actor, write: !out.DryRun}
+	// Even a fully reused Vault can require storage reads to compare digests.
+	req := vaultRequest{notes: notes, source: source, actor: actor, write: !out.DryRun && len(assets) == 0}
 	s, v := h.vaultState(w, r, req, nil)
 	if s == nil {
 		return
@@ -190,11 +191,6 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 	}
 	var uploaded []string
 	if len(plan.Uploads) > 0 {
-		// Release the project lock during uploads. Validate access and the snapshot again before writing.
-		if err := s.tx.Rollback(ctx); err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
 		if h.Storage == nil {
 			writeEngineeringError(w, baselineError(503, "storage_unavailable"))
 			return
@@ -235,6 +231,9 @@ func (h *Handler) LabrastroImportVault(w http.ResponseWriter, r *http.Request) {
 			}
 			plan.Uploads[i].Params = params
 		}
+	}
+	if s.tx == nil {
+		req.write = true
 		s, _ = h.vaultState(w, r, req, plan)
 		if s == nil {
 			return
