@@ -1519,6 +1519,19 @@ function renderAnimatedStepLabel(text: string, count: number) {
   );
 }
 
+function ProcessStepLabel({ count }: { count: number }) {
+  const { t } = useT("chat");
+  const stepLabel = t(($) => $.message_list.process_steps, { count });
+  return (
+    <>
+      <span className="sr-only">{stepLabel}</span>
+      <span aria-hidden="true" className="shrink-0">
+        {renderAnimatedStepLabel(stepLabel, count)}
+      </span>
+    </>
+  );
+}
+
 function OuterProcessFold({
   items,
   isStreaming,
@@ -1534,7 +1547,6 @@ function OuterProcessFold({
   stepCount?: number;
   historyProcess?: HistoryProcess;
 }) {
-  const { t } = useT("chat");
   const { t: tAgents } = useT("agents");
   // Collapsed by default — while streaming the header already carries the
   // latest step summary. The user can still open the fold to watch the steps,
@@ -1565,7 +1577,6 @@ function OuterProcessFold({
     }
     return seen;
   }, [items]);
-  const stepLabel = t(($) => $.message_list.process_steps, { count: displayedStepCount });
 
   // Streaming header: the latest step's one-line summary. Tool results are
   // skipped (an unnamed empty one would otherwise blank the label or flush
@@ -1620,10 +1631,7 @@ function OuterProcessFold({
                 })}
               </span>
             )}
-            <span className="sr-only">{stepLabel}</span>
-            <span aria-hidden="true" className="shrink-0">
-              {renderAnimatedStepLabel(stepLabel, displayedStepCount)}
-            </span>
+            <ProcessStepLabel count={displayedStepCount} />
           </HistoryProcessHeader>
           {(latestLabel || latestSummary) && (
             <span aria-hidden="true" className="shrink-0">
