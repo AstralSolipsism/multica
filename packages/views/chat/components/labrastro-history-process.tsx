@@ -33,6 +33,20 @@ export function useHistoryProcess(taskId: string | null, message: ChatMessage | 
   return { processOpen, taskMessages: taskQuery.data, historyProcess };
 }
 
+/** Keep the closed history header independent of cached steps and badges. */
+export function HistoryProcessHeader({
+  historyProcess,
+  children,
+}: {
+  historyProcess?: HistoryProcess;
+  children: ReactNode;
+}) {
+  const { t } = useT("chat");
+  return historyProcess
+    ? <span className="shrink-0">{t(($) => $.message_list.process_history)}</span>
+    : <>{children}</>;
+}
+
 export function HistoryProcessContent({
   historyProcess,
   itemCount,
