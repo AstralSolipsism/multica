@@ -33,6 +33,12 @@ function link(overrides: Partial<WikiLink>): WikiLink {
 }
 
 describe("WikiMarkdown", () => {
+  it("keeps thematic breaks in an already stripped section", () => {
+    const { container } = renderWithI18n(<WikiMarkdown stripFrontmatter={false} markdown={"---\nSee: details\n\n---\n"} />);
+    expect(container.querySelectorAll("hr")).toHaveLength(2);
+    expect(container).toHaveTextContent("See: details");
+  });
+
   it("renders [[wikilinks]] as chips: resolved navigable, missing dashed with create, unknown literal", async () => {
     const onNavigate = vi.fn();
     const onCreateMissing = vi.fn();
@@ -78,7 +84,20 @@ describe("WikiMarkdown", () => {
     renderWithI18n(
       <WikiMarkdown markdown={"```mermaid\nA --> B\n```\n\n```go\nfmt.Println(1)\n```"} />,
     );
-    expect(screen.getByTestId("rich-fence")).toHaveTextContent("A --> B");
+    const diagram = screen.getByTestId("rich-fence");
+    expect(diagram).toHaveTextContent("A --> B");
+    const controls = document.createElement("div");
+    controls.className = "mermaid-diagram-zoom";
+    const zoomIn = document.createElement("button");
+    const clicked = vi.fn();
+    zoomIn.onclick = clicked;
+    controls.append(document.createElement("button"), zoomIn);
+    diagram.append(controls);
+    const wheel = { deltaY: -1, cancelable: true };
+    expect(fireEvent.wheel(diagram, wheel)).toBe(true);
+    expect(fireEvent.wheel(diagram, { ...wheel, ctrlKey: true })).toBe(false);
+    expect(fireEvent.wheel(diagram, { ...wheel, metaKey: true })).toBe(false);
+    expect(clicked).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("code-shell")).toHaveTextContent("fmt.Println(1)");
   });
 
@@ -92,14 +111,14 @@ describe("WikiMarkdown", () => {
   it("derives heading anchors like the server: H1-H3, [KEY], H3 nesting, dedupe", () => {
     renderWithI18n(
       <WikiMarkdown
-        markdown={"# Top\n\n## Alpha\n\n### Beta\n\n## Alpha\n\n## [key] Shown\n\n#### Ignored"}
+        markdown={"# Top\n\n## Alpha\n\n### Beta\n\n## Alpha\n\n## [DOC-1] Shown\n\n#### Ignored"}
       />,
     );
     expect(document.getElementById("s-Top")).not.toBeNull();
     expect(document.getElementById("s-Alpha")).not.toBeNull();
     expect(document.getElementById("s-Alpha / Beta")).not.toBeNull();
     expect(document.getElementById("s-Alpha (2)")).not.toBeNull();
-    expect(document.getElementById("s-key")).not.toBeNull();
+    expect(document.getElementById("s-DOC-1")).not.toBeNull();
     // H4 is below the server's scanHeadings cutoff: no anchor.
     expect(document.querySelector("h4")?.getAttribute("id")).toBeNull();
   });

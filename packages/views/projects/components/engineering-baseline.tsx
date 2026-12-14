@@ -11,7 +11,7 @@
 // (the editor additionally shows the three-path panel).
 
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
@@ -45,7 +45,6 @@ import {
   agentDetailOptions,
   agentListOptions,
   memberListOptions,
-  squadListOptions,
 } from "@multica/core/workspace/queries";
 import { useT } from "../../i18n";
 import { useFormatRelativeDate } from "./labels";
@@ -92,7 +91,6 @@ const EMPTY_ACTORS: never[] = [];
 function useWikiActorName(wsId: string, agentAuthorId: string | null, needAgentList: boolean) {
   const { data: members } = useQuery(memberListOptions(wsId));
   const { data: agents } = useQuery({ ...agentListOptions(wsId), enabled: needAgentList });
-  const { data: squads } = useQuery({ ...squadListOptions(wsId), enabled: false });
   const agentAlreadyCached = Boolean(agentAuthorId && agents?.some((agent) => agent.id === agentAuthorId));
   const { data: singleAgent } = useQuery({
     ...agentDetailOptions(wsId, agentAuthorId ?? ""),
@@ -107,9 +105,9 @@ function useWikiActorName(wsId: string, agentAuthorId: string | null, needAgentL
     () => buildActorNameResolver({
       members: members ?? EMPTY_ACTORS,
       agents: resolvedAgents,
-      squads: squads ?? EMPTY_ACTORS,
+      squads: EMPTY_ACTORS,
     }),
-    [members, resolvedAgents, squads],
+    [members, resolvedAgents],
   );
 }
 
@@ -122,11 +120,11 @@ export interface EngineeringBaselineWikiProps {
   projectId: string;
 }
 
-/** First prose paragraph of a page body, for link hover preview cards. */
+/** First prose paragraph of a section for the comment anchor. */
 function firstParagraph(markdown: string): string {
   let inFence = false;
   const lines: string[] = [];
-  for (const line of parseWikiFrontmatter(markdown).body.split(/\r?\n/)) {
+  for (const line of markdown.split(/\r?\n/)) {
     const trimmed = line.trimStart();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       inFence = !inFence;
@@ -217,7 +215,6 @@ interface WikiSectionBlockProps {
   mentionedIssues: readonly WikiRelatedIssue[];
   statusColorOf: (status: string) => string | null | undefined;
   statusIconOf: (status: string) => string | null | undefined;
-  onPreview: (slug: string) => void;
   onNavigate: (target: WikiLinkTarget) => void;
   onCreateMissing: (title: string) => void;
   onOpenIssue: OpenWikiIssue;
@@ -237,7 +234,6 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
   mentionedIssues,
   statusColorOf,
   statusIconOf,
-  onPreview,
   onNavigate,
   onCreateMissing,
   onOpenIssue,
@@ -295,7 +291,7 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
         workspaceSlug={workspaceSlug}
         statusColorOf={statusColorOf}
         statusIconOf={statusIconOf}
-        onPreview={onPreview}
+        stripFrontmatter={false}
         onNavigate={onNavigate}
         onCreateMissing={onCreateMissing}
         embedContext={embedContext}
@@ -403,7 +399,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     if (urlPage) return [...pages, ...archived].find((page) => page.slug === urlPage) ?? null;
     return pages[0] ?? null;
   }, [pages, archived, urlPage]);
-  const selectedTreePage = selected;
   const agentAuthorId = selected?.current?.createdByType === "agent" ? selected.current.createdById : null;
   const getActorName = useWikiActorName(wsId, agentAuthorId, editor !== null);
   const threadQuery = useQuery(wikiThreadsOptions(wsId, props.projectId, selected?.id ?? ""));
@@ -446,7 +441,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     const handler = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSearchOpen(!searchOpen);
+        setSearchOpen((open) => !open);
       }
       if (event.key === "Escape" && (leftOpen || rightOpen || discussion.mode !== "outline")) {
         setDiscussion({ mode: "outline" });
@@ -456,7 +451,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchOpen, leftOpen, rightOpen, discussion.mode]);
+  }, [leftOpen, rightOpen, discussion.mode]);
 
   const flashSection = useCallback((anchor: string | undefined) => {
     if (!anchor) return;
@@ -760,39 +755,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       ?? read.mentionedIssues?.find((issue) => issue.id === sourceIssueId);
   }, [read, sourceIssueId]);
 
-  // Preview-card metadata comes from the existing tree query. Page bodies are
-  // subscribed only after their link receives pointer or keyboard focus, and
-  // a subscription ends once its link leaves the page or editing starts: the
-  // save's wiki cache invalidation then refetches no body the page no longer
-  // shows, while the cached body still serves the link when it returns.
-  const [previewSlugs, setPreviewSlugs] = useState<string[]>([]);
-  const loadPreview = useCallback((slug: string) => {
-    if (pages.some((page) => page.slug === slug && page.excerpt !== undefined)) return;
-    setPreviewSlugs((current) => current.includes(slug) ? current : [...current, slug]);
-  }, [pages]);
-  const activePreviewSlugs = useMemo(() => {
-    if (editing) return [];
-    const linked = new Set(read?.links.flatMap((link) => link.targetSlug ? [link.targetSlug] : []));
-    return previewSlugs.filter((slug) => linked.has(slug) && !pages.some((page) => page.slug === slug && page.excerpt !== undefined));
-  }, [editing, read?.links, previewSlugs, pages]);
-  useEffect(() => {
-    const active = new Set(activePreviewSlugs);
-    setPreviewSlugs((current) => {
-      const next = current.filter((slug) => active.has(slug));
-      return next.length === current.length ? current : next;
-    });
-  }, [activePreviewSlugs]);
-  const previewQueries = useQueries({
-    queries: activePreviewSlugs.map((slug) => ({ ...projectWikiPageOptions(wsId, props.projectId, slug, {}), staleTime: 60_000 })),
-  });
-
   const pageMetaMap = useMemo(() => {
     const byId = new Map(pages.map((page) => [page.id, page]));
-    const snippets = new Map<string, string>();
-    activePreviewSlugs.forEach((slug, index) => {
-      const content = previewQueries[index]?.data?.contentMarkdown;
-      if (content) snippets.set(slug, firstParagraph(content));
-    });
     const entries = pages.map((page) => {
       const chain: string[] = [];
       let cursor: WikiTreePage | undefined = page;
@@ -800,7 +764,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         chain.unshift(cursor.title);
         cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
       }
-      const snippet = page.excerpt ?? snippets.get(page.slug);
+      const snippet = page.excerpt;
       return [page.slug, {
         title: page.title,
         path: chain.join(" / "),
@@ -810,7 +774,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       }] as const;
     });
     return new Map(entries);
-  }, [pages, activePreviewSlugs, previewQueries, formatRelativeDate]);
+  }, [pages, formatRelativeDate]);
 
   const selectedSections = selected?.sections;
   const readBody = useMemo(
@@ -857,7 +821,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         mentionedIssues={mentionedIssues}
         statusColorOf={statusColorOf}
         statusIconOf={statusIconOf}
-        onPreview={loadPreview}
         onNavigate={onWikiLinkNavigate}
         onCreateMissing={onCreateMissing}
         onOpenIssue={openIssue}
@@ -872,7 +835,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     props.workspaceSlug,
     statusColorOf,
     statusIconOf,
-    loadPreview,
     onWikiLinkNavigate,
     onCreateMissing,
     openIssue,
@@ -1012,7 +974,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               <WikiHistoryView
                 wsId={wsId}
                 projectId={props.projectId}
-                page={selectedTreePage!}
+                page={selected!}
                 linkIndex={wikiLinkIndex}
                 onNavigate={onWikiLinkNavigate}
                 saving={rollbackPage.isPending}

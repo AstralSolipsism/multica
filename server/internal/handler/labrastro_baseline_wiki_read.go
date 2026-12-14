@@ -102,13 +102,8 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 		for _, row := range counts {
 			countByPage[row.PageID] = row.RevisionCount
 		}
-		depthCache := map[pgtype.UUID]int{}
 		for _, p := range pages {
-			depth, cached := depthCache[p.ID]
-			if !cached {
-				depth = engineering.WikiTree(pages).Depth(p.ID)
-				depthCache[p.ID] = depth
-			}
+			depth := engineering.WikiTree(pages).Depth(p.ID)
 			entry := wikiTreePage{wikiPageJSON(p), depth, nil, int(countByPage[p.ID]), []wikiTreeSection{}, nil, []string{}, []string{}}
 			if current, ok := revisions[p.CurrentRevisionID]; ok {
 				currentJSON := &wikiTreeCurrent{
@@ -166,16 +161,16 @@ func (h *Handler) LabrastroWikiTree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, payload)
 }
 
-func (s *engineeringState) wikiContents(ctx context.Context) ([]engineering.WikiPageContent, error) {
+func (s *engineeringState) wikiContents(ctx context.Context) ([]engineering.WikiPageContent, []db.LabrastroListBaselinePageBodiesRow, error) {
 	bodies, err := s.q.LabrastroListBaselinePageBodies(ctx, db.LabrastroListBaselinePageBodiesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pages := make([]engineering.WikiPageContent, 0, len(bodies))
 	for _, b := range bodies {
 		pages = append(pages, engineering.WikiPageContent{Slug: b.Slug, Title: b.Title, Content: b.ContentMarkdown})
 	}
-	return pages, nil
+	return pages, bodies, nil
 }
 
 // wikiBodiesMatchSnapshot verifies that the rows returned by LabrastroListBaselinePageBodies
@@ -204,13 +199,9 @@ func (s *engineeringState) cachedWikiIndex(ctx context.Context, pages []db.Proje
 	if idx, ok := labrastroWikiIndexCache.Get(key); ok {
 		return idx, nil
 	}
-	bodies, err := s.q.LabrastroListBaselinePageBodies(ctx, db.LabrastroListBaselinePageBodiesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	contents, bodies, err := s.wikiContents(ctx)
 	if err != nil {
 		return nil, err
-	}
-	contents := make([]engineering.WikiPageContent, 0, len(bodies))
-	for _, b := range bodies {
-		contents = append(contents, engineering.WikiPageContent{Slug: b.Slug, Title: b.Title, Content: b.ContentMarkdown})
 	}
 	idx := engineering.NewWikiIndex(contents)
 	idx.StripBodies()
@@ -318,7 +309,7 @@ func (h *Handler) buildWikiPageReadPayload(
 			preloadedIndex = index
 		} else {
 			// Historical reads resolve the selected revision against the live project.
-			contents, err := s.wikiContents(r.Context())
+			contents, _, err := s.wikiContents(r.Context())
 			if err != nil {
 				writeEngineeringError(w, err)
 				return nil, false
@@ -749,18 +740,7 @@ func (h *Handler) LabrastroWikiSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	hits := make([]engineering.SearchHit, 0, len(rows))
 	for _, row := range rows {
-		match := "body"
-		if strings.Contains(strings.ToLower(row.Title), strings.ToLower(q)) {
-			match = "title"
-		} else if headings, err := engineering.Index(row.ContentMarkdown); err == nil {
-			for _, heading := range headings {
-				if strings.Contains(strings.ToLower(heading.Title), strings.ToLower(q)) {
-					match = "section"
-					break
-				}
-			}
-		}
-		hits = append(hits, engineering.SearchSnippet(uuidToString(row.PageID), row.Slug, row.Title, row.ContentMarkdown, q, match))
+		hits = append(hits, engineering.SearchSnippet(uuidToString(row.PageID), row.Slug, row.Title, row.ContentMarkdown, q))
 	}
 	writeJSON(w, 200, map[string]any{"results": hits})
 }

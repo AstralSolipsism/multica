@@ -22,7 +22,7 @@ type vaultEdit struct {
 // references in fenced, indented and inline code remain byte-for-byte intact.
 // Only the src attribute on an HTML fence is eligible for a separate rewrite.
 func RewriteVaultReferences(content string, wiki func(raw string, embedded bool) string, image func(target, display string) string, html func(target string) string) string {
-	_, _, _, base := splitWikiFrontmatter(content, len(content))
+	_, base := splitWikiFrontmatter(content, len(content))
 	source := []byte(content[base:])
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
 	var excluded, edits []vaultEdit
@@ -77,7 +77,7 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 		})
 	}
 	if wiki != nil {
-		extractWikiReferences(string(source), func(raw string, offset int, embedded bool) {
+		scanWikiReferences(doc, source, 0, func(raw string, offset int, embedded bool) {
 			prefix := "[["
 			start, end := offset, offset+len(raw)+4
 			if embedded && offset > 0 {

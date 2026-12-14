@@ -12,10 +12,6 @@ func TestFrontmatterMetadataAndSourceOffsets(t *testing.T) {
 	if got.EndOffset != strings.Index(source, "Preamble") || !reflect.DeepEqual(got.Tags, []string{"go", "中文"}) || !reflect.DeepEqual(got.Aliases, []string{"Guide", "指南"}) {
 		t.Fatalf("frontmatter=%+v", got)
 	}
-	wantProperties := []FrontmatterProperty{{Key: "owner", Values: []string{"Platform"}}, {Key: "labels", Values: []string{"one", "two"}}}
-	if !reflect.DeepEqual(got.Properties, wantProperties) {
-		t.Fatalf("properties=%+v", got.Properties)
-	}
 	merged, err := MergeSection(source, "Heading", "Changed", false)
 	if err != nil || !strings.HasPrefix(merged, source[:strings.Index(source, "## Heading")]) {
 		t.Fatalf("merge lost source bytes: %q, %v", merged, err)

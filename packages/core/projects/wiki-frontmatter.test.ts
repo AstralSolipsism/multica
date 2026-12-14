@@ -44,6 +44,12 @@ describe("parseWikiFrontmatter", () => {
     expect(parseWikiFrontmatter(source).body).toBe(source);
   });
 
+  it("counts the closing line and multibyte text in the 64 KiB limit", () => {
+    const header = "---\nx: " + "界".repeat(21841) + " \n---\n";
+    expect(parseWikiFrontmatter(header + "body").body).toBe("body");
+    expect(parseWikiFrontmatter(header.replace("x:", "xx:")).bodyOffset).toBe(0);
+  });
+
   it("allows an empty mapping", () => {
     expect(parseWikiFrontmatter("---\n---\nbody").body).toBe("body");
   });

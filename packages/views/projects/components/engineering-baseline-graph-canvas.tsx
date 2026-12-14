@@ -25,15 +25,15 @@
  */
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { Application, Circle, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, Graphics, Text } from "pixi.js";
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation,
   forceX, forceY, type SimulationNodeDatum } from "d3-force";
 import { drag } from "d3-drag";
-import { select } from "d3-selection";
+import { pointer, select } from "d3-selection";
 import { zoom, zoomIdentity } from "d3-zoom";
 import { Group as TweenGroup, Tween } from "@tweenjs/tween.js";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
-import type { WikiGraph, WikiGraphEdge, WikiGraphNode } from "@multica/core/api";
+import type { WikiGraph, WikiGraphNode } from "@multica/core/api";
 
 // Pixi adds a literal WebGPU overload after lib.dom's generic canvas overload.
 // Restate the generic DOM contract so canvas mocks retain their usual inference.
@@ -47,11 +47,10 @@ export function sliceLocalWikiGraph(
   graph: WikiGraph,
   centerSlug: string,
   hops: 1 | 2,
-  edgeFilter?: (edge: WikiGraphEdge) => boolean,
 ): WikiGraph {
   const nodes = new Set(graph.nodes.map((node) => node.slug));
   if (!nodes.has(centerSlug)) return { nodes: [], edges: [] };
-  const edges = edgeFilter ? graph.edges.filter(edgeFilter) : graph.edges;
+  const { edges } = graph;
   const selected = new Set([centerSlug]);
   for (let depth = 0; depth < hops; depth++) {
     const previous = new Set(selected);
@@ -80,12 +79,10 @@ export function displayGraph(graph: WikiGraph, showTags: boolean, showOrphans: b
   const pages = new Map(graph.nodes.map((node) => [node.slug, node]));
   const nodes: DisplayNode[] = graph.nodes.map((page) => {
     let current = page;
-    let group = page.slug;
     while (current.parentSlug && pages.has(current.parentSlug)) {
-      group = current.slug;
       current = pages.get(current.parentSlug)!;
     }
-    if (current.parentSlug) group = current.slug;
+    const group = current.slug;
     return { id: page.slug, title: page.title || page.slug, tags: page.tags, group, page };
   });
   const edges: DisplayEdge[] = [...graph.edges];
@@ -113,8 +110,10 @@ type GraphConfig = {
   groups: boolean;
 };
 
+type GraphInput = WikiGraphCanvasProps & { theme: keyof typeof GROUP_COLORS };
+
 type GraphInstance = WikiGraphCanvasHandle & {
-  update: (props: WikiGraphCanvasProps) => void;
+  update: (props: GraphInput) => void;
   destroy: () => void;
 };
 
@@ -125,12 +124,11 @@ export const GROUP_COLORS = {
 
 async function renderGraph(
   container: HTMLElement,
-  latest: { current: WikiGraphCanvasProps },
-  theme: "light" | "dark",
+  latest: { current: GraphInput },
   disposed: () => boolean,
 ): Promise<GraphInstance | null> {
   const { graph, currentSlug, local } = latest.current;
-  let { config, selectedSlug: selected = null, searchMatches = null } = latest.current;
+  let { theme, config, selectedSlug: selected = null, searchMatches = null } = latest.current;
   const nodes: SimulationNode[] = graph.nodes.map((node) => ({ ...node, degree: 0 }));
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const links: SimulationLink[] = graph.edges.flatMap((edge) => {
@@ -153,12 +151,14 @@ async function renderGraph(
   if (center) { center.fx = 0; center.fy = 0; }
   simulation.stop().tick(180);
 
-  const style = getComputedStyle(container);
-  const css = (name: string) => style.getPropertyValue(name).trim();
-  const palette = {
-    background: css("--wiki-graph-bg"), node: css("--wiki-graph-node"), orphan: css("--wiki-graph-orphan"),
-    focused: css("--wiki-graph-focused"), tag: css("--wiki-graph-tag"), line: css("--wiki-graph-line"),
-    text: css("--wiki-graph-text"), textActive: css("--wiki-graph-text-active"), font: css("--wiki-graph-font"),
+  const readPalette = () => {
+    const style = getComputedStyle(container);
+    const css = (name: string) => style.getPropertyValue(name).trim();
+    return {
+      background: css("--wiki-graph-bg"), node: css("--wiki-graph-node"), orphan: css("--wiki-graph-orphan"),
+      focused: css("--wiki-graph-focused"), tag: css("--wiki-graph-tag"), line: css("--wiki-graph-line"),
+      text: css("--wiki-graph-text"), textActive: css("--wiki-graph-text-active"), font: css("--wiki-graph-font"),
+    };
   };
   const groups = new Map<string, number>();
   for (const node of nodes) {
@@ -181,18 +181,19 @@ async function renderGraph(
     width, height, antialias: true, autoStart: false, autoDensity: true,
     backgroundAlpha: 0, preference: "webgl",
     resolution: Math.min(2, window.devicePixelRatio || 1),
-    eventMode: "static",
+    eventMode: "none",
   });
   if (disposed()) {
     app.destroy(true, { children: true });
     return null;
   }
+  let palette = readPalette();
   app.canvas.style.touchAction = "none";
   app.canvas.tabIndex = 0;
   container.appendChild(app.canvas);
 
   const stage = app.stage;
-  stage.eventMode = "passive";
+  stage.eventMode = "none";
   const linkContainer = new Container<Graphics>();
   const nodeContainer = new Container<Graphics>();
   const labelContainer = new Container<Text>();
@@ -248,7 +249,8 @@ async function renderGraph(
   };
 
   const updateHover = (id: string | null) => {
-    if (dragging) return;
+    if (dragging || hovered === id) return;
+    app.canvas.style.cursor = id ? "pointer" : "";
     hovered = id;
     renderVisuals();
   };
@@ -267,14 +269,7 @@ async function renderGraph(
       },
       resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)) * 2,
     });
-    const gfx = new Graphics({
-      eventMode: "static",
-      label: node.id,
-      hitArea: new Circle(0, 0, Math.max(radius + 4, 9)),
-      cursor: "pointer",
-    })
-      .on("pointerover", () => updateHover(node.id))
-      .on("pointerleave", () => { if (hovered === node.id) updateHover(null); });
+    const gfx = new Graphics({ eventMode: "none", label: node.id });
     nodeContainer.addChild(gfx);
     labelContainer.addChild(label);
     return { data: node, gfx, label, radius };
@@ -308,25 +303,6 @@ async function renderGraph(
   simulation.on("tick", requestDraw);
 
   const canvasSelection = select<HTMLCanvasElement, SimulationNode | undefined>(app.canvas);
-  const zoomBehavior = zoom<HTMLCanvasElement, SimulationNode | undefined>()
-    .filter((event) => {
-      if (event.type === "touchstart" && event.touches.length === 1) {
-        const touch = event.touches[0]!;
-        const bounds = app.canvas.getBoundingClientRect();
-        return !hitTest(touch.clientX - bounds.left, touch.clientY - bounds.top);
-      }
-      return event.type !== "mousedown" || hovered === null;
-    })
-    .extent([[0, 0], [width, height]])
-    .scaleExtent([0.25, 4])
-    .on("zoom", ({ transform: next }) => {
-      transform = next;
-      stage.scale.set(next.k);
-      stage.position.set(next.x, next.y);
-      renderVisuals(false);
-    });
-  canvasSelection.call(zoomBehavior);
-
   const hitTest = (x: number, y: number) => {
     const worldX = (x - transform.x) / transform.k - width / 2;
     const worldY = (y - transform.y) / transform.k - height / 2;
@@ -342,9 +318,27 @@ async function renderGraph(
     return nearest;
   };
 
+  const hitEvent = (event: MouseEvent | Touch) => hitTest(...pointer(event, app.canvas));
+  canvasSelection
+    .on("pointermove.hover", (event) => updateHover(hitEvent(event)?.id ?? null))
+    .on("pointerleave.hover", () => updateHover(null));
+  const zoomBehavior = zoom<HTMLCanvasElement, SimulationNode | undefined>()
+    .filter((event) => {
+      if (event.type === "touchstart" && event.touches.length === 1) return !hitEvent(event.touches[0]);
+      return event.type !== "mousedown" || !hitEvent(event);
+    })
+    .extent([[0, 0], [width, height]])
+    .scaleExtent([0.25, 4])
+    .on("zoom", ({ transform: next }) => {
+      transform = next;
+      stage.scale.set(next.k);
+      stage.position.set(next.x, next.y);
+      renderVisuals(false);
+    });
+  canvasSelection.call(zoomBehavior);
+
   const dragBehavior = drag<HTMLCanvasElement, SimulationNode | undefined>()
     .container(() => app.canvas)
-    .filter(() => hovered !== null)
     .subject((event) => hitTest(event.x, event.y))
     .touchable(() => false)
     .on("start", (event) => {
@@ -364,8 +358,7 @@ async function renderGraph(
       if (event.subject.id === currentSlug && local) { event.subject.fx = 0; event.subject.fy = 0; }
       else { event.subject.fx = null; event.subject.fy = null; }
       dragging = false;
-      hovered = null;
-      renderVisuals();
+      updateHover(hitEvent(event.sourceEvent)?.id ?? null);
     });
   canvasSelection.call(dragBehavior);
 
@@ -393,8 +386,7 @@ async function renderGraph(
     if (node) centerView(node.x ?? 0, node.y ?? 0, Math.max(transform.k, 1.12));
   };
   const canvasClick = (event: MouseEvent) => {
-    const bounds = app.canvas.getBoundingClientRect();
-    const node = hitTest(event.clientX - bounds.left, event.clientY - bounds.top);
+    const node = hitEvent(event);
     if (node) latest.current.onSelect(node.id);
     else latest.current.onBlank?.();
   };
@@ -425,8 +417,12 @@ async function renderGraph(
     fit,
     zoomBy,
     focusNode,
-    update({ config: next, selectedSlug = null, searchMatches: matches = null }) {
-      const animate = next === config;
+    update({ theme: nextTheme, config: next, selectedSlug = null, searchMatches: matches = null }) {
+      const animate = next === config && theme === nextTheme;
+      if (theme !== nextTheme) {
+        theme = nextTheme;
+        palette = readPalette();
+      }
       selected = selectedSlug;
       searchMatches = matches;
       const forcesChanged = next.repelForce !== config.repelForce || next.centerForce !== config.centerForce || next.linkDistance !== config.linkDistance;
@@ -449,7 +445,7 @@ async function renderGraph(
       resizeObserver.disconnect();
       app.canvas.removeEventListener("click", canvasClick);
       app.canvas.removeEventListener("keydown", keyboard);
-      canvasSelection.on(".drag", null).on(".zoom", null);
+      canvasSelection.on(".hover", null).on(".drag", null).on(".zoom", null);
       app.destroy(true, { children: true });
     },
   };
@@ -478,10 +474,11 @@ export const WikiGraphCanvas = forwardRef<WikiGraphCanvasHandle, WikiGraphCanvas
   const { graph, currentSlug, local, ariaLabel, config, selectedSlug, searchMatches } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<GraphInstance | null>(null);
-  const latest = useRef(props);
-  latest.current = props;
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? "dark" : "light";
+  const input: GraphInput = { ...props, theme };
+  const latest = useRef(input);
+  latest.current = input;
 
   useImperativeHandle(ref, () => ({
     fit: () => instanceRef.current?.fit(),
@@ -493,10 +490,15 @@ export const WikiGraphCanvas = forwardRef<WikiGraphCanvasHandle, WikiGraphCanvas
     const container = containerRef.current;
     if (!container || graph.nodes.length === 0) return;
     let cancelled = false;
-    void renderGraph(container, latest, theme, () => cancelled).then((instance) => {
+    const initial = latest.current;
+    void renderGraph(container, latest, () => cancelled).then((instance) => {
       if (cancelled || !instance) { instance?.destroy(); return; }
       instanceRef.current = instance;
-      instance.update(latest.current);
+      const next = latest.current;
+      if (next.theme !== initial.theme || next.config !== initial.config ||
+          next.selectedSlug !== initial.selectedSlug || next.searchMatches !== initial.searchMatches) {
+        instance.update(next);
+      }
     }).catch(() => { if (!cancelled) latest.current.onError(); });
     return () => {
       cancelled = true;
@@ -504,9 +506,15 @@ export const WikiGraphCanvas = forwardRef<WikiGraphCanvasHandle, WikiGraphCanvas
       instanceRef.current = null;
       container.replaceChildren();
     };
-  }, [graph, currentSlug, local, theme]);
+  }, [graph, currentSlug, local]);
 
-  useEffect(() => { instanceRef.current?.update(latest.current); }, [selectedSlug, searchMatches, config]);
+  useEffect(() => {
+    const instance = instanceRef.current;
+    if (!instance) return;
+    // The parent theme provider applies its CSS class in a passive effect.
+    const frame = requestAnimationFrame(() => instance.update(latest.current));
+    return () => cancelAnimationFrame(frame);
+  }, [graph, currentSlug, local, selectedSlug, searchMatches, config, theme]);
 
   return <div ref={containerRef} className="h-full w-full [&>canvas]:block [&>canvas]:size-full [&>canvas]:outline-none [&>canvas]:focus-visible:ring-2 [&>canvas]:focus-visible:ring-ring" role="img" aria-label={ariaLabel} data-wiki-graph-canvas />;
 });

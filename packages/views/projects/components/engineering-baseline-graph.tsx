@@ -280,10 +280,10 @@ export function WikiLocalGraph({ graph, loading, error, onRetry, currentSlug, on
         <Button type="button" variant="ghost" size="icon-sm" className="size-6" aria-label={t(($) => $.wiki.graph.expandGlobal)} onClick={onExpand} data-wiki-local-expand><Maximize2 aria-hidden="true" /></Button>
       </div>
       <div className="relative h-[210px] overflow-hidden rounded-md border bg-[var(--wiki-graph-bg)]">
-        {display.nodes.length && !failed ? <WikiGraphCanvas graph={display} currentSlug={currentSlug} local config={config} ariaLabel={t(($) => $.wiki.graph.localCanvasLabel, { count: display.nodes.length })} onSelect={onNavigate} onError={() => setRenderError(true)} /> : null}
+        {display.edges.length > 0 && !failed ? <WikiGraphCanvas graph={display} currentSlug={currentSlug} local config={config} ariaLabel={t(($) => $.wiki.graph.localCanvasLabel, { count: display.nodes.length })} onSelect={onNavigate} onError={() => setRenderError(true)} /> : null}
         {loading ? <GraphMessage loading title={t(($) => $.wiki.graph.loading)} /> : null}
         {!loading && failed ? <GraphMessage title={t(($) => $.wiki.graph.error)} error onRetry={() => { setRenderError(false); onRetry(); }} retryLabel={t(($) => $.actions.retry)} /> : null}
-        {!loading && !failed && !display.nodes.length ? <GraphMessage title={t(($) => $.wiki.graph.localEmpty)} /> : null}
+        {!loading && !failed && display.edges.length === 0 ? <GraphMessage title={t(($) => $.wiki.graph.localEmpty)} /> : null}
       </div>
       <div className="mt-1.5 text-micro text-muted-foreground">{t(($) => $.wiki.graph.localStats, { hops: depth, count: display.nodes.length })}</div>
     </section>

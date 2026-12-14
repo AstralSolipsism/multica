@@ -16,15 +16,16 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
+var commentTextMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+
 // Text selections use the same canonical text as the Wiki DOM index.
 func renderedCommentText(source string) string {
 	source = commentMarkdown(source)
-	markdown := goldmark.New(goldmark.WithExtensions(extension.GFM))
 	input := []byte(source)
-	doc := markdown.Parser().Parse(text.NewReader(input))
+	doc := commentTextMarkdown.Parser().Parse(text.NewReader(input))
 	repairCommentTextNodes(doc, input)
 	var rendered bytes.Buffer
-	if markdown.Renderer().Render(&rendered, input, doc) != nil {
+	if commentTextMarkdown.Renderer().Render(&rendered, input, doc) != nil {
 		return ""
 	}
 	z := xhtml.NewTokenizer(&rendered)

@@ -7,6 +7,7 @@
 // module with tree sections, without revision-API changes or extra requests.
 
 import type { WikiLink } from "../api/labrastro-engineering-schemas";
+import { splitCommentSections } from "./baseline-comment-anchors";
 import { parseWikiFrontmatter } from "./wiki-frontmatter";
 
 export interface WikiLinkPageInput {
@@ -16,7 +17,6 @@ export interface WikiLinkPageInput {
   content?: string;
   sections?: readonly WikiLinkSection[];
   aliases?: readonly string[];
-  tags?: readonly string[];
   archived?: boolean;
 }
 
@@ -51,48 +51,6 @@ export interface WikiLinkIndex {
   resolve(fromSlug: string, raw: string): WikiLinkResolution;
   linksFor(slug: string): WikiForwardLink[];
   backlinksFor(slug: string): WikiBacklink[];
-}
-
-/**
- * Section anchors: explicit [KEY] prefix wins; H3 nests under its parent
- * (parent / child); duplicates get " (2)". Fences are skipped, mirroring the
- * server's scanHeadings.
- */
-export function scanSections(content: string): WikiLinkSection[] {
-  const out: WikiLinkSection[] = [];
-  const seen = new Set<string>();
-  const nextSuffix = new Map<string, number>();
-  let parent = "";
-  let inFence = false;
-  for (const line of parseWikiFrontmatter(content).body.split(/\r?\n/)) {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inFence = !inFence || !trimmed.match(/^(```|~~~)\s*$/);
-      continue;
-    }
-    if (inFence) continue;
-    const match = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
-    if (!match) continue;
-    let key = (match[2] ?? "").replace(/\s+/g, " ").trim();
-    const explicit = /^\[([^\]]+)\]\s*(.*)$/.exec(key);
-    let title = key;
-    const level = match[1]?.length ?? 2;
-    if (explicit) {
-      key = explicit[1] ?? key;
-      title = explicit[2] ?? title;
-    } else if (level === 3 && parent) {
-      key = `${parent} / ${key}`;
-    }
-    const base = key;
-    for (let n = nextSuffix.get(base) ?? 2; seen.has(key); n++) {
-      key = `${base} (${n})`;
-      nextSuffix.set(base, n + 1);
-    }
-    seen.add(key);
-    if (level < 3) parent = key;
-    out.push({ anchor: key, title });
-  }
-  return out;
 }
 
 /**
@@ -152,7 +110,8 @@ function buildLookup(pages: readonly WikiLinkPageInput[]): WikiLinkLookup {
     const titles = byTitle.get(page.title.toLowerCase()) ?? [];
     titles.push(i);
     byTitle.set(page.title.toLowerCase(), titles);
-    const aliases = page.aliases ?? (page.content ? parseWikiFrontmatter(page.content).aliases : []);
+    const metadata = page.content && (!page.aliases || !page.sections) ? parseWikiFrontmatter(page.content) : undefined;
+    const aliases = page.aliases ?? metadata?.aliases ?? [];
     const seenAliases = new Set<string>();
     for (const alias of aliases) {
       const key = alias.toLowerCase();
@@ -163,7 +122,8 @@ function buildLookup(pages: readonly WikiLinkPageInput[]): WikiLinkLookup {
       byAlias.set(key, matches);
     }
     const seen = new Set<string>();
-    for (const sec of page.sections ?? scanSections(page.content ?? "")) {
+    const sections = page.sections ?? splitCommentSections(metadata?.body ?? "", 0).filter((s) => s.level > 0);
+    for (const sec of sections) {
       for (const key of [sec.anchor.toLowerCase(), sec.title.toLowerCase()]) {
         if (!key || seen.has(key)) continue;
         seen.add(key);
@@ -203,7 +163,6 @@ export function wikiAttachmentEmbedKind(raw: string): "image" | "html" | null {
 /** Resolve `[[raw]]` written on the page identified by `fromSlug`. */
 export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: string): WikiLinkResolution {
   const pages = index.pages;
-  const fromPage = pages.findIndex((page) => page.slug === fromSlug);
   const { target, section, display } = parseWikiLinkRaw(raw);
   const result: WikiLinkResolution = { kind: "page", state: "missing", targetSlug: "", sectionAnchor: "", display };
   if (/^stage:[1-9][0-9]*$/.test(raw)) return { ...result, kind: "stage", state: "resolved" };
@@ -211,41 +170,21 @@ export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: str
   const resolveSection = (pageIndex: number): WikiLinkResolution => {
     const page = pages[pageIndex];
     if (!page) return result;
-    for (const sec of page.sections ?? scanSections(page.content ?? "")) {
-      if (sec.anchor.toLowerCase() === section.toLowerCase() || sec.title.toLowerCase() === section.toLowerCase()) {
-        return { ...result, state: "resolved", targetSlug: page.slug, sectionAnchor: sec.anchor };
-      }
-    }
+    const match = byAnchor.get(section.toLowerCase())?.find((addr) => addr.page === pageIndex);
+    if (match) return { ...result, state: "resolved", targetSlug: page.slug, sectionAnchor: match.anchor };
     return { ...result, state: "missing", targetSlug: page.slug };
   };
-  if (target === "") return fromPage >= 0 && fromPage < pages.length ? resolveSection(fromPage) : result;
+  if (target === "") return resolveSection(bySlug.get(fromSlug) ?? -1);
+  const key = target.toLowerCase();
   const slugIndex = bySlug.get(target);
-  if (slugIndex !== undefined) {
-    const slugPage = pages[slugIndex];
-    if (slugPage) {
-      return section === "" ? { ...result, state: "resolved", targetSlug: slugPage.slug } : resolveSection(slugIndex);
-    }
-  }
-  const titleMatches: number[] = byTitle.get(target.toLowerCase()) ?? [];
-  if (titleMatches.length > 1) return { ...result, state: "ambiguous" };
-  const titleIndex = titleMatches[0];
-  if (titleMatches.length === 1 && titleIndex !== undefined) {
-    const titlePage = pages[titleIndex];
-    if (titlePage) {
-      return section === "" ? { ...result, state: "resolved", targetSlug: titlePage.slug } : resolveSection(titleIndex);
-    }
-  }
-  const aliasMatches = byAlias.get(target.toLowerCase()) ?? [];
-  if (aliasMatches.length > 1) return { ...result, state: "ambiguous" };
-  const aliasIndex = aliasMatches[0];
-  if (aliasIndex !== undefined) {
-    const aliasPage = pages[aliasIndex];
-    if (aliasPage) {
-      return section === "" ? { ...result, state: "resolved", targetSlug: aliasPage.slug } : resolveSection(aliasIndex);
-    }
+  const matches = slugIndex === undefined ? byTitle.get(key) ?? byAlias.get(key) : [slugIndex];
+  if (matches && matches.length > 1) return { ...result, state: "ambiguous" };
+  const hit = matches?.[0];
+  if (hit !== undefined) {
+    return section ? resolveSection(hit) : { ...result, state: "resolved", targetSlug: pages[hit]!.slug };
   }
   if (section === "") {
-    const addrs: { page: number; anchor: string }[] = byAnchor.get(target.toLowerCase()) ?? [];
+    const addrs: { page: number; anchor: string }[] = byAnchor.get(key) ?? [];
     const only = addrs[0];
     if (addrs.length === 1 && only) {
       return { ...result, state: "resolved", targetSlug: pages[only.page]?.slug ?? "", sectionAnchor: only.anchor };

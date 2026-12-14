@@ -149,8 +149,9 @@ function Transclusion({ raw, link, runtime }: { raw: string; link: WikiLink; run
   const source = samePage ? runtime.pageMarkdown : query.data?.contentMarkdown;
   const targetLinks = samePage ? [...runtime.links.values()] : query.data?.links;
   const targetIssues = samePage ? undefined : query.data?.mentionedIssues;
-  let content = source ? parseWikiFrontmatter(source).body : null;
-  if (source && link.sectionAnchor) content = extractSectionSubtree(source, link.sectionAnchor);
+  const content = !source ? null : link.sectionAnchor
+    ? extractSectionSubtree(source, link.sectionAnchor)
+    : parseWikiFrontmatter(source).body;
   const title = (samePage ? link.display : query.data?.page.title || link.display) + (section ? ` § ${section}` : "");
   const embedded = content ? (
     <WikiEmbedDepthContext.Provider value={1}>

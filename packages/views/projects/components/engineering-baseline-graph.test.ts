@@ -1,6 +1,9 @@
+import { createElement } from "react";
+import { renderWithI18n } from "../../test/i18n";
 import { describe, expect, it } from "vitest";
 import type { WikiGraph, WikiGraphNode } from "@multica/core/api";
-import { sliceLocalWikiGraph } from "./engineering-baseline-graph";
+import { displayGraph } from "./engineering-baseline-graph-canvas";
+import { sliceLocalWikiGraph, WikiLocalGraph } from "./engineering-baseline-graph";
 
 function node(slug: string): WikiGraphNode {
   return {
@@ -46,12 +49,22 @@ describe("sliceLocalWikiGraph", () => {
     expect(result.edges).not.toContainEqual({ source: "c", target: "d", kind: "wikilink" });
   });
 
-  it("supports an explicit edge filter", () => {
-    expect(sliceLocalWikiGraph(graph, "a", 1, (edge) => edge.source === "b").edges).toEqual([{ source: "b", target: "a", kind: "wikilink" }]);
+  it("groups every descendant with its top-level page", () => {
+    const nodes = [node("a"), { ...node("b"), parentSlug: "a" }, { ...node("c"), parentSlug: "b" }, node("d")];
+    expect(displayGraph({ nodes, edges: [] }, false, true).nodes.map((n) => n.group)).toEqual(["a", "a", "a", "d"]);
   });
 
   it("returns an isolated center and handles a missing center without inventing nodes", () => {
     expect(sliceLocalWikiGraph(graph, "isolated", 2)).toEqual({ nodes: [node("isolated")], edges: [] });
     expect(sliceLocalWikiGraph(graph, "missing", 1)).toEqual({ nodes: [], edges: [] });
   });
+});
+
+it("shows the local empty state without mounting a canvas for an isolated page", () => {
+  const { container } = renderWithI18n(createElement(WikiLocalGraph, {
+    graph, currentSlug: "isolated", loading: false, error: false,
+    onRetry() {}, onExpand() {}, onNavigate() {},
+  }));
+  expect(container).toHaveTextContent("No local relationships yet.");
+  expect(container.querySelector("[data-wiki-graph-canvas]")).toBeNull();
 });

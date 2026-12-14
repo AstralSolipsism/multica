@@ -142,18 +142,21 @@ func commentMarkdown(source string) string {
 	return out.String()
 }
 
-// Goldmark supplies the same isolated constructs as remarkSingleDollarMath.
-// Keep these separate from highlight literals: link labels may be highlighted,
-// and rejected dollar candidates still protect their internal == delimiters.
-func commentSourceRanges(source string) (literals, excluded []commentLiteral) {
+var commentSourceParser = func() goldmark.Markdown {
 	inlines := parser.DefaultInlineParsers()
 	inlines = append(inlines, util.Prioritized(extension.NewLinkifyParser(), 999))
 	for i := range inlines {
 		inlines[i].Value = internalutil.MarkdownSourceParser{InlineParser: inlines[i].Value.(parser.InlineParser)}
 	}
 	p := parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...), parser.WithInlineParsers(inlines...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
-	md := goldmark.New(goldmark.WithParser(p), goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList))
-	doc := md.Parser().Parse(text.NewReader([]byte(source)))
+	return goldmark.New(goldmark.WithParser(p), goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList))
+}()
+
+// Goldmark supplies the same isolated constructs as remarkSingleDollarMath.
+// Keep these separate from highlight literals: link labels may be highlighted,
+// and rejected dollar candidates still protect their internal == delimiters.
+func commentSourceRanges(source string) (literals, excluded []commentLiteral) {
+	doc := commentSourceParser.Parser().Parse(text.NewReader([]byte(source)))
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil

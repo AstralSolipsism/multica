@@ -222,7 +222,7 @@ type VaultNote struct {
 }
 
 func vaultYAML(content string) (*yaml.Node, string) {
-	mapping, _, _, end := splitWikiFrontmatter(content, len(content))
+	mapping, end := splitWikiFrontmatter(content, len(content))
 	if end == 0 {
 		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, content
 	}

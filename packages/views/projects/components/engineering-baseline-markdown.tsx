@@ -43,7 +43,7 @@ import { markdownUrlTransform } from "@multica/ui/markdown";
 import { markdownSanitizeSchema } from "@multica/ui/markdown/sanitize";
 import { ChevronRight, List } from "@multica/ui/icons";
 import type { WikiLink, WikiRelatedIssue, WikiTreeSection } from "@multica/core/api";
-import { scanSections } from "@multica/core/projects/wikilink-resolution";
+import { splitCommentSections } from "@multica/core/projects/queries";
 import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
 import {
   COMPONENTS,
@@ -89,6 +89,7 @@ export interface WikiPageMeta {
 }
 
 export interface WikiMarkdownProps {
+  stripFrontmatter?: boolean;
   markdown: string;
   /** Section anchors from the wiki tree, in document order. */
   sections?: readonly WikiTreeSection[];
@@ -103,7 +104,6 @@ export interface WikiMarkdownProps {
   statusIconOf?: (status: string) => string | null | undefined;
   /** Extra chip data for the hover preview card, keyed by target slug. */
   pageMeta?: ReadonlyMap<string, WikiPageMeta>;
-  onPreview?: (slug: string) => void;
   onNavigate?: (target: WikiLinkTarget) => void;
   /** Missing target clicked: create a page with the link text as its title. */
   onCreateMissing?: (title: string) => void;
@@ -286,11 +286,10 @@ function rehypeWikiHeadingAnchors(anchors: readonly string[]) {
   };
 }
 
-function WikiLinkChip({ link, raw, meta, onPreview, onNavigate, onCreateMissing }: {
+function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
   link: WikiLink | undefined;
   raw: string;
   meta?: ReadonlyMap<string, WikiPageMeta>;
-  onPreview?: (slug: string) => void;
   onNavigate?: (target: WikiLinkTarget) => void;
   onCreateMissing?: (title: string) => void;
 }) {
@@ -320,13 +319,9 @@ function WikiLinkChip({ link, raw, meta, onPreview, onNavigate, onCreateMissing 
   const info = link.targetSlug ? resolvedMeta?.get(link.targetSlug) : undefined;
   const chipClass = "wiki-link-chip rounded-sm bg-brand/10 px-1.5 py-0.5 text-[0.9em] text-brand hover:bg-brand/20";
   const navigate = () => onNavigate?.({ slug: link.targetSlug ?? link.target, ...(link.sectionAnchor ? { anchor: link.sectionAnchor } : {}) });
-  const preview = () => { if (link.targetSlug) onPreview?.(link.targetSlug); };
-  // Keep the preview shell mounted while the lazy query runs so hover CSS
-  // starts from the pointer-enter frame rather than inserting under a
-  // stationary pointer after the response arrives.
   return (
     <span className="group/wiki-link relative inline-block">
-      <button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onPointerEnter={preview} onFocus={preview} onClick={navigate}>{label}</button>
+      <button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onClick={navigate}>{label}</button>
       <span
         className="pointer-events-none absolute bottom-full left-0 z-30 w-72 -translate-y-1 rounded-md border bg-canvas p-2 text-body opacity-0 shadow-menu transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100"
         data-wiki-link-preview
@@ -382,7 +377,7 @@ const WIKI_LINK_STOP_TYPES = new Set<unknown>(["code", "pre", "a", RichCode, Wik
 
 type WikiInlineRenderInput = Pick<
   WikiMarkdownProps,
-  "pageMeta" | "onPreview" | "onNavigate" | "onCreateMissing" | "workspaceSlug" | "statusColorOf" | "statusIconOf"
+  "pageMeta" | "onNavigate" | "onCreateMissing" | "workspaceSlug" | "statusColorOf" | "statusIconOf"
 >;
 
 function replaceBareIssueIdentifiers(
@@ -442,7 +437,7 @@ function withWikiLinks(
     }
     return parts.map((part, index) => index % 2 === 0
       ? replaceBareIssueIdentifiers(part, mentionedIssues, props, `p${index}`)
-      : <WikiLinkChip key={`${index}-${part}`} raw={part} link={links.get(part)} meta={props.pageMeta} onPreview={props.onPreview} onNavigate={props.onNavigate} onCreateMissing={props.onCreateMissing} />);
+      : <WikiLinkChip key={`${index}-${part}`} raw={part} link={links.get(part)} meta={props.pageMeta} onNavigate={props.onNavigate} onCreateMissing={props.onCreateMissing} />);
   };
   const visit = (node: ReactNode): ReactNode => {
     if (typeof node === "string") return replaceText(node);
@@ -491,7 +486,7 @@ export function WikiProperties({ markdown }: { markdown: string }) {
 }
 
 export function WikiMarkdown(props: WikiMarkdownProps) {
-  const body = useMemo(() => parseWikiFrontmatter(props.markdown).body, [props.markdown]);
+  const body = useMemo(() => props.stripFrontmatter === false ? props.markdown : parseWikiFrontmatter(props.markdown).body, [props.markdown, props.stripFrontmatter]);
   if (rendersAsPlainText(body)) return <pre id={props.sections?.[0] ? `s-${props.sections[0].anchor}` : undefined} className={cn("max-h-[70vh] overflow-auto whitespace-pre-wrap break-words text-caption", props.className)}>{body}</pre>;
   return <RichWikiMarkdown {...props} markdown={body} />;
 }
@@ -505,7 +500,6 @@ function RichWikiMarkdown({
   statusColorOf,
   statusIconOf,
   pageMeta,
-  onPreview,
   onNavigate,
   onCreateMissing,
   disableLinkHover = false,
@@ -538,11 +532,11 @@ function RichWikiMarkdown({
   const tableSource = useMemo(() => ({ source: markdown, rendered: processed }), [markdown, processed]);
 
   // When the caller supplies server-authoritative section anchors, adopt them
-  // directly and skip per-section scanSections(markdown). Otherwise derive
+  // directly and skip local heading scans. Otherwise derive
   // locally with the shared reference implementation.
   const headingAnchors = useMemo(() => {
     if (sections !== undefined) return sections.map((section) => section.anchor);
-    return scanSections(markdown).map((section) => section.anchor);
+    return splitCommentSections(markdown, 0).filter((section) => section.level > 0).map((section) => section.anchor);
   }, [markdown, sections]);
 
   // Assign IDs during Markdown processing so React can render a heading more than once.
@@ -552,10 +546,10 @@ function RichWikiMarkdown({
   );
   // Keep component identities stable when a preview arrives, preserving focused links.
   const renderInput = useRef<WikiInlineRenderInput>({
-    pageMeta, onPreview, onNavigate, onCreateMissing, workspaceSlug, statusColorOf, statusIconOf,
+    pageMeta, onNavigate, onCreateMissing, workspaceSlug, statusColorOf, statusIconOf,
   });
   renderInput.current = {
-    pageMeta, onPreview, onNavigate, onCreateMissing, workspaceSlug, statusColorOf, statusIconOf,
+    pageMeta, onNavigate, onCreateMissing, workspaceSlug, statusColorOf, statusIconOf,
   };
   const components = useMemo<Components>(() => {
     const wrap = (Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") =>
@@ -595,7 +589,7 @@ function RichWikiMarkdown({
     sectionAnchor: currentSectionAnchor,
     links: linkMap,
     onNavigate,
-    renderLink: (link, raw) => <WikiLinkChip link={link} raw={raw} meta={pageMeta} onPreview={onPreview} onNavigate={onNavigate} onCreateMissing={onCreateMissing} />,
+    renderLink: (link, raw) => <WikiLinkChip link={link} raw={raw} meta={pageMeta} onNavigate={onNavigate} onCreateMissing={onCreateMissing} />,
     render: ({ markdown: targetMarkdown, pageSlug, links: targetLinks, mentionedIssues: targetIssues }: WikiEmbedRenderInput) => (
       <WikiMarkdown
         markdown={targetMarkdown}
@@ -605,14 +599,14 @@ function RichWikiMarkdown({
         statusColorOf={statusColorOf}
         statusIconOf={statusIconOf}
         pageMeta={pageMeta}
-        onPreview={onPreview}
+        stripFrontmatter={false}
         onNavigate={onNavigate}
         onCreateMissing={onCreateMissing}
         disableLinkHover
         embedContext={embedContext ? { ...embedContext, pageSlug, pageMarkdown: targetMarkdown } : undefined}
       />
     ),
-  }), [embedContext, currentSectionAnchor, linkMap, onNavigate, mentionedIssues, workspaceSlug, statusColorOf, statusIconOf, pageMeta, onPreview, onCreateMissing]);
+  }), [embedContext, currentSectionAnchor, linkMap, onNavigate, mentionedIssues, workspaceSlug, statusColorOf, statusIconOf, pageMeta, onCreateMissing]);
 
   if (!markdown.trim()) return null;
   return (
