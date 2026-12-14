@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -66,6 +67,7 @@ type Service struct {
 	// the scan loop runs a decide pass over the persisted sources. Lossy
 	// by design — the periodic compensator is the guarantee.
 	decideNotify chan struct{}
+	dirtySources atomic.Uint32
 	done         chan struct{}
 
 	scanWarningMu sync.Mutex

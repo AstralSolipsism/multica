@@ -1924,6 +1924,58 @@ func (q *Queries) ListLabrastroMessageApprovedTargets(ctx context.Context, arg L
 	return items, nil
 }
 
+const listLabrastroMessageAssignees = `-- name: ListLabrastroMessageAssignees :many
+WITH refs AS (
+    SELECT DISTINCT unnest($1::uuid[]) AS ws,
+                    unnest($2::uuid[]) AS entity_id,
+                    unnest($3::text[]) AS kind
+)
+SELECT r.ws::uuid AS workspace_id, r.entity_id::uuid AS entity_id, r.kind::text AS kind, coalesce(u.name, a.name, '')::text AS display_name
+FROM refs r
+LEFT JOIN member m ON r.kind = 'member' AND m.workspace_id = r.ws AND m.user_id = r.entity_id
+    AND m.role IN ('owner', 'admin', 'member', 'guest')
+LEFT JOIN "user" u ON u.id = m.user_id
+LEFT JOIN agent a ON r.kind = 'agent' AND a.workspace_id = r.ws AND a.id = r.entity_id
+`
+
+type ListLabrastroMessageAssigneesParams struct {
+	Workspaces []pgtype.UUID `json:"workspaces"`
+	Ids        []pgtype.UUID `json:"ids"`
+	Kinds      []string      `json:"kinds"`
+}
+
+type ListLabrastroMessageAssigneesRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	EntityID    pgtype.UUID `json:"entity_id"`
+	Kind        string      `json:"kind"`
+	DisplayName string      `json:"display_name"`
+}
+
+func (q *Queries) ListLabrastroMessageAssignees(ctx context.Context, arg ListLabrastroMessageAssigneesParams) ([]ListLabrastroMessageAssigneesRow, error) {
+	rows, err := q.db.Query(ctx, listLabrastroMessageAssignees, arg.Workspaces, arg.Ids, arg.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLabrastroMessageAssigneesRow{}
+	for rows.Next() {
+		var i ListLabrastroMessageAssigneesRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.EntityID,
+			&i.Kind,
+			&i.DisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLabrastroMessageCommentSourceCandidates = `-- name: ListLabrastroMessageCommentSourceCandidates :many
 SELECT DISTINCT ON (c.id, rt.installation_id, rt.target_key)
     c.id AS comment_id, c.workspace_id AS comment_workspace_id,
@@ -2424,6 +2476,7 @@ func (q *Queries) ListLabrastroMessageDeliveryCandidateRoutes(ctx context.Contex
 
 const listLabrastroMessageInboxSourceCandidates = `-- name: ListLabrastroMessageInboxSourceCandidates :many
 
+WITH candidates AS (
 SELECT DISTINCT ON (i.id, rt.installation_id, rt.target_key)
     i.id AS item_id, i.workspace_id AS item_workspace_id,
     i.recipient_id, i.type AS item_type, i.severity AS item_severity,
@@ -2467,6 +2520,27 @@ WHERE i.recipient_type = 'member'
 ORDER BY i.id, rt.installation_id, rt.target_key,
     (cardinality(rt.event_types) = 0 OR i.type = ANY(rt.event_types)) DESC NULLS LAST, rt.created_at, rt.id
 LIMIT $5
+), targets AS (
+    SELECT DISTINCT c.item_workspace_id, c.recipient_id, c.installation_id FROM candidates c
+), metadata AS (
+    SELECT t.item_workspace_id, t.recipient_id, t.installation_id, pref.preferences, binding.channel_user_id
+    FROM targets t
+    LEFT JOIN notification_preference pref
+      ON pref.workspace_id = t.item_workspace_id AND pref.user_id = t.recipient_id
+    LEFT JOIN LATERAL (
+        -- Same pinned installation as GetChannelUserBindingForDelivery.
+        SELECT b.channel_user_id FROM channel_user_binding b
+        JOIN channel_installation ci ON ci.id = b.installation_id
+        JOIN member m ON m.workspace_id = b.workspace_id AND m.user_id = b.multica_user_id
+        WHERE b.workspace_id = t.item_workspace_id AND b.installation_id = t.installation_id
+          AND b.multica_user_id = t.recipient_id AND ci.workspace_id = b.workspace_id
+          AND b.channel_type = ci.channel_type AND ci.status = 'active'
+        LIMIT 1
+    ) binding ON true
+)
+SELECT c.item_id, c.item_workspace_id, c.recipient_id, c.item_type, c.item_severity, c.item_title, c.item_body, c.item_details, c.item_created_at, c.item_issue_id, c.issue_number, c.issue_title, c.workspace_slug, c.workspace_issue_prefix, c.route_id, c.route_revision, c.installation_id, c.channel_type, c.target_type, c.target_user_id, c.target_chat_id, c.target_message_id, c.target_thread_id, c.target_key, c.event_types, c.effective_from, c.route_created_at, md.preferences, coalesce(md.channel_user_id, '')::text AS channel_user_id
+FROM candidates c JOIN metadata md USING (item_workspace_id, recipient_id, installation_id)
+ORDER BY c.item_id, c.installation_id, c.target_key
 `
 
 type ListLabrastroMessageInboxSourceCandidatesParams struct {
@@ -2505,6 +2579,8 @@ type ListLabrastroMessageInboxSourceCandidatesRow struct {
 	EventTypes           []string           `json:"event_types"`
 	EffectiveFrom        pgtype.Timestamptz `json:"effective_from"`
 	RouteCreatedAt       pgtype.Timestamptz `json:"route_created_at"`
+	Preferences          []byte             `json:"preferences"`
+	ChannelUserID        string             `json:"channel_user_id"`
 }
 
 // ---- candidate scans ----
@@ -2557,6 +2633,8 @@ func (q *Queries) ListLabrastroMessageInboxSourceCandidates(ctx context.Context,
 			&i.EventTypes,
 			&i.EffectiveFrom,
 			&i.RouteCreatedAt,
+			&i.Preferences,
+			&i.ChannelUserID,
 		); err != nil {
 			return nil, err
 		}
@@ -2656,6 +2734,103 @@ func (q *Queries) ListLabrastroMessageRoutesByAutopilot(ctx context.Context, arg
 			&i.ProjectID,
 			&i.EventTypes,
 			&i.LastDisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLabrastroMessageRunBadges = `-- name: ListLabrastroMessageRunBadges :many
+WITH ranked AS (
+    SELECT
+    d.id, d.workspace_id, d.route_id, d.route_revision, d.autopilot_id,
+    d.run_id, d.dedup_key, d.source_kind, d.status, d.attempts,
+    d.next_attempt_at, d.error_code, d.last_error, d.shard_total,
+    d.delivered_at, d.first_attempt_at, d.created_at, d.updated_at,
+    d.installation_id, d.target_key, d.requested_by,
+    count(*) OVER (PARTITION BY d.run_id) AS total,
+    bool_or(d.status IN ('queued', 'sending')) OVER (PARTITION BY d.run_id) AS in_flight,
+    row_number() OVER (PARTITION BY d.run_id ORDER BY d.created_at DESC, d.id DESC) AS position
+    FROM labrastro_message_delivery d
+    WHERE d.workspace_id = $1 AND d.autopilot_id = $2
+      AND d.run_id = ANY($3::uuid[])
+)
+SELECT id, workspace_id, route_id, route_revision, autopilot_id, run_id, dedup_key, source_kind, status, attempts, next_attempt_at, error_code, last_error, shard_total, delivered_at, first_attempt_at, created_at, updated_at, installation_id, target_key, requested_by, total, in_flight, position FROM ranked WHERE position <= 3 ORDER BY run_id, position
+`
+
+type ListLabrastroMessageRunBadgesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	AutopilotID pgtype.UUID   `json:"autopilot_id"`
+	RunIds      []pgtype.UUID `json:"run_ids"`
+}
+
+type ListLabrastroMessageRunBadgesRow struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	RouteID        pgtype.UUID        `json:"route_id"`
+	RouteRevision  pgtype.Int4        `json:"route_revision"`
+	AutopilotID    pgtype.UUID        `json:"autopilot_id"`
+	RunID          pgtype.UUID        `json:"run_id"`
+	DedupKey       string             `json:"dedup_key"`
+	SourceKind     string             `json:"source_kind"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
+	ErrorCode      pgtype.Text        `json:"error_code"`
+	LastError      pgtype.Text        `json:"last_error"`
+	ShardTotal     int32              `json:"shard_total"`
+	DeliveredAt    pgtype.Timestamptz `json:"delivered_at"`
+	FirstAttemptAt pgtype.Timestamptz `json:"first_attempt_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	TargetKey      string             `json:"target_key"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	Total          int64              `json:"total"`
+	InFlight       bool               `json:"in_flight"`
+	Position       int64              `json:"position"`
+}
+
+// Count and check pending work across the entire run, including overflow.
+func (q *Queries) ListLabrastroMessageRunBadges(ctx context.Context, arg ListLabrastroMessageRunBadgesParams) ([]ListLabrastroMessageRunBadgesRow, error) {
+	rows, err := q.db.Query(ctx, listLabrastroMessageRunBadges, arg.WorkspaceID, arg.AutopilotID, arg.RunIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLabrastroMessageRunBadgesRow{}
+	for rows.Next() {
+		var i ListLabrastroMessageRunBadgesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.RouteID,
+			&i.RouteRevision,
+			&i.AutopilotID,
+			&i.RunID,
+			&i.DedupKey,
+			&i.SourceKind,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.ErrorCode,
+			&i.LastError,
+			&i.ShardTotal,
+			&i.DeliveredAt,
+			&i.FirstAttemptAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.InstallationID,
+			&i.TargetKey,
+			&i.RequestedBy,
+			&i.Total,
+			&i.InFlight,
+			&i.Position,
 		); err != nil {
 			return nil, err
 		}

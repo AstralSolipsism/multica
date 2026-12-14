@@ -1,57 +1,27 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  messageDeliveriesInfiniteOptions,
-  runDeliveriesRefetchInterval,
-} from "@multica/core/message-delivery";
-import { useWorkspaceId } from "@multica/core/hooks";
-import type { AutopilotRun, MessageDelivery } from "@multica/core/types";
+import type { MessageDelivery } from "@multica/core/types";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
-import { confirmedRunPages, messageDeliveryStatusKey } from "../copy";
+import { messageDeliveryStatusKey } from "../copy";
 import { deliveryStatusVisual } from "../status-visual";
 
-/**
- * Per-run delivery indicators inside the automation's Run History rows
- * (R3/R5): each run queries ITS deliveries by run_id (server contract from
- * b5c87987 — the `applied_run_id` echo proves the filter was applied), shows
- * up to three status badges and a "+N" overflow. Opening anything — a single
- * delivery or the per-run list — is delegated UP via callbacks so the
- * dialogs render outside the run row's AppLink subtree (no portal-bubbled
- * navigation).
- *
- * A server that ignores run_id (older than the R3 contract) answers 200
- * without a matching echo: the badge renders an explicit unsupported marker
- * instead of claiming the run has no deliveries.
- */
+export type RunBadges = Partial<Record<string, (MessageDelivery & { total: number })[]>> | null | undefined;
+
+// The parent owns the visible batch and both dialogs outside the row link.
 export function RunDeliveryBadges({
-  autopilotId,
-  run,
+  runId,
+  badges,
   onOpenDelivery,
   onOpenRunList,
 }: {
-  autopilotId: string;
-  run: Pick<AutopilotRun, "id" | "status" | "completed_at">;
+  runId: string;
+  badges: RunBadges;
   onOpenDelivery: (delivery: MessageDelivery) => void;
   onOpenRunList: (runId: string) => void;
 }) {
   const { t } = useT("message-delivery");
-  const wsId = useWorkspaceId();
-  const runId = run.id;
-  const query = useInfiniteQuery({
-    ...messageDeliveriesInfiniteOptions(wsId, autopilotId, { runId }),
-    // Rows of long-finished runs stop re-reading; see the helper.
-    refetchInterval: (q) => runDeliveriesRefetchInterval(run, q.state, Date.now()),
-  });
-
-  // Read-only callers get a real 403; badges stay silent there.
-  if (query.isError) return null;
-
-  // Every page — first, later, refetched — must echo the requested run_id
-  // before its rows may be presented as this run's deliveries.
-  const { rows, unsupported } = confirmedRunPages(query.data?.pages, runId);
-  if (unsupported) {
+  if (badges === null) {
     return (
       <span
         className="shrink-0 text-micro text-muted-foreground"
@@ -61,10 +31,9 @@ export function RunDeliveryBadges({
       </span>
     );
   }
-  if (rows.length === 0) return null;
-
-  const shown = rows.slice(0, 3);
-  const overflow = rows.length - shown.length;
+  const shown = badges?.[runId];
+  if (!shown?.[0]) return null;
+  const overflow = shown[0].total - shown.length;
 
   return (
     <span className="flex shrink-0 items-center gap-0.5">

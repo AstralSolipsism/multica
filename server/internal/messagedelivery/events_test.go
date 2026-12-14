@@ -54,3 +54,49 @@ func TestRunDoneEventDecidesAndSends(t *testing.T) {
 		t.Fatalf("repeated event created %d decisions", n)
 	}
 }
+
+func (s *Service) decideSourcesErr(ctx context.Context) []error {
+	return s.decideSelected(ctx, decideAll&^decideRuns)
+}
+
+func (s *Service) decideSourcesOnce(ctx context.Context) {
+	for _, err := range s.decideSelected(ctx, decideAll) {
+		s.logger().Error("source decide scan", "error", err)
+	}
+}
+
+func TestSourceWakeupsAndCompensation(t *testing.T) {
+	fx := newMDFixture(t, "source-isolation", nil)
+	fx.bindMember(t, testUID, "ou_isolation")
+	fx.memberTargetRoute(t, "member", testUID, nil)
+	run := fx.run(t, "completed", nil)
+	s := newTestService(nil, nil)
+	bus := events.New()
+	s.SubscribeEvents(bus)
+	for _, event := range []string{protocol.EventInboxNew, protocol.EventCommentCreated, protocol.EventInboxNew} {
+		bus.Publish(events.Event{Type: event, WorkspaceID: testWSID})
+	}
+	mask := s.dirtySources.Swap(0)
+	if mask != decideInbox|decideComments {
+		t.Fatalf("dirty sources = %b", mask)
+	}
+	if errs := s.decideSelected(t.Context(), mask); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if countDeliveries(t, "run_id=$1", run) != 0 {
+		t.Fatal("unrelated event decided run")
+	}
+	bus.Publish(events.Event{Type: protocol.EventActivityCreated, WorkspaceID: testWSID})
+	if s.dirtySources.Load() != decideActivity {
+		t.Fatal("activity wakeup was not isolated")
+	}
+	if s.scanEvery() != 30*time.Second {
+		t.Fatal("unexpected compensation interval")
+	}
+	if err := s.ScanOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if countDeliveries(t, "run_id=$1", run) != 1 {
+		t.Fatal("compensation missed run without event")
+	}
+}

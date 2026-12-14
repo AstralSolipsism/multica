@@ -1,135 +1,91 @@
 // @vitest-environment jsdom
-// jsdom, not node: TanStack never starts refetch intervals where `window` is
-// undefined, and the observer scenarios below exercise exactly that timer.
-
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
-import type { ListMessageDeliveriesResponse } from "../types";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { ApiClient, setApiInstance } from "../api";
+import { autopilotKeys } from "../autopilots/queries";
 import {
-  messageDeliveriesInfiniteOptions,
-  RUN_DELIVERIES_SETTLE_MS,
+  messageDeliveryKeys,
+  runDeliveryBadgesOptions,
   runDeliveriesRefetchInterval,
+  RUN_DELIVERIES_SETTLE_MS,
 } from "./queries";
 
-const COMPLETED_AT = "2026-11-08T00:00:00Z";
-const completed = Date.parse(COMPLETED_AT);
+const completed_at = "2026-11-08T00:00:00Z";
+const settled = Date.parse(completed_at) + RUN_DELIVERIES_SETTLE_MS;
+const runs = ["b", "a"].map((id) => ({ id, completed_at, status: "completed" }));
+const options = runDeliveryBadgesOptions("ws", "ap", runs);
+const row = { id: "d", run_id: "b", status: "sent", total: 4, in_flight: true };
+const batch = { deliveries: [row], applied_run_ids: ["a", "b"] };
 
-function page(...statuses: string[]): ListMessageDeliveriesResponse {
-  return {
-    deliveries: statuses.map((status, index) => ({ id: `d-${index}`, status })),
-    applied_run_id: "run-1",
-  } as unknown as ListMessageDeliveriesResponse;
-}
+describe("run history batch", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
-function succeeded(...statuses: string[]) {
-  return { status: "success" as const, data: { pages: [page(...statuses)] } };
-}
-
-describe("runDeliveriesRefetchInterval", () => {
-  const finished = { status: "completed", completed_at: COMPLETED_AT };
-  const settled = completed + RUN_DELIVERIES_SETTLE_MS;
-
-  it("keeps polling while the run is still going", () => {
+  it("settles only when every run and its overflow have settled", () => {
+    const done = { status: "success" as const, data: [] };
+    expect(runDeliveriesRefetchInterval(runs, done, settled)).toBe(false);
+    expect(runDeliveriesRefetchInterval(runs, done, settled - 1)).toBe(30_000);
     for (const status of ["running", "issue_created"]) {
-      expect(
-        runDeliveriesRefetchInterval({ status, completed_at: null }, succeeded("sent"), settled * 10),
-      ).toBe(30_000);
+      expect(runDeliveriesRefetchInterval([...runs, { status, completed_at }], done, settled)).toBe(30_000);
     }
+    expect(runDeliveriesRefetchInterval([{ status: "failed", completed_at: null }], done, settled)).toBe(30_000);
+    expect(runDeliveriesRefetchInterval(runs, { ...done, data: [row] }, settled)).toBe(5_000);
   });
 
-  it("keeps polling a finished run inside the settle window", () => {
-    expect(runDeliveriesRefetchInterval(finished, succeeded("sent"), settled - 1)).toBe(30_000);
-    expect(runDeliveriesRefetchInterval(finished, succeeded(), completed + 60_000)).toBe(30_000);
-  });
-
-  it("stops once a successful read shows a settled run with nothing in flight", () => {
-    for (const status of ["completed", "failed", "skipped"]) {
-      expect(
-        runDeliveriesRefetchInterval({ status, completed_at: COMPLETED_AT }, succeeded("sent", "failed"), settled),
-      ).toBe(false);
-    }
-    expect(runDeliveriesRefetchInterval(finished, succeeded(), settled)).toBe(false);
-  });
-
-  it("keeps the bounded recovery when the latest read failed or has not landed", () => {
-    expect(runDeliveriesRefetchInterval(finished, { status: "pending" }, settled)).toBe(30_000);
-    expect(runDeliveriesRefetchInterval(finished, { status: "error" }, settled)).toBe(30_000);
-    // A failed refetch keeps the cached rows; they no longer prove anything.
-    expect(
-      runDeliveriesRefetchInterval(finished, { status: "error", data: { pages: [page("sent")] } }, settled),
-    ).toBe(30_000);
-  });
-
-  it("polls fast whenever a delivery is in flight, including automatic retries", () => {
-    for (const status of ["queued", "sending"]) {
-      expect(runDeliveriesRefetchInterval(finished, succeeded("sent", status), settled * 10)).toBe(5_000);
-    }
-  });
-
-  it("keeps polling when the completion time is unknown", () => {
-    expect(
-      runDeliveriesRefetchInterval({ status: "failed", completed_at: null }, succeeded("failed"), settled * 10),
-    ).toBe(30_000);
-  });
-});
-
-describe("a settled run's deliveries under a real observer", () => {
-  afterEach(() => vi.useRealTimers());
-
-  function observe(queryFn: () => Promise<ListMessageDeliveriesResponse>) {
-    vi.useFakeTimers();
-    vi.setSystemTime(completed + RUN_DELIVERIES_SETTLE_MS * 6);
-    const client = new QueryClient();
-    const run = { status: "completed", completed_at: COMPLETED_AT };
-    const observer = new InfiniteQueryObserver(client, {
-      ...messageDeliveriesInfiniteOptions("ws-1", "ap-1", { runId: "run-1" }),
-      queryFn,
-      refetchInterval: (query) => runDeliveriesRefetchInterval(run, query.state, Date.now()),
-    });
-    const unsubscribe = observer.subscribe(() => {});
-    return { client, observer, unsubscribe };
+  function transport() {
+    setApiInstance(new ApiClient("https://api.example.test"));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
   }
 
-  it("recovers from a failed first read, then stops", async () => {
-    const queryFn = vi
-      .fn<() => Promise<ListMessageDeliveriesResponse>>()
-      .mockRejectedValueOnce(new Error("503"))
-      .mockResolvedValue(page("sent"));
-    const { observer, unsubscribe } = observe(queryFn);
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(observer.getCurrentResult().isError).toBe(true);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(queryFn).toHaveBeenCalledTimes(2);
-    expect(observer.getCurrentResult().isSuccess).toBe(true);
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(queryFn).toHaveBeenCalledTimes(2);
-    unsubscribe();
+  it("excludes old and mismatched responses before grouping", async () => {
+    const fetch = transport();
+    const client = new QueryClient();
+    for (const applied_run_ids of [undefined, ["a"], ["a", "c"]]) {
+      fetch.mockResolvedValueOnce(Response.json({ ...batch, applied_run_ids }));
+      expect(await client.fetchQuery(options)).toBeNull();
+    }
+    client.clear();
   });
 
-  it("recovers from a failed refetch over cached rows, then stops", async () => {
-    const queryFn = vi
-      .fn<() => Promise<ListMessageDeliveriesResponse>>()
-      .mockResolvedValueOnce(page("failed"))
-      .mockRejectedValueOnce(new Error("503"))
-      .mockResolvedValue(page("sent"));
-    const { client, observer, unsubscribe } = observe(queryFn);
-
-    await vi.advanceTimersByTimeAsync(0);
+  it("stops polling after a read-only response", async () => {
+    vi.useFakeTimers();
+    const fetch = transport().mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    const client = new QueryClient();
+    const observer = new QueryObserver(client, options);
+    const unsubscribe = observer.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(queryFn).toHaveBeenCalledTimes(1);
-
-    // An autopilot event invalidates the prefix; that refetch fails.
-    await client.invalidateQueries();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(queryFn).toHaveBeenCalledTimes(2);
-    expect(observer.getCurrentResult().isError).toBe(true);
-
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(queryFn).toHaveBeenCalledTimes(3);
-    expect(observer.getCurrentResult().data?.pages[0]?.deliveries[0]?.status).toBe("sent");
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(queryFn).toHaveBeenCalledTimes(3);
+    expect(observer.getCurrentResult().error).toMatchObject({ status: 403 });
+    expect(fetch).toHaveBeenCalledTimes(1);
     unsubscribe();
+    client.clear();
+  });
+
+  it("uses one timer, recovers from errors and ignores unrelated autopilot events", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(settled);
+    const fetch = transport()
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(batch))
+      .mockImplementation(async () => Response.json({ ...batch, deliveries: [] }));
+    const client = new QueryClient();
+    const observer = new QueryObserver(client, options);
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observer.getCurrentResult().isError).toBe(true);
+    expect(fetch.mock.calls[0]?.[0]).toContain("run_ids=a%2Cb");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(observer.getCurrentResult().data?.b?.[0]).toMatchObject(row);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await client.invalidateQueries({ queryKey: autopilotKeys.all("ws") });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await client.invalidateQueries({ queryKey: messageDeliveryKeys.badges("ws", "ap") });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    unsubscribe();
+    client.clear();
   });
 });

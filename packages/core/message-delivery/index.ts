@@ -6,7 +6,7 @@ export {
   messageDeliveriesInfiniteOptions,
   messageDeliveryOptions,
   RUN_DELIVERIES_SETTLE_MS,
-  runDeliveriesRefetchInterval,
+  runDeliveryBadgesOptions,
 } from "./queries";
 export {
   useCreateMessageRoute,

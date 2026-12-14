@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/notify"
@@ -102,11 +101,11 @@ func (s *Service) decideInboxPair(ctx context.Context, row db.ListLabrastroMessa
 		return s.insertSourceDecision(ctx, base)
 	}
 	// Mute semantics are the SAME preference check the inbox listeners
-	// applied when creating the item, re-judged live: an item muted after
+	// applied when creating the item, read with this page: an item muted after
 	// it persisted is not forwarded, and an unreadable preference table is
 	// NEVER treated as "not muted" — the pair stays undecided (the page
 	// aborts, the cursor holds) until preferences can be read again.
-	muted, err := s.inboxMuted(ctx, row.ItemWorkspaceID, row.RecipientID, row.ItemType)
+	muted, err := preferenceMuted(row.Preferences, row.ItemType)
 	if err != nil {
 		return fmt.Errorf("judge mute for inbox item %s: %w", refID, err)
 	}
@@ -121,22 +120,8 @@ func (s *Service) decideInboxPair(ctx context.Context, row db.ListLabrastroMessa
 		Installation: instID,
 		UserID:       util.UUIDToString(row.TargetUserID),
 	}
-	// Freeze the CURRENT bound platform id; the send path re-resolves the
-	// binding before dialing (unbinding between decision and send fails
-	// with member_unbound, it does not send to a stale address).
-	binding, err := s.Queries.GetChannelUserBindingForDelivery(ctx, db.GetChannelUserBindingForDeliveryParams{
-		WorkspaceID: row.ItemWorkspaceID, InstallationID: row.InstallationID, MulticaUserID: row.TargetUserID,
-	})
-	switch {
-	case err == nil:
-		target.OpenID = binding.ChannelUserID
-	case errors.Is(err, pgx.ErrNoRows):
-		// Unbound between route save and decision: the send would fail
-		// anyway; freeze without an address so the send-time failure is
-		// member_unbound (the same contract as the automation source).
-	default:
-		return fmt.Errorf("resolve member binding for inbox decision: %w", err)
-	}
+	// Snapshot only. The send gate resolves this pinned binding again.
+	target.OpenID = row.ChannelUserID
 	base.status, base.target = DeliveryStatusQueued, target
 	return s.insertSourceDecision(ctx, base)
 }
@@ -154,8 +139,15 @@ func (s *Service) inboxMuted(ctx context.Context, workspaceID, userID pgtype.UUI
 	if len(rows) == 0 {
 		return false, nil
 	}
+	return preferenceMuted(rows[0].Preferences, itemType)
+}
+
+func preferenceMuted(raw []byte, itemType string) (bool, error) {
+	if raw == nil {
+		return false, nil
+	}
 	var prefs map[string]string
-	if err := json.Unmarshal(rows[0].Preferences, &prefs); err != nil {
+	if err := json.Unmarshal(raw, &prefs); err != nil {
 		return false, fmt.Errorf("parse notification preference: %w", err)
 	}
 	return notify.IsMuted(prefs, itemType), nil
@@ -189,8 +181,38 @@ func (s *Service) scanActivitySourceDecisions(ctx context.Context, cur scanCurso
 	if len(rows) == 0 {
 		return cur, nil
 	}
-	for _, row := range rows {
-		if err := s.decideActivityPair(ctx, row); err != nil {
+	details := make([]*activityDetails, len(rows))
+	var refs db.ListLabrastroMessageAssigneesParams
+	for i, row := range rows {
+		var d activityDetails
+		if json.Unmarshal(row.ActivityDetails, &d) != nil {
+			continue
+		}
+		details[i] = &d
+		if row.ActivityAction == notify.ActivityActionAssigneeChanged {
+			refsFor := func(kind, raw string) {
+				if id, err := util.ParseUUID(raw); err == nil {
+					refs.Workspaces = append(refs.Workspaces, row.ActivityWorkspaceID)
+					refs.Ids = append(refs.Ids, id)
+					refs.Kinds = append(refs.Kinds, kind)
+				}
+			}
+			refsFor(d.FromType, d.FromID)
+			refsFor(d.ToType, d.ToID)
+		}
+	}
+	names := assigneeNames{}
+	if len(refs.Ids) > 0 {
+		// Display only. Preserve the type and ID if lookup fails.
+		found, err := s.Queries.ListLabrastroMessageAssignees(ctx, refs)
+		if err == nil {
+			for _, ref := range found {
+				names[assigneeKey{ref.WorkspaceID, ref.EntityID, ref.Kind}] = ref.DisplayName
+			}
+		}
+	}
+	for i, row := range rows {
+		if err := s.decideActivityPair(ctx, row, details[i], names); err != nil {
 			return cur, err
 		}
 	}
@@ -199,7 +221,19 @@ func (s *Service) scanActivitySourceDecisions(ctx context.Context, cur scanCurso
 	return cur, nil
 }
 
-func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMessageActivitySourceCandidatesRow) error {
+type activityDetails struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	assigneeChangeSnapshot
+}
+
+type assigneeKey struct {
+	workspace, id pgtype.UUID
+	kind          string
+}
+type assigneeNames map[assigneeKey]string
+
+func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMessageActivitySourceCandidatesRow, details *activityDetails, names assigneeNames) error {
 	refID := util.UUIDToString(row.ActivityID)
 	instID := util.UUIDToString(row.InstallationID)
 	projectMatches, err := s.teamProjectMatches(ctx, row.ActivityWorkspaceID, row.IssueProjectID, row.RouteProjectID)
@@ -226,15 +260,7 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 	}
 	ident := issueIdentifier(row.WorkspaceIssuePrefix, row.IssueNumber)
 	actor := actorName(row.ActivityActorType.String, row.ActorMemberName, row.ActorAgentName)
-	var details struct {
-		From     string `json:"from"`
-		To       string `json:"to"`
-		FromType string `json:"from_type"`
-		FromID   string `json:"from_id"`
-		ToType   string `json:"to_type"`
-		ToID     string `json:"to_id"`
-	}
-	if err := json.Unmarshal(row.ActivityDetails, &details); err != nil {
+	if details == nil {
 		// details is written by the activity listeners as a JSON object;
 		// a malformed record is not deliverable content.
 		return s.insertSourceDecision(ctx, sourceDecision{
@@ -252,12 +278,9 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 	case notify.ActivityActionStatusChanged:
 		change = notify.StatusLabel(details.From) + " → " + notify.StatusLabel(details.To)
 	case notify.ActivityActionAssigneeChanged:
-		assigneeChange = &assigneeChangeSnapshot{
-			FromType: details.FromType, FromID: details.FromID,
-			ToType: details.ToType, ToID: details.ToID,
-		}
-		change = "changed assignee: " + s.assigneeLabel(ctx, row.ActivityWorkspaceID, details.FromType, details.FromID) +
-			" → " + s.assigneeLabel(ctx, row.ActivityWorkspaceID, details.ToType, details.ToID)
+		assigneeChange = &details.assigneeChangeSnapshot
+		change = "changed assignee: " + names.assigneeLabel(row.ActivityWorkspaceID, details.FromType, details.FromID) +
+			" → " + names.assigneeLabel(row.ActivityWorkspaceID, details.ToType, details.ToID)
 	}
 	content := buildTeamContent(SourceKindActivity, row.ActivityAction, actor, change,
 		row.IssueTitle, ident, s.AppURL, row.WorkspaceSlug)
@@ -281,7 +304,7 @@ func (s *Service) decideActivityPair(ctx context.Context, row db.ListLabrastroMe
 // assigneeLabel keeps the type visible, including for identically named
 // members and agents. Name lookup is best effort within the source workspace;
 // missing records or lookup failures retain the original type and ID.
-func (s *Service) assigneeLabel(ctx context.Context, workspaceID pgtype.UUID, refType, refID string) string {
+func (names assigneeNames) assigneeLabel(workspaceID pgtype.UUID, refType, refID string) string {
 	if refType == "" && refID == "" {
 		return "Unassigned"
 	}
@@ -296,19 +319,8 @@ func (s *Service) assigneeLabel(ctx context.Context, workspaceID pgtype.UUID, re
 	}
 	name := refID
 	if id, err := util.ParseUUID(refID); err == nil {
-		switch refType {
-		case "member":
-			if _, err := s.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
-				UserID: id, WorkspaceID: workspaceID,
-			}); err == nil {
-				if user, err := s.Queries.GetUser(ctx, id); err == nil && strings.TrimSpace(user.Name) != "" {
-					name = user.Name
-				}
-			}
-		case "agent":
-			if agent, err := s.Queries.GetAgent(ctx, id); err == nil && agent.WorkspaceID == workspaceID && strings.TrimSpace(agent.Name) != "" {
-				name = agent.Name
-			}
+		if display := names[assigneeKey{workspaceID, id, refType}]; strings.TrimSpace(display) != "" {
+			name = display
 		}
 	}
 	return strings.TrimSpace(label + " " + name)
