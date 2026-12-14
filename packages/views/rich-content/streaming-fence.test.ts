@@ -126,6 +126,7 @@ describe("fence attachment sources", () => {
   it("does not parse a prefixed attribute or an empty source", () => {
     expect(computeClosedFences('```html data-src="other.html"\n\n```').get(0)?.src).toBeNull();
     expect(computeClosedFences('```html src="  "\n\n```').get(0)?.src).toBeNull();
+    expect(computeClosedFences('```html title="unfinished src=hidden.html\n\n```').get(0)?.src).toBeNull();
   });
 
   it("does not treat src text inside a quoted title as an attribute", () => {

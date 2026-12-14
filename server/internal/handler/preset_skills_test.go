@@ -30,6 +30,9 @@ func TestPresetSkillsFrontmatterParses(t *testing.T) {
 		if !entry.IsDir() {
 			continue
 		}
+		if files, err := fs.ReadDir(presetSkillsFS, presetSkillsRoot+"/"+entry.Name()); err != nil || len(files) != 1 || files[0].Name() != "SKILL.md" {
+			t.Fatalf("preset %s: expected only SKILL.md, got %v (err=%v)", entry.Name(), files, err)
+		}
 		content, err := fs.ReadFile(presetSkillsFS, presetSkillsRoot+"/"+entry.Name()+"/SKILL.md")
 		if err != nil {
 			t.Fatalf("preset %s: read SKILL.md: %v", entry.Name(), err)

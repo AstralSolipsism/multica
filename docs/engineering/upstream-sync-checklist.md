@@ -165,7 +165,7 @@ an upstream insertion requires updating this ledger in the same PR.
 
 | Upstream file | Purpose | Fork symbols used | Expected lines |
 | --- | --- | --- | --- |
-| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`) | 17 |
+| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`) | 18 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
 | `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
 | `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
@@ -175,28 +175,32 @@ an upstream insertion requires updating this ledger in the same PR.
 | `apps/desktop/src/renderer/src/App.tsx` | re-auth destination restore, logout clear, expiry preserve | `engineeringReauthDestination` etc. (`platform/engineering-deep-links.ts`) | 5 |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts` | `?page=&section=&thread=` landing on a matched tab | `applyEngineeringWikiLanding` (`platform/engineering-deep-links.ts`) | 4 |
 | `apps/desktop/src/renderer/src/routes.tsx` | desktop route entry | `ProjectEngineeringPage` | 3 |
-| `packages/core/paths/paths.ts` | `projectEngineering(id, target?: {page?, section?, thread?})` path builder | — | 2 |
+| `packages/core/paths/paths.ts` | `projectEngineering(id, target?: {page?, section?, thread?})` path builder | — | 4 |
 | `packages/core/paths/tab-presentation.ts` | desktop tab title for engineering subpage | `subject.section === "engineering"` | 2 |
 | `packages/core/paths/tab-subject.ts` | desktop tab subject parse/key for engineering subpage | `section?: "engineering"` | 4 |
 | `packages/views/projects/components/index.ts` | barrel export | `EngineeringOverview` | 1 |
 | `packages/views/i18n/resources-types.ts` | locale resource typing | `engineering.json` | 2 |
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
-| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution` | 2 |
+| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution`, `./projects/wiki-frontmatter` | 3 |
 | `packages/views/package.json` | Quartz graph runtime and TypeScript declarations | `pixi.js`, `@tweenjs/tween.js`, `d3-drag`/`d3-force`/`d3-selection`/`d3-zoom`, four `@types/d3-*` packages | 10 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
-| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 6 |
-| `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 21 |
+| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 9 |
+| `packages/views/editor/attachment-preview-modal.tsx` | lazy GLB preview branch and icon | `LabrastroGlbPreview` | 5 |
+| `packages/views/editor/hooks/use-inline-media-url.ts` | share preview retry and recovery with the lazy viewer | `retryAttachmentPreview`, `recoverFailedPreview` | 2 |
+| `packages/views/editor/utils/preview.ts` | GLB type, detection and preview eligibility | `glb` | 3 |
+| `packages/views/editor/utils/file-icon.ts` | GLB file icon | `glb` | 1 |
+| `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 8 |
 | `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
-| `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 12 |
-| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & cache subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 17 |
+| `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 3 |
+| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & cache subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 16 |
 | `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
-| `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 21 |
-| `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 2 |
-| `packages/views/editor/styles/prose.css` | strip generic link underline on `a.wiki-mention` and clamp `span.wiki-chip` in table cells | — (`wiki-mention`, `wiki-chip`) | 6 |
-| `packages/views/chat/components/use-chat-context-items.ts` | current-page `wiki` (`?tab=wiki`) & `doc` context route resolution | `parseLabrastroContextRoute`, `useLabrastroChatPageContext` (`labrastro-chat-page-context.ts`) | 27 |
-| `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 7 |
+| `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 4 |
+| `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 1 |
+| `packages/views/editor/styles/prose.css` | strip generic link underline on `a.wiki-mention` and clamp `span.wiki-chip` in table cells | — (`wiki-mention`, `wiki-chip`) | 3 |
+| `packages/views/chat/components/use-chat-context-items.ts` | current-page `wiki` (`?tab=wiki`) & `doc` context route resolution | `parseLabrastroContextRoute`, `useLabrastroChatPageContext` (`labrastro-chat-page-context.ts`) | 2 |
+| `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 1 |
 | `apps/mobile/lib/markdown/markdown.tsx` | open `mention://wiki/...` deep link on web | `buildMobileWikiMentionUrl` (`labrastro-wiki-mention.ts`) | 4 |
-| `server/internal/integrations/lark/reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 11 |
+| `server/internal/integrations/lark/reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 2 |
 | `server/internal/service/builtin_skills/multica-platform/SKILL.md` | route baseline Wiki tool contracts & docs/baseline boundary | `references/project-baseline.md` | 2 |
 | `server/internal/service/builtin_skills/multica-platform/references/mentions.md` | document render-only `mention://wiki/...` protocol & CLI read command | — (`mention://wiki/`) | 4 |
 | `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
@@ -210,9 +214,16 @@ an upstream insertion requires updating this ledger in the same PR.
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
 upstream base `48a217c011aeb486cb7207b5183a30bba51a1b4f` (v0.15.0 + `main`
-snapshot) that match `engineering|baseline|wikilink|wikiTab|LabrastroWSEvent`
-(case-insensitive) in `git diff -U0 <base> HEAD -- <file>`. Exclude unrelated
-YSK lines and tab persistence's `tabStorage?.setBaseline`. When a file's
+snapshot). Count matching added lines, including comments, with this command
+for each file except `packages/views/package.json`:
+
+```sh
+git diff -U0 48a217c011aeb486cb7207b5183a30bba51a1b4f HEAD -- "$file" |
+  grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
+  grep -Eic 'engineering|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
+```
+
+When a file's
 residual exceeds its expected value after a sync, restore the thin plug before
 merging. For `packages/views/package.json`, check the ten graph dependency entries
 and their lockfile resolutions directly, then run `pnpm check:deps-catalog` and
