@@ -69,7 +69,7 @@ func TestLabrastroEngineeringCLIGetSet(t *testing.T) {
 	for _, action := range []string{"get", "set"} {
 		args := []string{action, baselineTestProject}
 		if action == "set" {
-			args = append(args, "--stages-file", "stages.json", "--current-stage", "9", "--mode-summary", "")
+			args = append(args, "--milestones-file", "stages.json", "--current-milestone", "9", "--mode-summary", "")
 		}
 		out, stderr, code := executeEngineering(t, args...)
 		if code != 0 || stderr != "" || !strings.Contains(out, "Current milestone: M9") || !strings.Contains(out, "MILESTONE") || !strings.Contains(out, "M9") || !strings.Contains(out, "Release:验收") || !strings.Contains(out, "Verified") {
@@ -96,10 +96,6 @@ func TestLabrastroEngineeringCLIGetSet(t *testing.T) {
 	_, _, code = executeEngineering(t, "set", baselineTestProject, "--clear-milestones")
 	if code != 0 || !reflect.DeepEqual(calls()[4].Body, map[string]any{"stages": []any{}}) {
 		t.Fatalf("clear=%+v", calls())
-	}
-	_, _, code = executeEngineering(t, "set", baselineTestProject, "--clear-stages")
-	if code != 0 || !reflect.DeepEqual(calls()[5].Body, map[string]any{"stages": []any{}}) {
-		t.Fatalf("legacy clear=%+v", calls())
 	}
 }
 
@@ -136,7 +132,7 @@ func TestLabrastroEngineeringCLIMilestoneSubcommands(t *testing.T) {
 		t.Fatalf("list json=%d %s %s", code, out, stderr)
 	}
 
-	out, stderr, code = executeEngineering(t, "milestone", "set", baselineTestProject, "--milestone", "2", "--issue", issueUUIDA, "--issue", "OL-1683", "--issue", issueUUIDA)
+	out, stderr, code = executeEngineering(t, "milestone", "set", baselineTestProject, "--milestone", "2", "--issue", issueUUIDA, "--issue", "OL-1683", "--issue", issueUUIDA, "--issue", strings.ToUpper(issueUUIDA))
 	if code != 0 || stderr != "" || strings.TrimSpace(out) != "Bound 2 issue(s) to M2" {
 		t.Fatalf("set=%d %q %q", code, out, stderr)
 	}
@@ -258,15 +254,13 @@ func TestLabrastroEngineeringCLIArgumentsAndFiles(t *testing.T) {
 		}
 	}
 	cases := [][]string{
-		{"get"}, {"set", baselineTestProject}, {"set", baselineTestProject, "--current-stage", "0"},
-		{"set", baselineTestProject, "--current-milestone", "0"},
-		{"set", baselineTestProject, "--current-stage", "1.5"}, {"get", baselineTestProject, "--output", "yaml"},
-		{"set", baselineTestProject, "--clear-stages=false"},
+		{"get"}, {"set", baselineTestProject}, {"set", baselineTestProject, "--current-milestone", "0"},
+		{"set", baselineTestProject, "--current-milestone", "1.5"}, {"get", baselineTestProject, "--output", "yaml"},
 		{"set", baselineTestProject, "--clear-milestones=false"},
 		{"set", baselineTestProject, "--mainline-issue", "OL-1"},
 	}
 	for _, file := range []string{filepath.Join(outside, "outside.json"), "escape.json", "null.json", "object.json", "invalid.json", "invalid-utf8.json", "large.json", "missing.json", "both-keys.json"} {
-		cases = append(cases, []string{"set", baselineTestProject, "--stages-file", file})
+		cases = append(cases, []string{"set", baselineTestProject, "--milestones-file", file})
 	}
 	for _, args := range cases {
 		out, stderr, code := executeEngineering(t, args...)
@@ -276,7 +270,7 @@ func TestLabrastroEngineeringCLIArgumentsAndFiles(t *testing.T) {
 	}
 }
 
-func TestLabrastroEngineeringCLIStageFlagsMutuallyExclusive(t *testing.T) {
+func TestLabrastroEngineeringCLIMilestoneFlagsMutuallyExclusive(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("ok.json", []byte("[]"), 0600); err != nil {
 		t.Fatal(err)
@@ -286,20 +280,44 @@ func TestLabrastroEngineeringCLIStageFlagsMutuallyExclusive(t *testing.T) {
 			"enabled": true, "current_stage": 1, "mode_summary": "", "stages": []any{},
 		}})
 	})
-	for _, args := range [][]string{
-		{"set", baselineTestProject, "--stages-file", "ok.json", "--clear-stages"},
-		{"set", baselineTestProject, "--milestones-file", "ok.json", "--clear-milestones"},
-		{"set", baselineTestProject, "--milestones-file", "ok.json", "--stages-file", "ok.json"},
-		{"set", baselineTestProject, "--current-milestone", "1", "--current-stage", "2"},
-		{"set", baselineTestProject, "--clear-milestones", "--clear-stages"},
-	} {
-		out, stderr, code := executeEngineering(t, args...)
-		if code != 2 || out != "" || !strings.Contains(stderr, "mutually exclusive") {
-			t.Errorf("%v: expected mutually exclusive argument error: code=%d stdout=%q stderr=%q", args, code, out, stderr)
-		}
+	out, stderr, code := executeEngineering(t, "set", baselineTestProject, "--milestones-file", "ok.json", "--clear-milestones")
+	if code != 2 || out != "" || !strings.Contains(stderr, "mutually exclusive") {
+		t.Errorf("expected mutually exclusive argument error: code=%d stdout=%q stderr=%q", code, out, stderr)
 	}
 	if got := calls(); len(got) != 0 {
 		t.Errorf("mutually exclusive flags must not send requests: %+v", got)
+	}
+}
+
+func TestLabrastroEngineeringCLIMilestoneIssueLimit(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		switch {
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/issues/OL-"):
+			json.NewEncoder(w).Encode(map[string]any{"id": "11111111-1111-4111-8111-" + strings.TrimPrefix(r.URL.Path, "/api/issues/OL-"), "identifier": strings.TrimPrefix(r.URL.Path, "/api/issues/")})
+		case r.Method == "PATCH" && strings.HasSuffix(r.URL.Path, "/engineering/issue-milestones"):
+			ids := body["issue_ids"].([]any)
+			json.NewEncoder(w).Encode(map[string]any{"issue_ids": ids, "milestone": body["milestone"], "updated": len(ids)})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	run := func(count int) (string, string, int) {
+		args := []string{"milestone", "set", baselineTestProject, "--milestone", "1"}
+		for i := 1; i <= count; i++ {
+			args = append(args, "--issue", fmt.Sprintf("OL-%d", 1000+i))
+		}
+		return executeEngineering(t, args...)
+	}
+	out, stderr, code := run(100)
+	if got := calls(); code != 0 || strings.TrimSpace(out) != "Bound 100 issue(s) to M1" || len(got) != 101 || got[100].Method != "PATCH" || len(got[100].Body["issue_ids"].([]any)) != 100 {
+		t.Fatalf("limit edge=%d %q %q calls=%+v", code, out, stderr, got)
+	}
+	// The 101st unseen ref exits 2 after 100 lookups, without a PATCH.
+	before := len(calls())
+	out, stderr, code = run(101)
+	if code != 2 || out != "" || !strings.Contains(stderr, "at most 100 unique --issue values are allowed") || len(calls())-before != 100 {
+		t.Fatalf("limit=%d %q %q calls=%d", code, out, stderr, len(calls())-before)
 	}
 }
 
@@ -308,7 +326,7 @@ func TestLabrastroEngineeringCLIHumanRequired(t *testing.T) {
 		w.WriteHeader(403)
 		json.NewEncoder(w).Encode(map[string]any{"error": "SECRET_RESPONSE"})
 	})
-	out, stderr, code := executeEngineering(t, "set", baselineTestProject, "--current-stage", "9", "--output", "json")
+	out, stderr, code := executeEngineering(t, "set", baselineTestProject, "--current-milestone", "9", "--output", "json")
 	if code != 1 || out != "" || !strings.Contains(stderr, "仅人类决定人可切换当前里程碑") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
 		t.Fatalf("refusal=%d %s %s %+v", code, out, stderr, calls())
 	}

@@ -128,7 +128,7 @@ export function buildEngineeringRoadmap(
   const outside: IssueGraphNode[] = [];
   for (const node of nodes) {
     const milestone = issueMilestones[node.id];
-    if (typeof milestone === "number" && Number.isInteger(milestone) && milestone >= 1) {
+    if (milestone !== undefined) {
       const tasks = tasksByStage.get(milestone) ?? [];
       tasks.push(node);
       tasksByStage.set(milestone, tasks);
