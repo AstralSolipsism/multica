@@ -190,6 +190,10 @@ func TestLabrastroEngineeringCLIMilestoneErrors(t *testing.T) {
 	if code != 1 || strings.Contains(stderr, "人类决定人") || !strings.Contains(stderr, "baseline_credential_denied") {
 		t.Fatalf("403=%d %s", code, stderr)
 	}
+	_, stderr, code = executeEngineering(t, "set", baselineTestProject, "--mode-summary", "Pilot")
+	if code != 1 || !strings.Contains(stderr, "baseline_credential_denied") {
+		t.Fatalf("config credential refusal=%d %s", code, stderr)
+	}
 
 	// Issue key lookup preserves HTTP exit codes (403/500 -> 1, 404 -> 2) and never prints raw response bodies.
 	var lookupStatus int

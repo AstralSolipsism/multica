@@ -618,12 +618,12 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 	}
 	defer s.tx.Rollback(r.Context())
 	if actor.kind == "agent" {
-		if err := s.wikiRequireEnabled(); err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
 		if req.Enabled != nil || req.DeciderMemberIDs != nil || req.CurrentStage != nil && *req.CurrentStage != s.config.CurrentStage {
 			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
+			return
+		}
+		if err := s.wikiRequireEnabled(); err != nil {
+			writeEngineeringError(w, err)
 			return
 		}
 	} else if !s.isDecider() || (req.Enabled != nil || req.DeciderMemberIDs != nil) && !roleAllowed(s.member.Role, "owner", "admin") {

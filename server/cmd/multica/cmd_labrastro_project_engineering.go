@@ -418,8 +418,8 @@ func engineeringRequestError(err error, configWrite bool) error {
 	var httpErr *cli.HTTPError
 	if errors.As(err, &httpErr) {
 		serverCode := cli.ServerErrorCode(err)
-		if httpErr.StatusCode == 403 && (configWrite || serverCode == "engineering_not_decider") {
-			return baselineFailure(1, "工程管理启用后，智能体可修改推进方针和里程碑列表。仅人类决定人可切换当前里程碑。")
+		if httpErr.StatusCode == 403 && (serverCode == "engineering_not_decider" || configWrite && serverCode == "") {
+			return baselineFailure(1, "工程管理启用后，任务智能体和人类决定人可修改推进方针和里程碑列表。仅人类决定人可切换当前里程碑。")
 		}
 		if httpErr.StatusCode == 401 {
 			return baselineRequestError(err, configWrite)

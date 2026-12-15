@@ -142,15 +142,21 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 
 func TestLabrastroEngineeringAgentPlanning(t *testing.T) {
 	f := newBaselineWikiFixture(t)
-	patch := func(body map[string]any) *testutil.Response {
-		return testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("task", "PATCH", "/engineering", body, nil))
+	patch := func(actor string, body map[string]any) *testutil.Response {
+		return testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request(actor, "PATCH", "/engineering", body, nil))
 	}
 	plan := map[string]any{"mode_summary": "Pilot", "current_stage": 1, "stages": []engineeringStage{{1, "Launch", "Release"}}}
-	wantBaselineWikiCode(t, patch(plan), 409, "engineering_disabled")
+	wantBaselineWikiCode(t, patch("task", plan), 409, "engineering_disabled")
+	for _, change := range []map[string]any{{"enabled": true}, {"decider_member_ids": []string{}}, {"current_stage": 2}} {
+		wantBaselineWikiCode(t, patch("task", change), 403, "engineering_not_decider")
+	}
 	f.enable()
-	patch(plan).Want(200)
+	for _, forged := range []string{"forged_wrong_user", "forged_bad_user_header", "forged_task_no_source", "forged_task_cloud_source", "forged_task_other_workspace"} {
+		wantBaselineWikiCode(t, patch(forged, plan), 403, "baseline_credential_denied")
+	}
+	patch("task", plan).Want(200)
 	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}, {"current_stage": 2}} {
-		wantBaselineWikiCode(t, patch(change), 403, "engineering_not_decider")
+		wantBaselineWikiCode(t, patch("task", change), 403, "engineering_not_decider")
 	}
 	var result struct {
 		Engineering engineeringConfigResponse
@@ -160,8 +166,17 @@ func TestLabrastroEngineeringAgentPlanning(t *testing.T) {
 	if config.ModeSummary != "Pilot" || config.CurrentStage != 1 || config.UpdatedByType != "agent" || uuidToString(config.UpdatedByID) != f.agent || !strings.Contains(string(config.Stages), "Launch") {
 		t.Fatalf("stored plan: %+v", config)
 	}
-	patch(map[string]any{"stages": []engineeringStage{}}).Want(200).JSON(&result)
+	patch("task", map[string]any{"stages": []engineeringStage{}}).Want(200).JSON(&result)
 	if string(result.Engineering.Stages) != "[]" {
 		t.Fatalf("milestones not cleared: %s", result.Engineering.Stages)
+	}
+	wantBaselineWikiCode(t, patch("member", plan), 403, "engineering_not_decider")
+	patch("session", map[string]any{"decider_member_ids": []string{f.memberUser}}).Want(200)
+	patch("member", map[string]any{"mode_summary": "Launch", "current_stage": 2}).Want(200).JSON(&result)
+	if result.Engineering.CurrentStage != 2 || result.Engineering.ModeSummary != "Launch" {
+		t.Fatalf("decider plan: %+v", result.Engineering)
+	}
+	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}} {
+		wantBaselineWikiCode(t, patch("member", change), 403, "engineering_not_decider")
 	}
 }

@@ -53,8 +53,9 @@ current milestone (`current_stage`).
 
 A same-workspace task token with project access can set `mode_summary` and
 replace `stages` (including `[]` to clear the plan) once Engineering is enabled.
-A disabled project returns `409 engineering_disabled`. Sending either admin
-field or changing the current milestone returns `403 engineering_not_decider`.
+Sending either admin field or changing the current milestone returns
+`403 engineering_not_decider` even when Engineering is disabled. Planning
+requests while Engineering is disabled return `409 engineering_disabled`.
 Resending the same current milestone is allowed. Successful agent writes record
 `updated_by_type=agent` and the agent ID in `updated_by_id`, then publish
 `project_engineering:updated` after commit.
