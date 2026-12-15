@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderWithI18n } from "../../test/i18n";
 import { describe, expect, it } from "vitest";
 import type { WikiGraph, WikiGraphNode } from "@multica/core/api";
-import { displayGraph } from "./engineering-baseline-graph-canvas";
+import { cullGraphLabels, displayGraph, graphLabelScale, graphLabelText } from "./engineering-baseline-graph-canvas";
 import { sliceLocalWikiGraph, WikiLocalGraph } from "./engineering-baseline-graph";
 
 function node(slug: string): WikiGraphNode {
@@ -57,6 +57,54 @@ describe("sliceLocalWikiGraph", () => {
   it("returns an isolated center and handles a missing center without inventing nodes", () => {
     expect(sliceLocalWikiGraph(graph, "isolated", 2)).toEqual({ nodes: [node("isolated")], edges: [] });
     expect(sliceLocalWikiGraph(graph, "missing", 1)).toEqual({ nodes: [], edges: [] });
+  });
+});
+
+describe("graph labels", () => {
+  it("truncates only titles over 14 characters and reveals full focused titles", () => {
+    expect(graphLabelText("fourteen chars")).toBe("fourteen chars");
+    expect(graphLabelText("fifteen chars!!")).toBe("fifteen chars!…");
+    expect(graphLabelText("fifteen chars!!", true)).toBe("fifteen chars!!");
+  });
+
+  it("culls overlaps by focus, current page, search match, then degree", () => {
+    const label = (id: string, priority: "plain" | "search" | "current" | "focused" = "plain", degree = 0) => ({
+      id, degree, focused: priority === "focused", hovered: false, current: priority === "current", searchMatch: priority === "search",
+      bounds: { left: 0, top: 0, right: 100, bottom: 20 },
+    });
+    expect([...cullGraphLabels([label("search", "search"), label("focus", "focused"), label("current", "current")])]).toEqual(["focus"]);
+    expect([...cullGraphLabels([label("search", "search"), label("current", "current")])]).toEqual(["current"]);
+    expect([...cullGraphLabels([label("plain"), label("search", "search")])]).toEqual(["search"]);
+    expect([...cullGraphLabels([label("low", "plain", 1), label("high", "plain", 2)])]).toEqual(["high"]);
+  });
+
+  it("keeps the hovered label over an overlapping selected label with a higher degree", () => {
+    const label = (id: string, degree: number, hovered: boolean) => ({
+      id, degree, focused: true, hovered, current: false, searchMatch: false,
+      bounds: { left: 0, top: 0, right: 100, bottom: 20 },
+    });
+    expect(cullGraphLabels([label("selected", 5, false), label("hovered", 1, true)])).toEqual(new Set(["hovered"]));
+  });
+
+  it("recovers overlapping global labels as zoom increases", () => {
+    const visibleCounts = [1, 2, 3, 4].map((zoom) => {
+      const width = 154 * zoom * graphLabelScale(zoom, false);
+      const halfGap = 30 * zoom;
+      const label = (id: string, center: number) => ({
+        id, degree: 0, focused: false, hovered: false, current: false, searchMatch: false,
+        bounds: { left: center - width / 2, top: 0, right: center + width / 2, bottom: 20 },
+      });
+      return cullGraphLabels([label("a", -halfGap), label("b", halfGap)]).size;
+    });
+    expect(visibleCounts).toEqual([1, 1, 1, 2]);
+  });
+
+  it("keeps labels whose screen-space bounds do not overlap", () => {
+    const label = (id: string, left: number) => ({
+      id, degree: 0, focused: false, hovered: false, current: false, searchMatch: false,
+      bounds: { left, top: 0, right: left + 100, bottom: 20 },
+    });
+    expect(cullGraphLabels([label("a", 0), label("b", 100)])).toEqual(new Set(["a", "b"]));
   });
 });
 

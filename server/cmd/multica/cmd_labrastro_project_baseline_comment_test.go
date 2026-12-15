@@ -64,6 +64,41 @@ func TestBaselineCommentCommands(t *testing.T) {
 	}
 }
 
+func TestBaselineCommentBindingCommands(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, input map[string]any) {
+		baselineWriteJSON(w, 200, map[string]any{"ok": true, "threads": []any{}})
+	})
+	base := "/api/projects/" + baselineTestProject + "/baseline"
+	for _, tc := range []struct {
+		name, action, method, path string
+		flags                      []string
+		issue                      any
+	}{
+		{"pure create", "create", "POST", "/pages/a/threads", []string{"--page", "a", "--section", "Rules", "--issue", baselineTestIssueID}, nil},
+		{"bind", "bind", "PATCH", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--issue", baselineTestIssueID}, baselineTestIssueID},
+		{"unbind", "bind", "PATCH", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--clear"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"comment", tc.action, baselineTestProject, "--output", "json"}, tc.flags...)
+			out, stderr, code := executeBaseline(t, args...)
+			if code != 0 {
+				t.Fatalf("%d %s %s", code, stderr, out)
+			}
+			got := calls()[len(calls())-1]
+			if got.Method != tc.method || got.Path != base+tc.path {
+				t.Fatalf("wrong request %+v", got)
+			}
+			if tc.action == "create" {
+				if _, ok := got.Body["body_markdown"]; ok || got.Body["carrier_issue_id"] != baselineTestIssueID || got.Body["section"] != "Rules" {
+					t.Fatalf("wrong pure binding body %+v", got.Body)
+				}
+			} else if value, ok := got.Body["issue_id"]; !ok || value != tc.issue {
+				t.Fatalf("wrong issue binding body %+v", got.Body)
+			}
+		})
+	}
+}
+
 func TestBaselineCommentValidationBeforeNetwork(t *testing.T) {
 	file := writeBaselineInput(t, "body")
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, input map[string]any) {
@@ -72,9 +107,13 @@ func TestBaselineCommentValidationBeforeNetwork(t *testing.T) {
 	for _, args := range [][]string{
 		{"create", baselineTestProject, "--page", "a", "--content-file", file},
 		{"reply", baselineTestProject, "--thread", "bad", "--content-file", file},
+		{"reply", baselineTestProject, "--thread", baselineTestRevisionID},
+		{"edit", baselineTestProject, "--comment", baselineTestRevisionID},
 		{"list", baselineTestProject, "--page", "a", "--state", "bad"},
 		{"list", baselineTestProject, "--page", "a", "--output", "table"},
 		{"create", baselineTestProject, "--page", "a", "--quote", "text"},
+		{"bind", baselineTestProject, "--thread", baselineTestRevisionID},
+		{"bind", baselineTestProject, "--thread", baselineTestRevisionID, "--issue", baselineTestIssueID, "--clear"},
 	} {
 		if _, _, code := executeBaseline(t, append([]string{"comment"}, args...)...); code == 0 {
 			t.Fatal(args)

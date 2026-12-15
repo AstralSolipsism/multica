@@ -10,12 +10,13 @@
 // optimistic-lock rejection refetches the tree and surfaces a conflict toast
 // (the editor additionally shows the three-path panel).
 
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
+  AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, Link2, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { copyText } from "@multica/ui/lib/clipboard";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -139,18 +140,24 @@ function firstParagraph(markdown: string): string {
   return plainWikiExcerpt(lines.join(" ").slice(0, 4096), 160);
 }
 
+type WikiSectionIssueGroup = { threads: WikiThread[]; issueIds: Set<string> };
+
+function groupWikiIssueThreads(threads: readonly WikiThread[]) {
+  const groups = new Map<string, WikiSectionIssueGroup>();
+  for (const thread of threads) {
+    const anchor = thread.location.sectionAnchor;
+    if (!anchor || !thread.issueId || !thread.identifier || thread.resolvedAt) continue;
+    let group = groups.get(anchor);
+    if (!group) groups.set(anchor, group = { threads: [], issueIds: new Set() });
+    group.threads.push(thread);
+    group.issueIds.add(thread.issueId);
+  }
+  return groups;
+}
+
 function OutlineRail({ sections, threads, contentKey, className }: { sections: readonly { anchor: string; title: string; level: number }[]; threads: WikiThread[]; contentKey: string; className?: string }) {
   const { t } = useT("engineering");
-  const issuesBySection = useMemo(() => {
-    const counts = new Map<string, Set<string>>();
-    for (const { location, issueId, resolvedAt } of threads) {
-      if (!location.sectionAnchor || !issueId || resolvedAt) continue;
-      let issues = counts.get(location.sectionAnchor);
-      if (!issues) counts.set(location.sectionAnchor, issues = new Set());
-      issues.add(issueId);
-    }
-    return counts;
-  }, [threads]);
+  const issuesBySection = useMemo(() => groupWikiIssueThreads(threads), [threads]);
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
     if (!sections.length) return;
@@ -196,10 +203,25 @@ function OutlineRail({ sections, threads, contentKey, className }: { sections: r
           }}
         ><span className="min-w-0 flex-1 truncate">{section.title || section.anchor}</span>
           {issuesBySection.has(section.anchor) ? <span className="shrink-0 tabular-nums"
-            aria-label={t(($) => $.wikiIssues.count, { count: issuesBySection.get(section.anchor)!.size })}>{issuesBySection.get(section.anchor)!.size}</span> : null}
+            aria-label={t(($) => $.wikiIssues.count, { count: issuesBySection.get(section.anchor)!.issueIds.size })}>{issuesBySection.get(section.anchor)!.issueIds.size}</span> : null}
         </a>
       )) : <p className="text-caption text-muted-foreground">{t(($) => $.wiki.outlineEmpty)}</p>}
     </nav>
+  );
+}
+
+function WikiFooterSection({ title, count, className, children }: { title: string; count: number; className?: string; children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(true);
+  return (
+    <section className={className}>
+      <Collapsible open={!collapsed} onOpenChange={(open) => setCollapsed(!open)}>
+        <CollapsibleTrigger className="mb-1 -ml-1 inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`${title} (${count})`}>
+          <ChevronRight className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")} aria-hidden="true" />
+          <span>{title}</span><span className="tabular-nums">({count})</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>{children}</CollapsibleContent>
+      </Collapsible>
+    </section>
   );
 }
 
@@ -218,7 +240,9 @@ interface WikiSectionBlockProps {
   onNavigate: (target: WikiLinkTarget) => void;
   onCreateMissing: (title: string) => void;
   onOpenIssue: OpenWikiIssue;
+  onOpenThread: (id: string, siblings: string[]) => void;
   onEditSection: (anchor: string, title: string) => void;
+  issueGroup?: WikiSectionIssueGroup;
   embedContext?: WikiMarkdownProps["embedContext"];
 }
 
@@ -237,7 +261,9 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
   onNavigate,
   onCreateMissing,
   onOpenIssue,
+  onOpenThread,
   onEditSection,
+  issueGroup,
   embedContext,
 }: WikiSectionBlockProps) {
   const { t } = useT("engineering");
@@ -260,6 +286,26 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
     }),
     [anchor, title, markdown, revisionNumber],
   );
+  const issueCount = issueGroup?.issueIds.size ?? 0;
+  const issueCountLabel = t(($) => $.wikiIssues.count, { count: issueCount });
+  const headingAccessory = issueCount > 0 ? (
+    <button
+      type="button"
+      data-comment-ignore
+      data-wiki-section-issues={anchor}
+      // eslint-disable-next-line no-restricted-syntax -- section issue count pill
+      className="ml-2 inline-flex h-5 items-center gap-0.5 whitespace-nowrap rounded-full border bg-page-canvas px-1.5 align-middle text-micro font-normal text-muted-foreground tabular-nums transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={issueCountLabel}
+      title={issueCountLabel}
+      onClick={() => {
+        if (!issueGroup) return;
+        const primary = issueGroup.threads[0];
+        if (primary) onOpenThread(primary.id, issueGroup.threads.map((thread) => thread.id));
+      }}
+    >
+      <Link2 className="size-3 shrink-0" aria-hidden="true" />{issueCount}
+    </button>
+  ) : null;
 
   return (
     <div
@@ -296,6 +342,7 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
         onCreateMissing={onCreateMissing}
         embedContext={embedContext}
         currentSectionAnchor={anchor}
+        headingAccessory={headingAccessory}
         disableLinkHover
       />
     </div>
@@ -803,6 +850,21 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     });
   }, [read?.contentMarkdown, selectedSections]);
 
+  const issueThreadsBySection = useMemo(() => groupWikiIssueThreads(threads), [threads]);
+  const backlinkGroups = useMemo(() => {
+    const groups = new Map<string, { slug: string; title: string; snippet: string; sourceAnchor: string; count: number }>();
+    for (const backlink of read?.backlinks ?? []) {
+      const existing = groups.get(backlink.slug);
+      if (existing) {
+        existing.count++;
+        if (!existing.sourceAnchor) existing.sourceAnchor = backlink.sourceAnchor;
+      } else {
+        groups.set(backlink.slug, { slug: backlink.slug, title: backlink.title, snippet: backlink.snippet, sourceAnchor: backlink.sourceAnchor, count: 1 });
+      }
+    }
+    return [...groups.values()];
+  }, [read?.backlinks]);
+
   const sectionReader = useMemo(() => {
     if (!sectionSegments || !read || !selected) return null;
     const archivedFlag = !!selected.archivedAt;
@@ -824,7 +886,9 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         onNavigate={onWikiLinkNavigate}
         onCreateMissing={onCreateMissing}
         onOpenIssue={openIssue}
+        onOpenThread={openThread}
         onEditSection={onEditSection}
+        issueGroup={issueThreadsBySection.get(segment.anchor)}
         embedContext={embedContext}
       />
     ));
@@ -838,7 +902,9 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     onWikiLinkNavigate,
     onCreateMissing,
     openIssue,
+    openThread,
     onEditSection,
+    issueThreadsBySection,
     embedContext,
   ]);
 
@@ -1105,8 +1171,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
               {!editing && read ? (
                 <footer className="mt-8 border-t pt-3 text-caption" data-wiki-page-footer>
                   {!read.backlinks.length && !read.relatedIssues.length ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
-                  {read.backlinks.length ? <section className="mb-4"><h2 className="mb-2 text-caption font-medium uppercase tracking-wide text-muted-foreground">{t(($) => $.wiki.backlinksTitle)}</h2><div className="grid gap-2">{read.backlinks.map((backlink) => <button key={`${backlink.slug}-${backlink.sectionAnchor}`} type="button" className="rounded-md border p-2 text-left hover:bg-muted/50" onClick={() => navigateToPage(backlink.slug, backlink.sectionAnchor || undefined)}><span className="block font-medium">{backlink.title || backlink.slug}</span>{backlink.snippet ? <span className="mt-0.5 block truncate text-muted-foreground">{plainWikiExcerpt(backlink.snippet)}</span> : null}</button>)}</div></section> : null}
-                  {read.relatedIssues.length ? <section><h2 className="mb-2 text-caption font-medium uppercase tracking-wide text-muted-foreground">{t(($) => $.wiki.relatedIssuesTitle)}</h2><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <WikiIssueChip key={issue.id} issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />)}</div></section> : null}
+                  {backlinkGroups.length ? <WikiFooterSection key={`backlinks-${selected.id}`} title={t(($) => $.wiki.backlinksTitle)} count={backlinkGroups.length} className="mb-4"><div className="grid gap-2">{backlinkGroups.map((group) => <button key={group.slug} type="button" data-wiki-backlink={group.slug} className="rounded-md border p-2 text-left hover:bg-muted/50" onClick={() => navigateToPage(group.slug, group.sourceAnchor || undefined)}><span className="flex items-center gap-1.5 font-medium"><span>{group.title || group.slug}</span>{group.count > 1 ? <span className="text-micro font-normal text-muted-foreground tabular-nums">×{group.count}</span> : null}</span>{group.snippet ? <span className="mt-0.5 block truncate text-muted-foreground">{plainWikiExcerpt(group.snippet)}</span> : null}</button>)}</div></WikiFooterSection> : null}
+                  {read.relatedIssues.length ? <WikiFooterSection key={`issues-${selected.id}`} title={t(($) => $.wiki.relatedIssuesTitle)} count={read.relatedIssues.length}><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <WikiIssueChip key={issue.id} issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />)}</div></WikiFooterSection> : null}
                 </footer>
               ) : null}
             </article>

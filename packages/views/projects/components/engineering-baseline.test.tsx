@@ -5,13 +5,16 @@ import { setApiInstance, ApiError } from "@multica/core/api";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
 import type { ApiClient } from "@multica/core/api/client";
-import type { WikiPageRead, WikiTree } from "@multica/core/api";
+import { WikiThreadSchema, type WikiPageRead, type WikiTree } from "@multica/core/api";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBaselineWiki } from "./engineering-baseline";
 import { WikiSearchPalette } from "./engineering-baseline-search";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), mockRestore: vi.fn() } }));
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (state: { user: null }) => unknown) => selector({ user: null }),
+}));
 vi.mock("./engineering-baseline-graph", () => ({
   WikiGlobalGraph: () => <div data-testid="wiki-global-graph" />,
   WikiLocalGraph: () => <div data-testid="wiki-local-graph" />,
@@ -37,6 +40,13 @@ vi.mock("../../issues/components/issue-mention-card", () => ({
     <span data-testid="issue-mention-card">{fallbackLabel ?? issueId}</span>
   ),
 }));
+vi.mock("./engineering-baseline-issue-actions", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    WikiThreadIssue: ({ thread }: { thread: { identifier: string } }) => <span data-testid="wiki-thread-issue">{thread.identifier}</span>,
+  };
+});
 vi.mock("../../common/actor-avatar", () => ({
   ActorAvatar: ({ actorType, actorId }: { actorType: string; actorId: string }) => (
     <span data-testid="actor-avatar">{`${actorType}:${actorId}`}</span>
@@ -100,7 +110,7 @@ function pageRead(): WikiPageRead {
     contentMarkdown: "# 项目概览\n\n## Rules\n\nSee [[架构]].",
     sections: [], referencedSections: [],
     links: [{ raw: "架构", display: "架构", target: "架构", section: "", kind: "page", state: "resolved", targetSlug: "architecture", sectionAnchor: null, candidates: [] }],
-    backlinks: [{ slug: "architecture", title: "架构", sectionAnchor: "", snippet: "引用概览" }],
+    backlinks: [{ slug: "architecture", title: "架构", sectionAnchor: "", sourceAnchor: "", snippet: "引用概览" }],
     relatedIssues: [{ id: "99999999-9999-4999-8999-999999999999", identifier: "OL-1304", title: "Refund policy", status: "blocked", statusCategory: "blocked" }],
     mentionedIssues: [],
     attachments: [],
@@ -188,9 +198,73 @@ describe("EngineeringBaselineWiki", () => {
     expect(document.querySelector('[data-wiki-tree-page="architecture"]')).not.toBeNull();
     expect(await screen.findByRole("heading", { name: "Rules" })).toHaveAttribute("id", "s-rules");
     expect(screen.getByRole("button", { name: "历史版本（6）" })).toBeInTheDocument();
+    const backlinksToggle = screen.getByRole("button", { name: /被引用 · Referenced by/ });
+    const issuesToggle = screen.getByRole("button", { name: /关联 Issue/ });
+    expect(backlinksToggle).toHaveAttribute("aria-expanded", "false");
+    expect(issuesToggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector("[data-wiki-backlink]")).toBeNull();
+    fireEvent.click(backlinksToggle);
+    fireEvent.click(issuesToggle);
     expect(screen.getByText("引用概览")).toBeInTheDocument(); // backlink card
     expect(screen.getByText("OL-1304")).toBeInTheDocument(); // related issue chip
     expect(screen.getByLabelText("On this page")).toBeInTheDocument();
+  });
+
+  it("aggregates backlinks by source page and jumps to the first source anchor", async () => {
+    const read = pageRead();
+    read.backlinks = [
+      { slug: "architecture", title: "架构", sectionAnchor: "target-a", sourceAnchor: "source-a", snippet: "第一处引用" },
+      { slug: "architecture", title: "架构", sectionAnchor: "target-b", sourceAnchor: "source-b", snippet: "第二处引用" },
+      { slug: "rules", title: "规则", sectionAnchor: "", sourceAnchor: "", snippet: "另一页引用" },
+    ];
+    getProjectWikiPage.mockResolvedValue(read);
+    const { container } = renderWiki();
+    const toggle = await screen.findByRole("button", { name: /被引用 · Referenced by \(2\)/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const cards = container.querySelectorAll("[data-wiki-backlink]");
+    expect(cards).toHaveLength(2);
+    const architecture = container.querySelector("[data-wiki-backlink='architecture']")!;
+    expect(architecture).toHaveTextContent("×2");
+    expect(architecture).toHaveTextContent("第一处引用");
+    expect(architecture).not.toHaveTextContent("第二处引用");
+    fireEvent.click(architecture);
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("page=architecture"));
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=source-a"));
+  });
+
+  it("shows a deduplicated section issue count that opens the bound thread group", async () => {
+    const thread = (id: string, issueId: string, identifier: string, resolved = false) => WikiThreadSchema.parse({
+      id, page_id: PAGE_ID, issue_id: issueId, identifier,
+      anchor: { kind: "section", section_anchor: "rules", section_title: "Rules", exact: "Rules", revision_number: 6 },
+      location: { state: "anchored", section_anchor: "rules" },
+      resolved_at: resolved ? "2026-11-02T00:00:00Z" : null,
+      created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", comments: [],
+    });
+    const getProjectWikiThreads = vi.fn(async () => ({ threads: [
+      thread("thread-1", "issue-1", "OL-1"),
+      thread("thread-2", "issue-1", "OL-1"),
+      thread("thread-3", "issue-2", "OL-2"),
+      thread("thread-4", "issue-3", "OL-3", true),
+      thread("thread-5", "issue-4", ""),
+    ] }));
+    setApiInstance({
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
+      listMembers, listAgents, getAgent, listSquads, getProjectWikiThreads,
+    } as unknown as ApiClient);
+    renderWiki();
+    const badge = await screen.findByRole("button", { name: "已关联 2 个任务" });
+    expect(badge).toHaveAttribute("data-wiki-section-issues", "rules");
+    expect(badge).toHaveAttribute("data-comment-ignore");
+    expect(badge).toHaveAttribute("title", "已关联 2 个任务");
+    expect(badge).toHaveTextContent("2");
+    expect(badge).not.toHaveTextContent("OL-");
+    fireEvent.click(badge);
+    await waitFor(() => expect(document.querySelector("[data-wiki-comments]")).toHaveTextContent("OL-1"), { timeout: 3000 });
+    const panel = document.querySelector("[data-wiki-comments]")!;
+    expect(panel).toHaveTextContent("§ Rules");
+    expect(panel).toHaveTextContent("同行讨论 3 / 3");
   });
 
   it("scrolls the outline to the host section instead of a duplicate embedded heading", async () => {
@@ -707,6 +781,7 @@ describe("EngineeringBaselineWiki", () => {
     });
     expect(bodyLinks[0]).toHaveTextContent("OL-1304");
     expect(bodyLinks[0]).toHaveTextContent("Refund policy");
+    fireEvent.click(screen.getByRole("button", { name: /关联 Issue/ }));
     expect(container.querySelector('[data-wiki-page-footer] a[href="/acme/issues/OL-1304"]')).not.toBeNull();
     expect(container.querySelector('[data-wiki-markdown] a[href*="OL-99999"]')).toBeNull();
     const rulesBody = container.querySelector('[data-wiki-comment-section="rules"] [data-wiki-markdown]');

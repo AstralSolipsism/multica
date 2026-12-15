@@ -174,7 +174,7 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
     await page.getByRole("button", { name: /History \(/ }).click();
     const oldRow = page.locator('[data-wiki-history-item="1"]');
     await oldRow.focus(); await page.keyboard.press("Enter");
-    await expect(oldRow).toHaveClass(/bg-canvas/);
+    await expect(oldRow).toHaveClass(/bg-page-canvas/);
     await page.screenshot({ path: testInfo.outputPath("wiki-history.png") });
     await oldRow.locator(issueLink(original)).first().focus();
     await page.keyboard.press("Enter");

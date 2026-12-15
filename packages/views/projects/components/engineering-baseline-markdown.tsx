@@ -118,6 +118,8 @@ export interface WikiMarkdownProps {
     autoTargets: ReadonlySet<string>;
   };
   currentSectionAnchor?: string;
+  /** Non-text control rendered beside the current section's heading. */
+  headingAccessory?: ReactNode;
   className?: string;
 }
 
@@ -296,6 +298,22 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
   const { t } = useT("engineering");
   const contextMeta = useContext(WikiPageMetaContext);
   const resolvedMeta = meta ?? contextMeta;
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const previewRef = useRef<HTMLSpanElement>(null);
+  const [previewPlacement, setPreviewPlacement] = useState({ below: false, right: false });
+  const alignPreview = () => {
+    const host = hostRef.current;
+    const preview = previewRef.current;
+    if (!host || !preview) return;
+    const trigger = host.getBoundingClientRect();
+    const card = preview.getBoundingClientRect();
+    const reader = host.closest("[data-wiki-reader]")?.getBoundingClientRect();
+    const visibleTop = Math.max(8, (reader?.top ?? 0) + 8);
+    const visibleRight = Math.min(window.innerWidth - 8, (reader?.right ?? window.innerWidth) - 8);
+    const below = trigger.top - card.height - 8 < visibleTop;
+    const right = trigger.left + card.width > visibleRight;
+    setPreviewPlacement((current) => current.below === below && current.right === right ? current : { below, right });
+  };
   if (!link) {
     return <code className="rounded-sm bg-muted px-1 py-0.5 text-[0.9em]">[[{raw}]]</code>;
   }
@@ -320,10 +338,15 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
   const chipClass = "wiki-link-chip rounded-sm bg-brand/10 px-1.5 py-0.5 text-[0.9em] text-brand hover:bg-brand/20";
   const navigate = () => onNavigate?.({ slug: link.targetSlug ?? link.target, ...(link.sectionAnchor ? { anchor: link.sectionAnchor } : {}) });
   return (
-    <span className="group/wiki-link relative inline-block">
+    <span ref={hostRef} className="group/wiki-link relative inline-block" onPointerEnter={alignPreview} onFocus={alignPreview}>
       <button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onClick={navigate}>{label}</button>
       <span
-        className="pointer-events-none absolute bottom-full left-0 z-30 w-72 -translate-y-1 rounded-md border bg-canvas p-2 text-body opacity-0 shadow-menu transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100"
+        ref={previewRef}
+        className={cn(
+          "pointer-events-none absolute z-30 w-72 rounded-md border bg-popover p-2 text-body text-popover-foreground opacity-0 shadow-menu transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100",
+          previewPlacement.below ? "top-full translate-y-1" : "bottom-full -translate-y-1",
+          previewPlacement.right ? "right-0" : "left-0",
+        )}
         data-wiki-link-preview
       >
         <span className="block text-micro text-muted-foreground">{info?.path ?? label}</span>
@@ -505,6 +528,7 @@ function RichWikiMarkdown({
   disableLinkHover = false,
   embedContext,
   currentSectionAnchor,
+  headingAccessory,
   className,
 }: WikiMarkdownProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -554,7 +578,10 @@ function RichWikiMarkdown({
   const components = useMemo<Components>(() => {
     const wrap = (Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") =>
       function WikiMarkdownHeading({ id, children }: ComponentPropsWithoutRef<"h2">) {
-        return <Tag id={id} className="scroll-mt-16">{withWikiLinks(children, linkMap, mentionedIssueMap, renderInput.current)}</Tag>;
+        return <Tag id={id} className="scroll-mt-16">
+          {withWikiLinks(children, linkMap, mentionedIssueMap, renderInput.current)}
+          {id && id === `s-${currentSectionAnchor}` ? headingAccessory : null}
+        </Tag>;
       };
     const inline = (Tag: "p" | "li" | "td" | "th") =>
       function WikiMarkdownInline({ children }: { children?: ReactNode }) {
@@ -582,7 +609,7 @@ function RichWikiMarkdown({
       p: inline("p"), li: inline("li"), td: inline("td"), th: inline("th"),
       div, span, blockquote: WikiCallout, code: WikiCode, pre: WikiPre,
     };
-  }, [linkMap, mentionedIssueMap]);
+  }, [linkMap, mentionedIssueMap, currentSectionAnchor, headingAccessory]);
 
   const embedRuntime = useMemo<WikiEmbedRuntime>(() => ({
     ...embedContext,

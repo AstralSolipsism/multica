@@ -510,10 +510,6 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 			writeEngineeringError(w, e)
 			return
 		}
-		if len(threads) >= 500 {
-			writeEngineeringError(w, baselineError(422, "baseline_thread_limit"))
-			return
-		}
 		var anchor engineering.CommentSelector
 		if input.Anchor == nil {
 			if input.Quote == "" && input.Section == "" {
@@ -564,14 +560,28 @@ func (h *Handler) writeWikiComment(w http.ResponseWriter, r *http.Request, creat
 				return
 			}
 		}
-		start := pgtype.Int4{}
-		if anchor.Start != nil {
-			start = pgtype.Int4{Int32: int32(*anchor.Start), Valid: true}
+		if pureBinding {
+			for _, existing := range threads {
+				if !existing.ResolvedAt.Valid && existing.IssueID == issue && existing.AnchorKind == anchor.Kind && existing.SectionAnchor == anchor.SectionAnchor && existing.QuoteExact == anchor.Exact {
+					thread = existing
+					break
+				}
+			}
 		}
-		thread, err = s.q.LabrastroCreateBaselineThread(r.Context(), db.LabrastroCreateBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID, AnchorKind: anchor.Kind, SectionAnchor: anchor.SectionAnchor, SectionTitle: anchor.SectionTitle, QuoteExact: anchor.Exact, QuotePrefix: anchor.Prefix, QuoteSuffix: anchor.Suffix, QuoteStart: start, AnchorRevisionNumber: pgtype.Int4{Int32: anchor.RevisionNumber, Valid: true}, IssueID: issue, CreatedByType: actor.kind, CreatedByID: actor.id})
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
+		if !thread.ID.Valid {
+			if len(threads) >= 500 {
+				writeEngineeringError(w, baselineError(422, "baseline_thread_limit"))
+				return
+			}
+			start := pgtype.Int4{}
+			if anchor.Start != nil {
+				start = pgtype.Int4{Int32: int32(*anchor.Start), Valid: true}
+			}
+			thread, err = s.q.LabrastroCreateBaselineThread(r.Context(), db.LabrastroCreateBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID, AnchorKind: anchor.Kind, SectionAnchor: anchor.SectionAnchor, SectionTitle: anchor.SectionTitle, QuoteExact: anchor.Exact, QuotePrefix: anchor.Prefix, QuoteSuffix: anchor.Suffix, QuoteStart: start, AnchorRevisionNumber: pgtype.Int4{Int32: anchor.RevisionNumber, Valid: true}, IssueID: issue, CreatedByType: actor.kind, CreatedByID: actor.id})
+			if err != nil {
+				writeEngineeringError(w, err)
+				return
+			}
 		}
 	}
 	var comment db.ProjectBaselineComment

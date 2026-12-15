@@ -126,7 +126,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
               tabIndex={0}
               className={cn(
                 "mb-1 grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-2 rounded-md border p-2 text-left",
-                isSelected ? "border-border bg-canvas shadow-surface" : "border-transparent hover:bg-muted/50",
+                isSelected ? "border-border bg-page-canvas shadow-surface" : "border-transparent hover:bg-muted/50",
               )}
               onClick={() => { setSelected(revision.revisionNumber); props.onRevisionChange?.(revision.revisionNumber); }}
               onKeyDown={(event) => {
@@ -168,7 +168,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
         ) : null}
       </aside>
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-canvas px-4 py-2">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-page-canvas px-4 py-2">
           <Button type="button" variant="ghost" size="sm" onClick={props.onBack}>{t(($) => $.wiki.historyBack)}</Button>
           <div className="inline-flex rounded-md border p-0.5" role="tablist" aria-label={t(($) => $.wiki.historyTabsLabel)}>
             {(["rendered", "preview"] as const).map((item) => (
