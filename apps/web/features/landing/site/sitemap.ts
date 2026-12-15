@@ -113,7 +113,7 @@ const EXISTING_ROUTES = [
 ] as const;
 
 /** Existing pages taken down for now. They are treated like unreleased pages until removed from here. */
-const WITHDRAWN_ROUTES: ReadonlySet<string> = new Set(["/usecases"]);
+const WITHDRAWN_ROUTES: Record<string, true> = { "/pricing": true, "/usecases": true };
 
 /**
  * Routes released to the public. Every other page is still being built: it is
@@ -123,7 +123,7 @@ const WITHDRAWN_ROUTES: ReadonlySet<string> = new Set(["/usecases"]);
  */
 const LIVE_ROUTES: ReadonlySet<string> = new Set([
   "/",
-  ...EXISTING_ROUTES.filter((route) => !WITHDRAWN_ROUTES.has(route)),
+  ...EXISTING_ROUTES.filter((route) => !WITHDRAWN_ROUTES[route]),
 ]);
 
 export const SITE_PREVIEW = process.env.NEXT_PUBLIC_SITE_PREVIEW === "1";

@@ -58,7 +58,6 @@ describe("site map", () => {
       expect(isLiveRoute(link.href), `${link.label} → ${link.href}`).toBe(true);
     }
     expect(buildFooterGroups("/docs", nav).map((group) => group.title)).toEqual([
-      nav.product,
       nav.resources,
       nav.company,
       nav.trust,
@@ -72,16 +71,16 @@ describe("site map", () => {
     expect(buildFooterGroups("/docs", nav, () => false).find((group) => group.title === nav.product)).toBeUndefined();
   });
 
-  it("takes withdrawn pages out of the footer while keeping their routes", () => {
-    expect(isLiveRoute("/usecases")).toBe(false);
-    expect(internalLinks(navLinks()).map((link) => link.href)).not.toContain("/usecases");
-    expect(siteRoutes()).toContain("/usecases");
+  it.each(["/pricing", "/usecases"])("takes withdrawn page %s out of the footer while keeping its route", (route) => {
+    expect(isLiveRoute(route)).toBe(false);
+    expect(internalLinks(navLinks()).map((link) => link.href)).not.toContain(route);
+    expect(siteRoutes()).toContain(route);
   });
 
   it("withholds the metadata of unreleased pages", () => {
     const metadata = { title: "Security" };
     expect(liveMetadata("/security", metadata)).toEqual({});
-    expect(liveMetadata("/pricing", metadata)).toBe(metadata);
+    expect(liveMetadata("/pricing", metadata)).toEqual({});
     expect(liveMetadata("/about", metadata)).toBe(metadata);
   });
 
