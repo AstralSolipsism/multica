@@ -21,18 +21,20 @@ const workspace: Workspace = {
   slug: "dev", id: "ws", name: "Dev", context: null, description: null,
   settings: {}, repos: [], issue_prefix: "DEV", avatar_url: null, created_at: "", updated_at: "",
 };
-const createIssue = vi.fn(), createThread = vi.fn(), bindThread = vi.fn();
+const createIssue = vi.fn(), createThread = vi.fn(), bindThread = vi.fn(), setMilestones = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
   createIssue.mockResolvedValue(own);
   createThread.mockResolvedValue({ thread: bound, woke: [] });
   bindThread.mockResolvedValue({ thread: bound, deleted: false });
+  setMilestones.mockResolvedValue({ issueIds: [own.id], milestone: 3, updated: 1 });
   setApiInstance({
     createIssue,
     createProjectWikiThread: createThread,
     bindProjectWikiThreadIssue: bindThread,
-    getProjectEngineeringConfig: async () => ({ engineering: { enabled: true, currentStage: 3 } }),
+    setProjectIssueMilestones: setMilestones,
+    getProjectEngineeringConfig: async () => ({ engineering: { enabled: true, currentStage: 3 }, issueMilestones: {} }),
     listWorkspaces: async () => [workspace],
     listIssueStatuses: async () => [],
   } as unknown as ApiClient);
@@ -50,7 +52,7 @@ function renderDialog(mode: WikiIssueMode, threadId?: string) {
   return onBound;
 }
 
-it("creates a clean staged issue without duplicating baseline refs and retries only the binding", async () => {
+it("creates an unstaged issue, binds it to the current project milestone, and retries only the wiki binding", async () => {
   createThread.mockRejectedValueOnce(new Error("offline"));
   const onBound = renderDialog("create");
   const submit = screen.getByRole("button", { name: "Create issue from this passage" });
@@ -59,15 +61,17 @@ it("creates a clean staged issue without duplicating baseline refs and retries o
   fireEvent.click(submit);
   expect(await screen.findByRole("alert")).toHaveTextContent("Issue created");
   expect(createIssue).toHaveBeenCalledWith({
-    title: "Verify the passage", project_id: "project", stage: 3,
+    title: "Verify the passage", project_id: "project",
   });
+  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: [own.id], milestone: 3 });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(onBound).toHaveBeenCalledWith(bound));
   expect(createIssue).toHaveBeenCalledTimes(1);
+  expect(setMilestones).toHaveBeenCalledTimes(1);
   expect(createThread).toHaveBeenLastCalledWith("ws", "project", "page", bound.anchor, "", own.id);
 });
 
-it("filters the native picker to this project and binds the existing thread", async () => {
+it("filters the native picker to this project and binds the existing thread without touching its milestone", async () => {
   searchIssues.mockResolvedValue({ issues: [
     { ...own, id: "foreign", title: "Issue in another project", project_id: "other" },
     own,
@@ -79,4 +83,5 @@ it("filters the native picker to this project and binds the existing thread", as
   fireEvent.click(matchingIssue);
   await waitFor(() => expect(onBound).toHaveBeenCalledWith(bound));
   expect(bindThread).toHaveBeenCalledWith("ws", "project", "thread", own.id);
+  expect(setMilestones).not.toHaveBeenCalled();
 });

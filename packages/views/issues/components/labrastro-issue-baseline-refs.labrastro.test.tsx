@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setApiInstance, WikiIssueRefSchema, type ApiClient } from "@multica/core/api";
@@ -9,7 +9,9 @@ import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 import { IssueBaselineRefsSection } from "./labrastro-issue-baseline-refs";
 
+const { isGuest } = vi.hoisted(() => ({ isGuest: vi.fn(() => false) }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("@multica/core/permissions", () => ({ useIsGuest: isGuest }));
 
 const ref = WikiIssueRefSchema.parse({
   issue_id: "task", thread_id: "thread", page_id: "page-id", page_slug: "guide",
@@ -18,37 +20,94 @@ const ref = WikiIssueRefSchema.parse({
   resolved_at: null, updated_at: "now",
 });
 const sharedKey = wikiIssueRefsOptions("ws", "project").queryKey;
-const config = vi.fn(), refs = vi.fn();
+const config = vi.fn(), refs = vi.fn(), setMilestones = vi.fn();
 let client: ReturnType<typeof createQueryClient>;
 
 beforeEach(() => {
   client = createQueryClient();
-  config.mockReset().mockResolvedValue({ engineering: { enabled: true } });
+  isGuest.mockReset().mockReturnValue(false);
+  config.mockReset().mockResolvedValue({
+    engineering: { enabled: true, currentStage: 1, stages: [{ stage: 1, title: "Foundation", goal: "" }] },
+    issueMilestones: {},
+  });
   refs.mockReset().mockResolvedValue({ items: [] });
-  setApiInstance({ getProjectEngineeringConfig: config, getProjectWikiIssueRefs: refs } as unknown as ApiClient);
+  setMilestones.mockReset().mockResolvedValue({ issueIds: ["task"], milestone: 1, updated: 1 });
+  setApiInstance({
+    getProjectEngineeringConfig: config,
+    getProjectWikiIssueRefs: refs,
+    setProjectIssueMilestones: setMilestones,
+  } as unknown as ApiClient);
 });
 
 afterEach(() => { cleanup(); client.clear(); });
 
-function renderRefs(projectId: string | null) {
+function renderRefs(projectId: string | null, variant?: "page" | "peek") {
   renderWithI18n(<QueryClientProvider client={client}>
     <WorkspaceSlugProvider slug="dev">
       <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
         pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-        <IssueBaselineRefsSection projectId={projectId} issueId="task" />
+        <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} />
       </NavigationProvider>
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
 }
 
-it.each([null, "project"])("skips references when engineering is unavailable for project %s", async (projectId) => {
-  config.mockResolvedValue({ engineering: { enabled: false } });
+it.each([null, "project"])("skips engineering section when engineering is unavailable for project %s", async (projectId) => {
+  config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
   client.setQueryData(sharedKey, { items: [ref] });
   renderRefs(projectId);
   if (projectId) await waitFor(() => expect(config).toHaveBeenCalledWith("ws", projectId));
   else expect(config).not.toHaveBeenCalled();
   expect(refs).not.toHaveBeenCalled();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
+});
+
+it("skips requests and hides the section for guest users", () => {
+  isGuest.mockReturnValue(true);
+  renderRefs("project");
+  expect(config).not.toHaveBeenCalled();
+  expect(refs).not.toHaveBeenCalled();
+  expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
+});
+
+it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {
+  let bound: Record<string, number> = {};
+  config.mockImplementation(async () => ({
+    engineering: { enabled: true, currentStage: 1, stages: [{ stage: 1, title: "Foundation", goal: "" }] },
+    issueMilestones: { ...bound },
+  }));
+  setMilestones.mockImplementation(async (_ws: string, _project: string, data: { issueIds: string[]; milestone: number | null }) => {
+    for (const id of data.issueIds) {
+      if (data.milestone === null) delete bound[id];
+      else bound[id] = data.milestone;
+    }
+    return { issueIds: data.issueIds, milestone: data.milestone, updated: data.issueIds.length };
+  });
+
+  renderRefs("project");
+  const trigger = await screen.findByRole("button", { name: "No milestone" });
+  fireEvent.click(trigger);
+
+  fireEvent.click(await screen.findByRole("button", { name: "M1 · Foundation" }));
+  await waitFor(() => expect(setMilestones).toHaveBeenCalledWith("ws", "project", { issueIds: ["task"], milestone: 1 }));
+  expect(await screen.findByRole("button", { name: "M1 · Foundation" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "M1 · Foundation" }));
+  fireEvent.click(await screen.findByRole("button", { name: "No milestone" }));
+  await waitFor(() => expect(setMilestones).toHaveBeenLastCalledWith("ws", "project", { issueIds: ["task"], milestone: null }));
+  expect(await screen.findByRole("button", { name: "No milestone" })).toBeInTheDocument();
+});
+
+it("renders the peek pill milestone picker alongside baseline refs", async () => {
+  config.mockResolvedValue({
+    engineering: { enabled: true, currentStage: 2, stages: [{ stage: 1, title: "Foundation", goal: "" }] },
+    issueMilestones: { task: 1 },
+  });
+  client.setQueryData(sharedKey, { items: [ref] });
+  renderRefs("project", "peek");
+  expect(await screen.findByRole("button", { name: "M1 · Foundation" })).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: /Release steps/ })).toBeInTheDocument();
 });
 
 it("drops an unlinked reference when the mounted sidebar's shared cache is invalidated", async () => {

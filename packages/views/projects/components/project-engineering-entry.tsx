@@ -128,6 +128,7 @@ export function useProjectEngineeringShell({
   const configQuery = useQuery(projectEngineeringConfigOptions(wsId, projectId));
   const membersQuery = useQuery(memberListOptions(wsId));
   const config = configQuery.data?.engineering;
+  const issueMilestones = configQuery.data?.issueMilestones;
   const enabled = config?.enabled === true;
   const disabled = configQuery.isSuccess && !enabled;
 
@@ -260,8 +261,8 @@ export function useProjectEngineeringShell({
     [graphQuery.data, projectId],
   );
   const roadmap = useMemo(
-    () => buildEngineeringRoadmap(projectNodes, config?.stages ?? [], config?.currentStage ?? 1),
-    [projectNodes, config?.stages, config?.currentStage],
+    () => buildEngineeringRoadmap(projectNodes, config?.stages ?? [], config?.currentStage ?? 1, issueMilestones),
+    [projectNodes, config?.stages, config?.currentStage, issueMilestones],
   );
 
   const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
@@ -287,13 +288,15 @@ export function useProjectEngineeringShell({
       : null;
   }, [livePages]);
 
-  const hasStages = !!config && (config.stages.length > 0 || projectNodes.some((node) => node.stage !== null));
+  const hasMilestones = !!config && (
+    config.stages.length > 0 || projectNodes.some((node) => (issueMilestones?.[node.id] ?? 0) >= 1)
+  );
   useEffect(() => {
-    if (tab !== "overview" || coldSession !== null || !enabled || !config || hasStages || graphQuery.isError || wikiTreeError) return;
+    if (tab !== "overview" || coldSession !== null || !enabled || !config || hasMilestones || graphQuery.isError || wikiTreeError) return;
     if (!graphQuery.isLoading && wikiTreeQuery.data && livePages.length === 0) setColdSession("active");
-  }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasStages, livePages.length, tab, wikiTreeQuery.data, wikiTreeError]);
+  }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasMilestones, livePages.length, tab, wikiTreeQuery.data, wikiTreeError]);
   const coldActive = coldSession === "active";
-  const coldResolving = coldSession === null && enabled && !!config && !hasStages && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeError;
+  const coldResolving = coldSession === null && enabled && !!config && !hasMilestones && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeError;
 
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));

@@ -2307,6 +2307,14 @@ type ProjectEngineering struct {
 	Stages           []byte             `json:"stages"`
 }
 
+type ProjectEngineeringIssueMilestone struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ProjectID   pgtype.UUID        `json:"project_id"`
+	IssueID     pgtype.UUID        `json:"issue_id"`
+	Milestone   int32              `json:"milestone"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProjectFile struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

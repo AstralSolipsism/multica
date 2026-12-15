@@ -19,7 +19,7 @@
     {
       "slug": "scheduler",
       "title": "任务调度",
-      "content": "# 任务调度\n\n见 [[认证服务]] 与 [[archived-page]]，阶段见 [[stage:2]]。\n\n## 重名小节\n\n重名正文B。"
+      "content": "# 任务调度\n\n见 [[认证服务]] 与 [[archived-page]]，阶段见 [[stage:2]]，里程碑见 [[milestone:1]] 与 [[milestone:2|M2]]。\n\n## 重名小节\n\n重名正文B。"
     },
     {
       "slug": "aliased",
@@ -39,7 +39,7 @@
     {
       "slug": "embed-source",
       "title": "嵌入来源",
-      "content": "![[overview]]\n![[overview#核心流程|流程]]\n![[image.PNG]]\n![[assets/canvas.html]]\n![[stage:2]]"
+      "content": "![[overview]]\n![[overview#核心流程|流程]]\n![[image.PNG]]\n![[assets/canvas.html]]\n![[stage:2]]\n![[milestone:1]]"
     },
     {
       "slug": "archived-page",
@@ -71,7 +71,9 @@
     "scheduler": [
       "认证服务",
       "archived-page",
-      "stage:2"
+      "stage:2",
+      "milestone:1",
+      "milestone:2|M2"
     ],
     "selfref": [
       "selfref",
@@ -83,7 +85,8 @@
     "embed-source": [
       "overview",
       "overview#核心流程|流程",
-      "stage:2"
+      "stage:2",
+      "milestone:1"
     ]
   },
   "cases": [
@@ -161,7 +164,19 @@
     {
       "page": "scheduler",
       "raw": "stage:2",
-      "kind": "stage",
+      "kind": "milestone",
+      "state": "resolved"
+    },
+    {
+      "page": "scheduler",
+      "raw": "milestone:1",
+      "kind": "milestone",
+      "state": "resolved"
+    },
+    {
+      "page": "scheduler",
+      "raw": "milestone:2|M2",
+      "kind": "milestone",
       "state": "resolved"
     },
     {

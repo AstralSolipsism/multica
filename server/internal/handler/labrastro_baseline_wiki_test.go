@@ -34,6 +34,7 @@ func newBaselineWikiFixture(t *testing.T) baselineWikiFixture {
 	dbfx.Member(t, testWorkspaceID, f.adminUser, "admin")
 	f.memberUser = dbfx.User(t, "Baseline wiki member", "baseline-wiki-member-"+uuid.NewString()+"@example.com")
 	dbfx.Member(t, testWorkspaceID, f.memberUser, "member")
+	dbfx.Cleanup(t, `DELETE FROM project_engineering_issue_milestone WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
 	dbfx.Cleanup(t, `DELETE FROM project_baseline_revision WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
 	dbfx.Cleanup(t, `DELETE FROM project_baseline_page WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
 	dbfx.Cleanup(t, `DELETE FROM project_engineering WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
@@ -960,6 +961,7 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	}
 	description := got.Description
 	for _, want := range []string{
+		"当前主攻里程碑：M1",
 		"基线 Wiki 目录（共 6 页；slug 标题 vN）：",
 		"- claim-overview 总览 v1",
 		"-   claim-arch 架构 v1",

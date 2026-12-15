@@ -21,6 +21,28 @@ ON CONFLICT (workspace_id, project_id) DO UPDATE SET
     updated_by_type = EXCLUDED.updated_by_type, updated_by_id = EXCLUDED.updated_by_id, updated_at = now()
 RETURNING *;
 
+-- name: LabrastroListEngineeringIssueMilestones :many
+SELECT m.issue_id, m.milestone, i.number, i.title, i.status
+FROM project_engineering_issue_milestone m
+JOIN issue i ON i.id = m.issue_id AND i.workspace_id = $1 AND i.project_id = $2
+WHERE m.workspace_id = $1 AND m.project_id = $2
+ORDER BY m.milestone, i.number;
+
+-- name: LabrastroCountProjectIssuesByIDs :one
+SELECT count(*)::int FROM issue
+WHERE workspace_id = $1 AND project_id = $2 AND id = ANY(sqlc.arg('issue_ids')::uuid[]);
+
+-- name: LabrastroUpsertEngineeringIssueMilestones :exec
+INSERT INTO project_engineering_issue_milestone (workspace_id, project_id, issue_id, milestone)
+SELECT $1, $2, u.issue_id, $3
+FROM (SELECT DISTINCT unnest(sqlc.arg('issue_ids')::uuid[]) AS issue_id) u
+ON CONFLICT (workspace_id, project_id, issue_id) DO UPDATE SET
+    milestone = EXCLUDED.milestone, updated_at = now();
+
+-- name: LabrastroDeleteEngineeringIssueMilestones :exec
+DELETE FROM project_engineering_issue_milestone
+WHERE workspace_id = $1 AND project_id = $2 AND issue_id = ANY(sqlc.arg('issue_ids')::uuid[]);
+
 -- name: LabrastroListBaselinePages :many
 SELECT * FROM project_baseline_page WHERE workspace_id = $1 AND project_id = $2
     ORDER BY parent_id NULLS FIRST, position, created_at, id;
@@ -195,7 +217,8 @@ FROM issue i WHERE i.workspace_id = $1 AND i.project_id = $2 AND i.status = ANY(
 ORDER BY i.created_at, i.id LIMIT 201;
 
 -- name: LabrastroDeleteProjectEngineering :exec
-WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
+WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1 AND project_id = $2),
+summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1 AND project_id = $2),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
@@ -205,7 +228,8 @@ pages AS (DELETE FROM project_baseline_page WHERE project_baseline_page.workspac
 DELETE FROM project_engineering WHERE project_engineering.workspace_id = $1 AND project_engineering.project_id = $2;
 
 -- name: LabrastroDeleteWorkspaceEngineering :exec
-WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
+WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1),
+summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p

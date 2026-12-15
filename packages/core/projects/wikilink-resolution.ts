@@ -25,7 +25,7 @@ export interface WikiLinkSection {
   title: string;
 }
 
-export type WikiLinkKind = "page" | "stage";
+export type WikiLinkKind = "page" | "milestone";
 export type WikiLinkState = "missing" | "resolved" | "ambiguous";
 
 export interface WikiLinkResolution {
@@ -165,7 +165,7 @@ export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: str
   const pages = index.pages;
   const { target, section, display } = parseWikiLinkRaw(raw);
   const result: WikiLinkResolution = { kind: "page", state: "missing", targetSlug: "", sectionAnchor: "", display };
-  if (/^stage:[1-9][0-9]*$/.test(raw)) return { ...result, kind: "stage", state: "resolved" };
+  if (section === "" && /^(?:milestone|stage):[1-9][0-9]*$/.test(target)) return { ...result, kind: "milestone", state: "resolved" };
   const { bySlug, byTitle, byAlias, byAnchor } = buildLookup(pages);
   const resolveSection = (pageIndex: number): WikiLinkResolution => {
     const page = pages[pageIndex];

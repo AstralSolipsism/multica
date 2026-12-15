@@ -547,8 +547,12 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const navigateToPageRef = useRef(navigateToPage);
   navigateToPageRef.current = navigateToPage;
   const onWikiLinkNavigate = useCallback((target: WikiLinkTarget) => {
+    if (/^(?:milestone|stage):[1-9]\d*$/.test(target.slug)) {
+      navigation.push(paths.workspace(props.workspaceSlug).projectDetail(props.projectId, { tab: "overview" }));
+      return;
+    }
     navigateToPageRef.current(target.slug, target.anchor);
-  }, []);
+  }, [navigation, props.projectId, props.workspaceSlug]);
 
   const leaveAndDiscard = useCallback(() => {
     const target = pendingLeave;

@@ -440,6 +440,24 @@ func (q *Queries) LabrastroCountBaselinePageRevisions(ctx context.Context, arg L
 	return items, nil
 }
 
+const labrastroCountProjectIssuesByIDs = `-- name: LabrastroCountProjectIssuesByIDs :one
+SELECT count(*)::int FROM issue
+WHERE workspace_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])
+`
+
+type LabrastroCountProjectIssuesByIDsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+func (q *Queries) LabrastroCountProjectIssuesByIDs(ctx context.Context, arg LabrastroCountProjectIssuesByIDsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, labrastroCountProjectIssuesByIDs, arg.WorkspaceID, arg.ProjectID, arg.IssueIds)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const labrastroCreateBaselinePage = `-- name: LabrastroCreateBaselinePage :one
 INSERT INTO project_baseline_page (workspace_id, project_id, parent_id, slug, title, position,
     current_revision_id, last_revision_number, archived_at)
@@ -564,8 +582,25 @@ func (q *Queries) LabrastroCreateBaselineWikiRevision(ctx context.Context, arg L
 	return i, err
 }
 
+const labrastroDeleteEngineeringIssueMilestones = `-- name: LabrastroDeleteEngineeringIssueMilestones :exec
+DELETE FROM project_engineering_issue_milestone
+WHERE workspace_id = $1 AND project_id = $2 AND issue_id = ANY($3::uuid[])
+`
+
+type LabrastroDeleteEngineeringIssueMilestonesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+func (q *Queries) LabrastroDeleteEngineeringIssueMilestones(ctx context.Context, arg LabrastroDeleteEngineeringIssueMilestonesParams) error {
+	_, err := q.db.Exec(ctx, labrastroDeleteEngineeringIssueMilestones, arg.WorkspaceID, arg.ProjectID, arg.IssueIds)
+	return err
+}
+
 const labrastroDeleteProjectEngineering = `-- name: LabrastroDeleteProjectEngineering :exec
-WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
+WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1 AND project_id = $2),
+summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1 AND project_id = $2),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
@@ -586,7 +621,8 @@ func (q *Queries) LabrastroDeleteProjectEngineering(ctx context.Context, arg Lab
 }
 
 const labrastroDeleteWorkspaceEngineering = `-- name: LabrastroDeleteWorkspaceEngineering :exec
-WITH summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
+WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1),
+summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1),
 attachments AS (DELETE FROM attachment a USING project_baseline_page p
@@ -1222,6 +1258,53 @@ func (q *Queries) LabrastroListBaselineWikiRevisions(ctx context.Context, arg La
 	return items, nil
 }
 
+const labrastroListEngineeringIssueMilestones = `-- name: LabrastroListEngineeringIssueMilestones :many
+SELECT m.issue_id, m.milestone, i.number, i.title, i.status
+FROM project_engineering_issue_milestone m
+JOIN issue i ON i.id = m.issue_id AND i.workspace_id = $1 AND i.project_id = $2
+WHERE m.workspace_id = $1 AND m.project_id = $2
+ORDER BY m.milestone, i.number
+`
+
+type LabrastroListEngineeringIssueMilestonesParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+type LabrastroListEngineeringIssueMilestonesRow struct {
+	IssueID   pgtype.UUID `json:"issue_id"`
+	Milestone int32       `json:"milestone"`
+	Number    int32       `json:"number"`
+	Title     string      `json:"title"`
+	Status    string      `json:"status"`
+}
+
+func (q *Queries) LabrastroListEngineeringIssueMilestones(ctx context.Context, arg LabrastroListEngineeringIssueMilestonesParams) ([]LabrastroListEngineeringIssueMilestonesRow, error) {
+	rows, err := q.db.Query(ctx, labrastroListEngineeringIssueMilestones, arg.WorkspaceID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroListEngineeringIssueMilestonesRow{}
+	for rows.Next() {
+		var i LabrastroListEngineeringIssueMilestonesRow
+		if err := rows.Scan(
+			&i.IssueID,
+			&i.Milestone,
+			&i.Number,
+			&i.Title,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroLockBaselinePage = `-- name: LabrastroLockBaselinePage :one
 SELECT id, workspace_id, project_id, current_revision_id, created_at, updated_at, title, position, parent_id, slug, last_revision_number, archived_at FROM project_baseline_page WHERE workspace_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE
 `
@@ -1550,6 +1633,31 @@ func (q *Queries) LabrastroSetBaselinePagePosition(ctx context.Context, arg Labr
 		arg.ProjectID,
 		arg.ID,
 		arg.Position,
+	)
+	return err
+}
+
+const labrastroUpsertEngineeringIssueMilestones = `-- name: LabrastroUpsertEngineeringIssueMilestones :exec
+INSERT INTO project_engineering_issue_milestone (workspace_id, project_id, issue_id, milestone)
+SELECT $1, $2, u.issue_id, $3
+FROM (SELECT DISTINCT unnest($4::uuid[]) AS issue_id) u
+ON CONFLICT (workspace_id, project_id, issue_id) DO UPDATE SET
+    milestone = EXCLUDED.milestone, updated_at = now()
+`
+
+type LabrastroUpsertEngineeringIssueMilestonesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	Milestone   int32         `json:"milestone"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+func (q *Queries) LabrastroUpsertEngineeringIssueMilestones(ctx context.Context, arg LabrastroUpsertEngineeringIssueMilestonesParams) error {
+	_, err := q.db.Exec(ctx, labrastroUpsertEngineeringIssueMilestones,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.Milestone,
+		arg.IssueIds,
 	)
 	return err
 }

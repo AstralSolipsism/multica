@@ -3,48 +3,54 @@
   "views": {
     "label": "Vistas de ingeniería",
     "board": "Panel",
-    "stages": "Etapas",
+    "stages": "Hitos",
     "wiki": "Wiki de referencia"
   },
   "hero": {
-    "allComplete": "Todas las etapas de entrega están completas.",
+    "allComplete": "Todos los hitos de entrega están completos.",
     "allCompleteHint": "El proyecto está listo para aceptación y archivo.",
-    "review": "Las {{count}} tareas de la etapa {{stage}} están completas.",
-    "reviewHint": "Revisa el resultado antes de desbloquear la siguiente etapa.",
-    "empty": "Empieza a planificar la entrega desde la etapa {{stage}}.",
-    "emptyHint": "Añade una etapa y define un resultado claro.",
-    "current": "Estás en la etapa {{stage}} \"{{title}}\", con {{closed}}/{{total}} tareas completas.",
+    "review": "Las {{count}} tareas de M{{stage}} están completas.",
+    "reviewHint": "Revisa el resultado antes de desbloquear el siguiente hito.",
+    "empty": "Empieza a planificar la entrega desde M{{stage}}.",
+    "emptyHint": "Añade un hito y define un resultado claro.",
+    "current": "Estás en M{{stage}} \"{{title}}\", con {{closed}}/{{total}} tareas completas.",
     "blocked": "Hay {{count}} tareas bloqueadas que requieren tu atención.",
     "unblocked": "No hay nada bloqueado."
   },
   "stage": {
-    "flowLabel": "Etapas de entrega",
+    "flowLabel": "Hitos de entrega",
     "summaryLabel": "Estrategia de entrega",
     "summaryEmpty": "Todavía no se ha definido una estrategia de entrega.",
     "editSummary": "Editar estrategia",
-    "label": "Etapa {{number}}",
-    "default": "Etapa {{number}}",
-    "add": "Añadir etapa",
-    "nameLabel": "Nombre de la etapa",
-    "goalLabel": "Objetivo de la etapa",
+    "label": "M{{number}}",
+    "default": "Hito {{number}}",
+    "add": "Añadir hito",
+    "nameLabel": "Nombre del hito",
+    "goalLabel": "Objetivo del hito",
     "edit": "Editar nombre y objetivo",
-    "moveEarlier": "Mover la etapa antes",
-    "moveLater": "Mover la etapa después",
-    "reorderHint": "Solo se pueden reordenar las etapas vacías posteriores a la actual.",
+    "moveEarlier": "Mover el hito antes",
+    "moveLater": "Mover el hito después",
+    "reorderHint": "Solo se pueden reordenar los hitos vacíos posteriores al actual.",
     "leftover": "Quedan {{count}}",
-    "makeCurrent": "Establecer como etapa actual",
+    "makeCurrent": "Establecer como hito actual",
     "completedCount": "{{closed}}/{{total}} completas",
-    "reviewAction": "Revisar la etapa {{stage}} y desbloquear la siguiente",
-    "reviewDialogTitle": "Revisar la etapa {{stage}}",
-    "reviewDialogDescription": "Todo el trabajo de \"{{title}}\" está completo. Confirma el resultado con la línea base antes de avanzar a la etapa {{next}}.",
+    "reviewAction": "Revisar M{{stage}} y desbloquear el siguiente hito",
+    "reviewDialogTitle": "Revisar M{{stage}}",
+    "reviewDialogDescription": "Todo el trabajo de \"{{title}}\" está completo. Confirma el resultado con la línea base antes de avanzar a M{{next}}.",
     "reviewTasksComplete": "{{closed}}/{{total}} tareas completas",
-    "confirmAdvance": "Desbloquear la etapa {{next}}",
+    "confirmAdvance": "Desbloquear M{{next}}",
     "status": {
-      "completed": "Completa",
+      "completed": "Completo",
       "review": "Revisión necesaria",
       "current": "Actual",
-      "locked": "Bloqueada"
+      "locked": "Bloqueado"
     }
+  },
+  "milestone": {
+    "label": "Hito",
+    "none": "Sin hito",
+    "tooltip": "Hito del proyecto",
+    "updateFailed": "No se pudo actualizar el hito del proyecto. Inténtalo de nuevo."
   },
   "decisions": {
     "title": "A la espera de tu intervención",
@@ -53,7 +59,7 @@
     "blockedHint": "Una tarea bloqueada espera una decisión",
     "openIssue": "Abrir {{identifier}}",
     "noComment": "Todavía no hay contexto para decidir.",
-    "reviewPending": "Revisar la etapa {{stage}} y desbloquear la siguiente",
+    "reviewPending": "Revisar M{{stage}} y desbloquear el siguiente hito",
     "reviewHint": "Todas las tareas están completas. Revisa el resultado antes de continuar.",
     "openWiki": "Abrir Wiki de la línea base"
   },
@@ -85,14 +91,14 @@
   "disabled": {
     "title": "El resumen de ingeniería no está activado",
     "description": "Este proyecto mantiene su interfaz habitual. Pide a un propietario o administrador del espacio de trabajo que active el resumen.",
-    "adminDescription": "Activa Strixnova para ver aquí las etapas de entrega, decisiones, progreso y línea base gestionada."
+    "adminDescription": "Activa Strixnova para ver aquí los hitos de entrega, decisiones, progreso y línea base gestionada."
   },
   "errors": {
     "title": "Los datos de ingeniería no están disponibles",
     "overview": "No se pudo cargar la respuesta de ingeniería del proyecto o no es válida. Inténtalo de nuevo más tarde.",
     "timeline": "No se pudo cargar el contexto de la decisión.",
     "decisionIssues": "No se pudieron cargar las tareas que esperan una decisión.",
-    "graph": "No se pudo cargar el progreso de las etapas del proyecto.",
+    "graph": "No se pudo cargar el progreso de los hitos del proyecto.",
     "configTitle": "No se guardó la configuración de ingeniería",
     "config": "Tus cambios no se aplicaron. Comprueba tus permisos e inténtalo de nuevo.",
     "notDecider": "Solo los decisores pueden cambiar los ajustes de ingeniería."
@@ -112,18 +118,18 @@
   "board": {
     "healthy": "En buen camino · Sin bloqueos",
     "activeTasks": "Tareas activas",
-    "viewStages": "Ver todas las tareas de la etapa →",
-    "noActiveTasks": "No hay tareas abiertas en esta etapa.",
+    "viewStages": "Ver todas las tareas del hito →",
+    "noActiveTasks": "No hay tareas abiertas en este hito.",
     "latestChange": "Último cambio"
   },
   "cold": {
     "title": "Primeros pasos",
     "progress": "{{count}} / 3 completados",
-    "strategyStep": "Define la estrategia de entrega y la etapa 1",
-    "strategyHint": "Redacta los principios de entrega y pon nombre a la primera etapa y a su resultado.",
+    "strategyStep": "Define la estrategia de entrega y M1",
+    "strategyHint": "Redacta los principios de entrega y pon nombre al primer hito y a su resultado.",
     "strategyPlaceholder": "Estrategia de entrega",
-    "stageNamePlaceholder": "Nombre de la etapa 1",
-    "stageGoalPlaceholder": "Resultado de la etapa",
+    "stageNamePlaceholder": "Nombre de M1",
+    "stageGoalPlaceholder": "Resultado del hito",
     "wikiStep": "Inicializa la Wiki de la línea base",
     "wikiHint": "Crea las cuatro páginas estándar o empieza con una página en blanco.",
     "createGuide": "Crear 4 páginas de guía",
