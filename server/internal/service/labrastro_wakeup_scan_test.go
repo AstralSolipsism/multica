@@ -194,7 +194,7 @@ func TestWakeupTickRotatesWithoutOuterTouch(t *testing.T) {
 					if lane == "input" {
 						rows, err = f.q.ListInputWakeups(ctx, db.ListInputWakeupsParams{WorkspaceIds: []pgtype.UUID{ws}, SkipIds: []pgtype.UUID{}, RowLimit: 2})
 					} else {
-						rows, err = f.q.ListDueWakeups(ctx, db.ListDueWakeupsParams{WorkspaceIds: []pgtype.UUID{ws}, SkipIds: []pgtype.UUID{}, RowLimit: 2})
+						rows, err = f.q.ListDueWakeups(ctx, db.ListDueWakeupsParams{WorkspaceIds: []pgtype.UUID{ws}, RowLimit: 2})
 					}
 					if err != nil || len(rows) != 2 || rows[0].ID != next.ID || rows[1].ID != w.ID {
 						t.Fatalf("%s lane did not rotate past visited rule: %v, %v", lane, rows, err)

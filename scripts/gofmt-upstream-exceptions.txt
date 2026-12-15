@@ -1,12 +1,12 @@
 # Unmodified upstream Go files that are not gofmt-clean.
-# Source: multica-ai/multica at 48a217c011aeb486cb7207b5183a30bba51a1b4f (v0.15.0 plus main)
+# Source: multica-ai/multica at 225664c089057f3bbcd01f05a2f0eafa3a64436e (v0.16.0 plus main)
 # Format: Git blob ID, then a literal repository-relative Go path (no whitespace).
 # A changed file loses its exemption automatically. Never refresh a hash from fork content.
 # Reconcile with docs/engineering/upstream-sync-checklist.md on every upstream sync.
 36a670cfb9c0fe4fb4c7976644d6db6bdaee7611 server/cmd/multica/cmd_quick_action_test.go
 eda4419b3475e58bc2d86a9b39814da1e4d2c6ba server/cmd/multica/cmd_squad_test.go
 b3416678cfbf7eeee1376dab6578075bf70e2972 server/internal/auth/membership_cache_test.go
-9ac7176a46e918b3dcedc1911f6a81fe094c612b server/internal/daemon/lark_sidecar.go
+4df7fb9acaf0f24b6caa55a37d4c2ca5e2888629 server/internal/daemon/lark_sidecar.go
 fcd5f1a3367161e225c8155a5408f7deb2a8e0f0 server/internal/daemon/repocache/sparse_checkout_test.go
 60bf9b666d40762bf0ce08696df6473ba5df7f29 server/internal/daemon/worktreemat/worktreemat_test.go
 f2eaf15b2a02e2871d8ecf59e757d2d3f27bf3ee server/internal/handler/activity.go
@@ -23,6 +23,7 @@ ccbbf010abe5c8224b638a86c3dcfe0e2bb97065 server/internal/handler/inbox_write_acc
 168ed5df75018a3e2072dc51528c69083a4fa239 server/internal/handler/reassign_task_test.go
 41bb9a8feb7d7430a545c488a3ccb7e9b5e50a14 server/internal/handler/team_app_feature_test.go
 926c065fa5f300055089f77308905a7df7660573 server/internal/handler/workspace_test.go
+1751a2b69b02c20cb179bdd7431fbd4958007b3f server/internal/inbox/registry.go
 31e8b12d48ef29d696024552dede3a9c3931fd65 server/internal/integrations/lark/ws_frame_test.go
 79f1ee90cce6df5f5e76d289041993cf49399765 server/internal/metrics/pricing.go
 3ae6c5fc9dee0de5c0b822fe048fc20c3c69aa92 server/internal/middleware/cloudfront_test.go

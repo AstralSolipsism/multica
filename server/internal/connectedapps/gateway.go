@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
@@ -456,9 +457,7 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 			policies[class] = policy
 		}
 		desc := t.Description
-		if len(desc) > 220 {
-			desc = desc[:220] + "…"
-		}
+		desc = truncate(desc, 220)
 		hits = append(hits, hit{Tool: t.Slug, Description: desc, Class: class, Policy: policy, score: score})
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
@@ -585,8 +584,11 @@ func (s *Service) refuseCall(ctx context.Context, rn *run, app db.AgentApp, call
 	return nil
 }
 
+// cliAppHint defers to the run's Connected Apps instructions: only the daemon
+// knows whether the sidecar and verified binary are ready, and which shell
+// syntax applies, so this hint never names a runnable command itself.
 func cliAppHint() map[string]any {
-	return textResult("Feishu / Lark is a CLI app. Run `lark-cli` directly in your shell (sidecar auth is pre-configured by Labrastro; run `lark-cli skills list` to inspect built-in guidance). Use apps_request_connection if the account is not connected or missing scopes.", true)
+	return textResult("Feishu / Lark is a CLI app, not a gateway app. Follow the Feishu / Lark instructions under Connected Apps: run only the verified binary at `LARK_CLI_PATH`, never `lark-cli` from `PATH`, and if those instructions say the CLI is unavailable, report that instead. For a not-connected account, an expired sign-in, or missing scopes, call apps_request_connection (passing `scopes` for additional permissions) and end your turn.", true)
 }
 
 func parseRequestedScopes(raw string) []string {
@@ -694,9 +696,14 @@ func (s *Service) knownToolkit(ctx context.Context, slug string) (bool, error) {
 	return len(tools) > 0, nil
 }
 
+// truncate cuts s to at most n bytes, backing up to the start of a UTF-8
+// character so the result stays valid text (Postgres rejects invalid UTF-8).
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }

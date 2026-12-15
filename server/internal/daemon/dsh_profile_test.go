@@ -538,6 +538,16 @@ func TestKickAgentDiscovery_NonBlockingAndCollapsing(t *testing.T) {
 	(&Daemon{}).kickAgentDiscovery()
 }
 
+func TestDshProfileWithExplicitHomeOnly(t *testing.T) {
+	root := pinnedDshHome(t)
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+
+	if got, want := dshMulticaProfileManifestPath(), filepath.Join(root, "profiles", dshMulticaProfileName, "package.json"); got != want {
+		t.Fatalf("manifest path = %q, want %q", got, want)
+	}
+}
+
 // Windows spells the variable `Path`, and Go de-duplicates the child
 // environment case-insensitively: a merge that only matched `PATH=` would leave
 // two entries, keep the appended one, and hand the package manager a PATH of

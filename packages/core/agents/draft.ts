@@ -41,6 +41,8 @@ export interface AgentDraft {
   instructions: string;
   conversationStarters: AgentConversationStarter[];
   avatarUrl: string | null;
+  /** Stable across edits, even while an explicit avatar overrides it. */
+  defaultAvatarUrl?: string;
   runtimeId: string;
   qoderAgentId: string;
   ompRuntimeConfig: OmpRuntimeConfig;
@@ -283,7 +285,7 @@ export function buildCreateAgentRequest(options: {
           })),
         }
       : {}),
-    avatar_url: draft.avatarUrl ?? undefined,
+    avatar_url: draft.avatarUrl ?? draft.defaultAvatarUrl,
     runtime_id: runtimeId,
     ...(Object.keys(runtimeConfig).length > 0 ? { runtime_config: runtimeConfig } : {}),
     model: draft.model.trim() || undefined,
