@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { TestApiClient } from "./fixtures";
-import { waitForPageText } from "./helpers";
+import { loginAsDefault, waitForPageText } from "./helpers";
 
 // Smoke test for the onboarding flow: welcome → workspace → runtime.
 // The About-you questionnaire and the source question are intentionally
@@ -91,3 +91,9 @@ test("onboarding — zh-Hans renders Chinese labels", async ({ page, context, ba
   await page.screenshot({ path: testInfo.outputPath("03-workspace-zh.png") });
 });
 
+test("signed-in users can open remote CLI authorization", async ({ page }) => {
+  await loginAsDefault(page);
+  const response = await page.goto(`/cli/authorize?code_challenge=${"a".repeat(43)}`);
+  expect(response?.status()).toBe(200);
+  await expect(page.getByText("Sign in to the Labrastro CLI", { exact: true })).toBeVisible();
+});

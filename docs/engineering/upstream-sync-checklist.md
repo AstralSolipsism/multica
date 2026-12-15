@@ -6,9 +6,9 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.15.0 + `main` snapshot**, commit
-`48a217c011aeb486cb7207b5183a30bba51a1b4f` (tag `v0.15.0`
-`2e230d5e40549caa4ccafa71fb444274dfaccfbd` + 12 post-tag commits). Each sync's
+Current upstream baseline: **v0.16.0 + `main` snapshot**, commit
+`225664c089057f3bbcd01f05a2f0eafa3a64436e` (tag `v0.16.0`
+`122478446817690efd8a94fa4af77927ed048be3` + 6 post-tag commits). Each sync's
 merge lineage, migration evidence and measurements are recorded in its sync PR
 and upgrade issue, not in per-sync ledger files under `docs/engineering/`
 (OL-1539).
@@ -62,6 +62,15 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   the reviewed brand assets keep the fork copy instead of conflicting. After
   it, `node scripts/brand/sync.mjs --check` must pass; restore any reported
   asset from the fork parent (see [scripts/brand/README.md](../../scripts/brand/README.md)).
+- [ ] The manifest only covers known assets. On every sync, mechanically
+  inventory added or modified binaries and images (`.svg`, `.png`, `.ico`,
+  `.icns`, `.webp`, `.gif`) in `<prev-upstream-sha>..<new-upstream-sha>`.
+  Scan changed lines for Electron `nativeImage` and tray icons, favicons,
+  Apple touch icons, Open Graph images, inline `<svg` and `data:image`.
+  Inspect new standalone page headers in a browser and verify the merged
+  tree against the inventory. Redraw product branding with the Labrastro
+  paw or wordmark and register the assets in `scripts/brand/labrastro-assets.json`
+  and `.gitattributes`. Record the inventory in the sync PR.
 - [ ] Preserve the [branding overlay and guard contract](branding.md). Do not
   relax source/resource guards or expand exceptions to accept restored upstream
   product branding. Run `pnpm test:brand` and, from `server/`,
@@ -213,12 +222,12 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `48a217c011aeb486cb7207b5183a30bba51a1b4f` (v0.15.0 + `main`
+upstream base `225664c089057f3bbcd01f05a2f0eafa3a64436e` (v0.16.0 + `main`
 snapshot). Count matching added lines, including comments, with this command
 for each file except `packages/views/package.json`:
 
 ```sh
-git diff -U0 48a217c011aeb486cb7207b5183a30bba51a1b4f HEAD -- "$file" |
+git diff -U0 225664c089057f3bbcd01f05a2f0eafa3a64436e HEAD -- "$file" |
   grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
   grep -Eic 'engineering|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
 ```
@@ -253,7 +262,7 @@ with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
 file keeps exactly three non-dependency differences from upstream
-`48a217c011aeb486cb7207b5183a30bba51a1b4f`; after every sync,
+`225664c089057f3bbcd01f05a2f0eafa3a64436e`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -270,12 +279,12 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 515), `d.initLabrastro()` (~line 947), `d.startLabrastroLoops()` (~line 2352), `d.closeThinkingSamples()` (~line 2365) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
-| `runHeartbeatTick` (~line 5021) and `handlePendingWorkHint` (~line 5178): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
-| `runTask` terminal report (~line 10480): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
-| Terminal usage conversion (~line 10488): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1624, 1694, 1704): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
-| DSH reason consts `dshMissingProfileReason` (~line 2624) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+| `Daemon` embedded `daemonLabrastroState` (~line 530), `d.initLabrastro()` (~line 963), `d.startLabrastroLoops()` (~line 2368), `d.closeThinkingSamples()` (~line 2381) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `runHeartbeatTick` (~line 5117) and `handlePendingWorkHint` (~line 5280): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
+| `runTask` terminal report (~line 10583): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
+| Terminal usage conversion (~line 10591): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1640, 1710, 1720): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
+| DSH reason consts `dshMissingProfileReason` (~line 2640) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
@@ -285,7 +294,7 @@ it up" while reshuffling any daemon code.
 
 | Upstream file | Plug & invariant | Fork symbol / file |
 | --- | --- | --- |
-| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task` and unified `pat` (cached + DB via `resolvePAT`, forwarding `PATAuth.expiresAt`) authentication branches alongside upstream `NewTaskRun` and `withPersonalAccessToken` (after upstream `MUL-10482` retired `mcn_`). Required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
+| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task` and unified `pat` (cached + DB via `resolvePAT`, forwarding `PATAuth.expiresAt`) authentication branches alongside upstream `NewTaskRun` and `withPersonalAccessToken` (after upstream `MUL-10482` retired `mcn_`). Rejects JWTs issued for `media-job`. Identity is required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
 | `server/internal/handler/account_deletion_cleanup.go` | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
 
 Line numbers drift with every sync — the symbol names are the stable anchors.
