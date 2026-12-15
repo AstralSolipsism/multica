@@ -64,7 +64,7 @@ func TestLabrastroEngineeringCLIGetSet(t *testing.T) {
 			w.WriteHeader(404)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"engineering": config, "issue_milestones": map[string]any{}, "chapters": []any{}})
+		json.NewEncoder(w).Encode(map[string]any{"engineering": config, "issue_milestones": map[string]any{}})
 	})
 	for _, action := range []string{"get", "set"} {
 		args := []string{action, baselineTestProject}
@@ -76,8 +76,8 @@ func TestLabrastroEngineeringCLIGetSet(t *testing.T) {
 			t.Fatalf("%d %s %s", code, out, stderr)
 		}
 	}
-	if got := calls()[0]; got.Method != "GET" || got.Query.Get("with_chapters") != "false" {
-		t.Fatalf("get should skip chapter bodies: %+v", got)
+	if got := calls()[0]; got.Method != "GET" || len(got.Query) != 0 {
+		t.Fatalf("unexpected get request: %+v", got)
 	}
 	if got := calls()[1]; got.Method != "PATCH" || !reflect.DeepEqual(got.Body["stages"], stages) || got.Body["mode_summary"] != "" || got.Body["current_stage"] != float64(9) {
 		t.Fatalf("patch=%+v", got)
@@ -305,7 +305,7 @@ func TestLabrastroEngineeringCLIHumanRequired(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"error": "SECRET_RESPONSE"})
 	})
 	out, stderr, code := executeEngineering(t, "set", baselineTestProject, "--current-stage", "9", "--output", "json")
-	if code != 1 || out != "" || !strings.Contains(stderr, "工程配置只能由人类决定人修改，请在工程总览设置中修改") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
+	if code != 1 || out != "" || !strings.Contains(stderr, "仅人类决定人可切换当前里程碑") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
 		t.Fatalf("refusal=%d %s %s %+v", code, out, stderr, calls())
 	}
 }

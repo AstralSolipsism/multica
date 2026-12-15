@@ -42,15 +42,6 @@ func baselineValidate(cmd *cobra.Command) error {
 	}
 	switch action {
 	case "get":
-		if index, _ := cmd.Flags().GetBool("index"); index {
-			return baselineFailure(2, "--index is retired: use `multica project baseline map <project-id>` for the page outline")
-		}
-		if candidate, _ := cmd.Flags().GetBool("candidate"); candidate {
-			return baselineFailure(2, "--candidate is retired: writes publish immediately; use `history` and `diff` instead")
-		}
-		if chapter := mustString(cmd, "chapter"); chapter != "" {
-			return baselineFailure(2, "--chapter is retired: use `get --page %s`; module:<name> becomes --page <name>, or run `tree` first when the slug was hashed or renamed", baselineChapterHint(chapter))
-		}
 		sections, _ := cmd.Flags().GetStringArray("section")
 		for _, section := range sections {
 			if strings.TrimSpace(section) == "" {
@@ -61,9 +52,6 @@ func baselineValidate(cmd *cobra.Command) error {
 			return baselineFailure(2, "multiple --section values require --page")
 		}
 		if cmd.Flags().Changed("revision") {
-			if strings.Contains(mustString(cmd, "revision"), ":") {
-				return baselineFailure(2, "--revision chapter:number is retired: use `get --page <slug> --revision <n>` (built-in chapter keys are slugs)")
-			}
 			if _, err := needNumber("revision"); err != nil {
 				return err
 			}
@@ -138,9 +126,6 @@ func baselineValidate(cmd *cobra.Command) error {
 				return err
 			}
 		case "diff":
-			if chapter := mustString(cmd, "chapter"); chapter != "" {
-				return baselineFailure(2, "--chapter is retired: use `diff --page %s`; module:<name> becomes --page <name>, or run `tree` first", baselineChapterHint(chapter))
-			}
 			if _, err := needNumber("from"); err != nil {
 				return err
 			}
@@ -171,15 +156,6 @@ func baselineValidate(cmd *cobra.Command) error {
 		}
 	}
 	return nil
-}
-
-// baselineChapterHint maps an old --chapter value to its closest new --page
-// argument for migration hints.
-func baselineChapterHint(chapter string) string {
-	if slug, ok := strings.CutPrefix(chapter, "module:"); ok {
-		return slug
-	}
-	return chapter
 }
 
 func contains(list []string, value string) bool {

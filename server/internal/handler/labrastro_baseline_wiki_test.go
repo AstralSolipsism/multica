@@ -320,10 +320,9 @@ func TestLabrastroBaselineWikiEnableLeavesEmptyTree(t *testing.T) {
 		Engineering struct {
 			Enabled bool `json:"enabled"`
 		} `json:"engineering"`
-		Chapters []any `json:"chapters"`
 	}
 	testutil.Call(t, testHandler.LabrastroGetEngineering, f.request("session", "GET", "/engineering", nil, nil)).Want(200).JSON(&engineeringOut)
-	if engineeringOut.Engineering.Enabled || engineeringOut.Chapters != nil && len(engineeringOut.Chapters) != 0 {
+	if engineeringOut.Engineering.Enabled {
 		t.Fatalf("pre-enable state: %+v", engineeringOut)
 	}
 
@@ -336,7 +335,7 @@ func TestLabrastroBaselineWikiEnableLeavesEmptyTree(t *testing.T) {
 		t.Fatalf("limits=%+v", tree.Limits)
 	}
 	testutil.Call(t, testHandler.LabrastroGetEngineering, f.request("session", "GET", "/engineering", nil, nil)).Want(200).JSON(&engineeringOut)
-	if !engineeringOut.Engineering.Enabled || len(engineeringOut.Chapters) != 0 {
+	if !engineeringOut.Engineering.Enabled {
 		t.Fatalf("post-enable state: %+v", engineeringOut)
 	}
 	for _, table := range []string{"project_baseline_page", "project_baseline_revision"} {
@@ -761,15 +760,6 @@ func TestLabrastroBaselineWikiTreeInvariants(t *testing.T) {
 			t.Fatalf("restore did not reparent: %+v", restored.Pages[0].Page)
 		}
 	})
-}
-
-// ---------- 7. retired endpoints ----------
-
-func TestLabrastroBaselineWikiRetiredEndpoints(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	for range 3 {
-		wantBaselineWikiCode(t, testutil.Call(t, writeBaselineAPIRetired, f.request("session", "GET", "/baseline", nil, nil)), 410, "baseline_api_retired")
-	}
 }
 
 // ---------- 8. links, backlinks, related issues ----------

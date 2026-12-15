@@ -208,34 +208,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	r.Get("/api/projects/{id}/baseline/pages/{page}/backlinks", h.LabrastroWikiPageBacklinks)
 	r.Get("/api/projects/{id}/baseline/activity", h.LabrastroWikiActivity)
 	r.Get("/api/projects/{id}/baseline/search", h.LabrastroWikiSearch)
-	r.With(RequireHumanActor).Patch("/api/projects/{id}/engineering", h.LabrastroPatchEngineering)
-	// The candidate/annotation pipeline is retired; clients get one stable
-	// pointer instead of route-not-found noise.
-	for _, route := range []struct {
-		method, path string
-	}{
-		{"GET", "/api/projects/{id}/baseline"},
-		{"POST", "/api/projects/{id}/baseline/candidates"},
-		{"POST", "/api/projects/{id}/baseline/decisions"},
-		{"GET", "/api/projects/{id}/baseline/revisions"},
-		{"POST", "/api/projects/{id}/baseline/reviews"},
-		{"GET", "/api/projects/{id}/baseline/annotation-batches"},
-		{"GET", "/api/projects/{id}/baseline/annotation-batches/{batch}"},
-		{"POST", "/api/projects/{id}/baseline/annotation-batches/{batch}/close"},
-		{"POST", "/api/projects/{id}/baseline/annotations/responses"},
-		{"POST", "/api/projects/{id}/baseline/annotations/resolve"},
-	} {
-		switch route.method {
-		case "GET":
-			r.Get(route.path, writeBaselineAPIRetired)
-		case "POST":
-			r.Post(route.path, writeBaselineAPIRetired)
-		}
-	}
-}
-
-func writeBaselineAPIRetired(w http.ResponseWriter, _ *http.Request) {
-	writeErrorCode(w, http.StatusGone, "baseline_api_retired", "the candidate and annotation baseline API is retired; use the baseline wiki page endpoints")
+	r.Patch("/api/projects/{id}/engineering", h.LabrastroPatchEngineering)
 }
 
 type engineeringError struct {
@@ -416,15 +389,7 @@ func (s *engineeringState) isDecider() bool {
 	return s.project.LeadType.String == "member" && s.project.LeadID == s.member.UserID
 }
 
-// with_chapters=false returns the PATCH response shape for callers that only
-// need the configuration. Old desktop clients still read `chapters`, so the
-// key stays with an empty list.
 func (h *Handler) LabrastroGetEngineering(w http.ResponseWriter, r *http.Request) {
-	withChapters := r.URL.Query().Get("with_chapters")
-	if withChapters != "" && withChapters != "true" && withChapters != "false" {
-		writeEngineeringError(w, baselineError(400, "invalid_request"))
-		return
-	}
 	s, ok := h.engineeringState(w, r, false)
 	if !ok {
 		return
@@ -446,7 +411,6 @@ func (h *Handler) LabrastroGetEngineering(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{
 		"engineering":      engineeringConfigResponse{s.config, json.RawMessage(s.config.Stages)},
 		"issue_milestones": issueMilestones,
-		"chapters":         []any{},
 	})
 }
 
@@ -640,12 +604,30 @@ type patchEngineeringRequest struct {
 
 func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Request) {
 	actor, err := engineeringActor(r)
-	if err != nil || actor.kind != "member" {
-		writeError(w, 403, "this endpoint is only available to human actors")
+	if err != nil {
+		writeEngineeringError(w, err)
 		return
 	}
 	var req patchEngineeringRequest
 	if !decodeEngineering(w, r, &req) {
+		return
+	}
+	s, ok := h.engineeringState(w, r, true)
+	if !ok {
+		return
+	}
+	defer s.tx.Rollback(r.Context())
+	if actor.kind == "agent" {
+		if err := s.wikiRequireEnabled(); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if req.Enabled != nil || req.DeciderMemberIDs != nil || req.CurrentStage != nil && *req.CurrentStage != s.config.CurrentStage {
+			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
+			return
+		}
+	} else if !s.isDecider() || (req.Enabled != nil || req.DeciderMemberIDs != nil) && !roleAllowed(s.member.Role, "owner", "admin") {
+		writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
 		return
 	}
 	if req.CurrentStage != nil && *req.CurrentStage < 1 || req.ModeSummary != nil && utf8.RuneCountInString(*req.ModeSummary) > 280 {
@@ -693,16 +675,6 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 				deciders = append(deciders, uid)
 			}
 		}
-	}
-	s, ok := h.engineeringState(w, r, true)
-	if !ok {
-		return
-	}
-	defer s.tx.Rollback(r.Context())
-	admin := roleAllowed(s.member.Role, "owner", "admin")
-	if !s.isDecider() || !admin && (req.Enabled != nil || req.DeciderMemberIDs != nil) {
-		writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
-		return
 	}
 	config := s.config
 	if stages != nil {

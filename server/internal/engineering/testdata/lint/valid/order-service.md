@@ -1,7 +1,7 @@
 ---
 slug: order-service
 title: "订单服务"
-parent: architecture
+parent: order-flow
 revision: 1
 ---
 
@@ -19,7 +19,7 @@ flowchart LR
 ```
 
 ## [ORD-2] 边界门规
-关联：[[domain_rules#ORD-1]]
+关联：[[order-rules#ORD-1]]
 - **对外开口**：下单、取消、支付回调。
 - **唯一记忆事实**：订单状态和已处理支付凭据。
 - **死守底线**：取消后不再成交。

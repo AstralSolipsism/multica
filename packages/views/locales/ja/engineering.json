@@ -120,32 +120,8 @@
     "activeTasks": "アクティブなタスク",
     "viewStages": "マイルストーンのすべてのタスクを表示 →",
     "noActiveTasks": "このマイルストーンに未完了のタスクはありません。",
-    "latestChange": "最新の変更"
-  },
-  "cold": {
-    "title": "はじめに",
-    "progress": "{{count}} / 3 完了",
-    "strategyStep": "推進方針と M1 を定義",
-    "strategyHint": "推進原則を記述し、最初のマイルストーンとその成果に名前を付けます。",
-    "strategyPlaceholder": "推進方針",
-    "stageNamePlaceholder": "M1 名",
-    "stageGoalPlaceholder": "マイルストーンの成果",
-    "wikiStep": "ベースライン Wiki を初期化",
-    "wikiHint": "標準の4ページを作成するか、空白ページから始めます。",
-    "createGuide": "ガイド4ページを作成",
-    "createBlank": "空白ページを作成",
-    "readyStep": "決定者とエージェントの準備を確認",
-    "readyHint": "設定で決定権限と Strixnova skill のバインドを確認します。",
-    "openSettings": "工程設定",
-    "footerHint": "これらは後から設定ボタンで変更できます。",
-    "skip": "スキップしてダッシュボードを開く",
-    "enter": "ダッシュボードを開く"
-  },
-  "chapters": {
-    "overview": "プロジェクト概要",
-    "domain_rules": "領域とルール",
-    "architecture": "アーキテクチャと決定",
-    "exclusions_and_risks": "対象外とリスク"
+    "latestChange": "最新の変更",
+    "setupHint": "チャットやタスクでエージェントに方針策定、マイルストーンの設定、ベースライン Wiki の作成を依頼できます。右上の設定でマイルストーンを追加したり、Wiki で空白ページを作成したり、Obsidian 保管庫（.zip）をインポートしたりすることもできます。"
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "アーカイブ済み（{{count}}）",
     "treeLoadError": "ページツリーを読み込めませんでした。再試行してください。",
     "treeEmptyTitle": "ページはまだありません",
-    "treeEmptyHint": "4ページのスターターガイドをワンクリックで作成できます。まずは他を見て回っても構いません。",
+    "importVault": "Obsidian 保管庫（.zip）をインポート",
     "treeWriteError": "ページの書き込みに失敗しました。再試行してください。",
     "renameError": "名前の変更に失敗しました。再試行してください。",
     "moveError": "移動に失敗しました。再試行してください。",
@@ -206,11 +182,7 @@
     "deleteDone": "「{{title}}」を削除しました",
     "deleteUndo": "元に戻す",
     "restoreDone": "「{{title}}」を復元しました",
-    "guideCreated": "「{{title}}」を作成しました",
-    "guideError": "「{{title}}」の作成に失敗しました。再試行してください。",
     "treeNewRoot": "新規ページ",
-    "guideBootstrap": "ガイド4ページを一括作成",
-    "guideBootstrapDone": "ガイドページを準備しました",
     "leaveDialogTitle": "未保存の編集があります",
     "leaveDialogDescription": "ページを切り替えると未保存の編集は破棄されます。",
     "leaveDialogConfirm": "破棄して切り替える",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "自分の下書き",
     "editorCompareLatest": "最新 v{{number}}",
     "editorAutocompleteLabel": "リンク候補",
-    "guideTemplate": "# {{title}}\n\n（未記入）\n",
     "breadcrumbLabel": "ページパス",
     "openTreeDrawer": "ページツリーを開く",
     "treeCollapse": "ページツリーを折りたたむ",

@@ -58,7 +58,7 @@ func TestLabrastroBaselineLintOffline(t *testing.T) {
 	if err := os.WriteFile("baseline/order-service.md", data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	out, stderr, code = executeBaseline(t, "lint", "--dir", "baseline", "--page", "architecture", "--output", "json")
+	out, stderr, code = executeBaseline(t, "lint", "--dir", "baseline", "--page", "order-flow", "--output", "json")
 	result = baselineJSON(t, out)
 	if code != 1 || result["ok"] != false || result["error_count"] != float64(2) {
 		t.Fatalf("%d %s %s", code, out, stderr)
@@ -71,7 +71,7 @@ func TestLabrastroBaselineLintOffline(t *testing.T) {
 			}
 		}
 	}
-	out, stderr, code = executeBaseline(t, "lint", "--dir", "baseline", "--page", "domain_rules")
+	out, stderr, code = executeBaseline(t, "lint", "--dir", "baseline", "--page", "order-rules")
 	if code != 0 || out != "0 error(s), 0 warning(s)\n" || stderr != "" {
 		t.Fatalf("%d %s %s", code, out, stderr)
 	}
@@ -197,7 +197,7 @@ func TestLabrastroBaselineLintOnlineExportParity(t *testing.T) {
 	child := bySlug["order-service"]
 	child.Content = strings.Replace(child.Content, "payment -->|回调| worker", "worker --> backdoor", 1)
 	bySlug[child.Slug] = child
-	online, stderr, code = executeBaseline(t, "lint", baselineTestProject, "--page", "architecture", "--output", "json")
+	online, stderr, code = executeBaseline(t, "lint", baselineTestProject, "--page", "order-flow", "--output", "json")
 	var result engineering.LintResult
 	if err := json.Unmarshal([]byte(online), &result); err != nil {
 		t.Fatal(err)

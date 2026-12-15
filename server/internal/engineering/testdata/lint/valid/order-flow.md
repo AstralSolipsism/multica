@@ -1,5 +1,5 @@
 ---
-slug: architecture
+slug: order-flow
 title: "订单履约架构"
 revision: 1
 ---
@@ -12,4 +12,4 @@ flowchart LR
   payment -->|回调| order_service
   order_service --> inventory[库存服务]
 ```
-导览：[[order-service]] · [[domain_rules#ORD-1]]
+导览：[[order-service]] · [[order-rules#ORD-1]]

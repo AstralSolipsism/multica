@@ -55,7 +55,7 @@ const labrastroEngineeringApi = {
     return parseRequiredResponse<WikiVaultImport>(raw, WikiVaultImportSchema, endpoint);
   },
   async getProjectEngineeringConfig(this: ApiClient, workspaceId: string, projectId: string) {
-    const endpoint = `${projectPath(projectId)}/engineering?with_chapters=false`;
+    const endpoint = `${projectPath(projectId)}/engineering`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
     return parseWithFallback<z.infer<typeof EngineeringUpdatedSchema> | null>(raw, EngineeringUpdatedSchema, null, { endpoint });
   },

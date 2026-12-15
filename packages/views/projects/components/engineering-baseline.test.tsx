@@ -610,28 +610,15 @@ describe("EngineeringBaselineWiki", () => {
     ));
   });
 
-  it("bootstraps all four guide pages from one button and is re-runnable past 409s", async () => {
+  it("offers blank creation and Obsidian import on an empty tree", async () => {
     const empty = tree();
     empty.pages = [];
     getProjectWikiTree.mockResolvedValue(empty);
     renderWiki();
-    fireEvent.click(await screen.findByRole("button", { name: /一键创建基线向导/ }));
-    await waitFor(() => expect(createProjectWikiPage).toHaveBeenCalledTimes(4));
-    expect(createProjectWikiPage.mock.calls.map((call) => call[2]?.slug)).toEqual(
-      ["overview", "domain_rules", "architecture", "exclusions_and_risks"],
-    );
-    // Re-runnable: a 409 slug-taken on an existing page is skipped, the rest
-    // still get created.
-    createProjectWikiPage.mockClear();
-    createProjectWikiPage.mockImplementation(async (_ws: string, _project: string, input: { slug?: string }) => {
-      if (input.slug === "overview") throw new ApiError("taken", 409, "Conflict", { code: "baseline_slug_taken" });
-      return { page: pageRead().page, revision: pageRead().revision, rebased: false };
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /一键创建基线向导/ }));
-    await waitFor(() => expect(createProjectWikiPage).toHaveBeenCalledTimes(4));
-    expect(createProjectWikiPage.mock.calls.map((call) => call[2]?.slug)).toEqual(
-      ["overview", "domain_rules", "architecture", "exclusions_and_risks"],
-    );
+    expect(await screen.findByRole("button", { name: "新建页面" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /导入 Obsidian 库/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(createProjectWikiPage).not.toHaveBeenCalled();
   });
 
   const SOURCE_ISSUE_ID = "99999999-9999-4999-8999-999999999999";

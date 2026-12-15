@@ -24,7 +24,7 @@ import {
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
-import { api, errorCode, type WikiLink, type WikiRelatedIssue, type WikiTreePage, type WikiTreeSection } from "@multica/core/api";
+import { api, ApiError, errorCode, WikiConflictSchema, type WikiLink, type WikiRelatedIssue, type WikiTreePage, type WikiTreeSection } from "@multica/core/api";
 import { issueIdentifierOptions } from "@multica/core/issues/queries";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { paths } from "@multica/core/paths";
@@ -73,7 +73,19 @@ import { EntityAttachmentsProvider } from "../../rich-content";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
 import { AttachmentDownloadProvider } from "../../editor/attachment-download-context";
 import { useLinkHover, LinkHoverCard } from "../../editor/link-hover-card";
-import { useEngineeringWikiPages, wikiConflictFromError } from "./use-engineering-wiki-pages";
+
+function wikiConflictFromError(cause: unknown) {
+  if (!(cause instanceof ApiError) || errorCode(cause) !== "baseline_conflict") return null;
+  const parsed = WikiConflictSchema.safeParse(cause.body);
+  return parsed.success ? {
+    revisionNumber: parsed.data.current.revisionNumber,
+    kind: parsed.data.current.kind,
+    createdAt: parsed.data.current.createdAt,
+    createdByType: parsed.data.current.createdByType,
+    createdById: parsed.data.current.createdById,
+    changeSummary: parsed.data.current.changeSummary,
+  } : null;
+}
 
 const WikiObsidianIo = lazy(() => import("./engineering-baseline-obsidian-io"));
 const WikiEditor = lazy(() => import("./engineering-baseline-editor").then((module) => ({ default: module.WikiEditor })));
@@ -616,7 +628,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const archivePage = useArchiveWikiPage();
   const restorePage = useRestoreWikiPage();
   const rollbackPage = useRollbackWikiPage();
-  const { createGuide: handleCreateGuide, createBlank, pending: guidePending } = useEngineeringWikiPages(props.projectId);
   const writingPending = writePage.isPending;
 
   const handleTreeError = useCallback((cause: unknown, fallbackKey: "treeWriteError" | "archiveError" | "restoreError" | "moveError" | "renameError") => {
@@ -628,18 +639,15 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     void treeQuery.refetch();
   }, [t, treeQuery]);
 
-  const handleCreateChild = async (parent: WikiTreePage) => {
-    const result = await createBlank(parent.slug, () => void treeQuery.refetch());
-    if (!result) return;
-    setRenameTargetId(result.page.id);
-    navigateToPage(result.page.slug);
-  };
-
-  const handleCreateRootPage = async () => {
-    const result = await createBlank("root", () => void treeQuery.refetch());
-    if (!result) return;
-    setRenameTargetId(result.page.id);
-    navigateToPage(result.page.slug);
+  const handleCreateBlank = async (parent = "root") => {
+    try {
+      const result = await createPage.mutateAsync({ projectId: props.projectId, title: t(($) => $.wiki.untitled), parent });
+      if (!result) throw new Error("Unconfirmed create response");
+      setRenameTargetId(result.page.id);
+      navigateToPage(result.page.slug);
+    } catch (cause) {
+      handleTreeError(cause, "treeWriteError");
+    }
   };
 
   const handleCreateMissing = useCallback(async (title: string) => {
@@ -991,14 +999,14 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           onRenameEnd={() => setRenameTargetId(null)}
           onRetry={() => void treeQuery.refetch()}
           onSelect={(page) => navigateToPage(page.slug)}
-          onCreateChild={(page) => void handleCreateChild(page)}
-          onCreateRootPage={() => void handleCreateRootPage()}
+          onCreateChild={(page) => void handleCreateBlank(page.slug)}
+          onCreateRootPage={() => void handleCreateBlank()}
           onRename={(page, title) => void handleRename(page, title)}
           onMove={(intent) => void handleMove(intent)}
           onArchive={(page, recursive) => void handleArchive(page, recursive)}
           onRestore={(page) => void handleRestore(page)}
-          onCreateGuide={() => void handleCreateGuide()}
-          guidePending={guidePending}
+          onImport={() => setObsidianOpen(true)}
+          creating={createPage.isPending}
         />
       </aside>
       {maskOpen ? <div className={cn("absolute inset-0 z-30 bg-foreground/30", historyOpen ? "@[1281px]:hidden" : "@[1024px]:hidden")} onClick={() => { setLeftOpen(false); setRightOpen(false); setDiscussion({ mode: "outline" }); }} data-wiki-drawer-mask /> : null}

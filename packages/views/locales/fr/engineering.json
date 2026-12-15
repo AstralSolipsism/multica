@@ -120,32 +120,8 @@
     "activeTasks": "Tâches actives",
     "viewStages": "Voir toutes les tâches du jalon →",
     "noActiveTasks": "Aucune tâche ouverte dans ce jalon.",
-    "latestChange": "Dernière modification"
-  },
-  "cold": {
-    "title": "Premiers pas",
-    "progress": "{{count}} / 3 terminés",
-    "strategyStep": "Définissez la stratégie de livraison et M1",
-    "strategyHint": "Rédigez les principes de livraison, puis nommez le premier jalon et son résultat.",
-    "strategyPlaceholder": "Stratégie de livraison",
-    "stageNamePlaceholder": "Nom de M1",
-    "stageGoalPlaceholder": "Résultat du jalon",
-    "wikiStep": "Initialisez le Wiki de référence",
-    "wikiHint": "Créez les quatre pages standard ou commencez par une page vierge.",
-    "createGuide": "Créer les 4 pages du guide",
-    "createBlank": "Nouvelle page vierge",
-    "readyStep": "Vérifiez les décideurs et la préparation des agents",
-    "readyHint": "Vérifiez les droits de décision et les liaisons de skills Strixnova dans les paramètres.",
-    "openSettings": "Paramètres d’ingénierie",
-    "footerHint": "Vous pourrez les modifier plus tard depuis le bouton des paramètres.",
-    "skip": "Passer et ouvrir le tableau de bord",
-    "enter": "Ouvrir le tableau de bord"
-  },
-  "chapters": {
-    "overview": "Présentation du projet",
-    "domain_rules": "Domaine et règles",
-    "architecture": "Architecture et décisions",
-    "exclusions_and_risks": "Exclusions et risques"
+    "latestChange": "Dernière modification",
+    "setupHint": "Demandez à un agent dans une discussion ou une tâche de préparer la stratégie, les jalons et le Wiki de référence. Vous pouvez aussi ajouter des jalons dans les paramètres en haut à droite ou ouvrir le Wiki pour créer une page vierge ou importer un coffre Obsidian (.zip)."
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "Archivées ({{count}})",
     "treeLoadError": "Impossible de charger l'arborescence. Réessayez.",
     "treeEmptyTitle": "Aucune page pour l'instant",
-    "treeEmptyHint": "Créez le guide de démarrage en quatre pages en un clic, ou regardez ailleurs d'abord.",
+    "importVault": "Importer un coffre Obsidian (.zip)",
     "treeWriteError": "Échec de l'écriture de la page. Réessayez.",
     "renameError": "Échec du renommage. Réessayez.",
     "moveError": "Échec du déplacement. Réessayez.",
@@ -206,11 +182,7 @@
     "deleteDone": "« {{title}} » supprimée",
     "deleteUndo": "Annuler",
     "restoreDone": "« {{title}} » restaurée",
-    "guideCreated": "« {{title}} » créée",
-    "guideError": "Échec de création de « {{title}} ». Réessayez.",
     "treeNewRoot": "Nouvelle page",
-    "guideBootstrap": "Créer les 4 pages de guide",
-    "guideBootstrapDone": "Pages de guide prêtes",
     "leaveDialogTitle": "Modifications non enregistrées",
     "leaveDialogDescription": "Changer de page abandonnera vos modifications non enregistrées.",
     "leaveDialogConfirm": "Abandonner et changer",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "Mon brouillon",
     "editorCompareLatest": "Dernière version v{{number}}",
     "editorAutocompleteLabel": "Suggestions de liens",
-    "guideTemplate": "# {{title}}\n\n(À rédiger)\n",
     "breadcrumbLabel": "Chemin de la page",
     "openTreeDrawer": "Ouvrir l'arborescence",
     "treeCollapse": "Réduire l’arborescence",

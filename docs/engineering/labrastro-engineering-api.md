@@ -4,7 +4,7 @@ OL-1329 evolves the Strixnova engineering module into a tree-shaped baseline
 wiki: free-form page hierarchy, human/agent parity writes with optimistic
 concurrency (`base_revision_number`), orthogonal auto-rebase, soft-delete
 archive, per-page immutable full-snapshot revisions, link resolution and
-full-text search. The candidate/annotation pipeline is retired. Wiki reads and writes are stored
+full-text search. Wiki reads and writes are stored
 in PostgreSQL; explicit agent/squad mentions in a discussion optionally use
 the existing Issue/comment dispatch path. See
 [labrastro-baseline-comments.md](labrastro-baseline-comments.md) for OL-1333's
@@ -19,8 +19,8 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 
 | Method | Suffix | Result |
 | --- | --- | --- |
-| GET | `/engineering` | `engineering` configuration, live project `issue_milestones` (`{ "<issue_id>": milestone }`, `{}` when disabled) plus `chapters: []` (legacy shape kept for old clients) |
-| PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks error `engineering_not_decider`) |
+| GET | `/engineering` | `engineering` configuration, live project `issue_milestones` (`{ "<issue_id>": milestone }`, `{}` when disabled) |
+| PATCH | `/engineering` | Updated `engineering` configuration (permissions below) |
 | GET | `/engineering/issue-milestones` | Live project issue milestone assignments (`items: [{issue_id, identifier, title, status, milestone}]`, `[]` when disabled); optional `?milestone=N` and `?issue_id=<uuid>` filters |
 | PATCH | `/engineering/issue-milestones` | Bind/update (`milestone: N >= 1`) or clear (`milestone: null`) milestone for 1–100 issues belonging to this project (workspace human members and workspace `task_token` agents; `409 engineering_disabled` when disabled, `422 engineering_issue_project_mismatch` on cross-project issues; publishes `project_engineering:updated`) |
 | GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines, optional 160-rune plain-text excerpts and revision counts; `sections=false` drops outlines and excerpts; `excerpt=false` omits only excerpts |
@@ -43,11 +43,21 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | GET | `/baseline/activity` | Project-wide recent revisions, including archived pages |
 | GET | `/baseline/search` | Title/body search mapped to sections with ±60 rune snippets |
 
-`{page}` accepts a UUID or a project-unique slug. Retired paths —
-`GET /baseline`, `POST /baseline/candidates`, `POST /baseline/decisions`,
-`GET /baseline/revisions`, `POST /baseline/reviews`,
-`GET /baseline/annotation-batches…`, `POST /baseline/annotations/*` — return
-410 `baseline_api_retired`.
+`{page}` accepts a UUID or a project-unique slug.
+
+## Engineering configuration permissions
+
+Only human workspace owners and admins may submit `enabled` or
+`decider_member_ids`. Human deciders can edit the plan and change the
+current milestone (`current_stage`).
+
+A same-workspace task token with project access can set `mode_summary` and
+replace `stages` (including `[]` to clear the plan) once Engineering is enabled.
+A disabled project returns `409 engineering_disabled`. Sending either admin
+field or changing the current milestone returns `403 engineering_not_decider`.
+Resending the same current milestone is allowed. Successful agent writes record
+`updated_by_type=agent` and the agent ID in `updated_by_id`, then publish
+`project_engineering:updated` after commit.
 
 ## Agent navigation and summaries
 
@@ -237,7 +247,7 @@ rename / move / archive / rollback), powering the overview feed.
 `resolveClaimProjectContext` appends a bounded tree outline (≤ 2000 runes) starting with `当前主攻里程碑：M<N>`:
 pre-order listing of depth ≤ 3 with `slug 标题 vN`, root pages add an H2 title
 outline (≤ 120 runes), overflow collapses into 「另有 K 页」, archived pages
-are skipped, candidate and comment data contribute zero bytes, and the tail
+are skipped, comment data contribute zero bytes, and the tail
 carries the `tree` / `get` / `write --base` CLI hints. Any read failure leaves
 the original description unchanged.
 
