@@ -106,10 +106,15 @@ export function graphLabelText(title: string, reveal = false): string {
   return !reveal && title.length > 14 ? `${title.slice(0, 14)}…` : title;
 }
 
+export function graphLabelScale(zoom: number, local: boolean): number {
+  return local ? 1 / zoom : zoom ** -0.75;
+}
+
 type LabelCollision = {
   id: string;
   degree: number;
   focused: boolean;
+  hovered: boolean;
   current: boolean;
   searchMatch: boolean;
   bounds: { left: number; top: number; right: number; bottom: number };
@@ -117,7 +122,7 @@ type LabelCollision = {
 
 export function cullGraphLabels(labels: readonly LabelCollision[]): Set<string> {
   const rank = (label: LabelCollision) => label.focused ? 3 : label.current ? 2 : label.searchMatch ? 1 : 0;
-  const ordered = [...labels].sort((a, b) => rank(b) - rank(a) || b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ordered = [...labels].sort((a, b) => rank(b) - rank(a) || Number(b.hovered) - Number(a.hovered) || b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const visible: LabelCollision[] = [];
   for (const label of ordered) {
     const overlaps = visible.some((other) => label.bounds.left < other.bounds.right && label.bounds.right > other.bounds.left
@@ -265,7 +270,7 @@ async function renderGraph(
         : focus ? (active ? Math.max(0.92, baseOpacity) : Math.min(baseOpacity, 0.15))
           : searchMatches ? (matches ? 1 : Math.min(baseOpacity, 0.12))
             : node.data.id === currentSlug ? Math.max(0.95, baseOpacity) : baseOpacity;
-      const scale = (isFocus ? 1.1 : 1) * (local ? 1 / transform.k : 1);
+      const scale = (isFocus ? 1.1 : 1) * graphLabelScale(transform.k, local ?? false);
       node.label.style.fill = isFocus || active || matches && !!searchMatches || node.data.id === currentSlug
         ? palette.textActive : palette.text;
       if (animate) tweenGroup.add(new Tween(node.label).to({ alpha: alphaLabel, scale: { x: scale, y: scale } }, 120).start());
@@ -325,6 +330,7 @@ async function renderGraph(
         id: data.id,
         degree: data.degree,
         focused: data.id === hovered || data.id === selected,
+        hovered: data.id === hovered,
         current: data.id === currentSlug,
         searchMatch: searchMatches?.has(data.id) ?? false,
         bounds: { left: x - labelWidth / 2, top: y, right: x + labelWidth / 2, bottom: y + labelHeight },

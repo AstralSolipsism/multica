@@ -202,6 +202,7 @@ describe("EngineeringBaselineWiki", () => {
     const issuesToggle = screen.getByRole("button", { name: /关联 Issue/ });
     expect(backlinksToggle).toHaveAttribute("aria-expanded", "false");
     expect(issuesToggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector("[data-wiki-backlink]")).toBeNull();
     fireEvent.click(backlinksToggle);
     fireEvent.click(issuesToggle);
     expect(screen.getByText("引用概览")).toBeInTheDocument(); // backlink card
@@ -246,6 +247,7 @@ describe("EngineeringBaselineWiki", () => {
       thread("thread-2", "issue-1", "OL-1"),
       thread("thread-3", "issue-2", "OL-2"),
       thread("thread-4", "issue-3", "OL-3", true),
+      thread("thread-5", "issue-4", ""),
     ] }));
     setApiInstance({
       getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,

@@ -307,8 +307,11 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
     if (!host || !preview) return;
     const trigger = host.getBoundingClientRect();
     const card = preview.getBoundingClientRect();
-    const below = trigger.top - card.height - 8 < 8;
-    const right = trigger.left + card.width > window.innerWidth - 8;
+    const reader = host.closest("[data-wiki-reader]")?.getBoundingClientRect();
+    const visibleTop = Math.max(8, (reader?.top ?? 0) + 8);
+    const visibleRight = Math.min(window.innerWidth - 8, (reader?.right ?? window.innerWidth) - 8);
+    const below = trigger.top - card.height - 8 < visibleTop;
+    const right = trigger.left + card.width > visibleRight;
     setPreviewPlacement((current) => current.below === below && current.right === right ? current : { below, right });
   };
   if (!link) {

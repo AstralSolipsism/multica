@@ -75,8 +75,8 @@ func TestBaselineCommentBindingCommands(t *testing.T) {
 		issue                      any
 	}{
 		{"pure create", "create", "POST", "/pages/a/threads", []string{"--page", "a", "--section", "Rules", "--issue", baselineTestIssueID}, nil},
-		{"bind", "bind", "PUT", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--issue", baselineTestIssueID}, baselineTestIssueID},
-		{"unbind", "bind", "PUT", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--clear"}, nil},
+		{"bind", "bind", "PATCH", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--issue", baselineTestIssueID}, baselineTestIssueID},
+		{"unbind", "bind", "PATCH", "/threads/" + baselineTestRevisionID + "/issue", []string{"--thread", baselineTestRevisionID, "--clear"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"comment", tc.action, baselineTestProject, "--output", "json"}, tc.flags...)
@@ -89,7 +89,7 @@ func TestBaselineCommentBindingCommands(t *testing.T) {
 				t.Fatalf("wrong request %+v", got)
 			}
 			if tc.action == "create" {
-				if _, ok := got.Body["body_markdown"]; ok || got.Body["carrier_issue_id"] != baselineTestIssueID {
+				if _, ok := got.Body["body_markdown"]; ok || got.Body["carrier_issue_id"] != baselineTestIssueID || got.Body["section"] != "Rules" {
 					t.Fatalf("wrong pure binding body %+v", got.Body)
 				}
 			} else if value, ok := got.Body["issue_id"]; !ok || value != tc.issue {
@@ -107,6 +107,8 @@ func TestBaselineCommentValidationBeforeNetwork(t *testing.T) {
 	for _, args := range [][]string{
 		{"create", baselineTestProject, "--page", "a", "--content-file", file},
 		{"reply", baselineTestProject, "--thread", "bad", "--content-file", file},
+		{"reply", baselineTestProject, "--thread", baselineTestRevisionID},
+		{"edit", baselineTestProject, "--comment", baselineTestRevisionID},
 		{"list", baselineTestProject, "--page", "a", "--state", "bad"},
 		{"list", baselineTestProject, "--page", "a", "--output", "table"},
 		{"create", baselineTestProject, "--page", "a", "--quote", "text"},

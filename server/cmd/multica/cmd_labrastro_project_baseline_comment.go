@@ -45,10 +45,11 @@ func newLabrastroBaselineCommentCmd() *cobra.Command {
 			description := "UTF-8 Markdown file inside the current directory (required)"
 			if action == "create" {
 				description = "UTF-8 Markdown file inside the current directory (required without --issue)"
-			} else {
-				_ = cmd.MarkFlagRequired("content-file")
 			}
 			cmd.Flags().String("content-file", "", description)
+			if action != "create" {
+				_ = cmd.MarkFlagRequired("content-file")
+			}
 		}
 		group.AddCommand(cmd)
 	}
@@ -136,7 +137,7 @@ func runLabrastroBaselineComment(cmd *cobra.Command, args []string) error {
 		} else {
 			body["issue_id"] = nil
 		}
-		err = client.PutJSON(ctx, path+"/issue", body, &raw)
+		err = client.PatchJSON(ctx, path+"/issue", body, &raw)
 	case "reply":
 		err = client.PostJSON(ctx, path+"/comments", body, &raw)
 	case "resolve", "reopen":

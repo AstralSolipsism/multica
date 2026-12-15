@@ -16,6 +16,7 @@ import {
   AlertCircle, ArrowUpDown, BookOpen, ChevronRight, History, Link as LinkIcon, Link2, LoaderCircle, Menu, Network, Pencil, PanelRightClose,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { copyText } from "@multica/ui/lib/clipboard";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -145,7 +146,7 @@ function groupWikiIssueThreads(threads: readonly WikiThread[]) {
   const groups = new Map<string, WikiSectionIssueGroup>();
   for (const thread of threads) {
     const anchor = thread.location.sectionAnchor;
-    if (!anchor || !thread.issueId || thread.resolvedAt) continue;
+    if (!anchor || !thread.issueId || !thread.identifier || thread.resolvedAt) continue;
     let group = groups.get(anchor);
     if (!group) groups.set(anchor, group = { threads: [], issueIds: new Set() });
     group.threads.push(thread);
@@ -213,13 +214,13 @@ function WikiFooterSection({ title, count, className, children }: { title: strin
   const [collapsed, setCollapsed] = useState(true);
   return (
     <section className={className}>
-      <button type="button" className="mb-1 -ml-1 inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`${title} (${count})`} aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}>
-        <ChevronRight className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")} aria-hidden="true" />
-        <span>{title}</span><span className="tabular-nums">({count})</span>
-      </button>
-      <div className="grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none" style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}>
-        <div className="min-h-0 overflow-hidden">{children}</div>
-      </div>
+      <Collapsible open={!collapsed} onOpenChange={(open) => setCollapsed(!open)}>
+        <CollapsibleTrigger className="mb-1 -ml-1 inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`${title} (${count})`}>
+          <ChevronRight className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")} aria-hidden="true" />
+          <span>{title}</span><span className="tabular-nums">({count})</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>{children}</CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

@@ -81,7 +81,7 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
   const [showOrphans, setShowOrphans] = useState(true);
   const [groups, setGroups] = useState(false);
   const [renderError, setRenderError] = useState(false);
-  const [config, setConfig] = useState({ repelForce: 1.5, centerForce: 0.08, linkDistance: 72, opacityScale: 1.5 });
+  const [config, setConfig] = useState({ repelForce: 1.8, centerForce: 0.08, linkDistance: 72, opacityScale: 1.5 });
   const canvasConfig = useMemo(() => ({ ...config, groups }), [config, groups]);
   const display = useMemo(() => displayGraph(graph ?? { nodes: [], edges: [] }, showTags, showOrphans), [graph, showTags, showOrphans]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -265,7 +265,7 @@ export function WikiLocalGraph({ graph, loading, error, onRetry, currentSlug, on
   const [renderError, setRenderError] = useState(false);
   const sliced = useMemo(() => graph && currentSlug ? sliceLocalWikiGraph(graph, currentSlug, depth) : { nodes: [], edges: [] }, [graph, currentSlug, depth]);
   const display = useMemo(() => displayGraph(sliced, false, true), [sliced]);
-  const config = useMemo(() => ({ repelForce: 2.2, centerForce: 0.05, linkDistance: depth === 1 ? 72 : 60, opacityScale: 1.8, groups: false }), [depth]);
+  const config = useMemo(() => ({ repelForce: 2.6, centerForce: 0.05, linkDistance: depth === 1 ? 72 : 60, opacityScale: 1.8, groups: false }), [depth]);
   const failed = error || renderError;
   useEffect(() => setRenderError(false), [graph, depth]);
 
