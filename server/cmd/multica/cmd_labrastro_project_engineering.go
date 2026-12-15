@@ -115,6 +115,16 @@ func engineeringResolveIssue(ctx context.Context, client *cli.APIClient, value s
 	return resolved.ID, nil
 }
 
+// engineeringIssueKey is an --issue ref's request-free identity (canonical issue
+// key or lowercased UUID), so a repeat spelling skips the 100-issue cap without a
+// lookup. Invalid refs give "", and engineeringResolveIssue reports them.
+func engineeringIssueKey(ctx context.Context, client *cli.APIClient, value string) string {
+	if ref, err := resolveIssuePathRef(ctx, client, value); err == nil {
+		return ref.ID
+	}
+	return ""
+}
+
 func parseEngineeringMilestonesFile(content, flag string) ([]json.RawMessage, error) {
 	var rawItems []json.RawMessage
 	if json.Unmarshal([]byte(content), &rawItems) != nil || !strings.HasPrefix(strings.TrimSpace(content), "[") {
@@ -329,11 +339,12 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 	if err != nil {
 		return err
 	}
-	seenRefs := make(map[string]bool, len(issueArgs))
+	seenKeys := make(map[string]bool, len(issueArgs))
 	seenIDs := make(map[string]bool, len(issueArgs))
 	issueIDs := make([]string, 0, len(issueArgs))
 	for _, rawIssue := range issueArgs {
-		if seenRefs[rawIssue] {
+		key := engineeringIssueKey(ctx, client, rawIssue)
+		if seenKeys[key] || seenIDs[key] {
 			continue
 		}
 		if len(issueIDs) == 100 {
@@ -343,7 +354,7 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 		if err != nil {
 			return err
 		}
-		seenRefs[rawIssue] = true
+		seenKeys[key] = true
 		if !seenIDs[id] {
 			seenIDs[id] = true
 			issueIDs = append(issueIDs, id)

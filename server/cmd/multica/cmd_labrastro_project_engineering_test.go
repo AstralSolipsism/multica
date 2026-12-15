@@ -132,7 +132,8 @@ func TestLabrastroEngineeringCLIMilestoneSubcommands(t *testing.T) {
 		t.Fatalf("list json=%d %s %s", code, out, stderr)
 	}
 
-	out, stderr, code = executeEngineering(t, "milestone", "set", baselineTestProject, "--milestone", "2", "--issue", issueUUIDA, "--issue", "OL-1683", "--issue", issueUUIDA, "--issue", strings.ToUpper(issueUUIDA))
+	// issueUUIDB is what the OL-1683 lookup returns: the repeated key skips its lookup, the repeated ID stays out of the PATCH.
+	out, stderr, code = executeEngineering(t, "milestone", "set", baselineTestProject, "--milestone", "2", "--issue", issueUUIDA, "--issue", "OL-1683", "--issue", "OL-1683", "--issue", issueUUIDB)
 	if code != 0 || stderr != "" || strings.TrimSpace(out) != "Bound 2 issue(s) to M2" {
 		t.Fatalf("set=%d %q %q", code, out, stderr)
 	}
@@ -290,35 +291,35 @@ func TestLabrastroEngineeringCLIMilestoneFlagsMutuallyExclusive(t *testing.T) {
 }
 
 func TestLabrastroEngineeringCLIMilestoneIssueLimit(t *testing.T) {
-	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
-		switch {
-		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/issues/OL-"):
-			json.NewEncoder(w).Encode(map[string]any{"id": "11111111-1111-4111-8111-" + strings.TrimPrefix(r.URL.Path, "/api/issues/OL-"), "identifier": strings.TrimPrefix(r.URL.Path, "/api/issues/")})
-		case r.Method == "PATCH" && strings.HasSuffix(r.URL.Path, "/engineering/issue-milestones"):
-			ids := body["issue_ids"].([]any)
-			json.NewEncoder(w).Encode(map[string]any{"issue_ids": ids, "milestone": body["milestone"], "updated": len(ids)})
-		default:
-			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(404)
-		}
+	// Every request answers with one object; issue lookups get a valid UUID derived from the key.
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		json.NewEncoder(w).Encode(map[string]any{"id": fmt.Sprintf("11111111-1111-4111-8111-%012s", strings.TrimPrefix(strings.ToLower(r.URL.Path), "/api/issues/ol-")), "identifier": "OL-1"})
 	})
-	run := func(count int) (string, string, int) {
-		args := []string{"milestone", "set", baselineTestProject, "--milestone", "1"}
-		for i := 1; i <= count; i++ {
-			args = append(args, "--issue", fmt.Sprintf("OL-%d", 1000+i))
+	keys := func(count int) (refs []string) {
+		for i := range count {
+			refs = append(refs, fmt.Sprintf("OL-%d", 1001+i))
 		}
-		return executeEngineering(t, args...)
+		return
 	}
-	out, stderr, code := run(100)
-	if got := calls(); code != 0 || strings.TrimSpace(out) != "Bound 100 issue(s) to M1" || len(got) != 101 || got[100].Method != "PATCH" || len(got[100].Body["issue_ids"].([]any)) != 100 {
-		t.Fatalf("limit edge=%d %q %q calls=%+v", code, out, stderr, got)
+	// check expects the exit code, the request count and the issue IDs of the final
+	// request: exit 2 stops at 100 lookups, exit 0 adds one PATCH of 100 IDs.
+	check := func(name string, exit, reqs, ids int, refs ...string) {
+		args := []string{"milestone", "set", baselineTestProject, "--milestone", "1", "--output", "json"}
+		for _, ref := range refs {
+			args = append(args, "--issue", ref)
+		}
+		before := len(calls())
+		out, stderr, code := executeEngineering(t, args...)
+		patched, _ := calls()[len(calls())-1].Body["issue_ids"].([]any)
+		if code != exit || len(calls())-before != reqs || len(patched) != ids || (exit == 2 && (out != "" || !strings.Contains(stderr, "at most 100 unique --issue values are allowed"))) {
+			t.Fatalf("%s: code=%d out=%q stderr=%q calls=%d ids=%d", name, code, out, stderr, len(calls())-before, len(patched))
+		}
 	}
-	// The 101st unseen ref exits 2 after 100 lookups, without a PATCH.
-	before := len(calls())
-	out, stderr, code = run(101)
-	if code != 2 || out != "" || !strings.Contains(stderr, "at most 100 unique --issue values are allowed") || len(calls())-before != 100 {
-		t.Fatalf("limit=%d %q %q calls=%d", code, out, stderr, len(calls())-before)
-	}
+	const firstUUID = "11111111-1111-4111-8111-000000001001" // what the OL-1001 lookup returns
+	check("100 distinct", 0, 101, 100, keys(100)...)
+	check("101 distinct", 2, 100, 0, keys(101)...)
+	check("case variant repeat", 2, 100, 0, append([]string{"ol-1001"}, keys(101)...)...)
+	check("known UUID at the cap", 0, 101, 100, append(keys(100), firstUUID)...)
 }
 
 func TestLabrastroEngineeringCLIHumanRequired(t *testing.T) {
