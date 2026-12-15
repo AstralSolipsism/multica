@@ -63,39 +63,39 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
         copy: {
           en: {
             title: "Choose a plan for your workspace",
-            body: "On Multica Cloud, owners and admins can open Settings → Billing to try Business free for 14 days, upgrade, or buy more autopilot runs. Agents and runtimes are unlimited on every plan.",
+            body: "On Labrastro Cloud, owners and admins can open Settings → Billing to try Business free for 14 days, upgrade, or buy more autopilot runs. Agents and runtimes are unlimited on every plan.",
           },
           "zh-Hans": {
             title: "为工作区选择套餐",
-            body: "在 Multica Cloud 上，所有者和管理员可以在「设置 → 账单与套餐」免费试用 Business 14 天、升级套餐或加购自动化运行次数。所有套餐的智能体与运行时均不限量。",
+            body: "在 Labrastro Cloud 上，所有者和管理员可以在「设置 → 账单与套餐」免费试用 Business 14 天、升级套餐或加购自动化运行次数。所有套餐的智能体与运行时均不限量。",
           },
           "zh-Hant": {
             title: "為工作區選擇方案",
-            body: "在 Multica Cloud 上，所有者和管理員可以在「設定 → 帳單與套餐」免費試用 Business 14 天、升級方案或加購自動化執行次數。所有方案的 AI 代理與執行環境均不限量。",
+            body: "在 Labrastro Cloud 上，所有者和管理員可以在「設定 → 帳單與套餐」免費試用 Business 14 天、升級方案或加購自動化執行次數。所有方案的 AI 代理與執行環境均不限量。",
           },
           ja: {
             title: "ワークスペースのプランを選ぶ",
-            body: "Multica Cloud では、オーナーと管理者が「設定 → 請求とプラン」で Business を 14 日間無料で試したり、アップグレードしたり、自動化の実行回数を追加購入したりできます。エージェントとランタイムはどのプランでも無制限です。",
+            body: "Labrastro Cloud では、オーナーと管理者が「設定 → 請求とプラン」で Business を 14 日間無料で試したり、アップグレードしたり、自動化の実行回数を追加購入したりできます。エージェントとランタイムはどのプランでも無制限です。",
           },
           ko: {
             title: "워크스페이스 요금제 고르기",
-            body: "Multica Cloud에서는 소유자와 관리자가 '설정 → 결제 및 요금제'에서 Business를 14일 동안 무료로 체험하거나, 업그레이드하거나, 자동화 실행 횟수를 추가 구매할 수 있습니다. 에이전트와 런타임은 모든 요금제에서 무제한입니다.",
+            body: "Labrastro Cloud에서는 소유자와 관리자가 '설정 → 결제 및 요금제'에서 Business를 14일 동안 무료로 체험하거나, 업그레이드하거나, 자동화 실행 횟수를 추가 구매할 수 있습니다. 에이전트와 런타임은 모든 요금제에서 무제한입니다.",
           },
           fr: {
             title: "Choisissez le forfait de votre espace",
-            body: "Sur Multica Cloud, les propriétaires et administrateurs peuvent ouvrir Paramètres → Facturation pour essayer Business gratuitement pendant 14 jours, changer de forfait ou acheter des exécutions d'automatisation. Agents et environnements d'exécution sont illimités sur tous les forfaits.",
+            body: "Sur Labrastro Cloud, les propriétaires et administrateurs peuvent ouvrir Paramètres → Facturation pour essayer Business gratuitement pendant 14 jours, changer de forfait ou acheter des exécutions d'automatisation. Agents et environnements d'exécution sont illimités sur tous les forfaits.",
           },
           es: {
             title: "Elige el plan de tu espacio",
-            body: "En Multica Cloud, los propietarios y administradores pueden abrir Configuración → Facturación para probar Business gratis durante 14 días, actualizar el plan o comprar más ejecuciones de automatización. Los agentes y entornos de ejecución son ilimitados en todos los planes.",
+            body: "En Labrastro Cloud, los propietarios y administradores pueden abrir Configuración → Facturación para probar Business gratis durante 14 días, actualizar el plan o comprar más ejecuciones de automatización. Los agentes y entornos de ejecución son ilimitados en todos los planes.",
           },
           ru: {
             title: "Выберите тариф для пространства",
-            body: "В Multica Cloud владельцы и администраторы могут в разделе «Настройки → Оплата» бесплатно попробовать Business 14 дней, повысить тариф или купить дополнительные запуски автоматизации. Агенты и среды выполнения не ограничены ни на одном тарифе.",
+            body: "В Labrastro Cloud владельцы и администраторы могут в разделе «Настройки → Оплата» бесплатно попробовать Business 14 дней, повысить тариф или купить дополнительные запуски автоматизации. Агенты и среды выполнения не ограничены ни на одном тарифе.",
           },
           "pt-BR": {
             title: "Escolha o plano do seu espaço",
-            body: "No Multica Cloud, proprietários e administradores podem abrir Configurações → Faturamento para testar o Business grátis por 14 dias, fazer upgrade ou comprar mais execuções de automação. Agentes e runtimes são ilimitados em todos os planos.",
+            body: "No Labrastro Cloud, proprietários e administradores podem abrir Configurações → Faturamento para testar o Business grátis por 14 dias, fazer upgrade ou comprar mais execuções de automação. Agentes e runtimes são ilimitados em todos os planos.",
           },
         },
       },

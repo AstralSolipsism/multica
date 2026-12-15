@@ -23,6 +23,7 @@ import {
 import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
 import { cn } from "@multica/ui/lib/utils";
+import { isImeComposing } from "@multica/core/utils";
 import { folderPathLabel, type FolderExplorerFolder } from "./model";
 
 export interface FolderErrorCopy {
@@ -155,6 +156,7 @@ export function FolderFormDialog<F extends { id: string; name: string }>({
             }}
             placeholder={copy.namePlaceholder}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === "Enter") void submit();
             }}
           />

@@ -19,6 +19,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { cn } from "@multica/ui/lib/utils";
 import type { WikiGraph, WikiGraphNode } from "@multica/core/api";
+import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 import {
   displayGraph, GROUP_COLORS, sliceLocalWikiGraph, WikiGraphCanvas, type WikiGraphCanvasHandle,
@@ -161,6 +162,7 @@ export function WikiGlobalGraph({ graph, loading, error, onRetry, currentSlug, o
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === "Enter" && results[0]) { event.preventDefault(); selectNode(results[0].id, true); }
             }}
             placeholder={t(($) => $.wiki.graph.searchPlaceholder)}

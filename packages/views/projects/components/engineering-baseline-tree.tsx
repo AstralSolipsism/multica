@@ -24,6 +24,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { api, type WikiTreePage } from "@multica/core/api";
 import { projectKeys } from "@multica/core/projects/queries";
+import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 
 export interface WikiMoveIntent {
@@ -280,6 +281,7 @@ export function WikiTreePanel(props: WikiTreePanelProps) {
             className="h-6 flex-1 text-body"
             aria-label={t(($) => $.wiki.treeRenameLabel)}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === "Enter") submitRename(page);
               if (event.key === "Escape") { setRenamingId(null); props.onRenameEnd?.(); }
             }}

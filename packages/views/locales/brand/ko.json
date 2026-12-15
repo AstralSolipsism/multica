@@ -198,6 +198,9 @@
     "cli": {
       "description": "CLI가 {{email}} 계정으로 Labrastro에 접근하도록 허용합니다"
     },
+    "cli_remote": {
+      "title": "Labrastro CLI에 로그인"
+    },
     "web": {
       "desktop_handoff": {
         "opening_title": "Labrastro 여는 중",

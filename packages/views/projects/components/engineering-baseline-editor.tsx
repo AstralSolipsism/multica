@@ -16,6 +16,7 @@ import { Bold, Code, Heading2, Heading3, Link, List, ListOrdered, LoaderCircle, 
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueDetailOptions } from "@multica/core/issues/queries";
+import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 import { resolveWikiLinks, wikiAttachmentEmbedKind, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import { WikiDiffView } from "./engineering-baseline-diff";
@@ -408,6 +409,7 @@ export function WikiEditor(props: WikiEditorProps) {
               void uploadFiles(files);
             }}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (wikiSuggest && suggestMatches.length) {
                 if (event.key === "ArrowDown") {
                   event.preventDefault();

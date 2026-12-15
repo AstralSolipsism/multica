@@ -189,6 +189,9 @@
     "cli": {
       "description": "允許 CLI 以 {{email}} 身份訪問 Labrastro"
     },
+    "cli_remote": {
+      "title": "登入 Labrastro CLI"
+    },
     "web": {
       "desktop_handoff": {
         "opening_title": "正在開啟 Labrastro",
