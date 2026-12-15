@@ -7120,6 +7120,10 @@ func TestCodexSleepDeadline(t *testing.T) {
 		sleep := &codexSleep{deadlines: make(map[string]time.Duration)}
 		c := &codexClient{sleep: sleep}
 		const normal = 2 * time.Hour
+		c.handleItemNotification("item/started", map[string]any{"item": map[string]any{"type": "sleep", "id": "zero", "durationMs": float64(0)}})
+		if _, _, active := sleep.snapshot(); active {
+			t.Fatal("zero-duration sleep should be ignored")
+		}
 		item := map[string]any{"item": map[string]any{"type": "sleep", "id": "s", "durationMs": 1e100}}
 		c.handleItemNotification("item/started", item)
 		time.Sleep(11 * time.Hour)
@@ -7129,8 +7133,9 @@ func TestCodexSleepDeadline(t *testing.T) {
 		}
 		timer := time.NewTimer(sleep.semanticBudget(normal))
 		<-timer.C
+		time.Sleep(time.Minute)
 		if got := sleep.semanticBudget(normal); got != 0 {
-			t.Fatalf("budget at expiry %v", got)
+			t.Fatalf("budget past expiry %v", got)
 		}
 		c.handleItemNotification("item/completed", item)
 		if got := sleep.semanticBudget(normal); got != normal {

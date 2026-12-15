@@ -2294,7 +2294,7 @@ func (s *codexSleep) semanticBudget(normal time.Duration) time.Duration {
 	}
 	// Anchor both budgets to sleep events so unrelated notifications
 	// cannot renew a missing completion indefinitely.
-	return max(changed+normal, deadline+min(normal, time.Minute)) - awakeclock.Now()
+	return max(0, max(changed+normal, deadline+min(normal, time.Minute))-awakeclock.Now())
 }
 
 // codexWatchdogEvent is one observation for the turn watchdogs. Exactly one
