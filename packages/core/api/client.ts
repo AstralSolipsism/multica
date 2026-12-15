@@ -360,7 +360,6 @@ import {
   ChatMessageListSchema,
   ChatMessagesPageSchema,
   ChatPendingTaskSchema,
-  ChatSessionSchema,
   ChatSessionListSchema,
   PrioritizeQueuedChatTaskResponseSchema,
   SendChatMessageResponseSchema,
@@ -390,7 +389,6 @@ import {
   EMPTY_ATTACHMENT,
   EMPTY_CHAT_MESSAGE_LIST,
   EMPTY_CHAT_PENDING_TASK,
-  EMPTY_CHAT_SESSION,
   EMPTY_CHAT_SESSION_LIST,
   EMPTY_PRIORITIZE_QUEUED_CHAT_TASK_RESPONSE,
   EMPTY_AGENT_BUILDER_SESSION,
@@ -4841,13 +4839,6 @@ export class ApiClient {
     });
     return parseWithFallback(raw, ChatSessionListSchema, EMPTY_CHAT_SESSION_LIST, {
       endpoint: "GET /api/chat/sessions",
-    });
-  }
-
-  async getChatSession(id: string): Promise<ChatSession> {
-    const raw: unknown = await this.fetch(`/api/chat/sessions/${id}`);
-    return parseWithFallback(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
-      endpoint: "GET /api/chat/sessions/:id",
     });
   }
 

@@ -11,9 +11,11 @@ import { clientFetch, installLabrastroApiError, installLabrastroApiMethods, inst
 import { parseWithFallback } from "./schema";
 import { z } from "zod";
 import {
+  EMPTY_CHAT_SESSION,
   EMPTY_GITHUB_CONNECT_RESPONSE,
   EMPTY_INBOX_ITEMS,
   EMPTY_SEARCH_ISSUES_RESPONSE,
+  ChatSessionSchema,
   GitHubConnectResponseSchema,
   InboxItemListSchema,
   SearchIssuesResponseSchema,
@@ -22,6 +24,7 @@ import {
 import { EMPTY_RUNTIME_LIST, RuntimeListSchema } from "./labrastro-quota-schemas";
 import type {
   AgentRuntime,
+  ChatSession,
   GitHubConnectResponse,
   InboxItem,
   IssueUsageRow,
@@ -47,6 +50,19 @@ const labrastroIssueGraphApi = {
   },
 };
 type LabrastroIssueGraphApi = typeof labrastroIssueGraphApi;
+
+// Upstream dropped this reader with its unused session hook (MUL-11128). The
+// fork's side chat still needs it: a side chat is absent from the session list
+// until its first message.
+const labrastroChatSessionApi = {
+  async getChatSession(this: ApiClient, id: string): Promise<ChatSession> {
+    const raw = await clientFetch<unknown>(this, `/api/chat/sessions/${id}`);
+    return parseWithFallback<ChatSession>(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
+      endpoint: "GET /api/chat/sessions/:id",
+    });
+  },
+};
+type LabrastroChatSessionApi = typeof labrastroChatSessionApi;
 
 const LabrastroSearchIssuesResponseSchema = SearchIssuesResponseSchema.extend({
   has_more: z.boolean().optional(),
@@ -194,6 +210,7 @@ const labrastroCoreApi = {
 declare module "./client" {
   interface ApiClient extends
     LabrastroIssueGraphApi,
+    LabrastroChatSessionApi,
     LabrastroAgentFolderApi,
     LabrastroEngineeringApi,
     LabrastroSkillApi,
@@ -231,6 +248,7 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroApiError(errorConstructor);
   installLabrastroApiOverrides(target, labrastroCoreApi);
   installLabrastroApiMethods(target, labrastroIssueGraphApi);
+  installLabrastroApiMethods(target, labrastroChatSessionApi);
   installLabrastroAgentFolderApi(target);
   installLabrastroEngineeringApi(target);
   installLabrastroSkillApi(target);

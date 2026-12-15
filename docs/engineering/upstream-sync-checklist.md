@@ -127,11 +127,11 @@ flows or replace their absence tests with upstream expectations.
 - Marketing retirement (OL-14, OL-133) is enforced at fork-owned gates while
   the upstream implementations stay in the tree, `0-diff` and dormant:
   - `apps/web/lib/labrastro-marketing.ts` owns the retired public route trees
-    (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/terms`, `/usecases` and
-    descendants); `proxy.ts` applies it first and rewrites to Next's not-found
-    page (404 + noindex, matcher covers dotted slugs) and `app/sitemap.ts`
-    filters upstream entries through the same policy and uses the instance's
-    deployment URL.
+    (`/about`, `/homepage`, `/changelog`, `/contact-sales`, `/pricing`, `/terms`,
+    `/usecases` and descendants); `proxy.ts` applies it first and rewrites to
+    Next's not-found page (404 + noindex, matcher covers dotted slugs) and
+    `app/sitemap.ts` filters upstream entries through the same policy and uses
+    the instance's deployment URL.
   - `packages/core/onboarding/step-order.ts` keeps the questionnaire steps out
     of the persisted order; navigation and the completion-time questionnaire
     flush derive from the same list, so setup never rewrites historical answers.
