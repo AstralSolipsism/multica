@@ -1,12 +1,31 @@
-# Project baseline Wiki
+# Project Engineering and baseline Wiki
 
-Projects with Engineering enabled keep specs and architecture in a baseline Wiki,
-not workspace docs. Check `enabled` first, then map before reading whole pages.
+Projects with Engineering enabled manage macro delivery milestones (`M1..Mn`) and
+keep specs and architecture in a baseline Wiki, not workspace docs.
 
-## Read first
+## Engineering config and milestones
+
+If `## Project Context` includes `### 工程管理`, Engineering is enabled for this
+project. Otherwise check `enabled` first with `project engineering get`; when
+disabled, skip baseline reads/writes and milestone bindings (writes and
+milestone bindings return `409 engineering_disabled`, exit `1`).
 
 ```bash
-multica project engineering get <project-id> --output json  # check enabled
+multica project engineering get <project-id> --output json
+multica project engineering milestone list <project-id> [--milestone <N>] [--issue <id-or-key>] [--output text|json]
+multica project engineering milestone set <project-id> --milestone <N> --issue <id-or-key> [--issue <id-or-key> ...] [--output text|json]
+multica project engineering milestone clear <project-id> --issue <id-or-key> [--issue <id-or-key> ...] [--output text|json]
+```
+
+- **Human-decider-only config**: `multica project engineering set <project-id> --current-milestone <N> --milestones-file <path> --mode-summary "..."` (and `--clear-milestones`) is restricted to human deciders. Agents do not call `engineering set` (`403` / exit `1`).
+- **Issue milestone bindings**: workspace human members with project access and valid same-workspace `task_token` agents share equal read/write access to `milestone list|set|clear`, with `--issue` accepting UUIDs or issue keys. `list` takes an optional `--milestone` or single `--issue` filter. `set` and `clear` accept 1–100 `--issue` flags per call and require every issue to belong to `<project-id>` (`422 engineering_issue_project_mismatch` / exit `2` otherwise). Each issue binds to at most one positive milestone (`N >= 1`); `set` overwrites any prior binding. The Engineering board counts only explicitly bound issue nodes themselves.
+- **Milestones vs sub-issue stages**: `project engineering milestone` (`M1..Mn`) is project-level macro delivery grouping and a human review gate; it never blocks or enqueues tasks automatically. `multica issue create/update --stage <N>` (see `references/sub-issues.md`) applies only to sibling sub-issues under one `parent_issue_id`, driving automatic serial barriers (`via: stage`) and parent wakeups. The two mechanisms do not replace or bleed into each other.
+
+## Read baseline Wiki
+
+After confirming Engineering is enabled, map first before reading whole pages:
+
+```bash
 multica project baseline map <project-id>                   # add --page <slug> for sections
 multica project baseline get <project-id> --page <slug> --section "<a>" --section "<b>"
 multica project baseline get <project-id> --page <slug> --output markdown > ./page.md
@@ -17,13 +36,11 @@ Default text reads show a section map over 24 KiB (use `--section` or `--full`),
 and normal text reads append 1-hop footnotes. Export whole-page edits with
 `--output markdown` (version on stderr) or JSON `content_markdown` so footnotes stay out.
 
-## Write
+## Write baseline Wiki
 
 ```bash
 multica project baseline write <project-id> --page <slug> --base <N> --content-file ./page.md --summary "why"
 multica project baseline lint <project-id> --output json    # read-only check after edits
-multica project baseline comment show <project-id> --thread <uuid> --with-section
-multica project baseline comment reply <project-id> --thread <uuid> --content-file ./reply.md
 ```
 
 Saves publish immediately. Pass the revision you read as `--base <N>` on `write`,
@@ -32,12 +49,27 @@ Saves publish immediately. Pass the revision you read as `--base <N>` on `write`
 
 Exit `3` is a conflict: re-read, check `diff`, and merge — never bump `--base` to
 overwrite. If a write fails or times out (exit `1`), check `history` before retrying.
-In page comment threads, only an explicit `@agent` or `@squad` mention wakes an agent.
+
+## Page discussion threads
+
+In baseline Wiki comment threads, only an explicit `@agent` or `@squad` mention
+wakes an agent. When woken, the platform routes the mention through a carrier
+issue whose triggering comment carries the page, quoted passage, and thread UUID:
+
+```bash
+multica project baseline comment show <project-id> --thread <uuid> --with-section [--output json]
+multica project baseline comment reply <project-id> --thread <uuid> --content-file ./reply.md
+```
+
+1. Read the thread and current anchored section with `comment show --with-section`.
+2. If the discussion calls for a page update, write via `baseline write` with `--base <N>`, `--summary`, and `--source-issue <carrier-issue-id>`, then run `baseline lint`.
+3. Post the substantive answer in the original Wiki thread via `comment reply --content-file` (UTF-8 file inside the working directory, 1–4000 characters).
+4. Leave a concise outcome receipt in the carrier issue's triggering thread via `multica issue comment add` (matching `--parent` and `--content-file`, noting the new revision if edited) to close the loop.
 
 ## Authoring and sync
 
 - **Frontmatter**: optional leading YAML with `tags` (classification) and `aliases` (wikilink targets); preserve any `labrastro_*` keys untouched.
-- **Links**: cite pages with `[[slug]]` or `[[slug#section]]` to feed the page graph and `impact`, avoid orphan pages, and run `lint` after edits.
+- **Links**: cite pages with `[[slug]]` or `[[slug#section]]` to feed the page graph and `impact`, and cite milestones with `[[milestone:N]]` (`[[stage:N]]` remains accepted for backward compatibility). Avoid orphan pages and run `lint` after edits.
 - **Embeds**: reuse cross-page rules via single-level `![[slug#section]]` (or `![[slug]]`) instead of copying prose; embed page attachments via `![[filename]]`.
 - **Callouts**: `> [!type][+|-] [title]` renders collapsible callout blocks (`+` expanded, `-` collapsed).
 
