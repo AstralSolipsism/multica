@@ -104,14 +104,17 @@ func engineeringResolveIssue(ctx context.Context, client *cli.APIClient, value s
 	if trimmed == "" {
 		return "", baselineFailure(2, "--issue must not be empty")
 	}
-	if uuidRegexp.MatchString(trimmed) {
-		return trimmed, nil
-	}
-	issue, err := fetchIssueRef(ctx, client, trimmed)
+	resolved, err := resolveIssueRef(ctx, client, trimmed)
 	if err != nil {
-		return "", baselineFailure(2, "cannot resolve --issue %q: %v", trimmed, err)
+		if looksLikeIssueIdentifier(trimmed) {
+			return "", engineeringRequestError(err, false)
+		}
+		return "", baselineFailure(2, "%s", err)
 	}
-	return issue.ID, nil
+	if resolved.ID == "" {
+		return "", baselineFailure(1, "invalid issue lookup response; inspect configuration before retrying")
+	}
+	return resolved.ID, nil
 }
 
 func parseEngineeringMilestonesFile(content, flag string) ([]json.RawMessage, error) {

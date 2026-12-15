@@ -190,6 +190,48 @@ func TestLabrastroEngineeringCLIMilestoneErrors(t *testing.T) {
 	if code != 1 || strings.Contains(stderr, "人类决定人") || !strings.Contains(stderr, "baseline_credential_denied") {
 		t.Fatalf("403=%d %s", code, stderr)
 	}
+
+	// Issue key lookup preserves HTTP exit codes (403/500 -> 1, 404 -> 2) and never prints raw response bodies.
+	var lookupStatus int
+	var lookupBody string
+	_, lookupCalls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		if r.URL.Path != "/api/issues/OL-1683" {
+			t.Errorf("unexpected lookup path %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		w.WriteHeader(lookupStatus)
+		_, _ = w.Write([]byte(lookupBody))
+	})
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		status   int
+		body     string
+		wantCode int
+	}{
+		{"list-403", []string{"milestone", "list", baselineTestProject, "--issue", "OL-1683"}, 403, `{"code":"forbidden","error":"SECRET_RAW_BODY"}`, 1},
+		{"list-500", []string{"milestone", "list", baselineTestProject, "--issue", "OL-1683"}, 500, "SECRET_RAW_BODY", 1},
+		{"list-404", []string{"milestone", "list", baselineTestProject, "--issue", "OL-1683"}, 404, `{"code":"not_found","error":"SECRET_RAW_BODY"}`, 2},
+		{"set-403", []string{"milestone", "set", baselineTestProject, "--milestone", "1", "--issue", "OL-1683"}, 403, `{"error":"SECRET_RAW_BODY"}`, 1},
+		{"clear-500", []string{"milestone", "clear", baselineTestProject, "--issue", "OL-1683"}, 500, "SECRET_RAW_BODY", 1},
+	} {
+		lookupStatus, lookupBody = tc.status, tc.body
+		out, stderr, code := executeEngineering(t, tc.args...)
+		if code != tc.wantCode || out != "" || strings.Contains(stderr, "SECRET_RAW_BODY") {
+			t.Fatalf("%s: code=%d want=%d out=%q stderr=%q", tc.name, code, tc.wantCode, out, stderr)
+		}
+	}
+	beforeInvalid := len(lookupCalls())
+	for _, badRef := range []string{"not-an-issue", "1234abcd"} {
+		out, stderr, code := executeEngineering(t, "milestone", "list", baselineTestProject, "--issue", badRef)
+		if code != 2 || out != "" || stderr == "" {
+			t.Fatalf("badRef=%q: code=%d out=%q stderr=%q", badRef, code, out, stderr)
+		}
+	}
+	if len(lookupCalls()) != beforeInvalid {
+		t.Fatalf("invalid issue refs should not issue HTTP requests: %+v", lookupCalls()[beforeInvalid:])
+	}
 }
 
 func TestLabrastroEngineeringCLIArgumentsAndFiles(t *testing.T) {

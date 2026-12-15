@@ -72,7 +72,7 @@ it("skips requests and hides the section for guest users", () => {
 });
 
 it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {
-  let bound: Record<string, number> = {};
+  const bound: Record<string, number> = {};
   config.mockImplementation(async () => ({
     engineering: { enabled: true, currentStage: 1, stages: [{ stage: 1, title: "Foundation", goal: "" }] },
     issueMilestones: { ...bound },
