@@ -6,8 +6,9 @@ keep specs and architecture in a baseline Wiki, not workspace docs.
 ## Engineering config and milestones
 
 If `## Project Context` includes `### 工程管理`, Engineering is enabled for this
-project. Otherwise verify `enabled` before writing; baseline writes and milestone
-bindings return `409 engineering_disabled` (exit `1`) when disabled.
+project. Otherwise check `enabled` first with `project engineering get`; when
+disabled, skip baseline reads/writes and milestone bindings (writes and
+milestone bindings return `409 engineering_disabled`, exit `1`).
 
 ```bash
 multica project engineering get <project-id> --output json
@@ -17,12 +18,12 @@ multica project engineering milestone clear <project-id> --issue <id-or-key> [--
 ```
 
 - **Human-decider-only config**: `multica project engineering set <project-id> --current-milestone <N> --milestones-file <path> --mode-summary "..."` (and `--clear-milestones`) is restricted to human deciders. Agents do not call `engineering set` (`403` / exit `1`).
-- **Issue milestone bindings**: workspace human members with project access and valid same-workspace `task_token` agents share equal read/write access to `milestone list|set|clear`. `--issue` accepts UUIDs or issue keys (1–100 per call), and every issue must belong to `<project-id>` (`422 engineering_issue_project_mismatch` / exit `2` otherwise). Each issue binds to at most one positive milestone (`N >= 1`); `set` overwrites any prior binding. The Engineering board counts only explicitly bound issue nodes themselves.
+- **Issue milestone bindings**: workspace human members with project access and valid same-workspace `task_token` agents share equal read/write access to `milestone list|set|clear`, with `--issue` accepting UUIDs or issue keys. `list` takes an optional `--milestone` or single `--issue` filter. `set` and `clear` accept 1–100 `--issue` flags per call and require every issue to belong to `<project-id>` (`422 engineering_issue_project_mismatch` / exit `2` otherwise). Each issue binds to at most one positive milestone (`N >= 1`); `set` overwrites any prior binding. The Engineering board counts only explicitly bound issue nodes themselves.
 - **Milestones vs sub-issue stages**: `project engineering milestone` (`M1..Mn`) is project-level macro delivery grouping and a human review gate; it never blocks or enqueues tasks automatically. `multica issue create/update --stage <N>` (see `references/sub-issues.md`) applies only to sibling sub-issues under one `parent_issue_id`, driving automatic serial barriers (`via: stage`) and parent wakeups. The two mechanisms do not replace or bleed into each other.
 
 ## Read baseline Wiki
 
-Map first before reading whole pages:
+After confirming Engineering is enabled, map first before reading whole pages:
 
 ```bash
 multica project baseline map <project-id>                   # add --page <slug> for sections
