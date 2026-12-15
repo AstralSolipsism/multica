@@ -448,7 +448,7 @@ export function WikiEditor(props: WikiEditorProps) {
           />
           {wikiSuggest && suggestMatches.length ? (
             <ul
-              className="absolute bottom-full left-2 z-20 mb-1 max-h-48 w-72 overflow-y-auto rounded-md border bg-canvas p-1 shadow-menu"
+              className="absolute bottom-full left-2 z-20 mb-1 max-h-48 w-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-menu"
               role="listbox"
               aria-label={t(($) => $.wiki.editorAutocompleteLabel)}
               data-wiki-suggest
@@ -515,7 +515,7 @@ export function WikiEditor(props: WikiEditorProps) {
             <Button type="button" variant="outline" size="sm" disabled={props.saving || uploading} onClick={() => void save(conflict.revisionNumber)}>{t(($) => $.wiki.conflictOverwrite)}</Button>
           </div>
           {diffLoading ? <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.wiki.conflictDiffLoading)}</p> : null}
-          {conflictDiff ? <WikiDiffView className="mt-3 rounded-md bg-canvas p-2" before={conflictDiff.before} after={conflictDiff.after} links={conflictLinks} onNavigate={props.onNavigate} /> : null}
+          {conflictDiff ? <WikiDiffView className="mt-3 rounded-md bg-page-canvas p-2" before={conflictDiff.before} after={conflictDiff.after} links={conflictLinks} onNavigate={props.onNavigate} /> : null}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2">

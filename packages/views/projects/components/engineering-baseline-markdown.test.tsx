@@ -172,6 +172,14 @@ describe("WikiMarkdown", () => {
     expect(card).toHaveTextContent("项目概览 / 架构");
     expect(card).toHaveTextContent("架构首段摘要");
     expect(card).toHaveTextContent("v3");
+    expect(card).toHaveClass("bg-popover", "text-popover-foreground");
+
+    const host = card.parentElement!;
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(800, 4, 40, 20));
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 288, 120));
+    fireEvent.focus(screen.getByRole("button", { name: "架构" }));
+    expect(card).toHaveClass("top-full", "right-0");
+    expect(card).not.toHaveClass("bottom-full", "left-0");
   });
 
   it("resolves [[links]] nested in bold, italics and <mark> — any inline depth", () => {

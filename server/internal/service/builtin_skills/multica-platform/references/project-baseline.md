@@ -41,6 +41,8 @@ and normal text reads append 1-hop footnotes. Export whole-page edits with
 ```bash
 multica project baseline write <project-id> --page <slug> --base <N> --content-file ./page.md --summary "why"
 multica project baseline lint <project-id> --output json    # read-only check after edits
+multica project baseline comment bind <project-id> --thread <uuid> --issue <OL-xxx|uuid>
+multica project baseline comment bind <project-id> --thread <uuid> --clear
 ```
 
 Saves publish immediately. Pass the revision you read as `--base <N>` on `write`,

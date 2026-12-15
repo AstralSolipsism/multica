@@ -26,6 +26,13 @@ func TestBaselineCommentsIssueBindingLifecycle(t *testing.T) {
 	}
 	create(issue).Want(201).JSON(&bound)
 	id := bound.Thread.ID
+	var duplicate struct {
+		Thread wikiThreadResponse `json:"thread"`
+	}
+	create(issue).Want(201).JSON(&duplicate)
+	if duplicate.Thread.ID != id {
+		t.Fatalf("pure binding created duplicate thread %q, want %q", duplicate.Thread.ID, id)
+	}
 	if bound.Thread.IssueID == nil || *bound.Thread.IssueID != issue || bound.Thread.Identifier == "" ||
 		bound.Thread.Comments == nil || len(bound.Thread.Comments) != 0 || bound.Comment != nil || len(bound.Woke) != 0 {
 		t.Fatalf("invalid pure binding: %+v", bound)

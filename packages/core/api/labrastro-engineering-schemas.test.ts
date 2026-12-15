@@ -50,12 +50,12 @@ describe("wiki schemas", () => {
       },
       content_markdown: "# A",
       links: [{ raw: "b", state: "resolved", target_slug: "b" }, { raw: "c", state: "missing" }],
-      backlinks: [{ slug: "d", snippet: "s" }],
+      backlinks: [{ slug: "d", snippet: "s", source_anchor: "delivery" }],
       mentioned_issues: [{ id: "00000000-0000-4000-8000-000000000010", identifier: "OL-10", title: "T", status: "in_progress", status_category: "in_progress" }],
     });
     expect(parsed.contentMarkdown).toBe("# A");
     expect(parsed.links[0]).toMatchObject({ state: "resolved", targetSlug: "b", candidates: [] });
-    expect(parsed.backlinks[0]).toMatchObject({ slug: "d" });
+    expect(parsed.backlinks[0]).toMatchObject({ slug: "d", sourceAnchor: "delivery" });
     expect(parsed.mentionedIssues[0]).toMatchObject({ identifier: "OL-10", statusCategory: "in_progress" });
     const tree = WikiTreeSchema.parse({
       pages: [],

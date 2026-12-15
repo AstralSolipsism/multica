@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -54,12 +54,14 @@ function Reader({
   items = threads,
   projectId,
   shellWidth,
+  headingAccessory,
 }: {
   markdown: string;
   onThread: (id: string, siblings: string[]) => void;
   items?: WikiThread[];
   projectId?: string;
   shellWidth?: number;
+  headingAccessory?: ReactNode;
 }) {
   const readerRef = useRef<HTMLDivElement>(null);
   return (
@@ -74,7 +76,7 @@ function Reader({
       <div ref={readerRef}>
         <article>
           {splitCommentSections(markdown).map((section) => <section key={section.anchor} data-wiki-comment-section={section.anchor} data-section-title={section.title}>
-            <WikiMarkdown markdown={section.markdown} />
+            <WikiMarkdown markdown={section.markdown} currentSectionAnchor={section.level > 0 ? section.anchor : undefined} headingAccessory={headingAccessory} />
           </section>)}
         </article>
         <WikiReadingHighlights readerRef={readerRef} threads={items} contentKey={markdown} revisionNumber={2} activeThreadId="text" projectId={projectId} onThread={onThread} onCompose={vi.fn()} />
@@ -106,6 +108,22 @@ it("removes changed text markers after an edit while keeping explicit section ma
   rerender(<Reader markdown={"## B\nrewritten sentence"} onThread={onThread} />);
   expect(highlightedText()).toEqual([]);
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("keeps section issue accessories out of text offsets and heading highlights", () => {
+  const sectionThread = threads.find((thread) => thread.id === "section")!;
+  const { container } = renderWithI18n(
+    <Reader
+      markdown={"## A\nfirst needle"}
+      items={[sectionThread]}
+      headingAccessory={<button type="button" data-comment-ignore aria-label="Linked issues: 2">2</button>}
+      onThread={vi.fn()}
+    />,
+    { locale: "en" },
+  );
+  expect(highlightedText()).toEqual(["A"]);
+  const body = container.querySelector<HTMLElement>("[data-wiki-markdown]")!;
+  expect(commentText.indexWikiCommentText(body).text).toBe("A first needle");
 });
 
 it("still highlights a text anchor moved into a different section", () => {
