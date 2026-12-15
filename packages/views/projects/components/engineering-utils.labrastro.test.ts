@@ -138,28 +138,29 @@ describe("engineeringPermissions", () => {
 });
 
 describe("buildEngineeringRoadmap", () => {
-  it("supports dynamic stages beyond five and keeps every task", () => {
-    const tasks = Array.from({ length: 7 }, (_, index) => node(String(index + 1), 7));
+  it("supports dynamic milestones beyond five and keeps every explicitly bound task", () => {
+    const tasks = Array.from({ length: 7 }, (_, index) => node(String(index + 1), null));
+    const milestones = Object.fromEntries(tasks.map((task) => [task.id, 7]));
     const configured: EngineeringStage[] = [
       { stage: 2, title: "Foundation", goal: "Contracts" },
       { stage: 7, title: "Frontend", goal: "All views" },
     ];
-    const roadmap = buildEngineeringRoadmap([...tasks, node("outside", null)], configured, 7);
+    const roadmap = buildEngineeringRoadmap([...tasks, node("outside", null)], configured, 7, milestones);
     expect(roadmap.stages.map((stage) => stage.stage)).toEqual([2, 7]);
     expect(roadmap.stages[1]).toMatchObject({ title: "Frontend", total: 7, todo: 7, status: "current" });
     expect(roadmap.stages[1]?.tasks).toHaveLength(7);
     expect(roadmap.outside.map((task) => task.id)).toEqual(["outside"]);
   });
 
-  it("includes sparse task and current stages and derives gate states", () => {
+  it("includes sparse task and current milestones and derives gate states", () => {
     const roadmap = buildEngineeringRoadmap([
-      node("done-1", 1, "done", "done"),
-      node("review-1", 6, "in_review", "started"),
-      node("blocked-6", 6, "blocked", "started"),
-    ], [], 6);
+      node("done-1", null, "done", "done"),
+      node("review-1", null, "in_review", "started"),
+      node("blocked-6", null, "blocked", "started"),
+    ], [], 6, { "done-1": 1, "review-1": 6, "blocked-6": 6 });
     expect(roadmap.stages.map((stage) => [stage.stage, stage.status])).toEqual([[1, "completed"], [6, "current"]]);
     expect(roadmap.stages[1]).toMatchObject({ blocked: 1, inReview: 1, total: 2 });
-    const review = buildEngineeringRoadmap([node("done-6", 6, "done", "done")], [], 6);
+    const review = buildEngineeringRoadmap([node("done-6", null, "done", "done")], [], 6, { "done-6": 6 });
     expect(review.stages[0]?.status).toBe("review");
     const emptyCurrent = buildEngineeringRoadmap([], [{ stage: 6, title: "Empty", goal: "" }], 6);
     expect(emptyCurrent.stages[0]?.status).toBe("current");
@@ -167,34 +168,32 @@ describe("buildEngineeringRoadmap", () => {
 
   it("counts progress and queued issues from the graph's wire categories", () => {
     const roadmap = buildEngineeringRoadmap([
-      node("active", 1, "in_progress", "in_progress"),
-      node("queued", 1, "todo", "todo"),
-    ], [], 1);
+      node("active", null, "in_progress", "in_progress"),
+      node("queued", null, "todo", "todo"),
+    ], [], 1, { active: 1, queued: 1 });
     expect(roadmap.stages[0]).toMatchObject({ total: 2, inProgress: 1, todo: 1 });
   });
 
   it("counts custom started statuses in progress just like the task grouping", () => {
     const roadmap = buildEngineeringRoadmap([
-      node("qa", 1, "qa", "started"),
-      node("blocked", 1, "blocked", "started"),
-      node("review", 1, "in_review", "started"),
-    ], [], 1);
+      node("qa", null, "qa", "started"),
+      node("blocked", null, "blocked", "started"),
+      node("review", null, "in_review", "started"),
+    ], [], 1, { qa: 1, blocked: 1, review: 1 });
     expect(roadmap.stages[0]).toMatchObject({ inProgress: 1, blocked: 1, inReview: 1 });
   });
 
-  it("drops historical children of closed parents without mixing them into outside work", () => {
+  it("ignores sub-issue stage barriers and counts only explicitly bound milestone nodes (2A)", () => {
     const roadmap = buildEngineeringRoadmap([
-      node("closed-parent", null, "done", "done"),
-      node("historical", 3, "todo", "unstarted", "closed-parent"),
-      node("cancelled-parent", null, "cancelled", "closed"),
-      node("cancelled-history", 4, "todo", "unstarted", "cancelled-parent"),
-      node("active-parent", null, "in_progress", "started"),
-      node("active-child", 8, "todo", "unstarted", "active-parent"),
-      node("closed-outside", null, "done", "done"),
-      node("open-outside", null),
-    ], [], 1);
-    expect(roadmap.stages.flatMap((stage) => stage.tasks).map((task) => task.id)).toEqual(["active-child"]);
-    expect(roadmap.outside.map((task) => task.id)).toEqual(["active-parent", "open-outside"]);
+      node("bound-parent", null, "in_progress", "started"),
+      node("sub-stage-1", 1, "todo", "unstarted", "bound-parent"),
+      node("sub-stage-2", 2, "done", "done", "bound-parent"),
+      node("closed-unbound", null, "done", "done"),
+      node("open-unbound", null),
+    ], [], 1, { "bound-parent": 1 });
+    expect(roadmap.stages.map((s) => s.stage)).toEqual([1]);
+    expect(roadmap.stages[0]?.tasks.map((task) => task.id)).toEqual(["bound-parent"]);
+    expect(roadmap.outside.map((task) => task.id)).toEqual(["sub-stage-1", "open-unbound"]);
   });
 });
 

@@ -25,6 +25,35 @@ export function useUpdateProjectEngineering() {
   });
 }
 
+type SetProjectIssueMilestonesInput = { projectId: string } &
+  Parameters<ApiClient["setProjectIssueMilestones"]>[2];
+
+export function useSetProjectIssueMilestones() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: ({ projectId, ...data }: SetProjectIssueMilestonesInput) =>
+      api.setProjectIssueMilestones(wsId, projectId, data),
+    retry: false,
+    onSuccess: (result, { projectId, issueIds, milestone }) => {
+      if (!result) return;
+      const key = engineeringProjectKeys.engineeringConfig(wsId, projectId);
+      qc.setQueryData<Awaited<ReturnType<ApiClient["getProjectEngineeringConfig"]>>>(key, (current) => {
+        if (!current) return current;
+        const nextMilestones = { ...(current.issueMilestones ?? {}) };
+        for (const issueId of issueIds) {
+          if (milestone === null) delete nextMilestones[issueId];
+          else nextMilestones[issueId] = milestone;
+        }
+        return { ...current, issueMilestones: nextMilestones };
+      });
+    },
+    onSettled: (_data, _error, { projectId }) => {
+      qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, projectId) });
+    },
+  });
+}
+
 function useInvalidateWiki() {
   const qc = useQueryClient();
   const wsId = useWorkspaceId();

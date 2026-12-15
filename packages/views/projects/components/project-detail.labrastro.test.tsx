@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   } },
   issueSurfaceModes: [] as string[],
   dagGraphEnabledCalls: [] as boolean[],
+  dagGraphNodes: [] as { id: string; projectId: string; stage: number | null; status: string; statusCategory: string; parentIssueId: string | null }[],
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
   updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
@@ -61,7 +62,7 @@ vi.mock("@multica/core/paths", () => ({
 vi.mock("@multica/core/issues/dag/use-dag-data", () => ({
   useDagGraph: (_wsId: string, _spec: unknown, enabled: boolean) => {
     mocks.dagGraphEnabledCalls.push(enabled);
-    return { data: { nodes: [] }, isLoading: false, isError: false, refetch: vi.fn() };
+    return { data: { nodes: mocks.dagGraphNodes }, isLoading: false, isError: false, refetch: vi.fn() };
   },
 }));
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "User One" }) }));
@@ -205,6 +206,7 @@ beforeEach(() => {
   mocks.engineering = null;
   mocks.issueSurfaceModes = [];
   mocks.dagGraphEnabledCalls = [];
+  mocks.dagGraphNodes = [];
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), PROJECT);
   qc.setQueryData(["agents"], []);
@@ -457,6 +459,17 @@ describe("ProjectDetail engineering shell", () => {
     fireEvent.click(enable);
     await waitFor(() => expect(screen.getByRole("tab", { name: /Baseline Wiki/ })).toBeInTheDocument());
     await waitFor(() => expect(mocks.getProjectWikiTree).toHaveBeenCalledWith("workspace-1", PROJECT.id, { sections: false }));
+    expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
+  });
+
+  it("shows cold start even when historical sub-issues carry issue.stage values", async () => {
+    mocks.engineering = {
+      engineering: { ...engineeringResponse(true).engineering, stages: [] },
+    };
+    mocks.dagGraphNodes = [
+      { id: "child-1", projectId: PROJECT.id, stage: 1, status: "todo", statusCategory: "unstarted", parentIssueId: "parent-1" },
+    ];
+    renderProjectDetail("tab=overview");
     expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
   });
 });

@@ -74,6 +74,7 @@ describe("EngineeringBoard", () => {
       ],
       baseConfig.stages,
       1,
+      { "1": 1, "2": 2 },
     );
     const onOpenIssues = vi.fn();
     const qc = new QueryClient();
@@ -118,12 +119,12 @@ describe("EngineeringBoard", () => {
     expect(screen.queryByText("Task 1")).not.toBeInTheDocument();
 
     fireEvent.click(document.querySelector('[data-board-bucket="todo"]')!);
-    fireEvent.click(screen.getByRole("button", { name: "View all stage tasks →" }));
+    fireEvent.click(screen.getByRole("button", { name: "View all milestone tasks →" }));
     expect(onOpenIssues).toHaveBeenCalledTimes(2);
   });
 
   it("opens the review dialog in place and advances to the next stage", async () => {
-    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "done", "done")], baseConfig.stages, 1);
+    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "done", "done")], baseConfig.stages, 1, { "1": 1 });
     const onAdvanceStage = vi.fn(async () => true);
     const qc = new QueryClient();
     renderWithI18n(
@@ -157,9 +158,9 @@ describe("EngineeringBoard", () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Review Stage 1 and unlock the next stage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review M1 and unlock the next milestone" }));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Unlock Stage 2" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Unlock M2" }));
     await waitFor(() => expect(onAdvanceStage).toHaveBeenCalledWith(2));
   });
 });
@@ -168,7 +169,7 @@ describe("EngineeringSettings stage configuration", () => {
   const members = [{ id: "m1", user_id: "u1", name: "Admin", email: "a@x.io", role: "admin" }] as MemberWithUser[];
 
   it("lets deciders add, edit, reorder empty upcoming stages, and switch current stage", async () => {
-    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "in_progress", "started")], baseConfig.stages, 1);
+    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "in_progress", "started")], baseConfig.stages, 1, { "1": 1 });
     const onChange = vi.fn(async () => true);
     renderWithI18n(
       <EngineeringSettings
@@ -192,11 +193,11 @@ describe("EngineeringSettings stage configuration", () => {
 
     const stage1 = document.querySelector('[data-settings-stage="1"]') as HTMLElement;
     const stage2 = document.querySelector('[data-settings-stage="2"]') as HTMLElement;
-    expect(within(stage1).getByRole("button", { name: "Move stage later" })).toBeDisabled();
-    expect(within(stage2).getByRole("button", { name: "Move stage earlier" })).toBeDisabled();
+    expect(within(stage1).getByRole("button", { name: "Move milestone later" })).toBeDisabled();
+    expect(within(stage2).getByRole("button", { name: "Move milestone earlier" })).toBeDisabled();
 
     // Reorder empty upcoming stages 2 and 3.
-    fireEvent.click(within(stage2).getByRole("button", { name: "Move stage later" }));
+    fireEvent.click(within(stage2).getByRole("button", { name: "Move milestone later" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({
       stages: [
         { stage: 1, title: "Foundation", goal: "Core APIs" },
@@ -206,13 +207,13 @@ describe("EngineeringSettings stage configuration", () => {
     }));
 
     // Switch current stage.
-    fireEvent.click(within(stage2).getByRole("button", { name: "Set as current stage" }));
+    fireEvent.click(within(stage2).getByRole("button", { name: "Set as current milestone" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ currentStage: 2 }));
 
     // Edit stage name & goal.
     fireEvent.click(within(stage1).getByRole("button", { name: "Edit name and goal" }));
-    fireEvent.change(screen.getByLabelText("Stage name"), { target: { value: "Foundation v2" } });
-    fireEvent.change(screen.getByLabelText("Stage goal"), { target: { value: "Updated goal" } });
+    fireEvent.change(screen.getByLabelText("Milestone name"), { target: { value: "Foundation v2" } });
+    fireEvent.change(screen.getByLabelText("Milestone goal"), { target: { value: "Updated goal" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({
       stages: [
@@ -223,8 +224,8 @@ describe("EngineeringSettings stage configuration", () => {
     }));
 
     // Add a new stage.
-    fireEvent.click(screen.getByRole("button", { name: "Add stage" }));
-    fireEvent.change(screen.getByLabelText("Stage name"), { target: { value: "Post-GA" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add milestone" }));
+    fireEvent.change(screen.getByLabelText("Milestone name"), { target: { value: "Post-GA" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({
       stages: [
@@ -257,8 +258,8 @@ describe("EngineeringSettings stage configuration", () => {
     );
 
     expect(screen.getByText("Foundation")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add stage" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add milestone" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit name and goal" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Set as current stage" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set as current milestone" })).not.toBeInTheDocument();
   });
 });

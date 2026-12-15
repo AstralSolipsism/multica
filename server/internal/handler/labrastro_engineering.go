@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -44,7 +46,7 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	}
 	pid := uuidToString(projectID)
 
-	stageLine := fmt.Sprintf("当前主攻：Stage %d", config.CurrentStage)
+	stageLine := fmt.Sprintf("当前主攻里程碑：M%d", config.CurrentStage)
 	for _, stage := range stages {
 		if stage.Stage == int64(config.CurrentStage) {
 			stageLine += " · " + engineeringContextText(stage.Title, 60)
@@ -176,6 +178,8 @@ func engineeringContextText(value string, limit int) string {
 
 func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	r.Get("/api/projects/{id}/engineering", h.LabrastroGetEngineering)
+	r.Get("/api/projects/{id}/engineering/issue-milestones", h.LabrastroListEngineeringIssueMilestones)
+	r.Patch("/api/projects/{id}/engineering/issue-milestones", h.LabrastroPatchEngineeringIssueMilestones)
 	r.Get("/api/projects/{id}/baseline/pages/{page}/threads", h.LabrastroWikiThreads)
 	r.Post("/api/projects/{id}/baseline/pages/{page}/threads", h.LabrastroCreateWikiThread)
 	r.Get("/api/projects/{id}/baseline/threads/{thread}", h.LabrastroWikiThread)
@@ -425,7 +429,190 @@ func (h *Handler) LabrastroGetEngineering(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"engineering": engineeringConfigResponse{s.config, json.RawMessage(s.config.Stages)}, "chapters": []any{}})
+	issueMilestones := map[string]int32{}
+	if s.config.Enabled {
+		rows, err := s.q.LabrastroListEngineeringIssueMilestones(r.Context(), db.LabrastroListEngineeringIssueMilestonesParams{
+			WorkspaceID: s.project.WorkspaceID,
+			ProjectID:   s.project.ID,
+		})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		for _, row := range rows {
+			issueMilestones[uuidToString(row.IssueID)] = row.Milestone
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"engineering":      engineeringConfigResponse{s.config, json.RawMessage(s.config.Stages)},
+		"issue_milestones": issueMilestones,
+		"chapters":         []any{},
+	})
+}
+
+type engineeringIssueMilestoneItem struct {
+	IssueID    string `json:"issue_id"`
+	Identifier string `json:"identifier"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	Milestone  int32  `json:"milestone"`
+}
+
+func (h *Handler) LabrastroListEngineeringIssueMilestones(w http.ResponseWriter, r *http.Request) {
+	var milestoneFilter int32
+	if raw := strings.TrimSpace(r.URL.Query().Get("milestone")); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n < 1 {
+			writeErrorCode(w, 400, "invalid_request", "milestone must be a positive integer")
+			return
+		}
+		milestoneFilter = int32(n)
+	}
+	var issueFilter pgtype.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("issue_id")); raw != "" {
+		uid, err := util.ParseUUID(raw)
+		if err != nil {
+			writeErrorCode(w, 400, "invalid_request", "issue_id must be a valid UUID")
+			return
+		}
+		issueFilter = uid
+	}
+	s, ok := h.engineeringState(w, r, false)
+	if !ok {
+		return
+	}
+	items := []engineeringIssueMilestoneItem{}
+	if s.config.Enabled {
+		rows, err := s.q.LabrastroListEngineeringIssueMilestones(r.Context(), db.LabrastroListEngineeringIssueMilestonesParams{
+			WorkspaceID: s.project.WorkspaceID,
+			ProjectID:   s.project.ID,
+		})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		for _, row := range rows {
+			if milestoneFilter > 0 && row.Milestone != milestoneFilter {
+				continue
+			}
+			if issueFilter.Valid && row.IssueID != issueFilter {
+				continue
+			}
+			items = append(items, engineeringIssueMilestoneItem{
+				IssueID:    uuidToString(row.IssueID),
+				Identifier: fmt.Sprintf("%s-%d", s.issuePrefix, row.Number),
+				Title:      row.Title,
+				Status:     row.Status,
+				Milestone:  row.Milestone,
+			})
+		}
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}
+
+type patchEngineeringIssueMilestonesRequest struct {
+	IssueIDs  []string        `json:"issue_ids"`
+	Milestone json.RawMessage `json:"milestone"`
+}
+
+func (h *Handler) LabrastroPatchEngineeringIssueMilestones(w http.ResponseWriter, r *http.Request) {
+	actor, err := engineeringActor(r)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	var req patchEngineeringIssueMilestonesRequest
+	if !decodeEngineering(w, r, &req) {
+		return
+	}
+	if len(req.IssueIDs) == 0 {
+		writeErrorCode(w, 400, "invalid_request", "issue_ids must contain at least one issue ID")
+		return
+	}
+	seen := make(map[pgtype.UUID]bool, len(req.IssueIDs))
+	uniqueUUIDs := make([]pgtype.UUID, 0, len(req.IssueIDs))
+	uniqueIDs := make([]string, 0, len(req.IssueIDs))
+	for _, rawID := range req.IssueIDs {
+		uid, err := util.ParseUUID(rawID)
+		if err != nil {
+			writeErrorCode(w, 400, "invalid_request", "invalid issue_ids")
+			return
+		}
+		if seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		uniqueUUIDs = append(uniqueUUIDs, uid)
+		uniqueIDs = append(uniqueIDs, uuidToString(uid))
+	}
+	if len(uniqueUUIDs) > 100 {
+		writeErrorCode(w, 422, "invalid_request", "issue_ids must contain at most 100 unique entries")
+		return
+	}
+	trimmedMilestone := bytes.TrimSpace(req.Milestone)
+	if len(trimmedMilestone) == 0 {
+		writeErrorCode(w, 400, "invalid_request", "milestone is required")
+		return
+	}
+	var milestone *int32
+	if string(trimmedMilestone) != "null" {
+		var n int32
+		if json.Unmarshal(trimmedMilestone, &n) != nil || n < 1 {
+			writeErrorCode(w, 422, "invalid_request", "milestone must be a positive integer or null")
+			return
+		}
+		milestone = &n
+	}
+	s, ok := h.engineeringState(w, r, true)
+	if !ok {
+		return
+	}
+	defer s.tx.Rollback(r.Context())
+	if err := s.wikiRequireEnabled(); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	count, err := s.q.LabrastroCountProjectIssuesByIDs(r.Context(), db.LabrastroCountProjectIssuesByIDsParams{
+		WorkspaceID: s.project.WorkspaceID,
+		ProjectID:   s.project.ID,
+		IssueIds:    uniqueUUIDs,
+	})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if int(count) != len(uniqueUUIDs) {
+		writeErrorCode(w, 422, "engineering_issue_project_mismatch", "issue must belong to this project")
+		return
+	}
+	if milestone == nil {
+		err = s.q.LabrastroDeleteEngineeringIssueMilestones(r.Context(), db.LabrastroDeleteEngineeringIssueMilestonesParams{
+			WorkspaceID: s.project.WorkspaceID,
+			ProjectID:   s.project.ID,
+			IssueIds:    uniqueUUIDs,
+		})
+	} else {
+		err = s.q.LabrastroUpsertEngineeringIssueMilestones(r.Context(), db.LabrastroUpsertEngineeringIssueMilestonesParams{
+			WorkspaceID: s.project.WorkspaceID,
+			ProjectID:   s.project.ID,
+			Milestone:   *milestone,
+			IssueIds:    uniqueUUIDs,
+		})
+	}
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if err = s.tx.Commit(r.Context()); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	h.publish(protocol.EventProjectEngineeringUpdated, uuidToString(s.project.WorkspaceID), actor.kind, uuidToString(actor.id), map[string]any{"project_id": uuidToString(s.project.ID)})
+	writeJSON(w, 200, map[string]any{
+		"issue_ids": uniqueIDs,
+		"milestone": milestone,
+		"updated":   len(uniqueUUIDs),
+	})
 }
 
 type engineeringConfigResponse struct {

@@ -126,10 +126,10 @@ describe("Wiki page transclusion", () => {
     expect(chip.closest("[data-wiki-comment-source]")).toHaveAttribute("data-wiki-comment-source", "missing");
   });
 
-  it("renders a resolved stage embed as a navigable stage chip", () => {
+  it("renders a resolved milestone embed as a navigable milestone chip", () => {
     const onNavigate = vi.fn();
-    const stage: WikiLink = { raw: "stage:2", display: "stage:2", target: "stage:2", section: "", kind: "stage", state: "resolved", targetSlug: null, sectionAnchor: null, candidates: [] };
-    renderWithI18n(<WikiMarkdown markdown="![[stage:2]]" links={[stage]} onNavigate={onNavigate} />);
+    const milestone: WikiLink = { raw: "stage:2", display: "stage:2", target: "stage:2", section: "", kind: "milestone", state: "resolved", targetSlug: null, sectionAnchor: null, candidates: [] };
+    renderWithI18n(<WikiMarkdown markdown="![[stage:2]]" links={[milestone]} onNavigate={onNavigate} />);
     const button = screen.getByRole("button", { name: "stage:2" });
     expect(button).toHaveClass("bg-brand/10");
     fireEvent.click(button);

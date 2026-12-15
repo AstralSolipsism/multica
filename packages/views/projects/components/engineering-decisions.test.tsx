@@ -129,7 +129,7 @@ describe("EngineeringDecisions host bridge", () => {
 
     fireEvent.click(document.querySelector("[data-review-todo]")!);
     expect(screen.queryByTestId("decision-rich-content")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review Stage 2 and unlock the next stage" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeInTheDocument();
 
     fireEvent.click(document.querySelector('[data-decision-issue="OL-2"]')!);
     expect(screen.getByTestId("decision-rich-content")).toHaveTextContent("Second decision context");

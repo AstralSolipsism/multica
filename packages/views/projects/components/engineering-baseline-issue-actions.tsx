@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { WikiThread } from "@multica/core/api";
 import { useCreateIssue } from "@multica/core/issues/mutations";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
 import { projectEngineeringConfigOptions, useWikiCommentAction } from "@multica/core/projects/queries";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -67,8 +68,10 @@ export function WikiIssueDialog({ mode, target, workspaceId, projectId, pageId, 
   const config = useQuery({ ...projectEngineeringConfigOptions(workspaceId, projectId), enabled: mode === "create" });
   const binding = useWikiCommentAction(workspaceId, projectId, pageId, pageSlug);
   const create = useCreateIssue();
+  const setIssueMilestones = useSetProjectIssueMilestones();
   const [title, setTitle] = useState(target.anchor.sectionTitle || pageTitle);
   const [createdId, setCreatedId] = useState<string>();
+  const [milestoneBound, setMilestoneBound] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const failure = t(($) => $.wikiIssues.failed);
@@ -79,12 +82,22 @@ export function WikiIssueDialog({ mode, target, workspaceId, projectId, pageId, 
     setFailed(false);
     try {
       let id = issueId ?? createdId;
+      const createdHere = mode === "create" && !issueId;
       if (!id) {
         const issue = await create.mutateAsync({
-          title: title.trim(), project_id: projectId, stage: config.data?.engineering.currentStage,
+          title: title.trim(), project_id: projectId,
         });
         id = issue.id;
         setCreatedId(id);
+      }
+      if (createdHere && !milestoneBound) {
+        const boundMilestone = await setIssueMilestones.mutateAsync({
+          projectId,
+          issueIds: [id],
+          milestone: config.data?.engineering.currentStage ?? 1,
+        });
+        if (!boundMilestone) throw new Error("Missing milestone binding confirmation");
+        setMilestoneBound(true);
       }
       const result = await binding.mutateAsync(target.threadId
         ? { kind: "bind", id: target.threadId, issueId: id }

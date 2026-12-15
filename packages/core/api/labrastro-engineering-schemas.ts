@@ -132,7 +132,7 @@ export const WikiLinkSchema = z.object({
   display: z.string().default(""),
   target: z.string().default(""),
   section: z.string().default(""),
-  kind: z.enum(["page", "stage", "unknown"]).catch("unknown"),
+  kind: z.enum(["page", "milestone", "stage", "unknown"]).catch("unknown").transform((k) => (k === "stage" ? "milestone" : k)),
   state: z.enum(["resolved", "ambiguous", "missing", "unknown"]).catch("unknown"),
   target_slug: z.string().nullable().default(null),
   section_anchor: z.string().nullable().default(null),
@@ -307,7 +307,23 @@ export const EngineeringConfigSchema = z.object({
   decider_member_ids: z.array(id).default([]), stages: z.array(EngineeringStageSchema).catch([]),
 }).transform((v) => ({ projectId: v.project_id, workspaceId: v.workspace_id, enabled: v.enabled, currentStage: v.current_stage, modeSummary: v.mode_summary, deciderMemberIds: v.decider_member_ids, stages: v.stages }));
 
-export const EngineeringUpdatedSchema = z.object({ engineering: EngineeringConfigSchema });
+export const EngineeringUpdatedSchema = z.object({
+  engineering: EngineeringConfigSchema,
+  issue_milestones: z.record(id, z.number().int().positive()).default({}),
+}).transform((v) => ({
+  engineering: v.engineering,
+  issueMilestones: v.issue_milestones,
+}));
+
+export const EngineeringIssueMilestonesUpdatedSchema = z.object({
+  issue_ids: z.array(id).default([]),
+  milestone: z.number().int().positive().nullable().default(null),
+  updated: z.number().int().nonnegative().default(0),
+}).transform((v) => ({
+  issueIds: v.issue_ids,
+  milestone: v.milestone,
+  updated: v.updated,
+}));
 
 export type EngineeringConfig = z.infer<typeof EngineeringConfigSchema>;
 

@@ -19,8 +19,10 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 
 | Method | Suffix | Result |
 | --- | --- | --- |
-| GET | `/engineering` | `engineering` configuration plus `chapters: []` (legacy shape kept for old clients); `with_chapters=false` returns only `engineering` |
-| PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks now error `engineering_not_decider`) |
+| GET | `/engineering` | `engineering` configuration, live project `issue_milestones` (`{ "<issue_id>": milestone }`, `{}` when disabled) plus `chapters: []` (legacy shape kept for old clients) |
+| PATCH | `/engineering` | Updated `engineering` configuration (human-only; decider checks error `engineering_not_decider`) |
+| GET | `/engineering/issue-milestones` | Live project issue milestone assignments (`items: [{issue_id, identifier, title, status, milestone}]`, `[]` when disabled); optional `?milestone=N` and `?issue_id=<uuid>` filters |
+| PATCH | `/engineering/issue-milestones` | Bind/update (`milestone: N >= 1`) or clear (`milestone: null`) milestone for 1–100 issues belonging to this project (workspace human members and workspace `task_token` agents; `409 engineering_disabled` when disabled, `422 engineering_issue_project_mismatch` on cross-project issues; publishes `project_engineering:updated`) |
 | GET | `/baseline/tree` | Page tree with slugs, titles, versions, depths, section outlines, optional 160-rune plain-text excerpts and revision counts; `sections=false` drops outlines and excerpts; `excerpt=false` omits only excerpts |
 | GET | `/baseline/export.zip` | Download active Wiki pages and their attachments as an Obsidian Vault |
 | POST | `/baseline/import` | Preview or apply an incremental Obsidian Vault ZIP import |
@@ -116,8 +118,7 @@ legacy rows and evolved the shapes in place; 9068–9070 add the wiki indexes):
   `content_markdown` (≤ 1 MiB), `change_summary` (≤ 500), `base_revision_id`,
   `restored_from_revision_id`, `source_issue_id`, `created_by_*`, `created_at`.
 
-`project_engineering` (configuration, deciders, stages) is unchanged. No
-foreign keys; project/workspace deletion cleans up dependents in application transactions. Summary writes take the existing workspace lifetime and project share locks in that order, so late asynchronous jobs cannot recreate deleted cache entries.
+`project_engineering` (configuration, deciders, milestone definitions stored in `stages` / `current_stage` columns for wire compatibility) is unchanged. Migrations `9083`–`9084` add `project_engineering_issue_milestone` (`workspace_id`, `project_id`, `issue_id`, `milestone >= 1`, `updated_at`) with unique concurrent index `idx_engineering_issue_milestone (workspace_id, project_id, issue_id)` to decouple project-level milestones (`M1..Mn`) from sub-issue `issue.stage` barriers. Reads inner-join `issue` on `(workspace_id, project_id)` so deleted or moved issues drop out automatically without touching issue handlers. No foreign keys; project/workspace deletion cleans up dependents (including `project_engineering_issue_milestone`) in application transactions. Summary writes take the existing workspace lifetime and project share locks in that order, so late asynchronous jobs cannot recreate deleted cache entries.
 Indexes: `idx_project_baseline_doc_id` (kept name), `idx_project_baseline_revision_id`
 (kept), `idx_project_baseline_page_slug` (unique, 9068),
 `idx_project_baseline_revision_page` (unique, 9069),
@@ -218,8 +219,8 @@ project.
 
 ## Links, search, activity
 
-`[[target]]`, `[[target#section]]`, `[[target|display]]`, `[[#section]]` and
-`[[stage:N]]` parse through a goldmark AST walk (code never links). Targets
+`[[target]]`, `[[target#section]]`, `[[target|display]]`, `[[#section]]`,
+`[[milestone:N]]` (and legacy `[[stage:N]]`, both resolved as `kind: "milestone"`) parse through a goldmark AST walk (code never links). Targets
 resolve slug → unique unarchived title → project-unique section anchor; results
 are `resolved`, `ambiguous` (with candidates) or `missing`. Forward `links`,
 `backlinks`, search and Project Context share one per-request symbol table, so
@@ -233,7 +234,7 @@ rename / move / archive / rollback), powering the overview feed.
 
 ## Project Context
 
-`resolveClaimProjectContext` appends a bounded tree outline (≤ 2000 runes):
+`resolveClaimProjectContext` appends a bounded tree outline (≤ 2000 runes) starting with `当前主攻里程碑：M<N>`:
 pre-order listing of depth ≤ 3 with `slug 标题 vN`, root pages add an H2 title
 outline (≤ 120 runes), overflow collapses into 「另有 K 页」, archived pages
 are skipped, candidate and comment data contribute zero bytes, and the tail

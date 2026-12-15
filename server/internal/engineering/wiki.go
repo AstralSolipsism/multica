@@ -246,7 +246,7 @@ type WikiLink struct {
 	Display       string   `json:"display"`
 	Target        string   `json:"target"`
 	Section       string   `json:"section"`
-	Kind          string   `json:"kind"`  // page | stage
+	Kind          string   `json:"kind"`  // page | milestone
 	State         string   `json:"state"` // resolved | ambiguous | missing
 	TargetSlug    string   `json:"target_slug,omitempty"`
 	SectionAnchor string   `json:"section_anchor,omitempty"`
@@ -254,7 +254,7 @@ type WikiLink struct {
 }
 
 var wikiLinkTextPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
-var stageLinkPattern = regexp.MustCompile(`^stage:([1-9][0-9]*)$`)
+var milestoneLinkPattern = regexp.MustCompile(`^(?:milestone|stage):([1-9][0-9]*)$`)
 
 var attachmentEmbedTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
@@ -300,8 +300,8 @@ func ParseWikiLinkRaw(raw string) (target, section, display string) {
 func (idx *WikiIndex) ResolveWikiLink(fromPage int, raw string) WikiLink {
 	target, section, display := ParseWikiLinkRaw(raw)
 	link := WikiLink{Raw: raw, Display: display, Target: target, Section: section, Kind: "page"}
-	if stageLinkPattern.MatchString(raw) {
-		link.Kind = "stage"
+	if section == "" && milestoneLinkPattern.MatchString(target) {
+		link.Kind = "milestone"
 		link.State = "resolved"
 		return link
 	}

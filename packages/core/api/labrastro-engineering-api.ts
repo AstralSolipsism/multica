@@ -4,7 +4,7 @@ import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
-  EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
+  EngineeringIssueMilestonesUpdatedSchema, EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
   WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, WikiVaultImportSchema, type WikiAttachment, type WikiVaultImport,
 } from "./labrastro-engineering-schemas";
@@ -68,6 +68,22 @@ const labrastroEngineeringApi = {
       stages: data.stages?.map((stage) => ({ stage: stage.stage, title: stage.title, goal: stage.goal ?? "" })),
     }) });
     return parseWithFallback<z.infer<typeof EngineeringUpdatedSchema> | null>(raw, EngineeringUpdatedSchema, null, { endpoint });
+  },
+  async setProjectIssueMilestones(this: ApiClient, workspaceId: string, projectId: string, data: {
+    issueIds: string[]; milestone: number | null;
+  }) {
+    const endpoint = `${projectPath(projectId)}/engineering/issue-milestones`;
+    const raw = await clientFetch<unknown>(this, endpoint, {
+      method: "PATCH",
+      headers: headers(workspaceId),
+      body: JSON.stringify({ issue_ids: data.issueIds, milestone: data.milestone }),
+    });
+    return parseWithFallback<z.infer<typeof EngineeringIssueMilestonesUpdatedSchema> | null>(
+      raw,
+      EngineeringIssueMilestonesUpdatedSchema,
+      null,
+      { endpoint },
+    );
   },
 
   async getProjectWikiTree(

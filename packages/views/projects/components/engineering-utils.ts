@@ -122,17 +122,16 @@ export function buildEngineeringRoadmap(
   nodes: readonly IssueGraphNode[],
   configuredStages: readonly EngineeringStage[],
   currentStage: number,
+  issueMilestones: Readonly<Record<string, number>> = {},
 ): EngineeringRoadmap {
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const tasksByStage = new Map<number, IssueGraphNode[]>();
   const outside: IssueGraphNode[] = [];
   for (const node of nodes) {
-    if (node.stage !== null) {
-      const parent = node.parentIssueId ? nodeById.get(node.parentIssueId) : undefined;
-      if (parent && isClosedEngineeringNode(parent)) continue;
-      const tasks = tasksByStage.get(node.stage) ?? [];
+    const milestone = issueMilestones[node.id];
+    if (typeof milestone === "number" && Number.isInteger(milestone) && milestone >= 1) {
+      const tasks = tasksByStage.get(milestone) ?? [];
       tasks.push(node);
-      tasksByStage.set(node.stage, tasks);
+      tasksByStage.set(milestone, tasks);
     } else if (!isClosedEngineeringNode(node)) {
       outside.push(node);
     }

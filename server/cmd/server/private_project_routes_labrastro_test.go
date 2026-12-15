@@ -39,6 +39,11 @@ func init() {
 	privateProjectRoutesNotProbed["GET /api/projects/{id}/baseline"] = "the retired candidate/annotation baseline API answers 410 before it loads the project; the wiki pages it points at are covered by TestLabrastroPrivateProjectEngineeringHTTP"
 	privateProjectRoutesNotProbed["GET /api/environment-proxy/{environmentId}/launch"] = "the launch route needs a live environment proxy, which the shared fixture does not stand up; existence is hidden by the environments/{environmentId} gate probed here"
 	privateProjectRouteRequests["POST /api/tips/{tipId}/state"] = privateRouteRequest{body: func(*privateRouteFixture, string) string { return `{"state":"known"}` }}
+	privateProjectRouteRequests["PATCH /api/projects/{id}/engineering/issue-milestones"] = privateRouteRequest{
+		body: func(f *privateRouteFixture, _ string) string {
+			return `{"issue_ids":["` + f.issue() + `"],"milestone":1}`
+		},
+	}
 }
 
 func (f *privateRouteFixture) tip() string {
