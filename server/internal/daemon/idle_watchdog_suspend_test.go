@@ -184,23 +184,23 @@ func TestIdleWatchdogExplicitSleep(t *testing.T) {
 			defer cancel()
 			var last, threshold atomic.Int64
 			var fired atomic.Bool
-			changed := awakeclock.Now()
-			last.Store(int64(changed))
-			deadline := changed + 12*time.Hour
-			active := true
-			sleep := func() (time.Duration, time.Duration, bool) { return changed, deadline, active }
+			start := awakeclock.Now()
+			last.Store(int64(start))
+			deadline := start + 12*time.Hour
+			end := deadline
+			if wake {
+				end = start + 3*time.Hour
+			}
+			sleep := func() (time.Duration, time.Duration, bool) {
+				if wake && awakeclock.Now() >= end {
+					return end, deadline, false
+				}
+				return start, deadline, true
+			}
 			const window = 2 * time.Hour
 			go new(Daemon).runIdleWatchdog(ctx, window, window, &last, sleep, func() int32 { return 0 }, &fired, &threshold, cancel, nil, nil, nil, slog.Default())
 			synctest.Wait()
-			time.Sleep(3 * time.Hour)
-			synctest.Wait()
-			if wake {
-				active = false
-				changed = awakeclock.Now()
-			} else {
-				time.Sleep(9 * time.Hour)
-			}
-			time.Sleep(window - time.Minute)
+			time.Sleep(end - start + window - time.Minute)
 			synctest.Wait()
 			if fired.Load() {
 				t.Fatalf("watchdog fired early (wake=%v)", wake)
