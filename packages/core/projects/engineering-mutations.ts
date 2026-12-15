@@ -40,7 +40,7 @@ export function useSetProjectIssueMilestones() {
       const key = engineeringProjectKeys.engineeringConfig(wsId, projectId);
       qc.setQueryData<Awaited<ReturnType<ApiClient["getProjectEngineeringConfig"]>>>(key, (current) => {
         if (!current) return current;
-        const nextMilestones = { ...(current.issueMilestones ?? {}) };
+        const nextMilestones = { ...current.issueMilestones };
         for (const issueId of issueIds) {
           if (milestone === null) delete nextMilestones[issueId];
           else nextMilestones[issueId] = milestone;

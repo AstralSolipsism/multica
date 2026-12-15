@@ -28,12 +28,9 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 			sub.Short = "Update the approach and milestone plan"
 			sub.Long = "On enabled projects, task agents and human deciders can update the approach and replace or clear milestones. Only human deciders can change the current milestone. Only human workspace owners and admins can enable or disable engineering and manage deciders."
 			sub.Flags().Int32("current-milestone", 1, "Current milestone (positive integer)")
-			sub.Flags().Int32("current-stage", 1, "Alias for --current-milestone")
 			sub.Flags().String("mode-summary", "", "Engineering approach summary")
 			sub.Flags().String("milestones-file", "", "UTF-8 JSON milestone array inside the current directory")
-			sub.Flags().String("stages-file", "", "Alias for --milestones-file")
 			sub.Flags().Bool("clear-milestones", false, "Clear all configured milestones")
-			sub.Flags().Bool("clear-stages", false, "Alias for --clear-milestones")
 		} else {
 			sub.Short = "Read engineering configuration and milestone goals"
 		}
@@ -118,6 +115,16 @@ func engineeringResolveIssue(ctx context.Context, client *cli.APIClient, value s
 	return resolved.ID, nil
 }
 
+// engineeringIssueKey is an --issue ref's request-free identity (canonical issue
+// key or lowercased UUID), so a repeat spelling skips the 100-issue cap without a
+// lookup. Invalid refs give "", and engineeringResolveIssue reports them.
+func engineeringIssueKey(ctx context.Context, client *cli.APIClient, value string) string {
+	if ref, err := resolveIssuePathRef(ctx, client, value); err == nil {
+		return ref.ID
+	}
+	return ""
+}
+
 func parseEngineeringMilestonesFile(content, flag string) ([]json.RawMessage, error) {
 	var rawItems []json.RawMessage
 	if json.Unmarshal([]byte(content), &rawItems) != nil || !strings.HasPrefix(strings.TrimSpace(content), "[") {
@@ -158,19 +165,8 @@ func runLabrastroProjectEngineering(cmd *cobra.Command, args []string) error {
 	body := map[string]any{}
 	if cmd.Name() == "set" {
 		flags := cmd.Flags()
-		if flags.Changed("current-milestone") && flags.Changed("current-stage") {
-			return baselineFailure(2, "--current-milestone and --current-stage are mutually exclusive")
-		}
-		if flags.Changed("milestones-file") && flags.Changed("stages-file") {
-			return baselineFailure(2, "--milestones-file and --stages-file are mutually exclusive")
-		}
-		if flags.Changed("clear-milestones") && flags.Changed("clear-stages") {
-			return baselineFailure(2, "--clear-milestones and --clear-stages are mutually exclusive")
-		}
-		hasFile := flags.Changed("milestones-file") || flags.Changed("stages-file")
-		hasClear := flags.Changed("clear-milestones") || flags.Changed("clear-stages")
-		if hasFile && hasClear {
-			return baselineFailure(2, "--milestones-file/--stages-file and --clear-milestones/--clear-stages are mutually exclusive")
+		if flags.Changed("milestones-file") && flags.Changed("clear-milestones") {
+			return baselineFailure(2, "--milestones-file and --clear-milestones are mutually exclusive")
 		}
 		if flags.Changed("current-milestone") {
 			milestone, _ := flags.GetInt32("current-milestone")
@@ -178,31 +174,19 @@ func runLabrastroProjectEngineering(cmd *cobra.Command, args []string) error {
 				return baselineFailure(2, "--current-milestone must be positive")
 			}
 			body["current_stage"] = milestone
-		} else if flags.Changed("current-stage") {
-			stage, _ := flags.GetInt32("current-stage")
-			if stage < 1 {
-				return baselineFailure(2, "--current-stage must be positive")
-			}
-			body["current_stage"] = stage
 		}
 		if flags.Changed("mode-summary") {
 			body["mode_summary"] = mustString(cmd, "mode-summary")
 		}
 		if clearMilestones, _ := flags.GetBool("clear-milestones"); clearMilestones {
 			body["stages"] = []any{}
-		} else if clearStages, _ := flags.GetBool("clear-stages"); clearStages {
-			body["stages"] = []any{}
 		}
-		if flags.Changed("milestones-file") || flags.Changed("stages-file") {
-			flagName := "milestones-file"
-			if flags.Changed("stages-file") {
-				flagName = "stages-file"
-			}
-			content, err := readProjectTextFile(mustString(cmd, flagName), flagName, 1<<20)
+		if flags.Changed("milestones-file") {
+			content, err := readProjectTextFile(mustString(cmd, "milestones-file"), "milestones-file", 1<<20)
 			if err != nil {
 				return err
 			}
-			stages, err := parseEngineeringMilestonesFile(content, flagName)
+			stages, err := parseEngineeringMilestonesFile(content, "milestones-file")
 			if err != nil {
 				return err
 			}
@@ -275,10 +259,6 @@ func runLabrastroProjectEngineeringMilestoneList(cmd *cobra.Command, args []stri
 		}
 		query.Set("milestone", strconv.FormatInt(int64(milestone), 10))
 	}
-	issueFlag := mustString(cmd, "issue")
-	if cmd.Flags().Changed("issue") && strings.TrimSpace(issueFlag) == "" {
-		return baselineFailure(2, "--issue must not be empty")
-	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return baselineFailure(1, "%s", err)
@@ -289,8 +269,8 @@ func runLabrastroProjectEngineeringMilestoneList(cmd *cobra.Command, args []stri
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(issueFlag) != "" {
-		issueID, err := engineeringResolveIssue(ctx, client, issueFlag)
+	if cmd.Flags().Changed("issue") {
+		issueID, err := engineeringResolveIssue(ctx, client, mustString(cmd, "issue"))
 		if err != nil {
 			return err
 		}
@@ -304,23 +284,19 @@ func runLabrastroProjectEngineeringMilestoneList(cmd *cobra.Command, args []stri
 	if err := client.GetJSON(ctx, path, &raw); err != nil {
 		return engineeringRequestError(err, false)
 	}
+	if output == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
 	var resp struct {
 		Items []struct {
-			IssueID    string `json:"issue_id"`
 			Identifier string `json:"identifier"`
 			Title      string `json:"title"`
 			Status     string `json:"status"`
 			Milestone  int32  `json:"milestone"`
 		} `json:"items"`
 	}
-	if json.Unmarshal(raw, &resp) != nil || resp.Items == nil {
+	if json.Unmarshal(raw, &resp) != nil {
 		return baselineFailure(1, "invalid milestone list response; inspect configuration before retrying")
-	}
-	if output == "json" {
-		if err := cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil {
-			return baselineFailure(1, "cannot write milestone output")
-		}
-		return nil
 	}
 	rows := make([][]string, 0, len(resp.Items))
 	for _, item := range resp.Items {
@@ -353,11 +329,6 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 	if len(issueArgs) == 0 {
 		return baselineFailure(2, "at least one --issue is required")
 	}
-	for _, rawIssue := range issueArgs {
-		if strings.TrimSpace(rawIssue) == "" {
-			return baselineFailure(2, "--issue must not be empty")
-		}
-	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return baselineFailure(1, "%s", err)
@@ -368,21 +339,26 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 	if err != nil {
 		return err
 	}
-	seen := make(map[string]bool, len(issueArgs))
+	seenKeys := make(map[string]bool, len(issueArgs))
+	seenIDs := make(map[string]bool, len(issueArgs))
 	issueIDs := make([]string, 0, len(issueArgs))
 	for _, rawIssue := range issueArgs {
+		key := engineeringIssueKey(ctx, client, rawIssue)
+		if seenKeys[key] || seenIDs[key] {
+			continue
+		}
+		if len(issueIDs) == 100 {
+			return baselineFailure(2, "at most 100 unique --issue values are allowed")
+		}
 		id, err := engineeringResolveIssue(ctx, client, rawIssue)
 		if err != nil {
 			return err
 		}
-		if seen[id] {
-			continue
+		seenKeys[key] = true
+		if !seenIDs[id] {
+			seenIDs[id] = true
+			issueIDs = append(issueIDs, id)
 		}
-		seen[id] = true
-		issueIDs = append(issueIDs, id)
-	}
-	if len(issueIDs) > 100 {
-		return baselineFailure(2, "at most 100 unique --issue values are allowed")
 	}
 	path := "/api/projects/" + projectID + "/engineering/issue-milestones"
 	var raw json.RawMessage
@@ -392,19 +368,15 @@ func runLabrastroProjectEngineeringMilestonePatch(cmd *cobra.Command, args []str
 	}, &raw); err != nil {
 		return engineeringRequestError(err, false)
 	}
+	if output == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
 	var resp struct {
-		IssueIDs  []string `json:"issue_ids"`
-		Milestone *int32   `json:"milestone"`
-		Updated   int      `json:"updated"`
+		Milestone *int32 `json:"milestone"`
+		Updated   int    `json:"updated"`
 	}
 	if json.Unmarshal(raw, &resp) != nil {
 		return baselineFailure(1, "invalid milestone update response; inspect configuration before retrying")
-	}
-	if output == "json" {
-		if err := cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil {
-			return baselineFailure(1, "cannot write milestone output")
-		}
-		return nil
 	}
 	if resp.Milestone == nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "Cleared milestone for %d issue(s)\n", resp.Updated)

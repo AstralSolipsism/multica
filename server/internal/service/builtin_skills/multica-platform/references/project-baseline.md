@@ -28,7 +28,7 @@ After confirming Engineering is enabled, map first before reading whole pages:
 
 ```bash
 multica project baseline map <project-id>                   # add --page <slug> for sections
-multica project baseline get <project-id> --page <slug> --section "<a>" --section "<b>"
+multica project baseline get <project-id> --page <slug> [--revision <N>] --section "<a>" --section "<b>"
 multica project baseline get <project-id> --page <slug> --output markdown > ./page.md
 multica project baseline impact <project-id> --page <slug>  # 1-2 hop callers and active issues
 ```
