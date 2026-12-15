@@ -25,7 +25,8 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 		sub := &cobra.Command{Use: action + " <project-id>", Args: oneProjectArg, RunE: runLabrastroProjectEngineering}
 		sub.Flags().String("output", "text", "Output format: text or json")
 		if action == "set" {
-			sub.Short = "Update engineering configuration as a human decider"
+			sub.Short = "Update the approach and milestone plan"
+			sub.Long = "On enabled projects, task agents and human deciders can update the approach and replace or clear milestones. Only human deciders can change the current milestone. Only human workspace owners and admins can enable or disable engineering and manage deciders."
 			sub.Flags().Int32("current-milestone", 1, "Current milestone (positive integer)")
 			sub.Flags().Int32("current-stage", 1, "Alias for --current-milestone")
 			sub.Flags().String("mode-summary", "", "Engineering approach summary")
@@ -228,8 +229,7 @@ func runLabrastroProjectEngineering(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "set" {
 		err = client.PatchJSON(ctx, path, body, &result)
 	} else {
-		// Older servers ignore the flag and return the chapters as well.
-		err = client.GetJSON(ctx, path+"?with_chapters=false", &result)
+		err = client.GetJSON(ctx, path, &result)
 	}
 	if err != nil {
 		return engineeringRequestError(err, cmd.Name() == "set")
@@ -418,8 +418,8 @@ func engineeringRequestError(err error, configWrite bool) error {
 	var httpErr *cli.HTTPError
 	if errors.As(err, &httpErr) {
 		serverCode := cli.ServerErrorCode(err)
-		if httpErr.StatusCode == 403 && (configWrite || serverCode == "engineering_not_decider") {
-			return baselineFailure(1, "工程配置只能由人类决定人修改，请在工程总览设置中修改")
+		if httpErr.StatusCode == 403 && (serverCode == "engineering_not_decider" || configWrite && serverCode == "") {
+			return baselineFailure(1, "工程管理启用后，任务智能体和人类决定人可修改推进方针和里程碑列表。仅人类决定人可切换当前里程碑。")
 		}
 		if httpErr.StatusCode == 401 {
 			return baselineRequestError(err, configWrite)

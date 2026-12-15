@@ -125,7 +125,6 @@ vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="p
 vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
 vi.mock("./engineering-board", () => ({ EngineeringBoard: () => <div data-testid="engineering-board" /> }));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
-vi.mock("./engineering-cold-start", () => ({ EngineeringColdStart: () => <div data-testid="engineering-cold-start" /> }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
 vi.mock("./project-resources-section", () => ({ ProjectResourcesSection: () => <div /> }));
@@ -444,7 +443,7 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
-  it("loads the empty project setup after enabling engineering following a wiki deep link", async () => {
+  it("opens the board after enabling engineering following a wiki deep link", async () => {
     const emptyConfig = (enabled: boolean) => ({
       engineering: { ...engineeringResponse(enabled).engineering, stages: [] },
     });
@@ -459,10 +458,10 @@ describe("ProjectDetail engineering shell", () => {
     fireEvent.click(enable);
     await waitFor(() => expect(screen.getByRole("tab", { name: /Baseline Wiki/ })).toBeInTheDocument());
     await waitFor(() => expect(mocks.getProjectWikiTree).toHaveBeenCalledWith("workspace-1", PROJECT.id, { sections: false }));
-    expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
+    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
   });
 
-  it("shows cold start even when historical sub-issues carry issue.stage values", async () => {
+  it("shows the setup hint even when historical sub-issues carry issue.stage values", async () => {
     mocks.engineering = {
       engineering: { ...engineeringResponse(true).engineering, stages: [] },
     };
@@ -470,6 +469,6 @@ describe("ProjectDetail engineering shell", () => {
       { id: "child-1", projectId: PROJECT.id, stage: 1, status: "todo", statusCategory: "unstarted", parentIssueId: "parent-1" },
     ];
     renderProjectDetail("tab=overview");
-    expect(await screen.findByTestId("engineering-cold-start")).toBeInTheDocument();
+    expect(await screen.findByText(/Ask an agent/)).toBeInTheDocument();
   });
 });

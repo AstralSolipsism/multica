@@ -36,7 +36,6 @@ func init() {
 	privateProjectRoutesNotProbed["GET /api/autopilots/{id}/message-deliveries/{deliveryId}/"] = "a delivery child of the autopilots/{id} gate probed here; the delivery is loaded through that autopilot"
 	privateProjectRoutesNotProbed["POST /api/autopilots/{id}/message-deliveries/{deliveryId}/retry"] = "a delivery child of the autopilots/{id} gate probed here; the delivery is loaded through that autopilot"
 	privateProjectRoutesNotProbed["DELETE /api/autopilots/{id}/message-approved-targets/{targetId}"] = "a target child of the autopilots/{id} gate probed here; the approval is loaded through that autopilot"
-	privateProjectRoutesNotProbed["GET /api/projects/{id}/baseline"] = "the retired candidate/annotation baseline API answers 410 before it loads the project; the wiki pages it points at are covered by TestLabrastroPrivateProjectEngineeringHTTP"
 	privateProjectRoutesNotProbed["GET /api/environment-proxy/{environmentId}/launch"] = "the launch route needs a live environment proxy, which the shared fixture does not stand up; existence is hidden by the environments/{environmentId} gate probed here"
 	privateProjectRouteRequests["POST /api/tips/{tipId}/state"] = privateRouteRequest{body: func(*privateRouteFixture, string) string { return `{"state":"known"}` }}
 	privateProjectRouteRequests["PATCH /api/projects/{id}/engineering/issue-milestones"] = privateRouteRequest{

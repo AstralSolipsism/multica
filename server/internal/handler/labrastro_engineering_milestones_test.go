@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -73,7 +74,7 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	}
 
 	// GET /engineering carries the live issue_milestones dictionary; list endpoint supports filters.
-	if got := readEngMilestones("/engineering?with_chapters=false"); got[issueA] != 1 || got[issueB] != 2 || len(got) != 2 {
+	if got := readEngMilestones("/engineering"); got[issueA] != 1 || got[issueB] != 2 || len(got) != 2 {
 		t.Fatalf("engineering issue_milestones=%+v", got)
 	}
 	if items := readMilestoneItems("/engineering/issue-milestones?milestone=2"); len(items) != 1 || items[0].IssueID != issueB || items[0].Milestone != 2 || items[0].Identifier == "" {
@@ -136,5 +137,46 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	}
 	if n := dbfx.Count(t, `SELECT count(*) FROM project_engineering_issue_milestone WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project); n != 0 {
 		t.Fatalf("project teardown left %d milestone rows", n)
+	}
+}
+
+func TestLabrastroEngineeringAgentPlanning(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	patch := func(actor string, body map[string]any) *testutil.Response {
+		return testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request(actor, "PATCH", "/engineering", body, nil))
+	}
+	plan := map[string]any{"mode_summary": "Pilot", "current_stage": 1, "stages": []engineeringStage{{1, "Launch", "Release"}}}
+	wantBaselineWikiCode(t, patch("task", plan), 409, "engineering_disabled")
+	for _, change := range []map[string]any{{"enabled": true}, {"decider_member_ids": []string{}}, {"current_stage": 2}} {
+		wantBaselineWikiCode(t, patch("task", change), 403, "engineering_not_decider")
+	}
+	f.enable()
+	for _, forged := range []string{"forged_wrong_user", "forged_bad_user_header", "forged_task_no_source", "forged_task_cloud_source", "forged_task_other_workspace"} {
+		wantBaselineWikiCode(t, patch(forged, plan), 403, "baseline_credential_denied")
+	}
+	patch("task", plan).Want(200)
+	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}, {"current_stage": 2}} {
+		wantBaselineWikiCode(t, patch("task", change), 403, "engineering_not_decider")
+	}
+	var result struct {
+		Engineering engineeringConfigResponse
+	}
+	testutil.Call(t, testHandler.LabrastroGetEngineering, f.request("session", "GET", "/engineering", nil, nil)).Want(200).JSON(&result)
+	config := result.Engineering
+	if config.ModeSummary != "Pilot" || config.CurrentStage != 1 || config.UpdatedByType != "agent" || uuidToString(config.UpdatedByID) != f.agent || !strings.Contains(string(config.Stages), "Launch") {
+		t.Fatalf("stored plan: %+v", config)
+	}
+	patch("task", map[string]any{"stages": []engineeringStage{}}).Want(200).JSON(&result)
+	if string(result.Engineering.Stages) != "[]" {
+		t.Fatalf("milestones not cleared: %s", result.Engineering.Stages)
+	}
+	wantBaselineWikiCode(t, patch("member", plan), 403, "engineering_not_decider")
+	patch("session", map[string]any{"decider_member_ids": []string{f.memberUser}}).Want(200)
+	patch("member", map[string]any{"mode_summary": "Launch", "current_stage": 2}).Want(200).JSON(&result)
+	if result.Engineering.CurrentStage != 2 || result.Engineering.ModeSummary != "Launch" {
+		t.Fatalf("decider plan: %+v", result.Engineering)
+	}
+	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}} {
+		wantBaselineWikiCode(t, patch("member", change), 403, "engineering_not_decider")
 	}
 }

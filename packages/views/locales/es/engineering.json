@@ -120,32 +120,8 @@
     "activeTasks": "Tareas activas",
     "viewStages": "Ver todas las tareas del hito →",
     "noActiveTasks": "No hay tareas abiertas en este hito.",
-    "latestChange": "Último cambio"
-  },
-  "cold": {
-    "title": "Primeros pasos",
-    "progress": "{{count}} / 3 completados",
-    "strategyStep": "Define la estrategia de entrega y M1",
-    "strategyHint": "Redacta los principios de entrega y pon nombre al primer hito y a su resultado.",
-    "strategyPlaceholder": "Estrategia de entrega",
-    "stageNamePlaceholder": "Nombre de M1",
-    "stageGoalPlaceholder": "Resultado del hito",
-    "wikiStep": "Inicializa la Wiki de la línea base",
-    "wikiHint": "Crea las cuatro páginas estándar o empieza con una página en blanco.",
-    "createGuide": "Crear 4 páginas de guía",
-    "createBlank": "Nueva página en blanco",
-    "readyStep": "Confirma los decisores y la preparación de los agentes",
-    "readyHint": "Revisa los permisos de decisión y las vinculaciones de skills de Strixnova en la configuración.",
-    "openSettings": "Configuración de ingeniería",
-    "footerHint": "Puedes ajustarlo más tarde desde el botón de configuración.",
-    "skip": "Omitir y abrir el panel",
-    "enter": "Abrir panel"
-  },
-  "chapters": {
-    "overview": "Resumen del proyecto",
-    "domain_rules": "Dominio y reglas",
-    "architecture": "Arquitectura y decisiones",
-    "exclusions_and_risks": "Exclusiones y riesgos"
+    "latestChange": "Último cambio",
+    "setupHint": "Pide a un agente en el chat o en una tarea que prepare la estrategia, los hitos y la Wiki de referencia. También puedes añadir hitos en los ajustes de arriba a la derecha o abrir la Wiki para crear una página en blanco o importar una bóveda de Obsidian (.zip)."
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "Archivadas ({{count}})",
     "treeLoadError": "No se pudo cargar el árbol de páginas. Reintenta.",
     "treeEmptyTitle": "Aún no hay páginas",
-    "treeEmptyHint": "Puedes crear la guía inicial de cuatro páginas en un clic, o mirar el resto primero.",
+    "importVault": "Importar bóveda de Obsidian (.zip)",
     "treeWriteError": "Error al escribir la página. Reintenta.",
     "renameError": "Error al renombrar. Reintenta.",
     "moveError": "Error al mover. Reintenta.",
@@ -206,11 +182,7 @@
     "deleteDone": "«{{title}}» eliminada",
     "deleteUndo": "Deshacer",
     "restoreDone": "«{{title}}» restaurada",
-    "guideCreated": "«{{title}}» creada",
-    "guideError": "Error al crear «{{title}}». Reintenta.",
     "treeNewRoot": "Nueva página",
-    "guideBootstrap": "Crear las 4 páginas de guía",
-    "guideBootstrapDone": "Páginas de guía listas",
     "leaveDialogTitle": "Cambios sin guardar",
     "leaveDialogDescription": "Cambiar de página descartará tus cambios sin guardar.",
     "leaveDialogConfirm": "Descartar y cambiar",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "Mi borrador",
     "editorCompareLatest": "Última v{{number}}",
     "editorAutocompleteLabel": "Sugerencias de enlaces",
-    "guideTemplate": "# {{title}}\n\n(Por escribir)\n",
     "breadcrumbLabel": "Ruta de la página",
     "openTreeDrawer": "Abrir árbol de páginas",
     "treeCollapse": "Contraer árbol de páginas",

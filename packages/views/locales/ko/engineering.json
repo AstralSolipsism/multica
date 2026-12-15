@@ -120,32 +120,8 @@
     "activeTasks": "활성 작업",
     "viewStages": "마일스톤의 모든 작업 보기 →",
     "noActiveTasks": "이 마일스톤에 미완료 작업이 없습니다.",
-    "latestChange": "최신 변경"
-  },
-  "cold": {
-    "title": "시작하기",
-    "progress": "{{count}} / 3 완료",
-    "strategyStep": "추진 방침과 M1 정의",
-    "strategyHint": "추진 원칙을 작성하고 첫 마일스톤과 그 결과의 이름을 정하세요.",
-    "strategyPlaceholder": "추진 방침",
-    "stageNamePlaceholder": "M1 이름",
-    "stageGoalPlaceholder": "마일스톤 결과",
-    "wikiStep": "베이스라인 Wiki 초기화",
-    "wikiHint": "표준 페이지 4개를 만들거나 빈 페이지에서 시작하세요.",
-    "createGuide": "가이드 페이지 4개 만들기",
-    "createBlank": "새 빈 페이지",
-    "readyStep": "결정자와 에이전트 준비 상태 확인",
-    "readyHint": "설정에서 결정 권한과 Strixnova skill 연결을 확인하세요.",
-    "openSettings": "엔지니어링 설정",
-    "footerHint": "나중에 설정 버튼에서 변경할 수 있습니다.",
-    "skip": "대시보드로 바로 이동",
-    "enter": "대시보드 열기"
-  },
-  "chapters": {
-    "overview": "프로젝트 개요",
-    "domain_rules": "도메인과 규칙",
-    "architecture": "아키텍처와 결정",
-    "exclusions_and_risks": "제외 사항과 위험"
+    "latestChange": "최신 변경",
+    "setupHint": "채팅이나 작업에서 에이전트에게 추진 방침과 마일스톤 설정, 기준 Wiki 작성을 요청하세요. 오른쪽 위 설정에서 마일스톤을 추가하거나 Wiki에서 빈 페이지를 만들고 Obsidian 보관함(.zip)을 가져올 수도 있습니다."
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "보관됨({{count}})",
     "treeLoadError": "페이지 트리를 불러올 수 없습니다. 다시 시도하세요.",
     "treeEmptyTitle": "아직 페이지가 없습니다",
-    "treeEmptyHint": "네 페이지 스타터 가이드를 한 번에 만들거나, 일단 둘러봐도 됩니다.",
+    "importVault": "Obsidian 보관함(.zip) 가져오기",
     "treeWriteError": "페이지 쓰기에 실패했습니다. 다시 시도하세요.",
     "renameError": "이름 변경에 실패했습니다. 다시 시도하세요.",
     "moveError": "이동에 실패했습니다. 다시 시도하세요.",
@@ -206,11 +182,7 @@
     "deleteDone": "「{{title}}」 삭제됨",
     "deleteUndo": "실행 취소",
     "restoreDone": "「{{title}}」 복원됨",
-    "guideCreated": "「{{title}}」 생성됨",
-    "guideError": "「{{title}}」 생성에 실패했습니다. 다시 시도하세요.",
     "treeNewRoot": "새 페이지",
-    "guideBootstrap": "가이드 4개 페이지 한 번에 만들기",
-    "guideBootstrapDone": "가이드 페이지가 준비되었습니다",
     "leaveDialogTitle": "저장하지 않은 편집이 있습니다",
     "leaveDialogDescription": "페이지를 전환하면 저장하지 않은 편집이 삭제됩니다.",
     "leaveDialogConfirm": "버리고 전환",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "내 초안",
     "editorCompareLatest": "최신 v{{number}}",
     "editorAutocompleteLabel": "링크 추천",
-    "guideTemplate": "# {{title}}\n\n(작성 예정)\n",
     "breadcrumbLabel": "페이지 경로",
     "openTreeDrawer": "페이지 트리 열기",
     "treeCollapse": "페이지 트리 접기",

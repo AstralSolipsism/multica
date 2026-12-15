@@ -52,14 +52,6 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("page", "", "Page slug or UUID")
 			sub.Flags().StringArray("section", nil, "Read matching sections and one-hop referenced definitions")
 			sub.Flags().String("revision", "", "Historical revision number")
-			// Retired pre-wiki flags kept hidden so old invocations get a
-			// migration hint instead of "unknown flag".
-			sub.Flags().Bool("index", false, "")
-			sub.Flags().Bool("candidate", false, "")
-			sub.Flags().String("chapter", "", "")
-			_ = sub.Flags().MarkHidden("index")
-			_ = sub.Flags().MarkHidden("candidate")
-			_ = sub.Flags().MarkHidden("chapter")
 		case "create":
 			sub.Short = "Create a page (publishes v1 immediately)"
 			sub.Flags().String("title", "", "Page title (required)")
@@ -122,8 +114,6 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("page", "", "Page slug or UUID (required)")
 			sub.Flags().String("from", "", "Source revision number (required)")
 			sub.Flags().String("to", "", "Target revision number; defaults to current")
-			sub.Flags().String("chapter", "", "")
-			_ = sub.Flags().MarkHidden("chapter")
 		case "rollback":
 			sub.Short = "Roll back to a revision (full snapshot by default)"
 			sub.Flags().String("page", "", "Page slug or UUID (required)")
@@ -163,22 +153,6 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("output", "text", "Output format: text or json")
 		}
 		cmd.AddCommand(sub)
-	}
-	// Retired candidate/annotation commands keep a stable migration pointer.
-	for _, legacy := range []struct {
-		name, hint string
-	}{
-		{"propose", "candidates are retired: use create, write or rename (saves publish immediately)"},
-		{"adopt", "decisions are retired: writes publish immediately; use rollback to undo"},
-		{"annotations", "annotation batches are retired; comments land in a follow-up release"},
-		{"respond", "annotation batches are retired; comments land in a follow-up release"},
-	} {
-		// Old invocations carry flags Cobra would reject before the hint
-		// prints (propose --chapter … --content-file …); parsing is disabled
-		// so the migration pointer always reaches the caller.
-		cmd.AddCommand(&cobra.Command{Use: legacy.name + " <project-id>", Short: "Retired", DisableFlagParsing: true, Args: cobra.ArbitraryArgs, RunE: func(cmd *cobra.Command, args []string) error {
-			return baselineFailure(2, "%s is retired: %s; run `multica project baseline map <project-id>` and `multica project baseline --help` for the new commands", cmd.Name(), legacy.hint)
-		}})
 	}
 	return cmd
 }

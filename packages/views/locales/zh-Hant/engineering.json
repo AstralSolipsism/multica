@@ -120,32 +120,8 @@
     "activeTasks": "活躍任務",
     "viewStages": "查看里程碑全部任務 →",
     "noActiveTasks": "當前里程碑沒有未關閉任務。",
-    "latestChange": "最新變更"
-  },
-  "cold": {
-    "title": "起步設定",
-    "progress": "{{count}} / 3 已完成",
-    "strategyStep": "定義推進方針 & M1",
-    "strategyHint": "寫清推進原則，並命名第一個交付里程碑與目標。",
-    "strategyPlaceholder": "推進方針",
-    "stageNamePlaceholder": "M1 名稱",
-    "stageGoalPlaceholder": "里程碑目標",
-    "wikiStep": "初始化基線 Wiki",
-    "wikiHint": "建立 4 頁標準基線骨架，或新建空白頁。",
-    "createGuide": "建立 4 頁指南",
-    "createBlank": "新建空白頁",
-    "readyStep": "確認拍板人與智能體就緒",
-    "readyHint": "在設定中檢查決定人權限與 Strixnova 技能綁定。",
-    "openSettings": "工程設定",
-    "footerHint": "後續可隨時在設定按鈕中調整。",
-    "skip": "跳過並開啟看板",
-    "enter": "開啟看板"
-  },
-  "chapters": {
-    "overview": "專案概覽",
-    "domain_rules": "領域詞彙與核心規則",
-    "architecture": "架構與關鍵技術決定",
-    "exclusions_and_risks": "明確不做、延後與風險"
+    "latestChange": "最新變更",
+    "setupHint": "在對話或任務中請 AI 代理擬定推進方針、規劃里程碑並建立基線 Wiki。也可在右上角設定中新增里程碑，或到基線 Wiki 建立空白頁、匯入 Obsidian 資料庫（.zip）。"
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "已封存（{{count}}）",
     "treeLoadError": "無法載入頁面樹，請重試。",
     "treeEmptyTitle": "還沒有頁面",
-    "treeEmptyHint": "可以一鍵建立四頁起步指南，也可以先去別處看看。",
+    "importVault": "匯入 Obsidian 資料庫（.zip）",
     "treeWriteError": "頁面寫入失敗，請重試。",
     "renameError": "重新命名失敗，請重試。",
     "moveError": "移動失敗，請重試。",
@@ -206,11 +182,7 @@
     "deleteDone": "已刪除「{{title}}」",
     "deleteUndo": "復原",
     "restoreDone": "已還原「{{title}}」",
-    "guideCreated": "已建立「{{title}}」",
-    "guideError": "建立「{{title}}」失敗，請重試。",
     "treeNewRoot": "新建頁面",
-    "guideBootstrap": "一鍵建立基線指南（4 頁）",
-    "guideBootstrapDone": "指南頁面已就緒",
     "leaveDialogTitle": "有未儲存的修改",
     "leaveDialogDescription": "切換頁面將遺失編輯器中未儲存的修改。",
     "leaveDialogConfirm": "放棄並切換",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "我的草稿",
     "editorCompareLatest": "最新版本 v{{number}}",
     "editorAutocompleteLabel": "雙鏈建議",
-    "guideTemplate": "# {{title}}\n\n（待編寫）\n",
     "breadcrumbLabel": "頁面路徑",
     "openTreeDrawer": "開啟頁面樹",
     "treeCollapse": "收起頁面樹",

@@ -120,32 +120,8 @@
     "activeTasks": "活跃任务",
     "viewStages": "查看里程碑全部任务 →",
     "noActiveTasks": "当前里程碑没有未关闭任务。",
-    "latestChange": "最新变更"
-  },
-  "cold": {
-    "title": "起步设置",
-    "progress": "{{count}} / 3 已完成",
-    "strategyStep": "定义推进方针 & M1",
-    "strategyHint": "写清推进原则，并命名第一个交付里程碑与目标。",
-    "strategyPlaceholder": "推进方针",
-    "stageNamePlaceholder": "M1 名称",
-    "stageGoalPlaceholder": "里程碑目标",
-    "wikiStep": "初始化基线 Wiki",
-    "wikiHint": "创建 4 页标准基线骨架（项目概览 / 领域规则 / 架构决定 / 边界风险），或新建空白页。",
-    "createGuide": "创建 4 页骨架",
-    "createBlank": "新建空白页",
-    "readyStep": "确认拍板人与智能体就绪",
-    "readyHint": "在设置中检查决定人权限与 Strixnova skill 绑定。",
-    "openSettings": "工程管理设置",
-    "footerHint": "后续可随时在右上角设置中调整。",
-    "skip": "跳过直接进入看板",
-    "enter": "进入推进看板"
-  },
-  "chapters": {
-    "overview": "项目概览",
-    "domain_rules": "领域词汇与核心规则",
-    "architecture": "架构与关键技术决定",
-    "exclusions_and_risks": "明确不做、延后与风险"
+    "latestChange": "最新变更",
+    "setupHint": "在对话或任务中让智能体拟定推进方针、规划里程碑并建立基线 Wiki。也可在右上角设置中添加里程碑，或到基线 Wiki 新建空白页、导入 Obsidian 库（.zip）。"
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "已归档（{{count}}）",
     "treeLoadError": "无法加载页面树，请重试。",
     "treeEmptyTitle": "还没有页面",
-    "treeEmptyHint": "可以一键创建四页起步指南，也可以先去别处看看。",
+    "importVault": "导入 Obsidian 库（.zip）",
     "treeWriteError": "页面写入失败，请重试。",
     "renameError": "重命名失败，请重试。",
     "moveError": "移动失败，请重试。",
@@ -206,11 +182,7 @@
     "deleteDone": "已删除 \"{{title}}\"",
     "deleteUndo": "撤销",
     "restoreDone": "已恢复 \"{{title}}\"",
-    "guideCreated": "已创建 \"{{title}}\"",
-    "guideError": "创建 \"{{title}}\" 失败，请重试。",
     "treeNewRoot": "新建页面",
-    "guideBootstrap": "一键创建基线向导（4 页）",
-    "guideBootstrapDone": "向导页面已就绪",
     "leaveDialogTitle": "有未保存的修改",
     "leaveDialogDescription": "切换页面将丢失编辑器中未保存的修改。",
     "leaveDialogConfirm": "放弃并切换",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "我的草稿",
     "editorCompareLatest": "最新版本 v{{number}}",
     "editorAutocompleteLabel": "双链建议",
-    "guideTemplate": "# {{title}}\n\n（待编写）\n",
     "breadcrumbLabel": "页面路径",
     "openTreeDrawer": "打开页面树",
     "treeCollapse": "收起页面树",

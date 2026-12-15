@@ -22,7 +22,7 @@ func TestSlugValidation(t *testing.T) {
 func TestSectionIndexAndOneHopRead(t *testing.T) {
 	pages := []WikiPageContent{
 		{Slug: "billing", Content: "# Billing\nIntro\n## Pay\nUses [[Term-1]] and Ledger.\n### Retry\nAgain\n## Pay later\nOther\n```\n## Fake\n```"},
-		{Slug: "domain_rules", Content: "## [Term-1] Account\nA customer account.\n\n为什么：Traceability.\n\nReferences [[Second hop]].\n## Ledger\nJournal of entries.\n\n### Why\nAuditability.\n## Second hop\nNever fetched recursively."},
+		{Slug: "order-rules", Content: "## [Term-1] Account\nA customer account.\n\n为什么：Traceability.\n\nReferences [[Second hop]].\n## Ledger\nJournal of entries.\n\n### Why\nAuditability.\n## Second hop\nNever fetched recursively."},
 	}
 	index, err := Index(pages[0].Content)
 	if err != nil || len(index) != 4 || index[2].Anchor != "Pay / Retry" || index[2].Level != 3 {

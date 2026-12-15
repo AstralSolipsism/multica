@@ -4,12 +4,11 @@
 // server-ordered tree with local expand/collapse (ancestors of the current
 // page auto-expand), hover actions, a context menu with keyboard-reachable
 // reorder/move/delete, HTML5 drag & drop with three drop zones, an archived
-// footer with one-click restore, and the one-click guide bootstrap on an empty
-// wiki. All writes carry base revision numbers supplied by the parent.
+// footer with one-click restore, and blank page and import actions.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle, ArchiveRestore, ChevronRight, Ellipsis, FileText, GripVertical, LoaderCircle, Plus, Trash2,
+  AlertCircle, ArchiveRestore, ChevronRight, Ellipsis, FileText, GripVertical, Plus, Trash2, Upload,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -47,15 +46,13 @@ export interface WikiTreePanelProps {
   onRetry: () => void;
   onSelect: (page: WikiTreePage) => void;
   onCreateChild: (parent: WikiTreePage) => void;
-  /** Inline "new page" affordance at the bottom of a non-empty tree. */
-  onCreateRootPage?: () => void;
+  onCreateRootPage: () => void;
   onRename: (page: WikiTreePage, title: string) => void;
   onMove: (intent: WikiMoveIntent) => void;
   onArchive: (page: WikiTreePage, recursive: boolean) => void;
   onRestore: (page: WikiTreePage) => void;
-  /** Creates ALL guide pages sequentially (idempotent, 409-tolerant). */
-  onCreateGuide: () => void;
-  guidePending: string | null;
+  onImport: () => void;
+  creating: boolean;
 }
 
 type DropZone = "before" | "after" | "child";
@@ -361,24 +358,19 @@ export function WikiTreePanel(props: WikiTreePanelProps) {
         {roots.length ? visibleRows.map(({ page, depth }) => renderRow(page, depth)) : (
           <div className="px-3 py-6 text-center" data-wiki-tree-empty>
             <p className="text-body text-muted-foreground">{t(($) => $.wiki.treeEmptyTitle)}</p>
-            <p className="mt-1 text-caption text-muted-foreground">{t(($) => $.wiki.treeEmptyHint)}</p>
-            <div className="mt-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                disabled={!!props.guidePending}
-                onClick={() => props.onCreateGuide()}
-                data-wiki-guide-create
-              >
-                {props.guidePending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                {t(($) => $.wiki.guideBootstrap)}
+            <div className="mt-3 flex flex-col gap-2">
+              <Button type="button" size="sm" disabled={props.creating} onClick={props.onCreateRootPage}>
+                <Plus aria-hidden="true" />
+                {t(($) => $.wiki.treeNewRoot)}
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal" onClick={props.onImport}>
+                <Upload aria-hidden="true" />
+                {t(($) => $.wiki.importVault)}
               </Button>
             </div>
           </div>
         )}
-        {roots.length && props.onCreateRootPage ? (
+        {roots.length ? (
           <div className="px-3 pt-1 pb-2">
             <button
               type="button"

@@ -120,32 +120,8 @@
     "activeTasks": "Active tasks",
     "viewStages": "View all milestone tasks →",
     "noActiveTasks": "No open tasks in this milestone.",
-    "latestChange": "Latest change"
-  },
-  "cold": {
-    "title": "Getting started",
-    "progress": "{{count}} / 3 complete",
-    "strategyStep": "Define the delivery strategy & M1",
-    "strategyHint": "Write the delivery principles, then name the first milestone and its outcome.",
-    "strategyPlaceholder": "Delivery strategy",
-    "stageNamePlaceholder": "M1 name",
-    "stageGoalPlaceholder": "Milestone outcome",
-    "wikiStep": "Initialize the Baseline Wiki",
-    "wikiHint": "Create the four standard pages or start with a blank page.",
-    "createGuide": "Create 4 guide pages",
-    "createBlank": "New blank page",
-    "readyStep": "Confirm decision makers and agent readiness",
-    "readyHint": "Review decision permissions and Strixnova skill bindings in settings.",
-    "openSettings": "Engineering settings",
-    "footerHint": "You can adjust these later from the settings button.",
-    "skip": "Skip and open the Dashboard",
-    "enter": "Open Dashboard"
-  },
-  "chapters": {
-    "overview": "Project overview",
-    "domain_rules": "Domain and rules",
-    "architecture": "Architecture and decisions",
-    "exclusions_and_risks": "Exclusions and risks"
+    "latestChange": "Latest change",
+    "setupHint": "Ask an agent in chat or an issue to draft the approach, milestones and baseline Wiki. You can also add milestones in settings at the top right, or open the Wiki to create a blank page or import an Obsidian vault (.zip)."
   },
   "wiki": {
     "obsidian": {
@@ -187,7 +163,7 @@
     "treeArchived": "Archived ({{count}})",
     "treeLoadError": "Couldn't load the page tree. Try again.",
     "treeEmptyTitle": "No pages yet",
-    "treeEmptyHint": "Create the four-page starter guide in one click, or look around first.",
+    "importVault": "Import Obsidian vault (.zip)",
     "treeWriteError": "Couldn't write the page. Try again.",
     "renameError": "Rename failed. Try again.",
     "moveError": "Move failed. Try again.",
@@ -206,11 +182,7 @@
     "deleteDone": "Deleted “{{title}}”",
     "deleteUndo": "Undo",
     "restoreDone": "Restored “{{title}}”",
-    "guideCreated": "Created “{{title}}”",
-    "guideError": "Failed to create “{{title}}”. Try again.",
     "treeNewRoot": "New page",
-    "guideBootstrap": "Create the 4 guide pages",
-    "guideBootstrapDone": "Guide pages ready",
     "leaveDialogTitle": "Unsaved changes",
     "leaveDialogDescription": "Switching pages will discard your unsaved edits in the editor.",
     "leaveDialogConfirm": "Discard and switch",
@@ -218,7 +190,6 @@
     "editorCompareDraft": "My draft",
     "editorCompareLatest": "Latest v{{number}}",
     "editorAutocompleteLabel": "Wiki link suggestions",
-    "guideTemplate": "# {{title}}\n\n(To be written)\n",
     "breadcrumbLabel": "Page path",
     "openTreeDrawer": "Open page tree",
     "treeCollapse": "Collapse page tree",

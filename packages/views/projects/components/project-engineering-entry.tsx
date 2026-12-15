@@ -30,7 +30,6 @@ import type { Issue, IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
-import { EngineeringColdStart } from "./engineering-cold-start";
 import type { EngineeringDecisionTimeline } from "./engineering-decisions";
 import { EngineeringSettings } from "./engineering-settings";
 import {
@@ -205,7 +204,6 @@ export function useProjectEngineeringShell({
     }
   }, [onTabChange, projectId, rawTab, t, updateEngineering]);
 
-  const [coldSession, setColdSession] = useState<"active" | "skipped" | null>(null);
   const [consumedCommentIds, setConsumedCommentIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const decisionIssuesQuery = useQuery({
@@ -291,12 +289,6 @@ export function useProjectEngineeringShell({
   const hasMilestones = !!config && (
     config.stages.length > 0 || projectNodes.some((node) => (issueMilestones?.[node.id] ?? 0) >= 1)
   );
-  useEffect(() => {
-    if (tab !== "overview" || coldSession !== null || !enabled || !config || hasMilestones || graphQuery.isError || wikiTreeError) return;
-    if (!graphQuery.isLoading && wikiTreeQuery.data && livePages.length === 0) setColdSession("active");
-  }, [coldSession, config, enabled, graphQuery.isError, graphQuery.isLoading, hasMilestones, livePages.length, tab, wikiTreeQuery.data, wikiTreeError]);
-  const coldActive = coldSession === "active";
-  const coldResolving = coldSession === null && enabled && !!config && !hasMilestones && !graphQuery.isLoading && !graphQuery.isError && !wikiTreeQuery.data && !wikiTreeError;
 
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));
@@ -329,12 +321,10 @@ export function useProjectEngineeringShell({
   let overviewSection: ReactNode = null;
   if (enabled && config && permissions && tab === "overview") {
     let body: ReactNode;
-    if (coldResolving || graphQuery.isLoading) {
+    if (graphQuery.isLoading) {
       body = <div className="space-y-3 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>;
     } else if (graphQuery.isError) {
       body = <div className="flex items-center justify-center p-6"><Alert variant="destructive" className="max-w-lg"><AlertCircle /><AlertTitle>{t(($) => $.errors.title)}</AlertTitle><AlertDescription>{t(($) => $.errors.graph)}</AlertDescription><Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void graphQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert></div>;
-    } else if (coldActive) {
-      body = <EngineeringColdStart projectId={projectId} saving={updateEngineering.isPending} onSaveStrategy={(data) => saveConfig(data)} onOpenSettings={() => setSettingsOpen(true)} onSkip={() => setColdSession("skipped")} />;
     } else {
       body = (
         <EngineeringWorkspaceView>
@@ -373,6 +363,9 @@ export function useProjectEngineeringShell({
           <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
             {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
             {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
+            {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
+              <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
+            ) : null}
             {body}
           </section>
         </IssuePeekHost>

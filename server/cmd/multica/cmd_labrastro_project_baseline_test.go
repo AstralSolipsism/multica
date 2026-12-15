@@ -193,12 +193,6 @@ func TestLabrastroBaselineFlagValidation(t *testing.T) {
 		{"search without query", []string{"search", baselineTestProject}, "exactly one project ID and one query string"},
 		{"two project args", []string{"tree", baselineTestProject, "extra"}, "exactly one project ID"},
 		{"bad output", []string{"tree", baselineTestProject, "--output", "yaml"}, "unsupported --output"},
-		{"get retired index flag", []string{"get", baselineTestProject, "--index"}, "--index is retired: use `multica project baseline map <project-id>`"},
-		{"get retired candidate flag", []string{"get", baselineTestProject, "--candidate"}, "--candidate is retired"},
-		{"get retired chapter module key", []string{"get", baselineTestProject, "--chapter", "module:overview"}, "use `get --page overview`"},
-		{"get retired chapter slug", []string{"get", baselineTestProject, "--chapter", "overview"}, "use `get --page overview`"},
-		{"get retired chapter revision", []string{"get", baselineTestProject, "--page", "p", "--revision", "3:2"}, "chapter:number is retired"},
-		{"diff retired chapter", []string{"diff", baselineTestProject, "--page", "p", "--chapter", "module:arch"}, "use `diff --page arch`"},
 		{"bad limit", []string{"history", baselineTestProject, "--page", "p", "--limit", "0"}, "positive 32-bit integer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -510,38 +504,6 @@ func TestLabrastroBaselineConflictExitCode(t *testing.T) {
 	}
 }
 
-func TestLabrastroBaselineRetiredCommands(t *testing.T) {
-	_, calls := serveBaseline(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
-		t.Error("retired command reached the server")
-		w.WriteHeader(500)
-	})
-	for _, tc := range []struct {
-		name string
-		args []string
-		hint string
-	}{
-		{"propose", nil, "candidates are retired"},
-		{"adopt", nil, "decisions are retired"},
-		{"annotations", nil, "annotation batches are retired"},
-		{"respond", nil, "annotation batches are retired"},
-		// Old invocations carry flags Cobra would reject; parsing is disabled
-		// so the migration hint always reaches the caller.
-		{"propose", []string{"--chapter", "overview", "--content-file", "x.md"}, "candidates are retired"},
-		{"adopt", []string{"--chapter", "overview", "--decision", "approve"}, "decisions are retired"},
-		{"annotations", []string{"--batch", "b"}, "annotation batches are retired"},
-		{"respond", []string{"--batch", "b", "--response", "r"}, "annotation batches are retired"},
-	} {
-		args := append([]string{tc.name, baselineTestProject}, tc.args...)
-		out, stderr, code := executeBaseline(t, args...)
-		if code != 2 || out != "" || !strings.Contains(stderr, "retired") || !strings.Contains(stderr, tc.hint) || !strings.Contains(stderr, "multica project baseline map <project-id>") {
-			t.Fatalf("%s %v: exit=%d out=%q stderr=%q", tc.name, tc.args, code, out, stderr)
-		}
-	}
-	if len(calls()) != 0 {
-		t.Fatal("retired commands issued requests")
-	}
-}
-
 // ---------- history / diff / activity / search ----------
 
 func TestLabrastroBaselineHistoryDiffActivitySearch(t *testing.T) {
@@ -750,7 +712,7 @@ func TestLabrastroBaselineMalformedResponses(t *testing.T) {
 }
 
 func TestLabrastroBaselineRegistration(t *testing.T) {
-	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import", "propose", "adopt", "annotations", "respond"} {
+	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import"} {
 		root := &cobra.Command{Use: "multica"}
 		project := &cobra.Command{Use: "project"}
 		project.AddCommand(newLabrastroProjectBaselineCmd())

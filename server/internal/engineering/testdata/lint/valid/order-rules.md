@@ -1,5 +1,5 @@
 ---
-slug: domain_rules
+slug: order-rules
 title: "业务规则"
 revision: 1
 ---

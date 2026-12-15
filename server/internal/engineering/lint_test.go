@@ -10,7 +10,7 @@ import (
 func lintFixture(t *testing.T) []LintPage {
 	t.Helper()
 	var pages []LintPage
-	for _, slug := range []string{"architecture", "order-service", "domain_rules"} {
+	for _, slug := range []string{"order-flow", "order-service", "order-rules"} {
 		raw, err := os.ReadFile("testdata/lint/valid/" + slug + ".md")
 		if err != nil {
 			t.Fatal(err)
@@ -18,7 +18,7 @@ func lintFixture(t *testing.T) []LintPage {
 		_, body, _ := strings.Cut(string(raw)[4:], "\n---\n\n")
 		p := LintPage{WikiPageContent: WikiPageContent{Slug: slug, Title: slug, Content: body}}
 		if slug == "order-service" {
-			p.Parent = "architecture"
+			p.Parent = "order-flow"
 		}
 		pages = append(pages, p)
 	}
@@ -54,7 +54,7 @@ func TestLintViolations(t *testing.T) {
 		before, after, code string
 	}{
 		{"missing page", 0, "[[order-service]]", "[[gone]]", "wiki_link_missing"},
-		{"missing anchor", 0, "domain_rules#ORD-1", "domain_rules#ORD-99", "wiki_link_missing"},
+		{"missing anchor", 0, "order-rules#ORD-1", "order-rules#ORD-99", "wiki_link_missing"},
 		{"fenced link", 0, "order_service[订单服务]", "order_service[订单服务] %% [[order-service]]", "wiki_link_in_fence"},
 		{"too many nodes", 0, "flowchart LR", "flowchart LR\n a --> b --> c --> d", "mermaid_node_limit"},
 		{"requirement ID", 0, "订单服务]", "REQ-12]", "mermaid_implementation_detail"},
@@ -117,7 +117,7 @@ func TestLintBoundaryFilterAndDirections(t *testing.T) {
 	pages := lintFixture(t)
 	pages[1].Content = strings.Replace(pages[1].Content, "payment -->|回调| worker", "worker --> backdoor", 1)
 	pages[2].Content += "\n[[missing]]"
-	for _, page := range []string{"architecture", "order-service"} {
+	for _, page := range []string{"order-flow", "order-service"} {
 		result := Lint(pages, page)
 		if result.ErrorCount != 2 {
 			t.Fatalf("filter %s: %+v", page, result)
@@ -129,7 +129,7 @@ func TestLintBoundaryFilterAndDirections(t *testing.T) {
 	}
 	// No matching container expansion means no conservation assertion.
 	pages[1].Content = strings.Replace(pages[1].Content, "subgraph order_service", "subgraph different", 1)
-	if lintHas(Lint(pages, "architecture"), "boundary_conservation") {
+	if lintHas(Lint(pages, "order-flow"), "boundary_conservation") {
 		t.Fatal("unrelated group treated as container")
 	}
 	pages = lintFixture(t)
@@ -215,7 +215,7 @@ func TestLintNestedSubgraphAndBidirectionalEdges(t *testing.T) {
 
 func TestLintAcceptsC4SourceFences(t *testing.T) {
 	content := "```likec4\nmodel {\n  api = system 'API'\n}\n```\n\n```c4\nviews {\n  view index {\n    include *\n  }\n}\n```\n"
-	result := Lint([]LintPage{{WikiPageContent: WikiPageContent{Slug: "architecture", Content: content}}}, "")
+	result := Lint([]LintPage{{WikiPageContent: WikiPageContent{Slug: "order-flow", Content: content}}}, "")
 	if !result.OK || len(result.Diagnostics) != 0 {
 		t.Fatalf("c4 fences: %+v", result)
 	}
@@ -224,7 +224,7 @@ func TestLintAcceptsC4SourceFences(t *testing.T) {
 func TestLintRejectsEmptyC4SourceFence(t *testing.T) {
 	for _, language := range []string{"likec4", "c4"} {
 		t.Run(language, func(t *testing.T) {
-			result := Lint([]LintPage{{WikiPageContent: WikiPageContent{Slug: "architecture", Content: "```" + language + "\n\n```\n"}}}, "")
+			result := Lint([]LintPage{{WikiPageContent: WikiPageContent{Slug: "order-flow", Content: "```" + language + "\n\n```\n"}}}, "")
 			if !lintHas(result, "c4_source_empty") || result.ErrorCount != 1 {
 				t.Fatalf("%+v", result)
 			}
@@ -269,7 +269,7 @@ func TestLintHtmlAttachmentFence(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			page := LintPage{
-				WikiPageContent: WikiPageContent{Slug: "architecture", Content: "```" + tc.info + "\n" + hint + "\n```\n"},
+				WikiPageContent: WikiPageContent{Slug: "order-flow", Content: "```" + tc.info + "\n" + hint + "\n```\n"},
 				Attachments:     tc.attachments,
 			}
 			if tc.attachments == nil {

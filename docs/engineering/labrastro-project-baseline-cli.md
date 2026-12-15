@@ -53,22 +53,6 @@ and caps at the server's 100 MiB upload limit; every attachment is read before
 the page write commits, so a bad path never leaves a new revision behind. `--source-issue` accepts an `OL-xxx` identifier or a
 UUID; the server validates it belongs to the project. Writes never auto-retry.
 
-## Migration from the retired commands
-
-Retired subcommands (`propose`, `adopt`, `annotations`, `respond`) exit with
-code 2 and print a migration hint. Map old invocations:
-
-| Old | New |
-| --- | --- |
-| `get --index` | `tree` |
-| `get --chapter overview [--section s]` | `get --page overview [--section s]` (built-in chapter keys are slugs) |
-| `get --chapter module:<name>` | `get --page <name>`; if the module collided with a built-in slug it gained a 6-char hash suffix, or it may have been renamed — run `tree` to see the live slug |
-| `get --candidate` | removed — writes publish immediately; use `history` and `diff` |
-| `propose --section … --base-current` | `write --section … --base N` (`--base-current` is gone: stale reads must not blind-overwrite) |
-| `adopt` / `adopt --reject` | removed — `rollback` undoes an unwanted write |
-| `diff --chapter c --from --to` | `diff --page <slug> --from --to` |
-| `annotations` / `respond` | `comment list` / `comment show` / `comment reply`; the retired commands remain rejected |
-
 ## Read a baseline efficiently
 
 ```bash
