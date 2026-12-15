@@ -160,18 +160,31 @@ describe("WikiMarkdown", () => {
   });
 
   it("shows the hover preview card with path, snippet and version", () => {
-    renderWithI18n(
-      <WikiMarkdown
-        markdown="See [[架构]]."
-        links={[link({ raw: "架构", display: "架构", target: "架构", targetSlug: "architecture" })]}
-        pageMeta={new Map([["architecture", { title: "架构", path: "项目概览 / 架构", version: 3, updatedAt: "2026-11-01", snippet: "架构首段摘要" }]])}
-      />,
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1440);
+    const { container } = renderWithI18n(
+      <div data-wiki-reader>
+        <WikiMarkdown
+          markdown="See [[架构]]."
+          links={[link({ raw: "架构", display: "架构", target: "架构", targetSlug: "architecture" })]}
+          pageMeta={new Map([["architecture", { title: "架构", path: "项目概览 / 架构", version: 3, updatedAt: "2026-11-01", snippet: "架构首段摘要" }]])}
+        />
+      </div>,
     );
     const card = document.querySelector("[data-wiki-link-preview]") as HTMLElement;
     expect(card).not.toBeNull();
     expect(card).toHaveTextContent("项目概览 / 架构");
     expect(card).toHaveTextContent("架构首段摘要");
     expect(card).toHaveTextContent("v3");
+    expect(card).toHaveClass("bg-popover", "text-popover-foreground");
+
+    const host = card.parentElement!;
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(950, 120, 40, 20));
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 288, 94));
+    vi.spyOn(container.querySelector("[data-wiki-reader]")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 38, 1164, 900));
+    fireEvent.focus(screen.getByRole("button", { name: "架构" }));
+    expect(card).toHaveClass("top-full", "right-0");
+    expect(card).not.toHaveClass("bottom-full", "left-0");
+    width.mockRestore();
   });
 
   it("resolves [[links]] nested in bold, italics and <mark> — any inline depth", () => {

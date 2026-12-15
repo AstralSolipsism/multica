@@ -102,6 +102,36 @@ export function displayGraph(graph: WikiGraph, showTags: boolean, showOrphans: b
 type SimulationNode = DisplayNode & SimulationNodeDatum & { degree: number };
 type SimulationLink = { source: SimulationNode; target: SimulationNode };
 
+export function graphLabelText(title: string, reveal = false): string {
+  return !reveal && title.length > 14 ? `${title.slice(0, 14)}…` : title;
+}
+
+export function graphLabelScale(zoom: number, local: boolean): number {
+  return local ? 1 / zoom : zoom ** -0.75;
+}
+
+type LabelCollision = {
+  id: string;
+  degree: number;
+  focused: boolean;
+  hovered: boolean;
+  current: boolean;
+  searchMatch: boolean;
+  bounds: { left: number; top: number; right: number; bottom: number };
+};
+
+export function cullGraphLabels(labels: readonly LabelCollision[]): Set<string> {
+  const rank = (label: LabelCollision) => label.focused ? 3 : label.current ? 2 : label.searchMatch ? 1 : 0;
+  const ordered = [...labels].sort((a, b) => rank(b) - rank(a) || Number(b.hovered) - Number(a.hovered) || b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const visible: LabelCollision[] = [];
+  for (const label of ordered) {
+    const overlaps = visible.some((other) => label.bounds.left < other.bounds.right && label.bounds.right > other.bounds.left
+      && label.bounds.top < other.bounds.bottom && label.bounds.bottom > other.bounds.top);
+    if (!overlaps) visible.push(label);
+  }
+  return new Set(visible.map((label) => label.id));
+}
+
 type GraphConfig = {
   repelForce: number;
   centerForce: number;
@@ -146,7 +176,7 @@ async function renderGraph(
     .force("x", forceX(0).strength(config.centerForce))
     .force("y", forceY(0).strength(config.centerForce))
     .force("link", forceLink<SimulationNode, SimulationLink>(links).distance(config.linkDistance))
-    .force("collide", forceCollide<SimulationNode>((node) => radiusOf(node) + (local ? 8 : 14)).iterations(3));
+    .force("collide", forceCollide<SimulationNode>((node) => radiusOf(node) + (local ? 12 : 18)).iterations(3));
   const center = local ? byId.get(currentSlug ?? "") : undefined;
   if (center) { center.fx = 0; center.fy = 0; }
   simulation.stop().tick(180);
@@ -210,7 +240,7 @@ async function renderGraph(
     tweenGroup = new TweenGroup();
     const focus = hovered ?? selected;
     const neighbours = new Set([focus]);
-    const baseOpacity = Math.min(1, Math.max((transform.k * config.opacityScale - 1) / 3.75, 0));
+    const baseOpacity = Math.min(1, Math.max(transform.k * config.opacityScale - 0.5, 0));
     for (const link of linkRenderData) {
       const { source, target } = link;
       const active = source.id === focus || target.id === focus;
@@ -234,12 +264,13 @@ async function renderGraph(
       else node.gfx.alpha = alpha;
 
       const isFocus = focus === node.data.id;
+      node.label.text = graphLabelText(node.data.title, hovered === node.data.id || selected === node.data.id);
       const matches = searchMatches?.has(node.data.id) ?? true;
       const alphaLabel = isFocus ? 1
         : focus ? (active ? Math.max(0.92, baseOpacity) : Math.min(baseOpacity, 0.15))
           : searchMatches ? (matches ? 1 : Math.min(baseOpacity, 0.12))
             : node.data.id === currentSlug ? Math.max(0.95, baseOpacity) : baseOpacity;
-      const scale = isFocus ? 1.1 : 1;
+      const scale = (isFocus ? 1.1 : 1) * graphLabelScale(transform.k, local ?? false);
       node.label.style.fill = isFocus || active || matches && !!searchMatches || node.data.id === currentSlug
         ? palette.textActive : palette.text;
       if (animate) tweenGroup.add(new Tween(node.label).to({ alpha: alphaLabel, scale: { x: scale, y: scale } }, 120).start());
@@ -290,6 +321,22 @@ async function renderGraph(
       node.gfx.position.set(x + width / 2, y + height / 2);
       node.label.position.set(x + width / 2, y + height / 2 + node.radius + 4);
     }
+    const visibleLabels = cullGraphLabels(nodeRenderData.map(({ data, label }) => {
+      const labelWidth = label.width * transform.k;
+      const labelHeight = label.height * transform.k;
+      const x = label.x * transform.k + transform.x;
+      const y = label.y * transform.k + transform.y;
+      return {
+        id: data.id,
+        degree: data.degree,
+        focused: data.id === hovered || data.id === selected,
+        hovered: data.id === hovered,
+        current: data.id === currentSlug,
+        searchMatch: searchMatches?.has(data.id) ?? false,
+        bounds: { left: x - labelWidth / 2, top: y, right: x + labelWidth / 2, bottom: y + labelHeight },
+      };
+    }));
+    for (const node of nodeRenderData) node.label.visible = visibleLabels.has(node.data.id);
     for (const link of linkRenderData) {
       const { source, target } = link;
       link.gfx.clear()
@@ -376,7 +423,7 @@ async function renderGraph(
     const scale = Math.max(0.25, Math.min(
       (width - padding * 2) / Math.max(80, maxX - minX),
       (height - padding * 2) / Math.max(80, maxY - minY),
-      1.05,
+      local ? 1.05 : 1.35,
     ));
     centerView((minX + maxX) / 2, (minY + maxY) / 2, scale);
   };

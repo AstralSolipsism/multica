@@ -14,14 +14,14 @@ import (
 
 func newLabrastroBaselineCommentCmd() *cobra.Command {
 	group := &cobra.Command{Use: "comment", Short: "Discuss wiki passages; only explicit @agent or @squad mentions wake agents"}
-	for _, action := range []string{"list", "show", "create", "reply", "edit", "delete", "resolve", "reopen"} {
+	for _, action := range []string{"list", "show", "create", "bind", "reply", "edit", "delete", "resolve", "reopen"} {
 		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runLabrastroBaselineComment}
 		cmd.Flags().String("output", "text", "Output format: text or json")
 		switch action {
 		case "list", "create":
 			cmd.Flags().String("page", "", "Page slug or UUID (required)")
 			_ = cmd.MarkFlagRequired("page")
-		case "show", "reply", "resolve", "reopen":
+		case "show", "bind", "reply", "resolve", "reopen":
 			cmd.Flags().String("thread", "", "Thread UUID (required)")
 			_ = cmd.MarkFlagRequired("thread")
 		case "edit", "delete":
@@ -37,10 +37,19 @@ func newLabrastroBaselineCommentCmd() *cobra.Command {
 			cmd.Flags().String("quote", "", "Exact rendered passage (unique within the section or page)")
 			cmd.Flags().String("section", "", "Section title or anchor")
 			cmd.Flags().String("issue", "", "Existing carrier issue in the same project")
+		case "bind":
+			cmd.Flags().String("issue", "", "Existing issue in the same project")
+			cmd.Flags().Bool("clear", false, "Remove the issue binding")
 		}
 		if action == "create" || action == "reply" || action == "edit" {
-			cmd.Flags().String("content-file", "", "UTF-8 Markdown file inside the current directory (required)")
-			_ = cmd.MarkFlagRequired("content-file")
+			description := "UTF-8 Markdown file inside the current directory (required)"
+			if action == "create" {
+				description = "UTF-8 Markdown file inside the current directory (required without --issue)"
+			}
+			cmd.Flags().String("content-file", "", description)
+			if action != "create" {
+				_ = cmd.MarkFlagRequired("content-file")
+			}
 		}
 		group.AddCommand(cmd)
 	}
@@ -58,13 +67,23 @@ func runLabrastroBaselineComment(cmd *cobra.Command, args []string) error {
 	if action == "create" && strings.TrimSpace(mustString(cmd, "quote")) == "" && strings.TrimSpace(mustString(cmd, "section")) == "" {
 		return baselineFailure(2, "--quote or --section is required")
 	}
+	if action == "create" && mustString(cmd, "issue") == "" && mustString(cmd, "content-file") == "" {
+		return baselineFailure(2, "--content-file is required without --issue")
+	}
+	if action == "bind" {
+		clear, _ := cmd.Flags().GetBool("clear")
+		issue := strings.TrimSpace(mustString(cmd, "issue"))
+		if (issue == "" && !clear) || (issue != "" && clear) {
+			return baselineFailure(2, "specify exactly one of --issue or --clear")
+		}
+	}
 	for _, flag := range []string{"thread", "comment"} {
 		if value := mustString(cmd, flag); value != "" && !uuidRegexp.MatchString(value) {
 			return baselineFailure(2, "--%s must be a UUID", flag)
 		}
 	}
 	body := map[string]any{}
-	if action == "create" || action == "reply" || action == "edit" {
+	if (action == "create" || action == "reply" || action == "edit") && mustString(cmd, "content-file") != "" {
 		text, err := readProjectTextFile(mustString(cmd, "content-file"), "content-file", 16000)
 		if err != nil {
 			return err
@@ -108,6 +127,17 @@ func runLabrastroBaselineComment(cmd *cobra.Command, args []string) error {
 			body["carrier_issue_id"] = id
 		}
 		err = client.PostJSON(ctx, base+"/pages/"+url.PathEscape(mustString(cmd, "page"))+"/threads", body, &raw)
+	case "bind":
+		if issue := mustString(cmd, "issue"); issue != "" {
+			id, e := baselineResolveSourceIssue(ctx, client, issue)
+			if e != nil {
+				return e
+			}
+			body["issue_id"] = id
+		} else {
+			body["issue_id"] = nil
+		}
+		err = client.PatchJSON(ctx, path+"/issue", body, &raw)
 	case "reply":
 		err = client.PostJSON(ctx, path+"/comments", body, &raw)
 	case "resolve", "reopen":

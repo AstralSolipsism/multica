@@ -65,7 +65,18 @@ export function WikiReadingHighlights({ readerRef, threads, contentKey, revision
         const heading = section.element.querySelector("h1,h2,h3,h4,h5,h6");
         if (heading) {
           const range = document.createRange();
-          range.selectNodeContents(heading);
+          // Section accessories are controls, never part of the anchor text.
+          const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+          let first: Text | null = null;
+          let last: Text | null = null;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement?.closest("[data-comment-ignore]")) continue;
+            const text = node as Text;
+            first ??= text;
+            last = text;
+          }
+          if (first && last) { range.setStart(first, 0); range.setEnd(last, last.length); }
+          else range.selectNodeContents(heading);
           return { range, highlight: anchor.kind === "section" };
         }
       }

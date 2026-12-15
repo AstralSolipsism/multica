@@ -144,8 +144,8 @@ export const WikiLinkSchema = z.object({
 export type WikiLink = z.infer<typeof WikiLinkSchema>;
 
 export const WikiBacklinkSchema = z.object({
-  slug: z.string(), title: z.string().default(""), section_anchor: z.string().default(""), snippet: z.string().default(""),
-}).transform((v) => ({ slug: v.slug, title: v.title, sectionAnchor: v.section_anchor, snippet: v.snippet }));
+  slug: z.string(), title: z.string().default(""), section_anchor: z.string().default(""), source_anchor: z.string().default(""), snippet: z.string().default(""),
+}).transform((v) => ({ slug: v.slug, title: v.title, sectionAnchor: v.section_anchor, sourceAnchor: v.source_anchor, snippet: v.snippet }));
 export type WikiBacklink = z.infer<typeof WikiBacklinkSchema>;
 
 export const WikiRelatedIssueSchema = z.object({
