@@ -637,6 +637,32 @@ func (q *Queries) LabrastroDeleteWorkspaceEngineering(ctx context.Context, works
 	return err
 }
 
+const labrastroEngineeringMilestoneContext = `-- name: LabrastroEngineeringMilestoneContext :one
+SELECT coalesce(max(m.milestone), 0)::int AS max_milestone,
+       coalesce(max(m.milestone) FILTER (WHERE m.issue_id = $1::uuid), 0)::int AS issue_milestone
+FROM project_engineering_issue_milestone m
+JOIN issue i ON i.id = m.issue_id AND i.workspace_id = m.workspace_id AND i.project_id = m.project_id
+WHERE m.workspace_id = $2 AND m.project_id = $3
+`
+
+type LabrastroEngineeringMilestoneContextParams struct {
+	IssueID     pgtype.UUID `json:"issue_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+}
+
+type LabrastroEngineeringMilestoneContextRow struct {
+	MaxMilestone   int32 `json:"max_milestone"`
+	IssueMilestone int32 `json:"issue_milestone"`
+}
+
+func (q *Queries) LabrastroEngineeringMilestoneContext(ctx context.Context, arg LabrastroEngineeringMilestoneContextParams) (LabrastroEngineeringMilestoneContextRow, error) {
+	row := q.db.QueryRow(ctx, labrastroEngineeringMilestoneContext, arg.IssueID, arg.WorkspaceID, arg.ProjectID)
+	var i LabrastroEngineeringMilestoneContextRow
+	err := row.Scan(&i.MaxMilestone, &i.IssueMilestone)
+	return i, err
+}
+
 const labrastroGetBaselinePage = `-- name: LabrastroGetBaselinePage :one
 SELECT id, workspace_id, project_id, current_revision_id, created_at, updated_at, title, position, parent_id, slug, last_revision_number, archived_at FROM project_baseline_page WHERE workspace_id = $1 AND id = $2
 `
@@ -1395,6 +1421,25 @@ func (q *Queries) LabrastroLockEngineeringProject(ctx context.Context, arg Labra
 		&i.FolderID,
 	)
 	return i, err
+}
+
+const labrastroPruneMismatchedEngineeringIssueMilestones = `-- name: LabrastroPruneMismatchedEngineeringIssueMilestones :exec
+DELETE FROM project_engineering_issue_milestone m
+WHERE m.workspace_id = $1 AND m.issue_id = ANY($2::uuid[])
+  AND NOT EXISTS (
+      SELECT 1 FROM issue i
+      WHERE i.id = m.issue_id AND i.workspace_id = m.workspace_id AND i.project_id = m.project_id
+  )
+`
+
+type LabrastroPruneMismatchedEngineeringIssueMilestonesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+func (q *Queries) LabrastroPruneMismatchedEngineeringIssueMilestones(ctx context.Context, arg LabrastroPruneMismatchedEngineeringIssueMilestonesParams) error {
+	_, err := q.db.Exec(ctx, labrastroPruneMismatchedEngineeringIssueMilestones, arg.WorkspaceID, arg.IssueIds)
+	return err
 }
 
 const labrastroPutEngineering = `-- name: LabrastroPutEngineering :one

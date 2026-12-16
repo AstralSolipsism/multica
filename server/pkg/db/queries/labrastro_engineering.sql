@@ -28,6 +28,21 @@ JOIN issue i ON i.id = m.issue_id AND i.workspace_id = $1 AND i.project_id = $2
 WHERE m.workspace_id = $1 AND m.project_id = $2
 ORDER BY m.milestone, i.number;
 
+-- name: LabrastroEngineeringMilestoneContext :one
+SELECT coalesce(max(m.milestone), 0)::int AS max_milestone,
+       coalesce(max(m.milestone) FILTER (WHERE m.issue_id = sqlc.arg(issue_id)::uuid), 0)::int AS issue_milestone
+FROM project_engineering_issue_milestone m
+JOIN issue i ON i.id = m.issue_id AND i.workspace_id = m.workspace_id AND i.project_id = m.project_id
+WHERE m.workspace_id = sqlc.arg(workspace_id) AND m.project_id = sqlc.arg(project_id);
+
+-- name: LabrastroPruneMismatchedEngineeringIssueMilestones :exec
+DELETE FROM project_engineering_issue_milestone m
+WHERE m.workspace_id = $1 AND m.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
+  AND NOT EXISTS (
+      SELECT 1 FROM issue i
+      WHERE i.id = m.issue_id AND i.workspace_id = m.workspace_id AND i.project_id = m.project_id
+  );
+
 -- name: LabrastroCountProjectIssuesByIDs :one
 SELECT count(*)::int FROM issue
 WHERE workspace_id = $1 AND project_id = $2 AND id = ANY(sqlc.arg('issue_ids')::uuid[]);

@@ -9,8 +9,11 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type wikiCommentWriteOut struct {
@@ -212,6 +215,27 @@ func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 	if bound.Thread.IssueID == nil || *bound.Thread.IssueID != carrier || len(bound.Woke) != 0 {
 		t.Fatal(bound)
 	}
+	resolveWikiComment(t, f, "session", bound.Thread.ID, true)
+	if status, _, _ := issueStatusAndAssignee(t, carrier); status != "backlog" {
+		t.Fatalf("another thread closed the carrier: %s", status)
+	}
+	h := *testHandler
+	h.Bus = events.New()
+	updates := 0
+	h.Bus.Subscribe(protocol.EventIssueUpdated, func(e events.Event) {
+		updates++
+		status, _, _ := issueStatusAndAssignee(t, carrier)
+		if status != "done" {
+			t.Errorf("carrier status at publication=%s", status)
+		}
+	})
+	for range 2 {
+		id := created.Thread.ID
+		testutil.Call(t, h.LabrastroResolveWikiThread, f.request("session", "POST", "/baseline/threads/"+id+"/resolve", map[string]any{"resolved": true}, map[string]string{"thread": id})).Want(200)
+	}
+	if updates != 1 {
+		t.Fatalf("carrier updates=%d", updates)
+	}
 }
 
 func TestBaselineCommentsCarrierTitlePlainText(t *testing.T) {
@@ -252,7 +276,7 @@ func TestBaselineCommentsConcurrentCarrier(t *testing.T) {
 func TestBaselineCommentsZeroPropagation(t *testing.T) {
 	f := commentFixture(t)
 	read := func() []string {
-		ctx, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
+		ctx, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID), pgtype.UUID{})
 		if err != nil {
 			t.Fatal(err)
 		}

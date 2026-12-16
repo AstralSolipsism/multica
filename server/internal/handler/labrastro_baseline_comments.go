@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -695,6 +697,8 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		writeEngineeringError(w, err)
 		return
 	}
+	var completed db.Issue
+	var previous string
 	switch action {
 	case "edit":
 		err = s.q.LabrastroEditBaselineComment(r.Context(), db.LabrastroEditBaselineCommentParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: id, BodyMarkdown: input.Body})
@@ -708,6 +712,9 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 			params.ResolvedByID = actor.id
 		}
 		err = s.q.LabrastroResolveBaselineThread(r.Context(), params)
+		if err == nil && *input.Resolved && thread.IssueID.Valid {
+			completed, previous, err = s.completeWikiCarrier(r.Context(), thread)
+		}
 	}
 	if err == nil {
 		err = s.q.LabrastroTouchBaselineThread(r.Context(), db.LabrastroTouchBaselineThreadParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: tid})
@@ -722,8 +729,55 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		writeEngineeringError(w, err)
 		return
 	}
+	if completed.ID.Valid {
+		h.publish(protocol.EventIssueUpdated, uuidToString(thread.WorkspaceID), actor.kind, uuidToString(actor.id), map[string]any{
+			"issue":          issueToResponse(completed, h.getIssuePrefix(r.Context(), thread.WorkspaceID)),
+			"status_changed": true, "prev_status": previous,
+		})
+	}
 	h.wikiCommentChanged(thread, actor)
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+const wikiCarrierPrefix = "Wiki 讨论 · "
+
+func isAutoWikiCarrierIssue(issue db.Issue, thread db.ProjectBaselineThread) bool {
+	return issue.ProjectID == thread.ProjectID && strings.HasPrefix(issue.Title, wikiCarrierPrefix) &&
+		strings.Contains(issue.Description.String, "Thread: "+uuidToString(thread.ID))
+}
+
+func (s *engineeringState) completeWikiCarrier(ctx context.Context, thread db.ProjectBaselineThread) (db.Issue, string, error) {
+	issue, err := s.q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{ID: thread.IssueID, WorkspaceID: thread.WorkspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Issue{}, "", nil
+	}
+	if err != nil || !isAutoWikiCarrierIssue(issue, thread) {
+		return db.Issue{}, "", err
+	}
+	statuses := issuestatus.NewResolver(thread.WorkspaceID)
+	switch statuses.Category(ctx, s.q, issue.Status) {
+	case issuestatus.CategoryDone, issuestatus.CategoryClosed:
+		return db.Issue{}, "", nil
+	}
+	def, err := issueworkflow.ForProjectRow(ctx, s.q, s.project)
+	if err != nil {
+		return db.Issue{}, "", err
+	}
+	done := issuestatus.Done
+	if _, ok := def.Step(done); !ok {
+		done = ""
+		for _, step := range def.Steps {
+			if statuses.WritableCategory(ctx, s.q, step.StatusKey) == issuestatus.CategoryDone {
+				done = step.StatusKey
+				break
+			}
+		}
+	}
+	if done == "" || statuses.Err() != nil {
+		return db.Issue{}, "", statuses.Err()
+	}
+	updated, err := s.q.UpdateIssueStatus(ctx, db.UpdateIssueStatusParams{ID: issue.ID, WorkspaceID: issue.WorkspaceID, Status: done})
+	return updated, issue.Status, err
 }
 
 func (h *Handler) wikiCommentChanged(thread db.ProjectBaselineThread, actor baselineActor) {
@@ -768,7 +822,7 @@ func (h *Handler) wakeWikiComment(r *http.Request, s *engineeringState, page db.
 			return failed()
 		}
 	} else {
-		title := "Wiki 讨论 · " + engineering.NormalizeCommentText(page.Title) + " · " + engineering.NormalizeCommentText(string(excerpt))
+		title := wikiCarrierPrefix + engineering.NormalizeCommentText(page.Title) + " · " + engineering.NormalizeCommentText(string(excerpt))
 		result, e := h.IssueService.Create(r.Context(), service.IssueCreateParams{WorkspaceID: thread.WorkspaceID, ProjectID: thread.ProjectID, Title: title, Description: pgtype.Text{String: description, Valid: true}, Priority: "medium", CreatorType: actor.kind, CreatorID: actor.id}, service.IssueCreateOpts{BaselineThreadID: thread.ID, ActorID: uuidToString(actor.id)})
 		issue, err = result.Issue, e
 	}

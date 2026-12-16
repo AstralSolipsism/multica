@@ -1024,7 +1024,7 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 // explicitly attached its repos, those are the authoritative set. With no
 // project, no github_repo resources, or a stale reference, the workspace repos
 // are the fallback.
-func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, workspaceID pgtype.UUID) (claimProjectContext, error) {
+func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, workspaceID, issueID pgtype.UUID) (claimProjectContext, error) {
 	var out claimProjectContext
 
 	if projectID.Valid {
@@ -1036,7 +1036,7 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 		case err == nil:
 			out.ProjectID = uuidToString(project.ID)
 			out.Title = project.Title
-			out.Description = h.appendEngineeringProjectDescription(ctx, workspaceID, project.ID, project.Description.String)
+			out.Description = h.appendEngineeringProjectDescription(ctx, workspaceID, project.ID, issueID, project.Description.String)
 			out.Archived = project.ArchivedAt.Valid
 
 			rows, resErr := h.Queries.ListProjectResourcesInWorkspace(ctx, db.ListProjectResourcesInWorkspaceParams{
