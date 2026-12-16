@@ -1,6 +1,6 @@
 import { BookOpenText, Box, Flag } from "@multica/ui/icons";
 import { LABRASTRO_3D_MODELING_HERO, LABRASTRO_BASELINE_WIKI_HERO, LABRASTRO_ENGINEERING_HERO } from "./labrastro-heroes";
-import type { CompleteWhatsNewRelease, WhatsNewRelease } from "./releases";
+import type { CompleteWhatsNewRelease } from "./releases";
 
 const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
   {
@@ -43,7 +43,7 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
       },
       "pt-BR": {
         title: "Conduza o projeto inteiro, além das tarefas individuais",
-        body: "As tarefas acompanham a execução pontual; o Engineering coordena o projeto inteiro. Selecione \"Enable Engineering\" no menu do projeto para definir com os agentes a estratégia de entrega, dividir os marcos de entrega (M1, M2…) e visualizar as dependências no \"Mapa estelar\". As escolhas pendentes viram \"cartões de decisão\" interativos na Visão geral do projeto; revise cada marco antes de liberar a próxima fase.",
+        body: "As tarefas acompanham a execução pontual; o Engineering coordena o projeto inteiro. Selecione \"Enable Engineering\" no menu do projeto para definir com os agentes a estratégia de entrega, dividir os marcos de entrega (M1, M2…) e visualizar as dependências no \"Star Map\". As escolhas pendentes viram \"cartões de decisão\" interativos na Visão geral do projeto; revise cada marco antes de liberar a próxima fase.",
       },
     },
   },
@@ -86,8 +86,8 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
         body: "В «Базовой вики» проекта ведите спецификации и архитектурную документацию совместно с агентами: многоуровневое дерево страниц, двусторонние ссылки, граф знаний и связи с задачами для отслеживания. Выделите фрагмент и упомяните @ агента, чтобы обсудить правки; всю базу документов с вложениями можно импортировать и экспортировать в один клик через ZIP.",
       },
       "pt-BR": {
-        title: "Construa a Wiki de referência do projeto com os agentes",
-        body: "Crie especificações e documentos de arquitetura com os agentes na \"Wiki de referência\" do projeto: árvore de páginas em vários níveis, links bidirecionais, grafo de conhecimento e rastreabilidade por tarefas vinculadas. Selecione um trecho e @mencione um agente para discutir uma revisão; importe ou exporte toda a base de documentos e anexos com um clique em ZIP.",
+        title: "Construa a Baseline Wiki do projeto com os agentes",
+        body: "Crie especificações e documentos de arquitetura com os agentes na \"Baseline Wiki\" do projeto: árvore de páginas em vários níveis, links bidirecionais, grafo de conhecimento e rastreabilidade por tarefas vinculadas. Selecione um trecho e @mencione um agente para discutir uma revisão; importe ou exporte toda a base de documentos e anexos com um clique em ZIP.",
       },
     },
   },
@@ -130,7 +130,7 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
       },
       "pt-BR": {
         title: "Agentes agora podem entregar modelos 3D",
-        body: "Os agentes podem fazer modelagem 3D, materiais e iluminação, além de exportar modelos .glb. Gire e dê zoom diretamente nas tarefas e conversas; clique na superfície e em \"Copiar coordenadas\" para indicar com precisão o que ajustar. Para permitir que um agente trabalhe no seu ambiente de modelagem local, você pode solicitar acesso.",
+        body: "Os agentes podem fazer modelagem 3D, materiais e iluminação, além de exportar modelos .glb. Gire e dê zoom diretamente nas tarefas e conversas; clique na superfície e em \"Copy coordinates\" para indicar com precisão o que ajustar. Para permitir que um agente trabalhe no seu ambiente de modelagem local, você pode solicitar acesso.",
       },
     },
   },
@@ -139,18 +139,13 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
 export function withLabrastroWhatsNewReleases(releases: CompleteWhatsNewRelease[]): CompleteWhatsNewRelease[] {
   return releases.map((release) =>
     release.version === "0.16.0"
-      ? { ...release, highlights: [...LABRASTRO_0_16_HIGHLIGHTS, ...release.highlights] }
+      ? {
+          ...release,
+          highlights: [
+            ...LABRASTRO_0_16_HIGHLIGHTS,
+            ...release.highlights.filter((highlight) => highlight.id !== "workspace-plans"),
+          ],
+        }
       : release,
   );
-}
-
-export function filterLabrastroWhatsNewReleases<R extends WhatsNewRelease>(
-  releases: readonly R[],
-  options: { billingEnabled: boolean },
-): R[] {
-  if (options.billingEnabled) return [...releases];
-  return releases.map((release) => ({
-    ...release,
-    highlights: release.highlights.filter((highlight) => highlight.id !== "workspace-plans"),
-  })) as R[];
 }

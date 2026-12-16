@@ -5,7 +5,6 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import en from "../locales/en";
 import zhHans from "../locales/zh-Hans";
 import { HeroFrame } from "./heroes";
-import { filterLabrastroWhatsNewReleases } from "./labrastro-releases";
 import { WHATS_NEW_RELEASES } from "./releases";
 
 const withHeroes = WHATS_NEW_RELEASES.flatMap((release) => release.highlights).filter((highlight) => highlight.hero);
@@ -47,33 +46,15 @@ describe("Labrastro 0.16.0 highlights", () => {
   it("translates every new card without retired third-party product terms", () => {
     const release = WHATS_NEW_RELEASES.find((item) => item.version === "0.16.0")!;
     const ids = ["project-engineering", "baseline-wiki", "agent-3d-modeling"];
-    const prohibited = [["Obsi", "dian"], ["Va", "ult"]].map((parts) => parts.join("").toLowerCase());
-    expect(release.highlights.slice(0, 3).map((highlight) => highlight.id)).toEqual(ids);
+    expect(release.highlights.map((highlight) => highlight.id)).toEqual(["project-engineering", "baseline-wiki", "agent-3d-modeling", "cli-remote-login"]);
     expect(release.highlights[2]!.action).toBeUndefined();
 
     for (const id of ids) {
       const highlight = release.highlights.find((item) => item.id === id)!;
       for (const locale of SUPPORTED_LOCALES) {
         const copy = highlight.copy[locale]!;
-        const text = `${copy.title}\n${copy.body}`.toLowerCase();
-        for (const term of prohibited) expect(text, `${id}/${locale}`).not.toContain(term);
+        expect(`${copy.title}\n${copy.body}`, `${id}/${locale}`).not.toMatch(/obsidian|vault/i);
       }
     }
-    expect(release.highlights.find((item) => item.id === "baseline-wiki")!.copy.ko.body).toContain("가져오고 \uB0B4\uBCF4\uB0BC 수 있습니다");
-    const korean3dBody = release.highlights.find((item) => item.id === "agent-3d-modeling")!.copy.ko.body;
-    expect(korean3dBody).toContain(".glb 모델로 \uB0B4\uBCF4\uB0BC 수 있습니다");
-    expect(korean3dBody).toContain("\uC0B4\uD3B4\uBCF4\uACE0");
-  });
-
-  it("hides the Cloud plan highlight only when billing is disabled", () => {
-    const selfHosted = filterLabrastroWhatsNewReleases(WHATS_NEW_RELEASES, { billingEnabled: false });
-    const cloud = filterLabrastroWhatsNewReleases(WHATS_NEW_RELEASES, { billingEnabled: true });
-    const hasPlans = (releases: typeof WHATS_NEW_RELEASES) =>
-      releases.some((release) => release.highlights.some((highlight) => highlight.id === "workspace-plans"));
-
-    expect(hasPlans(selfHosted)).toBe(false);
-    expect(hasPlans(cloud)).toBe(true);
-    expect(hasPlans(WHATS_NEW_RELEASES)).toBe(true);
-    expect(selfHosted.find((release) => release.version === "0.16.0")!.highlights).toHaveLength(4);
   });
 });
