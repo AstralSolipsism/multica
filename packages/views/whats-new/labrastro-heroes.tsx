@@ -59,6 +59,10 @@ const ART_COPY: Record<SupportedLocale, ArtCopy> = {
   },
 };
 
+function useArtCopy(): ArtCopy {
+  return ART_COPY[useLocale() as SupportedLocale] ?? ART_COPY.en;
+}
+
 function ArtSurface({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <div
@@ -73,7 +77,7 @@ function ArtSurface({ className, children }: { className?: string; children: Rea
 }
 
 function EngineeringArt() {
-  const copy = ART_COPY[useLocale() as SupportedLocale];
+  const copy = useArtCopy();
   const { t: tEngineering } = useT("engineering");
   const { t: tProjects } = useT("projects");
   const { t: tFork } = useT("fork-ui");
@@ -168,7 +172,7 @@ const WIKI_NODES = [
 ];
 
 function BaselineWikiArt() {
-  const copy = ART_COPY[useLocale() as SupportedLocale];
+  const copy = useArtCopy();
   const { t } = useT("engineering");
   const pages = copy.pages;
   return (
@@ -235,7 +239,7 @@ function BaselineWikiArt() {
 }
 
 function ModelingArt() {
-  const copy = ART_COPY[useLocale() as SupportedLocale];
+  const copy = useArtCopy();
   const { t } = useT("fork-ui");
   const steps = copy.steps;
   return (
@@ -256,11 +260,7 @@ function ModelingArt() {
           ))}
         </div>
         <div className="dark relative h-28 flex-1 bg-page-canvas text-foreground">
-          <svg
-            viewBox="0 0 232 112"
-            className="absolute inset-0 size-full"
-            aria-label={t(($) => $.editor.attachment.glb_canvas_label)}
-          >
+          <svg viewBox="0 0 232 112" className="absolute inset-0 size-full">
             <g fill="none" strokeWidth="1" className="stroke-muted-foreground/25">
               <path d="M26 82 116 44 206 82 116 120Z M71 63 161 101M98 52 188 90M71 101 161 63M44 92 134 54" />
             </g>
@@ -274,10 +274,10 @@ function ModelingArt() {
             <circle cx="127" cy="27" r="2.6" className="fill-brand" />
           </svg>
           <div className="absolute right-2 bottom-2 left-2 flex h-6 min-w-0 items-center gap-1 rounded-md bg-popover/90 pr-1 pl-1.5 ring-1 ring-white/10">
-            <span className="shrink-0 font-mono text-[9px] font-medium whitespace-nowrap">(0,1,-1)</span>
-            <span className="ml-auto inline-flex h-[1.125rem] shrink-0 items-center gap-1 rounded-xs bg-brand px-1 text-[9px] font-medium text-white">
+            <span className="shrink-0 font-mono text-micro font-medium whitespace-nowrap">(0,1,-1)</span>
+            <span className="ml-auto inline-flex h-[1.125rem] min-w-0 items-center gap-1 rounded-xs bg-brand px-1 text-micro font-medium text-white">
               <Copy className="size-3 shrink-0" />
-              <span className="whitespace-nowrap">{t(($) => $.editor.attachment.glb_copy_coordinates)}</span>
+              <span className="truncate">{t(($) => $.editor.attachment.glb_copy_coordinates)}</span>
             </span>
           </div>
         </div>

@@ -2,9 +2,7 @@ import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { configStore } from "@multica/core/config";
 import { useDevActionsStore } from "@multica/core/dev-actions";
-import { BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG } from "@multica/core/feature-flags";
 import { useDevPromptStore, useSessionPromptStore } from "@multica/core/session-prompt";
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import type { User } from "@multica/core/types";
@@ -62,14 +60,10 @@ beforeEach(() => {
   signIn();
 });
 
-afterEach(() => {
-  configureShortcutPlatform(null);
-  configStore.getState().setFeatureFlags({});
-});
+afterEach(() => configureShortcutPlatform(null));
 
 describe("ActionsPanel", () => {
   it("opens on the Prompts group and says why the deck has nothing to deal", () => {
-    configStore.getState().setFeatureFlags({ [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true });
     wrap(<ActionsPanel wsId="ws-1" onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: /Prompts/ })).toHaveAttribute("aria-current", "true");
     act(() => search().blur());
