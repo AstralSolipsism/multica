@@ -151,8 +151,6 @@ interface DynamicBlockProps {
    * for previews the frame must measure (mermaid).
    */
   bodyHeight?: number | null;
-  /** True when the current document supplied the height rather than a cache or placeholder. */
-  bodyHeightSettled?: boolean;
   /** Set inside the editor. */
   editing?: DynamicBlockEditing;
   className?: string;
@@ -169,7 +167,6 @@ export function DynamicBlock({
   fullscreenButtonRef,
   preview,
   bodyHeight,
-  bodyHeightSettled = false,
   editing,
   className,
 }: DynamicBlockProps) {
@@ -198,16 +195,6 @@ export function DynamicBlock({
     observer.observe(el);
     return () => observer.disconnect();
   }, [bodyHeight]);
-  const [initiallyFits, setInitiallyFits] = useState(false);
-  useLayoutEffect(() => {
-    if (!bodyHeightSettled) {
-      setInitiallyFits(false);
-      return;
-    }
-    if (bodyHeight != null && bodyHeight <= DYNAMIC_BLOCK_COLLAPSE_AT_PX) {
-      setInitiallyFits(true);
-    }
-  }, [bodyHeight, bodyHeightSettled]);
   const overflowing =
     bodyHeight != null
       ? bodyHeight > DYNAMIC_BLOCK_COLLAPSE_AT_PX
@@ -217,8 +204,7 @@ export function DynamicBlock({
   // its own box, while the in-place footprint keeps holding the clamp —
   // dropping the clip for the enlargement would re-expand the timeline for as
   // long as the dialog is open, the very height jump this frame prevents.
-  // Interaction overlays may grow an initially fitting preview past the clamp.
-  const collapsed = overflowing && !expanded && !initiallyFits;
+  const collapsed = overflowing && !expanded;
   const Icon = KIND_ICON[kind];
   const kindLabel = KIND_LABEL[kind];
   const trimmedTitle = title?.trim();

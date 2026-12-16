@@ -27,7 +27,7 @@ describe("HTML block bridge", () => {
       window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -51,7 +51,7 @@ describe("HTML block bridge", () => {
       window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -59,7 +59,7 @@ describe("HTML block bridge", () => {
       },
       getComputedStyle: () => ({}),
     });
-    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200 };
+    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 };
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
@@ -94,7 +94,8 @@ describe("HTML block bridge", () => {
       getBoundingClientRect: () => ({ top: 0, bottom: 480, width: 800, height: 480 }),
     };
     const canvas = {
-      style: { position: "relative", display: "block", marginBottom: "0" },
+      nodeType: 1,
+      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
       children: [absolute, hidden, backdrop],
       getBoundingClientRect: () => ({ top: 0, bottom: 200, width: 300, height: 200 }),
     };
@@ -104,7 +105,7 @@ describe("HTML block bridge", () => {
       window: { innerHeight: 480, scrollY: 25, addEventListener: vi.fn() },
       document: {
         readyState: "complete",
-        body: { style: {}, children: [canvas] },
+        body: { style: {}, children: [canvas], childNodes: [canvas] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 180, bottom: 180 }),
@@ -113,7 +114,7 @@ describe("HTML block bridge", () => {
       getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
     });
 
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573, bodyHeight: 225 }, "*");
   });
 
   it("remeasures fixed overlays once per animation frame after interactions", () => {
@@ -129,7 +130,8 @@ describe("HTML block bridge", () => {
       getBoundingClientRect: () => ({ top: 400, bottom: 500, width: 200, height: 100 }),
     };
     const canvas = {
-      style: { position: "relative", display: "block", marginBottom: "0" },
+      nodeType: 1,
+      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
       children: [card],
       getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
     };
@@ -144,7 +146,7 @@ describe("HTML block bridge", () => {
       },
       document: {
         readyState: "complete",
-        body: { style: {}, children: [canvas] },
+        body: { style: {}, children: [canvas], childNodes: [canvas] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 300, bottom: 300 }),
@@ -152,7 +154,7 @@ describe("HTML block bridge", () => {
       },
       getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
     });
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340, bodyHeight: 340 }, "*");
     for (const type of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) {
       expect(listeners.has(type)).toBe(true);
     }
@@ -165,7 +167,57 @@ describe("HTML block bridge", () => {
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
     scheduled!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508, bodyHeight: 340 }, "*");
+  });
+
+  it("excludes a transparent positioned card and its text until shown, then removes it again", () => {
+    const listeners = new Map<string, (event?: unknown) => void>();
+    let scheduled: (() => void) | undefined;
+    const card = {
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "0" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 300, bottom: 600, width: 200, height: 300 }),
+    };
+    const canvas = {
+      nodeType: 1,
+      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
+      children: [card],
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
+    };
+    const body = { style: {}, children: [canvas], childNodes: [canvas] };
+    const parent = { postMessage: vi.fn() };
+    let rangeNode: unknown;
+    runInNewContext(__HTML_BLOCK_BRIDGE__, {
+      parent,
+      window: {
+        innerHeight: 480,
+        scrollY: 0,
+        addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
+        requestAnimationFrame: (callback: () => void) => { scheduled = callback; return 1; },
+      },
+      document: {
+        readyState: "complete",
+        body,
+        createRange: () => ({
+          selectNodeContents: (node: unknown) => { rangeNode = node; },
+          // A whole-body Range includes the transparent card's text. The
+          // bridge must measure only flow children and direct body text.
+          getBoundingClientRect: () => ({ width: 100, height: 300, bottom: rangeNode === body ? 579 : 300 }),
+        }),
+      },
+      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
+    });
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
+
+    card.style.opacity = "1";
+    listeners.get("pointerover")!();
+    scheduled!();
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 608, bodyHeight: 300 }, "*");
+
+    card.style.display = "none";
+    listeners.get("pointerout")!();
+    scheduled!();
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
   });
 });
 
@@ -185,7 +237,7 @@ describe("HTML block bridge storage", () => {
       window: windowStub,
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -226,7 +278,7 @@ describe("HTML block bridge history", () => {
       location: windowStub.location,
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -337,6 +389,11 @@ describe("readHtmlBlockMessage", () => {
     expect(readHtmlBlockMessage(msg({ type: "height", height: 240.2 }))).toEqual({
       type: "height",
       height: 241,
+    });
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2 }))).toEqual({
+      type: "height",
+      height: 609,
+      bodyHeight: 481,
     });
     expect(readHtmlBlockMessage(msg({ type: "error", message: "boom", line: 9 }))).toEqual({
       type: "error",

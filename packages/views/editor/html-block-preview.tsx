@@ -135,10 +135,8 @@ export function HtmlBlockPreview({ html: source, title, editing }: HtmlBlockPrev
   // turns it into the collapse decision in the same paint the height lands
   // (see the flicker note in the file header).
   const [bodyHeight, setBodyHeight] = useState<number | null>(null);
-  const [bodyHeightSettled, setBodyHeightSettled] = useState(false);
-  const handleBodyHeightChange = useCallback((height: number, settled: boolean) => {
+  const handleBodyHeightChange = useCallback((height: number) => {
     setBodyHeight(height);
-    setBodyHeightSettled(settled);
   }, []);
   const frameTitle = t(($) => $.code_block.html_preview);
   // While the editor shows the source, edits wait for the preview to be shown
@@ -183,7 +181,6 @@ export function HtmlBlockPreview({ html: source, title, editing }: HtmlBlockPrev
         onFullscreen={() => setFullscreen(true)}
         onReload={reload}
         bodyHeight={bodyHeight}
-        bodyHeightSettled={bodyHeightSettled}
         editing={editing}
         preview={({ active, collapsed }) => (
           // Keyed by the content: a re-authored block restarts measurement
@@ -232,7 +229,7 @@ function HtmlBlockBody({
   reloadKey: number;
   onReload: () => void;
   onFullscreenChange: (open: boolean) => void;
-  onBodyHeightChange: (height: number, settled: boolean) => void;
+  onBodyHeightChange: (height: number) => void;
   onError: (error: DynamicBlockError) => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -240,7 +237,7 @@ function HtmlBlockBody({
     iframeRef, srcDoc, reloadKey, html, fullscreen ? () => onFullscreenChange(false) : undefined,
   );
   const [measured, setMeasured] = useState(INITIAL_HTML_BLOCK_HEIGHT);
-  const [heightReported, setHeightReported] = useState(false);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
   const [cachedHeight, setCachedHeight] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
@@ -249,7 +246,7 @@ function HtmlBlockBody({
 
   useLayoutEffect(() => {
     setMeasured(INITIAL_HTML_BLOCK_HEIGHT);
-    setHeightReported(false);
+    setContentHeight(null);
     setLoaded(false);
     setTimedOut(false);
     setCachedHeight(readCachedHeight(html));
@@ -293,7 +290,7 @@ function HtmlBlockBody({
         if (!activeRef.current) return;
         navigationSettledAt.current = Date.now() + NAVIGATION_SETTLE_MS;
         setMeasured({ height: DYNAMIC_BLOCK_COLLAPSE_AT_PX, step: 0, streak: 0, frozen: false });
-        setHeightReported(false);
+        setContentHeight(null);
         setNavigation((key) => key + 1);
         return;
       }
@@ -301,7 +298,7 @@ function HtmlBlockBody({
       // height. It reports again once it is shown and resized back.
       if (!activeRef.current) return;
       if (Date.now() < navigationSettledAt.current) return;
-      setHeightReported(true);
+      setContentHeight(message.bodyHeight ?? message.height);
       setMeasured((previous) => nextHtmlBlockHeight(previous, message.height));
     };
     window.addEventListener("message", onMessage);
@@ -336,9 +333,13 @@ function HtmlBlockBody({
   }, [loaded, height]);
 
   const ready = height != null || timedOut;
-  const bodyHeight = bodyHeightPx(
-    height ?? (timedOut ? UNMEASURED_HEIGHT_PX : (cachedHeight ?? DYNAMIC_BLOCK_MIN_BODY_PX)),
-  );
+  const fallbackHeight = timedOut
+    ? UNMEASURED_HEIGHT_PX
+    : (cachedHeight ?? DYNAMIC_BLOCK_MIN_BODY_PX);
+  const bodyHeight = bodyHeightPx(height ?? fallbackHeight);
+  // Only normal document flow decides whether the frame collapses. Visible
+  // interaction overlays still size the iframe, but never toggle Show all.
+  const contentBodyHeight = bodyHeightPx(contentHeight ?? height ?? fallbackHeight);
 
   // Hand the laid-out height up to the frame so its collapse clip applies in
   // the same paint the height lands — a layout effect keeps any intermediate
@@ -348,8 +349,8 @@ function HtmlBlockBody({
     onBodyHeightChangeRef.current = onBodyHeightChange;
   });
   useLayoutEffect(() => {
-    onBodyHeightChangeRef.current(bodyHeight, heightReported);
-  }, [bodyHeight, heightReported]);
+    onBodyHeightChangeRef.current(contentBodyHeight);
+  }, [contentBodyHeight]);
 
   return (
     <HtmlPreviewSurface

@@ -60,21 +60,29 @@ const BRIDGE_SCRIPT = [
   "function shimHistory(n){var o=window.history&&window.history[n];if(typeof o!=='function')return;var w=function(s,t,u){try{return o.call(window.history,s,t,u)}catch(_){var i=typeof u==='string'?u.indexOf('#'):-1;if(i>=0){try{location.hash=u.slice(i)}catch(__){}}}};try{window.history[n]=w}catch(_){}}",
   "shimHistory('replaceState');shimHistory('pushState');",
   "function px(v){return parseFloat(v)||0}",
-  "var last=-1;",
+  "var last=-1,lastBody=-1;",
   "function measure(){var b=document.body;if(!b)return;var bs=getComputedStyle(b),sy=window.scrollY||0;",
-  "var range=document.createRange();range.selectNodeContents(b);var rr=range.getBoundingClientRect();",
-  "var bottom=(rr.width||rr.height)?rr.bottom+sy:0;var kids=b.children;",
-  "for(var i=0;i<kids.length;i++){var k=kids[i];var ks=getComputedStyle(k);",
-  "if(ks.display==='none'||ks.position==='fixed')continue;var r=k.getBoundingClientRect();",
+  // Positioned layers never contribute to the flow height: a whole-body Range
+  // would otherwise include their text even while the layer is transparent.
+  "var bottom=0,overlayBottom=0,range,nodes=b.childNodes||[];",
+  "for(var i=0;i<nodes.length;i++){var n=nodes[i];",
+  "if(n.nodeType===3){range=range||document.createRange();range.selectNodeContents(n);var tr=range.getBoundingClientRect();",
+  "if(tr.width||tr.height)bottom=Math.max(bottom,tr.bottom+sy);continue}",
+  "if(n.nodeType!==1)continue;var ks=getComputedStyle(n);",
+  "if(ks.display==='none'||ks.position==='absolute'||ks.position==='fixed')continue;var r=n.getBoundingClientRect();",
   "if(r.width||r.height)bottom=Math.max(bottom,r.bottom+sy+px(ks.marginBottom))}",
-  "var seen=0;function overlays(n){for(var j=0;j<n.children.length&&seen<2500;j++){var e=n.children[j];seen++;",
-  "var s=getComputedStyle(e),p=s.position;if((p==='absolute'||p==='fixed')&&s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>0){",
+  "var seen=0;function overlays(n,shown){for(var j=0;j<n.children.length&&seen<2500;j++){var e=n.children[j];seen++;",
+  "var s=getComputedStyle(e),p=s.position,visible=shown&&s.display!=='none'&&parseFloat(s.opacity)>0;",
+  "if(visible&&s.visibility!=='hidden'&&(p==='absolute'||p==='fixed')){",
   "var q=e.getBoundingClientRect();if(q.width>0&&q.height>0&&!(q.top<=0&&q.height>=window.innerHeight-1)){",
-  "bottom=Math.max(bottom,q.bottom+(p==='fixed'?0:sy)+8)}}overlays(e)}}overlays(b);",
-  "var h=bottom?Math.ceil(bottom+px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom)):0;",
-  "if(h!==last){last=h;post({type:'height',height:h})}}",
+  "overlayBottom=Math.max(overlayBottom,q.bottom+(p==='fixed'?0:sy)+8)}}",
+  "if(visible)overlays(e,true)}}overlays(b,true);",
+  "var extra=px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom);",
+  "var bodyH=bottom?Math.ceil(bottom+extra):0,total=Math.max(bottom,overlayBottom);",
+  "var h=total?Math.ceil(total+extra):0;",
+  "if(h!==last||bodyH!==lastBody){last=h;lastBody=bodyH;post({type:'height',height:h,bodyHeight:bodyH})}}",
   "window.addEventListener('message',function(e){var m=e.data;",
-  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=-1;measure()});",
+  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=lastBody=-1;measure()});",
   "var failed=false;",
   "window.addEventListener('error',function(e){if(failed)return;var t=e.target;",
   "if(t&&t!==window&&t.tagName){if(t.tagName!=='SCRIPT')return;failed=true;",
@@ -158,7 +166,7 @@ export function buildHtmlBlockDocument(html: string, theme: HtmlBlockTheme): str
 
 export type HtmlBlockMessage =
   | { type: "navigate" }
-  | { type: "height"; height: number }
+  | { type: "height"; height: number; bodyHeight?: number }
   | { type: "error"; message: string; line: number };
 
 /** Upper bound on any reported height; a runaway document stops here. */
@@ -177,9 +185,13 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
   if (record.type === "height") {
     const height = record.height;
     if (typeof height !== "number" || !Number.isFinite(height)) return null;
+    const bodyHeight = record.bodyHeight;
     return {
       type: "height",
       height: Math.min(Math.max(Math.ceil(height), 0), HTML_BLOCK_MAX_CONTENT_PX),
+      ...(typeof bodyHeight === "number" && Number.isFinite(bodyHeight)
+        ? { bodyHeight: Math.min(Math.max(Math.ceil(bodyHeight), 0), HTML_BLOCK_MAX_CONTENT_PX) }
+        : {}),
     };
   }
   if (record.type === "error") {
