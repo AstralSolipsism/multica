@@ -60,17 +60,21 @@ const BRIDGE_SCRIPT = [
   "function shimHistory(n){var o=window.history&&window.history[n];if(typeof o!=='function')return;var w=function(s,t,u){try{return o.call(window.history,s,t,u)}catch(_){var i=typeof u==='string'?u.indexOf('#'):-1;if(i>=0){try{location.hash=u.slice(i)}catch(__){}}}};try{window.history[n]=w}catch(_){}}",
   "shimHistory('replaceState');shimHistory('pushState');",
   "function px(v){return parseFloat(v)||0}",
-  "var last=-1,lastBody=-1;",
+  "var last=-1,lastBody=-1,lastOverlay=-1;",
   "function measure(){var b=document.body;if(!b)return;var bs=getComputedStyle(b),sy=window.scrollY||0;",
-  // Positioned layers never contribute to the flow height: a whole-body Range
-  // would otherwise include their text even while the layer is transparent.
-  "var bottom=0,overlayBottom=0,range,nodes=b.childNodes||[];",
+  // Positioned layers never contribute to flow when flow content exists. With
+  // no flow content, a visible absolute child is the main content, not a backdrop.
+  "var bottom=0,positionedBottom=0,overlayBottom=0,range,nodes=b.childNodes||[];",
   "for(var i=0;i<nodes.length;i++){var n=nodes[i];",
   "if(n.nodeType===3){range=range||document.createRange();range.selectNodeContents(n);var tr=range.getBoundingClientRect();",
   "if(tr.width||tr.height)bottom=Math.max(bottom,tr.bottom+sy);continue}",
   "if(n.nodeType!==1)continue;var ks=getComputedStyle(n);",
-  "if(ks.display==='none'||ks.position==='absolute'||ks.position==='fixed')continue;var r=n.getBoundingClientRect();",
+  "if(ks.display==='none')continue;var r=n.getBoundingClientRect();",
+  "if(ks.position==='absolute'||ks.position==='fixed'){",
+  "if(ks.position==='absolute'&&ks.visibility!=='hidden'&&parseFloat(ks.opacity)>0&&(r.width||r.height)){",
+  "positionedBottom=Math.max(positionedBottom,r.bottom+sy+px(ks.marginBottom))}continue}",
   "if(r.width||r.height)bottom=Math.max(bottom,r.bottom+sy+px(ks.marginBottom))}",
+  "if(!bottom&&positionedBottom)bottom=positionedBottom;",
   "var seen=0;function overlays(n,shown){for(var j=0;j<n.children.length&&seen<2500;j++){var e=n.children[j];seen++;",
   "var s=getComputedStyle(e),p=s.position,visible=shown&&s.display!=='none'&&parseFloat(s.opacity)>0;",
   "if(visible&&s.visibility!=='hidden'&&(p==='absolute'||p==='fixed')){",
@@ -79,10 +83,11 @@ const BRIDGE_SCRIPT = [
   "if(visible)overlays(e,true)}}overlays(b,true);",
   "var extra=px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom);",
   "var bodyH=bottom?Math.ceil(bottom+extra):0,total=Math.max(bottom,overlayBottom);",
-  "var h=total?Math.ceil(total+extra):0;",
-  "if(h!==last||bodyH!==lastBody){last=h;lastBody=bodyH;post({type:'height',height:h,bodyHeight:bodyH})}}",
+  "var h=total?Math.ceil(total+extra):0,overlayH=overlayBottom?Math.ceil(overlayBottom+extra):0;",
+  "if(h!==last||bodyH!==lastBody||overlayH!==lastOverlay){last=h;lastBody=bodyH;lastOverlay=overlayH;",
+  "post({type:'height',height:h,bodyHeight:bodyH,overlayHeight:overlayH,viewportHeight:window.innerHeight||0})}}",
   "window.addEventListener('message',function(e){var m=e.data;",
-  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=lastBody=-1;measure()});",
+  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=lastBody=lastOverlay=-1;measure()});",
   "var failed=false;",
   "window.addEventListener('error',function(e){if(failed)return;var t=e.target;",
   "if(t&&t!==window&&t.tagName){if(t.tagName!=='SCRIPT')return;failed=true;",
@@ -166,7 +171,13 @@ export function buildHtmlBlockDocument(html: string, theme: HtmlBlockTheme): str
 
 export type HtmlBlockMessage =
   | { type: "navigate" }
-  | { type: "height"; height: number; bodyHeight?: number }
+  | {
+      type: "height";
+      height: number;
+      bodyHeight?: number;
+      overlayHeight?: number;
+      viewportHeight?: number;
+    }
   | { type: "error"; message: string; line: number };
 
 /** Upper bound on any reported height; a runaway document stops here. */
@@ -185,12 +196,21 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
   if (record.type === "height") {
     const height = record.height;
     if (typeof height !== "number" || !Number.isFinite(height)) return null;
+    const clamp = (value: number) => Math.min(Math.max(Math.ceil(value), 0), HTML_BLOCK_MAX_CONTENT_PX);
     const bodyHeight = record.bodyHeight;
+    const overlayHeight = record.overlayHeight;
+    const viewportHeight = record.viewportHeight;
     return {
       type: "height",
-      height: Math.min(Math.max(Math.ceil(height), 0), HTML_BLOCK_MAX_CONTENT_PX),
+      height: clamp(height),
       ...(typeof bodyHeight === "number" && Number.isFinite(bodyHeight)
-        ? { bodyHeight: Math.min(Math.max(Math.ceil(bodyHeight), 0), HTML_BLOCK_MAX_CONTENT_PX) }
+        ? { bodyHeight: clamp(bodyHeight) }
+        : {}),
+      ...(typeof overlayHeight === "number" && Number.isFinite(overlayHeight)
+        ? { overlayHeight: clamp(overlayHeight) }
+        : {}),
+      ...(typeof viewportHeight === "number" && Number.isFinite(viewportHeight)
+        ? { viewportHeight: clamp(viewportHeight) }
         : {}),
     };
   }

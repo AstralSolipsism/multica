@@ -59,7 +59,7 @@ describe("HTML block bridge", () => {
       },
       getComputedStyle: () => ({}),
     });
-    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 };
+    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200, overlayHeight: 0, viewportHeight: 0 };
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
@@ -114,7 +114,32 @@ describe("HTML block bridge", () => {
       getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
     });
 
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573, bodyHeight: 225 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573, bodyHeight: 225, overlayHeight: 573, viewportHeight: 480 }, "*");
+  });
+
+  it("measures a standalone visible positioned canvas instead of treating it as a backdrop", () => {
+    const canvas = {
+      nodeType: 1,
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 320, height: 300 }),
+    };
+    const parent = { postMessage: vi.fn() };
+    runInNewContext(__HTML_BLOCK_BRIDGE__, {
+      parent,
+      window: { innerHeight: 120, scrollY: 0, addEventListener: vi.fn() },
+      document: {
+        readyState: "complete",
+        body: { style: {}, children: [canvas], childNodes: [canvas] },
+        createRange: () => ({
+          selectNodeContents: () => {},
+          getBoundingClientRect: () => ({ width: 0, height: 0, bottom: 0 }),
+        }),
+      },
+      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
+    });
+
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 120 }, "*");
   });
 
   it("remeasures fixed overlays once per animation frame after interactions", () => {
@@ -154,7 +179,7 @@ describe("HTML block bridge", () => {
       },
       getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
     });
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340, bodyHeight: 340 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340, bodyHeight: 340, overlayHeight: 0, viewportHeight: 480 }, "*");
     for (const type of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) {
       expect(listeners.has(type)).toBe(true);
     }
@@ -167,7 +192,7 @@ describe("HTML block bridge", () => {
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
     scheduled!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508, bodyHeight: 340 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508, bodyHeight: 340, overlayHeight: 508, viewportHeight: 480 }, "*");
   });
 
   it("excludes a transparent positioned card and its text until shown, then removes it again", () => {
@@ -207,17 +232,17 @@ describe("HTML block bridge", () => {
       },
       getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
     });
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 480 }, "*");
 
     card.style.opacity = "1";
     listeners.get("pointerover")!();
     scheduled!();
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 608, bodyHeight: 300 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 608, bodyHeight: 300, overlayHeight: 608, viewportHeight: 480 }, "*");
 
     card.style.display = "none";
     listeners.get("pointerout")!();
     scheduled!();
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 480 }, "*");
   });
 });
 
@@ -390,10 +415,12 @@ describe("readHtmlBlockMessage", () => {
       type: "height",
       height: 241,
     });
-    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2 }))).toEqual({
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2, overlayHeight: 608.2, viewportHeight: 608.2 }))).toEqual({
       type: "height",
       height: 609,
       bodyHeight: 481,
+      overlayHeight: 609,
+      viewportHeight: 609,
     });
     expect(readHtmlBlockMessage(msg({ type: "error", message: "boom", line: 9 }))).toEqual({
       type: "error",
