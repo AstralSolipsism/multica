@@ -18,25 +18,31 @@ import { __FRAGMENT_NAV_SHIM__ } from "./iframe-fragment-nav";
 
 const THEME = { declarations: "--foreground:black;--chart-1:blue", colorScheme: "dark" as const };
 
+function bridge(body: { children: unknown[]; childNodes: unknown[] }, innerHeight = 480) {
+  const listeners = new Map<string, (event?: unknown) => void>();
+  const parent = { postMessage: vi.fn() };
+  const range = vi.fn(() => ({
+    selectNodeContents: () => {},
+    getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
+  }));
+  let scheduled: (() => void) | undefined;
+  runInNewContext(__HTML_BLOCK_BRIDGE__, {
+    parent,
+    window: {
+      innerHeight,
+      addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
+      requestAnimationFrame: (callback: () => void) => { scheduled = callback; return 1; },
+    },
+    document: { readyState: "complete", body: { style: {}, ...body }, createRange: range },
+    getComputedStyle: (node: { style?: Record<string, string> }) => node.style ?? {},
+  });
+  return { parent, listeners, range, flush: () => scheduled?.() };
+}
+
 describe("HTML block bridge", () => {
   it("announces in-frame navigation so the host can re-measure", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
-      document: {
-        readyState: "complete",
-        body: { children: [] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
-        }),
-      },
-      getComputedStyle: () => ({}),
-    });
+    const { parent, listeners } = bridge({ children: [], childNodes: [{ nodeType: 3 }] });
     parent.postMessage.mockClear();
-
     listeners.get("hashchange")!();
     expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "navigate" }, "*");
     listeners.get("popstate")!();
@@ -44,22 +50,8 @@ describe("HTML block bridge", () => {
   });
 
   it("repeats an unchanged height only when its parent requests a measurement", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
-      document: {
-        readyState: "complete",
-        body: { children: [] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
-        }),
-      },
-      getComputedStyle: () => ({}),
-    });
-    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200 };
+    const { parent, listeners } = bridge({ children: [], childNodes: [{ nodeType: 3 }] });
+    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 };
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
@@ -75,6 +67,42 @@ describe("HTML block bridge", () => {
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("measures visible overlays on interaction without hidden layers or their text", () => {
+    const layer = (position: string, opacity: string, bottom: number) => ({
+      style: { position, display: "block", visibility: "visible", opacity }, children: [],
+      getBoundingClientRect: () => ({ top: position === "fixed" ? 0 : 300, bottom, width: 200, height: bottom }),
+    });
+    const card = layer("absolute", "0", 600);
+    const flow = {
+      nodeType: 1, children: [card, layer("fixed", "1", 480)],
+      style: { position: "relative", display: "block", visibility: "visible", opacity: "1" },
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
+    };
+    const { parent, listeners, range, flush } = bridge({ children: [flow], childNodes: [flow] });
+    const height = (total: number, body = total) => ({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: total, bodyHeight: body });
+    expect(parent.postMessage).toHaveBeenLastCalledWith(height(300), "*");
+    expect(range).not.toHaveBeenCalled(); // A body Range would include the hidden card's text.
+    parent.postMessage.mockClear();
+    card.style.opacity = "1";
+    for (const event of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) listeners.get(event)!();
+    flush();
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith(height(608, 300), "*");
+    card.style.display = "none";
+    listeners.get("pointerout")!();
+    flush();
+    expect(parent.postMessage).toHaveBeenLastCalledWith(height(300), "*");
+  });
+
+  it("measures a standalone visible absolute canvas as main content", () => {
+    const canvas = {
+      nodeType: 1, children: [],
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1" },
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 320, height: 300 }),
+    };
+    const { parent } = bridge({ children: [canvas], childNodes: [canvas] }, 120);
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
   });
 });
 
@@ -94,7 +122,7 @@ describe("HTML block bridge storage", () => {
       window: windowStub,
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -135,7 +163,7 @@ describe("HTML block bridge history", () => {
       location: windowStub.location,
       document: {
         readyState: "complete",
-        body: { children: [] },
+        body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
           getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
@@ -246,6 +274,12 @@ describe("readHtmlBlockMessage", () => {
     expect(readHtmlBlockMessage(msg({ type: "height", height: 240.2 }))).toEqual({
       type: "height",
       height: 241,
+    });
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2 }))).toEqual({
+      type: "height", height: 609, bodyHeight: 481,
+    });
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 300, bodyHeight: 1e9 }))).toEqual({
+      type: "height", height: 300, bodyHeight: HTML_BLOCK_MAX_CONTENT_PX,
     });
     expect(readHtmlBlockMessage(msg({ type: "error", message: "boom", line: 9 }))).toEqual({
       type: "error",

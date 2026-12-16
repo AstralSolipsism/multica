@@ -383,6 +383,16 @@ describe("HtmlBlockPreview — height", () => {
     expect(body(inlineFrame()).style.height).toBe("300px");
   });
 
+  it.each([0, 300])("collapses ordinary content that grows from %i to a tall document", (initial) => {
+    render(<HtmlBlockPreview html="<p>growing</p>" />);
+    const frame = inlineFrame();
+    post(frame, { type: "height", height: initial, bodyHeight: initial });
+    post(frame, { type: "height", height: 740, bodyHeight: 740 });
+    expect(body(frame).style.height).toBe("740px");
+    expect(frame.closest<HTMLElement>("[data-collapsed]")?.style.maxHeight).toBe("480px");
+    expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
+  });
+
   // Regression: the reported height used to land a frame before the frame's
   // collapse clip did, so a tall document painted unclipped and then folded
   // back — a total-height shock wave virtualized timelines render as flicker
@@ -402,6 +412,16 @@ describe("HtmlBlockPreview — height", () => {
     expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(frame.closest("[data-collapsed]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+  });
+
+  it("keeps a stabilized 480px document open when an interactive overlay grows it", () => {
+    render(<HtmlBlockPreview html="<p>interactive</p>" />);
+    const frame = inlineFrame();
+    post(frame, { type: "height", height: 480, bodyHeight: 480 });
+    post(frame, { type: "height", height: 608, bodyHeight: 480 });
+    expect(body(frame).style.height).toBe("608px");
     expect(frame.closest("[data-collapsed]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithI18n } from "../../test/i18n";
 import { WikiMarkdown } from "./engineering-baseline-markdown";
 import type { WikiLink, WikiTreeSection } from "@multica/core/api";
@@ -159,8 +159,7 @@ describe("WikiMarkdown", () => {
     expect(screen.getByTestId("code-shell").querySelector("code")).toHaveTextContent("fmt.Println(1)");
   });
 
-  it("shows the hover preview card with path, snippet and version", () => {
-    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1440);
+  it("shows the hover preview card with path, snippet and version", async () => {
     const { container } = renderWithI18n(
       <div data-wiki-reader>
         <WikiMarkdown
@@ -170,21 +169,37 @@ describe("WikiMarkdown", () => {
         />
       </div>,
     );
+    expect(document.querySelector("[data-wiki-link-preview]")).toBeNull();
+    fireEvent.focus(screen.getByRole("button", { name: "架构" }));
+    await waitFor(() => expect(document.querySelector("[data-wiki-link-preview]")).toBeInTheDocument());
     const card = document.querySelector("[data-wiki-link-preview]") as HTMLElement;
-    expect(card).not.toBeNull();
     expect(card).toHaveTextContent("项目概览 / 架构");
     expect(card).toHaveTextContent("架构首段摘要");
     expect(card).toHaveTextContent("v3");
-    expect(card).toHaveClass("bg-popover", "text-popover-foreground");
+    expect(card).toHaveClass("w-72", "bg-popover", "text-popover-foreground");
+    expect(container.contains(card)).toBe(false);
+    expect(document.body.contains(card)).toBe(true);
+  });
 
-    const host = card.parentElement!;
-    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(950, 120, 40, 20));
-    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 288, 94));
-    vi.spyOn(container.querySelector("[data-wiki-reader]")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 38, 1164, 900));
-    fireEvent.focus(screen.getByRole("button", { name: "架构" }));
-    expect(card).toHaveClass("top-full", "right-0");
-    expect(card).not.toHaveClass("bottom-full", "left-0");
-    width.mockRestore();
+  it("portals a table wikilink preview outside its overflow-hidden container", async () => {
+    const { container } = renderWithI18n(
+      <div data-testid="clipped-table" style={{ overflow: "hidden" }}>
+        <WikiMarkdown
+          markdown={"| Page |\n| --- |\n| [[架构]] |"}
+          links={[link({ raw: "架构", display: "架构", target: "架构", targetSlug: "architecture" })]}
+          pageMeta={new Map([["architecture", { title: "架构", path: "项目概览 / 架构", version: 3, updatedAt: "2026-11-01", snippet: "表格内摘要" }]])}
+        />
+      </div>,
+    );
+    const chip = screen.getByRole("button", { name: "架构" });
+    fireEvent.mouseEnter(chip);
+    fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+    await waitFor(() => expect(document.querySelector("[data-wiki-link-preview]")).toBeInTheDocument());
+    const card = document.querySelector("[data-wiki-link-preview]") as HTMLElement;
+    expect(card).toHaveTextContent("表格内摘要");
+    expect(card.closest("[data-testid='clipped-table']")).toBeNull();
+    expect(container.querySelector("[data-wiki-link-preview]")).toBeNull();
+    expect(document.body.contains(card)).toBe(true);
   });
 
   it("resolves [[links]] nested in bold, italics and <mark> — any inline depth", () => {

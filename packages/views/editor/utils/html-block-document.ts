@@ -60,24 +60,43 @@ const BRIDGE_SCRIPT = [
   "function shimHistory(n){var o=window.history&&window.history[n];if(typeof o!=='function')return;var w=function(s,t,u){try{return o.call(window.history,s,t,u)}catch(_){var i=typeof u==='string'?u.indexOf('#'):-1;if(i>=0){try{location.hash=u.slice(i)}catch(__){}}}};try{window.history[n]=w}catch(_){}}",
   "shimHistory('replaceState');shimHistory('pushState');",
   "function px(v){return parseFloat(v)||0}",
-  "var last=-1;",
-  "function measure(){var b=document.body;if(!b)return;var bs=getComputedStyle(b);",
-  "var range=document.createRange();range.selectNodeContents(b);var rr=range.getBoundingClientRect();",
-  "var bottom=(rr.width||rr.height)?rr.bottom:0;var kids=b.children;",
-  "for(var i=0;i<kids.length;i++){var k=kids[i];var ks=getComputedStyle(k);",
-  "if(ks.display==='none'||ks.position==='fixed')continue;var r=k.getBoundingClientRect();",
-  "if(r.width||r.height)bottom=Math.max(bottom,r.bottom+px(ks.marginBottom))}",
-  "var h=bottom?Math.ceil(bottom+(window.scrollY||0)+px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom)):0;",
-  "if(h!==last){last=h;post({type:'height',height:h})}}",
+  "var last=-1,lastBody=-1;",
+  "function measure(){var b=document.body;if(!b)return;var bs=getComputedStyle(b),sy=window.scrollY||0;",
+  // Positioned layers never contribute to flow when flow content exists. With
+  // no flow content, a visible absolute child is the main content, not a backdrop.
+  "var bottom=0,positionedBottom=0,overlayBottom=0,range,nodes=b.childNodes||[];",
+  "for(var i=0;i<nodes.length;i++){var n=nodes[i];",
+  "if(n.nodeType===3){range=range||document.createRange();range.selectNodeContents(n);var tr=range.getBoundingClientRect();",
+  "if(tr.width||tr.height)bottom=Math.max(bottom,tr.bottom+sy);continue}",
+  "if(n.nodeType!==1)continue;var ks=getComputedStyle(n);",
+  "if(ks.display==='none')continue;var r=n.getBoundingClientRect();",
+  "if(ks.position==='absolute'||ks.position==='fixed'){",
+  "if(ks.position==='absolute'&&ks.visibility!=='hidden'&&parseFloat(ks.opacity)>0&&(r.width||r.height)){",
+  "positionedBottom=Math.max(positionedBottom,r.bottom+sy+px(ks.marginBottom))}continue}",
+  "if(r.width||r.height)bottom=Math.max(bottom,r.bottom+sy+px(ks.marginBottom))}",
+  "if(!bottom&&positionedBottom)bottom=positionedBottom;",
+  "var seen=0;function overlays(n,shown){for(var j=0;j<n.children.length&&seen<2500;j++){var e=n.children[j];seen++;",
+  "var s=getComputedStyle(e),p=s.position,visible=shown&&s.display!=='none'&&parseFloat(s.opacity)>0;",
+  "if(visible&&s.visibility!=='hidden'&&(p==='absolute'||p==='fixed')){",
+  "var q=e.getBoundingClientRect();if(q.width>0&&q.height>0&&!(q.top<=0&&q.height>=window.innerHeight-1)){",
+  "overlayBottom=Math.max(overlayBottom,q.bottom+(p==='fixed'?0:sy)+8)}}",
+  "if(visible)overlays(e,true)}}overlays(b,true);",
+  "var extra=px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom);",
+  "var bodyH=bottom?Math.ceil(bottom+extra):0,total=Math.max(bottom,overlayBottom);",
+  "var h=total?Math.ceil(total+extra):0;",
+  "if(h!==last||bodyH!==lastBody){last=h;lastBody=bodyH;",
+  "post({type:'height',height:h,bodyHeight:bodyH})}}",
   "window.addEventListener('message',function(e){var m=e.data;",
-  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=-1;measure()});",
+  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=lastBody=-1;measure()});",
   "var failed=false;",
   "window.addEventListener('error',function(e){if(failed)return;var t=e.target;",
   "if(t&&t!==window&&t.tagName){if(t.tagName!=='SCRIPT')return;failed=true;",
   "post({type:'error',message:'Failed to load '+(t.getAttribute('src')||'a script'),line:0});return}",
   "failed=true;post({type:'error',message:String(e.message||'Script error'),line:e.lineno||0})},true);",
   "function watch(){measure();if(typeof ResizeObserver==='function'){var o=new ResizeObserver(measure);",
-  "o.observe(document.documentElement);if(document.body)o.observe(document.body)}}",
+  "o.observe(document.documentElement);if(document.body)o.observe(document.body)}",
+  "var frame=0;function schedule(){if(frame)return;frame=window.requestAnimationFrame(function(){frame=0;measure()})}",
+  "['pointerover','pointerout','focusin','focusout','click','transitionend'].forEach(function(n){window.addEventListener(n,schedule)})}",
   "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watch);else watch();",
   "window.addEventListener('load',measure)",
   "})();",
@@ -152,7 +171,7 @@ export function buildHtmlBlockDocument(html: string, theme: HtmlBlockTheme): str
 
 export type HtmlBlockMessage =
   | { type: "navigate" }
-  | { type: "height"; height: number }
+  | { type: "height"; height: number; bodyHeight?: number }
   | { type: "error"; message: string; line: number };
 
 /** Upper bound on any reported height; a runaway document stops here. */
@@ -171,9 +190,14 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
   if (record.type === "height") {
     const height = record.height;
     if (typeof height !== "number" || !Number.isFinite(height)) return null;
+    const clamp = (value: number) => Math.min(Math.max(Math.ceil(value), 0), HTML_BLOCK_MAX_CONTENT_PX);
+    const bodyHeight = record.bodyHeight;
     return {
       type: "height",
-      height: Math.min(Math.max(Math.ceil(height), 0), HTML_BLOCK_MAX_CONTENT_PX),
+      height: clamp(height),
+      ...(typeof bodyHeight === "number" && Number.isFinite(bodyHeight)
+        ? { bodyHeight: clamp(bodyHeight) }
+        : {}),
     };
   }
   if (record.type === "error") {

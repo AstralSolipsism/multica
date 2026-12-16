@@ -35,6 +35,7 @@ import type { ComponentPropsWithoutRef, ComponentType } from "react";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { cn } from "@multica/ui/lib/utils";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@multica/ui/components/ui/hover-card";
 import { useConfigStore } from "@multica/core/config";
 import { issueStatusCategory } from "@multica/core/issues";
 import { issueRouteRef, paths, useWorkspaceSlug } from "@multica/core/paths";
@@ -298,22 +299,6 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
   const { t } = useT("engineering");
   const contextMeta = useContext(WikiPageMetaContext);
   const resolvedMeta = meta ?? contextMeta;
-  const hostRef = useRef<HTMLSpanElement>(null);
-  const previewRef = useRef<HTMLSpanElement>(null);
-  const [previewPlacement, setPreviewPlacement] = useState({ below: false, right: false });
-  const alignPreview = () => {
-    const host = hostRef.current;
-    const preview = previewRef.current;
-    if (!host || !preview) return;
-    const trigger = host.getBoundingClientRect();
-    const card = preview.getBoundingClientRect();
-    const reader = host.closest("[data-wiki-reader]")?.getBoundingClientRect();
-    const visibleTop = Math.max(8, (reader?.top ?? 0) + 8);
-    const visibleRight = Math.min(window.innerWidth - 8, (reader?.right ?? window.innerWidth) - 8);
-    const below = trigger.top - card.height - 8 < visibleTop;
-    const right = trigger.left + card.width > visibleRight;
-    setPreviewPlacement((current) => current.below === below && current.right === right ? current : { below, right });
-  };
   if (!link) {
     return <code className="rounded-sm bg-muted px-1 py-0.5 text-[0.9em]">[[{raw}]]</code>;
   }
@@ -338,17 +323,14 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
   const chipClass = "wiki-link-chip rounded-sm bg-brand/10 px-1.5 py-0.5 text-[0.9em] text-brand hover:bg-brand/20";
   const navigate = () => onNavigate?.({ slug: link.targetSlug ?? link.target, ...(link.sectionAnchor ? { anchor: link.sectionAnchor } : {}) });
   return (
-    <span ref={hostRef} className="group/wiki-link relative inline-block" onPointerEnter={alignPreview} onFocus={alignPreview}>
-      <button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onClick={navigate}>{label}</button>
-      <span
-        ref={previewRef}
-        className={cn(
-          "pointer-events-none absolute z-30 w-72 rounded-md border bg-popover p-2 text-body text-popover-foreground opacity-0 shadow-menu transition-opacity delay-200 group-hover/wiki-link:pointer-events-auto group-hover/wiki-link:opacity-100 group-focus-within/wiki-link:pointer-events-auto group-focus-within/wiki-link:opacity-100",
-          previewPlacement.below ? "top-full translate-y-1" : "bottom-full -translate-y-1",
-          previewPlacement.right ? "right-0" : "left-0",
-        )}
-        data-wiki-link-preview
+    <HoverCard>
+      <HoverCardTrigger
+        delay={200}
+        render={<button type="button" data-wiki-link={link.targetSlug ?? link.target} className={chipClass} onClick={navigate} />}
       >
+        {label}
+      </HoverCardTrigger>
+      <HoverCardContent align="start" className="w-72 bg-popover p-2" data-wiki-link-preview>
         <span className="block text-micro text-muted-foreground">{info?.path ?? label}</span>
         {info ? (
           <>
@@ -359,8 +341,8 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
             </span>
           </>
         ) : null}
-      </span>
-    </span>
+      </HoverCardContent>
+    </HoverCard>
   );
 }
 
