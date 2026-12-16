@@ -3,6 +3,7 @@ import type { SupportedLocale } from "@multica/core/i18n";
 import type { WorkspacePaths } from "@multica/core/paths";
 import type { ReleaseStamp } from "@multica/core/whats-new";
 import { ANNOTATIONS_HERO, BILLING_HERO, BLOCK_EDITING_HERO, CHAT_STEERING_HERO, CHAT_WAKEUP_HERO, DOCS_HERO, ENVIRONMENTS_HERO, INBOX_TABS_HERO, INBOX_TRIAGE_HERO, ISSUE_RELATIONS_HERO, MULTICA_MCP_HERO, PINNED_COMMENTS_HERO, PROJECT_FOLDERS_HERO, PROJECT_OVERVIEW_HERO, QUICK_SWITCH_HERO, SNOOZE_HERO, THEMES_HERO, VOICE_HERO, WEIXIN_HERO, WORKFLOW_ROUTING_HERO, type WhatsNewHero } from "./heroes";
+import { withLabrastroWhatsNewReleases } from "./labrastro-releases";
 
 export interface HighlightCopy {
   title: string;
@@ -50,7 +51,7 @@ export type CompleteWhatsNewRelease = Omit<WhatsNewRelease, "highlights"> & {
   })[];
 };
 
-export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
+export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = withLabrastroWhatsNewReleases([
   {
     version: "0.16.0",
     date: "2026-12-15",
@@ -2364,7 +2365,7 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = [
       },
     ],
   },
-];
+]);
 
 export function highlightCopy(highlight: WhatsNewHighlight, language: string): HighlightCopy {
   return highlight.copy[language as SupportedLocale] ?? highlight.copy.en;

@@ -2,20 +2,23 @@
 
 import { useCallback, useMemo } from "react";
 import { useAuthStore } from "@multica/core/auth";
-import { useConfigStore } from "@multica/core/config";
+import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
+import { BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG } from "@multica/core/feature-flags";
 import { createLogger } from "@multica/core/logger";
 import { markWhatsNewSeen, unreadReleases, visibleReleases } from "@multica/core/whats-new";
 import { WHATS_NEW_RELEASES, type WhatsNewRelease } from "./releases";
+import { filterLabrastroWhatsNewReleases } from "./labrastro-releases";
 
 const logger = createLogger("whats-new");
 
 export function useWhatsNew(releases: readonly WhatsNewRelease[] = WHATS_NEW_RELEASES) {
   const user = useAuthStore((s) => s.user);
   const serverVersion = useConfigStore((s) => s.serverVersion);
+  const billingEnabled = useFeatureEnabled(BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG, false);
 
   const visible = useMemo(
-    () => visibleReleases(releases.filter((r) => r.highlights.length > 0), serverVersion),
-    [releases, serverVersion],
+    () => visibleReleases(filterLabrastroWhatsNewReleases(releases, { billingEnabled }).filter((r) => r.highlights.length > 0), serverVersion),
+    [releases, serverVersion, billingEnabled],
   );
   const unread = useMemo(() => unreadReleases(visible, user), [visible, user]);
 
