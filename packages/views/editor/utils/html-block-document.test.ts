@@ -18,25 +18,31 @@ import { __FRAGMENT_NAV_SHIM__ } from "./iframe-fragment-nav";
 
 const THEME = { declarations: "--foreground:black;--chart-1:blue", colorScheme: "dark" as const };
 
+function bridge(body: { children: unknown[]; childNodes: unknown[] }, innerHeight = 480) {
+  const listeners = new Map<string, (event?: unknown) => void>();
+  const parent = { postMessage: vi.fn() };
+  const range = vi.fn(() => ({
+    selectNodeContents: () => {},
+    getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
+  }));
+  let scheduled: (() => void) | undefined;
+  runInNewContext(__HTML_BLOCK_BRIDGE__, {
+    parent,
+    window: {
+      innerHeight,
+      addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
+      requestAnimationFrame: (callback: () => void) => { scheduled = callback; return 1; },
+    },
+    document: { readyState: "complete", body: { style: {}, ...body }, createRange: range },
+    getComputedStyle: (node: { style?: Record<string, string> }) => node.style ?? {},
+  });
+  return { parent, listeners, range, flush: () => scheduled?.() };
+}
+
 describe("HTML block bridge", () => {
   it("announces in-frame navigation so the host can re-measure", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
-      document: {
-        readyState: "complete",
-        body: { children: [], childNodes: [{ nodeType: 3 }] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
-        }),
-      },
-      getComputedStyle: () => ({}),
-    });
+    const { parent, listeners } = bridge({ children: [], childNodes: [{ nodeType: 3 }] });
     parent.postMessage.mockClear();
-
     listeners.get("hashchange")!();
     expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "navigate" }, "*");
     listeners.get("popstate")!();
@@ -44,22 +50,8 @@ describe("HTML block bridge", () => {
   });
 
   it("repeats an unchanged height only when its parent requests a measurement", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener) },
-      document: {
-        readyState: "complete",
-        body: { children: [], childNodes: [{ nodeType: 3 }] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 200, bottom: 200 }),
-        }),
-      },
-      getComputedStyle: () => ({}),
-    });
-    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200, overlayHeight: 0, viewportHeight: 0 };
+    const { parent, listeners } = bridge({ children: [], childNodes: [{ nodeType: 3 }] });
+    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 };
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
@@ -77,172 +69,40 @@ describe("HTML block bridge", () => {
     expect(parent.postMessage).toHaveBeenCalledTimes(2);
   });
 
-  it("includes nested absolute overlays and ignores hidden or fullscreen layers", () => {
-    const absolute = {
-      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 300, bottom: 540, width: 200, height: 240 }),
-    };
-    const hidden = {
-      style: { position: "absolute", display: "block", visibility: "visible", opacity: "0" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 700, bottom: 900, width: 200, height: 200 }),
-    };
-    const backdrop = {
-      style: { position: "fixed", display: "block", visibility: "visible", opacity: "1" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 0, bottom: 480, width: 800, height: 480 }),
-    };
-    const canvas = {
-      nodeType: 1,
-      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
-      children: [absolute, hidden, backdrop],
-      getBoundingClientRect: () => ({ top: 0, bottom: 200, width: 300, height: 200 }),
-    };
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { innerHeight: 480, scrollY: 25, addEventListener: vi.fn() },
-      document: {
-        readyState: "complete",
-        body: { style: {}, children: [canvas], childNodes: [canvas] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 180, bottom: 180 }),
-        }),
-      },
-      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
+  it("measures visible overlays on interaction without hidden layers or their text", () => {
+    const layer = (position: string, opacity: string, bottom: number) => ({
+      style: { position, display: "block", visibility: "visible", opacity }, children: [],
+      getBoundingClientRect: () => ({ top: position === "fixed" ? 0 : 300, bottom, width: 200, height: bottom }),
     });
-
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573, bodyHeight: 225, overlayHeight: 573, viewportHeight: 480 }, "*");
-  });
-
-  it("measures a standalone visible positioned canvas instead of treating it as a backdrop", () => {
-    const canvas = {
-      nodeType: 1,
-      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 320, height: 300 }),
-    };
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: { innerHeight: 120, scrollY: 0, addEventListener: vi.fn() },
-      document: {
-        readyState: "complete",
-        body: { style: {}, children: [canvas], childNodes: [canvas] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 0, height: 0, bottom: 0 }),
-        }),
-      },
-      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
-    });
-
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 120 }, "*");
-  });
-
-  it("remeasures fixed overlays once per animation frame after interactions", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    let scheduled: (() => void) | undefined;
-    const requestAnimationFrame = vi.fn((callback: () => void) => {
-      scheduled = callback;
-      return 1;
-    });
-    const card = {
-      style: { position: "fixed", display: "none", visibility: "visible", opacity: "1" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 400, bottom: 500, width: 200, height: 100 }),
-    };
-    const canvas = {
-      nodeType: 1,
-      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
-      children: [card],
+    const card = layer("absolute", "0", 600);
+    const flow = {
+      nodeType: 1, children: [card, layer("fixed", "1", 480)],
+      style: { position: "relative", display: "block", visibility: "visible", opacity: "1" },
       getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
     };
-    const parent = { postMessage: vi.fn() };
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: {
-        innerHeight: 480,
-        scrollY: 40,
-        addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
-        requestAnimationFrame,
-      },
-      document: {
-        readyState: "complete",
-        body: { style: {}, children: [canvas], childNodes: [canvas] },
-        createRange: () => ({
-          selectNodeContents: () => {},
-          getBoundingClientRect: () => ({ width: 100, height: 300, bottom: 300 }),
-        }),
-      },
-      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
-    });
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340, bodyHeight: 340, overlayHeight: 0, viewportHeight: 480 }, "*");
-    for (const type of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) {
-      expect(listeners.has(type)).toBe(true);
-    }
-
+    const { parent, listeners, range, flush } = bridge({ children: [flow], childNodes: [flow] });
+    const height = (total: number, body = total) => ({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: total, bodyHeight: body });
+    expect(parent.postMessage).toHaveBeenLastCalledWith(height(300), "*");
+    expect(range).not.toHaveBeenCalled(); // A body Range would include the hidden card's text.
     parent.postMessage.mockClear();
-    card.style.display = "block";
-    listeners.get("pointerover")!();
-    listeners.get("click")!();
-    listeners.get("transitionend")!();
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
-    scheduled!();
-    expect(parent.postMessage).toHaveBeenCalledTimes(1);
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508, bodyHeight: 340, overlayHeight: 508, viewportHeight: 480 }, "*");
-  });
-
-  it("excludes a transparent positioned card and its text until shown, then removes it again", () => {
-    const listeners = new Map<string, (event?: unknown) => void>();
-    let scheduled: (() => void) | undefined;
-    const card = {
-      style: { position: "absolute", display: "block", visibility: "visible", opacity: "0" },
-      children: [],
-      getBoundingClientRect: () => ({ top: 300, bottom: 600, width: 200, height: 300 }),
-    };
-    const canvas = {
-      nodeType: 1,
-      style: { position: "relative", display: "block", visibility: "visible", opacity: "1", marginBottom: "0" },
-      children: [card],
-      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
-    };
-    const body = { style: {}, children: [canvas], childNodes: [canvas] };
-    const parent = { postMessage: vi.fn() };
-    let rangeNode: unknown;
-    runInNewContext(__HTML_BLOCK_BRIDGE__, {
-      parent,
-      window: {
-        innerHeight: 480,
-        scrollY: 0,
-        addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
-        requestAnimationFrame: (callback: () => void) => { scheduled = callback; return 1; },
-      },
-      document: {
-        readyState: "complete",
-        body,
-        createRange: () => ({
-          selectNodeContents: (node: unknown) => { rangeNode = node; },
-          // A whole-body Range includes the transparent card's text. The
-          // bridge must measure only flow children and direct body text.
-          getBoundingClientRect: () => ({ width: 100, height: 300, bottom: rangeNode === body ? 579 : 300 }),
-        }),
-      },
-      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
-    });
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 480 }, "*");
-
     card.style.opacity = "1";
-    listeners.get("pointerover")!();
-    scheduled!();
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 608, bodyHeight: 300, overlayHeight: 608, viewportHeight: 480 }, "*");
-
+    for (const event of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) listeners.get(event)!();
+    flush();
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith(height(608, 300), "*");
     card.style.display = "none";
     listeners.get("pointerout")!();
-    scheduled!();
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 480 }, "*");
+    flush();
+    expect(parent.postMessage).toHaveBeenLastCalledWith(height(300), "*");
+  });
+
+  it("measures a standalone visible absolute canvas as main content", () => {
+    const canvas = {
+      nodeType: 1, children: [],
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1" },
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 320, height: 300 }),
+    };
+    const { parent } = bridge({ children: [canvas], childNodes: [canvas] }, 120);
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
   });
 });
 
@@ -415,12 +275,11 @@ describe("readHtmlBlockMessage", () => {
       type: "height",
       height: 241,
     });
-    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2, overlayHeight: 608.2, viewportHeight: 608.2 }))).toEqual({
-      type: "height",
-      height: 609,
-      bodyHeight: 481,
-      overlayHeight: 609,
-      viewportHeight: 609,
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 608.2, bodyHeight: 480.2 }))).toEqual({
+      type: "height", height: 609, bodyHeight: 481,
+    });
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 300, bodyHeight: 1e9 }))).toEqual({
+      type: "height", height: 300, bodyHeight: HTML_BLOCK_MAX_CONTENT_PX,
     });
     expect(readHtmlBlockMessage(msg({ type: "error", message: "boom", line: 9 }))).toEqual({
       type: "error",

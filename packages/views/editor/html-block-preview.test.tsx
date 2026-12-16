@@ -387,8 +387,6 @@ describe("HtmlBlockPreview — height", () => {
     render(<HtmlBlockPreview html="<p>growing</p>" />);
     const frame = inlineFrame();
     post(frame, { type: "height", height: initial, bodyHeight: initial });
-    expect(frame.closest("[data-collapsed]")).toBeNull();
-
     post(frame, { type: "height", height: 740, bodyHeight: 740 });
     expect(body(frame).style.height).toBe("740px");
     expect(frame.closest<HTMLElement>("[data-collapsed]")?.style.maxHeight).toBe("480px");
@@ -422,30 +420,10 @@ describe("HtmlBlockPreview — height", () => {
     render(<HtmlBlockPreview html="<p>interactive</p>" />);
     const frame = inlineFrame();
     post(frame, { type: "height", height: 480, bodyHeight: 480 });
-    expect(frame.closest("[data-collapsed]")).toBeNull();
-
     post(frame, { type: "height", height: 608, bodyHeight: 480 });
     expect(body(frame).style.height).toBe("608px");
     expect(frame.closest("[data-collapsed]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
-  });
-
-  it("ignores vh growth echoed by an overlay and restores the body height when it hides", () => {
-    render(<HtmlBlockPreview html="<p>viewport overlay</p>" />);
-    const frame = inlineFrame();
-    post(frame, { type: "height", height: 300, bodyHeight: 300, overlayHeight: 0, viewportHeight: 300 });
-    post(frame, { type: "height", height: 608, bodyHeight: 300, overlayHeight: 608, viewportHeight: 300 });
-    expect(frame.closest("[data-collapsed]")).toBeNull();
-
-    // min-height:100vh now echoes the 608px iframe. The document did not grow.
-    post(frame, { type: "height", height: 608, bodyHeight: 608, overlayHeight: 608, viewportHeight: 608 });
-    expect(body(frame).style.height).toBe("608px");
-    expect(frame.closest("[data-collapsed]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
-
-    post(frame, { type: "height", height: 608, bodyHeight: 608, overlayHeight: 0, viewportHeight: 608 });
-    expect(body(frame).style.height).toBe("300px");
-    expect(frame.closest("[data-collapsed]")).toBeNull();
   });
 
   it("starts a tall cached document clipped too, not unclipped", () => {

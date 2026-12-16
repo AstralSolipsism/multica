@@ -53,7 +53,6 @@ import {
   mentionsThemeTokens,
   nextHtmlBlockHeight,
   readHtmlBlockMessage,
-  type HtmlBlockMessage,
 } from "./utils/html-block-document";
 import { hashSource } from "./utils/source-hash";
 
@@ -93,44 +92,6 @@ function writeCachedHeight(html: string, height: number): void {
 
 function bodyHeightPx(contentHeight: number): number {
   return Math.max(contentHeight, DYNAMIC_BLOCK_MIN_BODY_PX);
-}
-
-interface ContentMeasurement {
-  bodyHeight: number;
-  height: number;
-  overlayBodyHeight: number | null;
-}
-
-function nextContentMeasurement(
-  previous: ContentMeasurement | null,
-  message: Extract<HtmlBlockMessage, { type: "height" }>,
-): ContentMeasurement {
-  const bodyHeight = message.bodyHeight ?? message.height;
-  const overlayHeight = message.overlayHeight ?? (bodyHeight < message.height ? message.height : 0);
-  let overlayBody = previous?.overlayBodyHeight ?? null;
-  if (overlayHeight > 0 && overlayBody == null) overlayBody = previous?.bodyHeight ?? bodyHeight;
-
-  // A vh-sized container echoes the iframe growth caused by an overlay. Keep
-  // the pre-overlay body height for collapse, and remove the echo on hide.
-  if (
-    overlayBody != null &&
-    bodyHeight > overlayBody &&
-    bodyHeight === (previous?.height ?? message.height) &&
-    bodyHeight === message.viewportHeight
-  ) {
-    return {
-      bodyHeight: overlayBody,
-      height: Math.max(overlayBody, overlayHeight),
-      overlayBodyHeight: overlayHeight > 0 ? overlayBody : null,
-    };
-  }
-
-  return {
-    bodyHeight,
-    height: message.height,
-    // A non-echo body change is real content growth, even during an overlay.
-    overlayBodyHeight: overlayHeight > 0 ? bodyHeight : null,
-  };
 }
 
 /** Reserved height before any render: the title bar plus the minimum body. */
@@ -282,12 +243,10 @@ function HtmlBlockBody({
   const [timedOut, setTimedOut] = useState(false);
   const [navigation, setNavigation] = useState(0);
   const navigationSettledAt = useRef(0);
-  const measurementRef = useRef<ContentMeasurement | null>(null);
 
   useLayoutEffect(() => {
     setMeasured(INITIAL_HTML_BLOCK_HEIGHT);
     setContentHeight(null);
-    measurementRef.current = null;
     setLoaded(false);
     setTimedOut(false);
     setCachedHeight(readCachedHeight(html));
@@ -332,7 +291,6 @@ function HtmlBlockBody({
         navigationSettledAt.current = Date.now() + NAVIGATION_SETTLE_MS;
         setMeasured({ height: DYNAMIC_BLOCK_COLLAPSE_AT_PX, step: 0, streak: 0, frozen: false });
         setContentHeight(null);
-        measurementRef.current = null;
         setNavigation((key) => key + 1);
         return;
       }
@@ -340,10 +298,8 @@ function HtmlBlockBody({
       // height. It reports again once it is shown and resized back.
       if (!activeRef.current) return;
       if (Date.now() < navigationSettledAt.current) return;
-      const next = nextContentMeasurement(measurementRef.current, message);
-      measurementRef.current = next;
-      setContentHeight(next.bodyHeight);
-      setMeasured((previous) => nextHtmlBlockHeight(previous, next.height));
+      setContentHeight(message.bodyHeight ?? message.height);
+      setMeasured((previous) => nextHtmlBlockHeight(previous, message.height));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
