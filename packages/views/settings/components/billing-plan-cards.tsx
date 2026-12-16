@@ -415,45 +415,43 @@ export function BillingPlanCards({
         </span>
       ) : null}
 
-      <div className="space-y-2 px-0.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {showCheckoutFootnote || canRetryPrice ? (
+        <div className="space-y-2 px-0.5">
           {showCheckoutFootnote ? (
             <p className="max-w-[65ch] text-caption leading-5 text-muted-foreground">
               {t(($) => $.workspace.upgrade.price_at_checkout)}
             </p>
-          ) : (
-            <span />
-          )}
-        </div>
-        {canRetryPrice ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-busy={pricesFetching}
-              disabled={pricesFetching}
-              onClick={onRetryPrices}
-            >
-              {pricesFetching ? (
-                <Loader2 className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <RefreshCw />
-              )}
-              {t(($) => $.workspace.actions.retry)}
-            </Button>
-            {pricesFetching ? (
-              <span
-                className="sr-only"
-                role="status"
-                aria-label={t(($) => $.workspace.upgrade.price_loading)}
+          ) : null}
+          {canRetryPrice ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-busy={pricesFetching}
+                disabled={pricesFetching}
+                onClick={onRetryPrices}
               >
-                {t(($) => $.workspace.upgrade.price_loading)}
-              </span>
-            ) : null}
-          </>
-        ) : null}
-      </div>
+                {pricesFetching ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <RefreshCw />
+                )}
+                {t(($) => $.workspace.actions.retry)}
+              </Button>
+              {pricesFetching ? (
+                <span
+                  className="sr-only"
+                  role="status"
+                  aria-label={t(($) => $.workspace.upgrade.price_loading)}
+                >
+                  {t(($) => $.workspace.upgrade.price_loading)}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -142,15 +142,6 @@ export function chatPinnedAgentsOptions(wsId: string) {
   });
 }
 
-export function chatSessionOptions(wsId: string, id: string) {
-  return queryOptions({
-    queryKey: chatKeys.session(wsId, id),
-    queryFn: () => api.getChatSession(id),
-    enabled: !!id,
-    staleTime: Infinity,
-  });
-}
-
 export function chatMessagesOptions(sessionId: string) {
   return queryOptions({
     queryKey: chatKeys.messages(sessionId),

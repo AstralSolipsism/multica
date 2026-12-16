@@ -1,9 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api } from "../api";
 import { useWorkspaceId } from "../hooks";
-import { chatKeys, chatSessionOptions } from "../chat/queries";
+import { chatKeys } from "../chat/queries";
 import type { ChatPendingTask, ChatSession } from "../types/chat";
 
 // Labrastro fork: YSK side chats (OL-288 §3/§5, OL-362). A member opens a
@@ -105,6 +111,15 @@ export interface TipSideChatLookup {
    * agent.
    */
   pinsAgent: boolean;
+}
+
+function chatSessionOptions(wsId: string, id: string) {
+  return queryOptions({
+    queryKey: chatKeys.session(wsId, id),
+    queryFn: () => api.getChatSession(id),
+    enabled: !!id,
+    staleTime: Infinity,
+  });
 }
 
 /**
