@@ -23,7 +23,7 @@ describe("Labrastro 0.16.0 highlights", () => {
   it.each([
     {
       id: "project-engineering",
-      en: ["Overview", "Star Map", "Issues 18", "Baseline Wiki 12", "M2", "Strategy", "Waiting for you", "Submit"],
+      en: ["Overview", "Star Map", "Issues 18", "Baseline Wiki 12", "M2", "Delivery strategy", "Waiting for you", "Submit"],
       zh: ["概览", "星图", "任务 18", "基线 Wiki 12", "推进方针", "等你处理", "提交拍板"],
     },
     {
@@ -59,6 +59,8 @@ describe("Labrastro 0.16.0 highlights", () => {
         for (const term of prohibited) expect(text, `${id}/${locale}`).not.toContain(term);
       }
     }
+    expect(release.highlights.find((item) => item.id === "baseline-wiki")!.copy.ko.body).toContain("가져오고 낼 수 있습니다");
+    expect(release.highlights.find((item) => item.id === "agent-3d-modeling")!.copy.ko.body).toContain("살펴고");
   });
 
   it("hides the Cloud plan highlight only when billing is disabled", () => {

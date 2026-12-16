@@ -18,32 +18,32 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
         body: "任务追踪单点执行，工程管理统筹项目全局。在项目菜单启用「工程管理」，即可与智能体拟定推进方针、划分交付里程碑（M1、M2…）并在「星图」总览依赖；待拍板取舍会凝练为交互式「决策卡」汇总到项目概览一屏定夺，每个里程碑复盘确认后再解锁下一阶段。",
       },
       "zh-Hant": {
-        title: "從單一任務到工程管理，統籌專案全局",
-        body: "任務追蹤單點執行，工程管理統籌專案全局。在專案選單啟用「工程管理」，即可與 AI 代理擬定推進方針、劃分交付里程碑（M1、M2…），並在「星圖」總覽相依關係；待拍板的取捨會凝練為互動式「決策卡」，匯總到專案概覽一屏定奪，每個里程碑復盤確認後再解鎖下一階段。",
+        title: "從單一任務到工程總覽，統籌專案全局",
+        body: "任務追蹤單點執行，工程總覽統籌專案全局。在專案選單點選「啟用總覽」，即可與 AI 代理擬定推進方針、劃分交付里程碑（M1、M2…），並在「星圖」總覽相依關係；待拍板的取捨會凝練為互動式「決策卡」，匯總到專案概覽一屏定奪，每個里程碑復盤確認後再解鎖下一階段。",
       },
       ja: {
-        title: "個別タスクの管理から、プロジェクト全体の工程管理へ",
-        body: "タスクは個別の実行を追い、工程管理はプロジェクト全体を統括します。プロジェクトメニューから「工程管理」を有効にすると、エージェントと推進方針を定め、交付マイルストーン（M1、M2…）を設定し、「スターマップ」で依存関係を俯瞰できます。判断が必要な事項はインタラクティブな「決定カード」としてプロジェクト概要に集約され、各マイルストーンの振り返りを確認してから次の段階を解放できます。",
+        title: "個別タスクの管理から、プロジェクト全体の工程概要へ",
+        body: "タスクは個別の実行を追い、工程概要はプロジェクト全体を統括します。プロジェクトメニューから「概要を有効化」を選ぶと、エージェントと推進方針を定め、交付マイルストーン（M1、M2…）を設定し、「スターマップ」で依存関係を俯瞰できます。判断が必要な事項はインタラクティブな「決定カード」としてプロジェクト概要に集約され、各マイルストーンの振り返りを確認してから次の段階を解放できます。",
       },
       ko: {
         title: "개별 태스크를 넘어 프로젝트 전체를 관리하세요",
-        body: "태스크는 개별 실행을 추적하고, 엔지니어링은 프로젝트 전체를 총괄합니다. 프로젝트 메뉴에서 '엔지니어링'을 활성화하면 에이전트와 추진 방침을 세우고, 제공 마일스톤(M1, M2…)을 나누며, '스타 맵'에서 의존 관계를 살필 수 있습니다. 결정이 필요한 선택지는 인터랙티브 '결정 카드'로 프로젝트 개요에 모이며, 각 마일스톤을 회고하고 확인한 뒤 다음 단계를 열 수 있습니다.",
+        body: "태스크는 개별 실행을 추적하고, 엔지니어링 개요는 프로젝트 전체를 총괄합니다. 프로젝트 메뉴에서 '개요 사용'을 선택하면 에이전트와 추진 방침을 세우고, 제공 마일스톤(M1, M2…)을 나누며, '스타 맵'에서 의존 관계를 살필 수 있습니다. 결정이 필요한 선택지는 인터랙티브 '결정 카드'로 프로젝트 개요에 모이며, 각 마일스톤을 회고하고 확인한 뒤 다음 단계를 열 수 있습니다.",
       },
       fr: {
         title: "Pilotez tout le projet, au-delà des tâches individuelles",
-        body: "Les tâches suivent l'exécution ponctuelle ; l'ingénierie orchestre tout le projet. Activez « Ingénierie » dans le menu du projet pour définir avec les agents la stratégie de livraison, planifier les jalons de livraison (M1, M2…) et visualiser les dépendances dans la « Carte stellaire ». Les arbitrages en attente deviennent des « cartes de décision » interactives dans l'Aperçu du projet ; après le bilan de chaque jalon, vous débloquez l'étape suivante.",
+        body: "Les tâches suivent l'exécution ponctuelle ; la vue d’ensemble de l'ingénierie orchestre tout le projet. Sélectionnez « Activer la vue » dans le menu du projet pour définir avec les agents la stratégie de livraison, planifier les jalons de livraison (M1, M2…) et visualiser les dépendances dans la « Carte stellaire ». Les arbitrages en attente deviennent des « cartes de décision » interactives dans l'Aperçu du projet ; après le bilan de chaque jalon, vous débloquez l'étape suivante.",
       },
       es: {
         title: "Dirige todo el proyecto, más allá de las tareas individuales",
-        body: "Las tareas siguen la ejecución puntual; la ingeniería coordina el proyecto completo. Activa «Ingeniería» en el menú del proyecto para definir con los agentes la estrategia de entrega, dividir los hitos de entrega (M1, M2…) y ver las dependencias en el «Mapa estelar». Las decisiones pendientes se convierten en «tarjetas de decisión» interactivas en el Resumen del proyecto; revisa cada hito antes de desbloquear la siguiente fase.",
+        body: "Las tareas siguen la ejecución puntual; el Resumen de ingeniería coordina el proyecto completo. Selecciona «Activar resumen» en el menú del proyecto para definir con los agentes la estrategia de entrega, dividir los hitos de entrega (M1, M2…) y ver las dependencias en el «Mapa estelar». Las decisiones pendientes se convierten en «tarjetas de decisión» interactivas en el Resumen del proyecto; revisa cada hito antes de desbloquear la siguiente fase.",
       },
       ru: {
         title: "Управляйте всем проектом, а не только отдельными задачами",
-        body: "Задачи отслеживают отдельные работы, а разработка координирует весь проект. Включите «Разработку» в меню проекта, чтобы вместе с агентами определить стратегию поставки, разбить вехи поставки (M1, M2…) и увидеть зависимости на «Карте задач». Вопросы, требующие решения, собираются в интерактивные «карточки решений» в Обзоре проекта, а следующий этап открывается после проверки итогов каждой вехи.",
+        body: "Задачи отслеживают отдельные работы, а Обзор разработки координирует весь проект. Выберите «Включить обзор» в меню проекта, чтобы вместе с агентами определить стратегию поставки, разбить вехи поставки (M1, M2…) и увидеть зависимости на «Карте задач». Вопросы, требующие решения, собираются в интерактивные «карточки решений» в Обзоре проекта, а следующий этап открывается после проверки итогов каждой вехи.",
       },
       "pt-BR": {
         title: "Conduza o projeto inteiro, além das tarefas individuais",
-        body: "As tarefas acompanham a execução pontual; a engenharia coordena o projeto inteiro. Ative \"Engenharia\" no menu do projeto para definir com os agentes a estratégia de entrega, dividir os marcos de entrega (M1, M2…) e visualizar as dependências no \"Mapa estelar\". As escolhas pendentes viram \"cartões de decisão\" interativos na Visão geral do projeto; revise cada marco antes de liberar a próxima fase.",
+        body: "As tarefas acompanham a execução pontual; o Engineering coordena o projeto inteiro. Selecione \"Enable Engineering\" no menu do projeto para definir com os agentes a estratégia de entrega, dividir os marcos de entrega (M1, M2…) e visualizar as dependências no \"Mapa estelar\". As escolhas pendentes viram \"cartões de decisão\" interativos na Visão geral do projeto; revise cada marco antes de liberar a próxima fase.",
       },
     },
   },
@@ -71,7 +71,7 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
       },
       ko: {
         title: "에이전트와 함께 구축하는 프로젝트 베이스라인 Wiki",
-        body: "프로젝트의 '베이스라인 Wiki'에서 에이전트와 함께 사양 및 아키텍처 문서를 작성하세요. 다단계 페이지 트리, 양방향 링크, 지식 그래프와 작업 연결을 통한 추적성을 지원합니다. 문단을 선택해 @ 에이전트를 멘션하면 수정을 논의할 수 있고, 전체 문서와 첨부 파일을 ZIP으로 한 번에 가져오고 \uB0B4\uBCF4\uB0FC 수 있습니다.",
+        body: "프로젝트의 '베이스라인 Wiki'에서 에이전트와 함께 사양 및 아키텍처 문서를 작성하세요. 다단계 페이지 트리, 양방향 링크, 지식 그래프와 작업 연결을 통한 추적성을 지원합니다. 문단을 선택해 @ 에이전트를 멘션하면 수정을 논의할 수 있고, 전체 문서와 첨부 파일을 ZIP으로 한 번에 가져오고 낼 수 있습니다.",
       },
       fr: {
         title: "Co-construisez le Wiki de référence du projet avec les agents",
@@ -114,7 +114,7 @@ const LABRASTRO_0_16_HIGHLIGHTS: CompleteWhatsNewRelease["highlights"] = [
       },
       ko: {
         title: "이제 에이전트가 3D 모델까지 납품합니다",
-        body: "에이전트가 3D 모델링과 재질·조명 작업을 마친 뒤 .glb 모델로 \uB0B4\uBCF4\uB0FC 수 있습니다. 태스크와 채팅에서 모델을 바로 회전·확대해 \uC0B4\uD3B4\uBCF4\uACE0, 표면을 클릭해 '좌표 복사'를 눌러 수정할 위치를 정확히 짚어 줄 수 있습니다. 에이전트가 로컬 모델링 환경을 직접 제어하도록 하려면 필요에 따라 접근 권한을 신청할 수 있습니다.",
+        body: "에이전트가 3D 모델링과 재질·조명 작업을 마친 뒤 .glb 모델로 낼 수 있습니다. 태스크와 채팅에서 모델을 바로 회전·확대해 살펴고, 표면을 클릭해 '좌표 복사'를 눌러 수정할 위치를 정확히 짚어 줄 수 있습니다. 에이전트가 로컬 모델링 환경을 직접 제어하도록 하려면 필요에 따라 접근 권한을 신청할 수 있습니다.",
       },
       fr: {
         title: "Les agents peuvent désormais livrer des modèles 3D",

@@ -1,12 +1,63 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { SupportedLocale } from "@multica/core/i18n";
 import { Bot, ChevronDown, CircleCheck, Copy, FileText, Folder, Plug } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useLocale, useT } from "../i18n";
 import type { WhatsNewHero } from "./heroes";
 
 const ART_SAMPLE = { milestone: "M2", issue: "OL-142", agent: "Builder" } as const;
+
+type ArtCopy = {
+  coreFlow: string;
+  decision: string;
+  incremental: string;
+  fullArchive: string;
+  submit: string;
+  pages: readonly [string, string, string];
+  steps: readonly [string, string, string];
+  access: string;
+};
+
+const ART_COPY: Record<SupportedLocale, ArtCopy> = {
+  en: {
+    coreFlow: "Core flow", decision: "Decision: Storage", incremental: "Incremental (Recommended)", fullArchive: "Full archive", submit: "Submit",
+    pages: ["Architecture", "Data model", "Requirements"], steps: ["Model", "Materials", "Export .glb"], access: "Local modeling env · Request access",
+  },
+  "zh-Hans": {
+    coreFlow: "核心链路", decision: "决策：存储方案选型", incremental: "增量快照（推荐）", fullArchive: "全量归档", submit: "提交拍板",
+    pages: ["架构", "数据模型", "需求规格"], steps: ["三维建模", "材质灯光", "导出 .glb"], access: "本地建模环境 · 可申请接入",
+  },
+  "zh-Hant": {
+    coreFlow: "核心鏈路", decision: "決策：儲存方案選型", incremental: "增量快照（建議）", fullArchive: "全量歸檔", submit: "提交拍板",
+    pages: ["架構", "資料模型", "需求規格"], steps: ["3D 建模", "材質燈光", "匯出 .glb"], access: "本地建模環境 · 申請開通接入",
+  },
+  ja: {
+    coreFlow: "コアフロー", decision: "決定：ストレージ方式", incremental: "増分スナップショット（推奨）", fullArchive: "全量アーカイブ", submit: "送信",
+    pages: ["アーキテクチャ", "データモデル", "要件仕様"], steps: ["モデリング", "マテリアル", ".glb を書き出し"], access: "ローカルモデリング環境 · アクセスを申請",
+  },
+  ko: {
+    coreFlow: "핵심 흐름", decision: "결정: 스토리지 방식", incremental: "증분 스냅샷(권장)", fullArchive: "전체 아카이브", submit: "제출",
+    pages: ["아키텍처", "데이터 모델", "요구 사항"], steps: ["3D 모델링", "재질·조명", ".glb \uB0B4\uBCF4\uB0B4\uAE30"], access: "로컬 모델링 환경 · 접근 권한 신청",
+  },
+  fr: {
+    coreFlow: "Flux principal", decision: "Décision : stockage", incremental: "Incrémental (recommandé)", fullArchive: "Archive complète", submit: "Envoyer",
+    pages: ["Architecture", "Modèle de données", "Exigences"], steps: ["Modélisation", "Matériaux", "Exporter .glb"], access: "Environnement local · Demander l’accès",
+  },
+  es: {
+    coreFlow: "Flujo principal", decision: "Decisión: almacenamiento", incremental: "Incremental (recomendado)", fullArchive: "Archivo completo", submit: "Enviar",
+    pages: ["Arquitectura", "Modelo de datos", "Requisitos"], steps: ["Modelado", "Materiales", "Exportar .glb"], access: "Entorno local · Solicitar acceso",
+  },
+  ru: {
+    coreFlow: "Основной поток", decision: "Решение: хранилище", incremental: "Инкрементально (рекомендуется)", fullArchive: "Полный архив", submit: "Отправить",
+    pages: ["Архитектура", "Модель данных", "Требования"], steps: ["Моделирование", "Материалы", "Экспорт .glb"], access: "Локальная среда · Запросить доступ",
+  },
+  "pt-BR": {
+    coreFlow: "Fluxo principal", decision: "Decisão: armazenamento", incremental: "Incremental (recomendado)", fullArchive: "Arquivo completo", submit: "Enviar",
+    pages: ["Arquitetura", "Modelo de dados", "Requisitos"], steps: ["Modelagem", "Materiais", "Exportar .glb"], access: "Ambiente local · Solicitar acesso",
+  },
+};
 
 function ArtSurface({ className, children }: { className?: string; children: ReactNode }) {
   return (
@@ -22,7 +73,7 @@ function ArtSurface({ className, children }: { className?: string; children: Rea
 }
 
 function EngineeringArt() {
-  const zh = useLocale() === "zh-Hans";
+  const copy = ART_COPY[useLocale() as SupportedLocale];
   const { t: tEngineering } = useT("engineering");
   const { t: tProjects } = useT("projects");
   const { t: tFork } = useT("fork-ui");
@@ -39,7 +90,7 @@ function EngineeringArt() {
           <span
             key={tab}
             className={cn(
-              "border-b-2 px-1 pb-1 text-caption whitespace-nowrap",
+              "min-w-0 truncate border-b-2 px-1 pb-1 text-caption",
               i === 0 ? "border-foreground font-medium" : "border-transparent text-muted-foreground",
             )}
           >
@@ -49,17 +100,17 @@ function EngineeringArt() {
       </div>
       <div className="flex h-7 items-center gap-1.5 border-b border-surface-border pr-1.5 pl-2.5">
         <span className="text-caption font-medium">{ART_SAMPLE.milestone}</span>
-        <span className="truncate text-caption text-muted-foreground">{zh ? "核心链路" : "Core flow"}</span>
+        <span className="truncate text-caption text-muted-foreground">{copy.coreFlow}</span>
         <span className="h-1.5 w-9 shrink-0 overflow-hidden rounded-full bg-muted">
           <span className="block h-full w-4/5 bg-foreground" />
         </span>
         <span className="text-micro text-muted-foreground tabular-nums">4/5</span>
         <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-brand/10 px-1 text-micro font-medium whitespace-nowrap text-brand">
-          {zh ? "主攻中" : "Current"}
+          {tEngineering(($) => $.stage.status.current)}
         </span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-caption font-medium whitespace-nowrap">
-          {zh ? "推进方针" : "Strategy"}
-          <ChevronDown className="size-3 text-muted-foreground" />
+        <span className="ml-auto inline-flex h-5 max-w-[42%] shrink-0 items-center gap-0.5 pl-1 text-caption font-medium">
+          <span className="truncate">{tEngineering(($) => $.stage.summaryLabel)}</span>
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
         </span>
       </div>
       <div className="px-2.5 pt-1.5 pb-2">
@@ -71,12 +122,12 @@ function EngineeringArt() {
           <span className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />
           <div className="flex items-center gap-1.5 text-caption whitespace-nowrap">
             <span className="font-mono text-muted-foreground">{ART_SAMPLE.issue}</span>
-            <span className="truncate font-medium">{zh ? "决策：存储方案选型" : "Decision: Storage"}</span>
+            <span className="truncate font-medium">{copy.decision}</span>
           </div>
           <div className="mt-1 grid w-[10.5rem] gap-1">
             {[
-              { label: zh ? "增量快照（推荐）" : "Incremental (Recommended)", selected: true },
-              { label: zh ? "全量归档" : "Full archive", selected: false },
+              { label: copy.incremental, selected: true },
+              { label: copy.fullArchive, selected: false },
             ].map((option) => (
               <div
                 key={option.label}
@@ -98,7 +149,7 @@ function EngineeringArt() {
             ))}
           </div>
           <span className="absolute right-2 bottom-1.5 inline-flex h-[1.375rem] items-center rounded-md bg-primary px-2 text-caption font-medium whitespace-nowrap text-primary-foreground">
-            {zh ? "提交拍板" : "Submit"}
+            {copy.submit}
           </span>
         </div>
       </div>
@@ -117,9 +168,9 @@ const WIKI_NODES = [
 ];
 
 function BaselineWikiArt() {
-  const zh = useLocale() === "zh-Hans";
+  const copy = ART_COPY[useLocale() as SupportedLocale];
   const { t } = useT("engineering");
-  const pages = zh ? ["架构", "数据模型", "需求规格"] : ["Architecture", "Data model", "Requirements"];
+  const pages = copy.pages;
   return (
     <>
       <ArtSurface className="top-4 left-6 flex w-[21rem]">
@@ -152,7 +203,7 @@ function BaselineWikiArt() {
             </span>
           </div>
           <svg viewBox="0 0 200 100" className="mt-0.5 block h-[6.25rem] w-full">
-            <g fill="none" stroke="currentColor" strokeWidth="1.2" className="text-muted-foreground/40">
+            <g fill="none" strokeWidth="1.2" className="stroke-muted-foreground/40">
               <path d="M100 42 40 24M100 42 28 62M100 42 150 22M100 42 162 64M100 42 104 88M28 62 52 90M162 64 186 40M150 22 186 40" />
             </g>
             {WIKI_NODES.map((node) => (
@@ -184,9 +235,9 @@ function BaselineWikiArt() {
 }
 
 function ModelingArt() {
-  const zh = useLocale() === "zh-Hans";
+  const copy = ART_COPY[useLocale() as SupportedLocale];
   const { t } = useT("fork-ui");
-  const steps = zh ? ["三维建模", "材质灯光", "导出 .glb"] : ["Model", "Materials", "Export .glb"];
+  const steps = copy.steps;
   return (
     <ArtSurface className="top-4 left-6 w-[21rem]">
       <div className="flex">
@@ -210,10 +261,10 @@ function ModelingArt() {
             className="absolute inset-0 size-full"
             aria-label={t(($) => $.editor.attachment.glb_canvas_label)}
           >
-            <g fill="none" stroke="currentColor" strokeWidth="1" className="text-muted-foreground/25">
+            <g fill="none" strokeWidth="1" className="stroke-muted-foreground/25">
               <path d="M26 82 116 44 206 82 116 120Z M71 63 161 101M98 52 188 90M71 101 161 63M44 92 134 54" />
             </g>
-            <g stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" className="text-foreground/65">
+            <g strokeWidth="1.1" strokeLinejoin="round" className="stroke-foreground/65">
               <path d="M116 14 146 29 116 44 86 29Z" className="fill-foreground/20" />
               <path d="M86 29 116 44 116 80 86 65Z" className="fill-foreground/5" />
               <path d="M146 29 116 44 116 80 146 65Z" className="fill-foreground/10" />
@@ -222,11 +273,11 @@ function ModelingArt() {
             <circle cx="127" cy="27" r="8" fill="none" strokeWidth="1.5" className="stroke-brand" />
             <circle cx="127" cy="27" r="2.6" className="fill-brand" />
           </svg>
-          <div className="absolute right-2 bottom-2 left-2 flex h-6 items-center gap-1.5 rounded-md bg-popover/90 pr-1 pl-2 ring-1 ring-white/10">
-            <span className="font-mono text-micro font-medium whitespace-nowrap">(0.4,1.1,-0.3)</span>
-            <span className="ml-auto inline-flex h-[1.125rem] items-center gap-1 rounded-xs bg-brand px-1.5 text-micro font-medium whitespace-nowrap text-white">
-              <Copy className="size-3" />
-              {t(($) => $.editor.attachment.glb_copy_coordinates)}
+          <div className="absolute right-2 bottom-2 left-2 flex h-6 min-w-0 items-center gap-1 rounded-md bg-popover/90 pr-1 pl-1.5 ring-1 ring-white/10">
+            <span className="shrink-0 font-mono text-[9px] font-medium whitespace-nowrap">(0,1,-1)</span>
+            <span className="ml-auto inline-flex h-[1.125rem] shrink-0 items-center gap-1 rounded-xs bg-brand px-1 text-[9px] font-medium text-white">
+              <Copy className="size-3 shrink-0" />
+              <span className="whitespace-nowrap">{t(($) => $.editor.attachment.glb_copy_coordinates)}</span>
             </span>
           </div>
         </div>
@@ -234,7 +285,7 @@ function ModelingArt() {
       <div className="flex h-7 items-center gap-1.5 border-t border-dashed border-brand/55 bg-brand/5 px-2.5">
         <Plug className="size-3.5 shrink-0 text-brand" />
         <span className="truncate text-caption font-medium">
-          {zh ? "本地建模环境 · 可申请接入" : "Local modeling env · Request access"}
+          {copy.access}
         </span>
       </div>
     </ArtSurface>
