@@ -245,12 +245,8 @@ test.describe("Comments", () => {
       // After optimistic clear, the surface's padding band still focuses the
       // cleared editor for a follow-up reply.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-      const surfaceBox = await page.getByTestId("reply-text-surface").boundingBox();
-      if (!surfaceBox) throw new Error("reply text surface has no bounding box");
-      await page.mouse.click(surfaceBox.x + surfaceBox.width / 2, surfaceBox.y + 3);
-      expect(
-        await page.evaluate(() => !!document.activeElement?.closest?.(".ProseMirror")),
-      ).toBe(true);
+      await page.getByTestId("reply-text-surface").click({ position: { x: 20, y: 3 } });
+      await expect(pm).toBeFocused();
 
       // Release POST and confirm the pending bubble reconciles into one confirmed server reply.
       releaseSend!();

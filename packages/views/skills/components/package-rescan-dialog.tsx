@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, Package } from "@multica/ui/icons";
 import type { SkillPackage, SkillPackagePreview } from "@multica/core/api/schemas";
 import { api } from "@multica/core/api";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Dialog,
@@ -152,6 +153,7 @@ export function RescanPackageDialog({
                   placeholder={t(($) => $.rescan.ref_placeholder)}
                   className="font-mono text-body"
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === "Enter" && !previewing) void runPreview();
                   }}
                 />

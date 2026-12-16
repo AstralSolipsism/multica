@@ -3,6 +3,7 @@ package lark
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -76,7 +77,10 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 	// landed in — not in the topic the answer was bounced out of.
 	var used ReplyTarget
 	var cardID string
-	send := func(t ReplyTarget) error {
+	// cardRefused flips once Lark has explicitly refused the card. From then
+	// on the reply goes out as plain text, including a chat-level retry.
+	var cardRefused bool
+	deliver := func(t ReplyTarget) error {
 		if _, owned := ctx.Value(mediaDeliveryContextKey{}).(*mediaDeliveryOwner); owned {
 			// Metadata lookup and reply fallback can outlive a revocation or
 			// takeover. Re-prove authority immediately before each send.
@@ -94,7 +98,7 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 			})
 			return err
 		}
-		if markdown {
+		if markdown && !cardRefused {
 			var err error
 			cardID, err = p.client.SendMarkdownCard(ctx, SendMarkdownCardParams{
 				InstallationID: creds,
@@ -112,6 +116,23 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 		})
 		return err
 	}
+	// A card Lark refused for its content (too many tables, over 30 KB, ...)
+	// would otherwise vanish with only a server log line. Resend the same
+	// answer once as plain text. Only an explicit refusal qualifies: a lost
+	// response may already have delivered the card.
+	send := func(t ReplyTarget) error {
+		err := deliver(t)
+		if err == nil || !markdown || cardRefused || !cardContentRefused(err) {
+			return err
+		}
+		cardRefused = true
+		p.cfg.Logger.Warn("lark: markdown card refused; resending the reply as plain text",
+			"chat_session_id", uuidString(binding.ChatSessionID), "error", err)
+		if textErr := deliver(t); textErr != nil {
+			return fmt.Errorf("plain-text resend after refused card (%v): %w", err, textErr)
+		}
+		return nil
+	}
 	op := "send text message"
 	if markdown {
 		op = "send markdown card"
@@ -119,7 +140,8 @@ func (p *Patcher) sendChatReply(ctx context.Context, creds InstallationCredentia
 	if err := sendWithReplyFallback(p.cfg.Logger, op, target, send); err != nil {
 		return err
 	}
-	if markdown && p.objects != nil && p.media != nil {
+	// Without a card, images take the standalone path in outbound_media.go.
+	if markdown && !cardRefused && p.objects != nil && p.media != nil {
 		if cardID == "" {
 			return errors.New("lark reply card identity unconfirmed")
 		}

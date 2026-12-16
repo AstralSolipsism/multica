@@ -178,7 +178,7 @@ export const jaDemoCopy: DemoDict = {
       server: "Linux · Leo Park",
       laptop: "Mizuki の MacBook Pro",
       thisDevice: "このデバイス",
-      sandboxes: "クラウドサンドボックス",
+      sandboxes: "クラウドサンドボックス · 近日公開",
     },
     workflow: {
       breadcrumb: "ワークフロー",

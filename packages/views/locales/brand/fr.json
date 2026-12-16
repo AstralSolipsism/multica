@@ -201,6 +201,9 @@
     "cli": {
       "description": "Autoriser le CLI à accéder à Labrastro en tant que {{email}}"
     },
+    "cli_remote": {
+      "title": "Se connecter au CLI Labrastro"
+    },
     "web": {
       "desktop_handoff": {
         "opening_title": "Ouverture de Labrastro",

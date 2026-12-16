@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from "react";
+import { useMemo } from "react";
 import {
   createMemoryRouter,
   RouterProvider,
@@ -21,13 +21,12 @@ import { YouShouldKnowProvider } from "@multica/views/you-should-know";
 import type { IssueWindowContext } from "../../../shared/issue-window";
 import { DesktopAuthRecoveryPage } from "../pages/auth-recovery";
 import { useMainWindowChatOpener } from "../platform/chat-session-handoff";
+// Static, as in routes.tsx: a lazy page would suspend on every window open and
+// hold the issue back for React's 300ms Suspense reveal throttle.
+import { IssueDetailPage } from "../pages/issue-detail-page";
 import { IssueWindowNavigationProvider } from "../platform/issue-window-navigation";
 import { DocumentTitleSync } from "./document-title-sync";
 import { useWindowChrome } from "@/hooks/use-window-chrome";
-
-const IssueDetailPage = lazy(() =>
-  import("../pages/issue-detail-page").then((m) => ({ default: m.IssueDetailPage })),
-);
 
 export function IssueWindow({ context }: { context: IssueWindowContext }) {
   const router = useMemo(
@@ -96,9 +95,7 @@ function IssueWindowRoute() {
         <VoiceWorkspaceWords />
         <IssueWindowFrame pageOwnsTitleBar>
           <YouShouldKnowProvider openSideChat={openSideChat}>
-            <Suspense fallback={null}>
-              <IssueDetailPage onDelete={() => window.desktopAPI.closeWindow()} />
-            </Suspense>
+            <IssueDetailPage onDelete={() => window.desktopAPI.closeWindow()} />
           </YouShouldKnowProvider>
         </IssueWindowFrame>
         <ModalRegistry />

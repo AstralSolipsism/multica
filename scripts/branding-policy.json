@@ -1,6 +1,7 @@
 {
   "allowedTokens": [
     { "value": "Multica Canary", "reason": "Development-only app name determines developers' userData directories and must match dev-env.sh cleanup; preserved by the OL-15 decision." },
+    { "value": "Multica Task Lark Proxy CA", "reason": "X.509 Common Name of the upstream per-task Lark proxy certificate authority." },
     { "value": "X-Multica-Lark-Missing-Scopes", "reason": "Native Lark CLI sidecar response header for missing scopes. Keep the upstream wire identity." },
     { "value": "X-Multica-Next-Before-Id", "reason": "Existing pagination header consumed by installed CLI clients." },
     { "value": "X-Multica-Next-Before", "reason": "Existing pagination header consumed by installed CLI clients." },
@@ -21,6 +22,11 @@
     { "path": "apps/web/app/(landing)/homepage/page.tsx", "reason": "Upstream metadata retained byte-for-byte; /homepage is blocked by the fork route policy and covered by the retained 404 E2E gate." },
     { "path": "apps/web/app/(landing)/changelog/page.tsx", "reason": "Upstream metadata retained byte-for-byte; /changelog is blocked by the fork route policy and covered by the retained 404 E2E gate." },
     { "path": "apps/web/app/(landing)/contact-sales/page.tsx", "reason": "Upstream metadata retained byte-for-byte; /contact-sales is blocked by the fork route policy and covered by the retained 404 E2E gate." },
+    { "path": "apps/web/app/(landing)/pricing/page.tsx", "reason": "Upstream pricing source retained byte-for-byte and dormant; /pricing is blocked by the fork route policy and covered by the retained 404 + noindex E2E gate." },
+    { "path": "apps/web/features/landing/i18n/pricing-en.ts", "reason": "Upstream pricing dictionary retained byte-for-byte and dormant; /pricing is blocked by the fork route policy and covered by the retained 404 + noindex E2E gate." },
+    { "path": "apps/web/features/landing/i18n/pricing-zh.ts", "reason": "Upstream pricing dictionary retained byte-for-byte and dormant; /pricing is blocked by the fork route policy and covered by the retained 404 + noindex E2E gate." },
+    { "path": "apps/web/features/landing/i18n/pricing-ja.ts", "reason": "Upstream pricing dictionary retained byte-for-byte and dormant; /pricing is blocked by the fork route policy and covered by the retained 404 + noindex E2E gate." },
+    { "path": "apps/web/features/landing/i18n/pricing-ko.ts", "reason": "Upstream pricing dictionary retained byte-for-byte and dormant; /pricing is blocked by the fork route policy and covered by the retained 404 + noindex E2E gate." },
     { "path": "apps/web/features/landing/i18n/en.ts", "reason": "Upstream legal/privacy notices and retired marketing dictionary; retained product pages use the shared app resources or internal download copy." },
     { "path": "apps/web/features/landing/i18n/zh.ts", "reason": "Chinese upstream legal/privacy notices and retired marketing dictionary." },
     { "path": "apps/web/features/landing/i18n/ja.ts", "reason": "Japanese upstream legal/privacy notices and retired marketing dictionary." },

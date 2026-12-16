@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "@multica/ui/icons";
 import type { SkillPackagePreview } from "@multica/core/api/schemas";
 import { api } from "@multica/core/api";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Dialog,
@@ -131,6 +132,7 @@ export function ImportPackageDialog({
                   placeholder={t(($) => $.import.url_placeholder)}
                   className="font-mono text-body"
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === "Enter" && url.trim() && !previewing) {
                       void runPreview(url.trim());
                     }

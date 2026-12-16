@@ -19,6 +19,7 @@ export function toStoredAgentDraft(
     instructions: draft.instructions,
     conversation_starters: draft.conversationStarters,
     avatar_url: draft.avatarUrl,
+    default_avatar_url: draft.defaultAvatarUrl,
     model: draft.model,
     qoder_agent_id: draft.qoderAgentId,
     ...(Object.keys(ompRuntimeConfig).length > 0
@@ -50,6 +51,7 @@ export function fromStoredAgentDraft(
     instructions: stored.instructions,
     conversationStarters: stored.conversation_starters ?? [],
     avatarUrl: stored.avatar_url,
+    defaultAvatarUrl: stored.default_avatar_url,
     runtimeId,
     model: stored.model,
     qoderAgentId: stored.qoder_agent_id ?? "",

@@ -92,7 +92,6 @@ export const SOLUTION_GROUPS: PageGroup[] = [
 
 /** Single pages that exist only as placeholders so far. */
 export const PLACEHOLDER_PAGES = {
-  pricing: { slug: "pricing", title: "Pricing", summary: "Plans for teams of every size." },
   customers: { slug: "customers", title: "Customers", summary: "Teams shipping with Labrastro." },
   blog: { slug: "blog", title: "Blog", summary: "Notes on building with human and agent teams." },
   careers: { slug: "careers", title: "Careers", summary: "Help us build the workspace for human and agent teams." },
@@ -107,13 +106,14 @@ const EXISTING_ROUTES = [
   "/contact-sales",
   "/download",
   "/licensing",
+  "/pricing",
   "/privacy",
   "/terms",
   "/usecases",
 ] as const;
 
 /** Existing pages taken down for now. They are treated like unreleased pages until removed from here. */
-const WITHDRAWN_ROUTES: ReadonlySet<string> = new Set(["/usecases"]);
+const WITHDRAWN_ROUTES: ReadonlySet<string> = new Set(["/pricing", "/usecases"]);
 
 /**
  * Routes released to the public. Every other page is still being built: it is

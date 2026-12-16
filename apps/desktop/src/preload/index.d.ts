@@ -24,6 +24,7 @@ import type {
   StorageCleanRequest,
   StorageCleanResult,
   StorageFetchResult,
+  StorageRevealResult,
 } from "../shared/daemon-types";
 import type { TabSelectionShortcutKey } from "../shared/main-renderer-messages";
 import type {
@@ -307,7 +308,7 @@ interface DaemonAPI {
   openLogFile: () => Promise<{ success: boolean; error?: string }>;
   getStorage: (opts?: { includeGit?: boolean; refresh?: boolean }) => Promise<StorageFetchResult>;
   cleanStorage: (req: StorageCleanRequest) => Promise<StorageCleanResult>;
-  revealStoragePath: (targetPath: string) => Promise<{ ok: boolean; error?: string }>;
+  revealStoragePath: (targetPath: string) => Promise<StorageRevealResult>;
 }
 
 interface UpdaterAPI {

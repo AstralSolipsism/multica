@@ -45,15 +45,13 @@ func (h *Handler) storeHTTPHeartbeatExtras(ctx context.Context, rt db.AgentRunti
 	h.storeHeartbeatThinkingAdapt(ctx, uuidToString(rt.WorkspaceID), rt.DaemonID.String, req.ThinkingAdapt)
 }
 
-func (h *Handler) applyIssueSessionGap(r *http.Request, task *db.AgentTaskQueue, resp *AgentTaskResponse, priorSessionID pgtype.Text, priorErr error, threadScoped bool) {
+func (h *Handler) applyIssueSessionGap(r *http.Request, task *db.AgentTaskQueue, resp *AgentTaskResponse, priorSessionID pgtype.Text, priorErr error) {
 	// Compare before runtime gating: a session on another runtime is
 	// unavailable locally, but was not excluded by the resume filters.
 	if priorErr == nil || errors.Is(priorErr, pgx.ErrNoRows) {
 		if latest, err := h.Queries.GetLatestIssueSessionCandidate(r.Context(), db.GetLatestIssueSessionCandidateParams{
-			AgentID:         task.AgentID,
-			IssueID:         task.IssueID,
-			ThreadScoped:    threadScoped,
-			CommentThreadID: task.CommentThreadID,
+			AgentID: task.AgentID,
+			IssueID: task.IssueID,
 		}); err == nil && latest.SessionID != priorSessionID {
 			resp.PriorSessionResumeUnavailable = true
 			if errors.Is(priorErr, pgx.ErrNoRows) && requestHasClientCapability(r, protocol.DaemonCapabilityCheckoutKeepsWorkV1) {

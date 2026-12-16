@@ -25,6 +25,7 @@ import {
 } from "@multica/ui/components/ui/popover";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { cn } from "@multica/ui/lib/utils";
+import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 
 const font = '[font-family:"Inter",-apple-system,BlinkMacSystemFont,"PingFang_SC","Hiragino_Sans_GB","Noto_Sans_CJK_SC",system-ui,sans-serif]';
@@ -293,6 +294,7 @@ export function StarMapControls({
                   onFocus={() => setSearchOpen(true)}
                   onClick={() => setSearchOpen(true)}
                   onKeyDown={(event) => {
+                    if (isImeComposing(event)) return;
                     if (event.key === "Escape" && searchVisible) {
                       event.preventDefault();
                       event.stopPropagation();

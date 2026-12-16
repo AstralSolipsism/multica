@@ -198,6 +198,9 @@
     "cli": {
       "description": "Allow the CLI to access Labrastro as {{email}}"
     },
+    "cli_remote": {
+      "title": "Sign in to the Labrastro CLI"
+    },
     "web": {
       "desktop_handoff": {
         "opening_title": "Opening Labrastro",

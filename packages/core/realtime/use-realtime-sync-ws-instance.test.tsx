@@ -672,7 +672,7 @@ describe("useRealtimeSync — ws instance change", () => {
     expect(invalidateSpy).not.toHaveBeenCalled();
   });
 
-  it("invalidates the current workspace chat list when a channel creates a session", () => {
+  it("invalidates the current workspace chat list when a channel creates a session", async () => {
     const ws = createMockWs();
     renderHook(() => useRealtimeSync(ws, stores), {
       wrapper: createWrapper(qc),
@@ -687,8 +687,10 @@ describe("useRealtimeSync — ws instance change", () => {
       chat_session_id: "channel-session-1",
     });
 
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: chatKeys.sessions("ws-1"),
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: chatKeys.sessions("ws-1"),
+      });
     });
 
 		invalidateSpy.mockClear();
@@ -697,6 +699,49 @@ describe("useRealtimeSync — ws instance change", () => {
 			chat_session_id: "other-workspace-session",
 		});
 		expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps a session created while the receiving tab's first list request is in flight", async () => {
+    const ws = createMockWs();
+    renderHook(() => useRealtimeSync(ws, stores), {
+      wrapper: createWrapper(qc),
+    });
+    const sessionCreated = vi
+      .mocked(ws.on)
+      .mock.calls.find(([event]) => event === "chat:session_created")?.[1];
+    expect(sessionCreated).toBeDefined();
+
+    const key = chatKeys.sessions("ws-1");
+    let finishFirst!: (rows: { id: string; title: string }[]) => void;
+    const first = new Promise<{ id: string; title: string }[]>((resolve) => {
+      finishFirst = resolve;
+    });
+    let fetches = 0;
+    const observer = new QueryObserver(qc, {
+      queryKey: key,
+      staleTime: Infinity,
+      queryFn: () => {
+        fetches += 1;
+        if (fetches === 1) return first;
+        return Promise.resolve([{ id: "session-hello", title: "hello" }]);
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      (sessionCreated as (payload: unknown) => void)({
+        workspace_id: "ws-1",
+        chat_session_id: "session-hello",
+      });
+      finishFirst([]);
+      await waitFor(() => {
+        expect(qc.getQueryData<{ id: string; title: string }[]>(key)).toEqual([
+          { id: "session-hello", title: "hello" },
+        ]);
+      });
+      expect(fetches).toBeGreaterThan(1);
+    } finally {
+      unsubscribe();
+    }
   });
 });
 
@@ -1497,6 +1542,28 @@ describe("useRealtimeSync — issue-wakeup-summaries freshness", () => {
     act(() => onAny({ type: "task:completed", payload: { task_id: "t-1", issue_id: "i-1", agent_id: "a-1" } } as never));
     await waitFor(() => expect(isStale()).toBe(true));
 
+    qc.clear();
+  });
+
+  it("refreshes the summary when an issue it lists changes status (closing disables rules without wakeup activity)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const ws = createMockWs();
+    renderHook(() => useRealtimeSync(ws, createStores()), { wrapper: createWrapper(qc) });
+    const handler = vi.mocked(ws.on).mock.calls.find(([name]) => name === "issue:updated")?.[1] as (
+      payload: unknown,
+    ) => void;
+    const key = ["issue-wakeup-summaries", "ws-1"] as const;
+    const isStale = () => qc.getQueryState(key)?.isInvalidated;
+    qc.setQueryData(key, [{ issue_id: "waiting", id: "w-1", active_count: 1, event_count: 1 }]);
+
+    // An issue without rules, or an edit that is not a status change, leaves it alone.
+    act(() => handler({ issue: { id: "other", status: "done" }, status_changed: true }));
+    act(() => handler({ issue: { id: "waiting", title: "Renamed" }, title_changed: true }));
+    await new Promise((r) => setTimeout(r, 350));
+    expect(isStale()).toBe(false);
+
+    act(() => handler({ issue: { id: "waiting", status: "done" }, status_changed: true }));
+    await waitFor(() => expect(isStale()).toBe(true));
     qc.clear();
   });
 });

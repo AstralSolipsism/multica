@@ -201,6 +201,9 @@
     "cli": {
       "description": "Разрешить CLI доступ к Labrastro от имени {{email}}"
     },
+    "cli_remote": {
+      "title": "Вход в Labrastro CLI"
+    },
     "web": {
       "desktop_handoff": {
         "opening_title": "Открывается Labrastro",

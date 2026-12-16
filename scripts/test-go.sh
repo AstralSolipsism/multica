@@ -17,10 +17,12 @@ usage() {
 # for make test, check.sh and the release checks.
 go_test_args=(test)
 only=all
+race=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --race)
       go_test_args+=(-race)
+      race=true
       shift
       ;;
     --only)
@@ -39,6 +41,14 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+# A -race binary sleeps atexit_sleep_ms (1s by default) on every clean exit:
+# each package's test binary, and every helper process a test re-executes
+# from it, which inherits the race runtime. cmd/multica alone spends minutes
+# there. Append rather than replace so a caller's GORACE options still apply.
+if [ "$race" = true ]; then
+  export GORACE="${GORACE:+$GORACE }atexit_sleep_ms=0"
+fi
 
 cd "$REPO_ROOT/server"
 

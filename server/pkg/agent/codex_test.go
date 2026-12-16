@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/multica-ai/multica/server/pkg/awakeclock"
 	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
@@ -7120,6 +7121,10 @@ func TestCodexSleepDeadline(t *testing.T) {
 		sleep := &codexSleep{deadlines: make(map[string]time.Duration)}
 		c := &codexClient{sleep: sleep}
 		const normal = 2 * time.Hour
+		c.handleItemNotification("item/started", map[string]any{"item": map[string]any{"type": "sleep", "id": "zero", "durationMs": float64(0)}})
+		if _, _, active := sleep.snapshot(); active {
+			t.Fatal("zero-duration sleep should be ignored")
+		}
 		item := map[string]any{"item": map[string]any{"type": "sleep", "id": "s", "durationMs": 1e100}}
 		c.handleItemNotification("item/started", item)
 		time.Sleep(11 * time.Hour)
@@ -7129,8 +7134,9 @@ func TestCodexSleepDeadline(t *testing.T) {
 		}
 		timer := time.NewTimer(sleep.semanticBudget(normal))
 		<-timer.C
+		time.Sleep(time.Minute)
 		if got := sleep.semanticBudget(normal); got != 0 {
-			t.Fatalf("budget at expiry %v", got)
+			t.Fatalf("budget past expiry %v", got)
 		}
 		c.handleItemNotification("item/completed", item)
 		if got := sleep.semanticBudget(normal); got != normal {
@@ -7171,6 +7177,26 @@ echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"thr","tur
 			}
 		}
 	})
+	t.Run("missing completion", func(t *testing.T) {
+		path := writeFakeCodexAppServer(t, `
+read line
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read line
+read line
+echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thr"}}}'
+read line
+echo '{"jsonrpc":"2.0","id":3,"result":{}}'
+echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr","turn":{"id":"turn"}}}'
+echo '{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr","turnId":"turn","item":{"type":"sleep","id":"s","durationMs":300}}}'
+read line
+`)
+		result, _ := executeFakeCodexCollectingMessages(t, path, opts, 5*time.Second)
+		if result.Status != "timeout" ||
+			!strings.Contains(result.Error, CodexSemanticInactivityMarker+" after ") ||
+			!strings.Contains(result.Error, "Codex announced a sleep that ended without an item/completed event") {
+			t.Fatalf("unexpected result %+v", result)
+		}
+	})
 	t.Run("steer wakes early", func(t *testing.T) {
 		path := writeFakeCodexAppServer(t, fmt.Sprintf(script, 43200000, `read line
 case "$line" in *turn/steer*) echo '{"jsonrpc":"2.0","id":4,"result":{}}';; *) exit 1;; esac`, 43200000, "read line"))
@@ -7202,4 +7228,114 @@ case "$line" in *turn/steer*) echo '{"jsonrpc":"2.0","id":4,"result":{}}';; *) e
 			t.Fatalf("unexpected result %+v", result)
 		}
 	})
+}
+
+// A Go timer keeps running while the host is suspended, but the sleep budget
+// is awake time. A timer that fires after a suspend must re-arm with the
+// awake budget left, and still time out once that budget is really spent.
+func TestCodexSleepBudgetSurvivesHostSuspend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var slept, frozen time.Duration
+		asleep := false
+		awake := func() time.Duration {
+			if asleep {
+				return frozen
+			}
+			return awakeclock.Now() - slept
+		}
+		sleep := newCodexSleep(awake)
+		c := &codexClient{sleep: sleep}
+		const normal = 2 * time.Hour
+		item := map[string]any{"item": map[string]any{"type": "sleep", "id": "s", "durationMs": float64((3 * time.Hour).Milliseconds())}}
+		c.handleItemNotification("item/started", item)
+		timer := time.NewTimer(sleep.semanticBudget(normal))
+		defer timer.Stop()
+
+		time.Sleep(10 * time.Minute)
+		frozen, asleep = awake(), true
+		time.Sleep(4 * time.Hour)
+		slept, asleep = slept+4*time.Hour, false
+
+		select {
+		case <-timer.C:
+		default:
+			t.Fatal("wall-clock timer should have fired during the suspend")
+		}
+		remaining, _, sleeping := sleep.expiry(normal)
+		if !sleeping || remaining != 3*time.Hour+time.Minute-10*time.Minute {
+			t.Fatalf("after suspend: remaining %v sleeping %v", remaining, sleeping)
+		}
+		timer.Reset(remaining)
+		<-timer.C
+		remaining, waited, sleeping := sleep.expiry(normal)
+		if !sleeping || remaining != 0 || waited != 3*time.Hour+time.Minute {
+			t.Fatalf("after awake budget spent: remaining %v waited %v sleeping %v", remaining, waited, sleeping)
+		}
+		msg := buildCodexTimeoutDiagnosticError(codexTimeoutDiagnostic{
+			Kind:         codexTimeoutSemanticInactivity,
+			Timeout:      waited,
+			SleepExpired: true,
+			LastActivity: "item/started:sleep:s",
+		}, "")
+		if !strings.HasPrefix(msg, CodexSemanticInactivityMarker+" after 3h1m0s: Codex announced a sleep that ended without an item/completed event") {
+			t.Fatalf("unexpected error %q", msg)
+		}
+	})
+}
+
+// The reader records item/completed before the loop consumes its semantic
+// notification. A timer that fired across a suspend and is handled in
+// between must re-arm for the normal window, and still time out once that
+// window is really spent.
+func TestCodexSleepCompletionRacesStaleTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var slept, frozen time.Duration
+		asleep := false
+		awake := func() time.Duration {
+			if asleep {
+				return frozen
+			}
+			return awakeclock.Now() - slept
+		}
+		sleep := newCodexSleep(awake)
+		c := &codexClient{sleep: sleep}
+		const normal = 2 * time.Hour
+		item := map[string]any{"item": map[string]any{"type": "sleep", "id": "s", "durationMs": float64((3 * time.Hour).Milliseconds())}}
+		c.handleItemNotification("item/started", item)
+		timer := time.NewTimer(sleep.semanticBudget(normal))
+		defer timer.Stop()
+
+		time.Sleep(10 * time.Minute)
+		frozen, asleep = awake(), true
+		time.Sleep(4 * time.Hour)
+		slept, asleep = slept+4*time.Hour, false
+
+		// 1. The reader records the completion (early wake on resume).
+		c.handleItemNotification("item/completed", item)
+		// 2. The loop handles the stale timer before the notification.
+		<-timer.C
+		remaining, _, sleeping := sleep.expiry(normal)
+		if sleeping || remaining != normal {
+			t.Fatalf("stale timer after completion: remaining %v sleeping %v", remaining, sleeping)
+		}
+		timer.Reset(remaining)
+		// 3. The loop then consumes the completion notification.
+		time.Sleep(time.Minute)
+		resetTimer(timer, sleep.semanticBudget(normal))
+		if remaining, _, _ := sleep.expiry(normal); remaining != normal-time.Minute {
+			t.Fatalf("budget before window spent %v", remaining)
+		}
+		<-timer.C
+		remaining, waited, sleeping := sleep.expiry(normal)
+		if sleeping || remaining != 0 || waited != normal+time.Minute {
+			t.Fatalf("after normal window: remaining %v waited %v sleeping %v", remaining, waited, sleeping)
+		}
+	})
+}
+
+func TestCodexSleepExpiryWithoutSleep(t *testing.T) {
+	remaining, waited, sleeping := newCodexSleep(nil).expiry(time.Hour)
+	if remaining != 0 || waited != 0 || sleeping {
+		t.Fatalf("no sleep: remaining %v waited %v sleeping %v", remaining, waited, sleeping)
+	}
 }

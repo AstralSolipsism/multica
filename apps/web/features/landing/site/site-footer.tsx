@@ -15,7 +15,6 @@ import {
   twitterUrl,
 } from "../components/shared";
 import { MulticaWordmark } from "@multica/ui/components/common/multica-wordmark";
-import { FooterWordmark } from "./footer-wordmark";
 import { Container, SiteTextLink, focusRing } from "./primitives";
 import { buildFooterGroups } from "./sitemap";
 
@@ -117,8 +116,6 @@ export function SiteFooter() {
           ))}
         </nav>
       </Container>
-
-      <FooterWordmark className="pt-site-section" label={labels.starTurns} locale={locale} />
     </footer>
   );
 }

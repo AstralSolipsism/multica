@@ -196,6 +196,9 @@
     "cli": {
       "description": "Permite que la CLI acceda a Labrastro como {{email}}"
     },
+    "cli_remote": {
+      "title": "Iniciar sesión en la CLI de Labrastro"
+    },
     "web": {
       "desktop_handoff": {
         "preparing": "Preparando el inicio de sesión en Labrastro Desktop...",

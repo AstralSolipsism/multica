@@ -11,6 +11,7 @@ import { FileSearch, FileText, Hash, Search } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { projectWikiSearchOptions } from "@multica/core/projects/queries";
 import type { WikiTreePage } from "@multica/core/api";
+import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 import { plainWikiExcerpt } from "./engineering-baseline-excerpt";
 
@@ -123,6 +124,7 @@ export function WikiSearchPalette(props: WikiSearchPaletteProps) {
             aria-label={t(($) => $.wiki.searchPlaceholder)}
             data-wiki-search-input
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === "Escape") props.onOpenChange(false);
               if (event.key === "ArrowDown") {
                 event.preventDefault();
