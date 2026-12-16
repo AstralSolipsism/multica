@@ -174,6 +174,8 @@ an upstream insertion requires updating this ledger in the same PR.
 
 | Upstream file | Purpose | Fork symbols used | Expected lines |
 | --- | --- | --- | --- |
+| `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
+| `packages/views/whats-new/use-whats-new.ts` | self-hosted Cloud plan filtering | `filterLabrastroWhatsNewReleases`, `BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG` | 7 |
 | `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`) | 18 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
 | `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
