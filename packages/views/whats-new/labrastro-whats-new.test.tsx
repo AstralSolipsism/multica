@@ -59,8 +59,10 @@ describe("Labrastro 0.16.0 highlights", () => {
         for (const term of prohibited) expect(text, `${id}/${locale}`).not.toContain(term);
       }
     }
-    expect(release.highlights.find((item) => item.id === "baseline-wiki")!.copy.ko.body).toContain("가져오고 낼 수 있습니다");
-    expect(release.highlights.find((item) => item.id === "agent-3d-modeling")!.copy.ko.body).toContain("살펴고");
+    expect(release.highlights.find((item) => item.id === "baseline-wiki")!.copy.ko.body).toContain("가져오고 \uB0B4\uBCF4\uB0BC 수 있습니다");
+    const korean3dBody = release.highlights.find((item) => item.id === "agent-3d-modeling")!.copy.ko.body;
+    expect(korean3dBody).toContain(".glb 모델로 \uB0B4\uBCF4\uB0BC 수 있습니다");
+    expect(korean3dBody).toContain("\uC0B4\uD3B4\uBCF4\uACE0");
   });
 
   it("hides the Cloud plan highlight only when billing is disabled", () => {
