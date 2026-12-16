@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -110,12 +112,31 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 			f.request("member", "PATCH", "/engineering/issue-milestones", tc.body, nil)), tc.want, "invalid_request")
 	}
 
-	// Moving an issue out of the project hides its stale binding without touching issue handlers.
-	if _, err := testPool.Exec(t.Context(), `UPDATE issue SET project_id = $1 WHERE id = $2`, otherProject, issueB); err != nil {
-		t.Fatal(err)
+	// Exercise both event producers with a private bus.
+	h := *testHandler
+	h.Bus = events.New()
+	h.RegisterLabrastroEngineeringRoutes(chi.NewRouter())
+	move := func(project string) {
+		req := newRequest("PUT", "/api/issues/"+issueB, map[string]any{"project_id": project})
+		testutil.Call(t, h.UpdateIssue, withURLParam(req, "id", issueB)).Want(200)
 	}
+	move(otherProject)
+	move(f.project)
 	if got := readEngMilestones("/engineering"); got[issueA] != 1 || len(got) != 1 {
-		t.Fatalf("moved issue should be excluded: %+v", got)
+		t.Fatalf("binding revived after round trip: %+v", got)
+	}
+	testutil.Call(t, h.LabrastroPatchEngineeringIssueMilestones, f.request("member", "PATCH", "/engineering/issue-milestones", map[string]any{"issue_ids": []string{issueB}, "milestone": 2}, nil)).Want(200)
+	req := newRequest("POST", "/api/issues/batch-update", map[string]any{"issue_ids": []string{issueB}, "updates": map[string]any{"project_id": otherProject}})
+	testutil.Call(t, h.BatchUpdateIssues, req).Want(200)
+	if n := dbfx.Count(t, `SELECT count(*) FROM project_engineering_issue_milestone WHERE issue_id=$1`, issueB); n != 0 {
+		t.Fatal("batch move left a stale binding")
+	}
+
+	// Rebinding repairs a stale row even if the move bypassed the bus.
+	dbfx.Exec(t, `INSERT INTO project_engineering_issue_milestone (workspace_id,project_id,issue_id,milestone) VALUES ($1,$2,$3,2)`, testWorkspaceID, otherProject, issueA)
+	testutil.Call(t, testHandler.LabrastroPatchEngineeringIssueMilestones, f.request("member", "PATCH", "/engineering/issue-milestones", map[string]any{"issue_ids": []string{issueA}, "milestone": 3}, nil)).Want(200)
+	if n := dbfx.Count(t, `SELECT count(*) FROM project_engineering_issue_milestone WHERE issue_id=$1 AND project_id=$2`, issueA, otherProject); n != 0 {
+		t.Fatal("rebind left a stale binding")
 	}
 
 	// Clear milestone with explicit null.
@@ -178,5 +199,57 @@ func TestLabrastroEngineeringAgentPlanning(t *testing.T) {
 	}
 	for _, change := range []map[string]any{{"enabled": false}, {"decider_member_ids": []string{}}} {
 		wantBaselineWikiCode(t, patch("member", change), 403, "engineering_not_decider")
+	}
+}
+
+func TestLabrastroMilestoneClaimAndReset(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	id := dbfx.Issue(t, "Claim task", testutil.Cols{"project_id": f.project})
+	claim := func() string {
+		ctx, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID), parseUUID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx.Description
+	}
+	patch := func(body map[string]any) int32 {
+		var out struct {
+			Engineering engineeringConfigResponse `json:"engineering"`
+		}
+		testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", body, nil)).Want(200).JSON(&out)
+		return out.Engineering.CurrentStage
+	}
+	bind := func(m any) {
+		testutil.Call(t, testHandler.LabrastroPatchEngineeringIssueMilestones, f.request("member", "PATCH", "/engineering/issue-milestones", map[string]any{"issue_ids": []string{id}, "milestone": m}, nil)).Want(200)
+	}
+	empty := claim()
+	for _, cmd := range []string{"engineering set", "engineering milestone set", "baseline create"} {
+		if !strings.Contains(empty, "multica project "+cmd+" "+f.project) {
+			t.Errorf("missing %s", cmd)
+		}
+	}
+	if strings.Contains(empty, "本单归属") || strings.Contains(empty, "当前主攻") {
+		t.Fatal(empty)
+	}
+	patch(map[string]any{"stages": []engineeringStage{{1, "Alpha", "Release"}, {2, "Beta", ""}}})
+	if got := claim(); !strings.Contains(got, "当前主攻里程碑：M1 · Alpha；目标：Release\n本单归属里程碑：未绑定") {
+		t.Fatal(got)
+	}
+	bind(2)
+	if got := claim(); !strings.Contains(got, "本单归属里程碑：M2 · Beta") {
+		t.Fatal(got)
+	}
+	patch(map[string]any{"current_stage": 3})
+	clear := map[string]any{"stages": []engineeringStage{}}
+	if got := patch(clear); got != 3 {
+		t.Fatalf("reset with live binding: %d", got)
+	}
+	if got := claim(); !strings.Contains(got, "交付里程碑：M1..M2 已全部完成\n本单归属里程碑：M2") || strings.Contains(got, "M3") {
+		t.Fatal(got)
+	}
+	bind(nil)
+	if got := patch(clear); got != 1 {
+		t.Fatalf("empty stage=%d", got)
 	}
 }

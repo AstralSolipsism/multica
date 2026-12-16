@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -26,7 +28,7 @@ import (
 
 // Engineering context is optional: any failed read leaves the original project
 // description intact, without blocking task claims or writing derived text back.
-func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, workspaceID, projectID pgtype.UUID, baseDescription string) string {
+func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, workspaceID, projectID, issueID pgtype.UUID, baseDescription string) string {
 	config, err := h.Queries.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
 	if err != nil || !config.Enabled {
 		return baseDescription
@@ -46,17 +48,48 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 	}
 	pid := uuidToString(projectID)
 
-	stageLine := fmt.Sprintf("当前主攻里程碑：M%d", config.CurrentStage)
+	bindings, err := h.Queries.LabrastroEngineeringMilestoneContext(ctx, db.LabrastroEngineeringMilestoneContextParams{WorkspaceID: workspaceID, ProjectID: projectID, IssueID: issueID})
+	if err != nil {
+		return baseDescription
+	}
+	maxM := int64(bindings.MaxMilestone)
+	var current, assigned engineeringStage
 	for _, stage := range stages {
+		maxM = max(maxM, stage.Stage)
 		if stage.Stage == int64(config.CurrentStage) {
-			stageLine += " · " + engineeringContextText(stage.Title, 60)
-			if goal := engineeringContextText(stage.Goal, 280); goal != "" {
-				stageLine += "；目标：" + goal
-			}
-			break
+			current = stage
+		}
+		if stage.Stage == int64(bindings.IssueMilestone) {
+			assigned = stage
 		}
 	}
-	lines := []string{"### 工程管理", stageLine}
+	label := func(number int32, stage engineeringStage) string {
+		name := fmt.Sprintf("M%d", number)
+		if stage.Title != "" {
+			name += " · " + engineeringContextText(stage.Title, 60)
+		}
+		return name
+	}
+	lines := []string{"### 工程管理"}
+	switch {
+	case maxM == 0:
+		lines = append(lines, "交付里程碑：尚未划分（常驻基线模式）")
+	case int64(config.CurrentStage) > maxM:
+		lines = append(lines, fmt.Sprintf("交付里程碑：M1..M%d 已全部完成", maxM))
+	default:
+		line := "当前主攻里程碑：" + label(config.CurrentStage, current)
+		if goal := engineeringContextText(current.Goal, 280); goal != "" {
+			line += "；目标：" + goal
+		}
+		lines = append(lines, line)
+	}
+	if issueID.Valid && maxM > 0 {
+		name := "未绑定"
+		if bindings.IssueMilestone > 0 {
+			name = label(bindings.IssueMilestone, assigned)
+		}
+		lines = append(lines, "本单归属里程碑："+name)
+	}
 	if mode := engineeringContextText(config.ModeSummary, 280); mode != "" {
 		lines = append(lines, "推进方针："+mode)
 	}
@@ -123,8 +156,11 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		"规格、架构与工程基线维护在 multica project baseline Wiki（排版语法与导入导出见 multica-platform 的 references/project-baseline.md）；multica doc 仅存跨项目便签、共享台账与临时记录。",
 		"已绑定 strixnova-* 工程 skill 时按对应规程调用。",
 	}
+	if len(flat) == 0 || maxM == 0 {
+		tail = append(tail, fmt.Sprintf("可按需用 `multica project engineering set %[1]s` 拟定推进方针与里程碑、`multica project engineering milestone set %[1]s` 绑定任务，并用 `multica project baseline create %[1]s` 建基线页。", pid))
+	}
 	if len(flat) == 0 {
-		lines = append(lines, "当前 Wiki 尚无页面，可先 `multica project baseline create` 建页")
+		lines = append(lines, "当前 Wiki 尚无页面")
 	} else {
 		remaining := engineeringContextBudget - engineeringContextRunes(lines) - engineeringContextRunes(directory) - engineeringContextRunes(tail)
 		listed := 0
@@ -176,7 +212,26 @@ func engineeringContextText(value string, limit int) string {
 	return value
 }
 
+// Both single and batch edits emit one issue:updated per changed issue.
+// Prune synchronously so moving back cannot revive the old binding.
+func (h *Handler) pruneMovedIssueMilestones(event events.Event) {
+	fields, _ := event.Payload.(map[string]any)
+	if fields["project_changed"] != true {
+		return
+	}
+	issue := fields["issue"].(IssueResponse)
+	err := h.Queries.LabrastroPruneMismatchedEngineeringIssueMilestones(context.Background(), db.LabrastroPruneMismatchedEngineeringIssueMilestonesParams{
+		WorkspaceID: parseUUID(event.WorkspaceID), IssueIds: []pgtype.UUID{parseUUID(issue.ID)},
+	})
+	if err != nil {
+		slog.Error("prune moved issue milestones", "issue_id", issue.ID, "err", err)
+	}
+}
+
 func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
+	if h.Bus != nil {
+		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
+	}
 	r.Get("/api/projects/{id}/engineering", h.LabrastroGetEngineering)
 	r.Get("/api/projects/{id}/engineering/issue-milestones", h.LabrastroListEngineeringIssueMilestones)
 	r.Patch("/api/projects/{id}/engineering/issue-milestones", h.LabrastroPatchEngineeringIssueMilestones)
@@ -549,6 +604,10 @@ func (h *Handler) LabrastroPatchEngineeringIssueMilestones(w http.ResponseWriter
 		writeErrorCode(w, 422, "engineering_issue_project_mismatch", "issue must belong to this project")
 		return
 	}
+	if err := s.q.LabrastroPruneMismatchedEngineeringIssueMilestones(r.Context(), db.LabrastroPruneMismatchedEngineeringIssueMilestonesParams{WorkspaceID: s.project.WorkspaceID, IssueIds: uniqueUUIDs}); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
 	if milestone == nil {
 		err = s.q.LabrastroDeleteEngineeringIssueMilestones(r.Context(), db.LabrastroDeleteEngineeringIssueMilestonesParams{
 			WorkspaceID: s.project.WorkspaceID,
@@ -685,6 +744,15 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 	}
 	if req.CurrentStage != nil {
 		config.CurrentStage = *req.CurrentStage
+	} else if req.Stages != nil && len(*req.Stages) == 0 {
+		bindings, err := s.q.LabrastroEngineeringMilestoneContext(r.Context(), db.LabrastroEngineeringMilestoneContextParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if bindings.MaxMilestone == 0 {
+			config.CurrentStage = 1
+		}
 	}
 	if req.ModeSummary != nil {
 		config.ModeSummary = *req.ModeSummary

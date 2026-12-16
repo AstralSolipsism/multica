@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -928,7 +929,7 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	if _, hit := labrastroWikiIndexCache.Get(key); hit {
 		t.Fatal("new project unexpectedly has a cached wiki index")
 	}
-	got, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
+	got, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID), pgtype.UUID{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +942,7 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	sentinel := engineering.NewWikiIndex([]engineering.WikiPageContent{{Slug: "claim-overview", Content: "## 缓存哨兵"}})
 	sentinel.StripBodies()
 	labrastroWikiIndexCache.Put(key, sentinel)
-	warm, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID))
+	warm, err := testHandler.resolveClaimProjectContext(t.Context(), parseUUID(f.project), parseUUID(testWorkspaceID), pgtype.UUID{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -951,7 +952,7 @@ func TestLabrastroBaselineWikiClaimDescription(t *testing.T) {
 	}
 	description := got.Description
 	for _, want := range []string{
-		"当前主攻里程碑：M1",
+		"交付里程碑：尚未划分（常驻基线模式）",
 		"基线 Wiki 目录（共 6 页；slug 标题 vN）：",
 		"- claim-overview 总览 v1",
 		"-   claim-arch 架构 v1",
