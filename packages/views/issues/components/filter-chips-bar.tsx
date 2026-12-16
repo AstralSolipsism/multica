@@ -321,6 +321,7 @@ export function useFilterChips(
     const raw = baseline.raw;
     const otherNegations = s.negatedFilters.filter((d) => d !== dimension);
     const current: FilterSnapshot = {
+      engineeringMilestone: s.engineeringMilestone,
       assigneeTypeFilter: s.assigneeTypeFilter,
       statusFilters: s.statusFilters,
       priorityFilters: s.priorityFilters,

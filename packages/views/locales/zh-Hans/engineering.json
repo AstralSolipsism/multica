@@ -43,7 +43,7 @@
     "confirmFinish": "确认收官",
     "delete": "删除",
     "deleteTitle": "删除 M{{stage}}？",
-    "deleteHint": "该里程碑下的 {{count}} 项任务会解除里程碑归属，变为「无里程碑」。任务本身不会被删除。",
+    "deleteHint": "该里程碑下的 {{count}} 项任务会解除里程碑归属，变为\"无里程碑\"。任务本身不会被删除。",
     "deleteCurrent": "删除后主攻里程碑将切至 M{{stage}}。",
     "deleteBound": "删除并解除归属"
   },

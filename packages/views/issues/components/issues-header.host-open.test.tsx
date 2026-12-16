@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { FilterChipsBar } from "./filter-chips-bar";
+import { EngineeringIssuesContext } from "./engineering-milestone-filter";
+import { baselineFromQuery } from "@multica/core/issue-views/baseline";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -29,7 +32,7 @@ function Host() {
   );
 }
 
-function renderHost() {
+function renderHost(engineering = false) {
   setApiInstance({
     listIssueStatuses: async () => ({ statuses: [], categories: [], total: 0 }),
     listProperties: async () => ({ properties: [] }),
@@ -39,7 +42,13 @@ function renderHost() {
   renderWithI18n(
     <QueryClientProvider client={qc}>
       <ViewStoreProvider store={store}>
-        <Host />
+        <EngineeringIssuesContext.Provider value={engineering ? {
+          engineering: { enabled: true, workspaceId: "ws-1", projectId: "p1", currentStage: 1, stages: [], modeSummary: "", deciderMemberIds: [] },
+          issueMilestones: { a: 1 },
+        } : null}>
+          <Host />
+          {engineering && <FilterChipsBar viewBaseline={baselineFromQuery({ statusFilters: ["todo"] })} />}
+        </EngineeringIssuesContext.Provider>
       </ViewStoreProvider>
     </QueryClientProvider>,
   );
@@ -53,6 +62,24 @@ afterEach(() => {
 });
 
 describe("IssueFilterMenu opened by its host", () => {
+  it("restores only the removed dimension and clears the milestone on full reset", () => {
+    const store = renderHost(true);
+    act(() => store.setState({ statusFilters: ["todo", "in_progress"], engineeringMilestone: 0 }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Status filter" }));
+    expect(store.getState().statusFilters).toEqual(["todo"]);
+    expect(store.getState().engineeringMilestone).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(store.getState().engineeringMilestone).toBeUndefined();
+  });
+
+  it.each([true, false])("gates milestone search on engineering=%s", async (enabled) => {
+    renderHost(enabled);
+    fireEvent.click(screen.getByText("Open from host"));
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Milestone" } });
+    if (enabled) expect(screen.getByRole("menuitem", { name: "Milestone" })).toBeInTheDocument();
+    else expect(screen.getByText("No results")).toBeInTheDocument();
+  });
+
   it("opens without a click and keeps rows in place while a filter lands", async () => {
     const store = renderHost();
     fireEvent.click(screen.getByRole("button", { name: "Open from host" }));

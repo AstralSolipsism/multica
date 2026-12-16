@@ -66,7 +66,7 @@ const baseConfig: EngineeringConfig = {
 };
 
 describe("EngineeringBoard", () => {
-  it("previews stages in place, routes buckets/tasks to Issues, and omits All activity", () => {
+  function renderBoard(search = "") {
     const roadmap = buildEngineeringRoadmap(
       [
         makeNode("1", 1, "in_progress", "started"),
@@ -77,10 +77,11 @@ describe("EngineeringBoard", () => {
       { "1": 1, "2": 2 },
     );
     const onOpenIssues = vi.fn();
+    const onSummarySave = vi.fn(async () => true);
     const qc = new QueryClient();
     renderWithI18n(
       <QueryClientProvider client={qc}>
-        <NavigationProvider value={navAdapter}>
+        <NavigationProvider value={{ ...navAdapter, searchParams: new URLSearchParams(search) }}>
           <EngineeringBoard
             workspaceSlug="acme"
             workspaceId="ws-1"
@@ -90,7 +91,7 @@ describe("EngineeringBoard", () => {
             modeSummary="Ship clean"
             canDecide
             saving={false}
-            onSummarySave={vi.fn(async () => true)}
+            onSummarySave={onSummarySave}
             onAdvanceStage={vi.fn(async () => true)}
             issues={[]}
             timelines={{}}
@@ -109,6 +110,26 @@ describe("EngineeringBoard", () => {
       </QueryClientProvider>,
     );
 
+    return { onOpenIssues, onSummarySave };
+  }
+
+  it("previews the milestone linked from the Wiki on first render", () => {
+    renderBoard("?tab=overview&milestone=2");
+    expect(screen.getByText("Task 2")).toBeInTheDocument();
+    expect(screen.queryByText("Task 1")).toBeNull();
+  });
+
+  it("saves an empty strategy when the draft is cleared", async () => {
+    const { onSummarySave } = renderBoard();
+    fireEvent.click(screen.getByRole("button", { name: "Delivery strategy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit strategy" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSummarySave).toHaveBeenCalledWith(""));
+  });
+
+  it("previews stages in place, routes buckets/tasks to Issues, and omits All activity", () => {
+    const { onOpenIssues } = renderBoard();
     expect(screen.getByText("Task 1")).toBeInTheDocument();
     expect(screen.queryByText("Task 2")).not.toBeInTheDocument();
     expect(screen.getByText("Architecture")).toBeInTheDocument();

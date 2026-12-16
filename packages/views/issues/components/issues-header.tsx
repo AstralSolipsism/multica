@@ -1,6 +1,6 @@
 "use client";
 
-import { EngineeringMilestoneFilter } from "./engineering-milestone-filter";
+import { EngineeringMilestoneFilter, useEngineeringFilterLabel, useEngineeringMilestone } from "./engineering-milestone-filter";
 import { cloneElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
@@ -1156,8 +1156,8 @@ export function IssueFilterMenu({
       Object.entries(propertyFilters).filter(([id, selected]) => selected.length > 0 && activeIds.has(id)),
     );
   }, [filterableProperties, propertyFilters]);
-  const engineeringLabel = useT("engineering").t(($) => $.milestone.label);
-  const hasActiveFilters = useViewStore((s) => s.engineeringMilestone !== undefined) ||
+  const engineeringLabel = useEngineeringFilterLabel();
+  const hasActiveFilters = useEngineeringMilestone() !== undefined ||
     getActiveFilterCount(
       {
         assigneeTypeFilter: showAssigneeType ? assigneeTypeFilter : "all",
@@ -1219,7 +1219,7 @@ export function IssueFilterMenu({
   const inPass = (key: string, pass: "active" | "rest") =>
     activeKeys.has(key) === (pass === "active");
   const sectionLabel = (key: string) =>
-    key === "milestone" ? engineeringLabel : key === "assigneeType"
+    key === "milestone" ? engineeringLabel ?? "" : key === "assigneeType"
       ? `${t(($) => $.save_view.scope_label_workspace)} ${t(($) => $.save_view.variant_all)} ${t(($) => $.save_view.variant_members)} ${t(($) => $.save_view.variant_agents)}`
       : key === "date"
       ? t(($) => $.filters.section_date)
@@ -1709,6 +1709,7 @@ export function IssueFilterMenu({
     return viewBaseline[field].has(value);
   };
   const sectionKeys = [
+    ...(engineeringLabel ? ["milestone"] : []),
     ...(showAssigneeType ? ["assigneeType"] : []),
     ...searchFields.filter((field) => field !== "relation" || showRelation),
     "agentRunning",

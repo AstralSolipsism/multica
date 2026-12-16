@@ -154,6 +154,7 @@ describe("buildEngineeringRoadmap", () => {
 
   it("omits empty and post-finish pointers and excludes Wiki carriers from active work", () => {
     const tasks = [node("real", null), { ...node("wiki", null), title: "Wiki 讨论 · Plan" }];
+    expect(buildEngineeringRoadmap([], [], 1).stages).toEqual([]);
     const empty = buildEngineeringRoadmap(tasks, [], 3);
     expect(empty.stages).toEqual([]);
     expect(empty.outside.map((task) => task.id)).toEqual(["real"]);

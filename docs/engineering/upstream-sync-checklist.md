@@ -178,12 +178,12 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
 | `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
 | `packages/core/types/api.ts` | project table filter | `IssueTableFilters.milestone` | 1 |
-| `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 3 |
+| `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 4 |
 | `packages/views/issues/surface/use-issue-surface-controller.ts` | table spec, active filters and selection scope | `useEngineeringMilestone` | 7 |
 | `packages/views/issues/surface/use-issue-surface-data.ts` | client-side Gantt membership | `useEngineeringGanttIssues` | 2 |
-| `packages/views/issues/components/issues-header.tsx` | native filter menu | `EngineeringMilestoneFilter` | 5 |
-| `packages/views/issues/components/filter-chips-bar.tsx` | removable filter chip | `useEngineeringChip` | 3 |
-| `packages/views/issue-views/view-header.tsx` | show native chips for transient project filters | `milestoneActive` | 3 |
+| `packages/views/issues/components/issues-header.tsx` | native filter menu | `EngineeringMilestoneFilter` | 6 |
+| `packages/views/issues/components/filter-chips-bar.tsx` | removable filter chip | `useEngineeringChip` | 4 |
+| `packages/views/issue-views/view-header.tsx` | show native chips for transient project filters | `milestoneActive` | 5 |
 | `packages/views/issues/components/batch-action-toolbar.tsx` | shared project selection action | `LabrastroBatchMilestoneAction` | 2 |
 | `server/internal/handler/issue_table_query.go` | project filter and SQL predicate | `engineeringStageID`, `Milestone.appendPredicate` | 2 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |

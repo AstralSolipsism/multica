@@ -164,6 +164,7 @@ export interface ActorFilterValue {
 /** The query-defining filter fields as one value — what a saved view fixes,
  *  and what resets restore. */
 export interface FilterSnapshot {
+  engineeringMilestone?: number;
   assigneeTypeFilter: WorkspaceIssueActorKind;
   statusFilters: IssueStatus[];
   priorityFilters: IssuePriority[];
@@ -703,7 +704,7 @@ export const viewStoreSlice = (set: StoreApi<IssueViewState>["setState"]): Issue
       agentIdleFilter: false,
       unreadFilter: false,
     }),
-  resetFiltersTo: (snapshot) => set({ ...snapshot, engineeringMilestone: undefined }),
+  resetFiltersTo: (snapshot) => set({ engineeringMilestone: undefined, ...snapshot }),
   clearFilterDimension: (dimension) =>
     set((state) => {
       const negatedFilters = state.negatedFilters.filter((d) => d !== dimension);

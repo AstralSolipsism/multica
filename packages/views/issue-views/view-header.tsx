@@ -245,6 +245,7 @@ export function IssueViewHeader({
       const seed = issueViewSeedDefinition(activeView);
       storeApi.setState({
         ...seed.query,
+        engineeringMilestone: undefined,
         ...seed.display,
         ...(base.kind !== "my"
           ? { assigneeTypeFilter: actorKindForViewVariant(activeView.scope_variant) }
@@ -684,16 +685,18 @@ function ViewSetupBar({
       ) : (
         <span className="px-1 text-caption text-muted-foreground">{t(($) => $.views.setup_hint)}</span>
       )}
-      {dirty && (
+      {(dirty || chips.some((chip) => chip.key === "milestone")) && (
         <span className="ml-auto flex items-center gap-1.5">
           {chips.length > 0 && (
             <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={onClear}>
               {t(($) => $.filters.chip_clear)}
             </Button>
           )}
-          <Button size="xs" onClick={onSave}>
-            {t(($) => $.views.save_view)}
-          </Button>
+          {dirty && (
+            <Button size="xs" onClick={onSave}>
+              {t(($) => $.views.save_view)}
+            </Button>
+          )}
         </span>
       )}
     </div>

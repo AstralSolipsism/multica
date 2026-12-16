@@ -34,6 +34,12 @@ export function useMilestoneOptions(stages: readonly EngineeringStage[], binding
   }, [stages, bindings, current, allowNew, t]);
 }
 
+export function useEngineeringFilterLabel() {
+  const config = useContext(EngineeringIssuesContext);
+  const { t } = useT("engineering");
+  return config ? t(($) => $.milestone.label) : null;
+}
+
 export function useEngineeringMilestone() {
   const config = useContext(EngineeringIssuesContext);
   const value = useViewStore((s) => s.engineeringMilestone);
