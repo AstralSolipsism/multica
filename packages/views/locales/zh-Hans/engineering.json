@@ -8,14 +8,7 @@
   },
   "hero": {
     "allComplete": "所有交付里程碑都完成了。",
-    "allCompleteHint": "项目可以验收并收尾归档。",
-    "review": "M{{stage}} 的 {{count}} 项任务全部完成。",
-    "reviewHint": "该复盘了：确认没有偏差，再解锁下一里程碑。",
-    "empty": "从 M{{stage}} 开始规划交付。",
-    "emptyHint": "添加一个里程碑，写清这一里程碑要交付什么。",
-    "current": "现在在 M{{stage}} \"{{title}}\"，已完成 {{closed}}/{{total}}。",
-    "blocked": "其中 {{count}} 项被卡住，在等你。",
-    "unblocked": "没有被卡住的事项。"
+    "allCompleteHint": "项目可以验收并收尾归档。"
   },
   "stage": {
     "flowLabel": "交付里程碑",
@@ -44,7 +37,15 @@
       "review": "待复盘",
       "current": "主攻中",
       "locked": "未解锁"
-    }
+    },
+    "finishAction": "复盘 M{{stage}}，确认全部里程碑完成",
+    "finishDescription": "请对照基线确认交付结果。确认后，所有里程碑将标记为已完成。",
+    "confirmFinish": "确认收官",
+    "delete": "删除",
+    "deleteTitle": "删除 M{{stage}}？",
+    "deleteHint": "该里程碑下的 {{count}} 项任务会解除里程碑归属，变为\"无里程碑\"。任务本身不会被删除。",
+    "deleteCurrent": "删除后主攻里程碑将切至 M{{stage}}。",
+    "deleteBound": "删除并解除归属"
   },
   "milestone": {
     "label": "里程碑",
@@ -100,8 +101,9 @@
     "decisionIssues": "待拍板任务加载失败。",
     "graph": "项目里程碑进展加载失败。",
     "configTitle": "工程设置未保存",
-    "config": "修改未生效，请检查权限后重试。",
-    "notDecider": "只有决定人可以修改工程设置。"
+    "config": "工程设置保存失败，请重试。",
+    "notDecider": "只有决定人可以修改工程设置。",
+    "invalid": "工程设置未通过校验，请检查里程碑名称、目标和设置内容。"
   },
   "messages": {
     "configSaved": "工程设置已保存",
@@ -121,7 +123,11 @@
     "viewStages": "查看里程碑全部任务 →",
     "noActiveTasks": "当前里程碑没有未关闭任务。",
     "latestChange": "最新变更",
-    "setupHint": "在对话或任务中让智能体拟定推进方针、规划里程碑并建立基线 Wiki。也可在右上角设置中添加里程碑，或到基线 Wiki 新建空白页、导入 Obsidian 库（.zip）。"
+    "setupHint": "在对话或任务中让智能体拟定推进方针、规划里程碑并建立基线 Wiki。也可在右上角设置中添加里程碑，或到基线 Wiki 新建空白页、导入 Obsidian 库（.zip）。",
+    "maintenance": "持续维护 · 未设交付里程碑",
+    "planHint": "可在右上角设置中添加里程碑。",
+    "outside": "未划入里程碑",
+    "viewAll": "查看全部任务 →"
   },
   "wiki": {
     "obsidian": {

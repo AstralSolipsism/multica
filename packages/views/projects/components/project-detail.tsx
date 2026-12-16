@@ -1,5 +1,6 @@
 "use client";
 
+import { EngineeringIssuesContext } from "../../issues/components/engineering-milestone-filter";
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
@@ -633,6 +634,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
               ))}
             </>
           ) : (
+            <EngineeringIssuesContext.Provider value={engineering.issueConfig}>
             <IssueSurface
               scope={issueScope}
               modes={["board", "list", "table", "swimlane", "gantt"]}
@@ -657,6 +659,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                 </>
               )}
             />
+            </EngineeringIssuesContext.Provider>
           )}
           </div>
         </ResizablePanel>

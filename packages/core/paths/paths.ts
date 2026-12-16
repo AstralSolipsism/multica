@@ -58,6 +58,7 @@ export function isMyAgentsSearch(searchParams: URLSearchParams): boolean {
 }
 
 export interface ProjectDetailTarget {
+  milestone?: number;
   tab?: "overview" | "star_map" | "issues" | "wiki" | "activity";
   page?: string;
   section?: string;
@@ -86,6 +87,7 @@ function workspaceScoped(slug: string) {
       if (!target) return path;
       const query = new URLSearchParams();
       if (target.tab !== undefined) query.set("tab", target.tab);
+      if (target.milestone !== undefined) query.set("milestone", String(target.milestone));
       if (target.page !== undefined) query.set("page", target.page);
       if (target.section !== undefined) query.set("section", target.section);
       if (target.thread !== undefined) query.set("thread", target.thread);

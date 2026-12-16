@@ -279,7 +279,7 @@ describe("IssueViewHeader assignee type save and reset", () => {
     const view = { ...savedView(), scope_variant: "agents" } as IssueView;
     active.view = view;
     const store = getIssueSurfaceViewStore("header-assignee-type-saved");
-    store.setState({ assigneeTypeFilter: "members" });
+    store.setState({ assigneeTypeFilter: "members", engineeringMilestone: 2 });
 
     renderHeader("workspace", "header-assignee-type-saved");
 
@@ -289,5 +289,6 @@ describe("IssueViewHeader assignee type save and reset", () => {
 
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(store.getState().assigneeTypeFilter).toBe("agents");
+    expect(store.getState().engineeringMilestone).toBeUndefined();
   });
 });

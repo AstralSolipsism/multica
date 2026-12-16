@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   } },
   issueSurfaceModes: [] as string[],
   dagGraphEnabledCalls: [] as boolean[],
-  dagGraphNodes: [] as { id: string; projectId: string; stage: number | null; status: string; statusCategory: string; parentIssueId: string | null }[],
+  dagGraphNodes: [] as { title: string; id: string; projectId: string; stage: number | null; status: string; statusCategory: string; parentIssueId: string | null }[],
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
   updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
@@ -336,12 +336,16 @@ describe("ProjectDetail engineering shell", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
-  it("reports a project-menu enable failure after the menu closes", async () => {
+  it.each([
+    [new Error("offline"), "Could not save engineering settings. Try again."],
+    [new ApiError("invalid", 422, "Invalid"), "Check the milestone name, goal and engineering settings."],
+    [new ApiError("denied", 403, "Forbidden"), "Only deciders can change engineering settings."],
+  ])("reports a project-menu enable failure after the menu closes (%s)", async (cause, message) => {
     mocks.engineering = engineeringResponse(false);
-    mocks.updateProjectEngineering.mockRejectedValue(new Error("offline"));
+    mocks.updateProjectEngineering.mockRejectedValue(cause);
     renderProjectDetail();
     fireEvent.click(screen.getByRole("button", { name: "Enable Engineering" }));
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Your changes were not applied. Check your permission and try again."));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(message));
   });
 
   it("preserves a collapsed sidebar across Overview → Wiki → Star Map → Overview without overwriting layout preference", async () => {
@@ -466,7 +470,7 @@ describe("ProjectDetail engineering shell", () => {
       engineering: { ...engineeringResponse(true).engineering, stages: [] },
     };
     mocks.dagGraphNodes = [
-      { id: "child-1", projectId: PROJECT.id, stage: 1, status: "todo", statusCategory: "unstarted", parentIssueId: "parent-1" },
+      { id: "child-1", title: "Child", projectId: PROJECT.id, stage: 1, status: "todo", statusCategory: "unstarted", parentIssueId: "parent-1" },
     ];
     renderProjectDetail("tab=overview");
     expect(await screen.findByText(/Ask an agent/)).toBeInTheDocument();

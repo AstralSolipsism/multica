@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@multica/ui/components/ui/alert-dialog";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Info, LoaderCircle, Pencil, Plus } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -42,7 +43,7 @@ interface EngineeringSettingsProps {
     currentStage?: number;
     deciderMemberIds?: string[];
     stages?: EngineeringStageConfig[];
-  }) => Promise<boolean>;
+  }, unbind?: string[]) => Promise<boolean>;
 }
 
 export function EngineeringSettings({
@@ -65,8 +66,12 @@ export function EngineeringSettings({
   const { t } = useT("engineering");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<{ stage: number; title: string; goal: string; isNew: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
   useEffect(() => {
-    if (!open) setEditing(null);
+    if (!open) {
+      setEditing(null);
+      setDeleting(null);
+    }
   }, [open]);
 
   const visibleMembers = useMemo(() => {
@@ -78,7 +83,17 @@ export function EngineeringSettings({
     () => [...config.stages].sort((a, b) => a.stage - b.stage),
     [config.stages],
   );
-  const nextStage = Math.max(config.currentStage, ...roadmap.stages.map((stage) => stage.stage)) + 1;
+  const nextStage = (roadmap.stages.at(-1)?.stage ?? 0) + 1;
+  const target = roadmap.stages.find((stage) => stage.stage === deleting);
+  const remaining = roadmap.stages.filter((stage) => stage !== target);
+  const adjacent = remaining.find((stage) => stage.stage > config.currentStage) ?? remaining.at(-1);
+  const removeStage = async () => {
+    if (!target) return;
+    const stages = config.stages.filter((item) => item.stage !== target.stage);
+    const currentStage = target.stage === config.currentStage ? adjacent?.stage ?? 1
+      : Math.min(config.currentStage, (remaining.at(-1)?.stage ?? 0) + 1);
+    if (await onChange({ stages, currentStage }, target.tasks.map((task) => task.id))) setDeleting(null);
+  };
   const statusLabels = useMemo(() => ({
     completed: t(($) => $.stage.status.completed),
     review: t(($) => $.stage.status.review),
@@ -96,7 +111,8 @@ export function EngineeringSettings({
         ? config.stages.map((stage) => stage.stage === editing.stage ? { ...stage, title, goal } : stage)
         : [...config.stages, { stage: editing.stage, title, goal }];
     next.sort((a, b) => a.stage - b.stage);
-    if (await onChange({ stages: next })) setEditing(null);
+    const resume = editing.isNew && config.currentStage > editing.stage;
+    if (await onChange({ stages: next, ...(resume ? { currentStage: editing.stage } : {}) })) setEditing(null);
   };
 
   const canMoveStage = (stageNumber: number, direction: -1 | 1) => {
@@ -133,11 +149,12 @@ export function EngineeringSettings({
           aria-label={t(($) => $.stage.nameLabel)}
           placeholder={t(($) => $.stage.nameLabel)}
           value={editing.title}
-          maxLength={80}
+          maxLength={60}
           disabled={pending}
           autoFocus
           onChange={(event) => setEditing({ ...editing, title: event.target.value })}
         />
+        {editing.title.length >= 50 && <div className="text-right text-caption tabular-nums text-muted-foreground">{editing.title.length}/60</div>}
         <Textarea
           aria-label={t(($) => $.stage.goalLabel)}
           placeholder={t(($) => $.stage.goalLabel)}
@@ -185,21 +202,27 @@ export function EngineeringSettings({
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2 text-caption"
-                  disabled={pending || editing?.isNew}
-                  onClick={() => setEditing({ stage: nextStage, title: "", goal: "", isNew: true })}
+                  disabled={pending || editing?.isNew || stagesLoading || stagesError}
+                  onClick={() => { setDeleting(null); setEditing({ stage: nextStage, title: "", goal: "", isNew: true }); }}
                 >
                   <Plus aria-hidden="true" />
                   {t(($) => $.stage.add)}
                 </Button>
               ) : null}
             </div>
-            <ul className="mt-3 divide-y rounded-md border">
+            <ul className="mt-3 divide-y rounded-md border empty:hidden">
               {roadmap.stages.map((stage) => {
                 const isEditingRow = editing !== null && !editing.isNew && editing.stage === stage.stage;
                 const isConfigured = sortedConfiguredStages.some((item) => item.stage === stage.stage);
                 return (
                   <li key={stage.stage} className="p-3" data-settings-stage={stage.stage}>
-                    {isEditingRow ? renderStageForm() : (
+                    {target === stage && !stage.total ? (
+                      <div className="flex items-center gap-2 text-label">
+                        <span className="mr-auto">{t(($) => $.stage.deleteTitle, { stage: stage.stage })}</span>
+                        <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDeleting(null)}>{t(($) => $.actions.cancel)}</Button>
+                        <Button variant="destructive" size="sm" disabled={pending} onClick={() => void removeStage()}>{t(($) => $.stage.delete)}</Button>
+                      </div>
+                    ) : isEditingRow ? renderStageForm() : (
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-1.5">
@@ -245,6 +268,11 @@ export function EngineeringSettings({
                                   {t(($) => $.stage.makeCurrent)}
                                 </Button>
                               ) : null}
+                              <Button type="button" variant="ghost" size="sm" className="h-auto p-0 text-caption text-muted-foreground hover:text-destructive"
+                                disabled={pending || stagesLoading || stagesError}
+                                onClick={() => { setEditing(null); setDeleting(stage.stage); }}>
+                                {t(($) => $.stage.delete)}
+                              </Button>
                             </div>
                             {isConfigured && sortedConfiguredStages.length > 1 ? (
                               <span className="inline-flex shrink-0 items-center gap-0.5">
@@ -279,6 +307,25 @@ export function EngineeringSettings({
               })}
               {editing?.isNew ? <li className="bg-muted/30 p-3">{renderStageForm()}</li> : null}
             </ul>
+            {target && target.total > 0 && (
+              <AlertDialog open onOpenChange={(value) => { if (!value) setDeleting(null); }}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t(($) => $.stage.deleteTitle, { stage: target.stage })}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {t(($) => $.stage.deleteHint, { count: target.total })}
+                      {target.stage === config.currentStage && adjacent && <> {t(($) => $.stage.deleteCurrent, { stage: adjacent.stage })}</>}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={pending}>{t(($) => $.actions.cancel)}</AlertDialogCancel>
+                    <AlertDialogAction disabled={pending} onClick={(event) => { event.preventDefault(); void removeStage(); }}>
+                      {t(($) => $.stage.deleteBound)}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
           </section>
           <section className="border-b p-4">
             <fieldset>

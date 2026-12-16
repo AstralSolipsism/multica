@@ -34,6 +34,7 @@ interface EngineeringDecisionsProps {
   issues: readonly Issue[];
   timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
+  finalReview?: boolean;
   canDecide: boolean;
   onSubmitted: (commentId: string) => void;
   onReview: () => void;
@@ -107,12 +108,13 @@ function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, 
   );
 }
 
-export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelines, reviewStage, canDecide, onSubmitted, onReview }: EngineeringDecisionsProps) {
+export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelines, reviewStage, finalReview, canDecide, onSubmitted, onReview }: EngineeringDecisionsProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const visibleIssues = issues;
+  const reviewTitle = t(($) => finalReview ? $.stage.finishAction : $.decisions.reviewPending, { stage: reviewStage });
   const reviewSelected = selectedIssueId === "review" && reviewStage !== null;
   const selectedIssue = reviewSelected ? undefined : visibleIssues.find((issue) => issue.id === selectedIssueId) ?? visibleIssues[0];
   const showReview = reviewStage !== null && (reviewSelected || !selectedIssue);
@@ -152,7 +154,7 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelin
           {reviewStage !== null ? (
             <button type="button" className={cn("block w-full border-b px-3 py-3 text-left hover:bg-muted/50", showReview && "bg-muted/60")} onClick={() => setSelectedIssueId("review")} data-review-todo>
               <span className="flex items-center gap-2 text-caption text-muted-foreground"><CheckCircle2 className="size-3.5 text-success" aria-hidden="true" />{t(($) => $.stage.label, { number: reviewStage })}</span>
-              <span className="mt-1 block text-label font-medium">{t(($) => $.decisions.reviewPending, { stage: reviewStage })}</span>
+              <span className="mt-1 block text-label font-medium">{reviewTitle}</span>
               <span className="mt-1 block text-caption text-muted-foreground">{t(($) => $.decisions.reviewHint)}</span>
             </button>
           ) : null}
@@ -170,8 +172,8 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelin
       ) : showReview ? (
         <div className="flex min-h-0 flex-col items-center justify-center gap-4 p-6 text-center">
           <CheckCircle2 className="size-8 text-success" aria-hidden="true" />
-          <div><h2 className="font-medium">{t(($) => $.decisions.reviewPending, { stage: reviewStage })}</h2><p className="mt-1 text-body text-muted-foreground">{t(($) => $.decisions.reviewHint)}</p></div>
-          <Button onClick={onReview}>{t(($) => $.stage.reviewAction, { stage: reviewStage })}</Button>
+          <div><h2 className="font-medium">{reviewTitle}</h2><p className="mt-1 text-body text-muted-foreground">{t(($) => $.decisions.reviewHint)}</p></div>
+          <Button onClick={onReview}>{t(($) => finalReview ? $.stage.finishAction : $.stage.reviewAction, { stage: reviewStage })}</Button>
         </div>
       ) : null}
     </section>

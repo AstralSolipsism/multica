@@ -26,9 +26,9 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { useStatusLabel } from "../../issues/utils/status-label";
-import { AppLink } from "../../navigation";
+import { AppLink, useNavigation } from "../../navigation";
 import { EngineeringDecisions, type EngineeringDecisionTimeline } from "./engineering-decisions";
-import { isClosedEngineeringNode, type EngineeringRoadmap } from "./engineering-utils";
+import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./engineering-utils";
 import { useFormatRelativeDate } from "./labels";
 
 function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
@@ -82,7 +82,7 @@ interface EngineeringBoardProps {
   wikiPageCount: number;
   latestWikiPage: { title: string; slug: string; updatedAt: string } | null;
   wikiLoading: boolean;
-  onOpenIssues: () => void;
+  onOpenIssues: (milestone?: number, statuses?: string[]) => void;
   onOpenWiki: () => void;
 }
 
@@ -112,18 +112,23 @@ export function EngineeringBoard({
 }: EngineeringBoardProps) {
   const { t } = useT("engineering");
   const formatRelativeDate = useFormatRelativeDate();
-  const [previewStage, setPreviewStage] = useState(currentStage);
+  const linkedStage = Number(useNavigation().searchParams.get("milestone")) || null;
+  const [previewStage, setPreviewStage] = useState(linkedStage);
   const [strategyOpen, setStrategyOpen] = useState(false);
   const [strategyEditing, setStrategyEditing] = useState(false);
   const [strategyDraft, setStrategyDraft] = useState(modeSummary);
   const [reviewOpen, setReviewOpen] = useState(false);
-  useEffect(() => setPreviewStage(currentStage), [currentStage]);
+  useEffect(() => setPreviewStage(linkedStage), [currentStage, linkedStage]);
   useEffect(() => setStrategyDraft(modeSummary), [modeSummary]);
 
-  const current = roadmap.stages.find((stage) => stage.stage === currentStage) ?? roadmap.stages[0];
+  const current = roadmap.stages.find((stage) => stage.stage === currentStage);
+  const next = roadmap.stages.find((stage) => stage.stage > currentStage);
+  const first = roadmap.stages[0];
+  const last = roadmap.stages.at(-1);
+  const finished = last && currentStage > last.stage;
   const selected = roadmap.stages.find((stage) => stage.stage === previewStage) ?? current;
-  const stageNumber = selected?.stage ?? currentStage;
-  const showingCurrent = stageNumber === currentStage;
+  const stageNumber = selected?.stage;
+  const showingCurrent = selected === current;
   const closed = selected?.closed ?? 0;
   const total = selected?.total ?? 0;
   const percent = total ? Math.round((closed / total) * 100) : 0;
@@ -138,6 +143,10 @@ export function EngineeringBoard({
     { key: "todo" as const, label: t(($) => $.progress.todoGroup), count: selected?.todo ?? 0 },
     { key: "completed" as const, label: t(($) => $.progress.completedGroup), count: closed },
   ];
+  const openBucket = (key: typeof buckets[number]["key"]) => {
+    const statuses = selected?.tasks.filter((task) => engineeringTaskGroup(task) === key).map((task) => task.status) ?? [];
+    onOpenIssues(stageNumber, statuses.length ? [...new Set(statuses)] : key === "completed" ? ["done", "cancelled"] : [key]);
+  };
 
   const badgeTone = showingCurrent
     ? cn(!hasWaiting && !decisionLoading && !decisionError && "text-success", decisionError && "text-destructive")
@@ -158,13 +167,28 @@ export function EngineeringBoard({
       <div className="relative h-[46px] shrink-0 border-b">
         <div className="flex h-full items-center justify-between gap-4 px-4 md:px-5">
           <div className="flex min-w-0 items-center gap-3 text-caption">
-            <span className="shrink-0 font-medium">{t(($) => $.stage.label, { number: stageNumber })}</span>
-            <span className="min-w-0 truncate text-muted-foreground">{selected?.title || t(($) => $.stage.default, { number: stageNumber })}</span>
-            <div className="h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
-              <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
-            </div>
-            <span className="shrink-0 text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
-            <Badge variant="secondary" className={cn("hidden @[560px]:inline-flex", badgeTone)}>{badgeText}</Badge>
+            {!first ? <span className="truncate font-medium">{t(($) => $.board.maintenance)}</span> : finished ? (
+              <>
+                <span className="truncate font-medium text-success">{t(($) => $.hero.allComplete)}</span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">
+                  M{first.stage}{first !== last && `–M${last.stage}`} · {t(($) => $.stage.completedCount, {
+                    closed: roadmap.stages.reduce((sum, item) => sum + item.closed, 0),
+                    total: roadmap.stages.reduce((sum, item) => sum + item.total, 0),
+                  })}
+                </span>
+                <Badge variant="secondary" className="hidden text-success @[560px]:inline-flex">{t(($) => $.stage.status.completed)}</Badge>
+              </>
+            ) : (
+              <>
+                <span className="shrink-0 font-medium">{t(($) => $.stage.label, { number: stageNumber })}</span>
+                <span className="min-w-0 truncate text-muted-foreground">{selected?.title || t(($) => $.stage.default, { number: stageNumber })}</span>
+                <div className="h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
+                  <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
+                </div>
+                <span className="shrink-0 text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
+                <Badge variant="secondary" className={cn("hidden @[560px]:inline-flex", badgeTone)}>{badgeText}</Badge>
+              </>
+            )}
           </div>
           <Button type="button" variant="ghost" size="sm" className="shrink-0" aria-expanded={strategyOpen} onClick={() => setStrategyOpen((value) => !value)}>
             {t(($) => $.stage.summaryLabel)}{strategyOpen ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
@@ -177,7 +201,7 @@ export function EngineeringBoard({
                 <Textarea aria-label={t(($) => $.stage.summaryLabel)} value={strategyDraft} onChange={(event) => setStrategyDraft(event.target.value)} maxLength={280} rows={3} disabled={saving} autoFocus />
                 <div className="mt-2 flex justify-end gap-2">
                   <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setStrategyDraft(modeSummary); setStrategyEditing(false); }}>{t(($) => $.actions.cancel)}</Button>
-                  <Button type="button" size="sm" disabled={saving} onClick={async () => { if (await onSummarySave(strategyDraft.trim() || modeSummary)) setStrategyEditing(false); }}>{t(($) => $.actions.save)}</Button>
+                  <Button type="button" size="sm" disabled={saving} onClick={async () => { if (await onSummarySave(strategyDraft.trim())) setStrategyEditing(false); }}>{t(($) => $.actions.save)}</Button>
                 </div>
               </>
             ) : (
@@ -196,36 +220,42 @@ export function EngineeringBoard({
         ) : null}
       </div>
 
-      {showingCurrent && decisionLoading ? (
+      {finished && !selected ? (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 text-caption text-muted-foreground md:px-5">
+          {t(($) => $.hero.allCompleteHint)}
+          <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>
+        </div>
+      ) : !first && !issues.length ? null : showingCurrent && decisionLoading ? (
         <div className="flex items-center justify-center py-8 text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
       ) : showingCurrent && decisionError ? (
         <div className="flex items-center justify-center gap-3 py-8 text-body text-destructive">
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : showingCurrent && hasWaiting ? (
-        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={issues} timelines={timelines} reviewStage={reviewStage} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
+        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={issues} timelines={timelines} reviewStage={reviewStage} finalReview={!next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
       ) : (
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>
             {buckets.map((bucket) => (
-              <button key={bucket.key} type="button" className="border-b border-r px-4 py-2.5 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={onOpenIssues} data-board-bucket={bucket.key}>
+              <button key={bucket.key} type="button" className="border-b border-r px-4 py-2.5 text-left even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 hover:bg-muted/40 @[560px]:border-b-0 @[560px]:even:border-r @[560px]:last:border-r-0" onClick={() => openBucket(bucket.key)} data-board-bucket={bucket.key}>
                 <span className="block text-h2 font-semibold tabular-nums">{bucket.count}</span>
                 <span className="mt-0.5 block text-caption text-muted-foreground">{bucket.label}</span>
               </button>
             ))}
           </div>
-          <section className="mt-4">
+          {!finished && <section className="mt-4">
             <div className="mb-2 flex items-center justify-between gap-3">
               <h2 className="text-caption font-medium text-muted-foreground">{t(($) => $.board.activeTasks)}</h2>
-              <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={onOpenIssues}>{t(($) => $.board.viewStages)}</Button>
+              <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenIssues(stageNumber)}>{t(($) => $.board.viewStages)}</Button>
             </div>
             {activeTasks.length ? <ul className="border-t">{activeTasks.map((task) => <EngineeringTaskRow key={task.id} node={task} workspaceSlug={workspaceSlug} workspaceId={workspaceId} />)}</ul> : <p className="border-t py-4 text-center text-caption text-muted-foreground">{t(($) => $.board.noActiveTasks)}</p>}
-          </section>
+          </section>}
         </div>
       )}
 
       <div className="grid shrink-0 grid-cols-1 border-t @[1024px]:grid-cols-[1.25fr_1fr]" data-board-routing>
         <div className="flex min-h-10 min-w-0 items-center gap-2 overflow-x-auto border-b px-4 py-1.5 @[1024px]:border-b-0 @[1024px]:border-r">
+          {!first && <span className="text-caption text-muted-foreground">{t(($) => $.board.planHint)}</span>}
           {roadmap.stages.map((stage) => (
             <Button
               key={stage.stage}
@@ -235,12 +265,18 @@ export function EngineeringBoard({
               className="h-8 shrink-0 text-caption"
               aria-pressed={stage.stage === stageNumber}
               data-stage-pill={stage.stage}
-              onClick={() => setPreviewStage(stage.stage)}
+              onClick={() => setPreviewStage(stage.stage === previewStage ? null : stage.stage)}
             >
               {t(($) => $.stage.label, { number: stage.stage })}
-              <span className="text-muted-foreground tabular-nums">{stage.closed}/{stage.total}</span>
+              {stage.status === "completed" ? <Check className="size-3.5 text-success" aria-hidden="true" /> : <span className="text-muted-foreground tabular-nums">{stage.closed}/{stage.total}</span>}
             </Button>
           ))}
+          {(!first || roadmap.outside.length > 0) && (
+            <Button type="button" variant="link" size="sm" className="shrink-0 px-1 text-caption"
+              onClick={() => onOpenIssues(0, [...new Set(roadmap.outside.map((task) => task.status))])}>
+              {t(($) => first ? $.board.outside : $.board.activeTasks)} ({roadmap.outside.length}) <ArrowRight aria-hidden="true" />
+            </Button>
+          )}
         </div>
         <div className="flex min-h-10 min-w-0 items-center gap-3 px-4 py-1.5">
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -257,7 +293,7 @@ export function EngineeringBoard({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{t(($) => $.stage.reviewDialogTitle, { stage: current.stage })}</AlertDialogTitle>
-              <AlertDialogDescription>{t(($) => $.stage.reviewDialogDescription, { title: currentTitle, count: current.total, next: current.stage + 1 })}</AlertDialogDescription>
+              <AlertDialogDescription>{next ? t(($) => $.stage.reviewDialogDescription, { title: currentTitle, count: current.total, next: next.stage }) : t(($) => $.stage.finishDescription)}</AlertDialogDescription>
             </AlertDialogHeader>
             <div className="flex items-center gap-2 rounded-md border p-3 text-body"><Check className="size-4 text-success" aria-hidden="true" />{t(($) => $.stage.reviewTasksComplete, { closed: current.closed, total: current.total })}</div>
             <AlertDialogFooter>
@@ -266,13 +302,13 @@ export function EngineeringBoard({
                 disabled={saving}
                 onClick={(event) => {
                   event.preventDefault();
-                  void onAdvanceStage(current.stage + 1).then((saved) => {
+                  void onAdvanceStage(next?.stage ?? current.stage + 1).then((saved) => {
                     if (saved) setReviewOpen(false);
                   });
                 }}
               >
                 {saving ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
-                {t(($) => $.stage.confirmAdvance, { next: current.stage + 1 })}
+                {next ? t(($) => $.stage.confirmAdvance, { next: next.stage }) : t(($) => $.stage.confirmFinish)}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

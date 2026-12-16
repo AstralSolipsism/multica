@@ -1,5 +1,9 @@
 "use client";
 
+import { type EngineeringIssueConfig } from "../../issues/components/engineering-milestone-filter";
+import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
+import { issueScopeKey } from "@multica/core/issues/surface/scope";
+import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Settings } from "@multica/ui/icons";
@@ -10,7 +14,7 @@ import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
-import { api, errorCode, type EngineeringStage as EngineeringStageConfig, type WikiTreePage } from "@multica/core/api";
+import { api, ApiError, errorCode, type EngineeringStage as EngineeringStageConfig, type WikiTreePage } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
@@ -24,7 +28,7 @@ import {
   projectWikiTreeOptions,
   seedInitialWikiPage,
 } from "@multica/core/projects/queries";
-import { useUpdateProjectEngineering } from "@multica/core/projects/mutations";
+import { useSetProjectIssueMilestones, useUpdateProjectEngineering } from "@multica/core/projects/mutations";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import type { Issue, IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
@@ -80,6 +84,7 @@ const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
 export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab): URLSearchParams {
   const cleaned = new URLSearchParams(params);
+  if (next !== "overview") cleaned.delete("milestone");
   if (next !== "wiki") for (const key of WIKI_PARAMS) cleaned.delete(key);
   if (next !== "star_map") for (const key of STAR_MAP_PARAMS) cleaned.delete(key);
   for (const key of RETIRED_PARAMS) cleaned.delete(key);
@@ -95,6 +100,7 @@ export interface ProjectEngineeringShellInput {
 }
 
 export interface ProjectEngineeringShell {
+  issueConfig: EngineeringIssueConfig | null;
   tab: ProjectTab;
   hideSidebar: boolean;
   wikiTabTrigger: ReactNode;
@@ -163,9 +169,10 @@ export function useProjectEngineeringShell({
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
     [config, userId, membersQuery.data, project],
   );
+  const setMilestones = useSetProjectIssueMilestones();
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [configError, setConfigError] = useState(false);
+  const [configError, setConfigError] = useState("");
   const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (tab === "overview" || settingsOpen) });
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
@@ -185,8 +192,15 @@ export function useProjectEngineeringShell({
     }
   }, [onTabChange, projectId, queryClient, rawTab, treeEngineeringDisabled, wikiDisabled, wsId]);
 
-  const saveConfig = useCallback(async (data: ConfigUpdate): Promise<boolean> => {
-    setConfigError(false);
+  const saveConfig = useCallback(async (data: ConfigUpdate, unbind: string[] = []): Promise<boolean> => {
+    setConfigError("");
+    for (let i = 0; i < unbind.length; i += 100) {
+      const result = await setMilestones.mutateAsync({ projectId, issueIds: unbind.slice(i, i + 100), milestone: null }).catch(() => null);
+      if (!result) {
+        toast.error(t(($) => $.milestone.updateFailed));
+        return false;
+      }
+    }
     try {
       const result = await updateEngineering.mutateAsync({ projectId, ...data });
       if (!result) throw new Error("Invalid engineering response");
@@ -197,12 +211,14 @@ export function useProjectEngineeringShell({
       }
       return true;
     } catch (cause) {
-      if (errorCode(cause) === "engineering_not_decider") toast.error(t(($) => $.errors.notDecider));
-      else toast.error(t(($) => $.errors.config));
-      setConfigError(true);
+      const message = cause instanceof ApiError && cause.status === 422 ? t(($) => $.errors.invalid)
+        : cause instanceof ApiError && cause.status === 403 ? t(($) => $.errors.notDecider)
+        : t(($) => $.errors.config);
+      toast.error(message);
+      setConfigError(message);
       return false;
     }
-  }, [onTabChange, projectId, rawTab, t, updateEngineering]);
+  }, [onTabChange, projectId, rawTab, t, updateEngineering, setMilestones]);
 
   const [consumedCommentIds, setConsumedCommentIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -286,14 +302,19 @@ export function useProjectEngineeringShell({
       : null;
   }, [livePages]);
 
-  const hasMilestones = !!config && (
-    config.stages.length > 0 || projectNodes.some((node) => (issueMilestones?.[node.id] ?? 0) >= 1)
-  );
+  const hasMilestones = roadmap.stages.length > 0;
 
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));
   }, [navigation, projectId, wsPaths]);
-  const openIssues = useCallback(() => onTabChange("issues"), [onTabChange]);
+  const openIssues = useCallback((milestone?: number, statusFilters: string[] = []) => {
+    const key = issueViewContainerKey(wsId, { scope_type: "project", scope_id: projectId });
+    useActiveIssueViewStore.getState().setActive(key, null);
+    const store = getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId }));
+    store.getState().clearFilters();
+    store.setState({ engineeringMilestone: milestone, statusFilters });
+    onTabChange("issues");
+  }, [onTabChange, projectId, wsId]);
 
   const skillsMissing = agentsQuery.isSuccess && skillBindings.length === 0;
   const settingsTooltip = skillsMissing ? `${t(($) => $.settings.title)} · ${t(($) => $.skills.missingShort)}` : t(($) => $.settings.title);
@@ -304,7 +325,7 @@ export function useProjectEngineeringShell({
       stagesLoading={graphQuery.isLoading}
       stagesError={graphQuery.isError}
       members={membersQuery.data ?? []}
-      pending={updateEngineering.isPending}
+      pending={updateEngineering.isPending || setMilestones.isPending}
       open={settingsOpen}
       onOpenChange={setSettingsOpen}
       skillBindings={skillBindings}
@@ -361,7 +382,7 @@ export function useProjectEngineeringShell({
       <Suspense fallback={<Skeleton className="h-56 w-full rounded-md" />}>
         <IssuePeekHost>
           <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
-            {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{t(($) => $.errors.config)}</AlertDescription></Alert> : null}
+            {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{configError}</AlertDescription></Alert> : null}
             {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
             {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
               <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
@@ -385,6 +406,7 @@ export function useProjectEngineeringShell({
   }
 
   return {
+    issueConfig: enabled ? configQuery.data ?? null : null,
     tab,
     hideSidebar: tab === "wiki" || tab === "star_map",
     wikiTabTrigger: enabled ? (

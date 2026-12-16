@@ -1,5 +1,6 @@
 "use client";
 
+import { useEngineeringGanttIssues } from "../components/engineering-milestone-filter";
 import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Issue, Project } from "@multica/core/types";
@@ -254,7 +255,7 @@ export function useIssueSurfaceData({
   // controller. Cancelled is hidden for a new view, but remains a first-class
   // branch once the user restores it or selects it explicitly in a status
   // filter; no client-only exclusion happens here.
-  const ganttIssues = ganttIssuesQuery.data ?? EMPTY_ISSUES;
+  const ganttIssues = useEngineeringGanttIssues(ganttIssuesQuery.data ?? EMPTY_ISSUES);
   const surfaceIssues = usesGantt
     ? ganttIssues
     : usesTable

@@ -329,6 +329,7 @@ export interface IssueTableFilterCondition {
 }
 
 export interface IssueTableFilters {
+  milestone?: number | "none"; // Engineering project scope
   statuses?: IssueStatus[];
   priorities?: IssuePriority[];
   assignees?: IssueActorRef[];

@@ -607,7 +607,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   navigateToPageRef.current = navigateToPage;
   const onWikiLinkNavigate = useCallback((target: WikiLinkTarget) => {
     if (/^(?:milestone|stage):[1-9]\d*$/.test(target.slug)) {
-      navigation.push(paths.workspace(props.workspaceSlug).projectDetail(props.projectId, { tab: "overview" }));
+      navigation.push(paths.workspace(props.workspaceSlug).projectDetail(props.projectId, { tab: "overview", milestone: Number(target.slug.split(":")[1]) }));
       return;
     }
     navigateToPageRef.current(target.slug, target.anchor);

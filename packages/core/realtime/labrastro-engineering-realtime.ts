@@ -6,7 +6,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { WSClient } from "../api/ws-client";
 import { getCurrentWsId } from "../platform/workspace-storage";
-import { engineeringProjectKeys } from "../projects/engineering-queries";
+import { engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
 import type {
   ProjectBaselineChangedPayload,
   ProjectBaselineCommentChangedPayload,
@@ -22,6 +22,7 @@ export function subscribeLabrastroEngineeringEvents(
     const { project_id } = p as ProjectEngineeringUpdatedPayload;
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
+      refreshEngineeringIssueTables(qc, wsId, project_id);
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
     }
   });

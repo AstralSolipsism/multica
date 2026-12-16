@@ -92,6 +92,7 @@ type issueTableDateFilterRequest struct {
 }
 
 type issueTableFiltersRequest struct {
+	Milestone         *engineeringStageID  `json:"milestone,omitempty"`
 	Statuses          []string             `json:"statuses,omitempty"`
 	Priorities        []string             `json:"priorities,omitempty"`
 	Assignees         []issueTableActorRef `json:"assignees,omitempty"`
@@ -603,6 +604,7 @@ func (h *Handler) compileIssueTableQuery(w http.ResponseWriter, r *http.Request,
 			return issueTableSQL{}, false
 		}
 		where = append(where, fmt.Sprintf("i.project_id = %s::uuid", addArg(projectID)))
+		where = spec.Filters.Milestone.appendPredicate(where, addArg)
 		if !appendAssigneeTypes() {
 			return issueTableSQL{}, false
 		}

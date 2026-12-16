@@ -80,7 +80,7 @@ import { RefreshablePageIcon } from "../layout/refreshable-page-icon";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { IssueDisplayControls, IssueFilterMenu } from "../issues/components/issues-header";
-import { ChipSpan, useFilterChips, type FilterChip } from "../issues/components/filter-chips-bar";
+import { ChipSpan, FilterChipsBar, useFilterChips, type FilterChip } from "../issues/components/filter-chips-bar";
 import { useViewBaseline } from "../issues/surface/view-baseline-context";
 import { WorkspaceAgentWorkingChip } from "../issues/components/workspace-agent-working-chip";
 import { tipAnchorScopeFromIssues } from "../you-should-know/anchors/tip-anchor-scope";
@@ -245,6 +245,7 @@ export function IssueViewHeader({
       const seed = issueViewSeedDefinition(activeView);
       storeApi.setState({
         ...seed.query,
+        engineeringMilestone: undefined,
         ...seed.display,
         ...(base.kind !== "my"
           ? { assigneeTypeFilter: actorKindForViewVariant(activeView.scope_variant) }
@@ -316,6 +317,7 @@ export function IssueViewHeader({
   // In advanced mode the trigger names the mode and counts its conditions.
   const advancedFilter = useViewStore((s) => s.advancedFilter);
   const advancedMode = advancedFilter !== null;
+  const milestoneActive = filterChips.some((chip) => chip.key === "milestone");
   const filterCount =
     filterChips.filter((chip) => chip.key !== "advanced").length +
     countAdvancedConditions(advancedFilter);
@@ -510,7 +512,7 @@ export function IssueViewHeader({
           />
 
           <AnimatePresence initial={false}>
-            {dirty && !needsSetup && (
+            {dirty && !needsSetup && !milestoneActive && (
               <motion.span
                 key="dirty-actions"
                 initial={reduceMotion ? false : { opacity: 0, x: -4, scale: 0.97 }}
@@ -597,6 +599,7 @@ export function IssueViewHeader({
           onConfirm={actions.remove}
         />
       </PageHeader>
+      {milestoneActive && !needsSetup && <FilterChipsBar dateFilter={dateFilter} onDateFilterChange={setDateFilter} viewBaseline={viewBaseline} />}
       <AnimatePresence initial={false}>
         {needsSetup && (
           <motion.div
@@ -682,16 +685,18 @@ function ViewSetupBar({
       ) : (
         <span className="px-1 text-caption text-muted-foreground">{t(($) => $.views.setup_hint)}</span>
       )}
-      {dirty && (
+      {(dirty || chips.some((chip) => chip.key === "milestone")) && (
         <span className="ml-auto flex items-center gap-1.5">
           {chips.length > 0 && (
             <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={onClear}>
               {t(($) => $.filters.chip_clear)}
             </Button>
           )}
-          <Button size="xs" onClick={onSave}>
-            {t(($) => $.views.save_view)}
-          </Button>
+          {dirty && (
+            <Button size="xs" onClick={onSave}>
+              {t(($) => $.views.save_view)}
+            </Button>
+          )}
         </span>
       )}
     </div>

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { EngineeringIssuesContext, useEngineeringGanttIssues } from "../components/engineering-milestone-filter";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { setApiInstance } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
 import { getIssueSurfaceViewStore, pruneIssueSurfaceViewStates } from "@multica/core/issues/stores/surface-view-store";
 import { ViewStoreProvider } from "@multica/core/issues/stores/view-store-context";
-import type { AgentTask, ListIssuesResponse } from "@multica/core/types";
+import type { AgentTask, Issue, ListIssuesResponse } from "@multica/core/types";
 import { useIssueSurfaceController } from "./use-issue-surface-controller";
 import { statusTableMethodsFromLegacy } from "./status-table-test-api";
 
@@ -170,6 +171,28 @@ describe("useIssueSurfaceController dag mode", () => {
     expect(result.current.tableQuerySpec.scope).toEqual({ kind: "project", project_id: "p1" });
     expect(result.current.hasActiveFilters).toBe(false);
     expect(store.getState().dagLineId).toBe("feature");
+  });
+
+  it("keeps table and Gantt membership aligned for numbered and unbound milestones", () => {
+    const store = getIssueSurfaceViewStore("project:p1");
+    const Wrapper = makeWrapper(qc);
+    const config = {
+      engineering: { workspaceId: "ws-1", projectId: "p1", currentStage: 2, enabled: true, stages: [], modeSummary: "", deciderMemberIds: [] },
+      issueMilestones: { a: 2 },
+    };
+    const issues = [{ id: "a" }, { id: "b" }] as Issue[];
+    const { result } = renderHook(() => ({
+      table: useIssueSurfaceController({ scope: { type: "project", projectId: "p1" }, modes: ["list"] }).tableQuerySpec,
+      gantt: useEngineeringGanttIssues(issues),
+    }), { wrapper: ({ children }) => <Wrapper><EngineeringIssuesContext.Provider value={config}>{children}</EngineeringIssuesContext.Provider></Wrapper> });
+    for (const [milestone, id] of [[2, "a"], [0, "b"]] as const) {
+      act(() => store.setState({ engineeringMilestone: milestone }));
+      expect(result.current.table.filters.milestone).toBe(milestone);
+      expect(result.current.gantt.map((issue) => issue.id)).toEqual([id]);
+    }
+    act(() => store.getState().clearFilters());
+    expect(result.current.table.filters.milestone).toBeUndefined();
+    expect(result.current.gantt).toEqual(issues);
   });
 
   it("keeps the graph query off in list-shaped modes", async () => {

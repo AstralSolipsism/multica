@@ -8,14 +8,7 @@
   },
   "hero": {
     "allComplete": "Tous les jalons de livraison sont terminés.",
-    "allCompleteHint": "Le projet est prêt pour la recette et l’archivage.",
-    "review": "Les {{count}} tâches de M{{stage}} sont terminées.",
-    "reviewHint": "Il est temps de faire le bilan avant de débloquer le jalon suivant.",
-    "empty": "Commencez à planifier la livraison à M{{stage}}.",
-    "emptyHint": "Ajoutez un jalon et décrivez clairement son résultat.",
-    "current": "Vous êtes sur M{{stage}} « {{title}} », avec {{closed}}/{{total}} tâches terminées.",
-    "blocked": "{{count}} tâches sont bloquées et attendent votre attention.",
-    "unblocked": "Aucun élément n’est bloqué."
+    "allCompleteHint": "Le projet est prêt pour la recette et l’archivage."
   },
   "stage": {
     "flowLabel": "Jalons de livraison",
@@ -44,7 +37,15 @@
       "review": "Bilan requis",
       "current": "Actuel",
       "locked": "Verrouillé"
-    }
+    },
+    "finishAction": "Faire le bilan de M{{stage}} et terminer tous les jalons",
+    "finishDescription": "Vérifiez les résultats par rapport au référentiel avant de clore tous les jalons.",
+    "confirmFinish": "Confirmer la clôture",
+    "delete": "Supprimer",
+    "deleteTitle": "Supprimer M{{stage}} ?",
+    "deleteHint": "Les tâches concernées ({{count}}) passeront dans « Sans jalon ». Elles ne seront pas supprimées.",
+    "deleteCurrent": "M{{stage}} deviendra le jalon actuel.",
+    "deleteBound": "Supprimer et dissocier"
   },
   "milestone": {
     "label": "Jalon",
@@ -100,8 +101,9 @@
     "decisionIssues": "Les tâches en attente de décision n’ont pas pu être chargées.",
     "graph": "La progression des jalons n’a pas pu être chargée.",
     "configTitle": "Les paramètres d’ingénierie n’ont pas été enregistrés",
-    "config": "Vos modifications n’ont pas été appliquées. Vérifiez vos permissions et réessayez.",
-    "notDecider": "Seuls les décideurs peuvent modifier les paramètres d'ingénierie."
+    "config": "Impossible d’enregistrer les paramètres. Réessayez.",
+    "notDecider": "Seuls les décideurs peuvent modifier les paramètres d'ingénierie.",
+    "invalid": "Vérifiez le nom du jalon, son objectif et les paramètres."
   },
   "messages": {
     "configSaved": "Paramètres d’ingénierie enregistrés",
@@ -121,7 +123,11 @@
     "viewStages": "Voir toutes les tâches du jalon →",
     "noActiveTasks": "Aucune tâche ouverte dans ce jalon.",
     "latestChange": "Dernière modification",
-    "setupHint": "Demandez à un agent dans une discussion ou une tâche de préparer la stratégie, les jalons et le Wiki de référence. Vous pouvez aussi ajouter des jalons dans les paramètres en haut à droite ou ouvrir le Wiki pour créer une page vierge ou importer un coffre Obsidian (.zip)."
+    "setupHint": "Demandez à un agent dans une discussion ou une tâche de préparer la stratégie, les jalons et le Wiki de référence. Vous pouvez aussi ajouter des jalons dans les paramètres en haut à droite ou ouvrir le Wiki pour créer une page vierge ou importer un coffre Obsidian (.zip).",
+    "maintenance": "Maintenance continue · Aucun jalon",
+    "planHint": "Ajoutez des jalons dans les paramètres.",
+    "outside": "Sans jalon",
+    "viewAll": "Voir toutes les tâches →"
   },
   "wiki": {
     "obsidian": {
