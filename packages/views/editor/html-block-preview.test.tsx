@@ -406,6 +406,18 @@ describe("HtmlBlockPreview — height", () => {
     expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
   });
 
+  it("keeps an initially fitting document open when an interactive overlay grows it", () => {
+    render(<HtmlBlockPreview html="<p>interactive</p>" />);
+    const frame = inlineFrame();
+    post(frame, { type: "height", height: 300 });
+    expect(frame.closest("[data-collapsed]")).toBeNull();
+
+    post(frame, { type: "height", height: 640 });
+    expect(body(frame).style.height).toBe("640px");
+    expect(frame.closest("[data-collapsed]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+  });
+
   it("starts a tall cached document clipped too, not unclipped", () => {
     const first = render(<HtmlBlockPreview html="<p>tall</p>" />);
     post(inlineFrame(), { type: "height", height: 3000 });

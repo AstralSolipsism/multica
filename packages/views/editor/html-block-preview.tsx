@@ -25,7 +25,7 @@
  * in its own editable source through `editing`.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@multica/ui/lib/utils";
 import { HtmlPreviewSurface } from "./html-preview-surface";
 import { useT } from "../i18n";
@@ -135,6 +135,11 @@ export function HtmlBlockPreview({ html: source, title, editing }: HtmlBlockPrev
   // turns it into the collapse decision in the same paint the height lands
   // (see the flicker note in the file header).
   const [bodyHeight, setBodyHeight] = useState<number | null>(null);
+  const [bodyHeightSettled, setBodyHeightSettled] = useState(false);
+  const handleBodyHeightChange = useCallback((height: number, settled: boolean) => {
+    setBodyHeight(height);
+    setBodyHeightSettled(settled);
+  }, []);
   const frameTitle = t(($) => $.code_block.html_preview);
   // While the editor shows the source, edits wait for the preview to be shown
   // (or enlarged) instead of reloading a hidden frame on every pause.
@@ -178,6 +183,7 @@ export function HtmlBlockPreview({ html: source, title, editing }: HtmlBlockPrev
         onFullscreen={() => setFullscreen(true)}
         onReload={reload}
         bodyHeight={bodyHeight}
+        bodyHeightSettled={bodyHeightSettled}
         editing={editing}
         preview={({ active, collapsed }) => (
           // Keyed by the content: a re-authored block restarts measurement
@@ -194,7 +200,7 @@ export function HtmlBlockPreview({ html: source, title, editing }: HtmlBlockPrev
             reloadKey={reloadKey}
             onReload={reload}
             onFullscreenChange={setFullscreen}
-            onBodyHeightChange={setBodyHeight}
+            onBodyHeightChange={handleBodyHeightChange}
             onError={setError}
           />
         )}
@@ -226,7 +232,7 @@ function HtmlBlockBody({
   reloadKey: number;
   onReload: () => void;
   onFullscreenChange: (open: boolean) => void;
-  onBodyHeightChange: (height: number) => void;
+  onBodyHeightChange: (height: number, settled: boolean) => void;
   onError: (error: DynamicBlockError) => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -234,6 +240,7 @@ function HtmlBlockBody({
     iframeRef, srcDoc, reloadKey, html, fullscreen ? () => onFullscreenChange(false) : undefined,
   );
   const [measured, setMeasured] = useState(INITIAL_HTML_BLOCK_HEIGHT);
+  const [heightReported, setHeightReported] = useState(false);
   const [cachedHeight, setCachedHeight] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
@@ -242,6 +249,7 @@ function HtmlBlockBody({
 
   useLayoutEffect(() => {
     setMeasured(INITIAL_HTML_BLOCK_HEIGHT);
+    setHeightReported(false);
     setLoaded(false);
     setTimedOut(false);
     setCachedHeight(readCachedHeight(html));
@@ -285,6 +293,7 @@ function HtmlBlockBody({
         if (!activeRef.current) return;
         navigationSettledAt.current = Date.now() + NAVIGATION_SETTLE_MS;
         setMeasured({ height: DYNAMIC_BLOCK_COLLAPSE_AT_PX, step: 0, streak: 0, frozen: false });
+        setHeightReported(false);
         setNavigation((key) => key + 1);
         return;
       }
@@ -292,6 +301,7 @@ function HtmlBlockBody({
       // height. It reports again once it is shown and resized back.
       if (!activeRef.current) return;
       if (Date.now() < navigationSettledAt.current) return;
+      setHeightReported(true);
       setMeasured((previous) => nextHtmlBlockHeight(previous, message.height));
     };
     window.addEventListener("message", onMessage);
@@ -338,8 +348,8 @@ function HtmlBlockBody({
     onBodyHeightChangeRef.current = onBodyHeightChange;
   });
   useLayoutEffect(() => {
-    onBodyHeightChangeRef.current(bodyHeight);
-  }, [bodyHeight]);
+    onBodyHeightChangeRef.current(bodyHeight, heightReported);
+  }, [bodyHeight, heightReported]);
 
   return (
     <HtmlPreviewSurface

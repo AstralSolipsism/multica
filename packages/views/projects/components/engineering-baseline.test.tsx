@@ -170,7 +170,8 @@ describe("EngineeringBaselineWiki", () => {
     const chip = await screen.findByRole("button", { name: "架构" });
     fireEvent.pointerEnter(chip);
     fireEvent.focus(chip);
-    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toHaveTextContent("Cached summary.");
+    await waitFor(() => expect(document.querySelector("[data-wiki-link-preview-snippet]")).toHaveTextContent("Cached summary."));
+    expect(container.querySelector("[data-wiki-link-preview-snippet]")).toBeNull();
     expect(getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture")).toHaveLength(0);
   });
 
@@ -197,6 +198,7 @@ describe("EngineeringBaselineWiki", () => {
     fireEvent.click(screen.getByRole("button", { name: '展开或收起 "项目概览"' }));
     expect(document.querySelector('[data-wiki-tree-page="architecture"]')).not.toBeNull();
     expect(await screen.findByRole("heading", { name: "Rules" })).toHaveAttribute("id", "s-rules");
+    expect(document.querySelector('[data-wiki-edit-section="rules"]')!.parentElement).toHaveClass("z-10");
     expect(screen.getByRole("button", { name: "历史版本（6）" })).toBeInTheDocument();
     const backlinksToggle = screen.getByRole("button", { name: /被引用 · Referenced by/ });
     const issuesToggle = screen.getByRole("button", { name: /关联 Issue/ });

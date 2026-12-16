@@ -56,7 +56,10 @@ describe("Wiki page transclusion", () => {
     const nested = container.querySelectorAll(".border-l-2[data-wiki-comment-source] button[data-wiki-link='target']");
     expect(nested.length).toBe(2);
     expect(nested[0]).toHaveClass("wiki-link-chip");
-    expect(container.querySelectorAll(".border-l-2[data-wiki-comment-source] [data-wiki-link-preview]").length).toBe(2);
+    expect(container.querySelectorAll(".border-l-2[data-wiki-comment-source] [data-wiki-link-preview]").length).toBe(0);
+    fireEvent.focus(nested[0]!);
+    await waitFor(() => expect(document.querySelector("[data-wiki-link-preview]")).toBeInTheDocument());
+    expect(container.querySelector("[data-wiki-link-preview]")).toBeNull();
     expect(container.querySelectorAll(".border-l-2 .border-l-2")).toHaveLength(0);
   });
 

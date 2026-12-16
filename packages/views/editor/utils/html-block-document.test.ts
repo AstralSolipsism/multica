@@ -76,6 +76,97 @@ describe("HTML block bridge", () => {
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(2);
   });
+
+  it("includes nested absolute overlays and ignores hidden or fullscreen layers", () => {
+    const absolute = {
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "1" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 300, bottom: 540, width: 200, height: 240 }),
+    };
+    const hidden = {
+      style: { position: "absolute", display: "block", visibility: "visible", opacity: "0" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 700, bottom: 900, width: 200, height: 200 }),
+    };
+    const backdrop = {
+      style: { position: "fixed", display: "block", visibility: "visible", opacity: "1" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 0, bottom: 480, width: 800, height: 480 }),
+    };
+    const canvas = {
+      style: { position: "relative", display: "block", marginBottom: "0" },
+      children: [absolute, hidden, backdrop],
+      getBoundingClientRect: () => ({ top: 0, bottom: 200, width: 300, height: 200 }),
+    };
+    const parent = { postMessage: vi.fn() };
+    runInNewContext(__HTML_BLOCK_BRIDGE__, {
+      parent,
+      window: { innerHeight: 480, scrollY: 25, addEventListener: vi.fn() },
+      document: {
+        readyState: "complete",
+        body: { style: {}, children: [canvas] },
+        createRange: () => ({
+          selectNodeContents: () => {},
+          getBoundingClientRect: () => ({ width: 100, height: 180, bottom: 180 }),
+        }),
+      },
+      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
+    });
+
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 573 }, "*");
+  });
+
+  it("remeasures fixed overlays once per animation frame after interactions", () => {
+    const listeners = new Map<string, (event?: unknown) => void>();
+    let scheduled: (() => void) | undefined;
+    const requestAnimationFrame = vi.fn((callback: () => void) => {
+      scheduled = callback;
+      return 1;
+    });
+    const card = {
+      style: { position: "fixed", display: "none", visibility: "visible", opacity: "1" },
+      children: [],
+      getBoundingClientRect: () => ({ top: 400, bottom: 500, width: 200, height: 100 }),
+    };
+    const canvas = {
+      style: { position: "relative", display: "block", marginBottom: "0" },
+      children: [card],
+      getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
+    };
+    const parent = { postMessage: vi.fn() };
+    runInNewContext(__HTML_BLOCK_BRIDGE__, {
+      parent,
+      window: {
+        innerHeight: 480,
+        scrollY: 40,
+        addEventListener: (type: string, listener: (event?: unknown) => void) => listeners.set(type, listener),
+        requestAnimationFrame,
+      },
+      document: {
+        readyState: "complete",
+        body: { style: {}, children: [canvas] },
+        createRange: () => ({
+          selectNodeContents: () => {},
+          getBoundingClientRect: () => ({ width: 100, height: 300, bottom: 300 }),
+        }),
+      },
+      getComputedStyle: (element: { style?: Record<string, string> }) => element.style ?? {},
+    });
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 340 }, "*");
+    for (const type of ["pointerover", "pointerout", "focusin", "focusout", "click", "transitionend"]) {
+      expect(listeners.has(type)).toBe(true);
+    }
+
+    parent.postMessage.mockClear();
+    card.style.display = "block";
+    listeners.get("pointerover")!();
+    listeners.get("click")!();
+    listeners.get("transitionend")!();
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    scheduled!();
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 508 }, "*");
+  });
 });
 
 describe("HTML block bridge storage", () => {
