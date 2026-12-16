@@ -68,6 +68,20 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	if memberBind.Updated != 1 || memberBind.Milestone == nil || *memberBind.Milestone != 1 || len(memberBind.IssueIDs) != 1 {
 		t.Fatalf("member bind=%+v", memberBind)
 	}
+	for filter, want := range map[any]string{1: issueA, "none": issueB, 0: issueB} {
+		var result issueTableRowsResponse
+		testutil.Call(t, testHandler.ListIssueTableRows, newRequest("POST", "/api/issues/table/rows", map[string]any{
+			"query": map[string]any{
+				"scope":   issueTableScope{Kind: "project", ProjectID: f.project},
+				"filters": map[string]any{"milestone": filter},
+				"sort":    issueTableSortRequest{Field: "position", Direction: "asc"},
+			},
+			"group": issueTableGroupSpec{Kind: "none"}, "page": issueTablePageRequest{Limit: 10},
+		})).Want(http.StatusOK).JSON(&result)
+		if len(result.Rows) != 1 || result.Rows[0].Issue.ID != want {
+			t.Fatalf("milestone %v: expected only %s, got %+v", filter, want, result.Rows)
+		}
+	}
 	var taskBind milestonePatchResponse
 	testutil.Call(t, testHandler.LabrastroPatchEngineeringIssueMilestones,
 		f.request("task", "PATCH", "/engineering/issue-milestones", map[string]any{"issue_ids": []string{issueB}, "milestone": 2}, nil)).Want(200).JSON(&taskBind)

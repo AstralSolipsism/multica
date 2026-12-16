@@ -1,5 +1,6 @@
 "use client";
 
+import { useEngineeringMilestone } from "../components/engineering-milestone-filter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hashKey, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
@@ -542,7 +543,9 @@ export function useIssueSurfaceController({
   // Display toggles (show sub-issues) and per-surface search are deliberately
   // out: they have their own affordances and clearing filters would not undo
   // them.
+  const engineeringMilestone = useEngineeringMilestone();
   const hasActiveFilters =
+    engineeringMilestone !== undefined ||
     assigneeTypeFilter !== "all" ||
     statusFilters.length > 0 ||
     priorityFilters.length > 0 ||
@@ -676,6 +679,7 @@ export function useIssueSurfaceController({
     return {
       scope: queryScope,
       filters: {
+        ...(engineeringMilestone !== undefined ? { milestone: engineeringMilestone } : {}),
         ...(statusFilters.length > 0 ? { statuses: statusFilters } : {}),
         ...(priorityFilters.length > 0 ? { priorities: priorityFilters } : {}),
         ...(assigneeFilters.length > 0 ? { assignees: assigneeFilters } : {}),
@@ -716,6 +720,7 @@ export function useIssueSurfaceController({
       },
     };
   }, [
+    engineeringMilestone,
     advancedTableFilter,
     agentRunningFilter,
     agentIdleFilter,
@@ -916,6 +921,7 @@ export function useIssueSurfaceController({
   const membershipKey = useMemo(
     () =>
       JSON.stringify([
+        engineeringMilestone,
         effectiveActorKind,
         statusFilters,
         priorityFilters,
@@ -940,6 +946,7 @@ export function useIssueSurfaceController({
         debouncedActiveSearch,
       ]),
     [
+      engineeringMilestone,
       advancedTableFilter,
       agentRunningFilter,
       agentIdleFilter,

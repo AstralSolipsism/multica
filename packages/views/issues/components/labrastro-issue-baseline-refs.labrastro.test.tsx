@@ -7,6 +7,7 @@ import { wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
+import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
 import { IssueBaselineRefsSection } from "./labrastro-issue-baseline-refs";
 
 const { isGuest } = vi.hoisted(() => ({ isGuest: vi.fn(() => false) }));
@@ -69,6 +70,17 @@ it("skips requests and hides the section for guest users", () => {
   expect(config).not.toHaveBeenCalled();
   expect(refs).not.toHaveBeenCalled();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
+});
+
+it("binds a selection in one request and clears it after success", async () => {
+  const saved = vi.fn();
+  renderWithI18n(<QueryClientProvider client={client}>
+    <LabrastroBatchMilestoneAction projectId="project" issueIds={["a", "b"]} triggerRender={<button />} onSaved={saved} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Milestone" }));
+  fireEvent.click(await screen.findByRole("button", { name: "M1 · Foundation" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone: 1 });
 });
 
 it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {

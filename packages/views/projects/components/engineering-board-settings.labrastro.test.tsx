@@ -120,11 +120,14 @@ describe("EngineeringBoard", () => {
 
     fireEvent.click(document.querySelector('[data-board-bucket="todo"]')!);
     fireEvent.click(screen.getByRole("button", { name: "View all milestone tasks →" }));
-    expect(onOpenIssues).toHaveBeenCalledTimes(2);
+    expect(onOpenIssues.mock.calls).toEqual([[2, ["todo"]], [2]]);
   });
 
-  it("opens the review dialog in place and advances to the next stage", async () => {
-    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "done", "done")], baseConfig.stages, 1, { "1": 1 });
+  it.each([
+    { stages: [baseConfig.stages[0]!, baseConfig.stages[2]!], next: 3, action: "Review M1 and unlock the next milestone", confirm: "Unlock M3" },
+    { stages: baseConfig.stages.slice(0, 1), next: 2, action: "Review M1 and complete all milestones", confirm: "Confirm completion" },
+  ])("reviews M1 via $confirm", async ({ stages, next, action, confirm }) => {
+    const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "done", "done")], stages, 1, { "1": 1 });
     const onAdvanceStage = vi.fn(async () => true);
     const qc = new QueryClient();
     renderWithI18n(
@@ -158,10 +161,10 @@ describe("EngineeringBoard", () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Review M1 and unlock the next milestone" }));
+    fireEvent.click(screen.getByRole("button", { name: action }));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Unlock M2" }));
-    await waitFor(() => expect(onAdvanceStage).toHaveBeenCalledWith(2));
+    fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
+    await waitFor(() => expect(onAdvanceStage).toHaveBeenCalledWith(next));
   });
 });
 
@@ -210,8 +213,19 @@ describe("EngineeringSettings stage configuration", () => {
     fireEvent.click(within(stage2).getByRole("button", { name: "Set as current milestone" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ currentStage: 2 }));
 
+    fireEvent.click(within(stage2).getByRole("button", { name: "Delete" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(within(stage2).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(stage1).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("M2 will become the current milestone");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete and unassign" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ stages: baseConfig.stages.slice(1), currentStage: 2 }, ["1"]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
     // Edit stage name & goal.
     fireEvent.click(within(stage1).getByRole("button", { name: "Edit name and goal" }));
+    expect(screen.getByLabelText("Milestone name")).toHaveAttribute("maxlength", "60");
     fireEvent.change(screen.getByLabelText("Milestone name"), { target: { value: "Foundation v2" } });
     fireEvent.change(screen.getByLabelText("Milestone goal"), { target: { value: "Updated goal" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

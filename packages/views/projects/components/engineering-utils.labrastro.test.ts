@@ -152,6 +152,15 @@ describe("buildEngineeringRoadmap", () => {
     expect(roadmap.outside.map((task) => task.id)).toEqual(["outside"]);
   });
 
+  it("omits empty and post-finish pointers and excludes Wiki carriers from active work", () => {
+    const tasks = [node("real", null), { ...node("wiki", null), title: "Wiki 讨论 · Plan" }];
+    const empty = buildEngineeringRoadmap(tasks, [], 3);
+    expect(empty.stages).toEqual([]);
+    expect(empty.outside.map((task) => task.id)).toEqual(["real"]);
+    const finished = buildEngineeringRoadmap(tasks, [], 4, { real: 3 });
+    expect(finished.stages.map(({ stage, status }) => [stage, status])).toEqual([[3, "completed"]]);
+  });
+
   it("includes sparse task and current milestones and derives gate states", () => {
     const roadmap = buildEngineeringRoadmap([
       node("done-1", null, "done", "done"),

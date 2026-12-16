@@ -112,10 +112,16 @@ export function isClosedEngineeringNode(node: IssueGraphNode): boolean {
 
 type EngineeringTaskGroup = "blocked" | "in_review" | "in_progress" | "todo" | "completed";
 
-function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup {
+export function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup {
   if (isClosedEngineeringNode(node)) return "completed";
   if (node.status === "blocked" || node.status === "in_review") return node.status;
   return normalizeIssueStatusCategory(node.statusCategory) === "started" ? "in_progress" : "todo";
+}
+
+export function engineeringStageNumbers(configured: Iterable<number>, bound: Iterable<number>, current: number) {
+  const numbers = new Set([...configured, ...bound]);
+  if (current <= Math.max(0, ...numbers)) numbers.add(current);
+  return [...numbers].sort((a, b) => a - b);
 }
 
 export function buildEngineeringRoadmap(
@@ -132,14 +138,14 @@ export function buildEngineeringRoadmap(
       const tasks = tasksByStage.get(milestone) ?? [];
       tasks.push(node);
       tasksByStage.set(milestone, tasks);
-    } else if (!isClosedEngineeringNode(node)) {
+    } else if (!isClosedEngineeringNode(node) && !node.title.startsWith("Wiki 讨论 · ")) {
       outside.push(node);
     }
   }
 
   const configuredByStage = new Map(configuredStages.map((stage) => [stage.stage, stage]));
-  const stageNumbers = new Set<number>([...configuredByStage.keys(), ...tasksByStage.keys(), currentStage]);
-  const stages = [...stageNumbers].sort((a, b) => a - b).map((stage) => {
+  const stageNumbers = engineeringStageNumbers(configuredByStage.keys(), tasksByStage.keys(), currentStage);
+  const stages = stageNumbers.map((stage) => {
     const configured = configuredByStage.get(stage);
     const tasks = tasksByStage.get(stage) ?? [];
     const counts = { completed: 0, blocked: 0, in_review: 0, in_progress: 0, todo: 0 };

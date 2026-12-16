@@ -1,15 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { EngineeringStage, WikiIssueRef } from "@multica/core/api";
+import type { WikiIssueRef } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
 import { projectEngineeringConfigOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
-import { BookOpen, Flag } from "@multica/ui/icons";
+import { BookOpen } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { PillButton } from "../../common/pill-button";
 import { PropRow } from "../../common/prop-row";
@@ -21,7 +21,7 @@ import {
   IssueSidebarPropertyGrid,
   IssueSidebarSectionHeader,
 } from "./issue-sidebar-section";
-import { PickerItem, PropertyPicker } from "./pickers/property-picker";
+import { ProjectMilestonePicker } from "./engineering-milestone-picker";
 
 export function BaselineRefs({ projectId, items, className }: {
   projectId: string; items: WikiIssueRef[]; className?: string;
@@ -45,103 +45,6 @@ export function BaselineRefs({ projectId, items, className }: {
       </AppLink>
     ))}
   </section>;
-}
-
-function ProjectMilestonePicker({
-  milestone,
-  currentStage,
-  configuredStages,
-  issueMilestones,
-  pending,
-  onSelect,
-  triggerRender,
-  tooltip,
-  align = "start",
-}: {
-  milestone: number | null;
-  currentStage: number;
-  configuredStages: readonly EngineeringStage[];
-  issueMilestones: Readonly<Record<string, number>>;
-  pending: boolean;
-  onSelect: (next: number | null) => void;
-  triggerRender?: React.ReactElement;
-  tooltip?: React.ReactNode;
-  align?: "start" | "center" | "end";
-}) {
-  const { t } = useT("engineering");
-  const [open, setOpen] = useState(false);
-
-  const configuredByNumber = useMemo(
-    () => new Map(configuredStages.map((stage) => [stage.stage, stage])),
-    [configuredStages],
-  );
-  const options = useMemo(() => {
-    const maxConfigured = configuredStages.reduce((max, item) => Math.max(max, item.stage), 0);
-    const maxBound = Object.values(issueMilestones).reduce((max, item) => Math.max(max, item), 0);
-    const top = Math.max(milestone ?? 0, currentStage, maxConfigured, maxBound, 1) + 1;
-    return Array.from({ length: top }, (_, index) => index + 1);
-  }, [configuredStages, currentStage, issueMilestones, milestone]);
-
-  const formatMilestone = (num: number) => {
-    const code = t(($) => $.stage.label, { number: num });
-    const title = configuredByNumber.get(num)?.title.trim();
-    return title ? `${code} · ${title}` : code;
-  };
-
-  return (
-    <PropertyPicker
-      open={open}
-      onOpenChange={setOpen}
-      width="w-56"
-      align={align}
-      triggerRender={triggerRender}
-      tooltip={tooltip}
-      trigger={
-        <>
-          <Flag className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className={cn("truncate", milestone == null && "text-muted-foreground")}>
-            {milestone == null ? t(($) => $.milestone.none) : formatMilestone(milestone)}
-          </span>
-        </>
-      }
-    >
-      <PickerItem
-        emptyValue
-        selected={milestone === null}
-        disabled={pending}
-        onClick={() => {
-          onSelect(null);
-          setOpen(false);
-        }}
-      >
-        <span className="inline-flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-          <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{t(($) => $.milestone.none)}</span>
-        </span>
-      </PickerItem>
-      {options.map((num) => {
-        const label = formatMilestone(num);
-        const hasTitle = Boolean(configuredByNumber.get(num)?.title.trim());
-        return (
-          <PickerItem
-            key={num}
-            selected={num === milestone}
-            disabled={pending}
-            truncationTooltip={hasTitle ? label : undefined}
-            onClick={() => {
-              onSelect(num);
-              setOpen(false);
-            }}
-          >
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-caption">
-              <Flag className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="truncate">{label}</span>
-            </span>
-          </PickerItem>
-        );
-      })}
-    </PropertyPicker>
-  );
 }
 
 export function IssueBaselineRefsSection({ projectId, issueId, variant }: {

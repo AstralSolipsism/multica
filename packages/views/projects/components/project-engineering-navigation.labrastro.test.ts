@@ -9,6 +9,9 @@ describe("project engineering tab navigation", () => {
     expect(cleanProjectTabParams(params, "star_map").toString()).toBe("tab=wiki&focus=i1&intent=chain&keep=1");
     expect(cleanProjectTabParams(params, "activity").toString()).toBe("tab=wiki&keep=1");
     expect(cleanProjectTabParams(params, "issues").toString()).toBe("tab=wiki&keep=1");
+    params.set("milestone", "5");
+    expect(cleanProjectTabParams(params, "overview").get("milestone")).toBe("5");
+    expect(cleanProjectTabParams(params, "issues").has("milestone")).toBe(false);
     expect(params.get("page")).toBe("arch");
   });
 });

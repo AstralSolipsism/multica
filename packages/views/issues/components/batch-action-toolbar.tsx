@@ -1,5 +1,6 @@
 "use client";
 
+import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis, Link2 } from "@multica/ui/icons";
 import { toast } from "sonner";
@@ -436,6 +437,8 @@ export function BatchActionToolbar({
           triggerRender={barButton}
           trigger={t(($) => $.batch.labels)}
         />
+
+        {sharedProjectId && count <= 100 && <LabrastroBatchMilestoneAction projectId={sharedProjectId} issueIds={ids} triggerRender={barButton} onSaved={clear} />}
 
         {/* Project */}
         <ProjectPicker

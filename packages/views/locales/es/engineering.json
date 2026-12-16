@@ -8,14 +8,7 @@
   },
   "hero": {
     "allComplete": "Todos los hitos de entrega están completos.",
-    "allCompleteHint": "El proyecto está listo para aceptación y archivo.",
-    "review": "Las {{count}} tareas de M{{stage}} están completas.",
-    "reviewHint": "Revisa el resultado antes de desbloquear el siguiente hito.",
-    "empty": "Empieza a planificar la entrega desde M{{stage}}.",
-    "emptyHint": "Añade un hito y define un resultado claro.",
-    "current": "Estás en M{{stage}} \"{{title}}\", con {{closed}}/{{total}} tareas completas.",
-    "blocked": "Hay {{count}} tareas bloqueadas que requieren tu atención.",
-    "unblocked": "No hay nada bloqueado."
+    "allCompleteHint": "El proyecto está listo para aceptación y archivo."
   },
   "stage": {
     "flowLabel": "Hitos de entrega",
@@ -44,7 +37,15 @@
       "review": "Revisión necesaria",
       "current": "Actual",
       "locked": "Bloqueado"
-    }
+    },
+    "finishAction": "Revisar M{{stage}} y completar todos los hitos",
+    "finishDescription": "Comprueba los resultados con la línea base antes de cerrar todos los hitos.",
+    "confirmFinish": "Confirmar cierre",
+    "delete": "Eliminar",
+    "deleteTitle": "¿Eliminar M{{stage}}?",
+    "deleteHint": "Se moverán {{count}} tareas a «Sin hito». No se eliminarán las tareas.",
+    "deleteCurrent": "M{{stage}} será el hito actual.",
+    "deleteBound": "Eliminar y desvincular"
   },
   "milestone": {
     "label": "Hito",
@@ -100,8 +101,9 @@
     "decisionIssues": "No se pudieron cargar las tareas que esperan una decisión.",
     "graph": "No se pudo cargar el progreso de los hitos del proyecto.",
     "configTitle": "No se guardó la configuración de ingeniería",
-    "config": "Tus cambios no se aplicaron. Comprueba tus permisos e inténtalo de nuevo.",
-    "notDecider": "Solo los decisores pueden cambiar los ajustes de ingeniería."
+    "config": "No se pudo guardar la configuración. Inténtalo de nuevo.",
+    "notDecider": "Solo los decisores pueden cambiar los ajustes de ingeniería.",
+    "invalid": "Revisa el nombre del hito, el objetivo y la configuración."
   },
   "messages": {
     "configSaved": "Configuración de ingeniería guardada",
@@ -121,7 +123,11 @@
     "viewStages": "Ver todas las tareas del hito →",
     "noActiveTasks": "No hay tareas abiertas en este hito.",
     "latestChange": "Último cambio",
-    "setupHint": "Pide a un agente en el chat o en una tarea que prepare la estrategia, los hitos y la Wiki de referencia. También puedes añadir hitos en los ajustes de arriba a la derecha o abrir la Wiki para crear una página en blanco o importar una bóveda de Obsidian (.zip)."
+    "setupHint": "Pide a un agente en el chat o en una tarea que prepare la estrategia, los hitos y la Wiki de referencia. También puedes añadir hitos en los ajustes de arriba a la derecha o abrir la Wiki para crear una página en blanco o importar una bóveda de Obsidian (.zip).",
+    "maintenance": "Mantenimiento continuo · Sin hitos",
+    "planHint": "Añade hitos en la configuración.",
+    "outside": "Sin hito",
+    "viewAll": "Ver todas las tareas →"
   },
   "wiki": {
     "obsidian": {

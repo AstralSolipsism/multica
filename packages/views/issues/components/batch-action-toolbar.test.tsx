@@ -82,6 +82,7 @@ vi.mock("../../i18n", () => ({
 
 // Render each picker as a probe that surfaces the value the toolbar passed in,
 // so the test asserts the wiring (real `commonIssueFields` runs underneath).
+vi.mock("./engineering-milestone-picker", () => ({ LabrastroBatchMilestoneAction: () => null }));
 vi.mock("./pickers", () => ({
   StatusPicker: ({ status, allowedStatuses }: { status: string | null; allowedStatuses?: ReadonlySet<string> | null }) => (
     <div

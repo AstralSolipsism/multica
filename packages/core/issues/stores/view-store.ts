@@ -324,6 +324,7 @@ export function normalizeSortForGrouping(
 }
 
 export interface IssueViewState extends LabrastroDagViewState {
+  engineeringMilestone?: number;
   viewMode: ViewMode;
   grouping: IssueGrouping;
   /** Coarse assignee-type filter ("all" | "members" | "agents") on workspace
@@ -681,6 +682,7 @@ export const viewStoreSlice = (set: StoreApi<IssueViewState>["setState"]): Issue
     })),
   clearFilters: () =>
     set({
+      engineeringMilestone: undefined,
       assigneeTypeFilter: "all",
       statusFilters: [],
       priorityFilters: [],
@@ -701,7 +703,7 @@ export const viewStoreSlice = (set: StoreApi<IssueViewState>["setState"]): Issue
       agentIdleFilter: false,
       unreadFilter: false,
     }),
-  resetFiltersTo: (snapshot) => set({ ...snapshot }),
+  resetFiltersTo: (snapshot) => set({ ...snapshot, engineeringMilestone: undefined }),
   clearFilterDimension: (dimension) =>
     set((state) => {
       const negatedFilters = state.negatedFilters.filter((d) => d !== dimension);

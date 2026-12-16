@@ -2,11 +2,13 @@
 // wiki write surface). Re-exported from `./mutations` so existing views keep
 // their import paths (see docs/engineering/upstream-sync-checklist.md).
 
+import { flushIssueProjectionRefresh } from "../issues/projection-refresh";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { ApiClient } from "../api/client";
 import { useWorkspaceId } from "../hooks";
-import { engineeringProjectKeys } from "./engineering-queries";
+import { engineeringProjectKeys, refreshEngineeringIssueTables } from "./engineering-queries";
 
 type UpdateProjectEngineeringInput = { projectId: string } &
   Parameters<ApiClient["updateProjectEngineering"]>[2];
@@ -37,6 +39,8 @@ export function useSetProjectIssueMilestones() {
     retry: false,
     onSuccess: (result, { projectId, issueIds, milestone }) => {
       if (!result) return;
+      refreshEngineeringIssueTables(qc, wsId, projectId);
+      flushIssueProjectionRefresh(qc, wsId);
       const key = engineeringProjectKeys.engineeringConfig(wsId, projectId);
       qc.setQueryData<Awaited<ReturnType<ApiClient["getProjectEngineeringConfig"]>>>(key, (current) => {
         if (!current) return current;

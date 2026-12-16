@@ -7,6 +7,8 @@
 // engineeringProjectKeys into projectKeys, and a back-import would make module
 // initialization order-dependent.
 
+import { refreshIssueTableQueries } from "../issues/projection-refresh";
+import type { IssueTableQuerySpec } from "../types";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, type WikiPageRead } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
@@ -34,6 +36,15 @@ export function seedInitialWikiPage(
     return;
   }
   queryClient.setQueryData(key, initialPage);
+}
+
+export function refreshEngineeringIssueTables(qc: QueryClient, wsId: string, projectId: string) {
+  refreshIssueTableQueries(qc, wsId, ({ queryKey }) => {
+    // Rows and groups key on the spec directly, facets on the enclosing request.
+    const request = queryKey[4] as IssueTableQuerySpec | { query: IssueTableQuerySpec };
+    const spec = "query" in request ? request.query : request;
+    return spec.scope.kind === "project" && spec.scope.project_id === projectId && spec.filters.milestone !== undefined;
+  });
 }
 
 /** Configuration only, without legacy chapter payloads. */

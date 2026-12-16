@@ -8,14 +8,7 @@
   },
   "hero": {
     "allComplete": "All delivery milestones are complete.",
-    "allCompleteHint": "The project is ready for acceptance and archiving.",
-    "review": "All {{count}} tasks in M{{stage}} are complete.",
-    "reviewHint": "Time to review the outcome before unlocking the next milestone.",
-    "empty": "Start planning delivery from M{{stage}}.",
-    "emptyHint": "Add a milestone and give it a clear outcome.",
-    "current": "You are in M{{stage}} \"{{title}}\", with {{closed}}/{{total}} tasks complete.",
-    "blocked": "{{count}} tasks are blocked and need your attention.",
-    "unblocked": "Nothing is blocked."
+    "allCompleteHint": "The project is ready for acceptance and archiving."
   },
   "stage": {
     "flowLabel": "Delivery milestones",
@@ -44,7 +37,15 @@
       "review": "Review needed",
       "current": "Current",
       "locked": "Locked"
-    }
+    },
+    "finishAction": "Review M{{stage}} and complete all milestones",
+    "finishDescription": "Check the results against the baseline before completing all milestones.",
+    "confirmFinish": "Confirm completion",
+    "delete": "Delete",
+    "deleteTitle": "Delete M{{stage}}?",
+    "deleteHint": "Issues to unassign: {{count}}. They will move to “No milestone” and will not be deleted.",
+    "deleteCurrent": "M{{stage}} will become the current milestone.",
+    "deleteBound": "Delete and unassign"
   },
   "milestone": {
     "label": "Milestone",
@@ -100,8 +101,9 @@
     "decisionIssues": "Tasks waiting for a decision could not be loaded.",
     "graph": "Project milestone progress could not be loaded.",
     "configTitle": "Engineering settings were not saved",
-    "config": "Your changes were not applied. Check your permission and try again.",
-    "notDecider": "Only deciders can change engineering settings."
+    "config": "Could not save engineering settings. Try again.",
+    "notDecider": "Only deciders can change engineering settings.",
+    "invalid": "Check the milestone name, goal and engineering settings."
   },
   "messages": {
     "configSaved": "Engineering settings saved",
@@ -121,7 +123,11 @@
     "viewStages": "View all milestone tasks →",
     "noActiveTasks": "No open tasks in this milestone.",
     "latestChange": "Latest change",
-    "setupHint": "Ask an agent in chat or an issue to draft the approach, milestones and baseline Wiki. You can also add milestones in settings at the top right, or open the Wiki to create a blank page or import an Obsidian vault (.zip)."
+    "setupHint": "Ask an agent in chat or an issue to draft the approach, milestones and baseline Wiki. You can also add milestones in settings at the top right, or open the Wiki to create a blank page or import an Obsidian vault (.zip).",
+    "maintenance": "Ongoing maintenance · No delivery milestones",
+    "planHint": "Add milestones in project settings.",
+    "outside": "Unassigned to a milestone",
+    "viewAll": "View all issues →"
   },
   "wiki": {
     "obsidian": {

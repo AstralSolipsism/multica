@@ -51,6 +51,12 @@ Only human workspace owners and admins may submit `enabled` or
 `decider_member_ids`. Human deciders can edit the plan and change the
 current milestone (`current_stage`).
 
+Project-scoped issue table queries accept `filters.milestone`. A positive integer
+selects that milestone. Zero or `"none"` selects issues without a binding in
+the scoped project. Omit the field to include both bound and unbound issues.
+An empty roadmap has no synthetic milestone. A pointer past the last configured
+or bound number marks completion until another milestone is added.
+
 A same-workspace task token with project access can set `mode_summary` and
 replace `stages` (including `[]` to clear the plan) once Engineering is enabled.
 Sending either admin field or changing the current milestone returns

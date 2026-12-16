@@ -176,7 +176,16 @@ an upstream insertion requires updating this ledger in the same PR.
 | --- | --- | --- | --- |
 | `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
 | `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
-| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`) | 18 |
+| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
+| `packages/core/types/api.ts` | project table filter | `IssueTableFilters.milestone` | 1 |
+| `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 3 |
+| `packages/views/issues/surface/use-issue-surface-controller.ts` | table spec, active filters and selection scope | `useEngineeringMilestone` | 7 |
+| `packages/views/issues/surface/use-issue-surface-data.ts` | client-side Gantt membership | `useEngineeringGanttIssues` | 2 |
+| `packages/views/issues/components/issues-header.tsx` | native filter menu | `EngineeringMilestoneFilter` | 5 |
+| `packages/views/issues/components/filter-chips-bar.tsx` | removable filter chip | `useEngineeringChip` | 3 |
+| `packages/views/issue-views/view-header.tsx` | show native chips for transient project filters | `milestoneActive` | 3 |
+| `packages/views/issues/components/batch-action-toolbar.tsx` | shared project selection action | `LabrastroBatchMilestoneAction` | 2 |
+| `server/internal/handler/issue_table_query.go` | project filter and SQL predicate | `engineeringStageID`, `Milestone.appendPredicate` | 2 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
 | `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
 | `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
@@ -186,7 +195,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `apps/desktop/src/renderer/src/App.tsx` | re-auth destination restore, logout clear, expiry preserve | `engineeringReauthDestination` etc. (`platform/engineering-deep-links.ts`) | 5 |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts` | `?page=&section=&thread=` landing on a matched tab | `applyEngineeringWikiLanding` (`platform/engineering-deep-links.ts`) | 4 |
 | `apps/desktop/src/renderer/src/routes.tsx` | desktop route entry | `ProjectEngineeringPage` | 3 |
-| `packages/core/paths/paths.ts` | `projectEngineering(id, target?: {page?, section?, thread?})` path builder | — | 4 |
+| `packages/core/paths/paths.ts` | project and Wiki deep links | `projectEngineering`, `ProjectDetailTarget.milestone` | 6 |
 | `packages/core/paths/tab-presentation.ts` | desktop tab title for engineering subpage | `subject.section === "engineering"` | 2 |
 | `packages/core/paths/tab-subject.ts` | desktop tab subject parse/key for engineering subpage | `section?: "engineering"` | 4 |
 | `packages/views/projects/components/index.ts` | barrel export | `EngineeringOverview` | 1 |
@@ -226,12 +235,15 @@ an upstream insertion requires updating this ledger in the same PR.
 "Expected lines" uses one mechanical metric: added lines vs the recorded
 upstream base `225664c089057f3bbcd01f05a2f0eafa3a64436e` (v0.16.0 + `main`
 snapshot). Count matching added lines, including comments, with this command
-for each file except `packages/views/package.json`:
+for each file except `packages/views/package.json` and the two What's New files.
+For `whats-new/releases.ts`, verify the wrapper import, invocation and closing
+`]);` against the diff. For `whats-new/heroes.test.tsx`, verify the single
+removed `workspace-plans` fixture. Neither registration uses engineering names.
 
 ```sh
 git diff -U0 225664c089057f3bbcd01f05a2f0eafa3a64436e HEAD -- "$file" |
   grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
-  grep -Eic 'engineering|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
+  grep -Eic 'engineering|milestone|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
 ```
 
 When a file's

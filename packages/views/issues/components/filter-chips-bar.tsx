@@ -1,5 +1,6 @@
 "use client";
 
+import { useEngineeringChip } from "./engineering-milestone-filter";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
@@ -436,7 +437,8 @@ export function useFilterChips(
     if (delta.length > 0) deltaProperties[id] = delta;
   }
 
-  const chips: FilterChip[] = [];
+  const engineeringChip = useEngineeringChip();
+  const chips: FilterChip[] = engineeringChip ? [engineeringChip] : [];
 
   if (assigneeTypeFilter !== "all" && assigneeTypeFilter !== baseline?.assigneeType) {
     chips.push({
