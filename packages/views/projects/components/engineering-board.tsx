@@ -129,6 +129,7 @@ export function EngineeringBoard({
   const last = roadmap.stages.at(-1);
   const finished = last && currentStage > last.stage;
   const selected = roadmap.stages.find((stage) => stage.stage === previewStage) ?? current;
+  const showingAllComplete = finished && !selected;
   const stageNumber = selected?.stage;
   const showingCurrent = selected === current;
   const closed = selected?.closed ?? 0;
@@ -180,7 +181,7 @@ export function EngineeringBoard({
       <div className="relative h-[46px] shrink-0 border-b">
         <div className="flex h-full items-center justify-between gap-4 px-4 md:px-5">
           <div className="flex min-w-0 items-center gap-3 text-caption">
-            {!first ? <span className="truncate font-medium">{t(($) => $.board.maintenance)}</span> : finished ? (
+            {!first ? <span className="truncate font-medium">{t(($) => $.board.maintenance)}</span> : showingAllComplete ? (
               <>
                 <span className="truncate font-medium text-success">{t(($) => $.hero.allComplete)}</span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
@@ -233,7 +234,7 @@ export function EngineeringBoard({
         ) : null}
       </div>
 
-      {finished && !selected ? (
+      {showingAllComplete ? (
         <div className="flex items-center justify-between gap-3 px-4 py-3 text-caption text-muted-foreground md:px-5">
           {t(($) => $.hero.allCompleteHint)}
           <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>

@@ -191,23 +191,26 @@ describe("EngineeringBoard", () => {
   it("isolates future milestone blockers from the current stage while revealing them on milestone preview", () => {
     const stages = [...baseConfig.stages, { stage: 4, title: "Scale", goal: "Rollout" }];
     const nodes: IssueGraphNode[] = [
+      makeNode("m1-done", 0, "done", "done"),
       makeNode("m2-done", 0, "done", "done"),
+      { ...makeNode("476", 2, "blocked", "started"), parentIssueId: "m2-done" },
+      makeNode("m3-done", 0, "done", "done"),
+      { ...makeNode("301", 1, "todo", "unstarted"), parentIssueId: "m3-done" },
       makeNode("474", 0, "blocked", "started"),
-      { ...makeNode("476", 2, "blocked", "started"), parentIssueId: "474" },
     ];
-    const bindings = { "m2-done": 2, "474": 4 };
-    const roadmap = buildEngineeringRoadmap(nodes, stages, 2, bindings);
+    const bindings = { "m1-done": 1, "m2-done": 2, "m3-done": 3, "474": 4 };
     const blockedIssues = [
       { id: "474", identifier: "PPTM-474", title: "M4 root blocker", status: "blocked", parent_issue_id: null },
-      { id: "476", identifier: "PPTM-476", title: "M4 child blocker", status: "blocked", parent_issue_id: "474" },
+      { id: "476", identifier: "PPTM-476", title: "M2 child blocker", status: "blocked", parent_issue_id: "m2-done" },
     ] as unknown as Issue[];
     const onRetryDecisions = vi.fn();
     const qc = new QueryClient();
-    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { loading?: boolean; error?: boolean } = {}) => (
+    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { currentStage?: number; loading?: boolean; error?: boolean; empty?: boolean } = {}) => (
       <QueryClientProvider client={qc}>
         <NavigationProvider value={navAdapter}>
           <EngineeringBoard
-            workspaceSlug="acme" workspaceId="ws-1" projectId="p1" roadmap={roadmap} currentStage={2}
+            workspaceSlug="acme" workspaceId="ws-1" projectId="p1" currentStage={state.currentStage ?? 1}
+            roadmap={state.empty ? buildEngineeringRoadmap([], [], 1) : buildEngineeringRoadmap(nodes, stages, state.currentStage ?? 1, bindings)}
             modeSummary="Ship clean" canDecide saving={false} onSummarySave={vi.fn(async () => true)}
             onAdvanceStage={vi.fn(async () => true)} issues={issues} issueMilestones={issueMilestones}
             timelines={{}} reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
@@ -217,21 +220,24 @@ describe("EngineeringBoard", () => {
         </NavigationProvider>
       </QueryClientProvider>
     );
+    const nodeMilestones = resolveEngineeringIssueMilestones(nodes, bindings);
     const resolvedMilestones = resolveEngineeringIssueMilestones(nodes, bindings, blockedIssues);
-    const view = renderWithI18n(board(blockedIssues, resolvedMilestones, 2));
+    const view = renderWithI18n(board(blockedIssues, resolvedMilestones, 1));
 
     expect(screen.queryByText("PPTM-474")).toBeNull();
     expect(screen.queryByText("PPTM-476")).toBeNull();
-    expect(screen.getByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review M1 and unlock the next milestone" })).toBeInTheDocument();
+    view.rerender(board([], nodeMilestones, 1, { error: true }));
+    expect(screen.getByText("Engineering data is unavailable")).toBeInTheDocument();
 
     fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
-    view.rerender(board([], resolvedMilestones, 2, { loading: true }));
+    view.rerender(board([], nodeMilestones, 1, { loading: true }));
     expect(screen.getByText("Loading the latest context")).toBeInTheDocument();
     fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
     fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
-    view.rerender(board([], resolvedMilestones, 2, { error: true }));
+    view.rerender(board([], nodeMilestones, 1, { error: true }));
     expect(screen.getByText("Engineering data is unavailable")).toBeInTheDocument();
     expect(screen.getByText("Tasks waiting for a decision could not be loaded.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -240,18 +246,34 @@ describe("EngineeringBoard", () => {
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
     fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
-    view.rerender(board(blockedIssues, resolvedMilestones, 2));
+    view.rerender(board(blockedIssues, resolvedMilestones, 1));
     expect(document.querySelector('[data-decision-content="PPTM-474"]')).not.toBeNull();
-    expect(document.querySelector('[data-decision-issue="PPTM-476"]')).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeNull();
+    expect(screen.queryByText("PPTM-476")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review M1 and unlock the next milestone" })).toBeNull();
+
+    view.rerender(board([], {}, null, { empty: true }));
+    expect(screen.queryByText("The project is ready for acceptance and archiving.")).toBeNull();
+    view.rerender(board([], nodeMilestones, null, { currentStage: 5, error: true }));
+    expect(screen.getByText("All delivery milestones are complete.")).toBeInTheDocument();
+    expect(screen.getByText("The project is ready for acceptance and archiving.")).toBeInTheDocument();
+    fireEvent.click(document.querySelector('[data-stage-pill="2"]')!);
+    expect(screen.queryByText("All delivery milestones are complete.")).toBeNull();
+    expect(screen.queryByText("Complete")).toBeNull();
+    expect(screen.getByText("Engineering data is unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Tasks waiting for a decision could not be loaded.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryDecisions).toHaveBeenCalledTimes(2);
+    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
+    expect(screen.getByText("Complete")).toBeInTheDocument();
+    expect(screen.queryByText("Engineering data is unavailable")).toBeNull();
+    expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
     const carryover = [
       { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked" },
       { id: "11", identifier: "OL-11", title: "Global blocker", status: "blocked" },
       { id: "12", identifier: "OL-12", title: "M2 blocker", status: "blocked" },
     ] as unknown as Issue[];
-    view.rerender(board(carryover, { "10": 1, "12": 2 }, null));
-    fireEvent.click(document.querySelector('[data-stage-pill="2"]')!);
+    view.rerender(board(carryover, { "10": 1, "12": 2 }, null, { currentStage: 2 }));
     expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10", "OL-11", "OL-12"]);
     expect([...document.querySelectorAll("[data-decision-milestone]")].map((el) => el.textContent)).toEqual(["M1", "No milestone"]);
     fireEvent.click(document.querySelector('[data-stage-pill="1"]')!);
