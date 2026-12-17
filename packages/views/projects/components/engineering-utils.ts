@@ -124,6 +124,33 @@ export function engineeringStageNumbers(configured: Iterable<number>, bound: Ite
   return [...numbers].sort((a, b) => a - b);
 }
 
+export function resolveEngineeringIssueMilestones(
+  issues: readonly { id: string; parent_issue_id?: string | null }[],
+  nodes: readonly Pick<IssueGraphNode, "id" | "parentIssueId">[],
+  issueMilestones: Readonly<Record<string, number>> = {},
+): Readonly<Record<string, number>> {
+  const parentById = new Map<string, string | null>();
+  for (const node of nodes) parentById.set(node.id, node.parentIssueId ?? null);
+  for (const issue of issues) {
+    if (!parentById.has(issue.id)) parentById.set(issue.id, issue.parent_issue_id ?? null);
+  }
+  const resolved: Record<string, number> = {};
+  for (const issue of issues) {
+    let currentId: string | null | undefined = issue.id;
+    const visited = new Set<string>();
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const bound = issueMilestones[currentId];
+      if (bound !== undefined) {
+        resolved[issue.id] = bound;
+        break;
+      }
+      currentId = parentById.get(currentId) ?? null;
+    }
+  }
+  return resolved;
+}
+
 export function buildEngineeringRoadmap(
   nodes: readonly IssueGraphNode[],
   configuredStages: readonly EngineeringStage[],
