@@ -280,8 +280,8 @@ export function useProjectEngineeringShell({
     [projectNodes, config?.stages, config?.currentStage, issueMilestones],
   );
   const decisionIssueMilestones = useMemo(
-    () => resolveEngineeringIssueMilestones(decisionIssues, projectNodes, issueMilestones),
-    [decisionIssues, projectNodes, issueMilestones],
+    () => resolveEngineeringIssueMilestones(projectNodes, issueMilestones, decisionIssues),
+    [projectNodes, issueMilestones, decisionIssues],
   );
 
   const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;

@@ -134,16 +134,16 @@ export function EngineeringBoard({
   const closed = selected?.closed ?? 0;
   const total = selected?.total ?? 0;
   const percent = total ? Math.round((closed / total) * 100) : 0;
-  const stageIssues = showingCurrent
-    ? issues.filter((issue) => {
-        const milestone = issueMilestones?.[issue.id];
-        return milestone === undefined || milestone <= currentStage;
-      })
-    : selected
-      ? issues.filter((issue) => issueMilestones?.[issue.id] === selected.stage)
-      : [];
+  const inSelectedStage = (milestone: number | undefined) =>
+    showingCurrent ? milestone === undefined || milestone <= currentStage : milestone === stageNumber;
+  const stageIssues = issues.filter((issue) => inSelectedStage(issueMilestones?.[issue.id]));
   const stageReview = showingCurrent ? reviewStage : null;
   const hasWaiting = stageIssues.length > 0 || stageReview !== null;
+  const awaitingStageDecisions = showingCurrent
+    || (selected?.blocked ?? 0) > 0
+    || roadmap.outside.some((task) => task.status === "blocked" && issueMilestones?.[task.id] === stageNumber);
+  const showDecisionLoading = awaitingStageDecisions && decisionLoading;
+  const showDecisionError = awaitingStageDecisions && decisionError;
   const activeTasks = [...(selected?.tasks ?? [])]
     .filter((task) => !isClosedEngineeringNode(task))
     .sort((a, b) => (b.runSummary?.running ?? 0) - (a.runSummary?.running ?? 0) || (b.runSummary?.dispatched ?? 0) - (a.runSummary?.dispatched ?? 0))
@@ -160,11 +160,13 @@ export function EngineeringBoard({
   };
 
   const badgeTone = showingCurrent
-    ? cn(!hasWaiting && !decisionLoading && !decisionError && "text-success", decisionError && "text-destructive")
-    : cn(selected?.status === "completed" && "text-success");
-  const badgeText = showingCurrent
-    ? t(($) => hasWaiting ? $.stage.status[selected?.status ?? "current"] : decisionError ? $.errors.title : decisionLoading ? $.decisions.loading : $.board.healthy)
-    : t(($) => $.stage.status[selected?.status ?? "locked"]);
+    ? cn(!hasWaiting && !showDecisionLoading && !showDecisionError && "text-success", showDecisionError && "text-destructive")
+    : cn(showDecisionError ? "text-destructive" : selected?.status === "completed" && "text-success");
+  const badgeText = showDecisionError
+    ? t(($) => $.errors.title)
+    : showingCurrent
+      ? t(($) => hasWaiting ? $.stage.status[selected?.status ?? "current"] : showDecisionLoading ? $.decisions.loading : $.board.healthy)
+      : t(($) => $.stage.status[selected?.status ?? "locked"]);
 
   const currentTitle = current?.title || t(($) => $.stage.default, { number: current?.stage ?? currentStage });
   const latestWikiLabel = latestWikiPage
@@ -236,14 +238,14 @@ export function EngineeringBoard({
           {t(($) => $.hero.allCompleteHint)}
           <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>
         </div>
-      ) : !first && !stageIssues.length ? null : decisionLoading ? (
+      ) : !first && !stageIssues.length ? null : showDecisionLoading ? (
         <div className="flex items-center justify-center py-8 text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
-      ) : decisionError ? (
+      ) : showDecisionError ? (
         <div className="flex items-center justify-center gap-3 py-8 text-body text-destructive">
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : hasWaiting ? (
-        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={stageIssues} issueMilestones={first ? issueMilestones : undefined} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
+        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={stageIssues} issueMilestones={issueMilestones} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
       ) : (
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>

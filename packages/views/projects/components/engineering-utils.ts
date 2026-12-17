@@ -125,27 +125,23 @@ export function engineeringStageNumbers(configured: Iterable<number>, bound: Ite
 }
 
 export function resolveEngineeringIssueMilestones(
-  issues: readonly { id: string; parent_issue_id?: string | null }[],
   nodes: readonly Pick<IssueGraphNode, "id" | "parentIssueId">[],
   issueMilestones: Readonly<Record<string, number>> = {},
+  issues: readonly { id: string; parent_issue_id?: string | null }[] = [],
 ): Readonly<Record<string, number>> {
   const parentById = new Map<string, string | null>();
-  for (const node of nodes) parentById.set(node.id, node.parentIssueId ?? null);
-  for (const issue of issues) {
-    if (!parentById.has(issue.id)) parentById.set(issue.id, issue.parent_issue_id ?? null);
-  }
+  for (const issue of issues) parentById.set(issue.id, issue.parent_issue_id ?? null);
+  for (const node of nodes) parentById.set(node.id, node.parentIssueId);
   const resolved: Record<string, number> = {};
-  for (const issue of issues) {
-    let currentId: string | null | undefined = issue.id;
+  for (const id of parentById.keys()) {
     const visited = new Set<string>();
-    while (currentId && !visited.has(currentId)) {
-      visited.add(currentId);
-      const bound = issueMilestones[currentId];
+    for (let cur: string | null = id; cur && !visited.has(cur); cur = parentById.get(cur) ?? null) {
+      visited.add(cur);
+      const bound = issueMilestones[cur];
       if (bound !== undefined) {
-        resolved[issue.id] = bound;
+        resolved[id] = bound;
         break;
       }
-      currentId = parentById.get(currentId) ?? null;
     }
   }
   return resolved;

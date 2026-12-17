@@ -217,7 +217,7 @@ describe("EngineeringBoard", () => {
         </NavigationProvider>
       </QueryClientProvider>
     );
-    const resolvedMilestones = resolveEngineeringIssueMilestones(blockedIssues, nodes, bindings);
+    const resolvedMilestones = resolveEngineeringIssueMilestones(nodes, bindings, blockedIssues);
     const view = renderWithI18n(board(blockedIssues, resolvedMilestones, 2));
 
     expect(screen.queryByText("PPTM-474")).toBeNull();
@@ -225,21 +225,25 @@ describe("EngineeringBoard", () => {
     expect(screen.getByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeInTheDocument();
 
     fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
-    view.rerender(board([], {}, 2, { loading: true }));
+    view.rerender(board([], resolvedMilestones, 2, { loading: true }));
     expect(screen.getByText("Loading the latest context")).toBeInTheDocument();
-    expect(document.querySelector("[data-board-buckets]")).toBeNull();
-    view.rerender(board([], {}, 2, { error: true }));
+    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
+    expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
+
+    fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
+    view.rerender(board([], resolvedMilestones, 2, { error: true }));
+    expect(screen.getByText("Engineering data is unavailable")).toBeInTheDocument();
     expect(screen.getByText("Tasks waiting for a decision could not be loaded.")).toBeInTheDocument();
-    expect(document.querySelector("[data-board-buckets]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetryDecisions).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
+    expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
+    fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
     view.rerender(board(blockedIssues, resolvedMilestones, 2));
     expect(document.querySelector('[data-decision-content="PPTM-474"]')).not.toBeNull();
     expect(document.querySelector('[data-decision-issue="PPTM-476"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeNull();
-    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
-    expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
     const carryover = [
       { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked" },

@@ -219,20 +219,16 @@ describe("buildEngineeringRoadmap", () => {
       node("cycle-b", null, "blocked", "started", "cycle-a"),
     ];
     const resolved = resolveEngineeringIssueMilestones(
-      [
-        { id: "m4-root" },
-        { id: "m4-grandchild" },
-        { id: "m2-child" },
-        { id: "override-child" },
-        { id: "unbound-root", parent_issue_id: null },
-        { id: "cycle-a" },
-      ],
       nodes,
       { "m4-root": 4, "m2-root": 2, "override-child": 3 },
+      [{ id: "extra-child", parent_issue_id: "m4-child" }, { id: "unbound-root", parent_issue_id: null }],
     );
     expect(resolved).toEqual({
       "m4-root": 4,
+      "m4-child": 4,
       "m4-grandchild": 4,
+      "extra-child": 4,
+      "m2-root": 2,
       "m2-child": 2,
       "override-child": 3,
     });
