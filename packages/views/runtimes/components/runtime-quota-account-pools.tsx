@@ -255,7 +255,10 @@ export function QuotaHoverCard({
   return (
     <HoverCard>
       <HoverCardTrigger delay={120} closeDelay={140} render={trigger} />
-      <HoverCardContent align="start" className="w-96 max-w-[calc(100vw-1rem)] p-3">
+      <HoverCardContent
+        align="start"
+        className="max-h-(--available-height) w-96 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain p-3"
+      >
         <QuotaHoverCardBody
           runtime={runtime}
           evaluation={evaluation}
@@ -290,6 +293,9 @@ function QuotaHoverCardBody({
   const partition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;
+  const hoverPools = partition
+    ? [...partition.serving, ...partition.idle]
+    : null;
   const runtimeLabel = runtimeRowLabel(runtime, machineName ?? "");
   const interrupted = state?.interrupted ?? false;
   const source = state?.source === "external"
@@ -319,9 +325,10 @@ function QuotaHoverCardBody({
           <span className={cn("shrink-0", interrupted && "text-warning")}>{freshness}</span>
         )}
       </div>
-      {!state ? null : accountPools && partition ? (
+      {!state ? null : accountPools && hoverPools ? (
+        hoverPools.length === 0 ? null : (
         <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2.5">
-          {partition.serving.map((pool) => {
+          {hoverPools.map((pool) => {
             const relogin = accountPoolNeedsRelogin(pool);
             const recovery = accountPoolRecoveryText(pool, now, t, formatTime);
             return (
@@ -371,6 +378,7 @@ function QuotaHoverCardBody({
             );
           })}
         </div>
+        )
       ) : (
         <div className="-mx-3 flex flex-col gap-3 border-t border-border px-3 pt-2.5">
           {state.pools.map((pool) => (

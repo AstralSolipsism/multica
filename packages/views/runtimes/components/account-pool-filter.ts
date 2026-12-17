@@ -44,11 +44,17 @@ const PROVIDER_NAMES: Record<string, string> = {
   zai: "Z.AI",
 };
 
+const UPPERCASE_PROVIDER_TOKENS = new Set(["ai"]);
+
 export function accountPoolProviderLabel(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider
     .split("-")
     .filter(Boolean)
-    .map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`)
+    .map((part) =>
+      UPPERCASE_PROVIDER_TOKENS.has(part.toLowerCase())
+        ? part.toUpperCase()
+        : `${part[0]!.toUpperCase()}${part.slice(1)}`,
+    )
     .join(" ");
 }
 

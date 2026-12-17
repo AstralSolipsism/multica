@@ -393,30 +393,52 @@ describe("OMP account pools", () => {
     expect(within(trigger).getByRole("progressbar", { name: "Omp Z.AI", hidden: true })).toHaveAttribute("aria-valuenow", "15");
   });
 
-  it("combines serving provider pools and their account tables in one hover card", async () => {
+  it("shows unreferenced Google AI Ultra monthly quota in the hover card while keeping compact chips scoped", async () => {
+    const monthlyReset = NOW_SEC + 15 * DAY;
+    const runtime = quotaRuntime("omp", {
+      account_pools: [
+        ompPool("google-ai-ultra", [
+          { label: "ga*", status: "ok", note: null, windows: [{ name: "monthly", used_percent: 9, window_minutes: null, resets_at: monthlyReset }] },
+          { label: "gb*", status: "unknown", note: null, windows: [] },
+        ]),
+        ompPool("kimi-code", [ompAccount("d0*", "ok", 100, 85)]),
+        ompPool("openai-codex", [ompAccount("ch*", "ok", 100, 57)]),
+        ompPool("openrouter", [{ label: "or*", status: "unknown", note: null, windows: [] }]),
+      ],
+    });
+    renderChips(runtime, "zh-Hans", [quotaAgent("kimi-code/k2.5"), quotaAgent("openai-codex/gpt-5.4")]);
+    const trigger = chipTrigger(/^Omp:/);
+    expect(within(trigger).queryByText("Google AI Ultra")).not.toBeInTheDocument();
+    await userEvent.hover(trigger);
+    const card = (await screen.findByText("Omp · dev.local")).closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    expect(Array.from(card.querySelectorAll<HTMLElement>("[data-hover-account-pool]"), (el) => el.dataset.hoverAccountPool)).toEqual(["kimi-code", "openai-codex", "google-ai-ultra"]);
+    const google = card.querySelector<HTMLElement>('[data-hover-account-pool="google-ai-ultra"]')!;
+    expect(within(google).getByText("Google AI Ultra")).toBeInTheDocument();
+    expect(within(google).getByText("1/2 账号可用")).toBeInTheDocument();
+    expect(within(google).getByRole("progressbar", { name: "monthly" })).toHaveAttribute("aria-valuenow", "91");
+    expect(within(google).getByRole("row", { name: /#1 \(ga\*\)/ })).toHaveTextContent(`91%${at(monthlyReset, "zh-Hans")} 重置`);
+    expect(within(google).getByRole("row", { name: /#2 \(gb\*\)/ })).toHaveTextContent("--");
+  });
+
+  it("combines all quota-bearing provider pools and their account tables in one scrollable hover card", async () => {
     const user = userEvent.setup();
-    renderWithI18n(
-      <RuntimeQuotaCell runtime={ompRuntime()} now={NOW} agents={servingAgents()} />,
-    );
+    renderWithI18n(<RuntimeQuotaCell runtime={ompRuntime()} now={NOW} agents={servingAgents()} />);
     const trigger = screen.getByText("Kimi Code").closest<HTMLElement>('[data-slot="hover-card-trigger"]')!;
     await user.hover(trigger);
 
-    const account = await screen.findByText("#1 (19*)");
-    const card = account.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
-    expect(within(card).getByText("Kimi Code")).toBeInTheDocument();
-    expect(within(card).getByText("Claude")).toBeInTheDocument();
-    expect(within(card).queryByText("Codex")).not.toBeInTheDocument();
-    expect(within(card).queryByText("Z.AI")).not.toBeInTheDocument();
+    const card = (await screen.findByText("#1 (19*)")).closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    expect(card).toHaveClass("max-h-(--available-height)", "overflow-y-auto");
+    expect(Array.from(card.querySelectorAll<HTMLElement>("[data-hover-account-pool]"), (el) => el.dataset.hoverAccountPool)).toEqual(["kimi-code", "anthropic", "openai-codex", "zai"]);
     expect(within(card).getByText("2/3 accounts available")).toBeInTheDocument();
     expect(within(card).getByText("1/2 accounts available")).toBeInTheDocument();
     const tables = within(card).getAllByRole("table");
-    expect(tables).toHaveLength(2);
+    expect(tables).toHaveLength(4);
     expect(within(tables[0]!).getByRole("columnheader", { name: "Account" })).toBeInTheDocument();
     expect(within(tables[0]!).getAllByRole("columnheader", { name: "5h" })).toHaveLength(1);
     expect(within(tables[0]!).getAllByRole("columnheader", { name: "7d" })).toHaveLength(1);
-    expect(within(card).getByText("#2 (as*)")).toBeInTheDocument();
-    expect(within(card).getByText("#3 (de*)")).toBeInTheDocument();
-    expect(within(card).getByText("#1 (ca*9*)")).toBeInTheDocument();
+    for (const label of ["#2 (as*)", "#3 (de*)", "#1 (ca*9*)", "#1 (7f*)", "#1 (mo*)"]) {
+      expect(within(card).getByText(label)).toBeInTheDocument();
+    }
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("#1 (19*)")).not.toBeInTheDocument());
