@@ -236,9 +236,9 @@ export function EngineeringBoard({
           {t(($) => $.hero.allCompleteHint)}
           <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>
         </div>
-      ) : !first && !stageIssues.length ? null : showingCurrent && decisionLoading ? (
+      ) : !first && !stageIssues.length ? null : decisionLoading ? (
         <div className="flex items-center justify-center py-8 text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
-      ) : showingCurrent && decisionError ? (
+      ) : decisionError ? (
         <div className="flex items-center justify-center gap-3 py-8 text-body text-destructive">
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>

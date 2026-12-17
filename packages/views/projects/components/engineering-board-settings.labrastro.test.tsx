@@ -201,32 +201,43 @@ describe("EngineeringBoard", () => {
       { id: "474", identifier: "PPTM-474", title: "M4 root blocker", status: "blocked", parent_issue_id: null },
       { id: "476", identifier: "PPTM-476", title: "M4 child blocker", status: "blocked", parent_issue_id: "474" },
     ] as unknown as Issue[];
+    const onRetryDecisions = vi.fn();
     const qc = new QueryClient();
-    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null) => (
+    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { loading?: boolean; error?: boolean } = {}) => (
       <QueryClientProvider client={qc}>
         <NavigationProvider value={navAdapter}>
           <EngineeringBoard
             workspaceSlug="acme" workspaceId="ws-1" projectId="p1" roadmap={roadmap} currentStage={2}
             modeSummary="Ship clean" canDecide saving={false} onSummarySave={vi.fn(async () => true)}
             onAdvanceStage={vi.fn(async () => true)} issues={issues} issueMilestones={issueMilestones}
-            timelines={{}} reviewStage={reviewStage} decisionLoading={false} decisionError={false}
-            onRetryDecisions={vi.fn()} onDecisionSubmitted={vi.fn()} wikiPageCount={0} latestWikiPage={null}
+            timelines={{}} reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
+            onRetryDecisions={onRetryDecisions} onDecisionSubmitted={vi.fn()} wikiPageCount={0} latestWikiPage={null}
             wikiLoading={false} onOpenIssues={vi.fn()} onOpenWiki={vi.fn()}
           />
         </NavigationProvider>
       </QueryClientProvider>
     );
-    const view = renderWithI18n(board(blockedIssues, resolveEngineeringIssueMilestones(blockedIssues, nodes, bindings), 2));
+    const resolvedMilestones = resolveEngineeringIssueMilestones(blockedIssues, nodes, bindings);
+    const view = renderWithI18n(board(blockedIssues, resolvedMilestones, 2));
 
     expect(screen.queryByText("PPTM-474")).toBeNull();
     expect(screen.queryByText("PPTM-476")).toBeNull();
     expect(screen.getByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeInTheDocument();
 
     fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
+    view.rerender(board([], {}, 2, { loading: true }));
+    expect(screen.getByText("Loading the latest context")).toBeInTheDocument();
+    expect(document.querySelector("[data-board-buckets]")).toBeNull();
+    view.rerender(board([], {}, 2, { error: true }));
+    expect(screen.getByText("Tasks waiting for a decision could not be loaded.")).toBeInTheDocument();
+    expect(document.querySelector("[data-board-buckets]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryDecisions).toHaveBeenCalledTimes(1);
+
+    view.rerender(board(blockedIssues, resolvedMilestones, 2));
     expect(document.querySelector('[data-decision-content="PPTM-474"]')).not.toBeNull();
     expect(document.querySelector('[data-decision-issue="PPTM-476"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeNull();
-
     fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
@@ -237,7 +248,12 @@ describe("EngineeringBoard", () => {
     ] as unknown as Issue[];
     view.rerender(board(carryover, { "10": 1, "12": 2 }, null));
     fireEvent.click(document.querySelector('[data-stage-pill="2"]')!);
+    expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10", "OL-11", "OL-12"]);
     expect([...document.querySelectorAll("[data-decision-milestone]")].map((el) => el.textContent)).toEqual(["M1", "No milestone"]);
+    fireEvent.click(document.querySelector('[data-stage-pill="1"]')!);
+    expect(document.querySelector('[data-decision-content="OL-10"]')).not.toBeNull();
+    expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10"]);
+    expect(document.querySelectorAll("[data-decision-milestone]")).toHaveLength(0);
   });
 });
 
