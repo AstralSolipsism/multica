@@ -40,8 +40,11 @@ cross-Runtime deduplication.
   quota cell opens one `QuotaHoverCard` for the whole Runtime. Its header is
   `Runtime · machine`, with collection source and freshness on the right.
   Single-provider windows appear directly; Antigravity and OMP use labeled
-  pool sections. Every OMP section includes available/total accounts, aggregate
-  windows and at most four account rows, with the remainder deferred to L3.
+  pool sections. OMP lists every reported provider pool with quota content
+  (serving pools first, then remaining pools) so providers routed only through
+  OMP's host-level config stay visible without agent-level model overrides.
+  Every OMP section includes available/total accounts, aggregate windows and at
+  most four account rows, with the remainder deferred to L3.
 - **L2 — machine details.** Each table row is already a Runtime. Its quota cell
   lists provider/model-pool summaries on separate lines and has one hover
   trigger for the same whole-Runtime card as L1.

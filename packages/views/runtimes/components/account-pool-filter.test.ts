@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Agent } from "@multica/core/types";
-import { partitionAccountPools } from "./account-pool-filter";
+import { accountPoolProviderLabel, partitionAccountPools } from "./account-pool-filter";
 import type { QuotaAccountPoolState } from "@multica/core/runtimes";
 
 const pool = (id: string): QuotaAccountPoolState =>
@@ -83,5 +83,11 @@ describe("partitionAccountPools", () => {
       idle: [],
       filtered: false,
     });
+  });
+
+  it("formats mapped provider names and AI acronyms without hardcoding vendor slugs", () => {
+    expect(accountPoolProviderLabel("kimi-code")).toBe("Kimi Code");
+    expect(accountPoolProviderLabel("openai-codex")).toBe("Codex");
+    expect(accountPoolProviderLabel("google-ai-ultra")).toBe("Google AI Ultra");
   });
 });
