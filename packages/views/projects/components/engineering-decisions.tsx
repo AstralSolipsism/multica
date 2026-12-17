@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2 } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { issueRouteRef, paths } from "@multica/core/paths";
@@ -32,6 +33,8 @@ interface EngineeringDecisionsProps {
   workspaceSlug: string;
   projectId: string;
   issues: readonly Issue[];
+  issueMilestones?: Readonly<Record<string, number>>;
+  activeStage?: number;
   timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
   finalReview?: boolean;
@@ -108,7 +111,7 @@ function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, 
   );
 }
 
-export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelines, reviewStage, finalReview, canDecide, onSubmitted, onReview }: EngineeringDecisionsProps) {
+export function EngineeringDecisions({ workspaceSlug, projectId, issues, issueMilestones, activeStage, timelines, reviewStage, finalReview, canDecide, onSubmitted, onReview }: EngineeringDecisionsProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
@@ -131,6 +134,10 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelin
           {visibleIssues.map((issue) => {
             const selected = selectedIssue?.id === issue.id;
             const timeline = timelines[issue.id];
+            const milestone = issueMilestones?.[issue.id];
+            const milestoneLabel = issueMilestones && activeStage !== undefined && milestone !== activeStage
+              ? (milestone !== undefined ? t(($) => $.stage.label, { number: milestone }) : t(($) => $.milestone.none))
+              : null;
             return (
               <button
                 key={issue.id}
@@ -143,6 +150,7 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, timelin
                 <span className="flex items-center gap-2 text-caption text-muted-foreground">
                   <StatusIcon status={issue.status} category={issueStatusCategory(issue) ?? undefined} color={statusColorOf(issue.status)} icon={statusIconOf(issue.status)} className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="font-mono">{issue.identifier}</span>
+                  {milestoneLabel ? <Badge variant="secondary" className="ml-auto shrink-0" data-decision-milestone>{milestoneLabel}</Badge> : null}
                 </span>
                 <span className="mt-1 line-clamp-2 block text-label font-medium">{issue.title}</span>
                 <span className="mt-1 block truncate text-caption text-muted-foreground">

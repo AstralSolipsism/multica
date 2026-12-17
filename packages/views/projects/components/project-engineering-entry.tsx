@@ -40,6 +40,7 @@ import {
   buildEngineeringRoadmap,
   engineeringDecisionKind,
   engineeringPermissions,
+  resolveEngineeringIssueMilestones,
   selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
@@ -278,6 +279,10 @@ export function useProjectEngineeringShell({
     () => buildEngineeringRoadmap(projectNodes, config?.stages ?? [], config?.currentStage ?? 1, issueMilestones),
     [projectNodes, config?.stages, config?.currentStage, issueMilestones],
   );
+  const decisionIssueMilestones = useMemo(
+    () => resolveEngineeringIssueMilestones(decisionIssues, projectNodes, issueMilestones),
+    [decisionIssues, projectNodes, issueMilestones],
+  );
 
   const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
   const lightTreeQuery = useQuery({
@@ -362,6 +367,7 @@ export function useProjectEngineeringShell({
               onSummarySave={async (modeSummary) => saveConfig({ modeSummary })}
               onAdvanceStage={async (currentStage) => saveConfig({ currentStage })}
               issues={decisionIssues}
+              issueMilestones={decisionIssueMilestones}
               timelines={timelines}
               reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
               decisionLoading={decisionIssuesQuery.isLoading}

@@ -5,6 +5,7 @@ import type { Agent, Member, Project, TimelineEntry } from "@multica/core/types"
 import {
   buildEngineeringRoadmap,
   engineeringPermissions,
+  resolveEngineeringIssueMilestones,
   selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
@@ -204,6 +205,37 @@ describe("buildEngineeringRoadmap", () => {
     expect(roadmap.stages.map((s) => s.stage)).toEqual([1]);
     expect(roadmap.stages[0]?.tasks.map((task) => task.id)).toEqual(["bound-parent"]);
     expect(roadmap.outside.map((task) => task.id)).toEqual(["sub-stage-1", "open-unbound"]);
+  });
+
+  it("resolves effective issue milestones across parent chains with cycle protection", () => {
+    const nodes = [
+      node("m4-root", null, "blocked", "started"),
+      node("m4-child", 2, "backlog", "unstarted", "m4-root"),
+      node("m4-grandchild", 3, "blocked", "started", "m4-child"),
+      node("m2-root", null, "in_progress", "started"),
+      node("m2-child", 1, "blocked", "started", "m2-root"),
+      node("override-child", 1, "blocked", "started", "m2-root"),
+      node("cycle-a", null, "blocked", "started", "cycle-b"),
+      node("cycle-b", null, "blocked", "started", "cycle-a"),
+    ];
+    const resolved = resolveEngineeringIssueMilestones(
+      [
+        { id: "m4-root" },
+        { id: "m4-grandchild" },
+        { id: "m2-child" },
+        { id: "override-child" },
+        { id: "unbound-root", parent_issue_id: null },
+        { id: "cycle-a" },
+      ],
+      nodes,
+      { "m4-root": 4, "m2-root": 2, "override-child": 3 },
+    );
+    expect(resolved).toEqual({
+      "m4-root": 4,
+      "m4-grandchild": 4,
+      "m2-child": 2,
+      "override-child": 3,
+    });
   });
 });
 

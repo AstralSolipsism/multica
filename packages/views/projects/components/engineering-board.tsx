@@ -73,6 +73,7 @@ interface EngineeringBoardProps {
   onSummarySave: (summary: string) => Promise<boolean>;
   onAdvanceStage: (nextStage: number) => Promise<boolean>;
   issues: readonly Issue[];
+  issueMilestones?: Readonly<Record<string, number>>;
   timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
   decisionLoading: boolean;
@@ -98,6 +99,7 @@ export function EngineeringBoard({
   onSummarySave,
   onAdvanceStage,
   issues,
+  issueMilestones,
   timelines,
   reviewStage,
   decisionLoading,
@@ -132,7 +134,16 @@ export function EngineeringBoard({
   const closed = selected?.closed ?? 0;
   const total = selected?.total ?? 0;
   const percent = total ? Math.round((closed / total) * 100) : 0;
-  const hasWaiting = issues.length > 0 || reviewStage !== null;
+  const stageIssues = showingCurrent
+    ? issues.filter((issue) => {
+        const milestone = issueMilestones?.[issue.id];
+        return milestone === undefined || milestone <= currentStage;
+      })
+    : selected
+      ? issues.filter((issue) => issueMilestones?.[issue.id] === selected.stage)
+      : [];
+  const stageReview = showingCurrent ? reviewStage : null;
+  const hasWaiting = stageIssues.length > 0 || stageReview !== null;
   const activeTasks = [...(selected?.tasks ?? [])]
     .filter((task) => !isClosedEngineeringNode(task))
     .sort((a, b) => (b.runSummary?.running ?? 0) - (a.runSummary?.running ?? 0) || (b.runSummary?.dispatched ?? 0) - (a.runSummary?.dispatched ?? 0))
@@ -225,14 +236,14 @@ export function EngineeringBoard({
           {t(($) => $.hero.allCompleteHint)}
           <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>
         </div>
-      ) : !first && !issues.length ? null : showingCurrent && decisionLoading ? (
+      ) : !first && !stageIssues.length ? null : decisionLoading ? (
         <div className="flex items-center justify-center py-8 text-body text-muted-foreground">{t(($) => $.decisions.loading)}</div>
-      ) : showingCurrent && decisionError ? (
+      ) : decisionError ? (
         <div className="flex items-center justify-center gap-3 py-8 text-body text-destructive">
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
-      ) : showingCurrent && hasWaiting ? (
-        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={issues} timelines={timelines} reviewStage={reviewStage} finalReview={!next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
+      ) : hasWaiting ? (
+        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={stageIssues} issueMilestones={first ? issueMilestones : undefined} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
       ) : (
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>

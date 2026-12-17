@@ -3,12 +3,12 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { EngineeringConfig, IssueGraphNode } from "@multica/core/api";
-import type { MemberWithUser } from "@multica/core/types";
+import type { Issue, MemberWithUser } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBoard } from "./engineering-board";
 import { EngineeringSettings } from "./engineering-settings";
-import { buildEngineeringRoadmap } from "./engineering-utils";
+import { buildEngineeringRoadmap, resolveEngineeringIssueMilestones } from "./engineering-utils";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
@@ -186,6 +186,74 @@ describe("EngineeringBoard", () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
     await waitFor(() => expect(onAdvanceStage).toHaveBeenCalledWith(next));
+  });
+
+  it("isolates future milestone blockers from the current stage while revealing them on milestone preview", () => {
+    const stages = [...baseConfig.stages, { stage: 4, title: "Scale", goal: "Rollout" }];
+    const nodes: IssueGraphNode[] = [
+      makeNode("m2-done", 0, "done", "done"),
+      makeNode("474", 0, "blocked", "started"),
+      { ...makeNode("476", 2, "blocked", "started"), parentIssueId: "474" },
+    ];
+    const bindings = { "m2-done": 2, "474": 4 };
+    const roadmap = buildEngineeringRoadmap(nodes, stages, 2, bindings);
+    const blockedIssues = [
+      { id: "474", identifier: "PPTM-474", title: "M4 root blocker", status: "blocked", parent_issue_id: null },
+      { id: "476", identifier: "PPTM-476", title: "M4 child blocker", status: "blocked", parent_issue_id: "474" },
+    ] as unknown as Issue[];
+    const onRetryDecisions = vi.fn();
+    const qc = new QueryClient();
+    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { loading?: boolean; error?: boolean } = {}) => (
+      <QueryClientProvider client={qc}>
+        <NavigationProvider value={navAdapter}>
+          <EngineeringBoard
+            workspaceSlug="acme" workspaceId="ws-1" projectId="p1" roadmap={roadmap} currentStage={2}
+            modeSummary="Ship clean" canDecide saving={false} onSummarySave={vi.fn(async () => true)}
+            onAdvanceStage={vi.fn(async () => true)} issues={issues} issueMilestones={issueMilestones}
+            timelines={{}} reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
+            onRetryDecisions={onRetryDecisions} onDecisionSubmitted={vi.fn()} wikiPageCount={0} latestWikiPage={null}
+            wikiLoading={false} onOpenIssues={vi.fn()} onOpenWiki={vi.fn()}
+          />
+        </NavigationProvider>
+      </QueryClientProvider>
+    );
+    const resolvedMilestones = resolveEngineeringIssueMilestones(blockedIssues, nodes, bindings);
+    const view = renderWithI18n(board(blockedIssues, resolvedMilestones, 2));
+
+    expect(screen.queryByText("PPTM-474")).toBeNull();
+    expect(screen.queryByText("PPTM-476")).toBeNull();
+    expect(screen.getByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeInTheDocument();
+
+    fireEvent.click(document.querySelector('[data-stage-pill="4"]')!);
+    view.rerender(board([], {}, 2, { loading: true }));
+    expect(screen.getByText("Loading the latest context")).toBeInTheDocument();
+    expect(document.querySelector("[data-board-buckets]")).toBeNull();
+    view.rerender(board([], {}, 2, { error: true }));
+    expect(screen.getByText("Tasks waiting for a decision could not be loaded.")).toBeInTheDocument();
+    expect(document.querySelector("[data-board-buckets]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryDecisions).toHaveBeenCalledTimes(1);
+
+    view.rerender(board(blockedIssues, resolvedMilestones, 2));
+    expect(document.querySelector('[data-decision-content="PPTM-474"]')).not.toBeNull();
+    expect(document.querySelector('[data-decision-issue="PPTM-476"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Review M2 and unlock the next milestone" })).toBeNull();
+    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
+    expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
+
+    const carryover = [
+      { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked" },
+      { id: "11", identifier: "OL-11", title: "Global blocker", status: "blocked" },
+      { id: "12", identifier: "OL-12", title: "M2 blocker", status: "blocked" },
+    ] as unknown as Issue[];
+    view.rerender(board(carryover, { "10": 1, "12": 2 }, null));
+    fireEvent.click(document.querySelector('[data-stage-pill="2"]')!);
+    expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10", "OL-11", "OL-12"]);
+    expect([...document.querySelectorAll("[data-decision-milestone]")].map((el) => el.textContent)).toEqual(["M1", "No milestone"]);
+    fireEvent.click(document.querySelector('[data-stage-pill="1"]')!);
+    expect(document.querySelector('[data-decision-content="OL-10"]')).not.toBeNull();
+    expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10"]);
+    expect(document.querySelectorAll("[data-decision-milestone]")).toHaveLength(0);
   });
 });
 
