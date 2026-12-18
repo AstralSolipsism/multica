@@ -85,6 +85,8 @@ type antigravityToolState struct {
 	done bool
 }
 
+// antigravityStepTerminal reports whether a snapshot ends its step. agy ends
+// a failed tool step with ERROR and never follows it with DONE.
 func antigravityStepTerminal(state string) bool {
 	return strings.EqualFold(state, "done") || strings.EqualFold(state, "error")
 }
@@ -642,7 +644,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 					}
 					if antigravityStepTerminal(step.State) && step.StepIndex != nil && *step.StepIndex >= 0 && step.Usage != nil {
 						// A step may be re-emitted as its state changes. Keying by
-						// index makes the final DONE snapshot replace, not duplicate,
+						// index makes the final DONE/ERROR snapshot replace, not duplicate,
 						// an earlier copy of the same step.
 						streamStepUsage[*event.StepUpdate.StepIndex] = event.StepUpdate.Usage.tokenUsage()
 					}
