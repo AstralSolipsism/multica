@@ -217,8 +217,7 @@ func TestAntigravityToolMessages(t *testing.T) {
 		{
 			name: "active to error closes once and ignores later snapshots",
 			steps: []string{
-				`{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file"}`,
-				`{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","error":{"type":"TOOL_ERROR","message":"file does not exist"}}}`,
+				`{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file"}`, `{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","error":{"type":"TOOL_ERROR","message":"file does not exist"}}}`,
 				`{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"read_file","tool_info":{"error":{"message":"repeated"}}}`, `{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file"}`,
 			},
 			want: []Message{{Type: MessageToolUse, CallID: "agy-step-2", Tool: "read_file"}, {Type: MessageToolResult, CallID: "agy-step-2", Tool: "read_file", Output: "Tool error: TOOL_ERROR: file does not exist"}},
@@ -227,6 +226,11 @@ func TestAntigravityToolMessages(t *testing.T) {
 			name:  "single error snapshot closes once with a fallback detail",
 			steps: []string{`{"step_index":2,"state":"error","step_type":"tool","tool_info":{"name":"run_command"}}`, `{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"error":{"message":"late detail"}}}`},
 			want:  []Message{{Type: MessageToolUse, CallID: "agy-step-2", Tool: "run_command"}, {Type: MessageToolResult, CallID: "agy-step-2", Tool: "run_command", Output: "Tool error: tool failed"}},
+		},
+		{
+			name:  "error with output and no details",
+			steps: []string{`{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"output":{"reason":"failed"}}}`},
+			want:  []Message{{Type: MessageToolUse, CallID: "agy-step-2", Tool: "run_command"}, {Type: MessageToolResult, CallID: "agy-step-2", Tool: "run_command", Output: `{"reason":"failed"}`}},
 		},
 		{
 			name:  "failure detail survives prefix truncation of verbose output",
