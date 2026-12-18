@@ -1,12 +1,15 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,7 +21,7 @@ var testAntigravityHookCommand = []string{"/opt/multica tools/multica", Antigrav
 func startTestAntigravitySupplements(t *testing.T, ctx context.Context) (*antigravitySupplementSession, string) {
 	t.Helper()
 	cwd := t.TempDir()
-	s, err := startAntigravitySupplementSession(ctx, cwd, testAntigravityHookCommand, slog.Default())
+	s, err := startAntigravitySupplementSession(ctx, cwd, testAntigravityHookCommand, slog.Default(), "", false)
 	if err != nil {
 		t.Fatalf("startAntigravitySupplementSession: %v", err)
 	}
@@ -370,25 +373,29 @@ func TestAntigravitySupplementKeepsUnmanagedHooksFile(t *testing.T) {
 	if err := AntigravityHooksInstallable(cwd); err == nil {
 		t.Fatal("an unmanaged hooks.json was reported installable")
 	}
-	if _, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default()); err == nil {
+	if _, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default(), "", false); err == nil {
 		t.Fatal("started over an unmanaged hooks.json")
 	}
 	if data, _ := os.ReadFile(path); string(data) != userHooks {
 		t.Fatalf("user hooks.json changed: %s", data)
 	}
 
-	stale, err := antigravityHooksFileData(hookShellCommand([]string{"/old/multica", AntigravityHookHelperArg}))
+	stale, err := antigravityHooksFileData(hookShellCommand([]string{"/old/multica", AntigravityHookHelperArg}), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, stale, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default())
+	s, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default(), "", false)
 	if err != nil {
 		t.Fatalf("stale managed hooks.json blocked start: %v", err)
 	}
 	s.close()
+	// The Stop handler a run that expects a reply adds is still Multica's file.
+	if generated, err := antigravityHooksFileData(hookShellCommand(testAntigravityHookCommand), true); err != nil || !antigravityManagedHooks(generated) {
+		t.Fatalf("generated hooks.json with a Stop handler not recognised as managed: %v", err)
+	}
 
 	// A hook the user added to the generated file makes the file theirs, even
 	// though it still names the relay: a later run must not overwrite it.
@@ -407,7 +414,7 @@ func TestAntigravitySupplementKeepsUnmanagedHooksFile(t *testing.T) {
 	if err := AntigravityHooksInstallable(cwd); err == nil {
 		t.Fatal("a managed hooks.json with a user hook was reported installable")
 	}
-	if _, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default()); err == nil {
+	if _, err := startAntigravitySupplementSession(t.Context(), cwd, testAntigravityHookCommand, slog.Default(), "", false); err == nil {
 		t.Fatal("started over a user-extended hooks.json")
 	}
 	if data, _ := os.ReadFile(path); string(data) != string(userEdited) {
@@ -503,6 +510,81 @@ func TestAntigravityTurnAcceptsOnlyInjectedUserInputs(t *testing.T) {
 	unsteered.observeUserInput(1, nil)
 	if !unsteered.invalid {
 		t.Fatal("a second boundary without steering was accepted")
+	}
+}
+
+// startTestAntigravityStopSession starts a session, expecting a reply or not,
+// whose transcript agy writes under the returned app data dir, already
+// running conversation "conv-main".
+func startTestAntigravityStopSession(t *testing.T, expectTextReply bool) (*antigravitySupplementSession, string) {
+	t.Helper()
+	transcript, appDataDir := newTestAntigravityTranscript(t)
+	s, err := startAntigravitySupplementSession(t.Context(), t.TempDir(), testAntigravityHookCommand, slog.Default(), transcript.logPath, expectTextReply)
+	if err != nil {
+		t.Fatalf("startAntigravitySupplementSession: %v", err)
+	}
+	t.Cleanup(s.close)
+	s.activate("conv-main")
+	return s, appDataDir
+}
+
+// stopEvent is agy's Stop payload for "conv-main" ending normally with no
+// background work left; each key/value pair overrides one field.
+func stopEvent(override ...any) map[string]any {
+	event := map[string]any{
+		"conversationId": "conv-main", "hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": true,
+	}
+	for i := 0; i < len(override); i += 2 {
+		event[override[i].(string)] = override[i+1]
+	}
+	return event
+}
+
+// agy retries an empty model reply itself, but one of pure whitespace ends
+// the turn. Only a run that expects a reply, stopping its own conversation
+// normally and fully idle on such a reply with nothing else visible and no
+// attachment uploaded, continues, and only once.
+func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
+	const (
+		blank   = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`
+		text    = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"%s"}`
+		command = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"%s"}}]}`
+	)
+	// An earlier turn's answer and the chat prompt's own upload instructions
+	// never count.
+	history := []string{
+		antigravityUserInputRecord(t, 0, "old goal"), fmt.Sprintf(text, "Old answer"),
+		antigravityUserInputRecord(t, 1, "run `multica attachment upload <local-path>` to send a file"),
+	}
+	for name, tc := range map[string]struct {
+		records []string // the current turn, after its prompt
+		event   map[string]any
+		expects bool
+		want    bool
+	}{
+		"whitespace-only reply":     {[]string{blank}, stopEvent(), true, true},
+		"a search naming the words": {[]string{fmt.Sprintf(command, "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
+		"no model reply":            {nil, stopEvent(), true, false},
+		"visible reply":             {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
+		"attachment upload":         {[]string{fmt.Sprintf(command, "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
+		"upload by path, captured":  {[]string{fmt.Sprintf(command, "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
+		"run expecting no reply":    {[]string{blank}, stopEvent(), false, false},
+		"a subagent's stop":         {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
+		"after a continuation":      {[]string{blank}, stopEvent("continuationActive", true), true, false},
+		"an error":                  {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
+		"background work left":      {[]string{blank}, stopEvent("fullyIdle", false), true, false},
+	} {
+		s, appDataDir := startTestAntigravityStopSession(t, tc.expects)
+		seedAntigravityTranscript(t, appDataDir, "conv-main", slices.Concat(history, tc.records))
+		reply := relayAntigravityHook(t, s.testEnv, tc.event)
+		if got := reply["decision"] == "continue"; got != tc.want {
+			t.Errorf("%s: continued = %v, reply %#v", name, got, reply)
+		} else if tc.want && len(relayAntigravityHook(t, s.testEnv, stopEvent())) != 0 {
+			t.Errorf("%s: a continued turn continued again", name)
+		}
+		if data, _ := os.ReadFile(s.hooksPath); bytes.Contains(data, []byte(`"Stop"`)) != tc.expects {
+			t.Errorf("%s: Stop handler installed = %v, want %v", name, !tc.expects, tc.expects)
+		}
 	}
 }
 
