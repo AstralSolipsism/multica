@@ -514,18 +514,16 @@ func TestAntigravityTurnAcceptsOnlyInjectedUserInputs(t *testing.T) {
 }
 
 // startTestAntigravityStopSession starts a session, expecting a reply or not,
-// whose transcript agy writes under the returned app data dir, already
-// running conversation "conv-main".
-func startTestAntigravityStopSession(t *testing.T, expectTextReply bool) (*antigravitySupplementSession, string) {
+// that follows agy's log at logPath, already running conversation "conv-main".
+func startTestAntigravityStopSession(t *testing.T, expectTextReply bool, logPath string) *antigravitySupplementSession {
 	t.Helper()
-	transcript, appDataDir := newTestAntigravityTranscript(t)
-	s, err := startAntigravitySupplementSession(t.Context(), t.TempDir(), testAntigravityHookCommand, slog.Default(), transcript.logPath, expectTextReply)
+	s, err := startAntigravitySupplementSession(t.Context(), t.TempDir(), testAntigravityHookCommand, slog.Default(), logPath, expectTextReply)
 	if err != nil {
 		t.Fatalf("startAntigravitySupplementSession: %v", err)
 	}
 	t.Cleanup(s.close)
 	s.activate("conv-main")
-	return s, appDataDir
+	return s
 }
 
 // stopEvent is agy's Stop payload for "conv-main" ending normally with no
@@ -546,12 +544,18 @@ func stopEvent(override ...any) map[string]any {
 // attachment uploaded, continues, and only once.
 func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 	const (
-		blank   = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`
-		text    = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"%s"}`
-		command = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"%s"}}]}`
+		blank     = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"\n"}`
+		noText    = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":null}`
+		text      = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"%s"}`
+		truncated = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"multica attachment upload ./shot.png<truncated 9 bytes>"}}]}`
 	)
-	// An earlier turn's answer and the chat prompt's own upload instructions
-	// never count.
+	// command builds a model step running cmd, content being its JSON text; agy stores CommandLine as a JSON string literal of its own.
+	command := func(content, cmd string) string {
+		literal, _ := json.Marshal(cmd)
+		encoded, _ := json.Marshal(string(literal))
+		return `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":` + content + `,"tool_calls":[{"name":"run_command","args":{"CommandLine":` + string(encoded) + `}}]}`
+	}
+	// An earlier turn's answer and the chat prompt's own upload instructions never count.
 	history := []string{
 		antigravityUserInputRecord(t, 0, "old goal"), fmt.Sprintf(text, "Old answer"),
 		antigravityUserInputRecord(t, 1, "run `multica attachment upload <local-path>` to send a file"),
@@ -562,19 +566,23 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 		expects bool
 		want    bool
 	}{
-		"whitespace-only reply":     {[]string{blank}, stopEvent(), true, true},
-		"a search naming the words": {[]string{fmt.Sprintf(command, "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
-		"no model reply":            {nil, stopEvent(), true, false},
-		"visible reply":             {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
-		"attachment upload":         {[]string{fmt.Sprintf(command, "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
-		"upload by path, captured":  {[]string{fmt.Sprintf(command, "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
-		"run expecting no reply":    {[]string{blank}, stopEvent(), false, false},
-		"a subagent's stop":         {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
-		"after a continuation":      {[]string{blank}, stopEvent("continuationActive", true), true, false},
-		"an error":                  {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
-		"background work left":      {[]string{blank}, stopEvent("fullyIdle", false), true, false},
+		"whitespace-only reply":       {[]string{blank}, stopEvent(), true, true},
+		"a search naming the words":   {[]string{command("null", "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
+		"no model reply":              {nil, stopEvent(), true, false},
+		"a tool step's stray newline": {[]string{command(`"\n"`, "ls"), noText}, stopEvent(), true, false},
+		"visible reply":               {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
+		"attachment upload":           {[]string{command("null", "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
+		"upload by path, captured":    {[]string{command("null", "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
+		"upload ending a line":        {[]string{command("null", "xargs \"$MULTICA_CLI_PATH\" attachment upload\necho ok"), blank}, stopEvent(), true, false},
+		"truncated upload command":    {[]string{truncated, blank}, stopEvent(), true, false},
+		"run expecting no reply":      {[]string{blank}, stopEvent(), false, false},
+		"a subagent's stop":           {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
+		"after a continuation":        {[]string{blank}, stopEvent("continuationActive", true), true, false},
+		"an error":                    {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
+		"background work left":        {[]string{blank}, stopEvent("fullyIdle", false), true, false},
 	} {
-		s, appDataDir := startTestAntigravityStopSession(t, tc.expects)
+		transcript, appDataDir := newTestAntigravityTranscript(t)
+		s := startTestAntigravityStopSession(t, tc.expects, transcript.logPath)
 		seedAntigravityTranscript(t, appDataDir, "conv-main", slices.Concat(history, tc.records))
 		reply := relayAntigravityHook(t, s.testEnv, tc.event)
 		if got := reply["decision"] == "continue"; got != tc.want {
@@ -585,6 +593,13 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 		if data, _ := os.ReadFile(s.hooksPath); bytes.Contains(data, []byte(`"Stop"`)) != tc.expects {
 			t.Errorf("%s: Stop handler installed = %v, want %v", name, !tc.expects, tc.expects)
 		}
+	}
+	// A log that names no app data dir leaves nothing to read, not even where a relative path would land.
+	t.Chdir(t.TempDir())
+	s := startTestAntigravityStopSession(t, true, "")
+	seedAntigravityTranscript(t, "", "conv-main", []string{antigravityUserInputRecord(t, 0, "goal"), blank})
+	if reply := relayAntigravityHook(t, s.testEnv, stopEvent()); len(reply) != 0 {
+		t.Fatalf("continued without an app data dir: %#v", reply)
 	}
 }
 

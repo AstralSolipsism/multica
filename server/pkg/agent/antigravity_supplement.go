@@ -332,12 +332,15 @@ func (s *antigravitySupplementSession) prepareStopHook(req antigravityHookReques
 // search whose terms or file names merely contain the words is no upload.
 var antigravityAttachmentUploadRe = regexp.MustCompile(`\battachment\s+upload(\s|$)`)
 
-// whitespaceOnlyTurn reports whether the transcript's current turn holds a
-// whitespace-only model reply, no visible model text and no attachment
+// whitespaceOnlyTurn reports whether the transcript's current turn ends on a
+// whitespace-only model reply, with no visible model text and no attachment
 // upload. agy writes each step to the transcript before the Stop hook; a
 // USER_INPUT record opens a turn, so earlier turns do not count.
 func (s *antigravitySupplementSession) whitespaceOnlyTurn() bool {
 	appDataDir := readAntigravityAppDataDir(s.logPath)
+	if appDataDir == "" {
+		return false
+	}
 	f, err := os.Open(filepath.Join(appDataDir, "brain", s.conversationID, ".system_generated", "logs", "transcript.jsonl"))
 	if err != nil {
 		return false
@@ -363,13 +366,18 @@ func (s *antigravitySupplementSession) whitespaceOnlyTurn() bool {
 			blank, visible, uploaded = false, false, false
 		case rec.Type == "PLANNER_RESPONSE" && rec.Source == "MODEL" && rec.Status == "DONE":
 			var text string
-			if json.Unmarshal(rec.Content, &text) == nil { // null, or absent, for a tool-only step
-				visible = visible || strings.TrimSpace(text) != ""
-				blank = blank || text != ""
-			}
+			_ = json.Unmarshal(rec.Content, &text) // null, or absent, decodes to ""
+			visible = visible || strings.TrimSpace(text) != ""
+			blank = len(rec.ToolCalls) == 0 && text != "" && strings.TrimSpace(text) == ""
 			for _, call := range rec.ToolCalls {
 				// The chat prompt itself names `multica attachment upload`: only a tool call counts.
-				uploaded = uploaded || call.Name == "run_command" && antigravityAttachmentUploadRe.MatchString(call.Args.CommandLine)
+				// agy writes CommandLine as a JSON string literal of its own, truncated when long.
+				cmd := call.Args.CommandLine
+				var unquoted string
+				if json.Unmarshal([]byte(cmd), &unquoted) == nil {
+					cmd = unquoted
+				}
+				uploaded = uploaded || call.Name == "run_command" && antigravityAttachmentUploadRe.MatchString(cmd)
 			}
 		}
 	}
