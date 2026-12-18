@@ -338,9 +338,11 @@ func TestAgentFolderReadErrorPassThrough(t *testing.T) {
 		}{
 			{http.StatusForbidden, map[string]any{"code": "forbidden", "error": "workspace membership required", "retryable": false}},
 			{http.StatusInternalServerError, map[string]any{"code": "operation_failed", "error": "tree unavailable", "retryable": true}},
+			// Upstream routes answer some failures with the message alone.
+			{http.StatusInternalServerError, map[string]any{"error": "failed to list agents"}},
 		} {
-			for _, args := range [][]string{{"tree"}, {"tree", "--output", "table"}, {"move", "alpha", "--folder", "Engineering"}} {
-				t.Run(fmt.Sprintf("%s %d %s", path, tc.status, strings.Join(args, " ")), func(t *testing.T) {
+			for _, args := range [][]string{{"tree", "--output", "json"}, {"tree", "--output", "table"}, {"move", "alpha", "--folder", "Engineering"}} {
+				t.Run(fmt.Sprintf("%s %d %s %s", path, tc.status, tc.failure["error"], strings.Join(args, " ")), func(t *testing.T) {
 					calls := serveSkillFolder(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 						switch {
 						case r.Method == http.MethodGet && r.URL.Path == "/api/agent-folders" && path != "/api/agent-folders":

@@ -709,6 +709,9 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 				"nothing is retried automatically",
 				// A refusal reports nothing written; a failed move reports what was.
 				"writes nothing and prints no report",
+				// The same ID twice is not a refusal, and error fields vary by route.
+				"The same ID given twice is not ambiguous",
+				"Read the fields it actually carries",
 				"Completed moves stay applied",
 				"read the tree before explicitly retrying",
 			},

@@ -80,20 +80,23 @@ other command defaults to JSON. A successful move returns
 `{updated:true,folder_id:<uuid-or-null>,agent_ids:[...]}` (`squad_ids` for
 squads).
 
-A refusal comes in two shapes. An unknown or duplicated reference is found
-before the first write: the command exits nonzero with the reason as its
-error text, writes nothing and prints no report. A failed read, or a refused
-create, update or delete, prints the server's structured error — `error`,
-`code`, `retryable` — and exits nonzero.
+A refusal comes in two shapes. An unknown or ambiguous reference — a name
+matching two different IDs — is found before the first write: the command
+exits nonzero with the reason as its error text, writes nothing and prints
+no report. The same ID given twice is not ambiguous; it is moved once. A
+failed read, or a refused create, update or delete, prints the server's
+error object and exits nonzero. Read the fields it actually carries: the
+folder routes send `error`, `code` and `retryable`; other routes may send
+`error` alone.
 
 A move that fails once writing has started exits nonzero with one JSON
 report, even in table mode: `updated:false`, the completed IDs, and `failed`
 holding the failed ID, `error` and, for an HTTP failure, `status` and the
-server's structured `response` — that same `error`, `code`, `retryable`
-object, with `code` naming the refusal: `forbidden`, `not_found`,
-`name_conflict`, `folder_cycle`, `invalid_name`. Completed moves stay
-applied. After a timeout, a 5xx or a malformed response the failed item's
-result is unknown: read the tree before explicitly retrying.
+server's error object as `response`, read the same way. When it carries
+`code`, that names the refusal: `forbidden`, `not_found`, `name_conflict`,
+`folder_cycle`, `invalid_name`. Completed moves stay applied. After a
+timeout, a 5xx or a malformed response the failed item's result is unknown:
+read the tree before explicitly retrying.
 
 The server enforces the rules; the CLI only resolves references. Workspace
 owner, admin and member manage custom folders. Moving an agent requires its
