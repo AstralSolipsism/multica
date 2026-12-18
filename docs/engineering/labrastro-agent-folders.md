@@ -174,6 +174,33 @@ other clients refresh on window focus or the next query. The tree overrides
 the shared Infinity stale time with 0 and sets `refetchOnWindowFocus:
 "always"`.
 
+## CLI
+
+`multica agent folder` (OL-1753, `server/cmd/multica/cmd_agent_folder.go`)
+drives the six routes through the authenticated client. It adds no server
+route, table or page change, and shares the skill organization resolver, write
+helper and sequential placement loop.
+
+| Command | Contract |
+| --- | --- |
+| `agent folder tree [--full-id]` | GET tree plus `GET /api/agents?include_archived=true` so every placement and member resolves to a name. Default table nests custom folders, squad folders `[squad]` and placed agents (archived ones `[archived]`) and lists root agents — no squad, no placement, not archived — last. JSON keeps `folders`, `placements`, `squads` and adds `agents` (`id`, `name`, `archived_at`) and `root_agent_ids`. |
+| `agent folder create --name <name> [--parent <folder>]` | POST; an omitted parent means root. |
+| `agent folder update <folder> [--name <name>] [--parent <folder> \| --root]` | PATCH; omitted fields are preserved and `--root` sends `parent_id:""`. No change is an error. |
+| `agent folder delete <folder>` | DELETE; the server promotes direct contents one level. |
+| `agent folder move <agent>... (--folder <folder> \| --root)` | PUT `/api/agent-placements/{agentId}`; resolves the destination and every agent, full UUIDs included, before the first write, deduplicates in argument order, then writes sequentially and stops at the first failure without retry. |
+| `agent folder move-squad <squad>... (--folder <folder> \| --root)` | Same on `/api/agent-squad-placements/{squadId}`. |
+
+Folder references accept a full UUID, a unique UUID prefix, a full path or a
+unique name; agent and squad references a full UUID, a unique name or a unique
+UUID prefix. A squad ID is never a folder destination. Unknown or ambiguous
+references cause zero writes. `tree` defaults to a table and the other commands
+to JSON; all accept `--output table|json`. A failed write prints the structured
+server error and exits nonzero; a partial move failure prints one JSON report
+(`updated:false`, completed ids, `failed`) even in table mode. Name, cycle,
+permission and archived-squad rules stay server-side; the CLI passes their codes
+through unchanged. The agent-facing contract is
+`server/internal/service/builtin_skills/multica-platform/references/agent-folders.md`.
+
 ## Upstream mount points
 
 | File | Retained addition |

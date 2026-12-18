@@ -141,7 +141,7 @@ func runSkillFolderManagement(cmd *cobra.Command, args []string) error {
 	}
 	result, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
 	if err != nil {
-		return printSkillOrganizationError(cmd, err)
+		return printSkillOrganizationError(cmd, err, skillOrganizationWriteFailed)
 	}
 	return printSkillOrganizationResult(cmd, result)
 }
@@ -180,27 +180,41 @@ func runSkillFolderPlacements(cmd *cobra.Command, client *cli.APIClient, args []
 			seen[ref.ID] = true
 		}
 	}
+	if cmd.Name() == "detach-skill" {
+		result, err := requestSkillOrganizationWrite(cmd, client, http.MethodPost, "/api/skill-placements/"+ids[0]+"/detach", nil)
+		// An indeterminate receipt stops the batch: no subsequent item is written.
+		if err == nil && result["updated"] != true {
+			err = fmt.Errorf("malformed placement response; inspect the tree before retrying")
+		}
+		if err != nil {
+			return printSkillOrganizationError(cmd, err, skillOrganizationWriteFailed)
+		}
+		return printSkillOrganizationResult(cmd, map[string]any{"skill_id": ids[0], "updated": true})
+	}
+	result, err := moveIntoFolder(cmd, client, "skill", "/api/skill-placements/", folderID, ids)
+	if err != nil {
+		return err
+	}
+	return printSkillOrganizationResult(cmd, result)
+}
+
+// moveIntoFolder writes one placement per ID, in order, and stops at the
+// first failure: nothing is retried and an indeterminate receipt means no
+// later item is written. On failure it prints the partial report and returns
+// the error. Shared by skill and agent folder moves.
+func moveIntoFolder(cmd *cobra.Command, client *cli.APIClient, kind, route, folderID string, ids []string) (map[string]any, error) {
 	updated := []string{}
 	var target any
 	if folderID != "" {
 		target = folderID
 	}
 	for _, id := range ids {
-		method, path := http.MethodPut, "/api/skill-placements/"+id
-		body := map[string]any{"folder_id": folderID}
-		if cmd.Name() == "detach-skill" {
-			method, path, body = http.MethodPost, path+"/detach", nil
-		}
-		result, err := requestSkillOrganizationWrite(cmd, client, method, path, body)
-		// An indeterminate receipt stops the batch: no subsequent item is written.
+		result, err := requestSkillOrganizationWrite(cmd, client, http.MethodPut, route+id, map[string]any{"folder_id": folderID})
 		if err == nil && result["updated"] != true {
 			err = fmt.Errorf("malformed placement response; inspect the tree before retrying")
 		}
 		if err != nil {
-			if cmd.Name() == "detach-skill" {
-				return printSkillOrganizationError(cmd, err)
-			}
-			failure := map[string]any{"skill_id": id, "error": err.Error()}
+			failure := map[string]any{kind + "_id": id, "error": err.Error()}
 			var httpErr *cli.HTTPError
 			if errors.As(err, &httpErr) {
 				failure["status"] = httpErr.StatusCode
@@ -208,18 +222,15 @@ func runSkillFolderPlacements(cmd *cobra.Command, client *cli.APIClient, args []
 					failure["response"] = detail
 				}
 			}
-			report := map[string]any{"updated": false, "folder_id": target, "skill_ids": updated, "failed": failure}
+			report := map[string]any{"updated": false, "folder_id": target, kind + "_ids": updated, "failed": failure}
 			if printErr := cli.PrintJSON(cmd.OutOrStdout(), report); printErr != nil {
-				return printErr
+				return nil, printErr
 			}
-			return fmt.Errorf("skill %s failed after %d completed writes; inspect the report before retrying: %w", id, len(updated), err)
+			return nil, fmt.Errorf("%s %s failed after %d completed writes; inspect the report before retrying: %w", kind, id, len(updated), err)
 		}
 		updated = append(updated, id)
 	}
-	if cmd.Name() == "detach-skill" {
-		return printSkillOrganizationResult(cmd, map[string]any{"skill_id": ids[0], "updated": true})
-	}
-	return printSkillOrganizationResult(cmd, map[string]any{"updated": true, "folder_id": target, "skill_ids": updated})
+	return map[string]any{"updated": true, "folder_id": target, kind + "_ids": updated}, nil
 }
 
 func requestSkillOrganizationWrite(cmd *cobra.Command, client *cli.APIClient, method, path string, body map[string]any) (map[string]any, error) {
@@ -285,13 +296,16 @@ func skillOrganizationServerError(err error) map[string]any {
 	return result
 }
 
-func printSkillOrganizationError(cmd *cobra.Command, err error) error {
+const skillOrganizationWriteFailed = "Skill organization write failed; inspect the tree/preview before retrying."
+
+// hint tells the operator what to read before explicitly retrying.
+func printSkillOrganizationError(cmd *cobra.Command, err error, hint string) error {
 	if result := skillOrganizationServerError(err); result != nil {
 		if printErr := cli.PrintJSON(cmd.OutOrStdout(), result); printErr != nil {
 			return printErr
 		}
 	}
-	return cli.WithUserMessage("Skill organization write failed; inspect the tree/preview before retrying. "+cli.FormatError(err, false), err)
+	return cli.WithUserMessage(hint+" "+cli.FormatError(err, false), err)
 }
 
 func printSkillOrganizationResult(cmd *cobra.Command, result map[string]any) error {
@@ -300,7 +314,7 @@ func printSkillOrganizationResult(cmd *cobra.Command, result map[string]any) err
 		return cli.PrintJSON(cmd.OutOrStdout(), result)
 	}
 	rows := [][]string{}
-	for _, key := range []string{"id", "name", "parent_id", "package_id", "deleted", "dissolved", "skill_count", "updated", "folder_id", "skill_id", "skill_ids"} {
+	for _, key := range []string{"id", "name", "parent_id", "package_id", "deleted", "dissolved", "skill_count", "updated", "folder_id", "skill_id", "skill_ids", "agent_ids", "squad_ids"} {
 		if value, ok := result[key]; ok {
 			rows = append(rows, []string{key, fmt.Sprint(value)})
 		}

@@ -12,6 +12,12 @@ import (
 // Resolve against one workspace read, including full IDs for batch preflight.
 // Display is the full path/source; Detail is its unqualified name.
 func resolveSkillOrganizationRef(kind, input string, candidates []idCandidate) (resolvedID, error) {
+	return resolveOrganizationRef(kind, input, "list", candidates)
+}
+
+// resolveOrganizationRef is resolveSkillOrganizationRef for a command group
+// whose full-ID listing is not `list`; listCommand names that subcommand.
+func resolveOrganizationRef(kind, input, listCommand string, candidates []idCandidate) (resolvedID, error) {
 	input = strings.TrimSpace(input)
 	matches := []idCandidate{}
 	if uuidRegexp.MatchString(input) {
@@ -36,7 +42,7 @@ func resolveSkillOrganizationRef(kind, input string, candidates []idCandidate) (
 		for _, c := range matches {
 			lines = append(lines, "  "+c.ID+"  "+c.Display)
 		}
-		return resolvedID{}, fmt.Errorf("ambiguous %s name %q; matches:\n%s\nUse the full path/source or ID (list --full-id)", kind, input, strings.Join(lines, "\n"))
+		return resolvedID{}, fmt.Errorf("ambiguous %s name %q; matches:\n%s\nUse the full path or ID (%s --full-id)", kind, input, strings.Join(lines, "\n"), listCommand)
 	}
 	prefix, err := normalizeUUIDPrefix(input)
 	if err != nil {
@@ -47,13 +53,14 @@ func resolveSkillOrganizationRef(kind, input string, candidates []idCandidate) (
 			matches = append(matches, c)
 		}
 	}
+	hint := "run the " + listCommand + " command with --full-id"
 	switch len(matches) {
 	case 0:
-		return resolvedID{}, fmt.Errorf("no %s found matching id prefix %q; run the list command with --full-id to copy the full UUID", kind, input)
+		return resolvedID{}, fmt.Errorf("no %s found matching id prefix %q; %s to copy the full UUID", kind, input, hint)
 	case 1:
 		return resolvedID{ID: matches[0].ID, Display: matches[0].Display}, nil
 	default:
-		return resolvedID{}, ambiguousIDPrefixError(kind, input, matches)
+		return resolvedID{}, ambiguousIDPrefixErrorWithListHint(kind, input, hint, matches)
 	}
 }
 

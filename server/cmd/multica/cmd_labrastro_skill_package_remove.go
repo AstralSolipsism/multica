@@ -53,7 +53,7 @@ func runSkillPackageRemoval(cmd *cobra.Command, client *cli.APIClient, path stri
 	// The helper creates a fresh context after the confirmation finishes.
 	result, err := requestSkillOrganizationWrite(cmd, client, method, path, map[string]any{"preview_id": preview["preview_id"]})
 	if err != nil {
-		return printSkillOrganizationError(cmd, err)
+		return printSkillOrganizationError(cmd, err, skillOrganizationWriteFailed)
 	}
 	// Success is only claimed for a receipt that matches the confirmed preview.
 	if result["deleted"] != deleting || result["dissolved"] != !deleting || result["skill_count"] != float64(len(jsonList[string](preview, "skill_ids"))) {

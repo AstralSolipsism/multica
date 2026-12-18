@@ -27,6 +27,7 @@ Read the invariants below, then open the reference(s) your task actually needs
 | `references/mentions.md` | Writing a `mention://` link: which types enqueue a run, which are inert, why one silently did nothing; steering another agent's running turn (`comment add --steer`) |
 | `references/docs.md` | Docs (the workspace knowledge base / SSOT — NOT for formal specs/architecture baselines of a project with Engineering enabled, which belong in `multica project baseline`): when to create a doc vs deliver on an issue, reading, searching, editing a doc people may be editing live, folders, review comment threads, version history and restore, which doc actions are human-only |
 | `references/agents.md` | Creating, copying or debugging an agent definition: fields, secrets, MCP config, skill binding |
+| `references/agent-folders.md` | Agent folders (`multica agent folder`): reading the organization tree, creating, renaming, moving and deleting custom folders, placing agents and squad folders in them or back at the root |
 | `references/squads.md` | Squads: leader routing, roster, member briefs and handoff mode (`leader` / `direct`), recording leader activity, why a squad did or did not run |
 | `references/autopilots.md` | Autopilots: schedule / webhook / manual triggers, `create_issue` vs `run_only`, why one did not fire |
 | `references/project-baseline.md` | Project Engineering milestones (`M1..Mn`, issue bindings vs sub-issue `--stage`) and baseline Wiki: navigation, lossless reads, impact, lint, versioned writes, and page discussion replies |
