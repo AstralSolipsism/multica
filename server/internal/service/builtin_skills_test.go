@@ -372,6 +372,9 @@ func TestPlatformSkillDescriptionNamesEveryDomain(t *testing.T) {
 		"references/themes.md":             "theme",
 		"references/inbox.md":              "inbox",
 		"references/docs.md":               "docs",
+		// An agent-folder task arrives as an agent task ("move these agents
+		// into Design"), and the description has no room left under its cap.
+		"references/agent-folders.md": "agent",
 	}
 
 	skill, ok := findSkill(t, PlatformSkillName)
@@ -690,6 +693,27 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 				"Define the job first",
 				"Run a low-risk task",
 				"Decision flow",
+			},
+		},
+		{
+			file: "references/agent-folders.md",
+			want: []string{
+				"multica agent folder tree --full-id",
+				"custom folders marked `[folder]`",
+				// Membership is the one thing an organizer must not touch, and
+				// a squad folder the one destination the server refuses.
+				"never here",
+				"A squad folder is never a valid `--folder` or `--parent` value",
+				"Disambiguate a folder by path",
+				"an unknown or ambiguous reference causes zero writes",
+				"nothing is retried automatically",
+				// A refusal reports nothing written; a failed move reports what was.
+				"writes nothing and prints no report",
+				// The same ID twice is not a refusal, and error fields vary by route.
+				"The same ID given twice is not ambiguous",
+				"Read the fields it actually carries",
+				"Completed moves stay applied",
+				"read the tree before explicitly retrying",
 			},
 		},
 		{
