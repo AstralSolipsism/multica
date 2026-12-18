@@ -172,7 +172,7 @@ func testAntigravityHookEnv(t *testing.T, cwd string) func(string) string {
 
 // A turn that ends on a whitespace-only reply continues in the same agy
 // process: agy runs the managed Stop hook, the relay answers from the run's
-// transcript, and the hooks file is gone after the run.
+// transcript, agy injects a system_message step, and the hooks file is gone after the run.
 func TestAntigravityExecuteContinuesBlankReplyThroughStopHook(t *testing.T) {
 	t.Parallel()
 	cwd, appDataDir := t.TempDir(), t.TempDir()
@@ -192,10 +192,12 @@ done
 printf 'I0630 1 common.go:156] CLI app data directory: %s\n' '` + appDataDir + `' >> "$log"
 printf '%s\n' "$MULTICA_ANTIGRAVITY_HOOK_URL" "$MULTICA_ANTIGRAVITY_HOOK_TOKEN" > hook-env.txt
 printf '%s\n' '{"event":"init","conversation_id":"conv-blank","init":{}}'
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":0,"state":"DONE","step_type":"user_input"}}'
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\n"}}'
 while [ ! -f continued ]; do sleep 0.02; done
+printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":2,"state":"DONE","step_type":"system_message"}}'
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"conv-blank","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"Here is the answer."}}'
-printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","status":"SUCCESS","response":"Here is the answer."}}'
+printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","status":"SUCCESS","response":"\nHere is the answer."}}'
 `
 	fakePath := filepath.Join(t.TempDir(), "agy")
 	writeTestExecutable(t, fakePath, []byte(script))
@@ -226,7 +228,7 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"conv-blank","statu
 	if reply["decision"] != "continue" {
 		t.Fatalf("Stop hook replied %#v, want the turn continued", reply)
 	}
-	if result := <-session.Result; result.Status != "completed" || result.Output != "Here is the answer." {
+	if result := <-session.Result; result.Status != "completed" || strings.TrimSpace(result.Output) != "Here is the answer." {
 		t.Fatalf("result = status %q, output %q, error %q", result.Status, result.Output, result.Error)
 	}
 	if _, err := os.Stat(filepath.Join(cwd, ".agents", "hooks.json")); !errors.Is(err, os.ErrNotExist) {
