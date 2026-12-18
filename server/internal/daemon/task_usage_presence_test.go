@@ -31,7 +31,7 @@ func TestHandleTaskPreservesReportedZeroUsage(t *testing.T) {
 			d, _, cleanup := newLeaderReuseTestDaemon(t)
 			defer cleanup()
 			fakePath := filepath.Join(t.TempDir(), "agy")
-			script := "#!/bin/sh\n" +
+			script := "#!/bin/sh\ncat >/dev/null\n" +
 				`printf '%s\n' '{"event":"init","conversation_id":"fixture-session","init":{"model":"fixture-model"}}'` + "\n" +
 				`printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"done","usage":` + tc.usage + `}}'` + "\n"
 			if err := os.WriteFile(fakePath, []byte(script), 0o755); err != nil {
