@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -326,6 +327,11 @@ func (s *antigravitySupplementSession) prepareStopHook(req antigravityHookReques
 	return map[string]any{"decision": "continue", "reason": "Your turn ended with whitespace-only output and no visible reply. Provide your response to the user now."}
 }
 
+// antigravityAttachmentUploadRe matches the CLI's upload subcommand as two
+// adjacent whole arguments, wherever the binary is invoked from. A read-only
+// search whose terms or file names merely contain the words is no upload.
+var antigravityAttachmentUploadRe = regexp.MustCompile(`\battachment\s+upload(\s|$)`)
+
 // whitespaceOnlyTurn reports whether the transcript's current turn holds a
 // whitespace-only model reply, no visible model text and no attachment
 // upload. agy writes each step to the transcript before the Stop hook; a
@@ -363,7 +369,7 @@ func (s *antigravitySupplementSession) whitespaceOnlyTurn() bool {
 			}
 			for _, call := range rec.ToolCalls {
 				// The chat prompt itself names `multica attachment upload`: only a tool call counts.
-				uploaded = uploaded || call.Name == "run_command" && strings.Contains(call.Args.CommandLine, "attachment") && strings.Contains(call.Args.CommandLine, "upload")
+				uploaded = uploaded || call.Name == "run_command" && antigravityAttachmentUploadRe.MatchString(call.Args.CommandLine)
 			}
 		}
 	}

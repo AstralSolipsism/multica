@@ -562,16 +562,17 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 		expects bool
 		want    bool
 	}{
-		"whitespace-only reply":  {[]string{blank}, stopEvent(), true, true},
-		"another command":        {[]string{fmt.Sprintf(command, "ls"), blank}, stopEvent(), true, true},
-		"no model reply":         {nil, stopEvent(), true, false},
-		"visible reply":          {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
-		"attachment upload":      {[]string{fmt.Sprintf(command, "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
-		"run expecting no reply": {[]string{blank}, stopEvent(), false, false},
-		"a subagent's stop":      {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
-		"after a continuation":   {[]string{blank}, stopEvent("continuationActive", true), true, false},
-		"an error":               {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
-		"background work left":   {[]string{blank}, stopEvent("fullyIdle", false), true, false},
+		"whitespace-only reply":     {[]string{blank}, stopEvent(), true, true},
+		"a search naming the words": {[]string{fmt.Sprintf(command, "rg -n upload server/cmd/multica/cmd_attachment.go"), blank}, stopEvent(), true, true},
+		"no model reply":            {nil, stopEvent(), true, false},
+		"visible reply":             {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
+		"attachment upload":         {[]string{fmt.Sprintf(command, "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
+		"upload by path, captured":  {[]string{fmt.Sprintf(command, "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
+		"run expecting no reply":    {[]string{blank}, stopEvent(), false, false},
+		"a subagent's stop":         {[]string{blank}, stopEvent("conversationId", "conv-subagent"), true, false},
+		"after a continuation":      {[]string{blank}, stopEvent("continuationActive", true), true, false},
+		"an error":                  {[]string{blank}, stopEvent("terminationReason", "ERROR"), true, false},
+		"background work left":      {[]string{blank}, stopEvent("fullyIdle", false), true, false},
 	} {
 		s, appDataDir := startTestAntigravityStopSession(t, tc.expects)
 		seedAntigravityTranscript(t, appDataDir, "conv-main", slices.Concat(history, tc.records))
