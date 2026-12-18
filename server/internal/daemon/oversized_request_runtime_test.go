@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +34,7 @@ if [ -f "$OL416_CAPTURE/count" ]; then
 fi
 printf '%s' "$attempt" > "$OL416_CAPTURE/count"
 printf '%s\n' "$@" > "$OL416_CAPTURE/args-$attempt"
+cat > "$OL416_CAPTURE/stdin-$attempt"
 pwd > "$OL416_CAPTURE/cwd-$attempt"
 if [ "$attempt" = 2 ] && [ "$OL416_MODE" = 'tools already ran' ]; then
  printf '%s\n' '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"read_file","tool_info":{"output":"ok"}}}'
@@ -87,7 +89,15 @@ printf '{"event":"result","result":{"conversation_id":"%sa6d8f2-8523-46fc-8fc9-8
 				if got := strings.Contains(string(args), "--conversation\n"); got != (attempt == 2) {
 					t.Fatalf("attempt %d resume=%v", attempt, got)
 				}
-				if got := strings.Contains(string(args), execenv.SessionContinuityNoticeIssue); got != (attempt == 3) {
+				frame, err := os.ReadFile(filepath.Join(capture, fmt.Sprintf("stdin-%d", attempt)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var prompt struct{ Message struct{ Content string } }
+				if err := json.Unmarshal(frame, &prompt); err != nil {
+					t.Fatalf("attempt %d stdin is not a prompt frame: %v", attempt, err)
+				}
+				if got := strings.Contains(prompt.Message.Content, execenv.SessionContinuityNoticeIssue); got != (attempt == 3) {
 					t.Fatalf("attempt %d continuity=%v", attempt, got)
 				}
 				cwd, err := os.ReadFile(filepath.Join(capture, fmt.Sprintf("cwd-%d", attempt)))
