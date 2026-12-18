@@ -23,8 +23,7 @@ func quietAntigravityLogger() *slog.Logger {
 func TestBuildAntigravityArgsBasic(t *testing.T) {
 	t.Parallel()
 
-	args, _ := buildAntigravityArgs(
-		"hello",
+	args := buildAntigravityArgs(
 		"/tmp/agy.log",
 		20*time.Minute,
 		ExecOptions{Cwd: "/work"},
@@ -50,8 +49,7 @@ func TestBuildAntigravityArgsModel(t *testing.T) {
 	// agy 1.0.6's --model takes the exact human display string (spaces +
 	// parens), not a slug. It must ride as a single argv element so no shell
 	// quoting is required, and it must sit before the user's custom args.
-	args, _ := buildAntigravityArgs(
-		"hello",
+	args := buildAntigravityArgs(
 		"/tmp/agy.log",
 		20*time.Minute,
 		ExecOptions{Cwd: "/work", Model: "Claude Opus 4.6 (Thinking)"},
@@ -72,7 +70,7 @@ func TestBuildAntigravityArgsModel(t *testing.T) {
 	}
 
 	// Empty model must omit the flag entirely so agy resolves its own default.
-	bare, _ := buildAntigravityArgs("hi", "/tmp/agy.log", 0, ExecOptions{}, false, quietAntigravityLogger())
+	bare := buildAntigravityArgs("/tmp/agy.log", 0, ExecOptions{}, false, quietAntigravityLogger())
 	if slices.Contains(bare, "--model") {
 		t.Fatalf("--model must be omitted when opts.Model is empty; got %v", bare)
 	}
@@ -86,8 +84,7 @@ func TestBuildAntigravityArgsNoCapUsesLargePrintTimeout(t *testing.T) {
 	// minutes and kills any run whose build/tests outlive it (MUL-3570). "No cap"
 	// must therefore be expressed by passing a value large enough to defer to the
 	// daemon's idle/tool watchdogs — NOT by omitting the flag.
-	args, _ := buildAntigravityArgs(
-		"hello",
+	args := buildAntigravityArgs(
 		"/tmp/agy.log",
 		0,
 		ExecOptions{Cwd: "/work"},
@@ -199,8 +196,7 @@ func TestAntigravityProviderError(t *testing.T) {
 func TestBuildAntigravityArgsResume(t *testing.T) {
 	t.Parallel()
 
-	args, _ := buildAntigravityArgs(
-		"continue",
+	args := buildAntigravityArgs(
 		"/tmp/agy.log",
 		20*time.Minute,
 		ExecOptions{ResumeSessionID: "b8b263a4-4b2f-4339-acc9-78b248e2b606"},
@@ -216,8 +212,7 @@ func TestBuildAntigravityArgsResume(t *testing.T) {
 func TestBuildAntigravityArgsFiltersBlockedCustomArgs(t *testing.T) {
 	t.Parallel()
 
-	args, _ := buildAntigravityArgs(
-		"go",
+	args := buildAntigravityArgs(
 		"/tmp/agy.log",
 		time.Minute,
 		ExecOptions{
@@ -284,37 +279,13 @@ func TestBuildAntigravityArgsFiltersBlockedCustomArgs(t *testing.T) {
 	}
 }
 
-// Every prompt rides stdin as one stream-json user frame — argv caps a single
-// argument far below real task briefs (#9148) and is readable through ps —
-// except the commands agy answers itself, which stream-json input refuses.
-func TestBuildAntigravityArgsPromptDelivery(t *testing.T) {
-	t.Parallel()
-
-	tail := []string{"--dangerously-skip-permissions", "--output-format", "stream-json", "--print-timeout", "1m0s", "--log-file", "/tmp/agy.log"}
-	for _, tc := range []struct {
-		name, prompt string
-		wantHead     []string
-	}{
-		{name: "prompt", prompt: "hello", wantHead: []string{"--input-format", "stream-json"}},
-		{name: "workspace skill", prompt: "/explicit-probe check this", wantHead: []string{"--input-format", "stream-json"}},
-		{name: "CLI-local command", prompt: " /help\n", wantHead: []string{"-p", " /help\n"}},
-		{name: "CLI-local command with an argument", prompt: "/model claude-sonnet-5.5", wantHead: []string{"-p", "/model claude-sonnet-5.5"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			args, _ := buildAntigravityArgs(tc.prompt, "/tmp/agy.log", time.Minute, ExecOptions{}, false, quietAntigravityLogger())
-			if want := append(slices.Clone(tc.wantHead), tail...); !slices.Equal(args, want) {
-				t.Fatalf("argv = %v, want %v", args, want)
-			}
-		})
-	}
-}
-
 // The prompt is one stream-json user frame on stdin, so a frame larger than
 // the OS pipe buffer must not deadlock the run: agy drains stdin only while
 // the daemon reads its stdout, which the fake fills first to prove it. When
 // agy exits before reading stdin — an unknown --model fails that way — the
-// closed pipe is not the error; agy's own result is.
+// closed pipe is not the error; agy's own result is. A run that never took
+// the prompt and did not finish its turn fails on the write itself, whatever
+// it printed along the way.
 func TestAntigravityBackendDeliversPromptOnStdin(t *testing.T) {
 	t.Parallel()
 
@@ -331,6 +302,8 @@ func TestAntigravityBackendDeliversPromptOnStdin(t *testing.T) {
 		{name: "drained", script: `printf '%s\n' "$@" > "$ARGV"; yes padding | head -n 10000; cat > "$STDIN"; ` + ok, wantStatus: "completed"},
 		{name: "exits before reading stdin", script: `printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"invalid model selection: no-such-model"}}'; exit 1`, wantStatus: "failed", wantError: "invalid model selection"},
 		{name: "cancelled before reading stdin", script: working + `; exec sleep 60`, wantStatus: "aborted", cancel: true},
+		{name: "exits silently before reading stdin", script: `exit 0`, wantStatus: "failed", wantError: "write agy prompt"},
+		{name: "prints without finishing the turn", script: `echo diagnostic; exit 0`, wantStatus: "failed", wantError: "write agy prompt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -748,6 +721,7 @@ if [ -n "$log" ]; then
   printf 'I0630 14:19:40.582492 1 common.go:156] CLI app data directory: ` + appDataDir + `\n' >> "$log"
   printf 'I0630 14:19:46.755801 1 printmode.go:179] Print mode: conversation=` + conversationID + `, sending message\n' >> "$log"
 fi
+cat > /dev/null
 exit 0
 `
 }
@@ -827,6 +801,7 @@ func TestAntigravityBackendRecoversEmptyStdoutFromTranscript(t *testing.T) {
 // `###`/`-` in chat when the streamed text loses its newlines (#6149).
 func fakeAgyMarkdownReplyScript() string {
 	return `#!/bin/sh
+cat > /dev/null
 cat <<'AGYREPLY'
 Intro line.
 
@@ -902,6 +877,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$log" ] || printf '%s\n' 'I0903 12:00:00.000000 1 model_config_manager.go:311] Propagating selected model override to backend: label="Gemini 3.8 Flash (High)"' >> "$log"
+cat > /dev/null
 cat <<'JSONL'
 {"event":"init","conversation_id":"07a6d8f2-8523-46fc-8fc9-87e630cbe295","init":{}}
 {"event":"step_update","step_update":{"conversation_id":"07a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hello"}}
@@ -926,6 +902,7 @@ func fakeAgyTrailingNetworkErrorScript(responseDone bool) string {
 		state = "DONE"
 	}
 	return fmt.Sprintf(`#!/bin/sh
+cat > /dev/null
 printf '%%s\n' '{"event":"step_update","step_update":{"conversation_id":"37a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":2,"state":"%s","step_type":"agent_response","text_delta":"Complete answer."}}'
 printf '%%s\n' '{"event":"result","result":{"conversation_id":"37a6d8f2-8523-46fc-8fc9-87e630cbe295","status":"ERROR","response":"Complete answer.","error":"There was a network issue connecting to the server, please try again."}}'
 exit 1
@@ -939,6 +916,7 @@ exit 1
 // before the exact trailing network error.
 func fakeAgyTrailingNetworkErrorWithStaleActiveStepScript() string {
 	return `#!/bin/sh
+cat > /dev/null
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"47a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":1,"state":"ACTIVE","step_type":"tool"}}'
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"47a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":2,"state":"DONE","step_type":"tool"}}'
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"47a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"Complete answer after cancelling the background task."}}'
@@ -956,6 +934,7 @@ exit 1
 // transport failure — spelled differently, so it must be preserved too.
 func fakeAgyTrailingTransportErrorScript() string {
 	return `#!/bin/sh
+cat > /dev/null
 printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"67a6d8f2-8523-46fc-8fc9-87e630cbe295","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Complete answer before the transport failure."}}'
 printf '%s\n' '{"event":"result","result":{"conversation_id":"67a6d8f2-8523-46fc-8fc9-87e630cbe295","status":"ERROR","response":"Complete answer before the transport failure.","error":"API error (attempt 3): request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": EOF"}}'
 exit 1
@@ -1644,6 +1623,7 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+cat > /dev/null
 cat <<'JSONL'
 ` + tc.steps + fmt.Sprintf("{\"event\":\"result\",\"result\":{\"status\":%q,\"response\":%q,\"error\":%q}}\nJSONL\nexit %d\n", tc.status, tc.response, tc.cause, tc.exit)
 			fakePath := filepath.Join(t.TempDir(), "agy")
