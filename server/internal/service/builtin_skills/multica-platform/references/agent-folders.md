@@ -28,12 +28,13 @@ multica agent folder tree --output json
 ```
 
 `tree` defaults to an indented view with short IDs (`--full-id` for full
-UUIDs): custom folders, squad folders marked `[squad]`, archived agents
-marked `[archived]`, and the agents at the root listed last. JSON keeps the
-server's `folders`, `placements` (`agent_id` → `folder_id`) and `squads`
-(`squad_id`, `name`, `parent_id`, `agent_ids`) and adds `agents` (`id`,
-`name`, `archived_at`) plus `root_agent_ids`, the agents shown at the root.
-Run it before any write: it is where every reference below is copied from.
+UUIDs): custom folders marked `[folder]`, squad folders marked `[squad]`,
+archived agents marked `[archived]`, and the agents at the root listed last.
+JSON keeps the server's `folders`, `placements` (`agent_id` → `folder_id`)
+and `squads` (`squad_id`, `name`, `parent_id`, `agent_ids`) and adds `agents`
+(`id`, `name`, `archived_at`) plus `root_agent_ids`, the agents shown at the
+root. Run it before any write: it is where every reference below is copied
+from.
 
 ## Writing
 
@@ -54,8 +55,9 @@ A **folder reference** (`<folder>`, `--parent`, `--folder`) is a full UUID, a
 unique UUID prefix of at least four hex characters, a case-sensitive path from
 the root such as `Design/Review`, or a workspace-unique folder name. An
 **agent or squad reference** is a full UUID, a unique exact name, or a unique
-UUID prefix. A duplicated name lists every match with its ID and full path;
-disambiguate with a path, a longer prefix or a full ID from `tree --full-id`.
+UUID prefix. A duplicated name lists every match with its ID, and the path
+for folders. Disambiguate a folder by path; an agent or squad has no path, so
+use a unique UUID prefix or its full ID, both copied from `tree --full-id`.
 A squad folder is never a valid `--folder` or `--parent` value.
 
 Create requires `--name`; without `--parent` the folder is created at the
@@ -76,12 +78,20 @@ the first failure; nothing is retried automatically.
 All commands accept `--output table|json`. `tree` defaults to a table; every
 other command defaults to JSON. A successful move returns
 `{updated:true,folder_id:<uuid-or-null>,agent_ids:[...]}` (`squad_ids` for
-squads). A failed move exits nonzero with one JSON report, even in table
-mode: `updated:false`, the completed IDs, and `failed` holding the failed
-ID, `error` and, for an HTTP failure, `status` and the server's structured
-`response` whose `code` names the refusal — `forbidden`, `not_found`,
-`name_conflict`, `folder_cycle`, `invalid_name`. Any other failed write
-prints that same structured error and exits nonzero. Completed moves stay
+squads).
+
+A refusal comes in two shapes. An unknown or duplicated reference is found
+before the first write: the command exits nonzero with the reason as its
+error text, writes nothing and prints no report. A failed read, or a refused
+create, update or delete, prints the server's structured error — `error`,
+`code`, `retryable` — and exits nonzero.
+
+A move that fails once writing has started exits nonzero with one JSON
+report, even in table mode: `updated:false`, the completed IDs, and `failed`
+holding the failed ID, `error` and, for an HTTP failure, `status` and the
+server's structured `response` — that same `error`, `code`, `retryable`
+object, with `code` naming the refusal: `forbidden`, `not_found`,
+`name_conflict`, `folder_cycle`, `invalid_name`. Completed moves stay
 applied. After a timeout, a 5xx or a malformed response the failed item's
 result is unknown: read the tree before explicitly retrying.
 

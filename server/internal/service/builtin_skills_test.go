@@ -699,12 +699,16 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 			file: "references/agent-folders.md",
 			want: []string{
 				"multica agent folder tree --full-id",
+				"custom folders marked `[folder]`",
 				// Membership is the one thing an organizer must not touch, and
 				// a squad folder the one destination the server refuses.
 				"never here",
 				"A squad folder is never a valid `--folder` or `--parent` value",
+				"Disambiguate a folder by path",
 				"an unknown or ambiguous reference causes zero writes",
 				"nothing is retried automatically",
+				// A refusal reports nothing written; a failed move reports what was.
+				"writes nothing and prints no report",
 				"Completed moves stay applied",
 				"read the tree before explicitly retrying",
 			},

@@ -75,12 +75,12 @@ func runAgentFolder(cmd *cobra.Command, args []string) error {
 	}
 	tree, err := readAgentFolderTree(cmd, client)
 	if err != nil {
-		return err
+		return printSkillOrganizationError(cmd, err, agentFolderReadFailed)
 	}
 	if action == "tree" {
 		agents, err := readAgentFolderAgents(cmd, client)
 		if err != nil {
-			return err
+			return printSkillOrganizationError(cmd, err, agentFolderReadFailed)
 		}
 		return printAgentFolderTree(cmd, tree, agents, output)
 	}
@@ -89,6 +89,9 @@ func runAgentFolder(cmd *cobra.Command, args []string) error {
 	}
 	return runAgentFolderWrite(cmd, client, action, args, tree)
 }
+
+// Every command reads before it writes, so a failed read always means no write.
+const agentFolderReadFailed = "Agent folder read failed; nothing was written."
 
 func readAgentFolderTree(cmd *cobra.Command, client *cli.APIClient) (map[string]any, error) {
 	ctx, cancel := cli.APIContext(cmd.Context())
@@ -176,7 +179,7 @@ func printAgentFolderTree(cmd *cobra.Command, tree map[string]any, agents []map[
 	var walk func(folder string, depth int)
 	walk = func(folder string, depth int) {
 		for _, f := range children[folder] {
-			line(depth, strVal(f, "id"), strVal(f, "name"), "")
+			line(depth, strVal(f, "id"), strVal(f, "name"), " [folder]")
 			walk(strVal(f, "id"), depth+1)
 		}
 		for _, s := range squads[folder] {
@@ -203,7 +206,7 @@ func runAgentFolderWrite(cmd *cobra.Command, client *cli.APIClient, action strin
 	var ref resolvedID
 	var err error
 	if action != "create" {
-		if ref, err = resolveOrganizationRef("folder", args[0], "tree", refs); err != nil {
+		if ref, err = resolveAgentFolderRef(args[0], refs); err != nil {
 			return err
 		}
 	}
@@ -215,7 +218,7 @@ func runAgentFolderWrite(cmd *cobra.Command, client *cli.APIClient, action strin
 	switch {
 	case cmd.Flags().Changed("parent"):
 		parent, _ := cmd.Flags().GetString("parent")
-		resolved, err := resolveOrganizationRef("folder", parent, "tree", refs)
+		resolved, err := resolveAgentFolderRef(parent, refs)
 		if err != nil {
 			return err
 		}
@@ -245,7 +248,7 @@ func runAgentFolderMove(cmd *cobra.Command, client *cli.APIClient, action string
 	folderID := ""
 	if cmd.Flags().Changed("folder") {
 		input, _ := cmd.Flags().GetString("folder")
-		ref, err := resolveOrganizationRef("folder", input, "tree", skillFolderRefs(tree))
+		ref, err := resolveAgentFolderRef(input, skillFolderRefs(tree))
 		if err != nil {
 			return err
 		}
@@ -259,7 +262,7 @@ func runAgentFolderMove(cmd *cobra.Command, client *cli.APIClient, action string
 	} else {
 		agents, err := readAgentFolderAgents(cmd, client)
 		if err != nil {
-			return err
+			return printSkillOrganizationError(cmd, err, agentFolderReadFailed)
 		}
 		for _, a := range agents {
 			candidates = append(candidates, idCandidate{ID: strVal(a, "id"), Display: strVal(a, "name")})
@@ -267,7 +270,7 @@ func runAgentFolderMove(cmd *cobra.Command, client *cli.APIClient, action string
 	}
 	ids, seen := []string{}, map[string]bool{}
 	for _, input := range args {
-		ref, err := resolveOrganizationRef(kind, input, "tree", candidates)
+		ref, err := resolveAgentFolderMemberRef(kind, input, candidates)
 		if err != nil {
 			return err
 		}
@@ -281,4 +284,14 @@ func runAgentFolderMove(cmd *cobra.Command, client *cli.APIClient, action string
 		return err
 	}
 	return printSkillOrganizationResult(cmd, result)
+}
+
+// A folder also resolves by path; an agent or squad only by name and ID, so
+// their disambiguation hints differ.
+func resolveAgentFolderRef(input string, refs []idCandidate) (resolvedID, error) {
+	return resolveOrganizationRef("folder", input, "tree", "full path or ID", refs)
+}
+
+func resolveAgentFolderMemberRef(kind, input string, candidates []idCandidate) (resolvedID, error) {
+	return resolveOrganizationRef(kind, input, "tree", "full UUID or a longer UUID prefix", candidates)
 }

@@ -12,12 +12,13 @@ import (
 // Resolve against one workspace read, including full IDs for batch preflight.
 // Display is the full path/source; Detail is its unqualified name.
 func resolveSkillOrganizationRef(kind, input string, candidates []idCandidate) (resolvedID, error) {
-	return resolveOrganizationRef(kind, input, "list", candidates)
+	return resolveOrganizationRef(kind, input, "list", "full path/source or ID", candidates)
 }
 
 // resolveOrganizationRef is resolveSkillOrganizationRef for a command group
-// whose full-ID listing is not `list`; listCommand names that subcommand.
-func resolveOrganizationRef(kind, input, listCommand string, candidates []idCandidate) (resolvedID, error) {
+// whose full-ID listing is not `list`; listCommand names that subcommand and
+// uniqueRefHint the references that disambiguate a duplicated name.
+func resolveOrganizationRef(kind, input, listCommand, uniqueRefHint string, candidates []idCandidate) (resolvedID, error) {
 	input = strings.TrimSpace(input)
 	matches := []idCandidate{}
 	if uuidRegexp.MatchString(input) {
@@ -42,7 +43,7 @@ func resolveOrganizationRef(kind, input, listCommand string, candidates []idCand
 		for _, c := range matches {
 			lines = append(lines, "  "+c.ID+"  "+c.Display)
 		}
-		return resolvedID{}, fmt.Errorf("ambiguous %s name %q; matches:\n%s\nUse the full path or ID (%s --full-id)", kind, input, strings.Join(lines, "\n"), listCommand)
+		return resolvedID{}, fmt.Errorf("ambiguous %s name %q; matches:\n%s\nUse the %s (%s --full-id)", kind, input, strings.Join(lines, "\n"), uniqueRefHint, listCommand)
 	}
 	prefix, err := normalizeUUIDPrefix(input)
 	if err != nil {

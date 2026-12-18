@@ -24,17 +24,20 @@ const (
 	agentGamma        = "10000000-0000-4000-8a03-000000000003"
 	agentDelta        = "10000000-0000-4000-8a04-000000000004"
 	agentAlphaPrefix  = "10000000-0000-4000-8a01"
+	agentReview       = "10000000-0000-4000-8a05-000000000005"
+	squadOtherDesign  = "e5666666-6666-4666-8666-666666666666"
 )
 
 // alpha sits in Engineering/Review and in Game design; beta only in Game design;
 // delta is archived inside Other; gamma has neither a squad nor a placement.
+// An agent placed in Engineering and two folders share the name Review.
 func agentFolderTreeFixture() map[string]any {
 	folder := func(id, name string, parent any) any {
 		return map[string]any{"id": id, "name": name, "parent_id": parent}
 	}
 	return map[string]any{
 		"folders":    []any{folder(folderEngineering, "Engineering", nil), folder(folderReview, "Review", folderEngineering), folder(folderOther, "Other", nil), folder(folderReview2, "Review", folderOther)},
-		"placements": []any{map[string]any{"agent_id": agentAlpha, "folder_id": folderReview}, map[string]any{"agent_id": agentDelta, "folder_id": folderOther}},
+		"placements": []any{map[string]any{"agent_id": agentAlpha, "folder_id": folderReview}, map[string]any{"agent_id": agentDelta, "folder_id": folderOther}, map[string]any{"agent_id": agentReview, "folder_id": folderEngineering}},
 		"squads": []any{
 			map[string]any{"squad_id": squadDesign, "name": "Game design", "parent_id": folderEngineering, "agent_ids": []any{agentBeta, agentAlpha}},
 			map[string]any{"squad_id": squadReviewers, "name": "Reviewers", "parent_id": nil, "agent_ids": []any{}},
@@ -46,7 +49,7 @@ func agentFolderAgentsFixture() []map[string]any {
 	agent := func(id, name, archived any) map[string]any {
 		return map[string]any{"id": id, "name": name, "archived_at": archived, "instructions": "not part of the tree"}
 	}
-	return []map[string]any{agent(agentGamma, "gamma", nil), agent(agentAlpha, "alpha", nil), agent(agentBeta, "beta", nil), agent(agentDelta, "delta", "2026-11-01T00:00:00Z")}
+	return []map[string]any{agent(agentGamma, "gamma", nil), agent(agentAlpha, "alpha", nil), agent(agentBeta, "beta", nil), agent(agentDelta, "delta", "2026-11-01T00:00:00Z"), agent(agentReview, "Review", nil)}
 }
 
 // serveAgentFolder answers both reads with the fixtures and routes every other
@@ -186,9 +189,12 @@ func TestAgentFolderTree(t *testing.T) {
 	}
 	short := func(id string) string { return displayID(id, false) }
 	for _, want := range []string{
-		"Engineering (" + short(folderEngineering) + ")\n  Review (" + short(folderReview) + ")\n    alpha (" + short(agentAlpha) + ")\n",
-		"  Game design (" + short(squadDesign) + ") [squad]\n    alpha (" + short(agentAlpha) + ")\n    beta (" + short(agentBeta) + ")\n",
-		"Other (" + short(folderOther) + ")\n  Review (" + short(folderReview2) + ")\n  delta (" + short(agentDelta) + ") [archived]\n",
+		"Engineering (" + short(folderEngineering) + ") [folder]\n  Review (" + short(folderReview) + ") [folder]\n    alpha (" + short(agentAlpha) + ")\n",
+		"  Game design (" + short(squadDesign) + ") [squad]\n    alpha (" + short(agentAlpha) + ")\n",
+		// The agent named Review follows at the same indent as the Review
+		// subfolder; only the subfolder is a placement destination.
+		"    beta (" + short(agentBeta) + ")\n  Review (" + short(agentReview) + ")\n",
+		"Other (" + short(folderOther) + ") [folder]\n  Review (" + short(folderReview2) + ") [folder]\n  delta (" + short(agentDelta) + ") [archived]\n",
 		"Reviewers (" + short(squadReviewers) + ") [squad]\nRoot agents: 1\n  gamma (" + short(agentGamma) + ")\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -196,7 +202,7 @@ func TestAgentFolderTree(t *testing.T) {
 		}
 	}
 	out, _, err = executeAgentFolder(t, "tree", "--full-id")
-	if err != nil || !strings.Contains(out, "Engineering ("+folderEngineering+")") {
+	if err != nil || !strings.Contains(out, "Engineering ("+folderEngineering+") [folder]") {
 		t.Fatalf("%s %v", out, err)
 	}
 	out, _, err = executeAgentFolder(t, "tree", "--output", "json")
@@ -207,11 +213,11 @@ func TestAgentFolderTree(t *testing.T) {
 	if json.Unmarshal([]byte(out), &tree) != nil {
 		t.Fatal(out)
 	}
-	if !reflect.DeepEqual(tree["root_agent_ids"], []any{agentGamma}) || len(tree["folders"].([]any)) != 4 || len(tree["squads"].([]any)) != 2 || len(tree["placements"].([]any)) != 2 {
+	if !reflect.DeepEqual(tree["root_agent_ids"], []any{agentGamma}) || len(tree["folders"].([]any)) != 4 || len(tree["squads"].([]any)) != 2 || len(tree["placements"].([]any)) != 3 {
 		t.Fatal(out)
 	}
 	agents := tree["agents"].([]any)
-	if len(agents) != 4 {
+	if len(agents) != 5 {
 		t.Fatal(out)
 	}
 	for _, v := range agents {
@@ -249,7 +255,8 @@ func TestAgentFolderPreflightRefusesWithoutWriting(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.failure) {
 				t.Fatalf("err=%v want %q", err, tc.failure)
 			}
-			if tc.failure == "ambiguous folder name" && (!strings.Contains(err.Error(), "Engineering/Review") || !strings.Contains(err.Error(), "Other/Review") || !strings.Contains(err.Error(), "tree --full-id")) {
+			// Only a folder resolves by path, so only a folder is hinted to it.
+			if tc.failure == "ambiguous folder name" && (!strings.Contains(err.Error(), "Engineering/Review") || !strings.Contains(err.Error(), "Other/Review") || !strings.Contains(err.Error(), "Use the full path or ID (tree --full-id)")) {
 				t.Fatalf("ambiguity must list the paths and the full-ID command: %v", err)
 			}
 			if writes := writesAmong(calls()); len(writes) != 0 {
@@ -276,8 +283,87 @@ func TestAgentFolderAmbiguousAgentName(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ambiguous agent name") || !strings.Contains(err.Error(), agentAlpha) || !strings.Contains(err.Error(), agentGamma) {
 		t.Fatalf("ambiguity must list both IDs: %v", err)
 	}
+	if !strings.Contains(err.Error(), "Use the full UUID or a longer UUID prefix (tree --full-id)") || strings.Contains(err.Error(), "path") {
+		t.Fatalf("an agent has no path, so the hint must offer only what it resolves by: %v", err)
+	}
 	if writes := writesAmong(calls()); len(writes) != 0 {
 		t.Fatalf("an ambiguous agent wrote: %+v", writes)
+	}
+}
+
+func TestAgentFolderAmbiguousSquadNameResolvesByID(t *testing.T) {
+	tree := agentFolderTreeFixture()
+	// A second squad named Game design, placed under Other, makes the name ambiguous.
+	twin := map[string]any{}
+	for key, value := range tree["squads"].([]any)[0].(map[string]any) {
+		twin[key] = value
+	}
+	twin["squad_id"], twin["parent_id"] = squadOtherDesign, folderOther
+	tree["squads"] = append(tree["squads"].([]any), twin)
+	reply := func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/agent-folders" {
+			_ = json.NewEncoder(w).Encode(tree)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"updated": true})
+	}
+	calls := serveSkillFolder(t, reply)
+	_, _, err := executeAgentFolder(t, "move-squad", "Game design", "--root")
+	if err == nil || !strings.Contains(err.Error(), "ambiguous squad name") || !strings.Contains(err.Error(), squadDesign) || !strings.Contains(err.Error(), squadOtherDesign) {
+		t.Fatalf("ambiguity must list both IDs: %v", err)
+	}
+	if !strings.Contains(err.Error(), "Use the full UUID or a longer UUID prefix (tree --full-id)") || strings.Contains(err.Error(), "path") {
+		t.Fatalf("a squad has no path, so the hint must offer only what it resolves by: %v", err)
+	}
+	if writes := writesAmong(calls()); len(writes) != 0 {
+		t.Fatalf("an ambiguous squad wrote: %+v", writes)
+	}
+	// Both forms the hint names move the squad the hint listed.
+	for _, ref := range []string{"e5555555", squadDesign} {
+		calls = serveSkillFolder(t, reply)
+		out, _, err := executeAgentFolder(t, "move-squad", ref, "--root")
+		requests := calls()
+		if err != nil || len(requests) != 2 || requests[1].method != http.MethodPut || requests[1].path != "/api/agent-squad-placements/"+squadDesign {
+			t.Fatalf("%s: %v %+v", out, err, requests)
+		}
+	}
+}
+
+func TestAgentFolderReadErrorPassThrough(t *testing.T) {
+	// tree fails on either read; a move reads both before its first write.
+	for _, path := range []string{"/api/agent-folders", "/api/agents"} {
+		for _, tc := range []struct {
+			status  int
+			failure map[string]any
+		}{
+			{http.StatusForbidden, map[string]any{"code": "forbidden", "error": "workspace membership required", "retryable": false}},
+			{http.StatusInternalServerError, map[string]any{"code": "operation_failed", "error": "tree unavailable", "retryable": true}},
+		} {
+			for _, args := range [][]string{{"tree"}, {"tree", "--output", "table"}, {"move", "alpha", "--folder", "Engineering"}} {
+				t.Run(fmt.Sprintf("%s %d %s", path, tc.status, strings.Join(args, " ")), func(t *testing.T) {
+					calls := serveSkillFolder(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+						switch {
+						case r.Method == http.MethodGet && r.URL.Path == "/api/agent-folders" && path != "/api/agent-folders":
+							_ = json.NewEncoder(w).Encode(agentFolderTreeFixture())
+						case r.Method == http.MethodGet && r.URL.Path == path:
+							w.WriteHeader(tc.status)
+							_ = json.NewEncoder(w).Encode(tc.failure)
+						default:
+							t.Errorf("a failed read must stop the command, got %s %s", r.Method, r.URL.Path)
+							w.WriteHeader(http.StatusNotFound)
+						}
+					})
+					out, _, err := executeAgentFolder(t, args...)
+					if err == nil {
+						t.Fatal("a failed read must exit nonzero")
+					}
+					assertSkillPackageJSON(t, out, tc.failure)
+					if writes := writesAmong(calls()); len(writes) != 0 {
+						t.Fatalf("a failed read wrote: %+v", writes)
+					}
+				})
+			}
+		}
 	}
 }
 
