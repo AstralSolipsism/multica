@@ -1727,6 +1727,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			!guardianRateLimitTripped.Load() &&
 			processExitErr == nil &&
 			threadID != "" &&
+			c.prepareForPark(runCtx, threadID) &&
 			proc.Alive() &&
 			runCtx.Err() == nil
 
@@ -2595,8 +2596,35 @@ type codexClient struct {
 	usageTotal    codexRawTokenUsage
 	usageTotalSet bool
 
+	openCommands    map[string]bool
+	openCollabCalls map[string]bool
+	activeAgents    map[string]bool
+
 	turnErrorMu sync.Mutex
 	turnError   string // captured from turn/completed status=failed or terminal error notifications
+}
+
+// Called after endTurn detaches notification hooks under hookMu. Late
+// command completions during cleanup cannot leak into the finished turn.
+func (c *codexClient) prepareForPark(ctx context.Context, threadID string) bool {
+	if len(c.openCollabCalls) != 0 || len(c.activeAgents) != 0 {
+		return false
+	}
+	// A yielded PTY stays open until exit. Skip the RPC on turns that
+	// never started a command, including text-only turns.
+	if c.openCommands == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := c.request(ctx, "thread/backgroundTerminals/clean", map[string]string{"threadId": threadID})
+	if err == nil {
+		return true
+	}
+	// Older servers lack the cleanup RPC. Only reuse them when every
+	// command has already exited.
+	var rpcErr *codexRPCError
+	return errors.As(err, &rpcErr) && rpcErr.Code == -32601 && len(c.openCommands) == 0
 }
 
 type codexAgentMessageStream struct {
@@ -3067,6 +3095,16 @@ func (c *codexClient) handleLine(line string) {
 	}
 }
 
+type codexRPCError struct {
+	method  string
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *codexRPCError) Error() string {
+	return fmt.Sprintf("%s: %s (code=%d)", e.method, e.Message, e.Code)
+}
+
 func (c *codexClient) handleResponse(raw map[string]json.RawMessage) {
 	var id int
 	if err := json.Unmarshal(raw["id"], &id); err != nil {
@@ -3085,12 +3123,9 @@ func (c *codexClient) handleResponse(raw map[string]json.RawMessage) {
 	}
 
 	if errData, hasErr := raw["error"]; hasErr {
-		var rpcErr struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(errData, &rpcErr)
-		pr.ch <- rpcResult{err: fmt.Errorf("%s: %s (code=%d)", pr.method, rpcErr.Message, rpcErr.Code)}
+		rpcErr := &codexRPCError{method: pr.method}
+		_ = json.Unmarshal(errData, rpcErr)
+		pr.ch <- rpcResult{err: rpcErr}
 	} else {
 		pr.ch <- rpcResult{result: raw["result"]}
 	}
@@ -3964,7 +3999,34 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		delta, _ := params["delta"].(string)
 		c.handleAgentMessageDelta(itemID, delta)
 
+	case method == "item/started" && itemType == "collabAgentToolCall":
+		if c.openCollabCalls == nil {
+			c.openCollabCalls = make(map[string]bool)
+		}
+		c.openCollabCalls[itemID] = true
+
+	case method == "item/completed" && itemType == "collabAgentToolCall":
+		delete(c.openCollabCalls, itemID)
+		// spawnAgent can complete while its child is still pendingInit.
+		// Later calls (e.g. wait) report updated states keyed by thread ID.
+		states, _ := item["agentsStates"].(map[string]any)
+		for id := range states {
+			switch extractNestedString(states, id, "status") {
+			case "pendingInit", "running":
+				if c.activeAgents == nil {
+					c.activeAgents = make(map[string]bool)
+				}
+				c.activeAgents[id] = true
+			default:
+				delete(c.activeAgents, id)
+			}
+		}
+
 	case method == "item/started" && itemType == "commandExecution":
+		if c.openCommands == nil {
+			c.openCommands = make(map[string]bool)
+		}
+		c.openCommands[itemID] = true
 		command, _ := item["command"].(string)
 		if c.onMessage != nil {
 			c.onMessage(Message{
@@ -3976,6 +4038,7 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		}
 
 	case method == "item/completed" && itemType == "commandExecution":
+		delete(c.openCommands, itemID)
 		output, _ := item["aggregatedOutput"].(string)
 		if c.onMessage != nil {
 			c.onMessage(Message{
