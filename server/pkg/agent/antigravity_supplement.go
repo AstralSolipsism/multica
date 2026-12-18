@@ -47,10 +47,14 @@ const (
 // The relay must be able to carry the largest reply the session can build.
 const _ = uint(hookRelayResponseLimit - 6*antigravityHookGuidanceLimit - 1024)
 
-// antigravityHookRequest is the subset of agy's PreInvocation payload that
-// decides ownership. The relay forwards only this field.
+// antigravityHookRequest is the subset of agy's hook payload the relay
+// forwards: it decides ownership and whether a Stop may end the turn.
 type antigravityHookRequest struct {
-	ConversationID string `json:"conversationId"`
+	ConversationID     string `json:"conversationId"`
+	HookEventName      string `json:"hookEventName,omitempty"`
+	TerminationReason  string `json:"terminationReason,omitempty"`
+	FullyIdle          bool   `json:"fullyIdle,omitempty"`
+	ContinuationActive bool   `json:"continuationActive,omitempty"`
 }
 
 // antigravitySupplementSession delivers additional guidance through an
@@ -77,10 +81,14 @@ type antigravitySupplementSession struct {
 	hooksPath string
 	hooksData []byte
 
+	logPath         string
+	expectTextReply bool
+
 	mu             sync.Mutex
 	conversationID string
 	active         bool
 	ended          bool
+	stopContinued  bool
 	pending        []*antigravitySupplementInput
 	inflight       []*antigravitySupplementInput
 	closeOnce      sync.Once
@@ -96,7 +104,7 @@ type antigravitySupplementInput struct {
 	claimed bool
 }
 
-func startAntigravitySupplementSession(ctx context.Context, cwd string, hookCommand []string, logger *slog.Logger) (*antigravitySupplementSession, error) {
+func startAntigravitySupplementSession(ctx context.Context, cwd string, hookCommand []string, logger *slog.Logger, logPath string, expectTextReply bool) (*antigravitySupplementSession, error) {
 	if strings.TrimSpace(cwd) == "" {
 		return nil, errors.New("antigravity hooks require a working directory")
 	}
@@ -107,7 +115,7 @@ func startAntigravitySupplementSession(ctx context.Context, cwd string, hookComm
 	if err != nil {
 		return nil, err
 	}
-	hooksData, err := antigravityHooksFileData(hookShellCommand(hookCommand))
+	hooksData, err := antigravityHooksFileData(hookShellCommand(hookCommand), expectTextReply)
 	if err != nil {
 		return nil, err
 	}
@@ -118,6 +126,7 @@ func startAntigravitySupplementSession(ctx context.Context, cwd string, hookComm
 		hooksPath: filepath.Join(cwd, filepath.FromSlash(AntigravityHooksFile)),
 		hooksData: hooksData,
 	}
+	s.logPath, s.expectTextReply = logPath, expectTextReply
 	if err := s.writeHooksFile(); err != nil {
 		return nil, err
 	}
@@ -169,8 +178,9 @@ func antigravityManagedHooks(data []byte) bool {
 	if len(hooks) != 1 || !strings.Contains(hooks[0].Command, AntigravityHookHelperArg) {
 		return false
 	}
-	generated, err := antigravityHooksFileData(hooks[0].Command)
-	return err == nil && bytes.Equal(data, generated)
+	// Either generation is Multica's: a run expecting a reply adds a Stop handler.
+	generated, _ := antigravityHooksFileData(hooks[0].Command, len(file[antigravityHookName].Stop) > 0)
+	return bytes.Equal(data, generated)
 }
 
 func (s *antigravitySupplementSession) writeHooksFile() error {
@@ -286,6 +296,9 @@ func (s *antigravitySupplementSession) prepareHook(req antigravityHookRequest) (
 	if !s.active || s.ended || s.ctx.Err() != nil || req.ConversationID != s.conversationID {
 		return nil, map[string]any{}
 	}
+	if req.HookEventName == "Stop" {
+		return nil, s.prepareStopHook(req)
+	}
 	for len(s.pending) > 0 {
 		input := s.pending[0]
 		s.pending[0] = nil
@@ -299,6 +312,62 @@ func (s *antigravitySupplementSession) prepareHook(req antigravityHookRequest) (
 		return input, map[string]any{"injectSteps": []map[string]string{{"userMessage": input.text}}}
 	}
 	return nil, map[string]any{}
+}
+
+// prepareStopHook answers a Stop event, with s.mu held. agy retries an empty
+// model reply itself, but one of pure whitespace ends the turn and a person
+// waiting in a direct chat sees nothing. A run that expects a reply continues
+// such a turn once, in the same process; every other stop is allowed.
+func (s *antigravitySupplementSession) prepareStopHook(req antigravityHookRequest) map[string]any {
+	if !s.expectTextReply || s.stopContinued || req.ContinuationActive || req.TerminationReason != "NO_TOOL_CALL" || !req.FullyIdle || !s.whitespaceOnlyTurn() {
+		return map[string]any{}
+	}
+	s.stopContinued = true
+	return map[string]any{"decision": "continue", "reason": "Your turn ended with whitespace-only output and no visible reply. Provide your response to the user now."}
+}
+
+// whitespaceOnlyTurn reports whether the transcript's current turn holds a
+// whitespace-only model reply, no visible model text and no attachment
+// upload. agy writes each step to the transcript before the Stop hook; a
+// USER_INPUT record opens a turn, so earlier turns do not count.
+func (s *antigravitySupplementSession) whitespaceOnlyTurn() bool {
+	appDataDir := readAntigravityAppDataDir(s.logPath)
+	f, err := os.Open(filepath.Join(appDataDir, "brain", s.conversationID, ".system_generated", "logs", "transcript.jsonl"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var blank, visible, uploaded bool
+	scanner := newAgentStreamScanner(f)
+	for scanner.Scan() {
+		var rec struct {
+			antigravityTranscriptRecord
+			ToolCalls []struct {
+				Name string `json:"name"`
+				Args struct {
+					CommandLine string `json:"CommandLine"`
+				} `json:"args"`
+			} `json:"tool_calls"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &rec) != nil {
+			continue
+		}
+		switch {
+		case rec.Type == "USER_INPUT":
+			blank, visible, uploaded = false, false, false
+		case rec.Type == "PLANNER_RESPONSE" && rec.Source == "MODEL" && rec.Status == "DONE":
+			var text string
+			if json.Unmarshal(rec.Content, &text) == nil { // null, or absent, for a tool-only step
+				visible = visible || strings.TrimSpace(text) != ""
+				blank = blank || text != ""
+			}
+			for _, call := range rec.ToolCalls {
+				// The chat prompt itself names `multica attachment upload`: only a tool call counts.
+				uploaded = uploaded || call.Name == "run_command" && strings.Contains(call.Args.CommandLine, "attachment") && strings.Contains(call.Args.CommandLine, "upload")
+			}
+		}
+	}
+	return scanner.Err() == nil && blank && !visible && !uploaded
 }
 
 // unclaim returns guidance whose hook response never left this process to the
@@ -425,14 +494,16 @@ type antigravityHookEntry struct {
 
 type antigravityHookConfig struct {
 	PreInvocation []antigravityHookEntry `json:"PreInvocation"`
+	Stop          []antigravityHookEntry `json:"Stop,omitempty"`
 }
 
-func antigravityHooksFileData(command string) ([]byte, error) {
-	file := map[string]antigravityHookConfig{
-		antigravityHookName: {PreInvocation: []antigravityHookEntry{{
-			Type: "command", Command: command, Timeout: antigravityHookTimeoutSeconds,
-		}}},
+func antigravityHooksFileData(command string, withStop bool) ([]byte, error) {
+	entry := antigravityHookEntry{Type: "command", Command: command, Timeout: antigravityHookTimeoutSeconds}
+	config := antigravityHookConfig{PreInvocation: []antigravityHookEntry{entry}}
+	if withStop {
+		config.Stop = []antigravityHookEntry{entry}
 	}
+	file := map[string]antigravityHookConfig{antigravityHookName: config}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal antigravity hooks: %w", err)
