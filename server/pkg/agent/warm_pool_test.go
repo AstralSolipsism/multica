@@ -232,14 +232,6 @@ while IFS= read -r line; do
     *'"method":"thread/resume"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"thread":{"id":"thr-warm-1"}}}\n' "$id"
       ;;
-    *'"method":"thread/backgroundTerminals/clean"'*'"threadId":"thr-warm-1"'*)
-      echo "$tid" >> "$(dirname "$0")/cleaned"
-      case "$tid" in
-        legacy-*) printf '{"id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$id" ;;
-        fail) printf '{"id":%s,"error":{"code":-32603,"message":"cleanup failed"}}\n' "$id" ;;
-        *) printf '{"id":%s,"result":{}}\n' "$id" ;;
-      esac
-      ;;
     *'"method":"turn/start"'*)
       turn_num=$((turn_num + 1))
       printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-%s"}}}\n' "$id" "$turn_num"
@@ -247,16 +239,22 @@ while IFS= read -r line; do
       tok=$(sed -n 's/.*"MULTICA_TOKEN":"\([^"]*\)".*/\1/p' "$MULTICA_TASK_ENV_FILE")
       tid=$(sed -n 's/.*"MULTICA_TASK_ID":"\([^"]*\)".*/\1/p' "$MULTICA_TASK_ENV_FILE")
       case "$tid" in
-        task-1|legacy-*|fail)
+        task-1|open-command)
           echo '{"method":"item/started","params":{"item":{"type":"commandExecution","id":"cmd"}}}'
-          if [ "$tid" = legacy-done ]; then
+          if [ "$tid" = task-1 ]; then
             echo '{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"cmd"}}}'
           fi
           ;;
-        spawning|child)
+        spawning|pendingInit|running|waited)
           echo '{"method":"item/started","params":{"item":{"type":"collabAgentToolCall","id":"spawn"}}}'
-          if [ "$tid" = child ]; then
-            echo '{"method":"item/completed","params":{"item":{"type":"collabAgentToolCall","id":"spawn","agentsStates":{"sub":{"status":"pendingInit"}}}}}'
+          if [ "$tid" != spawning ]; then
+            state="$tid"
+            if [ "$tid" = waited ]; then state=pendingInit; fi
+            printf '{"method":"item/completed","params":{"item":{"type":"collabAgentToolCall","id":"spawn","agentsStates":{"sub":{"status":"%s"}}}}}\n' "$state"
+          fi
+          if [ "$tid" = waited ]; then
+            echo '{"method":"item/started","params":{"item":{"type":"collabAgentToolCall","id":"wait"}}}'
+            echo '{"method":"item/completed","params":{"item":{"type":"collabAgentToolCall","id":"wait","agentsStates":{"sub":{"status":"completed"}}}}}'
           fi
           ;;
       esac
@@ -358,11 +356,6 @@ echo "$tid" > "$(dirname "$0")/closed"
 		t.Fatalf("expected 1 codex spawn across Turn 1 & Turn 2, got %d (%v)", len(lines), lines)
 	}
 
-	cleaned, err := os.ReadFile(filepath.Join(dir, "cleaned"))
-	if err != nil || string(cleaned) != "task-1\n" {
-		t.Fatalf("cleanup requests across busy and idle turns = %q, err = %v", cleaned, err)
-	}
-
 	// Turn 3: changing briefHash must evict PID 1 and spawn a fresh process.
 	r3 := runTurn("task-3", "mat_turn_3", "thr-warm-1", "gpt-6.1-sol", "brief-v2")
 	if r3.Status != "completed" {
@@ -376,18 +369,25 @@ echo "$tid" > "$(dirname "$0")/closed"
 		t.Fatalf("expected 2 codex spawns after brief change, got %d (%v)", len(lines), lines)
 	}
 
-	for _, task := range []string{"legacy-open", "fail", "spawning", "child", "legacy-done"} {
+	for _, task := range []string{"open-command", "spawning", "pendingInit", "running"} {
 		r := runTurn(task, "token", "thr-warm-1", "gpt-6.1-sol", "brief-v2")
-		wantPark := task == "legacy-done"
-		if r.Status != "completed" || (pool.Len() == 1) != wantPark {
-			t.Fatalf("%s: result=%+v, idle=%d, want parked=%t", task, r, pool.Len(), wantPark)
+		if r.Status != "completed" || pool.Len() != 0 {
+			t.Fatalf("%s: result=%+v, idle=%d, want no parked process", task, r, pool.Len())
 		}
-		if !wantPark {
-			closed, err := os.ReadFile(filepath.Join(dir, "closed"))
-			if err != nil || strings.TrimSpace(string(closed)) != task {
-				t.Fatalf("%s: last process closed after %q, err = %v", task, closed, err)
-			}
+		closed, err := os.ReadFile(filepath.Join(dir, "closed"))
+		if err != nil || strings.TrimSpace(string(closed)) != task {
+			t.Fatalf("%s: last process closed after %q, err = %v", task, closed, err)
 		}
+	}
+
+	// A later wait resolves the pending child and permits reuse.
+	waited := runTurn("waited", "token", "thr-warm-1", "gpt-6.1-sol", "brief-v2")
+	if waited.Status != "completed" || pool.Len() != 1 {
+		t.Fatalf("after wait: result=%+v, idle=%d", waited, pool.Len())
+	}
+	next := runTurn("next", "token", "thr-warm-1", "gpt-6.1-sol", "brief-v2")
+	if next.Status != "completed" || !strings.Contains(next.Output, "turn=2 ") {
+		t.Fatalf("expected reuse after wait, got %+v", next)
 	}
 
 	// Pool.Close() cleans up the parked process and its temp dir.
