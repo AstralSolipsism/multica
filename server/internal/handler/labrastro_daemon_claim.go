@@ -16,7 +16,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-func (h *Handler) storeWSHeartbeatExtras(ctx context.Context, runtimeID string, leaseState daemonws.RuntimeLeaseState, req DaemonHeartbeatRequest) {
+func (h *Handler) storeWSHeartbeatExtras(ctx context.Context, runtimeID string, leaseState daemonws.RuntimeLeaseState, req protocol.DaemonHeartbeatRequestPayload) {
 	if req.PlanQuota != nil {
 		// The conditional plan_quota update needs only the row id plus the
 		// workspace id for the change broadcast; both are already known from
@@ -37,7 +37,7 @@ func (h *Handler) storeWSHeartbeatExtras(ctx context.Context, runtimeID string, 
 	h.storeHeartbeatThinkingAdapt(ctx, leaseState.WorkspaceID, leaseState.DaemonID, req.ThinkingAdapt)
 }
 
-func (h *Handler) storeHTTPHeartbeatExtras(ctx context.Context, rt db.AgentRuntime, req DaemonHeartbeatRequest) {
+func (h *Handler) storeHTTPHeartbeatExtras(ctx context.Context, rt db.AgentRuntime, req protocol.HeartbeatExtras) {
 	// Observational extras ride the beat but must never affect its outcome:
 	// the helpers swallow validation/persistence failures internally.
 	h.storeHeartbeatPlanQuota(ctx, rt, req.PlanQuota)

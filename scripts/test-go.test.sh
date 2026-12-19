@@ -36,6 +36,7 @@ case "${1:-}" in
       github.com/multica-ai/multica/server/internal/service \
       github.com/multica-ai/multica/server/internal/messagedelivery \
       github.com/multica-ai/multica/server/internal/messagedelivery/lifecycle \
+      github.com/multica-ai/multica/server/internal/handler \
       github.com/multica-ai/multica/server/pkg/agent \
       github.com/multica-ai/multica/server/pkg/agent/internal/testutil
     ;;
@@ -56,7 +57,9 @@ esac
 FAKE
 chmod 755 "$BIN_DIR/go"
 
-regular_call='test -race github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon github.com/multica-ai/multica/server/internal/service'
+regular_call='test -race github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon github.com/multica-ai/multica/server/internal/service github.com/multica-ai/multica/server/internal/handler'
+regular_only_call='test -race github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon github.com/multica-ai/multica/server/internal/service'
+handler_call='test -race ./internal/handler'
 migration_call='test -race -parallel 2 ./cmd/migrate'
 delivery_call='test -race -p 1 ./internal/messagedelivery/...'
 agent_call='test -race -p 2 -parallel 2 ./pkg/agent/...'
@@ -108,7 +111,7 @@ expect_usage_failure() {
     cat "$CALLS_FILE" >&2
     exit 1
   fi
-  if ! grep -q '^usage: .*test-go.sh \[--race\] \[--only regular|agent\]$' "$OUTPUT_FILE"; then
+  if ! grep -q '^usage: .*test-go.sh \[--race\] \[--only regular|handler|migrate|agent\]$' "$OUTPUT_FILE"; then
     echo "$label did not print usage" >&2
     cat "$OUTPUT_FILE" >&2
     exit 1
@@ -121,15 +124,19 @@ $migration_call
 $delivery_call
 $agent_call"
 
+# CI runs each group on its own runner: regular leaves out internal/handler.
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular
-expect_calls "--only regular" "$regular_call
-$migration_call
-$delivery_call"
+expect_calls "--only regular" "$regular_only_call"
 
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --only regular
-expect_calls "--only regular without race" "${regular_call/ -race/}
-${migration_call/ -race/}
-${delivery_call/ -race/}"
+expect_calls "--only regular without race" "${regular_only_call/ -race/}"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only handler
+expect_calls "--only handler" "$handler_call"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only migrate
+expect_calls "--only migrate" "$migration_call
+$delivery_call"
 
 # A failure in the deferred suite must still fail the wrapper and stop it
 # before the agent group; separating the suites must not hide a red check.

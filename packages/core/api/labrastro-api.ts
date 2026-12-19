@@ -85,6 +85,8 @@ const IssueUsageListSchema = z.array(z.object({
 
 // Extensions of upstream methods live here so client.ts remains upstream plus
 // its single installation hook. The original overloads continue to work.
+type LabrastroWorkspaceScope = string | { workspaceId: string };
+
 const labrastroCoreApi = {
   async searchIssues(
     this: ApiClient,
@@ -156,11 +158,13 @@ const labrastroCoreApi = {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    submissionIdOrOptions?: string | { queue?: boolean },
-    options?: { queue?: boolean },
+    submissionIdOrOptions?: string | { queue?: boolean; workspace?: LabrastroWorkspaceScope },
+    options?: { queue?: boolean; workspace?: LabrastroWorkspaceScope },
   ): Promise<SendChatMessageResponse> {
     const submissionId = typeof submissionIdOrOptions === "string" ? submissionIdOrOptions : undefined;
-    const queue = options?.queue ?? (typeof submissionIdOrOptions === "object" ? submissionIdOrOptions.queue : undefined);
+    const legacyOptions = typeof submissionIdOrOptions === "object" ? submissionIdOrOptions : undefined;
+    const queue = options?.queue ?? legacyOptions?.queue;
+    const workspace = options?.workspace ?? legacyOptions?.workspace;
     const body: {
       content: string;
       steer: boolean;
@@ -171,6 +175,9 @@ const labrastroCoreApi = {
     if (attachmentIds && attachmentIds.length > 0) body.attachment_ids = attachmentIds;
     const raw = await clientFetch<unknown>(this, `/api/chat/sessions/${sessionId}/messages`, {
       method: "POST",
+      headers: typeof workspace === "object"
+        ? { "X-Workspace-Slug": "", "X-Workspace-ID": workspace.workspaceId }
+        : workspace ? { "X-Workspace-Slug": workspace } : undefined,
       body: JSON.stringify(body),
     });
     const response = parseWithFallback<SendChatMessageResponse | null>(
@@ -234,8 +241,8 @@ declare module "./client" {
       sessionId: string,
       content: string,
       attachmentIds?: string[],
-      submissionIdOrOptions?: string | { queue?: boolean },
-      options?: { queue?: boolean },
+      submissionIdOrOptions?: string | { queue?: boolean; workspace?: LabrastroWorkspaceScope },
+      options?: { queue?: boolean; workspace?: LabrastroWorkspaceScope },
     ): Promise<SendChatMessageResponse>;
     getGitHubConnectURL(
       workspaceId: string,

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ComponentProps, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import type { AgentRuntime, RuntimeProfile } from "@multica/core/types";
+import type { AgentRuntime, RuntimeProfile, RuntimeRateLimits } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enLayout from "../../locales/en/layout.json";
@@ -21,6 +21,7 @@ const mockDeleteRuntimeProfile = vi.hoisted(() => vi.fn());
 const mockQueryData = vi.hoisted(() => ({
   members: [] as Array<Record<string, unknown>>,
   profiles: [] as RuntimeProfile[],
+  rateLimits: null as RuntimeRateLimits | null,
 }));
 
 vi.mock("@multica/core/hooks", () => ({
@@ -67,6 +68,16 @@ vi.mock("@tanstack/react-query", async () => {
       if (key?.[0] === "workspaces" && key?.[2] === "members") {
         return { data: mockQueryData.members, isLoading: false };
       }
+      if (key?.[0] === "runtime-rate-limits") {
+        return {
+          data: {
+            rate_limits: mockQueryData.rateLimits
+              ? { "rt-1": mockQueryData.rateLimits }
+              : {},
+          },
+          isLoading: false,
+        };
+      }
       return { data: [], isLoading: false };
     }),
   };
@@ -85,6 +96,7 @@ vi.mock("@multica/core/runtimes", async () => {
     "@multica/core/runtimes",
   );
   return {
+    ...actual,
     isRuntimeUsableForUser: actual.isRuntimeUsableForUser,
     // RuntimeDetail renders the quota card, whose helpers must exist on the
     // mock — run them for real (pure functions over the runtime fixture).
@@ -98,6 +110,9 @@ vi.mock("@multica/core/runtimes", async () => {
     rt.custom_name?.trim() || rt.name,
   runtimeProfileListOptions: (wsId: string) => ({
     queryKey: ["runtime-profiles", wsId],
+  }),
+  workspaceRuntimeRateLimitsOptions: (wsId: string) => ({
+    queryKey: ["runtime-rate-limits", wsId],
   }),
   parseRuntimeProfileBoundConflict: () => null,
     useDeleteRuntimeProfile: () => ({
@@ -171,6 +186,7 @@ vi.mock("../../navigation", () => ({
 }));
 
 import { RuntimeDetail } from "./runtime-detail";
+import { buildRuntimeMachines } from "./runtime-machines";
 import { ApiError } from "@multica/core/api";
 
 function makeRuntime(overrides: Partial<AgentRuntime>): AgentRuntime {
@@ -546,6 +562,82 @@ describe("RuntimeDetail visibility section", () => {
     expect(
       within(screen.getByRole("banner")).queryByRole("button", { name: "More actions" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("RuntimeDetail official quota", () => {
+  beforeEach(() => {
+    mockQueryData.rateLimits = null;
+  });
+
+  it("keeps Codex's two official windows in the shared quota card", () => {
+    const now = Date.now();
+    mockQueryData.rateLimits = {
+      plan_type: "",
+      status: "",
+      observed_at: new Date(now - 61 * 60_000).toISOString(),
+      windows: [
+        { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(now + 3_600_000).toISOString(), status: "allowed" },
+        { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+      ],
+    };
+
+    const { container } = renderDetail(makeRuntime({ provider: "codex", plan_quota: null }));
+
+    const windows = container.querySelector('[data-quota-group="ungrouped"]');
+    expect(windows).toHaveTextContent("65%");
+    expect(windows).toHaveTextContent("80%");
+    expect(screen.queryByText(/Collected from the CLI/)).not.toBeInTheDocument();
+  });
+
+  it("prefers Claude’s official groups on a tie and matches the machine row", () => {
+    const now = Date.now();
+    const nowSeconds = Math.floor(now / 1000);
+    const rateLimits: RuntimeRateLimits = {
+      plan_type: "",
+      status: "",
+      observed_at: new Date(now - 61 * 60_000).toISOString(),
+      windows: [
+        { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(now + 3_600_000).toISOString(), status: "allowed" },
+        { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+        { kind: "weekly_opus", label: "weekly_opus", used_percent: 71, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+        { kind: "weekly_sonnet", label: "weekly_sonnet", used_percent: 37, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+      ],
+    };
+    mockQueryData.rateLimits = rateLimits;
+    const runtime = makeRuntime({
+      provider: "claude",
+      plan_quota: {
+        provider: "claude",
+        status: "ok",
+        source: "daemon",
+        observed_at: nowSeconds - 61 * 60,
+        windows: [
+          { name: "five_hour", used_percent: 35, window_minutes: 300, resets_at: nowSeconds + 3600 },
+          { name: "seven_day", used_percent: 20, window_minutes: 10080, resets_at: nowSeconds + 86400 },
+          { name: "seven_day_opus", group: "Opus", used_percent: 90, window_minutes: 10080, resets_at: nowSeconds + 86400 },
+        ],
+      },
+    });
+
+    const { container } = renderDetail(runtime);
+
+    const opus = container.querySelector('[data-quota-group="Opus"]');
+    const ungrouped = container.querySelector('[data-quota-group="ungrouped"]');
+    expect(container.querySelector('[data-quota-group="Sonnet"]')).toHaveTextContent("63%");
+    expect(opus).not.toBeNull();
+    expect(ungrouped).not.toBeNull();
+    expect(within(opus as HTMLElement).getByText("Opus")).toBeInTheDocument();
+    expect(within(opus as HTMLElement).getByText("29%")).toBeInTheDocument();
+    expect(within(ungrouped as HTMLElement).getByText("80%")).toBeInTheDocument();
+    expect(screen.queryByText("Collected from the CLI")).not.toBeInTheDocument();
+
+    const machine = buildRuntimeMachines([runtime], {
+      now,
+      rateLimits: { [runtime.id]: rateLimits },
+    })[0]!;
+    expect(machine.quotaChips).toHaveLength(1);
+    expect(machine.quotaChips[0]).toEqual(expect.objectContaining({ remainingPercent: 29 }));
   });
 });
 

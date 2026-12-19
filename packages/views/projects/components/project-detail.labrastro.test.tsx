@@ -71,7 +71,10 @@ vi.mock("react-resizable-panels", () => ({
   useDefaultLayout: () => ({ defaultLayout: mocks.defaultLayout, onLayoutChanged: mocks.onLayoutChanged }),
   usePanelRef: () => ({ current: { isCollapsed: () => false, expand: vi.fn(), collapse: vi.fn() } }),
 }));
-vi.mock("@multica/ui/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@multica/ui/hooks/use-mobile", () => ({
+  useIsMobile: () => false,
+  useMobileBreakpoint: () => false,
+}));
 vi.mock("@multica/ui/components/common/emoji-picker", () => ({ EmojiPicker: () => null }));
 vi.mock("@multica/ui/components/ui/resizable", () => ({
   ResizablePanelGroup: ({

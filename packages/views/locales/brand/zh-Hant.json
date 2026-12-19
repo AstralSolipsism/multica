@@ -105,7 +105,9 @@
   "layout": {
     "star_prompt": {
       "body": "如果 Labrastro 幫上了忙，在 GitHub 上按個 Star，能讓更多團隊發現它。",
-      "star_label": "在 GitHub 上給 Labrastro 按 Star"
+      "star_label": "在 GitHub 上給 Labrastro 按 Star",
+      "body_direct": "如果 Labrastro 幫上了忙，點一下即可在 GitHub 上為專案按 Star，讓更多團隊發現它。",
+      "starred_title": "感謝支持，已為 Labrastro 按 Star"
     }
   },
   "runtimes": {
@@ -291,7 +293,8 @@
       "mcp_config": {
         "managed_title": "由 Labrastro 管理",
         "managed_empty": "暫無由 Labrastro 管理的 MCP Server。",
-        "runtime_overridden_badge": "已由 Labrastro 覆蓋"
+        "runtime_overridden_badge": "已由 Labrastro 覆蓋",
+        "runtime_always_loaded_hint": "Antigravity 每次執行都會載入這些 MCP Server，無法在此關閉。如果 Labrastro 中有同名的 MCP Server，執行會失敗。"
       }
     }
   }

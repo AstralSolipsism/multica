@@ -149,6 +149,8 @@ Amp, Factory Droid, GitHub Copilot CLI, DevEco Code, Muse Code, and ZeroClaw do 
 
 Managed MCP delivery for Pi requires Pi 0.99.0 or later. Older Pi versions continue to run agents that have no MCP configuration.
 
+Managed MCP delivery for Antigravity requires `agy` 1.5.31 or later; older versions continue to run agents that have no MCP configuration. Antigravity connects to local (stdio) and Streamable HTTP servers only. A server that uses the legacy SSE transport is left out of the run, and the agent is told it is unavailable.
+
 <Callout type="warning">
 MCP server commands, arguments, and environment variables are saved server-side with the agent configuration. Do not write local credentials you have no need to share into the configuration.
 </Callout>

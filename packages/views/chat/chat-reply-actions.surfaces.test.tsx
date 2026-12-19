@@ -45,7 +45,13 @@ const server = vi.hoisted(() => {
       sent.length = 0;
       loseNext = false;
     },
-    send: vi.fn(async (_sessionId: string, content: string, _atts: unknown, submissionId: string) => {
+    send: vi.fn(async (
+      _sessionId: string,
+      content: string,
+      _atts: unknown,
+      submissionId: string,
+      _options?: { queue?: boolean; workspace?: { workspaceId: string } },
+    ) => {
       const existing = sent.find((m) => m.submissionId === submissionId);
       if (existing) {
         // Receipt replay: return the first acceptance, no second message/task.
@@ -229,6 +235,7 @@ vi.mock("@multica/core/chat/queries", () => ({
   chatMessagesPageOptions: () => ({ queryKey: ["chat", "messages-page"] }),
   pendingChatTaskOptions: () => ({ queryKey: ["chat", "pending-task"] }),
   pendingChatTasksOptions: () => ({ queryKey: ["chat", "pending-tasks"] }),
+  usePendingChatTurnPolling: vi.fn(),
   taskMessagesOptions: () => ({ queryKey: ["chat", "task-messages"] }),
   chatQuickActionsPendingOptions: () => ({ queryKey: ["chat", "quick-actions-pending"] }),
   chatWakeupsOptions: (sessionId: string) => ({ queryKey: ["chat", "wakeups", sessionId], queryFn: async () => [] }),
@@ -505,6 +512,12 @@ async function lostResponseRetryScenario() {
   // 4. After a success the same content is a fresh attempt.
   await submitFromCard("拍板：方案 D", true);
   expect(server.sent).toHaveLength(4);
+  // Both calls of the first lost-response retry carried the same receipt and
+  // stayed bound to the source workspace through the real controller.
+  expect(server.send.mock.calls[1]?.[3]).toBe(server.send.mock.calls[0]?.[3]);
+  for (const call of server.send.mock.calls) {
+    expect(call[4]).toEqual({ queue: undefined, workspace: { workspaceId: "ws-1" } });
+  }
 }
 
 describe("ChatPage (full-page Chat)", () => {

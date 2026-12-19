@@ -333,7 +333,7 @@ it.each(["task-service", "reconciliation"])(
   },
 );
 
-it("keeps the generic refresh for a full agent update that also carries status", () => {
+it("keeps the generic refresh for a full agent update that also carries status", async () => {
   vi.useFakeTimers();
   vi.mocked(getCurrentWsId).mockReturnValue("ws-1");
   const qc = new QueryClient();
@@ -348,8 +348,8 @@ it("keeps the generic refresh for a full agent update that also carries status",
       type: "agent:status",
       payload: { agent: { id: "agent-1", name: "After", status: "working", runtime_bound: true } },
     } as never);
-    vi.advanceTimersByTime(100);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: agentsKey });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(qc.getQueryState(agentsKey)?.isInvalidated).toBe(true);
   } finally { unmount(); qc.clear(); vi.useRealTimers(); }
 });
 
@@ -375,11 +375,13 @@ it("coalesces squad status refreshes without refetching static folders", () => {
   } finally { unmount(); qc.clear(); vi.useRealTimers(); }
 });
 
-it("keeps the generic refresh for agent status events without a status patch", () => {
+it("keeps the generic refresh for agent status events without a status patch", async () => {
   vi.useFakeTimers();
   vi.mocked(getCurrentWsId).mockReturnValue("ws-1");
   const qc = new QueryClient();
   const ws = createMockWs();
+  const agentsKey = workspaceKeys.agents("ws-1");
+  qc.setQueryData(agentsKey, [{ id: "agent-1", status: "idle" }]);
   const invalidate = vi.spyOn(qc, "invalidateQueries");
   const { unmount } = renderHook(() => useRealtimeSync(ws, createStores()), { wrapper: createWrapper(qc) });
   try {
@@ -388,7 +390,7 @@ it("keeps the generic refresh for agent status events without a status patch", (
       type: "agent:status",
       payload: { agent_id: "agent-1", skills: [] },
     } as never);
-    vi.advanceTimersByTime(100);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceKeys.agents("ws-1") });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(qc.getQueryState(agentsKey)?.isInvalidated).toBe(true);
   } finally { unmount(); qc.clear(); vi.useRealTimers(); }
 });

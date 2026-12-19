@@ -190,8 +190,8 @@ func TestEnvironmentProxyAuthorizationAndState(t *testing.T) {
 		}
 	}
 	dbfx.Exec(t, `UPDATE issue_environment SET state='running',last_seen_at=now()-interval '10 minutes' WHERE id=$1`, id)
-	if got, _ := serve(memberToken, id); got != 503 {
-		t.Fatalf("stale environment status = %d", got)
+	if got, _ := serve(memberToken, id); got != http.StatusFound {
+		t.Fatalf("unchanged environment on online runtime status = %d", got)
 	}
 	dbfx.Exec(t, `UPDATE issue_environment SET last_seen_at=now(),port=NULL WHERE id=$1`, id)
 	if got, _ := serve(memberToken, id); got != 404 {

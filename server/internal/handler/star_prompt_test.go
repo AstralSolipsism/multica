@@ -22,6 +22,8 @@ func callStarPrompt(t *testing.T, userID, action string) *httptest.ResponseRecor
 		testHandler.ClaimStarPromptShowing(w, req)
 	case "starred":
 		testHandler.MarkStarPromptStarred(w, req)
+	case "dismiss":
+		testHandler.DismissStarPrompt(w, req)
 	default:
 		t.Fatalf("unknown action %q", action)
 	}
@@ -59,13 +61,15 @@ func TestLabrastroStarPromptDisabled(t *testing.T) {
 			if w := callStarPrompt(t, userID, "claim"); w.Code != http.StatusConflict {
 				t.Fatalf("claim = %d: %s", w.Code, w.Body.String())
 			}
-			var user UserResponse
-			w := callStarPrompt(t, userID, "starred")
-			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &user) != nil || user.StarPromptShownCount < starPromptMaxShowings {
-				t.Fatalf("legacy client could show the prompt: %d %s", w.Code, w.Body.String())
-			}
-			if n := storedStarPromptShownCount(t, userID); n != 0 || user.StarPromptLastShownAt != nil || user.StarPromptStarredAt != nil {
-				t.Fatal("disabled prompt changed stored bookkeeping")
+			for _, action := range []string{"starred", "dismiss"} {
+				var user UserResponse
+				w := callStarPrompt(t, userID, action)
+				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &user) != nil || user.StarPromptShownCount < starPromptMaxShowings {
+					t.Fatalf("%s: legacy client could show the prompt: %d %s", action, w.Code, w.Body.String())
+				}
+				if n := storedStarPromptShownCount(t, userID); n != 0 || user.StarPromptLastShownAt != nil || user.StarPromptStarredAt != nil {
+					t.Fatalf("%s: disabled prompt changed stored bookkeeping", action)
+				}
 			}
 		}
 	}
@@ -85,7 +89,7 @@ func TestGetMeAlwaysSerializesStarPromptCount(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if got, ok := raw["star_prompt_shown_count"]; !ok || string(got) != "2" {
+	if got, ok := raw["star_prompt_shown_count"]; !ok || string(got) != "3" {
 		t.Fatalf("star_prompt_shown_count must be present and exhausted for a fresh user, got %s (present=%v)", got, ok)
 	}
 }

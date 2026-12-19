@@ -10,6 +10,7 @@ import {
   quotaSourceListOptions,
   runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
@@ -37,6 +38,8 @@ const TEST_RESOURCES = {
 };
 const WS = "ws-test";
 
+const { useWSEventMock } = vi.hoisted(() => ({ useWSEventMock: vi.fn() }));
+
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-test" }));
 vi.mock("@multica/core/auth", () => ({
   useAuthStore: (select: (state: unknown) => unknown) =>
@@ -50,7 +53,7 @@ vi.mock("@multica/core/paths", () => ({
   }),
   useRequiredWorkspaceSlug: () => "workspace-test",
 }));
-vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {} }));
+vi.mock("@multica/core/realtime", () => ({ useWSEvent: useWSEventMock }));
 vi.mock("@multica/core/onboarding", () => ({
   memberNeedsMikaSetup: () => false,
   useBootstrapMika: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -166,6 +169,7 @@ function renderPage({
   qc.setQueryData(qoderOptions(WS).queryKey, connection);
   qc.setQueryData(quotaSourceListOptions().queryKey, { encryption_configured: true, sources: [] });
   qc.setQueryData(workspaceQuotaSourceListOptions(WS).queryKey, { sources: [] });
+  qc.setQueryData(workspaceRuntimeRateLimitsOptions(WS).queryKey, { rate_limits: {} });
   return render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale="en" resources={TEST_RESOURCES}>
@@ -204,6 +208,14 @@ describe("RuntimesPage", () => {
       ["Claude", "/runtimes/local:daemon-1/runtime/rt-claude"],
       ["Codex", "/runtimes/local:daemon-1/runtime/rt-codex"],
     ]);
+  });
+
+  // Realtime sync refreshes the runtime list on daemon:register through the
+  // coalesced refresh; a page listener would refetch it again at once, even
+  // while the page is hidden.
+  it("leaves daemon:register to realtime sync", () => {
+    renderPage();
+    expect(useWSEventMock).not.toHaveBeenCalledWith("daemon:register", expect.anything());
   });
 
   it("leaves right-click alone on rows without a menu", () => {

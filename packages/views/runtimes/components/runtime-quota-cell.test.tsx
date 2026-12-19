@@ -9,6 +9,7 @@ import type {
   Agent,
   AgentRuntime,
   RuntimePlanQuotaWindow,
+  RuntimeRateLimits,
 } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { buildRuntimeMachines } from "./runtime-machines";
@@ -73,6 +74,20 @@ function antigravityRuntime(): AgentRuntime {
       { name: "claude_gpt_weekly", group: "claude_gpt", used_percent: 100, window_minutes: 10080, resets_at: NOW_SEC + 2 * DAY },
     ],
   });
+}
+
+function antigravityRateLimits(): RuntimeRateLimits {
+  return {
+    plan_type: "",
+    status: "",
+    observed_at: new Date((NOW_SEC - 60) * 1000).toISOString(),
+    windows: [
+      { kind: "session", label: "Gemini Pro", used_percent: 35, window_minutes: 300, resets_at: new Date((NOW_SEC + HOUR) * 1000).toISOString(), status: "allowed" },
+      { kind: "weekly", label: "Gemini Pro", used_percent: 20, window_minutes: 10080, resets_at: new Date((NOW_SEC + 3 * DAY) * 1000).toISOString(), status: "allowed" },
+      { kind: "session", label: "Claude / GPT", used_percent: 40, window_minutes: 300, resets_at: new Date((NOW_SEC + 2 * HOUR) * 1000).toISOString(), status: "allowed" },
+      { kind: "weekly", label: "Claude / GPT", used_percent: 100, window_minutes: 10080, resets_at: new Date((NOW_SEC + 2 * DAY) * 1000).toISOString(), status: "rejected" },
+    ],
+  };
 }
 
 function claudeRuntime(): AgentRuntime {
@@ -156,9 +171,19 @@ function renderChips(
   runtime: AgentRuntime,
   locale: SupportedLocale = "en",
   agents: Agent[] = [],
+  rateLimits?: RuntimeRateLimits,
 ) {
-  const machine = buildRuntimeMachines([runtime], { now: NOW })[0]!;
-  return renderWithI18n(<MachineQuotaChips machine={machine} now={NOW} agents={agents} />, { locale });
+  const rateLimitsById = rateLimits ? { [runtime.id]: rateLimits } : undefined;
+  const machine = buildRuntimeMachines([runtime], { now: NOW, rateLimits: rateLimitsById })[0]!;
+  return renderWithI18n(
+    <MachineQuotaChips
+      machine={machine}
+      now={NOW}
+      agents={agents}
+      rateLimits={rateLimitsById}
+    />,
+    { locale },
+  );
 }
 
 function chipTrigger(label: RegExp) {
@@ -180,6 +205,23 @@ describe("CLI quota subjects", () => {
     expect(screen.queryByText(/Rate limited ·/)).not.toBeInTheDocument();
   });
 
+  it("uses official Antigravity pools when plan_quota is absent", () => {
+    renderWithI18n(
+      <RuntimeQuotaCell
+        runtime={{ ...antigravityRuntime(), plan_quota: null }}
+        rateLimits={antigravityRateLimits()}
+        now={NOW}
+      />,
+    );
+
+    expect(screen.getByText("Gemini")).toBeInTheDocument();
+    expect(screen.getByText("65%")).toBeInTheDocument();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByText("Claude + GPT")).toBeInTheDocument();
+    expect(screen.getByText("Exhausted")).toBeInTheDocument();
+    expect(screen.queryByText("--")).not.toBeInTheDocument();
+  });
+
   it("shows both Antigravity groups in the cell hover body", async () => {
     renderWithI18n(<RuntimeQuotaCell runtime={antigravityRuntime()} now={NOW} />);
     const trigger = screen.getByText("Gemini").closest<HTMLElement>(
@@ -197,6 +239,44 @@ describe("CLI quota subjects", () => {
     expect(within(gemini).getAllByText("100%")).toHaveLength(2);
     expect(within(claudeGpt).getByText("Exhausted")).toBeInTheDocument();
     expect(within(claudeGpt).getByText(`recovers at ${at(NOW_SEC + 2 * DAY)}`)).toBeInTheDocument();
+  });
+
+  it("summarizes official Antigravity pools on the machine row without plan_quota", () => {
+    renderChips(
+      { ...antigravityRuntime(), plan_quota: null },
+      "en",
+      [],
+      antigravityRateLimits(),
+    );
+
+    expect(chipTrigger(/^Antigravity: Gemini: 65% left · Claude \+ GPT: Rate limited$/)).toBeInTheDocument();
+  });
+
+  it("shows official multi-window quota for one provider without plan_quota", async () => {
+    renderChips(
+      { ...quotaRuntime("codex", {}), plan_quota: null },
+      "en",
+      [],
+      {
+        plan_type: "",
+        status: "",
+        observed_at: new Date(NOW - 61 * 60 * 1000).toISOString(),
+        windows: [
+          { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(NOW + HOUR * 1000).toISOString(), status: "allowed" },
+          { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(NOW + DAY * 1000).toISOString(), status: "allowed" },
+        ],
+      },
+    );
+
+    await userEvent.hover(chipTrigger(/^Codex: 65% left$/));
+
+    const context = await screen.findByText("Codex · dev.local");
+    const card = context.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    expect(within(card).getByText("5h")).toBeInTheDocument();
+    expect(within(card).getByText("7d")).toBeInTheDocument();
+    expect(within(card).getByText("65%")).toBeInTheDocument();
+    expect(within(card).getByText("80%")).toBeInTheDocument();
+    expect(within(card).queryByText(/Collection interrupted/i)).not.toBeInTheDocument();
   });
 
   it("opens one card with both model pools and absolute recovery", async () => {
@@ -265,6 +345,23 @@ describe("CLI quota subjects", () => {
 });
 
 describe("grouped Runtime detail cards", () => {
+  it("renders official Antigravity windows and resets without plan_quota", () => {
+    const { container } = renderWithI18n(
+      <RuntimeQuotaCard
+        runtime={{ ...antigravityRuntime(), plan_quota: null }}
+        rateLimits={antigravityRateLimits()}
+        now={NOW}
+      />,
+    );
+
+    const gemini = container.querySelector('[data-quota-group="gemini"]')!;
+    const claudeGpt = container.querySelector('[data-quota-group="claude_gpt"]')!;
+    expect(within(gemini as HTMLElement).getByText("65%")).toBeInTheDocument();
+    expect(within(gemini as HTMLElement).getByText("80%")).toBeInTheDocument();
+    expect(within(claudeGpt as HTMLElement).getByText("Exhausted")).toBeInTheDocument();
+    expect(within(claudeGpt as HTMLElement).getByText(`recovers at ${at(NOW_SEC + 2 * DAY)}`)).toBeInTheDocument();
+  });
+
   it("labels each Antigravity model pool and uses absolute recovery", () => {
     const { container } = renderWithI18n(
       <RuntimeQuotaCard runtime={antigravityRuntime()} now={NOW} />,

@@ -12,7 +12,8 @@
       "mcp_config": {
         "managed_title": "Gerenciado pelo Labrastro",
         "managed_empty": "Nenhum servidor MCP é gerenciado pelo Labrastro ainda.",
-        "runtime_overridden_badge": "Substituído pelo Labrastro"
+        "runtime_overridden_badge": "Substituído pelo Labrastro",
+        "runtime_always_loaded_hint": "O Antigravity carrega esses servidores em todas as execuções, e eles não podem ser desativados aqui. Se um servidor do Labrastro tiver o mesmo nome de um deles, a execução falha."
       }
     }
   },
@@ -141,7 +142,9 @@
   "layout": {
     "star_prompt": {
       "body": "Se o Labrastro tem sido útil, uma estrela no GitHub ajuda outras equipes a encontrá-lo.",
-      "star_label": "Dar estrela ao Labrastro no GitHub"
+      "star_label": "Dar estrela ao Labrastro no GitHub",
+      "body_direct": "Se o Labrastro tem sido útil, um clique dá uma estrela no GitHub e ajuda outras equipes a encontrá-lo.",
+      "starred_title": "Obrigado por dar estrela ao Labrastro"
     }
   },
   "onboarding": {

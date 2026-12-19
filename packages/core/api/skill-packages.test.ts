@@ -5,7 +5,10 @@ import { ApiClient, ApiError } from "./client";
 
 // The active route deliberately belongs to another workspace: omitting the
 // empty slug override would let the server select it ahead of the pinned ID.
-vi.mock("../platform/workspace-storage", () => ({ getCurrentSlug: () => "other-workspace" }));
+vi.mock("../platform/workspace-storage", () => ({
+  getCurrentSlug: () => "other-workspace",
+  getCurrentWsId: () => "ws-other",
+}));
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

@@ -1,10 +1,10 @@
 "use client";
 
-import { evaluateRuntimeQuota } from "@multica/core/runtimes";
-import type { Agent, AgentRuntime } from "@multica/core/types";
+import type { Agent, AgentRuntime, RuntimeRateLimits } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { CollectionEmptyValue } from "../../layout/collection-list";
 import { partitionAccountPools } from "./account-pool-filter";
+import { evaluateRuntimeQuotaSnapshot } from "./runtime-machine-telemetry";
 import { useQuotaTimeFormatter } from "./quota-time";
 import {
   AccountPoolQuotaList,
@@ -44,16 +44,18 @@ export function RuntimeQuotaCell({
   now,
   agents = [],
   machineName,
+  rateLimits,
 }: {
   runtime: AgentRuntime;
   now: number;
   agents?: Agent[];
   machineName?: string;
+  rateLimits?: RuntimeRateLimits | null;
 }) {
   const { t } = useT("quota");
   const formatTime = useQuotaTimeFormatter();
   const isOmp = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp";
-  const evaluation = evaluateRuntimeQuota(runtime.plan_quota, now);
+  const evaluation = evaluateRuntimeQuotaSnapshot(runtime, now, rateLimits);
   const state = evaluation?.state;
   // The cell and its hover card show one evaluation; account pools are an
   // OMP gateway's shape, as in the hover card body.

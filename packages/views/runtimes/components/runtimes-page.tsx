@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -19,7 +18,7 @@ import {
   Server,
   SquareTerminal,
 } from "@multica/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
 import { useAuthStore } from "@multica/core/auth";
@@ -39,9 +38,8 @@ import {
   runtimeHostMetricsListOptions,
   runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
-import { runtimeKeys } from "@multica/core/runtimes/queries";
-import { useWSEvent } from "@multica/core/realtime";
 import {
   agentListOptions,
   memberListOptions,
@@ -200,7 +198,6 @@ export function RuntimesPage({
   const isAuthLoading = useAuthStore((state) => state.isLoading);
   const currentUserId = useAuthStore((state) => state.user?.id);
   const wsId = useWorkspaceId();
-  const qc = useQueryClient();
   const paths = useWorkspacePaths();
   const { data: qoderConnection, isLoading: qoderLoading } = useQuery(qoderOptions(wsId));
   const navigation = useNavigation();
@@ -222,6 +219,9 @@ export function RuntimesPage({
   const { data: workspaceQuotaSourceData } = useQuery(
     workspaceQuotaSourceListOptions(wsId),
   );
+  const { data: workspaceRateLimits } = useQuery(
+    workspaceRuntimeRateLimitsOptions(wsId),
+  );
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: snapshot = [] } = useQuery(agentTaskSnapshotOptions(wsId));
   // The Mika entrypoint is per member, not per workspace: the agent alone does
@@ -230,11 +230,6 @@ export function RuntimesPage({
   const { data: chatSessions = [], isLoading: chatSessionsLoading } = useQuery(
     chatSessionsOptions(wsId),
   );
-
-  const handleDaemonEvent = useCallback(() => {
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-  }, [qc, wsId]);
-  useWSEvent("daemon:register", handleDaemonEvent);
 
   const workloadIndex = useMemo(
     () => buildWorkloadIndex(agents, snapshot),
@@ -249,7 +244,8 @@ export function RuntimesPage({
     return counts;
   }, [agents]);
   const now = useNowTick();
-  const telemetryColumns = useRuntimeTelemetryColumns(now, agents);
+  const rateLimits = workspaceRateLimits?.rate_limits;
+  const telemetryColumns = useRuntimeTelemetryColumns(now, agents, rateLimits);
   const machines = useMemo(
     () =>
       buildRuntimeMachines(runtimes, {
@@ -259,6 +255,7 @@ export function RuntimesPage({
         currentUserId,
         workloadByRuntimeId: workloadIndex,
         ensureLocalMachine: hasLocalMachine,
+        rateLimits,
       }),
     [
       runtimes,
@@ -268,6 +265,7 @@ export function RuntimesPage({
       currentUserId,
       workloadIndex,
       hasLocalMachine,
+      rateLimits,
     ],
   );
   const orphanProfileRuntimes = useMemo(() => {

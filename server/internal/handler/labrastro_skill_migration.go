@@ -172,6 +172,10 @@ func (h *Handler) LabrastroExportSkillOrganization(w http.ResponseWriter, r *htt
 		out.Folders = append(out.Folders, labrastroMigrationFolder{f.ID, f.ParentID, f.Name, f.PackageID, labrastroMigrationString(f.PackagePath)})
 	}
 	for _, p := range s.Packages {
+		if err := a.filterPackage(&p); err != nil {
+			labrastroWriteSkillError(w, err)
+			return
+		}
 		item := labrastroMigrationPackage{ID: p.ID, OwnerRepo: p.OwnerRepo, Subdirectory: p.Subdirectory, SourceURL: p.SourceUrl, Ref: p.SourceRef, RootFolderID: p.RootFolderID}
 		if err := json.Unmarshal(p.Candidates, &item.Candidates); err != nil {
 			labrastroWriteSkillError(w, err)

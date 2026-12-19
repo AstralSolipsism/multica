@@ -356,6 +356,11 @@ func antigravityTrailingTransportError(providerError string) bool {
 	return antigravityTransportErrorRe.MatchString(trimmed)
 }
 
+// A positive aggregate without a usable breakdown is unknown, not a reported zero.
+func (u *antigravityStreamUsage) reportable() bool {
+	return u != nil && (*u == (antigravityStreamUsage{}) || u.tokenUsage() != (TokenUsage{}))
+}
+
 // tokenUsage maps agy's provider-defined buckets directly. Cache reads are
 // separate from input_tokens even when total_tokens equals input + output; the
 // official structured-output examples include cache reads larger than input.
@@ -498,6 +503,20 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		}
 	}
 
+	mcpDir, mcpNotice, err := b.prepareAntigravityMcp(opts)
+	if err != nil {
+		return nil, err
+	}
+	// Execute owns the MCP directory until the process is running; the reader
+	// goroutine then takes it over, so agy can read it until it exits.
+	releaseMcpDir := func() { removeAntigravityMcpDir(mcpDir) }
+	defer func() {
+		if releaseMcpDir != nil {
+			releaseMcpDir()
+		}
+	}()
+	opts.antigravityMcpDir = mcpDir
+
 	timeout := opts.Timeout
 	runCtx, cancel := runContext(ctx, timeout)
 
@@ -512,6 +531,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 	if opts.SkillInvocation != nil {
 		prompt = opts.SkillInvocation.antigravityPrompt(supportsAntigravitySlashSkills(runCtx, b.cfg, execPath, opts))
 	}
+	prompt += mcpNotice
 
 	allowSettings := supportsAntigravitySessionSettings(runCtx, b.cfg, execPath, opts)
 	args := buildAntigravityArgs(logPath, timeout, opts, allowSettings, b.cfg.Logger)
@@ -563,6 +583,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 	}
 
 	b.cfg.Logger.Info("agy started", "pid", cmd.Process.Pid, "cwd", opts.Cwd, "model", opts.Model)
+	releaseMcpDir = nil
 
 	// The prompt is one stream-json user frame on stdin (see
 	// buildAntigravityArgs). It is written from its own goroutine because a
@@ -609,6 +630,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		var streamResultError string
 		var streamResponse string
 		var streamResultUsage *antigravityStreamUsage
+		var mayHaveModelWork bool
 		streamStepUsage := make(map[int]TokenUsage)
 		streamTools := make(map[int]antigravityToolState)
 		turn := antigravityTurn{steps: make(map[int]antigravityStepSummary)}
@@ -649,6 +671,13 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 						continue
 					}
 					step := event.StepUpdate
+					// The prompt and the provider's error can both be steps.
+					// Keep evidence across snapshots, even if an index is reused.
+					if (step.StepType != "user_input" && step.StepType != "error_message") ||
+						step.ToolInfo != nil || step.ToolName != "" ||
+						(step.Usage != nil && *step.Usage != (antigravityStreamUsage{})) {
+						mayHaveModelWork = true
+					}
 					if idx := step.StepIndex; idx == nil || *idx < 0 {
 						turn.invalid = true
 					} else {
@@ -680,7 +709,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 						output.WriteString(event.StepUpdate.TextDelta)
 						trySend(msgCh, Message{Type: MessageText, Content: event.StepUpdate.TextDelta})
 					}
-					if antigravityStepTerminal(step.State) && step.StepIndex != nil && *step.StepIndex >= 0 && step.Usage != nil {
+					if antigravityStepTerminal(step.State) && step.StepIndex != nil && *step.StepIndex >= 0 && step.Usage.reportable() {
 						// A step may be re-emitted as its state changes. Keying by
 						// index makes the final DONE/ERROR snapshot replace, not duplicate,
 						// an earlier copy of the same step.
@@ -688,7 +717,11 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 					}
 				case "result":
 					if event.Result == nil {
+						mayHaveModelWork = true
 						continue
+					}
+					if streamResultStatus != "" || (event.Result.Usage != nil && *event.Result.Usage != (antigravityStreamUsage{})) {
+						mayHaveModelWork = true
 					}
 					turn.confirmInjected(supplements, transcript, streamSessionID)
 					supplements.end()
@@ -698,9 +731,11 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 					streamResultStatus = event.Result.Status
 					streamResultError = event.Result.Error
 					streamResponse = event.Result.Response
-					if event.Result.Usage != nil {
+					if event.Result.Usage.reportable() {
 						streamResultUsage = event.Result.Usage
 					}
+				default:
+					mayHaveModelWork = true
 				}
 				continue
 			}
@@ -731,8 +766,10 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		waitErr := cmd.Wait()
 		releaseProcessGroup(cmd)
 		// Remove the managed hooks before the result is reported, so a
-		// follow-up run never observes them.
+		// follow-up run never observes them. The MCP directory goes too: it
+		// holds credentials and agy has exited.
 		supplements.close()
+		removeAntigravityMcpDir(mcpDir)
 		duration := time.Since(startTime)
 
 		sessionID := streamSessionID
@@ -802,6 +839,16 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 			finalStatus = "failed"
 			finalError = fmt.Sprintf("write agy prompt: %v", writeErr)
 		}
+		if (finalStatus == "timeout" || finalStatus == "failed") &&
+			len(turn.steps) == 0 && !mayHaveModelWork && antigravityProviderError(logPath) == "" {
+			// Print mode waits up to five minutes for MCP servers before the
+			// turn starts, in silence. When the turn never started, name the
+			// server that held it up. A server that was slow but connected
+			// says nothing about a failure later in the turn.
+			if waiting := antigravityMcpStillConnecting(logPath); waiting != "" {
+				finalError += "; " + waiting
+			}
+		}
 		if finalError != "" {
 			finalError = withAgentStderr(finalError, "agy", stderrBuf.Tail())
 		}
@@ -855,6 +902,13 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 			model := readAntigravitySelectedModel(logPath, streamModel, opts.Model)
 			usageByModel[model] = usage
 		}
+		var quotaRefusedModel string
+		if finalStatus == "failed" && antigravityResultStatus(streamResultStatus) == "failed" &&
+			!turn.invalid && !mayHaveModelWork && scanner.Err() == nil && finalOutput == "" && len(usageByModel) == 0 &&
+			strings.Contains(streamResultError, "RESOURCE_EXHAUSTED") &&
+			taskfailure.Classify(streamResultError) == taskfailure.ReasonAgentProviderQuotaLimit {
+			quotaRefusedModel = readAntigravitySelectedModel(logPath, streamModel, opts.Model)
+		}
 
 		// agy names the conversation it was asked to resume even when that
 		// conversation is already gone (`conversation "<id>" not found`).
@@ -873,13 +927,14 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		}
 
 		resCh <- Result{
-			Status:         finalStatus,
-			Output:         finalOutput,
-			Error:          finalError,
-			DurationMs:     duration.Milliseconds(),
-			SessionID:      sessionID,
-			Usage:          usageByModel,
-			ResumeRejected: resumeRejected,
+			Status:            finalStatus,
+			Output:            finalOutput,
+			Error:             finalError,
+			DurationMs:        duration.Milliseconds(),
+			SessionID:         sessionID,
+			Usage:             usageByModel,
+			QuotaRefusedModel: quotaRefusedModel,
+			ResumeRejected:    resumeRejected,
 		}
 	}()
 
@@ -1243,7 +1298,7 @@ func supportsAntigravitySessionSettings(ctx context.Context, cfg Config, executa
 //	agy --input-format stream-json --dangerously-skip-permissions
 //	    --output-format stream-json [--model <catalog id>]
 //	    --print-timeout <duration> --log-file <tmp>
-//	    [--conversation <id>] [--add-dir <cwd>]
+//	    [--conversation <id>] [--add-dir <cwd>] [--add-dir <mcp dir>]
 //
 // The prompt never enters argv: a single argument is capped at 128 KiB on
 // Linux and the whole command line near 32 KiB on Windows (#9148), and every
@@ -1285,6 +1340,10 @@ func buildAntigravityArgs(logPath string, timeout time.Duration, opts ExecOption
 	}
 	if opts.Cwd != "" {
 		args = append(args, "--add-dir", filepath.Clean(opts.Cwd))
+	}
+	if opts.antigravityMcpDir != "" {
+		// agy loads .agents/mcp_config.json from every --add-dir directory.
+		args = append(args, "--add-dir", opts.antigravityMcpDir)
 	}
 	args = append(args, filterCustomArgs(opts.ExtraArgs, antigravityBlockedArgs, logger)...)
 	customBlocked := antigravityBlockedArgs

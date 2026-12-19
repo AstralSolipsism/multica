@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -229,12 +231,18 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "settle previous assignment failed")
 		return
 	}
+	limit, err := q.GetRuntimeRateLimit(r.Context(), rt.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 500, "runtime quota lookup failed")
+		return
+	}
+	limits := service.MediaRateLimits{rt.ID: limit.Snapshot}
 	// Filter unroutable operations and callers before the bounded queue scan,
 	// so an unavailable provider's backlog cannot starve another provider.
 	routes := make([]map[string]string, 0, 4)
 	for _, capability := range []string{"image-generate", "image-edit"} {
 		request := protocol.MediaRequest{Provider: "auto", Capability: capability}
-		if selected := service.SelectMediaRuntime([]db.AgentRuntime{rt}, rt.OwnerID, request, time.Now()); selected != nil {
+		if selected := service.SelectMediaRuntime([]db.AgentRuntime{rt}, limits, rt.OwnerID, request, time.Now()); selected != nil {
 			routes = append(routes, map[string]string{"provider": protocol.MediaTagProvider(selected.Tag), "capability": capability})
 		}
 	}
@@ -254,13 +262,21 @@ func (h *Handler) ClaimMediaJob(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "runtime selection failed")
 			return
 		}
+		rows, err := q.ListWorkspaceRuntimeRateLimits(r.Context(), rt.WorkspaceID)
+		if err != nil {
+			writeError(w, 500, "runtime quota lookup failed")
+			return
+		}
+		for _, row := range rows {
+			limits[row.RuntimeID] = row.Snapshot
+		}
 	}
 	for _, job := range jobs {
 		var request protocol.MediaRequest
 		if json.Unmarshal(job.Request, &request) != nil {
 			continue
 		}
-		selected := service.SelectMediaClaim(runtimes, rt.ID, job, request, time.Now())
+		selected := service.SelectMediaClaim(runtimes, limits, rt.ID, job, request, time.Now())
 		if selected == nil {
 			continue
 		}
@@ -337,7 +353,15 @@ func (h *Handler) ReportMediaJob(w http.ResponseWriter, r *http.Request) {
 	if time.Now().After(job.ExpiresAt.Time) {
 		message = "job deadline exceeded"
 	} else if req.RateLimited && !job.AttachmentID.Valid {
-		until := service.MediaCooldown(rt, job.CapabilityTag, req.RetryAfter, time.Now())
+		var limit db.RuntimeRateLimit
+		if req.RetryAfter <= 0 {
+			limit, err = q.GetRuntimeRateLimit(r.Context(), rt.ID)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, 500, "runtime quota lookup failed")
+				return
+			}
+		}
+		until := service.MediaCooldown(rt, limit.Snapshot, job.CapabilityTag, req.RetryAfter, time.Now())
 		err = q.CoolMediaRuntime(r.Context(), db.CoolMediaRuntimeParams{ID: rt.ID, WorkspaceID: rt.WorkspaceID, Capability: job.CapabilityTag, UntilEpoch: until.Unix()})
 		if err != nil {
 			writeError(w, 500, "cooldown failed")

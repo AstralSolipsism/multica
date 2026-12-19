@@ -249,14 +249,14 @@ func (h *Handler) EnvironmentProxyHostBoundary(next http.Handler) http.Handler {
 	})
 }
 
-func environmentProxyStatus(row db.IssueEnvironment, now time.Time) int {
+func environmentProxyStatus(row db.IssueEnvironment) int {
 	if row.Kind != issueEnvironmentKindServer || !row.Port.Valid || row.Port.Int32 < 1 || row.Port.Int32 > 65535 {
 		return http.StatusNotFound
 	}
 	if row.EndedAt.Valid {
 		return http.StatusGone
 	}
-	switch issueEnvironmentState(row, now) {
+	switch row.State {
 	case "starting", "running":
 		return 0
 	case "unreachable":
@@ -318,7 +318,7 @@ func (h *Handler) authorizeEnvironmentProxy(w http.ResponseWriter, r *http.Reque
 	if !h.requireIssueIDVisible(w, r, wsID, row.IssueID, http.StatusNotFound, "environment not found") {
 		return claims, false
 	}
-	if status := environmentProxyStatus(row, time.Now()); status != 0 {
+	if status := environmentProxyStatus(row); status != 0 {
 		writeError(w, status, http.StatusText(status))
 		return claims, false
 	}
@@ -659,29 +659,20 @@ func (p *environmentProxy) serve(w http.ResponseWriter, r *http.Request, claims 
 	p.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), environmentTunnelContextKey{}, claims)))
 }
 
-func (h *Handler) environmentPreviewRuntimes(ctx context.Context, workspaceID pgtype.UUID, rows []db.IssueEnvironment, now time.Time) map[string]db.AgentRuntime {
-	var previewRuntimes map[string]db.AgentRuntime
-	if h.envProxy != nil {
-		var runtimeIDs []pgtype.UUID
-		for _, row := range rows {
-			if row.RuntimeID.Valid && row.Url != "" && environmentProxyStatus(row, now) == 0 {
-				runtimeIDs = append(runtimeIDs, row.RuntimeID)
-			}
-		}
-		if len(runtimeIDs) != 0 {
-			decision := h.environmentProxyGate(ctx, workspaceID)
-			if decision.Gate.Action != entitlement.ActionEnforce || decision.Gate.Limit == nil || *decision.Gate.Limit > 0 {
-				// Leave the reported direct URLs available if the lookup fails.
-				previewRuntimes, _ = h.getAgentRuntimes(ctx, obsmetrics.RuntimeLookupSourceIssue, runtimeIDs)
-			}
-		}
+func (h *Handler) environmentPreviewRuntimes(ctx context.Context, workspaceID pgtype.UUID, runtimes map[string]db.AgentRuntime) map[string]db.AgentRuntime {
+	if h.envProxy == nil || len(runtimes) == 0 {
+		return nil
 	}
-	return previewRuntimes
+	decision := h.environmentProxyGate(ctx, workspaceID)
+	if decision.Gate.Action == entitlement.ActionEnforce && decision.Gate.Limit != nil && *decision.Gate.Limit <= 0 {
+		return nil
+	}
+	return runtimes
 }
 
-func (h *Handler) applyEnvironmentPreviewURL(resp *IssueEnvironmentResponse, row db.IssueEnvironment, previewRuntimes map[string]db.AgentRuntime, now time.Time) {
+func (h *Handler) applyEnvironmentPreviewURL(resp *IssueEnvironmentResponse, row db.IssueEnvironment, previewRuntimes map[string]db.AgentRuntime) {
 	if rt, ok := previewRuntimes[uuidToString(row.RuntimeID)]; ok && row.Url != "" &&
-		environmentProxyStatus(row, now) == 0 && environmentRuntimeSupportsTunnel(rt, row.WorkspaceID) {
+		environmentProxyStatus(row) == 0 && environmentRuntimeSupportsTunnel(rt, row.WorkspaceID) {
 		resp.URL = h.envProxy.resolveURL(row)
 	}
 }

@@ -12,6 +12,7 @@ import { RuntimeList } from "./runtime-list";
 const api = vi.hoisted(() => ({
   listMembers: vi.fn(),
   listAgents: vi.fn(),
+  listRuntimeRateLimits: vi.fn(),
   updateRuntime: vi.fn(),
   getWorkspaceFeatures: vi.fn(),
   revokeRuntimeWorkspaceAccess: vi.fn(),
@@ -84,12 +85,29 @@ describe("RuntimeList visibility (MUL-10200)", () => {
     authUser.id = "owner";
     api.listMembers.mockResolvedValue(MEMBERS);
     api.listAgents.mockResolvedValue([]);
+    api.listRuntimeRateLimits.mockResolvedValue({ rate_limits: {} });
     api.updateRuntime.mockResolvedValue(runtime({ visibility: "public" }));
     api.getWorkspaceFeatures.mockResolvedValue({ features: { runtime_member_sharing: "available" } });
   });
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it("passes the fresher workspace snapshot to the quota cell", async () => {
+    const now = Date.now();
+    api.listRuntimeRateLimits.mockResolvedValue({ rate_limits: {
+      "rt-1": {
+        observed_at: new Date(now).toISOString(),
+        windows: [{ kind: "session", window_minutes: 300, used_percent: 27 }],
+      },
+    } });
+    renderList([runtime({ plan_quota: {
+      provider: "claude", source: "daemon", status: "ok",
+      observed_at: Math.floor(now / 1000) - 60,
+      windows: [{ name: "primary", used_percent: 90, window_minutes: 300, resets_at: null }],
+    } })]);
+    expect(await screen.findByText("73%")).toBeInTheDocument();
   });
 
   it("marks every scope, private included, with the member count for shared runtimes", () => {

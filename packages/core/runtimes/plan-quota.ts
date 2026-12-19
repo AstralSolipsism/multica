@@ -24,8 +24,8 @@ export type QuotaTone = "ok" | "warning" | "destructive";
 
 // Collectors poll every two minutes and can back off for up to 30 minutes.
 const COLLECTOR_QUOTA_INTERRUPTED_MS = 3600 * 1000;
-// Matches the daemon's Kimi, OMP and Antigravity quota collectors and the
-// server-side subscription quota-source poller.
+// Matches the daemon's Kimi and OMP quota collectors, Antigravity plan_quota
+// left by older daemons, and the server-side subscription quota-source poller.
 const COLLECTOR_QUOTA_PROVIDERS = ["kimi", "antigravity", "zenmux", "omp"];
 
 function modelProviderPrefix(model: string | null | undefined): string | null {
@@ -240,12 +240,14 @@ export function isCollectorObservationInterrupted(
 
 /** Only polling collectors can be interrupted. Task-reported providers
  *  observe quota while a task runs, so no new observation means no usage:
- *  their last balance holds until its reset time. */
+ *  their last balance holds until its reset time. Official rate-limit
+ *  snapshots retain their producer timestamp across unchanged heartbeats. */
 export function isQuotaCollectionInterrupted(
   quota: RuntimePlanQuota,
   nowMs: number,
 ): boolean {
   return (
+    quota.source !== "rate_limits" &&
     COLLECTOR_QUOTA_PROVIDERS.includes(quota.provider) &&
     isCollectorObservationInterrupted(quota.observed_at, nowMs)
   );

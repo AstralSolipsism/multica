@@ -6,9 +6,9 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.16.0 + `main` snapshot**, commit
-`225664c089057f3bbcd01f05a2f0eafa3a64436e` (tag `v0.16.0`
-`122478446817690efd8a94fa4af77927ed048be3` + 6 post-tag commits). Each sync's
+Current upstream baseline: **v0.17.0 + `7665d8f7f`**, commit
+`7665d8f7f348baca3495e14f6d40e10b46651f52` (tag `v0.17.0`
+`1d0a81802feb37dd60091fd7c365a6035c1ed99e` + 1 post-tag commit). Each sync's
 merge lineage, migration evidence and measurements are recorded in its sync PR
 and upgrade issue, not in per-sync ledger files under `docs/engineering/`
 (OL-1539).
@@ -141,6 +141,17 @@ flows or replace their absence tests with upstream expectations.
     `runtimes-intro.tsx`).
   - Upstream `server/internal/handler/contact_sales.go` is retained `0-diff`
     and dormant; `/api/contact-sales` stays unregistered.
+  - Keep `StarPrompt` unmounted and `SHOW_MULTICA_HELP_LINKS` false for both
+    the Help menu entry and its star-count query. Keep `star-prompt/*`,
+    `platform/github-star.ts`, `handler/github_star_relay*.go` and
+    `daemon/github_star*.go` identical to upstream. Leave both
+    `/api/me/star-prompt/github-star/*` and
+    `/api/daemon/runtimes/{runtimeId}/github-star/*` unregistered (POST
+    `check` and `star` under the former must return 404). Keep the daemon's
+    `github-star-v1` capability and `github_star` pending-work dispatch disabled.
+    In `apps/desktop/src/main/index.ts`, leave `setupGithubStar()` unregistered.
+    Keep the main and shared GitHub star modules, tests and preload bridge
+    identical to upstream.
   - Community entries open the instance's Feishu QR dialog in place; the help
     menu and the download/update paths keep their internal destinations; the
     internal root/download pages and landing layout carry no upstream
@@ -212,7 +223,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 8 |
 | `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
 | `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 3 |
-| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` search group, row, slot reservation, 1-project prefetch & cache subscribe | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 16 |
+| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` Wiki group, row, reserved slots, project prefetch and cache subscription. `isMentionObjectType` includes `wiki` in the existing `objects` tab (任务/文档) | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 20 |
 | `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
 | `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 4 |
 | `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 1 |
@@ -220,7 +231,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/chat/components/use-chat-context-items.ts` | current-page `wiki` (`?tab=wiki`) & `doc` context route resolution | `parseLabrastroContextRoute`, `useLabrastroChatPageContext` (`labrastro-chat-page-context.ts`) | 2 |
 | `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 1 |
 | `apps/mobile/lib/markdown/markdown.tsx` | open `mention://wiki/...` deep link on web | `buildMobileWikiMentionUrl` (`labrastro-wiki-mention.ts`) | 4 |
-| `server/internal/integrations/lark/reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 2 |
+| `server/internal/integrations/channel/workspace_reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 2 |
 | `server/internal/service/builtin_skills/multica-platform/SKILL.md` | route baseline Wiki tool contracts & docs/baseline boundary | `references/project-baseline.md` | 2 |
 | `server/internal/service/builtin_skills/multica-platform/references/mentions.md` | document render-only `mention://wiki/...` protocol & CLI read command | — (`mention://wiki/`) | 4 |
 | `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
@@ -233,15 +244,16 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `225664c089057f3bbcd01f05a2f0eafa3a64436e` (v0.16.0 + `main`
-snapshot). Count matching added lines, including comments, with this command
+upstream base `7665d8f7f348baca3495e14f6d40e10b46651f52` (one commit
+after v0.17.0). Count matching added lines, including comments, with this command
 for each file except `packages/views/package.json` and the two What's New files.
 For `whats-new/releases.ts`, verify the wrapper import, invocation and closing
 `]);` against the diff. For `whats-new/heroes.test.tsx`, verify the single
-removed `workspace-plans` fixture. Neither registration uses engineering names.
+removed `workspace-plans` fixture and the Labrastro label in `pinned-comments`.
+Neither registration uses engineering names.
 
 ```sh
-git diff -U0 225664c089057f3bbcd01f05a2f0eafa3a64436e HEAD -- "$file" |
+git diff -U0 7665d8f7f348baca3495e14f6d40e10b46651f52 HEAD -- "$file" |
   grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
   grep -Eic 'engineering|milestone|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
 ```
@@ -276,7 +288,7 @@ with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
 file keeps exactly three non-dependency differences from upstream
-`225664c089057f3bbcd01f05a2f0eafa3a64436e`; after every sync,
+`7665d8f7f348baca3495e14f6d40e10b46651f52`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -286,6 +298,11 @@ and nothing else:
 | 2 | `runIssueCommentList` | Local flag-combination validation runs before the client, issue resolution and request (`c30be728e`); one copy of the rules. |
 | 3 | `issueSearchCmd`, `issueSearchMaxLimit` | OL-458 `--scope`/`--offset` flags and 50-row page clamp (`issueSearchMaxLimit`) declared in place; upstream `runIssueSearch` body removed in favor of fork-owned `cmd_labrastro_issue_search.go`. |
 
+OL-1753 registers `agent folder` in the fork-owned `cmd_agent_folder.go`
+via `agentCmd.AddCommand(newAgentFolderCmd())`. No insertion in `cmd_agent.go`
+is needed. Verify the single `references/agent-folders.md` routing row in the
+built-in `multica-platform/SKILL.md` separately from the engineering count.
+
 Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 `issue_graph.{go,sql}`; see [the graph API](../issue-graph-api.md).
 
@@ -293,16 +310,32 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 530), `d.initLabrastro()` (~line 963), `d.startLabrastroLoops()` (~line 2368), `d.closeThinkingSamples()` (~line 2381) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
-| `runHeartbeatTick` (~line 5117) and `handlePendingWorkHint` (~line 5280): `d.client.SendHeartbeat(..., d.heartbeatExtrasFor(rid))` | `planquota_cache.go` |
-| `runTask` terminal report (~line 10583): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
-| Terminal usage conversion (~line 10591): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1640, 1710, 1720): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
-| DSH reason consts `dshMissingProfileReason` (~line 2640) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440), `d.closeThinkingSamples()` (~line 2453) — fork state, lifecycle and task hooks live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `SendHeartbeatBatch` (~5224) uses `heartbeatBatchExtras(batch)` keyed by runtime ID. Single heartbeats (~5285, ~5447) use the same `heartbeatExtrasFor` directly. | `labrastro_client.go`, `planquota_cache.go` |
+| Terminal usage conversion (~line 10820): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1696, 1766, 1776): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
+| DSH reason consts `dshMissingProfileReason` (~line 2712) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
+
+Keep `startLabrastroLoops` limited to host metrics, Jev, Kimi, OMP and media.
+Do not restore `antigravityPlanQuotaLoop`. Antigravity uses upstream
+`agy usage --output-format json` and `rate_limits` for both the status bar
+and Runtimes. Only OMP and Kimi use the daemon's `plan_quota` cache.
+Keep the task completion path free of quota writes. Verify the media router
+and all three Runtimes views prefer the latest observation (official on ties).
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
 it up" while reshuffling any daemon code.
+
+### `server/pkg/agent` quota boundaries
+
+- `agent.go` keeps OMP options, tips, effort hooks, reply expectations and
+  message metadata. Keep quota delivery on upstream rate-limit hooks.
+- `claude.go` keeps branding, tips, effort and stream message attribution.
+  Use upstream `parseClaudeRateLimitEvent` for the entire quota path.
+- `codex.go` keeps the Labrastro Agent SDK title and the pool safety checks
+  for open commands, collaboration calls and active agents. Reset those sets
+  in `codex_process.go`. Keep `codexResultUsageMap` and JSONL parsing upstream.
 
 ### Auth and account-deletion thin-plug anchors
 

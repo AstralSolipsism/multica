@@ -1,33 +1,35 @@
 # Unmodified upstream Go files that are not gofmt-clean.
-# Source: multica-ai/multica at 225664c089057f3bbcd01f05a2f0eafa3a64436e (v0.16.0 plus main)
+# Source: multica-ai/multica at 7665d8f7f348baca3495e14f6d40e10b46651f52 (v0.17.0 plus one commit)
 # Format: Git blob ID, then a literal repository-relative Go path (no whitespace).
 # A changed file loses its exemption automatically. Never refresh a hash from fork content.
 # Reconcile with docs/engineering/upstream-sync-checklist.md on every upstream sync.
 36a670cfb9c0fe4fb4c7976644d6db6bdaee7611 server/cmd/multica/cmd_quick_action_test.go
 eda4419b3475e58bc2d86a9b39814da1e4d2c6ba server/cmd/multica/cmd_squad_test.go
+c44df5351785415ccd317eb47bc15805913c16f1 server/cmd/server/public_mcp_members_test.go
 b3416678cfbf7eeee1376dab6578075bf70e2972 server/internal/auth/membership_cache_test.go
 4df7fb9acaf0f24b6caa55a37d4c2ca5e2888629 server/internal/daemon/lark_sidecar.go
-fcd5f1a3367161e225c8155a5408f7deb2a8e0f0 server/internal/daemon/repocache/sparse_checkout_test.go
+9a345eba5057fab79b8f4eb04d1632485d464412 server/internal/daemon/repocache/sparse_checkout_test.go
 60bf9b666d40762bf0ce08696df6473ba5df7f29 server/internal/daemon/worktreemat/worktreemat_test.go
-f2eaf15b2a02e2871d8ecf59e757d2d3f27bf3ee server/internal/handler/activity.go
+d0b4977a967189cbca9908e4945d43fa46377568 server/internal/handler/activity.go
 097c229bf5bb34176f08a1d2c302cd8e971535fa server/internal/handler/auth_google_error_code_test.go
 6d3aaff63967ef2bceaa1325fcf02928f9e06a04 server/internal/handler/chat_task_access_test.go
 3a150c8fa80e491326e3399d4560e62e19a6ecc8 server/internal/handler/comment_self_mention_test.go
-d228f05b1d4f57b001fd004fc01e1280cbdba977 server/internal/handler/connected_apps_boundary_test.go
+af45dd1cc30eec240433566347f74a0626ba608c server/internal/handler/connected_apps_boundary_test.go
 1ccb4a351116b698f5f6b821267b08c7787a0cb9 server/internal/handler/dashboard_squad_integration_test.go
 766b722dbad2d88f0174291aed08d2821704e679 server/internal/handler/doc_comment_test.go
 fe9cf6a807e3fb5b00d79921563071b30e0f614a server/internal/handler/doc_delete_permissions_test.go
+6108626bca495a8935cded9d8b802152b5779f6e server/internal/handler/ephemeral_skills.go
 1a293ba355293edd6eeca89292b53d8a2a714170 server/internal/handler/inbox_access_test.go
 ccbbf010abe5c8224b638a86c3dcfe0e2bb97065 server/internal/handler/inbox_write_access_test.go
 5ad183bfe42da6db5de0fbbc262d9915e6c12e75 server/internal/handler/quick_action_task_access_test.go
 168ed5df75018a3e2072dc51528c69083a4fa239 server/internal/handler/reassign_task_test.go
 41bb9a8feb7d7430a545c488a3ccb7e9b5e50a14 server/internal/handler/team_app_feature_test.go
 926c065fa5f300055089f77308905a7df7660573 server/internal/handler/workspace_test.go
-1751a2b69b02c20cb179bdd7431fbd4958007b3f server/internal/inbox/registry.go
+14fb0f21b235ff9c20321b6d5c48f1152b4a7f5b server/internal/inbox/registry.go
 31e8b12d48ef29d696024552dede3a9c3931fd65 server/internal/integrations/lark/ws_frame_test.go
 79f1ee90cce6df5f5e76d289041993cf49399765 server/internal/metrics/pricing.go
 3ae6c5fc9dee0de5c0b822fe048fc20c3c69aa92 server/internal/middleware/cloudfront_test.go
 8827858c55fe51759b5edb27bf295a3432b1b533 server/internal/service/comment_limit_test.go
+9195deeddeb4b5d9129ace59f0d6cea00d5382b4 server/internal/service/issue_blocker_test.go
 216dc53c5c3fe81028cd86f13a10f9cde952b682 server/internal/service/task_reassign.go
-f42031e23ddc42e613799aca6a4ea6df72771321 server/pkg/db/generated/comment_row.go
 d36ed9d99f8a86e1e906b57b74d34a718d340146 server/pkg/featureflag/eval_context_test.go

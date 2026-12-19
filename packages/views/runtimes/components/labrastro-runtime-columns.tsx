@@ -10,9 +10,14 @@ import {
 import { useT } from "../../i18n";
 import { HostMetricsBars } from "./host-metrics-bars";
 import { MachineQuotaChips } from "./machine-quota-chips";
+import type { RuntimeRateLimitsById } from "./runtime-machine-telemetry";
 import type { RuntimeRow } from "./runtimes-page";
 
-export function useRuntimeTelemetryColumns(now: number, agents: Agent[]) {
+export function useRuntimeTelemetryColumns(
+  now: number,
+  agents: Agent[],
+  rateLimits?: RuntimeRateLimitsById,
+) {
   const { t } = useT("fork-ui");
   return useMemo<CollectionColumn<RuntimeRow>[]>(
     () => [
@@ -24,7 +29,12 @@ export function useRuntimeTelemetryColumns(now: number, agents: Agent[]) {
         loadingCell: <Skeleton className="h-5 w-24 rounded-sm" />,
         cell: (row) =>
           row.kind === "machine" ? (
-            <MachineQuotaChips machine={row.machine} now={now} agents={agents} />
+            <MachineQuotaChips
+              machine={row.machine}
+              now={now}
+              agents={agents}
+              rateLimits={rateLimits}
+            />
           ) : row.kind === "qoder" ? (
             <CollectionEmptyValue />
           ) : null,
@@ -50,6 +60,6 @@ export function useRuntimeTelemetryColumns(now: number, agents: Agent[]) {
         },
       },
     ],
-    [t, now, agents],
+    [t, now, agents, rateLimits],
   );
 }

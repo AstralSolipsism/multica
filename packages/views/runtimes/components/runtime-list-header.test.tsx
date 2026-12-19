@@ -8,7 +8,9 @@ import { RuntimeList } from "./runtime-list";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQuery: () => ({ data: [] }),
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: queryKey.at(-1) === "rate-limits" ? { rate_limits: {} } : [],
+  }),
 }));
 
 vi.mock("@multica/core/hooks", () => ({

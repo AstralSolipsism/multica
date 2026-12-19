@@ -8,7 +8,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/jev"
 	"github.com/multica-ai/multica/server/internal/daemon/jevsample"
 	"github.com/multica-ai/multica/server/pkg/agent"
-	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type daemonLabrastroState struct {
@@ -19,19 +18,9 @@ type daemonLabrastroState struct {
 	nativeMediaExecutors map[string]mediaExecutor
 	nativeMediaVerdicts  map[string]nativeMediaVerdict
 
-	// planQuotaCache holds each runtime's latest observed provider
-	// plan/rate-limit snapshot (runtimeID -> planQuotaCacheEntry), recorded
-	// at task completion (agent backends that report one) or by a quota
-	// collector, and attached to that
-	// runtime's next heartbeat. Entries are deleted when the runtime leaves
-	// the local set.
+	// planQuotaCache holds the latest OMP and Kimi samples for heartbeat
+	// delivery. Entries expire when a runtime leaves the local set.
 	planQuotaCache sync.Map
-
-	// antigravityQuotaDiagMu guards antigravityQuotaDiag, the plan-quota
-	// probe's last-attempt record surfaced on /health — the one visible trace
-	// of a probe degradation that is silent everywhere else.
-	antigravityQuotaDiagMu sync.Mutex
-	antigravityQuotaDiag   antigravityQuotaDiagnostics
 
 	// hostMetrics samples the daemon host's CPU/memory on a timer; every
 	// runtime heartbeat attaches the same latest sample when it is fresh.
@@ -70,9 +59,6 @@ func (d *Daemon) startLabrastroLoops(ctx context.Context, cancel context.CancelF
 	// than inside the agent session. Kimi probes its local Server API and
 	// self-gates on the token file and a registered kimi runtime.
 	go d.kimiPlanQuotaLoop(ctx)
-	// Antigravity polls Google's remote API using the CLI-managed OAuth
-	// token; it no longer needs a running task or a local language server.
-	go d.antigravityPlanQuotaLoop(ctx)
 	// OMP shells out to the host's `omp usage --json --redact` for its
 	// multi-vendor account pools.
 	go d.ompPlanQuotaLoop(ctx)
@@ -82,9 +68,6 @@ func (d *Daemon) startLabrastroLoops(ctx context.Context, cancel context.CancelF
 }
 
 func (d *Daemon) prepareTaskLabrastroHooks(execOpts *agent.ExecOptions, task Task, taskLog *slog.Logger, youShouldKnow bool) func() {
-	execOpts.OnPlanQuota = func(quota *protocol.RuntimePlanQuota) {
-		d.recordTaskPlanQuota(task.RuntimeID, quota)
-	}
 	flushTips := func() {}
 	if youShouldKnow {
 		execOpts.OnYouShouldKnow, flushTips = d.youShouldKnowReporter(task.ID, taskLog)

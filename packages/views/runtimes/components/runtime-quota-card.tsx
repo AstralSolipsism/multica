@@ -5,12 +5,10 @@ import { ChevronDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import {
   formatCompactDuration,
-  evaluateRuntimeQuota,
-  planQuotaState,
   type QuotaAccountPoolState,
   type QuotaWindowState,
 } from "@multica/core/runtimes";
-import type { Agent, AgentRuntime } from "@multica/core/types";
+import type { Agent, AgentRuntime, RuntimeRateLimits } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { useQuotaTimeFormatter } from "./quota-time";
 import {
@@ -32,6 +30,7 @@ import {
   quotaWindowValueText,
 } from "./runtime-quota-utils";
 import { MiniMeterBar } from "./runtime-quota-window";
+import { evaluateRuntimeQuotaSnapshot } from "./runtime-machine-telemetry";
 
 function AccountPoolQuotaSubject({
   pool,
@@ -105,19 +104,21 @@ export function RuntimeQuotaCard({
   now,
   agents = [],
   agentsPending = false,
+  rateLimits,
 }: {
   runtime: AgentRuntime;
   now: number;
   agents?: Agent[];
   agentsPending?: boolean;
+  rateLimits?: RuntimeRateLimits | null;
 }) {
   const { t } = useT("quota");
   const [idlePoolsOpen, setIdlePoolsOpen] = useState(false);
   const formatTime = useQuotaTimeFormatter();
   const isOmp = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp";
-  const evaluation = isOmp ? evaluateRuntimeQuota(runtime.plan_quota, now) : null;
-  const state = isOmp ? evaluation?.state : planQuotaState(runtime.plan_quota, now);
-  const accountPools = evaluation?.accountPools ?? null;
+  const evaluation = evaluateRuntimeQuotaSnapshot(runtime, now, rateLimits);
+  const state = evaluation?.state;
+  const accountPools = isOmp ? evaluation?.accountPools ?? null : null;
   const partition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;

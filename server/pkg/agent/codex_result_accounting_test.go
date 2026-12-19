@@ -14,13 +14,11 @@ func TestCodexResultAccountingPreservesIndependentSignals(t *testing.T) {
 	for _, tc := range []struct {
 		name, model          string
 		liveUsage, wantUsage TokenUsage
-		liveQuota            bool
 		usageJSON            string
 	}{
-		{"default model with live usage and quota", "", liveUsage, liveUsage, true, ""},
-		{"known model with missing quota", "configured", liveUsage, liveUsage, false, `,"info":{"total_token_usage":{"input_tokens":999,"output_tokens":999}}`},
-		{"quota before first completed turn", "", TokenUsage{}, TokenUsage{}, false, ""},
-		{"session usage fallback", "", TokenUsage{}, TokenUsage{InputTokens: 99, OutputTokens: 9}, false, `,"info":{"total_token_usage":{"input_tokens":99,"output_tokens":9}}`},
+		{"live usage wins over session usage", "configured", liveUsage, liveUsage, `,"info":{"total_token_usage":{"input_tokens":999,"output_tokens":999}}`},
+		{"quota before first completed turn", "", TokenUsage{}, TokenUsage{}, ""},
+		{"session usage fallback", "", TokenUsage{}, TokenUsage{InputTokens: 99, OutputTokens: 9}, `,"info":{"total_token_usage":{"input_tokens":99,"output_tokens":9}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -35,15 +33,7 @@ func TestCodexResultAccountingPreservesIndependentSignals(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "rollout-2026-10-23T00-00-00-accounting.jsonl"), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			var live *codexRawRateLimits
-			if tc.liveQuota {
-				percent := float64(20)
-				live = &codexRawRateLimits{Primary: &codexRawRateLimitWindow{UsedPercent: &percent}}
-			}
-			got, scanned := codexResultUsageMap(start, home, "accounting", false, tc.model, tc.liveUsage, live)
-			if scanned == nil || scanned.Primary == nil || scanned.Primary.UsedPercent == nil || *scanned.Primary.UsedPercent != 100 {
-				t.Fatalf("lost scanned quota: %+v", scanned)
-			}
+			got := codexResultUsageMap(start, home, "accounting", false, tc.model, tc.liveUsage)
 			if tc.wantUsage == (TokenUsage{}) {
 				if got != nil {
 					t.Fatalf("quota-only result fabricated usage: %+v", got)

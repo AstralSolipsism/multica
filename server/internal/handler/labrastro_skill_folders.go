@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,27 @@ func (h *Handler) RegisterLabrastroSkillRoutes(r chi.Router) {
 	r.Delete("/api/skill-packages/{packageId}", h.LabrastroDeletePackage)
 }
 
-type labrastroSkillActor struct{ ws, user pgtype.UUID }
+type labrastroSkillActor struct {
+	ws, user    pgtype.UUID
+	hidden      map[pgtype.UUID]bool
+	hiddenPaths map[pgtype.UUID]map[string]bool
+}
+
+func (a labrastroSkillActor) filterPackage(p *db.LabrastroSkillPackage) error {
+	paths := a.hiddenPaths[p.ID]
+	if len(paths) == 0 {
+		return nil
+	}
+	var candidates []labrastroSkillCandidateSummary
+	if err := json.Unmarshal(p.Candidates, &candidates); err != nil {
+		return err
+	}
+	candidates = slices.DeleteFunc(candidates, func(c labrastroSkillCandidateSummary) bool { return paths[c.Path] })
+	data, err := json.Marshal(candidates)
+	p.Candidates = data
+	return err
+}
+
 type labrastroSkillAPIError struct {
 	status        int
 	code, message string
@@ -82,7 +103,35 @@ func (h *Handler) labrastroSkillActor(w http.ResponseWriter, r *http.Request) (l
 	if _, ok := h.requireWorkspaceRole(w, r, uuidToString(ws), "workspace not found", "owner", "admin", "member"); !ok {
 		return labrastroSkillActor{}, false
 	}
-	return labrastroSkillActor{ws, parseUUID(uid)}, true
+	a := labrastroSkillActor{ws: ws, user: parseUUID(uid)}
+	rows, err := h.Queries.LabrastroRestrictedSkills(r.Context(), ws)
+	if err != nil {
+		labrastroWriteSkillError(w, err)
+		return a, false
+	}
+	if len(rows) == 0 {
+		return a, true
+	}
+	viewer, err := h.skillViewerFor(r, ws)
+	if err != nil {
+		labrastroWriteSkillError(w, err)
+		return a, false
+	}
+	a.hidden = make(map[pgtype.UUID]bool)
+	a.hiddenPaths = make(map[pgtype.UUID]map[string]bool)
+	for _, s := range rows {
+		if viewer.canViewSkill(skillAccessOfSummary(s.ID, s.CreatedBy, s.Visibility, s.VisibleTo)) {
+			continue
+		}
+		a.hidden[s.ID] = true
+		if s.PackageID.Valid {
+			if a.hiddenPaths[s.PackageID] == nil {
+				a.hiddenPaths[s.PackageID] = make(map[string]bool)
+			}
+			a.hiddenPaths[s.PackageID][s.SourcePath.String] = true
+		}
+	}
+	return a, true
 }
 func (h *Handler) labrastroSkillTx(ctx context.Context, a labrastroSkillActor, deferCleanup ...bool) (pgx.Tx, *db.Queries, db.Member, error) {
 	tx, err := h.TxStarter.Begin(ctx)
@@ -190,8 +239,13 @@ func (h *Handler) LabrastroSkillTree(w http.ResponseWriter, r *http.Request) {
 		labrastroWriteSkillError(w, err)
 		return
 	}
+	places = slices.DeleteFunc(places, func(p db.LabrastroSkillPlacement) bool { return a.hidden[p.SkillID] })
 	ps := []LabrastroSkillPackageResponse{}
 	for _, p := range packages {
+		if err := a.filterPackage(&p); err != nil {
+			labrastroWriteSkillError(w, err)
+			return
+		}
 		ps = append(ps, labrastroPackageResponse(p))
 	}
 	writeJSON(w, 200, map[string]any{"folders": folders, "placements": places, "packages": ps})
@@ -486,6 +540,10 @@ func (h *Handler) LabrastroListPackages(w http.ResponseWriter, r *http.Request) 
 	}
 	out := []LabrastroSkillPackageResponse{}
 	for _, p := range rows {
+		if err := a.filterPackage(&p); err != nil {
+			labrastroWriteSkillError(w, err)
+			return
+		}
 		out = append(out, labrastroPackageResponse(p))
 	}
 	writeJSON(w, 200, map[string]any{"packages": out})
@@ -501,6 +559,10 @@ func (h *Handler) LabrastroGetPackage(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.Queries.LabrastroGetSkillPackage(r.Context(), db.LabrastroGetSkillPackageParams{WorkspaceID: a.ws, ID: id})
 	if err != nil {
+		labrastroWriteSkillError(w, err)
+		return
+	}
+	if err := a.filterPackage(&p); err != nil {
 		labrastroWriteSkillError(w, err)
 		return
 	}
@@ -520,6 +582,9 @@ type labrastroPackageImpactSnapshot struct {
 
 func labrastroPackageImpact(ctx context.Context, q *db.Queries, a labrastroSkillActor, id pgtype.UUID) (labrastroPackageImpactSnapshot, error) {
 	var out labrastroPackageImpactSnapshot
+	if len(a.hiddenPaths[id]) != 0 {
+		return out, pgx.ErrNoRows
+	}
 	p, err := q.LabrastroGetSkillPackage(ctx, db.LabrastroGetSkillPackageParams{WorkspaceID: a.ws, ID: id})
 	if err != nil {
 		return out, err

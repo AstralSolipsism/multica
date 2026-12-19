@@ -139,6 +139,15 @@ describe("collection interruption", () => {
     expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
   });
 
+  it.each(["kimi", "antigravity", "omp"])("does not infer %s collector interruption from an official observation", (provider) => {
+    const quota = parsePlanQuota(makeQuota({
+      provider,
+      source: "rate_limits",
+      observed_at: NOW_SEC - 2 * 3600,
+    }))!;
+    expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
+  });
+
   it("applies the same hour to any polled observation", () => {
     expect(isCollectorObservationInterrupted(NOW_SEC - 3600, NOW_MS)).toBe(false);
     expect(isCollectorObservationInterrupted(NOW_SEC - 3601, NOW_MS)).toBe(true);
@@ -515,7 +524,7 @@ describe("quota window groups", () => {
 });
 
 describe("fully replenished windows (OL-141 four-window shape)", () => {
-  // Shape emitted by the antigravity summary collector: one window per pool
+  // Legacy shape from the retired Antigravity collector: one window per pool
   // and period, where a fully replenished window carries no reset time (the
   // rolling "now + period" the API reports would never hold still).
   const fourWindows: RuntimePlanQuotaWindow[] = [

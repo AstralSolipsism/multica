@@ -102,7 +102,9 @@
   "layout": {
     "star_prompt": {
       "body": "如果 Labrastro 帮上了忙，在 GitHub 上点个 Star，能让更多团队发现它。",
-      "star_label": "在 GitHub 上给 Labrastro 点 Star"
+      "star_label": "在 GitHub 上给 Labrastro 点 Star",
+      "body_direct": "如果 Labrastro 帮上了忙，点一下即可在 GitHub 上为项目加星，让更多团队发现它。",
+      "starred_title": "感谢支持，已为 Labrastro 点星"
     }
   },
   "runtimes": {
@@ -288,7 +290,8 @@
       "mcp_config": {
         "managed_title": "由 Labrastro 管理",
         "managed_empty": "暂无由 Labrastro 管理的 MCP 服务器。",
-        "runtime_overridden_badge": "已由 Labrastro 覆盖"
+        "runtime_overridden_badge": "已由 Labrastro 覆盖",
+        "runtime_always_loaded_hint": "Antigravity 每次运行都会加载这些服务器，无法在此关闭。如果 Labrastro 中有同名服务器，运行会失败。"
       }
     }
   }

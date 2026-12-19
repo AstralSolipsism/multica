@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { api } from "@multica/core/api";
-import {
-  resolveChatSendAttemptSession,
-  sendChatMessageAttempt,
-} from "./labrastro-chat-send-attempt";
+import { resolveChatSendAttemptSession } from "./labrastro-chat-send-attempt";
 import { useChatResumeFollow } from "./labrastro-chat-resume-follow";
 
 vi.mock("@multica/core/api", () => ({ api: { sendChatMessage: vi.fn() } }));
@@ -19,13 +16,16 @@ describe("chat controller send attempts", () => {
     expect(attempt.sessionId).toBe("new-session");
 
     vi.mocked(api.sendChatMessage).mockRejectedValueOnce(new Error("response lost")).mockResolvedValueOnce({} as never);
-    await expect(sendChatMessageAttempt("new-session", "hello", undefined, attempt)).rejects.toThrow("response lost");
+    const options = { queue: true, workspace: { workspaceId: "ws-1" } };
+    await expect(
+      api.sendChatMessage("new-session", "hello", undefined, attempt.submissionId, options),
+    ).rejects.toThrow("response lost");
     expect(await resolveChatSendAttemptSession(attempt, ensureSession)).toBe("new-session");
-    await sendChatMessageAttempt("new-session", "hello", undefined, attempt);
+    await api.sendChatMessage("new-session", "hello", undefined, attempt.submissionId, options);
 
     expect(ensureSession).toHaveBeenCalledOnce();
-    expect(api.sendChatMessage).toHaveBeenNthCalledWith(1, "new-session", "hello", undefined, "stable-submission-id");
-    expect(api.sendChatMessage).toHaveBeenNthCalledWith(2, "new-session", "hello", undefined, "stable-submission-id");
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(1, "new-session", "hello", undefined, "stable-submission-id", options);
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(2, "new-session", "hello", undefined, "stable-submission-id", options);
   });
 });
 

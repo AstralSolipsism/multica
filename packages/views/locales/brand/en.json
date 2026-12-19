@@ -102,7 +102,9 @@
   "layout": {
     "star_prompt": {
       "body": "If Labrastro has been useful, a star on GitHub helps other teams find it.",
-      "star_label": "Star Labrastro on GitHub"
+      "star_label": "Star Labrastro on GitHub",
+      "body_direct": "If Labrastro has been useful, one click stars it on GitHub and helps other teams find it.",
+      "starred_title": "Thanks for starring Labrastro"
     }
   },
   "runtimes": {
@@ -297,7 +299,8 @@
       "mcp_config": {
         "managed_title": "Managed by Labrastro",
         "managed_empty": "No MCP servers are managed by Labrastro yet.",
-        "runtime_overridden_badge": "Overridden by Labrastro"
+        "runtime_overridden_badge": "Overridden by Labrastro",
+        "runtime_always_loaded_hint": "Antigravity loads these servers on every run, and they can't be turned off here. A run fails if a Labrastro server has the same name as one of them."
       }
     }
   }

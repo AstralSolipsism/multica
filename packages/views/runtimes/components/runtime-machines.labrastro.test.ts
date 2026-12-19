@@ -125,6 +125,58 @@ describe("runtime machine quota chips", () => {
     }]);
   });
 
+  it.each(["codex", "claude"])("uses the newest %s balance, preferring official ties", (provider) => {
+    const runtime = makeRuntime({ provider, plan_quota: makeQuota({ provider }) });
+    for (const age of [59, 60, 61]) {
+      const [machine] = buildRuntimeMachines([runtime], { now: NOW, rateLimits: {
+        [runtime.id]: {
+          plan_type: "", status: "", observed_at: new Date(NOW - age * 1000).toISOString(),
+          windows: [{ kind: "session", label: "", used_percent: 15, window_minutes: 300, status: "" }],
+        },
+      } });
+      expect(machine?.quotaChips[0]?.remainingPercent).toBe(age > 60 ? 62 : 85);
+    }
+  });
+
+  it("keeps official multi-window snapshots current without legacy quota", () => {
+    const observedAt = new Date(NOW - 61 * 60 * 1000).toISOString();
+    const machines = buildRuntimeMachines(
+      [
+        makeRuntime({ id: "rt-official-codex", provider: "codex", name: "Codex (dev-machine.local)" }),
+        makeRuntime({ id: "rt-official-agy", provider: "antigravity", name: "Antigravity (dev-machine.local)" }),
+      ],
+      {
+        now: NOW,
+        rateLimits: {
+          "rt-official-codex": {
+            plan_type: "",
+            observed_at: observedAt,
+            status: "",
+            windows: [
+              { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(NOW + 3600_000).toISOString(), status: "allowed" },
+              { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(NOW + 86400_000).toISOString(), status: "allowed" },
+            ],
+          },
+          "rt-official-agy": {
+            plan_type: "",
+            observed_at: observedAt,
+            status: "",
+            windows: [
+              { kind: "session", label: "Gemini 2.5 Pro", used_percent: 35, window_minutes: 300, resets_at: new Date(NOW + 3600_000).toISOString(), status: "allowed" },
+              { kind: "weekly", label: "Gemini 2.5 Pro", used_percent: 20, window_minutes: 10080, resets_at: new Date(NOW + 86400_000).toISOString(), status: "allowed" },
+            ],
+          },
+        },
+      },
+    );
+
+    expect(machines[0]?.quotaChips).toHaveLength(2);
+    expect(machines[0]?.quotaChips).toEqual(expect.arrayContaining([
+      expect.objectContaining({ runtimeId: "rt-official-codex", remainingPercent: 65, interrupted: false }),
+      expect.objectContaining({ runtimeId: "rt-official-agy", remainingPercent: 65, interrupted: false }),
+    ]));
+  });
+
   it("keeps old, reset and interrupted snapshots, excluding malformed ones", () => {
     const machines = buildRuntimeMachines(
       [

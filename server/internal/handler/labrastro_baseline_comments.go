@@ -839,7 +839,7 @@ func (h *Handler) wakeWikiComment(r *http.Request, s *engineeringState, page db.
 	if err != nil {
 		return failed()
 	}
-	carrier := db.Comment{ID: row.ID, WorkspaceID: thread.WorkspaceID, IssueID: issue.ID, AuthorType: actor.kind, AuthorID: actor.id, SourceTaskID: actor.task, Content: row.Content, Type: row.Type, CreatedAt: row.CreatedAt}
+	carrier := row.Comment()
 	h.publish(protocol.EventCommentCreated, uuidToString(thread.WorkspaceID), actor.kind, uuidToString(actor.id), map[string]any{"comment": commentToResponse(carrier, nil, nil), "issue_title": issue.Title, "issue_assignee_type": textToPtr(issue.AssigneeType), "issue_assignee_id": uuidToPtr(issue.AssigneeID), "issue_status": issue.Status})
 	outcomes, _ := h.triggerTasksForComment(r.Context(), issue, carrier, nil, actor.kind, uuidToString(actor.id), h.invokeOriginatorFromRequest(r, actor.kind, uuidToString(actor.id)), nil, commentSteerRequest{})
 	if outcomes == nil {

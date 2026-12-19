@@ -10,6 +10,7 @@ import {
   runtimeHostMetricsRefetchInterval,
   runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
@@ -109,6 +110,7 @@ function renderPage(runtimes: AgentRuntime[]) {
   qc.setQueryData(qoderOptions(WS).queryKey, qoder);
   qc.setQueryData(quotaSourceListOptions().queryKey, { encryption_configured: true, sources: [] });
   qc.setQueryData(workspaceQuotaSourceListOptions(WS).queryKey, { sources: [] });
+  qc.setQueryData(workspaceRuntimeRateLimitsOptions(WS).queryKey, { rate_limits: {} });
   const view = render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale="en" resources={TEST_RESOURCES}>

@@ -129,3 +129,9 @@ DELETE FROM agent_skill WHERE skill_id IN (SELECT id FROM skill WHERE workspace_
 SELECT a.id,a.name,s.id AS skill_id,s.name AS skill_name FROM agent_skill b
 JOIN agent a ON a.id=b.agent_id JOIN skill s ON s.id=b.skill_id AND s.workspace_id=a.workspace_id
 WHERE s.workspace_id=$1 AND s.id=ANY(sqlc.arg(skill_ids)::uuid[]) ORDER BY a.id,s.id;
+
+-- name: LabrastroRestrictedSkills :many
+SELECT s.id, s.created_by, s.visibility, s.visible_to, p.package_id, p.source_path
+FROM skill s LEFT JOIN labrastro_skill_placement p
+ON p.workspace_id=s.workspace_id AND p.skill_id=s.id
+WHERE s.workspace_id=$1 AND s.visibility='members';

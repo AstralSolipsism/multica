@@ -24,6 +24,7 @@ import {
   isRuntimeUsableForUser,
   runtimeDisplayName,
   runtimeProfileListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
 import {
   type AgentPresenceDetail,
@@ -37,7 +38,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
-import { cn } from "@multica/ui/lib/utils";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import { ActorAvatar } from "../../common/actor-avatar";
 import {
@@ -111,6 +111,7 @@ export function RuntimeDetail({
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [], isPending: agentsPending } = useQuery(agentListOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
+  const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
   const { byAgent: presenceMap } = useWorkspacePresenceMap(wsId);
   const now = useNowTick();
 
@@ -201,7 +202,7 @@ export function RuntimeDetail({
           />
         }
       >
-        <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+        <div className={OBJECT_PAGE_BODY}>
           <ObjectIdentity
             media={
               <div className="flex size-12 items-center justify-center rounded-xl border bg-muted/50">
@@ -240,6 +241,7 @@ export function RuntimeDetail({
               now={now}
               agents={agents}
               agentsPending={agentsPending}
+              rateLimits={workspaceRateLimits?.rate_limits[runtime.id] ?? null}
             />
           )}
 

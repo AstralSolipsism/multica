@@ -73,7 +73,7 @@ func TestTaskMessageMetadataLiveAndHistory(t *testing.T) {
 		{
 			"nested credential",
 			map[string]any{"future": []any{map[string]any{"note": "PASSWORD=metadata-test-secret"}}},
-			map[string]any{"future": []any{map[string]any{"note": "[REDACTED CREDENTIAL]"}}},
+			map[string]any{"future": []any{map[string]any{"note": "PASSWORD=[REDACTED CREDENTIAL]"}}},
 		},
 		// JSON numbers must not round through float64 before JSONB persistence.
 		{"precise number", json.RawMessage(`{"n":9007199254740993}`), map[string]any{"n": float64(9007199254740993)}},
