@@ -524,7 +524,7 @@ describe("quota window groups", () => {
 });
 
 describe("fully replenished windows (OL-141 four-window shape)", () => {
-  // Shape emitted by the antigravity summary collector: one window per pool
+  // Legacy shape from the retired Antigravity collector: one window per pool
   // and period, where a fully replenished window carries no reset time (the
   // rolling "now + period" the API reports would never hold still).
   const fourWindows: RuntimePlanQuotaWindow[] = [

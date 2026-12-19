@@ -10,7 +10,7 @@ import (
 )
 
 // Plan-quota collectors: daemon-integrated pollers that turn programmatic
-// provider APIs (Kimi Code's local Server API, Antigravity's remote quota API)
+// provider APIs (Kimi Code's local Server API, OMP's local usage CLI)
 // into protocol.RuntimePlanQuota snapshots. Snapshots flow
 // through the existing planQuotaCache -> heartbeat plan_quota channel; no
 // new wire surface is added. Credentials are read from daemon-local

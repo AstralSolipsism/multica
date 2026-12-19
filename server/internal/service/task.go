@@ -6365,6 +6365,10 @@ func ResumeUnsafeFailure(failureReason, errorText string) bool {
 	if taskfailure.InputTokensOverModelLimit(errorText) {
 		return true
 	}
+	// Same defense-in-depth for the oversized request shape (OL-416): a daemon
+	// too old to carry classifyPoisonedError's branch reports agent_error.unknown,
+	// and without this the manual-retry path would happily resume the transcript
+	// the provider just refused.
 	return taskfailure.AuthMethodUnresolved(errorText) || taskfailure.OversizedRequest(errorText)
 }
 
