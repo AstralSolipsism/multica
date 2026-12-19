@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ComponentProps, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import type { AgentRuntime, RuntimeProfile } from "@multica/core/types";
+import type { AgentRuntime, RuntimeProfile, RuntimeRateLimits } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enLayout from "../../locales/en/layout.json";
@@ -21,6 +21,7 @@ const mockDeleteRuntimeProfile = vi.hoisted(() => vi.fn());
 const mockQueryData = vi.hoisted(() => ({
   members: [] as Array<Record<string, unknown>>,
   profiles: [] as RuntimeProfile[],
+  rateLimits: null as RuntimeRateLimits | null,
 }));
 
 vi.mock("@multica/core/hooks", () => ({
@@ -68,7 +69,17 @@ vi.mock("@tanstack/react-query", async () => {
         return { data: mockQueryData.members, isLoading: false };
       }
       if (key?.[0] === "runtime-rate-limits") {
-        return { data: { rate_limits: {} }, isLoading: false };
+        return {
+          data: {
+            rate_limits: mockQueryData.rateLimits
+              ? { "rt-1": mockQueryData.rateLimits }
+              : {},
+          },
+          isLoading: false,
+        };
+      }
+      if (key?.[0] === "runtimes" && key?.[1] === "rate-limits") {
+        return { data: { rate_limits: mockQueryData.rateLimits }, isLoading: false };
       }
       return { data: [], isLoading: false };
     }),
@@ -178,6 +189,7 @@ vi.mock("../../navigation", () => ({
 }));
 
 import { RuntimeDetail } from "./runtime-detail";
+import { buildRuntimeMachines } from "./runtime-machines";
 import { ApiError } from "@multica/core/api";
 
 function makeRuntime(overrides: Partial<AgentRuntime>): AgentRuntime {
@@ -553,6 +565,80 @@ describe("RuntimeDetail visibility section", () => {
     expect(
       within(screen.getByRole("banner")).queryByRole("button", { name: "More actions" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("RuntimeDetail official quota fallback", () => {
+  beforeEach(() => {
+    mockQueryData.rateLimits = null;
+  });
+
+  it("keeps Codex's two official windows in one native detail card", () => {
+    const now = Date.now();
+    mockQueryData.rateLimits = {
+      plan_type: "",
+      status: "",
+      observed_at: new Date(now - 61 * 60_000).toISOString(),
+      windows: [
+        { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(now + 3_600_000).toISOString(), status: "allowed" },
+        { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+      ],
+    };
+
+    renderDetail(makeRuntime({ provider: "codex", plan_quota: null }));
+
+    expect(screen.getAllByText(/65%/)).toHaveLength(1);
+    expect(screen.getAllByText(/80%/)).toHaveLength(1);
+    expect(screen.getByText(/Collected from the CLI/)).toBeInTheDocument();
+    expect(screen.queryByText("Plan quota")).not.toBeInTheDocument();
+  });
+
+  it("prefers Claude's collected Opus group and matches the machine row", () => {
+    const now = Date.now();
+    const nowSeconds = Math.floor(now / 1000);
+    const rateLimits: RuntimeRateLimits = {
+      plan_type: "",
+      status: "",
+      observed_at: new Date(now - 61 * 60_000).toISOString(),
+      windows: [
+        { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(now + 3_600_000).toISOString(), status: "allowed" },
+        { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+        { kind: "weekly_opus", label: "weekly_opus", used_percent: 71, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+      ],
+    };
+    mockQueryData.rateLimits = rateLimits;
+    const runtime = makeRuntime({
+      provider: "claude",
+      plan_quota: {
+        provider: "claude",
+        status: "ok",
+        source: "daemon",
+        observed_at: nowSeconds - 61 * 60,
+        windows: [
+          { name: "five_hour", used_percent: 35, window_minutes: 300, resets_at: nowSeconds + 3600 },
+          { name: "seven_day", used_percent: 20, window_minutes: 10080, resets_at: nowSeconds + 86400 },
+          { name: "seven_day_opus", group: "Opus", used_percent: 71, window_minutes: 10080, resets_at: nowSeconds + 86400 },
+        ],
+      },
+    });
+
+    const { container } = renderDetail(runtime);
+
+    const opus = container.querySelector('[data-quota-group="Opus"]');
+    const ungrouped = container.querySelector('[data-quota-group="ungrouped"]');
+    expect(opus).not.toBeNull();
+    expect(ungrouped).not.toBeNull();
+    expect(within(opus as HTMLElement).getByText("Opus")).toBeInTheDocument();
+    expect(within(opus as HTMLElement).getByText("29%")).toBeInTheDocument();
+    expect(within(ungrouped as HTMLElement).getByText("80%")).toBeInTheDocument();
+    expect(screen.queryByText("Collected from the CLI")).not.toBeInTheDocument();
+
+    const machine = buildRuntimeMachines([runtime], {
+      now,
+      rateLimits: { [runtime.id]: rateLimits },
+    })[0]!;
+    expect(machine.quotaChips).toHaveLength(1);
+    expect(machine.quotaChips[0]).toEqual(expect.objectContaining({ remainingPercent: 29 }));
   });
 });
 

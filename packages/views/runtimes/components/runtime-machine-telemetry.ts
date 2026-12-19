@@ -75,12 +75,10 @@ export function evaluateRuntimeQuotaSnapshot(
   now: number,
   rateLimits?: RuntimeRateLimits | null,
 ): RuntimeQuotaEvaluation | null {
+  const collected = evaluateRuntimeQuota(runtime.plan_quota, now);
+  if (runtime.provider !== "antigravity" && collected) return collected;
   const official = officialPlanQuota(rateLimits, runtime.provider);
-  if (official) {
-    const evaluation = evaluateRuntimeQuota(official, now);
-    if (evaluation) return evaluation;
-  }
-  return evaluateRuntimeQuota(runtime.plan_quota, now);
+  return (official ? evaluateRuntimeQuota(official, now) : null) ?? collected;
 }
 
 /** One quota pill on the machine row per Runtime. Provider and model pools

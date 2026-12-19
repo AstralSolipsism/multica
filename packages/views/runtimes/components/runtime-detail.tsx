@@ -133,6 +133,8 @@ export function RuntimeDetail({
   const isRuntimeOwner = user && runtime.owner_id === user.id;
   const canEditRuntime = isAdmin || isRuntimeOwner;
   const canReadRuntime = isRuntimeUsableForUser(runtime, user?.id ?? null);
+  const showNativeRateLimits = runtime.provider !== "antigravity" &&
+    !runtime.plan_quota && runtimeReportsRateLimits(runtime.provider);
   const runtimeProfile: RuntimeProfile | null = runtime.profile_id
     ? profiles.find((p) => p.id === runtime.profile_id) ?? null
     : null;
@@ -237,7 +239,7 @@ export function RuntimeDetail({
             />
           </ObjectSection>
 
-          {canReadRuntime && (
+          {canReadRuntime && !showNativeRateLimits && (
             <RuntimeQuotaCard
               runtime={runtime}
               now={now}
@@ -247,10 +249,9 @@ export function RuntimeDetail({
             />
           )}
 
-          {canReadRuntime && runtime.provider !== "antigravity" && !runtime.plan_quota &&
-            runtimeReportsRateLimits(runtime.provider) && (
-              <RateLimitSection runtime={runtime} />
-            )}
+          {canReadRuntime && showNativeRateLimits && (
+            <RateLimitSection runtime={runtime} />
+          )}
 
           {canReadRuntime && (
             <ObjectSection title={t(($) => $.detail.usage_title)}>
