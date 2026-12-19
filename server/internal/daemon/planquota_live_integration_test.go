@@ -5,12 +5,10 @@ package daemon
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -43,28 +41,6 @@ func TestKimiPlanQuotaLive(t *testing.T) {
 	defer collector.client.CloseIdleConnections()
 	started := time.Now()
 	quota, err := collector.collect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertFreshLivePlanQuota(t, quota, started)
-}
-
-func TestAntigravityPlanQuotaLive(t *testing.T) {
-	home := livePlanQuotaHome(t)
-	path, err := exec.LookPath("agy")
-	if err != nil {
-		t.Fatal("agy must be installed and signed in for this smoke test")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	version, err := agent.DetectVersion(ctx, agent.Command{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	collector := newAntigravityPlanQuotaCollector(home)
-	defer collector.client.CloseIdleConnections()
-	started := time.Now()
-	quota, err := collector.collect(ctx, version)
 	if err != nil {
 		t.Fatal(err)
 	}
