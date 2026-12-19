@@ -105,7 +105,9 @@
   "layout": {
     "star_prompt": {
       "body": "Если Labrastro оказалась полезной, поставьте звезду на GitHub — так её найдут другие команды.",
-      "star_label": "Поставить звезду Labrastro на GitHub"
+      "star_label": "Поставить звезду Labrastro на GitHub",
+      "body_direct": "Если Labrastro оказалась полезной, поставьте звезду на GitHub в один клик — так её найдут другие команды.",
+      "starred_title": "Спасибо за звезду Labrastro"
     }
   },
   "runtimes": {
@@ -300,7 +302,8 @@
       "mcp_config": {
         "managed_title": "Управляется Labrastro",
         "managed_empty": "Пока нет MCP-серверов, управляемых Labrastro.",
-        "runtime_overridden_badge": "Переопределён Labrastro"
+        "runtime_overridden_badge": "Переопределён Labrastro",
+        "runtime_always_loaded_hint": "Antigravity загружает эти серверы при каждом запуске, и здесь их нельзя отключить. Если у сервера Labrastro такое же имя, как у одного из них, запуск завершится ошибкой."
       }
     }
   },

@@ -30,7 +30,9 @@ import {
   isRuntimeUsableForUser,
   runtimeProfileListOptions,
   runtimeUsageOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
+import { runtimeReportsRateLimits } from "@multica/core/runtimes/rate-limits";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
   DropdownMenuItem,
@@ -58,6 +60,7 @@ import {
 } from "../utils";
 import { runtimeRowLabel } from "./runtime-machines";
 import { RuntimeQuotaCell } from "./runtime-quota-cell";
+import { RateLimitCell } from "./rate-limit-section";
 import {
   customRuntimeRegistrationFailure,
   isDisabledCustomRuntime,
@@ -565,6 +568,7 @@ export function RuntimeList({
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: snapshot = [] } = useQuery(agentTaskSnapshotOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
+  const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
 
   const currentMember = user
     ? members.find((m) => m.user_id === user.id)
@@ -700,12 +704,28 @@ export function RuntimeList({
         isPendingCustomRuntime(row.runtime) ? (
           <CollectionEmptyValue />
         ) : (
-          <RuntimeQuotaCell
-            runtime={row.runtime}
-            now={now}
-            agents={agents}
-            machineName={machineDetail ? machineTitle : undefined}
-          />
+          row.runtime.provider === "antigravity" ? (
+            <RuntimeQuotaCell
+              runtime={row.runtime}
+              now={now}
+              agents={agents}
+              machineName={machineDetail ? machineTitle : undefined}
+              rateLimits={workspaceRateLimits?.rate_limits[row.runtime.id] ?? null}
+            />
+          ) : !row.runtime.plan_quota && runtimeReportsRateLimits(row.runtime.provider) ? (
+            <RateLimitCell
+              runtime={row.runtime}
+              enabled={canReadRuntimeUsage(row.runtime, user?.id ?? null)}
+              rateLimits={workspaceRateLimits?.rate_limits[row.runtime.id] ?? null}
+            />
+          ) : (
+            <RuntimeQuotaCell
+              runtime={row.runtime}
+              now={now}
+              agents={agents}
+              machineName={machineDetail ? machineTitle : undefined}
+            />
+          )
         ),
     },
     {

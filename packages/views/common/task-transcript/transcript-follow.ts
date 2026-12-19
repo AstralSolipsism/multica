@@ -149,6 +149,13 @@ export function createLiveEndFollow(now: () => number = () => Date.now()): LiveE
 
   const withinCarry = (amount: number) => amount <= motionCarry + roundingSlack(motionCarry);
 
+  // After a corrective pin, cumulative travel can release follow without
+  // leaving the edge zone. No edge transition will fire on the way back.
+  // Only confirmed reader motion counts here, never the pin itself.
+  const checkReaderReturn = (distance: number) => {
+    if (distance <= SCROLL_ROUNDING_PX) reengage();
+  };
+
   const pinVerdict = (distance: number): boolean =>
     following && !mouseHeld && !scrollbarDrag && !touchHeld && distance > 0;
 
@@ -237,6 +244,8 @@ export function createLiveEndFollow(now: () => number = () => Date.now()): LiveE
           reengage();
         } else if (moved > 0 && distance > FOLLOW_RELEASE_THRESHOLD) {
           following = false;
+        } else if (moved < 0) {
+          checkReaderReturn(distance);
         }
         return false;
       }
@@ -269,7 +278,7 @@ export function createLiveEndFollow(now: () => number = () => Date.now()): LiveE
           if (motionSource !== "touch") motionCarry = Math.max(0, motionCarry + moved);
           awayTaken = Math.max(0, awayTaken + moved);
           lastMotionAt = now();
-          if (distance === 0) reengage();
+          checkReaderReturn(distance);
           return false;
         }
       }
@@ -297,7 +306,7 @@ export function createLiveEndFollow(now: () => number = () => Date.now()): LiveE
           motionSource = touchHeld ? "touch" : "input";
           motionCarry = towardBudget;
           lastMotionAt = now();
-          if (distance === 0) reengage();
+          checkReaderReturn(distance);
           return false;
         }
       }

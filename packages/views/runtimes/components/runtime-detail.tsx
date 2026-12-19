@@ -24,7 +24,9 @@ import {
   isRuntimeUsableForUser,
   runtimeDisplayName,
   runtimeProfileListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
+import { runtimeReportsRateLimits } from "@multica/core/runtimes/rate-limits";
 import {
   type AgentPresenceDetail,
   useWorkspacePresenceMap,
@@ -55,6 +57,7 @@ import { HealthBadge, HealthIcon, shortDaemonId, useHealthLabel } from "./shared
 import { ProviderLogo } from "./provider-logo";
 import { UsageSection } from "./usage-section";
 import { RuntimeQuotaCard } from "./runtime-quota-cell";
+import { RateLimitSection } from "./rate-limit-section";
 import { DeleteRuntimeDialog } from "./delete-runtime-dialog";
 import { RuntimeAccessEditor, RuntimeAccessReadout } from "./runtime-access-editor";
 import { RuntimeConcurrencyField } from "./runtime-concurrency-field";
@@ -110,6 +113,7 @@ export function RuntimeDetail({
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [], isPending: agentsPending } = useQuery(agentListOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
+  const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
   const { byAgent: presenceMap } = useWorkspacePresenceMap(wsId);
   const now = useNowTick();
 
@@ -239,8 +243,14 @@ export function RuntimeDetail({
               now={now}
               agents={agents}
               agentsPending={agentsPending}
+              rateLimits={workspaceRateLimits?.rate_limits[runtime.id] ?? null}
             />
           )}
+
+          {canReadRuntime && runtime.provider !== "antigravity" && !runtime.plan_quota &&
+            runtimeReportsRateLimits(runtime.provider) && (
+              <RateLimitSection runtime={runtime} />
+            )}
 
           {canReadRuntime && (
             <ObjectSection title={t(($) => $.detail.usage_title)}>

@@ -2254,6 +2254,29 @@ describe("MentionList cancelled demotion", () => {
       expect(command).toHaveBeenCalledWith(expect.objectContaining({ id: "p-0", label: "Phase 10" }));
     });
 
+    it("lists wiki pages under Objects and keeps them selectable", () => {
+      const command = vi.fn<(item: MentionItem) => void>();
+      render(
+        <I18nWrapper>
+          <MentionList
+            items={[
+              { id: "m-1", label: "Alice", type: "member" },
+              { id: "w-1", label: "Deployment runbook", type: "wiki" },
+              { id: "d-1", label: "Architecture Spec", type: "doc" },
+            ]}
+            query=""
+            command={command}
+          />
+        </I18nWrapper>,
+      );
+
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
+      fireEvent.click(screen.getByRole("tab", { name: /Issues & Docs/i }));
+      expect(screen.queryByText("Alice")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Deployment runbook"));
+      expect(command).toHaveBeenCalledWith(expect.objectContaining({ id: "w-1", type: "wiki" }));
+    });
+
     it("keeps Issues & Docs category tab locked when typing a member-only query so Enter never inserts a member", () => {
       const items: MentionItem[] = [
         { id: "m-1", label: "Alice", type: "member" },

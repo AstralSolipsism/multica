@@ -118,13 +118,24 @@ vi.mock("@multica/views/search", () => ({
 vi.mock("@multica/views/chat/floating-chat", () => ({
   FloatingChat: () => <div data-testid="floating-chat" />,
 }));
-
 // Opens issue-window side chats in this workspace's chat; it resolves the
 // workspace's Chat path, so it is workspace-scoped chrome too (OL-362).
 vi.mock("@/platform/chat-session-handoff", () => ({
   DesktopChatSessionBridge: () => <div data-testid="chat-session-bridge" />,
 }));
 vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => <div data-testid="whats-new-deck" /> }));
+vi.mock("./update-notification", () => ({
+  UpdatePromptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  UpdatePromptCornerCard: () => null,
+  UpdateRailEntry: () => null,
+  useUpdatePromptSafe: () => ({
+    version: null,
+    shouldAutoOpen: false,
+    isDeferred: false,
+    dismiss: () => {},
+    install: () => {},
+  }),
+}));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));
 
 vi.mock("./tab-bar", () => ({ TabBar: () => null }));

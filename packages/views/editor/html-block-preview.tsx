@@ -42,6 +42,7 @@ import {
   type DynamicBlockError,
 } from "./dynamic-block";
 import { useThemeVersion } from "./hooks/use-theme-version";
+import { usePreviewReady } from "./hooks/use-preview-ready";
 import { readEmbedTheme } from "../common/embed-theme";
 import {
   HTML_BLOCK_EMBED_OPTIONS,
@@ -100,9 +101,7 @@ export const HTML_BLOCK_DEFAULT_RESERVED_PX = DYNAMIC_BLOCK_CHROME_PX + DYNAMIC_
 /**
  * Height the near-viewport lazy shell (rich-content/lazy-rich-block.tsx)
  * reserves: the collapsed height this exact HTML had earlier in the session,
- * else the minimum. Unknown blocks reserve the minimum rather than a guess,
- * because the shell keeps its reservation — a guess that is too tall would
- * leave a permanent gap under a short chart.
+ * else the same minimum as the mounted preview's skeleton.
  *
  * NOT safe to call during render (reads sessionStorage); see
  * useReservedHeightPx in rich-content/rich-code-block.tsx.
@@ -299,7 +298,9 @@ function HtmlBlockBody({
       if (!activeRef.current) return;
       if (Date.now() < navigationSettledAt.current) return;
       setContentHeight(message.bodyHeight ?? message.height);
-      setMeasured((previous) => nextHtmlBlockHeight(previous, message.height));
+      setMeasured((previous) =>
+        nextHtmlBlockHeight(message.interaction ? INITIAL_HTML_BLOCK_HEIGHT : previous, message.height),
+      );
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -333,6 +334,7 @@ function HtmlBlockBody({
   }, [loaded, height]);
 
   const ready = height != null || timedOut;
+  usePreviewReady(ready);
   const fallbackHeight = timedOut
     ? UNMEASURED_HEIGHT_PX
     : (cachedHeight ?? DYNAMIC_BLOCK_MIN_BODY_PX);

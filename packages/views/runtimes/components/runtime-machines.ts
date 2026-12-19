@@ -4,6 +4,7 @@ import { formatDeviceInfo } from "../utils";
 import {
   runtimeMachineTelemetry,
   type MachineQuotaChip,
+  type RuntimeRateLimitsById,
 } from "./runtime-machine-telemetry";
 
 export type RuntimeMachineSection = "local" | "remote" | "cloud";
@@ -48,6 +49,7 @@ export interface RuntimeMachine {
 
 interface RuntimeMachineOptions {
   now: number;
+  rateLimits?: RuntimeRateLimitsById;
   localDaemonId?: string | null;
   localMachineName?: string | null;
   /**
@@ -274,7 +276,12 @@ function finalizeRuntimeMachine(
     },
     { runningCount: 0, queuedCount: 0 },
   );
-  const telemetry = runtimeMachineTelemetry(runtimes, options.now, onlineCount > 0);
+  const telemetry = runtimeMachineTelemetry(
+    runtimes,
+    options.now,
+    onlineCount > 0,
+    options.rateLimits,
+  );
 
   return {
     id: draft.id,

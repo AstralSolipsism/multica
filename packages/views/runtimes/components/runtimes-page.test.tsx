@@ -10,6 +10,7 @@ import {
   quotaSourceListOptions,
   runtimeProfileListOptions,
   workspaceQuotaSourceListOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { DOWNLOAD_PAGE_URL } from "@multica/core/deployment";
@@ -168,6 +169,7 @@ function renderPage({
   qc.setQueryData(qoderOptions(WS).queryKey, connection);
   qc.setQueryData(quotaSourceListOptions().queryKey, { encryption_configured: true, sources: [] });
   qc.setQueryData(workspaceQuotaSourceListOptions(WS).queryKey, { sources: [] });
+  qc.setQueryData(workspaceRuntimeRateLimitsOptions(WS).queryKey, { rate_limits: {} });
   return render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale="en" resources={TEST_RESOURCES}>

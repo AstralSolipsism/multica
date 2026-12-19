@@ -82,6 +82,7 @@ import {
 import type { SkillRow } from "./skill-list-filter";
 import type { SkillTreeActions } from "./skill-tree-actions";
 import { SkillIcon } from "../lib/skill-icon";
+import { SkillRestrictedMarker } from "./skill-restricted-marker";
 
 interface SkillExplorerRowBase {
   key: string;
@@ -163,14 +164,17 @@ export function SkillNameCell({
       }
       title={skill.name}
       badges={
-        !canEdit && (
-          <Tooltip>
-            <TooltipTrigger
-              render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-            />
-            <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
-          </Tooltip>
-        )
+        <>
+          <SkillRestrictedMarker skill={skill} />
+          {!canEdit && (
+            <Tooltip>
+              <TooltipTrigger
+                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
+              />
+              <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
+            </Tooltip>
+          )}
+        </>
       }
       description={skill.description || undefined}
       trailing={

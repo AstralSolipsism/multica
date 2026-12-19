@@ -37,7 +37,6 @@ function installDaemonAPI(status: DaemonStatus) {
       onStatusChange: vi.fn(() => () => {}),
       getWorkspacesRoot: vi.fn().mockResolvedValue(null),
       setWorkspacesRoot: vi.fn().mockResolvedValue({ success: true }),
-      restart: vi.fn().mockResolvedValue({ success: true }),
       startLogStream: vi.fn(),
       stopLogStream: vi.fn(),
       onLogLine: vi.fn((handler: (line: string) => void) => {

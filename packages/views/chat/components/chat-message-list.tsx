@@ -499,6 +499,9 @@ export function ChatMessageList({
       <Virtuoso
         ref={virtuosoRef}
         customScrollParent={scrollContainerEl}
+        // Measure in the same frame as IssueDetail, before LazyRichBlock's
+        // one-shot observer corrects any remaining shift above the reader.
+        skipAnimationFrameInResizeObserver
         data={renderItems}
         firstItemIndex={firstItemIndex ?? firstIndex}
         // Open pinned to the newest message. The list is remounted per session
@@ -542,7 +545,7 @@ export function ChatMessageList({
         itemContent={(_, item) => (
           <div
             data-chat-message-row=""
-            className={cn(CHAT_COLUMN, "py-2")}
+            className={cn(CHAT_COLUMN, "py-[var(--chat-message-padding-y,0.5rem)]")}
             data-mc="chat-message"
             data-role={item.kind === "live" ? "assistant" : item.message.role}
             {...(item.key === liveEndKey ? { [LIVE_END_ROW_ATTR]: "" } : {})}

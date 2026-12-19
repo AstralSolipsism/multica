@@ -105,7 +105,9 @@
   "layout": {
     "star_prompt": {
       "body": "Labrastro がお役に立っていたら、GitHub でスターをお願いします。ほかのチームが Labrastro を見つけやすくなります。",
-      "star_label": "GitHub で Labrastro にスターする"
+      "star_label": "GitHub で Labrastro にスターする",
+      "body_direct": "Labrastro がお役に立っていたら、ワンクリックで GitHub にスターを付けられます。",
+      "starred_title": "Labrastro へのスターありがとうございます"
     }
   },
   "runtimes": {
@@ -297,7 +299,8 @@
       "mcp_config": {
         "managed_title": "Labrastro で管理",
         "managed_empty": "Labrastro で管理されている MCP Server はありません。",
-        "runtime_overridden_badge": "Labrastro で上書き"
+        "runtime_overridden_badge": "Labrastro で上書き",
+        "runtime_always_loaded_hint": "Antigravity はこれらのサーバーを毎回の実行で読み込み、ここでは無効にできません。Labrastro に同じ名前のサーバーがあると、実行は失敗します。"
       }
     }
   },

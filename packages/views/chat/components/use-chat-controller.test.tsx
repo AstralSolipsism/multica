@@ -1342,7 +1342,7 @@ describe("useChatController.handleSend — compose target tracking", () => {
 
     expect(h.createSessionMutate).toHaveBeenCalledOnce();
     // Bound to the workspace the send started in, not the newly active one.
-    expect(api.sendChatMessage).toHaveBeenCalledWith("new-session", "hello", undefined, {
+    expect(api.sendChatMessage).toHaveBeenCalledWith("new-session", "hello", undefined, expect.any(String), {
       queue: undefined,
       workspace: { workspaceId: "ws-1" },
     });
@@ -1450,11 +1450,11 @@ describe("useChatController.handleSend — compose target tracking", () => {
     expect(h.createSessionMutate).toHaveBeenNthCalledWith(2, expect.objectContaining({ workspaceId: "ws-2" }));
     // Each send lands in its own workspace's session.
     expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
-    expect(api.sendChatMessage).toHaveBeenCalledWith("source-session", "from source", undefined, {
+    expect(api.sendChatMessage).toHaveBeenCalledWith("source-session", "from source", undefined, expect.any(String), {
       queue: undefined,
       workspace: { workspaceId: "ws-1" },
     });
-    expect(api.sendChatMessage).toHaveBeenCalledWith("new-session", "from target", undefined, {
+    expect(api.sendChatMessage).toHaveBeenCalledWith("new-session", "from target", undefined, expect.any(String), {
       queue: undefined,
       workspace: { workspaceId: "ws-2" },
     });

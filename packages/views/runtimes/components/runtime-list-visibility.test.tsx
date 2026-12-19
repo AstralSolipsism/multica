@@ -12,6 +12,7 @@ import { RuntimeList } from "./runtime-list";
 const api = vi.hoisted(() => ({
   listMembers: vi.fn(),
   listAgents: vi.fn(),
+  listRuntimeRateLimits: vi.fn(),
   updateRuntime: vi.fn(),
   getWorkspaceFeatures: vi.fn(),
   revokeRuntimeWorkspaceAccess: vi.fn(),
@@ -84,6 +85,7 @@ describe("RuntimeList visibility (MUL-10200)", () => {
     authUser.id = "owner";
     api.listMembers.mockResolvedValue(MEMBERS);
     api.listAgents.mockResolvedValue([]);
+    api.listRuntimeRateLimits.mockResolvedValue({ rate_limits: {} });
     api.updateRuntime.mockResolvedValue(runtime({ visibility: "public" }));
     api.getWorkspaceFeatures.mockResolvedValue({ features: { runtime_member_sharing: "available" } });
   });

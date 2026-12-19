@@ -26,6 +26,10 @@ import { withFragmentNavShim } from "./iframe-fragment-nav";
 /** Marker on every bridge message; anything without it is ignored. */
 export const HTML_BLOCK_MESSAGE_KEY = "__multicaHtmlBlock";
 
+// Cover a short panel transition or deferred DOM replacement. A click with
+// no effect must not classify an unrelated resize as a user action forever.
+const INTERACTION_WINDOW_MS = 400;
+
 // The bridge is one line on purpose: it sits on the author's first line, so a
 // script error's line number still points at the author's own source.
 //
@@ -60,8 +64,39 @@ const BRIDGE_SCRIPT = [
   "function shimHistory(n){var o=window.history&&window.history[n];if(typeof o!=='function')return;var w=function(s,t,u){try{return o.call(window.history,s,t,u)}catch(_){var i=typeof u==='string'?u.indexOf('#'):-1;if(i>=0){try{location.hash=u.slice(i)}catch(__){}}}};try{window.history[n]=w}catch(_){}}",
   "shimHistory('replaceState');shimHistory('pushState');",
   "function px(v){return parseFloat(v)||0}",
-  "var last=-1,lastBody=-1;",
-  "function measure(){var b=document.body;if(!b)return;var bs=getComputedStyle(b),sy=window.scrollY||0;",
+  "var last=-1,lastBody=-1,hover=false,held=-1,input=false,inputUntil=0,width=window.innerWidth;",
+  "function inAction(){return performance.now()<inputUntil}",
+  // A :hover rule can move the frame out from under the pointer, which
+  // cancels the rule and puts it right back. Keep the last stable measurement
+  // through that hover, even after Show all. ResizeObserver runs after rAF:
+  // allow one full rendering turn, extending through a CSS transition. Once
+  // settled, ignore only the held size so a parked mouse can't block new data.
+  "var timer=0;",
+  "function arm(){hover=true;cancelAnimationFrame(timer);",
+  "timer=requestAnimationFrame(function(){",
+  "timer=requestAnimationFrame(function(){hover=false})})}",
+  // Expanding or replacing a control can put a new child under the pointer.
+  // Keep accepting its transition even after the first height was reported.
+  "window.addEventListener('pointerover',function(e){",
+  "if(e.pointerType!=='touch'&&!e.buttons&&!inAction())arm()},true);",
+  "function release(){hover=false;if(held>=0){held=-1;requestAnimationFrame(measure)}}",
+  "window.addEventListener('pointerout',function(e){if(!e.relatedTarget)release()},true);",
+  // The final load may report the exact size held during image decoding.
+  "window.addEventListener('load',release,true);",
+  // Treat one size change after an explicit action as a fresh baseline.
+  // A fast click may arrive before ResizeObserver saw the hover. Sample it
+  // in capture, before the author's handler can change the document.
+  // Subsequent resizes of a viewport-relative document still hit the guard.
+  "function interact(e){if(!e.isTrusted)return;if(hover)measure();input=true;hover=false;",
+  `inputUntil=performance.now()+${INTERACTION_WINDOW_MS}}`,
+  "['pointerdown','click','keydown','input'].forEach(function(type){",
+  "window.addEventListener(type,interact,true)});",
+  // A linear transition can also hit the equal-step guard. Give its final
+  // size a fresh measurement if the frame stopped short. The last two
+  // frames can round to the same pixel, so h may already equal last.
+  "window.addEventListener('transitionend',function(e){",
+  "if(e.isTrusted&&!input&&inAction())measure(true)},true);",
+  "function measure(finalFrame){var b=document.body;if(!b)return;var bs=getComputedStyle(b),sy=window.scrollY||0;",
   // Positioned layers never contribute to flow when flow content exists. With
   // no flow content, a visible absolute child is the main content, not a backdrop.
   "var bottom=0,positionedBottom=0,overlayBottom=0,range,nodes=b.childNodes||[];",
@@ -84,19 +119,22 @@ const BRIDGE_SCRIPT = [
   "var extra=px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom);",
   "var bodyH=bottom?Math.ceil(bottom+extra):0,total=Math.max(bottom,overlayBottom);",
   "var h=total?Math.ceil(total+extra):0;",
-  "if(h!==last||bodyH!==lastBody){last=h;lastBody=bodyH;",
-  "post({type:'height',height:h,bodyHeight:bodyH})}}",
+  "if(width!==window.innerWidth){width=window.innerWidth;hover=false;held=-1}",
+  "var settled=finalFrame===true&&h!==window.innerHeight;",
+  "if(h===last&&bodyH===lastBody&&!settled){held=-1;return}",
+  "if(h===held)return;",
+  "if(last>=0&&hover){held=h;arm();return}",
+  "var m={type:'height',height:h,bodyHeight:bodyH};if(settled||(input&&inAction()))m.interaction=true;",
+  "input=false;held=-1;last=h;lastBody=bodyH;post(m)}",
   "window.addEventListener('message',function(e){var m=e.data;",
-  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;last=lastBody=-1;measure()});",
+  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;held=last=lastBody=-1;measure()});",
   "var failed=false;",
   "window.addEventListener('error',function(e){if(failed)return;var t=e.target;",
   "if(t&&t!==window&&t.tagName){if(t.tagName!=='SCRIPT')return;failed=true;",
   "post({type:'error',message:'Failed to load '+(t.getAttribute('src')||'a script'),line:0});return}",
   "failed=true;post({type:'error',message:String(e.message||'Script error'),line:e.lineno||0})},true);",
   "function watch(){measure();if(typeof ResizeObserver==='function'){var o=new ResizeObserver(measure);",
-  "o.observe(document.documentElement);if(document.body)o.observe(document.body)}",
-  "var frame=0;function schedule(){if(frame)return;frame=window.requestAnimationFrame(function(){frame=0;measure()})}",
-  "['pointerover','pointerout','focusin','focusout','click','transitionend'].forEach(function(n){window.addEventListener(n,schedule)})}",
+  "o.observe(document.documentElement);if(document.body)o.observe(document.body,{box:'border-box'})}}",
   "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watch);else watch();",
   "window.addEventListener('load',measure)",
   "})();",
@@ -171,7 +209,7 @@ export function buildHtmlBlockDocument(html: string, theme: HtmlBlockTheme): str
 
 export type HtmlBlockMessage =
   | { type: "navigate" }
-  | { type: "height"; height: number; bodyHeight?: number }
+  | { type: "height"; height: number; bodyHeight?: number; interaction?: boolean }
   | { type: "error"; message: string; line: number };
 
 /** Upper bound on any reported height; a runaway document stops here. */
@@ -198,6 +236,7 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
       ...(typeof bodyHeight === "number" && Number.isFinite(bodyHeight)
         ? { bodyHeight: clamp(bodyHeight) }
         : {}),
+      ...(record.interaction === true && { interaction: true }),
     };
   }
   if (record.type === "error") {

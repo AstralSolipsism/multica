@@ -105,7 +105,9 @@
   "layout": {
     "star_prompt": {
       "body": "Labrastro가 도움이 되었다면 GitHub에서 Star를 눌러 주세요. 다른 팀이 Labrastro를 찾는 데 도움이 됩니다.",
-      "star_label": "GitHub에서 Labrastro에 Star 하기"
+      "star_label": "GitHub에서 Labrastro에 Star 하기",
+      "body_direct": "Labrastro가 도움이 되었다면 클릭 한 번으로 GitHub에 Star를 남길 수 있습니다.",
+      "starred_title": "Labrastro에 Star를 남겨 주셔서 감사합니다"
     }
   },
   "runtimes": {
@@ -297,7 +299,8 @@
       "mcp_config": {
         "managed_title": "Labrastro에서 관리",
         "managed_empty": "Labrastro에서 관리하는 MCP Server가 없습니다.",
-        "runtime_overridden_badge": "Labrastro에서 재정의"
+        "runtime_overridden_badge": "Labrastro에서 재정의",
+        "runtime_always_loaded_hint": "Antigravity는 실행할 때마다 이 서버들을 불러오며, 여기서 끌 수 없습니다. Labrastro에 같은 이름의 서버가 있으면 실행이 실패합니다."
       }
     }
   },

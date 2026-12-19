@@ -1,14 +1,75 @@
 import {
-  evaluatePlanQuotaPools,
-  isQuotaCollectionInterrupted,
+  evaluateRuntimeQuota,
   isSystemStatsStale,
-  parsePlanQuota,
   pickMachineSystemStats,
-  planQuotaState,
   type QuotaTone,
+  type RuntimeQuotaEvaluation,
 } from "@multica/core/runtimes";
-import type { AgentRuntime } from "@multica/core/types";
+import type {
+  AgentRuntime,
+  RuntimePlanQuota,
+  RuntimeRateLimits,
+} from "@multica/core/types";
 import { accountPoolHasQuotaContent } from "./account-pool-filter";
+
+export type RuntimeRateLimitsById = Readonly<Record<string, RuntimeRateLimits>>;
+
+// The official Antigravity probe names its model pools in each window label.
+// Adapt that snapshot once so the machine chip, row hover and detail card all
+// use the existing grouped plan-quota renderer instead of a parallel view.
+const antigravityQuotaCache = new WeakMap<RuntimeRateLimits, RuntimePlanQuota | null>();
+
+function antigravityPlanQuota(
+  snapshot: RuntimeRateLimits | null | undefined,
+): RuntimePlanQuota | null {
+  if (!snapshot) return null;
+  const cached = antigravityQuotaCache.get(snapshot);
+  if (cached !== undefined) return cached;
+  const observedAt = Date.parse(snapshot.observed_at);
+  if (!Number.isFinite(observedAt)) {
+    antigravityQuotaCache.set(snapshot, null);
+    return null;
+  }
+  const quota: RuntimePlanQuota = {
+    provider: "antigravity",
+    status: snapshot.status === "rejected" ||
+      snapshot.windows.some((window) => window.status === "rejected")
+      ? "limited"
+      : "ok",
+    source: "daemon",
+    observed_at: Math.floor(observedAt / 1000),
+    windows: snapshot.windows.map((window) => {
+      const label = window.label?.trim() ?? "";
+      const normalized = label.toLowerCase();
+      const group = normalized.includes("gemini")
+        ? "gemini"
+        : normalized.includes("claude") || normalized.includes("gpt")
+          ? "claude_gpt"
+          : label.split(" · ", 1)[0]?.trim() || null;
+      const reset = window.resets_at ? Date.parse(window.resets_at) : NaN;
+      return {
+        name: label || window.kind,
+        group,
+        used_percent: window.status === "rejected" ? 100 : (window.used_percent ?? null),
+        window_minutes: window.window_minutes > 0 ? window.window_minutes : null,
+        resets_at: Number.isFinite(reset) ? Math.floor(reset / 1000) : null,
+      };
+    }),
+  };
+  antigravityQuotaCache.set(snapshot, quota);
+  return quota;
+}
+
+export function evaluateRuntimeQuotaSnapshot(
+  runtime: AgentRuntime,
+  now: number,
+  rateLimits?: RuntimeRateLimits | null,
+): RuntimeQuotaEvaluation | null {
+  const official = runtime.provider === "antigravity"
+    ? antigravityPlanQuota(rateLimits)
+    : null;
+  return evaluateRuntimeQuota(official ?? runtime.plan_quota, now);
+}
 
 /** One quota pill on the machine row per Runtime. Provider and model pools
  *  render inside that Runtime's pill rather than becoming separate subjects. */
@@ -27,8 +88,9 @@ export function runtimeMachineTelemetry(
   runtimes: AgentRuntime[],
   now: number,
   online: boolean,
+  rateLimits?: RuntimeRateLimitsById,
 ) {
-  const quotaChips = online ? machineQuotaChips(runtimes, now) : [];
+  const quotaChips = online ? machineQuotaChips(runtimes, now, rateLimits) : [];
   const systemStats = pickMachineSystemStats(runtimes);
   return {
     quotaChips,
@@ -47,28 +109,32 @@ export function runtimeMachineTelemetry(
 function machineQuotaChips(
   runtimes: AgentRuntime[],
   now: number,
+  rateLimits?: RuntimeRateLimitsById,
 ): MachineQuotaChip[] {
   const chips: MachineQuotaChip[] = [];
   for (const runtime of runtimes) {
-    const quota = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp"
-      ? parsePlanQuota(runtime.plan_quota)
-      : null;
-    const accountPools = quota ? evaluatePlanQuotaPools(quota, now) : null;
-    if (quota && accountPools) {
+    const evaluation = evaluateRuntimeQuotaSnapshot(
+      runtime,
+      now,
+      rateLimits?.[runtime.id],
+    );
+    if (!evaluation) continue;
+    const isOmp = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp";
+    const accountPools = isOmp ? evaluation.accountPools : null;
+    if (accountPools) {
       if (!accountPools.pools.some(accountPoolHasQuotaContent)) continue;
       chips.push({
         key: runtime.id,
         runtimeId: runtime.id,
-        provider: quota.provider || runtime.provider,
+        provider: evaluation.state.provider || runtime.provider,
         remainingPercent: null,
         limited: accountPools.exhausted,
         tone: accountPools.tone,
-        interrupted: isQuotaCollectionInterrupted(quota, now),
+        interrupted: evaluation.state.interrupted,
       });
       continue;
     }
-    const state = planQuotaState(runtime.plan_quota, now);
-    if (!state) continue;
+    const state = evaluation.state;
     chips.push({
       key: runtime.id,
       runtimeId: runtime.id,

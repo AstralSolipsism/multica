@@ -1,10 +1,7 @@
 "use client";
 
 import type React from "react";
-import {
-  evaluateRuntimeQuota,
-  type RuntimeQuotaEvaluation,
-} from "@multica/core/runtimes";
+import type { RuntimeQuotaEvaluation } from "@multica/core/runtimes";
 import type { Agent } from "@multica/core/types";
 import {
   HoverCard,
@@ -12,7 +9,11 @@ import {
   HoverCardTrigger,
 } from "@multica/ui/components/ui/hover-card";
 import { runtimeRowLabel, type RuntimeMachine } from "./runtime-machines";
-import type { MachineQuotaChip } from "./runtime-machine-telemetry";
+import {
+  evaluateRuntimeQuotaSnapshot,
+  type MachineQuotaChip,
+  type RuntimeRateLimitsById,
+} from "./runtime-machine-telemetry";
 import {
   QuotaHoverCard,
   TONE_TEXT_CLASS,
@@ -44,14 +45,20 @@ export function MachineQuotaChips({
   machine,
   now,
   agents = [],
+  rateLimits,
 }: {
   machine: RuntimeMachine;
   now: number;
   agents?: Agent[];
+  rateLimits?: RuntimeRateLimitsById;
 }) {
   const quotaViews = new Map<string, RuntimeQuotaView>();
   for (const runtime of machine.runtimes) {
-    const evaluation = evaluateRuntimeQuota(runtime.plan_quota, now);
+    const evaluation = evaluateRuntimeQuotaSnapshot(
+      runtime,
+      now,
+      rateLimits?.[runtime.id],
+    );
     if (!evaluation) continue;
     const accountPools = runtime.provider === "omp" || runtime.plan_quota?.provider === "omp"
       ? evaluation.accountPools
