@@ -93,9 +93,11 @@ echo "  Frontend: ${frontend_url}"
 echo "  Backend:  ${backend_url}"
 echo ""
 echo "Built local development images from this checkout."
-echo "Images: labrastro-backend:${MULTICA_IMAGE_TAG}"
-echo "        labrastro-web:${MULTICA_IMAGE_TAG}"
-echo "For subsequent direct Compose commands: export MULTICA_IMAGE_TAG=${MULTICA_IMAGE_TAG}"
+if [ -n "${MULTICA_IMAGE_TAG:-}" ]; then
+  echo "Images: labrastro-backend:${MULTICA_IMAGE_TAG}"
+  echo "        labrastro-web:${MULTICA_IMAGE_TAG}"
+  echo "For subsequent direct Compose commands: export MULTICA_IMAGE_TAG=${MULTICA_IMAGE_TAG}"
+fi
 case ",${COMPOSE_PROFILES:-}," in
   *,collab,*) echo "Live doc co-editing: on (collab service)" ;;
 esac

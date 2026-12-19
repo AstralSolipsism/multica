@@ -79,6 +79,10 @@ func (h *Handler) DismissStarPrompt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !starPromptEnabled {
+		h.GetMe(w, r)
+		return
+	}
 	user, err := h.Queries.DismissStarPrompt(r.Context(), db.DismissStarPromptParams{
 		ID:          parseUUID(userID),
 		MaxShowings: starPromptMaxShowings,

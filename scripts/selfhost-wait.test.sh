@@ -92,7 +92,7 @@ run_wait() {
   shift
   : >"$curl_log"
   status=0
-  env -u COMPOSE PATH="$stub_dir:$PATH" STUB_CURL_LOG="$curl_log" STUB_BACKEND_PORT=9100 "$@" \
+  env -u COMPOSE -u MULTICA_IMAGE_TAG PATH="$stub_dir:$PATH" STUB_CURL_LOG="$curl_log" STUB_BACKEND_PORT=9100 "$@" \
     bash scripts/selfhost-wait.sh "$mode" >"$out" 2>"$err" || status=$?
 }
 
@@ -123,6 +123,12 @@ run_wait official STUB_HEALTHY=1 STUB_BACKEND_STATE=running
 expect_status healthy 0
 expect_output healthy "✓ Multica is running!"
 expect_output healthy "Backend:  http://localhost:9100"
+expect_no_output healthy "Images:"
+
+run_wait official STUB_HEALTHY=1 STUB_BACKEND_STATE=running MULTICA_IMAGE_TAG=dev-config-test
+expect_status tagged 0
+expect_output tagged "Images: labrastro-backend:dev-config-test"
+expect_output tagged "export MULTICA_IMAGE_TAG=dev-config-test"
 
 # Running but not yet healthy: keep the grace path for a slow start, and keep
 # probing the published port.
