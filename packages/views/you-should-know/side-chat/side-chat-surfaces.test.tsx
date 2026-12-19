@@ -247,6 +247,11 @@ function banner(): HTMLElement {
 }
 
 describe("the floating chat on a side chat", () => {
+  beforeEach(() => setCurrentWorkspace(WS_SLUG, WS_ID));
+  afterEach(() => setCurrentWorkspace(null, null));
+
+  const sendOptions = { queue: undefined, workspace: { workspaceId: WS_ID } };
+
   it("opens from Ask about this on the tip's own session and agent", async () => {
     apiMock.listIssueTips.mockResolvedValue({ tips: [makeTip({ line: "Kept the old API" })] });
     renderWithYsk(
@@ -342,7 +347,7 @@ describe("the floating chat on a side chat", () => {
       expect(within(screen.getByTestId("messages")).getByText("Tell me more")).toBeInTheDocument(),
     );
     expect(apiMock.sendChatMessage).toHaveBeenCalledExactlyOnceWith(
-      "side-1", "Tell me more", undefined, expect.any(String),
+      "side-1", "Tell me more", undefined, expect.any(String), sendOptions,
     );
     expect(apiMock.createChatSession).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Common questions" })).toBeNull();
@@ -426,8 +431,8 @@ describe("the floating chat on a side chat", () => {
       expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], attempt)).toBe(true);
     });
     expect(apiMock.sendChatMessage).toHaveBeenCalledTimes(2);
-    expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(1, "new-1", "hello", undefined, "side-stable-submission-id");
-    expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(2, "new-1", "hello", undefined, "side-stable-submission-id");
+    expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(1, "new-1", "hello", undefined, "side-stable-submission-id", sendOptions);
+    expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(2, "new-1", "hello", undefined, "side-stable-submission-id", sendOptions);
     expect(attempt.sessionId).toBe("new-1");
     expect(useChatStore.getState().activeSessionId).toBe("new-1");
     expect(commitInput).toHaveBeenCalledTimes(1);

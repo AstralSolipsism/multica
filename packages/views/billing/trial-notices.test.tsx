@@ -531,7 +531,7 @@ describe("LaunchOfferDialog", () => {
 
   it("offers each eligible workspace independently across workspace switches in the same session", () => {
     const { rerender } = renderWithI18n(<WorkspaceTrialNotices />);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Multica plans");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Labrastro plans");
 
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -539,7 +539,7 @@ describe("LaunchOfferDialog", () => {
     // Switching to another eligible workspace in the same SPA / desktop session shows its offer.
     h.workspace = { id: "ws-2", name: "Pixel Forge" };
     rerender(<WorkspaceTrialNotices />);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Multica plans");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Labrastro plans");
     expect(h.captureLaunchOfferAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: "shown", workspaceId: "ws-2" }),
     );
@@ -553,7 +553,7 @@ describe("LaunchOfferDialog", () => {
   it("is not blocked by account-level prompts having shown earlier this session", () => {
     useSessionPromptStore.setState({ prompted: true });
     renderWithI18n(<WorkspaceTrialNotices />);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Multica plans");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Labrastro plans");
   });
 
   it("waits while the source survey or another app modal is active, then opens cleanly", () => {
@@ -568,7 +568,7 @@ describe("LaunchOfferDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     act(() => useModalStore.getState().close());
-    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Multica plans");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Labrastro plans");
   });
 
   it("scopes dismissals per user while respecting legacy unscoped dismissals", () => {
@@ -579,7 +579,7 @@ describe("LaunchOfferDialog", () => {
     // Another user signing in on the same device still sees the offer for ws-1.
     h.userId = "u2";
     rerender(<WorkspaceTrialNotices />);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Multica plans");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Introducing Labrastro plans");
 
     // Pre-user-scoping legacy keys remain honored so existing users are not re-prompted.
     useTrialNoticeStore.setState({ seen: [launchOfferNoticeKey("ws-3")] });

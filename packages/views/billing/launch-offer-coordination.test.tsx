@@ -191,7 +191,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     // Workspace A has 0 completed agent issues, so LaunchOfferDialog opens immediately.
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
     expect(openDialogCount()).toBe(0);
@@ -233,7 +233,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     });
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "How did you hear about Multica?",
+      "How did you hear about Labrastro?",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(
@@ -248,7 +248,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     });
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(
@@ -311,7 +311,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(
@@ -355,7 +355,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(
@@ -406,7 +406,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     // Billing resolved first: LaunchOfferDialog opens.
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
 
     // User clicks "Start Business trial"; request remains in flight.
@@ -522,7 +522,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
 
     await act(async () => {
@@ -564,7 +564,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     // Survey opens immediately under reduced motion; LaunchOfferDialog must neither open nor track shown.
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "How did you hear about Multica?",
+      "How did you hear about Labrastro?",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(
@@ -579,7 +579,7 @@ describe("LaunchOfferDialog coordination with sibling dialogs", () => {
     });
     expect(openDialogCount()).toBe(1);
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Introducing Multica plans",
+      "Introducing Labrastro plans",
     );
     expect(
       h.captureLaunchOfferAction.mock.calls.filter(

@@ -745,7 +745,7 @@ describe("IssueDetail Labrastro integrations", () => {
     let ok: boolean | undefined;
     await act(async () => { ok = await renderedHtmlActions.current!.submitComment!("answer", "card"); });
     expect(ok).toBe(true);
-    expect(mockApiObj.createComment).toHaveBeenCalledWith(mockIssue.id, "answer", undefined, undefined, undefined, undefined, undefined);
+    expect(mockApiObj.createComment).toHaveBeenCalledWith(mockIssue.id, "answer", undefined, undefined, undefined, undefined, undefined, expect.any(String));
     await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalled());
     scrollToIndexSpy.mockClear();
     mockApiObj.createComment.mockRejectedValueOnce(new Error("offline"));

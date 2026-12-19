@@ -15,7 +15,7 @@ import { renderWithI18n } from "../../test/i18n";
 
 const apiMock = vi.hoisted(() => ({
   listSkills: vi.fn(async (): Promise<SkillSummary[]> => []),
-  setAgentSkills: vi.fn(async (_agentId: string, _body: { skill_ids: string[] }) => {}),
+  addAgentSkills: vi.fn(async (_agentId: string, _body: { skill_ids: string[] }) => {}),
 }));
 
 vi.mock("@multica/core/api", () => ({ api: apiMock }));
@@ -96,15 +96,14 @@ describe("SkillAddDialog tree wiring", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /Add 2/ }));
 
-    // Existing binding protocol unchanged: full-replace set with the
-    // previously attached id preserved.
+    // Sending only new IDs preserves paused bindings.
     await vi.waitFor(() =>
-      expect(apiMock.setAgentSkills).toHaveBeenCalledWith("agent-1", {
-        skill_ids: expect.arrayContaining(["attached-1", "free-1", "free-2"]),
+      expect(apiMock.addAgentSkills).toHaveBeenCalledWith("agent-1", {
+        skill_ids: expect.arrayContaining(["free-1", "free-2"]),
       }),
     );
-    const body = apiMock.setAgentSkills.mock.calls[0]?.[1] as { skill_ids: string[] };
-    expect(body.skill_ids).toHaveLength(3);
+    const body = apiMock.addAgentSkills.mock.calls[0]?.[1] as { skill_ids: string[] };
+    expect(body.skill_ids).toHaveLength(2);
   });
 });
 
