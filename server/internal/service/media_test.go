@@ -44,6 +44,13 @@ func TestMediaRouting(t *testing.T) {
 	if got := SelectMediaRuntime([]db.AgentRuntime{one, exhausted}, limits, user, req, now); got == nil || got.ID != exhausted.ID {
 		t.Fatal("official rejection and weekly balance must supersede legacy quota")
 	}
+	if score, usable := mediaQuotaScore(mediaQuota(exhausted, limits[exhausted.ID]), "codex", now); score != 90 || !usable {
+		t.Errorf("Codex weekly score = %v, usable = %v, want 90, true", score, usable)
+	}
+	limits[one.ID] = []byte(`{"observed_at":"2026-01-01T00:00:00Z","windows":[{"kind":"session","used_percent":5},{"kind":"weekly","used_percent":100}]}`)
+	if SelectMediaRuntime([]db.AgentRuntime{one}, limits, user, req, now) != nil {
+		t.Error("Codex weekly exhaustion must block routing even with session capacity")
+	}
 	job := db.MediaJob{CallerID: user, CreatedAt: pgtype.Timestamptz{Time: now, Valid: true}}
 	idle := []db.AgentRuntime{one, many[0], exhausted}
 	if SelectMediaClaim(idle, nil, many[0].ID, job, req, now.Add(9*time.Second)) != nil {
