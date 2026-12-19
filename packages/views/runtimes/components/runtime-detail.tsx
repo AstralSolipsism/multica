@@ -26,7 +26,6 @@ import {
   runtimeProfileListOptions,
   workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
-import { runtimeReportsRateLimits } from "@multica/core/runtimes/rate-limits";
 import {
   type AgentPresenceDetail,
   useWorkspacePresenceMap,
@@ -57,7 +56,6 @@ import { HealthBadge, HealthIcon, shortDaemonId, useHealthLabel } from "./shared
 import { ProviderLogo } from "./provider-logo";
 import { UsageSection } from "./usage-section";
 import { RuntimeQuotaCard } from "./runtime-quota-cell";
-import { RateLimitSection } from "./rate-limit-section";
 import { DeleteRuntimeDialog } from "./delete-runtime-dialog";
 import { RuntimeAccessEditor, RuntimeAccessReadout } from "./runtime-access-editor";
 import { RuntimeConcurrencyField } from "./runtime-concurrency-field";
@@ -133,8 +131,6 @@ export function RuntimeDetail({
   const isRuntimeOwner = user && runtime.owner_id === user.id;
   const canEditRuntime = isAdmin || isRuntimeOwner;
   const canReadRuntime = isRuntimeUsableForUser(runtime, user?.id ?? null);
-  const showNativeRateLimits = runtime.provider !== "antigravity" &&
-    !runtime.plan_quota && runtimeReportsRateLimits(runtime.provider);
   const runtimeProfile: RuntimeProfile | null = runtime.profile_id
     ? profiles.find((p) => p.id === runtime.profile_id) ?? null
     : null;
@@ -239,7 +235,7 @@ export function RuntimeDetail({
             />
           </ObjectSection>
 
-          {canReadRuntime && !showNativeRateLimits && (
+          {canReadRuntime && (
             <RuntimeQuotaCard
               runtime={runtime}
               now={now}
@@ -247,10 +243,6 @@ export function RuntimeDetail({
               agentsPending={agentsPending}
               rateLimits={workspaceRateLimits?.rate_limits[runtime.id] ?? null}
             />
-          )}
-
-          {canReadRuntime && showNativeRateLimits && (
-            <RateLimitSection runtime={runtime} />
           )}
 
           {canReadRuntime && (

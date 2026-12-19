@@ -125,6 +125,19 @@ describe("runtime machine quota chips", () => {
     }]);
   });
 
+  it.each(["codex", "claude"])("uses the newest %s balance, preferring official ties", (provider) => {
+    const runtime = makeRuntime({ provider, plan_quota: makeQuota({ provider }) });
+    for (const age of [59, 60, 61]) {
+      const [machine] = buildRuntimeMachines([runtime], { now: NOW, rateLimits: {
+        [runtime.id]: {
+          plan_type: "", status: "", observed_at: new Date(NOW - age * 1000).toISOString(),
+          windows: [{ kind: "session", label: "", used_percent: 15, window_minutes: 300, status: "" }],
+        },
+      } });
+      expect(machine?.quotaChips[0]?.remainingPercent).toBe(age > 60 ? 62 : 85);
+    }
+  });
+
   it("keeps official multi-window snapshots current without legacy quota", () => {
     const observedAt = new Date(NOW - 61 * 60 * 1000).toISOString();
     const machines = buildRuntimeMachines(

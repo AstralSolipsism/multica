@@ -92,7 +92,6 @@ func (c *codexClient) attachTurnHooks(h codexTurnHooks) {
 
 	c.usageMu.Lock()
 	c.usage = TokenUsage{}
-	c.rawRateLimits = nil
 	if !h.preserveUsageBaseline {
 		c.usageTotal = codexRawTokenUsage{}
 		c.usageTotalSet = false

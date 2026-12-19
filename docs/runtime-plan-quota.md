@@ -5,6 +5,23 @@ usage. Runtimes sharing an account share its limits; the UI never sums their
 allowances. Global `quota_source` snapshots are separate: they can additionally
 represent real currency balances and free-channel health, as described below.
 
+## Runtime sources
+
+Antigravity, Codex, Claude Code and Grok use upstream `rate_limits`. The server
+stores the latest observation per runtime in `runtime_rate_limit`. The footer
+and Runtimes page share the workspace batch query. Only OMP and Kimi still
+collect `agent_runtime.plan_quota` on the daemon and send it by heartbeat.
+
+The machine chip, runtime row and detail card compare usable snapshots by
+`observed_at` in Unix seconds. The official snapshot wins a tie. An older
+daemon's heartbeat can still supply a newer balance or the only available one.
+
+Image routing applies the same precedence when checking the polling runtime,
+ranking idle candidates and computing cooldowns. Antigravity images use only
+Gemini windows. Codex uses session and weekly windows and honors account
+rejection. A rejected window counts as exhausted until reset. An explicit
+Retry-After takes precedence over the earliest future applicable reset.
+
 ## Heartbeat contract and freshness
 
 The server and daemon share `protocol.ValidateRuntimePlanQuota`. A window needs
@@ -101,7 +118,7 @@ subscription cards apply one set of rules (`evaluatePlanQuota` in
   Runtime capsule/card; it never creates another machine-level quota subject.
 - **Freshness.** Task-reported providers (Codex, Claude and others) never age
   out: no task means no usage, so the last balance holds until its reset.
-  Collectors (Kimi, OMP and ZenMux) and the server's global
+  Runtime collectors (Kimi and OMP) and the server's global
   quota-source pollers show "Collection interrupted" after an hour without a
   successful poll, longer than the collectors' 30-minute maximum backoff. The
   last balance stays visible, uncolored, with the absolute time of the last
@@ -109,36 +126,13 @@ subscription cards apply one set of rules (`evaluatePlanQuota` in
 - Runtimes sharing one account are not detected and no account information is
   read; each runtime shows its own observations.
 
-## Claude Code
+## Codex and Claude Code
 
-The Claude adapter consumes `rate_limit_event` from the existing non-interactive
-stream-json execution. It makes no quota API request and starts no idle poller.
-
-- The documented `rate_limit_info` fields describe the limiting window.
-- Claude Code 2.1.286 also emits `unifiedWindows`: five-hour, weekly and, when
-  reported, model-specific weekly observations from response headers.
-- Utilization is a fraction; multiply by 100 for `used_percent`. Zero is a real
-  observation, missing is unknown, and legitimate values above 100 are retained.
-- `resetsAt` is Unix seconds. The daemon reports only what it observed; the UI
-  refills a window whose reset has passed (see Display rules).
-- `allowed_warning` is not a rejection. Only `rejected` marks the snapshot limited.
-- Unknown windows, malformed observations and pay-as-you-go overage balances do
-  not produce invented subscription percentages or overwrite the last valid data.
-
-Live observations update the existing daemon quota cache through
-`ExecOptions.OnPlanQuota`, then travel through normal heartbeats and telemetry.
-The final result also retains the latest snapshot, including failed executions.
-Older concurrent task results cannot replace a newer cached observation.
-Quota events do not become task transcript messages or watchdog progress.
-
-No task means no fresh Claude observation and no usage from this runtime. Keep
-the actual observation timestamp; the display rules apply. A runtime's displayed
-allowance belongs to its logged-in account; do not sum allowances across runtimes.
-
-`unifiedWindows` is an internal CLI extension. When upgrading Claude Code, verify
-its actual stream fields against `claude_plan_quota_test.go`, including missing
-windows and reset timestamps. A successful synthetic parser test does not prove
-the current account emitted a sample.
+Both adapters forward live CLI observations through the upstream rate-limit
+tracker. Codex keeps session JSONL fallback for token usage and default model
+attribution. Claude Code merges `rate_limit_event` with `unifiedWindows`.
+The shared renderer groups `weekly_opus` and `weekly_sonnet` under Opus and
+Sonnet. Neither adapter writes a second quota snapshot at task completion.
 
 ## Kimi Code
 
@@ -165,8 +159,7 @@ response formats are present; wallet balances never enter the snapshot.
 With Antigravity CLI 1.5.22 or later, the daemon runs
 `agy usage --output-format json` and reports its rate-limit
 windows to `POST /api/daemon/runtimes/{runtimeId}/rate-limits`. The Runtimes
-page and footer use the same `GET /api/runtimes/rate-limits` snapshots. Prefer
-these over any legacy `plan_quota` left on the runtime by an older daemon.
+page and footer use the same `GET /api/runtimes/rate-limits` snapshots.
 The CLI handles authentication. Quota collection does not read OAuth files
 or call Google's internal endpoints.
 
@@ -210,7 +203,7 @@ points for these global monitors.
 
 ## Focused verification
 
-- `go test ./pkg/agent -run TestClaude -count=1`
+- `go test ./pkg/agent -run 'Test.*(RateLimit|CodexResult)' -count=1`
 - `go test ./internal/daemon -run 'Test.*(PlanQuota|Quota|RuntimeIDsForProvider)' -count=1`
 - Shared runtime quota component tests and `packages/core/runtimes/plan-quota.test.ts`.
 - Check the actual runtime CLI, build seed, Web/Desktop and update-channel identities

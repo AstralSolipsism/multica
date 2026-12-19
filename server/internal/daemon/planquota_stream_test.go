@@ -7,24 +7,24 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-func TestPlanQuotaOlderRunCannotReplaceNewerObservation(t *testing.T) {
+func TestPlanQuotaOlderSampleCannotReplaceNewerObservation(t *testing.T) {
 	d := newQuotaLoopTestDaemon()
-	newest := &protocol.RuntimePlanQuota{Provider: "claude", ObservedAt: 200, Status: "ok"}
-	d.recordRuntimePlanQuota("rt-claude", newest)
-	d.recordRuntimePlanQuota("rt-claude", &protocol.RuntimePlanQuota{Provider: "claude", ObservedAt: 100, Status: "limited"})
-	got, _ := d.planQuotaCache.Load("rt-claude")
+	newest := &protocol.RuntimePlanQuota{Provider: "kimi", ObservedAt: 200, Status: "ok"}
+	d.recordRuntimePlanQuota("rt-kimi", newest)
+	d.recordRuntimePlanQuota("rt-kimi", &protocol.RuntimePlanQuota{Provider: "kimi", ObservedAt: 100, Status: "limited"})
+	got, _ := d.planQuotaCache.Load("rt-kimi")
 	if got.(planQuotaCacheEntry).quota != newest {
-		t.Fatal("older task completion replaced the live observation")
+		t.Fatal("older sample replaced the live observation")
 	}
 }
 
 func TestPlanQuotaInvalidObservationCannotReplaceCache(t *testing.T) {
 	d := newQuotaLoopTestDaemon()
-	good := &protocol.RuntimePlanQuota{Provider: "codex", ObservedAt: 100, Status: "ok"}
-	d.recordRuntimePlanQuota("rt-codex", good)
-	invalid := &protocol.RuntimePlanQuota{Provider: "codex", ObservedAt: 200, Windows: []protocol.RuntimePlanQuotaWindow{{}}}
-	d.recordRuntimePlanQuota("rt-codex", invalid)
-	got, _ := d.planQuotaCache.Load("rt-codex")
+	good := &protocol.RuntimePlanQuota{Provider: "omp", ObservedAt: 100, Status: "ok"}
+	d.recordRuntimePlanQuota("rt-omp", good)
+	invalid := &protocol.RuntimePlanQuota{Provider: "omp", ObservedAt: 200, Windows: []protocol.RuntimePlanQuotaWindow{{}}}
+	d.recordRuntimePlanQuota("rt-omp", invalid)
+	got, _ := d.planQuotaCache.Load("rt-omp")
 	if got.(planQuotaCacheEntry).quota != good {
 		t.Fatal("invalid observation replaced the last valid quota")
 	}
@@ -40,11 +40,11 @@ func TestPlanQuotaConcurrentObservationsKeepNewest(t *testing.T) {
 		wg.Add(1)
 		go func(at int64) {
 			defer wg.Done()
-			d.recordRuntimePlanQuota("rt-claude", &protocol.RuntimePlanQuota{Provider: "claude", ObservedAt: at, Status: "ok"})
+			d.recordRuntimePlanQuota("rt-kimi", &protocol.RuntimePlanQuota{Provider: "kimi", ObservedAt: at, Status: "ok"})
 		}(i)
 	}
 	wg.Wait()
-	got, _ := d.planQuotaCache.Load("rt-claude")
+	got, _ := d.planQuotaCache.Load("rt-kimi")
 	if got.(planQuotaCacheEntry).quota.ObservedAt != 100 {
 		t.Fatal("newest concurrent observation lost")
 	}

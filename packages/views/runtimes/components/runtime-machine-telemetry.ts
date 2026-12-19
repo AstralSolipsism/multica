@@ -49,13 +49,17 @@ function officialPlanQuota(
     windows: snapshot.windows.map((window) => {
       const label = window.label?.trim() ?? "";
       const normalized = label.toLowerCase();
-      const group = provider !== "antigravity"
-        ? null
-        : normalized.includes("gemini")
+      let group: string | null = null;
+      if (provider === "antigravity") {
+        group = normalized.includes("gemini")
           ? "gemini"
           : normalized.includes("claude") || normalized.includes("gpt")
             ? "claude_gpt"
             : label.split(" · ", 1)[0]?.trim() || null;
+      } else if (provider === "claude") {
+        if (window.kind === "weekly_opus") group = "Opus";
+        if (window.kind === "weekly_sonnet") group = "Sonnet";
+      }
       const reset = window.resets_at ? Date.parse(window.resets_at) : NaN;
       return {
         name: label || window.kind,
@@ -76,9 +80,11 @@ export function evaluateRuntimeQuotaSnapshot(
   rateLimits?: RuntimeRateLimits | null,
 ): RuntimeQuotaEvaluation | null {
   const collected = evaluateRuntimeQuota(runtime.plan_quota, now);
-  if (runtime.provider !== "antigravity" && collected) return collected;
   const official = officialPlanQuota(rateLimits, runtime.provider);
-  return (official ? evaluateRuntimeQuota(official, now) : null) ?? collected;
+  if (!official || (collected && collected.state.observedAt > official.observed_at)) {
+    return collected;
+  }
+  return evaluateRuntimeQuota(official, now) ?? collected;
 }
 
 /** One quota pill on the machine row per Runtime. Provider and model pools

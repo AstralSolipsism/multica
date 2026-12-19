@@ -94,6 +94,22 @@ describe("RuntimeList visibility (MUL-10200)", () => {
     vi.clearAllMocks();
   });
 
+  it("passes the fresher workspace snapshot to the quota cell", async () => {
+    const now = Date.now();
+    api.listRuntimeRateLimits.mockResolvedValue({ rate_limits: {
+      "rt-1": {
+        observed_at: new Date(now).toISOString(),
+        windows: [{ kind: "session", window_minutes: 300, used_percent: 27 }],
+      },
+    } });
+    renderList([runtime({ plan_quota: {
+      provider: "claude", source: "daemon", status: "ok",
+      observed_at: Math.floor(now / 1000) - 60,
+      windows: [{ name: "primary", used_percent: 90, window_minutes: 300, resets_at: null }],
+    } })]);
+    expect(await screen.findByText("73%")).toBeInTheDocument();
+  });
+
   it("marks every scope, private included, with the member count for shared runtimes", () => {
     authUser.id = "u1";
     renderList([

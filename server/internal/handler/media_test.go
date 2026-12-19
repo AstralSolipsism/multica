@@ -245,3 +245,23 @@ func TestMediaRegistrationPersistsOnlyInstanceCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaOfficialQuotaClaimAndCooldown(t *testing.T) {
+	id := mediaTestRuntime(t, "codex", 100)
+	dbfx.Cleanup(t, `DELETE FROM runtime_rate_limit WHERE runtime_id=$1`, id)
+	reset := time.Now().UTC().Add(2 * time.Hour).Truncate(time.Second)
+	snapshot := map[string]any{"observed_at": time.Now(), "windows": []map[string]any{{"kind": "session", "used_percent": 5, "resets_at": reset}}}
+	req := withURLParam(newOwnerDaemonRequest(http.MethodPost, "/api/daemon/runtimes/"+id+"/rate-limits", map[string]any{"rate_limits": snapshot}), "runtimeId", id)
+	testutil.Call(t, testHandler.ReportRuntimeRateLimits, req).Want(http.StatusNoContent)
+	job := createTestMediaJob(t, testHandler, protocol.MediaRequest{Provider: "codex", Capability: "image-generate", Prompt: "image"})
+	a := claimTestMediaJob(t, testHandler, id)
+	if a == nil || a.Job.ID != job.ID {
+		t.Fatal("legacy exhaustion blocked the official balance")
+	}
+	report := protocol.MediaResult{RuntimeID: id, JobID: job.ID, Attempt: a.Attempt, RateLimited: true}
+	testutil.Call(t, testHandler.ReportMediaJob, newRequest("POST", "/", report)).Want(200)
+	var until int64
+	if err := testPool.QueryRow(t.Context(), `SELECT (metadata->'media_cooldowns'->>'media-image-codex-v1')::bigint FROM agent_runtime WHERE id=$1`, id).Scan(&until); err != nil || until != reset.Unix() {
+		t.Fatalf("cooldown = %d, want %d, err=%v", until, reset.Unix(), err)
+	}
+}

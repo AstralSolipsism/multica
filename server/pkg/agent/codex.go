@@ -1848,7 +1848,12 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		finalOutput := codexDeliverableOutput(output)
 		outputMu.Unlock()
 
-		usageMap, planQuota := c.codexUsageAndPlanQuota(startTime, b.cfg.Env["CODEX_HOME"], threadID, resumed, opts.Model, u)
+		// Codex sometimes omits usage from JSON-RPC notifications, and can also
+		// omit the configured model when the agent relies on Codex's default.
+		// Scan the per-task session JSONL for either missing value. Session usage
+		// is only a fallback, so it must never replace a JSON-RPC usage sample.
+		taskCodexHome := strings.TrimSpace(b.cfg.Env["CODEX_HOME"])
+		usageMap := codexResultUsageMap(startTime, taskCodexHome, threadID, resumed, opts.Model, u)
 		var quotaRefusedModel string
 		if attempt == 1 && finalStatus == "failed" && len(usageMap) == 0 && finalOutput == "" && c.quotaRefusedBeforeWork.Load() {
 			quotaRefusedModel = opts.Model
@@ -1864,7 +1869,6 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			SessionID:                    threadID,
 			DurationMs:                   duration.Milliseconds(),
 			Usage:                        usageMap,
-			PlanQuota:                    planQuota,
 			QuotaRefusedModel:            quotaRefusedModel,
 			codexStartupRefreshRetrySafe: startupRefreshRetrySafe,
 		}
@@ -2617,10 +2621,6 @@ type codexClient struct {
 
 	usageMu sync.Mutex
 	usage   TokenUsage // accumulated from turn events
-	// rawRateLimits is the newest rate_limits snapshot captured from live
-	// token_count events (legacy protocol). Guarded by usageMu; nil until a
-	// token_count event carrying rate_limits arrives.
-	rawRateLimits *codexRawRateLimits
 	// usageTotal is the last accepted cumulative v2 usage snapshot for the
 	// active turn. Comparing later snapshots against it makes replay and
 	// duplicate delivery idempotent while retaining multi-response turns.
@@ -3700,8 +3700,6 @@ func (c *codexClient) handleEvent(msg map[string]any) {
 		if c.onTurnDone != nil {
 			c.onTurnDone(false)
 		}
-	case "token_count":
-		c.captureTokenCountRateLimits(msg)
 	case "turn_aborted":
 		if c.onTurnDone != nil {
 			c.onTurnDone(true)
@@ -4413,10 +4411,6 @@ func codexInt64(m map[string]any, keys ...string) int64 {
 type codexSessionUsage struct {
 	usage TokenUsage
 	model string
-	// rateLimits is the newest non-nil rate_limits object seen in the file
-	// (events are chronological, so the last one wins). Nil when the session
-	// never reported account rate limits.
-	rateLimits *codexRawRateLimits
 }
 
 // scanCodexSessionUsage extracts usage for threadID from its Codex rollout.
@@ -4457,18 +4451,38 @@ func scanCodexSessionUsage(startTime time.Time, codexHome, threadID string, resu
 	// They have the same owner, so prefer the latest deterministically without ever
 	// crossing into a different thread's rollout.
 	result := parseCodexSessionFileSince(files[len(files)-1].path, startTime, resumed)
-	if result == nil {
-		return nil
-	}
-	// Zero usage alone still discards the scan, but zero usage with a quota
-	// snapshot does not: a task rate-limited before its first completed turn
-	// has exactly that shape, and dropping it would hide the exhausted state.
-	hasUsage := result.usage.InputTokens > 0 || result.usage.OutputTokens > 0 ||
-		result.usage.CacheReadTokens > 0 || result.usage.CacheWriteTokens > 0
-	if !hasUsage && result.rateLimits == nil && result.model == "" {
+	if result == nil || (result.usage.InputTokens == 0 && result.usage.OutputTokens == 0 &&
+		result.usage.CacheReadTokens == 0 && result.usage.CacheWriteTokens == 0 && result.model == "") {
 		return nil
 	}
 	return result
+}
+
+// codexResultUsageMap resolves a Codex result's model and usage without trading
+// one provider signal for another. JSON-RPC usage is authoritative when present;
+// the session log fills only a missing model. Session usage is used only when the
+// JSON-RPC path reported no tokens. A default-model run therefore remains
+// attributable instead of being stored as "unknown".
+func codexResultUsageMap(startTime time.Time, codexHome, threadID string, resumed bool, model string, usage TokenUsage) map[string]TokenUsage {
+	usageEmpty := usage.InputTokens == 0 && usage.OutputTokens == 0 &&
+		usage.CacheReadTokens == 0 && usage.CacheWriteTokens == 0
+	var scanned *codexSessionUsage
+	if usageEmpty || model == "" {
+		scanned = scanCodexSessionUsage(startTime, codexHome, threadID, resumed)
+	}
+	if usageEmpty && scanned != nil {
+		usage = scanned.usage
+	}
+	if model == "" && scanned != nil {
+		model = scanned.model
+	}
+	if usage.InputTokens == 0 && usage.OutputTokens == 0 && usage.CacheReadTokens == 0 && usage.CacheWriteTokens == 0 {
+		return nil
+	}
+	if model == "" {
+		model = "unknown"
+	}
+	return map[string]TokenUsage{model: usage}
 }
 
 // findCodexSessionRollouts returns uncompressed rollout files owned by threadID
@@ -4615,22 +4629,15 @@ func codexTokenUsage(raw codexRawTokenUsage) TokenUsage {
 }
 
 // codexSessionTokenCount represents a token_count event in Codex JSONL.
-// rate_limits sits at payload level, next to info, in codex >= 0.153;
-// older builds nested it inside info — both positions are read. The quota
-// positions stay json.RawMessage so a type error inside an optional quota
-// report cannot fail the event's usage decode: a malformed quota must
-// degrade to "not reported" without taking the token accounting down with it.
 type codexSessionTokenCount struct {
 	Timestamp time.Time `json:"timestamp"`
 	Type      string    `json:"type"`
 	Payload   *struct {
-		Type       string          `json:"type"`
-		RateLimits json.RawMessage `json:"rate_limits"`
-		Info       *struct {
+		Type string `json:"type"`
+		Info *struct {
 			TotalTokenUsage *codexRawTokenUsage `json:"total_token_usage"`
 			LastTokenUsage  *codexRawTokenUsage `json:"last_token_usage"`
 			Model           string              `json:"model"`
-			RateLimits      json.RawMessage     `json:"rate_limits"`
 		} `json:"info"`
 		Model string `json:"model"`
 	} `json:"payload"`
@@ -4687,22 +4694,9 @@ func parseCodexSessionFileSince(path string, startTime time.Time, resumed bool) 
 		}
 
 		// Extract token usage from token_count events.
-		if evt.Payload.Type == "token_count" {
+		if evt.Payload.Type == "token_count" && evt.Payload.Info != nil {
 			afterStart := startTime.IsZero() || timestampAfterStart ||
 				(evt.Timestamp.IsZero() && (!resumed || afterStartBoundary))
-			// Rate limits are read regardless of the info guard (a
-			// payload-level report counts even without usage info), but only
-			// from THIS task's window: on a resume with no new activity, a
-			// pre-boundary snapshot must not be re-emitted as fresh data —
-			// the server keeps the previous snapshot with its true age.
-			if afterStart {
-				if rl := evt.payloadRateLimits(); rl != nil {
-					result.rateLimits = rl
-				}
-			}
-			if evt.Payload.Info == nil {
-				continue
-			}
 			if usage := evt.Payload.Info.TotalTokenUsage; usage != nil {
 				current := normalizeCodexRawTokenUsage(*usage)
 				if afterStart {
@@ -4728,11 +4722,7 @@ func parseCodexSessionFileSince(path string, startTime time.Time, resumed bool) 
 		}
 	}
 
-	// A rollout can report quota without usable token accounting — Codex was
-	// rate-limited before the first turn finished, or every counter stayed at
-	// zero. The quota snapshot must survive that: usage stays zero and the
-	// caller decides per field, mirroring the "never fabricate a value" rule.
-	if !finalUsageFound && result.rateLimits == nil && result.model == "" {
+	if !finalUsageFound && result.model == "" {
 		return nil
 	}
 	if finalUsageFound {

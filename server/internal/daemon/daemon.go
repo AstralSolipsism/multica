@@ -10804,14 +10804,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		"agent_error", result.Error,
 	)
 
-	// Cache the provider's plan/rate-limit snapshot for this runtime so the
-	// next heartbeat forwards it to the server. Kept independent of the
-	// terminal status below: a rate-limited failure is exactly when the
-	// "limited" snapshot matters most.
-	if result.PlanQuota != nil {
-		d.recordTaskPlanQuota(task.RuntimeID, result.PlanQuota)
-	}
-
 	// A map entry means the backend reported usage, including an explicit zero.
 	// Dropping zero entries would turn confirmed zero into unknown in task
 	// history, so the terminal report keeps them. The live flush

@@ -149,6 +149,9 @@ flows or replace their absence tests with upstream expectations.
     `/api/daemon/runtimes/{runtimeId}/github-star/*` unregistered (POST
     `check` and `star` under the former must return 404). Keep the daemon's
     `github-star-v1` capability and `github_star` pending-work dispatch disabled.
+    In `apps/desktop/src/main/index.ts`, leave `setupGithubStar()` unregistered.
+    Keep the main and shared GitHub star modules, tests and preload bridge
+    identical to upstream.
   - Community entries open the instance's Feishu QR dialog in place; the help
     menu and the download/update paths keep their internal destinations; the
     internal root/download pages and landing layout carry no upstream
@@ -307,9 +310,8 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440), `d.closeThinkingSamples()` (~line 2453) — fork state, lifecycle and `OnPlanQuota` live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440), `d.closeThinkingSamples()` (~line 2453) — fork state, lifecycle and task hooks live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
 | `SendHeartbeatBatch` (~5224) uses `heartbeatBatchExtras(batch)` keyed by runtime ID. Single heartbeats (~5285, ~5447) use the same `heartbeatExtrasFor` directly. | `labrastro_client.go`, `planquota_cache.go` |
-| `runTask` terminal report (~line 10812): `d.recordTaskPlanQuota(...)` | `planquota_cache.go` |
 | Terminal usage conversion (~line 10820): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
 | `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1696, 1766, 1776): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
 | DSH reason consts `dshMissingProfileReason` (~line 2712) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
@@ -317,11 +319,23 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 Keep `startLabrastroLoops` limited to host metrics, Jev, Kimi, OMP and media.
 Do not restore `antigravityPlanQuotaLoop`. Antigravity uses upstream
 `agy usage --output-format json` and `rate_limits` for both the status bar
-and Runtimes. OMP and Kimi still use `plan_quota`.
+and Runtimes. Only OMP and Kimi use the daemon's `plan_quota` cache.
+Keep the task completion path free of quota writes. Verify the media router
+and all three Runtimes views prefer the latest observation (official on ties).
 
 `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
 (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
 it up" while reshuffling any daemon code.
+
+### `server/pkg/agent` quota boundaries
+
+- `agent.go` keeps OMP options, tips, effort hooks, reply expectations and
+  message metadata. Keep quota delivery on upstream rate-limit hooks.
+- `claude.go` keeps branding, tips, effort and stream message attribution.
+  Use upstream `parseClaudeRateLimitEvent` for the entire quota path.
+- `codex.go` keeps the Labrastro Agent SDK title and the pool safety checks
+  for open commands, collaboration calls and active agents. Reset those sets
+  in `codex_process.go`. Keep `codexResultUsageMap` and JSONL parsing upstream.
 
 ### Auth and account-deletion thin-plug anchors
 

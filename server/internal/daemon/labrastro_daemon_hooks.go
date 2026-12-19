@@ -8,7 +8,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/jev"
 	"github.com/multica-ai/multica/server/internal/daemon/jevsample"
 	"github.com/multica-ai/multica/server/pkg/agent"
-	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type daemonLabrastroState struct {
@@ -19,12 +18,8 @@ type daemonLabrastroState struct {
 	nativeMediaExecutors map[string]mediaExecutor
 	nativeMediaVerdicts  map[string]nativeMediaVerdict
 
-	// planQuotaCache holds each runtime's latest observed provider
-	// plan/rate-limit snapshot (runtimeID -> planQuotaCacheEntry), recorded
-	// at task completion (agent backends that report one) or by a quota
-	// collector, and attached to that
-	// runtime's next heartbeat. Entries are deleted when the runtime leaves
-	// the local set.
+	// planQuotaCache holds the latest OMP and Kimi samples for heartbeat
+	// delivery. Entries expire when a runtime leaves the local set.
 	planQuotaCache sync.Map
 
 	// hostMetrics samples the daemon host's CPU/memory on a timer; every
@@ -73,9 +68,6 @@ func (d *Daemon) startLabrastroLoops(ctx context.Context, cancel context.CancelF
 }
 
 func (d *Daemon) prepareTaskLabrastroHooks(execOpts *agent.ExecOptions, task Task, taskLog *slog.Logger, youShouldKnow bool) func() {
-	execOpts.OnPlanQuota = func(quota *protocol.RuntimePlanQuota) {
-		d.recordTaskPlanQuota(task.RuntimeID, quota)
-	}
 	flushTips := func() {}
 	if youShouldKnow {
 		execOpts.OnYouShouldKnow, flushTips = d.youShouldKnowReporter(task.ID, taskLog)

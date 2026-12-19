@@ -78,9 +78,6 @@ vi.mock("@tanstack/react-query", async () => {
           isLoading: false,
         };
       }
-      if (key?.[0] === "runtimes" && key?.[1] === "rate-limits") {
-        return { data: { rate_limits: mockQueryData.rateLimits }, isLoading: false };
-      }
       return { data: [], isLoading: false };
     }),
   };
@@ -568,12 +565,12 @@ describe("RuntimeDetail visibility section", () => {
   });
 });
 
-describe("RuntimeDetail official quota fallback", () => {
+describe("RuntimeDetail official quota", () => {
   beforeEach(() => {
     mockQueryData.rateLimits = null;
   });
 
-  it("keeps Codex's two official windows in one native detail card", () => {
+  it("keeps Codex's two official windows in the shared quota card", () => {
     const now = Date.now();
     mockQueryData.rateLimits = {
       plan_type: "",
@@ -585,15 +582,15 @@ describe("RuntimeDetail official quota fallback", () => {
       ],
     };
 
-    renderDetail(makeRuntime({ provider: "codex", plan_quota: null }));
+    const { container } = renderDetail(makeRuntime({ provider: "codex", plan_quota: null }));
 
-    expect(screen.getAllByText(/65%/)).toHaveLength(1);
-    expect(screen.getAllByText(/80%/)).toHaveLength(1);
-    expect(screen.getByText(/Collected from the CLI/)).toBeInTheDocument();
-    expect(screen.queryByText("Plan quota")).not.toBeInTheDocument();
+    const windows = container.querySelector('[data-quota-group="ungrouped"]');
+    expect(windows).toHaveTextContent("65%");
+    expect(windows).toHaveTextContent("80%");
+    expect(screen.queryByText(/Collected from the CLI/)).not.toBeInTheDocument();
   });
 
-  it("prefers Claude's collected Opus group and matches the machine row", () => {
+  it("prefers Claude’s official groups on a tie and matches the machine row", () => {
     const now = Date.now();
     const nowSeconds = Math.floor(now / 1000);
     const rateLimits: RuntimeRateLimits = {
@@ -604,6 +601,7 @@ describe("RuntimeDetail official quota fallback", () => {
         { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(now + 3_600_000).toISOString(), status: "allowed" },
         { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
         { kind: "weekly_opus", label: "weekly_opus", used_percent: 71, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
+        { kind: "weekly_sonnet", label: "weekly_sonnet", used_percent: 37, window_minutes: 10080, resets_at: new Date(now + 86_400_000).toISOString(), status: "allowed" },
       ],
     };
     mockQueryData.rateLimits = rateLimits;
@@ -617,7 +615,7 @@ describe("RuntimeDetail official quota fallback", () => {
         windows: [
           { name: "five_hour", used_percent: 35, window_minutes: 300, resets_at: nowSeconds + 3600 },
           { name: "seven_day", used_percent: 20, window_minutes: 10080, resets_at: nowSeconds + 86400 },
-          { name: "seven_day_opus", group: "Opus", used_percent: 71, window_minutes: 10080, resets_at: nowSeconds + 86400 },
+          { name: "seven_day_opus", group: "Opus", used_percent: 90, window_minutes: 10080, resets_at: nowSeconds + 86400 },
         ],
       },
     });
@@ -626,6 +624,7 @@ describe("RuntimeDetail official quota fallback", () => {
 
     const opus = container.querySelector('[data-quota-group="Opus"]');
     const ungrouped = container.querySelector('[data-quota-group="ungrouped"]');
+    expect(container.querySelector('[data-quota-group="Sonnet"]')).toHaveTextContent("63%");
     expect(opus).not.toBeNull();
     expect(ungrouped).not.toBeNull();
     expect(within(opus as HTMLElement).getByText("Opus")).toBeInTheDocument();

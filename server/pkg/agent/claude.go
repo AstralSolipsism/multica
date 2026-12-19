@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
@@ -314,7 +313,6 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		assistantEventCount := turn.assistantEventCount
 		toolUseCount := turn.toolUseCount
 		unreadableAssistantCount := turn.unreadableAssistantCount
-		planQuota := turn.planQuota
 		turn.mu.Unlock()
 
 		// writeDone is buffered (cap 1) and the writer always sends — by now
@@ -486,7 +484,6 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			DurationMs:     duration.Milliseconds(),
 			SessionID:      reportedSessionID,
 			Usage:          usage,
-			PlanQuota:      planQuota,
 			ResumeRejected: resumeRejected,
 		}
 	}()
@@ -550,7 +547,6 @@ type claudeTurn struct {
 	sessionID                string
 	lastUsageResult          *claudeSDKMessage
 	lastRawModelUsage        map[string]TokenUsage
-	planQuota                *protocol.RuntimePlanQuota
 	sawAsyncLaunch           bool
 	usage                    map[string]TokenUsage
 	seenUsage                map[string]struct{}
@@ -626,14 +622,6 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage, line string) {
 		t.mu.Unlock()
 		if update, ok := parseClaudeRateLimitEvent(msg.RateLimitInfo); ok {
 			rl.apply(update)
-		}
-		if quota := parseClaudePlanQuota(msg.RateLimitInfo, time.Now()); quota != nil {
-			t.mu.Lock()
-			t.planQuota = quota
-			t.mu.Unlock()
-			if t.opts.OnPlanQuota != nil {
-				t.opts.OnPlanQuota(quota)
-			}
 		}
 	case "system":
 		if msg.SessionID != "" {
