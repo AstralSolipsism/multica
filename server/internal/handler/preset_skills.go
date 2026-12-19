@@ -83,6 +83,7 @@ func seedPresetSkills(ctx context.Context, qtx *db.Queries, workspaceID, creator
 			Content:     sanitizeNullBytes(string(content)),
 			Config:      config,
 			CreatedBy:   creatorID,
+			Visibility:  skillVisibilityWorkspace, VisibleTo: []pgtype.UUID{},
 		}); err != nil {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -88,6 +89,9 @@ func labrastroAuthorizePackage(a labrastroSkillActor, snap labrastroPackageSnaps
 		return labrastroSkillError(409, "source_changed", "rescan cannot change repository identity or subdirectory")
 	}
 	if p != nil {
+		if len(a.hiddenPaths[p.ID]) != 0 {
+			return pgx.ErrNoRows
+		}
 		return labrastroRequirePackageOwner(*p, a, snap.Member)
 	}
 	return nil

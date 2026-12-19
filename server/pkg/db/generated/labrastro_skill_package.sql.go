@@ -527,7 +527,7 @@ func (q *Queries) LabrastroListSkillStates(ctx context.Context, workspaceID pgty
 }
 
 const labrastroLockSkill = `-- name: LabrastroLockSkill :one
-SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, revision FROM skill WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, revision, visibility, visible_to FROM skill WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LabrastroLockSkillParams struct {
@@ -550,6 +550,8 @@ func (q *Queries) LabrastroLockSkill(ctx context.Context, arg LabrastroLockSkill
 		&i.UpdatedAt,
 		&i.PluginInstallationID,
 		&i.Revision,
+		&i.Visibility,
+		&i.VisibleTo,
 	)
 	return i, err
 }
@@ -694,6 +696,49 @@ type LabrastroRemoveSkillPlacementParams struct {
 func (q *Queries) LabrastroRemoveSkillPlacement(ctx context.Context, arg LabrastroRemoveSkillPlacementParams) error {
 	_, err := q.db.Exec(ctx, labrastroRemoveSkillPlacement, arg.WorkspaceID, arg.SkillID)
 	return err
+}
+
+const labrastroRestrictedSkills = `-- name: LabrastroRestrictedSkills :many
+SELECT s.id, s.created_by, s.visibility, s.visible_to, p.package_id, p.source_path
+FROM skill s LEFT JOIN labrastro_skill_placement p
+ON p.workspace_id=s.workspace_id AND p.skill_id=s.id
+WHERE s.workspace_id=$1 AND s.visibility='members'
+`
+
+type LabrastroRestrictedSkillsRow struct {
+	ID         pgtype.UUID   `json:"id"`
+	CreatedBy  pgtype.UUID   `json:"created_by"`
+	Visibility string        `json:"visibility"`
+	VisibleTo  []pgtype.UUID `json:"visible_to"`
+	PackageID  pgtype.UUID   `json:"package_id"`
+	SourcePath pgtype.Text   `json:"source_path"`
+}
+
+func (q *Queries) LabrastroRestrictedSkills(ctx context.Context, workspaceID pgtype.UUID) ([]LabrastroRestrictedSkillsRow, error) {
+	rows, err := q.db.Query(ctx, labrastroRestrictedSkills, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroRestrictedSkillsRow{}
+	for rows.Next() {
+		var i LabrastroRestrictedSkillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedBy,
+			&i.Visibility,
+			&i.VisibleTo,
+			&i.PackageID,
+			&i.SourcePath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const labrastroSkillBindingImpact = `-- name: LabrastroSkillBindingImpact :many

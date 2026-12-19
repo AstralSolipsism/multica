@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,6 +69,8 @@ func labrastroReadPackageSnapshot(ctx context.Context, q *db.Queries, a labrastr
 		return s, err
 	}
 	s.Packages, err = q.LabrastroListSkillPackages(ctx, a.ws)
+	s.States = slices.DeleteFunc(s.States, func(st db.LabrastroListSkillStatesRow) bool { return a.hidden[st.ID] })
+	s.Places = slices.DeleteFunc(s.Places, func(p db.LabrastroSkillPlacement) bool { return a.hidden[p.SkillID] })
 	return s, err
 }
 func labrastroStateDigest(s db.LabrastroListSkillStatesRow) string {

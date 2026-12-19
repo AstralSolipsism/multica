@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestClient_SendHeartbeatBody(t *testing.T) {
 
 		c := NewClient(srv.URL)
 		c.SetToken("tok")
-		resp, err := c.SendHeartbeat(context.Background(), "runtime-1", extras)
+		resp, err := c.SendHeartbeat(context.Background(), "runtime-1", "", extras)
 		if err != nil {
 			t.Fatalf("SendHeartbeat: %v", err)
 		}
@@ -120,7 +121,7 @@ func TestClient_SendHeartbeatBody(t *testing.T) {
 		defer srv.Close()
 
 		c := NewClient(srv.URL)
-		if _, err := c.SendHeartbeat(context.Background(), "runtime-1", HeartbeatExtras{}); err != nil {
+		if _, err := c.SendHeartbeat(context.Background(), "runtime-1", "", HeartbeatExtras{}); err != nil {
 			t.Fatalf("SendHeartbeat: %v", err)
 		}
 		if _, present := body["plan_quota"]; present {
@@ -173,5 +174,11 @@ func TestClient_IdentityHeaders_PostJSONLabrastro(t *testing.T) {
 
 	if err := c.postJSON(context.Background(), "/api/daemon/test", map[string]any{}, nil); err != nil {
 		t.Fatalf("postJSON: %v", err)
+	}
+}
+
+func TestGithubStarRelayNotAdvertised(t *testing.T) {
+	if slices.Contains(daemonCommonCapabilities(), protocol.DaemonCapabilityGithubStarV1) {
+		t.Fatal("unexpected GitHub star relay capability")
 	}
 }

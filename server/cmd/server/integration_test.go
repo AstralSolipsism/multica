@@ -1647,3 +1647,13 @@ func readWSMessageOfType(t *testing.T, conn *websocket.Conn, wantType string) ma
 		}
 	}
 }
+
+func TestGithubStarRelayNotMounted(t *testing.T) {
+	for _, path := range []string{"/api/me/star-prompt/github-star/check", "/api/me/star-prompt/github-star/star", "/api/daemon/runtimes/rt/github-star/claim", "/api/daemon/runtimes/rt/github-star/req/complete"} {
+		resp := authRequest(t, http.MethodPost, path, nil)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", path, resp.StatusCode)
+		}
+	}
+}

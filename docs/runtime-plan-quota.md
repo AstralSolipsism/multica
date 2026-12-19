@@ -10,9 +10,7 @@ represent real currency balances and free-channel health, as described below.
 The server and daemon share `protocol.ValidateRuntimePlanQuota`. A window needs
 a name (up to 32 bytes) or a nonblank group (up to 32 bytes). This accepts the
 unnamed grouped snapshots sent by already-deployed Antigravity daemons over
-both HTTP and WebSocket heartbeats. New Antigravity snapshots name each window
-`<pool>_5h` / `<pool>_weekly` and set group to the pool ID; the non-empty name
-keeps older servers accepting them.
+both HTTP and WebSocket heartbeats. Current Antigravity daemons publish rate limits separately.
 
 Invalid heartbeat snapshots leave the last stored quota untouched. Every drop
 increments `multica_runtime_plan_quota_dropped_total{provider}`; warnings include
@@ -103,7 +101,7 @@ subscription cards apply one set of rules (`evaluatePlanQuota` in
   Runtime capsule/card; it never creates another machine-level quota subject.
 - **Freshness.** Task-reported providers (Codex, Claude and others) never age
   out: no task means no usage, so the last balance holds until its reset.
-  Collectors (Kimi, OMP, Antigravity and ZenMux) and the server's global
+  Collectors (Kimi, OMP and ZenMux) and the server's global
   quota-source pollers show "Collection interrupted" after an hour without a
   successful poll, longer than the collectors' 30-minute maximum backoff. The
   last balance stays visible, uncolored, with the absolute time of the last
@@ -164,70 +162,13 @@ response formats are present; wallet balances never enter the snapshot.
 
 ## Antigravity
 
-The daemon polls `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`
-with the exact JSON body `{}` (no project id required) and
-`User-Agent: antigravity/cli/<detected version>`. The version is extracted from
-CLI discovery rather than pinned. Both the host and the native CLI identity
-are required: the agy 1.4.2 investigation in OL-846 found that `cloudcode-pa`
-returned HTTP 200 with a different, stagnant Gemini quota view, while
-`daily-cloudcode-pa` with the former `antigravity-cli/` identity omitted Gemini.
-Only the corrected pair matched the client's percentages and reset times.
-The response lists quota pools under `groups[]`, one bucket per pool and window:
-
-| Response field | Maps to |
-|---|---|
-| `groups[].buckets[].bucketId` — `gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly` | `Group`: `gemini-*` → `gemini`, `3p-*` → `claude_gpt`; `Name`: `<group>_5h` / `<group>_weekly`; other pools are skipped |
-| `groups[].buckets[].window` — `"5h"` or `"weekly"` | `WindowMinutes`: 300 / 10080; unrecognized or missing values keep the window without a duration and name it by the raw `bucketId` — never inferred |
-| `groups[].buckets[].remainingFraction` | `UsedPercent = (1 - fraction) × 100`, two decimals |
-| `groups[].buckets[].resetTime` — RFC3339, fractional seconds tolerated | `ResetsAt`; dropped when the fraction is 1.0 |
-
-Every recognized bucket maps to exactly one window: no aggregation across
-buckets and no period inference (the pre-OL-141 six-hour-distance heuristic is
-gone). A fully replenished window (fraction 1.0) reports a rolling `resetTime`
-of "now + period" that advances on every collection, so its reset timestamp is
-dropped and the UI shows no reset time for it. A bucket with fraction 0 marks
-the snapshot limited. A bucket the API flags `disabled` (the 5-hour limit does
-not apply while the weekly pool is exhausted) passes through verbatim: full
-fraction, no reset, unchanged period. The UI shows it as not applicable while
-its pool's weekly window is used up.
-
-Malformed JSON, a known-pool bucket without a valid fraction, duplicate
-windows, a result that fails the shared wire contract (e.g. an oversized
-window name), or a response without any known pool fails the whole round
-(fail-closed): the platform keeps the last successful observation and
-`/health` shows `collection_failed`. A missing or unparsable `resetTime` on
-an otherwise valid bucket is tolerated — the window simply carries no
-reset time. Neither the `cloudcode-pa` host nor the legacy per-model
-`retrieveUserQuota` endpoint is used as a fallback: a successful HTTP response
-from another quota view does not establish that its data is current.
-
-The access token is read on every round from
-`~/.gemini/antigravity-cli/antigravity-oauth-token`: its `token` object contains
-an `access_token` string (`{"token":{"access_token":"…"}}`); the location was
-reverified unchanged on agy 1.4.2. agy owns token refresh; keep the existing
-`agy remote-control` watchdog active and signed in. The collector does not
-start tasks, refresh credentials or probe local RPC listeners. It sends the
-token only to Google's endpoint and refuses redirects. Neither token nor
-account metadata appears in heartbeat payloads or diagnostics.
-
-One account request feeds all registered local Antigravity runtimes every two
-minutes (with startup jitter), including idle machines. HTTP 429 backs off up to
-30 minutes. Failures keep the actual last observation time. `/health` reports
-`oauth_token_unavailable`, `authorization_rejected`, `rate_limited`,
-`collection_failed`, `not_registered` or `no_version`; success clears the
-reason.
-
-This is an internal Google API; future CLI upgrades need a live check — the
-capture test below exercises the same endpoints against the signed-in account.
-After deploying the daemon build, compare the Antigravity card's remaining
-percentages and reset times with the client for the same account and windows.
-Observe updates during normal task usage, allowing for the two-minute poll
-interval and display rounding. An `observed_at` less than five minutes old
-confirms recent collection, not the accuracy of the selected quota view.
-Collector smoke tests verify data acquisition only; UI acceptance also requires
-the updated daemon's heartbeat to reach the server. Offline fixtures do not
-replace that deployment check. Reverting OL-846 restores the known incorrect
-host/identity pair; no data migration is involved.
+With Antigravity CLI 1.5.22 or later, the daemon runs
+`agy usage --output-format json` and reports its rate-limit
+windows to `POST /api/daemon/runtimes/{runtimeId}/rate-limits`. The Runtimes
+page and footer use the same `GET /api/runtimes/rate-limits` snapshots. Prefer
+these over any legacy `plan_quota` left on the runtime by an older daemon.
+The CLI handles authentication. Quota collection does not read OAuth files
+or call Google's internal endpoints.
 
 ## Global quota and service-status sources
 
@@ -275,10 +216,9 @@ points for these global monitors.
 - Check the actual runtime CLI, build seed, Web/Desktop and update-channel identities
   on deployment. Let a normal Claude task supply the first account observation.
 
-On an authorized provider host, run these read-only quota smoke tests from
-`server/` (they access the signed-in account but do not start an agent task):
+On an authorized provider host, run this read-only quota smoke test from
+`server/` (it accesses the signed-in account but does not start an agent task):
 
 ```sh
 MULTICA_RUN_REAL_AGENT_SMOKE=1 go test -tags=agentintegration ./internal/daemon -run '^TestKimiPlanQuotaLive$' -count=1 -v
-MULTICA_RUN_REAL_AGENT_SMOKE=1 go test -tags=agentintegration ./internal/daemon -run '^TestAntigravityPlanQuotaLive$' -count=1 -v
 ```

@@ -27,12 +27,6 @@ type daemonLabrastroState struct {
 	// the local set.
 	planQuotaCache sync.Map
 
-	// antigravityQuotaDiagMu guards antigravityQuotaDiag, the plan-quota
-	// probe's last-attempt record surfaced on /health — the one visible trace
-	// of a probe degradation that is silent everywhere else.
-	antigravityQuotaDiagMu sync.Mutex
-	antigravityQuotaDiag   antigravityQuotaDiagnostics
-
 	// hostMetrics samples the daemon host's CPU/memory on a timer; every
 	// runtime heartbeat attaches the same latest sample when it is fresh.
 	// Started by Run.
@@ -70,9 +64,6 @@ func (d *Daemon) startLabrastroLoops(ctx context.Context, cancel context.CancelF
 	// than inside the agent session. Kimi probes its local Server API and
 	// self-gates on the token file and a registered kimi runtime.
 	go d.kimiPlanQuotaLoop(ctx)
-	// Antigravity polls Google's remote API using the CLI-managed OAuth
-	// token; it no longer needs a running task or a local language server.
-	go d.antigravityPlanQuotaLoop(ctx)
 	// OMP shells out to the host's `omp usage --json --redact` for its
 	// multi-vendor account pools.
 	go d.ompPlanQuotaLoop(ctx)

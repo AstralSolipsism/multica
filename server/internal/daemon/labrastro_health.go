@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-type healthAntigravityQuota struct {
-	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
-	LastSuccessAt  string `json:"last_success_at,omitempty"`
-	LastSkipReason string `json:"last_skip_reason,omitempty"`
-}
-
 type taskIDContextKey struct{}
 
 // taskEndpointsHandler routes the /tasks/... paths on the health server:

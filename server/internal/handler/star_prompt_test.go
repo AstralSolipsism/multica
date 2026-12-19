@@ -85,7 +85,7 @@ func TestGetMeAlwaysSerializesStarPromptCount(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if got, ok := raw["star_prompt_shown_count"]; !ok || string(got) != "2" {
+	if got, ok := raw["star_prompt_shown_count"]; !ok || string(got) != "3" {
 		t.Fatalf("star_prompt_shown_count must be present and exhausted for a fresh user, got %s (present=%v)", got, ok)
 	}
 }

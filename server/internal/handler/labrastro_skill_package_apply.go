@@ -281,7 +281,6 @@ func (h *Handler) labrastroApplyCandidate(ctx context.Context, r *http.Request, 
 		}
 	}
 	actorType, actorID := h.resolveActor(r, uuidToString(a.user), uuidToString(a.ws))
-	written.Diagnostics = bundle.diagnostics
-	h.publish(event, uuidToString(a.ws), actorType, actorID, map[string]any{"skill": written})
+	h.publishSkillChanged(event, uuidToString(a.ws), actorType, actorID, written.SkillResponse)
 	return result
 }

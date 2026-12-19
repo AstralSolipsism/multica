@@ -189,6 +189,9 @@ type ExecOptions struct {
 	// system/per_turn_effort_changed frame revokes it mid-run. It runs on the
 	// stream reader and must return promptly.
 	OnPerTurnEffort func(active bool)
+	// ClaudeMcpOverlayOnly means McpConfig adds Connected Apps to an
+	// otherwise unmanaged run. Claude should still load its native sources.
+	ClaudeMcpOverlayOnly bool
 	// SupplementHookCommand is the argv of the provider's multica hook relay
 	// (the daemon's own binary followed by CursorHookHelperArg or
 	// AntigravityHookHelperArg). The cursor and antigravity backends need it,
@@ -229,6 +232,9 @@ type ExecOptions struct {
 	// piMcpExtensionPath is set by piBackend.Execute after it writes the
 	// temporary MCP extension. The daemon does not fill it.
 	piMcpExtensionPath string
+	// antigravityMcpDir is set by antigravityBackend.Execute after it writes
+	// the run's MCP directory. The daemon does not fill it.
+	antigravityMcpDir string
 }
 
 // runContext derives the execution context for an agent subprocess from the
@@ -317,6 +323,7 @@ const (
 	MessageStatus     MessageType = "status"
 	MessageError      MessageType = "error"
 	MessageLog        MessageType = "log"
+	MessageNotice     MessageType = "notice" // Transcript guidance, never model output.
 )
 
 // Message is a unified event emitted by an agent during execution.
@@ -374,6 +381,14 @@ type Result struct {
 	// NoToolCallsStarted is set only for a failed prompt whose complete native
 	// turn history was observed without a tool call. Missing evidence is false.
 	NoToolCallsStarted bool
+	// ResidualProcesses accompanies Status "cleanup_unconfirmed" only when
+	// discovery was complete and the listed processes outlived forced cleanup.
+	// Their verified exit later proves the run left no process behind.
+	ResidualProcesses []ProcessIdentity
+
+	// QuotaRefusedModel identifies the model when the provider refused the
+	// first request before any model work. Empty leaves usage undetermined.
+	QuotaRefusedModel string
 	// ResumeRejected is positive evidence that this run's requested resume
 	// was permanently refused — the transcript is gone, the session belongs to
 	// another provider account, OR the session still exists but its history
@@ -439,6 +454,8 @@ type Config struct {
 	RuntimeID      string
 	DaemonVersion  string
 	CodexVersion   string
+	// CodexInheritUserHooks requests diagnostics for daemon-managed user hooks.
+	CodexInheritUserHooks bool
 	// BuiltinRuntime reports that ExecutablePath is the provider's own
 	// discovered binary rather than a custom runtime profile's command. A
 	// custom profile keeps its protocol family as the provider, so the

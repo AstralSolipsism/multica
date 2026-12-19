@@ -207,3 +207,26 @@ func TestLabrastroPackageReadsAreScopedToSelectedWorkspace(t *testing.T) {
 		t.Fatalf("tree missing imported folder/placement: %+v", tree)
 	}
 }
+
+func TestLabrastroSkillOrganizationVisibility(t *testing.T) {
+	fx := labrastroPackageDBFixture(t)
+	source := labrastroTestFixture(map[string]string{"private-skill/SKILL.md": "---\nname: private-skill\ndescription: restricted-description\n---\nbody"})
+	source.install(t)
+	preview := labrastroPreview(t, fx, testUserID, source.url())
+	report := labrastroApply(t, fx, testUserID, source.url(), preview.PreviewID, nil)
+	sid := report.Results[0].SkillID
+	member := fx.User(t, "member", uuid.NewString()+"@example.com")
+	fx.Member(t, fx.WorkspaceID, member, "member")
+	fx.Exec(t, "UPDATE skill SET visibility='members' WHERE id=$1", sid)
+	for _, visible := range []bool{false, true} {
+		if visible {
+			fx.Exec(t, "UPDATE skill SET visible_to=ARRAY[$2::uuid] WHERE id=$1", sid, member)
+		}
+		for _, endpoint := range []http.HandlerFunc{testHandler.LabrastroSkillTree, testHandler.LabrastroExportSkillOrganization, testHandler.LabrastroListPackages, testHandler.LabrastroGetPackage} {
+			body := labrastroCall(t, fx, member, endpoint, "GET", nil, "packageId", report.Package.ID).Want(200).Body.String()
+			if strings.Contains(body, "restricted-description") != visible || !visible && strings.Contains(body, sid) {
+				t.Fatalf("visible=%v, response=%s", visible, body)
+			}
+		}
+	}
+}
