@@ -1,5 +1,4 @@
 import { useMemo, useRef } from "react";
-import { api } from "@multica/core/api";
 import { DRAFT_NEW_SESSION } from "@multica/core/chat";
 import type { ChatSendAttempt } from "@multica/core/types";
 import { createSafeId } from "@multica/core/utils";
@@ -81,13 +80,4 @@ export async function resolveChatSendAttemptSession(
   const sessionId = attempt.sessionId ?? await ensureSession();
   if (sessionId) attempt.sessionId = sessionId;
   return sessionId;
-}
-
-export function sendChatMessageAttempt(
-  sessionId: string,
-  content: string,
-  attachmentIds: string[] | undefined,
-  attempt: ChatSendAttempt,
-) {
-  return api.sendChatMessage(sessionId, content, attachmentIds, attempt.submissionId);
 }

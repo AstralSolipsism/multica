@@ -5050,28 +5050,19 @@ export class ApiClient {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    submissionIdOrOptions?: string | { queue?: boolean; workspace?: WorkspaceScope },
     options?: { queue?: boolean; workspace?: WorkspaceScope },
   ): Promise<SendChatMessageResponse> {
-    const submissionId = typeof submissionIdOrOptions === "string"
-      ? submissionIdOrOptions
-      : undefined;
-    const legacyOptions = typeof submissionIdOrOptions === "object"
-      ? submissionIdOrOptions
-      : undefined;
     const body: {
       content: string;
       steer: boolean;
       attachment_ids?: string[];
-      submission_id?: string;
-    } = { content, steer: (options?.queue ?? legacyOptions?.queue) !== true };
-    if (submissionId) body.submission_id = submissionId;
+    } = { content, steer: options?.queue !== true };
     if (attachmentIds && attachmentIds.length > 0) {
       body.attachment_ids = attachmentIds;
     }
     const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/messages`, {
       method: "POST",
-      headers: workspaceHeader(options?.workspace ?? legacyOptions?.workspace),
+      headers: workspaceHeader(options?.workspace),
       body: JSON.stringify(body),
     });
     const response = parseWithFallback<SendChatMessageResponse | null>(

@@ -19,17 +19,26 @@ function stubChatResponse() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Labrastro chat submissions", () => {
-  it("sendChatMessage serialises submission_id onto the JSON body when given", async () => {
+  it("sendChatMessage serialises the complete retry envelope through the installed override", async () => {
     const fetchMock = stubChatResponse();
     const client = new ApiClient("https://api.example.test");
-    await client.sendChatMessage("session-1", "hello", undefined, "646fed2d-71b3-4cbb-bdb3-e39675f005c3");
+    await client.sendChatMessage(
+      "session-1",
+      "hello",
+      undefined,
+      "646fed2d-71b3-4cbb-bdb3-e39675f005c3",
+      { queue: true, workspace: { workspaceId: "ws-1" } },
+    );
 
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(init?.body as string)).toEqual({
       content: "hello",
-      steer: true,
+      steer: false,
       submission_id: "646fed2d-71b3-4cbb-bdb3-e39675f005c3",
     });
+    const headers = init?.headers as Record<string, string>;
+    expect(headers["X-Workspace-ID"]).toBe("ws-1");
+    expect(headers["X-Workspace-Slug"]).toBe("");
   });
 
   it("sendChatMessage omits submission_id when none is supplied", async () => {

@@ -39,7 +39,7 @@ import { PanelDisclosure } from "./panel-nav";
 export const OBJECT_PAGE_BODY =
   "mx-auto w-full max-w-[var(--object-page-max-width,760px)] px-[var(--reading-gutter-compact,var(--space-lg,1.5rem))] py-[var(--detail-page-padding-y,var(--space-xl,2rem))] space-y-[var(--detail-section-gap,2rem)]";
 /** Wide runtime table variant; other object pages keep the reading column. */
-export const OBJECT_PAGE_BODY_WIDE = "mx-auto w-full max-w-[1040px] px-6 py-8";
+export const OBJECT_PAGE_BODY_WIDE = "mx-auto w-full max-w-[1040px] px-6 py-8 space-y-[var(--detail-section-gap,2rem)]";
 
 const OBJECT_PAGE_SCROLL_KEY = "object";
 

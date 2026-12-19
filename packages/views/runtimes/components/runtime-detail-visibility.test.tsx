@@ -67,6 +67,9 @@ vi.mock("@tanstack/react-query", async () => {
       if (key?.[0] === "workspaces" && key?.[2] === "members") {
         return { data: mockQueryData.members, isLoading: false };
       }
+      if (key?.[0] === "runtime-rate-limits") {
+        return { data: { rate_limits: {} }, isLoading: false };
+      }
       return { data: [], isLoading: false };
     }),
   };
@@ -85,6 +88,7 @@ vi.mock("@multica/core/runtimes", async () => {
     "@multica/core/runtimes",
   );
   return {
+    ...actual,
     isRuntimeUsableForUser: actual.isRuntimeUsableForUser,
     // RuntimeDetail renders the quota card, whose helpers must exist on the
     // mock — run them for real (pure functions over the runtime fixture).
@@ -98,6 +102,9 @@ vi.mock("@multica/core/runtimes", async () => {
     rt.custom_name?.trim() || rt.name,
   runtimeProfileListOptions: (wsId: string) => ({
     queryKey: ["runtime-profiles", wsId],
+  }),
+  workspaceRuntimeRateLimitsOptions: (wsId: string) => ({
+    queryKey: ["runtime-rate-limits", wsId],
   }),
   parseRuntimeProfileBoundConflict: () => null,
     useDeleteRuntimeProfile: () => ({

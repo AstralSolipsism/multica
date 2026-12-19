@@ -236,11 +236,11 @@ describe("createLiveEndFollow", () => {
     "resumes after a %s return entirely inside the edge zone",
     (source) => {
       const { follow, tick } = makeFollow();
-      follow.input(100);
-      follow.onScroll(100);
+      follow.input(30);
+      follow.onScroll(30);
       follow.endInputFrame();
       tick(400);
-      follow.input(100);
+      follow.input(30);
       follow.onAtEdgeChange(false);
       expect(follow.onScroll(869)).toBe(true); // remeasurement forces a pin
       follow.endInputFrame();

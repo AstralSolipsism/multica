@@ -14,38 +14,48 @@ import { accountPoolHasQuotaContent } from "./account-pool-filter";
 
 export type RuntimeRateLimitsById = Readonly<Record<string, RuntimeRateLimits>>;
 
-// The official Antigravity probe names its model pools in each window label.
-// Adapt that snapshot once so the machine chip, row hover and detail card all
-// use the existing grouped plan-quota renderer instead of a parallel view.
-const antigravityQuotaCache = new WeakMap<RuntimeRateLimits, RuntimePlanQuota | null>();
+// Official snapshots retain the producer's observation time even when an
+// unchanged result is not uploaded again. Adapt them once per provider so the
+// machine chip, row hover and detail card share the existing quota renderer.
+const officialQuotaCache = new WeakMap<
+  RuntimeRateLimits,
+  Map<string, RuntimePlanQuota | null>
+>();
 
-function antigravityPlanQuota(
+function officialPlanQuota(
   snapshot: RuntimeRateLimits | null | undefined,
+  provider: string,
 ): RuntimePlanQuota | null {
   if (!snapshot) return null;
-  const cached = antigravityQuotaCache.get(snapshot);
-  if (cached !== undefined) return cached;
+  let cache = officialQuotaCache.get(snapshot);
+  if (!cache) {
+    cache = new Map();
+    officialQuotaCache.set(snapshot, cache);
+  }
+  if (cache.has(provider)) return cache.get(provider)!;
   const observedAt = Date.parse(snapshot.observed_at);
   if (!Number.isFinite(observedAt)) {
-    antigravityQuotaCache.set(snapshot, null);
+    cache.set(provider, null);
     return null;
   }
   const quota: RuntimePlanQuota = {
-    provider: "antigravity",
+    provider,
     status: snapshot.status === "rejected" ||
       snapshot.windows.some((window) => window.status === "rejected")
       ? "limited"
       : "ok",
-    source: "daemon",
+    source: "rate_limits",
     observed_at: Math.floor(observedAt / 1000),
     windows: snapshot.windows.map((window) => {
       const label = window.label?.trim() ?? "";
       const normalized = label.toLowerCase();
-      const group = normalized.includes("gemini")
-        ? "gemini"
-        : normalized.includes("claude") || normalized.includes("gpt")
-          ? "claude_gpt"
-          : label.split(" · ", 1)[0]?.trim() || null;
+      const group = provider !== "antigravity"
+        ? null
+        : normalized.includes("gemini")
+          ? "gemini"
+          : normalized.includes("claude") || normalized.includes("gpt")
+            ? "claude_gpt"
+            : label.split(" · ", 1)[0]?.trim() || null;
       const reset = window.resets_at ? Date.parse(window.resets_at) : NaN;
       return {
         name: label || window.kind,
@@ -56,7 +66,7 @@ function antigravityPlanQuota(
       };
     }),
   };
-  antigravityQuotaCache.set(snapshot, quota);
+  cache.set(provider, quota);
   return quota;
 }
 
@@ -65,10 +75,12 @@ export function evaluateRuntimeQuotaSnapshot(
   now: number,
   rateLimits?: RuntimeRateLimits | null,
 ): RuntimeQuotaEvaluation | null {
-  const official = runtime.provider === "antigravity"
-    ? antigravityPlanQuota(rateLimits)
-    : null;
-  return evaluateRuntimeQuota(official ?? runtime.plan_quota, now);
+  const official = officialPlanQuota(rateLimits, runtime.provider);
+  if (official) {
+    const evaluation = evaluateRuntimeQuota(official, now);
+    if (evaluation) return evaluation;
+  }
+  return evaluateRuntimeQuota(runtime.plan_quota, now);
 }
 
 /** One quota pill on the machine row per Runtime. Provider and model pools

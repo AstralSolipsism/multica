@@ -252,6 +252,33 @@ describe("CLI quota subjects", () => {
     expect(chipTrigger(/^Antigravity: Gemini: 65% left · Claude \+ GPT: Rate limited$/)).toBeInTheDocument();
   });
 
+  it("shows official multi-window quota for one provider without plan_quota", async () => {
+    renderChips(
+      { ...quotaRuntime("codex", {}), plan_quota: null },
+      "en",
+      [],
+      {
+        plan_type: "",
+        status: "",
+        observed_at: new Date(NOW - 61 * 60 * 1000).toISOString(),
+        windows: [
+          { kind: "session", label: "5h", used_percent: 35, window_minutes: 300, resets_at: new Date(NOW + HOUR * 1000).toISOString(), status: "allowed" },
+          { kind: "weekly", label: "weekly", used_percent: 20, window_minutes: 10080, resets_at: new Date(NOW + DAY * 1000).toISOString(), status: "allowed" },
+        ],
+      },
+    );
+
+    await userEvent.hover(chipTrigger(/^Codex: 65% left$/));
+
+    const context = await screen.findByText("Codex · dev.local");
+    const card = context.closest<HTMLElement>('[data-slot="hover-card-content"]')!;
+    expect(within(card).getByText("5h")).toBeInTheDocument();
+    expect(within(card).getByText("7d")).toBeInTheDocument();
+    expect(within(card).getByText("65%")).toBeInTheDocument();
+    expect(within(card).getByText("80%")).toBeInTheDocument();
+    expect(within(card).queryByText(/Collection interrupted/i)).not.toBeInTheDocument();
+  });
+
   it("opens one card with both model pools and absolute recovery", async () => {
     renderChips(antigravityRuntime());
     const trigger = chipTrigger(/^Antigravity: Gemini: 100% left · Claude \+ GPT: Rate limited$/);

@@ -240,12 +240,14 @@ export function isCollectorObservationInterrupted(
 
 /** Only polling collectors can be interrupted. Task-reported providers
  *  observe quota while a task runs, so no new observation means no usage:
- *  their last balance holds until its reset time. */
+ *  their last balance holds until its reset time. Official rate-limit
+ *  snapshots retain their producer timestamp across unchanged heartbeats. */
 export function isQuotaCollectionInterrupted(
   quota: RuntimePlanQuota,
   nowMs: number,
 ): boolean {
   return (
+    quota.source !== "rate_limits" &&
     COLLECTOR_QUOTA_PROVIDERS.includes(quota.provider) &&
     isCollectorObservationInterrupted(quota.observed_at, nowMs)
   );

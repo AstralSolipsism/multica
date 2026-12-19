@@ -143,7 +143,7 @@ Lorsque `S3_BUCKET` n'est pas défini, Multica utilise le disque local.
 |---|---|---|
 | `MULTICA_MAX_PREVIEW_SIZE` | `8MiB` | Taille maximale du contenu des aperçus texte et HTML, plafonnée à `16MiB`. La limite s’applique au fichier stocké ; les fichiers UTF-16 avec une marque d’ordre des octets (BOM) sont convertis en UTF-8 pour l’aperçu, la réponse peut donc atteindre environ 1,5 fois cette taille. Accepte un entier positif en octets ou `KB`/`KiB`, `MB`/`MiB` (unités binaires). Les valeurs valides supérieures à `16MiB` sont ramenées à `16MiB` ; les valeurs invalides utilisent la valeur par défaut. Une limite plus élevée peut ralentir l’aperçu dans le navigateur, notamment la coloration syntaxique et le rendu Markdown. Redémarrer l’API après modification. Les limites de téléversement et de téléchargement restent inchangées. |
 
-Les aperçus Word (`.docx`), Excel (`.xlsx`, `.xls`) et d’archives (`.zip`, `.tar`, `.tar.gz`, `.tgz`) ont une limite distincte de `16MiB`. Seule une valeur de `MULTICA_MAX_PREVIEW_SIZE` inférieure à `2MiB` abaisse cette limite à la valeur configurée.
+Les aperçus Word (`.docx`), Excel (`.xlsx`, `.xls`) et d’archives (`.zip`, `.tar`, `.tar.gz`, `.tgz`) ont une limite distincte de `16MiB`. Seule une valeur de `MULTICA_MAX_PREVIEW_SIZE` inférieure à `8MiB` abaisse cette limite à la valeur configurée.
 
 ### S3 ou stockage compatible
 

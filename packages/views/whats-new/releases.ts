@@ -122,7 +122,7 @@ export const WHATS_NEW_RELEASES: CompleteWhatsNewRelease[] = withLabrastroWhatsN
           },
           ko: {
             title: "에이전트를 자동 시작할 상태 고르기",
-            body: "소유자와 관리자는 '설정 → ワークフロ'의 '상태 라이브러리'에서 상태별로 '자동 시작'을 끌 수 있습니다. 그 상태의 태스크에 배정된 에이전트는 태스크가 다른 상태로 옮겨질 때까지 대기합니다.",
+            body: "소유자와 관리자는 '설정 → 워크플로'의 '상태 라이브러리'에서 상태별로 '자동 시작'을 끌 수 있습니다. 그 상태의 태스크에 배정된 에이전트는 태스크가 다른 상태로 옮겨질 때까지 대기합니다.",
           },
           fr: {
             title: "Choisissez les états qui démarrent les agents",

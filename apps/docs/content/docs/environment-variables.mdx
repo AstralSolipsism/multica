@@ -143,7 +143,7 @@ When `S3_BUCKET` is unset, Multica uses local disk.
 |---|---|---|
 | `MULTICA_MAX_PREVIEW_SIZE` | `8MiB` | Maximum body size for online text/HTML previews, up to `16MiB`. The limit is checked against the stored file; UTF-16 files with a byte order mark (BOM) are converted to UTF-8 for the preview, so the response can be up to about 1.5× that size. Accepts positive integer bytes or `KB`/`KiB`, `MB`/`MiB` (binary units). Valid values above `16MiB` are clamped to `16MiB`; invalid values use the default. Larger limits can slow browser previews, especially syntax highlighting and Markdown rendering. Restart the API after changing it. Upload and download limits are unchanged. |
 
-Word (`.docx`), Excel (`.xlsx`, `.xls`), and archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`) previews use a separate `16MiB` limit. Only a setting below `2MiB` lowers that limit to the configured value.
+Word (`.docx`), Excel (`.xlsx`, `.xls`), and archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`) previews use a separate `16MiB` limit. Only a setting below `8MiB` lowers that limit to the configured value.
 
 ### S3 or compatible storage
 

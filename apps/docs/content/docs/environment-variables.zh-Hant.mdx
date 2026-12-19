@@ -141,9 +141,9 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 
 | 變數 | 預設值 | 說明 |
 |---|---|---|
-| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | 文字和 HTML 線上預覽的大小上限，按儲存的原始檔案計算。帶有位元組順序標記（BOM）的 UTF-16 檔案會轉成 UTF-8，回應大小最多約為原檔的 1.5 倍。可填正整數位元組數或使用 `KB`/`KiB`、`MB`/`MiB`（二進位單位）。超過 `16MiB` 時以 `16MiB` 為限，無效值則使用預設值。提高上限可能拖慢瀏覽器的語法醒目提示和 Markdown 顯示。變更後請重新啟動 API。上傳與下載限制不受影響。 |
+| `MULTICA_MAX_PREVIEW_SIZE` | `8MiB` | 文字和 HTML 線上預覽的大小上限，按儲存的原始檔案計算。帶有位元組順序標記（BOM）的 UTF-16 檔案會轉成 UTF-8，回應大小最多約為原檔的 1.5 倍。可填正整數位元組數或使用 `KB`/`KiB`、`MB`/`MiB`（二進位單位）。超過 `16MiB` 時以 `16MiB` 為限，無效值則使用預設值。提高上限可能拖慢瀏覽器的語法醒目提示和 Markdown 顯示。變更後請重新啟動 API。上傳與下載限制不受影響。 |
 
-Word（`.docx`）、Excel（`.xlsx`、`.xls`）和壓縮檔（`.zip`、`.tar`、`.tar.gz`、`.tgz`）的預覽上限為 `16MiB`。只有當 `MULTICA_MAX_PREVIEW_SIZE` 小於 `2MiB` 時，這些檔案的預覽上限才會降到該值。
+Word（`.docx`）、Excel（`.xlsx`、`.xls`）和壓縮檔（`.zip`、`.tar`、`.tar.gz`、`.tgz`）的預覽上限為 `16MiB`。只有當 `MULTICA_MAX_PREVIEW_SIZE` 小於 `8MiB` 時，這些檔案的預覽上限才會降到該值。
 
 ### S3 或相容儲存
 

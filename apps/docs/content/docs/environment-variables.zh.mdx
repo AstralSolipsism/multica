@@ -143,7 +143,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 |---|---|---|
 | `MULTICA_MAX_PREVIEW_SIZE` | `8MiB` | 文本和 HTML 在线预览的正文大小上限，最大 `16MiB`。上限按存储的原文件计算；带字节顺序标记（BOM）的 UTF-16 文件预览时会转成 UTF-8，响应最多可达约 1.5 倍。支持正整数字节数或 `KB`/`KiB`、`MB`/`MiB`（均按二进制单位计算）。超过 `16MiB` 的有效值截断为 `16MiB`，非法值回退到默认值。调大上限可能拖慢浏览器预览，尤其是语法高亮和 Markdown 渲染。修改后需重启 API；不改变上传或下载限制。 |
 
-Word（`.docx`）、Excel（`.xlsx`、`.xls`）和压缩包（`.zip`、`.tar`、`.tar.gz`、`.tgz`）的预览上限为 `16MiB`。仅当 `MULTICA_MAX_PREVIEW_SIZE` 小于 `2MiB` 时，这些文件的预览上限才会降到该值。
+Word（`.docx`）、Excel（`.xlsx`、`.xls`）和压缩包（`.zip`、`.tar`、`.tar.gz`、`.tgz`）的预览上限为 `16MiB`。仅当 `MULTICA_MAX_PREVIEW_SIZE` 小于 `8MiB` 时，这些文件的预览上限才会降到该值。
 
 ### S3 或兼容存储
 
