@@ -26,6 +26,8 @@ The chain is:
 
 ```bash
 multica runtime list --output json
+multica runtime quota --output json
+multica runtime quota <runtime-id> --output json
 multica runtime usage <runtime-id> --output json
 multica runtime activity <runtime-id> --output json
 multica runtime update <runtime-id> --target-version <version> --output json
@@ -47,6 +49,26 @@ produced no output. Subagent totals require final per-model usage. Streams that
 omit response IDs retain best-effort per-event input/cache accounting. These
 fallback figures can be incomplete; use the provider's billing records for
 actual charges. This correction applies to new runs, not historical usage rows.
+
+`runtime quota` shows the newest quota snapshot of each runtime, picked the way
+the Runtimes page picks it. A runtime has two channels: the upstream
+`rate_limits` the provider CLI reports, which the server stores itself, and the
+`plan_quota` the daemon polls and sends by heartbeat. `runtime list --output
+json` carries `plan_quota` alone, so for a provider that reports `rate_limits`
+it stays behind. `runtime quota` reads both and keeps the one observed later; a
+tie keeps `rate_limits`, and `rate_limits` without a window loses to a
+`plan_quota` that has windows or account pools. Without an argument it covers
+every runtime `runtime list` shows; with a runtime ID it reads that runtime's
+own rate limits and still returns an array, with one entry.
+
+`--output json` gives one entry per runtime: `runtime_id`, `name`, `provider`,
+the winning `source` (`rate_limits` or `plan_quota`), `observed_at` in Unix
+seconds, and `quota`, the server's snapshot unaltered, so `quota.windows` and
+`quota.account_pools` keep the API's shape (`rate_limits` writes RFC 3339 times
+inside the snapshot, `plan_quota` Unix seconds). A runtime that reported neither
+has `quota: null` and no `source`. Read JSON when a script needs the values; the
+table lists one row per window, each account window of an OMP pool included,
+with the status, used percent and reset time in UTC.
 
 `runtime update` and `runtime delete` are writes. Starting a runtime update is
 limited to its owner or a workspace owner/admin; the original initiator may keep

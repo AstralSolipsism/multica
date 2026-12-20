@@ -355,13 +355,20 @@ func runtimeUpdateStub(t *testing.T, terminal map[string]any) *httptest.Server {
 	}))
 }
 
-func isolateRuntimeUpdateTest(t *testing.T) {
+// isolateRuntimeAPITest moves a test out of any daemon task, so newAPIClient
+// takes the test's token instead of demanding a task-scoped one.
+func isolateRuntimeAPITest(t *testing.T) {
 	t.Helper()
 	// Leave any daemon-task marker above this checkout, or the client demands a mat_ token.
 	t.Chdir(t.TempDir())
 	clearDaemonTaskEnv(t)
 	redirectTestHome(t, t.TempDir())
 	t.Setenv("MULTICA_TOKEN", "test-token")
+}
+
+func isolateRuntimeUpdateTest(t *testing.T) {
+	t.Helper()
+	isolateRuntimeAPITest(t)
 	interval := runtimeUpdatePollInterval
 	runtimeUpdatePollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { runtimeUpdatePollInterval = interval })
