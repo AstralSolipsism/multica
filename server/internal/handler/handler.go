@@ -301,6 +301,9 @@ type Handler struct {
 	Storage              storage.Storage
 	CFSigner             *auth.CloudFrontSigner
 	Analytics            analytics.Client
+	// attachmentEdge routes attachment downloads through a state-file-driven
+	// edge cache; nil keeps the upstream download policy (labrastro_attachment_edge.go).
+	attachmentEdge *attachmentEdge
 	// DaemonPendingWork pushes "heartbeat now" hints for queued
 	// heartbeat-carried requests (MUL-5444). Optional: when nil,
 	// requestDaemonPendingWork falls back to the local DaemonHub, which is the
@@ -633,6 +636,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		HeartbeatScheduler:           NewPassthroughHeartbeatScheduler(queries),
 		Storage:                      store,
 		CFSigner:                     cfSigner,
+		attachmentEdge:               newAttachmentEdgeFromEnv(),
 		Analytics:                    analyticsClient,
 		QoderRateLimiter:             NewMemoryWebhookRateLimiter(WebhookRateLimit{Limit: 6, Window: time.Minute}),
 		WebhookRateLimiter:           NewMemoryWebhookRateLimiter(DefaultWebhookRateLimit()),

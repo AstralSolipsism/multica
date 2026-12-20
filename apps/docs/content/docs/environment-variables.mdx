@@ -157,6 +157,9 @@ Word (`.docx`), Excel (`.xlsx`, `.xls`), and archive (`.zip`, `.tar`, `.tar.gz`,
 | `S3_USE_PATH_STYLE` | `true` with a custom endpoint | Whether to use path-style addressing |
 | `ATTACHMENT_DOWNLOAD_MODE` | `auto` | `auto`, `cloudfront`, `presign`, or `proxy` |
 | `ATTACHMENT_DOWNLOAD_URL_TTL` | `30m` | Lifetime of signed download URLs |
+| `ATTACHMENT_EDGE_STATE_FILE` | empty | Health file kept current by an external prober; its first line routes downloads. `up` serves CloudFront-signed URLs on `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` on that host, anything else falls back to `ATTACHMENT_EDGE_FALLBACK_MODE` |
+| `ATTACHMENT_EDGE_STATE_MAX_AGE` | `60s` | A health file not rewritten within this window is treated as down |
+| `ATTACHMENT_EDGE_FALLBACK_MODE` | `proxy` | Download mode used while the edge is down: `proxy`, `presign`, or `cloudfront` |
 
 When `AWS_ENDPOINT_URL` points to Google Cloud Storage, `Accept-Encoding` is automatically excluded from request signing.
 

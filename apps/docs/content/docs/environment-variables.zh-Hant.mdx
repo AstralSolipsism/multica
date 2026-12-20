@@ -157,6 +157,9 @@ Word（`.docx`）、Excel（`.xlsx`、`.xls`）和壓縮檔（`.zip`、`.tar`、
 | `S3_USE_PATH_STYLE` | 自定義 endpoint 時為 `true` | 是否使用 path-style 地址 |
 | `ATTACHMENT_DOWNLOAD_MODE` | `auto` | `auto`、`cloudfront`、`presign` 或 `proxy` |
 | `ATTACHMENT_DOWNLOAD_URL_TTL` | `30m` | 簽名下載地址的有效期 |
+| `ATTACHMENT_EDGE_STATE_FILE` | 空 | 由外部探活行程持續更新的健康狀態檔案，首行決定下載路由。`up` 在 `CLOUDFRONT_DOMAIN` 上簽發 CloudFront 簽名地址，`up https://<edge-host>` 在該主機上簽發，其餘情況一律回落到 `ATTACHMENT_EDGE_FALLBACK_MODE` |
+| `ATTACHMENT_EDGE_STATE_MAX_AGE` | `60s` | 狀態檔案超過該時長未更新即視為 down |
+| `ATTACHMENT_EDGE_FALLBACK_MODE` | `proxy` | 邊緣不可用時使用的下載模式：`proxy`、`presign` 或 `cloudfront` |
 
 當 `AWS_ENDPOINT_URL` 指向 Google Cloud Storage 時，會自動將 `Accept-Encoding` 排除在請求籤名之外。
 
