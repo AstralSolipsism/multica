@@ -288,7 +288,7 @@ func (h *Handler) ownedStorageKey(rawURL string) string {
 	if key == "" || key == rawURL {
 		return ""
 	}
-	if h.Storage.ObjectURL(key) != rawURL {
+	if h.Storage.ObjectURL(key) != rawURL && !h.edgeOwnsStorageURL(rawURL, key) {
 		return ""
 	}
 	return key

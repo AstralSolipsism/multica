@@ -182,6 +182,23 @@ func parseEdgeHost(token string) (string, bool) {
 // edgeConfigured reports whether the dynamic edge is switched on.
 func (h *Handler) edgeConfigured() bool { return h.attachmentEdge != nil }
 
+// objectURLOwner is a storage that recognises its own object URLs under an
+// addressing form it no longer writes.
+type objectURLOwner interface {
+	OwnsObjectURL(rawURL, key string) bool
+}
+
+// edgeOwnsStorageURL reports whether rawURL is one of this deployment's own
+// object URLs for key in the form the object store itself mints. Only the
+// dynamic edge needs this: its signer requires CLOUDFRONT_DOMAIN, which makes
+// ObjectURL answer with the CDN form while every row written before keeps the
+// object store's internal one, and upstream's ownership check compares against
+// ObjectURL alone. With the edge off that check stands as it is.
+func (h *Handler) edgeOwnsStorageURL(rawURL, key string) bool {
+	owner, ok := h.Storage.(objectURLOwner)
+	return ok && h.edgeConfigured() && owner.OwnsObjectURL(rawURL, key)
+}
+
 // edgeHost is the healthy edge's host. ok is false while the edge is down, and
 // also when this deployment cannot sign for it — no signer, or no storage to
 // take the object key from — which fails safe exactly like a down state.

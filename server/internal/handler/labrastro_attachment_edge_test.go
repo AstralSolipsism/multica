@@ -33,6 +33,10 @@ func (s *edgeTestStorage) KeyFromURL(rawURL string) string { return s.s3.KeyFrom
 func (s *edgeTestStorage) ObjectURL(key string) string     { return s.s3.ObjectURL(key) }
 func (s *edgeTestStorage) CdnDomain() string               { return s.s3.CdnDomain() }
 
+func (s *edgeTestStorage) OwnsObjectURL(rawURL, key string) bool {
+	return s.s3.OwnsObjectURL(rawURL, key)
+}
+
 // edgeTestEnv is the shared test handler switched to dynamic edge mode, shaped
 // like the deployment the feature targets: objects on an internal object-store
 // endpoint, a CloudFront signer, proxy as the configured download mode.
@@ -299,6 +303,56 @@ func TestServeAvatar_EdgeUpRedirectsToSignedEdgeURL(t *testing.T) {
 	q := requireEdgeSignedURL(t, w.Header().Get("Location"), edgeTestDefaultHost, "/"+key)
 	if got := q.Get("response-content-disposition"); got != "" {
 		t.Fatalf("response-content-disposition = %q, want a URL that renders inline", got)
+	}
+}
+
+// The edge needs CLOUDFRONT_DOMAIN, which moves ObjectURL to the CDN form
+// while every avatar stored before keeps the object store's internal URL.
+// Those rows must still be recognised as this deployment's and served — from
+// the edge while it is up, proxied once it drops — or every stored avatar
+// would break the moment the edge is switched on.
+func TestAvatar_LegacyInternalRowsStayOwnedInEdgeMode(t *testing.T) {
+	env := withAttachmentEdge(t)
+	key := seedAvatarObject(t, avatarObjectOpts{})
+	raw := edgeTestObjectURL + key
+	env.store.put(key, []byte("AVATAR"))
+
+	if got, want := testHandler.resolveAvatarURL(raw), testHandler.absolutizeAvatarPath(avatarURLPath(key)); got != want {
+		t.Fatalf("resolveAvatarURL(%q) = %q, want the signed avatar path %q", raw, got, want)
+	}
+	env.writeState(t, "up")
+	w := serveAvatarRequest(t, signAvatarKey(key), key)
+	if w.Code != http.StatusFound {
+		t.Fatalf("edge up: status = %d, want 302; body=%s", w.Code, w.Body.String())
+	}
+	requireEdgeSignedURL(t, w.Header().Get("Location"), edgeTestDefaultHost, "/"+key)
+
+	env.writeState(t, "down")
+	if w := serveAvatarRequest(t, signAvatarKey(key), key); w.Code != http.StatusOK || w.Body.String() != "AVATAR" {
+		t.Fatalf("edge down: status %d, body %q; want the proxied avatar", w.Code, w.Body.String())
+	}
+
+	external := "https://lh3.googleusercontent.com/a.png"
+	if got := testHandler.resolveAvatarURL(external); got != external {
+		t.Fatalf("resolveAvatarURL(%q) = %q, want a picture hosted elsewhere untouched", external, got)
+	}
+	// With no state file upstream's ownership answer stands: the internal URL
+	// is not recognised and passes through as before.
+	testHandler.attachmentEdge = nil
+	if got := testHandler.resolveAvatarURL(raw); got != raw {
+		t.Fatalf("edge off: resolveAvatarURL(%q) = %q, want upstream's untouched passthrough", raw, got)
+	}
+}
+
+// The write-side guard keys on the same ownership: a legacy internal URL of an
+// issue attachment is this deployment's object and must still be refused, not
+// waved through as a third-party link.
+func TestAcceptAvatarURL_LegacyInternalBoundRowStillForbiddenInEdgeMode(t *testing.T) {
+	withAttachmentEdge(t)
+	key := seedAvatarObject(t, avatarObjectOpts{boundToIssue: true})
+
+	if _, status := acceptAvatarURL(t, edgeTestObjectURL+key, ""); status != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 for an issue attachment", status)
 	}
 }
 
