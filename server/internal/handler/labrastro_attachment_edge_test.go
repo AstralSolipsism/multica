@@ -156,6 +156,8 @@ func TestDownloadAttachment_EdgeUpSignsObjectKeyOnEdgeHost(t *testing.T) {
 		{"internal object-store row on the default host", "  up \n", edgeTestObjectURL + key, edgeTestDefaultHost},
 		{"earlier edge row on the default host", "up", "https://" + edgeTestDefaultHost + "/" + key, edgeTestDefaultHost},
 		{"https host switches the edge", "up https://" + edgeTestAltHost + "\n", edgeTestObjectURL + key, edgeTestAltHost},
+		{"https host with a trailing slash", "up https://" + edgeTestAltHost + "/\n", edgeTestObjectURL + key, edgeTestAltHost},
+		{"https host with a port", "up https://" + edgeTestAltHost + ":8443\n", edgeTestObjectURL + key, edgeTestAltHost + ":8443"},
 		{"bare host switches the edge", "up " + edgeTestAltHost, edgeTestObjectURL + key, edgeTestAltHost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,6 +258,10 @@ func TestAttachmentEdge_UnavailableStatesFallBackToProxy(t *testing.T) {
 		}},
 		{"malformed line", func(t *testing.T) { env.writeState(t, "maybe\n") }},
 		{"unparsable host", func(t *testing.T) { env.writeState(t, "up https://"+edgeTestDefaultHost+"/nested\n") }},
+		{"http host", func(t *testing.T) { env.writeState(t, "up http://"+edgeTestAltHost+"\n") }},
+		{"scheme-less host", func(t *testing.T) { env.writeState(t, "up //"+edgeTestAltHost+"\n") }},
+		{"host without a name", func(t *testing.T) { env.writeState(t, "up https://:443\n") }},
+		{"extra field after the host", func(t *testing.T) { env.writeState(t, "up "+edgeTestAltHost+" extra\n") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.cause(t)

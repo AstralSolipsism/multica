@@ -137,14 +137,18 @@ func (e *attachmentEdge) read() attachmentEdgeState {
 	}
 	firstLine, _, _ := strings.Cut(string(data), "\n")
 	fields := strings.Fields(firstLine)
-	if len(fields) == 0 || (fields[0] != "up" && fields[0] != "down") {
+	if len(fields) == 0 {
 		return down("invalid")
 	}
 	if fields[0] == "down" {
 		return down("down")
 	}
+	// `up` takes nothing or exactly one host; a longer line is not the protocol.
+	if len(fields) > 2 || fields[0] != "up" {
+		return down("invalid")
+	}
 	host := e.defaultHost
-	if len(fields) > 1 {
+	if len(fields) == 2 {
 		named, ok := parseEdgeHost(fields[1])
 		if !ok {
 			return down("invalid")
@@ -157,15 +161,19 @@ func (e *attachmentEdge) read() attachmentEdgeState {
 	return attachmentEdgeState{host: host}
 }
 
-// parseEdgeHost reads the host out of the token after `up`. The token may be a
-// bare host or an https URL; only its host survives. ok is false for anything
-// that is not exactly a host.
+// parseEdgeHost reads the host out of the token after `up`: a bare host, read
+// as https, or https://<host> with nothing else but an optional trailing
+// slash. ok is false for any other shape — another scheme, a missing host
+// name, credentials, a path, a query or a fragment.
 func parseEdgeHost(token string) (string, bool) {
-	if !strings.Contains(token, "//") {
+	if !strings.Contains(token, "/") {
 		token = "https://" + token
 	}
 	u, err := url.Parse(token)
-	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return "", false
+	}
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
 	return u.Host, true
