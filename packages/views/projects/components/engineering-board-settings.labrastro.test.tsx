@@ -85,7 +85,6 @@ describe("EngineeringBoard", () => {
           <EngineeringBoard
             workspaceSlug="acme"
             workspaceId="ws-1"
-            projectId="p1"
             roadmap={roadmap}
             currentStage={1}
             modeSummary="Ship clean"
@@ -99,7 +98,6 @@ describe("EngineeringBoard", () => {
             decisionLoading={false}
             decisionError={false}
             onRetryDecisions={vi.fn()}
-            onDecisionSubmitted={vi.fn()}
             wikiPageCount={2}
             latestWikiPage={{ title: "Architecture", slug: "arch", updatedAt: "" }}
             wikiLoading={false}
@@ -157,7 +155,6 @@ describe("EngineeringBoard", () => {
           <EngineeringBoard
             workspaceSlug="acme"
             workspaceId="ws-1"
-            projectId="p1"
             roadmap={roadmap}
             currentStage={1}
             modeSummary="Ship clean"
@@ -171,7 +168,6 @@ describe("EngineeringBoard", () => {
             decisionLoading={false}
             decisionError={false}
             onRetryDecisions={vi.fn()}
-            onDecisionSubmitted={vi.fn()}
             wikiPageCount={0}
             latestWikiPage={null}
             wikiLoading={false}
@@ -209,12 +205,12 @@ describe("EngineeringBoard", () => {
       <QueryClientProvider client={qc}>
         <NavigationProvider value={navAdapter}>
           <EngineeringBoard
-            workspaceSlug="acme" workspaceId="ws-1" projectId="p1" currentStage={state.currentStage ?? 1}
+            workspaceSlug="acme" workspaceId="ws-1" currentStage={state.currentStage ?? 1}
             roadmap={state.empty ? buildEngineeringRoadmap([], [], 1) : buildEngineeringRoadmap(nodes, stages, state.currentStage ?? 1, bindings)}
             modeSummary="Ship clean" canDecide saving={false} onSummarySave={vi.fn(async () => true)}
             onAdvanceStage={vi.fn(async () => true)} issues={issues} issueMilestones={issueMilestones}
             timelines={{}} reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
-            onRetryDecisions={onRetryDecisions} onDecisionSubmitted={vi.fn()} wikiPageCount={0} latestWikiPage={null}
+            onRetryDecisions={onRetryDecisions} wikiPageCount={0} latestWikiPage={null}
             wikiLoading={false} onOpenIssues={vi.fn()} onOpenWiki={vi.fn()}
           />
         </NavigationProvider>
@@ -267,6 +263,16 @@ describe("EngineeringBoard", () => {
     expect(screen.getByText("Complete")).toBeInTheDocument();
     expect(screen.queryByText("Engineering data is unavailable")).toBeNull();
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
+
+    const question = { id: "301", identifier: "OL-301", title: "Open question", status: "todo" } as Issue;
+    view.rerender(board([question], nodeMilestones, null, { currentStage: 5 }));
+    expect(document.querySelector('[data-decision-content="OL-301"]')).not.toBeNull();
+    view.rerender(board([question], nodeMilestones, null));
+    fireEvent.click(document.querySelector('[data-stage-pill="1"]')!);
+    expect(screen.queryByText("On track · No blockers")).toBeNull();
+    expect(screen.queryByText("OL-301")).toBeNull();
+    fireEvent.click(document.querySelector('[data-stage-pill="3"]')!);
+    expect(document.querySelector('[data-decision-content="OL-301"]')).not.toBeNull();
 
     const carryover = [
       { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked" },

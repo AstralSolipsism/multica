@@ -59,7 +59,7 @@
     "loading": "正在加载最新上下文",
     "blockedHint": "阻塞任务正在等待拍板",
     "openIssue": "打开 {{identifier}}",
-    "noComment": "暂时没有决策卡或讲解评论。",
+    "noComment": "暂时没有说明评论。",
     "reviewPending": "复盘 M{{stage}}，解锁下一里程碑",
     "reviewHint": "任务已全部完成，确认结果后再往下走。",
     "openWiki": "打开基线 Wiki"

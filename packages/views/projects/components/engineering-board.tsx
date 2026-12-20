@@ -64,7 +64,6 @@ function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
 interface EngineeringBoardProps {
   workspaceSlug: string;
   workspaceId: string;
-  projectId: string;
   roadmap: EngineeringRoadmap;
   currentStage: number;
   modeSummary: string;
@@ -79,7 +78,6 @@ interface EngineeringBoardProps {
   decisionLoading: boolean;
   decisionError: boolean;
   onRetryDecisions: () => void;
-  onDecisionSubmitted: (commentId: string) => void;
   wikiPageCount: number;
   latestWikiPage: { title: string; slug: string; updatedAt: string } | null;
   wikiLoading: boolean;
@@ -90,7 +88,6 @@ interface EngineeringBoardProps {
 export function EngineeringBoard({
   workspaceSlug,
   workspaceId,
-  projectId,
   roadmap,
   currentStage,
   modeSummary,
@@ -105,7 +102,6 @@ export function EngineeringBoard({
   decisionLoading,
   decisionError,
   onRetryDecisions,
-  onDecisionSubmitted,
   wikiPageCount,
   latestWikiPage,
   wikiLoading,
@@ -160,13 +156,14 @@ export function EngineeringBoard({
     onOpenIssues(stageNumber, statuses.length ? [...new Set(statuses)] : key === "completed" ? ["done", "cancelled"] : [key]);
   };
 
+  const hasPending = issues.length > 0 || stageReview !== null;
   const badgeTone = showingCurrent
-    ? cn(!hasWaiting && !showDecisionLoading && !showDecisionError && "text-success", showDecisionError && "text-destructive")
+    ? cn(!hasPending && !showDecisionLoading && !showDecisionError && "text-success", showDecisionError && "text-destructive")
     : cn(showDecisionError ? "text-destructive" : selected?.status === "completed" && "text-success");
   const badgeText = showDecisionError
     ? t(($) => $.errors.title)
     : showingCurrent
-      ? t(($) => hasWaiting ? $.stage.status[selected?.status ?? "current"] : showDecisionLoading ? $.decisions.loading : $.board.healthy)
+      ? t(($) => hasPending ? $.stage.status[selected?.status ?? "current"] : showDecisionLoading ? $.decisions.loading : $.board.healthy)
       : t(($) => $.stage.status[selected?.status ?? "locked"]);
 
   const currentTitle = current?.title || t(($) => $.stage.default, { number: current?.stage ?? currentStage });
@@ -234,7 +231,7 @@ export function EngineeringBoard({
         ) : null}
       </div>
 
-      {showingAllComplete ? (
+      {showingAllComplete && !hasWaiting ? (
         <div className="flex items-center justify-between gap-3 px-4 py-3 text-caption text-muted-foreground md:px-5">
           {t(($) => $.hero.allCompleteHint)}
           <Button variant="link" size="sm" className="h-auto shrink-0 p-0" onClick={() => onOpenIssues()}>{t(($) => $.board.viewAll)}</Button>
@@ -246,7 +243,7 @@ export function EngineeringBoard({
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : hasWaiting ? (
-        <EngineeringDecisions workspaceSlug={workspaceSlug} projectId={projectId} issues={stageIssues} issueMilestones={issueMilestones} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} canDecide={canDecide} onSubmitted={onDecisionSubmitted} onReview={() => setReviewOpen(true)} />
+        <EngineeringDecisions workspaceSlug={workspaceSlug} issues={stageIssues} issueMilestones={issueMilestones} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} onReview={() => setReviewOpen(true)} />
       ) : (
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>

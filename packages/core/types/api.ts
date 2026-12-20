@@ -192,6 +192,7 @@ export interface IssueTriggerPreview {
 }
 
 export interface ListIssuesParams {
+  engineering_pending?: boolean;
  blocked?: boolean;
   limit?: number;
   offset?: number;

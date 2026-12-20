@@ -35,8 +35,10 @@ export const engineeringProjectKeys = {
     [...engineeringProjectKeys.engineeringRoot(wsId), projectId] as const,
   engineeringConfig: (wsId: string, projectId: string) =>
     [...engineeringProjectKeys.engineeringAll(wsId, projectId), "config"] as const,
+  engineeringDecisionRoot: (wsId: string) =>
+    [...issueKeys.all(wsId), "engineering-decisions"] as const,
   engineeringDecisionIssuesAll: (wsId: string, projectId: string) =>
-    [...issueKeys.all(wsId), "engineering-decisions", projectId] as const,
+    [...engineeringProjectKeys.engineeringDecisionRoot(wsId), projectId] as const,
   engineeringDecisionIssues: (wsId: string, projectId: string) =>
     engineeringProjectKeys.engineeringDecisionIssuesAll(wsId, projectId),
 };

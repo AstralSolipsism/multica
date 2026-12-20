@@ -48,33 +48,19 @@ const node = (
 }) as IssueGraphNode;
 
 describe("selectEngineeringComment", () => {
-  it("prefers an unresolved HTML decision card over every other format", () => {
-    const entries = [
-      comment("html", "preface\n```html title=\"决策卡：交付方案\"\ncontent", "2026-01-01T00:00:00Z"),
-      comment("markdown", "```markdown title=\"决策卡：交付方案\"\ncontent", "2026-01-03T00:00:00Z"),
-      comment("plain", "Anything can be the first line", "2026-01-04T00:00:00Z"),
-      comment("reply", "```html title=\"决策卡：回复\"\ncontent", "2026-01-05T00:00:00Z", { parentId: "html" }),
-    ];
-    expect(selectEngineeringComment(entries)?.id).toBe("reply");
-  });
-
-  it("selects v3 attachment cards inside unresolved replies and ignores resolved threads", () => {
-    const entries = [
-      comment("root", "delegate", "2026-01-01T00:00:00Z"),
-      comment("reply", "```html src=\"decision.html\" title=\"决策：OL-1474\"\ncontent", "2026-01-02T00:00:00Z", { parentId: "root" }),
-      comment("resolved-root", "done", "2026-01-03T00:00:00Z", { resolvedAt: "2026-01-04T00:00:00Z" }),
-      comment("resolved-reply", "```html src=\"decision.html\" title=\"决策：old\"\ncontent", "2026-01-05T00:00:00Z", { parentId: "resolved-root" }),
-    ];
-    expect(selectEngineeringComment(entries)?.id).toBe("reply");
-  });
-
-  it("uses Markdown decision cards as the next structured fallback", () => {
-    const entries = [
-      comment("old", "plain", "2026-01-01T00:00:00Z"),
-      comment("card", "任意首行\n```markdown title=\"决策卡 v2\"\ncontent", "2026-01-02T00:00:00Z"),
-      comment("new", "newest unresolved", "2026-01-03T00:00:00Z"),
-    ];
-    expect(selectEngineeringComment(entries)?.id).toBe("card");
+  it("prioritizes a nested open question and falls back to context after the answer", () => {
+    const question: TimelineEntry = {
+      ...comment("q", "Scope?", "2026-01-03T00:00:00Z", { parentId: "root" }),
+      question: { questions: [{ id: "scope", title: "Scope?", type: "single", options: [], allow_other: true }] },
+    };
+    const root = comment("root", "Context", "2026-01-02T00:00:00Z");
+    expect(selectEngineeringComment([root, question])).toBe(question);
+    const answer = {
+      ...comment("a", "[@Lead](mention://member/lead) All", "2026-01-04T00:00:00Z", { parentId: "q" }),
+      question_answer: { question_comment_id: "q", answers: [] },
+    };
+    const answered = { ...question, parent_id: null, question_answered_at: answer.created_at };
+    expect(selectEngineeringComment([root, answered, answer], ["lead"])).toBe(root);
   });
 
   it("supports structured decider mentions without inspecting a fixed first line", () => {
@@ -94,7 +80,7 @@ describe("selectEngineeringComment", () => {
     expect(selectEngineeringComment(unresolved)?.id).toBe("new");
     const resolved = [
       comment("old", "plain", "2026-01-01T00:00:00Z", { resolvedAt: "2026-01-02T00:00:00Z" }),
-      comment("resolved-card", "```html title=\"决策卡\"\ncontent", "2026-01-02T00:00:00Z", { resolvedAt: "2026-01-03T00:00:00Z" }),
+      comment("resolved-card", "context", "2026-01-02T00:00:00Z", { resolvedAt: "2026-01-03T00:00:00Z" }),
       comment("resolved-new", "resolved root", "2026-01-04T00:00:00Z", { resolvedAt: "2026-01-05T00:00:00Z" }),
     ];
     expect(selectEngineeringComment(resolved)).toBeNull();
@@ -102,7 +88,7 @@ describe("selectEngineeringComment", () => {
   });
 
   it("selects the newest card at nanosecond precision", () => {
-    const card = "```html title=\"决策卡\"\ncontent";
+    const card = "context";
     const entries = [
       comment("newer", card, "2026-01-01T00:00:00.123000001Z"),
       comment("older", card, "2026-01-01T00:00:00.123Z"),
@@ -114,7 +100,7 @@ describe("selectEngineeringComment", () => {
     const resolvedThread = [
       comment("resolved-root", "done", "2026-01-01T00:00:00Z", { resolvedAt: "2026-01-02T00:00:00Z" }),
       comment("middle", "reply", "2026-01-02T00:00:00Z", { parentId: "resolved-root" }),
-      comment("nested-card", "```html src=\"decision.html\" title=\"决策：old\"\ncontent", "2026-01-03T00:00:00Z", { parentId: "middle" }),
+      comment("nested-card", "context", "2026-01-03T00:00:00Z", { parentId: "middle" }),
     ];
     expect(selectEngineeringComment(resolvedThread)).toBeNull();
     expect(selectEngineeringComment([
@@ -243,7 +229,7 @@ describe("strixnovaSkillBindings", () => {
         name: "Frontend",
         archived_at: null,
         skills: [
-          { name: "strixnova-deck", enabled: true },
+          { name: "strixnova-tdd-and-debugging", enabled: true },
           { name: "strixnova-discovery" },
           { name: "other-skill", enabled: true },
         ],
@@ -252,7 +238,7 @@ describe("strixnovaSkillBindings", () => {
         id: "agent-2",
         name: "Archived",
         archived_at: "2026-01-01T00:00:00Z",
-        skills: [{ name: "strixnova-deck" }],
+        skills: [{ name: "strixnova-tdd-and-debugging" }],
       },
       {
         id: "agent-3",
@@ -263,7 +249,7 @@ describe("strixnovaSkillBindings", () => {
     ] as Agent[];
     expect(strixnovaSkillBindings(agents)).toEqual([{
       agent: agents[0],
-      skills: ["strixnova-discovery", "strixnova-deck"],
+      skills: ["strixnova-discovery", "strixnova-tdd-and-debugging"],
     }]);
   });
 });

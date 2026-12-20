@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { replayRealtimeEvent } from "../api/realtime-observer";
+import { issueKeys } from "../issues/queries";
 import type { WSClient } from "../api/ws-client";
 import { projectKeys } from "../projects/queries";
 import type { WSEventType } from "../types/events";
@@ -157,4 +159,36 @@ it("reconnect refreshes engineering reads that project-wide invalidation no long
   for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
   qc.clear();
+});
+
+it.each([
+  // Event, payload, expected queue reads, expected timeline reads.
+  ["comment:created", { comment: { issue_id: "queued", question: {} } }, 1, 1],
+  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: "2026-12-01" } }, 1, 1],
+  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: null } }, 1, 1],
+  ["comment:updated", { comment: { issue_id: "queued", deleted_at: "2026-12-01" } }, 1, 1],
+  ["comment:deleted", { issue_id: "queued", comment_id: "q" }, 1, 1],
+  ["comment:created", { comment: { issue_id: "queued" } }, 0, 0],
+  ["comment:created", { comment: { issue_id: "outside", question: {} } }, 1, 0],
+  ["comment:deleted", { issue_id: "outside", comment_id: "other" }, 0, 0],
+] as const)("%s scopes queue and timeline refreshes for %j", (type, payload, queueReads, timelineReads) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const ws = createMockWs();
+  const key = projectKeys.engineeringDecisionIssues("ws-1", "project");
+  const other = projectKeys.engineeringDecisionIssues("ws-2", "project");
+  const issueId = "comment" in payload ? payload.comment.issue_id : payload.issue_id;
+  const pending = { issues: [{ id: "queued" }], total: 1 };
+  const listIssues = vi.fn(async () => pending);
+  const listTimeline = vi.fn(async () => []);
+  qc.setQueryData(other, { issues: [{ id: "outside" }], total: 1 });
+  renderHook(() => {
+    useRealtimeSync(ws, {} as RealtimeSyncStores);
+    useQuery({ queryKey: key, queryFn: listIssues, initialData: pending });
+    useQuery({ queryKey: issueKeys.timeline(issueId), queryFn: listTimeline, initialData: [] });
+  }, { wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
+
+  act(() => { replayRealtimeEvent({ type, payload }); });
+  expect(listIssues).toHaveBeenCalledTimes(queueReads);
+  expect(listTimeline).toHaveBeenCalledTimes(timelineReads);
+  expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });

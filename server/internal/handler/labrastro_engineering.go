@@ -799,3 +799,10 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
 	return q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
 }
+
+func engineeringPendingPredicate(terminal string) string {
+	return fmt.Sprintf(`(i.status = 'blocked' OR (i.status <> ALL(%s::text[]) AND EXISTS (
+		SELECT 1 FROM comment c WHERE c.workspace_id = i.workspace_id AND c.issue_id = i.id
+		AND c.deleted_at IS NULL AND c.question IS NOT NULL AND c.question_answered_at IS NULL
+	)))`, terminal)
+}

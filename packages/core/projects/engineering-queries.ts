@@ -65,7 +65,7 @@ export function projectEngineeringDecisionIssuesOptions(wsId: string, projectId:
         const response = await api.listIssues({
           workspace_id: wsId,
           project_id: projectId,
-          statuses: ["blocked"],
+          engineering_pending: true,
           limit: 100,
           offset: issues.length,
         });

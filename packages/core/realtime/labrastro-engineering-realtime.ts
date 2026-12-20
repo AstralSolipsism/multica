@@ -1,13 +1,17 @@
-// Fork-owned realtime subscriptions for engineering WebSocket events. Use
-// `useRealtimeSync` wires this in with one call; the invalidation rules live
-// here so the upstream file keeps only a thin plug
+// Fork-owned engineering WebSocket subscriptions and invalidation rules
 // (see docs/engineering/upstream-sync-checklist.md).
 
 import type { QueryClient } from "@tanstack/react-query";
+import { isDeletedComment } from "../issues/comment-deletion";
+import { issueKeys } from "../issues/queries";
+import type { ListIssuesResponse } from "../types/api";
 import type { WSClient } from "../api/ws-client";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
 import type {
+  CommentCreatedPayload,
+  CommentDeletedPayload,
+  CommentUpdatedPayload,
   ProjectBaselineChangedPayload,
   ProjectBaselineCommentChangedPayload,
   ProjectEngineeringUpdatedPayload,
@@ -58,4 +62,24 @@ export function subscribeLabrastroEngineeringEvents(
     unsubProjectBaselineChanged();
     unsubProjectBaselineCommentChanged();
   };
+}
+
+export function refreshEngineeringQuestions(
+  qc: QueryClient,
+  payload: CommentCreatedPayload | CommentUpdatedPayload | CommentDeletedPayload,
+) {
+  const comment = "comment" in payload ? payload.comment : undefined;
+  if (comment && !comment.question && !isDeletedComment(comment)) return;
+  const issueId = "issue_id" in payload ? payload.issue_id : comment?.issue_id;
+  const wsId = getCurrentWsId();
+  if (!wsId || !issueId) return;
+
+  // Deletes and tombstones carry no question marker. Only queued issues can lose a card.
+  const queryKey = engineeringProjectKeys.engineeringDecisionRoot(wsId);
+  const queued = qc.getQueriesData<ListIssuesResponse>({ queryKey })
+    .some(([, data]) => data?.issues.some((issue) => issue.id === issueId));
+  if (comment?.question || queued) qc.invalidateQueries({ queryKey });
+
+  // The shared comment handler only marks timelines stale. A retained row stays mounted.
+  if (queued) qc.refetchQueries({ queryKey: issueKeys.timeline(issueId), exact: true, type: "active" });
 }

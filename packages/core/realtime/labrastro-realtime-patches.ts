@@ -16,7 +16,8 @@ import {
 import { workspaceKeys } from "../workspace/queries";
 import { youShouldKnowKeys } from "../you-should-know/queries";
 import { chatKeys } from "../chat/queries";
-import type { WSMessage } from "../types/events";
+import type { WSEventPayload, WSMessage } from "../types/events";
+import { refreshEngineeringQuestions } from "./labrastro-engineering-realtime";
 import type {
   Agent,
   AgentStatusPayload,
@@ -267,6 +268,10 @@ export function createLabrastroRealtimeMessageHandler(
   );
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
+    if (msg.type === "comment:created" || msg.type === "comment:updated" || msg.type === "comment:deleted") {
+      refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
+      return false;
+    }
     if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
       const payload = msg.payload as {
         item_id?: string; workspace_id?: string;

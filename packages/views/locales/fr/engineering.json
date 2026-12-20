@@ -59,7 +59,7 @@
     "loading": "Chargement du contexte récent",
     "blockedHint": "Une tâche bloquée attend une décision",
     "openIssue": "Ouvrir {{identifier}}",
-    "noComment": "Aucune carte de décision ni explication pour le moment.",
+    "noComment": "Aucune explication pour le moment.",
     "reviewPending": "Faire le bilan de M{{stage}} et débloquer le jalon suivant",
     "reviewHint": "Toutes les tâches sont terminées. Vérifiez le résultat avant de continuer.",
     "openWiki": "Ouvrir le Wiki de référence"
