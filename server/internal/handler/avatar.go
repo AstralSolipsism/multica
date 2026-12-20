@@ -288,7 +288,7 @@ func (h *Handler) ownedStorageKey(rawURL string) string {
 	if key == "" || key == rawURL {
 		return ""
 	}
-	if h.Storage.ObjectURL(key) != rawURL {
+	if h.Storage.ObjectURL(key) != rawURL && !h.edgeOwnsStorageURL(rawURL, key) {
 		return ""
 	}
 	return key
@@ -362,7 +362,7 @@ func (h *Handler) ServeAvatar(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		setAvatarCacheControl(w, h.avatarRedirectMaxAge())
-		http.Redirect(w, r, h.CFSigner.SignedURL(objectURL, time.Now().Add(h.attachmentDownloadURLTTL())), http.StatusFound)
+		http.Redirect(w, r, h.CFSigner.SignedURL(h.attachmentSignResource(objectURL), time.Now().Add(h.attachmentDownloadURLTTL())), http.StatusFound)
 	case attachmentDownloadModePresign:
 		presigner, ok := h.Storage.(storage.DownloadPresigner)
 		if !ok {

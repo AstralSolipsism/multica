@@ -195,7 +195,7 @@ func (h *Handler) attachmentToResponse(a db.Attachment, mode attachmentURLMode) 
 	// Only CloudFront mode overrides the stable path here; the presign and proxy
 	// modes already leave DownloadURL as the stable path and resolve it at
 	// download time, so stable mode is a no-op for them.
-	if h.CFSigner != nil && mode != attachmentURLModeStable {
+	if h.CFSigner != nil && mode != attachmentURLModeStable && !h.edgeConfigured() {
 		resp.DownloadURL = h.CFSigner.SignedURL(a.Url, time.Now().Add(h.attachmentDownloadURLTTL()))
 	}
 	if a.Width.Valid && a.Height.Valid {
@@ -337,6 +337,9 @@ func normalizeAttachmentDownloadMode(raw string) (attachmentDownloadMode, bool) 
 }
 
 func (h *Handler) attachmentDownloadMode() attachmentDownloadMode {
+	if mode, ok := h.edgeDownloadMode(); ok {
+		return mode
+	}
 	mode, _ := normalizeAttachmentDownloadMode(h.cfg.AttachmentDownloadMode)
 	return mode
 }
@@ -861,8 +864,9 @@ func (h *Handler) writeSignedAttachmentMetadata(w http.ResponseWriter, r *http.R
 		// panicking — the field is left empty and the client falls back to
 		// download_url, the same graceful degrade attachmentToResponse uses.
 		if h.CFSigner != nil {
+			h.signEdgeDownloadURL(&resp, att.Url)
 			resp.AttachmentDownloadURL = h.CFSigner.SignedURLWithContentDisposition(
-				att.Url,
+				h.attachmentSignResource(att.Url),
 				storage.AttachmentContentDisposition(att.Filename),
 				time.Now().Add(h.attachmentDownloadURLTTL()),
 			)
@@ -1052,7 +1056,7 @@ func (h *Handler) DownloadAttachment(w http.ResponseWriter, r *http.Request) {
 			w,
 			r,
 			h.CFSigner.SignedURLWithContentDisposition(
-				att.Url,
+				h.attachmentSignResource(att.Url),
 				storage.AttachmentContentDisposition(att.Filename),
 				time.Now().Add(h.attachmentDownloadURLTTL()),
 			),

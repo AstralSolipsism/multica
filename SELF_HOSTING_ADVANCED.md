@@ -166,6 +166,9 @@ no upload-size environment variable is supported.
 | `S3_USE_PATH_STYLE` | Optional S3 addressing mode. Leave empty for the default (`true` when `AWS_ENDPOINT_URL` is set, `false` for AWS S3). Set `false` for S3-compatible providers that require virtual-hosted-style URLs |
 | `ATTACHMENT_DOWNLOAD_MODE` | Attachment download behavior: `auto` (default), `cloudfront`, `presign`, or `proxy`. Use `proxy` for private buckets behind Docker/VPC-only endpoints such as `http://rustfs:9000`. Avatars follow the same policy — see below |
 | `ATTACHMENT_DOWNLOAD_URL_TTL` | TTL for CloudFront signed URLs and S3 presigned download URLs (default: `30m`) |
+| `ATTACHMENT_EDGE_STATE_FILE` | Health file kept current by an external prober; empty disables it. When set, its first line routes downloads: `up` serves CloudFront-signed URLs on `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` on that host, and anything else falls back to `ATTACHMENT_EDGE_FALLBACK_MODE`. Signs URLs only: needs the `CLOUDFRONT_*` keys and an empty `COOKIE_DOMAIN`, so the edge host never receives session cookies |
+| `ATTACHMENT_EDGE_STATE_MAX_AGE` | A health file not rewritten within this window is treated as down (default: `60s`) |
+| `ATTACHMENT_EDGE_FALLBACK_MODE` | Download mode used while the edge is down: `proxy` (default), `presign`, or `cloudfront` |
 | `CLOUDFRONT_DOMAIN` | CloudFront distribution domain — when set, public URLs use this host instead of the S3 host |
 | `CLOUDFRONT_KEY_PAIR_ID` | CloudFront key pair ID for signed URLs |
 | `CLOUDFRONT_PRIVATE_KEY` | CloudFront private key (PEM format) |

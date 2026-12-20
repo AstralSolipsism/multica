@@ -40,7 +40,8 @@ type CloudFrontSigner struct {
 // Other required environment variables:
 //   - CLOUDFRONT_KEY_PAIR_ID
 //   - CLOUDFRONT_DOMAIN       (e.g. "static.multica.ai")
-//   - COOKIE_DOMAIN           (e.g. ".multica.ai")
+//   - COOKIE_DOMAIN           (e.g. ".multica.ai"; may be empty when
+//     ATTACHMENT_EDGE_STATE_FILE is set, URL signing only)
 func NewCloudFrontSignerFromEnv() *CloudFrontSigner {
 	keyPairID := os.Getenv("CLOUDFRONT_KEY_PAIR_ID")
 	if keyPairID == "" {
@@ -55,7 +56,7 @@ func NewCloudFrontSignerFromEnv() *CloudFrontSigner {
 	}
 
 	cookieDomain := os.Getenv("COOKIE_DOMAIN")
-	if cookieDomain == "" {
+	if cookieDomain == "" && !cloudFrontCookieDomainOptional() {
 		slog.Error("COOKIE_DOMAIN not set")
 		return nil
 	}
@@ -139,7 +140,11 @@ func parseRSAPrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
 }
 
 // SignedCookies generates the three CloudFront signed cookies with the given expiry.
+// A signer without a cookie domain signs URLs only and issues none.
 func (s *CloudFrontSigner) SignedCookies(expiry time.Time) []*http.Cookie {
+	if s.cookieDomain == "" {
+		return nil
+	}
 	policy := fmt.Sprintf(`{"Statement":[{"Resource":"https://%s/*","Condition":{"DateLessThan":{"AWS:EpochTime":%d}}}]}`, s.domain, expiry.Unix())
 
 	encodedPolicy := cfBase64Encode([]byte(policy))
