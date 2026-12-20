@@ -265,6 +265,8 @@ describe("EngineeringBoard", () => {
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
     const question = { id: "301", identifier: "OL-301", title: "Open question", status: "todo" } as Issue;
+    view.rerender(board([question], nodeMilestones, null, { currentStage: 5 }));
+    expect(document.querySelector('[data-decision-content="OL-301"]')).not.toBeNull();
     view.rerender(board([question], nodeMilestones, null));
     fireEvent.click(document.querySelector('[data-stage-pill="1"]')!);
     expect(screen.queryByText("On track · No blockers")).toBeNull();

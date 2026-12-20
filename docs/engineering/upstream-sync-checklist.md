@@ -200,7 +200,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/issues/components/batch-action-toolbar.tsx` | shared project selection action | `LabrastroBatchMilestoneAction` | 2 |
 | `server/internal/handler/issue_table_query.go` | project filter and SQL predicate | `engineeringStageID`, `Milestone.appendPredicate` | 2 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
-| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries`, `refreshEngineeringQuestions` | 7 |
+| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
 | `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
 | `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-query-keys.ts`), `engineering-queries.ts` | 4 |
 | `packages/core/projects/mutations.ts` | delete-project cleanup + hook re-exports | `projectKeys.engineeringAll`, `export * from "./engineering-mutations"` | 2 |

@@ -50,12 +50,17 @@ const node = (
 describe("selectEngineeringComment", () => {
   it("prioritizes a nested open question and falls back to context after the answer", () => {
     const question: TimelineEntry = {
-      ...comment("q", "", "2026-01-01T00:00:00Z", { parentId: "root" }),
+      ...comment("q", "Scope?", "2026-01-03T00:00:00Z", { parentId: "root" }),
       question: { questions: [{ id: "scope", title: "Scope?", type: "single", options: [], allow_other: true }] },
     };
     const root = comment("root", "Context", "2026-01-02T00:00:00Z");
     expect(selectEngineeringComment([root, question])).toBe(question);
-    expect(selectEngineeringComment([root, { ...question, question_answered_at: root.created_at }])).toBe(root);
+    const answer = {
+      ...comment("a", "[@Lead](mention://member/lead) All", "2026-01-04T00:00:00Z", { parentId: "q" }),
+      question_answer: { question_comment_id: "q", answers: [] },
+    };
+    const answered = { ...question, parent_id: null, question_answered_at: answer.created_at };
+    expect(selectEngineeringComment([root, answered, answer], ["lead"])).toBe(root);
   });
 
   it("supports structured decider mentions without inspecting a fixed first line", () => {
