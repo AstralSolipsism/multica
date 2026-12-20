@@ -157,7 +157,7 @@ Les aperçus Word (`.docx`), Excel (`.xlsx`, `.xls`) et d’archives (`.zip`, `.
 | `S3_USE_PATH_STYLE` | `true` avec un point de terminaison personnalisé | Utiliser ou non l'adressage de type chemin (path-style) |
 | `ATTACHMENT_DOWNLOAD_MODE` | `auto` | `auto`, `cloudfront`, `presign` ou `proxy` |
 | `ATTACHMENT_DOWNLOAD_URL_TTL` | `30m` | Durée de vie des URL de téléchargement signées |
-| `ATTACHMENT_EDGE_STATE_FILE` | vide | Fichier d'état de santé maintenu à jour par une sonde externe ; sa première ligne route les téléchargements. `up` sert des URL signées CloudFront sur `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` sur cet hôte, et tout le reste bascule sur `ATTACHMENT_EDGE_FALLBACK_MODE` |
+| `ATTACHMENT_EDGE_STATE_FILE` | vide | Fichier d'état de santé maintenu à jour par une sonde externe ; sa première ligne route les téléchargements. `up` sert des URL signées CloudFront sur `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` sur cet hôte, et tout le reste bascule sur `ATTACHMENT_EDGE_FALLBACK_MODE`. Signature d'URL uniquement : nécessite les clés `CLOUDFRONT_*` et un `COOKIE_DOMAIN` vide, pour que l'hôte de l'edge ne reçoive jamais les cookies de session |
 | `ATTACHMENT_EDGE_STATE_MAX_AGE` | `60s` | Un fichier d'état non réécrit pendant cette durée est considéré comme down |
 | `ATTACHMENT_EDGE_FALLBACK_MODE` | `proxy` | Mode de téléchargement utilisé quand l'edge est indisponible : `proxy`, `presign` ou `cloudfront` |
 

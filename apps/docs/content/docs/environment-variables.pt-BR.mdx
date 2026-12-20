@@ -157,7 +157,7 @@ A pré-visualização de documentos do Word (`.docx`), planilhas do Excel (`.xls
 | `S3_USE_PATH_STYLE` | `true` com endpoint personalizado | Define se usa endereçamento path-style |
 | `ATTACHMENT_DOWNLOAD_MODE` | `auto` | `auto`, `cloudfront`, `presign` ou `proxy` |
 | `ATTACHMENT_DOWNLOAD_URL_TTL` | `30m` | Validade das URLs assinadas de download |
-| `ATTACHMENT_EDGE_STATE_FILE` | vazio | Arquivo de estado de saúde mantido por um verificador externo; a primeira linha roteia os downloads. `up` serve URLs assinadas pelo CloudFront em `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` nesse host, e qualquer outro valor cai para `ATTACHMENT_EDGE_FALLBACK_MODE` |
+| `ATTACHMENT_EDGE_STATE_FILE` | vazio | Arquivo de estado de saúde mantido por um verificador externo; a primeira linha roteia os downloads. `up` serve URLs assinadas pelo CloudFront em `CLOUDFRONT_DOMAIN`, `up https://<edge-host>` nesse host, e qualquer outro valor cai para `ATTACHMENT_EDGE_FALLBACK_MODE`. Somente assinatura de URL: exige as chaves `CLOUDFRONT_*` e um `COOKIE_DOMAIN` vazio, para que o host da edge nunca receba os cookies de sessão |
 | `ATTACHMENT_EDGE_STATE_MAX_AGE` | `60s` | Um arquivo de estado sem reescrita dentro desse intervalo é tratado como down |
 | `ATTACHMENT_EDGE_FALLBACK_MODE` | `proxy` | Modo de download usado enquanto a edge está indisponível: `proxy`, `presign` ou `cloudfront` |
 
