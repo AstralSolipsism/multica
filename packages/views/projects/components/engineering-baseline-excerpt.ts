@@ -1,5 +1,6 @@
 import { stripMentionMarkdown } from "../../issues/utils/strip-mention-markdown";
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { parseWikiMarkdown } from "@multica/core/projects/wiki-markdown";
+import { parseWikiLinkRaw } from "@multica/core/projects/wikilink-resolution";
 import type { Nodes } from "mdast";
 import { remarkRepairCjkStrongTrailingWhitespace } from "../../rich-content/cjk-emphasis";
 
@@ -18,17 +19,19 @@ import { remarkRepairCjkStrongTrailingWhitespace } from "../../rich-content/cjk-
  * text the chip itself would show (display wins, `target › section` falls
  * back), mirroring the chip label in engineering-baseline-markdown. */
 export function wikiLinkLabel(raw: string): string {
-  const [targetWithSection = "", label] = raw.split("|");
-  const display = label?.trim();
-  if (display) return display;
-  const hash = targetWithSection.indexOf("#");
-  if (hash === -1) return targetWithSection.trim();
-  return `${targetWithSection.slice(0, hash).trim()} › ${targetWithSection.slice(hash + 1).trim()}`;
+  const { target, display, section } = parseWikiLinkRaw(raw);
+  return section && !raw.includes("|") ? target + " › " + section : display;
 }
 
 function excerptText(node: Nodes): string {
   if (node.type === "html" || node.type === "definition") return "";
   if (node.type === "image") return node.alt ?? "";
+  if (node.type === "wikiLink" || node.type === "wikiEmbed") return wikiLinkLabel(node.value);
+  if (node.type === "tableCell") return node.children.map(excerptText).join("") + " ";
+  if (node.type === "text") return node.value
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/==(.+?)==/g, "$1")
+    .replaceAll("|", " ");
   if ("value" in node) return node.value;
   if ("children" in node) {
     const text = node.children.map(excerptText).join("");
@@ -44,15 +47,10 @@ function excerptText(node: Nodes): string {
  */
 export function plainWikiExcerpt(markdown: string, maxLength?: number): string {
   const source = stripMentionMarkdown(markdown)
-    .replace(/\[\[([^[\]\n]+)\]\]/g, (_, raw: string) => wikiLinkLabel(raw))
     // Search/backlink windows may cut either end of a Markdown link.
     .replace(/\[([^\]\n]*)\]\(mention:\/\/[^)\s]*\)?/gi, "$1")
-    .replace(/\]?\(?mention:\/\/[^)\s]*\)?/gi, "")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/==(.+?)==/g, "$1")
-    .replace(/^\s*\|?[\s:|-]*\|?\s*$/gm, "")
-    .replace(/\|/g, " ");
-  const tree = fromMarkdown(source);
+    .replace(/\]?\(?mention:\/\/[^)\s]*\)?/gi, "");
+  const tree = parseWikiMarkdown(source);
   remarkRepairCjkStrongTrailingWhitespace()(tree, { value: source });
   const cleaned = excerptText(tree)
     .replace(/\s+/g, " ")

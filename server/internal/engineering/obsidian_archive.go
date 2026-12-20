@@ -165,7 +165,7 @@ func (v VaultSnapshot) WriteZIP(output io.WriteSeeker, open VaultOpener) error {
 	index := NewWikiIndex(wikiPages)
 	for i, note := range notes {
 		content := RewriteVaultReferences(wikiPages[i].Content, func(raw string, embedded bool) string {
-			target, display, _ := strings.Cut(raw, "|")
+			target, display := wikiTargetDisplay(raw)
 			name := strings.TrimPrefix(strings.TrimSpace(target), "assets/")
 			if embedded && VaultAttachmentType(name) != "" {
 				asset := cmp.Or(note.assets[name], globalNames[name])

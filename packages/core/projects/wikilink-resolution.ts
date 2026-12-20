@@ -6,6 +6,8 @@
 // using server-provided `links`; history and editor snapshots reuse this
 // module with tree sections, without revision-API changes or extra requests.
 
+import type { Nodes } from "mdast";
+import { normalizeWikiLinkRaw, parseWikiMarkdown } from "./wiki-markdown";
 import type { WikiLink } from "../api/labrastro-engineering-schemas";
 import { splitCommentSections } from "./baseline-comment-anchors";
 import { parseWikiFrontmatter } from "./wiki-frontmatter";
@@ -53,28 +55,17 @@ export interface WikiLinkIndex {
   backlinksFor(slug: string): WikiBacklink[];
 }
 
-/**
- * Goldmark-AST-equivalent extraction: `[[…]]` outside inline code and fences,
- * in document order.
- */
 function scanLinks(content: string, visit: (raw: string, embed: boolean) => void): void {
-  let inFence = false;
-  for (const line of parseWikiFrontmatter(content).body.split(/\r?\n/)) {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inFence = !inFence || !trimmed.match(/^(```|~~~)\s*$/);
-      continue;
-    }
-    if (inFence) continue;
-    // Strip inline code spans before scanning, mirroring the AST skip.
-    const withoutCode = line.replace(/`[^`\n]*`/g, " ");
-    for (const match of withoutCode.matchAll(/\[\[([^\][\r\n]+)\]\]/g)) {
-      const raw = match[1] as string;
-      const embed = match.index > 0 && withoutCode[match.index - 1] === "!";
-      if (embed && wikiAttachmentEmbedKind(raw)) continue;
-      visit(raw, embed);
+  if (!content.includes("[[")) return;
+  function walk(node: Nodes) {
+    if (node.type === "wikiLink" || node.type === "wikiEmbed") {
+      const embed = node.type === "wikiEmbed";
+      if (!embed || !wikiAttachmentEmbedKind(node.value)) visit(node.value, embed);
+    } else if ("children" in node) {
+      for (const child of node.children) walk(child);
     }
   }
+  walk(parseWikiMarkdown(parseWikiFrontmatter(content).body));
 }
 
 export function extractLinks(content: string): string[] {
@@ -139,25 +130,47 @@ function buildLookup(pages: readonly WikiLinkPageInput[]): WikiLinkLookup {
 }
 
 export function parseWikiLinkRaw(raw: string): { target: string; section: string; display: string } {
-  const [targetWithSection, rawDisplay] = raw.split("|") as [string, string | undefined];
-  const display = rawDisplay !== undefined && rawDisplay.trim() !== "" ? rawDisplay : targetWithSection;
-  const hash = targetWithSection.indexOf("#");
-  const target = (hash === -1 ? targetWithSection : targetWithSection.slice(0, hash)).trim();
-  const section = hash === -1 ? "" : targetWithSection.slice(hash + 1).trim();
-  return { target, section, display };
+  const value = normalizeWikiLinkRaw(raw);
+  let hash = -1, pipe = value.length;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "#" && hash < 0) hash = i;
+    if (value[i] === "|") {
+      pipe = i;
+      break;
+    }
+  }
+  return {
+    target: value.slice(0, hash < 0 ? pipe : hash).trim(),
+    section: hash < 0 ? "" : value.slice(hash + 1, pipe).trim(),
+    display: value.slice(pipe + 1).trim() || value.slice(0, pipe).trim(),
+  };
 }
 
-const IMAGE_EMBED = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
-const HTML_EMBED = /\.html?$/i;
+const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"]);
+
+export function wikiAttachmentFilename(target: string) {
+  return target.startsWith("assets/") ? target.slice(7) : target;
+}
 
 /** Attachment wins only for a bare filename without a section; paths stay page targets. */
 export function wikiAttachmentEmbedKind(raw: string): "image" | "html" | null {
   const { target, section } = parseWikiLinkRaw(raw);
-  const clean = target.replace(/^assets\//, "");
-  if (section || /[\\/]/.test(clean)) return null;
-  if (IMAGE_EMBED.test(clean)) return "image";
-  if (HTML_EMBED.test(clean)) return "html";
+  const clean = wikiAttachmentFilename(target);
+  if (section || clean.includes("/") || clean.includes("\\")) return null;
+  const dot = clean.lastIndexOf(".");
+  if (dot < 0) return null;
+  const extension = clean.slice(dot + 1).toLowerCase();
+  if (imageExtensions.has(extension)) return "image";
+  if (extension === "htm" || extension === "html") return "html";
   return null;
+}
+
+function isMilestone(target: string) {
+  if (!target.startsWith("milestone:") && !target.startsWith("stage:")) return false;
+  const number = target.slice(target.indexOf(":") + 1);
+  if (!number || number[0] === "0") return false;
+  for (const char of number) if (char < "0" || char > "9") return false;
+  return true;
 }
 
 /** Resolve `[[raw]]` written on the page identified by `fromSlug`. */
@@ -165,7 +178,7 @@ export function resolveWikiLink(index: WikiLinkIndex, fromSlug: string, raw: str
   const pages = index.pages;
   const { target, section, display } = parseWikiLinkRaw(raw);
   const result: WikiLinkResolution = { kind: "page", state: "missing", targetSlug: "", sectionAnchor: "", display };
-  if (section === "" && /^(?:milestone|stage):[1-9][0-9]*$/.test(target)) return { ...result, kind: "milestone", state: "resolved" };
+  if (section === "" && isMilestone(target)) return { ...result, kind: "milestone", state: "resolved" };
   const { bySlug, byTitle, byAlias, byAnchor } = buildLookup(pages);
   const resolveSection = (pageIndex: number): WikiLinkResolution => {
     const page = pages[pageIndex];

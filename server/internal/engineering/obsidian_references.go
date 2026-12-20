@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -26,12 +27,24 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 	source := []byte(content[base:])
 	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
 	var excluded, edits []vaultEdit
+	var cells []text.Segment
 	ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		var lines *text.Segments
 		switch node := node.(type) {
+		case *east.TableCell:
+			if node.Lines().Len() > 0 {
+				cells = append(cells, node.Lines().At(0))
+			}
+		case *wikiReference:
+			if wiki != nil && !node.inLink() {
+				raw := normalizeWikiLinkRaw(string(node.inner.Value(source)))
+				if replacement := wiki(raw, node.embed); replacement != "" {
+					edits = append(edits, vaultEdit{node.inner.Start, node.inner.Stop, replacement})
+				}
+			}
 		case *ast.CodeBlock:
 			lines = node.Lines()
 		case *ast.HTMLBlock:
@@ -76,22 +89,6 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 			return start < span.end && span.start < end
 		})
 	}
-	if wiki != nil {
-		scanWikiReferences(doc, source, 0, func(raw string, offset int, embedded bool) {
-			prefix := "[["
-			start, end := offset, offset+len(raw)+4
-			if embedded && offset > 0 {
-				start--
-				prefix = "!" + prefix
-			}
-			if end > len(source) || !eligible(start, end) {
-				return
-			}
-			if replacement := wiki(raw, embedded); replacement != "" {
-				edits = append(edits, vaultEdit{start, end, prefix + replacement + "]]"})
-			}
-		})
-	}
 	if image != nil {
 		for _, match := range vaultImage.FindAllSubmatchIndex(source, -1) {
 			if !eligible(match[0], match[1]) {
@@ -101,7 +98,7 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 			if start < 0 {
 				start, end = match[6], match[7]
 			}
-			if replacement := image(string(source[start:end]), string(source[match[2]:match[3]])); replacement != "" {
+			if replacement := image(string(source[start:end]), normalizeWikiLinkRaw(string(source[match[2]:match[3]]))); replacement != "" {
 				edits = append(edits, vaultEdit{match[0], match[1], replacement})
 			}
 		}
@@ -115,7 +112,21 @@ func RewriteVaultReferences(content string, wiki func(raw string, embedded bool)
 			continue
 		}
 		out.Write(source[cursor:edit.start])
-		out.WriteString(edit.value)
+		// Both wiki references and Markdown images can introduce new
+		// alias separators. Escape only the rewritten bytes inside GFM cells.
+		for len(cells) > 0 && cells[0].Stop <= edit.start {
+			cells = cells[1:]
+		}
+		if len(cells) > 0 && cells[0].Start <= edit.start && edit.end <= cells[0].Stop {
+			for i := 0; i < len(edit.value); i++ {
+				if edit.value[i] == '|' {
+					out.WriteByte('\\')
+				}
+				out.WriteByte(edit.value[i])
+			}
+		} else {
+			out.WriteString(edit.value)
+		}
 		cursor = edit.end
 	}
 	out.Write(source[cursor:])

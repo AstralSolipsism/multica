@@ -1,5 +1,43 @@
 [
   {
+    "name": "table aliases and embed before a UTF-16 selection",
+    "markdown": "## A\n\n| Key | Value |\n| --- | --- |\n| 😀 [[target#Part\\|_名_ *字* $x$]] | ![[target\\|嵌入]] needle |",
+    "links": [
+      {
+        "raw": "target#Part|_名_ *字* $x$",
+        "display": "_名_ *字* $x$",
+        "target": "target",
+        "section": "Part"
+      },
+      {
+        "raw": "target|嵌入",
+        "display": "嵌入",
+        "target": "target"
+      }
+    ],
+    "texts": [
+      {
+        "anchor": "A",
+        "title": "A",
+        "text": "A Key Value 😀 _名_ *字* $x$ › Part 嵌入 needle"
+      }
+    ],
+    "selector": {
+      "kind": "text",
+      "section_anchor": "A",
+      "section_title": "A",
+      "exact": "needle",
+      "prefix": "",
+      "suffix": "",
+      "revision_number": 1
+    },
+    "expected": {
+      "state": "anchored",
+      "section_anchor": "A",
+      "start": 37
+    }
+  },
+  {
     "name": "gfm table cell boundaries",
     "markdown": "## A\n\n| Key | Value |\n| --- | --- |\n| needle | **value** |",
     "texts": [

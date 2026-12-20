@@ -148,7 +148,7 @@ var commentSourceParser = func() goldmark.Markdown {
 	for i := range inlines {
 		inlines[i].Value = internalutil.MarkdownSourceParser{InlineParser: inlines[i].Value.(parser.InlineParser)}
 	}
-	p := parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...), parser.WithInlineParsers(inlines...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
+	p := parser.NewParser(wikiInlines, parser.WithBlockParsers(parser.DefaultBlockParsers()...), parser.WithInlineParsers(inlines...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
 	return goldmark.New(goldmark.WithParser(p), goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList))
 }()
 
@@ -162,6 +162,10 @@ func commentSourceRanges(source string) (literals, excluded []commentLiteral) {
 			return ast.WalkContinue, nil
 		}
 		switch n.Kind() {
+		case wikiReferenceKind:
+			// Dollars inside a wiki label stay literal in the inline token.
+			ref := n.(*wikiReference)
+			excluded = append(excluded, commentLiteral{ref.Pos(), ref.inner.Stop + 2})
 		case ast.KindCodeSpan, ast.KindLink, ast.KindImage, ast.KindAutoLink, ast.KindRawHTML:
 			start, _ := n.AttributeString("source_start")
 			end, _ := n.AttributeString("source_end")

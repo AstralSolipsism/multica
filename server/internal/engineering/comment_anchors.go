@@ -1,12 +1,9 @@
 package engineering
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 )
-
-var commentWikiLinks = regexp.MustCompile(`!?\[\[([^\]\r\n]+)\]\]`)
 
 // Match ECMAScript whitespace so browser and server offsets agree, including NBSP.
 func NormalizeCommentText(s string) string {

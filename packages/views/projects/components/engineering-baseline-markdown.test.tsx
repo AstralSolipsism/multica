@@ -181,6 +181,26 @@ describe("WikiMarkdown", () => {
     expect(document.body.contains(card)).toBe(true);
   });
 
+  it("keeps escaped aliases and embeds clickable in their own GFM cells", () => {
+    const onNavigate = vi.fn();
+    const { container } = renderWithI18n(
+      <WikiMarkdown
+        markdown={"| Page | Section |\n| --- | --- |\n| [[page\\|名称]] | [[page#Part\\|_A_ *B* ~~C~~]] |\n| ![[page\\|名称]] | [[page]] |"}
+        links={[
+          link({ raw: "page|名称", display: "名称" }),
+          link({ raw: "page#Part\\|_A_ *B* ~~C~~", section: "Part", sectionAnchor: "part", display: "_A_ *B* ~~C~~" }),
+          link({ raw: "page", display: "page" }),
+        ]}
+        onNavigate={onNavigate}
+      />,
+    );
+    const chips = container.querySelectorAll("td button[data-wiki-link]");
+    expect(Array.from(chips, chip => chip.textContent)).toEqual(["名称", "_A_ *B* ~~C~~ › Part", "名称", "page"]);
+    expect(chips[2]!.closest("[data-wiki-comment-source]")).toBeTruthy();
+    fireEvent.click(chips[1]!);
+    expect(onNavigate).toHaveBeenCalledWith({ slug: "billing-ledger", anchor: "part" });
+  });
+
   it("portals a table wikilink preview outside its overflow-hidden container", async () => {
     const { container } = renderWithI18n(
       <div data-testid="clipped-table" style={{ overflow: "hidden" }}>
