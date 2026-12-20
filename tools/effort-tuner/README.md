@@ -3,7 +3,8 @@
 Codex 推理强度（effort/thinking level）自动调档脚本。从 codexradar.com 的新版四题静态数据源
 `intelligence-trends.json` 取各模型各档位最近一个有效批次的分数，把在管 agent 统一到"并列
 最高分里最便宜"的档位，并把换档、异常、整体降智提醒汇总成一条评论发到跟踪 issue。规则来自
-[OL-252](https://multica.outlune.com/issues/OL-252)，实现对应 OL-259，数据源迁移对应 OL-1463。
+[OL-252](https://multica.outlune.com/issues/OL-252)，实现对应 OL-259，数据源迁移对应 OL-1463，
+gpt-6.3-astra / `persistent` 与 omp `openai-codex/*` agent 的纳入对应 OL-1767。
 
 只依赖 Python 3 标准库；`multica` CLI 需可用且已登录（脚本优先使用环境变量
 `MULTICA_CLI_PATH`，未设置时回退到 PATH 里的 `multica`）。
@@ -37,17 +38,25 @@ autopilot 若仍经同样的工具执行，保留原有调用方式即可。
 
 ## 规则摘要
 
-1. **在管 agent**：`multica runtime list` 里 provider 为 `codex` 的 runtime 上的 agent，
-   去掉已归档的。先应用排除名单（第 2 条），再查模型：model 为空的（daemon 会丢掉档位设置）、
-   model 不在档位表里的，跳过并报异常。
+1. **在管 agent**：`multica runtime list` 里 provider 为 `codex` 的 runtime 上的 agent，加上
+   provider 为 `omp` 的 runtime 上 model 形如 `openai-codex/<model>` 的 agent，去掉已归档的。
+   omp 上其他厂商的 model（`zhipu-coding-plan/*`、`kimi-code/*`、`google-ai-ultra/*` 等）不在
+   调档范围内，不改也不报。先应用排除名单（第 2 条），再查模型：model 为空的（daemon 会丢掉
+   档位设置）、model 不在档位表里的（omp 按 `<model>` 查），跳过并报异常。
 2. **排除名单**：跟踪 issue 描述中的 ` ```effort-tuner-exclude ` 围栏代码块，每行一个
    agent ID，`#` 后为注释，空行忽略。名单里的 agent 完全静默跳过（包括模型检查，不再报异常）。
    代码块缺失或某行不是合法 UUID 时，这一轮不改任何配置，并把该异常写进评论（异常带行号；
    该行内容同样经 `safe()` 白名单化，从界面复制的提及链接不会原样回显）。
-3. **档位表**（codex-cli `codex debug models`，2026-11 补充 GPT-6.2）：
+3. **档位表**（codex-cli 0.177.4 `codex debug models`；2026-11 补充 GPT-6.2，2026-12 补充
+   gpt-6.3-astra）：
+   - gpt-6.3-astra：low..persistent 七档。`persistent` 是持续模式（单次任务可用 24 小时预算），
+     按最贵一档排在 ultra 之后，同样只有领先其他档超过 5 分时才会被选中
    - gpt-6-astra / gpt-6.1-sol / gpt-6.1-terra / gpt-6.2-sol / gpt-6.2-astra /
      gpt-6-sol / gpt-5.6-sol / gpt-5.6-terra：low..ultra 六档
    - gpt-6-luna / gpt-5.6-luna：low..max 五档
+   - omp 的 `openai-codex/<model>`：去掉前缀后按基础模型取分数，但只取 low..max 五档（omp 合法
+     档位枚举见 `server/pkg/agent/thinking.go`，没有 `ultra` 和 `persistent`），与 codex 上同一
+     模型的 agent **各自独立选档、互不影响**（含第 7 条的冻结和第 8 条的降智峰值）
 4. **按模型定位最新批次（从新到旧判断，损坏即阻断）**：网站每轮不一定重测所有型号（例如
    2026-11-19 轮只测 6.1/6.2 系列，没有 gpt-6-astra）。只使用 `batches[]`；
    `legacy_batches` 是旧接口的历史视图，不参与选档与降智比较。数据源顶层 `schema` 必须为
@@ -63,7 +72,8 @@ autopilot 若仍经同样的工具执行，保留原有调用方式即可。
    - 找到测过该模型的最新批次后校验 `score_max == 150`（排除 `bool`），不满足 → 该模型
      报异常阻断。
    任何情况下都不会回退到旧批次调档。批次里 `model_efforts[model]` 与脚本档位表不一致时，
-   只在两边都有的档里挑，并报异常。所有来自网站的值（档名、benchmark、批次日期等）进评论前
+   只在两边都有的档里挑，并报异常（omp 组只在 omp 合法档位内比较，网站多出的 `ultra` /
+   `persistent` 不算不一致）。所有来自网站的值（档名、benchmark、批次日期等）进评论前
    一律经 `safe()` 白名单化（只放行 `[A-Za-z0-9._:-]{1,80}`，其余显示为"\<非法值，已省略\>"）。
 5. **新鲜度与未来时间**：某模型最新有效批次的 `completed_at` 距当前时间超过 72 小时，视为
    数据过期；完成时间晚于当前时间超过 24 小时，视为非法未来记录（会一直压过真实批次）。
@@ -71,7 +81,7 @@ autopilot 若仍经同样的工具执行，保留原有调用方式即可。
    `FUTURE_TOLERANCE_HOURS`。
 6. **选档（即时分选，不做均线平滑）**：直接使用该模型最新有效批次的各候选档分数。候选 =
    两边都有 + 该档有分数；`S` 为候选最高分，`score >= S − 5` 算并列，取并列里最便宜的
-   （low < medium < high < xhigh < max < ultra）。`score` 为 `null` 的档不参与候选；
+   （low < medium < high < xhigh < max < ultra < persistent）。`score` 为 `null` 的档不参与候选；
    分数必须是 **0..150** 的有限数值：`bool`、非数字、`NaN` / `Inf`、负数、超过满分 150
    以及大整数（含 `-(10**400)` 这类值，不会触发 `OverflowError`）都属于格式错误，并在
    **任何写入之前**完成校验、阻断该模型；同一批次内重复的 `(model, effort)` 点同样属于格式
@@ -105,20 +115,23 @@ autopilot 若仍经同样的工具执行，保留原有调用方式即可。
 python3 tools/effort-tuner/test_effort_tuner.py   # 或 python3 -m pytest tools/effort-tuner/test_effort_tuner.py
 ```
 
-不访问网络，101 个用例约 0.2 秒跑完。`fixtures/intelligence-trends.json` 是新版数据源的
+不访问网络，99 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是新版数据源的
 精简样例（含 `+00:00` / `+08:00` 混合偏移、最新批次缺 gpt-6-astra、不同 compatibility_key
-的批次、以及 GPT-6.2 两个型号）。覆盖：排除名单解析与注入、在管 agent 过滤、时间戳归一化、
-按 UTC 从新到旧选批次、损坏批次（时间戳 / `points` 元素结构 / `score_max`）阻断而非回退、
+的批次、GPT-6.2 两个型号，以及含 `persistent` 七档的 gpt-6.3-astra 批次）。覆盖：排除名单
+解析与注入、在管 agent 过滤、时间戳归一化、按 UTC 从新到旧选批次、损坏批次（时间戳 /
+`points` 元素结构 / `score_max`）阻断而非回退、
 更早坏记录不否决新批次、档位表与网站不一致、并列选档边界、null / bool / NaN / Inf / 非数字 /
 负数 / 超过满分 150 / 大整数分数（均在写入前阻断）、
 重复 `(model, effort)` 点、新鲜度与未来批次阈值、同 compatibility_key 的
 7 天峰值与窗口边界（含历史批次的 `score_max` / key 类型过滤）、抓取重试与
-schema/score_max/`batches` 结构校验、`MULTICA_CLI_PATH` 优先级，以及用假 multica / 假 HTTP
-的端到端轮次测试（dry-run 不写不发、写入失败继续、回读不一致继续、名单非法不抓不改、
-评论经 `--content-file` 发出、提及注入不生效等）。
+schema/score_max/`batches` 结构校验、`MULTICA_CLI_PATH` 优先级、gpt-6.3-astra /
+`persistent` 入表、omp `openai-codex/` 组独立选档（档位上限、不一致判定、降智峰值）与
+排除边界（omp 其他厂商 model、排除名单），以及用假 multica / 假 HTTP 的端到端轮次测试
+（dry-run 不写不发、写入失败继续、回读不一致继续、名单非法不抓不改、评论经
+`--content-file` 发出、提及注入不生效等）。
 
 ## 文件
 
 - `effort_tuner.py` — 脚本本体
-- `test_effort_tuner.py` — 单元测试（101 个，离线）
+- `test_effort_tuner.py` — 单元测试（99 个，离线）
 - `fixtures/intelligence-trends.json` — codexradar.com 新版数据源的精简样例

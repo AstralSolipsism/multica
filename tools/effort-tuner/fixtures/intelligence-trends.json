@@ -6,7 +6,8 @@
   "models": {
     "gpt-6-astra": "GPT-6 Astra",
     "gpt-6.2-sol": "GPT-6.2 Sol",
-    "gpt-6.2-astra": "GPT-6.2 Astra"
+    "gpt-6.2-astra": "GPT-6.2 Astra",
+    "gpt-6.3-astra": "GPT-6.3 Astra"
   },
   "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
   "batches": [
@@ -79,6 +80,26 @@
         {"model": "gpt-6.2-astra", "effort": "xhigh", "score": 135.9375},
         {"model": "gpt-6.2-astra", "effort": "max", "score": 149.325},
         {"model": "gpt-6.2-astra", "effort": "ultra", "score": 148.8375}
+      ]
+    },
+    {
+      "id": "fixture-20261118-astra63",
+      "label": "2026-11-19",
+      "protocol": "codex-four-weighted-150-v2",
+      "score_max": 150,
+      "compatibility_key": "fixture-compat-current",
+      "completed_at": "2026-11-18T20:00:00+00:00",
+      "model_efforts": {
+        "gpt-6.3-astra": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+      },
+      "points": [
+        {"model": "gpt-6.3-astra", "effort": "low", "score": 125.45543478260869},
+        {"model": "gpt-6.3-astra", "effort": "medium", "score": 131.4},
+        {"model": "gpt-6.3-astra", "effort": "high", "score": 127.5},
+        {"model": "gpt-6.3-astra", "effort": "xhigh", "score": 137.4},
+        {"model": "gpt-6.3-astra", "effort": "max", "score": 127.5},
+        {"model": "gpt-6.3-astra", "effort": "ultra", "score": 137.4},
+        {"model": "gpt-6.3-astra", "effort": "persistent", "score": 150.0}
       ]
     }
   ]
