@@ -37,25 +37,30 @@ MULTICA = os.environ.get("MULTICA_CLI_PATH", "multica")
 EXCLUDE_BLOCK = "effort-tuner-exclude"
 COMMENT_FILE = "effort-tuner-comment.md"
 
-# codex-cli 0.177.4 `codex debug models`; cheapest first. `persistent` exists
-# on gpt-6.3-astra only: a long-running work mode, priced above ultra.
-EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+# codex-cli 0.177.4 `codex debug models`; cheapest first.
+EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
 MODEL_EFFORTS = {
     "gpt-6.3-astra": EFFORT_ORDER,
-    "gpt-6-astra": EFFORT_ORDER[:-1],
-    "gpt-6.1-sol": EFFORT_ORDER[:-1],
-    "gpt-6.1-terra": EFFORT_ORDER[:-1],
-    "gpt-6.2-sol": EFFORT_ORDER[:-1],
-    "gpt-6.2-astra": EFFORT_ORDER[:-1],
-    "gpt-6-sol": EFFORT_ORDER[:-1],
-    "gpt-5.6-sol": EFFORT_ORDER[:-1],
-    "gpt-5.6-terra": EFFORT_ORDER[:-1],
-    "gpt-6-luna": EFFORT_ORDER[:-2],
-    "gpt-5.6-luna": EFFORT_ORDER[:-2],
+    "gpt-6-astra": EFFORT_ORDER,
+    "gpt-6.1-sol": EFFORT_ORDER,
+    "gpt-6.1-terra": EFFORT_ORDER,
+    "gpt-6.2-sol": EFFORT_ORDER,
+    "gpt-6.2-astra": EFFORT_ORDER,
+    "gpt-6-sol": EFFORT_ORDER,
+    "gpt-5.6-sol": EFFORT_ORDER,
+    "gpt-5.6-terra": EFFORT_ORDER,
+    "gpt-6-luna": EFFORT_ORDER[:-1],
+    "gpt-5.6-luna": EFFORT_ORDER[:-1],
 }
 
+# codexradar also scores `persistent`, codex-cli's long-running work mode (a
+# 24h budget per task) rather than a depth rung (OL-1767). It is silently
+# ignored: never selected, never counted towards the 7-day peak, and neither
+# its points nor its place in the website's effort list is checked or reported.
+IGNORED_EFFORTS = frozenset(("persistent",))
+
 # omp agents reach Codex models as `openai-codex/<model>` and accept omp's own
-# effort enum only (server/pkg/agent/thinking.go): no ultra, no persistent.
+# effort enum only (server/pkg/agent/thinking.go): no ultra.
 OMP_CODEX_PREFIX = "openai-codex/"
 OMP_EFFORTS = frozenset(("low", "medium", "high", "xhigh", "max"))
 
@@ -298,13 +303,17 @@ def common_efforts_for(model, batch):
 
     Returns (common, note) — common is cheapest-first; note is a disagreement
     message (spec OL-1463 §3) or None. Single source of truth for "both sides
-    have it": used for ranking and for the 7-day peak. An omp group is
-    compared within OMP_EFFORTS: rungs omp cannot take are no disagreement.
+    have it": used for ranking and for the 7-day peak. IGNORED_EFFORTS are
+    dropped from the website's list first, so listing one is no disagreement.
+    An omp group is then compared within OMP_EFFORTS: rungs omp cannot take
+    are no disagreement either.
     """
     base, table = scope(model)
     model_efforts = batch.get("model_efforts")
     raw = model_efforts.get(base) if isinstance(model_efforts, dict) else None
-    site = [e for e in raw if isinstance(e, str)] if isinstance(raw, list) else []
+    site = []
+    if isinstance(raw, list):
+        site = [e for e in raw if isinstance(e, str) and e not in IGNORED_EFFORTS]
     if base != model:
         site = [e for e in site if e in OMP_EFFORTS]
     common = [e for e in table if e in site]
@@ -322,11 +331,14 @@ def model_scores(model, points):
     A null score stays in the map (it is displayed as missing and never ranks).
     Bool, non-numeric, NaN and infinite scores are format errors rather than
     quietly-dropped candidates. Values are never echoed — only type names —
-    so malformed payloads cannot smuggle strings into comments.
+    so malformed payloads cannot smuggle strings into comments. Points of an
+    IGNORED_EFFORTS rung are dropped before any of that: not scored, not checked.
     """
     scores = {}
     for point in points:
         effort = point["effort"]
+        if effort in IGNORED_EFFORTS:
+            continue
         if effort in scores:
             raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
         score = point["score"]

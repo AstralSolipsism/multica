@@ -400,8 +400,8 @@ class SelectionTests(unittest.TestCase):
         self.assertIn(ID2, anomalies[1])
 
 
-class OmpScopeTests(unittest.TestCase):
-    """gpt-6.3-astra on codex vs the same model through omp (OL-1767)."""
+class Astra63ScopeTests(unittest.TestCase):
+    """gpt-6.3-astra: `persistent` ignored; codex vs the same model via omp (OL-1767)."""
 
     def setUp(self):
         self.batch = fixture_batch("fixture-20261118-astra63")
@@ -410,11 +410,19 @@ class OmpScopeTests(unittest.TestCase):
         batch = self.batch if batch is None else batch
         return et.pick_efforts(model, batch, model_scores("gpt-6.3-astra", batch))
 
-    def test_codex_takes_persistent_omp_stops_at_its_own_enum(self):
-        # persistent leads the site by 12.6: codex takes it, omp has no such rung
-        self.assertEqual(self.pick("gpt-6.3-astra")[:3], ("persistent", 150.0, et.EFFORT_ORDER))
+    def test_persistent_is_never_picked_counted_or_reported(self):
+        # the site's persistent 150.0 leads xhigh/ultra 137.4 by 12.6: ignored
+        self.assertEqual(self.pick("gpt-6.3-astra")[:3], ("xhigh", 137.4, et.EFFORT_ORDER))
         self.assertEqual(self.pick(OMP_A63)[:3], ("xhigh", 137.4, et.EFFORT_ORDER[:5]))
         self.assertEqual((self.pick("gpt-6.3-astra")[3], self.pick(OMP_A63)[3]), ([], []))
+        key = self.batch["compatibility_key"]
+        for model in ("gpt-6.3-astra", OMP_A63):   # the 7-day peak skips it as well
+            self.assertEqual(degrade_peak(model, load(), key, NOW), (137.4, "2026-11-18"))
+
+    def test_malformed_persistent_point_does_not_block(self):
+        b = copy.deepcopy(self.batch)
+        b["points"].append(point("gpt-6.3-astra", "persistent", True))   # bool and duplicate
+        self.assertEqual(self.pick("gpt-6.3-astra", b)[:2], ("xhigh", 137.4))
 
     def test_omp_rung_missing_on_site_is_still_a_disagreement(self):
         b = copy.deepcopy(self.batch)
@@ -422,11 +430,6 @@ class OmpScopeTests(unittest.TestCase):
         target, _, common, notes = self.pick(OMP_A63, b)
         self.assertEqual((target, common, len(notes)), ("xhigh", et.EFFORT_ORDER[:4], 1))
         self.assertIn("disagree", notes[0])
-
-    def test_degrade_peak_follows_the_scope(self):
-        key = self.batch["compatibility_key"]
-        self.assertEqual(degrade_peak("gpt-6.3-astra", load(), key, NOW), (150.0, "2026-11-18"))
-        self.assertEqual(degrade_peak(OMP_A63, load(), key, NOW), (137.4, "2026-11-18"))
 
 
 class DuplicatePointTests(unittest.TestCase):
@@ -822,18 +825,23 @@ class RoundTests(unittest.TestCase):
 
     def test_omp_openai_codex_agent_is_tuned_its_own_way(self):
         # OL-1767: one site model, two scopes; ID2 is excluded via DESC
+        def ultra_leads(payload):   # a codex-only rung 7.6 ahead: omp must not take it
+            batch = next(b for b in payload["batches"] if b["id"] == "fixture-20261118-astra63")
+            for p in batch["points"]:
+                if p["effort"] == "ultra":
+                    p["score"] = 145.0
         m = FakeMultica([agent(ID1, "gpt-6.3-astra", "high", name="codex"),
                          agent(ID2, OMP_A63, "low", runtime="rt-omp", name="excluded"),
                          agent(ID3, OMP_A63, "high", runtime="rt-omp", name="omp"),
                          agent(ID4, "kimi-code/k3.1-pro", "max", runtime="rt-omp", name="kimi")])
-        code, _ = self.run_with_budget(m, FakeHTTP())
+        code, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(ultra_leads)))
         self.assertEqual(code, 0)
         updates = [c for c in m.calls if c[:2] == ["agent", "update"]]
-        self.assertEqual([(c[2], c[4]) for c in updates], [(ID1, "persistent"), (ID3, "xhigh")])
+        self.assertEqual([(c[2], c[4]) for c in updates], [(ID1, "ultra"), (ID3, "xhigh")])
         body, = m.comments
-        self.assertIn("`gpt-6.3-astra/persistent`: score 150.0", body)
+        self.assertIn("`gpt-6.3-astra/ultra`: score 145.0", body)
         self.assertIn("`openai-codex/gpt-6.3-astra/max`: score 127.5", body)
-        for text in (ID2, ID4, "disagree", "skipped"):
+        for text in ("persistent", "整体降智", ID2, ID4, "disagree", "skipped"):
             self.assertNotIn(text, body)
 
     def test_dry_run_neither_updates_nor_comments(self):
