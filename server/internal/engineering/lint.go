@@ -90,7 +90,7 @@ func Lint(pages []LintPage, page string) LintResult {
 			if filename, attachment := AttachmentEmbedFilename(raw); embed && attachment {
 				if p.Attachments != nil && !projectAttachments[filename] {
 					code := "attachment_embed_missing"
-					if attachmentHtmlExt.MatchString(filename) {
+					if VaultAttachmentType(filename) == "text/html" {
 						code = "html_attachment_missing"
 					}
 					l.add("error", code, offset, fmt.Sprintf("![[%s]]: attachment not found", raw))
@@ -108,20 +108,28 @@ func Lint(pages []LintPage, page string) LintResult {
 			if !entering {
 				return ast.WalkContinue, nil
 			}
+			if offset, ok := n.AttributeString("wiki-unclosed"); ok {
+				l.add("error", "wiki_link_table_pipe", bodyOffset+offset.(int), "Unclosed [[ in a table cell. Escape the alias separator as \\| or use [[slug]]")
+			}
 			if block, ok := n.(*ast.FencedCodeBlock); ok {
 				var lines []lintSourceLine
 				language := string(block.Language(source))
 				mermaid := language == "mermaid"
 				for j := 0; j < block.Lines().Len(); j++ {
 					segment := block.Lines().At(j)
-					value := string(segment.Value(source))
+					line := segment.Value(source)
+					value := string(line)
 					lines = append(lines, lintSourceLine{value, bodyOffset + segment.Start})
-					for _, m := range wikiLinkTextPattern.FindAllStringIndex(value, -1) {
-						// Mermaid's native subprocess shape ID[[label]] is not a wiki link.
-						if mermaid && m[0] > 0 && mermaidIDByte(value[m[0]-1]) {
+					for at := 0; at < len(line); at++ {
+						length := wikiLinkLength(line[at:])
+						if length <= 0 {
 							continue
 						}
-						l.add("warning", "wiki_link_in_fence", bodyOffset+segment.Start+m[0], "Move [[...]] to a navigation line immediately below the diagram; fenced links have no preview or backlinks")
+						// Mermaid's native subprocess shape ID[[label]] is not a wiki link.
+						if !mermaid || at == 0 || !mermaidIDByte(line[at-1]) {
+							l.add("warning", "wiki_link_in_fence", bodyOffset+segment.Start+at, "Move [[...]] to a navigation line immediately below the diagram; fenced links have no preview or backlinks")
+						}
+						at += length - 1
 					}
 				}
 				switch language {

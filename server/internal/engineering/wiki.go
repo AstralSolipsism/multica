@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
@@ -153,7 +154,7 @@ func NewWikiIndex(pages []WikiPageContent) *WikiIndex {
 					Title:         p.Title,
 					SectionAnchor: link.SectionAnchor,
 					SourceAnchor:  source,
-					Snippet:       wikiLinkSnippet(p.Content, link.Raw, offset),
+					Snippet:       wikiLinkSnippet(p.Content, raw, offset),
 				})
 			}
 		})
@@ -253,9 +254,6 @@ type WikiLink struct {
 	Candidates    []string `json:"candidates,omitempty"`
 }
 
-var wikiLinkTextPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
-var milestoneLinkPattern = regexp.MustCompile(`^(?:milestone|stage):([1-9][0-9]*)$`)
-
 var attachmentEmbedTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp",
@@ -282,16 +280,15 @@ func AttachmentEmbedFilename(raw string) (string, bool) {
 
 // ParseWikiLinkRaw splits the inside of one `[[…]]` into target/section/display.
 func ParseWikiLinkRaw(raw string) (target, section, display string) {
-	target, display = raw, raw
-	if before, after, found := strings.Cut(raw, "|"); found {
-		target, display = before, before
-		if strings.TrimSpace(after) != "" {
-			display = after
-		}
+	target, display = wikiTargetDisplay(normalizeWikiLinkRaw(raw))
+	if strings.TrimSpace(display) == "" {
+		display = target
 	}
-	section = ""
-	if before, after, found := strings.Cut(target, "#"); found {
-		target, section = before, after
+	for i := 0; i < len(target); i++ {
+		if target[i] == '#' {
+			target, section = target[:i], target[i+1:]
+			break
+		}
 	}
 	return strings.TrimSpace(target), strings.TrimSpace(section), strings.TrimSpace(display)
 }
@@ -299,8 +296,8 @@ func ParseWikiLinkRaw(raw string) (target, section, display string) {
 // ResolveWikiLink resolves one link for the page it appears on.
 func (idx *WikiIndex) ResolveWikiLink(fromPage int, raw string) WikiLink {
 	target, section, display := ParseWikiLinkRaw(raw)
-	link := WikiLink{Raw: raw, Display: display, Target: target, Section: section, Kind: "page"}
-	if section == "" && milestoneLinkPattern.MatchString(target) {
+	link := WikiLink{Raw: normalizeWikiLinkRaw(raw), Display: display, Target: target, Section: section, Kind: "page"}
+	if section == "" && isMilestoneLink(target) {
 		link.Kind = "milestone"
 		link.State = "resolved"
 		return link
@@ -393,17 +390,15 @@ func (idx *WikiIndex) resolveSection(link WikiLink, page int) WikiLink {
 	return link
 }
 
-var wikiMarkdownParser = goldmark.New(goldmark.WithParserOptions(parser.WithAutoHeadingID()))
+var wikiMarkdownParser = goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(parser.WithAutoHeadingID(), wikiInlines))
 
 // ExtractWikiLinks walks the goldmark AST and returns every `[[…]]` occurrence
 // in document order. Inline code and fenced code blocks never produce links.
-// Unmatched brackets arrive as separate sibling Text nodes, so adjacent text is
-// joined and every structural node boundary flushes the buffer.
 func ExtractWikiLinks(content string) []string {
 	var out []string
 	extractWikiReferences(content, func(raw string, _ int, embed bool) {
 		if _, attachment := AttachmentEmbedFilename(raw); !embed || !attachment {
-			out = append(out, raw)
+			out = append(out, normalizeWikiLinkRaw(raw))
 		}
 	})
 	return out
@@ -433,43 +428,12 @@ func extractWikiReferences(content string, visit func(raw string, offset int, em
 }
 
 func scanWikiReferences(doc ast.Node, source []byte, base int, visit func(string, int, bool)) {
-	var buf strings.Builder
-	var offsets []int
-	flush := func() {
-		if buf.Len() == 0 {
-			return
-		}
-		value := buf.String()
-		for _, m := range wikiLinkTextPattern.FindAllStringSubmatchIndex(value, -1) {
-			visit(value[m[2]:m[3]], base+offsets[m[0]], m[0] > 0 && value[m[0]-1] == '!')
-		}
-		buf.Reset()
-		offsets = offsets[:0]
-	}
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		switch n.Kind() {
-		case ast.KindText, ast.KindString:
-			value := n.Text(source)
-			start := 0
-			if node, ok := n.(*ast.Text); ok {
-				start = node.Segment.Start
-			}
-			buf.Write(value)
-			for i := range value {
-				offsets = append(offsets, start+i)
-			}
-		case ast.KindCodeBlock, ast.KindFencedCodeBlock, ast.KindCodeSpan:
-			flush()
-			return ast.WalkSkipChildren, nil
-		default:
-			flush()
+		if ref, ok := n.(*wikiReference); entering && ok && !ref.inLink() {
+			visit(string(ref.inner.Value(source)), base+ref.inner.Start-2, ref.embed)
 		}
 		return ast.WalkContinue, nil
 	})
-	flush()
 }
 
 // LinksFor returns every resolved link on one page.
@@ -544,16 +508,6 @@ func ExtractIssueNumbers(content, prefix string, limit int) []int32 {
 		if len(out) >= limit || !strings.Contains(s, needle) {
 			return
 		}
-		// Skip [[...]] wiki link ranges so [[OL-10]] is not treated as a bare issue mention.
-		wikiRanges := wikiLinkTextPattern.FindAllStringIndex(s, -1)
-		inWikiLink := func(pos int) bool {
-			for _, r := range wikiRanges {
-				if pos >= r[0] && pos < r[1] {
-					return true
-				}
-			}
-			return false
-		}
 		for searchFrom := 0; searchFrom < len(s) && len(out) < limit; {
 			rel := strings.Index(s[searchFrom:], needle)
 			if rel < 0 {
@@ -561,9 +515,6 @@ func ExtractIssueNumbers(content, prefix string, limit int) []int32 {
 			}
 			start := searchFrom + rel
 			searchFrom = start + len(needle)
-			if inWikiLink(start) {
-				continue
-			}
 			if start > 0 {
 				prev := s[start-1]
 				if isASCIIIdentChar(prev) || prev == '.' || prev == '/' {

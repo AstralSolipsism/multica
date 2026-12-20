@@ -6,59 +6,12 @@ import { ArrowUpRight, LoaderCircle } from "@multica/ui/icons";
 import type { WikiLink, WikiRelatedIssue } from "@multica/core/api";
 import { extractSectionSubtree, projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
-import { parseWikiLinkRaw, wikiAttachmentEmbedKind } from "@multica/core/projects/wikilink-resolution";
+import { parseWikiLinkRaw, wikiAttachmentFilename, wikiAttachmentEmbedKind } from "@multica/core/projects/wikilink-resolution";
 import { Attachment } from "../../editor/attachment";
 import { AttachmentHtmlBlock } from "../../editor/attachment-html-block";
 import { EntityAttachmentsProvider, useEntityAttachments } from "../../rich-content/entity-attachments-context";
 import { AttachmentDownloadProvider } from "../../editor/attachment-download-context";
 import { useT } from "../../i18n";
-
-interface MdastNode {
-  type: string;
-  value?: string;
-  children?: MdastNode[];
-  data?: { hName?: string; hProperties?: Record<string, unknown> };
-}
-const EMBED = /!\[\[([^\][\r\n]+)\]\]/g;
-const STANDALONE = /^\s*!\[\[([^\][\r\n]+)\]\]\s*$/;
-const embedNode = (raw: string, hName: "div" | "span"): MdastNode => ({
-  type: "wikiEmbed", children: [], data: { hName, hProperties: { dataEmbedRaw: raw } },
-});
-
-function transformChildren(parent: MdastNode): void {
-  if (!parent.children || ["code", "inlineCode", "html"].includes(parent.type)) return;
-  for (let index = 0; index < parent.children.length; index++) {
-    const child = parent.children[index]!;
-    if (child.type === "paragraph" && child.children?.length === 1 && child.children[0]?.type === "text") {
-      const match = STANDALONE.exec(child.children[0].value ?? "");
-      if (match) {
-        parent.children[index] = embedNode(match[1]!, "div");
-        continue;
-      }
-    }
-    if (child.type === "text" && child.value?.includes("![[")) {
-      const nodes: MdastNode[] = [];
-      let last = 0;
-      for (const match of child.value.matchAll(EMBED)) {
-        const at = match.index;
-        if (at > last) nodes.push({ type: "text", value: child.value.slice(last, at) });
-        nodes.push(embedNode(match[1]!, "span"));
-        last = at + match[0].length;
-      }
-      if (nodes.length) {
-        if (last < child.value.length) nodes.push({ type: "text", value: child.value.slice(last) });
-        parent.children.splice(index, 1, ...nodes);
-        index += nodes.length - 1;
-        continue;
-      }
-    }
-    transformChildren(child);
-  }
-}
-
-export function remarkWikiEmbed() {
-  return (tree: MdastNode) => transformChildren(tree);
-}
 
 export interface WikiEmbedRenderInput {
   markdown: string;
@@ -86,10 +39,20 @@ function StaticEmbed({ label, raw, link, runtime }: { label: string; raw: string
   return <span className="rounded-sm border border-dashed border-muted-foreground/50 px-1.5 py-0.5 text-[0.9em] text-muted-foreground">{label}</span>;
 }
 
+function embedWidth(display: string) {
+  let end = display.length;
+  for (let i = 0; i < display.length; i++) {
+    const char = display[i]!;
+    if (char === "x" && i > 0 && i + 1 < display.length && end === display.length) end = i;
+    else if (char < "0" || char > "9") return undefined;
+  }
+  return display.slice(0, end);
+}
+
 function AttachmentEmbed({ raw, block }: { raw: string; block: boolean }) {
   const { target, display } = parseWikiLinkRaw(raw);
   const kind = wikiAttachmentEmbedKind(raw)!;
-  const filename = target.replace(/^assets\//, "");
+  const filename = wikiAttachmentFilename(target);
   const { attachments } = useEntityAttachments();
   const attachment = useMemo(() => {
     let latest;
@@ -99,7 +62,7 @@ function AttachmentEmbed({ raw, block }: { raw: string; block: boolean }) {
     }
     return latest;
   }, [attachments, filename]);
-  const width = /^(\d+)(?:x\d+)?$/.exec(display)?.[1];
+  const width = embedWidth(display);
   const caption = display !== target && !width ? display : undefined;
   const Tag = block ? "div" : "span";
   return (

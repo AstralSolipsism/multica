@@ -2,6 +2,7 @@ package engineering_test
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -64,4 +65,51 @@ func TestVaultFinalMarkdownBytes(t *testing.T) {
 	if issue, ok := errors.AsType[*engineering.VaultIssue](err); !ok || issue.Code != "baseline_import_invalid_content" || out.Summary.TotalBytes != 0 {
 		t.Fatalf("failed rewrite after shortening: %+v, %v", out.Summary, err)
 	}
+}
+
+func TestVaultTableRoundTrip(t *testing.T) {
+	const body = "| Page | Section |\n| --- | --- |\n| [[guide]] | ![[guide#Part\\|指南]] |\n\n[[guide|Prose]]"
+	v := engineering.VaultSnapshot{
+		Pages: engineering.WikiTree{
+			{ID: wikiID(1), Slug: "home", Title: "Home", CurrentRevisionID: wikiID(1)},
+			{ID: wikiID(2), Slug: "guide", Title: "Guide", Position: 1, CurrentRevisionID: wikiID(2)},
+		},
+		Revisions: map[pgtype.UUID]db.ProjectBaselineRevision{
+			wikiID(1): {ContentMarkdown: body}, wikiID(2): {ContentMarkdown: "## Part"},
+		},
+	}
+	file, err := os.CreateTemp(t.TempDir(), "vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := v.WriteZIP(file, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := engineering.ReadVaultZIP(file, info.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, assets, err := engineering.ParseVault(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out engineering.VaultImportResult
+	plan, err := v.PlanImport(notes, assets, nil, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, note := range notes {
+		if note.Slug == "home" {
+			if !strings.Contains(note.Content, "[[Guide\\|guide]] | ![[Guide#Part\\|指南]]") || !strings.Contains(note.Content, "[[Guide|Prose]]") || plan.Edits[i].Content != body {
+				t.Fatalf("exported %q, imported %q", note.Content, plan.Edits[i].Content)
+			}
+			return
+		}
+	}
+	t.Fatal("missing Home")
 }

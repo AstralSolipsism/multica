@@ -300,3 +300,16 @@ func TestReferencesAfterFrontmatter(t *testing.T) {
 		t.Fatalf("rewrite = %q", got)
 	}
 }
+
+func TestLintWikiTablePipe(t *testing.T) {
+	const content = "---\ntags: [go]\n---\n## Usage\n\n| A | B |\n| --- | --- |\n| [[guide\\|OK]] | \x60[[literal\x60 |\n| ![[guide|Broken]] | text |\n| text | [[guide|Broken]] |\n\n[[guide|Prose]]"
+	got := Lint([]LintPage{{WikiPageContent: WikiPageContent{Slug: "guide", Content: content}}}, "")
+	if got.OK || got.ErrorCount != 2 || len(got.Diagnostics) != 2 {
+		t.Fatalf("lint = %+v", got)
+	}
+	for i, d := range got.Diagnostics {
+		if d.Code != "wiki_link_table_pipe" || d.Line != 9+i || d.Section != "Usage" || !strings.Contains(d.Message, "\\|") {
+			t.Errorf("diagnostic = %+v", d)
+		}
+	}
+}

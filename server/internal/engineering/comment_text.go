@@ -16,7 +16,7 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
-var commentTextMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+var commentTextMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(wikiInlines))
 
 // Text selections use the same canonical text as the Wiki DOM index.
 func renderedCommentText(source string) string {
@@ -30,43 +30,15 @@ func renderedCommentText(source string) string {
 	}
 	z := xhtml.NewTokenizer(&rendered)
 	var text strings.Builder
-	codeDepth := 0
+
 	for {
 		switch z.Next() {
 		case xhtml.ErrorToken:
 			return NormalizeCommentText(text.String())
 		case xhtml.TextToken:
-			value := string(z.Text())
-			if codeDepth == 0 {
-				value = commentWikiLinks.ReplaceAllStringFunc(value, func(raw string) string {
-					inner := raw[2 : len(raw)-2]
-					embedded := raw[0] == '!'
-					if embedded {
-						inner = raw[3 : len(raw)-2]
-						if _, ok := AttachmentEmbedFilename(inner); ok {
-							return " "
-						}
-					}
-					_, section, display := ParseWikiLinkRaw(inner)
-					if section != "" {
-						display += " › " + section
-					}
-					if embedded {
-						return " " + display + " "
-					}
-					return display
-				})
-			}
-			text.WriteString(value)
+			text.Write(z.Text())
 		case xhtml.StartTagToken, xhtml.EndTagToken, xhtml.SelfClosingTagToken:
 			name, _ := z.TagName()
-			if string(name) == "code" {
-				if z.Token().Type == xhtml.EndTagToken {
-					codeDepth--
-				} else {
-					codeDepth++
-				}
-			}
 			switch string(name) {
 			case "p", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "tr", "td", "th", "blockquote", "div", "ul", "ol", "table", "hr":
 				text.WriteByte(' ')
@@ -75,12 +47,38 @@ func renderedCommentText(source string) string {
 	}
 }
 
+func (n *wikiReference) commentText(source []byte) string {
+	if n.inLink() {
+		return string(source[n.Pos() : n.inner.Stop+2])
+	}
+	raw := string(n.inner.Value(source))
+	if n.embed {
+		if _, ok := AttachmentEmbedFilename(raw); ok {
+			return " "
+		}
+	}
+	_, section, display := ParseWikiLinkRaw(raw)
+	if section != "" {
+		display += " › " + section
+	}
+	if n.embed {
+		return " " + display + " "
+	}
+	return display
+}
+
 // Match the remark repair's source-equals-value guard before HTML decoding
 // erases escapes/entities. Goldmark splits literal delimiters into adjacent
 // Text nodes; they represent the single text run remark visits.
 func repairCommentTextNodes(parent ast.Node, source []byte) {
 	for node := parent.FirstChild(); node != nil; {
-		if first, ok := node.(*ast.Text); ok && parent.Kind() != ast.KindCodeSpan {
+		if ref, ok := node.(*wikiReference); ok {
+			next := node.NextSibling()
+			label := ast.NewString([]byte(ref.commentText(source)))
+			label.SetRaw(true)
+			parent.ReplaceChild(parent, node, label)
+			node = next
+		} else if first, ok := node.(*ast.Text); ok && parent.Kind() != ast.KindCodeSpan {
 			var raw strings.Builder
 			next := node
 			for next != nil {

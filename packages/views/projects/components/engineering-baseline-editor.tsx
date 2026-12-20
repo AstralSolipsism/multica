@@ -6,6 +6,8 @@
 // renders the three-path conflict panel and never discards the draft.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CONTINUE, EXIT, visit } from "unist-util-visit";
+import { parseWikiMarkdown } from "@multica/core/projects/wiki-markdown";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -237,7 +239,18 @@ export function WikiEditor(props: WikiEditorProps) {
 
   const insertWikiLink = (slug: string, title: string) => {
     if (!wikiSuggest || !textareaRef.current) return;
-    const insert = `[[${slug}|${title}]]`;
+    let alias = "|" + title;
+    if (value.includes("|")) {
+      visit(parseWikiMarkdown(value), "tableCell", (cell) => {
+        const { start, end } = cell.position!;
+        if (wikiSuggest.anchor < start.offset! || wikiSuggest.anchor >= end.offset!) return CONTINUE;
+        let escaped = "";
+        for (const char of alias) escaped += char === "|" ? "\\|" : char;
+        alias = escaped;
+        return EXIT;
+      });
+    }
+    const insert = "[[" + slug + alias + "]]";
     const next = `${value.slice(0, wikiSuggest.anchor)}${insert}${value.slice(wikiSuggest.caret)}`;
     setValue(next);
     closeSuggest();
@@ -250,10 +263,10 @@ export function WikiEditor(props: WikiEditorProps) {
 
   const handleSourceChange = (nextValue: string, caret: number) => {
     setValue(nextValue);
-    const before = nextValue.slice(0, caret);
-    const open = /\[\[([^\][\n|]*)$/.exec(before);
-    if (open && props.suggestPages?.length) {
-      setWikiSuggest({ anchor: caret - open[0].length, caret, query: open[1] ?? "" });
+    let start = caret;
+    while (start > 0 && !"[]\r\n|".includes(nextValue[start - 1]!)) start--;
+    if (start >= 2 && nextValue.startsWith("[[", start - 2) && props.suggestPages?.length) {
+      setWikiSuggest({ anchor: start - 2, caret, query: nextValue.slice(start, caret) });
       setSuggestIndex(0);
     } else {
       closeSuggest();

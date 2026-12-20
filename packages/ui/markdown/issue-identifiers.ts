@@ -125,10 +125,17 @@ export function preprocessIssueIdentifiers(text: string): string {
  */
 function findWikiLinkRanges(text: string): { start: number; end: number }[] {
   const ranges: { start: number; end: number }[] = []
-  const re = /\[\[[^\]\n]+\]\]/g
-  let match: RegExpExecArray | null
-  while ((match = re.exec(text)) !== null) {
-    ranges.push({ start: match.index, end: match.index + match[0].length })
+  let start = -1
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (char === '[') {
+      start = text[i - 1] === '[' ? i - 1 : -1
+    } else if (char === ']' || char === '\n' || char === '\r') {
+      if (char === ']' && text[i + 1] === ']' && start >= 0 && i > start + 2) {
+        ranges.push({ start, end: i + 2 })
+      }
+      start = -1
+    }
   }
   return ranges
 }

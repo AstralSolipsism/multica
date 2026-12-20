@@ -583,19 +583,21 @@ describe("EngineeringBaselineWiki", () => {
     expect(screen.queryByTestId("wiki-editor-source")).not.toBeInTheDocument();
   });
 
-  it("suggests pages for [[ autocomplete and inserts [[slug|标题]]", async () => {
+  it.each([
+    ["见 [[arc", "见 [[architecture|架构]]"],
+    ["| Page |\n| --- |\n| [[arc", "| Page |\n| --- |\n| [[architecture\\|架构]]"],
+  ])("suggests pages and inserts a context-aware alias in %s", async (typed, expected) => {
     renderWiki();
     await screen.findByRole("heading", { name: "Rules" });
     fireEvent.click(screen.getByTestId("wiki-edit-page"));
     const source = (await screen.findByTestId("wiki-editor-source")) as HTMLTextAreaElement;
-    const typed = "见 [[arc";
     source.focus();
     source.setSelectionRange(source.value.length, source.value.length);
     fireEvent.change(source, { target: { value: typed } });
     const item = await screen.findByText("架构", { selector: '[data-wiki-suggest-item="architecture"]' });
     expect(item).toHaveTextContent("architecture");
     fireEvent.mouseDown(item.querySelector("button") ?? item);
-    expect(source).toHaveValue("见 [[architecture|架构]]");
+    expect(source).toHaveValue(expected);
   });
 
   it("wires the tree ⋯ menu via onClick and demotes to the PREVIOUS sibling", async () => {

@@ -51,6 +51,11 @@
       "slug": "selfref",
       "title": "自引用",
       "content": "# 自引用\n\n自引用 [[selfref]] 与 [[selfref#自身小节]]。\n\n## 自身小节\n\n正文。"
+    },
+    {
+      "slug": "table",
+      "title": "索引",
+      "content": "[[journal|正文]]\n\n| A | B |\n| --- | --- |\n| [[aliased\\|名称]] | [[aliased#细节\\|_别名_ *内容* ~~原文~~]] |\n| ![[journal\\|纪要]] | [[journal]] |\n| [[journal|断链]] | broken |\n| ![[image.png\\|200]] | `[[code]]` |\n\n[see [[literal]]](https://example.org)"
     }
   ],
   "extract": {
@@ -87,6 +92,13 @@
       "overview#核心流程|流程",
       "stage:2",
       "milestone:1"
+    ],
+    "table": [
+      "journal|正文",
+      "aliased|名称",
+      "aliased#细节|_别名_ *内容* ~~原文~~",
+      "journal|纪要",
+      "journal"
     ]
   },
   "cases": [
@@ -240,6 +252,14 @@
       "kind": "page",
       "state": "resolved",
       "target_slug": "journal"
+    },
+    {
+      "page": "table",
+      "raw": "aliased#细节\\|名称",
+      "kind": "page",
+      "state": "resolved",
+      "target_slug": "aliased",
+      "section_anchor": "细节"
     }
   ],
   "backlinks": [
