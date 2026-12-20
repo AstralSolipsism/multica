@@ -19,6 +19,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parent))
 import effort_tuner as et
 
+ASTRA_ORDER = et.MODEL_EFFORTS["gpt-6-astra"]   # low..ultra
+OMP_A63 = "openai-codex/gpt-6.3-astra"
+
 FIXTURES = Path(__file__).parent / "fixtures"
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 11, 19, 3, 0, tzinfo=UTC)
@@ -110,6 +113,7 @@ class ExcludeListTests(unittest.TestCase):
 class ManagedAgentTests(unittest.TestCase):
     def run_filter(self, agents, exclude=()):
         runtimes = [{"id": "rt-codex", "provider": "codex"},
+                    {"id": "rt-omp", "provider": "omp"},
                     {"id": "rt-other", "provider": "claude"}]
         calls = []
 
@@ -143,10 +147,22 @@ class ManagedAgentTests(unittest.TestCase):
         self.assertEqual(list(managed), [ID2])
         self.assertEqual(skipped, [])
 
+    def test_omp_tunes_openai_codex_models_only(self):
+        # OL-1767: omp agents reach Codex as `openai-codex/<model>`; other
+        # vendors' models are out of scope — untouched and unreported
+        agents = [agent(i, m, "high", runtime="rt-omp") for i, m in
+                  ((ID1, OMP_A63), (ID2, "openai-codex/gpt-9"), (ID3, "gpt-6.3-astra"),
+                   (ID4, "kimi-code/k3.1-pro"), (ID4, ""))]
+        (managed, skipped), _ = self.run_filter(agents)
+        self.assertEqual(list(managed), [ID1])
+        self.assertEqual([s[0] for s in skipped], [ID2])   # unknown Codex model: reported
+        (managed, skipped), _ = self.run_filter(agents, exclude={ID1})
+        self.assertEqual((list(managed), [s[0] for s in skipped]), ([], [ID2]))
+
     def test_current_effort_empty_or_unknown_is_not_checked(self):
         a_empty = agent(ID1, "gpt-6-astra", "")
         a_odd = agent(ID2, "gpt-6-astra", "weird")
-        scores = {e: 100.0 for e in et.EFFORT_ORDER}
+        scores = {e: 100.0 for e in ASTRA_ORDER}
         scores["low"] = None  # low has no usable score this round
         changes, anomalies = et.plan_changes(
             {a_empty["id"]: a_empty, a_odd["id"]: a_odd},
@@ -263,7 +279,7 @@ class BatchSelectionTests(unittest.TestCase):
 
     def test_model_only_in_model_efforts_is_not_a_batch(self):
         # a listed model with no measured point must not become "latest"
-        b = make_batch([], efforts={"gpt-6-astra": list(et.EFFORT_ORDER)})
+        b = make_batch([], efforts={"gpt-6-astra": list(ASTRA_ORDER)})
         self.assertEqual(latest_batch("gpt-6-astra", {"batches": [b]}),
                          (None, None))
 
@@ -278,7 +294,7 @@ class SelectionTests(unittest.TestCase):
             "gpt-6-astra", self.astra_batch, self.astra_scores)
         self.assertEqual(target, "xhigh")
         self.assertAlmostEqual(s_max, 130.72500000000002)
-        self.assertEqual(common, et.EFFORT_ORDER)
+        self.assertEqual(common, ASTRA_ORDER)
         self.assertEqual(notes, [])
 
     def test_tie_range_10_picks_high(self):
@@ -295,33 +311,33 @@ class SelectionTests(unittest.TestCase):
             # sol: xhigh 148.9 within 5 of max 149.8 and cheaper -> xhigh
             expected = "xhigh" if model == "gpt-6.2-sol" else "max"
             self.assertEqual(target, expected)
-            self.assertEqual(common, et.EFFORT_ORDER)
+            self.assertEqual(common, ASTRA_ORDER)
 
     def test_missing_effort_off_table_still_selects(self):
         scores = dict(self.astra_scores)
         scores["xhigh"] = None  # xhigh has no score; agent is not on xhigh
         target, _, common, _ = et.pick_efforts("gpt-6-astra", self.astra_batch, scores)
         self.assertEqual(target, "max")
-        self.assertEqual(common, et.EFFORT_ORDER)
+        self.assertEqual(common, ASTRA_ORDER)
 
     def test_null_scores_are_not_candidates(self):
         target, s_max, _, _ = et.pick_efforts(
             "gpt-6-astra", self.astra_batch,
-            {e: None for e in et.EFFORT_ORDER})
+            {e: None for e in ASTRA_ORDER})
         self.assertIsNone(target)
         self.assertIsNone(s_max)
 
     def test_tie_boundary_exactly_s_minus_range_counts(self):
-        b = with_points("gpt-6-astra", {e: 90.0 for e in et.EFFORT_ORDER})
-        b["points"][et.EFFORT_ORDER.index("low")]["score"] = 95.0
-        b["points"][et.EFFORT_ORDER.index("high")]["score"] = 100.0
+        b = with_points("gpt-6-astra", {e: 90.0 for e in ASTRA_ORDER})
+        b["points"][ASTRA_ORDER.index("low")]["score"] = 95.0
+        b["points"][ASTRA_ORDER.index("high")]["score"] = 100.0
         target, _, _, _ = et.pick_efforts(
             "gpt-6-astra", b, model_scores("gpt-6-astra", b))
         self.assertEqual(target, "low")
 
     def test_ultra_only_when_clearly_ahead(self):
-        b = with_points("gpt-6-astra", {e: 100.0 for e in et.EFFORT_ORDER})
-        b["points"][et.EFFORT_ORDER.index("ultra")]["score"] = 120.0
+        b = with_points("gpt-6-astra", {e: 100.0 for e in ASTRA_ORDER})
+        b["points"][ASTRA_ORDER.index("ultra")]["score"] = 120.0
         target, s_max, _, _ = et.pick_efforts(
             "gpt-6-astra", b, model_scores("gpt-6-astra", b))
         self.assertEqual((target, s_max), ("ultra", 120.0))
@@ -332,7 +348,7 @@ class SelectionTests(unittest.TestCase):
         scores = {"low": 100.0}  # fixture astra only has other scores
         target, _, common, notes = et.pick_efforts("gpt-6-astra", b, scores)
         self.assertEqual(target, "low")
-        self.assertEqual(common, et.EFFORT_ORDER[:-1])
+        self.assertEqual(common, ASTRA_ORDER[:-1])
         self.assertEqual(len(notes), 1)
         self.assertIn("disagree", notes[0])
 
@@ -384,6 +400,38 @@ class SelectionTests(unittest.TestCase):
         self.assertIn(ID2, anomalies[1])
 
 
+class Astra63ScopeTests(unittest.TestCase):
+    """gpt-6.3-astra: `persistent` ignored; codex vs the same model via omp (OL-1767)."""
+
+    def setUp(self):
+        self.batch = fixture_batch("fixture-20261118-astra63")
+
+    def pick(self, model, batch=None):
+        batch = self.batch if batch is None else batch
+        return et.pick_efforts(model, batch, model_scores("gpt-6.3-astra", batch))
+
+    def test_persistent_is_never_picked_counted_or_reported(self):
+        # the site's persistent 150.0 leads xhigh/ultra 137.4 by 12.6: ignored
+        self.assertEqual(self.pick("gpt-6.3-astra")[:3], ("xhigh", 137.4, et.EFFORT_ORDER))
+        self.assertEqual(self.pick(OMP_A63)[:3], ("xhigh", 137.4, et.EFFORT_ORDER[:5]))
+        self.assertEqual((self.pick("gpt-6.3-astra")[3], self.pick(OMP_A63)[3]), ([], []))
+        key = self.batch["compatibility_key"]
+        for model in ("gpt-6.3-astra", OMP_A63):   # the 7-day peak skips it as well
+            self.assertEqual(degrade_peak(model, load(), key, NOW), (137.4, "2026-11-18"))
+
+    def test_malformed_persistent_point_does_not_block(self):
+        b = copy.deepcopy(self.batch)
+        b["points"].append(point("gpt-6.3-astra", "persistent", True))   # bool and duplicate
+        self.assertEqual(self.pick("gpt-6.3-astra", b)[:2], ("xhigh", 137.4))
+
+    def test_omp_rung_missing_on_site_is_still_a_disagreement(self):
+        b = copy.deepcopy(self.batch)
+        b["model_efforts"]["gpt-6.3-astra"].remove("max")
+        target, _, common, notes = self.pick(OMP_A63, b)
+        self.assertEqual((target, common, len(notes)), ("xhigh", et.EFFORT_ORDER[:4], 1))
+        self.assertIn("disagree", notes[0])
+
+
 class DuplicatePointTests(unittest.TestCase):
     def test_duplicate_model_effort_point_raises(self):
         b = with_points("gpt-6-astra", {"low": 100.0})
@@ -405,8 +453,8 @@ class DegradeTests(unittest.TestCase):
         return completed, batch
 
     def test_threshold_boundary(self):
-        s = {e: 100.0 for e in et.EFFORT_ORDER}
-        old = self.best_batch({e: 110.0 for e in et.EFFORT_ORDER})
+        s = {e: 100.0 for e in ASTRA_ORDER}
+        old = self.best_batch({e: 110.0 for e in ASTRA_ORDER})
         batches = self.batches(old)
         self.assertIsNotNone(
             degrade_check("gpt-6-astra", batches, "k", 100.0, NOW))  # exactly -10
@@ -415,69 +463,69 @@ class DegradeTests(unittest.TestCase):
 
     def test_same_compatibility_key_only(self):
         # a high score under another judge/rubric key must not mask degradation
-        other = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER},
+        other = self.best_batch({e: 150.0 for e in ASTRA_ORDER},
                                 compat="other")
-        same = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER}, compat="k")
+        same = self.best_batch({e: 130.0 for e in ASTRA_ORDER}, compat="k")
         peak, day = degrade_peak("gpt-6-astra", self.batches(other, same), "k", NOW)
         self.assertEqual((peak, day), (130.0, "2026-11-17"))
 
     def test_missing_compatibility_key_never_alerts(self):
-        same = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER}, compat="")
+        same = self.best_batch({e: 130.0 for e in ASTRA_ORDER}, compat="")
         self.assertEqual(degrade_peak("gpt-6-astra", self.batches(same), "", NOW),
                          (None, None))
 
     def test_peak_per_utc_day_across_batches(self):
-        first = self.best_batch({e: 100.0 for e in et.EFFORT_ORDER},
+        first = self.best_batch({e: 100.0 for e in ASTRA_ORDER},
                                 completed="2026-11-16T01:00:00Z")
-        second = self.best_batch({e: 120.0 for e in et.EFFORT_ORDER},
+        second = self.best_batch({e: 120.0 for e in ASTRA_ORDER},
                                  completed="2026-11-16T23:00:00Z")
         peak, day = degrade_peak("gpt-6-astra", self.batches(first, second), "k", NOW)
         self.assertEqual((peak, day), (120.0, "2026-11-16"))
 
     def test_window_is_seven_days(self):
-        inside = self.best_batch({e: 140.0 for e in et.EFFORT_ORDER},
+        inside = self.best_batch({e: 140.0 for e in ASTRA_ORDER},
                                  completed="2026-11-13T00:00:00Z")  # today-6
-        outside = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER},
+        outside = self.best_batch({e: 150.0 for e in ASTRA_ORDER},
                                   completed="2026-11-12T23:59:59Z")  # today-7
-        future = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER},
+        future = self.best_batch({e: 150.0 for e in ASTRA_ORDER},
                                  completed="2026-11-20T00:00:00Z")
         peak, _ = degrade_peak("gpt-6-astra",
                                   self.batches(inside, outside, future), "k", NOW)
         self.assertEqual(peak, 140.0)
 
     def test_historical_non_150_batch_excluded_from_peak(self):
-        good = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER})
-        bad = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER})
+        good = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
+        bad = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
         bad[1]["score_max"] = 100
         peak, _ = degrade_peak("gpt-6-astra", self.batches(good, bad), "k", NOW)
         self.assertEqual(peak, 130.0)
 
     def test_historical_bool_score_max_batch_excluded_from_peak(self):
-        good = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER})
-        bad = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER})
+        good = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
+        bad = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
         bad[1]["score_max"] = True
         peak, _ = degrade_peak("gpt-6-astra", self.batches(good, bad), "k", NOW)
         self.assertEqual(peak, 130.0)
 
     def test_compatibility_key_must_be_non_empty_string(self):
-        same = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER})
+        same = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         for key in (None, 123, ""):
             self.assertEqual(
                 degrade_peak("gpt-6-astra", self.batches(same), key, NOW),
                 (None, None))
 
     def test_historical_non_string_key_batch_skipped(self):
-        usable = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER})
-        tampered = self.best_batch({e: 150.0 for e in et.EFFORT_ORDER})
+        usable = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
+        tampered = self.best_batch({e: 150.0 for e in ASTRA_ORDER})
         tampered[1]["compatibility_key"] = 42
         peak, _ = degrade_peak("gpt-6-astra",
                                   self.batches(usable, tampered), "k", NOW)
         self.assertEqual(peak, 130.0)
 
     def test_out_of_range_history_scores_excluded_from_peak(self):
-        good = self.best_batch({e: 130.0 for e in et.EFFORT_ORDER})
+        good = self.best_batch({e: 130.0 for e in ASTRA_ORDER})
         for bad_score in (151.0, -1.0):
-            bad = self.best_batch({e: bad_score for e in et.EFFORT_ORDER})
+            bad = self.best_batch({e: bad_score for e in ASTRA_ORDER})
             peak, _ = degrade_peak("gpt-6-astra",
                                       self.batches(good, bad), "k", NOW)
             self.assertEqual(peak, 130.0)
@@ -684,7 +732,8 @@ class FakeMultica:
         self.calls.append(args)
         head = args[0]
         if head == "runtime":
-            return [{"id": "rt-codex", "provider": "codex"}]
+            return [{"id": "rt-codex", "provider": "codex"},
+                    {"id": "rt-omp", "provider": "omp"}]
         if head == "agent" and args[1] == "list":
             return self.agents
         if head == "agent" and args[1] == "get":
@@ -773,6 +822,27 @@ class RoundTests(unittest.TestCase):
         updates = [c for c in m.calls if c[:2] == ["agent", "update"]]
         self.assertEqual(updates,
                          [["agent", "update", ID1, "--thinking-level", "max"]])
+
+    def test_omp_openai_codex_agent_is_tuned_its_own_way(self):
+        # OL-1767: one site model, two scopes; ID2 is excluded via DESC
+        def ultra_leads(payload):   # a codex-only rung 7.6 ahead: omp must not take it
+            batch = next(b for b in payload["batches"] if b["id"] == "fixture-20261118-astra63")
+            for p in batch["points"]:
+                if p["effort"] == "ultra":
+                    p["score"] = 145.0
+        m = FakeMultica([agent(ID1, "gpt-6.3-astra", "high", name="codex"),
+                         agent(ID2, OMP_A63, "low", runtime="rt-omp", name="excluded"),
+                         agent(ID3, OMP_A63, "high", runtime="rt-omp", name="omp"),
+                         agent(ID4, "kimi-code/k3.1-pro", "max", runtime="rt-omp", name="kimi")])
+        code, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(ultra_leads)))
+        self.assertEqual(code, 0)
+        updates = [c for c in m.calls if c[:2] == ["agent", "update"]]
+        self.assertEqual([(c[2], c[4]) for c in updates], [(ID1, "ultra"), (ID3, "xhigh")])
+        body, = m.comments
+        self.assertIn("`gpt-6.3-astra/ultra`: score 145.0", body)
+        self.assertIn("`openai-codex/gpt-6.3-astra/max`: score 127.5", body)
+        for text in ("persistent", "整体降智", ID2, ID4, "disagree", "skipped"):
+            self.assertNotIn(text, body)
 
     def test_dry_run_neither_updates_nor_comments(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])

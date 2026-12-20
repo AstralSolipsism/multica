@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Codex effort auto-tuner (OL-259 / OL-1463).
+"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767).
 
 Reads codexradar.com's four-task intelligence-trends dataset for the models
 used by managed Codex agents and moves each agent to the cheapest reasoning
@@ -37,9 +37,10 @@ MULTICA = os.environ.get("MULTICA_CLI_PATH", "multica")
 EXCLUDE_BLOCK = "effort-tuner-exclude"
 COMMENT_FILE = "effort-tuner-comment.md"
 
-# codex-cli 0.160.1 `codex debug models`; cheapest first
+# codex-cli 0.177.4 `codex debug models`; cheapest first.
 EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
 MODEL_EFFORTS = {
+    "gpt-6.3-astra": EFFORT_ORDER,
     "gpt-6-astra": EFFORT_ORDER,
     "gpt-6.1-sol": EFFORT_ORDER,
     "gpt-6.1-terra": EFFORT_ORDER,
@@ -51,6 +52,17 @@ MODEL_EFFORTS = {
     "gpt-6-luna": EFFORT_ORDER[:-1],
     "gpt-5.6-luna": EFFORT_ORDER[:-1],
 }
+
+# codexradar also scores `persistent`, codex-cli's long-running work mode (a
+# 24h budget per task) rather than a depth rung (OL-1767). It is silently
+# ignored: never selected, never counted towards the 7-day peak, and neither
+# its points nor its place in the website's effort list is checked or reported.
+IGNORED_EFFORTS = frozenset(("persistent",))
+
+# omp agents reach Codex models as `openai-codex/<model>` and accept omp's own
+# effort enum only (server/pkg/agent/thinking.go): no ultra.
+OMP_CODEX_PREFIX = "openai-codex/"
+OMP_EFFORTS = frozenset(("low", "medium", "high", "xhigh", "max"))
 
 # External values (website payloads, echoed exclude-list lines) pass this
 # whitelist before entering any message: the server parses mentions on raw
@@ -123,30 +135,52 @@ def parse_exclude_list(description):
     return ids
 
 
+def scope(model):
+    """(site model, efforts the tuner may set) for a managed agent's model.
+
+    Codex agents carry the bare model and may take its whole table; an omp
+    agent is keyed by `openai-codex/<model>` and capped to OMP_EFFORTS.
+    """
+    base = model.removeprefix(OMP_CODEX_PREFIX)
+    table = MODEL_EFFORTS[base]
+    if base != model:
+        table = [e for e in table if e in OMP_EFFORTS]
+    return base, table
+
+
 def list_managed_agents(exclude=(), multica=None):
-    """Active agents on codex runtimes, keyed by ID, plus per-agent skip notes.
+    """Active Codex-model agents on codex and omp runtimes, keyed by ID, plus
+    per-agent skip notes.
 
     Excluded agents are dropped before any model check (spec OL-259 §1.2
     precedes §1.3), so excluding an agent also silences its model problems.
-    Agents with an empty model or a model outside MODEL_EFFORTS are reported
-    and left alone: the daemon drops the effort setting for an empty model.
+    On omp only `openai-codex/<model>` agents are in scope: another vendor's
+    model is left alone without a note. Agents with an empty model or a model
+    outside MODEL_EFFORTS are reported and left alone: the daemon drops the
+    effort setting for an empty model.
     """
     if multica is None:
         multica = run_multica
     runtimes = multica(["runtime", "list", "--output", "json"])
-    codex = {r["id"] for r in runtimes if r.get("provider") == "codex"}
+    providers = {r["id"]: r.get("provider") for r in runtimes}
     agents = multica(["agent", "list", "--output", "json"])
     managed, skipped = {}, []
     for a in agents:
-        if a.get("runtime_id") not in codex or a.get("archived_at"):
+        provider = providers.get(a.get("runtime_id"))
+        if provider not in ("codex", "omp") or a.get("archived_at"):
             continue
         if a["id"] in exclude:
             continue
-        if not a.get("model"):
+        model = a.get("model") or ""
+        omp = provider == "omp"
+        if omp and not model.startswith(OMP_CODEX_PREFIX):
+            continue  # another vendor's model: out of scope, nothing to report
+        base = model.removeprefix(OMP_CODEX_PREFIX) if omp else model
+        if not model:
             skipped.append((a["id"], a.get("name", ""), "model is empty"))
-        elif a["model"] not in MODEL_EFFORTS:
+        elif base not in MODEL_EFFORTS:
             skipped.append((a["id"], a.get("name", ""),
-                            "model %s not in effort table" % a["model"]))
+                            "model %s not in effort table" % model))
         else:
             managed[a["id"]] = a
     return managed, skipped
@@ -269,12 +303,19 @@ def common_efforts_for(model, batch):
 
     Returns (common, note) — common is cheapest-first; note is a disagreement
     message (spec OL-1463 §3) or None. Single source of truth for "both sides
-    have it": used for ranking and for the 7-day peak.
+    have it": used for ranking and for the 7-day peak. IGNORED_EFFORTS are
+    dropped from the website's list first, so listing one is no disagreement.
+    An omp group is then compared within OMP_EFFORTS: rungs omp cannot take
+    are no disagreement either.
     """
-    table = MODEL_EFFORTS[model]
+    base, table = scope(model)
     model_efforts = batch.get("model_efforts")
-    raw = model_efforts.get(model) if isinstance(model_efforts, dict) else None
-    site = [e for e in raw if isinstance(e, str)] if isinstance(raw, list) else []
+    raw = model_efforts.get(base) if isinstance(model_efforts, dict) else None
+    site = []
+    if isinstance(raw, list):
+        site = [e for e in raw if isinstance(e, str) and e not in IGNORED_EFFORTS]
+    if base != model:
+        site = [e for e in site if e in OMP_EFFORTS]
     common = [e for e in table if e in site]
     note = None
     if set(table) != set(site):
@@ -290,11 +331,14 @@ def model_scores(model, points):
     A null score stays in the map (it is displayed as missing and never ranks).
     Bool, non-numeric, NaN and infinite scores are format errors rather than
     quietly-dropped candidates. Values are never echoed — only type names —
-    so malformed payloads cannot smuggle strings into comments.
+    so malformed payloads cannot smuggle strings into comments. Points of an
+    IGNORED_EFFORTS rung are dropped before any of that: not scored, not checked.
     """
     scores = {}
     for point in points:
         effort = point["effort"]
+        if effort in IGNORED_EFFORTS:
+            continue
         if effort in scores:
             raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
         score = point["score"]
@@ -331,9 +375,10 @@ def pick_efforts(model, batch, scores):
 
 def batch_best(model, batch):
     """Best usable score for `model` in one batch, or None (advisory path)."""
+    base, _ = scope(model)
     common, _ = common_efforts_for(model, batch.raw)
     best = None
-    for point in batch.points_by_model.get(model, ()):
+    for point in batch.points_by_model.get(base, ()):
         if point.get("effort") not in common:
             continue
         score = point.get("score")
@@ -402,7 +447,7 @@ def plan_changes(managed, targets, scores):
         model, current = a["model"], a.get("thinking_level") or ""
         # only models evaluated this round: models skipped for a model-level
         # anomaly (no batch, stale data, format error) are already named there
-        if current and current in MODEL_EFFORTS[model] and model in scores \
+        if current and current in scope(model)[1] and model in scores \
                 and scores[model].get(current) is None:
             anomalies.append("agent %s (%s): current effort %s missing this round; "
                              "model %s not changed" % (a["id"], a.get("name", ""),
@@ -563,11 +608,12 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
             return finish([], [], {}, {}, {})
         models = sorted({a["model"] for a in managed.values()})
         for model in models:
+            base, _ = scope(model)
             model_agents = "、".join("%s (%s)" % (a["id"], a.get("name", ""))
                                     for a in managed.values()
                                     if a["model"] == model)
             try:
-                batch = latest_batch(model, batches)
+                batch = latest_batch(base, batches)
             except TunerError as exc:
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
                 continue
@@ -591,7 +637,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                                  model_agents))
                 continue
             try:
-                model_points = model_scores(model, batch.points_by_model[model])
+                model_points = model_scores(model, batch.points_by_model[base])
                 target, s_max, common, notes = pick_efforts(model, batch.raw, model_points)
             except TunerError as exc:
                 issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
