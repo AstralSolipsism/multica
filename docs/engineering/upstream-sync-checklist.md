@@ -214,7 +214,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/projects/components/index.ts` | barrel export | `EngineeringOverview` | 1 |
 | `packages/views/i18n/resources-types.ts` | locale resource typing | `engineering.json` | 2 |
 | `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
-| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wikilink-resolution`, `./projects/wiki-frontmatter` | 3 |
+| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wiki-markdown`, `./projects/wikilink-resolution`, `./projects/wiki-frontmatter` | 4 |
 | `packages/views/package.json` | Quartz graph runtime and TypeScript declarations | `pixi.js`, `@tweenjs/tween.js`, `d3-drag`/`d3-force`/`d3-selection`/`d3-zoom`, four `@types/d3-*` packages | 10 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
 | `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 9 |
@@ -260,9 +260,12 @@ git diff -U0 7665d8f7f348baca3495e14f6d40e10b46651f52 HEAD -- "$file" |
   grep -Eic 'engineering|milestone|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
 ```
 
-When a file's
-residual exceeds its expected value after a sync, restore the thin plug before
-merging. For `packages/views/package.json`, check the ten graph dependency entries
+When a file's residual exceeds its expected value after a sync, restore the thin
+plug before merging. For `packages/core/package.json`, also verify the Wiki
+parser's catalog entries for `mdast-util-gfm-table`, `micromark-extension-gfm-table`
+and the dev dependency `micromark-util-types`.
+
+For `packages/views/package.json`, check the ten graph dependency entries
 and their lockfile resolutions directly, then run `pnpm check:deps-catalog` and
 `pnpm --filter @multica/views exec vitest run projects/components/engineering-baseline-graph.test.ts`.
 

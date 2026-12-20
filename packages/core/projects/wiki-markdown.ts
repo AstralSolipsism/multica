@@ -1,4 +1,4 @@
-import type {} from "mdast";
+import type { Literal as MdastLiteral } from "mdast";
 import { fromMarkdown, type Extension } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
@@ -12,8 +12,8 @@ declare module "micromark-util-types" {
 
 declare module "mdast" {
   interface RootContentMap {
-    wikiLink: Literal & { type: "wikiLink" };
-    wikiEmbed: Literal & { type: "wikiEmbed" };
+    wikiLink: MdastLiteral & { type: "wikiLink" };
+    wikiEmbed: MdastLiteral & { type: "wikiEmbed" };
   }
   interface PhrasingContentMap {
     wikiLink: RootContentMap["wikiLink"];
