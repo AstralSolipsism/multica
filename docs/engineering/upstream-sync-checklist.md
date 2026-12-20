@@ -188,7 +188,9 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
 | `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
 | `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
-| `packages/core/types/api.ts` | project table filter | `IssueTableFilters.milestone` | 1 |
+| `packages/core/types/api.ts` | project table and pending issue filters | `IssueTableFilters.milestone`, `ListIssuesParams.engineering_pending` | 2 |
+| `packages/core/api/client.ts` | serialize pending filter | `engineering_pending` | 1 |
+| `server/internal/handler/issue.go` | scope pending list and count | `engineeringPendingPredicate` | 8 |
 | `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 4 |
 | `packages/views/issues/surface/use-issue-surface-controller.ts` | table spec, active filters and selection scope | `useEngineeringMilestone` | 7 |
 | `packages/views/issues/surface/use-issue-surface-data.ts` | client-side Gantt membership | `useEngineeringGanttIssues` | 2 |
@@ -198,7 +200,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/issues/components/batch-action-toolbar.tsx` | shared project selection action | `LabrastroBatchMilestoneAction` | 2 |
 | `server/internal/handler/issue_table_query.go` | project filter and SQL predicate | `engineeringStageID`, `Milestone.appendPredicate` | 2 |
 | `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
-| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
+| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries`, `refreshEngineeringQuestions` | 7 |
 | `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
 | `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-query-keys.ts`), `engineering-queries.ts` | 4 |
 | `packages/core/projects/mutations.ts` | delete-project cleanup + hook re-exports | `projectKeys.engineeringAll`, `export * from "./engineering-mutations"` | 2 |

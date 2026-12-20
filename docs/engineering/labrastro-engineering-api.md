@@ -10,6 +10,11 @@ the existing Issue/comment dispatch path. See
 [labrastro-baseline-comments.md](labrastro-baseline-comments.md) for OL-1333's
 comment API, anchoring and lazy carrier contract.
 
+The overview uses `GET /api/issues?project_id=<id>&engineering_pending=true`.
+The filter includes blocked issues and nonterminal issues with an unanswered
+agent question. Multiple questions count once per issue. Answering the last
+question leaves the issue in the queue only if it is still blocked.
+
 All endpoints require workspace membership and a project in the selected
 workspace. Every workspace member (owner/admin/member) and every task-token
 agent of the workspace can write pages and discussions. Comment edits require

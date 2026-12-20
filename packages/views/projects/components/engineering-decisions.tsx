@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { ArrowRight, CheckCircle2 } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -9,18 +8,12 @@ import { cn } from "@multica/ui/lib/utils";
 import { issueRouteRef, paths } from "@multica/core/paths";
 import type { Issue, TimelineEntry } from "@multica/core/types";
 import { issueStatusCategory } from "@multica/core/issues";
-import { issueKeys } from "@multica/core/issues/queries";
-import { useCreateComment } from "@multica/core/issues/mutations";
-import { useCommentDraftStore } from "@multica/core/issues/stores";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { engineeringProjectKeys } from "@multica/core/projects/queries";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
-import { RichContent } from "../../rich-content";
-import { HtmlBlockHostActionsProvider, type HtmlBlockHostActions } from "../../editor/html-block-host-actions";
+import { CommentBodyContent } from "../../issues/components/agent-question-card";
 import { StatusIcon } from "../../issues/components/status-icon";
-import { useIssuePeekActions } from "../../issues/surface/peek-context";
 
 export interface EngineeringDecisionTimeline {
   comment: TimelineEntry | null;
@@ -31,57 +24,23 @@ export interface EngineeringDecisionTimeline {
 
 interface EngineeringDecisionsProps {
   workspaceSlug: string;
-  projectId: string;
   issues: readonly Issue[];
   issueMilestones?: Readonly<Record<string, number>>;
   activeStage?: number;
   timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
   finalReview?: boolean;
-  canDecide: boolean;
-  onSubmitted: (commentId: string) => void;
   onReview: () => void;
 }
 
-function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, canDecide, onSubmitted }: {
+function EngineeringDecisionDetail({ workspaceSlug, issue, timeline }: {
   workspaceSlug: string;
-  projectId: string;
   issue: Issue;
   timeline: EngineeringDecisionTimeline;
-  canDecide: boolean;
-  onSubmitted: (commentId: string) => void;
 }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
-  const qc = useQueryClient();
-  const peek = useIssuePeekActions();
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
-  const { mutateAsync: createComment } = useCreateComment(issue.id);
-  const parentId = timeline.comment?.id;
-  const actions = useMemo<HtmlBlockHostActions>(() => ({
-    submitComment: async (content) => {
-      if (!canDecide || !parentId) return false;
-      try {
-        await createComment({ content, parentId });
-      } catch {
-        return false;
-      }
-      void qc.invalidateQueries({ queryKey: issueKeys.tasks(issue.id) });
-      void qc.invalidateQueries({ queryKey: issueKeys.timeline(issue.id) });
-      void qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssuesAll(wsId, projectId) });
-      // Let the shared HTML bridge post its successful action-result before the
-      // selected card leaves the board.
-      window.setTimeout(() => onSubmitted(parentId), 0);
-      return true;
-    },
-    fillComment: (content) => {
-      if (!peek) return false;
-      useCommentDraftStore.getState().setDraft(`new:${issue.id}`, content);
-      peek.open(issue.id, { commentDraft: content });
-      return true;
-    },
-  }), [canDecide, createComment, issue.id, onSubmitted, parentId, peek, projectId, qc, wsId]);
-
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" data-decision-content={issue.identifier}>
       <header className="flex shrink-0 items-center gap-3 border-b px-5 py-3">
@@ -96,9 +55,7 @@ function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, 
         {timeline.error ? <div className="text-caption text-destructive"><p>{t(($) => $.errors.timeline)}</p>{timeline.retry ? <Button type="button" variant="outline" size="sm" className="mt-2" onClick={timeline.retry}>{t(($) => $.actions.retry)}</Button> : null}</div> : null}
         {!timeline.loading && !timeline.error ? (
           timeline.comment ? (
-            <HtmlBlockHostActionsProvider value={actions}>
-              <RichContent content={timeline.comment.content ?? ""} attachments={timeline.comment.attachments} phase="settled" />
-            </HtmlBlockHostActionsProvider>
+            <CommentBodyContent key={timeline.comment.id} issueId={issue.id} entry={timeline.comment} />
           ) : <p className="text-caption text-muted-foreground">{t(($) => $.decisions.noComment)}</p>
         ) : null}
       </div>
@@ -111,17 +68,16 @@ function EngineeringDecisionDetail({ workspaceSlug, projectId, issue, timeline, 
   );
 }
 
-export function EngineeringDecisions({ workspaceSlug, projectId, issues, issueMilestones, activeStage, timelines, reviewStage, finalReview, canDecide, onSubmitted, onReview }: EngineeringDecisionsProps) {
+export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, activeStage, timelines, reviewStage, finalReview, onReview }: EngineeringDecisionsProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
-  const visibleIssues = issues;
   const reviewTitle = t(($) => finalReview ? $.stage.finishAction : $.decisions.reviewPending, { stage: reviewStage });
   const reviewSelected = selectedIssueId === "review" && reviewStage !== null;
-  const selectedIssue = reviewSelected ? undefined : visibleIssues.find((issue) => issue.id === selectedIssueId) ?? visibleIssues[0];
+  const selectedIssue = reviewSelected ? undefined : issues.find((issue) => issue.id === selectedIssueId) ?? issues[0];
   const showReview = reviewStage !== null && (reviewSelected || !selectedIssue);
-  const count = visibleIssues.length + (reviewStage === null ? 0 : 1);
+  const count = issues.length + (reviewStage === null ? 0 : 1);
   if (!count) return null;
 
   return (
@@ -131,7 +87,7 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, issueMi
           <span>{t(($) => $.decisions.title)}</span><span className="tabular-nums">{count}</span>
         </div>
         <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto">
-          {visibleIssues.map((issue) => {
+          {issues.map((issue) => {
             const selected = selectedIssue?.id === issue.id;
             const timeline = timelines[issue.id];
             const milestone = issueMilestones?.[issue.id];
@@ -154,7 +110,7 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, issueMi
                 </span>
                 <span className="mt-1 line-clamp-2 block text-label font-medium">{issue.title}</span>
                 <span className="mt-1 block truncate text-caption text-muted-foreground">
-                  {timeline?.loading ? t(($) => $.decisions.loading) : timeline?.error ? t(($) => $.errors.timeline) : t(($) => $.decisions.blockedHint)}
+                  {timeline?.loading ? t(($) => $.decisions.loading) : timeline?.error ? t(($) => $.errors.timeline) : timeline?.comment?.question?.questions[0]?.title ?? t(($) => $.decisions.blockedHint)}
                 </span>
               </button>
             );
@@ -171,11 +127,8 @@ export function EngineeringDecisions({ workspaceSlug, projectId, issues, issueMi
       {selectedIssue ? (
         <EngineeringDecisionDetail
           workspaceSlug={workspaceSlug}
-          projectId={projectId}
           issue={selectedIssue}
           timeline={timelines[selectedIssue.id] ?? { comment: null, loading: true, error: false }}
-          canDecide={canDecide}
-          onSubmitted={onSubmitted}
         />
       ) : showReview ? (
         <div className="flex min-h-0 flex-col items-center justify-center gap-4 p-6 text-center">

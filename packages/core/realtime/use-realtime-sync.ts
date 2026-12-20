@@ -25,7 +25,7 @@ import {
   parseLabrastroTaskMessage,
   withLabrastroRealtimeRefreshes,
 } from "./labrastro-realtime-patches";
-import { subscribeLabrastroEngineeringEvents } from "./labrastro-engineering-realtime";
+import { refreshEngineeringQuestions, subscribeLabrastroEngineeringEvents } from "./labrastro-engineering-realtime";
 import type { WSMessage } from "../types/events";
 import type { StoreApi, UseBoundStore } from "zustand";
 import type { AuthState } from "../auth/store";
@@ -1853,6 +1853,7 @@ export function useRealtimeSync(
       // updated_at, so the other comment events below deliberately do not.
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshEngineeringQuestions(qc, wsId, comment);
         invalidateUpdatedAtSortedIssueLists(qc, wsId);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
@@ -1875,6 +1876,7 @@ export function useRealtimeSync(
       invalidateCommentFiles(comment.issue_id);
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshEngineeringQuestions(qc, wsId, comment);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
         if (issue_revision) {

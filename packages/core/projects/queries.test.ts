@@ -106,7 +106,7 @@ describe("project engineering queries", () => {
     ]);
   });
 
-  it("lists every blocked issue in the project without filtering by decider", async () => {
+  it("lists blocked issues and open questions in the project without filtering by decider", async () => {
     const issues = [{ id: "issue-1" }];
     const listIssues = vi.fn().mockResolvedValue({ issues, total: 1 });
     setApiInstance({ listIssues } as unknown as ApiClient);
@@ -122,7 +122,7 @@ describe("project engineering queries", () => {
     expect(listIssues).toHaveBeenCalledWith({
       workspace_id: "ws-1",
       project_id: "project-1",
-      statuses: ["blocked"],
+      engineering_pending: true,
       limit: 100,
       offset: 0,
     });

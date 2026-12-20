@@ -1,9 +1,8 @@
-// Fork-owned realtime subscriptions for engineering WebSocket events. Use
-// `useRealtimeSync` wires this in with one call; the invalidation rules live
-// here so the upstream file keeps only a thin plug
+// Fork-owned engineering WebSocket subscriptions and invalidation rules
 // (see docs/engineering/upstream-sync-checklist.md).
 
 import type { QueryClient } from "@tanstack/react-query";
+import type { Comment } from "../types";
 import type { WSClient } from "../api/ws-client";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
@@ -58,4 +57,10 @@ export function subscribeLabrastroEngineeringEvents(
     unsubProjectBaselineChanged();
     unsubProjectBaselineCommentChanged();
   };
+}
+
+export function refreshEngineeringQuestions(qc: QueryClient, wsId: string, comment: Comment) {
+  if (comment.question) {
+    qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionRoot(wsId) });
+  }
 }

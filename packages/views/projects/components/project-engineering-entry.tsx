@@ -221,50 +221,39 @@ export function useProjectEngineeringShell({
     }
   }, [onTabChange, projectId, rawTab, t, updateEngineering, setMilestones]);
 
-  const [consumedCommentIds, setConsumedCommentIds] = useState<ReadonlySet<string>>(() => new Set());
-
   const decisionIssuesQuery = useQuery({
     ...projectEngineeringDecisionIssuesOptions(wsId, projectId),
     enabled: enabled && tab === "overview",
   });
-  const blockedIssues = useMemo(() => decisionIssuesQuery.data ?? [], [decisionIssuesQuery.data]);
+  const pendingIssues = useMemo(() => decisionIssuesQuery.data ?? [], [decisionIssuesQuery.data]);
   const timelineQueries = useQueries({
-    queries: blockedIssues.map((issue) => ({
+    queries: pendingIssues.map((issue) => ({
       ...issueTimelineOptions(issue.id),
       enabled: enabled && tab === "overview",
     })),
   });
-  const timelines = useMemo(() => Object.fromEntries(blockedIssues.map((issue, index) => {
+  const timelines = useMemo(() => Object.fromEntries(pendingIssues.map((issue, index) => {
     const query = timelineQueries[index];
     const timeline: EngineeringDecisionTimeline = {
-      comment: query?.data ? selectEngineeringComment(query.data, permissions?.deciderIds, consumedCommentIds) : null,
+      comment: query?.data ? selectEngineeringComment(query.data, permissions?.deciderIds) : null,
       loading: !!query?.isLoading,
       error: !!query?.isError,
       retry: query ? () => void query.refetch() : undefined,
     };
     return [issue.id, timeline];
-  })), [blockedIssues, consumedCommentIds, timelineQueries, permissions?.deciderIds]);
+  })), [pendingIssues, timelineQueries, permissions?.deciderIds]);
   const decisionIssues = useMemo(() => {
-    const deciderIds = new Set(permissions?.deciderIds);
     const priority = (issue: Issue) => {
       const kind = engineeringDecisionKind(timelines[issue.id]?.comment ?? null, permissions?.deciderIds);
       if (kind === "card") return 0;
       if (kind === "mention") return 1;
       return 2;
     };
-    return blockedIssues.filter((issue) => {
-      const timeline = timelines[issue.id];
-      const commentId = timeline?.comment?.id;
-      if (commentId && consumedCommentIds.has(commentId)) return false;
-      const kind = engineeringDecisionKind(timeline?.comment ?? null, permissions?.deciderIds);
-      const directlyAssigned = issue.assignee_type === "member" && issue.assignee_id !== null && deciderIds.has(issue.assignee_id);
-      return timeline?.loading || timeline?.error || kind !== null || directlyAssigned;
+    return pendingIssues.filter((issue) => {
+      const timeline = timelines[issue.id]!;
+      return issue.status === "blocked" || timeline.loading || timeline.error || timeline.comment?.question;
     }).sort((a, b) => priority(a) - priority(b) || a.identifier.localeCompare(b.identifier, undefined, { numeric: true }));
-  }, [blockedIssues, consumedCommentIds, permissions?.deciderIds, timelines]);
-  const consumeDecision = useCallback((commentId: string) => {
-    setConsumedCommentIds((current) => new Set(current).add(commentId));
-  }, []);
-
+  }, [pendingIssues, permissions?.deciderIds, timelines]);
   const graphSpec = useMemo<IssueTableQuerySpec>(() => ({
     scope: { kind: "project", project_id: projectId },
     filters: {},
@@ -358,7 +347,6 @@ export function useProjectEngineeringShell({
             <EngineeringBoard
               workspaceSlug={workspaceSlug}
               workspaceId={wsId}
-              projectId={projectId}
               roadmap={roadmap}
               currentStage={config.currentStage}
               modeSummary={config.modeSummary}
@@ -373,7 +361,6 @@ export function useProjectEngineeringShell({
               decisionLoading={decisionIssuesQuery.isLoading}
               decisionError={decisionIssuesQuery.isError}
               onRetryDecisions={() => void decisionIssuesQuery.refetch()}
-              onDecisionSubmitted={consumeDecision}
               wikiPageCount={livePages.length}
               latestWikiPage={latestWikiPage}
               wikiLoading={wikiTreeQuery.isLoading}

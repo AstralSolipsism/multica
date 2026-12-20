@@ -158,3 +158,20 @@ it("reconnect refreshes engineering reads that project-wide invalidation no long
   expect(qc.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
   qc.clear();
 });
+
+it.each(["comment:created", "comment:updated"] as const)("%s refreshes pending questions in the current workspace", (type) => {
+  const qc = new QueryClient();
+  const ws = createMockWs();
+  const key = projectKeys.engineeringDecisionIssues("ws-1", "project");
+  const other = projectKeys.engineeringDecisionIssues("ws-2", "project");
+  qc.setQueryData(key, null);
+  qc.setQueryData(other, null);
+  renderHook(() => useRealtimeSync(ws, {} as RealtimeSyncStores), {
+    wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+  });
+  const handler = vi.mocked(ws.on).mock.calls.find(([event]) => event === type)![1];
+  handler({ comment: { issue_id: "issue", question: {} } });
+  expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
+  qc.clear();
+});

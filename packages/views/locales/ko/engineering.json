@@ -59,7 +59,7 @@
     "loading": "최신 맥락을 불러오는 중",
     "blockedHint": "막힌 작업이 결정을 기다리고 있습니다",
     "openIssue": "{{identifier}} 열기",
-    "noComment": "아직 결정 카드나 설명 댓글이 없습니다.",
+    "noComment": "아직 설명 댓글이 없습니다.",
     "reviewPending": "M{{stage}} 회고 후 다음 마일스톤 열기",
     "reviewHint": "모든 작업이 완료되었습니다. 결과를 확인하고 다음으로 이동하세요.",
     "openWiki": "기준 Wiki 열기"
