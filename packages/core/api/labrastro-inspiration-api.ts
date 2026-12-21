@@ -1,7 +1,6 @@
 // Labrastro inspiration API. Transport and response validation stay here so
 // every view shares the same real kb-backed contract.
 import type { ApiClient } from "./client";
-import { api } from "./index";
 import {
   clientFetch,
   installLabrastroApiMethods,
@@ -58,13 +57,8 @@ export function inspirationMediaPath(
   return `${itemPath(platform, platformItemId)}/media/${encodeURIComponent(variant)}${suffix}`;
 }
 
-interface DesktopMediaBridge {
-  setInspirationMediaAuthToken?: (token: string | null) => void;
-}
-
-let lastDesktopMediaToken: string | null | undefined;
-
 export function inspirationMediaUrl(
+  baseUrl: string,
   platform: string,
   platformItemId: string,
   variant: string,
@@ -72,19 +66,6 @@ export function inspirationMediaUrl(
   workspaceId?: string,
 ): string {
   const path = inspirationMediaPath(platform, platformItemId, variant, fallback, workspaceId);
-  const baseUrl = api.getBaseUrl?.() ?? "";
-  if (typeof window !== "undefined") {
-    // Desktop augments Window in its preload types; core only needs this optional bridge.
-    const desktopWindow = window as unknown as { desktopAPI?: DesktopMediaBridge };
-    const desktop = desktopWindow.desktopAPI;
-    if (desktop?.setInspirationMediaAuthToken) {
-      const token = api.getToken?.() ?? null;
-      if (token !== lastDesktopMediaToken) {
-        desktop.setInspirationMediaAuthToken(token);
-        lastDesktopMediaToken = token;
-      }
-    }
-  }
   if (!baseUrl) return path;
   return `${baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl}${path}`;
 }

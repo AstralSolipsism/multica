@@ -156,8 +156,10 @@ interface ChatMessageListProps {
   hasOlderMessages?: boolean;
   isFetchingOlderMessages?: boolean;
   onLoadOlderMessages?: () => void;
-  /** Transform message text for embedded chat protocols before render/copy. */
+  /** Transform assistant message text for embedded chat protocols before render/copy. */
   transformContent?: (content: string) => string;
+  /** Transform user message text before render, for user-authored wire protocols only. */
+  transformUserContent?: (content: string) => string;
   /** Replace recognized assistant-message segments; user content always uses the default renderer. */
   renderContent?: ChatContentRenderer;
   /** Send the full hidden prompt behind an assistant follow-up chip. */
@@ -323,6 +325,7 @@ export function ChatMessageList({
   isFetchingOlderMessages = false,
   onLoadOlderMessages,
   transformContent,
+  transformUserContent,
   renderContent,
   onQuickAction,
   onEditQuickAction,
@@ -591,6 +594,7 @@ export function ChatMessageList({
                 item={item}
                 isPending={!!pendingTaskId && item.taskId === pendingTaskId}
                 transformContent={transformContent}
+                transformUserContent={transformUserContent}
                 onQuickAction={onQuickAction}
                 onEditQuickAction={onEditQuickAction}
                 quickActionsDisabled={quickActionsDisabled}
@@ -676,6 +680,7 @@ const MessageBubble = memo(function MessageBubble({
   item,
   isPending,
   transformContent,
+  transformUserContent,
   onQuickAction,
   onEditQuickAction,
   quickActionsDisabled,
@@ -690,6 +695,7 @@ const MessageBubble = memo(function MessageBubble({
   item: ChatRenderItem;
   isPending: boolean;
   transformContent?: (content: string) => string;
+  transformUserContent?: (content: string) => string;
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   onEditQuickAction?: (action: ChatQuickAction) => void;
   quickActionsDisabled: boolean;
@@ -730,7 +736,7 @@ const MessageBubble = memo(function MessageBubble({
   }
 
   if (message.role === "user") {
-    const content = transformContent ? transformContent(message.content) : message.content;
+    const content = transformUserContent ? transformUserContent(message.content) : message.content;
     return (
       <div className="flex justify-end">
         <div

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, type InspirationCard, type InspirationItemDetail } from "@multica/core/api";
+import { api, inspirationKeys, type InspirationCard, type InspirationItemDetail } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import {
   InspirationPlayerProvider,
@@ -14,7 +14,7 @@ import {
 
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
-  api: { getInspirationItem: vi.fn() },
+  api: { getBaseUrl: vi.fn(() => "https://api.example.test"), getInspirationItem: vi.fn() },
 }));
 
 const card: InspirationCard = {
@@ -46,13 +46,13 @@ const detail: InspirationItemDetail = {
 
 function Opener({ item }: { item: InspirationCard }) {
   const { openItem } = useInspirationPlayer();
-  return <button onClick={() => openItem(item, { autoplay: item.content_type === "video" })}>open</button>;
+  return <button onClick={() => openItem(item)}>open</button>;
 }
 
-function playerTree(item: InspirationCard) {
+function playerTree(item: InspirationCard, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return (
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={queryClient}>
         <InspirationPlayerProvider workspaceId="ws-1">
           <Opener item={item} />
           <InspirationPlayerSurface />
@@ -83,7 +83,7 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     renderPlayer(card);
     await user.click(screen.getByRole("button", { name: "open" }));
-    await screen.findByRole("dialog");
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video") as HTMLVideoElement;
 
     fireEvent.error(video);
@@ -98,11 +98,12 @@ describe("InspirationPlayerSurface", () => {
     expect(document.querySelector("video")).toBe(video);
   });
 
-  it("continues playback exactly once through fallback after the original play rejects", async () => {
+  it("continues playback exactly once through fallback", async () => {
     const play = vi.mocked(HTMLMediaElement.prototype.play);
-    play.mockRejectedValueOnce(new DOMException("media unavailable", "NotSupportedError"));
     renderPlayer(card);
-    await userEvent.setup().click(screen.getByRole("button", { name: "open" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
     expect(play).toHaveBeenCalledTimes(1);
 
@@ -118,6 +119,7 @@ describe("InspirationPlayerSurface", () => {
     const user = userEvent.setup();
     const view = renderPlayer(card);
     await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const first = document.querySelector("video")!;
     fireEvent.loadedMetadata(first);
     expect(first.currentTime).toBe(12);
@@ -128,11 +130,115 @@ describe("InspirationPlayerSurface", () => {
     };
     view.rerender(playerTree(mountedClip));
     await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const replacement = document.querySelector("video")!;
     fireEvent.loadedMetadata(replacement);
 
     expect(replacement).not.toBe(first);
     expect(replacement.currentTime).toBe(30);
+  });
+
+  it("uses the mounted clip for real drawer playback without mutating cached detail", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const mountedClip: InspirationCard = {
+      ...card,
+      slice: { start_seconds: 30, end_seconds: 40, preferred_media: "video" },
+    };
+    render(playerTree(mountedClip, queryClient));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(30);
+    expect(queryClient.getQueryData(inspirationKeys.item("ws-1", "douyin", "one"))).toBe(detail);
+    expect(detail.slice).toEqual({ start_seconds: 12, end_seconds: 24, preferred_media: "video" });
+  });
+
+  it("keeps the mounted paragraph anchor after fetching and when the anchor changes", async () => {
+    const original: InspirationItemDetail = {
+      ...detail,
+      item_key: "xhs:post",
+      content_type: "post",
+      slice: null,
+      post: { highlight_paragraph: 1, page_count: 2, aspect_ratio: "3:4" },
+      paragraphs: ["first", "second"],
+    };
+    vi.mocked(api.getInspirationItem).mockResolvedValue(original);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const mounted = { ...original, post: { ...original.post!, highlight_paragraph: 0 } };
+    const view = render(playerTree(mounted, queryClient));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("first")).toHaveProperty("tagName", "MARK");
+    expect(screen.getByText("second").tagName).toBe("P");
+    expect(original.post?.highlight_paragraph).toBe(1);
+    expect(queryClient.getQueryData(inspirationKeys.item("ws-1", "douyin", "one"))).toBe(original);
+
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    view.rerender(playerTree({ ...mounted, post: { ...mounted.post, highlight_paragraph: 1 } }, queryClient));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    expect(await screen.findByText("second")).toHaveProperty("tagName", "MARK");
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" }));
+  });
+
+  it("restores retryable playback when the current play request rejects", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play)
+      .mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"))
+      .mockResolvedValueOnce();
+    renderPlayer(card);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    fireEvent.loadedMetadata(document.querySelector("video")!);
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+
+    const resume = await screen.findByRole("button", { name: "继续播放" });
+    await user.click(resume);
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+  });
+
+  it("ignores the original source play rejection while fallback is loading", async () => {
+    const originalSource = Promise.withResolvers<void>();
+    vi.mocked(HTMLMediaElement.prototype.play)
+      .mockImplementationOnce(() => originalSource.promise)
+      .mockResolvedValueOnce();
+    renderPlayer(card);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    const video = document.querySelector("video")!;
+    fireEvent.error(video);
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
+
+    originalSource.reject(new DOMException("old source failed", "NotSupportedError"));
+    await Promise.resolve();
+    fireEvent.loadedMetadata(video);
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+  });
+
+  it("ignores a stale source play rejection after switching clips", async () => {
+    const oldSource = Promise.withResolvers<void>();
+    vi.mocked(HTMLMediaElement.prototype.play)
+      .mockImplementationOnce(() => oldSource.promise)
+      .mockResolvedValueOnce();
+    const mountedClip = { ...card, slice: { start_seconds: 30, end_seconds: 40, preferred_media: "video" as const } };
+    const view = renderPlayer(card);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+
+    view.rerender(playerTree(mountedClip));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    oldSource.reject(new DOMException("old source failed", "NotSupportedError"));
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
   });
 
   it("scrolls to the API's zero-based highlight paragraph", async () => {

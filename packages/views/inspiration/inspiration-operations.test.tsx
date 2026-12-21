@@ -22,6 +22,7 @@ vi.mock("./player", () => ({ useInspirationPlayer: () => ({ openItem }) }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
+    getBaseUrl: vi.fn(() => ""),
     ingestInspiration: vi.fn(),
     listInspirationItems: vi.fn(),
     listInspirationIngestJobs: vi.fn(),

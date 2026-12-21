@@ -1,5 +1,6 @@
 import type { IpcMain, Session } from "electron";
 import { INSPIRATION_MEDIA_AUTH_CHANNEL } from "../shared/inspiration-media";
+import { AUTH_SESSION_STATE_CHANNEL } from "../shared/auth-session";
 
 const MEDIA_PATH_PREFIX = "/api/inspiration/items/";
 
@@ -12,6 +13,10 @@ export function installInspirationMediaAuth(
   const tokens = new Map<number, string>();
   const watchedSenders = new Set<number>();
   const apiOrigin = new URL(apiBaseUrl).origin;
+
+  ipcMain.on(AUTH_SESSION_STATE_CHANNEL, (event, userId: unknown) => {
+    if (userId === null) tokens.delete(event.sender.id);
+  });
 
   ipcMain.on(INSPIRATION_MEDIA_AUTH_CHANNEL, (event, token: unknown) => {
     if (token !== null && typeof token !== "string") return;

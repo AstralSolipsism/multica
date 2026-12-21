@@ -694,6 +694,7 @@ export function InspirationChat({
           quickActionsPendingMessageId={null}
           resumeFollowNonce={resumeFollowNonce}
           transformContent={stripKbContext}
+          transformUserContent={stripKbContext}
           renderContent={renderContent}
         >
           <div className="flex flex-1 items-center justify-center px-8 text-center text-caption leading-6 text-muted-foreground">

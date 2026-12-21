@@ -52,6 +52,7 @@ vi.mock("react-virtuoso", () => ({
 }));
 
 import { ChatMessageList } from "./chat-message-list";
+import { stripBuilderDraft } from "@multica/core/agents";
 
 const TEST_RESOURCES = getTestResources();
 const TASK_ID = "6af44cbe-80ab-4dfe-b07d-bd3cfd588f4d";
@@ -346,7 +347,33 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
     expect(screen.queryByText(/Hidden protocol/)).not.toBeInTheDocument();
   });
 
-  it("applies an embedded surface transform to user bubbles too", async () => {
+  it("preserves user text when the assistant transform strips a Builder draft", async () => {
+    const content = "Explain <agent_draft>unfinished";
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "user-builder-draft",
+              chat_session_id: "session-1",
+              role: "user",
+              content,
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            transformContent={stripBuilderDraft}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Explain", { exact: false })).toBeInTheDocument();
+    expect(document.body.textContent).toContain(content);
+  });
+
+  it("applies only the explicit user transform to user bubbles", async () => {
     render(
       <I18nProvider locale="en" resources={TEST_RESOURCES}>
         <QueryClientProvider client={new QueryClient()}>
@@ -362,6 +389,7 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
             pendingTask={null}
             availability="online"
             transformContent={(content) => content.split("\n")[0] ?? ""}
+            transformUserContent={(content) => content.split("\n")[0] ?? ""}
           />
         </QueryClientProvider>
       </I18nProvider>,

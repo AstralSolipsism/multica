@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { inspirationMediaUrl, type InspirationCard } from "@multica/core/api";
+import { api, inspirationMediaUrl, type InspirationCard } from "@multica/core/api";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { ImageIcon } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
@@ -25,7 +25,7 @@ export function InspirationCover({
 }) {
   const { t } = useT("inspiration");
   const workspaceId = useCurrentWorkspace()?.id;
-  const src = inspirationMediaUrl(item.platform, item.platform_item_id, "cover", false, workspaceId);
+  const src = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, "cover", false, workspaceId);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = item.has_cover && failedSrc !== src;
   const aspectRatio = item.content_type === "post"

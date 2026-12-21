@@ -47,6 +47,7 @@ interface InitCoreOptions {
   onLogin?: () => void;
   onLogout?: () => void;
   onSessionExpired?: () => void;
+  onTokenChange?: (token: string | null) => void;
   cookieAuth?: boolean;
   identity?: ClientIdentity;
 }
@@ -57,6 +58,7 @@ function initCore({
   onLogin,
   onLogout,
   onSessionExpired,
+  onTokenChange,
   cookieAuth,
   identity,
 }: InitCoreOptions) {
@@ -90,6 +92,7 @@ function initCore({
     onUnauthorized: (reason) => {
       authStore.getState().sessionExpired(reason);
     },
+    onTokenChange,
     // Token mode only. Desktop runs one ApiClient per window over one shared
     // localStorage, so the credential has to be read through to storage rather
     // than cached per instance — otherwise a session renewed in one window
@@ -102,11 +105,8 @@ function initCore({
   setApiInstance(api);
   setSchemaLogger(createLogger("api-schema"));
 
-  // In token mode, hydrate token from storage.
-  if (!cookieAuth) {
-    const token = storage.getItem("multica_token");
-    if (token) api.setToken(token);
-  }
+  // In token mode, hydrate token from storage and clear any stale host credential.
+  if (!cookieAuth) api.setToken(storage.getItem("multica_token"));
   // Workspace identity is URL-driven: the [workspaceSlug] layout resolves
   // the slug and calls setCurrentWorkspace(slug, wsId) on mount. The api
   // client reads the slug from that singleton for the X-Workspace-Slug
@@ -146,6 +146,7 @@ export function CoreProvider({
   onLogin,
   onLogout,
   onSessionExpired,
+  onTokenChange,
   identity,
   locale,
   resources,
@@ -154,7 +155,6 @@ export function CoreProvider({
 }: CoreProviderProps) {
   // Initialize singletons on first render only. Dependencies are read-once:
   // apiBaseUrl, storage, and callbacks are set at app boot and never change at runtime.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useMemo(
     () =>
       initCore({
@@ -163,9 +163,11 @@ export function CoreProvider({
         onLogin,
         onLogout,
         onSessionExpired,
+        onTokenChange,
         cookieAuth,
         identity,
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 

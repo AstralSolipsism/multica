@@ -41,6 +41,7 @@ vi.mock("./player", () => ({
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
+    getBaseUrl: vi.fn(() => ""),
     getInspirationConcept: vi.fn(),
     updateInspirationConcept: vi.fn(),
     mountInspirationConcept: vi.fn(),

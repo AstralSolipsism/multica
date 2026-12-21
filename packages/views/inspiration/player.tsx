@@ -34,6 +34,7 @@ interface InternalPlayerValue {
   workspaceId: string;
   mediaRef: RefObject<HTMLMediaElement | null>;
   setIsPlaying: (playing: boolean) => void;
+  playMedia: (media: HTMLMediaElement) => void;
 }
 
 const PlayerContext = createContext<InspirationPlayerContextValue | null>(null);
@@ -50,6 +51,7 @@ export function InspirationPlayerProvider({
   const [drawerItem, setDrawerItem] = useState<InspirationCard | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const playRequestRef = useRef(0);
 
   const play = useCallback((item: InspirationCard) => {
     if (item.content_type !== "video" || !item.slice) return;
@@ -72,7 +74,19 @@ export function InspirationPlayerProvider({
     setIsPlaying((playing) => !playing);
   }, [activeItem]);
 
+  const playMedia = useCallback((media: HTMLMediaElement) => {
+    const request = ++playRequestRef.current;
+    const src = media.currentSrc || media.src;
+    void media.play().catch(() => {
+      if (playRequestRef.current === request && mediaRef.current === media &&
+        (media.currentSrc || media.src) === src) {
+        setIsPlaying(false);
+      }
+    });
+  }, []);
+
   useEffect(() => {
+    playRequestRef.current += 1;
     const media = mediaRef.current;
     const slice = activeItem?.slice;
     if (!media || !slice) return;
@@ -85,8 +99,8 @@ export function InspirationPlayerProvider({
         media.currentTime = slice.start_seconds;
       }
     }
-    void media.play().catch(() => undefined);
-  }, [activeItem, isPlaying]);
+    playMedia(media);
+  }, [activeItem, isPlaying, playMedia]);
 
   const value = useMemo<InspirationPlayerContextValue>(() => ({
     activeItem,
@@ -102,7 +116,8 @@ export function InspirationPlayerProvider({
     workspaceId,
     mediaRef,
     setIsPlaying,
-  }), [workspaceId]);
+    playMedia,
+  }), [workspaceId, playMedia]);
 
   return (
     <PlayerContext.Provider value={value}>
@@ -133,6 +148,7 @@ export function InspirationPlayerSurface() {
     isPlaying,
     mediaRef,
     setIsPlaying,
+    playMedia,
     play,
     openItem,
     closeItem,
@@ -153,8 +169,22 @@ export function InspirationPlayerSurface() {
     ),
     enabled: drawerItem !== null,
   });
-  const detail = detailQuery.data;
-  const drawerIsActive = activeItem !== null && drawerItem?.item_key === activeItem.item_key;
+  const detail = useMemo(() => {
+    const fetched = detailQuery.data;
+    if (!fetched || !drawerItem || fetched.item_key !== drawerItem.item_key) return fetched;
+    return {
+      ...fetched,
+      slice: drawerItem.slice,
+      post: drawerItem.post ? { ...fetched.post, ...drawerItem.post } : fetched.post,
+    };
+  }, [detailQuery.data, drawerItem]);
+  const drawerIsActive = activeItem !== null && drawerItem !== null &&
+    activeItem.item_key === drawerItem.item_key &&
+    (drawerItem.content_type === "video"
+      ? activeItem.slice?.start_seconds === drawerItem.slice?.start_seconds &&
+        activeItem.slice?.end_seconds === drawerItem.slice?.end_seconds &&
+        activeItem.slice?.preferred_media === drawerItem.slice?.preferred_media
+      : activeItem.post?.highlight_paragraph === drawerItem.post?.highlight_paragraph);
 
   useEffect(() => {
     if (!detail || drawerItem?.content_type !== "post") return;
@@ -162,7 +192,15 @@ export function InspirationPlayerSurface() {
       highlightRef.current?.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [detail, drawerItem?.content_type, drawerItem?.item_key]);
+  }, [
+    detail,
+    drawerItem?.content_type,
+    drawerItem?.item_key,
+    drawerItem?.slice?.start_seconds,
+    drawerItem?.slice?.end_seconds,
+    drawerItem?.slice?.preferred_media,
+    drawerItem?.post?.highlight_paragraph,
+  ]);
 
   if (!activeItem && !drawerItem) return null;
 
@@ -215,6 +253,7 @@ export function InspirationPlayerSurface() {
               isPlaying={isPlaying}
               mediaRef={mediaRef}
               setIsPlaying={setIsPlaying}
+              playMedia={playMedia}
             />
           ) : null}
           {drawerItem ? (
@@ -286,6 +325,7 @@ function ActiveMedia({
   isPlaying,
   mediaRef,
   setIsPlaying,
+  playMedia,
 }: {
   workspaceId: string;
   item: InspirationCard;
@@ -293,6 +333,7 @@ function ActiveMedia({
   isPlaying: boolean;
   mediaRef: RefObject<HTMLMediaElement | null>;
   setIsPlaying: (playing: boolean) => void;
+  playMedia: (media: HTMLMediaElement) => void;
 }) {
   const { t } = useT("inspiration");
   const [fallback, setFallback] = useState(false);
@@ -301,7 +342,7 @@ function ActiveMedia({
   const slice = item.slice;
   if (!slice) return null;
   const variant = slice.preferred_media;
-  const src = inspirationMediaUrl(item.platform, item.platform_item_id, variant, fallback, workspaceId);
+  const src = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, fallback, workspaceId);
   const startAtSlice = (media: HTMLMediaElement) => {
     if (media.ended || media.currentTime < slice.start_seconds || media.currentTime >= slice.end_seconds) {
       media.currentTime = slice.start_seconds;
@@ -312,7 +353,7 @@ function ActiveMedia({
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
       startAtSlice(event.currentTarget);
       switchingSource.current = false;
-      if (isPlaying) void event.currentTarget.play().catch(() => undefined);
+      if (isPlaying) playMedia(event.currentTarget);
     },
     onPlay: () => setIsPlaying(true),
     onPause: () => {

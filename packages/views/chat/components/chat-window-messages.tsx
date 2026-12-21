@@ -26,6 +26,7 @@ export function ChatWindowMessages({
   onReady,
   annotations,
   transformContent,
+  transformUserContent,
   renderContent,
   children,
 }: {
@@ -42,6 +43,7 @@ export function ChatWindowMessages({
   onReady?: () => void;
   annotations?: ComponentProps<typeof ChatMessageList>["annotations"];
   transformContent?: ComponentProps<typeof ChatMessageList>["transformContent"];
+  transformUserContent?: ComponentProps<typeof ChatMessageList>["transformUserContent"];
   renderContent?: ComponentProps<typeof ChatMessageList>["renderContent"];
   children: ReactNode;
 }) {
@@ -110,6 +112,7 @@ export function ChatWindowMessages({
           quickActionsPendingMessageId={quickActionsPendingMessageId}
           annotations={annotations}
           transformContent={transformContent}
+          transformUserContent={transformUserContent}
           renderContent={renderContent}
           wakeups={wakeups}
         />
