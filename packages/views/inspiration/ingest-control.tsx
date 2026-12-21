@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, inspirationKeys, type InspirationSubmission } from "@multica/core/api";
+import { api, inspirationKeys, isInspirationIngestSubmission, type InspirationSubmission } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
@@ -20,7 +20,7 @@ const ACTIVE_JOBS: Record<string, true> = {
 };
 
 function submissionTitle(record: InspirationSubmission): string {
-  return "item" in record ? record.item.title : record.title;
+  return isInspirationIngestSubmission(record) ? record.item.title : record.title;
 }
 
 
@@ -60,7 +60,7 @@ export function InspirationIngestControl({
       query.state.data?.jobs.some((job) => ACTIVE_JOBS[job.status]) ? 2_000 : false,
   });
   const submissionsQuery = useQuery({
-    queryKey: [...inspirationKeys.submissions(workspaceId), "queue"],
+    queryKey: inspirationKeys.submissions(workspaceId),
     queryFn: () => api.getMyInspirationSubmissions(workspaceId),
     enabled: open && Boolean(workspaceId),
   });
@@ -85,6 +85,20 @@ export function InspirationIngestControl({
     },
   });
 
+  const previousJobs = useRef<Record<string, string> | null>(null);
+  useEffect(() => {
+    const jobs = jobsQuery.data?.jobs;
+    if (!jobs) return;
+    const current = Object.fromEntries(jobs.map((job) => [job.job_id, job.status]));
+    const previous = previousJobs.current;
+    const completed = previous && jobs.some((job) => {
+      const previousStatus = previous[job.job_id];
+      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && !ACTIVE_JOBS[job.status];
+    });
+    previousJobs.current = current;
+    if (completed) void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+  }, [jobsQuery.data?.jobs, queryClient, workspaceId]);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = input.trim();
@@ -92,14 +106,14 @@ export function InspirationIngestControl({
   };
 
   const jobs = jobsQuery.data?.jobs ?? [];
-  const submissions = submissionsQuery.data?.items ?? [];
+  const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
   const runningCount = jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
+  const submissionsByItemKey = useMemo(() => new Map(submissions.map((record) => [
+    isInspirationIngestSubmission(record) ? record.item.item_key : record.item_key,
+    record,
+  ])), [submissions]);
   const titleForJob = (itemKey: string | null, jobId: string) => {
-    const record = submissions.find((submission) =>
-      "item" in submission
-        ? submission.item.item_key === itemKey
-        : submission.item_key === itemKey,
-    );
+    const record = itemKey === null ? undefined : submissionsByItemKey.get(itemKey);
     return record ? submissionTitle(record) : itemKey ?? jobId;
   };
 
@@ -222,7 +236,7 @@ export function InspirationIngestControl({
                         {submissionTitle(record)}
                       </p>
                       <p className="truncate text-caption text-muted-foreground">
-                        {"item" in record ? t(($) => $.common.ingest) : t(($) => $.ingest.mounted_to, { concept: record.concept_id })}
+                        {isInspirationIngestSubmission(record) ? t(($) => $.common.ingest) : t(($) => $.ingest.mounted_to, { concept: record.concept_id })}
                       </p>
                     </div>
                     <span className="shrink-0 text-caption text-muted-foreground">

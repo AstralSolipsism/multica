@@ -51,7 +51,8 @@
     "play_video": "동영상 클립 재생",
     "view_post": "이미지 게시물 보기",
     "image_count": "이미지 {{count}}개",
-    "loading": "인스피레이션을 불러오는 중"
+    "loading": "인스피레이션을 불러오는 중",
+    "load_more": "더 불러오기"
   },
   "ingest": {
     "job_queued": "대기 중",

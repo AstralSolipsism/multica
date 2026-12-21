@@ -8,6 +8,7 @@ import {
   nativeTheme,
   Notification,
   screen,
+  session,
 } from "electron";
 import { homedir } from "os";
 import { join } from "path";
@@ -136,6 +137,7 @@ import {
   OPEN_CHAT_SESSION_REQUEST_CHANNEL,
 } from "../shared/chat-session-handoff";
 import { createChatSessionHandoff } from "./chat-session-handoff";
+import { installInspirationMediaAuth } from "./inspiration-media-auth";
 
 configureLinuxFileDialogs(app.commandLine);
 
@@ -693,16 +695,6 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
     if (mainWindows.size > 0) saveWindowSession();
   });
 
-  // Strip Origin header from WebSocket upgrade requests so the server's
-  // origin whitelist doesn't reject connections from localhost dev origins.
-  window.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: ["wss://*/*", "ws://*/*"] },
-    (details, callback) => {
-      delete details.requestHeaders["Origin"];
-      callback({ requestHeaders: details.requestHeaders });
-    },
-  );
-
   window.on("ready-to-show", () => {
     // Restore max/fullscreen after normal bounds are applied.
     if (windowOpts.isFullScreen) {
@@ -991,6 +983,14 @@ if (!gotTheLock) {
         appUrl: viteEnv.VITE_APP_URL,
       },
     });
+
+    if (runtimeConfigResult.ok) {
+      installInspirationMediaAuth(
+        ipcMain,
+        session.defaultSession,
+        runtimeConfigResult.config.apiUrl,
+      );
+    }
 
     electronApp.setAppUserModelId(
       is.dev ? "ai.multica.desktop.dev" : "ai.multica.desktop",

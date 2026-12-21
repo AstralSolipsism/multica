@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   inspirationKeys,
+  isInspirationIngestSubmission,
   type InspirationSubmission,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
@@ -28,9 +29,15 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
   const { t } = useT("inspiration");
   const queryClient = useQueryClient();
   const { openItem } = useInspirationPlayer();
-  const undo = useInspirationUndo(workspaceId);
-  const [filter, setFilter] = useState<SubmissionFilter>("all");
   const [latestOperationId, setLatestOperationId] = useState<string | null>(null);
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => {
+      setLatestOperationId(null);
+      toast.success(t(($) => $.submissions.undo_success));
+    },
+    onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.undo_failed))),
+  });
+  const [filter, setFilter] = useState<SubmissionFilter>("all");
   const filters: { value: SubmissionFilter; label: string }[] = [
     { value: "all", label: t(($) => $.submissions.filter_all) },
     { value: "pending", label: t(($) => $.common.pending) },
@@ -44,22 +51,12 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
     enabled: Boolean(workspaceId),
   });
 
-  const undoLatest = (operationId: string) => {
-    undo.mutate(operationId, {
-      onSuccess: () => {
-        setLatestOperationId(null);
-        toast.success(t(($) => $.submissions.undo_success));
-      },
-      onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.undo_failed))),
-    });
-  };
-
   const dismiss = useMutation({
     mutationFn: (input: DismissInput) => api.dismissMyInspirationSubmissions(workspaceId, input),
     onSuccess: async (operation) => {
       setLatestOperationId(operation.operation_id);
       toast.success(t(($) => $.submissions.dismiss_success), {
-        action: { label: t(($) => $.common.undo), onClick: () => undoLatest(operation.operation_id) },
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
       });
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
@@ -82,7 +79,7 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
           <p className="mt-1 text-body text-muted-foreground">{t(($) => $.submissions.description)}</p>
         </div>
         {latestOperationId && (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => undoLatest(latestOperationId)}>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => undo.mutate(latestOperationId)}>
             <Undo2 aria-hidden />
             {undo.isPending ? t(($) => $.submissions.undoing) : t(($) => $.submissions.undo_latest)}
           </Button>
@@ -157,7 +154,7 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
       ) : (
         <div className="grid gap-3">
           {visibleItems.map((record) => {
-            const ingestRecord = "item" in record;
+            const ingestRecord = isInspirationIngestSubmission(record);
             const title = ingestRecord ? record.item.title : record.title;
             const closed = record.state !== "pending";
             return (

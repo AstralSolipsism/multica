@@ -51,7 +51,10 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
   const { t } = useT("inspiration");
   const queryClient = useQueryClient();
   const { openItem } = useInspirationPlayer();
-  const undo = useInspirationUndo(workspaceId);
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => toast.success(t(($) => $.review.undo_success)),
+    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.undo_failed))),
+  });
   const [filter, setFilter] = useState<InspirationReviewKind>("all");
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -80,15 +83,9 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
     enabled: Boolean(workspaceId),
   });
 
-  const undoWithFeedback = (operationId: string) => {
-    undo.mutate(operationId, {
-      onSuccess: () => toast.success(t(($) => $.review.undo_success)),
-      onError: (error) => toast.error(errorMessage(error, t(($) => $.review.undo_failed))),
-    });
-  };
   const operationFeedback = (message: string, operationId: string) => {
     toast.success(message, {
-      action: { label: t(($) => $.common.undo), onClick: () => undoWithFeedback(operationId) },
+      action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operationId) },
     });
   };
 
@@ -121,11 +118,13 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
 
   const items = reviewQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.kind === filter);
-  const batchIds = items.flatMap((item) =>
-    (item.kind === "unsorted" || item.kind === "uncertain") && item.candidates[0]?.category
+  const batchIds = items.flatMap((item) => {
+    if (item.kind !== "unsorted" && item.kind !== "uncertain") return [];
+    const topChoice = item.candidates[0]?.category;
+    return topChoice && (selections[item.review_id] ?? topChoice) === topChoice
       ? [item.review_id]
-      : [],
-  );
+      : [];
+  });
   const categories = statusQuery.data?.categories ?? [];
   const busy = decide.isPending || batchApprove.isPending || undo.isPending;
   const actionError = decide.error ?? batchApprove.error ?? undo.error;
@@ -365,11 +364,11 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                   ) : null}
                 </div>
 
-                <div className="flex gap-2 md:w-28 md:flex-col">
+                <div className="flex min-w-0 flex-wrap gap-2 md:flex-col">
                   <Button
                     type="button"
                     variant="brand"
-                    className="flex-1"
+                    className="h-auto min-w-0 flex-1 whitespace-normal wrap-anywhere"
                     disabled={busy || ((item.kind === "unsorted" || item.kind === "uncertain") && !(selections[item.review_id] ?? item.candidates[0]?.category))}
                     onClick={() => approve(item)}
                   >
@@ -385,7 +384,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="flex-1"
+                    className="min-w-0 flex-1 wrap-anywhere"
                     disabled={busy}
                     aria-expanded={rejecting}
                     onClick={() => openReject(item.review_id)}

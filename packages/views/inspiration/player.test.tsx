@@ -49,8 +49,8 @@ function Opener({ item }: { item: InspirationCard }) {
   return <button onClick={() => openItem(item, { autoplay: item.content_type === "video" })}>open</button>;
 }
 
-function renderPlayer(item: InspirationCard) {
-  return render(
+function playerTree(item: InspirationCard) {
+  return (
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <InspirationPlayerProvider workspaceId="ws-1">
@@ -58,8 +58,12 @@ function renderPlayer(item: InspirationCard) {
           <InspirationPlayerSurface />
         </InspirationPlayerProvider>
       </QueryClientProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+
+function renderPlayer(item: InspirationCard) {
+  return render(playerTree(item));
 }
 
 beforeEach(() => {
@@ -92,6 +96,43 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "关闭详情" }));
     expect(screen.getByRole("region", { name: "正在播放" })).toBeInTheDocument();
     expect(document.querySelector("video")).toBe(video);
+  });
+
+  it("continues playback exactly once through fallback after the original play rejects", async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockRejectedValueOnce(new DOMException("media unavailable", "NotSupportedError"));
+    renderPlayer(card);
+    await userEvent.setup().click(screen.getByRole("button", { name: "open" }));
+    const video = document.querySelector("video")!;
+    expect(play).toHaveBeenCalledTimes(1);
+
+    fireEvent.error(video);
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(12);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it("remounts and repositions the same item at a different clip anchor", async () => {
+    const user = userEvent.setup();
+    const view = renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "open" }));
+    const first = document.querySelector("video")!;
+    fireEvent.loadedMetadata(first);
+    expect(first.currentTime).toBe(12);
+
+    const mountedClip: InspirationCard = {
+      ...card,
+      slice: { start_seconds: 30, end_seconds: 40, preferred_media: "video" },
+    };
+    view.rerender(playerTree(mountedClip));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    const replacement = document.querySelector("video")!;
+    fireEvent.loadedMetadata(replacement);
+
+    expect(replacement).not.toBe(first);
+    expect(replacement.currentTime).toBe(30);
   });
 
   it("scrolls to the API's zero-based highlight paragraph", async () => {

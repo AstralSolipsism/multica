@@ -7,6 +7,7 @@ import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import { api, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { ReactElement } from "react";
+import { InspirationGallery } from "./gallery";
 import { InspirationIngestControl } from "./ingest-control";
 import { InspirationReview } from "./review";
 import { InspirationSubmissions } from "./submissions";
@@ -22,6 +23,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
     ingestInspiration: vi.fn(),
+    listInspirationItems: vi.fn(),
     listInspirationIngestJobs: vi.fn(),
     getMyInspirationSubmissions: vi.fn(),
     getInspirationReview: vi.fn(),
@@ -66,6 +68,7 @@ function renderWithQuery(ui: ReactElement, client = new QueryClient({
 }
 
 beforeEach(() => {
+  vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 0, items: [] });
   vi.mocked(api.listInspirationIngestJobs).mockResolvedValue({
     jobs: [{
       job_id: "job-1",
@@ -107,6 +110,28 @@ afterEach(() => {
 });
 
 describe("InspirationIngestControl", () => {
+  it("refreshes open submissions when an active job reaches a terminal state", async () => {
+    const jobs = {
+      job_id: "job-1",
+      batch_id: "batch-1",
+      item_key: "video-1",
+      status: "running",
+      error_code: null,
+      created_at: "2026-12-21T08:00:00Z",
+    };
+    vi.mocked(api.listInspirationIngestJobs)
+      .mockResolvedValueOnce({ jobs: [jobs] })
+      .mockResolvedValue({ jobs: [{ ...jobs, status: "succeeded" }] });
+    const { client } = renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "入库队列" }));
+    await waitFor(() => expect(api.getMyInspirationSubmissions).toHaveBeenCalledTimes(1));
+    await client.refetchQueries({ queryKey: ["inspiration", "ws-1", "jobs"] });
+
+    expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(api.getMyInspirationSubmissions).toHaveBeenCalledTimes(2));
+  });
+
   it.each([
     { admin: true, scope: "all" },
     { admin: false, scope: "mine" },
@@ -129,7 +154,73 @@ describe("InspirationIngestControl", () => {
   });
 });
 
+describe("InspirationGallery", () => {
+  it("continues past the first 100 items without duplicating accumulated pages", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => card(`video-${index + 1}`, `条目 ${index + 1}`));
+    vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => ({
+      total: 101,
+      items: params.offset === 100 ? [card("video-101", "条目 101")] : firstPage,
+    }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "加载更多" }));
+
+    expect(await screen.findByText("条目 101")).toBeInTheDocument();
+    expect(screen.getAllByText("条目 101")).toHaveLength(1);
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ offset: 100, limit: 100 }));
+    expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
+  });
+
+  it("starts a fresh offset-zero query when category and content filters change", async () => {
+    vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => {
+      if (params.content_type === "post") return { total: 1, items: [card("post-1", "图文条目")] };
+      if (params.category === "美术") return { total: 1, items: [card("art-1", "分类条目")] };
+      return { total: 1, items: [card("all-1", "全部条目")] };
+    });
+    renderWithQuery(
+      <InspirationGallery
+        workspaceId="ws-1"
+        categories={[{ id: "art", path: "美术", parent: null, hue: 20 }]}
+        isAdmin={false}
+        onOpenReview={vi.fn()}
+        onFocusChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("全部条目")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "美术" }));
+    expect(await screen.findByText("分类条目")).toBeInTheDocument();
+    expect(screen.queryByText("全部条目")).not.toBeInTheDocument();
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ category: "美术", offset: 0 }));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "图文帖子" }));
+    expect(await screen.findByText("图文条目")).toBeInTheDocument();
+    expect(screen.queryByText("分类条目")).not.toBeInTheDocument();
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ category: "美术", content_type: "post", offset: 0 }));
+  });
+});
+
 describe("InspirationReview", () => {
+  it("excludes a human-corrected row from AI top-choice batch approval", async () => {
+    vi.mocked(api.getInspirationReview).mockResolvedValue({
+      total: 1,
+      items: [{
+        review_id: "item:v",
+        kind: "uncertain",
+        item: card("v", "Example"),
+        candidates: [{ category: "A", score: 0.6 }, { category: "B", score: 0.4 }],
+      }],
+    });
+    renderWithQuery(<InspirationReview workspaceId="ws-1" />);
+
+    fireEvent.click((await screen.findByText("B")).closest("button")!);
+
+    expect(screen.queryByRole("button", { name: "按 AI 首选批量确认（1）" })).not.toBeInTheDocument();
+    expect(api.batchApproveInspirationReview).not.toHaveBeenCalledWith("ws-1", ["item:v"]);
+  });
+
   it("renders null scores and heterogeneous records, and approves a corrected category", async () => {
     const user = userEvent.setup();
     const reviewItem: InspirationReviewItem = {

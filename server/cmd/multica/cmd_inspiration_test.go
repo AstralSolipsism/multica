@@ -131,6 +131,29 @@ func sameJSON(a, b string) bool {
 	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
 }
 
+func TestInspirationCLI_HelpDocumentsTheChatProtocol(t *testing.T) {
+	var out strings.Builder
+	inspirationCmd.SetOut(&out)
+	t.Cleanup(func() { inspirationCmd.SetOut(nil) })
+	if err := inspirationCmd.Help(); err != nil {
+		t.Fatalf("help: %v", err)
+	}
+	for _, want := range []string{
+		"multica inspiration search <query> --output json",
+		"<!--kb-ctx:{...}-->",
+		"```kb-card\n{\"item_key\":\"platform:platform_item_id\"}\n```",
+		"```kb-receipt\n{\"operation_id\":\"operation_id from the write response\",\"summary\":[\"confirmed change\"]}\n```",
+		"Copy the response's operation_id verbatim as the undo token; never invent one",
+		"member's 403",
+		"do not claim success or emit a receipt",
+		inspirationAccessNote,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("inspiration help lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestInspirationCLI_ReadCommandsHitTheProxyPaths(t *testing.T) {
 	const items = `[{"item_key":"douyin:1","content_type":"video","title":"T","category":"C"}]`
 	c := newInspirationCLI(t, okInspiration(items))
@@ -341,18 +364,26 @@ func TestInspirationCLI_TableOutput(t *testing.T) {
 // The server's refusal says who has to act; the CLI passes that on rather
 // than a generic "forbidden", so an agent can relay it.
 func TestInspirationCLI_RefusalKeepsTheServersWords(t *testing.T) {
-	newInspirationCLI(t, func(inspirationCLICall) (int, string) {
-		return http.StatusForbidden, `{"code":"admin_required","message":"reviewing is reserved for workspace admins","caller":{"user_id":"u1","name":"N","role":"member"}}`
-	})
-	_, err := runInspiration(t, "review", "list", "--output", "json")
-	if err == nil {
-		t.Fatal("a refused review list succeeded")
-	}
-	if msg := cli.FormatError(err, false); !strings.Contains(msg, "reviewing is reserved for workspace admins") {
-		t.Fatalf("error = %q, want the server's message", msg)
-	}
-	var httpErr *cli.HTTPError
-	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusForbidden {
-		t.Fatalf("the underlying HTTP error was lost: %v", err)
+	for _, args := range [][]string{
+		{"review", "list", "--output", "json"},
+		{"concept", "update", "fugue", "--definition", "D", "--output", "json"},
+	} {
+		newInspirationCLI(t, func(inspirationCLICall) (int, string) {
+			return http.StatusForbidden, `{"code":"admin_required","message":"reviewing is reserved for workspace admins","caller":{"user_id":"u1","name":"N","role":"member"}}`
+		})
+		out, err := runInspiration(t, args...)
+		if err == nil {
+			t.Fatalf("%v succeeded despite the refusal", args)
+		}
+		if out != "" {
+			t.Fatalf("%v printed a success payload after a refusal: %q", args, out)
+		}
+		if msg := cli.FormatError(err, false); !strings.Contains(msg, "reviewing is reserved for workspace admins") {
+			t.Fatalf("error = %q, want the server's message", msg)
+		}
+		var httpErr *cli.HTTPError
+		if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusForbidden {
+			t.Fatalf("the underlying HTTP error was lost: %v", err)
+		}
 	}
 }

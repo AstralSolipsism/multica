@@ -51,7 +51,8 @@
     "play_video": "Lire le clip vidéo",
     "view_post": "Voir la publication illustrée",
     "image_count": "{{count}} images",
-    "loading": "Chargement de l'inspiration"
+    "loading": "Chargement de l'inspiration",
+    "load_more": "Charger plus"
   },
   "ingest": {
     "job_queued": "En file d'attente",

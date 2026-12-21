@@ -168,7 +168,7 @@ export const InspirationReviewItemSchema = z.union([
     item: InspirationCardSchema,
     candidates: z.array(InspirationCandidateSchema),
     pending_reason: z.string().nullable().optional(),
-  }).strict(),
+  }).loose(),
   z.object({
     review_id: z.string(),
     kind: z.literal("newcat"),
@@ -177,14 +177,14 @@ export const InspirationReviewItemSchema = z.union([
     reason: z.string(),
     evidence: z.array(z.string()),
     evidence_items: z.array(InspirationCardSchema),
-  }).strict(),
+  }).loose(),
   z.object({
     review_id: z.string(),
     kind: z.literal("mount"),
     concept: InspirationConceptSchema,
     sample: InspirationSampleSchema,
     item: InspirationCardSchema,
-  }).strict(),
+  }).loose(),
 ]);
 
 export const InspirationReviewSchema = z.object({
@@ -198,12 +198,12 @@ export const InspirationSubmissionSchema = z.union([
     state: z.enum(["pending", "ok", "rejected"]),
     item: InspirationCardSchema,
     reject_reason: z.string(),
-  }).strict(),
+  }).loose(),
   InspirationSampleSchema.extend({
     record_key: z.string(),
     concept_id: z.string(),
     title: z.string(),
-  }).strict(),
+  }).loose(),
 ]);
 
 export const InspirationSubmissionListSchema = z.object({
@@ -238,6 +238,12 @@ export type InspirationSubmission = z.infer<typeof InspirationSubmissionSchema>;
 export type InspirationSubmissionList = z.infer<typeof InspirationSubmissionListSchema>;
 export type InspirationOperation = z.infer<typeof InspirationOperationSchema>;
 export type InspirationReviewKind = "all" | "unsorted" | "uncertain" | "newcat" | "mount";
+
+export function isInspirationIngestSubmission(
+  record: InspirationSubmission,
+): record is Extract<InspirationSubmission, { item: InspirationCard }> {
+  return "item" in record && record.item !== undefined;
+}
 
 export interface InspirationConceptInput {
   concept_id: string;

@@ -19,7 +19,3 @@ export interface InspirationPlayerContextValue {
   stop: () => void;
   togglePlayback: () => void;
 }
-
-export interface InspirationViewFocusProps {
-  onFocusChange: (focus: Partial<InspirationFocus>) => void;
-}

@@ -25,6 +25,7 @@ import {
   AUTH_SESSION_STATE_CHANNEL,
   type DesktopAuthCallbackRejection,
 } from "../shared/auth-session";
+import { INSPIRATION_MEDIA_AUTH_CHANNEL } from "../shared/inspiration-media";
 import {
   DEV_TOOLBAR_VISIBLE_CHANGED_CHANNEL,
   DEV_TOOLBAR_VISIBLE_GET_CHANNEL,
@@ -243,6 +244,9 @@ const desktopAPI = {
    *  dedicated issue windows that belong to an old account. */
   reportAuthSession: (userId: string | null) =>
     ipcRenderer.send(AUTH_SESSION_STATE_CHANNEL, userId),
+  /** Keep native inspiration requests on this renderer's current credential. */
+  setInspirationMediaAuthToken: (token: string | null) =>
+    ipcRenderer.send(INSPIRATION_MEDIA_AUTH_CHANNEL, token),
   /** Listen for auth token delivered via deep link */
   onAuthToken: (callback: (token: string) => void) =>
     subscribeToMainRendererChannel("auth:token", callback),

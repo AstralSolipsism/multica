@@ -41,7 +41,7 @@ export { DuplicateIssueErrorBodySchema, parseAccountDeletionBlockers, parseAccou
 export type { DuplicateIssueErrorBody } from "./schemas";
 export { WSClient } from "./ws-client";
 export * from "./labrastro-inspiration-schemas";
-export { inspirationKeys, inspirationMediaPath } from "./labrastro-inspiration-api";
+export { inspirationKeys, inspirationMediaPath, inspirationMediaUrl } from "./labrastro-inspiration-api";
 export { setApiRequestObserver } from "./request-observer";
 export type { ApiRequestObserver } from "./request-observer";
 

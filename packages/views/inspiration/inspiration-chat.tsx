@@ -215,12 +215,7 @@ function InspirationCardMessage({
   const player = useInspirationPlayer();
   const key = parseKbItemKey(card.item_key);
   const detail = useQuery({
-    queryKey: [
-      ...inspirationKeys.items(workspaceId),
-      "chat-detail",
-      key?.platform,
-      key?.id,
-    ],
+    queryKey: inspirationKeys.item(workspaceId, key?.platform ?? "", key?.id ?? ""),
     queryFn: () => api.getInspirationItem(workspaceId, key!.platform, key!.id),
     enabled: !!key,
     staleTime: 60_000,
@@ -306,7 +301,10 @@ function InspirationReceiptMessage({
   receipt: InspirationKbReceipt;
 }) {
   const { t } = useT("inspiration");
-  const undo = useInspirationUndo(workspaceId);
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
+    onError: (error) => toast.error(error.message || t(($) => $.chat.undo_failed)),
+  });
   const undone = receipt.undone === true || undo.isSuccess;
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
@@ -320,10 +318,7 @@ function InspirationReceiptMessage({
           variant="ghost"
           size="xs"
           disabled={undone || undo.isPending}
-          onClick={() => undo.mutate(receipt.operation_id, {
-            onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
-            onError: (error) => toast.error(error instanceof Error ? error.message : t(($) => $.chat.undo_failed)),
-          })}
+          onClick={() => undo.mutate(receipt.operation_id)}
         >
           <Undo2 aria-hidden />{undone ? t(($) => $.chat.undone) : undo.isPending ? t(($) => $.chat.undoing) : t(($) => $.common.undo)}
         </Button>
@@ -640,7 +635,8 @@ export function InspirationChat({
             aria-label={t(($) => $.chat.open_conversation, { name: agent.name })}
             title={agent.name}
             onClick={() => setOpen(true)}
-            className="flex size-12 items-center justify-center rounded-lg bg-background shadow-floating ring-1 ring-border outline-none transition-[box-shadow,scale] duration-150 hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
+            // eslint-disable-next-line no-restricted-syntax -- inspiration chat launcher, the one round button
+            className="flex size-12 items-center justify-center rounded-full bg-background shadow-floating ring-1 ring-border outline-none transition-[box-shadow,scale] duration-150 hover:shadow-floating focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             <AgentAvatar name={agent.name} avatarUrl={agent.avatar_url} size="xl" />
           </button>
@@ -650,7 +646,8 @@ export function InspirationChat({
             aria-label={t(($) => $.chat.assign_agent)}
             title={t(($) => $.chat.assign_agent)}
             onClick={onRequestAgentPicker}
-            className="flex size-12 items-center justify-center rounded-lg border border-dashed border-muted-foreground bg-background text-muted-foreground shadow-surface outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            // eslint-disable-next-line no-restricted-syntax -- unassigned inspiration chat launcher, the one round button
+            className="flex size-12 items-center justify-center rounded-full border border-dashed border-muted-foreground bg-background text-muted-foreground shadow-surface outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-5" aria-hidden />
           </button>

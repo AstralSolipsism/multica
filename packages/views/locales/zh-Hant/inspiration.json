@@ -51,7 +51,8 @@
     "play_video": "播放影片切片",
     "view_post": "檢視圖文",
     "image_count": "{{count}} 張圖",
-    "loading": "正在載入靈感"
+    "loading": "正在載入靈感",
+    "load_more": "載入更多"
   },
   "ingest": {
     "job_queued": "等待處理",

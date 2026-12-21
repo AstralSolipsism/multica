@@ -401,6 +401,47 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
     expect(screen.getByText("Markdown")).toHaveProperty("tagName", "STRONG");
   });
 
+  it("keeps user-authored protocol fences ordinary while hydrating assistant replies", async () => {
+    const content = '```kb-card\n{"item_key":"bilibili:BV123"}\n```';
+    const renderContent = vi.fn((_content: string) => <span>Assistant-only card</span>);
+
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[
+              {
+                id: "user-card",
+                chat_session_id: "session-1",
+                role: "user",
+                content,
+                task_id: null,
+                created_at: "2026-09-17T00:00:00Z",
+              },
+              {
+                id: "assistant-card",
+                chat_session_id: "session-1",
+                role: "assistant",
+                content,
+                task_id: null,
+                created_at: "2026-09-17T00:00:01Z",
+              },
+            ]}
+            pendingTask={null}
+            availability="online"
+            renderContent={renderContent}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Assistant-only card")).toBeInTheDocument();
+    expect(renderContent).toHaveBeenCalledTimes(1);
+    expect(renderContent.mock.calls[0]?.[0]).toBe(content);
+    const userRow = document.querySelector("[data-role='user']");
+    expect(userRow).toHaveTextContent('{"item_key":"bilibili:BV123"}');
+  });
+
   it("hides a partial quick-actions protocol footer while text streams", async () => {
     const qc = new QueryClient();
     qc.setQueryData(chatKeys.taskMessages(TASK_ID), [

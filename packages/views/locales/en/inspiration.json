@@ -51,7 +51,8 @@
     "play_video": "Play video clip",
     "view_post": "View image post",
     "image_count": "{{count}} images",
-    "loading": "Loading inspiration"
+    "loading": "Loading inspiration",
+    "load_more": "Load more"
   },
   "ingest": {
     "job_queued": "Queued",

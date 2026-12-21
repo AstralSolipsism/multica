@@ -51,7 +51,8 @@
     "play_video": "播放视频切片",
     "view_post": "查看图文",
     "image_count": "{{count}} 图",
-    "loading": "正在加载灵感"
+    "loading": "正在加载灵感",
+    "load_more": "加载更多"
   },
   "ingest": {
     "job_queued": "等待处理",

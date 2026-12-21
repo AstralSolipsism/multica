@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   api,
   clientErrorMessage,
@@ -24,17 +24,12 @@ import { useT } from "../i18n";
 import type { InspirationFocus } from "./types";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
+import { formatInspirationDuration } from "./format";
 
 type ContentFilter = "all" | "video" | "post";
 
 function categoryName(category: InspirationCategory): string {
   return category.path.split("/").at(-1) || category.path;
-}
-
-function formatTime(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const minutes = Math.floor(whole / 60);
-  return `${minutes}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 export function InspirationGallery({
@@ -54,18 +49,24 @@ export function InspirationGallery({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>("all");
   const { openItem } = useInspirationPlayer();
-  const itemsQuery = useQuery({
+  const itemsQuery = useInfiniteQuery({
     queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType],
-    queryFn: ({ signal }) => api.listInspirationItems(workspaceId, {
+    queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
       category: selectedCategory ?? undefined,
       content_type: contentType === "all" ? undefined : contentType,
       limit: 100,
+      offset: pageParam,
       signal,
     }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.items.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
+    },
   });
-  const reviewQuery = useQuery({
-    queryKey: [...inspirationKeys.review(workspaceId), "gallery-pending"],
-    queryFn: () => api.getInspirationReview(workspaceId),
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
     enabled: isAdmin,
   });
   const selectCategory = useCallback((category: string | null) => {
@@ -109,7 +110,7 @@ export function InspirationGallery({
   }, [categories, selectedCategory, selectCategory]);
 
   const currentCategory = categories.find((category) => category.path === selectedCategory);
-  const items = itemsQuery.data?.items ?? [];
+  const items = itemsQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <div className="grid min-h-0 flex-1 md:grid-cols-[220px_minmax(0,1fr)]">
@@ -166,10 +167,10 @@ export function InspirationGallery({
           </div>
         </div>
 
-        {isAdmin && (reviewQuery.data?.total ?? 0) > 0 ? (
+        {isAdmin && (statusQuery.data?.review_pending_total ?? 0) > 0 ? (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-card px-3 py-2.5 text-body text-muted-foreground">
             <ListChecks className="size-4 text-brand" aria-hidden="true" />
-            <span>{t(($) => $.gallery.review_notice, { count: reviewQuery.data?.total ?? 0 })}</span>
+            <span>{t(($) => $.gallery.review_notice, { count: statusQuery.data?.review_pending_total ?? 0 })}</span>
             <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={onOpenReview}>{t(($) => $.gallery.open_review)}</Button>
           </div>
         ) : null}
@@ -205,6 +206,18 @@ export function InspirationGallery({
             ))}
           </div>
         ) : null}
+        {itemsQuery.hasNextPage ? (
+          <div className="flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={itemsQuery.isFetchingNextPage}
+              onClick={() => void itemsQuery.fetchNextPage()}
+            >
+              {t(($) => $.gallery.load_more)}
+            </Button>
+          </div>
+        ) : null}
       </section>
     </div>
   );
@@ -231,7 +244,7 @@ function GalleryCard({ item, onOpen }: { item: InspirationCard; onOpen: () => vo
               <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
                 <span className="grid size-11 place-items-center rounded-full bg-white/95 text-black"><Play className="size-4 fill-current" aria-hidden="true" /></span>
               </span>
-              {item.slice ? <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-caption text-white"><Play className="size-3 fill-current" aria-hidden="true" />{formatTime(item.slice.start_seconds)}–{formatTime(item.slice.end_seconds)}</span> : null}
+              {item.slice ? <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-caption text-white"><Play className="size-3 fill-current" aria-hidden="true" />{formatInspirationDuration(item.slice.start_seconds)}–{formatInspirationDuration(item.slice.end_seconds)}</span> : null}
             </>
           ) : (
             <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 text-caption text-white"><ImageIcon className="size-3" aria-hidden="true" />{t(($) => $.gallery.image_count, { count: item.post?.page_count ?? 1 })}</span>
@@ -245,7 +258,7 @@ function GalleryCard({ item, onOpen }: { item: InspirationCard; onOpen: () => vo
               {item.concepts.map((concept) => <span key={concept.concept_id} className="rounded-full border border-border bg-background px-2 py-0.5 text-caption text-muted-foreground">{concept.title}</span>)}
             </div>
           ) : null}
-          {item.content_type === "video" && !item.slice ? <span className="mt-2 flex items-center gap-1 text-caption text-muted-foreground"><Clock3 className="size-3" aria-hidden="true" />{formatTime(item.duration_seconds)}</span> : null}
+          {item.content_type === "video" && !item.slice ? <span className="mt-2 flex items-center gap-1 text-caption text-muted-foreground"><Clock3 className="size-3" aria-hidden="true" />{formatInspirationDuration(item.duration_seconds)}</span> : null}
         </div>
       </button>
     </article>

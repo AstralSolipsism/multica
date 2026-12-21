@@ -158,7 +158,7 @@ interface ChatMessageListProps {
   onLoadOlderMessages?: () => void;
   /** Transform message text for embedded chat protocols before render/copy. */
   transformContent?: (content: string) => string;
-  /** Replace recognized rich-message segments; ordinary segments use renderDefault. */
+  /** Replace recognized assistant-message segments; user content always uses the default renderer. */
   renderContent?: ChatContentRenderer;
   /** Send the full hidden prompt behind an assistant follow-up chip. */
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
@@ -498,7 +498,6 @@ export function ChatMessageList({
   );
 
   return (
-    <ChatContentRendererContext.Provider value={renderContent}>
     <PreviewSequenceProvider items={previewSequence}>
     {/* Positioning box for the floating "Jump to latest" button, so it stays
      *  pinned above the composer instead of scrolling with the rows. */}
@@ -585,23 +584,27 @@ export function ChatMessageList({
             data-role={item.kind === "live" ? "assistant" : item.message.role}
             {...(item.key === liveEndKey ? { [LIVE_END_ROW_ATTR]: "" } : {})}
           >
-            <MessageBubble
-              item={item}
-              isPending={!!pendingTaskId && item.taskId === pendingTaskId}
-              transformContent={transformContent}
-              onQuickAction={onQuickAction}
-              onEditQuickAction={onEditQuickAction}
-              quickActionsDisabled={quickActionsDisabled}
-              onRegenerateQuickActions={onRegenerateQuickActions}
-              latestAssistantMessageId={latestAssistantMessageId}
-              quickActionsPendingMessageId={quickActionsPendingMessageId}
-              starterCardsMessageId={starterCardsMessageId}
-              annotatable={!!annotations}
-              wakeup={item.kind === "message" && item.message.wakeup_id
-                ? wakeupById.get(item.message.wakeup_id)
-                : undefined}
-              createdWakeups={item.taskId ? wakeupsBySourceTask.get(item.taskId) : undefined}
-            />
+            <ChatContentRendererContext.Provider
+              value={item.kind === "live" || item.message.role === "assistant" ? renderContent : undefined}
+            >
+              <MessageBubble
+                item={item}
+                isPending={!!pendingTaskId && item.taskId === pendingTaskId}
+                transformContent={transformContent}
+                onQuickAction={onQuickAction}
+                onEditQuickAction={onEditQuickAction}
+                quickActionsDisabled={quickActionsDisabled}
+                onRegenerateQuickActions={onRegenerateQuickActions}
+                latestAssistantMessageId={latestAssistantMessageId}
+                quickActionsPendingMessageId={quickActionsPendingMessageId}
+                starterCardsMessageId={starterCardsMessageId}
+                annotatable={!!annotations}
+                wakeup={item.kind === "message" && item.message.wakeup_id
+                  ? wakeupById.get(item.message.wakeup_id)
+                  : undefined}
+                createdWakeups={item.taskId ? wakeupsBySourceTask.get(item.taskId) : undefined}
+              />
+            </ChatContentRendererContext.Provider>
           </div>
         )}
       />
@@ -622,7 +625,6 @@ export function ChatMessageList({
     </div>
     </div>
     </PreviewSequenceProvider>
-    </ChatContentRendererContext.Provider>
   );
 }
 

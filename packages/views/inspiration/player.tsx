@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
   type RefObject,
+  type SyntheticEvent,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -17,7 +18,7 @@ import {
   api,
   clientErrorMessage,
   inspirationKeys,
-  inspirationMediaPath,
+  inspirationMediaUrl,
   type InspirationCard,
   type InspirationItemDetail,
 } from "@multica/core/api";
@@ -26,6 +27,7 @@ import { ExternalLink, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/ic
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover } from "./item-cover";
+import { formatInspirationDuration } from "./format";
 import type { InspirationPlayerContextValue } from "./types";
 
 interface InternalPlayerValue {
@@ -83,7 +85,7 @@ export function InspirationPlayerProvider({
         media.currentTime = slice.start_seconds;
       }
     }
-    void media.play().catch(() => setIsPlaying(false));
+    void media.play().catch(() => undefined);
   }, [activeItem, isPlaying]);
 
   const value = useMemo<InspirationPlayerContextValue>(() => ({
@@ -139,12 +141,11 @@ export function InspirationPlayerSurface() {
   } = useInternalPlayer();
   const highlightRef = useRef<HTMLElement | null>(null);
   const detailQuery = useQuery({
-    queryKey: [
-      ...inspirationKeys.items(workspaceId),
-      "detail",
-      drawerItem?.platform,
-      drawerItem?.platform_item_id,
-    ],
+    queryKey: inspirationKeys.item(
+      workspaceId,
+      drawerItem?.platform ?? "",
+      drawerItem?.platform_item_id ?? "",
+    ),
     queryFn: () => api.getInspirationItem(
       workspaceId,
       drawerItem!.platform,
@@ -202,7 +203,12 @@ export function InspirationPlayerSurface() {
           ) : null}
           {activeItem ? (
             <ActiveMedia
-              key={activeItem.item_key}
+              key={JSON.stringify([
+                activeItem.item_key,
+                activeItem.slice?.start_seconds,
+                activeItem.slice?.end_seconds,
+                activeItem.slice?.preferred_media,
+              ])}
               workspaceId={workspaceId}
               item={activeItem}
               visible={drawerIsActive}
@@ -244,7 +250,7 @@ export function InspirationPlayerSurface() {
             <InspirationCover item={activeItem} className="w-14 shrink-0 rounded-md" sizes="56px" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body font-medium">{activeItem.title}</span>
-              {activeItem.slice ? <span className="text-caption opacity-75">{t(($) => $.player.clip_range, { start: formatMediaTime(activeItem.slice.start_seconds), end: formatMediaTime(activeItem.slice.end_seconds) })}</span> : null}
+              {activeItem.slice ? <span className="text-caption opacity-75">{t(($) => $.player.clip_range, { start: formatInspirationDuration(activeItem.slice.start_seconds), end: formatInspirationDuration(activeItem.slice.end_seconds) })}</span> : null}
             </span>
           </button>
           <Button
@@ -291,78 +297,71 @@ function ActiveMedia({
   const { t } = useT("inspiration");
   const [fallback, setFallback] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const switchingSource = useRef(false);
   const slice = item.slice;
   if (!slice) return null;
   const variant = slice.preferred_media;
-  const src = inspirationMediaPath(item.platform, item.platform_item_id, variant, fallback, workspaceId);
+  const src = inspirationMediaUrl(item.platform, item.platform_item_id, variant, fallback, workspaceId);
   const startAtSlice = (media: HTMLMediaElement) => {
     if (media.ended || media.currentTime < slice.start_seconds || media.currentTime >= slice.end_seconds) {
       media.currentTime = slice.start_seconds;
     }
   };
 
+  const mediaHandlers = {
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      startAtSlice(event.currentTarget);
+      switchingSource.current = false;
+      if (isPlaying) void event.currentTarget.play().catch(() => undefined);
+    },
+    onPlay: () => setIsPlaying(true),
+    onPause: () => {
+      if (!switchingSource.current) setIsPlaying(false);
+    },
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
+      if (event.currentTarget.currentTime >= slice.end_seconds) {
+        event.currentTarget.pause();
+        event.currentTarget.currentTime = slice.end_seconds;
+        setIsPlaying(false);
+      }
+    },
+    onError: () => {
+      if (!fallback) {
+        switchingSource.current = true;
+        setFallback(true);
+      } else {
+        switchingSource.current = false;
+        setMediaError(true);
+        setIsPlaying(false);
+      }
+    },
+  };
+  const setMediaNode = (node: HTMLMediaElement | null) => { mediaRef.current = node; };
+
   return (
     <div className={cn("shrink-0 bg-black p-3 text-white", !visible && "hidden")}>
       {variant === "video" ? (
         <video
-          ref={(node) => { mediaRef.current = node; }}
+          ref={setMediaNode}
           className="aspect-video w-full rounded-lg bg-black"
           src={src}
           controls
           playsInline
           preload="metadata"
-          onLoadedMetadata={(event) => {
-            startAtSlice(event.currentTarget);
-            if (isPlaying) void event.currentTarget.play().catch(() => setIsPlaying(false));
-          }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onTimeUpdate={(event) => {
-            if (event.currentTarget.currentTime >= slice.end_seconds) {
-              event.currentTarget.pause();
-              event.currentTarget.currentTime = slice.end_seconds;
-              setIsPlaying(false);
-            }
-          }}
-          onError={() => {
-            if (!fallback) setFallback(true);
-            else {
-              setMediaError(true);
-              setIsPlaying(false);
-            }
-          }}
+          {...mediaHandlers}
         />
       ) : (
         <audio
-          ref={(node) => { mediaRef.current = node; }}
+          ref={setMediaNode}
           className="w-full"
           src={src}
           controls
           preload="metadata"
-          onLoadedMetadata={(event) => {
-            startAtSlice(event.currentTarget);
-            if (isPlaying) void event.currentTarget.play().catch(() => setIsPlaying(false));
-          }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onTimeUpdate={(event) => {
-            if (event.currentTarget.currentTime >= slice.end_seconds) {
-              event.currentTarget.pause();
-              event.currentTarget.currentTime = slice.end_seconds;
-              setIsPlaying(false);
-            }
-          }}
-          onError={() => {
-            if (!fallback) setFallback(true);
-            else {
-              setMediaError(true);
-              setIsPlaying(false);
-            }
-          }}
+          {...mediaHandlers}
         />
       )}
       <div className="mt-2 flex items-center justify-between gap-3 text-caption text-white/70">
-        <span>{t(($) => $.player.play_from_to, { start: formatMediaTime(slice.start_seconds), end: formatMediaTime(slice.end_seconds) })}</span>
+        <span>{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(slice.end_seconds) })}</span>
         <span>{variant === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip)}</span>
       </div>
       {mediaError ? <p className="mt-2 text-caption text-destructive" role="alert">{t(($) => $.player.media_failed)}</p> : null}
@@ -400,7 +399,7 @@ function DetailBody({
             <ol className="space-y-2">
               {detail.timeline.map((line, index) => (
                 <li key={`${line.start_seconds}-${index}`} className="grid grid-cols-[3.5rem_1fr] gap-3 text-body">
-                  <span className="tabular-nums text-muted-foreground">{formatMediaTime(line.start_seconds)}</span>
+                  <span className="tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
                   <span>{line.text}</span>
                 </li>
               ))}
@@ -477,9 +476,4 @@ function DetailError({ error, retry }: { error: Error; retry: () => void }) {
       {!unavailable ? <Button type="button" variant="outline" onClick={retry}><RotateCcw aria-hidden="true" />{t(($) => $.common.reload)}</Button> : null}
     </div>
   );
-}
-
-function formatMediaTime(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }

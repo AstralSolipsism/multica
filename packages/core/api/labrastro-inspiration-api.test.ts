@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
-import { inspirationMediaPath } from "./labrastro-inspiration-api";
+import { setApiInstance } from "./index";
+import { inspirationKeys, inspirationMediaPath, inspirationMediaUrl } from "./labrastro-inspiration-api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,6 +58,40 @@ describe("inspiration transport contracts", () => {
     expect(inspirationMediaPath("bili", "video/1", "audio", true, "ws/1")).toBe(
       "/api/inspiration/items/bili/video%2F1/media/audio?workspace_id=ws%2F1&fallback=1",
     );
+  });
+
+  it("builds absolute desktop sources without putting bearer tokens in the URL", () => {
+    const client = new ApiClient("https://example.test/");
+    client.setToken("secret-token");
+    setApiInstance(client);
+    const setInspirationMediaAuthToken = vi.fn();
+    vi.stubGlobal("window", { desktopAPI: { setInspirationMediaAuthToken } });
+
+    const src = inspirationMediaUrl("bili", "video/1", "audio", true, "ws/1");
+
+    expect(src).toBe("https://example.test/api/inspiration/items/bili/video%2F1/media/audio?workspace_id=ws%2F1&fallback=1");
+    expect(src).not.toContain("secret-token");
+    expect(setInspirationMediaAuthToken).toHaveBeenCalledExactlyOnceWith("secret-token");
+  });
+
+  it("keeps same-origin web media relative for cookie authentication", () => {
+    setApiInstance(new ApiClient(""));
+    vi.stubGlobal("window", {});
+
+    expect(inspirationMediaUrl("bili", "video/1", "cover")).toBe(
+      "/api/inspiration/items/bili/video%2F1/media/cover",
+    );
+  });
+
+  it("roots item detail keys under the workspace item collection", () => {
+    expect(inspirationKeys.item("ws-1", "bili", "video/1")).toEqual([
+      "inspiration",
+      "ws-1",
+      "items",
+      "detail",
+      "bili",
+      "video/1",
+    ]);
   });
 
   it("accepts a nullable candidate score and pins the review workspace", async () => {

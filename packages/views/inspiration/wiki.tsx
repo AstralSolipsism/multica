@@ -56,6 +56,7 @@ import {
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
+import { formatInspirationDuration } from "./format";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import type { InspirationFocus } from "./types";
@@ -86,12 +87,6 @@ function useStatusLabel() {
         return t(($) => $.wiki.status_published);
     }
   };
-}
-
-function formatSeconds(value: number): string {
-  const seconds = Math.max(0, Math.floor(value));
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function OperationNotice({ notice }: { notice: Notice }) {
@@ -294,7 +289,7 @@ function ConceptGrid({
       .filter((group) => group.concepts.length > 0);
     const grouped = new Set(result.flatMap((group) => group.concepts.map((concept) => concept.concept_id)));
     const remaining = concepts.filter((concept) => !grouped.has(concept.concept_id));
-    if (remaining.length) result.push({ category: null, concepts: remaining });
+    if (!selectedCategory && remaining.length) result.push({ category: null, concepts: remaining });
     return result;
   }, [categories, concepts, selectedCategory]);
 
@@ -360,6 +355,44 @@ function ConceptGrid({
   );
 }
 
+function anchoredSampleItem(sample: ConceptSample): InspirationCard {
+  const item = sample.item;
+  if (item.content_type === "video" && item.slice) {
+    const preferredMedia = sample.preferred_media;
+    return {
+      ...item,
+      slice: {
+        ...item.slice,
+        start_seconds: sample.start_seconds ?? item.slice.start_seconds,
+        end_seconds: sample.end_seconds ?? item.slice.end_seconds,
+        preferred_media: preferredMedia === "audio" || preferredMedia === "video"
+          ? preferredMedia
+          : item.slice.preferred_media,
+      },
+    };
+  }
+  if (item.content_type === "post" && item.post) {
+    return {
+      ...item,
+      post: {
+        ...item.post,
+        highlight_paragraph: sample.highlight_paragraph ?? item.post.highlight_paragraph,
+      },
+    };
+  }
+  return { ...item };
+}
+
+function sameItemAnchor(left: InspirationCard | null, right: InspirationCard): boolean {
+  if (!left || left.item_key !== right.item_key) return false;
+  if (right.content_type === "video") {
+    return left.slice?.start_seconds === right.slice?.start_seconds &&
+      left.slice?.end_seconds === right.slice?.end_seconds &&
+      left.slice?.preferred_media === right.slice?.preferred_media;
+  }
+  return left.post?.highlight_paragraph === right.post?.highlight_paragraph;
+}
+
 function SampleRow({
   workspaceId,
   concept,
@@ -379,10 +412,10 @@ function SampleRow({
   const queryClient = useQueryClient();
   const { activeItem, drawerItem, isPlaying, play, openItem, closeItem, togglePlayback } =
     useInspirationPlayer();
-  const item = sample.item;
+  const item = anchoredSampleItem(sample);
   const isVideo = item.content_type === "video";
-  const isActive = activeItem?.item_key === item.item_key;
-  const isDrawerOpen = drawerItem?.item_key === item.item_key;
+  const isActive = sameItemAnchor(activeItem, item);
+  const isDrawerOpen = sameItemAnchor(drawerItem, item);
 
   const unmount = useMutation({
     mutationFn: () => api.unmountInspirationConcept(workspaceId, concept.concept_id, item.item_key),
@@ -414,9 +447,9 @@ function SampleRow({
     }
   };
 
-  const start = sample.start_seconds ?? item.slice?.start_seconds;
-  const end = sample.end_seconds ?? item.slice?.end_seconds;
-  const highlight = sample.highlight_paragraph ?? item.post?.highlight_paragraph;
+  const start = item.slice?.start_seconds;
+  const end = item.slice?.end_seconds;
+  const highlight = item.post?.highlight_paragraph;
 
   return (
     <article
@@ -447,7 +480,7 @@ function SampleRow({
           <Badge variant="outline">
             {isVideo
               ? start !== undefined && start !== null && end !== undefined && end !== null
-                ? `${formatSeconds(start)}–${formatSeconds(end)}`
+                ? `${formatInspirationDuration(start)}–${formatInspirationDuration(end)}`
                 : t(($) => $.wiki.video)
               : highlight !== undefined && highlight !== null
                 ? t(($) => $.wiki.paragraph, { number: highlight + 1 })
@@ -457,9 +490,6 @@ function SampleRow({
         </div>
         <h4 className="text-body font-medium text-balance">{item.title}</h4>
         {sample.note ? <p className="mt-1 text-body text-muted-foreground text-pretty">{sample.note}</p> : null}
-        {sample.state === "rejected" && sample.reject_reason ? (
-          <p className="mt-1 text-caption text-destructive">{t(($) => $.wiki.reject_reason, { reason: sample.reject_reason })}</p>
-        ) : null}
         <div className="mt-2 flex flex-wrap gap-2">
           <Button type="button" size="xs" variant="outline" onClick={handlePrimaryAction}>
             {isVideo ? (
@@ -963,7 +993,7 @@ function ConceptDetail({
           <div className="space-y-3">
             {samples.map((sample) => (
               <SampleRow
-                key={`${sample.item_key}-${sample.state}`}
+                key={`${sample.item_key}-${sample.requested_at}`}
                 workspaceId={workspaceId}
                 concept={concept}
                 sample={sample}
