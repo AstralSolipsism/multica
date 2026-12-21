@@ -599,6 +599,7 @@ class FetchTests(unittest.TestCase):
             with self.assertRaises(et.TunerError) as ctx:
                 et.fetch_trends(deadline=100)
         self.assertIn("抓取失败", str(ctx.exception))
+        self.assertEqual(ctx.exception.reason, "fetch")
 
     def test_no_request_when_budget_exhausted(self):
         def fail(url, timeout=None):
@@ -628,6 +629,7 @@ class FetchTests(unittest.TestCase):
                             http_get=lambda url, timeout=None: bad)
         self.assertNotIn("mention://", str(ctx.exception))
         self.assertIn("schema", str(ctx.exception))
+        self.assertEqual(ctx.exception.reason, "payload:schema")
 
     def test_wrong_score_max_rejected(self):
         for bad_value in (100, True, "150", None):
@@ -971,6 +973,20 @@ class RoundTests(unittest.TestCase):
         self.assertIn("抓取失败", m.comments[0])
         self.assertIn("本轮未改任何 agent", m.comments[0])
 
+    def test_network_failure_then_contract_change_alerts_again(self):
+        # a network failure and a data contract violation are different
+        # reasons; the message text (schema value) is not part of the reason
+        def schema(version):
+            return self.astra_payload(lambda p: p.update({"schema": version}))
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
+        self.run_with_budget(m, FakeHTTP(failures=2))
+        self.run_with_budget(m, FakeHTTP(schema("v2")))
+        self.run_with_budget(m, FakeHTTP(schema("v3")))
+        self.assertEqual(len(m.comments), 2)   # fetch, then the contract change
+        self.assertIn("抓取失败", m.comments[0])
+        self.assertIn("schema", m.comments[1])
+        self.assertEqual(len(m.edits), 3)      # the status section follows the text
+
     def test_alert_fires_again_when_the_reason_changes(self):
         def drop_ultra(p):
             b = next(b for b in p["batches"]
@@ -1003,6 +1019,32 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(len(m.comments), 1)
         self.assertIn("状态区写回失败", m.comments[0])
         self.assertIn("--old does not match", m.comments[0])
+
+    def test_degrade_alerts_once_and_lands_in_the_status(self):
+        # a real round with a same-key history peak 20 points above the latest
+        # batch: the degrade branch must reach the alert and the status section
+        def degraded(p):
+            p["batches"] = [
+                with_points("gpt-6-astra", {e: 140.0 for e in ASTRA_ORDER},
+                            completed="2026-11-17T00:00:00Z"),
+                with_points("gpt-6-astra", {e: 120.0 for e in ASTRA_ORDER},
+                            completed="2026-11-18T00:00:00Z")]
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "low", name="one")])
+        code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(degraded)))
+        self.assertEqual(code, 0)
+        alert = ("degrade: gpt-6-astra best 120.0 vs 7-day peak 140.0 on 2026-11-17 "
+                 "(down 20.0 pts)")
+        self.assertEqual(len(m.comments), 1)
+        self.assertIn("**整体降智，换档没用，要不要换模型由 Master 决定**\n- " + alert,
+                      m.comments[0])
+        status = m.edits[0][1]
+        self.assertIn("结论：整体降智 1", status)
+        self.assertIn("- " + alert, status)
+        self.assertIn("7 天峰值 140.0（2026-11-17）", status)
+        # still degraded six hours later: no second alert, no second write
+        later = NOW + datetime.timedelta(hours=6)
+        self.run_with_budget(m, FakeHTTP(self.astra_payload(degraded)), now=later)
+        self.assertEqual((len(m.comments), len(m.edits)), (1, 1))
 
     def test_agent_list_failure_is_recorded_and_alerted(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")], list_fails=True)

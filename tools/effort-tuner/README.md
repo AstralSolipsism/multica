@@ -115,8 +115,11 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
      异常、整体降智。异常部分写明这一轮因此没改哪些 agent。**相邻两轮结果无实质变化时跳过
      写回**：比较时忽略指纹标记行、刷新时间行与空行，其余行相同即视为无变化，所以页面上的刷新
      时间是最近一次有变化的写回时间。
-   - **评论区**：只发边沿告警，每轮最多一条。本轮全部异常与整体降智各带一个稳定的原因标签
-     （如 `stale:gpt-6-astra`、`fetch`、`write:<agent-id>`、`degrade:<model>`），标签集合排序
+   - **评论区**：只发边沿告警，每轮最多一条。本轮全部异常与整体降智各带一个稳定的原因标签：
+     数据问题在判定处命名（`fetch` 抓取失败、`payload:schema` / `payload:score_max` 等数据契约
+     违反、`completed_at:<model>` / `points:<model>` / `score_max:<model>` / `scores:<model>`），
+     运行期问题按发生位置命名（`stale:<model>`、`write:<agent-id>`、`degrade:<model>` 等），
+     报错正文里的动态内容（时间、回显的 stderr）不进标签。标签集合排序
      去重后取 SHA-256 前 16 位作为状态指纹，随状态区写回。仅当本轮有异常或整体降智，且指纹与
      状态区里记录的上轮指纹不同（首次进入异常、首次触发整体降智或告警原因变化）时发一条提醒，
      正文列出当前全部异常与整体降智并指向正文状态区；同一原因持续存在时不重复发。去重只依赖
@@ -142,7 +145,7 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
 python3 tools/effort-tuner/test_effort_tuner.py   # 或 python3 -m pytest tools/effort-tuner/test_effort_tuner.py
 ```
 
-不访问网络，109 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
+不访问网络，111 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
 （含 `+00:00` / `+08:00` 混合偏移、最新批次缺 gpt-6-astra、不同 compatibility_key 的批次、
 GPT-6.2 两个型号，以及网站列了 `persistent` 七档的 gpt-6.3-astra 批次）。覆盖：排除名单
 解析与注入、在管 agent 过滤、时间戳归一化、按 UTC 从新到旧选批次、损坏批次（时间戳 /
@@ -157,11 +160,13 @@ schema/score_max/`batches` 结构校验、`MULTICA_CLI_PATH` 优先级、gpt-6.3
 model、排除名单）、状态区按行定位（到下一标题为止、空行留在区外、缺节与重复标题）、指纹标记
 回读与无实质变化判定、状态区与告警正文的渲染，以及用假 multica / 假 HTTP 的端到端轮次测试
 （dry-run 只打印不写不发、原地替换且正文其余部分保留、无变化跳过写回、同一异常只告警一次、
-原因变化再次告警、缺节 / 写回冲突 / agent 列表失败的兜底、写入失败继续、回读不一致继续、
+原因变化再次告警、网络失败与数据契约违反按原因区分（切换再告警、同因持续静默、报错正文不进
+指纹）、真实轮次的整体降智告警（首次写入状态区并发一条评论、持续降智不重复发）、
+缺节 / 写回冲突 / agent 列表失败的兜底、写入失败继续、回读不一致继续、
 名单非法不抓不改、告警经 `--content-file` 发出、提及注入不生效等）。
 
 ## 文件
 
 - `effort_tuner.py` — 脚本本体
-- `test_effort_tuner.py` — 单元测试（109 个，离线）
+- `test_effort_tuner.py` — 单元测试（111 个，离线）
 - `fixtures/intelligence-trends.json` — codexradar.com 数据源的精简样例

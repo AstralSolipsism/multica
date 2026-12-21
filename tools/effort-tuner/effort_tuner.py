@@ -94,7 +94,19 @@ def safe_all(values):
 
 
 class TunerError(Exception):
-    """Anything that makes this round unsafe for a model; reported, not fatal."""
+    """Anything that makes this round unsafe for a model; reported, not fatal.
+
+    `reason` names the kind of failure and feeds the alert fingerprint, so it
+    changes only when the underlying problem does; the message may carry
+    volatile details (times, echoed stderr) and is only shown. A data error
+    names its reason where the data is judged and the catch site adds the
+    subject (`completed_at:<model>`); a CLI failure gets the generic reason
+    and the catch site names the operation instead (`agents`, `write:<id>`).
+    """
+
+    def __init__(self, message="", reason="multica"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def run_multica(args):
@@ -132,7 +144,8 @@ def parse_exclude_list(description):
     """
     match = re.search(r"```" + EXCLUDE_BLOCK + r"\s*\n(.*?)```", description, re.S)
     if not match:
-        raise TunerError("tracking-issue description has no ```%s``` block" % EXCLUDE_BLOCK)
+        raise TunerError("tracking-issue description has no ```%s``` block" % EXCLUDE_BLOCK,
+                         reason="exclude-list")
     ids = set()
     for line_no, raw in enumerate(match.group(1).splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -142,7 +155,7 @@ def parse_exclude_list(description):
             ids.add(str(uuid.UUID(line)))
         except ValueError:
             raise TunerError("exclude list line %d is not a UUID: %s"
-                             % (line_no, safe(line))) from None
+                             % (line_no, safe(line)), reason="exclude-list") from None
     return ids
 
 
@@ -231,27 +244,30 @@ def fetch_trends(deadline, http_get=None):
         except Exception as exc:  # timeouts, 524s, DNS — all retryable
             print("trends fetch failed (attempt %d): %s" % (attempt_no, exc),
                   file=sys.stderr)
+    # Each check raises with its own reason: a network failure and a data
+    # contract violation are different problems, and so are two contract
+    # violations — the alert fingerprint must tell them apart.
     if payload is None:
-        raise TunerError("intelligence-trends 抓取失败")
+        raise TunerError("intelligence-trends 抓取失败", reason="fetch")
     if not isinstance(payload, dict):
         raise TunerError("intelligence-trends 返回格式不对：expected dict, got %s"
-                         % type(payload).__name__)
+                         % type(payload).__name__, reason="payload:type")
     schema = payload.get("schema")
     if schema != TRENDS_SCHEMA:
         raise TunerError("intelligence-trends schema 不对：expected %s, got %s"
-                         % (safe(TRENDS_SCHEMA), safe(schema)))
+                         % (safe(TRENDS_SCHEMA), safe(schema)), reason="payload:schema")
     score_max = payload.get("score_max")
     if not score_max_ok(score_max):
         raise TunerError("intelligence-trends score_max 不是 %d：%s"
-                         % (SCORE_MAX, safe(score_max)))
+                         % (SCORE_MAX, safe(score_max)), reason="payload:score_max")
     batches = payload.get("batches")
     if not isinstance(batches, list):
         raise TunerError("intelligence-trends batches 不是列表：got %s"
-                         % type(batches).__name__)
+                         % type(batches).__name__, reason="payload:batches")
     for batch in batches:
         if not isinstance(batch, dict):
             raise TunerError("intelligence-trends batches 含非对象元素：got %s"
-                             % type(batch).__name__)
+                             % type(batch).__name__, reason="payload:batch")
     return payload
 
 
@@ -296,15 +312,16 @@ def latest_batch(model, batches):
     claimed = [batch for batch in batches if batch.claims_model(model)]
     if any(batch.completed is None for batch in claimed):
         raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
-                         % model)
+                         % model, reason="completed_at")
     for batch in claimed:
         if not batch.points_valid:
-            raise TunerError("model %s: 批次 points 结构损坏" % model)
+            raise TunerError("model %s: 批次 points 结构损坏" % model, reason="points")
         if model not in batch.points_by_model:
             continue
         if not batch.score_max_valid:
             raise TunerError("model %s: 最新批次 score_max 不是 %d：%s"
-                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))))
+                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))),
+                             reason="score_max")
         return batch
     return None
 
@@ -351,18 +368,19 @@ def model_scores(model, points):
         if effort in IGNORED_EFFORTS:
             continue
         if effort in scores:
-            raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
+            raise TunerError("duplicate point for %s/%s" % (model, safe(effort)),
+                             reason="scores")
         score = point["score"]
         if score is None:
             scores[effort] = None
             continue
         if not finite_number(score):
             raise TunerError("score for %s/%s is not a finite number: %s"
-                             % (model, safe(effort), type(score).__name__))
+                             % (model, safe(effort), type(score).__name__), reason="scores")
         if not 0 <= score <= SCORE_MAX:
             raise TunerError("score for %s/%s is outside the 0..%d range: %s"
                              % (model, safe(effort), SCORE_MAX,
-                                type(score).__name__))
+                                type(score).__name__), reason="scores")
         scores[effort] = score
     return scores
 
@@ -649,8 +667,11 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
 
     multica / http_get / now are injection points for the offline tests; `now`
     drives both freshness and the 7-day degrade window. issues and alerts are
-    (reason, message) pairs: the reason is a stable tag per anomaly site and
-    subject and feeds the alert fingerprint, the message is what readers see.
+    (reason, message) pairs: the reason is a stable tag naming the kind of
+    problem and its subject and feeds the alert fingerprint, the message is
+    what readers see. Data errors take their reason from the TunerError raised
+    (plus the model where the loop is per model); operational failures are
+    tagged where they happen.
     """
     if multica is None:
         multica = run_multica
@@ -707,7 +728,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
         exclude = parse_exclude_list(description)
     except TunerError as exc:
         # spec OL-259 §1.2: nothing is changed at all this round
-        issues.append(("exclude-list", "%s；本轮未改任何 agent" % exc))
+        issues.append((exc.reason, "%s；本轮未改任何 agent" % exc))
         return finish()
     try:
         managed, skipped = list_managed_agents(exclude, multica=multica)
@@ -724,7 +745,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
         try:
             batches = prepare_batches(fetch_trends(deadline, http_get=http_get))
         except TunerError as exc:
-            issues.append(("fetch", "%s；本轮未改任何 agent" % exc))
+            issues.append((exc.reason, "%s；本轮未改任何 agent" % exc))
             return finish()
         models = sorted({a["model"] for a in managed.values()})
         for model in models:
@@ -735,7 +756,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
             try:
                 batch = latest_batch(base, batches)
             except TunerError as exc:
-                issues.append(("batch:%s" % model,
+                issues.append(("%s:%s" % (exc.reason, model),
                                "%s；本轮未改该模型的 agent：%s" % (exc, model_agents)))
                 continue
             if batch is None:
@@ -764,7 +785,7 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
                 model_points = model_scores(model, batch.points_by_model[base])
                 target, s_max, common, notes = pick_efforts(model, batch.raw, model_points)
             except TunerError as exc:
-                issues.append(("scores:%s" % model,
+                issues.append(("%s:%s" % (exc.reason, model),
                                "%s；本轮未改该模型的 agent：%s" % (exc, model_agents)))
                 continue
             issues.extend(("table:%s" % model, note) for note in notes)
