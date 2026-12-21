@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767).
+"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767 / OL-1794).
 
 Reads codexradar.com's four-task intelligence-trends dataset for the models
 used by managed Codex agents and moves each agent to the cheapest reasoning
-effort level whose score is within TIE_RANGE points of the best. See README.md
-for usage and rules.
+effort level whose score is within TIE_RANGE points of the best. Each round
+rewrites the tracking issue's `## 最新状态` section in place (skipped when
+nothing changed) and posts a comment only on an alert edge: a new anomaly, a
+new overall degradation or a changed alert reason. See README.md.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -36,6 +39,14 @@ FETCH_BUDGET_S = int(os.environ.get("EFFORT_TUNER_BUDGET_S", "600"))
 MULTICA = os.environ.get("MULTICA_CLI_PATH", "multica")
 EXCLUDE_BLOCK = "effort-tuner-exclude"
 COMMENT_FILE = "effort-tuner-comment.md"
+# Tracking-issue status section (OL-1794). The script owns everything from
+# this heading up to the next heading and rewrites it in place; the hidden
+# marker line inside carries the previous round's alert fingerprint, which
+# is all the edge detection needs — no extra file or database.
+STATUS_HEADING = "## 最新状态"
+STATE_PREFIX = "<!-- effort-tuner-state "
+STATE_SUFFIX = " -->"
+REFRESHED_PREFIX = "刷新于 "
 
 # codex-cli 0.177.4 `codex debug models`; cheapest first.
 EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
@@ -83,7 +94,19 @@ def safe_all(values):
 
 
 class TunerError(Exception):
-    """Anything that makes this round unsafe for a model; reported, not fatal."""
+    """Anything that makes this round unsafe for a model; reported, not fatal.
+
+    `reason` names the kind of failure and feeds the alert fingerprint, so it
+    changes only when the underlying problem does; the message may carry
+    volatile details (times, echoed stderr) and is only shown. A data error
+    names its reason where the data is judged and the catch site adds the
+    subject (`completed_at:<model>`); a CLI failure gets the generic reason
+    and the catch site names the operation instead (`agents`, `write:<id>`).
+    """
+
+    def __init__(self, message="", reason="multica"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def run_multica(args):
@@ -121,7 +144,8 @@ def parse_exclude_list(description):
     """
     match = re.search(r"```" + EXCLUDE_BLOCK + r"\s*\n(.*?)```", description, re.S)
     if not match:
-        raise TunerError("tracking-issue description has no ```%s``` block" % EXCLUDE_BLOCK)
+        raise TunerError("tracking-issue description has no ```%s``` block" % EXCLUDE_BLOCK,
+                         reason="exclude-list")
     ids = set()
     for line_no, raw in enumerate(match.group(1).splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -131,7 +155,7 @@ def parse_exclude_list(description):
             ids.add(str(uuid.UUID(line)))
         except ValueError:
             raise TunerError("exclude list line %d is not a UUID: %s"
-                             % (line_no, safe(line))) from None
+                             % (line_no, safe(line)), reason="exclude-list") from None
     return ids
 
 
@@ -220,27 +244,30 @@ def fetch_trends(deadline, http_get=None):
         except Exception as exc:  # timeouts, 524s, DNS — all retryable
             print("trends fetch failed (attempt %d): %s" % (attempt_no, exc),
                   file=sys.stderr)
+    # Each check raises with its own reason: a network failure and a data
+    # contract violation are different problems, and so are two contract
+    # violations — the alert fingerprint must tell them apart.
     if payload is None:
-        raise TunerError("intelligence-trends 抓取失败")
+        raise TunerError("intelligence-trends 抓取失败", reason="fetch")
     if not isinstance(payload, dict):
         raise TunerError("intelligence-trends 返回格式不对：expected dict, got %s"
-                         % type(payload).__name__)
+                         % type(payload).__name__, reason="payload:type")
     schema = payload.get("schema")
     if schema != TRENDS_SCHEMA:
         raise TunerError("intelligence-trends schema 不对：expected %s, got %s"
-                         % (safe(TRENDS_SCHEMA), safe(schema)))
+                         % (safe(TRENDS_SCHEMA), safe(schema)), reason="payload:schema")
     score_max = payload.get("score_max")
     if not score_max_ok(score_max):
         raise TunerError("intelligence-trends score_max 不是 %d：%s"
-                         % (SCORE_MAX, safe(score_max)))
+                         % (SCORE_MAX, safe(score_max)), reason="payload:score_max")
     batches = payload.get("batches")
     if not isinstance(batches, list):
         raise TunerError("intelligence-trends batches 不是列表：got %s"
-                         % type(batches).__name__)
+                         % type(batches).__name__, reason="payload:batches")
     for batch in batches:
         if not isinstance(batch, dict):
             raise TunerError("intelligence-trends batches 含非对象元素：got %s"
-                             % type(batch).__name__)
+                             % type(batch).__name__, reason="payload:batch")
     return payload
 
 
@@ -285,15 +312,16 @@ def latest_batch(model, batches):
     claimed = [batch for batch in batches if batch.claims_model(model)]
     if any(batch.completed is None for batch in claimed):
         raise TunerError("model %s: 包含该模型的批次存在无法解析的 completed_at"
-                         % model)
+                         % model, reason="completed_at")
     for batch in claimed:
         if not batch.points_valid:
-            raise TunerError("model %s: 批次 points 结构损坏" % model)
+            raise TunerError("model %s: 批次 points 结构损坏" % model, reason="points")
         if model not in batch.points_by_model:
             continue
         if not batch.score_max_valid:
             raise TunerError("model %s: 最新批次 score_max 不是 %d：%s"
-                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))))
+                             % (model, SCORE_MAX, safe(batch.raw.get("score_max"))),
+                             reason="score_max")
         return batch
     return None
 
@@ -340,18 +368,19 @@ def model_scores(model, points):
         if effort in IGNORED_EFFORTS:
             continue
         if effort in scores:
-            raise TunerError("duplicate point for %s/%s" % (model, safe(effort)))
+            raise TunerError("duplicate point for %s/%s" % (model, safe(effort)),
+                             reason="scores")
         score = point["score"]
         if score is None:
             scores[effort] = None
             continue
         if not finite_number(score):
             raise TunerError("score for %s/%s is not a finite number: %s"
-                             % (model, safe(effort), type(score).__name__))
+                             % (model, safe(effort), type(score).__name__), reason="scores")
         if not 0 <= score <= SCORE_MAX:
             raise TunerError("score for %s/%s is outside the 0..%d range: %s"
                              % (model, safe(effort), SCORE_MAX,
-                                type(score).__name__))
+                                type(score).__name__), reason="scores")
         scores[effort] = score
     return scores
 
@@ -425,9 +454,8 @@ def degrade_peak(model, batches, compatibility_key, now):
     return days[peak_day], peak_day.isoformat()
 
 
-def degrade_check(model, batches, compatibility_key, s_max, now):
+def degrade_alert(model, s_max, peak, peak_day):
     """Alert string when S fell DEGRADE_THRESHOLD below the 7-day peak."""
-    peak, peak_day = degrade_peak(model, batches, compatibility_key, now)
     if peak is None or s_max is None or s_max > peak - DEGRADE_THRESHOLD:
         return None
     return ("degrade: %s best %.1f vs 7-day peak %.1f on %s (down %.1f pts)"
@@ -437,10 +465,10 @@ def degrade_check(model, batches, compatibility_key, s_max, now):
 def plan_changes(managed, targets, scores):
     """Decide per-agent writes (spec OL-259 §5). Returns (changes, anomalies).
 
-    A model is blocked for the round when any of its managed agents sits on an
-    effort that is in the table but has no usable score in the chosen batch:
-    that agent must not move, and all agents of a model share one effort, so
-    none of them move.
+    anomalies are (reason, message) pairs. A model is blocked for the round
+    when any of its managed agents sits on an effort that is in the table but
+    has no usable score in the chosen batch: that agent must not move, and
+    all agents of a model share one effort, so none of them move.
     """
     anomalies, blocked = [], set()
     for a in managed.values():
@@ -449,9 +477,10 @@ def plan_changes(managed, targets, scores):
         # anomaly (no batch, stale data, format error) are already named there
         if current and current in scope(model)[1] and model in scores \
                 and scores[model].get(current) is None:
-            anomalies.append("agent %s (%s): current effort %s missing this round; "
-                             "model %s not changed" % (a["id"], a.get("name", ""),
-                                                       current, model))
+            anomalies.append(("frozen:%s" % model,
+                              "agent %s (%s): current effort %s missing this round; "
+                              "model %s not changed" % (a["id"], a.get("name", ""),
+                                                        current, model)))
             blocked.add(model)
     changes = []
     for a in managed.values():
@@ -466,7 +495,8 @@ def plan_changes(managed, targets, scores):
             frozen.setdefault(a["model"], []).append(
                 "%s (%s)" % (a["id"], a.get("name", "")))
     for model in sorted(frozen):
-        anomalies.append("本轮未改该模型的 agent：%s" % "、".join(frozen[model]))
+        anomalies.append(("frozen:%s" % model,
+                          "本轮未改该模型的 agent：%s" % "、".join(frozen[model])))
     return changes, anomalies
 
 
@@ -474,50 +504,129 @@ def fmt_score(x):
     return "null" if x is None else "%.1f" % x
 
 
-def render_comment(changes, anomalies, alerts, scores, common_by_model,
-                   batch_days=None):
-    batch_days = batch_days or {}
-    lines = []
-    if changes:
-        lines.append("**换档**")
-        lines.extend("- %s (%s): %s → %s" % c for c in changes)
-        lines.append("")
-        lines.append("scores (max %d):" % SCORE_MAX)
-        for model in sorted(common_by_model):
-            day = batch_days.get(model)
-            for e in common_by_model[model]:
-                s = scores.get(model, {}).get(e)
-                suffix = " (batch %s)" % safe(day) if day else ""
-                if s is None:
-                    lines.append("- `%s/%s`: missing this round%s"
-                                 % (model, e, suffix))
-                else:
-                    lines.append("- `%s/%s`: score %s%s"
-                                 % (model, e, fmt_score(s), suffix))
-        lines.append("")
-        lines.append("params: tie_range=%d freshness=%dh future=%dh "
-                     "degrade_threshold=%d window=%dd"
-                     % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
-                        DEGRADE_THRESHOLD, HISTORY_WINDOW_DAYS))
-    if anomalies:
-        if lines:
-            lines.append("")
-        lines.append("**异常**")
-        lines.extend("- " + a for a in anomalies)
+def status_section(description):
+    """Lines of the tracking issue's `## 最新状态` section, heading included.
+
+    Line-level split, no regex: the section runs from its heading up to the
+    next heading line (any `#` level) or the end of the description, and the
+    blank lines before that next heading stay outside so a rewrite leaves the
+    surrounding layout untouched. None when the heading is missing or appears
+    more than once.
+    """
+    lines = description.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == STATUS_HEADING]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].lstrip().startswith("#")), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return lines[start:end]
+
+
+def state_fingerprint(section):
+    """The fingerprint the previous round left in its status section, or None."""
+    for line in section:
+        if line.startswith(STATE_PREFIX) and line.endswith(STATE_SUFFIX):
+            return line[len(STATE_PREFIX):-len(STATE_SUFFIX)]
+    return None
+
+
+def fingerprint(reasons):
+    """Digest of a round's alert reasons: the same reason set, same value."""
+    return hashlib.sha256("\n".join(sorted(set(reasons))).encode("utf-8")).hexdigest()[:16]
+
+
+def substantive(lines):
+    """The result-bearing lines of a status section. The fingerprint marker,
+    the refresh time and blank lines are dropped, so two rounds with the same
+    outcome compare equal and the second write is skipped."""
+    return [line.strip() for line in lines
+            if line.strip() and not line.startswith((STATE_PREFIX, REFRESHED_PREFIX))]
+
+
+def level_lines(managed, applied):
+    """One line per model with its managed agents' current levels, sorted.
+    An effort written this round already is the agent's current level."""
+    moved = {agent_id: new for agent_id, _, _, new in applied}
+    rows = sorted((a["model"], a.get("name", ""), a["id"],
+                   moved.get(a["id"], a.get("thinking_level") or ""))
+                  for a in managed.values())
+    by_model = {}
+    for model, name, agent_id, level in rows:
+        by_model.setdefault(model, []).append(
+            "%s（%s）%s" % (name, agent_id, level or "(empty)"))
+    return ["%s：%s" % (model, "、".join(names))
+            for model, names in sorted(by_model.items())]
+
+
+def model_line(model, target, scores, common, day, peak):
+    """One model's latest-batch scores next to its pick and 7-day (peak, day)."""
+    rungs = " · ".join("%s %s" % (e, "missing" if scores.get(e) is None
+                                  else fmt_score(scores[e])) for e in common)
+    best, peak_day = peak
+    return "%s（批次 %s）：%s → %s；7 天峰值 %s" % (
+        model, safe(day), rungs or "无候选档", target or "本轮不动",
+        "—" if best is None else "%s（%s）" % (fmt_score(best), safe(peak_day)))
+
+
+def render_status(now, applied, issues, alerts, model_lines, managed, fp):
+    """The tracking issue's `## 最新状态` section for one round, heading
+    included. issues / alerts are (reason, message) pairs."""
+    summary = ["%s %d" % (label, len(items)) for items, label in
+               ((applied, "换档"), (issues, "异常"), (alerts, "整体降智")) if items]
+    lines = [STATUS_HEADING, "",
+             STATE_PREFIX + fp + STATE_SUFFIX, "",
+             REFRESHED_PREFIX + now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "",
+             "结论：%s" % ("、".join(summary) or "一切正常，本轮无换档"), ""]
+    if applied:
+        lines += ["**本轮换档**", *("- %s (%s): %s → %s" % c for c in applied), ""]
+    if model_lines:
+        lines += ["**各模型最新批次（满分 %d）**" % SCORE_MAX,
+                  *("- " + model_lines[m] for m in sorted(model_lines)), ""]
+    levels = level_lines(managed, applied)
+    if levels:
+        lines += ["**在管智能体当前档位**", *("- " + line for line in levels), ""]
+    if issues:
+        lines += ["**异常**", *("- " + msg for _, msg in issues), ""]
     if alerts:
-        if lines:
-            lines.append("")
-        lines.append("**整体降智，换档没用，要不要换模型由 Master 决定**")
-        lines.extend("- " + a for a in alerts)
-    return "\n".join(lines).strip() or None
+        lines += ["**整体降智，换档没用，要不要换模型由 Master 决定**",
+                  *("- " + msg for _, msg in alerts), ""]
+    lines.append("params: tie_range=%d freshness=%dh future=%dh "
+                 "degrade_threshold=%d window=%dd"
+                 % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
+                    DEGRADE_THRESHOLD, HISTORY_WINDOW_DAYS))
+    return lines
+
+
+def render_alert(issues, alerts):
+    """The edge-alert comment; the full picture is in the status section."""
+    lines = ["本轮出现新的异常或整体降智，或告警原因较上轮变化；详见正文「最新状态」。"]
+    if issues:
+        lines += ["", "**异常**", *("- " + msg for _, msg in issues)]
+    if alerts:
+        lines += ["", "**整体降智，换档没用，要不要换模型由 Master 决定**",
+                  *("- " + msg for _, msg in alerts)]
+    return "\n".join(lines)
+
+
+def post_comment(tracking_issue, body, multica):
+    """Send one comment through a UTF-8 file, then remove the file."""
+    with open(COMMENT_FILE, "w", encoding="utf-8") as fh:
+        fh.write(body + "\n")
+    try:
+        multica(["issue", "comment", "add", tracking_issue, "--content-file", COMMENT_FILE])
+    finally:
+        os.remove(COMMENT_FILE)
 
 
 def apply_changes(changes, dry_run=False, multica=None):
     """Write per-agent effort changes (spec OL-259 §5.2). Returns (applied, issues).
 
-    A failed update or a mismatched read-back is recorded as an issue and the
-    round moves on to the next agent; already-applied changes are kept and
-    listed in the comment.
+    A failed update or a mismatched read-back is recorded as a (reason,
+    message) issue and the round moves on to the next agent; already-applied
+    changes are kept and listed in the status section.
     """
     if multica is None:
         multica = run_multica
@@ -531,19 +640,22 @@ def apply_changes(changes, dry_run=False, multica=None):
         try:
             multica(["agent", "update", agent_id, "--thinking-level", new])
         except TunerError as exc:
-            issues.append("agent %s (%s) 改为 %s 失败：%s" % (agent_id, name, new, exc))
+            issues.append(("write:%s" % agent_id,
+                           "agent %s (%s) 改为 %s 失败：%s" % (agent_id, name, new, exc)))
             continue
         try:
             after = multica(["agent", "get", agent_id, "--output", "json"])
         except TunerError as exc:
             # the update may already have taken effect — we just cannot confirm
-            issues.append("agent %s (%s) 改为 %s 后无法确认是否生效：%s"
-                          % (agent_id, name, new, exc))
+            issues.append(("write:%s" % agent_id,
+                           "agent %s (%s) 改为 %s 后无法确认是否生效：%s"
+                           % (agent_id, name, new, exc)))
             continue
         got = after.get("thinking_level") or ""
         if got != new:
-            issues.append("agent %s (%s) 改为 %s 失败：回读为 %s"
-                          % (agent_id, name, new, got or "(empty)"))
+            issues.append(("write:%s" % agent_id,
+                           "agent %s (%s) 改为 %s 失败：回读为 %s"
+                           % (agent_id, name, new, got or "(empty)")))
             continue
         applied.append((agent_id, name, old, new))
         print("changed %s (%s): %s → %s" % (agent_id, name, old, new))
@@ -554,7 +666,12 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
     """One full round: read, fetch, decide, write, report. Returns exit code.
 
     multica / http_get / now are injection points for the offline tests; `now`
-    drives both freshness and the 7-day degrade window.
+    drives both freshness and the 7-day degrade window. issues and alerts are
+    (reason, message) pairs: the reason is a stable tag naming the kind of
+    problem and its subject and feeds the alert fingerprint, the message is
+    what readers see. Data errors take their reason from the TunerError raised
+    (plus the model where the loop is per model); operational failures are
+    tagged where they happen.
     """
     if multica is None:
         multica = run_multica
@@ -562,50 +679,74 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
         now = datetime.now(timezone.utc)
     elif now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    issues = []
+    issues, alerts, applied = [], [], []
+    managed, scores, model_lines = {}, {}, {}
 
-    def finish(changes, alerts, scores, common_by_model, batch_days):
-        body = render_comment(changes, issues, alerts, scores, common_by_model,
-                              batch_days)
-        if body is None:
-            print("nothing to report")
-            return 0
-        if dry_run:
-            print("dry-run: comment not sent:")
-            print(body)
-            return 0
-        with open(COMMENT_FILE, "w", encoding="utf-8") as fh:
-            fh.write(body + "\n")
-        try:
-            multica(["issue", "comment", "add", tracking_issue,
-                     "--content-file", COMMENT_FILE])
-        finally:
-            os.remove(COMMENT_FILE)
-        print("comment posted to %s:" % tracking_issue)
-        print(body)
+    def finish():
+        section = status_section(description)
+        if section is None:
+            issues.append(("status-section", "跟踪单正文须有且仅有一个 `%s` 标题；本轮状态未写回"
+                           % STATUS_HEADING))
+        previous = state_fingerprint(section) if section else None
+        current = fingerprint(reason for reason, _ in issues + alerts)
+        lines = render_status(now, applied, issues, alerts, model_lines, managed, current)
+        print("status section:")
+        print("\n".join(lines))
+        write_failed = False
+        if section is None:
+            print("status section missing, not written")
+        elif substantive(section) != substantive(lines):
+            if dry_run:
+                print("dry-run: would refresh the status section in place")
+            else:
+                try:
+                    multica(["issue", "edit-description", tracking_issue,
+                             "--old", "\n".join(section), "--new", "\n".join(lines)])
+                    print("status section refreshed in place")
+                except TunerError as exc:
+                    write_failed = True
+                    issues.append(("status-write", "状态区写回失败：%s" % exc))
+        else:
+            print("status section unchanged, write skipped")
+        if (issues or alerts) and (write_failed or previous != current):
+            comment = render_alert(issues, alerts)
+            if dry_run:
+                print("dry-run: alert comment not sent:")
+                print(comment)
+            else:
+                post_comment(tracking_issue, comment, multica)
+                print("alert posted to %s:" % tracking_issue)
+                print(comment)
+        else:
+            print("no alert (%s)" % ("same as last round" if issues or alerts
+                                     else "nothing to alert"))
         return 0
 
     issue = multica(["issue", "get", tracking_issue, "--output", "json"])
+    description = issue.get("description") or ""
     try:
-        exclude = parse_exclude_list(issue.get("description") or "")
+        exclude = parse_exclude_list(description)
     except TunerError as exc:
         # spec OL-259 §1.2: nothing is changed at all this round
-        issues.append("%s；本轮未改任何 agent" % exc)
-        return finish([], [], {}, {}, {})
-
-    managed, skipped = list_managed_agents(exclude, multica=multica)
+        issues.append((exc.reason, "%s；本轮未改任何 agent" % exc))
+        return finish()
+    try:
+        managed, skipped = list_managed_agents(exclude, multica=multica)
+    except TunerError as exc:
+        issues.append(("agents", "%s；本轮未改任何 agent" % exc))
+        return finish()
     for agent_id, name, why in skipped:
-        issues.append("agent %s (%s) skipped: %s；本轮未改该 agent" % (agent_id, name, why))
+        issues.append(("skipped:%s" % agent_id,
+                       "agent %s (%s) skipped: %s；本轮未改该 agent" % (agent_id, name, why)))
 
-    targets, common_by_model, batch_days = {}, {}, {}
-    alerts, scores, changes = [], {}, []
+    targets = {}
     if managed:
         deadline = time.monotonic() + FETCH_BUDGET_S
         try:
             batches = prepare_batches(fetch_trends(deadline, http_get=http_get))
         except TunerError as exc:
-            issues.append("%s；本轮未改任何 agent" % exc)
-            return finish([], [], {}, {}, {})
+            issues.append((exc.reason, "%s；本轮未改任何 agent" % exc))
+            return finish()
         models = sorted({a["model"] for a in managed.values()})
         for model in models:
             base, _ = scope(model)
@@ -615,57 +756,62 @@ def run_round(tracking_issue, dry_run=False, multica=None, http_get=None, now=No
             try:
                 batch = latest_batch(base, batches)
             except TunerError as exc:
-                issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
+                issues.append(("%s:%s" % (exc.reason, model),
+                               "%s；本轮未改该模型的 agent：%s" % (exc, model_agents)))
                 continue
             if batch is None:
-                issues.append("model %s: intelligence-trends 中没有包含该模型的有效批次；"
-                              "本轮未改该模型的 agent：%s" % (model, model_agents))
+                issues.append(("no-batch:%s" % model,
+                               "model %s: intelligence-trends 中没有包含该模型的有效批次；"
+                               "本轮未改该模型的 agent：%s" % (model, model_agents)))
                 continue
             completed = batch.completed
             if completed > now + timedelta(hours=FUTURE_TOLERANCE_HOURS):
-                issues.append("model %s: 最新批次完成于 %s，晚于当前时间超过 %d 小时；"
-                              "本轮未改该模型的 agent：%s"
-                              % (model, safe(completed.strftime("%Y-%m-%dT%H:%M:%SZ")),
-                                 FUTURE_TOLERANCE_HOURS, model_agents))
+                issues.append(("future:%s" % model,
+                               "model %s: 最新批次完成于 %s，晚于当前时间超过 %d 小时；"
+                               "本轮未改该模型的 agent：%s"
+                               % (model, safe(completed.strftime("%Y-%m-%dT%H:%M:%SZ")),
+                                  FUTURE_TOLERANCE_HOURS, model_agents)))
                 continue
             age = now - completed
             if age > timedelta(hours=FRESHNESS_HOURS):
-                issues.append("model %s: 最新有效批次完成于 %s，距今 %.1f 小时，超过 %d 小时新鲜度阈值；"
-                              "本轮未改该模型的 agent：%s"
-                              % (model, safe(completed.strftime("%Y-%m-%dT%H:%M:%SZ")),
-                                 age.total_seconds() / 3600.0, FRESHNESS_HOURS,
-                                 model_agents))
+                issues.append(("stale:%s" % model,
+                               "model %s: 最新有效批次完成于 %s，距今 %.1f 小时，超过 %d 小时新鲜度阈值；"
+                               "本轮未改该模型的 agent：%s"
+                               % (model, safe(completed.strftime("%Y-%m-%dT%H:%M:%SZ")),
+                                  age.total_seconds() / 3600.0, FRESHNESS_HOURS,
+                                  model_agents)))
                 continue
             try:
                 model_points = model_scores(model, batch.points_by_model[base])
                 target, s_max, common, notes = pick_efforts(model, batch.raw, model_points)
             except TunerError as exc:
-                issues.append("%s；本轮未改该模型的 agent：%s" % (exc, model_agents))
+                issues.append(("%s:%s" % (exc.reason, model),
+                               "%s；本轮未改该模型的 agent：%s" % (exc, model_agents)))
                 continue
-            issues.extend(notes)
+            issues.extend(("table:%s" % model, note) for note in notes)
             scores[model] = model_points
             targets[model] = target
-            common_by_model[model] = common
-            batch_days[model] = completed.date().isoformat()
-            if target is not None:
-                alert = degrade_check(model, batches,
-                                      batch.raw.get("compatibility_key"), s_max, now)
-                if alert:
-                    alerts.append(alert)
+            peak = ((degrade_peak(model, batches, batch.raw.get("compatibility_key"), now))
+                    if target is not None else (None, None))
+            alert = degrade_alert(model, s_max, *peak)
+            if alert:
+                alerts.append(("degrade:%s" % model, alert))
+            model_lines[model] = model_line(model, target, model_points, common,
+                                            completed.date().isoformat(), peak)
         changes, plan_issues = plan_changes(managed, targets, scores)
         issues.extend(plan_issues)
-
-    applied, write_issues = apply_changes(changes, dry_run=dry_run, multica=multica)
-    issues.extend(write_issues)
-    return finish(applied, alerts, scores, common_by_model, batch_days)
+        applied, write_issues = apply_changes(changes, dry_run=dry_run, multica=multica)
+        issues.extend(write_issues)
+    return finish()
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tracking-issue", required=True,
-                   help="parent issue key or ID (exclude list source, comment target)")
+                   help="tracking issue key or ID: exclude list source, status section "
+                        "and alert target")
     p.add_argument("--dry-run", action="store_true",
-                   help="fetch and compute as usual, print the result, change nothing")
+                   help="compute and print the status section and any alert; change nothing")
     args = p.parse_args(argv)
     try:
         return run_round(args.tracking_issue, dry_run=args.dry_run)
