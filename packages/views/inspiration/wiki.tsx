@@ -56,7 +56,7 @@ import {
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
-import { formatInspirationDuration } from "./format";
+import { formatInspirationDuration, sameItemAnchor } from "./format";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import type { InspirationFocus } from "./types";
@@ -381,16 +381,6 @@ function anchoredSampleItem(sample: ConceptSample): InspirationCard {
     };
   }
   return { ...item };
-}
-
-function sameItemAnchor(left: InspirationCard | null, right: InspirationCard): boolean {
-  if (!left || left.item_key !== right.item_key) return false;
-  if (right.content_type === "video") {
-    return left.slice?.start_seconds === right.slice?.start_seconds &&
-      left.slice?.end_seconds === right.slice?.end_seconds &&
-      left.slice?.preferred_media === right.slice?.preferred_media;
-  }
-  return left.post?.highlight_paragraph === right.post?.highlight_paragraph;
 }
 
 function SampleRow({

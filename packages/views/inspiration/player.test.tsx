@@ -211,13 +211,13 @@ describe("InspirationPlayerSurface", () => {
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
     fireEvent.error(video);
-    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
-
     originalSource.reject(new DOMException("old source failed", "NotSupportedError"));
     await Promise.resolve();
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.loadedMetadata(video);
     await user.click(screen.getByRole("button", { name: "关闭详情" }));
 
+    expect(vi.mocked(HTMLMediaElement.prototype.play)).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
   });
 

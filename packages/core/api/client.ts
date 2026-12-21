@@ -1283,8 +1283,12 @@ export class ApiClient {
    */
   getToken(): string | null {
     const shared = this.options.getToken?.();
-    if (shared !== undefined) return shared;
-    return this.token;
+    if (shared === undefined) return this.token;
+    if (this.token !== null && shared !== this.token) {
+      this.token = shared;
+      this.options.onTokenChange?.(shared);
+    }
+    return shared;
   }
 
   /**

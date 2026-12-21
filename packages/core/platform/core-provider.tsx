@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { ApiClient } from "../api/client";
 import { installFreezeWatchdog } from "../diagnostics/freeze-watchdog";
-import { setApiInstance, setSchemaLogger } from "../api";
+import { getApi, setApiInstance, setSchemaLogger } from "../api";
 import { createAuthStore, registerAuthStore } from "../auth";
 import { createChatStore, registerChatStore } from "../chat";
 import {
@@ -41,6 +41,20 @@ let sessionRenewal: SessionRenewal | null = null;
 // Named rather than positional: onLogin / onLogout / onSessionExpired are
 // three adjacent `() => void`, and nothing but the argument order would tell
 // them apart at the call site.
+function jwtSubject(token: string): string | undefined {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return undefined;
+    const claims: unknown = JSON.parse(atob(payload.replaceAll("-", "+").replaceAll("_", "/")));
+    if (typeof claims === "object" && claims !== null && "sub" in claims) {
+      return typeof claims.sub === "string" ? claims.sub : "";
+    }
+  } catch {
+    // Opaque credentials and malformed JWTs have no account claim to check.
+  }
+  return undefined;
+}
+
 interface InitCoreOptions {
   apiBaseUrl: string;
   storage: StorageAdapter;
@@ -176,6 +190,27 @@ export function CoreProvider({
   useEffect(() => {
     installFreezeWatchdog();
   }, []);
+
+  // A renewal in another token-mode window changes shared storage without
+  // calling this window's ApiClient.setToken. Mirror it into this renderer's
+  // media credential, but never pull a login into a logged-out window or
+  // adopt a JWT belonging to a different account.
+  useEffect(() => {
+    if (cookieAuth || typeof window === "undefined") return;
+    const synchronizeToken = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "multica_token") return;
+      const state = authStore.getState();
+      const token = storage.getItem("multica_token");
+      if (token !== null) {
+        if (state.status !== "authenticated") return;
+        const subject = jwtSubject(token);
+        if (subject !== undefined && subject !== state.user?.id) return;
+      }
+      getApi().getToken();
+    };
+    window.addEventListener("storage", synchronizeToken);
+    return () => window.removeEventListener("storage", synchronizeToken);
+  }, [cookieAuth, storage]);
 
   // Sliding session renewal, driven by use rather than by a clock. The store
   // subscription covers the launch check: at mount the boot identity probe is

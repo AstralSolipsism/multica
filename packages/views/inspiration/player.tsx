@@ -27,12 +27,13 @@ import { ExternalLink, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/ic
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover } from "./item-cover";
-import { formatInspirationDuration } from "./format";
+import { formatInspirationDuration, sameItemAnchor } from "./format";
 import type { InspirationPlayerContextValue } from "./types";
 
 interface InternalPlayerValue {
   workspaceId: string;
   mediaRef: RefObject<HTMLMediaElement | null>;
+  playRequestRef: RefObject<number>;
   setIsPlaying: (playing: boolean) => void;
   playMedia: (media: HTMLMediaElement) => void;
 }
@@ -115,6 +116,7 @@ export function InspirationPlayerProvider({
   const internal = useMemo<InternalPlayerValue>(() => ({
     workspaceId,
     mediaRef,
+    playRequestRef,
     setIsPlaying,
     playMedia,
   }), [workspaceId, playMedia]);
@@ -147,6 +149,7 @@ export function InspirationPlayerSurface() {
     drawerItem,
     isPlaying,
     mediaRef,
+    playRequestRef,
     setIsPlaying,
     playMedia,
     play,
@@ -178,13 +181,7 @@ export function InspirationPlayerSurface() {
       post: drawerItem.post ? { ...fetched.post, ...drawerItem.post } : fetched.post,
     };
   }, [detailQuery.data, drawerItem]);
-  const drawerIsActive = activeItem !== null && drawerItem !== null &&
-    activeItem.item_key === drawerItem.item_key &&
-    (drawerItem.content_type === "video"
-      ? activeItem.slice?.start_seconds === drawerItem.slice?.start_seconds &&
-        activeItem.slice?.end_seconds === drawerItem.slice?.end_seconds &&
-        activeItem.slice?.preferred_media === drawerItem.slice?.preferred_media
-      : activeItem.post?.highlight_paragraph === drawerItem.post?.highlight_paragraph);
+  const drawerIsActive = sameItemAnchor(activeItem, drawerItem);
 
   useEffect(() => {
     if (!detail || drawerItem?.content_type !== "post") return;
@@ -252,6 +249,7 @@ export function InspirationPlayerSurface() {
               visible={drawerIsActive}
               isPlaying={isPlaying}
               mediaRef={mediaRef}
+              playRequestRef={playRequestRef}
               setIsPlaying={setIsPlaying}
               playMedia={playMedia}
             />
@@ -324,6 +322,7 @@ function ActiveMedia({
   visible,
   isPlaying,
   mediaRef,
+  playRequestRef,
   setIsPlaying,
   playMedia,
 }: {
@@ -332,6 +331,7 @@ function ActiveMedia({
   visible: boolean;
   isPlaying: boolean;
   mediaRef: RefObject<HTMLMediaElement | null>;
+  playRequestRef: RefObject<number>;
   setIsPlaying: (playing: boolean) => void;
   playMedia: (media: HTMLMediaElement) => void;
 }) {
@@ -368,6 +368,7 @@ function ActiveMedia({
     },
     onError: () => {
       if (!fallback) {
+        playRequestRef.current += 1;
         switchingSource.current = true;
         setFallback(true);
       } else {

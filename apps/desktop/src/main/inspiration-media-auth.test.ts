@@ -234,6 +234,45 @@ describe("inspiration native media authentication", () => {
     expect(authorization(bridge)).toBe(`Bearer ${newToken}`);
   });
 
+  it("synchronizes same-account renewal per renderer without adopting tokens while logged out", () => {
+    const bridge = setup();
+    const values = new Map<string, string>([["multica_token", "token-v1"]]);
+    const storage: StorageAdapter = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: (key) => values.delete(key),
+    };
+    const client = (webContentsId: number) => {
+      const api = new ApiClient("https://api.example.test", {
+        getToken: () => storage.getItem("multica_token"),
+        onTokenChange: (token) => bridge.onToken({
+          sender: { id: webContentsId, once: vi.fn() },
+        }, token),
+      });
+      api.setToken("token-v1");
+      return api;
+    };
+    const windowA = client(7);
+    const windowB = client(8);
+
+    storage.setItem("multica_token", "token-v2");
+    windowA.setToken("token-v2");
+    windowB.getToken();
+
+    expect(authorization(bridge, 7)).toBe("Bearer token-v2");
+    expect(authorization(bridge, 8)).toBe("Bearer token-v2");
+
+    storage.removeItem("multica_token");
+    windowA.getToken();
+    windowB.getToken();
+    expect(authorization(bridge, 7)).toBeUndefined();
+    expect(authorization(bridge, 8)).toBeUndefined();
+
+    storage.setItem("multica_token", "token-v3");
+    expect(windowB.getToken()).toBe("token-v3");
+    expect(authorization(bridge, 8)).toBeUndefined();
+  });
+
   it("does not share a renderer token and clears it on logout", () => {
     const bridge = setup();
     bridge.onToken({ sender: { id: 7, once: vi.fn() } }, "secret-token");
