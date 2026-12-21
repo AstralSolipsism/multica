@@ -30,8 +30,10 @@ import {
   AlertTriangle,
   ArrowUp,
   ArrowUpRight,
+  BookOpen,
   FileText,
   Pencil,
+  Plug,
   RotateCw,
   Search,
   Terminal,
@@ -66,6 +68,11 @@ import {
   traceToolArgSummary,
 } from "../../common/task-transcript/trace-event-presenter";
 import { OnboardingStarterCards } from "./onboarding-starter-cards";
+import {
+  labrastroToolCallDetail,
+  resolveLabrastroToolCallEvent,
+} from "../../common/task-transcript/labrastro-tool-call";
+import { LabrastroToolCallBadge } from "../../common/task-transcript/labrastro-tool-call-badge";
 import { TaskStatusPill } from "./task-status-pill";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./chat-column";
 import { FOLLOW_EDGE_THRESHOLD } from "../../common/task-transcript/transcript-follow";
@@ -1489,11 +1496,13 @@ function TimelineView({
   );
 }
 
-type ProcessBadgeKind = "thinking" | "terminal" | "search" | "file" | "tool";
+type ProcessBadgeKind = "thinking" | "terminal" | "search" | "file" | "tool" | "skill" | "mcp";
 
 function classifyProcessKind(item: ChatTimelineItem): ProcessBadgeKind | null {
   if (item.type === "thinking") return "thinking";
   if (item.type !== "tool_use") return null;
+  const call = resolveLabrastroToolCallEvent(item.tool, item);
+  if (call) return call.kind;
   const name = (item.tool ?? "").toLowerCase();
   if (/bash|shell|exec|terminal|cmd|run_command/.test(name)) return "terminal";
   if (/search|grep|find|glob|web|fetch|browse/.test(name)) return "search";
@@ -1507,6 +1516,8 @@ const PROCESS_BADGE_ICONS: Record<ProcessBadgeKind, typeof Brain> = {
   search: Search,
   file: FileText,
   tool: Wrench,
+  skill: BookOpen,
+  mcp: Plug,
 };
 
 function renderAnimatedStepLabel(text: string, count: number) {
@@ -1595,13 +1606,19 @@ function OuterProcessFold({
       }
     }
   }
+  const latestCall = latestItem?.type === "tool_use"
+    ? resolveLabrastroToolCallEvent(latestItem.tool, latestItem)
+    : null;
   const latestLabel = latestItem?.type === "tool_use" ? latestItem.tool ?? "" : "";
-  const latestSummary = latestItem
+  const rawLatestSummary = latestItem
     ? traceEventSummary(latestItem, {
         morePaths: (path, extraCount) =>
           tAgents(($) => $.transcript.patch_summary_more, { path, extra: extraCount }),
       })
     : "";
+  const latestSummary = latestCall
+    ? labrastroToolCallDetail(latestCall, rawLatestSummary)
+    : rawLatestSummary;
   const tooltip = [latestLabel, latestSummary].filter(Boolean).join(" · ");
 
   return (
@@ -1642,7 +1659,9 @@ function OuterProcessFold({
             </span>
           )}
           {latestLabel && (
-            <span className="max-w-[60%] shrink-0 truncate">{latestLabel}</span>
+            latestCall
+              ? <LabrastroToolCallBadge call={latestCall} className="max-w-[60%] shrink-0" />
+              : <span className="max-w-[60%] shrink-0 truncate">{latestLabel}</span>
           )}
           {latestSummary && (
             <span className="min-w-0 truncate">{latestSummary}</span>
@@ -1724,10 +1743,12 @@ function ToolCallRow({ item }: { item: ChatTimelineItem }) {
   const [open, setOpen] = useState(false);
   // Tool input is arbitrary JSON: an MCP tool can pass `query` or `path` as an
   // object (#8835), so the summary must come from the type-checked presenter.
-  const summary = traceToolArgSummary(item.input, {
+  const call = resolveLabrastroToolCallEvent(item.tool, item);
+  const rawSummary = traceToolArgSummary(item.input, {
     morePaths: (path, extraCount) =>
       t(($) => $.transcript.patch_summary_more, { path, extra: extraCount }),
   });
+  const summary = call ? labrastroToolCallDetail(call, rawSummary) : rawSummary;
   const hasInput = item.input && Object.keys(item.input).length > 0;
   const command = useMemo(() => readCommandInput(item.input), [item.input]);
   const tooltip = [item.tool, summary].filter(Boolean).join(" · ");
@@ -1743,7 +1764,10 @@ function ToolCallRow({ item }: { item: ChatTimelineItem }) {
               !hasInput && "invisible",
             )}
           />
-          <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{item.tool}</span>
+          {call && <span className="sr-only">{item.tool}</span>}
+          {call
+            ? <LabrastroToolCallBadge call={call} className="max-w-[60%] shrink-0" />
+            : <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{item.tool}</span>}
           {summary && <span className="truncate text-muted-foreground">{summary}</span>}
         </CollapsibleTrigger>
       </TruncatedTooltip>
