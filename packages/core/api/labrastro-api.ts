@@ -7,6 +7,7 @@ import { installLabrastroLarkApi, type LabrastroLarkApi } from "./labrastro-lark
 import { installLabrastroQuotaApi, type LabrastroQuotaApi } from "./labrastro-quota-api";
 import { installLabrastroYskApi, type LabrastroYskApi } from "./labrastro-ysk-api";
 import { installLabrastroGitHubApi, type LabrastroGitHubApi } from "./labrastro-github-api";
+import { installLabrastroInspirationApi, type LabrastroInspirationApi } from "./labrastro-inspiration-api";
 import { clientFetch, installLabrastroApiError, installLabrastroApiMethods, installLabrastroApiOverrides } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import { z } from "zod";
@@ -225,7 +226,8 @@ declare module "./client" {
     LabrastroLarkApi,
     LabrastroQuotaApi,
     LabrastroYskApi,
-    LabrastroGitHubApi {
+    LabrastroGitHubApi,
+    LabrastroInspirationApi {
     searchIssues(params: {
       q: string;
       limit?: number;
@@ -264,6 +266,7 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroQuotaApi(target);
   installLabrastroYskApi(target);
   installLabrastroGitHubApi(target);
+  installLabrastroInspirationApi(target);
 }
 
 export { EngineeringConfigSchema, EngineeringUpdatedSchema, WikiPageSchema, WikiTreeSchema, WikiRevisionSchema } from "./labrastro-engineering-schemas";

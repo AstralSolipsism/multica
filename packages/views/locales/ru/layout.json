@@ -14,7 +14,8 @@
     "apps": "Приложения",
     "settings": "Настройки",
     "views": "Представления",
-    "docs": "Документы"
+    "docs": "Документы",
+    "inspiration": "Вдохновение"
   },
   "tab": {
     "issue": "Задача",
@@ -97,7 +98,8 @@
     "workspace_meta_few": "{{slug}} · {{count}} участника",
     "workspace_meta_many": "{{slug}} · {{count}} участников",
     "workspace_meta_other": "{{slug}} · {{count}} участника",
-    "docs": "Доки"
+    "docs": "Доки",
+    "inspiration": "Идеи"
   },
   "bottom_bar": {
     "label": "Строка состояния",

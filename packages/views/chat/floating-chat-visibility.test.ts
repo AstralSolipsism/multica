@@ -8,6 +8,12 @@ describe("floating chat route suppression", () => {
     expect(isFloatingChatRouteSuppressed("/acme/chat/session-1", "/acme/chat")).toBe(true);
   });
 
+  it("suppresses the global overlay inside Inspiration without matching look-alikes", () => {
+    expect(isFloatingChatRouteSuppressed("/acme/inspiration", "/acme/chat")).toBe(true);
+    expect(isFloatingChatRouteSuppressed("/acme/inspiration/wiki", "/acme/chat")).toBe(true);
+    expect(isFloatingChatRouteSuppressed("/acme/inspirational", "/acme/chat")).toBe(false);
+  });
+
   it("keeps the overlay on every other route, including prefix look-alikes", () => {
     expect(isFloatingChatRouteSuppressed("/acme/issues", "/acme/chat")).toBe(false);
     // A sibling route that merely starts with the same characters is not the

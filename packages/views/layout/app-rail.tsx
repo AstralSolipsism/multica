@@ -437,6 +437,12 @@ export function AppRail({
       label: t(($) => $.rail.docs),
       fullLabel: t(($) => $.nav.docs),
     },
+    inspiration: {
+      href: p.inspiration(),
+      icon: routeIconForPath(p.inspiration()),
+      label: t(($) => $.rail.inspiration),
+      fullLabel: t(($) => $.nav.inspiration),
+    },
     team: {
       href: p.agents(),
       icon: Users,

@@ -25,6 +25,8 @@ export function ChatWindowMessages({
   resumeFollowNonce,
   onReady,
   annotations,
+  transformContent,
+  renderContent,
   children,
 }: {
   sessionId: string | null;
@@ -39,6 +41,8 @@ export function ChatWindowMessages({
   /** This area has something to show — the window can fade in around it. */
   onReady?: () => void;
   annotations?: ComponentProps<typeof ChatMessageList>["annotations"];
+  transformContent?: ComponentProps<typeof ChatMessageList>["transformContent"];
+  renderContent?: ComponentProps<typeof ChatMessageList>["renderContent"];
   children: ReactNode;
 }) {
   const isPresent = useIsPresent();
@@ -105,6 +109,8 @@ export function ChatWindowMessages({
             : undefined}
           quickActionsPendingMessageId={quickActionsPendingMessageId}
           annotations={annotations}
+          transformContent={transformContent}
+          renderContent={renderContent}
           wakeups={wakeups}
         />
       ) : children}

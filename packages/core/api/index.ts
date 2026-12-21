@@ -40,6 +40,8 @@ export type { ParseOptions } from "./schema";
 export { DuplicateIssueErrorBodySchema, parseAccountDeletionBlockers, parseAccountDeletionChanged } from "./schemas";
 export type { DuplicateIssueErrorBody } from "./schemas";
 export { WSClient } from "./ws-client";
+export * from "./labrastro-inspiration-schemas";
+export { inspirationKeys, inspirationMediaPath } from "./labrastro-inspiration-api";
 export { setApiRequestObserver } from "./request-observer";
 export type { ApiRequestObserver } from "./request-observer";
 

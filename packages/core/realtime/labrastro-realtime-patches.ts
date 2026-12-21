@@ -16,6 +16,7 @@ import {
 import { workspaceKeys } from "../workspace/queries";
 import { youShouldKnowKeys } from "../you-should-know/queries";
 import { chatKeys } from "../chat/queries";
+import { inspirationKeys } from "../api/labrastro-inspiration-api";
 import type { WSEventPayload, WSMessage } from "../types/events";
 import { refreshEngineeringQuestions } from "./labrastro-engineering-realtime";
 import type {
@@ -30,7 +31,7 @@ import type { IssueTipList, IssueTipUserState } from "../api/labrastro-ysk-schem
 
 export { invalidateIssueQueries as invalidateLabrastroIssueQueries } from "../issues/invalidation";
 
-export const LABRASTRO_SPECIFIC_EVENTS = ["task:progress"];
+export const LABRASTRO_SPECIFIC_EVENTS = ["task:progress", "inspiration:updated"];
 
 export function invalidateLabrastroAgentFolderQueries(qc: QueryClient, wsId: string): void {
   void invalidateAgentFolderQueries(qc, wsId);
@@ -268,6 +269,11 @@ export function createLabrastroRealtimeMessageHandler(
   );
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
+    if (msg.type === "inspiration:updated") {
+      const wsId = getCurrentWsId();
+      if (wsId) void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
+      return true;
+    }
     if (msg.type === "comment:created" || msg.type === "comment:updated" || msg.type === "comment:deleted") {
       refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
       return false;

@@ -37,6 +37,7 @@ import zhHansBilling from "./zh-Hans/billing.json";
 import zhHansMessageDelivery from "./zh-Hans/message-delivery.json";
 import zhHansYouShouldKnow from "./zh-Hans/you-should-know.json";
 import zhHansEngineering from "./zh-Hans/engineering.json";
+import zhHansInspiration from "./zh-Hans/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: zhHansDocs,
@@ -76,6 +77,7 @@ const upstreamResources: LocaleResources = {
   "message-delivery": zhHansMessageDelivery,
   "you-should-know": zhHansYouShouldKnow,
   engineering: zhHansEngineering,
+  inspiration: zhHansInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

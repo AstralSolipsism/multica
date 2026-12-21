@@ -1,6 +1,17 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +57,7 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
 import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
-import { RichContent } from "../../rich-content";
+import { RichContent as BaseRichContent } from "../../rich-content";
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { AttachmentList } from "../../issues/components/comment-card";
@@ -98,6 +109,19 @@ import { useLocale, useT } from "../../i18n";
 import { isAnnotatableChatMessage, type ChatAnnotations } from "./use-chat-annotations";
 import { ChatWakeupCards, ChatWakeupDivider, useWakeupsBySourceTask } from "./chat-wakeups";
 
+type ChatContentRenderer = (
+  content: string,
+  renderDefault: (content: string) => ReactNode,
+) => ReactNode;
+
+const ChatContentRendererContext = createContext<ChatContentRenderer | undefined>(undefined);
+
+function MessageRichContent({ content, ...props }: ComponentProps<typeof BaseRichContent>) {
+  const renderContent = useContext(ChatContentRendererContext);
+  const renderDefault = (value: string) => <BaseRichContent {...props} content={value} />;
+  return renderContent ? renderContent(content, renderDefault) : renderDefault(content);
+}
+
 // ─── Public component ────────────────────────────────────────────────────
 
 export type ChatMessageEnterTransition = "next" | "prev" | "fade";
@@ -132,8 +156,10 @@ interface ChatMessageListProps {
   hasOlderMessages?: boolean;
   isFetchingOlderMessages?: boolean;
   onLoadOlderMessages?: () => void;
-  /** Transform assistant task text for embedded chat protocols before render/copy. */
+  /** Transform message text for embedded chat protocols before render/copy. */
   transformContent?: (content: string) => string;
+  /** Replace recognized rich-message segments; ordinary segments use renderDefault. */
+  renderContent?: ChatContentRenderer;
   /** Send the full hidden prompt behind an assistant follow-up chip. */
   onQuickAction?: (action: ChatQuickAction) => void | Promise<unknown>;
   /** Put a follow-up chip's full prompt into the composer instead of sending it. */
@@ -297,6 +323,7 @@ export function ChatMessageList({
   isFetchingOlderMessages = false,
   onLoadOlderMessages,
   transformContent,
+  renderContent,
   onQuickAction,
   onEditQuickAction,
   quickActionsDisabled = false,
@@ -471,6 +498,7 @@ export function ChatMessageList({
   );
 
   return (
+    <ChatContentRendererContext.Provider value={renderContent}>
     <PreviewSequenceProvider items={previewSequence}>
     {/* Positioning box for the floating "Jump to latest" button, so it stays
      *  pinned above the composer instead of scrolling with the rows. */}
@@ -594,6 +622,7 @@ export function ChatMessageList({
     </div>
     </div>
     </PreviewSequenceProvider>
+    </ChatContentRendererContext.Provider>
   );
 }
 
@@ -699,6 +728,7 @@ const MessageBubble = memo(function MessageBubble({
   }
 
   if (message.role === "user") {
+    const content = transformContent ? transformContent(message.content) : message.content;
     return (
       <div className="flex justify-end">
         <div
@@ -710,8 +740,8 @@ const MessageBubble = memo(function MessageBubble({
            * Issue/Comment — a Mermaid fence a user pastes is a diagram here
            * too. `compact` trims the leading/trailing block margins so a
            * single-line bubble stays as tight as the plain-text version. */}
-          <RichContent
-            content={message.content}
+          <MessageRichContent
+            content={content}
             attachments={message.attachments}
             density="compact"
             phase="settled"
@@ -852,7 +882,7 @@ function AssistantMessage({
         <NoResponseNotice />
       ) : message && timeline.length === 0 && !historyProcess ? (
         <div data-comment-content={sourceId}>
-          <RichContent
+          <MessageRichContent
             content={settledContent ?? message.content}
             attachments={message.attachments}
             density="compact"
@@ -1423,7 +1453,7 @@ function TimelineView({
           />
         )}
         <div key="answer" data-comment-content={sourceId}>
-          <RichContent
+          <MessageRichContent
             content={settledContent}
             attachments={attachments}
             density="compact"
@@ -1452,7 +1482,7 @@ function TimelineView({
   return (
     <>
       {preface.length > 0 && (
-        <RichContent
+        <MessageRichContent
           key="preface"
           content={preface.map((t) => t.content ?? "").join("")}
           attachments={attachments}
@@ -1471,7 +1501,7 @@ function TimelineView({
         />
       )}
       {narration.length > 0 && (
-        <RichContent
+        <MessageRichContent
           key={`narration:${narration[0]!.seq}`}
           content={narration.map((t) => t.content ?? "").join("")}
           attachments={attachments}
@@ -1483,7 +1513,7 @@ function TimelineView({
       {hasFinalText && (
         // Same element type as the settled answer so the handoff keeps it mounted.
         <div key="answer">
-          <RichContent
+          <MessageRichContent
             content={final.map((t) => t.content ?? "").join("")}
             attachments={attachments}
             density="compact"
@@ -1711,7 +1741,7 @@ function MiddleTextRow({
 }) {
   return (
     <div className="py-0.5 text-caption text-muted-foreground">
-      <RichContent
+      <MessageRichContent
         content={item.content ?? ""}
         attachments={attachments}
         density="compact"

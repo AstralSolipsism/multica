@@ -12,5 +12,7 @@ export function isFloatingChatRouteSuppressed(
   pathname: string,
   chatPath: string,
 ): boolean {
-  return pathname === chatPath || pathname.startsWith(`${chatPath}/`);
+  const inspirationPath = `${chatPath.slice(0, chatPath.lastIndexOf("/"))}/inspiration`;
+  const suppressed = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
+  return suppressed(chatPath) || suppressed(inspirationPath);
 }

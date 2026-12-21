@@ -37,6 +37,7 @@ import enBilling from "./en/billing.json";
 import enMessageDelivery from "./en/message-delivery.json";
 import enYouShouldKnow from "./en/you-should-know.json";
 import enEngineering from "./en/engineering.json";
+import enInspiration from "./en/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: enDocs,
@@ -76,6 +77,7 @@ const upstreamResources: LocaleResources = {
   "message-delivery": enMessageDelivery,
   "you-should-know": enYouShouldKnow,
   engineering: enEngineering,
+  inspiration: enInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

@@ -14,7 +14,8 @@
     "apps": "Apps",
     "settings": "Ajustes",
     "views": "Vistas",
-    "docs": "Documentos"
+    "docs": "Documentos",
+    "inspiration": "Inspiración"
   },
   "tab": {
     "issue": "Tarea",
@@ -135,7 +136,8 @@
     "copy_workspace_link": "Copiar enlace del espacio de trabajo",
     "workspace_meta_one": "{{slug}} · {{count}} miembro",
     "workspace_meta_other": "{{slug}} · {{count}} miembros",
-    "docs": "Docs"
+    "docs": "Docs",
+    "inspiration": "Inspiración"
   },
   "bottom_bar": {
     "label": "Barra de estado",

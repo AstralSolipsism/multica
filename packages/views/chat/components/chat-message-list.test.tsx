@@ -346,6 +346,61 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
     expect(screen.queryByText(/Hidden protocol/)).not.toBeInTheDocument();
   });
 
+  it("applies an embedded surface transform to user bubbles too", async () => {
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "user-context",
+              chat_session_id: "session-1",
+              role: "user",
+              content: "Find a sample\n<!--kb-ctx:{\"view\":\"gallery\"}-->",
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            transformContent={(content) => content.split("\n")[0] ?? ""}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Find a sample")).toBeInTheDocument();
+    expect(screen.queryByText("kb-ctx", { exact: false })).not.toBeInTheDocument();
+  });
+
+  it("lets an embedded surface replace rich segments with the default renderer as fallback", async () => {
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "custom-content",
+              chat_session_id: "session-1",
+              role: "assistant",
+              content: "protocol payload",
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            renderContent={(_content, renderDefault) => (
+              <>
+                {renderDefault("Ordinary **Markdown**")}
+                <button type="button">Hydrated card</button>
+              </>
+            )}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByRole("button", { name: "Hydrated card" })).toBeInTheDocument();
+    expect(screen.getByText("Markdown")).toHaveProperty("tagName", "STRONG");
+  });
+
   it("hides a partial quick-actions protocol footer while text streams", async () => {
     const qc = new QueryClient();
     qc.setQueryData(chatKeys.taskMessages(TASK_ID), [

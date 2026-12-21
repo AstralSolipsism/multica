@@ -29,6 +29,7 @@ import zhHantUi from "./zh-Hant/ui.json";
 import zhHantSquads from "./zh-Hant/squads.json";
 import zhHantBilling from "./zh-Hant/billing.json";
 import zhHantEngineering from "./zh-Hant/engineering.json";
+import zhHantInspiration from "./zh-Hant/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: zhHantDocs,
@@ -60,6 +61,7 @@ const upstreamResources: LocaleResources = {
   squads: zhHantSquads,
   billing: zhHantBilling,
   engineering: zhHantEngineering,
+  inspiration: zhHantInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

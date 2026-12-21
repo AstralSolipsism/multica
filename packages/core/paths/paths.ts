@@ -158,6 +158,7 @@ function workspaceScoped(slug: string) {
     runtimeSettings: (machineId: string, runtimeId: string) =>
       `${ws}/runtimes/${encode(machineId)}/runtime/${encode(runtimeId)}`,
     docs: () => `${ws}/docs`,
+    inspiration: () => `${ws}/inspiration`,
     docDetail: (id: string) => `${ws}/docs/${encode(id)}`,
     docHistory: (id: string) => `${ws}/docs/${encode(id)}/history`,
     docFolder: (id: string) => `${ws}/docs/folders/${encode(id)}`,

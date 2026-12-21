@@ -37,6 +37,7 @@ import ruBilling from "./ru/billing.json";
 import ruMessageDelivery from "./ru/message-delivery.json";
 import ruYouShouldKnow from "./ru/you-should-know.json";
 import ruEngineering from "./ru/engineering.json";
+import ruInspiration from "./ru/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: ruDocs,
@@ -76,6 +77,7 @@ const upstreamResources: LocaleResources = {
   "message-delivery": ruMessageDelivery,
   "you-should-know": ruYouShouldKnow,
   engineering: ruEngineering,
+  inspiration: ruInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

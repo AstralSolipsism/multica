@@ -14,7 +14,8 @@
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
-    "docs": "Docs"
+    "docs": "Docs",
+    "inspiration": "Inspiration"
   },
   "tab": {
     "issue": "Issue",
@@ -135,7 +136,8 @@
     "copy_workspace_link": "Copy workspace link",
     "workspace_meta_one": "{{slug}} · {{count}} member",
     "workspace_meta_other": "{{slug}} · {{count}} members",
-    "docs": "Docs"
+    "docs": "Docs",
+    "inspiration": "Inspiration"
   },
   "bottom_bar": {
     "label": "Status bar",

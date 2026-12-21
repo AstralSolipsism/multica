@@ -11,7 +11,13 @@ export type LabrastroWSEventType =
   | "project_baseline_comment:changed"
   | "issue_tip:created"
   | "issue_tip:updated"
-  | "issue_tip_state:changed";
+  | "issue_tip_state:changed"
+  | "inspiration:updated";
+
+export interface InspirationUpdatedPayload {
+  via: "web" | "chat";
+  detail: string;
+}
 
 /** Raw server JSON: realtime parses before merging viewer-specific state. */
 export interface IssueTipChangedPayload {
@@ -61,4 +67,5 @@ export interface LabrastroWSEventPayloadMap {
   "issue_tip:created": IssueTipChangedPayload;
   "issue_tip:updated": IssueTipChangedPayload;
   "issue_tip_state:changed": IssueTipStateChangedPayload;
+  "inspiration:updated": InspirationUpdatedPayload;
 }
