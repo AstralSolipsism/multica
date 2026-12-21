@@ -2936,6 +2936,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			h.RegisterLabrastroAgentFolderRoutes(r)
 			h.RegisterLabrastroEngineeringRoutes(r)
 			h.RegisterLabrastroYSKRoutes(r)
+			h.RegisterLabrastroInspirationRoutes(r)
 
 			// Skills
 			r.Route("/api/skills", func(r chi.Router) {
