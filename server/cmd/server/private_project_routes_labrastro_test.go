@@ -28,6 +28,9 @@ func init() {
 	routeParamsOutsideProjects["message-routes/{routeId}"] = outsideProjectParam{why: "a personal/team notification route of the caller"}
 	routeParamsOutsideProjects["message-deliveries/{deliveryId}"] = outsideProjectParam{why: "a delivery of the caller's own notification route"}
 	routeParamsOutsideProjects["message-approved-targets/{targetId}"] = outsideProjectParam{why: "an approved external target of the caller's own notification route"}
+	routeParamsOutsideProjects["items/{platform}"] = outsideProjectParam{why: "a platform of the inspiration library in the external kb service; the proxy checks workspace membership itself and kb decides item visibility"}
+	routeParamsOutsideProjects["items/{platformItemID}"] = outsideProjectParam{why: "an inspiration library item in the external kb service"}
+	routeParamsOutsideProjects["media/{variant}"] = outsideProjectParam{why: "a derived media variant of an inspiration library item in the external kb service"}
 	routePrefixesNotProbed["/api/projects/{id}/baseline/"] = "engineering baseline routes are children of the projects/{id} gate probed here; TestLabrastroPrivateProjectEngineeringHTTP covers hidden pages and threads"
 	privateProjectRoutesNotProbed["PUT /api/autopilots/{id}/message-routes/{routeId}/"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"
 	privateProjectRoutesNotProbed["DELETE /api/autopilots/{id}/message-routes/{routeId}/"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"

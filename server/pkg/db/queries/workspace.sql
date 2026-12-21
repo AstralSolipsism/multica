@@ -72,7 +72,17 @@ UPDATE workspace SET
     name = COALESCE(sqlc.narg('name'), name),
     description = COALESCE(sqlc.narg('description'), description),
     context = COALESCE(sqlc.narg('context'), context),
-    settings = COALESCE(sqlc.narg('settings'), settings),
+    -- The inspiration management agent binding (labrastro_inspiration.sql)
+    -- belongs to its own endpoint. A settings page saving a stale snapshot
+    -- keeps the binding that stands now, unbound included.
+    settings = CASE
+        WHEN sqlc.narg('settings')::jsonb IS NULL THEN settings
+        ELSE (sqlc.narg('settings')::jsonb - 'inspiration_agent_id') || CASE
+            WHEN jsonb_exists(settings, 'inspiration_agent_id')
+            THEN jsonb_build_object('inspiration_agent_id', settings -> 'inspiration_agent_id')
+            ELSE '{}'::jsonb
+        END
+    END,
     repos = COALESCE(sqlc.narg('repos'), repos),
     issue_prefix = COALESCE(sqlc.narg('issue_prefix'), issue_prefix),
     avatar_url = COALESCE(sqlc.narg('avatar_url'), avatar_url),

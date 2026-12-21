@@ -146,6 +146,9 @@ require_config "$config" 'MULTICA_LLM_DEFAULT_MODEL: model-from-env'
 require_config "$config" 'MULTICA_LLM_MAX_RETRIES: "3"'
 require_config "$config" 'DATABASE_MAX_CONNS: "50"'
 require_config "$config" 'DATABASE_MIN_CONNS: ""'
+# The media edge bucket distinguishes unset (kb-media) from explicitly empty
+# (edge off), so it must interpolate with `-`, never `:-`.
+require_config "$config" 'KB_MEDIA_EDGE_BUCKET: kb-media'
 
 # "Undecided" entries are tuning knobs the self-host stack does not offer yet.
 # Whether it should is an open product question, not an oversight; moving one
