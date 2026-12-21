@@ -233,6 +233,17 @@ func TestInspirationMedia_RefusesBeforeAskingKb(t *testing.T) {
 	}
 }
 
+// chi matches the media route on the raw path, so a path that names the
+// route only through `..` and an encoded slash decodes to something else
+// entirely: here the admin-only review list. It is not a media request.
+func TestInspirationMedia_PathThatOnlyMatchedThroughDotsIsNotFound(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	f.human(t, f.member, http.MethodGet, "/api/inspiration/items/..%2Freview/decide/media/..%2F..", nil).Want(http.StatusNotFound)
+	if calls := f.kb.recorded(); len(calls) != 0 {
+		t.Fatalf("kb was asked: %+v", calls)
+	}
+}
+
 // The /meta route goes through the generic proxy as any other JSON route,
 // and an id that needed encoding reaches kb decoded, as its own routing
 // expects it.

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -98,7 +99,7 @@ func runInspiration(t *testing.T, args ...string) (string, error) {
 		name, value, _ := strings.Cut(strings.TrimPrefix(rest[i], "--"), "=")
 		flag := target.Flags().Lookup(name)
 		if flag == nil {
-			t.Fatalf("unknown flag --%s", name)
+			return "", fmt.Errorf("unknown flag: --%s", name)
 		}
 		if value == "" && flag.Value.Type() == "bool" {
 			value = "true"
@@ -188,7 +189,8 @@ func TestInspirationCLI_WriteCommandsSendTheContractBodies(t *testing.T) {
 		{[]string{"ingest", "--file", note}, http.MethodPost, "/api/inspiration/ingest", `{"input":"https://example.com/s/1 复调分享","note":""}`},
 		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐/复调", "--definition", "D", "--scenario", "a", "--scenario", "b", "--related", "hitstop"},
 			http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐/复调","definition":"D","scenarios":["a","b"],"related_concepts":["hitstop"]}`},
-		{[]string{"concept", "create", "--title", "Fugue", "--category", "音乐"}, http.MethodPost, "/api/inspiration/concepts", `{"title":"Fugue","category":"音乐"}`},
+		// kb rejects a new page without a concept_id or a definition key.
+		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐"}, http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐","definition":""}`},
 		{[]string{"concept", "update", "fugue", "--definition", "D2"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"definition":"D2"}`},
 		{[]string{"mount", "fugue", "--item", "douyin:1", "--note", "n", "--start", "1.5", "--end", "9", "--paragraph", "2"},
 			http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1","note":"n","start_seconds":1.5,"end_seconds":9,"highlight_paragraph":2}`},
@@ -234,8 +236,10 @@ func TestInspirationCLI_RefusesBadArgumentsBeforeSending(t *testing.T) {
 		"item abc",
 		"item a/b/c",
 		"ingest",
-		"concept create --title T",
+		"concept create --title T --category C",
+		"concept create --title T --category C --definition D",
 		"concept update fugue",
+		"concept update fugue --id x",
 		"mount fugue",
 		"unmount fugue",
 		"review decide --id item:a",
@@ -259,29 +263,71 @@ func TestInspirationCLI_RefusesBadArgumentsBeforeSending(t *testing.T) {
 	}
 }
 
+// The table columns follow kb's own envelopes: the rows sit under items,
+// concepts, jobs or submissions, and a review entry or a submission carries
+// the gallery item under `item`.
 func TestInspirationCLI_TableOutput(t *testing.T) {
-	newInspirationCLI(t, okInspiration(`[{"item_key":"douyin:1","content_type":"video","title":"T","category":"C","extra":{"a":1}}]`))
-	out, err := runInspiration(t, "list")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"ITEM_KEY", "CONTENT_TYPE", "douyin:1", "video", "T", "C"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("table output lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "extra") {
-		t.Errorf("table output lists unknown columns:\n%s", out)
-	}
-
-	// A single object prints as indented JSON; an empty list says so.
-	newInspirationCLI(t, okInspiration(`{"concept_id":"fugue","title":"Fugue"}`))
-	if out, err = runInspiration(t, "concept", "get", "fugue"); err != nil || !strings.Contains(out, `"title": "Fugue"`) {
-		t.Fatalf("object output = %q, %v", out, err)
-	}
-	newInspirationCLI(t, okInspiration(`{"items":[]}`))
-	if out, err = runInspiration(t, "list"); err != nil || out != "" {
-		t.Fatalf("empty list output = %q, %v, want nothing on stdout", out, err)
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		answer   string
+		want     []string
+		notWant  []string
+		noOutput bool
+	}{
+		{"list", []string{"list"},
+			`[{"item_key":"douyin:1","content_type":"video","title":"T","category":"C","extra":{"a":1}}]`,
+			[]string{"ITEM_KEY", "CONTENT_TYPE", "douyin:1", "video", "T", "C"}, []string{"extra"}, false},
+		{"list envelope", []string{"list"},
+			`{"total":1,"items":[{"item_key":"douyin:1","content_type":"video","title":"T","category":"C"}]}`,
+			[]string{"douyin:1", "T"}, nil, false},
+		{"concept list", []string{"concept", "list"},
+			`{"concepts":[{"concept_id":"fugue","title":"Fugue","category":"音乐/复调","status":"active"}]}`,
+			[]string{"CONCEPT_ID", "fugue", "音乐/复调", "active"}, nil, false},
+		{"review list", []string{"review", "list"},
+			`{"items":[{"review_id":"item:douyin:1","kind":"unsorted","item":{"item_key":"douyin:1","title":"T"},"candidates":[]},
+			           {"review_id":"catprop:1","kind":"newcat","category":"音乐/复调","description":"d","evidence":[]}],"total":2}`,
+			[]string{"REVIEW_ID", "KIND", "TITLE", "CATEGORY", "item:douyin:1", "unsorted", "T", "catprop:1", "newcat", "音乐/复调"},
+			[]string{"candidates", "description", "evidence"}, false},
+		{"my-submissions", []string{"my-submissions"},
+			`{"items":[{"record_key":"ingest:douyin:1","state":"ok","item":{"item_key":"douyin:1","title":"T"},"reject_reason":""},
+			           {"record_key":"mount:fugue:douyin:2","item_key":"douyin:2","state":"pending","concept_id":"fugue","title":"M"}],"my_pending_count":1}`,
+			[]string{"RECORD_KEY", "STATE", "ingest:douyin:1", "ok", "T", "mount:fugue:douyin:2", "pending", "M"},
+			[]string{"my_pending_count", "concept_id"}, false},
+		{"ingest", []string{"ingest", "--input", "https://example.com/s/1"},
+			`{"batch_id":"b1","submissions":[{"item_key":"douyin:1","status":"queued","job_id":"j1"},{"status":"failed","code":"bad_link"}]}`,
+			[]string{"ITEM_KEY", "STATUS", "CODE", "douyin:1", "queued", "bad_link"}, []string{"batch_id", "job_id"}, false},
+		{"ingest jobs", []string{"ingest", "jobs"},
+			`{"jobs":[{"job_id":"j1","batch_id":"b1","item_key":"douyin:1","status":"ok","error_code":null,"created_at":"2026-12-21T00:00:00Z"}]}`,
+			[]string{"ITEM_KEY", "STATUS", "ERROR_CODE", "CREATED_AT", "douyin:1", "2026-12-21T00:00:00Z"}, []string{"batch_id", "job_id"}, false},
+		{"concept get prints the whole page", []string{"concept", "get", "fugue"},
+			`{"concept_id":"fugue","title":"Fugue","definition":"D","scenarios":["a"],"samples":[]}`,
+			[]string{`"title": "Fugue"`, `"definition": "D"`}, nil, false},
+		{"status prints the whole answer", []string{"status"},
+			`{"caller":{"role":"member"},"categories":[],"concepts":[],"gallery_total":3,"my_pending_total":0}`,
+			[]string{`"gallery_total": 3`}, nil, false},
+		{"empty list", []string{"list"}, `{"total":0,"items":[]}`, nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newInspirationCLI(t, okInspiration(tc.answer))
+			out, err := runInspiration(t, tc.args...)
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if tc.noOutput && out != "" {
+				t.Fatalf("output = %q, want nothing on stdout", out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+			for _, notWant := range tc.notWant {
+				if strings.Contains(out, notWant) {
+					t.Errorf("output shows %q, a column the table does not carry:\n%s", notWant, out)
+				}
+			}
+		})
 	}
 }
 

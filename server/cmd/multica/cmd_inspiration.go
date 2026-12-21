@@ -88,14 +88,16 @@ var (
 		RunE:  runInspirationConceptGet,
 	}
 	inspirationConceptCreateCmd = &cobra.Command{
-		Use:   "create --title <title> --category <path>",
+		Use:   "create --id <concept-id> --title <title> --category <path>",
 		Short: "Write a new concept page",
-		Args:  cobra.NoArgs,
-		RunE:  runInspirationConceptCreate,
+		Long: "Write a new concept page. An admin's page goes live; a member's waits in the review queue as a proposal, " +
+			"and `review decide --action approve` publishes it.\n\n" + inspirationAccessNote,
+		Args: cobra.NoArgs,
+		RunE: runInspirationConceptCreate,
 	}
 	inspirationConceptUpdateCmd = &cobra.Command{
 		Use:   "update <concept-id>",
-		Short: "Edit a concept page; only the flags you pass change",
+		Short: "Edit a concept page (admin); only the flags you pass change",
 		Args:  exactArgs(1),
 		RunE:  runInspirationConceptUpdate,
 	}
@@ -190,6 +192,8 @@ func init() {
 	inspirationIngestJobsCmd.Flags().Bool("all", false, "List everyone's ingest jobs (admin)")
 
 	registerInspirationConceptBodyFlags(inspirationConceptCreateCmd, true)
+	inspirationConceptCreateCmd.Flags().String("id", "", "Stable concept id: letters, digits, - and _")
+	_ = inspirationConceptCreateCmd.MarkFlagRequired("id")
 	registerInspirationConceptBodyFlags(inspirationConceptUpdateCmd, false)
 
 	inspirationMountCmd.Flags().String("item", "", "The gallery item's item_key")
@@ -213,7 +217,6 @@ func init() {
 // required marks title and category as required, as create needs them;
 // update sends only what is passed.
 func registerInspirationConceptBodyFlags(cmd *cobra.Command, required bool) {
-	cmd.Flags().String("id", "", "Stable concept id, e.g. fugue")
 	cmd.Flags().String("title", "", "Display title")
 	cmd.Flags().String("category", "", "Category path the concept belongs to")
 	cmd.Flags().String("definition", "", "Definition (Markdown)")
@@ -283,9 +286,9 @@ func inspirationSend(cmd *cobra.Command, client *cli.APIClient, method, path str
 }
 
 // printInspiration prints the library's answer: unchanged as JSON, or as a
-// table of columns when the answer is a list (directly or under "items") and
-// columns are known; anything else is printed as indented JSON, so no field
-// the library sends is ever dropped.
+// table of columns when the answer is one list and columns are known;
+// anything else is printed as indented JSON, so no field the library sends is
+// ever dropped.
 func printInspiration(w io.Writer, raw json.RawMessage, output string, columns ...string) error {
 	if output == "json" {
 		return cli.PrintJSON(w, raw)
@@ -307,7 +310,7 @@ func printInspiration(w io.Writer, raw json.RawMessage, output string, columns .
 		record, _ := row.(map[string]any)
 		cells := make([]string, len(columns))
 		for i, column := range columns {
-			cells[i] = inspirationCell(record[column])
+			cells[i] = inspirationCell(inspirationField(record, column))
 		}
 		table = append(table, cells)
 	}
@@ -319,17 +322,39 @@ func printInspiration(w io.Writer, raw json.RawMessage, output string, columns .
 	return nil
 }
 
-// inspirationList finds the list in a library answer.
+// inspirationList finds the rows in a library answer: a bare list, or the one
+// list inside an envelope such as {"items": [...], "total": 12}. An answer
+// with no list, or more than one, is not a table.
 func inspirationList(value any) ([]any, bool) {
 	switch v := value.(type) {
 	case []any:
 		return v, true
 	case map[string]any:
-		if items, ok := v["items"].([]any); ok {
-			return items, true
+		var rows []any
+		for _, field := range v {
+			if list, ok := field.([]any); ok {
+				if rows != nil {
+					return nil, false
+				}
+				rows = list
+			}
 		}
+		return rows, rows != nil
 	}
 	return nil, false
+}
+
+// inspirationField reads a column off a row. A row that lacks the column is
+// read through its `item` card, the library's nested item: review entries and
+// submissions carry the gallery item there.
+func inspirationField(record map[string]any, column string) any {
+	if value, ok := record[column]; ok {
+		return value
+	}
+	if item, ok := record["item"].(map[string]any); ok {
+		return item[column]
+	}
+	return nil
 }
 
 func inspirationCell(value any) string {
@@ -450,7 +475,7 @@ func runInspirationIngest(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	return inspirationSend(cmd, client, http.MethodPost, inspirationRoute+"/ingest",
-		map[string]any{"input": strings.TrimSpace(input), "note": note}, "item_key", "status")
+		map[string]any{"input": strings.TrimSpace(input), "note": note}, "item_key", "status", "code")
 }
 
 func runInspirationIngestJobs(cmd *cobra.Command, _ []string) error {
@@ -462,7 +487,7 @@ func runInspirationIngestJobs(cmd *cobra.Command, _ []string) error {
 	if all, _ := cmd.Flags().GetBool("all"); all {
 		path += "?scope=all"
 	}
-	return inspirationGet(cmd, client, path, "item_key", "status")
+	return inspirationGet(cmd, client, path, "item_key", "status", "error_code", "created_at")
 }
 
 func runInspirationConceptList(cmd *cobra.Command, _ []string) error {
@@ -481,18 +506,22 @@ func runInspirationConceptGet(cmd *cobra.Command, args []string) error {
 	return inspirationGet(cmd, client, inspirationRoute+"/concepts/"+url.PathEscape(args[0]))
 }
 
-// inspirationConceptBody collects the page fields that were passed.
+// inspirationConceptBody collects the page fields that were passed. Creating
+// needs the id, and a definition key even when it is empty: kb rejects a
+// page without either.
 func inspirationConceptBody(cmd *cobra.Command, creating bool) map[string]any {
 	body := map[string]any{}
 	if creating {
-		if id, _ := cmd.Flags().GetString("id"); id != "" {
-			body["concept_id"] = id
-		}
+		body["concept_id"], _ = cmd.Flags().GetString("id")
+		body["definition"], _ = cmd.Flags().GetString("definition")
 	}
-	for name, key := range map[string]string{"title": "title", "category": "category", "definition": "definition"} {
+	for name, key := range map[string]string{"title": "title", "category": "category"} {
 		if cmd.Flags().Changed(name) {
 			body[key], _ = cmd.Flags().GetString(name)
 		}
+	}
+	if cmd.Flags().Changed("definition") {
+		body["definition"], _ = cmd.Flags().GetString("definition")
 	}
 	for name, key := range map[string]string{"scenario": "scenarios", "related": "related_concepts"} {
 		if cmd.Flags().Changed(name) {
@@ -575,7 +604,7 @@ func runInspirationReviewList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	return inspirationGet(cmd, client, inspirationRoute+"/review?kind="+kind, "review_id", "kind", "title")
+	return inspirationGet(cmd, client, inspirationRoute+"/review?kind="+kind, "review_id", "kind", "title", "category")
 }
 
 func runInspirationReviewDecide(cmd *cobra.Command, _ []string) error {
@@ -622,7 +651,7 @@ func runInspirationMySubmissions(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	return inspirationGet(cmd, client, inspirationRoute+"/my-submissions", "record_key", "status")
+	return inspirationGet(cmd, client, inspirationRoute+"/my-submissions", "record_key", "state", "title")
 }
 
 func runInspirationDismiss(cmd *cobra.Command, _ []string) error {

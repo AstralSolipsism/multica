@@ -37,9 +37,9 @@ import (
 //	                 everyone behind the run; writes only for the workspace's
 //	                 bound management agent
 //
-// Admin-only routes are refused here before `kb` sees them, with a body an
-// agent can relay. Every successful write broadcasts inspiration:updated so
-// open pages and badges refetch.
+// Admin-only operations are refused here before `kb` sees them, with a body
+// an agent can relay, judged on the canonical subpath. Every successful write
+// broadcasts inspiration:updated so open pages and badges refetch.
 
 const (
 	inspirationRoutePrefix = "/api/inspiration/"
@@ -111,8 +111,8 @@ func newInspirationProxyFromEnv() *inspirationProxy {
 	}
 }
 
-// inspirationRequest is one call to `kb`. subpath is the decoded path under
-// /v1/inspiration/.
+// inspirationRequest is one call to `kb`. subpath is canonical: the decoded
+// path under /v1/inspiration/ as inspirationCanonicalSubpath returns it.
 type inspirationRequest struct {
 	method   string
 	subpath  string
@@ -122,19 +122,27 @@ type inspirationRequest struct {
 	body    io.Reader
 }
 
-// inspirationNotFound is the error for a subpath that does not stay under
-// the inspiration API; the proxy answers it as 404.
-var inspirationNotFound = errors.New("not found")
+// inspirationCanonicalSubpath reads the library subpath off a request path
+// under the proxy's prefix, as `kb` will receive it: path.Clean resolves
+// `..`, `.` and doubled slashes here, once, so every gate below (admin-only,
+// management agent) judges the path that is forwarded, not the text the
+// client typed. ok is false when the path climbs out of the library.
+func inspirationCanonicalSubpath(requestPath string) (string, bool) {
+	cleaned := path.Clean(inspirationAPIPrefix + strings.TrimPrefix(requestPath, inspirationRoutePrefix))
+	if !strings.HasPrefix(cleaned, inspirationAPIPrefix) {
+		return "", false
+	}
+	return strings.TrimPrefix(cleaned, inspirationAPIPrefix), true
+}
 
-// do sends req to `kb` as caller. The caller owns ctx: cancelling it ends a
-// streamed body, so a timeout belongs around the whole exchange, not in here.
+// do sends req to `kb` as caller. subpath is canonical (see
+// inspirationCanonicalSubpath), so the target stays under the library. The
+// caller owns ctx: cancelling it ends a streamed body, so a timeout belongs
+// around the whole exchange, not in here.
 func (p *inspirationProxy) do(ctx context.Context, req inspirationRequest, caller inspirationCaller) (*http.Response, error) {
 	target := *p.base
-	target.Path = path.Clean(p.base.Path + inspirationAPIPrefix + req.subpath)
+	target.Path = path.Join(p.base.Path, inspirationAPIPrefix, req.subpath)
 	target.RawPath, target.RawQuery, target.Fragment = "", req.rawQuery, ""
-	if !strings.HasPrefix(target.Path, p.base.Path+inspirationAPIPrefix) {
-		return nil, inspirationNotFound
-	}
 	httpReq, err := http.NewRequestWithContext(ctx, req.method, target.String(), req.body)
 	if err != nil {
 		return nil, err
@@ -345,14 +353,16 @@ func inspirationWriteMethod(method string) bool {
 	return false
 }
 
-// inspirationAdminOnly reports whether subpath is an admin-only route: the
-// review queue and its decisions, and removing a sample from a concept.
-func inspirationAdminOnly(subpath string) bool {
+// inspirationAdminOnly reports whether a request is one of `kb`'s admin-only
+// operations: the review queue and its decisions, removing a sample from a
+// concept, and editing a page (a member may create one, as a proposal).
+// subpath is canonical.
+func inspirationAdminOnly(method, subpath string) bool {
 	if subpath == "review" || strings.HasPrefix(subpath, "review/") {
 		return true
 	}
 	concept, ok := strings.CutPrefix(subpath, "concepts/")
-	return ok && strings.HasSuffix(concept, "/unmount")
+	return ok && (strings.HasSuffix(concept, "/unmount") || (method == http.MethodPut && !strings.Contains(concept, "/")))
 }
 
 // inspirationRefusal is the 403 body an agent relays: a stable code, a
@@ -433,9 +443,13 @@ func (h *Handler) LabrastroInspirationProxy(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	subpath := strings.TrimPrefix(r.URL.Path, inspirationRoutePrefix)
-	if inspirationAdminOnly(subpath) && caller.role != inspirationRoleAdmin {
-		writeInspirationRefusal(w, "admin_required", "reviewing, reclassifying, rejecting and unmounting are reserved for workspace admins", caller)
+	subpath, ok := inspirationCanonicalSubpath(r.URL.Path)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if inspirationAdminOnly(r.Method, subpath) && caller.role != inspirationRoleAdmin {
+		writeInspirationRefusal(w, "admin_required", "the review queue, removing samples and editing concept pages are reserved for workspace admins", caller)
 		return
 	}
 	if !h.requireInspirationManagementAgent(w, r, caller) {
@@ -451,10 +465,6 @@ func (h *Handler) LabrastroInspirationProxy(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := context.WithTimeout(r.Context(), inspirationProxyTimeout)
 	defer cancel()
 	resp, err := h.inspiration.do(ctx, req, caller)
-	if errors.Is(err, inspirationNotFound) {
-		writeError(w, http.StatusNotFound, "not found")
-		return
-	}
 	if err != nil {
 		slog.Warn("inspiration: upstream request failed", "path", subpath, "error", err)
 		writeError(w, http.StatusBadGateway, "inspiration library unavailable")

@@ -57,9 +57,15 @@ func (h *Handler) LabrastroInspirationMedia(w http.ResponseWriter, r *http.Reque
 	if !h.requireInspirationConfigured(w) {
 		return
 	}
-	// The decoded path, as the proxy reads it: chi matches on the raw one, and
-	// an id with a character that needed encoding must reach kb decoded.
-	subpath := strings.TrimPrefix(r.URL.Path, inspirationRoutePrefix)
+	// The decoded, canonical path: chi matched the raw one, and an id with a
+	// character that needed encoding must reach kb decoded. The canonical
+	// form has to still name a media variant, so a path that only matched
+	// the route through `..` or an encoded slash is not a media request.
+	subpath, ok := inspirationCanonicalSubpath(r.URL.Path)
+	if !ok || !inspirationMediaSubpath(subpath) {
+		http.NotFound(w, r)
+		return
+	}
 	if r.URL.Query().Get("fallback") != "1" {
 		switch h.inspirationEdgePlacement(w, r, caller, subpath) {
 		case inspirationEdgeRedirect, inspirationEdgeRefused:
@@ -67,6 +73,13 @@ func (h *Handler) LabrastroInspirationMedia(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	h.streamInspirationMedia(w, r, caller, subpath)
+}
+
+// inspirationMediaSubpath reports whether a canonical subpath names a media
+// variant, items/{platform}/{platform_item_id}/media/{variant}.
+func inspirationMediaSubpath(subpath string) bool {
+	segments := strings.Split(subpath, "/")
+	return len(segments) == 5 && segments[0] == "items" && segments[3] == "media"
 }
 
 // inspirationEdgePlacement decides between the edge and the stream for one

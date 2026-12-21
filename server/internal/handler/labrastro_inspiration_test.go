@@ -230,8 +230,8 @@ func TestInspirationProxy_WriteForwardsBodyAndStatus(t *testing.T) {
 	status, payload = http.StatusOK, `{"operation_id":"op_7"}`
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		before := len(f.updates)
-		f.human(t, f.member, method, "/api/inspiration/concepts/fugue", map[string]any{"title": "Fugue"}).Want(http.StatusOK)
-		if last := f.kb.recorded()[len(f.kb.recorded())-1]; last.Method != method || last.Path != "/v1/inspiration/concepts/fugue" {
+		f.human(t, f.member, method, "/api/inspiration/concepts/fugue/mount", map[string]any{"item_key": "douyin:1"}).Want(http.StatusOK)
+		if last := f.kb.recorded()[len(f.kb.recorded())-1]; last.Method != method || last.Path != "/v1/inspiration/concepts/fugue/mount" {
 			t.Fatalf("%s reached kb as %s %s", method, last.Method, last.Path)
 		}
 		if len(f.updates) != before+1 {
@@ -242,7 +242,7 @@ func TestInspirationProxy_WriteForwardsBodyAndStatus(t *testing.T) {
 	if e.WorkspaceID != f.WorkspaceID || e.ActorType != "member" || e.ActorID != f.member {
 		t.Fatalf("event = %+v, want the member's update in their workspace", e)
 	}
-	if detail, _ := e.Payload.(map[string]any)["detail"]; detail != "concepts/fugue" {
+	if detail, _ := e.Payload.(map[string]any)["detail"]; detail != "concepts/fugue/mount" {
 		t.Fatalf("event payload = %v", e.Payload)
 	}
 }
@@ -287,8 +287,10 @@ func TestInspirationProxy_RefusesNonMembers(t *testing.T) {
 	}
 }
 
-// The review queue and decisions, and unmounting, are admin's: the proxy
-// says so itself with who is asking, and kb never sees the request.
+// The review queue and decisions, unmounting and editing a page are admin's:
+// the proxy says so itself with who is asking, and kb never sees the request.
+// The gate judges the path as kb would receive it, so a `..`, a doubled slash
+// or a trailing slash cannot write the route around it.
 func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 	f := newInspirationFixture(t)
 	for _, tc := range []struct{ method, path, kbPath, kbQuery string }{
@@ -297,6 +299,10 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 		{http.MethodPost, "/api/inspiration/review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodPost, "/api/inspiration/review/batch-approve", "/v1/inspiration/review/batch-approve", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount", "/v1/inspiration/concepts/fugue/unmount", ""},
+		{http.MethodPut, "/api/inspiration/concepts/fugue", "/v1/inspiration/concepts/fugue", ""},
+		{http.MethodPost, "/api/inspiration/x/../review/decide", "/v1/inspiration/review/decide", ""},
+		{http.MethodGet, "/api/inspiration//review", "/v1/inspiration/review", ""},
+		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount/", "/v1/inspiration/concepts/fugue/unmount", ""},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			before := len(f.kb.recorded())
@@ -322,18 +328,53 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 	f.human(t, f.member, http.MethodPost, "/api/inspiration/concepts/fugue/mount", map[string]any{"item_key": "douyin:1"}).Want(http.StatusOK)
 }
 
-func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
+func TestInspirationProxy_AdminOnlyRequests(t *testing.T) {
 	for _, tc := range []struct {
-		subpath string
-		want    bool
+		method, subpath string
+		want            bool
 	}{
-		{"review", true}, {"review/decide", true}, {"review/batch-approve", true},
-		{"concepts/fugue/unmount", true},
-		{"concepts", false}, {"concepts/fugue", false}, {"concepts/fugue/mount", false}, {"concepts/unmount/x", false},
-		{"items", false}, {"items/douyin/1", false}, {"status", false}, {"ingest", false}, {"ingest/jobs", false}, {"my-submissions", false}, {"operations/op/undo", false},
+		{http.MethodGet, "review", true}, {http.MethodPost, "review/decide", true}, {http.MethodPost, "review/batch-approve", true},
+		{http.MethodPost, "concepts/fugue/unmount", true}, {http.MethodPut, "concepts/fugue", true},
+		{http.MethodPost, "concepts", false}, {http.MethodPost, "concepts/fugue/mount", false}, {http.MethodPost, "concepts/unmount/x", false},
+		{http.MethodGet, "items", false}, {http.MethodGet, "items/douyin/1", false}, {http.MethodPost, "ingest", false}, {http.MethodGet, "ingest/jobs", false},
+		{http.MethodGet, "my-submissions", false}, {http.MethodPost, "operations/op/undo", false},
 	} {
-		if got := inspirationAdminOnly(tc.subpath); got != tc.want {
-			t.Errorf("inspirationAdminOnly(%q) = %v, want %v", tc.subpath, got, tc.want)
+		if got := inspirationAdminOnly(tc.method, tc.subpath); got != tc.want {
+			t.Errorf("inspirationAdminOnly(%s %s) = %v, want %v", tc.method, tc.subpath, got, tc.want)
+		}
+	}
+}
+
+// The subpath every gate judges is the one kb receives: cleaned once at the
+// door, and a path that climbs out of the library is not one at all.
+func TestInspirationCanonicalSubpath(t *testing.T) {
+	// The request path as r.URL.Path carries it: decoded.
+	for _, tc := range []struct {
+		requestPath string
+		wantSubpath string
+		wantMedia   bool
+	}{
+		{"/api/inspiration/review/decide", "review/decide", false},
+		{"/api/inspiration/x/../review/decide", "review/decide", false},
+		{"/api/inspiration//review", "review", false},
+		{"/api/inspiration/concepts/fugue/unmount/", "concepts/fugue/unmount", false},
+		{"/api/inspiration/items/douyin/中/media/cover", "items/douyin/中/media/cover", true},
+		// An id that carried an encoded slash decodes to one segment too many.
+		{"/api/inspiration/items/douyin/a/b/media/cover", "items/douyin/a/b/media/cover", false},
+		{"/api/inspiration/items/../review/decide/media/../..", "review", false},
+		{"/api/inspiration/../../v1/admin/tokens", "", false},
+		{"/api/inspiration/concepts/../../../status", "", false},
+		{"/api/inspiration/", "", false},
+	} {
+		subpath, ok := inspirationCanonicalSubpath(tc.requestPath)
+		if !ok {
+			if tc.wantSubpath != "" {
+				t.Errorf("canonical(%q) escaped the library, want %q", tc.requestPath, tc.wantSubpath)
+			}
+			continue
+		}
+		if subpath != tc.wantSubpath || inspirationMediaSubpath(subpath) != tc.wantMedia {
+			t.Errorf("canonical(%q) = %q (media %v), want %q (media %v)", tc.requestPath, subpath, inspirationMediaSubpath(subpath), tc.wantSubpath, tc.wantMedia)
 		}
 	}
 }
@@ -565,10 +606,17 @@ func (f *inspirationFixture) workspaceSettings(t *testing.T) []byte {
 	return settings
 }
 
-// A subpath that climbs out of the inspiration API never reaches kb.
+// A subpath that climbs out of the inspiration API never reaches kb, in any
+// of its spellings.
 func TestInspirationProxy_PathEscapeIsNotFound(t *testing.T) {
 	f := newInspirationFixture(t)
-	f.human(t, f.member, http.MethodGet, "/api/inspiration/..%2F..%2Fv1%2Fadmin%2Ftokens", nil).WantOneOf(http.StatusNotFound, http.StatusBadRequest)
+	for _, path := range []string{
+		"/api/inspiration/..%2F..%2Fv1%2Fadmin%2Ftokens",
+		"/api/inspiration/%2e%2e/%2e%2e/v1/admin/tokens",
+		"/api/inspiration/concepts/fugue/../../../status",
+	} {
+		f.human(t, f.member, http.MethodPost, path, map[string]any{"input": "x"}).Want(http.StatusNotFound)
+	}
 	if calls := f.kb.recorded(); len(calls) != 0 {
 		t.Fatalf("kb was asked: %+v", calls)
 	}

@@ -118,6 +118,13 @@ services:
       # at /app/data/uploads, so LOCAL_UPLOAD_DIR is deliberately not passed.
       LOCAL_UPLOAD_BASE_URL: ${LOCAL_UPLOAD_BASE_URL:-}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      # Inspiration library proxy: unset, its routes answer
+      # inspiration_not_configured. The edge bucket keeps its default when
+      # unset; an explicitly empty value keeps media on the stream from kb.
+      KB_API_BASE_URL: ${KB_API_BASE_URL:-}
+      KB_API_SERVICE_TOKEN: ${KB_API_SERVICE_TOKEN:-}
+      KB_MEDIA_EDGE_BUCKET: ${KB_MEDIA_EDGE_BUCKET-kb-media}
+      KB_MEDIA_EDGE_URL_PREFIX: ${KB_MEDIA_EDGE_URL_PREFIX:-}
       AUTH_TOKEN_TTL: ${AUTH_TOKEN_TTL:-}
       APP_ENV: ${APP_ENV:-production}
       MULTICA_DEV_VERIFICATION_CODE: ${MULTICA_DEV_VERIFICATION_CODE:-}
