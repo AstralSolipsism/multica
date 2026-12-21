@@ -19,6 +19,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -597,6 +598,87 @@ func TestInspirationManagementAgent_Binding(t *testing.T) {
 	}
 }
 
+// The settings page saves whole snapshots, but the binding is not its to
+// write: the generic workspace update keeps the binding that stands, so a
+// snapshot taken before another admin rebound, or unbound, the agent changes
+// nothing, while every other key in it still saves.
+func TestInspirationManagementAgent_GenericSettingsUpdateKeepsTheBinding(t *testing.T) {
+	f := newInspirationFixture(t)
+	const otherKey = "you_should_know_enabled"
+	saveSnapshot := func(binding any) {
+		t.Helper()
+		settings, _ := json.Marshal(map[string]any{otherKey: false, "inspiration_agent_id": binding})
+		if _, err := f.h.Queries.UpdateWorkspace(t.Context(), db.UpdateWorkspaceParams{ID: parseUUID(f.WorkspaceID), Settings: settings}); err != nil {
+			t.Fatalf("generic settings update: %v", err)
+		}
+	}
+	bound := func() *string {
+		t.Helper()
+		var got inspirationManagementAgentResponse
+		f.human(t, f.admin, http.MethodGet, "/api/inspiration/management-agent", nil).Want(http.StatusOK).JSON(&got)
+		return got.AgentID
+	}
+
+	// Unbound stays unbound, whatever the snapshot says.
+	saveSnapshot(f.adminAgent)
+	if got := bound(); got != nil {
+		t.Fatalf("a snapshot bound %q, want still unbound", *got)
+	}
+
+	// Admin two rebinds; admin one's older snapshot names the previous agent.
+	f.bind(t, f.adminAgent)
+	f.bind(t, f.memberAgentOnAdmin)
+	saveSnapshot(f.adminAgent)
+	if got := bound(); got == nil || *got != f.memberAgentOnAdmin {
+		t.Fatalf("binding after a stale snapshot = %v, want %s", got, f.memberAgentOnAdmin)
+	}
+	var settings map[string]any
+	if json.Unmarshal(f.workspaceSettings(t), &settings) != nil || settings[otherKey] != false {
+		t.Fatalf("settings = %s, want the snapshot's other key saved", f.workspaceSettings(t))
+	}
+
+	// And unbinding is a change the snapshot cannot undo either.
+	f.human(t, f.admin, http.MethodPut, "/api/inspiration/management-agent", map[string]any{"agent_id": nil}).Want(http.StatusOK)
+	saveSnapshot(f.adminAgent)
+	if got := bound(); got != nil {
+		t.Fatalf("a stale snapshot revived %q after unbinding", *got)
+	}
+}
+
+// A binding whose agent is archived, or no longer belongs to the workspace,
+// reads as unbound: the page does not show it and no run writes through it.
+func TestInspirationManagementAgent_InvalidBindingReadsAsUnbound(t *testing.T) {
+	f := newInspirationFixture(t)
+	retired := f.Agent(t, "Retiring", f.adminRuntime, testutil.Cols{"owner_id": f.admin})
+	f.bind(t, retired)
+	if _, err := testPool.Exec(t.Context(), `UPDATE agent SET archived_at = now() WHERE id = $1`, retired); err != nil {
+		t.Fatalf("archive the bound agent: %v", err)
+	}
+	other := dbfx.Workspace(t, "Other", "insp-other-"+uuid.NewString(), testutil.Cols{"issue_prefix": "OTH"})
+	foreign := f.Agent(t, "Foreign", "", testutil.Cols{"owner_id": f.admin, "workspace_id": other})
+	for name, agentID := range map[string]string{"archived agent": retired, "agent of another workspace": foreign} {
+		t.Run(name, func(t *testing.T) {
+			// Only the endpoint validates; write the key the way a bad edit would.
+			if _, err := f.h.Queries.LabrastroSetWorkspaceInspirationAgent(t.Context(), db.LabrastroSetWorkspaceInspirationAgentParams{ID: parseUUID(f.WorkspaceID), AgentID: pgtype.Text{String: agentID, Valid: true}}); err != nil {
+				t.Fatalf("bind %s: %v", name, err)
+			}
+			var got map[string]any
+			f.human(t, f.admin, http.MethodGet, "/api/inspiration/management-agent", nil).Want(http.StatusOK).JSON(&got)
+			if got["agent_id"] != nil || got["agent"] != nil {
+				t.Fatalf("response = %v, want the invalid binding shown as unbound", got)
+			}
+			var refusal map[string]any
+			f.run(t, f.admin, agentID, f.admin, f.admin, http.MethodPost, "/api/inspiration/ingest", map[string]any{"input": "x"}).Want(http.StatusForbidden).JSON(&refusal)
+			if refusal["code"] != "not_management_agent" {
+				t.Fatalf("a run of the %s wrote: %v", name, refusal)
+			}
+			if calls := f.kb.recorded(); len(calls) != 0 {
+				t.Fatalf("kb was asked: %+v", calls)
+			}
+		})
+	}
+}
+
 func (f *inspirationFixture) workspaceSettings(t *testing.T) []byte {
 	t.Helper()
 	var settings []byte
@@ -651,16 +733,18 @@ func TestNewInspirationProxyFromEnv(t *testing.T) {
 	if got == nil || got.base.String() != "http://kb.internal:49030" || got.token != "kb_proxy_token" || got.edgePrefix != "kb-media" || !got.urlOnly {
 		t.Fatalf("proxy = %+v", got)
 	}
+	// An explicitly empty bucket turns the edge off, whatever the prefix says.
 	t.Setenv("KB_MEDIA_EDGE_BUCKET", "")
 	t.Setenv("KB_MEDIA_EDGE_URL_PREFIX", "/edge-media/")
-	if got = newInspirationProxyFromEnv(); got.edgePrefix != "edge-media" {
-		t.Fatalf("edgePrefix = %q, want the URL prefix", got.edgePrefix)
-	}
-	t.Setenv("KB_MEDIA_EDGE_URL_PREFIX", "")
 	if got = newInspirationProxyFromEnv(); got.edgePrefix != "" {
 		t.Fatalf("edgePrefix = %q, want the edge off for an explicitly empty bucket", got.edgePrefix)
 	}
+	// A named bucket takes the prefix over its own name.
 	t.Setenv("KB_MEDIA_EDGE_BUCKET", "team-media")
+	if got = newInspirationProxyFromEnv(); got.edgePrefix != "edge-media" {
+		t.Fatalf("edgePrefix = %q, want the URL prefix over the bucket", got.edgePrefix)
+	}
+	t.Setenv("KB_MEDIA_EDGE_URL_PREFIX", "")
 	if got = newInspirationProxyFromEnv(); got.edgePrefix != "team-media" {
 		t.Fatalf("edgePrefix = %q, want the bucket", got.edgePrefix)
 	}

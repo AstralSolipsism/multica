@@ -233,6 +233,27 @@ func TestInspirationMedia_RefusesBeforeAskingKb(t *testing.T) {
 	}
 }
 
+// An explicitly empty KB_MEDIA_EDGE_BUCKET turns the edge off even beside a
+// URL prefix: under a healthy edge the request skips the placement lookup
+// and the player's range is answered from the stream.
+func TestInspirationMedia_EmptyBucketTurnsTheEdgeOff(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	t.Setenv("KB_API_BASE_URL", f.kb.srv.URL)
+	t.Setenv("KB_API_SERVICE_TOKEN", "kb_service_token")
+	t.Setenv("KB_MEDIA_EDGE_BUCKET", "")
+	t.Setenv("KB_MEDIA_EDGE_URL_PREFIX", "/edge-media/kb")
+	t.Setenv("COOKIE_DOMAIN", "")
+	f.h.inspiration = newInspirationProxyFromEnv()
+
+	resp := f.rangeRequest(t, "").Want(http.StatusPartialContent)
+	if resp.Text() != "2345" || resp.Header().Get("Content-Range") != "bytes 2-5/10" || resp.Header().Get("Location") != "" {
+		t.Fatalf("status %d, headers %v, body %q, want the range from the stream and no redirect", resp.Code, resp.Header(), resp.Text())
+	}
+	if calls := f.kb.recorded(); len(calls) != 1 || calls[0].Path != inspirationMediaKB || calls[0].Header.Get("Range") != "bytes=2-5" {
+		t.Fatalf("kb calls = %+v, want the range streamed with no placement lookup", calls)
+	}
+}
+
 // chi matches the media route on the raw path, so a path that names the
 // route only through `..` and an encoded slash decodes to something else
 // entirely: here the admin-only review list. It is not a media request.

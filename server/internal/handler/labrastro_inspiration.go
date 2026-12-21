@@ -98,9 +98,13 @@ func newInspirationProxyFromEnv() *inspirationProxy {
 	if raw, set := os.LookupEnv("KB_MEDIA_EDGE_BUCKET"); set {
 		bucket = strings.TrimSpace(raw)
 	}
-	edgePrefix := strings.Trim(os.Getenv("KB_MEDIA_EDGE_URL_PREFIX"), "/")
-	if edgePrefix == "" {
-		edgePrefix = bucket
+	// An empty bucket turns the edge off, whatever the URL prefix says.
+	edgePrefix := ""
+	if bucket != "" {
+		edgePrefix = strings.Trim(os.Getenv("KB_MEDIA_EDGE_URL_PREFIX"), "/")
+		if edgePrefix == "" {
+			edgePrefix = bucket
+		}
 	}
 	return &inspirationProxy{
 		base:       base,
@@ -324,24 +328,30 @@ func lowestInspirationRole(a, b string) (string, bool) {
 	return inspirationRoleAdmin, true
 }
 
-// inspirationAgentID is the ID of the workspace's bound management agent,
-// "" when none is. The binding lives in workspace.settings under
-// inspiration_agent_id, an existing JSONB column, so it needs no migration.
-func (h *Handler) inspirationAgentID(ctx context.Context, workspaceID pgtype.UUID) (string, error) {
+// inspirationBoundAgent is the workspace's management agent as it stands now:
+// the agent the settings key names (inspiration_agent_id in the existing
+// JSONB column, so no migration), provided it still belongs to the workspace
+// and is not archived. A binding whose agent is gone reads as unbound, so the
+// page never shows it and no run writes through it.
+func (h *Handler) inspirationBoundAgent(ctx context.Context, workspaceID pgtype.UUID) (db.Agent, bool, error) {
 	workspace, err := h.Queries.GetWorkspace(ctx, workspaceID)
 	if err != nil {
-		return "", err
-	}
-	if len(workspace.Settings) == 0 {
-		return "", nil
+		return db.Agent{}, false, err
 	}
 	var settings struct {
 		AgentID *string `json:"inspiration_agent_id"`
 	}
-	if json.Unmarshal(workspace.Settings, &settings) != nil || settings.AgentID == nil {
-		return "", nil
+	if len(workspace.Settings) == 0 || json.Unmarshal(workspace.Settings, &settings) != nil || settings.AgentID == nil {
+		return db.Agent{}, false, nil
 	}
-	return *settings.AgentID, nil
+	agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: parseUUID(*settings.AgentID), WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && agent.ArchivedAt.Valid) {
+		return db.Agent{}, false, nil
+	}
+	if err != nil {
+		return db.Agent{}, false, err
+	}
+	return agent, true, nil
 }
 
 // inspirationWriteMethod reports whether method changes the library.
@@ -394,13 +404,13 @@ func (h *Handler) requireInspirationManagementAgent(w http.ResponseWriter, r *ht
 	if !caller.isAgent() || !inspirationWriteMethod(r.Method) {
 		return true
 	}
-	bound, err := h.inspirationAgentID(r.Context(), caller.workspaceID)
+	agent, bound, err := h.inspirationBoundAgent(r.Context(), caller.workspaceID)
 	if err != nil {
 		slog.Error("inspiration: management agent lookup failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to resolve the management agent")
 		return false
 	}
-	if bound == "" || bound != caller.agentID {
+	if !bound || uuidToString(agent.ID) != caller.agentID {
 		writeInspirationRefusal(w, "not_management_agent",
 			"an agent run may write to the inspiration library only as the workspace's management agent; ask an admin to bind it in the inspiration library settings", caller)
 		return false
@@ -516,29 +526,18 @@ func (h *Handler) LabrastroInspirationGetManagementAgent(w http.ResponseWriter, 
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// inspirationManagementAgent reads the binding back. An agent that has since
-// been deleted reads as unbound rather than failing the page.
+// inspirationManagementAgent reads the binding back.
 func (h *Handler) inspirationManagementAgent(w http.ResponseWriter, r *http.Request, caller inspirationCaller) (inspirationManagementAgentResponse, bool) {
 	resp := inspirationManagementAgentResponse{Caller: caller.response()}
-	bound, err := h.inspirationAgentID(r.Context(), caller.workspaceID)
+	agent, bound, err := h.inspirationBoundAgent(r.Context(), caller.workspaceID)
 	if err != nil {
 		slog.Error("inspiration: management agent lookup failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to resolve the management agent")
 		return resp, false
 	}
-	if bound == "" {
-		return resp, true
+	if bound {
+		resp.AgentID, resp.Agent = new(uuidToString(agent.ID)), &inspirationAgentResponse{ID: uuidToString(agent.ID), Name: agent.Name, AvatarURL: textToPtr(agent.AvatarUrl)}
 	}
-	agent, err := h.Queries.GetAgent(r.Context(), parseUUID(bound))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return resp, true
-	}
-	if err != nil {
-		slog.Error("inspiration: management agent lookup failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to resolve the management agent")
-		return resp, false
-	}
-	resp.AgentID, resp.Agent = new(bound), &inspirationAgentResponse{ID: uuidToString(agent.ID), Name: agent.Name, AvatarURL: textToPtr(agent.AvatarUrl)}
 	return resp, true
 }
 

@@ -28,8 +28,9 @@ type LabrastroSetWorkspaceInspirationAgentParams struct {
 }
 
 // Binds the workspace's inspiration management agent, or unbinds it when
-// agent_id is NULL. One statement, so a settings page saving another key at
-// the same time cannot drop this one (or vice versa).
+// agent_id is NULL. The only writer of that settings key: the generic
+// UpdateWorkspace keeps whatever binding stands, so a settings page saving a
+// stale snapshot cannot undo it.
 func (q *Queries) LabrastroSetWorkspaceInspirationAgent(ctx context.Context, arg LabrastroSetWorkspaceInspirationAgentParams) (Workspace, error) {
 	row := q.db.QueryRow(ctx, labrastroSetWorkspaceInspirationAgent, arg.AgentID, arg.ID)
 	var i Workspace

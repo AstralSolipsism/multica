@@ -567,7 +567,17 @@ UPDATE workspace SET
     name = COALESCE($2, name),
     description = COALESCE($3, description),
     context = COALESCE($4, context),
-    settings = COALESCE($5, settings),
+    -- The inspiration management agent binding (labrastro_inspiration.sql)
+    -- belongs to its own endpoint. A settings page saving a stale snapshot
+    -- keeps the binding that stands now, unbound included.
+    settings = CASE
+        WHEN $5::jsonb IS NULL THEN settings
+        ELSE ($5::jsonb - 'inspiration_agent_id') || CASE
+            WHEN jsonb_exists(settings, 'inspiration_agent_id')
+            THEN jsonb_build_object('inspiration_agent_id', settings -> 'inspiration_agent_id')
+            ELSE '{}'::jsonb
+        END
+    END,
     repos = COALESCE($6, repos),
     issue_prefix = COALESCE($7, issue_prefix),
     avatar_url = COALESCE($8, avatar_url),
