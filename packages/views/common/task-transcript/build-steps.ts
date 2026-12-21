@@ -1,4 +1,5 @@
 import type { TimelineItem } from "./build-timeline";
+import { resolveLabrastroToolCall } from "./labrastro-tool-call";
 
 /**
  * A run's steps, derived from the flat event stream.
@@ -183,7 +184,11 @@ export function groupSteps(steps: TraceStep[]): TraceRow[] {
     if (
       step.kind === "call" &&
       !isShellCall(step) &&
-      (run.length === 0 || run[0]!.tool === step.tool)
+      (run.length === 0 || (
+        run[0]!.tool === step.tool &&
+        resolveLabrastroToolCall(run[0]!.tool, run[0]!.call?.input)?.identity ===
+          resolveLabrastroToolCall(step.tool, step.call?.input)?.identity
+      ))
     ) {
       run.push(step);
       continue;

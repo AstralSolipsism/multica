@@ -233,3 +233,53 @@ describe("history transcript loading (OL-1166)", () => {
     request.mockRestore();
   });
 });
+
+describe("ChatMessageList Skill/MCP badges", () => {
+  const badgeMessages = [
+    taskMsg(0, "tool_use", { tool: "Skill", input: { skill: "ponytail" } }),
+    taskMsg(1, "tool_use", {
+      tool: "call_mcp_tool",
+      input: { ServerName: "docs", ToolName: "search", Arguments: { query: "badges" } },
+    }),
+    taskMsg(2, "tool_use", {
+      tool: "Read",
+      input: { file_path: "/repo/.agents/skills/reviewer/SKILL.md" },
+    }),
+  ];
+
+  it("aligns the streaming preview, icon dots, and expanded steps", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(chatKeys.taskMessages(TASK_ID), badgeMessages);
+    renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <ChatMessageList messages={[]} pendingTask={{ task_id: TASK_ID, status: "running" }} availability="online" />
+      </QueryClientProvider>,
+    );
+
+    const trigger = (await screen.findByText("3 steps")).closest("button")!;
+    expect(trigger.querySelector("[data-slot='process-badges'] .icon-book-open")).not.toBeNull();
+    expect(trigger.querySelector("[data-slot='process-badges'] .icon-plug")).not.toBeNull();
+    expect(trigger).toHaveTextContent("Skill · reviewer");
+
+    fireEvent.click(trigger);
+    expect(screen.getByText("Skill · ponytail")).toBeInTheDocument();
+    expect(screen.getByText("MCP · docs / search")).toBeInTheDocument();
+    expect(screen.getAllByText("Skill · reviewer")).toHaveLength(2);
+    expect(screen.getByText("call_mcp_tool")).toHaveClass("sr-only");
+  });
+
+  it("renders badges when a persisted history fold is opened", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(chatKeys.taskMessages(TASK_ID), badgeMessages);
+    renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <ChatMessageList messages={[historyMessage()]} pendingTask={null} availability="online" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByText("Execution process"));
+    expect(await screen.findByText("Skill · ponytail")).toBeInTheDocument();
+    expect(screen.getByText("MCP · docs / search")).toBeInTheDocument();
+    expect(screen.getByText("Skill · reviewer")).toBeInTheDocument();
+  });
+});

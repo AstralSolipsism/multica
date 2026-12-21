@@ -108,3 +108,35 @@ describe("InlineCommentRun thinking-level badge", () => {
     await waitFor(() => expect(screen.queryByText("xhigh")).not.toBeInTheDocument());
   });
 });
+
+describe("InlineCommentRun Skill/MCP badges", () => {
+  it("shows compact targets in the activity summary and expanded steps", async () => {
+    vi.mocked(api.listTaskMessages).mockResolvedValue([
+      { task_id: id, issue_id: "issue", seq: 1, type: "tool_use", tool: "Skill", input: { skill: "ponytail" } },
+      { task_id: id, issue_id: "issue", seq: 2, type: "tool_use", tool: "call_mcp_tool",
+        input: { ServerName: "docs", ToolName: "search" } },
+    ]);
+    setup(task());
+    expect(await screen.findByText("MCP · docs / search")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /View activity/ }));
+    expect(await screen.findByText("Skill · ponytail")).toBeInTheDocument();
+    expect(screen.getAllByText("MCP · docs / search").length).toBeGreaterThan(1);
+    expect(screen.getByText("call_mcp_tool")).toBeInTheDocument();
+    expect(screen.queryByText("Skill · ponytail · ponytail")).not.toBeInTheDocument();
+  });
+
+  it("does not reveal input or output for a recognized hidden MCP call", async () => {
+    vi.mocked(api.listTaskMessages).mockResolvedValue([
+      { task_id: id, issue_id: "issue", seq: 1, type: "tool_use", tool: "mcp__docs__search", details_hidden: true },
+      { task_id: id, issue_id: "issue", seq: 2, type: "tool_result", tool: "mcp__docs__search", output: "", details_hidden: true },
+    ]);
+    setup(task());
+    await screen.findByText("MCP · docs / search");
+    fireEvent.click(screen.getByRole("button", { name: /View activity/ }));
+    const hidden = await screen.findByText("Hidden");
+    fireEvent.click(hidden.closest("summary")!, { detail: 0 });
+    expect(await screen.findByText("Tool input and output are hidden")).toBeInTheDocument();
+    expect(screen.queryByTestId("step-body")).not.toBeInTheDocument();
+  });
+});
