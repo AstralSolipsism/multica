@@ -171,6 +171,30 @@ describe("AgentTranscriptDialog Skill/MCP badges", () => {
     expect(copied).toContain("found");
   });
 
+  it("withholds structured inputs and tooltip summaries when details are hidden", () => {
+    const { container } = renderDialog([
+      {
+        seq: 90,
+        type: "tool_use",
+        tool: "mcp__docs__search",
+        input: { query: "private query" },
+        detailsHidden: true,
+      },
+      {
+        seq: 91,
+        type: "tool_use",
+        tool: "call_mcp_tool",
+        input: { ServerName: "private_server", ToolName: "private_tool" },
+        detailsHidden: true,
+      },
+    ]);
+    expect(screen.getByTitle("mcp__docs__search")).toHaveTextContent("MCP · docs / search");
+    expect(screen.getByTitle("call_mcp_tool")).toBeInTheDocument();
+    expect(screen.queryByText("private query")).not.toBeInTheDocument();
+    expect(screen.queryByText("MCP · private_server / private_tool")).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[data-labrastro-tool-call="mcp"]')).toHaveLength(1);
+  });
+
   it("keeps recognized calls subject to hidden-details restrictions", () => {
     renderDialog([
       { seq: 1, type: "tool_use", tool: "mcp__docs__search", detailsHidden: true },

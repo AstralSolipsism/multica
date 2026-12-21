@@ -45,7 +45,7 @@ import { useRunAnimationVisibility, useRunDisclosureMotion } from "./use-run-com
 import {
   labrastroToolCallDetail,
   labrastroToolCallText,
-  resolveLabrastroToolCall,
+  resolveLabrastroToolCallEvent,
 } from "../../common/task-transcript/labrastro-tool-call";
 import {
   LabrastroToolCallBadge,
@@ -114,7 +114,7 @@ function ReplyRunPendingCall({ task }: { task: AgentTask }) {
   }, [waiting]);
   const startedAt = pending?.startedAt ? Date.parse(pending.startedAt) : Number.NaN;
   if (!pending || !Number.isFinite(startedAt) || now - startedAt < REPLY_PENDING_CALL_NOTICE_MS) return null;
-  const call = resolveLabrastroToolCall(pending.tool, pending.call?.input);
+  const call = resolveLabrastroToolCallEvent(pending.tool, pending.call, callDetailsHidden(pending));
   const argSummary = traceToolArgSummary(pending.call?.input, { formatText });
   const step = redactSecrets(call ? labrastroToolCallText(call, argSummary) : argSummary || pending.tool);
   const text = t(($) => $.inline_run.reply_pending_call, { step });
@@ -279,7 +279,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   const current = pendingCall ?? latest;
   // Keep the last activity visible after a tool returns, until new progress arrives.
   const activityCall = current && isCallStep(current)
-    ? resolveLabrastroToolCall(current.tool, current.call?.input)
+    ? resolveLabrastroToolCallEvent(current.tool, current.call, callDetailsHidden(current))
     : null;
   const activityArgSummary = current && isCallStep(current)
     ? traceToolArgSummary(current.call?.input, { formatText })
@@ -571,7 +571,7 @@ function InlineStep({ row, live, formatText }: { row: TraceRow; live: boolean; f
   const Icon = grouped || call ? Terminal : row.kind === "text" ? MessageSquare : row.kind === "thinking" ? Brain : AlertCircle;
   const previewCall = grouped ? row.steps[0] : call ? row : undefined;
   const previewBadge = previewCall
-    ? resolveLabrastroToolCall(previewCall.tool, previewCall.call?.input)
+    ? resolveLabrastroToolCallEvent(previewCall.tool, previewCall.call, callDetailsHidden(previewCall))
     : null;
   const rawToolSummary = previewCall
     ? redactSecrets(traceToolArgSummary(previewCall.call?.input, { formatText }) || (previewCall.result ? traceEventSummary(previewCall.result, { formatText }) : ""))

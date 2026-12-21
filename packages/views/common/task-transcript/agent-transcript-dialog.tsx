@@ -145,7 +145,7 @@ import "./task-transcript.css";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import {
   labrastroToolCallDetail,
-  resolveLabrastroToolCall,
+  resolveLabrastroToolCallEvent,
 } from "./labrastro-tool-call";
 import {
   LabrastroToolCallBadge,
@@ -256,7 +256,7 @@ function timeMs(iso: string | undefined): number | undefined {
 
 function stepFilterKey(step: TranscriptStep): TranscriptFilterKey {
   if (step.kind !== "call") return step.kind;
-  return resolveLabrastroToolCall(step.tool, step.call?.input)?.identity ?? `tool:${step.tool}`;
+  return resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.identity ?? `tool:${step.tool}`;
 }
 
 /** Lowercased haystack for the in-run search. Outputs are clipped: a match
@@ -265,7 +265,7 @@ function stepHaystack(step: TranscriptStep): string {
   if (step.kind === "steer") return step.steer.content.toLowerCase();
   if (step.kind !== "call") return (step.item.content ?? "").toLowerCase();
   const input = step.call?.input ? JSON.stringify(step.call.input) : "";
-  const badge = resolveLabrastroToolCall(step.tool, step.call?.input)?.label ?? "";
+  const badge = resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.label ?? "";
   return `${step.tool} ${badge} ${input} ${(step.result?.output ?? "").slice(0, 4000)}`.toLowerCase();
 }
 
@@ -277,7 +277,7 @@ function StepIcon({ step, className }: { step: TranscriptStep; className?: strin
     return <Bot className={className} />;
   }
 
-  const badge = resolveLabrastroToolCall(step.tool, step.call?.input);
+  const badge = resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step));
   if (badge) return <LabrastroToolCallIcon call={badge} className={className} />;
 
   // Tool names differ per provider, so the input's shape picks the glyph.
@@ -589,7 +589,7 @@ export function AgentTranscriptDialog({
           step.kind === "steer"
             ? t(($) => $.transcript.kind_steer)
             : step.kind === "call"
-              ? resolveLabrastroToolCall(step.tool, step.call?.input)?.label ?? (step.tool || t(($) => $.transcript.kind_tool))
+              ? resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.label ?? (step.tool || t(($) => $.transcript.kind_tool))
               : traceEventLabel({ type: step.item.type, tool: step.item.tool }),
         step,
       });
@@ -1881,7 +1881,8 @@ function StepRow({
   );
 
   const call = isCallStep(row) ? row : null;
-  const badge = call ? resolveLabrastroToolCall(call.tool, call.call?.input) : null;
+  const detailsHidden = call !== null && callDetailsHidden(call);
+  const badge = call ? resolveLabrastroToolCallEvent(call.tool, call.call, detailsHidden) : null;
   const label = call
     ? call.tool || t(($) => $.transcript.kind_tool)
     : row.kind === "thinking"
@@ -1898,7 +1899,7 @@ function StepRow({
       type="button"
       onClick={() => onSelect(row.seq)}
       aria-current={selected ? "true" : undefined}
-      title={call ? [call.tool, summary].filter(Boolean).join(" · ") : undefined}
+      title={call ? (detailsHidden ? call.tool : [call.tool, summary].filter(Boolean).join(" · ")) : undefined}
       className={cn(
         "group flex w-full items-start gap-2 px-4 py-1.5 text-left transition-colors",
         selected ? "bg-brand/8" : "hover:bg-accent/40",
@@ -1957,7 +1958,7 @@ function GroupRow({
   onSelect,
 }: TranscriptRowProps & { row: TraceGroupRow }) {
   const { t } = useT("agents");
-  const badge = resolveLabrastroToolCall(row.steps[0]!.tool, row.steps[0]!.call?.input);
+  const badge = resolveLabrastroToolCallEvent(row.steps[0]!.tool, row.steps[0]!.call, callDetailsHidden(row.steps[0]!));
   const summaryLabels = useMemo<TraceSummaryLabels>(
     () => ({
       formatText,
@@ -2089,7 +2090,7 @@ function StepInspector({
   const call = isCallStep(step) ? step : null;
   const message = call ? null : (step as TraceMessageStep);
   const detailsHidden = call !== null && callDetailsHidden(call);
-  const badge = call ? resolveLabrastroToolCall(call.tool, call.call?.input) : null;
+  const badge = call ? resolveLabrastroToolCallEvent(call.tool, call.call, detailsHidden) : null;
 
   const handleCopy = useCallback(() => {
     const parts: string[] = [];

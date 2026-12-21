@@ -46,6 +46,19 @@ function skillFromReadPath(input: ToolInput): LabrastroToolCall | null {
   return file === "SKILL.md" && parent === "skills" && name ? skill(name) : null;
 }
 
+export function resolveLabrastroToolCallEvent(
+  tool: string | undefined,
+  item: {
+    input?: ToolInput;
+    details_hidden?: boolean;
+    detailsHidden?: boolean;
+  } | undefined,
+  detailsHidden = false,
+): LabrastroToolCall | null {
+  const hidden = detailsHidden || item?.details_hidden === true || item?.detailsHidden === true;
+  return resolveLabrastroToolCall(tool, hidden ? undefined : item?.input);
+}
+
 /** Resolve only provider-native shapes that identify a Skill or MCP target exactly. */
 export function resolveLabrastroToolCall(
   tool: string | undefined,

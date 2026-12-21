@@ -70,7 +70,7 @@ import {
 import { OnboardingStarterCards } from "./onboarding-starter-cards";
 import {
   labrastroToolCallDetail,
-  resolveLabrastroToolCall,
+  resolveLabrastroToolCallEvent,
 } from "../../common/task-transcript/labrastro-tool-call";
 import { LabrastroToolCallBadge } from "../../common/task-transcript/labrastro-tool-call-badge";
 import { TaskStatusPill } from "./task-status-pill";
@@ -1501,7 +1501,7 @@ type ProcessBadgeKind = "thinking" | "terminal" | "search" | "file" | "tool" | "
 function classifyProcessKind(item: ChatTimelineItem): ProcessBadgeKind | null {
   if (item.type === "thinking") return "thinking";
   if (item.type !== "tool_use") return null;
-  const call = resolveLabrastroToolCall(item.tool, item.input);
+  const call = resolveLabrastroToolCallEvent(item.tool, item);
   if (call) return call.kind;
   const name = (item.tool ?? "").toLowerCase();
   if (/bash|shell|exec|terminal|cmd|run_command/.test(name)) return "terminal";
@@ -1607,7 +1607,7 @@ function OuterProcessFold({
     }
   }
   const latestCall = latestItem?.type === "tool_use"
-    ? resolveLabrastroToolCall(latestItem.tool, latestItem.input)
+    ? resolveLabrastroToolCallEvent(latestItem.tool, latestItem)
     : null;
   const latestLabel = latestItem?.type === "tool_use" ? latestItem.tool ?? "" : "";
   const rawLatestSummary = latestItem
@@ -1743,7 +1743,7 @@ function ToolCallRow({ item }: { item: ChatTimelineItem }) {
   const [open, setOpen] = useState(false);
   // Tool input is arbitrary JSON: an MCP tool can pass `query` or `path` as an
   // object (#8835), so the summary must come from the type-checked presenter.
-  const call = resolveLabrastroToolCall(item.tool, item.input);
+  const call = resolveLabrastroToolCallEvent(item.tool, item);
   const rawSummary = traceToolArgSummary(item.input, {
     morePaths: (path, extraCount) =>
       t(($) => $.transcript.patch_summary_more, { path, extra: extraCount }),

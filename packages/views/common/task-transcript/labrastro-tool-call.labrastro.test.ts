@@ -5,7 +5,20 @@ import type { TimelineItem } from "./build-timeline";
 import {
   labrastroToolCallText,
   resolveLabrastroToolCall,
+  resolveLabrastroToolCallEvent,
 } from "./labrastro-tool-call";
+
+describe("Labrastro hidden-details call recognition", () => {
+  it("ignores structured input under either hidden-details field", () => {
+    const input = { ServerName: "private", ToolName: "secret" };
+    expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input, details_hidden: true })).toBeNull();
+    expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input, detailsHidden: true })).toBeNull();
+    expect(resolveLabrastroToolCallEvent("mcp__docs__search", { input, detailsHidden: true })?.label)
+      .toBe("MCP · docs / search");
+    expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input })?.label)
+      .toBe("MCP · private / secret");
+  });
+});
 
 describe("Labrastro Skill/MCP call recognition", () => {
   it.each([
