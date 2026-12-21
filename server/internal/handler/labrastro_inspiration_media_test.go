@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -251,6 +252,32 @@ func TestInspirationMedia_EmptyBucketTurnsTheEdgeOff(t *testing.T) {
 	}
 	if calls := f.kb.recorded(); len(calls) != 1 || calls[0].Path != inspirationMediaKB || calls[0].Header.Get("Range") != "bytes=2-5" {
 		t.Fatalf("kb calls = %+v, want the range streamed with no placement lookup", calls)
+	}
+}
+
+// A media path chi's exact route does not catch (a trailing slash, a `..`)
+// lands on the JSON proxy, which hands it back: the same placement decision
+// and the same range handling, never the whole file read into memory.
+func TestInspirationMedia_OddSpellingsTakeTheMediaDoor(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	for _, path := range []string{
+		inspirationMediaPath + "/",
+		"/api/inspiration/x/.." + inspirationMediaPath[len("/api/inspiration"):],
+	} {
+		resp := f.human(t, f.member, http.MethodGet, path, nil).Want(http.StatusFound)
+		requireEdgeSignedURL(t, resp.Header().Get("Location"), edgeTestDefaultHost, "/kb-media/"+inspirationMediaKey)
+		req := newRequestAs(f.member, http.MethodGet, path+"?fallback=1", nil)
+		req.Header.Set("Range", "bytes=2-5")
+		if resp := f.call(t, req); resp.Code != http.StatusPartialContent || resp.Text() != "2345" || resp.Header().Get("Content-Range") != "bytes 2-5/10" {
+			t.Fatalf("%s: status %d, headers %v, body %q, want the range from the stream", path, resp.Code, resp.Header(), resp.Text())
+		}
+	}
+	var paths []string
+	for _, call := range f.kb.recorded() {
+		paths = append(paths, call.Path)
+	}
+	if want := []string{inspirationMediaKB + "/meta", inspirationMediaKB, inspirationMediaKB + "/meta", inspirationMediaKB}; !slices.Equal(paths, want) {
+		t.Fatalf("kb paths = %v, want a placement lookup then a stream per spelling", paths)
 	}
 }
 

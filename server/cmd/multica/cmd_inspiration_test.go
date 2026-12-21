@@ -79,13 +79,18 @@ func runInspiration(t *testing.T, args ...string) (string, error) {
 		return "", err
 	}
 	target.Flags().VisitAll(func(f *pflag.Flag) {
-		if f.Value.Type() == "stringSlice" {
-			// A slice keeps appending across Set calls, so it takes a fresh
+		switch f.Value.Type() {
+		case "stringSlice", "stringArray":
+			// Both keep appending across Set calls, so they take a fresh
 			// value rather than a reset.
 			fresh := pflag.NewFlagSet("reset", pflag.ContinueOnError)
-			fresh.StringSlice(f.Name, nil, "")
+			if f.Value.Type() == "stringSlice" {
+				fresh.StringSlice(f.Name, nil, "")
+			} else {
+				fresh.StringArray(f.Name, nil, "")
+			}
 			f.Value = fresh.Lookup(f.Name).Value
-		} else {
+		default:
 			_ = f.Value.Set(f.DefValue)
 		}
 		f.Changed = false
@@ -192,6 +197,8 @@ func TestInspirationCLI_WriteCommandsSendTheContractBodies(t *testing.T) {
 		// kb rejects a new page without a concept_id or a definition key.
 		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐"}, http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐","definition":""}`},
 		{[]string{"concept", "update", "fugue", "--definition", "D2"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"definition":"D2"}`},
+		// A scenario is a sentence: its comma is text, not a separator.
+		{[]string{"concept", "update", "fugue", "--scenario", "Slow, then fast"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"scenarios":["Slow, then fast"]}`},
 		{[]string{"mount", "fugue", "--item", "douyin:1", "--note", "n", "--start", "1.5", "--end", "9", "--paragraph", "2"},
 			http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1","note":"n","start_seconds":1.5,"end_seconds":9,"highlight_paragraph":2}`},
 		{[]string{"mount", "fugue", "--item", "douyin:1"}, http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1"}`},

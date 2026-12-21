@@ -97,9 +97,11 @@ var (
 	}
 	inspirationConceptUpdateCmd = &cobra.Command{
 		Use:   "update <concept-id>",
-		Short: "Edit a concept page (admin); only the flags you pass change",
-		Args:  exactArgs(1),
-		RunE:  runInspirationConceptUpdate,
+		Short: "Edit a concept page; only the flags you pass change",
+		Long: "Edit a concept page; only the flags you pass change. Anyone on the workspace may edit a live page; " +
+			"a page still waiting in the review queue is its author's and an admin's to edit.\n\n" + inspirationAccessNote,
+		Args: exactArgs(1),
+		RunE: runInspirationConceptUpdate,
 	}
 	inspirationMountCmd = &cobra.Command{
 		Use:   "mount <concept-id> --item <item_key>",
@@ -220,7 +222,8 @@ func registerInspirationConceptBodyFlags(cmd *cobra.Command, required bool) {
 	cmd.Flags().String("title", "", "Display title")
 	cmd.Flags().String("category", "", "Category path the concept belongs to")
 	cmd.Flags().String("definition", "", "Definition (Markdown)")
-	cmd.Flags().StringSlice("scenario", nil, "One applicable scenario (repeatable)")
+	// A scenario is a sentence, so a comma in it is text, not a separator.
+	cmd.Flags().StringArray("scenario", nil, "One applicable scenario (repeatable)")
 	cmd.Flags().StringSlice("related", nil, "A related concept id (repeatable)")
 	if required {
 		_ = cmd.MarkFlagRequired("title")
@@ -523,10 +526,11 @@ func inspirationConceptBody(cmd *cobra.Command, creating bool) map[string]any {
 	if cmd.Flags().Changed("definition") {
 		body["definition"], _ = cmd.Flags().GetString("definition")
 	}
-	for name, key := range map[string]string{"scenario": "scenarios", "related": "related_concepts"} {
-		if cmd.Flags().Changed(name) {
-			body[key], _ = cmd.Flags().GetStringSlice(name)
-		}
+	if cmd.Flags().Changed("scenario") {
+		body["scenarios"], _ = cmd.Flags().GetStringArray("scenario")
+	}
+	if cmd.Flags().Changed("related") {
+		body["related_concepts"], _ = cmd.Flags().GetStringSlice("related")
 	}
 	return body
 }

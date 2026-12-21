@@ -226,13 +226,13 @@ func TestInspirationProxy_WriteForwardsBodyAndStatus(t *testing.T) {
 		t.Fatalf("a refused write published %+v", f.updates)
 	}
 
-	// Every write method goes through as itself, and a successful one is an
-	// update for the workspace.
+	// Every write method goes through as itself, a member's edit of a concept
+	// page included, and a successful one is an update for the workspace.
 	status, payload = http.StatusOK, `{"operation_id":"op_7"}`
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		before := len(f.updates)
-		f.human(t, f.member, method, "/api/inspiration/concepts/fugue/mount", map[string]any{"item_key": "douyin:1"}).Want(http.StatusOK)
-		if last := f.kb.recorded()[len(f.kb.recorded())-1]; last.Method != method || last.Path != "/v1/inspiration/concepts/fugue/mount" {
+		f.human(t, f.member, method, "/api/inspiration/concepts/fugue", map[string]any{"definition": "Fugue: a theme that follows itself."}).Want(http.StatusOK)
+		if last := f.kb.recorded()[len(f.kb.recorded())-1]; last.Method != method || last.Path != "/v1/inspiration/concepts/fugue" {
 			t.Fatalf("%s reached kb as %s %s", method, last.Method, last.Path)
 		}
 		if len(f.updates) != before+1 {
@@ -243,7 +243,7 @@ func TestInspirationProxy_WriteForwardsBodyAndStatus(t *testing.T) {
 	if e.WorkspaceID != f.WorkspaceID || e.ActorType != "member" || e.ActorID != f.member {
 		t.Fatalf("event = %+v, want the member's update in their workspace", e)
 	}
-	if detail, _ := e.Payload.(map[string]any)["detail"]; detail != "concepts/fugue/mount" {
+	if detail, _ := e.Payload.(map[string]any)["detail"]; detail != "concepts/fugue" {
 		t.Fatalf("event payload = %v", e.Payload)
 	}
 }
@@ -288,10 +288,10 @@ func TestInspirationProxy_RefusesNonMembers(t *testing.T) {
 	}
 }
 
-// The review queue and decisions, unmounting and editing a page are admin's:
-// the proxy says so itself with who is asking, and kb never sees the request.
-// The gate judges the path as kb would receive it, so a `..`, a doubled slash
-// or a trailing slash cannot write the route around it.
+// The review queue and decisions, and unmounting, are admin's: the proxy says
+// so itself with who is asking, and kb never sees the request. The gate
+// judges the path as kb would receive it, so a `..`, a doubled slash or a
+// trailing slash cannot write the route around it.
 func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 	f := newInspirationFixture(t)
 	for _, tc := range []struct{ method, path, kbPath, kbQuery string }{
@@ -300,7 +300,6 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 		{http.MethodPost, "/api/inspiration/review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodPost, "/api/inspiration/review/batch-approve", "/v1/inspiration/review/batch-approve", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount", "/v1/inspiration/concepts/fugue/unmount", ""},
-		{http.MethodPut, "/api/inspiration/concepts/fugue", "/v1/inspiration/concepts/fugue", ""},
 		{http.MethodPost, "/api/inspiration/x/../review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodGet, "/api/inspiration//review", "/v1/inspiration/review", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount/", "/v1/inspiration/concepts/fugue/unmount", ""},
@@ -329,20 +328,56 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 	f.human(t, f.member, http.MethodPost, "/api/inspiration/concepts/fugue/mount", map[string]any{"item_key": "douyin:1"}).Want(http.StatusOK)
 }
 
-func TestInspirationProxy_AdminOnlyRequests(t *testing.T) {
+func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
 	for _, tc := range []struct {
-		method, subpath string
-		want            bool
+		subpath string
+		want    bool
 	}{
-		{http.MethodGet, "review", true}, {http.MethodPost, "review/decide", true}, {http.MethodPost, "review/batch-approve", true},
-		{http.MethodPost, "concepts/fugue/unmount", true}, {http.MethodPut, "concepts/fugue", true},
-		{http.MethodPost, "concepts", false}, {http.MethodPost, "concepts/fugue/mount", false}, {http.MethodPost, "concepts/unmount/x", false},
-		{http.MethodGet, "items", false}, {http.MethodGet, "items/douyin/1", false}, {http.MethodPost, "ingest", false}, {http.MethodGet, "ingest/jobs", false},
-		{http.MethodGet, "my-submissions", false}, {http.MethodPost, "operations/op/undo", false},
+		{"review", true}, {"review/decide", true}, {"review/batch-approve", true}, {"review/x/y", true},
+		{"concepts/fugue/unmount", true},
+		{"concepts", false}, {"concepts/fugue", false}, {"concepts/fugue/mount", false}, {"concepts/unmount/x", false},
+		{"items", false}, {"items/douyin/1", false}, {"items/douyin/1/media/video", false}, {"ingest", false}, {"ingest/jobs", false},
+		{"my-submissions", false}, {"operations/op/undo", false},
 	} {
-		if got := inspirationAdminOnly(tc.method, tc.subpath); got != tc.want {
-			t.Errorf("inspirationAdminOnly(%s %s) = %v, want %v", tc.method, tc.subpath, got, tc.want)
+		if got := inspirationAdminOnly(tc.subpath); got != tc.want {
+			t.Errorf("inspirationAdminOnly(%q) = %v, want %v", tc.subpath, got, tc.want)
 		}
+	}
+}
+
+// A concept page is the team's to edit: kb lets any member edit a live page
+// and refuses the rest itself (a proposal, a status change) in its own words.
+// The proxy only keeps an agent run on the bound management agent.
+func TestInspirationProxy_MembersEditConceptPages(t *testing.T) {
+	f := newInspirationFixture(t)
+	page := map[string]any{"definition": "Fugue: a theme that follows itself."}
+	f.human(t, f.member, http.MethodPut, "/api/inspiration/concepts/fugue", page).Want(http.StatusOK)
+	if last := f.kb.recorded()[0]; last.Path != "/v1/inspiration/concepts/fugue" || last.Header.Get("X-KB-Caller-Role") != "member" {
+		t.Fatalf("the member's edit reached kb as %+v", last)
+	}
+	if len(f.updates) != 1 {
+		t.Fatalf("updates = %d, want the edit broadcast", len(f.updates))
+	}
+
+	// An agent run edits as the bound management agent only.
+	f.run(t, f.member, f.memberAgent, f.member, f.member, http.MethodPut, "/api/inspiration/concepts/fugue", page).Want(http.StatusForbidden)
+	f.bind(t, f.memberAgent)
+	before := len(f.updates)
+	f.run(t, f.member, f.memberAgent, f.member, f.member, http.MethodPut, "/api/inspiration/concepts/fugue", page).Want(http.StatusOK)
+	if calls := f.kb.recorded(); len(calls) != 2 || calls[1].Header.Get("X-KB-Caller-Role") != "member" || calls[1].Header.Get("X-KB-Actor") != "agent:"+f.memberAgent || len(f.updates) != before+1 {
+		t.Fatalf("the management agent's edit reached kb as %+v with %d updates, want one", calls, len(f.updates)-before)
+	}
+
+	// What kb refuses, it refuses itself: the status and body are its, and
+	// nothing is published.
+	refusal := `{"code":"admin_required","message":"仅管理员可执行此操作","my_pending_count":2}`
+	f.kb.setAnswer(func(inspirationKBCall) (int, http.Header, string) {
+		return http.StatusForbidden, http.Header{"Content-Type": {"application/json"}}, refusal
+	})
+	before = len(f.updates)
+	resp := f.human(t, f.member, http.MethodPut, "/api/inspiration/concepts/fugue", map[string]any{"status": "active"}).Want(http.StatusForbidden)
+	if resp.Text() != refusal || len(f.updates) != before {
+		t.Fatalf("kb's refusal = %s with %d updates, want it passed through and nothing published", resp.Text(), len(f.updates)-before)
 	}
 }
 

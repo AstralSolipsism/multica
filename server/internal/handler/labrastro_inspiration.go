@@ -275,7 +275,7 @@ func (h *Handler) resolveInspirationCaller(w http.ResponseWriter, r *http.Reques
 				return inspirationCaller{}, false
 			}
 		}
-		capped, err := middleware.CapMachineRole(ctx, h.Queries, base)
+		capped, err := run.CapRole(ctx, h.Queries, base)
 		if errors.Is(err, middleware.ErrTaskRunPersonNotMember) {
 			writeError(w, http.StatusForbidden, inspirationMembersOnly)
 			return inspirationCaller{}, false
@@ -363,16 +363,16 @@ func inspirationWriteMethod(method string) bool {
 	return false
 }
 
-// inspirationAdminOnly reports whether a request is one of `kb`'s admin-only
-// operations: the review queue and its decisions, removing a sample from a
-// concept, and editing a page (a member may create one, as a proposal).
-// subpath is canonical.
-func inspirationAdminOnly(method, subpath string) bool {
+// inspirationAdminOnly reports whether a canonical subpath is an admin-only
+// route: the review queue and its decisions, and removing a sample from a
+// concept. Editing a page is not among them: kb lets any member edit a live
+// page and refuses the rest itself, in its own words.
+func inspirationAdminOnly(subpath string) bool {
 	if subpath == "review" || strings.HasPrefix(subpath, "review/") {
 		return true
 	}
 	concept, ok := strings.CutPrefix(subpath, "concepts/")
-	return ok && (strings.HasSuffix(concept, "/unmount") || (method == http.MethodPut && !strings.Contains(concept, "/")))
+	return ok && strings.HasSuffix(concept, "/unmount")
 }
 
 // inspirationRefusal is the 403 body an agent relays: a stable code, a
@@ -458,8 +458,15 @@ func (h *Handler) LabrastroInspirationProxy(w http.ResponseWriter, r *http.Reque
 		http.NotFound(w, r)
 		return
 	}
-	if inspirationAdminOnly(r.Method, subpath) && caller.role != inspirationRoleAdmin {
-		writeInspirationRefusal(w, "admin_required", "the review queue, removing samples and editing concept pages are reserved for workspace admins", caller)
+	// A media path chi's exact route did not catch (a trailing slash, a `..`)
+	// is still media: it takes the placement and range handling, never the
+	// JSON read below.
+	if inspirationMediaSubpath(subpath) {
+		h.LabrastroInspirationMedia(w, r)
+		return
+	}
+	if inspirationAdminOnly(subpath) && caller.role != inspirationRoleAdmin {
+		writeInspirationRefusal(w, "admin_required", "the review queue and removing samples are reserved for workspace admins", caller)
 		return
 	}
 	if !h.requireInspirationManagementAgent(w, r, caller) {
