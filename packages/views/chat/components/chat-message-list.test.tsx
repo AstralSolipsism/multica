@@ -52,6 +52,7 @@ vi.mock("react-virtuoso", () => ({
 }));
 
 import { ChatMessageList } from "./chat-message-list";
+import { stripBuilderDraft } from "@multica/core/agents";
 
 const TEST_RESOURCES = getTestResources();
 const TASK_ID = "6af44cbe-80ab-4dfe-b07d-bd3cfd588f4d";
@@ -344,6 +345,129 @@ describe("ChatMessageList live timeline (MUL-3960 regression)", () => {
 
     expect(await screen.findByText("Draft ready.")).toBeInTheDocument();
     expect(screen.queryByText(/Hidden protocol/)).not.toBeInTheDocument();
+  });
+
+  it("preserves user text when the assistant transform strips a Builder draft", async () => {
+    const content = "Explain <agent_draft>unfinished";
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "user-builder-draft",
+              chat_session_id: "session-1",
+              role: "user",
+              content,
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            transformContent={stripBuilderDraft}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Explain", { exact: false })).toBeInTheDocument();
+    expect(document.body.textContent).toContain(content);
+  });
+
+  it("applies only the explicit user transform to user bubbles", async () => {
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "user-context",
+              chat_session_id: "session-1",
+              role: "user",
+              content: "Find a sample\n<!--kb-ctx:{\"view\":\"gallery\"}-->",
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            transformContent={(content) => content.split("\n")[0] ?? ""}
+            transformUserContent={(content) => content.split("\n")[0] ?? ""}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Find a sample")).toBeInTheDocument();
+    expect(screen.queryByText("kb-ctx", { exact: false })).not.toBeInTheDocument();
+  });
+
+  it("lets an embedded surface replace rich segments with the default renderer as fallback", async () => {
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[{
+              id: "custom-content",
+              chat_session_id: "session-1",
+              role: "assistant",
+              content: "protocol payload",
+              task_id: null,
+              created_at: "2026-09-17T00:00:00Z",
+            }]}
+            pendingTask={null}
+            availability="online"
+            renderContent={(_content, renderDefault) => (
+              <>
+                {renderDefault("Ordinary **Markdown**")}
+                <button type="button">Hydrated card</button>
+              </>
+            )}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByRole("button", { name: "Hydrated card" })).toBeInTheDocument();
+    expect(screen.getByText("Markdown")).toHaveProperty("tagName", "STRONG");
+  });
+
+  it("keeps user-authored protocol fences ordinary while hydrating assistant replies", async () => {
+    const content = '```kb-card\n{"item_key":"bilibili:BV123"}\n```';
+    const renderContent = vi.fn((_content: string) => <span>Assistant-only card</span>);
+
+    render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList
+            messages={[
+              {
+                id: "user-card",
+                chat_session_id: "session-1",
+                role: "user",
+                content,
+                task_id: null,
+                created_at: "2026-09-17T00:00:00Z",
+              },
+              {
+                id: "assistant-card",
+                chat_session_id: "session-1",
+                role: "assistant",
+                content,
+                task_id: null,
+                created_at: "2026-09-17T00:00:01Z",
+              },
+            ]}
+            pendingTask={null}
+            availability="online"
+            renderContent={renderContent}
+          />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("Assistant-only card")).toBeInTheDocument();
+    expect(renderContent).toHaveBeenCalledTimes(1);
+    expect(renderContent.mock.calls[0]?.[0]).toBe(content);
+    const userRow = document.querySelector("[data-role='user']");
+    expect(userRow).toHaveTextContent('{"item_key":"bilibili:BV123"}');
   });
 
   it("hides a partial quick-actions protocol footer while text streams", async () => {

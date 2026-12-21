@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import {
+  InspirationReviewItemSchema,
+  InspirationSubmissionSchema,
+} from "./labrastro-inspiration-schemas";
+
+const item = {
+  item_key: "bili:1",
+  title: "切片",
+  platform: "bili",
+  platform_item_id: "1",
+  duration_seconds: 90,
+  content_type: "video",
+  submitted_by: null,
+  has_cover: true,
+  highlight: "重点",
+  category: null,
+  categories: [],
+  concepts: [],
+  slice: null,
+  post: null,
+};
+
+describe("inspiration row compatibility", () => {
+  it("retains created_at and other additional fields on review and submission rows", () => {
+    const review = InspirationReviewItemSchema.parse({
+      review_id: "item:a",
+      kind: "uncertain",
+      item,
+      candidates: [],
+      created_at: "2026-01-01",
+    });
+    const submission = InspirationSubmissionSchema.parse({
+      record_key: "ingest:a",
+      state: "ok",
+      item,
+      reject_reason: "",
+      created_at: "2026-01-01",
+    });
+
+    expect(review).toMatchObject({ created_at: "2026-01-01" });
+    expect(submission).toMatchObject({ created_at: "2026-01-01" });
+  });
+
+  it("still rejects known rows with missing required fields", () => {
+    expect(InspirationReviewItemSchema.safeParse({
+      review_id: "item:a",
+      kind: "uncertain",
+      item,
+      created_at: "2026-01-01",
+    }).success).toBe(false);
+    expect(InspirationSubmissionSchema.safeParse({
+      record_key: "ingest:a",
+      state: "ok",
+      reject_reason: "",
+      created_at: "2026-01-01",
+    }).success).toBe(false);
+  });
+});

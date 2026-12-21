@@ -304,6 +304,9 @@ describe("App deep-link auth confirmation", () => {
       expect(state.queryClientClear).toHaveBeenCalled();
       expect(state.listWorkspaces).toHaveBeenCalled();
     });
+    expect(window.desktopAPI.reportAuthSession).toHaveBeenCalledWith(null);
+    expect(vi.mocked(window.desktopAPI.reportAuthSession).mock.invocationCallOrder[0])
+      .toBeLessThan(state.auth.loginWithToken.mock.invocationCallOrder[0]);
   });
 
   it("ignores a deep-link token for the already signed-in account without prompting", async () => {

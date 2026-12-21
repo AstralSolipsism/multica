@@ -12,6 +12,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("publishes token initialization, replacement, and removal to an optional host listener", () => {
+  const onTokenChange = vi.fn();
+  const client = new ApiClient("https://api.example.test", { onTokenChange });
+
+  client.setToken("initial-token");
+  client.setToken("renewed-token");
+  client.setToken(null);
+
+  expect(onTokenChange.mock.calls).toEqual([
+    ["initial-token"],
+    ["renewed-token"],
+    [null],
+  ]);
+});
+
 it("only opts out of MCP client options when requested", async () => {
   const fetchMock = vi.fn(async (_url: string) =>
     Response.json({ logs: [], clients: [], has_more: false }),

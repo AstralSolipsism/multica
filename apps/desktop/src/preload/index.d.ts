@@ -84,6 +84,8 @@ interface DesktopAPI {
   ackFreeze: (ts: number) => void;
   /** Report the resolved account identity so stale issue windows can close. */
   reportAuthSession: (userId: string | null) => void;
+  /** Authenticate only this renderer's native inspiration media requests. */
+  setInspirationMediaAuthToken?: (token: string | null) => void;
   /** Listen for auth token delivered via deep link. Returns an unsubscribe function. */
   onAuthToken: (callback: (token: string) => void) => () => void;
   /** Listen for auth deep links main refused (expired, from an older server,

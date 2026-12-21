@@ -37,6 +37,7 @@ import koBilling from "./ko/billing.json";
 import koMessageDelivery from "./ko/message-delivery.json";
 import koYouShouldKnow from "./ko/you-should-know.json";
 import koEngineering from "./ko/engineering.json";
+import koInspiration from "./ko/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: koDocs,
@@ -76,6 +77,7 @@ const upstreamResources: LocaleResources = {
   "message-delivery": koMessageDelivery,
   "you-should-know": koYouShouldKnow,
   engineering: koEngineering,
+  inspiration: koInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

@@ -26,6 +26,7 @@ import ptBRUsage from "./pt-BR/usage.json";
 import ptBRUi from "./pt-BR/ui.json";
 import ptBRSquads from "./pt-BR/squads.json";
 import ptBRBilling from "./pt-BR/billing.json";
+import ptBRInspiration from "./pt-BR/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: ptBRDocs,
@@ -54,6 +55,7 @@ const upstreamResources: LocaleResources = {
   ui: ptBRUi,
   squads: ptBRSquads,
   billing: ptBRBilling,
+  inspiration: ptBRInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

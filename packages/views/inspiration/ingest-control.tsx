@@ -1,0 +1,263 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, inspirationKeys, isInspirationIngestSubmission, type InspirationSubmission } from "@multica/core/api";
+import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
+import { Spinner } from "@multica/ui/components/ui/spinner";
+import { AlertCircle, Link2, ListChecks } from "@multica/ui/icons";
+import { toast } from "sonner";
+import { useT } from "../i18n";
+
+const ACTIVE_JOBS: Record<string, true> = {
+  queued: true,
+  running: true,
+  waiting_gpu: true,
+  retry_wait: true,
+  paused: true,
+};
+
+function submissionTitle(record: InspirationSubmission): string {
+  return isInspirationIngestSubmission(record) ? record.item.title : record.title;
+}
+
+
+export function InspirationIngestControl({
+  workspaceId,
+  isAdmin,
+}: {
+  workspaceId: string;
+  isAdmin: boolean;
+}) {
+  const { t, i18n } = useT("inspiration");
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState("");
+  const [open, setOpen] = useState(false);
+  const jobLabels: Record<string, string> = {
+    queued: t(($) => $.ingest.job_queued),
+    running: t(($) => $.ingest.job_running),
+    waiting_gpu: t(($) => $.ingest.job_waiting_gpu),
+    retry_wait: t(($) => $.ingest.job_retry_wait),
+    paused: t(($) => $.ingest.job_paused),
+    succeeded: t(($) => $.ingest.job_succeeded),
+    failed: t(($) => $.ingest.job_failed),
+    cancelled: t(($) => $.ingest.job_cancelled),
+  };
+  const submissionLabels = {
+    pending: t(($) => $.common.pending),
+    ok: t(($) => $.ingest.submission_ok),
+    rejected: t(($) => $.ingest.submission_rejected),
+  };
+  const scope = isAdmin ? "all" : "mine";
+
+  const jobsQuery = useQuery({
+    queryKey: [...inspirationKeys.jobs(workspaceId), scope],
+    queryFn: () => api.listInspirationIngestJobs(workspaceId, scope),
+    enabled: Boolean(workspaceId),
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some((job) => ACTIVE_JOBS[job.status]) ? 2_000 : false,
+  });
+  const submissionsQuery = useQuery({
+    queryKey: inspirationKeys.submissions(workspaceId),
+    queryFn: () => api.getMyInspirationSubmissions(workspaceId),
+    enabled: open && Boolean(workspaceId),
+  });
+
+  const ingest = useMutation({
+    mutationFn: (value: string) => api.ingestInspiration(workspaceId, value),
+    onSuccess: async (result) => {
+      setInput("");
+      setOpen(true);
+      const failed = result.submissions.filter((submission) => submission.status === "failed");
+      if (result.submissions.length > 0 && failed.length === result.submissions.length) {
+        toast.error(t(($) => $.ingest.all_failed));
+      } else if (failed.length > 0) {
+        toast.warning(t(($) => $.ingest.partial_failed, { count: failed.length }));
+      } else {
+        toast.success(t(($) => $.ingest.submitted));
+      }
+      await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error && error.message ? error.message : t(($) => $.ingest.submit_failed));
+    },
+  });
+
+  const previousJobs = useRef<Record<string, string> | null>(null);
+  useEffect(() => {
+    const jobs = jobsQuery.data?.jobs;
+    if (!jobs) return;
+    const current = Object.fromEntries(jobs.map((job) => [job.job_id, job.status]));
+    const previous = previousJobs.current;
+    const completed = previous && jobs.some((job) => {
+      const previousStatus = previous[job.job_id];
+      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && !ACTIVE_JOBS[job.status];
+    });
+    previousJobs.current = current;
+    if (completed) void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+  }, [jobsQuery.data?.jobs, queryClient, workspaceId]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const value = input.trim();
+    if (value && !ingest.isPending) ingest.mutate(value);
+  };
+
+  const jobs = jobsQuery.data?.jobs ?? [];
+  const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
+  const runningCount = jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
+  const submissionsByItemKey = useMemo(() => new Map(submissions.map((record) => [
+    isInspirationIngestSubmission(record) ? record.item.item_key : record.item_key,
+    record,
+  ])), [submissions]);
+  const titleForJob = (itemKey: string | null, jobId: string) => {
+    const record = itemKey === null ? undefined : submissionsByItemKey.get(itemKey);
+    return record ? submissionTitle(record) : itemKey ?? jobId;
+  };
+
+  return (
+    <form
+      className="flex min-w-0 items-center gap-2"
+      aria-label={t(($) => $.ingest.form_label)}
+      onSubmit={submit}
+      aria-busy={ingest.isPending}
+    >
+      <div className="relative min-w-0 flex-1">
+        <Link2
+          aria-hidden
+          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          aria-label={t(($) => $.ingest.input_label)}
+          placeholder={t(($) => $.ingest.input_placeholder)}
+          autoComplete="off"
+          className="w-full pl-8 md:w-[min(22rem,28vw)]"
+        />
+      </div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
+            <Button type="button" variant="outline" size="sm" aria-label={t(($) => $.ingest.queue_label)}>
+              <ListChecks aria-hidden />
+              {t(($) => $.ingest.queue)}
+              {runningCount > 0 && (
+                <span
+                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-caption text-brand-foreground tabular-nums"
+                  aria-label={t(($) => $.ingest.running_count, { count: runningCount })}
+                >
+                  {runningCount}
+                </span>
+              )}
+            </Button>
+          }
+        />
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          aria-label={t(($) => $.ingest.queue_label)}
+          className="max-h-[min(36rem,var(--available-height))] w-[min(27rem,calc(100vw-2rem))] gap-3 overflow-y-auto p-3"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-heading text-title-sm font-medium">{t(($) => $.ingest.jobs)}</h2>
+            {runningCount > 0 && <span className="text-caption text-muted-foreground">{t(($) => $.ingest.running_short, { count: runningCount })}</span>}
+          </div>
+          {jobsQuery.isPending ? (
+            <div className="flex items-center gap-2 py-3 text-body text-muted-foreground">
+              <Spinner aria-label={t(($) => $.ingest.loading_jobs)} /> {t(($) => $.ingest.reading_jobs)}
+            </div>
+          ) : jobsQuery.isError ? (
+            <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
+              <span>{jobsQuery.error.message || t(($) => $.ingest.jobs_load_failed)}</span>
+              <Button type="button" size="xs" variant="outline" onClick={() => jobsQuery.refetch()}>
+                {t(($) => $.common.retry)}
+              </Button>
+            </div>
+          ) : jobs.length === 0 ? (
+            <p className="py-2 text-body text-muted-foreground">{t(($) => $.ingest.no_jobs)}</p>
+          ) : (
+            <div className="divide-y divide-border" aria-live="polite">
+              {jobs.map((job) => (
+                <div key={job.job_id} className="py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-body font-medium" title={titleForJob(job.item_key, job.job_id)}>
+                        {titleForJob(job.item_key, job.job_id)}
+                      </p>
+                      <time className="text-caption text-muted-foreground" dateTime={job.created_at}>
+                        {new Date(job.created_at).toLocaleString(i18n.language)}
+                      </time>
+                    </div>
+                    <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
+                      {jobLabels[job.status] ?? job.status}
+                    </span>
+                  </div>
+                  {job.error_code && (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-caption text-destructive">
+                      <AlertCircle aria-hidden className="size-3.5" /> {job.error_code}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="border-t border-border pt-3">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 className="font-heading text-title-sm font-medium">{t(($) => $.common.my_submissions)}</h2>
+              {submissionsQuery.data && submissionsQuery.data.my_pending_count > 0 && (
+                <span className="text-caption text-muted-foreground">
+                  {t(($) => $.ingest.pending_count, { count: submissionsQuery.data.my_pending_count })}
+                </span>
+              )}
+            </div>
+            {submissionsQuery.isPending ? (
+              <div className="flex items-center gap-2 py-2 text-body text-muted-foreground">
+                <Spinner aria-label={t(($) => $.ingest.loading_submissions)} /> {t(($) => $.ingest.reading_submissions)}
+              </div>
+            ) : submissionsQuery.isError ? (
+              <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
+                <span>{submissionsQuery.error.message || t(($) => $.ingest.submissions_load_failed)}</span>
+                <Button type="button" size="xs" variant="outline" onClick={() => submissionsQuery.refetch()}>
+                  {t(($) => $.common.retry)}
+                </Button>
+              </div>
+            ) : submissions.length === 0 ? (
+              <p className="py-2 text-body text-muted-foreground">{t(($) => $.ingest.no_submissions)}</p>
+            ) : (
+              <div className="divide-y divide-border">
+                {submissions.map((record) => (
+                  <div key={record.record_key} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <div className="min-w-0">
+                      <p className="truncate text-body font-medium" title={submissionTitle(record)}>
+                        {submissionTitle(record)}
+                      </p>
+                      <p className="truncate text-caption text-muted-foreground">
+                        {isInspirationIngestSubmission(record) ? t(($) => $.common.ingest) : t(($) => $.ingest.mounted_to, { concept: record.concept_id })}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-caption text-muted-foreground">
+                      {submissionLabels[record.state]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <Button
+        type="submit"
+        variant="brand"
+        size="sm"
+        disabled={!input.trim() || ingest.isPending || !workspaceId}
+      >
+        {ingest.isPending ? <Spinner aria-label={t(($) => $.ingest.submitting)} /> : null}
+        {t(($) => $.common.ingest)}
+      </Button>
+    </form>
+  );
+}

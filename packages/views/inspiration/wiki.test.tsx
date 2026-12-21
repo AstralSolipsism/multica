@@ -1,0 +1,339 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@multica/core/i18n/react";
+import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  api,
+  inspirationKeys,
+  type InspirationCard,
+  type InspirationCategory,
+  type InspirationConceptDetail,
+  type InspirationConceptSummary,
+} from "@multica/core/api";
+import type * as CoreApi from "@multica/core/api";
+import { InspirationWiki } from "./wiki";
+import type { InspirationFocus } from "./types";
+
+const state = vi.hoisted(() => ({
+  activeItem: null as InspirationCard | null,
+  drawerItem: null as InspirationCard | null,
+  play: vi.fn(),
+  openItem: vi.fn(),
+  closeItem: vi.fn(),
+  togglePlayback: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast: state.toast }));
+vi.mock("./player", () => ({
+  useInspirationPlayer: () => ({
+    activeItem: state.activeItem,
+    drawerItem: state.drawerItem,
+    isPlaying: false,
+    play: state.play,
+    openItem: state.openItem,
+    closeItem: state.closeItem,
+    stop: vi.fn(),
+    togglePlayback: state.togglePlayback,
+  }),
+}));
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof CoreApi>()),
+  api: {
+    getBaseUrl: vi.fn(() => ""),
+    getInspirationConcept: vi.fn(),
+    updateInspirationConcept: vi.fn(),
+    mountInspirationConcept: vi.fn(),
+    unmountInspirationConcept: vi.fn(),
+    listInspirationItems: vi.fn(),
+  },
+}));
+
+const categories: InspirationCategory[] = [
+  { id: "design", path: "设计", parent: null, hue: 220 },
+  { id: "combat", path: "设计/战斗", parent: "design", hue: 20 },
+];
+const concepts: InspirationConceptSummary[] = [
+  { concept_id: "hitstop", title: "打击感顿帧", category: "设计/战斗", status: "active" },
+  { concept_id: "frames", title: "前后摇", category: "设计/战斗", status: "active" },
+];
+
+function card(itemKey: string, title: string, contentType: "video" | "post"): InspirationCard {
+  return {
+    item_key: itemKey,
+    title,
+    platform: "bilibili",
+    platform_item_id: itemKey,
+    duration_seconds: 90,
+    content_type: contentType,
+    submitted_by: null,
+    has_cover: false,
+    highlight: "真实亮点",
+    category: "设计/战斗",
+    categories: ["设计/战斗"],
+    concepts: [],
+    slice: contentType === "video"
+      ? { start_seconds: 4, end_seconds: 18, preferred_media: "video" }
+      : null,
+    post: contentType === "post"
+      ? { highlight_paragraph: 1, page_count: 2, aspect_ratio: "3:4" }
+      : null,
+  };
+}
+
+function detail(samples: InspirationConceptDetail["samples"] = []): InspirationConceptDetail {
+  return {
+    ...concepts[0]!,
+    format_version: 1,
+    related_concepts: [],
+    proposed_by: null,
+    definition: "旧定义",
+    scenarios: ["旧场景"],
+    samples,
+  };
+}
+
+function sample(item: InspirationCard): InspirationConceptDetail["samples"][number] {
+  return {
+    item_key: item.item_key,
+    note: "可复现的真实样例",
+    start_seconds: item.slice?.start_seconds ?? null,
+    end_seconds: item.slice?.end_seconds ?? null,
+    highlight_paragraph: item.post?.highlight_paragraph ?? null,
+    added_by_type: "admin",
+    added_by_id: "admin",
+    added_by_name: "管理员",
+    state: "ok",
+    requested_at: "2026-12-21T08:00:00Z",
+    decided_by_id: "admin",
+    decided_at: "2026-12-21T08:01:00Z",
+    reject_reason: "",
+    item,
+  };
+}
+
+function renderWiki({
+  selectedConceptId = "hitstop",
+  isAdmin = false,
+  onSelectConcept = vi.fn(),
+  onFocusChange = vi.fn(),
+}: {
+  selectedConceptId?: string | null;
+  isAdmin?: boolean;
+  onSelectConcept?: (id: string) => void;
+  onFocusChange?: (focus: Partial<InspirationFocus>) => void;
+} = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const rendered = render(
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <QueryClientProvider client={client}>
+        <InspirationWiki
+        workspaceId="ws-1"
+        categories={categories}
+        concepts={concepts}
+        isAdmin={isAdmin}
+        selectedConceptId={selectedConceptId}
+        onSelectConcept={onSelectConcept}
+        onFocusChange={onFocusChange}
+        />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  return { ...rendered, invalidate, onSelectConcept, onFocusChange };
+}
+
+beforeEach(() => {
+  state.activeItem = null;
+  state.drawerItem = null;
+  vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([sample(card("video-1", "Existing video", "video"))]));
+  vi.mocked(api.updateInspirationConcept).mockResolvedValue({ operation_id: "edit-op" });
+  vi.mocked(api.mountInspirationConcept).mockResolvedValue({ operation_id: "mount-op" });
+  vi.mocked(api.unmountInspirationConcept).mockResolvedValue({ operation_id: "unmount-op" });
+  vi.mocked(api.listInspirationItems).mockResolvedValue({
+    total: 2,
+    items: [card("video-2", "Video sample", "video"), card("post-1", "Post sample", "post")],
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("InspirationWiki", () => {
+  it("browses the category tree and reports concept focus", async () => {
+    const { onSelectConcept, onFocusChange } = renderWiki({ selectedConceptId: null });
+    const titles = await screen.findAllByText("打击感顿帧");
+    const gridCard = titles[titles.length - 1]!.closest("button");
+    expect(gridCard).not.toBeNull();
+    fireEvent.click(gridCard!);
+    expect(onSelectConcept).toHaveBeenCalledWith("hitstop");
+    expect(onFocusChange).toHaveBeenCalledWith({
+      view: "wiki",
+      category: "设计/战斗",
+      concept: "hitstop",
+      item: undefined,
+    });
+  });
+
+  it("lets a member edit an active concept without sending status", async () => {
+    const { invalidate } = renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "编辑概念" }));
+    fireEvent.change(screen.getByLabelText("定义"), { target: { value: "新的定义" } });
+    fireEvent.change(screen.getByLabelText("适用场景（每行一条）"), { target: { value: "场景一\n场景二" } });
+    const form = screen.getByLabelText("定义").closest("form")!;
+    fireEvent.click(within(form).getByRole("button", { name: "前后摇" }));
+    fireEvent.click(within(form).getByRole("button", { name: "保存概念" }));
+
+    await waitFor(() => expect(api.updateInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      definition: "新的定义",
+      scenarios: ["场景一", "场景二"],
+      related_concepts: ["frames"],
+    }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") });
+    expect(state.toast.success).toHaveBeenCalledWith("概念保存成功（操作 edit-op）");
+  });
+
+  it("submits a member post mount with only its highlight paragraph", async () => {
+    renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "申请挂载样例" }));
+    const title = await screen.findByText("Post sample");
+    fireEvent.click(title.closest("button")!);
+    fireEvent.change(screen.getByLabelText("高亮段落序号（从 0 开始）"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("挂载说明（可选）"), { target: { value: "第三段直接解释概念" } });
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+
+    await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      item_key: "post-1",
+      highlight_paragraph: 3,
+      note: "第三段直接解释概念",
+    }));
+    expect(state.toast.success).toHaveBeenCalledWith("挂载申请提交成功（操作 mount-op）");
+  });
+
+  it("mounts a video with only its range and lets an admin unmount samples", async () => {
+    const { invalidate } = renderWiki({ isAdmin: true });
+    fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
+    const title = await screen.findByText("Video sample");
+    fireEvent.click(title.closest("button")!);
+    fireEvent.change(screen.getByLabelText("开始秒数"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("结束秒数"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
+
+    await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      item_key: "video-2",
+      start_seconds: 5,
+      end_seconds: 12,
+    }));
+    fireEvent.click(await screen.findByRole("button", { name: "移出" }));
+    await waitFor(() => expect(api.unmountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", "video-1"));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") });
+    expect(state.toast.success).toHaveBeenCalledWith("样例移出成功（操作 unmount-op）：Existing video");
+  });
+
+  it("uses mounted media overrides for inline playback and details", async () => {
+    const media = card("video-1", "Existing video", "video");
+    vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([{
+      ...sample(media),
+      start_seconds: 30,
+      end_seconds: 40,
+      preferred_media: "audio",
+    }]));
+    renderWiki();
+
+    fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
+    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
+      slice: { start_seconds: 30, end_seconds: 40, preferred_media: "audio" },
+    }));
+    expect(media.slice?.start_seconds).toBe(4);
+
+    fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+    expect(state.openItem).toHaveBeenCalledWith(expect.objectContaining({
+      slice: { start_seconds: 30, end_seconds: 40, preferred_media: "audio" },
+    }));
+  });
+
+  it("preserves a mounted post highlight of zero", async () => {
+    const media = card("post-1", "Existing post", "post");
+    vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([{
+      ...sample(media),
+      highlight_paragraph: 0,
+    }]));
+    renderWiki();
+
+    fireEvent.click(await screen.findByRole("button", { name: "展开原文高亮" }));
+    expect(state.openItem).toHaveBeenLastCalledWith(expect.objectContaining({
+      post: expect.objectContaining({ highlight_paragraph: 0 }),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+    expect(state.openItem).toHaveBeenLastCalledWith(expect.objectContaining({
+      post: expect.objectContaining({ highlight_paragraph: 0 }),
+    }));
+    expect(media.post?.highlight_paragraph).toBe(1);
+  });
+
+  it("does not toggle a different video anchor of the active item", async () => {
+    const media = card("video-1", "Existing video", "video");
+    state.activeItem = {
+      ...media,
+      slice: { ...media.slice!, start_seconds: 30, end_seconds: 40 },
+    };
+    vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([
+      { ...sample(media), start_seconds: 30, end_seconds: 40 },
+      { ...sample(media), start_seconds: 50, end_seconds: 60, requested_at: "2026-12-21T08:02:00Z" },
+    ]));
+    renderWiki();
+
+    fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
+    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
+      slice: expect.objectContaining({ start_seconds: 50, end_seconds: 60 }),
+    }));
+    expect(state.togglePlayback).not.toHaveBeenCalled();
+  });
+
+  it("does not close a different post anchor of the drawer item", async () => {
+    const media = card("post-1", "Existing post", "post");
+    state.drawerItem = {
+      ...media,
+      post: { ...media.post!, highlight_paragraph: 0 },
+    };
+    vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([
+      { ...sample(media), highlight_paragraph: 0 },
+      { ...sample(media), highlight_paragraph: 2, requested_at: "2026-12-21T08:02:00Z" },
+    ]));
+    renderWiki();
+
+    fireEvent.click(await screen.findByRole("button", { name: "展开原文高亮" }));
+    expect(state.openItem).toHaveBeenCalledWith(expect.objectContaining({
+      post: expect.objectContaining({ highlight_paragraph: 2 }),
+    }));
+    expect(state.closeItem).not.toHaveBeenCalled();
+  });
+
+  it("does not add concepts from other categories to an empty category", async () => {
+    categories.push({ id: "music", path: "音乐", parent: "", hue: 80 });
+    try {
+      renderWiki({ selectedConceptId: null });
+      fireEvent.click(screen.getByText("音乐").closest("button")!);
+      expect(within(screen.getByRole("main")).queryByText("打击感顿帧")).toBeNull();
+    } finally {
+      categories.pop();
+    }
+  });
+
+  it("uses the shared player and renders a recoverable detail error", async () => {
+    const { unmount } = renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
+    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({ item_key: "video-1" }));
+    unmount();
+
+    vi.mocked(api.getInspirationConcept).mockRejectedValueOnce(new Error("forbidden"));
+    renderWiki();
+    expect(await screen.findByText("概念没有加载出来")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重新加载" })).toBeInTheDocument();
+  });
+});

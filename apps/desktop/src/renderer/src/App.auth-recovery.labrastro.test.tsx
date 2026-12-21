@@ -31,6 +31,7 @@ const tabStore = vi.hoisted(() => ({
 const coreHandlers = vi.hoisted(() => ({
   onLogout: undefined as (() => void) | undefined,
   onSessionExpired: undefined as (() => void) | undefined,
+  onTokenChange: undefined as ((token: string | null) => void) | undefined,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -42,13 +43,16 @@ vi.mock("@multica/core/platform", () => ({
     children,
     onLogout,
     onSessionExpired,
+    onTokenChange,
   }: {
     children: ReactNode;
     onLogout?: () => void;
     onSessionExpired?: () => void;
+    onTokenChange?: (token: string | null) => void;
   }) => {
     coreHandlers.onLogout = onLogout;
     coreHandlers.onSessionExpired = onSessionExpired;
+    coreHandlers.onTokenChange = onTokenChange;
     return <>{children}</>;
   },
   setCurrentWorkspace: vi.fn(),
@@ -189,6 +193,7 @@ beforeEach(() => {
   tabStore.switchWorkspace.mockReset();
   coreHandlers.onLogout = undefined;
   coreHandlers.onSessionExpired = undefined;
+  coreHandlers.onTokenChange = undefined;
   clearPendingEngineeringDestination();
 
   Object.assign(window, {
@@ -211,6 +216,7 @@ beforeEach(() => {
       onIssueOpen: () => () => {},
       onSystemLocaleChanged: () => () => {},
       reportAuthSession: vi.fn(),
+      setInspirationMediaAuthToken: vi.fn(),
       runtimeConfig: {
         config: { apiUrl: "http://localhost", wsUrl: "ws://localhost" },
         ok: true,
@@ -222,6 +228,16 @@ beforeEach(() => {
 });
 
 describe("App main-window auth recovery", () => {
+  it("installs native media token synchronization on the real CoreProvider", () => {
+    render(<App />);
+
+    coreHandlers.onTokenChange!("fixture-token");
+    coreHandlers.onTokenChange!(null);
+
+    expect(window.desktopAPI.setInspirationMediaAuthToken).toHaveBeenNthCalledWith(1, "fixture-token");
+    expect(window.desktopAPI.setInspirationMediaAuthToken).toHaveBeenNthCalledWith(2, null);
+  });
+
   it("restores a pending engineering wiki page once after same-account re-auth", () => {
     const path = "/acme/projects/p1/engineering?page=rev-1";
     preserveEngineeringDestinationForReauth("user-1", path);

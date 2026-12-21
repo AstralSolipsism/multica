@@ -29,6 +29,7 @@ import esUi from "./es/ui.json";
 import esSquads from "./es/squads.json";
 import esBilling from "./es/billing.json";
 import esEngineering from "./es/engineering.json";
+import esInspiration from "./es/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: esDocs,
@@ -60,6 +61,7 @@ const upstreamResources: LocaleResources = {
   squads: esSquads,
   billing: esBilling,
   engineering: esEngineering,
+  inspiration: esInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

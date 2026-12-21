@@ -37,6 +37,7 @@ import jaBilling from "./ja/billing.json";
 import jaMessageDelivery from "./ja/message-delivery.json";
 import jaYouShouldKnow from "./ja/you-should-know.json";
 import jaEngineering from "./ja/engineering.json";
+import jaInspiration from "./ja/inspiration.json";
 
 const upstreamResources: LocaleResources = {
   docs: jaDocs,
@@ -76,6 +77,7 @@ const upstreamResources: LocaleResources = {
   "message-delivery": jaMessageDelivery,
   "you-should-know": jaYouShouldKnow,
   engineering: jaEngineering,
+  inspiration: jaInspiration,
 };
 
 const resources = materializeForkResources(upstreamResources);

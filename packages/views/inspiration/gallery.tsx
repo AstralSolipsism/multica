@@ -1,0 +1,293 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  api,
+  clientErrorMessage,
+  inspirationKeys,
+  type InspirationCard,
+  type InspirationCategory,
+} from "@multica/core/api";
+import { Button } from "@multica/ui/components/ui/button";
+import {
+  AlertCircle,
+  ChevronRight,
+  Clock3,
+  ImageIcon,
+  ListChecks,
+  Play,
+  Sparkles,
+} from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
+import type { InspirationFocus } from "./types";
+import { InspirationCover } from "./item-cover";
+import { useInspirationPlayer } from "./player";
+import { formatInspirationDuration } from "./format";
+
+type ContentFilter = "all" | "video" | "post";
+
+function categoryName(category: InspirationCategory): string {
+  return category.path.split("/").at(-1) || category.path;
+}
+
+export function InspirationGallery({
+  workspaceId,
+  categories,
+  isAdmin,
+  onOpenReview,
+  onFocusChange,
+}: {
+  workspaceId: string;
+  categories: InspirationCategory[];
+  isAdmin: boolean;
+  onOpenReview: () => void;
+  onFocusChange: (focus: Partial<InspirationFocus>) => void;
+}) {
+  const { t } = useT("inspiration");
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [contentType, setContentType] = useState<ContentFilter>("all");
+  const { openItem } = useInspirationPlayer();
+  const itemsQuery = useInfiniteQuery({
+    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType],
+    queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
+      category: selectedCategory ?? undefined,
+      content_type: contentType === "all" ? undefined : contentType,
+      limit: 100,
+      offset: pageParam,
+      signal,
+    }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.items.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
+    },
+  });
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
+    enabled: isAdmin,
+  });
+  const selectCategory = useCallback((category: string | null) => {
+    setSelectedCategory(category);
+    onFocusChange({ view: "gallery", category: category ?? undefined, item: undefined });
+  }, [onFocusChange]);
+
+  const categoryTree = useMemo(() => {
+    const children = (parent: InspirationCategory | null): InspirationCategory[] => categories.filter(
+      (category) => parent
+        ? category.parent === parent.id || category.parent === parent.path
+        : !category.parent,
+    );
+    const renderNodes = (parent: InspirationCategory | null, depth = 0): React.ReactNode => children(parent).map(
+      (category) => (
+        <li key={category.id}>
+          <button
+            type="button"
+            aria-current={selectedCategory === category.path ? "page" : undefined}
+            onClick={() => selectCategory(category.path)}
+            className={cn(
+              "flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-left text-body text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selectedCategory === category.path && "bg-card font-medium text-foreground shadow-surface",
+            )}
+            style={{ paddingLeft: `${12 + depth * 18}px` }}
+          >
+            {depth === 0 ? (
+              <span
+                className="size-2 shrink-0 rounded-sm"
+                style={{ backgroundColor: `hsl(${category.hue} 45% 52%)` }}
+                aria-hidden="true"
+              />
+            ) : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            <span className="min-w-0 flex-1 truncate">{categoryName(category)}</span>
+          </button>
+          {children(category).length > 0 ? <ul>{renderNodes(category, depth + 1)}</ul> : null}
+        </li>
+      ),
+    );
+    return renderNodes(null);
+  }, [categories, selectedCategory, selectCategory]);
+
+  const currentCategory = categories.find((category) => category.path === selectedCategory);
+  const items = itemsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <div className="grid min-h-0 flex-1 md:grid-cols-[220px_minmax(0,1fr)]">
+      <aside className="max-md:max-h-52 max-md:overflow-auto max-md:border-b md:border-r md:border-border" aria-label={t(($) => $.gallery.categories_label)}>
+        <nav className="p-3">
+          <div className="px-3 pb-2 pt-1 text-label text-muted-foreground">{t(($) => $.gallery.categories)}</div>
+          <ul className="space-y-0.5">
+            <li>
+              <button
+                type="button"
+                aria-current={selectedCategory === null ? "page" : undefined}
+                onClick={() => selectCategory(null)}
+                className={cn(
+                  "flex min-h-9 w-full items-center rounded-md px-3 text-left text-body text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedCategory === null && "bg-card font-medium text-foreground shadow-surface",
+                )}
+              >
+                {t(($) => $.gallery.all)}
+              </button>
+            </li>
+            {categoryTree}
+          </ul>
+        </nav>
+      </aside>
+
+      <section className="min-w-0 p-4 sm:p-6" aria-labelledby="inspiration-gallery-title">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="mb-1 flex items-center gap-1 text-caption text-muted-foreground">
+              <span>{t(($) => $.gallery.domain_gallery)}</span>
+              {currentCategory ? <><ChevronRight className="size-3" aria-hidden="true" /><span>{categoryName(currentCategory)}</span></> : null}
+            </div>
+            <h2 id="inspiration-gallery-title" className="text-title font-semibold tracking-[-0.02em]">
+              {currentCategory ? categoryName(currentCategory) : t(($) => $.gallery.all)}
+            </h2>
+          </div>
+          <div className="flex gap-1.5" role="group" aria-label={t(($) => $.gallery.content_type_label)}>
+            {([
+              ["all", t(($) => $.gallery.filter_all)],
+              ["video", t(($) => $.gallery.filter_video)],
+              ["post", t(($) => $.gallery.filter_post)],
+            ] as const).map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={contentType === value ? "brand" : "outline"}
+                aria-pressed={contentType === value}
+                onClick={() => setContentType(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {isAdmin && (statusQuery.data?.review_pending_total ?? 0) > 0 ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-card px-3 py-2.5 text-body text-muted-foreground">
+            <ListChecks className="size-4 text-brand" aria-hidden="true" />
+            <span>{t(($) => $.gallery.review_notice, { count: statusQuery.data?.review_pending_total ?? 0 })}</span>
+            <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={onOpenReview}>{t(($) => $.gallery.open_review)}</Button>
+          </div>
+        ) : null}
+
+        {itemsQuery.isPending ? <GallerySkeleton /> : null}
+        {itemsQuery.isError ? (
+          <GalleryMessage
+            icon={AlertCircle}
+            title={t(($) => $.gallery.load_failed_title)}
+            description={clientErrorMessage(itemsQuery.error) ?? t(($) => $.gallery.load_failed_description)}
+            action={<Button type="button" onClick={() => void itemsQuery.refetch()}>{t(($) => $.common.reload)}</Button>}
+          />
+        ) : null}
+        {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 ? (
+          <GalleryMessage
+            icon={Sparkles}
+            title={selectedCategory ? t(($) => $.gallery.empty_category_title) : t(($) => $.gallery.empty_title)}
+            description={contentType === "all" ? t(($) => $.gallery.empty_all_description) : t(($) => $.gallery.empty_filtered_description)}
+            action={contentType !== "all" ? <Button type="button" variant="outline" onClick={() => setContentType("all")}>{t(($) => $.gallery.clear_filter)}</Button> : undefined}
+          />
+        ) : null}
+        {!itemsQuery.isError && items.length > 0 ? (
+          <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 2xl:columns-4">
+            {items.map((item) => (
+              <GalleryCard
+                key={item.item_key}
+                item={item}
+                onOpen={() => {
+                  onFocusChange({ view: "gallery", item: item.item_key });
+                  openItem(item, { autoplay: item.content_type === "video" });
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
+        {itemsQuery.hasNextPage ? (
+          <div className="flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={itemsQuery.isFetchingNextPage}
+              onClick={() => void itemsQuery.fetchNextPage()}
+            >
+              {t(($) => $.gallery.load_more)}
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+function GalleryCard({ item, onOpen }: { item: InspirationCard; onOpen: () => void }) {
+  const { t } = useT("inspiration");
+  return (
+    <article className="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card transition-[border-color,box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-menu motion-reduce:transform-none motion-reduce:transition-none">
+      <button
+        type="button"
+        className="group block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={onOpen}
+        aria-label={t(($) => $.gallery.open_item, {
+          action: item.content_type === "video" ? t(($) => $.gallery.play_video) : t(($) => $.gallery.view_post),
+          title: item.title,
+        })}
+      >
+        <div className="relative">
+          <InspirationCover item={item} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 44vw, 92vw" />
+          <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-0.5 text-caption text-white">{item.platform}</span>
+          {item.content_type === "video" ? (
+            <>
+              <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
+                <span className="grid size-11 place-items-center rounded-full bg-white/95 text-black"><Play className="size-4 fill-current" aria-hidden="true" /></span>
+              </span>
+              {item.slice ? <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-caption text-white"><Play className="size-3 fill-current" aria-hidden="true" />{formatInspirationDuration(item.slice.start_seconds)}–{formatInspirationDuration(item.slice.end_seconds)}</span> : null}
+            </>
+          ) : (
+            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-0.5 text-caption text-white"><ImageIcon className="size-3" aria-hidden="true" />{t(($) => $.gallery.image_count, { count: item.post?.page_count ?? 1 })}</span>
+          )}
+        </div>
+        <div className="p-3">
+          <h3 className="line-clamp-2 text-body font-semibold leading-snug">{item.title}</h3>
+          <p className="mt-1 line-clamp-2 text-body text-muted-foreground">{item.highlight}</p>
+          {item.concepts.length > 0 ? (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {item.concepts.map((concept) => <span key={concept.concept_id} className="rounded-full border border-border bg-background px-2 py-0.5 text-caption text-muted-foreground">{concept.title}</span>)}
+            </div>
+          ) : null}
+          {item.content_type === "video" && !item.slice ? <span className="mt-2 flex items-center gap-1 text-caption text-muted-foreground"><Clock3 className="size-3" aria-hidden="true" />{formatInspirationDuration(item.duration_seconds)}</span> : null}
+        </div>
+      </button>
+    </article>
+  );
+}
+
+function GallerySkeleton() {
+  const { t } = useT("inspiration");
+  return (
+    <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 2xl:columns-4" aria-busy="true" aria-label={t(($) => $.gallery.loading)}>
+      {[240, 320, 270, 350, 230, 300].map((height, index) => (
+        <div key={index} className="mb-4 break-inside-avoid animate-pulse rounded-xl bg-muted motion-reduce:animate-none" style={{ height }} />
+      ))}
+    </div>
+  );
+}
+
+function GalleryMessage({ icon: Icon, title, description, action }: {
+  icon: typeof AlertCircle;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="grid justify-items-center gap-3 px-5 py-16 text-center" role={Icon === AlertCircle ? "alert" : undefined}>
+      <Icon className="size-10 stroke-[1.3] text-muted-foreground" aria-hidden="true" />
+      <h3 className="text-body font-semibold">{title}</h3>
+      <p className="max-w-sm text-body text-muted-foreground">{description}</p>
+      {action}
+    </div>
+  );
+}

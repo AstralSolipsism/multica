@@ -713,6 +713,8 @@ export type SessionEndReason = typeof ACCESS_NOT_ALLOWED_CODE;
 export interface ApiClientOptions {
   logger?: Logger;
   onUnauthorized?: (reason?: SessionEndReason) => void;
+  /** Observe credential replacement and removal without coupling core to a shell. */
+  onTokenChange?: (token: string | null) => void;
   /** Identifies the client to the server. Sent as X-Client-* headers. */
   identity?: ApiClientIdentity;
   /**
@@ -1270,6 +1272,7 @@ export class ApiClient {
 
   setToken(token: string | null) {
     this.token = token;
+    this.options.onTokenChange?.(token);
   }
 
   /**
@@ -1280,8 +1283,12 @@ export class ApiClient {
    */
   getToken(): string | null {
     const shared = this.options.getToken?.();
-    if (shared !== undefined) return shared;
-    return this.token;
+    if (shared === undefined) return this.token;
+    if (this.token !== null && shared !== this.token) {
+      this.token = shared;
+      this.options.onTokenChange?.(shared);
+    }
+    return shared;
   }
 
   /**

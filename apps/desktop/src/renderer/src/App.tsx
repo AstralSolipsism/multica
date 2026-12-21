@@ -191,6 +191,9 @@ function AppContent() {
       setBootstrapping(true);
       try {
         if (isAccountSwitch) {
+          // Invalidate this renderer's old native-media credential before the
+          // replacement token arrives; main never copies tokens between windows.
+          window.desktopAPI.reportAuthSession(null);
           useTabStore.getState().reset();
           useWindowOverlayStore.getState().close();
           setCurrentWorkspace(null, null);
@@ -633,6 +636,9 @@ export default function App() {
             }
             onSessionExpired={
               windowContext.kind === "main" ? handleSessionExpired : undefined
+            }
+            onTokenChange={(token) =>
+              window.desktopAPI.setInspirationMediaAuthToken?.(token)
             }
             identity={identity}
             locale={locale}
