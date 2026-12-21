@@ -13,6 +13,10 @@ describe("Labrastro hidden-details call recognition", () => {
     const input = { ServerName: "private", ToolName: "secret" };
     expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input, details_hidden: true })).toBeNull();
     expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input, detailsHidden: true })).toBeNull();
+    expect(resolveLabrastroToolCallEvent("read_file", {
+      input: { server: "private", path: "/repo/skills/private/SKILL.md" },
+      detailsHidden: true,
+    })).toBeNull();
     expect(resolveLabrastroToolCallEvent("mcp__docs__search", { input, detailsHidden: true })?.label)
       .toBe("MCP · docs / search");
     expect(resolveLabrastroToolCallEvent("call_mcp_tool", { input })?.label)
@@ -33,6 +37,12 @@ describe("Labrastro Skill/MCP call recognition", () => {
       tool: "web_search_exa",
       input: { server: "plugin-exa-search", arguments: { query: "release checklist" } },
       want: { kind: "mcp", server: "plugin-exa-search", tool: "web_search_exa", label: "MCP · plugin-exa-search / web_search_exa" },
+    },
+    {
+      name: "structured MCP whose name collides with a local read tool",
+      tool: "read_file",
+      input: { server: "filesystem", arguments: { path: "a" } },
+      want: { kind: "mcp", server: "filesystem", tool: "read_file", label: "MCP · filesystem / read_file" },
     },
     {
       name: "native mcpToolCall envelope",
@@ -120,5 +130,25 @@ describe("Labrastro Skill/MCP grouping identity", () => {
     ])));
     expect(nativeRows.map((row) => row.kind)).toEqual(["call", "call", "call"]);
     expect(readRows.map((row) => row.kind)).toEqual(["call", "call", "call"]);
+  });
+
+  it("does not fold same-named structured MCP calls across servers", () => {
+    const rows = groupSteps(buildSteps(calls("read_file", [
+      { server: "filesystem", arguments: { path: "a" } },
+      { server: "filesystem", arguments: { path: "b" } },
+      { server: "git", arguments: { path: "c" } },
+    ])));
+    expect(rows.map((row) => row.kind)).toEqual(["call", "call", "call"]);
+  });
+
+  it("falls back to raw tool grouping when structured inputs are hidden", () => {
+    const items = calls("call_mcp_tool", [
+      { ServerName: "private_a", ToolName: "secret_a" },
+      { ServerName: "private_b", ToolName: "secret_b" },
+      { ServerName: "private_c", ToolName: "secret_c" },
+    ]).map((item) => ({ ...item, detailsHidden: true }));
+    const rows = groupSteps(buildSteps(items));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "group", tool: "call_mcp_tool" });
   });
 });

@@ -67,13 +67,6 @@ export function resolveLabrastroToolCall(
   const rawTool = text(tool);
   if (!rawTool) return null;
 
-  if (rawTool === "Skill") {
-    const name = text(input?.skill);
-    return name ? skill(name) : null;
-  }
-
-  if (READ_FILE_TOOLS[rawTool.toLowerCase()]) return skillFromReadPath(input);
-
   if (rawTool.startsWith("mcp__")) {
     const remainder = rawTool.slice("mcp__".length);
     const separator = remainder.indexOf("__");
@@ -83,16 +76,27 @@ export function resolveLabrastroToolCall(
     return server && target ? mcp(server, target) : null;
   }
 
+  // Codex keeps the MCP server in input even when its tool name collides with
+  // a local tool such as read_file; that explicit evidence takes precedence.
+  const server = text(input?.server);
+  if (server) {
+    const target = rawTool === "mcpToolCall" ? text(input?.tool) : rawTool;
+    return target ? mcp(server, target) : null;
+  }
+
+  if (rawTool === "Skill") {
+    const name = text(input?.skill);
+    return name ? skill(name) : null;
+  }
+
   if (rawTool === "call_mcp_tool") {
     const server = text(input?.ServerName);
     const target = text(input?.ToolName);
     return server && target ? mcp(server, target) : null;
   }
 
-  const server = text(input?.server);
-  if (!server) return null;
-  const target = rawTool === "mcpToolCall" ? text(input?.tool) : rawTool;
-  return target ? mcp(server, target) : null;
+  if (READ_FILE_TOOLS[rawTool.toLowerCase()]) return skillFromReadPath(input);
+  return null;
 }
 
 /** Avoid repeating the target name already carried by the compact badge. */
