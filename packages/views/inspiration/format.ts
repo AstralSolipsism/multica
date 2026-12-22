@@ -42,11 +42,9 @@ export function inspirationItemAtAnchor(item: InspirationCard): InspirationCard 
   if (separator === -1) return item;
   const startMs = anchorNumber(timing.slice(0, separator));
   const endMs = anchorNumber(timing.slice(separator + 1));
-  if (startMs === null || endMs === null || endMs < startMs) return item;
+  if (startMs === null || endMs === null) return item;
   const startSeconds = startMs / 1000;
-  const endSeconds = endMs === startMs
-    ? Math.max(item.duration_seconds, item.slice.end_seconds)
-    : endMs / 1000;
+  const endSeconds = endMs === startMs ? item.duration_seconds : endMs / 1000;
   if (endSeconds <= startSeconds) return item;
   return {
     ...item,

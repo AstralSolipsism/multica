@@ -42,6 +42,11 @@ describe("inspirationItemAtAnchor", () => {
     });
   });
 
+  it.each([90_000, 95_000])("keeps the default range when an equal-time anchor reaches the clip end at %dms", (timeMs) => {
+    const item = { ...video, anchor: `bili:1@${timeMs}-${timeMs}` };
+    expect(inspirationItemAtAnchor(item)).toBe(item);
+  });
+
   it("keeps the default video range for a reversed anchor", () => {
     const item = { ...video, anchor: "bili:1@17500-12500" };
     expect(inspirationItemAtAnchor(item)).toBe(item);

@@ -53,8 +53,8 @@ export function InspirationGallery({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>("all");
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search, 300);
-  const query = search.trim() ? debouncedSearch.trim() : "";
+  const debouncedQuery = useDebouncedValue(search, 300).trim();
+  const query = search.trim();
   const { openItem } = useInspirationPlayer();
   const itemsQuery = useInfiniteQuery({
     queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, query],
@@ -66,6 +66,7 @@ export function InspirationGallery({
       offset: pageParam,
       signal,
     }),
+    enabled: query === "" || query === debouncedQuery,
     initialPageParam: 0,
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((count, page) => count + page.items.length, 0);

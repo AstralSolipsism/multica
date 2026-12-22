@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient } from "@multica/core";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
+import { api, inspirationKeys, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { ReactElement } from "react";
 import { InspirationGallery } from "./gallery";
@@ -288,6 +289,62 @@ describe("InspirationGallery", () => {
     expect(api.listInspirationItems).toHaveBeenCalledWith("ws-1", expect.objectContaining({ content_type: undefined, q: undefined, offset: 0 }));
     await vi.advanceTimersByTimeAsync(600);
     expect(api.listInspirationItems).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reselect a pending cached query after clearing and immediately retyping", async () => {
+    const client = createQueryClient();
+    const first = { ...card("video-1", "甲命中"), anchor: "video-1@2000-3000" };
+    const second = { ...card("video-1", "乙方命中"), anchor: "video-1@12500-17500:L13-27" };
+    const firstKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", "甲"];
+    client.setQueryData(firstKey, { pages: [{ total: 1, items: [first] }], pageParams: [0] });
+    await client.invalidateQueries({ queryKey: firstKey, refetchType: "none" });
+    const firstResponse = Promise.withResolvers<{ total: number; items: InspirationCard[] }>();
+    const calls: Array<string | undefined> = [];
+    let firstSignal: AbortSignal | undefined;
+    vi.mocked(api.listInspirationItems).mockImplementation((_workspaceId, params = {}) => {
+      calls.push(params.q);
+      if (params.q === "甲") {
+        firstSignal = params.signal;
+        return firstResponse.promise;
+      }
+      return Promise.resolve({ total: params.q === "乙方" ? 1 : 0, items: params.q === "乙方" ? [second] : [] });
+    });
+    vi.useFakeTimers();
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+      client,
+    );
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
+    calls.length = 0;
+    const input = screen.getByLabelText("检索已上架灵感");
+
+    fireEvent.change(input, { target: { value: "甲" } });
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.waitFor(() => expect(calls).toEqual(["甲"]));
+    expect(firstSignal?.aborted).toBe(false);
+    expect(screen.getByRole("button", { name: "播放视频切片：甲命中" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+    await vi.waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    await vi.waitFor(() => expect(calls).toEqual(["甲", undefined]));
+    expect(screen.queryByRole("button", { name: "播放视频切片：甲命中" })).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.change(input, { target: { value: "乙" } });
+    await vi.advanceTimersByTimeAsync(50);
+    fireEvent.change(input, { target: { value: "乙方" } });
+    await vi.advanceTimersByTimeAsync(299);
+    expect(calls).toEqual(["甲", undefined]);
+    expect(screen.queryByRole("button", { name: "播放视频切片：甲命中" })).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(calls).toEqual(["甲", undefined, "乙方"]));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "播放视频切片：乙方命中" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "播放视频切片：乙方命中" }));
+    expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
+      slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" },
+    }), { autoplay: true });
+    client.clear();
   });
 
   it("does not expose stale anchors or an empty state while a search is pending", async () => {
