@@ -103,6 +103,18 @@ export function InspirationPlayerProvider({
     playMedia(media);
   }, [activeItem, isPlaying, playMedia]);
 
+  useEffect(() => {
+    const media = activeItem ? mediaRef.current : null;
+    return () => {
+      playRequestRef.current += 1;
+      if (!media) return;
+      media.pause();
+      media.removeAttribute("src");
+      media.load();
+      if (mediaRef.current === media) mediaRef.current = null;
+    };
+  }, [activeItem]);
+
   const value = useMemo<InspirationPlayerContextValue>(() => ({
     activeItem,
     drawerItem,

@@ -270,7 +270,8 @@ export function createLabrastroRealtimeMessageHandler(
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
     if (msg.type === "inspiration:updated") {
-      const wsId = getCurrentWsId();
+      const payload = msg.payload as { workspace_id?: string };
+      const wsId = payload.workspace_id || getCurrentWsId();
       if (wsId) void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
       return true;
     }

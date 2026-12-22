@@ -243,7 +243,8 @@ func TestInspirationProxy_WriteForwardsBodyAndStatus(t *testing.T) {
 	if e.WorkspaceID != f.WorkspaceID || e.ActorType != "member" || e.ActorID != f.member {
 		t.Fatalf("event = %+v, want the member's update in their workspace", e)
 	}
-	if detail, _ := e.Payload.(map[string]any)["detail"]; detail != "concepts/fugue" {
+	eventPayload := e.Payload.(map[string]any)
+	if eventPayload["detail"] != "concepts/fugue" || eventPayload["via"] != "web" || eventPayload["workspace_id"] != f.WorkspaceID {
 		t.Fatalf("event payload = %v", e.Payload)
 	}
 }
