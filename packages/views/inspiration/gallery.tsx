@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   api,
   clientErrorMessage,
@@ -53,14 +53,15 @@ export function InspirationGallery({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>("all");
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search, 300).trim();
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const query = search.trim() ? debouncedSearch.trim() : "";
   const { openItem } = useInspirationPlayer();
   const itemsQuery = useInfiniteQuery({
-    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, debouncedSearch],
+    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, query],
     queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
       category: selectedCategory ?? undefined,
       content_type: contentType === "all" ? undefined : contentType,
-      q: debouncedSearch || undefined,
+      q: query || undefined,
       limit: 40,
       offset: pageParam,
       signal,
@@ -70,7 +71,6 @@ export function InspirationGallery({
       const loaded = pages.reduce((count, page) => count + page.items.length, 0);
       return loaded < lastPage.total ? loaded : undefined;
     },
-    placeholderData: keepPreviousData,
   });
   const statusQuery = useQuery({
     queryKey: inspirationKeys.status(workspaceId),

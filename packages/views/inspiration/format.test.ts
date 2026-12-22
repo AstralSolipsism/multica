@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { InspirationCard } from "@multica/core/api";
 import { inspirationItemAtAnchor } from "./format";
@@ -30,6 +31,20 @@ describe("inspirationItemAtAnchor", () => {
       slice: { start_seconds: 1.25, end_seconds: 2.75, preferred_media: "video" },
     });
     expect(item.slice).toMatchObject({ start_seconds: 0, end_seconds: 45 });
+  });
+
+  it.each([
+    "bili:1@12500-12500",
+    "bili:1@12500-12500:L13-27",
+  ])("plays an equal-time transcript anchor from its shared start %s", (anchor) => {
+    expect(inspirationItemAtAnchor({ ...video, anchor })).toMatchObject({
+      slice: { start_seconds: 12.5, end_seconds: 90, preferred_media: "video" },
+    });
+  });
+
+  it("keeps the default video range for a reversed anchor", () => {
+    const item = { ...video, anchor: "bili:1@17500-12500" };
+    expect(inspirationItemAtAnchor(item)).toBe(item);
   });
 
   it("keeps the default video range for a summary anchor", () => {
