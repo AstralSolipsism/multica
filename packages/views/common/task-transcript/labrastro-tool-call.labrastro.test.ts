@@ -96,7 +96,7 @@ describe("Labrastro Skill/MCP call recognition", () => {
     ["transparent_tool", { query: "no server evidence" }],
     ["Bash", { server: "prod", command: "ssh deploy@prod" }],
     ["read_file", { server: "nfs", file_path: "/etc/hosts" }],
-    ["search", { server: "exa", tool: "search", query: "badges" }],
+    ["search", { server: "exa", tool: "search" }],
     ["mcpToolCall", { server: "docs" }],
     ["mcpToolCall", { server: "docs", tool: "search", timeout: 5 }],
   ])("leaves an indeterminate or mutating call unchanged: %s", (tool, input) => {
