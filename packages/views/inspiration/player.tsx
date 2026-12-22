@@ -41,6 +41,16 @@ interface InternalPlayerValue {
 const PlayerContext = createContext<InspirationPlayerContextValue | null>(null);
 const InternalPlayerContext = createContext<InternalPlayerValue | null>(null);
 
+function mediaKey(item: InspirationCard | null) {
+  if (!item) return null;
+  return JSON.stringify([
+    item.item_key,
+    item.slice?.start_seconds,
+    item.slice?.end_seconds,
+    item.slice?.preferred_media,
+  ]);
+}
+
 export function InspirationPlayerProvider({
   workspaceId,
   children,
@@ -53,6 +63,7 @@ export function InspirationPlayerProvider({
   const [isPlaying, setIsPlaying] = useState(false);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const playRequestRef = useRef(0);
+  const activeMediaKey = mediaKey(activeItem);
 
   const play = useCallback((item: InspirationCard) => {
     if (item.content_type !== "video" || !item.slice) return;
@@ -104,7 +115,7 @@ export function InspirationPlayerProvider({
   }, [activeItem, isPlaying, playMedia]);
 
   useEffect(() => {
-    const media = activeItem ? mediaRef.current : null;
+    const media = activeMediaKey ? mediaRef.current : null;
     return () => {
       playRequestRef.current += 1;
       if (!media) return;
@@ -113,7 +124,7 @@ export function InspirationPlayerProvider({
       media.load();
       if (mediaRef.current === media) mediaRef.current = null;
     };
-  }, [activeItem]);
+  }, [activeMediaKey]);
 
   const value = useMemo<InspirationPlayerContextValue>(() => ({
     activeItem,
@@ -250,12 +261,7 @@ export function InspirationPlayerSurface() {
           ) : null}
           {activeItem ? (
             <ActiveMedia
-              key={JSON.stringify([
-                activeItem.item_key,
-                activeItem.slice?.start_seconds,
-                activeItem.slice?.end_seconds,
-                activeItem.slice?.preferred_media,
-              ])}
+              key={mediaKey(activeItem)}
               workspaceId={workspaceId}
               item={activeItem}
               visible={drawerIsActive}
