@@ -156,11 +156,11 @@ describe("InspirationIngestControl", () => {
 });
 
 describe("InspirationGallery", () => {
-  it("continues past the first 100 items without duplicating accumulated pages", async () => {
-    const firstPage = Array.from({ length: 100 }, (_, index) => card(`video-${index + 1}`, `条目 ${index + 1}`));
+  it("continues past the first 40 items without duplicating accumulated pages", async () => {
+    const firstPage = Array.from({ length: 40 }, (_, index) => card(`video-${index + 1}`, `条目 ${index + 1}`));
     vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => ({
-      total: 101,
-      items: params.offset === 100 ? [card("video-101", "条目 101")] : firstPage,
+      total: 41,
+      items: params.offset === 40 ? [card("video-41", "条目 41")] : firstPage,
     }));
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
@@ -168,9 +168,9 @@ describe("InspirationGallery", () => {
 
     await userEvent.setup().click(await screen.findByRole("button", { name: "加载更多" }));
 
-    expect(await screen.findByText("条目 101")).toBeInTheDocument();
-    expect(screen.getAllByText("条目 101")).toHaveLength(1);
-    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ offset: 100, limit: 100 }));
+    expect(await screen.findByText("条目 41")).toBeInTheDocument();
+    expect(screen.getAllByText("条目 41")).toHaveLength(1);
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ offset: 40, limit: 40 }));
     expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
   });
 

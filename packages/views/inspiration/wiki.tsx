@@ -547,6 +547,7 @@ function MountDialog({
   const [note, setNote] = useState("");
   const [start, setStart] = useState("0");
   const [end, setEnd] = useState("");
+  const [preferredMedia, setPreferredMedia] = useState<"audio" | "video">("video");
   const [highlight, setHighlight] = useState("0");
   const [validation, setValidation] = useState<string | null>(null);
   const items = useQuery({
@@ -593,6 +594,7 @@ function MountDialog({
     mount.reset();
     setStart(String(item.slice?.start_seconds ?? 0));
     setEnd(String(item.slice?.end_seconds ?? item.duration_seconds));
+    setPreferredMedia("video");
     setHighlight(String(item.post?.highlight_paragraph ?? 0));
   };
 
@@ -602,7 +604,7 @@ function MountDialog({
       setValidation(t(($) => $.wiki.select_item_required));
       return;
     }
-    let shape: Pick<InspirationMountInput, "start_seconds" | "end_seconds" | "highlight_paragraph">;
+    let shape: Pick<InspirationMountInput, "start_seconds" | "end_seconds" | "preferred_media" | "highlight_paragraph">;
     if (selected.content_type === "video") {
       const startSeconds = Number(start);
       const endSeconds = Number(end);
@@ -610,7 +612,11 @@ function MountDialog({
         setValidation(t(($) => $.wiki.invalid_range));
         return;
       }
-      shape = { start_seconds: startSeconds, end_seconds: endSeconds };
+      shape = {
+        start_seconds: startSeconds,
+        end_seconds: endSeconds,
+        ...(preferredMedia === "audio" ? { preferred_media: preferredMedia } : {}),
+      };
     } else {
       const paragraph = Number(highlight);
       if (!Number.isInteger(paragraph) || paragraph < 0) {
@@ -701,16 +707,29 @@ function MountDialog({
             <div className="grid gap-3 rounded-lg bg-muted/60 p-3">
               <p className="text-label font-medium">{t(($) => $.wiki.sample_position, { title: selected.title })}</p>
               {selected.content_type === "video" ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="grid gap-1.5 text-caption text-muted-foreground">
-                    {t(($) => $.wiki.start_seconds)}
-                    <Input type="number" min="0" step="any" required value={start} onChange={(event) => setStart(event.target.value)} />
-                  </label>
-                  <label className="grid gap-1.5 text-caption text-muted-foreground">
-                    {t(($) => $.wiki.end_seconds)}
-                    <Input type="number" min="0" step="any" required value={end} onChange={(event) => setEnd(event.target.value)} />
-                  </label>
-                </div>
+                <>
+                  <div className="grid gap-1.5 text-caption text-muted-foreground">
+                    <span>{t(($) => $.gallery.content_type_label)}</span>
+                    <div className="flex gap-2" role="group" aria-label={t(($) => $.gallery.content_type_label)}>
+                      <Button type="button" size="sm" variant={preferredMedia === "video" ? "brand" : "outline"} aria-pressed={preferredMedia === "video"} onClick={() => setPreferredMedia("video")}>
+                        {t(($) => $.common.video_clip)}
+                      </Button>
+                      <Button type="button" size="sm" variant={preferredMedia === "audio" ? "brand" : "outline"} aria-pressed={preferredMedia === "audio"} onClick={() => setPreferredMedia("audio")}>
+                        {t(($) => $.player.audio_clip)}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="grid gap-1.5 text-caption text-muted-foreground">
+                      {t(($) => $.wiki.start_seconds)}
+                      <Input type="number" min="0" step="any" required value={start} onChange={(event) => setStart(event.target.value)} />
+                    </label>
+                    <label className="grid gap-1.5 text-caption text-muted-foreground">
+                      {t(($) => $.wiki.end_seconds)}
+                      <Input type="number" min="0" step="any" required value={end} onChange={(event) => setEnd(event.target.value)} />
+                    </label>
+                  </div>
+                </>
               ) : (
                 <label className="grid gap-1.5 text-caption text-muted-foreground">
                   {t(($) => $.wiki.highlight_paragraph)}

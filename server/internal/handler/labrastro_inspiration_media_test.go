@@ -88,8 +88,8 @@ func TestInspirationMedia_EdgeUpRedirectsToSignedURL(t *testing.T) {
 	if resp.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("the redirect set a cookie: %v", resp.Header().Values("Set-Cookie"))
 	}
-	if resp.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("Cache-Control = %q, want no-store on a short-lived redirect", resp.Header().Get("Cache-Control"))
+	if got := resp.Header().Get("Cache-Control"); got != "private, max-age=300" {
+		t.Fatalf("Cache-Control = %q, want private, max-age=300", got)
 	}
 	calls := f.kb.recorded()
 	if len(calls) != 1 || calls[0].Method != http.MethodGet || calls[0].Path != inspirationMediaKB+"/meta" {
@@ -161,7 +161,7 @@ func TestInspirationMedia_FallsBackToStream(t *testing.T) {
 			if resp.Text() != "2345" {
 				t.Fatalf("body = %q, want the requested bytes", resp.Text())
 			}
-			for header, want := range map[string]string{"Content-Range": "bytes 2-5/10", "Accept-Ranges": "bytes", "Content-Type": "audio/mp4", "Content-Length": "4"} {
+			for header, want := range map[string]string{"Content-Range": "bytes 2-5/10", "Accept-Ranges": "bytes", "Content-Type": "audio/mp4", "Content-Length": "4", "X-Accel-Buffering": "no"} {
 				if got := resp.Header().Get(header); got != want {
 					t.Errorf("%s = %q, want %q", header, got, want)
 				}
@@ -186,7 +186,7 @@ func TestInspirationMedia_ServesTheWholeVariantWithoutARange(t *testing.T) {
 	f := newInspirationMediaFixture(t)
 	f.edge.writeState(t, "down")
 	resp := f.human(t, f.member, http.MethodGet, inspirationMediaPath, nil).Want(http.StatusOK)
-	if resp.Text() != "0123456789" || resp.Header().Get("Content-Length") != "10" || resp.Header().Get("Accept-Ranges") != "bytes" {
+	if resp.Text() != "0123456789" || resp.Header().Get("Content-Length") != "10" || resp.Header().Get("Accept-Ranges") != "bytes" || resp.Header().Get("X-Accel-Buffering") != "no" {
 		t.Fatalf("full response: status %d, headers %v, body %q", resp.Code, resp.Header(), resp.Text())
 	}
 	if last := f.kb.recorded()[0]; last.Header.Get("Range") != "" {
@@ -289,6 +289,19 @@ func TestInspirationMedia_PathThatOnlyMatchedThroughDotsIsNotFound(t *testing.T)
 	f.human(t, f.member, http.MethodGet, "/api/inspiration/items/..%2Freview/decide/media/..%2F..", nil).Want(http.StatusNotFound)
 	if calls := f.kb.recorded(); len(calls) != 0 {
 		t.Fatalf("kb was asked: %+v", calls)
+	}
+}
+
+func TestInspirationProxy_TransportPoolSettings(t *testing.T) {
+	t.Setenv("KB_API_BASE_URL", "https://kb.example.com")
+	t.Setenv("KB_API_SERVICE_TOKEN", "kb_service_token")
+	proxy := newInspirationProxyFromEnv()
+	transport, ok := proxy.client.Transport.(*http.Transport)
+	if !ok || transport == http.DefaultTransport {
+		t.Fatalf("transport = %T %p, want a clone of http.DefaultTransport", proxy.client.Transport, proxy.client.Transport)
+	}
+	if transport.MaxIdleConns != 128 || transport.MaxIdleConnsPerHost != 64 {
+		t.Fatalf("idle pool = (%d, %d), want (128, 64)", transport.MaxIdleConns, transport.MaxIdleConnsPerHost)
 	}
 }
 

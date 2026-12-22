@@ -128,6 +128,7 @@ export const InspirationSampleSchema = z.object({
   note: z.string(),
   start_seconds: z.number().nonnegative().nullish(),
   end_seconds: z.number().positive().nullish(),
+  preferred_media: z.enum(["audio", "video"]).nullish(),
   highlight_paragraph: z.number().int().nonnegative().nullish(),
   added_by_type: z.enum(["admin", "member", "ai"]),
   added_by_id: z.string(),
@@ -265,5 +266,6 @@ export interface InspirationMountInput {
   note?: string;
   start_seconds?: number;
   end_seconds?: number;
+  preferred_media?: "audio" | "video";
   highlight_paragraph?: number;
 }

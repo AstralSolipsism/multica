@@ -45,8 +45,13 @@ const detail: InspirationItemDetail = {
 };
 
 function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: boolean }) {
-  const { openItem } = useInspirationPlayer();
-  return <button onClick={() => openItem(item, { autoplay })}>open</button>;
+  const { openItem, play } = useInspirationPlayer();
+  return (
+    <>
+      <button onClick={() => openItem(item, { autoplay })}>open</button>
+      <button onClick={() => play(item)}>preview</button>
+    </>
+  );
 }
 
 function playerTree(
@@ -85,6 +90,133 @@ afterEach(() => {
 });
 
 describe("InspirationPlayerSurface", () => {
+  it("keeps a concept preview bounded at its 45-second end", async () => {
+    const user = userEvent.setup();
+    const preview = { ...card, slice: { start_seconds: 0, end_seconds: 45, preferred_media: "video" as const } };
+    renderPlayer(preview);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+    video.currentTime = 45;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).toHaveBeenCalled();
+    expect(video.currentTime).toBe(45);
+    expect(screen.getByRole("button", { name: "继续播放" })).toBeInTheDocument();
+  });
+
+  it("unlocks full playback when the detail drawer opens", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
+    await user.click(screen.getByRole("button", { name: "open" }));
+    vi.mocked(video.pause).mockClear();
+    video.currentTime = 50;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(50);
+    expect(screen.getByText("从 0:12 播放到 1:30")).toBeInTheDocument();
+  });
+
+  it("unlocks full playback when the user drags the progress control", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
+    fireEvent.seeking(video);
+    vi.mocked(video.pause).mockClear();
+    video.currentTime = 50;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(50);
+  });
+
+  it("seeks timeline lines on the existing media node", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({
+      ...detail,
+      timeline: [
+        { start_seconds: 4, attribute: null, text: "First line" },
+        { start_seconds: 52, attribute: null, text: "Second line" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    const video = document.querySelector("video")!;
+    const timelineLine = await screen.findByText("Second line");
+    await user.click(timelineLine.closest("button")!);
+    fireEvent.loadedMetadata(video);
+
+    expect(document.querySelector("video")).toBe(video);
+    expect(video.currentTime).toBe(52);
+    expect(vi.mocked(HTMLMediaElement.prototype.play)).toHaveBeenCalled();
+  });
+
+  it("blocks non-http original links", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...detail, url: "javascript:alert(1)" });
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("A real item")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "打开原始内容" })).not.toBeInTheDocument();
+  });
+
+  it("renders every post image and retries failed images through the direct stream", async () => {
+    const post: InspirationItemDetail = {
+      ...detail,
+      item_key: "xhs:post",
+      platform: "xhs",
+      platform_item_id: "post",
+      content_type: "post",
+      has_cover: true,
+      slice: null,
+      post: { highlight_paragraph: 0, page_count: 2, aspect_ratio: "3:4" },
+      paragraphs: ["paragraph"],
+      images: ["page-0", "page-1"],
+    };
+    vi.mocked(api.getInspirationItem).mockResolvedValue(post);
+    const user = userEvent.setup();
+    renderPlayer(post);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    const first = await screen.findByRole("img", { name: "A real item 1" }) as HTMLImageElement;
+    const second = screen.getByRole("img", { name: "A real item 2" }) as HTMLImageElement;
+    expect(new URL(first.src).pathname.endsWith("/media/page-0")).toBe(true);
+    expect(new URL(second.src).pathname.endsWith("/media/page-1")).toBe(true);
+    fireEvent.error(first);
+    await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
+  });
+
+  it("uses cover text and tagline when a post has no image", async () => {
+    const post: InspirationItemDetail = {
+      ...detail,
+      content_type: "post",
+      has_cover: false,
+      slice: null,
+      post: {
+        highlight_paragraph: 0,
+        page_count: 1,
+        aspect_ratio: "3:4",
+        cover_text: "无图也有重点",
+        tagline: "保留原帖的文字封面",
+      },
+      paragraphs: ["paragraph"],
+    };
+    vi.mocked(api.getInspirationItem).mockResolvedValue(post);
+    const user = userEvent.setup();
+    renderPlayer(post);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("无图也有重点")).toBeInTheDocument();
+    expect(screen.getByText("保留原帖的文字封面")).toBeInTheDocument();
+    expect(screen.queryByText("暂无封面")).not.toBeInTheDocument();
+  });
+
   it("retries media through the direct stream once and survives closing the drawer", async () => {
     const user = userEvent.setup();
     renderPlayer(card);
@@ -112,12 +244,13 @@ describe("InspirationPlayerSurface", () => {
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
     expect(play).toHaveBeenCalledTimes(1);
+    video.currentTime = 18;
 
     fireEvent.error(video);
     await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.loadedMetadata(video);
 
-    expect(video.currentTime).toBe(12);
+    expect(video.currentTime).toBe(18);
     expect(play).toHaveBeenCalledTimes(2);
   });
 

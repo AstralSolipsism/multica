@@ -215,19 +215,21 @@ describe("InspirationWiki", () => {
     expect(state.toast.success).toHaveBeenCalledWith("挂载申请提交成功（操作 mount-op）");
   });
 
-  it("mounts a video with only its range and lets an admin unmount samples", async () => {
+  it("mounts an audio sample with its range and lets an admin unmount samples", async () => {
     const { invalidate } = renderWiki({ isAdmin: true });
     fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
     const title = await screen.findByText("Video sample");
     fireEvent.click(title.closest("button")!);
     fireEvent.change(screen.getByLabelText("开始秒数"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("结束秒数"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "音频切片" }));
     fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
 
     await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
       item_key: "video-2",
       start_seconds: 5,
       end_seconds: 12,
+      preferred_media: "audio",
     }));
     fireEvent.click(await screen.findByRole("button", { name: "移出" }));
     await waitFor(() => expect(api.unmountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", "video-1"));

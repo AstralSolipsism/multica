@@ -214,6 +214,7 @@ func init() {
 	inspirationMountCmd.Flags().String("note", "", "Why this item shows the concept")
 	inspirationMountCmd.Flags().Float64("start", 0, "Slice start in seconds (video items)")
 	inspirationMountCmd.Flags().Float64("end", 0, "Slice end in seconds (video items)")
+	inspirationMountCmd.Flags().String("preferred-media", "", "Preferred sample media: audio or video (video items)")
 	inspirationMountCmd.Flags().Int("paragraph", 0, "Highlighted paragraph index, 0-based (post items)")
 	inspirationUnmountCmd.Flags().String("item", "", "The sample's item_key")
 
@@ -584,6 +585,9 @@ func runInspirationMount(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("end") {
 		end, _ := cmd.Flags().GetFloat64("end")
 		body["end_seconds"] = end
+	}
+	if media, _ := cmd.Flags().GetString("preferred-media"); media != "" {
+		body["preferred_media"] = media
 	}
 	if cmd.Flags().Changed("paragraph") {
 		paragraph, _ := cmd.Flags().GetInt("paragraph")
