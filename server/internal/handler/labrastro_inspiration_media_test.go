@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/cors"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -136,7 +137,11 @@ func TestInspirationMedia_RedirectCacheKeyFollowsAuthAndWorkspaceResolution(t *t
 	f := newInspirationMediaFixture(t)
 	router := chi.NewRouter()
 	f.h.RegisterLabrastroInspirationRoutes(router)
-	handler := middleware.Auth(f.h.Queries, nil, f.h.CFSigner)(router)
+	handler := cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"https://app.example.com", "https://admin.example.com"},
+		AllowedMethods:   []string{http.MethodGet},
+		AllowCredentials: true,
+	})(middleware.Auth(f.h.Queries, nil, f.h.CFSigner)(router))
 	cookieToken := inspirationMediaSessionToken(t, f.member, auth.AuthRenewThreshold()*2)
 	bearerToken := inspirationMediaSessionToken(t, f.admin, auth.AuthRenewThreshold()*2)
 	workspace, err := f.h.Queries.GetWorkspace(t.Context(), parseUUID(f.WorkspaceID))
@@ -146,6 +151,7 @@ func TestInspirationMedia_RedirectCacheKeyFollowsAuthAndWorkspaceResolution(t *t
 
 	request := func() *http.Request {
 		req := newRequest(http.MethodGet, inspirationMediaPath, nil)
+		req.Header.Set("Origin", "https://app.example.com")
 		req.Header.Set("X-Workspace-ID", f.WorkspaceID)
 		req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: cookieToken})
 		return req
@@ -167,10 +173,24 @@ func TestInspirationMedia_RedirectCacheKeyFollowsAuthAndWorkspaceResolution(t *t
 		if got := resp.Header().Get("Cache-Control"); got != "private, max-age=300" {
 			t.Fatalf("Cache-Control = %q", got)
 		}
-		vary := resp.Header().Get("Vary")
-		if got := strings.Split(vary, ", "); !slices.Equal(got, []string{"Cookie", "Authorization", "X-Workspace-Slug", "X-Workspace-ID"}) {
-			t.Fatalf("Vary fields = %q", got)
+		if got := resp.Header().Values("Set-Cookie"); len(got) != 0 {
+			t.Fatalf("cacheable redirect Set-Cookie = %q", got)
 		}
+		var varyFields []string
+		for _, value := range resp.Header().Values("Vary") {
+			for _, field := range strings.Split(value, ",") {
+				field = strings.TrimSpace(field)
+				if field != "" && !slices.Contains(varyFields, field) {
+					varyFields = append(varyFields, field)
+				}
+			}
+		}
+		slices.Sort(varyFields)
+		wantVary := []string{"Authorization", "Cookie", "Origin", "X-Workspace-ID", "X-Workspace-Slug"}
+		if !slices.Equal(varyFields, wantVary) {
+			t.Fatalf("Vary fields = %q, want %q", varyFields, wantVary)
+		}
+		vary := strings.Join(varyFields, ", ")
 		calls := f.kb.recorded()
 		if len(calls) != before+1 || calls[before].Header.Get("X-KB-Caller-User-ID") != wantUser || calls[before].Header.Get("X-KB-Workspace-ID") != f.WorkspaceID {
 			t.Fatalf("resolved caller = %+v, want user %s in workspace %s", calls[before:], wantUser, f.WorkspaceID)
@@ -182,7 +202,13 @@ func TestInspirationMedia_RedirectCacheKeyFollowsAuthAndWorkspaceResolution(t *t
 	baseKey, baseVary := call(baseReq, f.member)
 	repeatKey, repeatVary := call(request(), f.member)
 	if repeatKey != baseKey || repeatVary != baseVary {
-		t.Fatal("the same cookie session and workspace must retain the redirect cache key")
+		t.Fatal("the same cookie session, origin, and workspace must retain the redirect cache key")
+	}
+	otherOriginReq := request()
+	otherOriginReq.Header.Set("Origin", "https://admin.example.com")
+	otherOriginKey, _ := call(otherOriginReq, f.member)
+	if otherOriginKey == baseKey {
+		t.Fatal("a different allowed origin must not share the redirect cache key")
 	}
 
 	bearerReq := request()

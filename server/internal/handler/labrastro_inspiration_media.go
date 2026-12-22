@@ -119,7 +119,7 @@ func (h *Handler) inspirationEdgePlacement(w http.ResponseWriter, r *http.Reques
 	// may reuse the redirect, and only briefly. Workspace slugs take priority
 	// over IDs during caller resolution, so both selectors partition the cache.
 	w.Header().Set("Cache-Control", "private, max-age=300")
-	w.Header().Set("Vary", "Cookie, Authorization, X-Workspace-Slug, X-Workspace-ID")
+	w.Header().Add("Vary", "Cookie, Authorization, X-Workspace-Slug, X-Workspace-ID")
 	// Auth and CloudFront middleware stage renewal cookies before the handler
 	// runs. This cacheable redirect must never double as a session refresh.
 	w.Header().Del("Set-Cookie")
