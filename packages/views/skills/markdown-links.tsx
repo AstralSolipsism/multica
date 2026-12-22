@@ -47,13 +47,13 @@ export function SkillMarkdownLinkProvider({
   const [pendingAnchor, setPendingAnchor] = useState<{ path: string; anchor: string; revision: number } | null>(null);
   useEffect(() => {
     if (!pendingAnchor || pendingAnchor.path !== currentPath) return;
+    setPendingAnchor(null);
     const target = rootRef.current?.querySelector<HTMLElement>(`[data-heading-slug="${CSS.escape(pendingAnchor.anchor)}"]`);
     let container = target?.parentElement;
     while (container && !["auto", "scroll"].includes(getComputedStyle(container).overflowY)) container = container.parentElement;
     if (!target || !container) return;
     const top = container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTo({ top, behavior: "auto" });
-    setPendingAnchor(null);
   }, [currentPath, pendingAnchor]);
   const resolve = useCallback<ResolveRichLink>((href) => {
     const result = resolveSkillMarkdownLink(href, currentPath);
@@ -62,8 +62,8 @@ export function SkillMarkdownLinkProvider({
       if (typeof result === "string" || !fileMap.has(result.path)) { toast.error(t(($) => $.detail.files.link_unavailable)); return; }
       const { path, anchor } = result;
       if (anchor) setPendingAnchor((previous) => ({ path, anchor, revision: (previous?.revision ?? 0) + 1 }));
-      if (path !== currentPath) onOpen(path, anchor);
-      else if (anchor) onSameFileAnchor?.(anchor);
+      if (path !== currentPath || !anchor) onOpen(path, anchor);
+      else onSameFileAnchor?.(anchor);
     };
   }, [currentPath, fileMap, onOpen, onSameFileAnchor, t]);
   return <RichLinkContext.Provider value={resolve}><div ref={rootRef} className="contents">{children}</div></RichLinkContext.Provider>;
