@@ -239,7 +239,7 @@ function unfurlableEntityLink(
   return entity;
 }
 
-export function RichLink({ href: originalHref, children }: { href?: string; children?: ReactNode }) {
+export function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
   const slug = useWorkspaceSlug();
   const appOrigin = useAppOrigin();
   const attachmentLink = useOpenAttachmentLink();
@@ -248,9 +248,20 @@ export function RichLink({ href: originalHref, children }: { href?: string; chil
   // (web), modified clicks are left to the browser — the only way to get a
   // real background tab.
   const desktopTabs = !!useOptionalNavigation()?.openInNewTab;
-  const linkOverride = useContext(RichLinkContext)?.(originalHref ?? "");
-  const href = linkOverride ? linkOverride.href : originalHref;
-
+  const resolveRichLink = useContext(RichLinkContext);
+  const onActivate = href ? resolveRichLink?.(href) : null;
+  if (onActivate) {
+    return (
+      <a role="link" tabIndex={0} className="cursor-pointer"
+        onClick={(event) => {
+          event.preventDefault();
+          if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onActivate();
+        }}
+        onAuxClick={(event) => event.preventDefault()}
+        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onActivate(); } }}
+      >{children}</a>
+    );
+  }
   if (href?.startsWith("slash://skill/")) {
     const rawLabel = (childrenToLabel(children) ?? "").replace(/^[/$]/, "");
     return <span className="slash-command">${rawLabel || "?"}</span>;
@@ -300,13 +311,7 @@ export function RichLink({ href: originalHref, children }: { href?: string; chil
   const plainLink = (
     <a
       href={href}
-      data-link-open-via-anchor={linkOverride ? "" : undefined}
-      role={linkOverride && !href ? "link" : undefined}
-      tabIndex={linkOverride && !href ? 0 : undefined}
-      onKeyDown={linkOverride?.onKeyDown}
       onClick={(e) => {
-        linkOverride?.onClick?.(e);
-        if (e.defaultPrevented) return;
         if (!href) {
           e.preventDefault();
           return;
@@ -325,8 +330,6 @@ export function RichLink({ href: originalHref, children }: { href?: string; chil
         openLink(href, slug, appOrigin, resolveClickIntent(e));
       }}
       onAuxClick={(e) => {
-        linkOverride?.onAuxClick?.(e);
-        if (e.defaultPrevented) return;
         if (e.button !== 1 || !href) return;
         // Web: native middle click on a real anchor already opens a
         // background tab. Desktop: the native window-open request dead-ends

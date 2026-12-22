@@ -117,8 +117,6 @@ export function SkillFilesEditor({
   canEdit,
   addingFile,
   focusEditor,
-  anchor,
-  anchorRevision,
   onSelectPath,
   onModeChange,
   onStartAddFile,
@@ -137,8 +135,6 @@ export function SkillFilesEditor({
   canEdit: boolean;
   addingFile: boolean;
   focusEditor: boolean;
-  anchor?: string;
-  anchorRevision?: number;
   onSelectPath: (path: string) => void;
   onModeChange: (mode: FileMode) => void;
   onStartAddFile: () => void;
@@ -271,8 +267,6 @@ export function SkillFilesEditor({
             mode={mode}
             readOnly={!canEdit}
             autoFocus={focusEditor}
-            anchor={anchor}
-            anchorRevision={anchorRevision}
             onChange={onContentChange}
             onFocusHandled={onFocusHandled}
           />
