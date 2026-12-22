@@ -237,6 +237,23 @@ describe("InspirationWiki", () => {
     expect(state.toast.success).toHaveBeenCalledWith("样例移出成功（操作 unmount-op）：Existing video");
   });
 
+  it("submits video explicitly after switching back from audio", async () => {
+    renderWiki({ isAdmin: true });
+    fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
+    const title = await screen.findByText("Video sample");
+    fireEvent.click(title.closest("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "音频切片" }));
+    fireEvent.click(screen.getByRole("button", { name: "视频切片" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
+
+    await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      item_key: "video-2",
+      start_seconds: 4,
+      end_seconds: 18,
+      preferred_media: "video",
+    }));
+  });
+
   it("uses mounted media overrides for inline playback and details", async () => {
     const media = card("video-1", "Existing video", "video");
     vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([{
@@ -250,7 +267,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
     expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 30, end_seconds: 40, preferred_media: "audio" },
-    }));
+    }), { preview: true });
     expect(media.slice?.start_seconds).toBe(4);
 
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
@@ -293,7 +310,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
     expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
       slice: expect.objectContaining({ start_seconds: 50, end_seconds: 60 }),
-    }));
+    }), { preview: true });
     expect(state.togglePlayback).not.toHaveBeenCalled();
   });
 
@@ -330,7 +347,7 @@ describe("InspirationWiki", () => {
   it("uses the shared player and renders a recoverable detail error", async () => {
     const { unmount } = renderWiki();
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
-    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({ item_key: "video-1" }));
+    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({ item_key: "video-1" }), { preview: true });
     unmount();
 
     vi.mocked(api.getInspirationConcept).mockRejectedValueOnce(new Error("forbidden"));

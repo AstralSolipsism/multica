@@ -429,7 +429,7 @@ function SampleRow({
     focusItem();
     if (isVideo) {
       if (isActive) togglePlayback();
-      else play(item);
+      else play(item, { preview: true });
     } else if (isDrawerOpen) {
       closeItem();
     } else {
@@ -615,7 +615,7 @@ function MountDialog({
       shape = {
         start_seconds: startSeconds,
         end_seconds: endSeconds,
-        ...(preferredMedia === "audio" ? { preferred_media: preferredMedia } : {}),
+        preferred_media: preferredMedia,
       };
     } else {
       const paragraph = Number(highlight);

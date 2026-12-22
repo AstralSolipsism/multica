@@ -222,8 +222,10 @@ func TestInspirationCLI_WriteCommandsSendTheContractBodies(t *testing.T) {
 		{[]string{"concept", "update", "fugue", "--definition", "D2"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"definition":"D2"}`},
 		// A scenario is a sentence: its comma is text, not a separator.
 		{[]string{"concept", "update", "fugue", "--scenario", "Slow, then fast"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"scenarios":["Slow, then fast"]}`},
-		{[]string{"mount", "fugue", "--item", "douyin:1", "--note", "n", "--start", "1.5", "--end", "9", "--preferred-media", "audio", "--paragraph", "2"},
-			http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1","note":"n","start_seconds":1.5,"end_seconds":9,"preferred_media":"audio","highlight_paragraph":2}`},
+		{[]string{"mount", "fugue", "--item", "douyin:1", "--note", "n", "--start", "1.5", "--end", "9", "--preferred-media", "audio"},
+			http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1","note":"n","start_seconds":1.5,"end_seconds":9,"preferred_media":"audio"}`},
+		{[]string{"mount", "fugue", "--item", "xhs:1", "--note", "n", "--paragraph", "2"},
+			http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"xhs:1","note":"n","highlight_paragraph":2}`},
 		{[]string{"mount", "fugue", "--item", "douyin:1"}, http.MethodPost, "/api/inspiration/concepts/fugue/mount", `{"item_key":"douyin:1"}`},
 		{[]string{"unmount", "fugue", "--item", "douyin:1"}, http.MethodPost, "/api/inspiration/concepts/fugue/unmount", `{"item_key":"douyin:1"}`},
 		{[]string{"review", "decide", "--id", "item:douyin:1", "--action", "reclassify", "--category", "音乐/复调"},

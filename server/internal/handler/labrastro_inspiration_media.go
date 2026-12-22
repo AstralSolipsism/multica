@@ -116,8 +116,13 @@ func (h *Handler) inspirationEdgePlacement(w http.ResponseWriter, r *http.Reques
 	}
 	resource := url.URL{Scheme: "https", Host: host, Path: h.inspiration.edgePrefix + "/" + meta.ObjectKey}
 	// The signed URL is short-lived and user-specific, so only private caches
-	// may reuse the redirect, and only briefly.
+	// may reuse the redirect, and only briefly. Workspace slugs take priority
+	// over IDs during caller resolution, so both selectors partition the cache.
 	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Vary", "Cookie, Authorization, X-Workspace-Slug, X-Workspace-ID")
+	// Auth and CloudFront middleware stage renewal cookies before the handler
+	// runs. This cacheable redirect must never double as a session refresh.
+	w.Header().Del("Set-Cookie")
 	http.Redirect(w, r, h.CFSigner.SignedURL(resource.String(), time.Now().Add(h.attachmentDownloadURLTTL())), http.StatusFound)
 	return inspirationEdgeRedirect
 }

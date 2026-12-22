@@ -23,7 +23,7 @@ import {
   type InspirationItemDetail,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
-import { ExternalLink, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/icons";
+import { ExternalLink, ImageIcon, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover, useInspirationImageSource } from "./item-cover";
@@ -42,7 +42,6 @@ interface InternalPlayerValue {
   seekRequest: InspirationSeekRequest | null;
   setIsPlaying: (playing: boolean) => void;
   playMedia: (media: HTMLMediaElement) => void;
-  playFull: (item: InspirationCard) => void;
   seek: (item: InspirationCard, seconds: number) => void;
   expandPlayback: () => void;
   consumeSeekRequest: () => void;
@@ -78,27 +77,19 @@ export function InspirationPlayerProvider({
   const seekRequestRef = useRef<InspirationSeekRequest | null>(null);
   const activeMediaKey = mediaKey(activeItem);
 
-  const play = useCallback((item: InspirationCard) => {
+  const play = useCallback((item: InspirationCard, options?: { preview?: boolean }) => {
     if (item.content_type !== "video" || !item.slice) return;
     setActiveItem(item);
-    setFullPlayback(false);
-    seekRequestRef.current = null;
-    setSeekRequest(null);
-    setIsPlaying(true);
-  }, []);
-  const playFull = useCallback((item: InspirationCard) => {
-    if (item.content_type !== "video" || !item.slice) return;
-    setActiveItem(item);
-    setFullPlayback(true);
+    setFullPlayback(!options?.preview);
     seekRequestRef.current = null;
     setSeekRequest(null);
     setIsPlaying(true);
   }, []);
   const openItem = useCallback((item: InspirationCard, options?: { autoplay?: boolean }) => {
     setDrawerItem(item);
-    if (options?.autoplay) playFull(item);
+    if (options?.autoplay) play(item);
     else if (sameItemAnchor(activeItem, item)) setFullPlayback(true);
-  }, [activeItem, playFull]);
+  }, [activeItem, play]);
   const closeItem = useCallback(() => setDrawerItem(null), []);
   const stop = useCallback(() => {
     mediaRef.current?.pause();
@@ -181,11 +172,10 @@ export function InspirationPlayerProvider({
     seekRequest,
     setIsPlaying,
     playMedia,
-    playFull,
     seek,
     expandPlayback,
     consumeSeekRequest,
-  }), [workspaceId, fullPlayback, seekRequest, playMedia, playFull, seek, expandPlayback, consumeSeekRequest]);
+  }), [workspaceId, fullPlayback, seekRequest, playMedia, seek, expandPlayback, consumeSeekRequest]);
 
   return (
     <PlayerContext.Provider value={value}>
@@ -230,7 +220,7 @@ export function InspirationPlayerSurface() {
     seekRequest,
     setIsPlaying,
     playMedia,
-    playFull,
+    play,
     seek,
     expandPlayback,
     consumeSeekRequest,
@@ -350,7 +340,7 @@ export function InspirationPlayerSurface() {
                     detail={detail}
                     highlightRef={highlightRef}
                     mediaVisible={drawerIsActive}
-                    onPlay={() => playFull(detail)}
+                    onPlay={() => play(detail)}
                     onSeek={(seconds) => seek(detail, seconds)}
                   />
                 ) : null}
@@ -431,6 +421,7 @@ function ActiveMedia({
   const [mediaError, setMediaError] = useState(false);
   const switchingSource = useRef(false);
   const resumeTime = useRef<number | null>(null);
+  const positioned = useRef(false);
   const internalSeek = useRef(false);
   const slice = item.slice;
 
@@ -450,6 +441,7 @@ function ActiveMedia({
       internalSeek.current = true;
       media.currentTime = seekRequest.seconds;
     }
+    positioned.current = true;
     playMedia(media);
     consumeSeekRequest();
   }, [consumeSeekRequest, mediaRef, playMedia, seekRequest]);
@@ -472,6 +464,7 @@ function ActiveMedia({
         internalSeek.current = true;
         media.currentTime = slice.start_seconds;
       }
+      positioned.current = true;
       resumeTime.current = null;
       switchingSource.current = false;
       if (isPlaying) playMedia(media);
@@ -481,7 +474,10 @@ function ActiveMedia({
       if (!switchingSource.current) setIsPlaying(false);
     },
     onSeeking: () => {
-      if (!switchingSource.current && !internalSeek.current) expandPlayback();
+      if (!switchingSource.current && !internalSeek.current) {
+        positioned.current = true;
+        expandPlayback();
+      }
     },
     onSeeked: () => { internalSeek.current = false; },
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
@@ -496,7 +492,7 @@ function ActiveMedia({
     },
     onError: (event: SyntheticEvent<HTMLMediaElement>) => {
       if (!fallback) {
-        resumeTime.current = event.currentTarget.currentTime;
+        resumeTime.current = positioned.current ? event.currentTarget.currentTime : null;
         playRequestRef.current += 1;
         switchingSource.current = true;
         setFallback(true);
@@ -552,6 +548,15 @@ function PostImage({
   index: number;
 }) {
   const image = useInspirationImageSource(item, variant, workspaceId);
+  const { t } = useT("inspiration");
+  if (image.failed) {
+    return (
+      <div className="grid aspect-video w-full place-content-center justify-items-center gap-2 rounded-lg border border-border bg-muted p-4 text-muted-foreground">
+        <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
+        <span className="text-caption">{t(($) => $.common.no_cover)}</span>
+      </div>
+    );
+  }
   return (
     <img
       className="w-full rounded-lg border border-border bg-muted"

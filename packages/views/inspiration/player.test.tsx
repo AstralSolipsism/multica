@@ -2,15 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, inspirationKeys, type InspirationCard, type InspirationItemDetail } from "@multica/core/api";
+import { api, inspirationKeys, type InspirationCard, type InspirationItemDetail, type InspirationManagementAgent } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import {
   InspirationPlayerProvider,
   InspirationPlayerSurface,
   useInspirationPlayer,
 } from "./player";
+import { InspirationChat } from "./inspiration-chat";
+
+vi.mock("../chat/components/chat-input", () => ({ ChatInput: () => null }));
+vi.mock("../chat/components/chat-window-messages", () => ({
+  ChatWindowMessages: ({ renderContent }: {
+    renderContent?: (content: string, renderDefault: (value: string) => ReactNode) => ReactNode;
+  }) => <div>{renderContent?.("```kb-card\n{\"item_key\":\"douyin:one\"}\n```", (value) => value)}</div>,
+}));
 
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
@@ -49,7 +58,8 @@ function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: 
   return (
     <>
       <button onClick={() => openItem(item, { autoplay })}>open</button>
-      <button onClick={() => play(item)}>preview</button>
+      <button onClick={() => play(item)}>play</button>
+      <button onClick={() => play(item, { preview: true })}>preview</button>
     </>
   );
 }
@@ -105,6 +115,72 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.getByRole("button", { name: "继续播放" })).toBeInTheDocument();
   });
 
+  it("uses full playback for the ordinary play entry", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "play" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+    vi.mocked(video.pause).mockClear();
+    video.currentTime = 50;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(50);
+  });
+
+  it("does not unlock a preview for programmatic positioning", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+    fireEvent.seeking(video);
+    vi.mocked(video.pause).mockClear();
+    video.currentTime = 30;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).toHaveBeenCalled();
+    expect(screen.getByText("从 0:12 播放到 0:24")).toBeInTheDocument();
+  });
+
+  it("uses full playback from the real inspiration chat anchor action", async () => {
+    const managementAgent: InspirationManagementAgent = {
+      agent_id: "agent-1",
+      agent: { id: "agent-1", name: "KB Agent", avatar_url: null },
+      caller: { user_id: "user-1", name: "User", role: "member" },
+    };
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+        <QueryClientProvider client={queryClient}>
+          <InspirationPlayerProvider workspaceId="ws-1">
+            <InspirationChat
+              workspaceId="ws-1"
+              managementAgent={managementAgent}
+              isAdmin={false}
+              focus={{ view: "gallery" }}
+              onOpenConcept={vi.fn()}
+              onRequestAgentPicker={vi.fn()}
+            />
+            <InspirationPlayerSurface />
+          </InspirationPlayerProvider>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
+    await user.click(await screen.findByRole("button", { name: "锚点播放" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+    vi.mocked(video.pause).mockClear();
+    video.currentTime = 50;
+    fireEvent.timeUpdate(video);
+
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(50);
+  });
+
   it("unlocks full playback when the detail drawer opens", async () => {
     const user = userEvent.setup();
     renderPlayer(card);
@@ -138,7 +214,7 @@ describe("InspirationPlayerSurface", () => {
     vi.mocked(api.getInspirationItem).mockResolvedValue({
       ...detail,
       timeline: [
-        { start_seconds: 4, attribute: null, text: "First line" },
+        { start_seconds: 0, attribute: null, text: "First line" },
         { start_seconds: 52, attribute: null, text: "Second line" },
       ],
     });
@@ -154,6 +230,11 @@ describe("InspirationPlayerSurface", () => {
     expect(document.querySelector("video")).toBe(video);
     expect(video.currentTime).toBe(52);
     expect(vi.mocked(HTMLMediaElement.prototype.play)).toHaveBeenCalled();
+
+    await user.click(screen.getByText("First line").closest("button")!);
+    fireEvent.loadedMetadata(video);
+    expect(document.querySelector("video")).toBe(video);
+    expect(video.currentTime).toBe(0);
   });
 
   it("blocks non-http original links", async () => {
@@ -190,6 +271,15 @@ describe("InspirationPlayerSurface", () => {
     expect(new URL(second.src).pathname.endsWith("/media/page-1")).toBe(true);
     fireEvent.error(first);
     await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(first);
+    expect(await screen.findByText("暂无封面")).toBeInTheDocument();
+    expect(first).not.toBeInTheDocument();
+    expect(new URL(second.src).searchParams.get("fallback")).toBeNull();
+    fireEvent.error(second);
+    await waitFor(() => expect(new URL(second.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(second);
+    await waitFor(() => expect(second).not.toBeInTheDocument());
+    expect(screen.getAllByText("暂无封面")).toHaveLength(2);
   });
 
   it("uses cover text and tagline when a post has no image", async () => {
@@ -243,15 +333,48 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "open" }));
     await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
     const video = document.querySelector("video")!;
-    expect(play).toHaveBeenCalledTimes(1);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(12);
+    play.mockClear();
     video.currentTime = 18;
+
+    fireEvent.error(video);
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(18);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the slice start when the original source fails before metadata", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
 
     fireEvent.error(video);
     await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.loadedMetadata(video);
 
-    expect(video.currentTime).toBe(18);
-    expect(play).toHaveBeenCalledTimes(2);
+    expect(video.currentTime).toBe(12);
+  });
+
+  it("preserves a deliberate seek to zero through fallback", async () => {
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "preview" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+    video.currentTime = 0;
+    fireEvent.seeking(video);
+
+    fireEvent.error(video);
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
+    video.currentTime = 12;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(0);
   });
 
   it("remounts and repositions the same item at a different clip anchor", async () => {
