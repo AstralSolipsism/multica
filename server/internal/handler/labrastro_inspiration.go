@@ -424,7 +424,11 @@ func (h *Handler) publishInspirationUpdated(caller inspirationCaller, detail str
 	if caller.isAgent() {
 		actorType, actorID = "agent", caller.agentID
 	}
-	h.publish(protocol.EventInspirationUpdated, uuidToString(caller.workspaceID), actorType, actorID, map[string]any{"via": caller.via, "detail": detail})
+	h.publish(protocol.EventInspirationUpdated, uuidToString(caller.workspaceID), actorType, actorID, map[string]any{
+		"via":          caller.via,
+		"detail":       detail,
+		"workspace_id": uuidToString(caller.workspaceID),
+	})
 }
 
 // RegisterLabrastroInspirationRoutes mounts the inspiration library proxy.

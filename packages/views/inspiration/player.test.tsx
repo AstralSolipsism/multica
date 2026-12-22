@@ -44,17 +44,22 @@ const detail: InspirationItemDetail = {
   timeline: [],
 };
 
-function Opener({ item }: { item: InspirationCard }) {
+function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: boolean }) {
   const { openItem } = useInspirationPlayer();
-  return <button onClick={() => openItem(item)}>open</button>;
+  return <button onClick={() => openItem(item, { autoplay })}>open</button>;
 }
 
-function playerTree(item: InspirationCard, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function playerTree(
+  item: InspirationCard,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  workspaceId = "ws-1",
+  autoplay = false,
+) {
   return (
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
       <QueryClientProvider client={queryClient}>
-        <InspirationPlayerProvider workspaceId="ws-1">
-          <Opener item={item} />
+        <InspirationPlayerProvider key={workspaceId} workspaceId={workspaceId}>
+          <Opener item={item} autoplay={autoplay} />
           <InspirationPlayerSurface />
         </InspirationPlayerProvider>
       </QueryClientProvider>
@@ -70,6 +75,7 @@ beforeEach(() => {
   vi.mocked(api.getInspirationItem).mockResolvedValue(detail);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -136,6 +142,30 @@ describe("InspirationPlayerSurface", () => {
 
     expect(replacement).not.toBe(first);
     expect(replacement.currentTime).toBe(30);
+  });
+
+  it("keeps the source and playback controls when replaying a cloned card at the same anchor", async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(playerTree(card, queryClient));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    const video = document.querySelector("video")!;
+    const source = video.getAttribute("src");
+    expect(source).toContain("media/video");
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+
+    const cloned = { ...card, slice: { ...card.slice! } };
+    view.rerender(playerTree(cloned, queryClient, "ws-1", true));
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(document.querySelector("video")).toBe(video);
+    expect(video.getAttribute("src")).toBe(source);
+    expect(play).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: "关闭详情" }));
+    await user.click(screen.getByRole("button", { name: "暂停" }));
+    expect(video.pause).toHaveBeenCalled();
   });
 
   it("uses the mounted clip for real drawer playback without mutating cached detail", async () => {
@@ -239,6 +269,29 @@ describe("InspirationPlayerSurface", () => {
     await user.click(screen.getByRole("button", { name: "关闭详情" }));
 
     expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+  });
+
+  it("stops and detaches media when its workspace provider unmounts", async () => {
+    const pendingPlay = Promise.withResolvers<void>();
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(() => pendingPlay.promise);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(playerTree(card, queryClient, "ws-a"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "播放视频切片" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+
+    view.rerender(playerTree(card, queryClient, "ws-b"));
+
+    expect(video.pause).toHaveBeenCalled();
+    expect(video.load).toHaveBeenCalled();
+    expect(video).not.toHaveAttribute("src");
+    expect(document.querySelector("video")).toBeNull();
+    expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
+    pendingPlay.reject(new DOMException("old workspace stopped", "AbortError"));
+    await Promise.resolve();
+    expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
   });
 
   it("scrolls to the API's zero-based highlight paragraph", async () => {

@@ -111,9 +111,13 @@ function ChatWithPlayerFocus({
 }
 
 export function InspirationPage() {
-  const { t } = useT("inspiration");
   const workspace = useCurrentWorkspace();
   const workspaceId = workspace?.id ?? "";
+  return <InspirationPageContent key={workspaceId} workspaceId={workspaceId} />;
+}
+
+function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
+  const { t } = useT("inspiration");
   const queryClient = useQueryClient();
   const { role, isLoading: memberLoading } = useCurrentMember(workspaceId);
   const [view, setView] = useState<InspirationView>("gallery");

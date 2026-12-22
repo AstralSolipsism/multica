@@ -17,6 +17,7 @@ export type LabrastroWSEventType =
 export interface InspirationUpdatedPayload {
   via: "web" | "chat";
   detail: string;
+  workspace_id: string;
 }
 
 /** Raw server JSON: realtime parses before merging viewer-specific state. */
