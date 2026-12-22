@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
@@ -108,11 +108,12 @@ export function SkillVersionsTab({
 
   const [selectedPath, setSelectedPath] = useState(SKILL_MD);
   const [mode, setMode] = useState<FileMode>("preview");
-  const [pendingAnchor, setPendingAnchor] = useState<string>();
   const fileMap = useMemo(() => {
     const map = new Map<string, string>();
     map.set(SKILL_MD, detail?.content ?? "");
-    for (const file of detail?.files ?? []) map.set(file.path, file.content);
+    for (const file of detail?.files ?? []) {
+      map.set(file.path, file.content);
+    }
     return map;
   }, [detail]);
   const filePaths = useMemo(() => Array.from(fileMap.keys()), [fileMap]);
@@ -120,12 +121,6 @@ export function SkillVersionsTab({
     if (!filePaths.includes(selectedPath)) setSelectedPath(SKILL_MD);
   }, [filePaths, selectedPath]);
   const selectedContent = fileMap.get(selectedPath) ?? "";
-  const openLinkedFile = useCallback((path: string, anchor?: string) => {
-    setSelectedPath(path);
-    setMode("preview");
-    setPendingAnchor(anchor);
-  }, []);
-  const handleAnchorHandled = useCallback(() => setPendingAnchor(undefined), []);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -305,7 +300,10 @@ export function SkillVersionsTab({
             <SkillMarkdownLinkProvider
               currentPath={selectedPath}
               fileMap={fileMap}
-              onOpen={openLinkedFile}
+              onOpen={(path) => {
+                setSelectedPath(path);
+                setMode("preview");
+              }}
             >
               <FileViewer
                 key={`${selectedVersion}:${selectedPath}`}
@@ -313,9 +311,7 @@ export function SkillVersionsTab({
                 content={selectedContent}
                 mode={mode}
                 readOnly
-                anchor={pendingAnchor}
                 onChange={() => {}}
-                onAnchorHandled={handleAnchorHandled}
               />
             </SkillMarkdownLinkProvider>
           )}
