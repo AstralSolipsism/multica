@@ -99,6 +99,20 @@ DESC = description(ID2)
 NO_SECTION = "rules\n\n```effort-tuner-exclude\n%s\n```\n" % ID2
 
 
+def editor_saves(text):
+    """What the collaborative editor stores for a description (OL-1814): an
+    HTML comment line comes back empty and a bare underscore outside inline
+    code is escaped; inline code itself is kept verbatim."""
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith("<!--") and line.endswith("-->"):
+            lines.append("")
+        else:
+            lines.append("`".join(p.replace("_", "\\_") if i % 2 == 0 else p
+                                  for i, p in enumerate(line.split("`"))))
+    return "\n".join(lines)
+
+
 class ExcludeListTests(unittest.TestCase):
     def desc(self, body):
         return "before\n```effort-tuner-exclude\n%s\n```" % body
@@ -679,7 +693,7 @@ class FetchTests(unittest.TestCase):
 
 
 class StatusSectionTests(unittest.TestCase):
-    """The `## 最新状态` section is located and re-read line by line (OL-1794)."""
+    """The `## 最新状态` section: located line by line (OL-1794), editor-safe (OL-1814)."""
 
     def test_section_spans_heading_to_next_heading(self):
         self.assertEqual(et.status_section(description(ID2)),
@@ -696,10 +710,22 @@ class StatusSectionTests(unittest.TestCase):
             self.assertIsNone(et.status_section(desc), desc)
 
     def test_marker_round_trip(self):
-        lines = et.render_status(NOW, [], [], [], {}, {}, "abc123")
+        lines = et.render_status(NOW, [], [], [], {}, {}, "abc123def4567890")
         self.assertEqual(lines[0], et.STATUS_HEADING)
-        self.assertEqual(et.state_fingerprint(lines), "abc123")
+        self.assertEqual(et.state_fingerprint(lines), "abc123def4567890")
         self.assertIsNone(et.state_fingerprint(et.status_section(description(ID2))))
+        # plain splitting plus hex checking: only 16 lowercase hex digits count
+        for bad in ("abc123def456789", "abc123def45678901", "ABC123DEF4567890",
+                    "abc123def456789g"):
+            self.assertIsNone(et.state_fingerprint([et.STATE_PREFIX + bad + et.STATE_SUFFIX]), bad)
+
+    def test_section_survives_the_editor_round_trip(self):
+        # OL-1814: the editor emptied the HTML comment marker and escaped the params line
+        fp = et.fingerprint(["fetch"])
+        lines = et.render_status(NOW, [], [("fetch", "down")], [], {}, {}, fp)
+        saved = editor_saves("\n".join(lines)).splitlines()
+        self.assertEqual(et.state_fingerprint(saved), fp)
+        self.assertEqual(et.substantive(saved), et.substantive(lines))
 
     def test_substantive_ignores_marker_time_and_blank_lines(self):
         quiet = et.render_status(NOW, [], [], [], {}, {}, "fp-1")
@@ -733,7 +759,8 @@ class StatusRenderTests(unittest.TestCase):
         # the effort written this round already is the agent's current level
         self.assertIn("- gpt-6-astra：A（%s）xhigh" % ID1, body)
         self.assertIn("- openai-codex/gpt-6.3-astra：B（%s）high" % ID2, body)
-        self.assertIn("freshness=72h", body)
+        self.assertIn("params: `tie_range=5 freshness=72h future=24h "
+                      "degrade_threshold=10 window=7d`", body)
 
     def test_anomalies_and_degrade_sections(self):
         body = self.render(issues=[("stale:m", "m is stale")],
@@ -830,7 +857,9 @@ class FakeMultica:
             old, new = args[args.index("--old") + 1], args[args.index("--new") + 1]
             if self.issue["description"].count(old) != 1:
                 raise AssertionError("--old must match the description exactly once")
-            self.issue["description"] = self.issue["description"].replace(old, new)
+            # stored as the collaborative editor saves it (OL-1814)
+            self.issue["description"] = self.issue["description"].replace(
+                old, editor_saves(new))
             self.edits.append((old, new))
             return {"description_revision": len(self.edits)}
         if head == "issue" and args[1] == "comment":
