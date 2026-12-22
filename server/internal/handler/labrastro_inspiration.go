@@ -106,12 +106,15 @@ func newInspirationProxyFromEnv() *inspirationProxy {
 			edgePrefix = bucket
 		}
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 128
+	transport.MaxIdleConnsPerHost = 64
 	return &inspirationProxy{
 		base:       base,
 		token:      token,
 		edgePrefix: edgePrefix,
 		urlOnly:    strings.TrimSpace(os.Getenv("COOKIE_DOMAIN")) == "",
-		client:     &http.Client{},
+		client:     &http.Client{Transport: transport},
 	}
 }
 

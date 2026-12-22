@@ -13,7 +13,7 @@ export interface InspirationPlayerContextValue {
   activeItem: InspirationCard | null;
   drawerItem: InspirationCard | null;
   isPlaying: boolean;
-  play: (item: InspirationCard) => void;
+  play: (item: InspirationCard, options?: { preview?: boolean }) => void;
   openItem: (item: InspirationCard, options?: { autoplay?: boolean }) => void;
   closeItem: () => void;
   stop: () => void;

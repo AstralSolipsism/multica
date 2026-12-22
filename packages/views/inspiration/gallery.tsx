@@ -54,7 +54,7 @@ export function InspirationGallery({
     queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
       category: selectedCategory ?? undefined,
       content_type: contentType === "all" ? undefined : contentType,
-      limit: 100,
+      limit: 40,
       offset: pageParam,
       signal,
     }),

@@ -115,8 +115,14 @@ func (h *Handler) inspirationEdgePlacement(w http.ResponseWriter, r *http.Reques
 		return inspirationEdgeStream
 	}
 	resource := url.URL{Scheme: "https", Host: host, Path: h.inspiration.edgePrefix + "/" + meta.ObjectKey}
-	// The signed URL is short-lived, so the redirect must not be reused.
-	w.Header().Set("Cache-Control", "no-store")
+	// The signed URL is short-lived and user-specific, so only private caches
+	// may reuse the redirect, and only briefly. Workspace slugs take priority
+	// over IDs during caller resolution, so both selectors partition the cache.
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Add("Vary", "Cookie, Authorization, X-Workspace-Slug, X-Workspace-ID")
+	// Auth and CloudFront middleware stage renewal cookies before the handler
+	// runs. This cacheable redirect must never double as a session refresh.
+	w.Header().Del("Set-Cookie")
 	http.Redirect(w, r, h.CFSigner.SignedURL(resource.String(), time.Now().Add(h.attachmentDownloadURLTTL())), http.StatusFound)
 	return inspirationEdgeRedirect
 }
@@ -138,6 +144,7 @@ func (h *Handler) streamInspirationMedia(w http.ResponseWriter, r *http.Request,
 	}
 	defer resp.Body.Close()
 	copyInspirationHeaders(w.Header(), resp.Header, inspirationMediaResponseHeaders)
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		// The status is sent; a client that seeked away mid-stream is routine.

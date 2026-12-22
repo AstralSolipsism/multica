@@ -14,6 +14,23 @@ const postRatios = {
   "4:5": "4 / 5",
 } as const;
 
+export function useInspirationImageSource(
+  item: InspirationCard,
+  variant: string,
+  workspaceId?: string,
+) {
+  const original = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, false, workspaceId);
+  const fallback = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, true, workspaceId);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = failedSrc === fallback;
+  const src = failedSrc === original || failed ? fallback : original;
+  return {
+    src,
+    failed,
+    onError: () => setFailedSrc(src),
+  };
+}
+
 export function InspirationCover({
   item,
   className,
@@ -25,12 +42,13 @@ export function InspirationCover({
 }) {
   const { t } = useT("inspiration");
   const workspaceId = useCurrentWorkspace()?.id;
-  const src = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, "cover", false, workspaceId);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const showImage = item.has_cover && failedSrc !== src;
+  const image = useInspirationImageSource(item, "cover", workspaceId);
+  const showImage = item.has_cover && !image.failed;
   const aspectRatio = item.content_type === "post"
     ? postRatios[item.post?.aspect_ratio ?? "3:4"]
     : postRatios["16:9"];
+  const coverText = item.post?.cover_text;
+  const tagline = item.post?.tagline;
 
   return (
     <div
@@ -40,17 +58,26 @@ export function InspirationCover({
       {showImage ? (
         <img
           className="absolute inset-0 size-full object-cover"
-          src={src}
+          src={image.src}
           sizes={sizes}
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setFailedSrc(src)}
+          onError={image.onError}
         />
       ) : (
         <div className="absolute inset-0 grid place-content-center justify-items-center gap-2 p-4 text-center">
-          <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
-          <span className="text-caption">{t(($) => $.common.no_cover)}</span>
+          {coverText || tagline ? (
+            <>
+              <span className="text-title-sm font-medium leading-snug text-balance text-foreground">{coverText || tagline}</span>
+              {coverText && tagline ? <span className="text-caption leading-relaxed text-pretty">{tagline}</span> : null}
+            </>
+          ) : (
+            <>
+              <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
+              <span className="text-caption">{t(($) => $.common.no_cover)}</span>
+            </>
+          )}
         </div>
       )}
     </div>

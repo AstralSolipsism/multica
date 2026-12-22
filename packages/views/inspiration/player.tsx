@@ -23,19 +23,28 @@ import {
   type InspirationItemDetail,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
-import { ExternalLink, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/icons";
+import { ExternalLink, ImageIcon, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
-import { InspirationCover } from "./item-cover";
+import { InspirationCover, useInspirationImageSource } from "./item-cover";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import type { InspirationPlayerContextValue } from "./types";
+
+interface InspirationSeekRequest {
+  seconds: number;
+}
 
 interface InternalPlayerValue {
   workspaceId: string;
   mediaRef: RefObject<HTMLMediaElement | null>;
   playRequestRef: RefObject<number>;
+  fullPlayback: boolean;
+  seekRequest: InspirationSeekRequest | null;
   setIsPlaying: (playing: boolean) => void;
   playMedia: (media: HTMLMediaElement) => void;
+  seek: (item: InspirationCard, seconds: number) => void;
+  expandPlayback: () => void;
+  consumeSeekRequest: () => void;
 }
 
 const PlayerContext = createContext<InspirationPlayerContextValue | null>(null);
@@ -61,30 +70,54 @@ export function InspirationPlayerProvider({
   const [activeItem, setActiveItem] = useState<InspirationCard | null>(null);
   const [drawerItem, setDrawerItem] = useState<InspirationCard | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [fullPlayback, setFullPlayback] = useState(false);
+  const [seekRequest, setSeekRequest] = useState<InspirationSeekRequest | null>(null);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const playRequestRef = useRef(0);
+  const seekRequestRef = useRef<InspirationSeekRequest | null>(null);
   const activeMediaKey = mediaKey(activeItem);
 
-  const play = useCallback((item: InspirationCard) => {
+  const play = useCallback((item: InspirationCard, options?: { preview?: boolean }) => {
     if (item.content_type !== "video" || !item.slice) return;
     setActiveItem(item);
+    setFullPlayback(!options?.preview);
+    seekRequestRef.current = null;
+    setSeekRequest(null);
     setIsPlaying(true);
   }, []);
   const openItem = useCallback((item: InspirationCard, options?: { autoplay?: boolean }) => {
     setDrawerItem(item);
     if (options?.autoplay) play(item);
-  }, [play]);
+    else if (sameItemAnchor(activeItem, item)) setFullPlayback(true);
+  }, [activeItem, play]);
   const closeItem = useCallback(() => setDrawerItem(null), []);
   const stop = useCallback(() => {
     mediaRef.current?.pause();
     mediaRef.current = null;
     setActiveItem(null);
+    setFullPlayback(false);
+    seekRequestRef.current = null;
+    setSeekRequest(null);
     setIsPlaying(false);
   }, []);
   const togglePlayback = useCallback(() => {
     if (!activeItem) return;
     setIsPlaying((playing) => !playing);
   }, [activeItem]);
+  const seek = useCallback((item: InspirationCard, seconds: number) => {
+    if (item.content_type !== "video" || !item.slice) return;
+    setActiveItem(item);
+    setFullPlayback(true);
+    const request = { seconds };
+    seekRequestRef.current = request;
+    setSeekRequest(request);
+    setIsPlaying(true);
+  }, []);
+  const expandPlayback = useCallback(() => setFullPlayback(true), []);
+  const consumeSeekRequest = useCallback(() => {
+    seekRequestRef.current = null;
+    setSeekRequest(null);
+  }, []);
 
   const playMedia = useCallback((media: HTMLMediaElement) => {
     const request = ++playRequestRef.current;
@@ -98,18 +131,13 @@ export function InspirationPlayerProvider({
   }, []);
 
   useEffect(() => {
+    if (seekRequestRef.current) return;
     playRequestRef.current += 1;
     const media = mediaRef.current;
-    const slice = activeItem?.slice;
-    if (!media || !slice) return;
+    if (!media || !activeItem?.slice) return;
     if (!isPlaying) {
       media.pause();
       return;
-    }
-    if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
-      if (media.ended || media.currentTime < slice.start_seconds || media.currentTime >= slice.end_seconds) {
-        media.currentTime = slice.start_seconds;
-      }
     }
     playMedia(media);
   }, [activeItem, isPlaying, playMedia]);
@@ -140,9 +168,14 @@ export function InspirationPlayerProvider({
     workspaceId,
     mediaRef,
     playRequestRef,
+    fullPlayback,
+    seekRequest,
     setIsPlaying,
     playMedia,
-  }), [workspaceId, playMedia]);
+    seek,
+    expandPlayback,
+    consumeSeekRequest,
+  }), [workspaceId, fullPlayback, seekRequest, playMedia, seek, expandPlayback, consumeSeekRequest]);
 
   return (
     <PlayerContext.Provider value={value}>
@@ -164,6 +197,16 @@ function useInternalPlayer() {
   return { ...player, ...internal };
 }
 
+function externalHttpUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function InspirationPlayerSurface() {
   const { t } = useT("inspiration");
   const {
@@ -173,9 +216,14 @@ export function InspirationPlayerSurface() {
     isPlaying,
     mediaRef,
     playRequestRef,
+    fullPlayback,
+    seekRequest,
     setIsPlaying,
     playMedia,
     play,
+    seek,
+    expandPlayback,
+    consumeSeekRequest,
     openItem,
     closeItem,
     stop,
@@ -205,6 +253,7 @@ export function InspirationPlayerSurface() {
     };
   }, [detailQuery.data, drawerItem]);
   const drawerIsActive = sameItemAnchor(activeItem, drawerItem);
+  const originalUrl = externalHttpUrl(detail?.url);
 
   useEffect(() => {
     if (!detail || drawerItem?.content_type !== "post") return;
@@ -243,10 +292,10 @@ export function InspirationPlayerSurface() {
               <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-4">
                 <span className="rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">{drawerItem.platform}</span>
                 <span className="text-caption text-muted-foreground">{drawerItem.content_type === "video" ? t(($) => $.common.video_clip) : t(($) => $.common.post)}</span>
-                {detail?.url ? (
+                {originalUrl ? (
                   <a
                     className="ml-auto grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    href={detail.url}
+                    href={originalUrl}
                     target="_blank"
                     rel="noreferrer"
                     aria-label={t(($) => $.player.open_original)}
@@ -268,8 +317,12 @@ export function InspirationPlayerSurface() {
               isPlaying={isPlaying}
               mediaRef={mediaRef}
               playRequestRef={playRequestRef}
+              fullPlayback={fullPlayback}
+              seekRequest={seekRequest}
               setIsPlaying={setIsPlaying}
               playMedia={playMedia}
+              expandPlayback={expandPlayback}
+              consumeSeekRequest={consumeSeekRequest}
             />
           ) : null}
           {drawerItem ? (
@@ -283,10 +336,12 @@ export function InspirationPlayerSurface() {
                 {detailQuery.isError ? <DetailError error={detailQuery.error} retry={() => void detailQuery.refetch()} /> : null}
                 {detail ? (
                   <DetailBody
+                    workspaceId={workspaceId}
                     detail={detail}
                     highlightRef={highlightRef}
                     mediaVisible={drawerIsActive}
                     onPlay={() => play(detail)}
+                    onSeek={(seconds) => seek(detail, seconds)}
                   />
                 ) : null}
               </div>
@@ -305,7 +360,7 @@ export function InspirationPlayerSurface() {
             <InspirationCover item={activeItem} className="w-14 shrink-0 rounded-md" sizes="56px" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body font-medium">{activeItem.title}</span>
-              {activeItem.slice ? <span className="text-caption opacity-75">{t(($) => $.player.clip_range, { start: formatInspirationDuration(activeItem.slice.start_seconds), end: formatInspirationDuration(activeItem.slice.end_seconds) })}</span> : null}
+              {activeItem.slice ? <span className="text-caption opacity-75">{t(($) => $.player.clip_range, { start: formatInspirationDuration(activeItem.slice.start_seconds), end: formatInspirationDuration(fullPlayback ? activeItem.duration_seconds : activeItem.slice.end_seconds) })}</span> : null}
             </span>
           </button>
           <Button
@@ -341,8 +396,12 @@ function ActiveMedia({
   isPlaying,
   mediaRef,
   playRequestRef,
+  fullPlayback,
+  seekRequest,
   setIsPlaying,
   playMedia,
+  expandPlayback,
+  consumeSeekRequest,
 }: {
   workspaceId: string;
   item: InspirationCard;
@@ -350,42 +409,90 @@ function ActiveMedia({
   isPlaying: boolean;
   mediaRef: RefObject<HTMLMediaElement | null>;
   playRequestRef: RefObject<number>;
+  fullPlayback: boolean;
+  seekRequest: InspirationSeekRequest | null;
   setIsPlaying: (playing: boolean) => void;
   playMedia: (media: HTMLMediaElement) => void;
+  expandPlayback: () => void;
+  consumeSeekRequest: () => void;
 }) {
   const { t } = useT("inspiration");
   const [fallback, setFallback] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const switchingSource = useRef(false);
+  const resumeTime = useRef<number | null>(null);
+  const positioned = useRef(false);
+  const internalSeek = useRef(false);
   const slice = item.slice;
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!slice || !isPlaying || seekRequest || !media || media.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    if (media.ended || (!fullPlayback && (media.currentTime < slice.start_seconds || media.currentTime >= slice.end_seconds))) {
+      internalSeek.current = true;
+      media.currentTime = slice.start_seconds;
+    }
+  }, [fullPlayback, isPlaying, mediaRef, seekRequest, slice]);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!seekRequest || !media || media.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    if (media.currentTime !== seekRequest.seconds) {
+      internalSeek.current = true;
+      media.currentTime = seekRequest.seconds;
+    }
+    positioned.current = true;
+    playMedia(media);
+    consumeSeekRequest();
+  }, [consumeSeekRequest, mediaRef, playMedia, seekRequest]);
+
   if (!slice) return null;
   const variant = slice.preferred_media;
   const src = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, fallback, workspaceId);
-  const startAtSlice = (media: HTMLMediaElement) => {
-    if (media.ended || media.currentTime < slice.start_seconds || media.currentTime >= slice.end_seconds) {
-      media.currentTime = slice.start_seconds;
-    }
-  };
 
   const mediaHandlers = {
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
-      startAtSlice(event.currentTarget);
+      const media = event.currentTarget;
+      const position = seekRequest?.seconds ?? resumeTime.current;
+      if (position !== null && position !== undefined) {
+        if (media.currentTime !== position) {
+          internalSeek.current = true;
+          media.currentTime = position;
+        }
+        if (seekRequest) consumeSeekRequest();
+      } else if (media.ended || media.currentTime < slice.start_seconds || (!fullPlayback && media.currentTime >= slice.end_seconds)) {
+        internalSeek.current = true;
+        media.currentTime = slice.start_seconds;
+      }
+      positioned.current = true;
+      resumeTime.current = null;
       switchingSource.current = false;
-      if (isPlaying) playMedia(event.currentTarget);
+      if (isPlaying) playMedia(media);
     },
     onPlay: () => setIsPlaying(true),
     onPause: () => {
       if (!switchingSource.current) setIsPlaying(false);
     },
+    onSeeking: () => {
+      if (!switchingSource.current && !internalSeek.current) {
+        positioned.current = true;
+        expandPlayback();
+      }
+    },
+    onSeeked: () => { internalSeek.current = false; },
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
-      if (event.currentTarget.currentTime >= slice.end_seconds) {
+      if (!fullPlayback && event.currentTarget.currentTime >= slice.end_seconds) {
         event.currentTarget.pause();
-        event.currentTarget.currentTime = slice.end_seconds;
+        if (event.currentTarget.currentTime !== slice.end_seconds) {
+          internalSeek.current = true;
+          event.currentTarget.currentTime = slice.end_seconds;
+        }
         setIsPlaying(false);
       }
     },
-    onError: () => {
+    onError: (event: SyntheticEvent<HTMLMediaElement>) => {
       if (!fallback) {
+        resumeTime.current = positioned.current ? event.currentTarget.currentTime : null;
         playRequestRef.current += 1;
         switchingSource.current = true;
         setFallback(true);
@@ -421,7 +528,7 @@ function ActiveMedia({
         />
       )}
       <div className="mt-2 flex items-center justify-between gap-3 text-caption text-white/70">
-        <span>{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(slice.end_seconds) })}</span>
+        <span>{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(fullPlayback ? item.duration_seconds : slice.end_seconds) })}</span>
         <span>{variant === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip)}</span>
       </div>
       {mediaError ? <p className="mt-2 text-caption text-destructive" role="alert">{t(($) => $.player.media_failed)}</p> : null}
@@ -429,16 +536,53 @@ function ActiveMedia({
   );
 }
 
+function PostImage({
+  workspaceId,
+  item,
+  variant,
+  index,
+}: {
+  workspaceId: string;
+  item: InspirationItemDetail;
+  variant: string;
+  index: number;
+}) {
+  const image = useInspirationImageSource(item, variant, workspaceId);
+  const { t } = useT("inspiration");
+  if (image.failed) {
+    return (
+      <div className="grid aspect-video w-full place-content-center justify-items-center gap-2 rounded-lg border border-border bg-muted p-4 text-muted-foreground">
+        <ImageIcon className="size-7 stroke-[1.4]" aria-hidden="true" />
+        <span className="text-caption">{t(($) => $.common.no_cover)}</span>
+      </div>
+    );
+  }
+  return (
+    <img
+      className="w-full rounded-lg border border-border bg-muted"
+      src={image.src}
+      alt={`${item.title} ${index + 1}`}
+      loading="lazy"
+      decoding="async"
+      onError={image.onError}
+    />
+  );
+}
+
 function DetailBody({
+  workspaceId,
   detail,
   highlightRef,
   mediaVisible,
   onPlay,
+  onSeek,
 }: {
+  workspaceId: string;
   detail: InspirationItemDetail;
   highlightRef: RefObject<HTMLElement | null>;
   mediaVisible: boolean;
   onPlay: () => void;
+  onSeek: (seconds: number) => void;
 }) {
   const { t } = useT("inspiration");
   if (detail.content_type === "video") {
@@ -458,9 +602,15 @@ function DetailBody({
             <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3>
             <ol className="space-y-2">
               {detail.timeline.map((line, index) => (
-                <li key={`${line.start_seconds}-${index}`} className="grid grid-cols-[3.5rem_1fr] gap-3 text-body">
-                  <span className="tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
-                  <span>{line.text}</span>
+                <li key={`${line.start_seconds}-${index}`}>
+                  <button
+                    type="button"
+                    className="grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-center gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => onSeek(line.start_seconds)}
+                  >
+                    <span className="tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
+                    <span>{line.text}</span>
+                  </button>
                 </li>
               ))}
             </ol>
@@ -473,7 +623,13 @@ function DetailBody({
   const highlightIndex = detail.post?.highlight_paragraph ?? detail.highlight_paragraph ?? 0;
   return (
     <>
-      <InspirationCover item={detail} className="mb-4 rounded-lg" />
+      {detail.images?.length ? (
+        <div className="mb-4 space-y-3">
+          {detail.images.map((variant, index) => (
+            <PostImage key={variant} workspaceId={workspaceId} item={detail} variant={variant} index={index} />
+          ))}
+        </div>
+      ) : <InspirationCover item={detail} className="mb-4 rounded-lg" />}
       <DetailText detail={detail} />
       <section className="mt-5">
         <div className="mb-2 flex items-center justify-between gap-3">

@@ -4,10 +4,15 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/cors"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -25,6 +30,17 @@ type inspirationMediaMeta struct {
 
 func syncedInspirationMeta() inspirationMediaMeta {
 	return inspirationMediaMeta{http.StatusOK, `{"available":true,"s3_synced":true,"object_key":"` + inspirationMediaKey + `","content_type":"audio/mp4"}`}
+}
+
+func inspirationMediaSessionToken(t *testing.T, userID string, ttl time.Duration) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": userID, "exp": time.Now().Add(ttl).Unix(),
+	}).SignedString(auth.JWTSecret())
+	if err != nil {
+		t.Fatalf("sign media session: %v", err)
+	}
+	return token
 }
 
 // inspirationMediaFixture is the proxy fixture under a healthy dynamic edge,
@@ -88,8 +104,11 @@ func TestInspirationMedia_EdgeUpRedirectsToSignedURL(t *testing.T) {
 	if resp.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("the redirect set a cookie: %v", resp.Header().Values("Set-Cookie"))
 	}
-	if resp.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("Cache-Control = %q, want no-store on a short-lived redirect", resp.Header().Get("Cache-Control"))
+	if got := resp.Header().Get("Cache-Control"); got != "private, max-age=300" {
+		t.Fatalf("Cache-Control = %q, want private, max-age=300", got)
+	}
+	if got := resp.Header().Get("Vary"); got != "Cookie, Authorization, X-Workspace-Slug, X-Workspace-ID" {
+		t.Fatalf("Vary = %q, want identity and both workspace selectors", got)
 	}
 	calls := f.kb.recorded()
 	if len(calls) != 1 || calls[0].Method != http.MethodGet || calls[0].Path != inspirationMediaKB+"/meta" {
@@ -112,6 +131,136 @@ func TestInspirationMedia_EdgeUpRedirectsToSignedURL(t *testing.T) {
 	f.edge.writeState(t, "up "+edgeTestAltHost)
 	resp = f.human(t, f.member, http.MethodGet, inspirationMediaPath, nil).Want(http.StatusFound)
 	requireEdgeSignedURL(t, resp.Header().Get("Location"), edgeTestAltHost, "/kb-media/"+inspirationMediaKey)
+}
+
+func TestInspirationMedia_RedirectCacheKeyFollowsAuthAndWorkspaceResolution(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	router := chi.NewRouter()
+	f.h.RegisterLabrastroInspirationRoutes(router)
+	handler := cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"https://app.example.com", "https://admin.example.com"},
+		AllowedMethods:   []string{http.MethodGet},
+		AllowCredentials: true,
+	})(middleware.Auth(f.h.Queries, nil, f.h.CFSigner)(router))
+	cookieToken := inspirationMediaSessionToken(t, f.member, auth.AuthRenewThreshold()*2)
+	bearerToken := inspirationMediaSessionToken(t, f.admin, auth.AuthRenewThreshold()*2)
+	workspace, err := f.h.Queries.GetWorkspace(t.Context(), parseUUID(f.WorkspaceID))
+	if err != nil {
+		t.Fatalf("load workspace: %v", err)
+	}
+
+	request := func() *http.Request {
+		req := newRequest(http.MethodGet, inspirationMediaPath, nil)
+		req.Header.Set("Origin", "https://app.example.com")
+		req.Header.Set("X-Workspace-ID", f.WorkspaceID)
+		req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: cookieToken})
+		return req
+	}
+	cacheKey := func(req *http.Request, vary string) string {
+		var key strings.Builder
+		for _, name := range strings.Split(vary, ", ") {
+			key.WriteString(name)
+			key.WriteByte('=')
+			key.WriteString(req.Header.Get(name))
+			key.WriteByte('\n')
+		}
+		return key.String()
+	}
+	call := func(req *http.Request, wantUser string) (string, string) {
+		t.Helper()
+		before := len(f.kb.recorded())
+		resp := testutil.Call(t, handler.ServeHTTP, req).Want(http.StatusFound)
+		if got := resp.Header().Get("Cache-Control"); got != "private, max-age=300" {
+			t.Fatalf("Cache-Control = %q", got)
+		}
+		if got := resp.Header().Values("Set-Cookie"); len(got) != 0 {
+			t.Fatalf("cacheable redirect Set-Cookie = %q", got)
+		}
+		var varyFields []string
+		for _, value := range resp.Header().Values("Vary") {
+			for _, field := range strings.Split(value, ",") {
+				field = strings.TrimSpace(field)
+				if field != "" && !slices.Contains(varyFields, field) {
+					varyFields = append(varyFields, field)
+				}
+			}
+		}
+		slices.Sort(varyFields)
+		wantVary := []string{"Authorization", "Cookie", "Origin", "X-Workspace-ID", "X-Workspace-Slug"}
+		if !slices.Equal(varyFields, wantVary) {
+			t.Fatalf("Vary fields = %q, want %q", varyFields, wantVary)
+		}
+		vary := strings.Join(varyFields, ", ")
+		calls := f.kb.recorded()
+		if len(calls) != before+1 || calls[before].Header.Get("X-KB-Caller-User-ID") != wantUser || calls[before].Header.Get("X-KB-Workspace-ID") != f.WorkspaceID {
+			t.Fatalf("resolved caller = %+v, want user %s in workspace %s", calls[before:], wantUser, f.WorkspaceID)
+		}
+		return cacheKey(req, vary), vary
+	}
+
+	baseReq := request()
+	baseKey, baseVary := call(baseReq, f.member)
+	repeatKey, repeatVary := call(request(), f.member)
+	if repeatKey != baseKey || repeatVary != baseVary {
+		t.Fatal("the same cookie session, origin, and workspace must retain the redirect cache key")
+	}
+	otherOriginReq := request()
+	otherOriginReq.Header.Set("Origin", "https://admin.example.com")
+	otherOriginKey, _ := call(otherOriginReq, f.member)
+	if otherOriginKey == baseKey {
+		t.Fatal("a different allowed origin must not share the redirect cache key")
+	}
+
+	bearerReq := request()
+	bearerReq.Header.Set("Authorization", "Bearer "+bearerToken)
+	bearerKey, _ := call(bearerReq, f.admin)
+	if bearerKey == baseKey {
+		t.Fatal("Bearer overriding the cookie identity must change the redirect cache key")
+	}
+
+	slugReq := request()
+	slugReq.Header.Set("X-Workspace-Slug", workspace.Slug)
+	slugReq.Header.Set("X-Workspace-ID", "00000000-0000-0000-0000-000000000000")
+	slugKey, _ := call(slugReq, f.member)
+	if slugKey == baseKey {
+		t.Fatal("switching workspace selection from ID to higher-priority slug must change the redirect cache key")
+	}
+}
+
+// The redirect goes through the same Auth and CDN middleware as production;
+// only the ordinary API probe may carry their renewal cookies.
+func TestInspirationMedia_RedirectDropsRenewalAndCloudFrontCookies(t *testing.T) {
+	f := newInspirationMediaFixture(t)
+	router := chi.NewRouter()
+	f.h.RegisterLabrastroInspirationRoutes(router)
+	router.Get("/api/renewal-probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	handler := middleware.Auth(f.h.Queries, nil, f.h.CFSigner)(
+		middleware.RefreshCloudFrontCookies(f.h.CFSigner)(router),
+	)
+	request := func(path string) *http.Request {
+		req := newRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Workspace-ID", f.WorkspaceID)
+		req.AddCookie(&http.Cookie{
+			Name:  auth.AuthCookieName,
+			Value: inspirationMediaSessionToken(t, f.member, auth.AuthRenewThreshold()/2),
+		})
+		return req
+	}
+
+	resp := testutil.Call(t, handler.ServeHTTP, request(inspirationMediaPath)).Want(http.StatusFound)
+	if got := resp.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Fatalf("media redirect set renewal cookies: %v", got)
+	}
+
+	other := testutil.Call(t, handler.ServeHTTP, request("/api/renewal-probe")).Want(http.StatusOK)
+	var authRenewed, cloudFrontRenewed bool
+	for _, cookie := range other.Result().Cookies() {
+		authRenewed = authRenewed || cookie.Name == auth.AuthCookieName
+		cloudFrontRenewed = cloudFrontRenewed || cookie.Name == "CloudFront-Policy"
+	}
+	if !authRenewed || !cloudFrontRenewed {
+		t.Fatalf("ordinary API renewal changed: auth renewed = %v, CloudFront renewed = %v", authRenewed, cloudFrontRenewed)
+	}
 }
 
 // Every way the edge can be unavailable, unknown or declined ends in the
@@ -161,7 +310,7 @@ func TestInspirationMedia_FallsBackToStream(t *testing.T) {
 			if resp.Text() != "2345" {
 				t.Fatalf("body = %q, want the requested bytes", resp.Text())
 			}
-			for header, want := range map[string]string{"Content-Range": "bytes 2-5/10", "Accept-Ranges": "bytes", "Content-Type": "audio/mp4", "Content-Length": "4"} {
+			for header, want := range map[string]string{"Content-Range": "bytes 2-5/10", "Accept-Ranges": "bytes", "Content-Type": "audio/mp4", "Content-Length": "4", "X-Accel-Buffering": "no"} {
 				if got := resp.Header().Get(header); got != want {
 					t.Errorf("%s = %q, want %q", header, got, want)
 				}
@@ -186,7 +335,7 @@ func TestInspirationMedia_ServesTheWholeVariantWithoutARange(t *testing.T) {
 	f := newInspirationMediaFixture(t)
 	f.edge.writeState(t, "down")
 	resp := f.human(t, f.member, http.MethodGet, inspirationMediaPath, nil).Want(http.StatusOK)
-	if resp.Text() != "0123456789" || resp.Header().Get("Content-Length") != "10" || resp.Header().Get("Accept-Ranges") != "bytes" {
+	if resp.Text() != "0123456789" || resp.Header().Get("Content-Length") != "10" || resp.Header().Get("Accept-Ranges") != "bytes" || resp.Header().Get("X-Accel-Buffering") != "no" {
 		t.Fatalf("full response: status %d, headers %v, body %q", resp.Code, resp.Header(), resp.Text())
 	}
 	if last := f.kb.recorded()[0]; last.Header.Get("Range") != "" {
@@ -289,6 +438,19 @@ func TestInspirationMedia_PathThatOnlyMatchedThroughDotsIsNotFound(t *testing.T)
 	f.human(t, f.member, http.MethodGet, "/api/inspiration/items/..%2Freview/decide/media/..%2F..", nil).Want(http.StatusNotFound)
 	if calls := f.kb.recorded(); len(calls) != 0 {
 		t.Fatalf("kb was asked: %+v", calls)
+	}
+}
+
+func TestInspirationProxy_TransportPoolSettings(t *testing.T) {
+	t.Setenv("KB_API_BASE_URL", "https://kb.example.com")
+	t.Setenv("KB_API_SERVICE_TOKEN", "kb_service_token")
+	proxy := newInspirationProxyFromEnv()
+	transport, ok := proxy.client.Transport.(*http.Transport)
+	if !ok || transport == http.DefaultTransport {
+		t.Fatalf("transport = %T %p, want a clone of http.DefaultTransport", proxy.client.Transport, proxy.client.Transport)
+	}
+	if transport.MaxIdleConns != 128 || transport.MaxIdleConnsPerHost != 64 {
+		t.Fatalf("idle pool = (%d, %d), want (128, 64)", transport.MaxIdleConns, transport.MaxIdleConnsPerHost)
 	}
 }
 

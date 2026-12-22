@@ -215,24 +215,43 @@ describe("InspirationWiki", () => {
     expect(state.toast.success).toHaveBeenCalledWith("挂载申请提交成功（操作 mount-op）");
   });
 
-  it("mounts a video with only its range and lets an admin unmount samples", async () => {
+  it("mounts an audio sample with its range and lets an admin unmount samples", async () => {
     const { invalidate } = renderWiki({ isAdmin: true });
     fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
     const title = await screen.findByText("Video sample");
     fireEvent.click(title.closest("button")!);
     fireEvent.change(screen.getByLabelText("开始秒数"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("结束秒数"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "音频切片" }));
     fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
 
     await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
       item_key: "video-2",
       start_seconds: 5,
       end_seconds: 12,
+      preferred_media: "audio",
     }));
     fireEvent.click(await screen.findByRole("button", { name: "移出" }));
     await waitFor(() => expect(api.unmountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", "video-1"));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") });
     expect(state.toast.success).toHaveBeenCalledWith("样例移出成功（操作 unmount-op）：Existing video");
+  });
+
+  it("submits video explicitly after switching back from audio", async () => {
+    renderWiki({ isAdmin: true });
+    fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
+    const title = await screen.findByText("Video sample");
+    fireEvent.click(title.closest("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "音频切片" }));
+    fireEvent.click(screen.getByRole("button", { name: "视频切片" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
+
+    await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      item_key: "video-2",
+      start_seconds: 4,
+      end_seconds: 18,
+      preferred_media: "video",
+    }));
   });
 
   it("uses mounted media overrides for inline playback and details", async () => {
@@ -248,7 +267,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
     expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
       slice: { start_seconds: 30, end_seconds: 40, preferred_media: "audio" },
-    }));
+    }), { preview: true });
     expect(media.slice?.start_seconds).toBe(4);
 
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
@@ -291,7 +310,7 @@ describe("InspirationWiki", () => {
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
     expect(state.play).toHaveBeenCalledWith(expect.objectContaining({
       slice: expect.objectContaining({ start_seconds: 50, end_seconds: 60 }),
-    }));
+    }), { preview: true });
     expect(state.togglePlayback).not.toHaveBeenCalled();
   });
 
@@ -328,7 +347,7 @@ describe("InspirationWiki", () => {
   it("uses the shared player and renders a recoverable detail error", async () => {
     const { unmount } = renderWiki();
     fireEvent.click(await screen.findByRole("button", { name: "原地播放" }));
-    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({ item_key: "video-1" }));
+    expect(state.play).toHaveBeenCalledWith(expect.objectContaining({ item_key: "video-1" }), { preview: true });
     unmount();
 
     vi.mocked(api.getInspirationConcept).mockRejectedValueOnce(new Error("forbidden"));
