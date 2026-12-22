@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, inspirationKeys, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
+import { api, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { ReactElement } from "react";
 import { InspirationGallery } from "./gallery";
@@ -124,15 +124,26 @@ describe("InspirationIngestControl", () => {
         created_at: "2026-12-21T08:00:00Z",
       }],
     });
+    vi.mocked(api.getInspirationStatus).mockResolvedValue({
+      caller: { user_id: "member", name: "成员", role: "member" },
+      categories: [],
+      concepts: [],
+      gallery_total: 0,
+      my_pending_total: 0,
+      ingest_running_total: 1,
+      review_pending_total: 0,
+    });
     renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
 
     await vi.waitFor(() => expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(screen.getByLabelText("1 个未完成任务（含暂停）")).toBeInTheDocument());
     await vi.advanceTimersByTimeAsync(2_100);
 
     expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(1);
   });
 
-  it("refreshes open submissions when an active job reaches a terminal state", async () => {
+  it("polls active jobs, refreshes gallery and status on completion, then stops", async () => {
+    vi.useFakeTimers();
     const jobs = {
       job_id: "job-1",
       batch_id: "batch-1",
@@ -144,16 +155,51 @@ describe("InspirationIngestControl", () => {
     vi.mocked(api.listInspirationIngestJobs)
       .mockResolvedValueOnce({ jobs: [jobs] })
       .mockResolvedValue({ jobs: [{ ...jobs, status: "succeeded" }] });
-    const { client } = renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
-    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderWithQuery(
+      <>
+        <InspirationIngestControl workspaceId="ws-1" isAdmin={false} />
+        <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />
+      </>,
+    );
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "入库队列" }));
-    await waitFor(() => expect(api.getMyInspirationSubmissions).toHaveBeenCalledTimes(1));
-    await client.refetchQueries({ queryKey: ["inspiration", "ws-1", "jobs"] });
+    await vi.waitFor(() => {
+      expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(1);
+      expect(api.listInspirationItems).toHaveBeenCalledTimes(1);
+      expect(api.getInspirationStatus).toHaveBeenCalledTimes(1);
+    });
+    await vi.advanceTimersByTimeAsync(2_100);
+    await vi.waitFor(() => {
+      expect(api.listInspirationItems).toHaveBeenCalledTimes(2);
+      expect(api.getInspirationStatus).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(api.listInspirationIngestJobs).mock.calls.length).toBeGreaterThanOrEqual(2);
+    await vi.advanceTimersByTimeAsync(0);
+    const settledJobCalls = vi.mocked(api.listInspirationIngestJobs).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(6_000);
 
-    expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(api.getMyInspirationSubmissions).toHaveBeenCalledTimes(2));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") });
+    expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(settledJobCalls);
+  });
+
+  it("shows a rejection reason in the queue and dismisses only closed records", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue({
+      my_pending_count: 1,
+      items: [
+        { record_key: "concept:rhythm", concept_id: "rhythm", title: "节奏", state: "rejected", reject_reason: "概念重名" },
+        { record_key: "concept:balance", concept_id: "balance", title: "平衡", state: "pending", reject_reason: "" },
+      ],
+    });
+    renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
+
+    await user.click(screen.getByRole("button", { name: "入库队列" }));
+    expect(await screen.findByText("概念重名")).toBeInTheDocument();
+    const dismissButtons = screen.getAllByRole("button", { name: "清除记录" });
+    expect(dismissButtons).toHaveLength(1);
+    await user.click(dismissButtons[0]!);
+
+    await waitFor(() => expect(api.dismissMyInspirationSubmissions).toHaveBeenCalledWith("ws-1", {
+      record_keys: ["concept:rhythm"],
+    }));
   });
 
   it.each([

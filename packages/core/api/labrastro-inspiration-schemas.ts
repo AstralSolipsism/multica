@@ -163,7 +163,7 @@ export const InspirationCandidateSchema = z.object({
 }).loose();
 
 export const InspirationConceptSubmissionSchema = z.object({
-  record_key: z.string(),
+  record_key: z.string().startsWith("concept:"),
   concept_id: z.string(),
   title: z.string(),
   state: z.enum(["pending", "ok", "rejected"]),

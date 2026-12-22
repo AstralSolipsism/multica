@@ -69,6 +69,30 @@ describe("inspiration row compatibility", () => {
     })).toMatchObject({ record_key: "concept:rhythm", state: "rejected", reject_reason: "重名" });
   });
 
+  it("rejects malformed mount rows instead of accepting them as concepts", () => {
+    const mount = {
+      record_key: "mount:c:bili:1",
+      concept_id: "c",
+      title: "挂载条目",
+      item_key: "bili:1",
+      note: "挂载说明",
+      start_seconds: null,
+      end_seconds: null,
+      highlight_paragraph: null,
+      added_by_type: "member",
+      added_by_id: "member-1",
+      added_by_name: "成员",
+      state: "pending",
+      requested_at: "2026-12-21T08:00:00Z",
+      reject_reason: "",
+    };
+    const missingItemKey: Record<string, unknown> = { ...mount };
+    delete missingItemKey.item_key;
+
+    expect(InspirationSubmissionSchema.safeParse(missingItemKey).success).toBe(false);
+    expect(InspirationSubmissionSchema.safeParse({ ...mount, note: { text: "对象" } }).success).toBe(false);
+  });
+
   it("still rejects known rows with missing required fields", () => {
     expect(InspirationReviewItemSchema.safeParse({
       review_id: "item:a",

@@ -13,9 +13,10 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { Spinner } from "@multica/ui/components/ui/spinner";
-import { AlertCircle, Link2, ListChecks } from "@multica/ui/icons";
+import { AlertCircle, Link2, ListChecks, Trash2 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useT } from "../i18n";
+import { useInspirationDismiss } from "./use-inspiration-dismiss";
 
 const ACTIVE_JOBS: Record<string, true> = {
   queued: true,
@@ -62,6 +63,7 @@ export function InspirationIngestControl({
     rejected: t(($) => $.ingest.submission_rejected),
   };
   const scope = isAdmin ? "all" : "mine";
+  const { dismiss } = useInspirationDismiss(workspaceId);
 
   const jobsQuery = useQuery({
     queryKey: [...inspirationKeys.jobs(workspaceId), scope],
@@ -123,7 +125,8 @@ export function InspirationIngestControl({
 
   const jobs = jobsQuery.data?.jobs ?? [];
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
-  const runningCount = statusQuery.data?.ingest_running_total ?? jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
+  const unfinishedCount = statusQuery.data?.ingest_running_total
+    ?? jobs.filter((job) => ACTIVE_JOBS[job.status] || job.status === "paused").length;
   const submissionsByItemKey = useMemo(() => {
     const byItemKey = new Map<string, InspirationSubmission>();
     for (const record of submissions) {
@@ -164,12 +167,12 @@ export function InspirationIngestControl({
             <Button type="button" variant="outline" size="sm" aria-label={t(($) => $.ingest.queue_label)}>
               <ListChecks aria-hidden />
               {t(($) => $.ingest.queue)}
-              {runningCount > 0 && (
+              {unfinishedCount > 0 && (
                 <span
                   className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-caption text-brand-foreground tabular-nums"
-                  aria-label={t(($) => $.ingest.running_count, { count: runningCount })}
+                  aria-label={t(($) => $.ingest.unfinished_count, { count: unfinishedCount })}
                 >
-                  {runningCount}
+                  {unfinishedCount}
                 </span>
               )}
             </Button>
@@ -183,7 +186,7 @@ export function InspirationIngestControl({
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-heading text-title-sm font-medium">{t(($) => $.ingest.jobs)}</h2>
-            {runningCount > 0 && <span className="text-caption text-muted-foreground">{t(($) => $.ingest.running_short, { count: runningCount })}</span>}
+            {unfinishedCount > 0 && <span className="text-caption text-muted-foreground">{t(($) => $.ingest.unfinished_short, { count: unfinishedCount })}</span>}
           </div>
           {jobsQuery.isPending ? (
             <div className="flex items-center gap-2 py-3 text-body text-muted-foreground">
@@ -268,9 +271,22 @@ export function InspirationIngestControl({
                         </p>
                       )}
                     </div>
-                    <span className="shrink-0 text-caption text-muted-foreground">
-                      {submissionLabels[record.state]}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="text-caption text-muted-foreground">
+                        {submissionLabels[record.state]}
+                      </span>
+                      {record.state !== "pending" && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={dismiss.isPending}
+                          onClick={() => dismiss.mutate({ record_keys: [record.record_key] })}
+                        >
+                          <Trash2 aria-hidden /> {t(($) => $.submissions.dismiss)}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
