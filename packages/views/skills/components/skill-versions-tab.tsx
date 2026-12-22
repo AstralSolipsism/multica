@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
@@ -33,6 +33,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { PAGE_GUTTER, PAGE_RAIL } from "../../layout/page-header";
 import { useT, useTimeAgo } from "../../i18n";
 import { FileViewer, type FileMode } from "./file-viewer";
+import { SkillMarkdownLinkProvider } from "../markdown-links";
 
 const SKILL_MD = "SKILL.md";
 
@@ -107,17 +108,24 @@ export function SkillVersionsTab({
 
   const [selectedPath, setSelectedPath] = useState(SKILL_MD);
   const [mode, setMode] = useState<FileMode>("preview");
-  const filePaths = useMemo(
-    () => [SKILL_MD, ...(detail?.files ?? []).map((f) => f.path)],
-    [detail],
-  );
+  const [pendingAnchor, setPendingAnchor] = useState<string>();
+  const fileMap = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set(SKILL_MD, detail?.content ?? "");
+    for (const file of detail?.files ?? []) map.set(file.path, file.content);
+    return map;
+  }, [detail]);
+  const filePaths = useMemo(() => Array.from(fileMap.keys()), [fileMap]);
   useEffect(() => {
     if (!filePaths.includes(selectedPath)) setSelectedPath(SKILL_MD);
   }, [filePaths, selectedPath]);
-  const selectedContent =
-    selectedPath === SKILL_MD
-      ? (detail?.content ?? "")
-      : (detail?.files.find((f) => f.path === selectedPath)?.content ?? "");
+  const selectedContent = fileMap.get(selectedPath) ?? "";
+  const openLinkedFile = useCallback((path: string, anchor?: string) => {
+    setSelectedPath(path);
+    setMode("preview");
+    setPendingAnchor(anchor);
+  }, []);
+  const handleAnchorHandled = useCallback(() => setPendingAnchor(undefined), []);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -294,14 +302,22 @@ export function SkillVersionsTab({
               <Skeleton className="h-4 w-3/4" />
             </div>
           ) : (
-            <FileViewer
-              key={`${selectedVersion}:${selectedPath}`}
-              path={selectedPath}
-              content={selectedContent}
-              mode={mode}
-              readOnly
-              onChange={() => {}}
-            />
+            <SkillMarkdownLinkProvider
+              currentPath={selectedPath}
+              fileMap={fileMap}
+              onOpen={openLinkedFile}
+            >
+              <FileViewer
+                key={`${selectedVersion}:${selectedPath}`}
+                path={selectedPath}
+                content={selectedContent}
+                mode={mode}
+                readOnly
+                anchor={pendingAnchor}
+                onChange={() => {}}
+                onAnchorHandled={handleAnchorHandled}
+              />
+            </SkillMarkdownLinkProvider>
           )}
         </div>
       </section>

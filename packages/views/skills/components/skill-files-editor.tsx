@@ -117,6 +117,7 @@ export function SkillFilesEditor({
   canEdit,
   addingFile,
   focusEditor,
+  anchor,
   onSelectPath,
   onModeChange,
   onStartAddFile,
@@ -127,6 +128,7 @@ export function SkillFilesEditor({
   onEditFile,
   onContentChange,
   onFocusHandled,
+  onAnchorHandled,
 }: {
   filePaths: string[];
   selectedPath: string;
@@ -135,6 +137,7 @@ export function SkillFilesEditor({
   canEdit: boolean;
   addingFile: boolean;
   focusEditor: boolean;
+  anchor?: string;
   onSelectPath: (path: string) => void;
   onModeChange: (mode: FileMode) => void;
   onStartAddFile: () => void;
@@ -145,6 +148,7 @@ export function SkillFilesEditor({
   onEditFile: (path: string) => void;
   onContentChange: (content: string) => void;
   onFocusHandled: () => void;
+  onAnchorHandled?: () => void;
 }) {
   const { t } = useT("skills");
   const validatePath = useValidateNewFilePath();
@@ -267,8 +271,10 @@ export function SkillFilesEditor({
             mode={mode}
             readOnly={!canEdit}
             autoFocus={focusEditor}
+            anchor={anchor}
             onChange={onContentChange}
             onFocusHandled={onFocusHandled}
+            onAnchorHandled={onAnchorHandled}
           />
         </div>
       </section>

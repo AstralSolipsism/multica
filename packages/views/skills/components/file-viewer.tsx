@@ -5,6 +5,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { parseFrontmatter } from "@multica/core/skills/frontmatter";
 import { RichContent } from "../../rich-content";
 import { useT } from "../../i18n";
+import { scrollToSkillMarkdownHeading } from "../markdown-links";
 
 /**
  * How the body of the selected file is rendered. Owned by the page, not by
@@ -31,8 +32,10 @@ export function FileViewer({
   mode,
   readOnly,
   autoFocus,
+  anchor,
   onChange,
   onFocusHandled,
+  onAnchorHandled,
 }: {
   path: string;
   content: string;
@@ -40,13 +43,16 @@ export function FileViewer({
   readOnly: boolean;
   /** Set by "Edit": put the caret in this file's editor once it renders. */
   autoFocus?: boolean;
+  anchor?: string;
   onChange: (content: string) => void;
   /** Called once the caret has landed, so the request is not replayed. */
   onFocusHandled?: () => void;
+  onAnchorHandled?: () => void;
 }) {
   const { t } = useT("skills");
   const isMd = isMarkdownPath(path);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
 
   const body = useMemo(
     () => (isMd ? parseFrontmatter(content).body : content),
@@ -69,10 +75,16 @@ export function FileViewer({
     onFocusHandled?.();
   }, [autoFocus, onFocusHandled]);
 
+  useEffect(() => {
+    if (!anchor || !isMd || mode !== "preview") return;
+    scrollToSkillMarkdownHeading(previewRef.current, anchor);
+    onAnchorHandled?.();
+  }, [anchor, body, isMd, mode, onAnchorHandled]);
+
   // Non-markdown files have nothing to preview; they are always raw.
   if (isMd && mode === "preview") {
     return (
-      <div className="h-full overflow-y-auto">
+      <div ref={previewRef} className="h-full overflow-y-auto">
         {/* pb-24: keeps the last lines readable under the floating save pill. */}
         <div className="mx-auto max-w-[68ch] px-6 pb-24 pt-7 sm:px-8">
           <RichContent

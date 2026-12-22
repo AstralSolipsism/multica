@@ -133,6 +133,23 @@ describe("SkillVersionsTab", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
   });
 
+  it("opens a linked file from the selected snapshot instead of the current skill", async () => {
+    apiMock.getSkillVersion.mockImplementation(async (_id: string, version: number) => ({
+      ...snapshot(version, "[Open notes](notes.md)"),
+      files: [{ path: "notes.md", content: `# Notes v${version}` }],
+    }));
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByRole("link", { name: "Open notes" }));
+
+    expect(await screen.findByRole("heading", { name: "Notes v2" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "notes.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("explains an empty history", async () => {
     apiMock.listSkillVersions.mockResolvedValue([]);
     renderTab();

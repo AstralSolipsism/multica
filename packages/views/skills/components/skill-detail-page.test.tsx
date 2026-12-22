@@ -348,6 +348,20 @@ describe("SkillDetailPage files view", () => {
     ).toBe("true");
   });
 
+  it("restores the selected supporting file from the file query", async () => {
+    renderPage(new URLSearchParams("view=files&file=patterns.md"));
+    const tab = await screen.findByRole("tab", { name: "patterns.md" });
+    await vi.waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("writes file selection into the URL for deep links and history", async () => {
+    const { push } = renderPage(new URLSearchParams("view=files"));
+    await userEvent.click(await screen.findByRole("tab", { name: "patterns.md" }));
+    expect(push).toHaveBeenLastCalledWith(
+      "/acme/skills/skill-1?view=files&file=patterns.md",
+    );
+  });
+
   it("lands on the overview for an old ?tab= link", async () => {
     renderPage(new URLSearchParams("tab=settings"));
     expect(

@@ -21,6 +21,11 @@ export {
   useClosedFence,
 } from "./rich-content";
 export { RichTableSourceContext, RICH_TABLE_CHROME_ATTRIBUTE } from "./rich-table";
+export {
+  RichLinkContext,
+  type ResolveRichLink,
+  type RichLinkOverride,
+} from "./link-context";
 export { computeClosedFences } from "./streaming-fence";
 export {
   EntityAttachmentsProvider,

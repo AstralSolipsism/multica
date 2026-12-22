@@ -103,6 +103,12 @@ import {
 } from "./skill-list-actions";
 import { RefreshSkillDialog } from "./refresh-skill-dialog";
 import { SkillVersionsTab } from "./skill-versions-tab";
+import {
+  decodeSkillMarkdownHash,
+  scrollToSkillMarkdownHeading,
+  skillMarkdownFileHref,
+  SkillMarkdownLinkProvider,
+} from "../markdown-links";
 import { useT } from "../../i18n";
 
 type DraftFile = { id?: string; path: string; content: string };
@@ -249,12 +255,23 @@ function Notice({
  * clamped: a long skill would otherwise push every section below it out of
  * sight.
  */
-function SkillContentPreview({ content }: { content: string }) {
+function SkillContentPreview({
+  content,
+  fileMap,
+  hrefFor,
+  onNavigate,
+}: {
+  content: string;
+  fileMap: ReadonlyMap<string, string>;
+  hrefFor: (path: string, anchor?: string) => string;
+  onNavigate: (path: string) => void;
+}) {
   const { t } = useT("skills");
   const { t: tCommon } = useT("common");
   const body = useMemo(() => parseFrontmatter(content).body, [content]);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<string>();
   const frameRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
 
@@ -274,6 +291,17 @@ function SkillContentPreview({ content }: { content: string }) {
     return () => observer.disconnect();
   }, [measure, body]);
 
+  const handleSameFileAnchor = useCallback((anchor: string) => {
+    setExpanded(true);
+    setPendingAnchor(anchor);
+  }, []);
+
+  useEffect(() => {
+    if (!expanded || !pendingAnchor) return;
+    scrollToSkillMarkdownHeading(innerRef.current, pendingAnchor);
+    setPendingAnchor(undefined);
+  }, [body, expanded, pendingAnchor]);
+
   return (
     <ObjectSectionCard>
       <div
@@ -281,11 +309,19 @@ function SkillContentPreview({ content }: { content: string }) {
         className={cn("relative px-4 py-3", !expanded && "max-h-80 overflow-hidden")}
       >
         <div ref={innerRef} data-testid="skill-content-preview">
-          <RichContent
-            content={body || t(($) => $.file_viewer.no_content)}
-            density="document"
-            phase="settled"
-          />
+          <SkillMarkdownLinkProvider
+            currentPath={SKILL_MD}
+            fileMap={fileMap}
+            hrefFor={hrefFor}
+            onNavigate={onNavigate}
+            onSameFileAnchor={handleSameFileAnchor}
+          >
+            <RichContent
+              content={body || t(($) => $.file_viewer.no_content)}
+              density="document"
+              phase="settled"
+            />
+          </SkillMarkdownLinkProvider>
         </div>
         {clamped && !expanded && (
           <div
@@ -442,7 +478,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const [description, setDescription] = useState("");
   const [content, setContent] = useState("");
   const [files, setFiles] = useState<DraftFile[]>([]);
-  const [selectedPath, setSelectedPath] = useState(SKILL_MD);
+  const [selectedPath, setSelectedPath] = useState(
+    () => navigation.searchParams.get("file") || SKILL_MD,
+  );
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -580,12 +618,33 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   }, [content, files]);
   const filePaths = useMemo(() => Array.from(fileMap.keys()), [fileMap]);
   const selectedContent = fileMap.get(selectedPath) ?? "";
+  const urlFile = navigation.searchParams.get("file");
+  const lastUrlFileRef = useRef(urlFile);
 
   useEffect(() => {
-    if (selectedPath !== SKILL_MD && !fileMap.has(selectedPath)) {
+    const urlChanged = urlFile !== lastUrlFileRef.current;
+    lastUrlFileRef.current = urlFile;
+    if (readView(urlView) !== "files") return;
+    // A URL naming a file wins once its draft has seeded. With no file in the
+    // URL, only an actual history/navigation change resets the selection.
+    if (urlFile) setSelectedPath(fileMap.has(urlFile) ? urlFile : SKILL_MD);
+    else if (urlChanged) setSelectedPath(SKILL_MD);
+  }, [fileMap, urlFile, urlView]);
+
+  useEffect(() => {
+    if (skill && selectedPath !== SKILL_MD && !fileMap.has(selectedPath)) {
       setSelectedPath(SKILL_MD);
     }
-  }, [fileMap, selectedPath]);
+  }, [fileMap, selectedPath, skill]);
+
+  const markdownLinkHref = useCallback(
+    (path: string, anchor?: string) =>
+      skillMarkdownFileHref(navigation.pathname, path, anchor),
+    [navigation.pathname],
+  );
+  const handleMarkdownNavigate = useCallback(() => setFileMode("preview"), []);
+  const fileAnchor =
+    activeView === "files" ? decodeSkillMarkdownHash(navigation.hash) : undefined;
 
   // Compared against the seeded baseline, not against the latest server skill,
   // so a remote update can never read as a local edit. Files are matched by id
@@ -623,10 +682,12 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     dirtySummary.descChanged ||
     dirtySummary.changedFileCount > 0;
 
-  const viewHref = (view: DetailView) => {
+  const viewHref = (view: DetailView, file?: string) => {
     const params = new URLSearchParams(navigation.searchParams);
     if (view === "overview") params.delete("view");
     else params.set("view", view);
+    if (view === "files" && file && file !== SKILL_MD) params.set("file", file);
+    else params.delete("file");
     const query = params.toString();
     return `${navigation.pathname}${query ? `?${query}` : ""}`;
   };
@@ -647,7 +708,12 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     }
     if (add && canEdit) setAddingFile(true);
     setActiveView("files");
-    navigation.push(viewHref("files"));
+    navigation.push(viewHref("files", path));
+  };
+
+  const selectFile = (path: string) => {
+    setSelectedPath(path);
+    if (path !== selectedPath) navigation.push(viewHref("files", path));
   };
 
   const openVersions = () => {
@@ -749,6 +815,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     setFiles((prev) => [...prev, { path, content: "" }]);
     setSelectedPath(path);
     setAddingFile(false);
+    navigation.push(viewHref("files", path));
   };
 
   // Defaults to the open file so the editor's own delete button keeps working;
@@ -756,7 +823,10 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const handleDeleteFile = (path: string = selectedPath) => {
     if (path === SKILL_MD) return;
     setFiles((prev) => prev.filter((f) => f.path !== path));
-    if (path === selectedPath) setSelectedPath(SKILL_MD);
+    if (path === selectedPath) {
+      setSelectedPath(SKILL_MD);
+      navigation.push(viewHref("files", SKILL_MD));
+    }
   };
 
   const handleEditFile = useCallback(
@@ -778,7 +848,10 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     );
     // Follow the file: the rail is keyed by path, so leaving the selection on
     // the old one would land on a row that no longer exists.
-    if (from === selectedPath) setSelectedPath(to);
+    if (from === selectedPath) {
+      setSelectedPath(to);
+      navigation.push(viewHref("files", to));
+    }
   };
 
   const handleFileContentChange = (newContent: string) => {
@@ -1049,7 +1122,12 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           </>
         }
       >
-        <SkillContentPreview content={content} />
+        <SkillContentPreview
+          content={content}
+          fileMap={fileMap}
+          hrefFor={markdownLinkHref}
+          onNavigate={handleMarkdownNavigate}
+        />
       </ObjectSection>
 
       <ObjectSection
@@ -1091,25 +1169,33 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
-        <SkillFilesEditor
-          filePaths={filePaths}
-          selectedPath={selectedPath}
-          selectedContent={selectedContent}
-          mode={fileMode}
-          canEdit={canEdit}
-          addingFile={addingFile}
-          focusEditor={focusPath === selectedPath}
-          onSelectPath={setSelectedPath}
-          onModeChange={setFileMode}
-          onStartAddFile={() => setAddingFile(true)}
-          onAddFile={handleAddFile}
-          onCancelAddFile={() => setAddingFile(false)}
-          onDeleteFile={handleDeleteFile}
-          onRenameFile={handleRenameFile}
-          onEditFile={handleEditFile}
-          onContentChange={handleFileContentChange}
-          onFocusHandled={handleFocusHandled}
-        />
+        <SkillMarkdownLinkProvider
+          currentPath={selectedPath}
+          fileMap={fileMap}
+          hrefFor={markdownLinkHref}
+          onNavigate={handleMarkdownNavigate}
+        >
+          <SkillFilesEditor
+            filePaths={filePaths}
+            selectedPath={selectedPath}
+            selectedContent={selectedContent}
+            mode={fileMode}
+            canEdit={canEdit}
+            addingFile={addingFile}
+            focusEditor={focusPath === selectedPath}
+            anchor={fileAnchor}
+            onSelectPath={selectFile}
+            onModeChange={setFileMode}
+            onStartAddFile={() => setAddingFile(true)}
+            onAddFile={handleAddFile}
+            onCancelAddFile={() => setAddingFile(false)}
+            onDeleteFile={handleDeleteFile}
+            onRenameFile={handleRenameFile}
+            onEditFile={handleEditFile}
+            onContentChange={handleFileContentChange}
+            onFocusHandled={handleFocusHandled}
+          />
+        </SkillMarkdownLinkProvider>
       </div>
     </div>
   );
