@@ -27,7 +27,14 @@
     "not_configured_title": "L'inspiration n'est pas configurée",
     "unavailable_title": "L'inspiration est temporairement indisponible",
     "not_configured_description": "KB_API_BASE_URL ou KB_API_SERVICE_TOKEN n'est pas configuré sur le serveur. Demandez à un administrateur de terminer la configuration, puis réessayez.",
-    "load_failed": "Échec de la requête. Vérifiez votre connexion et réessayez."
+    "load_failed": "Échec de la requête. Vérifiez votre connexion et réessayez.",
+    "health_title": "L'inspiration nécessite une attention",
+    "health_model_circuits": "Disjoncteurs de modèles : {{models}}",
+    "health_source_circuits": "Disjoncteurs de sources : {{sources}}",
+    "health_original_errors": "Erreurs des originaux : {{count}}",
+    "health_derived_missing": "Médias dérivés manquants : {{count}}",
+    "health_derived_unsynced": "Médias dérivés non synchronisés : {{count}}",
+    "health_gpu_deferred": "Reports GPU consécutifs : {{count}}"
   },
   "gallery": {
     "categories_label": "Catégories d'inspiration",
@@ -47,6 +54,7 @@
     "empty_all_description": "Les inspirations importées et publiées apparaîtront ici.",
     "empty_filtered_description": "Essayez un autre type de contenu ou revenez à toute l'inspiration.",
     "clear_filter": "Effacer le filtre",
+    "clear_search": "Effacer la recherche",
     "open_item": "{{action}} : {{title}}",
     "play_video": "Lire le clip vidéo",
     "view_post": "Voir la publication illustrée",

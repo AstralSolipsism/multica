@@ -1,13 +1,16 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type * as CoreApi from "@multica/core/api";
+import type { InspirationStatus } from "@multica/core/api";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import { InspirationPage } from "./inspiration-page";
 
 let workspaceId = "ws-a";
+let callerRole: "admin" | "member" = "member";
+let health: InspirationStatus["health"];
 
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: workspaceId }),
@@ -19,8 +22,9 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
     getInspirationStatus: vi.fn(async () => ({
-      caller: { user_id: "u1", name: "Member", role: "member" },
+      caller: { user_id: "u1", name: "Member", role: callerRole },
       categories: [], concepts: [], gallery_total: 0, my_pending_total: 0, ingest_running_total: 0,
+      health,
     })),
     getInspirationManagementAgent: vi.fn(async () => ({
       agent_id: "agent-1",
@@ -55,6 +59,55 @@ vi.mock("./wiki", () => ({
 afterEach(() => {
   cleanup();
   workspaceId = "ws-a";
+  callerRole = "member";
+  health = undefined;
+});
+
+const degradedHealth: NonNullable<InspirationStatus["health"]> = {
+  status: "degraded",
+  model_circuits: ["openai"],
+  source_circuits: ["douyin"],
+  original_error_count: 2,
+  derived_missing_count: 1,
+  derived_unsynced_count: 3,
+  gpu_deferred: { count: 4, since: 1760000000 },
+};
+
+it("summarizes every degraded health signal for an administrator", async () => {
+  callerRole = "admin";
+  health = degradedHealth;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <QueryClientProvider client={queryClient}><InspirationPage /></QueryClientProvider>
+    </I18nProvider>,
+  );
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("灵感库运行异常");
+  expect(alert).toHaveTextContent("模型熔断：openai");
+  expect(alert).toHaveTextContent("来源熔断：douyin");
+  expect(alert).toHaveTextContent("原件错误：2");
+  expect(alert).toHaveTextContent("派生缺件：1");
+  expect(alert).toHaveTextContent("派生未同步：3");
+  expect(alert).toHaveTextContent("GPU 连续推迟：4");
+});
+
+it.each([
+  { role: "admin" as const, value: { ...degradedHealth, status: "ok" as const } },
+  { role: "member" as const, value: degradedHealth },
+])("does not render health details for $role with $value.status status", async ({ role, value }) => {
+  callerRole = role;
+  health = value;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <QueryClientProvider client={queryClient}><InspirationPage /></QueryClientProvider>
+    </I18nProvider>,
+  );
+
+  await waitFor(() => expect(screen.queryByLabelText("正在加载灵感库")).not.toBeInTheDocument());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("resets view, concept selection and chat when the workspace changes in place", async () => {

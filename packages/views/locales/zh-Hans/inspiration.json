@@ -27,7 +27,14 @@
     "not_configured_title": "灵感库尚未配置",
     "unavailable_title": "灵感库暂时不可用",
     "not_configured_description": "服务端尚未配置 KB_API_BASE_URL 或 KB_API_SERVICE_TOKEN。请联系管理员完成配置后重试。",
-    "load_failed": "请求失败，请检查网络后重试。"
+    "load_failed": "请求失败，请检查网络后重试。",
+    "health_title": "灵感库运行异常",
+    "health_model_circuits": "模型熔断：{{models}}",
+    "health_source_circuits": "来源熔断：{{sources}}",
+    "health_original_errors": "原件错误：{{count}}",
+    "health_derived_missing": "派生缺件：{{count}}",
+    "health_derived_unsynced": "派生未同步：{{count}}",
+    "health_gpu_deferred": "GPU 连续推迟：{{count}}"
   },
   "gallery": {
     "categories_label": "灵感分类",
@@ -47,6 +54,7 @@
     "empty_all_description": "入库并上架的灵感会显示在这里。",
     "empty_filtered_description": "换一个内容形态，或回到全部灵感。",
     "clear_filter": "清除筛选",
+    "clear_search": "清空搜索",
     "open_item": "{{action}}：{{title}}",
     "play_video": "播放视频切片",
     "view_post": "查看图文",

@@ -27,7 +27,14 @@
     "not_configured_title": "Inspiration is not configured",
     "unavailable_title": "Inspiration is temporarily unavailable",
     "not_configured_description": "KB_API_BASE_URL or KB_API_SERVICE_TOKEN has not been configured on the server. Ask an administrator to complete the configuration and try again.",
-    "load_failed": "Request failed. Check your connection and try again."
+    "load_failed": "Request failed. Check your connection and try again.",
+    "health_title": "Inspiration needs attention",
+    "health_model_circuits": "Model circuit breakers: {{models}}",
+    "health_source_circuits": "Source circuit breakers: {{sources}}",
+    "health_original_errors": "Original errors: {{count}}",
+    "health_derived_missing": "Missing derived media: {{count}}",
+    "health_derived_unsynced": "Unsynced derived media: {{count}}",
+    "health_gpu_deferred": "Consecutive GPU deferrals: {{count}}"
   },
   "gallery": {
     "categories_label": "Inspiration categories",
@@ -47,6 +54,7 @@
     "empty_all_description": "Published inspiration will appear here.",
     "empty_filtered_description": "Try another content type, or return to all inspiration.",
     "clear_filter": "Clear filter",
+    "clear_search": "Clear search",
     "open_item": "{{action}}: {{title}}",
     "play_video": "Play video clip",
     "view_post": "View image post",

@@ -57,6 +57,7 @@ import {
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
+import { useDebouncedValue } from "../common/use-debounced-value";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
@@ -545,6 +546,7 @@ function MountDialog({
   const { t } = useT("inspiration");
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300).trim();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [start, setStart] = useState("0");
@@ -553,10 +555,10 @@ function MountDialog({
   const [highlight, setHighlight] = useState("0");
   const [validation, setValidation] = useState<string | null>(null);
   const items = useQuery({
-    queryKey: [...inspirationKeys.items(workspaceId), "mount", concept.concept_id, search.trim()],
+    queryKey: [...inspirationKeys.items(workspaceId), "mount", concept.concept_id, debouncedSearch],
     queryFn: ({ signal }) =>
       api.listInspirationItems(workspaceId, {
-        q: search.trim() || undefined,
+        q: debouncedSearch || undefined,
         limit: 50,
         signal,
       }),

@@ -27,7 +27,14 @@
     "not_configured_title": "Вдохновение не настроено",
     "unavailable_title": "Вдохновение временно недоступно",
     "not_configured_description": "На сервере не настроены KB_API_BASE_URL или KB_API_SERVICE_TOKEN. Попросите администратора завершить настройку и повторите попытку.",
-    "load_failed": "Не удалось выполнить запрос. Проверьте подключение и повторите попытку."
+    "load_failed": "Не удалось выполнить запрос. Проверьте подключение и повторите попытку.",
+    "health_title": "Библиотеке вдохновения требуется внимание",
+    "health_model_circuits": "Разомкнуты цепи моделей: {{models}}",
+    "health_source_circuits": "Разомкнуты цепи источников: {{sources}}",
+    "health_original_errors": "Ошибки оригиналов: {{count}}",
+    "health_derived_missing": "Отсутствует производное медиа: {{count}}",
+    "health_derived_unsynced": "Несинхронизированное производное медиа: {{count}}",
+    "health_gpu_deferred": "Последовательные отложенные запуски GPU: {{count}}"
   },
   "gallery": {
     "categories_label": "Категории вдохновения",
@@ -47,6 +54,7 @@
     "empty_all_description": "Импортированные и опубликованные материалы появятся здесь.",
     "empty_filtered_description": "Выберите другой тип контента или вернитесь ко всему вдохновению.",
     "clear_filter": "Сбросить фильтр",
+    "clear_search": "Очистить поиск",
     "open_item": "{{action}}: {{title}}",
     "play_video": "Воспроизвести видеофрагмент",
     "view_post": "Открыть пост с изображениями",

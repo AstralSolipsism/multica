@@ -28,6 +28,18 @@ export const InspirationStatusSchema = z.object({
   my_pending_total: z.number().int().nonnegative(),
   ingest_running_total: z.number().int().nonnegative(),
   review_pending_total: z.number().int().nonnegative().optional(),
+  health: z.object({
+    status: z.enum(["ok", "degraded"]),
+    model_circuits: z.array(z.string()),
+    source_circuits: z.array(z.string()),
+    original_error_count: z.number().int().nonnegative(),
+    derived_missing_count: z.number().int().nonnegative(),
+    derived_unsynced_count: z.number().int().nonnegative(),
+    gpu_deferred: z.object({
+      count: z.number().int(),
+      since: z.number(),
+    }).nullable(),
+  }).optional(),
 }).loose();
 
 export const InspirationSubmittedBySchema = z.object({

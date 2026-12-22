@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   InspirationReviewItemSchema,
+  InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
 
@@ -22,6 +23,31 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("parses the optional administrator health projection", () => {
+    const status = {
+      caller: { user_id: "admin", name: "管理员", role: "admin" },
+      categories: [],
+      concepts: [],
+      gallery_total: 0,
+      my_pending_total: 0,
+      ingest_running_total: 0,
+      health: {
+        status: "degraded",
+        model_circuits: ["openai"],
+        source_circuits: ["douyin"],
+        original_error_count: 2,
+        derived_missing_count: 1,
+        derived_unsynced_count: 3,
+        gpu_deferred: { count: 4, since: 1760000000 },
+      },
+    };
+
+    expect(InspirationStatusSchema.parse(status)).toMatchObject({ health: status.health });
+    const withoutHealth: Record<string, unknown> = { ...status };
+    delete withoutHealth.health;
+    expect(InspirationStatusSchema.parse(withoutHealth)).not.toHaveProperty("health");
+  });
+
   it("retains created_at and other additional fields on review and submission rows", () => {
     const review = InspirationReviewItemSchema.parse({
       review_id: "item:a",

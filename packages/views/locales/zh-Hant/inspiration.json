@@ -27,7 +27,14 @@
     "not_configured_title": "靈感庫尚未設定",
     "unavailable_title": "靈感庫暫時無法使用",
     "not_configured_description": "伺服器尚未設定 KB_API_BASE_URL 或 KB_API_SERVICE_TOKEN。請聯絡管理員完成設定後重試。",
-    "load_failed": "請求失敗，請檢查網絡後重試。"
+    "load_failed": "請求失敗，請檢查網絡後重試。",
+    "health_title": "靈感庫運行異常",
+    "health_model_circuits": "模型熔斷：{{models}}",
+    "health_source_circuits": "來源熔斷：{{sources}}",
+    "health_original_errors": "原件錯誤：{{count}}",
+    "health_derived_missing": "派生缺件：{{count}}",
+    "health_derived_unsynced": "派生未同步：{{count}}",
+    "health_gpu_deferred": "GPU 連續推遲：{{count}}"
   },
   "gallery": {
     "categories_label": "靈感分類",
@@ -47,6 +54,7 @@
     "empty_all_description": "入庫並上架的靈感會顯示在這裡。",
     "empty_filtered_description": "換一種內容形式，或返回全部靈感。",
     "clear_filter": "清除篩選",
+    "clear_search": "清空搜尋",
     "open_item": "{{action}}：{{title}}",
     "play_video": "播放影片切片",
     "view_post": "檢視圖文",
