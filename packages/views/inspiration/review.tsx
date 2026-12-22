@@ -64,6 +64,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
     { value: "unsorted", label: t(($) => $.review.filter_unsorted) },
     { value: "uncertain", label: t(($) => $.review.filter_uncertain) },
     { value: "newcat", label: t(($) => $.review.filter_newcat) },
+    { value: "concept", label: t(($) => $.review.filter_concept) },
     { value: "mount", label: t(($) => $.review.filter_mount) },
   ];
   const quickReasons = [
@@ -245,10 +246,12 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
             const decidingThis = decide.isPending && decide.variables?.review_id === item.review_id;
             return (
               <article key={item.review_id} className="grid gap-4 rounded-xl border border-border bg-card p-4 md:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
-                {item.kind === "newcat" ? (
+                {item.kind === "newcat" || item.kind === "concept" ? (
                   <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-brand/40 bg-brand/5 p-3 text-center text-brand">
                     <FolderPlus aria-hidden className="size-5" />
-                    <span className="break-words text-body font-medium">{item.category}</span>
+                    <span className="break-words text-body font-medium">
+                      {item.kind === "newcat" ? item.category : item.concept.category}
+                    </span>
                   </div>
                 ) : (
                   <ItemPreview item={item.item} onOpen={openItem} />
@@ -256,11 +259,11 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={item.kind === "newcat" || item.kind === "mount" ? "secondary" : "outline"}>
-                      {(item.kind === "newcat" || item.kind === "mount") && <Sparkles aria-hidden />}
+                    <Badge variant={item.kind === "newcat" || item.kind === "concept" || item.kind === "mount" ? "secondary" : "outline"}>
+                      {(item.kind === "newcat" || item.kind === "concept" || item.kind === "mount") && <Sparkles aria-hidden />}
                       {filters.find((entry) => entry.value === item.kind)?.label}
                     </Badge>
-                    {item.kind !== "newcat" && item.item.submitted_by?.name && (
+                    {item.kind !== "newcat" && item.kind !== "concept" && item.item.submitted_by?.name && (
                       <span className="text-caption text-muted-foreground">{t(($) => $.review.submitted_by, { name: item.item.submitted_by.name })}</span>
                     )}
                   </div>
@@ -346,6 +349,16 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                         </div>
                       )}
                     </>
+                  ) : item.kind === "concept" ? (
+                    <>
+                      <h2 className="mt-2 text-title-sm font-semibold">
+                        {t(($) => $.review.new_concept, { title: item.concept.title })}
+                      </h2>
+                      <p className="mt-1 text-body text-muted-foreground">{item.concept.category}</p>
+                      <p className="mt-3 max-w-[68ch] whitespace-pre-wrap text-body leading-6">
+                        {item.concept.definition || t(($) => $.wiki.empty_definition)}
+                      </p>
+                    </>
                   ) : item.kind === "mount" ? (
                     <>
                       <h2 className="mt-2 text-title-sm font-semibold">
@@ -377,9 +390,11 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                       ? t(($) => $.common.submitting)
                       : item.kind === "newcat"
                         ? t(($) => $.review.approve_new_category)
-                        : item.kind === "mount"
-                          ? t(($) => $.review.approve_mount)
-                          : t(($) => $.review.confirm_category)}
+                        : item.kind === "concept"
+                          ? t(($) => $.review.approve_concept)
+                          : item.kind === "mount"
+                            ? t(($) => $.review.approve_mount)
+                            : t(($) => $.review.confirm_category)}
                   </Button>
                   <Button
                     type="button"

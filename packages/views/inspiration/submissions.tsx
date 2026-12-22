@@ -1,24 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   api,
   inspirationKeys,
   isInspirationIngestSubmission,
+  isInspirationMountSubmission,
   type InspirationSubmission,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { CircleCheck, Inbox, Play, Trash2, Undo2 } from "@multica/ui/icons";
-import { toast } from "sonner";
 import { useT } from "../i18n";
 import { useInspirationPlayer } from "./player";
-import { useInspirationUndo } from "./use-inspiration-undo";
+import { useInspirationDismiss } from "./use-inspiration-dismiss";
 
 type SubmissionFilter = "all" | InspirationSubmission["state"];
-type DismissInput = { all_closed: true } | { record_keys: string[] };
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -27,16 +26,8 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function InspirationSubmissions({ workspaceId }: { workspaceId: string }) {
   const { t } = useT("inspiration");
-  const queryClient = useQueryClient();
   const { openItem } = useInspirationPlayer();
-  const [latestOperationId, setLatestOperationId] = useState<string | null>(null);
-  const undo = useInspirationUndo(workspaceId, {
-    onSuccess: () => {
-      setLatestOperationId(null);
-      toast.success(t(($) => $.submissions.undo_success));
-    },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.undo_failed))),
-  });
+  const { busy, dismiss, latestOperationId, undo } = useInspirationDismiss(workspaceId);
   const [filter, setFilter] = useState<SubmissionFilter>("all");
   const filters: { value: SubmissionFilter; label: string }[] = [
     { value: "all", label: t(($) => $.submissions.filter_all) },
@@ -51,23 +42,10 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
     enabled: Boolean(workspaceId),
   });
 
-  const dismiss = useMutation({
-    mutationFn: (input: DismissInput) => api.dismissMyInspirationSubmissions(workspaceId, input),
-    onSuccess: async (operation) => {
-      setLatestOperationId(operation.operation_id);
-      toast.success(t(($) => $.submissions.dismiss_success), {
-        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
-      });
-      await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
-    },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.dismiss_failed))),
-  });
-
   const items = submissionsQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.state === filter);
   const closedCount = items.filter((item) => item.state !== "pending").length;
   const actionError = dismiss.error ?? undo.error;
-  const busy = dismiss.isPending || undo.isPending;
 
   return (
     <section className="mx-auto w-full max-w-6xl" aria-labelledby="inspiration-submissions-title">
@@ -175,7 +153,11 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                               : t(($) => $.submissions.approved)}
                       </Badge>
                       <Badge variant="outline">
-                        {ingestRecord ? t(($) => $.common.ingest) : t(($) => $.submissions.request_mount, { concept: record.concept_id })}
+                        {ingestRecord
+                          ? t(($) => $.common.ingest)
+                          : isInspirationMountSubmission(record)
+                            ? t(($) => $.submissions.request_mount, { concept: record.concept_id })
+                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
                       </Badge>
                       {ingestRecord && <span className="text-caption text-muted-foreground">{record.item.platform}</span>}
                     </div>
@@ -203,18 +185,22 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
 
                 {ingestRecord ? (
                   <p className="mt-2 text-body text-muted-foreground">{record.item.highlight}</p>
-                ) : (
+                ) : isInspirationMountSubmission(record) ? (
                   <div className="mt-3 rounded-lg bg-muted px-3 py-2 text-body">
                     <p>{record.note || t(($) => $.submissions.no_mount_note)}</p>
                     <p className="mt-1 text-caption text-muted-foreground">
                       {record.added_by_name} · {record.added_by_type} · {record.item_key}
                     </p>
                   </div>
-                )}
+                ) : null}
 
                 {record.state === "pending" && (
                   <p className="mt-3 text-body text-muted-foreground">
-                    {ingestRecord ? t(($) => $.submissions.pending_ingest) : t(($) => $.submissions.pending_mount)}
+                    {ingestRecord
+                      ? t(($) => $.submissions.pending_ingest)
+                      : isInspirationMountSubmission(record)
+                        ? t(($) => $.submissions.pending_mount)
+                        : t(($) => $.submissions.pending_concept)}
                   </p>
                 )}
                 {record.state === "ok" && ingestRecord && record.item.category && (

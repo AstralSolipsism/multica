@@ -2,21 +2,33 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, inspirationKeys, isInspirationIngestSubmission, type InspirationSubmission } from "@multica/core/api";
+import {
+  api,
+  inspirationKeys,
+  isInspirationIngestSubmission,
+  isInspirationMountSubmission,
+  type InspirationSubmission,
+} from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { Spinner } from "@multica/ui/components/ui/spinner";
-import { AlertCircle, Link2, ListChecks } from "@multica/ui/icons";
+import { AlertCircle, Link2, ListChecks, Trash2 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useT } from "../i18n";
+import { useInspirationDismiss } from "./use-inspiration-dismiss";
 
 const ACTIVE_JOBS: Record<string, true> = {
   queued: true,
   running: true,
   waiting_gpu: true,
   retry_wait: true,
-  paused: true,
+};
+
+const TERMINAL_JOBS: Record<string, true> = {
+  succeeded: true,
+  failed: true,
+  cancelled: true,
 };
 
 function submissionTitle(record: InspirationSubmission): string {
@@ -51,6 +63,7 @@ export function InspirationIngestControl({
     rejected: t(($) => $.ingest.submission_rejected),
   };
   const scope = isAdmin ? "all" : "mine";
+  const { dismiss } = useInspirationDismiss(workspaceId);
 
   const jobsQuery = useQuery({
     queryKey: [...inspirationKeys.jobs(workspaceId), scope],
@@ -58,6 +71,11 @@ export function InspirationIngestControl({
     enabled: Boolean(workspaceId),
     refetchInterval: (query) =>
       query.state.data?.jobs.some((job) => ACTIVE_JOBS[job.status]) ? 2_000 : false,
+  });
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
+    enabled: Boolean(workspaceId),
   });
   const submissionsQuery = useQuery({
     queryKey: inspirationKeys.submissions(workspaceId),
@@ -93,7 +111,7 @@ export function InspirationIngestControl({
     const previous = previousJobs.current;
     const completed = previous && jobs.some((job) => {
       const previousStatus = previous[job.job_id];
-      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && !ACTIVE_JOBS[job.status];
+      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && TERMINAL_JOBS[job.status];
     });
     previousJobs.current = current;
     if (completed) void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
@@ -107,11 +125,16 @@ export function InspirationIngestControl({
 
   const jobs = jobsQuery.data?.jobs ?? [];
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
-  const runningCount = jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
-  const submissionsByItemKey = useMemo(() => new Map(submissions.map((record) => [
-    isInspirationIngestSubmission(record) ? record.item.item_key : record.item_key,
-    record,
-  ])), [submissions]);
+  const unfinishedCount = statusQuery.data?.ingest_running_total
+    ?? jobs.filter((job) => ACTIVE_JOBS[job.status] || job.status === "paused").length;
+  const submissionsByItemKey = useMemo(() => {
+    const byItemKey = new Map<string, InspirationSubmission>();
+    for (const record of submissions) {
+      if (isInspirationIngestSubmission(record)) byItemKey.set(record.item.item_key, record);
+      else if (isInspirationMountSubmission(record)) byItemKey.set(record.item_key, record);
+    }
+    return byItemKey;
+  }, [submissions]);
   const titleForJob = (itemKey: string | null, jobId: string) => {
     const record = itemKey === null ? undefined : submissionsByItemKey.get(itemKey);
     return record ? submissionTitle(record) : itemKey ?? jobId;
@@ -144,12 +167,12 @@ export function InspirationIngestControl({
             <Button type="button" variant="outline" size="sm" aria-label={t(($) => $.ingest.queue_label)}>
               <ListChecks aria-hidden />
               {t(($) => $.ingest.queue)}
-              {runningCount > 0 && (
+              {unfinishedCount > 0 && (
                 <span
                   className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-caption text-brand-foreground tabular-nums"
-                  aria-label={t(($) => $.ingest.running_count, { count: runningCount })}
+                  aria-label={t(($) => $.ingest.unfinished_count, { count: unfinishedCount })}
                 >
-                  {runningCount}
+                  {unfinishedCount}
                 </span>
               )}
             </Button>
@@ -163,7 +186,7 @@ export function InspirationIngestControl({
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-heading text-title-sm font-medium">{t(($) => $.ingest.jobs)}</h2>
-            {runningCount > 0 && <span className="text-caption text-muted-foreground">{t(($) => $.ingest.running_short, { count: runningCount })}</span>}
+            {unfinishedCount > 0 && <span className="text-caption text-muted-foreground">{t(($) => $.ingest.unfinished_short, { count: unfinishedCount })}</span>}
           </div>
           {jobsQuery.isPending ? (
             <div className="flex items-center gap-2 py-3 text-body text-muted-foreground">
@@ -236,12 +259,34 @@ export function InspirationIngestControl({
                         {submissionTitle(record)}
                       </p>
                       <p className="truncate text-caption text-muted-foreground">
-                        {isInspirationIngestSubmission(record) ? t(($) => $.common.ingest) : t(($) => $.ingest.mounted_to, { concept: record.concept_id })}
+                        {isInspirationIngestSubmission(record)
+                          ? t(($) => $.common.ingest)
+                          : isInspirationMountSubmission(record)
+                            ? t(($) => $.ingest.mounted_to, { concept: record.concept_id })
+                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
                       </p>
+                      {record.state === "rejected" && (
+                        <p className="mt-1 text-caption text-destructive">
+                          {record.reject_reason || t(($) => $.submissions.no_rejection_reason)}
+                        </p>
+                      )}
                     </div>
-                    <span className="shrink-0 text-caption text-muted-foreground">
-                      {submissionLabels[record.state]}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="text-caption text-muted-foreground">
+                        {submissionLabels[record.state]}
+                      </span>
+                      {record.state !== "pending" && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={dismiss.isPending}
+                          onClick={() => dismiss.mutate({ record_keys: [record.record_key] })}
+                        >
+                          <Trash2 aria-hidden /> {t(($) => $.submissions.dismiss)}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
