@@ -162,6 +162,14 @@ export const InspirationCandidateSchema = z.object({
   evidence: z.string().optional(),
 }).loose();
 
+export const InspirationConceptSubmissionSchema = z.object({
+  record_key: z.string(),
+  concept_id: z.string(),
+  title: z.string(),
+  state: z.enum(["pending", "ok", "rejected"]),
+  reject_reason: z.string(),
+}).loose();
+
 export const InspirationReviewItemSchema = z.union([
   z.object({
     review_id: z.string(),
@@ -178,6 +186,11 @@ export const InspirationReviewItemSchema = z.union([
     reason: z.string(),
     evidence: z.array(z.string()),
     evidence_items: z.array(InspirationCardSchema),
+  }).loose(),
+  z.object({
+    review_id: z.string(),
+    kind: z.literal("concept"),
+    concept: InspirationConceptSchema,
   }).loose(),
   z.object({
     review_id: z.string(),
@@ -200,6 +213,7 @@ export const InspirationSubmissionSchema = z.union([
     item: InspirationCardSchema,
     reject_reason: z.string(),
   }).loose(),
+  InspirationConceptSubmissionSchema,
   InspirationSampleSchema.extend({
     record_key: z.string(),
     concept_id: z.string(),
@@ -236,14 +250,21 @@ export type InspirationConceptDetail = z.infer<typeof InspirationConceptDetailSc
 export type InspirationReviewItem = z.infer<typeof InspirationReviewItemSchema>;
 export type InspirationReview = z.infer<typeof InspirationReviewSchema>;
 export type InspirationSubmission = z.infer<typeof InspirationSubmissionSchema>;
+export type InspirationConceptSubmission = z.infer<typeof InspirationConceptSubmissionSchema>;
 export type InspirationSubmissionList = z.infer<typeof InspirationSubmissionListSchema>;
 export type InspirationOperation = z.infer<typeof InspirationOperationSchema>;
-export type InspirationReviewKind = "all" | "unsorted" | "uncertain" | "newcat" | "mount";
+export type InspirationReviewKind = "all" | "unsorted" | "uncertain" | "newcat" | "concept" | "mount";
 
 export function isInspirationIngestSubmission(
   record: InspirationSubmission,
 ): record is Extract<InspirationSubmission, { item: InspirationCard }> {
   return "item" in record && record.item !== undefined;
+}
+
+export function isInspirationMountSubmission(
+  record: InspirationSubmission,
+): record is Extract<InspirationSubmission, { item_key: string }> {
+  return "item_key" in record;
 }
 
 export interface InspirationConceptInput {

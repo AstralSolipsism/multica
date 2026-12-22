@@ -6,6 +6,7 @@ import {
   api,
   inspirationKeys,
   isInspirationIngestSubmission,
+  isInspirationMountSubmission,
   type InspirationSubmission,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
@@ -175,7 +176,11 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                               : t(($) => $.submissions.approved)}
                       </Badge>
                       <Badge variant="outline">
-                        {ingestRecord ? t(($) => $.common.ingest) : t(($) => $.submissions.request_mount, { concept: record.concept_id })}
+                        {ingestRecord
+                          ? t(($) => $.common.ingest)
+                          : isInspirationMountSubmission(record)
+                            ? t(($) => $.submissions.request_mount, { concept: record.concept_id })
+                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
                       </Badge>
                       {ingestRecord && <span className="text-caption text-muted-foreground">{record.item.platform}</span>}
                     </div>
@@ -203,18 +208,22 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
 
                 {ingestRecord ? (
                   <p className="mt-2 text-body text-muted-foreground">{record.item.highlight}</p>
-                ) : (
+                ) : isInspirationMountSubmission(record) ? (
                   <div className="mt-3 rounded-lg bg-muted px-3 py-2 text-body">
                     <p>{record.note || t(($) => $.submissions.no_mount_note)}</p>
                     <p className="mt-1 text-caption text-muted-foreground">
                       {record.added_by_name} · {record.added_by_type} · {record.item_key}
                     </p>
                   </div>
-                )}
+                ) : null}
 
                 {record.state === "pending" && (
                   <p className="mt-3 text-body text-muted-foreground">
-                    {ingestRecord ? t(($) => $.submissions.pending_ingest) : t(($) => $.submissions.pending_mount)}
+                    {ingestRecord
+                      ? t(($) => $.submissions.pending_ingest)
+                      : isInspirationMountSubmission(record)
+                        ? t(($) => $.submissions.pending_mount)
+                        : t(($) => $.submissions.pending_concept)}
                   </p>
                 )}
                 {record.state === "ok" && ingestRecord && record.item.category && (

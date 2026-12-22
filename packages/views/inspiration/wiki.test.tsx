@@ -43,6 +43,8 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   api: {
     getBaseUrl: vi.fn(() => ""),
     getInspirationConcept: vi.fn(),
+    createInspirationConcept: vi.fn(),
+    undoInspirationOperation: vi.fn(),
     updateInspirationConcept: vi.fn(),
     mountInspirationConcept: vi.fn(),
     unmountInspirationConcept: vi.fn(),
@@ -121,7 +123,7 @@ function renderWiki({
 }: {
   selectedConceptId?: string | null;
   isAdmin?: boolean;
-  onSelectConcept?: (id: string) => void;
+  onSelectConcept?: (id: string | null) => void;
   onFocusChange?: (focus: Partial<InspirationFocus>) => void;
 } = {}) {
   const client = new QueryClient({
@@ -150,6 +152,8 @@ beforeEach(() => {
   state.activeItem = null;
   state.drawerItem = null;
   vi.mocked(api.getInspirationConcept).mockResolvedValue(detail([sample(card("video-1", "Existing video", "video"))]));
+  vi.mocked(api.createInspirationConcept).mockResolvedValue({ operation_id: "create-op" });
+  vi.mocked(api.undoInspirationOperation).mockResolvedValue({ operation_id: "create-op", undone: true });
   vi.mocked(api.updateInspirationConcept).mockResolvedValue({ operation_id: "edit-op" });
   vi.mocked(api.mountInspirationConcept).mockResolvedValue({ operation_id: "mount-op" });
   vi.mocked(api.unmountInspirationConcept).mockResolvedValue({ operation_id: "unmount-op" });
@@ -165,6 +169,41 @@ afterEach(() => {
 });
 
 describe("InspirationWiki", () => {
+  it.each([
+    { isAdmin: false, action: "提议概念" },
+    { isAdmin: true, action: "新建概念" },
+  ])("submits a $action and supports undo", async ({ isAdmin, action }) => {
+    const onSelectConcept = vi.fn();
+    renderWiki({ selectedConceptId: null, isAdmin, onSelectConcept });
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("概念名称"), { target: { value: "节奏" } });
+    fireEvent.change(within(dialog).getByLabelText("所属分类"), { target: { value: "设计/战斗" } });
+    fireEvent.change(within(dialog).getByLabelText("定义"), { target: { value: "时间组织方式" } });
+    if (!isAdmin) {
+      fireEvent.change(within(dialog).getByLabelText("提议理由（可选）"), { target: { value: "补齐音乐术语" } });
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: action }));
+
+    await waitFor(() => expect(api.createInspirationConcept).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(api.createInspirationConcept).mock.calls[0]![1];
+    expect(input).toMatchObject({
+      title: "节奏",
+      category: "设计/战斗",
+      definition: "时间组织方式",
+      ...(isAdmin ? {} : { status: "proposed", reason: "补齐音乐术语" }),
+    });
+    expect(typeof input.concept_id).toBe("string");
+    expect(input.concept_id.length).toBeGreaterThan(0);
+    if (isAdmin) expect(input).not.toHaveProperty("status");
+    await waitFor(() => expect(onSelectConcept).toHaveBeenCalledWith(input.concept_id));
+
+    const toastOptions = state.toast.success.mock.calls[0]?.[1];
+    toastOptions?.action?.onClick();
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "create-op"));
+    await waitFor(() => expect(onSelectConcept).toHaveBeenCalledWith(null));
+  });
+
   it("browses the category tree and reports concept focus", async () => {
     const { onSelectConcept, onFocusChange } = renderWiki({ selectedConceptId: null });
     const titles = await screen.findAllByText("打击感顿帧");

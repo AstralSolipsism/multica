@@ -16,6 +16,7 @@ import {
   type InspirationCard,
   type InspirationCategory,
   type InspirationConceptDetail,
+  type InspirationConceptInput,
   type InspirationConceptSummary,
   type InspirationConceptUpdate,
   type InspirationMountInput,
@@ -59,6 +60,7 @@ import { useT } from "../i18n";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
+import { useInspirationUndo } from "./use-inspiration-undo";
 import type { InspirationFocus } from "./types";
 
 type Notice = { kind: "success" | "error"; message: string } | null;
@@ -1037,6 +1039,98 @@ function ConceptDetail({
   );
 }
 
+function CreateConceptDialog({
+  categories,
+  isAdmin,
+  pending,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  categories: InspirationCategory[];
+  isAdmin: boolean;
+  pending: boolean;
+  error: Error | null;
+  onClose: () => void;
+  onSubmit: (input: InspirationConceptInput) => void;
+}) {
+  const { t } = useT("inspiration");
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState(categories[0]?.path ?? "");
+  const [definition, setDefinition] = useState("");
+  const [reason, setReason] = useState("");
+  const titleId = useId();
+  const categoryId = useId();
+  const definitionId = useId();
+  const reasonId = useId();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle || !category || pending) return;
+    const trimmedDefinition = definition.trim();
+    const trimmedReason = reason.trim();
+    onSubmit({
+      concept_id: crypto.randomUUID(),
+      title: trimmedTitle,
+      category,
+      ...(trimmedDefinition ? { definition: trimmedDefinition } : {}),
+      ...(!isAdmin ? { status: "proposed" as const } : {}),
+      ...(!isAdmin && trimmedReason ? { reason: trimmedReason } : {}),
+    });
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{isAdmin ? t(($) => $.wiki.create_concept) : t(($) => $.wiki.propose_concept)}</DialogTitle>
+          <DialogDescription>
+            {isAdmin ? t(($) => $.wiki.create_concept_description) : t(($) => $.wiki.propose_concept_description)}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="grid gap-2">
+            <label htmlFor={titleId} className="text-label font-medium">{t(($) => $.wiki.concept_title)}</label>
+            <Input id={titleId} autoFocus required value={title} onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <label htmlFor={categoryId} className="text-label font-medium">{t(($) => $.wiki.concept_category)}</label>
+            <select
+              id={categoryId}
+              required
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="h-9 rounded-md border border-input bg-background px-3 text-body text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <option value="" disabled>{t(($) => $.wiki.select_category)}</option>
+              {categories.map((entry) => <option key={entry.id} value={entry.path}>{entry.path}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-2">
+            <label htmlFor={definitionId} className="text-label font-medium">{t(($) => $.wiki.definition)}</label>
+            <Textarea id={definitionId} value={definition} onChange={(event) => setDefinition(event.target.value)} className="min-h-24 leading-6" />
+          </div>
+          {!isAdmin && (
+            <div className="grid gap-2">
+              <label htmlFor={reasonId} className="text-label font-medium">{t(($) => $.wiki.proposal_reason)}</label>
+              <Textarea id={reasonId} value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-20 leading-6" />
+            </div>
+          )}
+          {error ? <p role="alert" className="text-body text-destructive">{errorMessage(error, t(($) => $.wiki.concept_create_failed))}</p> : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>{t(($) => $.common.cancel)}</Button>
+            <Button type="submit" disabled={pending || !title.trim() || !category}>
+              {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Plus />}
+              {pending ? t(($) => $.common.submitting) : isAdmin ? t(($) => $.wiki.create_concept) : t(($) => $.wiki.propose_concept)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function InspirationWiki({
   workspaceId,
   categories,
@@ -1051,13 +1145,47 @@ export function InspirationWiki({
   concepts: InspirationConceptSummary[];
   isAdmin: boolean;
   selectedConceptId: string | null;
-  onSelectConcept: (id: string) => void;
+  onSelectConcept: (id: string | null) => void;
   onFocusChange: (focus: Partial<InspirationFocus>) => void;
 }) {
+  const { t } = useT("inspiration");
+  const queryClient = useQueryClient();
   const selectedSummary = concepts.find((concept) => concept.concept_id === selectedConceptId);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(selectedSummary?.category ?? null);
   const [showGrid, setShowGrid] = useState(selectedConceptId === null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => {
+      onSelectConcept(null);
+      onFocusChange({ view: "wiki", concept: undefined, item: undefined });
+      toast.success(t(($) => $.review.undo_success));
+    },
+    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.undo_failed))),
+  });
+  const create = useMutation({
+    mutationFn: (input: InspirationConceptInput) => api.createInspirationConcept(workspaceId, input),
+    onSuccess: async (operation, input) => {
+      setCreateOpen(false);
+      setShowGrid(false);
+      onSelectConcept(input.concept_id);
+      onFocusChange({ view: "wiki", category: input.category, concept: input.concept_id, item: undefined });
+      const message = t(($) => $.wiki.operation_success, {
+        action: isAdmin ? t(($) => $.wiki.concept_created_action) : t(($) => $.wiki.concept_proposed_action),
+        operation: operation.operation_id,
+      });
+      setNotice({ kind: "success", message });
+      toast.success(message, {
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
+      });
+      await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+    },
+    onError: (error) => {
+      const message = errorMessage(error, t(($) => $.wiki.concept_create_failed));
+      setNotice({ kind: "error", message });
+      toast.error(message);
+    },
+  });
 
   const selectedPropCategory = selectedSummary?.category;
   useEffect(() => {
@@ -1085,6 +1213,16 @@ export function InspirationWiki({
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="min-w-0 rounded-xl border border-border bg-card/50 p-2 lg:self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mb-2 w-full justify-start"
+          disabled={categories.length === 0}
+          onClick={() => setCreateOpen(true)}
+        >
+          <Plus aria-hidden /> {isAdmin ? t(($) => $.wiki.create_concept) : t(($) => $.wiki.propose_concept)}
+        </Button>
         <ConceptTree
           categories={categories}
           concepts={concepts}
@@ -1125,6 +1263,16 @@ export function InspirationWiki({
           />
         )}
       </main>
+      {createOpen ? (
+        <CreateConceptDialog
+          categories={categories}
+          isAdmin={isAdmin}
+          pending={create.isPending}
+          error={create.error}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={create.mutate}
+        />
+      ) : null}
     </div>
   );
 }

@@ -42,6 +42,33 @@ describe("inspiration row compatibility", () => {
     expect(submission).toMatchObject({ created_at: "2026-01-01" });
   });
 
+  it("parses concept review and submission rows", () => {
+    const concept = {
+      concept_id: "rhythm",
+      title: "节奏",
+      category: "音乐",
+      status: "proposed",
+      format_version: 1,
+      related_concepts: [],
+      proposed_by: { user_id: "member-1", reason: "补充音乐概念" },
+      definition: "音乐的时间组织",
+      scenarios: [],
+    };
+
+    expect(InspirationReviewItemSchema.parse({
+      review_id: "concept:rhythm",
+      kind: "concept",
+      concept,
+    })).toMatchObject({ review_id: "concept:rhythm", kind: "concept" });
+    expect(InspirationSubmissionSchema.parse({
+      record_key: "concept:rhythm",
+      concept_id: "rhythm",
+      title: "节奏",
+      state: "rejected",
+      reject_reason: "重名",
+    })).toMatchObject({ record_key: "concept:rhythm", state: "rejected", reject_reason: "重名" });
+  });
+
   it("still rejects known rows with missing required fields", () => {
     expect(InspirationReviewItemSchema.safeParse({
       review_id: "item:a",

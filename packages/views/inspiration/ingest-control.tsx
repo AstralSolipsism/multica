@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, inspirationKeys, isInspirationIngestSubmission, type InspirationSubmission } from "@multica/core/api";
+import {
+  api,
+  inspirationKeys,
+  isInspirationIngestSubmission,
+  isInspirationMountSubmission,
+  type InspirationSubmission,
+} from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
@@ -16,7 +22,12 @@ const ACTIVE_JOBS: Record<string, true> = {
   running: true,
   waiting_gpu: true,
   retry_wait: true,
-  paused: true,
+};
+
+const TERMINAL_JOBS: Record<string, true> = {
+  succeeded: true,
+  failed: true,
+  cancelled: true,
 };
 
 function submissionTitle(record: InspirationSubmission): string {
@@ -59,6 +70,11 @@ export function InspirationIngestControl({
     refetchInterval: (query) =>
       query.state.data?.jobs.some((job) => ACTIVE_JOBS[job.status]) ? 2_000 : false,
   });
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
   const submissionsQuery = useQuery({
     queryKey: inspirationKeys.submissions(workspaceId),
     queryFn: () => api.getMyInspirationSubmissions(workspaceId),
@@ -93,7 +109,7 @@ export function InspirationIngestControl({
     const previous = previousJobs.current;
     const completed = previous && jobs.some((job) => {
       const previousStatus = previous[job.job_id];
-      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && !ACTIVE_JOBS[job.status];
+      return previousStatus !== undefined && ACTIVE_JOBS[previousStatus] && TERMINAL_JOBS[job.status];
     });
     previousJobs.current = current;
     if (completed) void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
@@ -107,11 +123,15 @@ export function InspirationIngestControl({
 
   const jobs = jobsQuery.data?.jobs ?? [];
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
-  const runningCount = jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
-  const submissionsByItemKey = useMemo(() => new Map(submissions.map((record) => [
-    isInspirationIngestSubmission(record) ? record.item.item_key : record.item_key,
-    record,
-  ])), [submissions]);
+  const runningCount = statusQuery.data?.ingest_running_total ?? jobs.filter((job) => ACTIVE_JOBS[job.status]).length;
+  const submissionsByItemKey = useMemo(() => {
+    const byItemKey = new Map<string, InspirationSubmission>();
+    for (const record of submissions) {
+      if (isInspirationIngestSubmission(record)) byItemKey.set(record.item.item_key, record);
+      else if (isInspirationMountSubmission(record)) byItemKey.set(record.item_key, record);
+    }
+    return byItemKey;
+  }, [submissions]);
   const titleForJob = (itemKey: string | null, jobId: string) => {
     const record = itemKey === null ? undefined : submissionsByItemKey.get(itemKey);
     return record ? submissionTitle(record) : itemKey ?? jobId;
@@ -236,8 +256,17 @@ export function InspirationIngestControl({
                         {submissionTitle(record)}
                       </p>
                       <p className="truncate text-caption text-muted-foreground">
-                        {isInspirationIngestSubmission(record) ? t(($) => $.common.ingest) : t(($) => $.ingest.mounted_to, { concept: record.concept_id })}
+                        {isInspirationIngestSubmission(record)
+                          ? t(($) => $.common.ingest)
+                          : isInspirationMountSubmission(record)
+                            ? t(($) => $.ingest.mounted_to, { concept: record.concept_id })
+                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
                       </p>
+                      {record.state === "rejected" && (
+                        <p className="mt-1 text-caption text-destructive">
+                          {record.reject_reason || t(($) => $.submissions.no_rejection_reason)}
+                        </p>
+                      )}
                     </div>
                     <span className="shrink-0 text-caption text-muted-foreground">
                       {submissionLabels[record.state]}
