@@ -250,8 +250,14 @@ function Notice({
  * clamped: a long skill would otherwise push every section below it out of
  * sight.
  */
-function SkillContentPreview({ content, expanded, onToggle }: {
-  content: string; expanded: boolean; onToggle: () => void;
+function SkillContentPreview({
+  content,
+  expanded,
+  onToggle,
+}: {
+  content: string;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const { t } = useT("skills");
   const { t: tCommon } = useT("common");
@@ -1057,7 +1063,11 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           </>
         }
       >
-        <SkillContentPreview content={content} expanded={contentExpanded} onToggle={() => setContentExpanded((value) => !value)} />
+        <SkillContentPreview
+          content={content}
+          expanded={contentExpanded}
+          onToggle={() => setContentExpanded((value) => !value)}
+        />
       </ObjectSection>
 
       <ObjectSection
@@ -1185,10 +1195,17 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
       >
         <SkillMarkdownLinkProvider
           currentPath={activeView === "files" ? selectedPath : SKILL_MD}
-          fileMap={fileMap} onOpen={openMarkdownFile}
-          onSameFileAnchor={activeView === "overview" ? () => setContentExpanded(true) : undefined}
+          fileMap={fileMap}
+          onOpen={openMarkdownFile}
+          onSameFileAnchor={
+            activeView === "overview" ? () => setContentExpanded(true) : undefined
+          }
         >
-          {activeView === "files" ? filesView : activeView === "versions" ? versionsView : overview}
+          {activeView === "files"
+            ? filesView
+            : activeView === "versions"
+              ? versionsView
+              : overview}
         </SkillMarkdownLinkProvider>
       </ObjectPage>
 

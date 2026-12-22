@@ -7,22 +7,39 @@ import { toast } from "sonner";
 import { RichContent } from "../rich-content";
 import { renderWithI18n } from "../test/i18n";
 import { resolveSkillMarkdownLink, SkillMarkdownLinkProvider } from "./markdown-links";
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+
 const files = new Map([
   ["SKILL.md", "# Main"],
   ["references/current.md", "# Current"],
   ["references/guide.md", "# Guide"],
 ]);
-function renderMarkdown(content: string, onOpen = vi.fn(), currentPath = "SKILL.md", onSameFileAnchor?: (anchor: string) => void) {
+
+function renderMarkdown(
+  content: string,
+  onOpen = vi.fn(),
+  currentPath = "SKILL.md",
+  onSameFileAnchor?: (anchor: string) => void,
+) {
   return renderWithI18n(
     <QueryClientProvider client={new QueryClient()}>
-      <SkillMarkdownLinkProvider currentPath={currentPath} fileMap={files} onOpen={onOpen} onSameFileAnchor={onSameFileAnchor}>
-        <div className="overflow-y-auto" style={{ overflowY: "auto" }}><RichContent content={content} /></div>
+      <SkillMarkdownLinkProvider
+        currentPath={currentPath}
+        fileMap={files}
+        onOpen={onOpen}
+        onSameFileAnchor={onSameFileAnchor}
+      >
+        <div className="overflow-y-auto" style={{ overflowY: "auto" }}>
+          <RichContent content={content} />
+        </div>
       </SkillMarkdownLinkProvider>
     </QueryClientProvider>,
   );
 }
+
 beforeEach(() => vi.clearAllMocks());
+
 describe("resolveSkillMarkdownLink", () => {
   it.each([
     ["references/guide.md", "SKILL.md", { path: "references/guide.md", anchor: undefined }],
@@ -46,6 +63,7 @@ describe("resolveSkillMarkdownLink", () => {
     expect(resolveSkillMarkdownLink(href, currentPath)).toEqual(expected);
   });
 });
+
 describe("Skill Markdown links", () => {
   it("opens a package file without exposing a navigable URL", () => {
     const onOpen = vi.fn();
@@ -59,10 +77,13 @@ describe("Skill Markdown links", () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
     expect(onOpen).toHaveBeenCalledWith("references/guide.md", "中文-标题");
   });
+
   it("expands same-page anchors but opens explicit main-file links", () => {
-    const onOpen = vi.fn(); const onSameFileAnchor = vi.fn();
+    const onOpen = vi.fn();
+    const onSameFileAnchor = vi.fn();
     renderMarkdown("[Read](SKILL.md)\n\n[Details](#中文-标题)\n\n# 中文 标题", onOpen, "SKILL.md", onSameFileAnchor);
-    fireEvent.click(screen.getByRole("link", { name: "Read" })); expect(onOpen).toHaveBeenCalledWith("SKILL.md", undefined);
+    fireEvent.click(screen.getByRole("link", { name: "Read" }));
+    expect(onOpen).toHaveBeenCalledWith("SKILL.md", undefined);
     const scroller = document.querySelector<HTMLElement>(".overflow-y-auto")!;
     const target = screen.getByRole("heading", { name: "中文 标题" });
     scroller.getBoundingClientRect = () => ({ top: 20 }) as DOMRect;
@@ -70,13 +91,17 @@ describe("Skill Markdown links", () => {
     const scrollTo = vi.fn();
     Object.assign(scroller, { scrollTo });
     const link = screen.getByRole("link", { name: "Details" });
-    fireEvent.click(link); scroller.scrollTop = 0; fireEvent.click(link);
+    fireEvent.click(link);
+    scroller.scrollTop = 0;
+    fireEvent.click(link);
     expect(target).toHaveAttribute("data-heading-slug", "中文-标题");
     expect(target).not.toHaveAttribute("id");
     expect(scrollTo).toHaveBeenCalledTimes(2);
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 100, behavior: "auto" });
-    expect(onSameFileAnchor).toHaveBeenCalledTimes(2); expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onSameFileAnchor).toHaveBeenCalledTimes(2);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
   it("reports missing and out-of-bounds files without navigation", () => {
     const onOpen = vi.fn();
     renderMarkdown("[Missing](missing.md)\n\n[Outside](../../SKILL.md)", onOpen, "references/current.md");

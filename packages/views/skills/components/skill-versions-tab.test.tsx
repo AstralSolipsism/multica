@@ -11,7 +11,10 @@ import enSkills from "../../locales/en/skills.json";
 
 const TEST_RESOURCES = { en: { common: enCommon, skills: enSkills } };
 const originalScrollTo = Element.prototype.scrollTo;
-afterEach(() => { vi.restoreAllMocks(); Object.assign(Element.prototype, { scrollTo: originalScrollTo }); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  Object.assign(Element.prototype, { scrollTo: originalScrollTo });
+});
 const apiMock = vi.hoisted(() => ({
   listSkillVersions: vi.fn(),
   getSkillVersion: vi.fn(),
@@ -139,17 +142,26 @@ describe("SkillVersionsTab", () => {
       ...snapshot(version, "[Open notes](notes.md#notes-v2)"),
       files: [{ path: "notes.md", content: `# Notes v${version}` }],
     }));
-    const user = userEvent.setup(); renderTab();
+    const user = userEvent.setup();
+    renderTab();
     const link = await screen.findByRole("link", { name: "Open notes" });
-    const scrollTo = vi.fn(); Object.assign(Element.prototype, { scrollTo });
+    const scrollTo = vi.fn();
+    Object.assign(Element.prototype, { scrollTo });
     const getComputedStyle = window.getComputedStyle.bind(window);
-    vi.spyOn(window, "getComputedStyle").mockImplementation((element) => Object.assign(getComputedStyle(element), { overflowY: "auto" }));
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
+      Object.assign(getComputedStyle(element), { overflowY: "auto" }),
+    );
     await user.click(link);
-    expect(await screen.findByRole("heading", { name: "Notes v2" })).toBeTruthy(); expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("heading", { name: "Notes v2" })).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("tab", { name: "notes.md" })).toHaveAttribute("aria-selected", "true");
-    await user.click(screen.getByRole("tab", { name: /^v1/ })); await user.click(await screen.findByRole("link", { name: "Open notes" }));
-    expect(await screen.findByRole("heading", { name: "Notes v1" })).toBeTruthy(); expect(scrollTo).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("tab", { name: "SKILL.md" })); await user.click(screen.getByRole("tab", { name: /^v2/ })); await user.click(await screen.findByRole("tab", { name: "notes.md" }));
+    await user.click(screen.getByRole("tab", { name: /^v1/ }));
+    await user.click(await screen.findByRole("link", { name: "Open notes" }));
+    expect(await screen.findByRole("heading", { name: "Notes v1" })).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("tab", { name: "SKILL.md" }));
+    await user.click(screen.getByRole("tab", { name: /^v2/ }));
+    await user.click(await screen.findByRole("tab", { name: "notes.md" }));
     expect(await screen.findByRole("heading", { name: "Notes v2" })).toBeTruthy();
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });

@@ -111,7 +111,9 @@ export function SkillVersionsTab({
   const fileMap = useMemo(() => {
     const map = new Map<string, string>();
     map.set(SKILL_MD, detail?.content ?? "");
-    for (const file of detail?.files ?? []) map.set(file.path, file.content);
+    for (const file of detail?.files ?? []) {
+      map.set(file.path, file.content);
+    }
     return map;
   }, [detail]);
   const filePaths = useMemo(() => Array.from(fileMap.keys()), [fileMap]);
@@ -298,7 +300,10 @@ export function SkillVersionsTab({
             <SkillMarkdownLinkProvider
               currentPath={selectedPath}
               fileMap={fileMap}
-              onOpen={(path) => { setSelectedPath(path); setMode("preview"); }}
+              onOpen={(path) => {
+                setSelectedPath(path);
+                setMode("preview");
+              }}
             >
               <FileViewer
                 key={`${selectedVersion}:${selectedPath}`}
