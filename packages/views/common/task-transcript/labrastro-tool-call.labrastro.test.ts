@@ -45,6 +45,12 @@ describe("Labrastro Skill/MCP call recognition", () => {
       want: { kind: "mcp", server: "filesystem", tool: "read_file", label: "MCP · filesystem / read_file" },
     },
     {
+      name: "argument-less structured MCP input",
+      tool: "list_dir",
+      input: { server: "filesystem" },
+      want: { kind: "mcp", server: "filesystem", tool: "list_dir", label: "MCP · filesystem / list_dir" },
+    },
+    {
       name: "native mcpToolCall envelope",
       tool: "mcpToolCall",
       input: { server: "docs", tool: "search", arguments: { query: "badges" } },
@@ -71,6 +77,7 @@ describe("Labrastro Skill/MCP call recognition", () => {
     ["read", { path: "/repo/.omp/skills/ui-ux-pro-max/SKILL.md" }],
     ["read_file", { file_path: "/repo/.agents/skills/review/SKILL.md" }],
     ["view_file", { file_path: "C:\\repo\\skills\\design\\SKILL.md" }],
+    ["read_file", { server: "nfs", file_path: "/repo/skills/ponytail/SKILL.md" }],
   ])("resolves an exact skill entry read through %s", (tool, input) => {
     expect(resolveLabrastroToolCall(tool, input)?.kind).toBe("skill");
   });
@@ -87,7 +94,11 @@ describe("Labrastro Skill/MCP call recognition", () => {
     ["mcp__docs__", {}],
     ["call_mcp_tool", { ServerName: "docs" }],
     ["transparent_tool", { query: "no server evidence" }],
+    ["Bash", { server: "prod", command: "ssh deploy@prod" }],
+    ["read_file", { server: "nfs", file_path: "/etc/hosts" }],
+    ["search", { server: "exa", tool: "search", query: "badges" }],
     ["mcpToolCall", { server: "docs" }],
+    ["mcpToolCall", { server: "docs", tool: "search", timeout: 5 }],
   ])("leaves an indeterminate or mutating call unchanged: %s", (tool, input) => {
     expect(resolveLabrastroToolCall(tool, input)).toBeNull();
   });

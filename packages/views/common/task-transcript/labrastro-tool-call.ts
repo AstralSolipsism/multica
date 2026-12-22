@@ -35,6 +35,15 @@ const READ_FILE_TOOLS: Record<string, true> = {
   view_file: true,
 };
 
+// Codex records an MCP call as `server` plus the target's `arguments` (the
+// mcpToolCall envelope also names the target `tool`); a `server` travelling
+// with any other top-level key is a plain business argument of a regular tool.
+function isMcpInput(input: ToolInput, envelope: boolean): boolean {
+  return Object.keys(input ?? {}).every((key) =>
+    key === "server" || key === "arguments" || (envelope && key === "tool"),
+  );
+}
+
 function skillFromReadPath(input: ToolInput): LabrastroToolCall | null {
   const path = text(input?.file_path) ?? text(input?.path);
   if (!path) return null;
@@ -79,8 +88,9 @@ export function resolveLabrastroToolCall(
   // Codex keeps the MCP server in input even when its tool name collides with
   // a local tool such as read_file; that explicit evidence takes precedence.
   const server = text(input?.server);
-  if (server) {
-    const target = rawTool === "mcpToolCall" ? text(input?.tool) : rawTool;
+  const envelope = rawTool === "mcpToolCall";
+  if (server && isMcpInput(input, envelope)) {
+    const target = envelope ? text(input?.tool) : rawTool;
     return target ? mcp(server, target) : null;
   }
 
