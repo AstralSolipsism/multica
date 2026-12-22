@@ -33,6 +33,7 @@ export function FileViewer({
   readOnly,
   autoFocus,
   anchor,
+  anchorRevision = 0,
   onChange,
   onFocusHandled,
   onAnchorHandled,
@@ -44,6 +45,8 @@ export function FileViewer({
   /** Set by "Edit": put the caret in this file's editor once it renders. */
   autoFocus?: boolean;
   anchor?: string;
+  /** Repeats local scrolling when the active URL is opened again. */
+  anchorRevision?: number;
   onChange: (content: string) => void;
   /** Called once the caret has landed, so the request is not replayed. */
   onFocusHandled?: () => void;
@@ -79,7 +82,7 @@ export function FileViewer({
     if (!anchor || !isMd || mode !== "preview") return;
     scrollToSkillMarkdownHeading(previewRef.current, anchor);
     onAnchorHandled?.();
-  }, [anchor, body, isMd, mode, onAnchorHandled]);
+  }, [anchor, anchorRevision, body, isMd, mode, onAnchorHandled]);
 
   // Non-markdown files have nothing to preview; they are always raw.
   if (isMd && mode === "preview") {

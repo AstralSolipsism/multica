@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import type { Skill } from "@multica/core/types";
 import { toast } from "sonner";
 import { renderWithI18n } from "../../test/i18n";
@@ -167,6 +168,63 @@ function renderPage(searchParams = new URLSearchParams()) {
     </NavigationProvider>,
   );
   return { push, queryClient };
+}
+
+function renderRoutedPage(initialUrl: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const controls = {
+    back: () => {},
+    forward: () => {},
+    url: () => initialUrl,
+  };
+
+  function RoutedPage() {
+    const [history, setHistory] = useState({ entries: [initialUrl], index: 0 });
+    const current = new URL(history.entries[history.index]!, "https://app.test");
+    const navigation: NavigationAdapter = {
+      push: (path) =>
+        setHistory((previous) => ({
+          entries: [...previous.entries.slice(0, previous.index + 1), path],
+          index: previous.index + 1,
+        })),
+      replace: (path) =>
+        setHistory((previous) => ({
+          entries: previous.entries.map((entry, index) =>
+            index === previous.index ? path : entry,
+          ),
+          index: previous.index,
+        })),
+      back: () =>
+        setHistory((previous) => ({
+          ...previous,
+          index: Math.max(0, previous.index - 1),
+        })),
+      pathname: current.pathname,
+      searchParams: current.searchParams,
+      hash: current.hash,
+      getShareableUrl: (path) => `https://app.test${path}`,
+    };
+    controls.back = navigation.back;
+    controls.forward = () =>
+      setHistory((previous) => ({
+        ...previous,
+        index: Math.min(previous.entries.length - 1, previous.index + 1),
+      }));
+    controls.url = () => `${current.pathname}${current.search}${current.hash}`;
+
+    return (
+      <NavigationProvider value={navigation}>
+        <QueryClientProvider client={queryClient}>
+          <SkillDetailPage skillId="skill-1" />
+        </QueryClientProvider>
+      </NavigationProvider>
+    );
+  }
+
+  renderWithI18n(<RoutedPage />);
+  return controls;
 }
 
 /** Publishes a new server version of the skill, as a `skill:updated` event would. */
@@ -362,6 +420,31 @@ describe("SkillDetailPage files view", () => {
     );
   });
 
+  it("restores the complete files route across overview back and forward", async () => {
+    const router = renderRoutedPage(
+      "/acme/skills/skill-1?view=files&file=patterns.md",
+    );
+    const patternsTab = await screen.findByRole("tab", { name: "patterns.md" });
+    await vi.waitFor(() => expect(patternsTab).toHaveAttribute("aria-selected", "true"));
+
+    await userEvent.click(screen.getByRole("link", { name: "aiforui-animations" }));
+    await userEvent.click(within(section("Content")).getByRole("button", { name: "Edit" }));
+    expect(router.url()).toBe("/acme/skills/skill-1?view=files");
+    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    act(() => router.back());
+    expect(await screen.findByRole("heading", { name: "Content", level: 2 })).toBeVisible();
+    act(() => router.forward());
+    expect(router.url()).toBe("/acme/skills/skill-1?view=files");
+    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("lands on the overview for an old ?tab= link", async () => {
     renderPage(new URLSearchParams("tab=settings"));
     expect(
@@ -541,6 +624,28 @@ describe("SkillDetailPage edit action (MUL-5654)", () => {
     const editor = screen.getByRole("textbox", { name: /patterns\.md/ });
     expect(screen.queryByTestId("preview")).toBeNull();
     expect(document.activeElement).toBe(editor);
+  });
+
+  it("keeps row-menu editing focused after the first draft change", async () => {
+    const router = renderRoutedPage(
+      "/acme/skills/skill-1?view=files&file=patterns.md",
+    );
+    await screen.findByRole("tab", { name: "patterns.md" });
+    await openRowMenu(/SKILL\.md/);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+    const editor = await screen.findByRole("textbox", { name: /SKILL\.md/ });
+    await userEvent.type(editor, "x");
+
+    expect(router.url()).toBe("/acme/skills/skill-1?view=files");
+    expect(editor).toHaveFocus();
+    expect((editor as HTMLTextAreaElement).value).toContain("x");
+    expect(screen.queryByRole("textbox", { name: /patterns\.md/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("Changed: 1 file")).toBeInTheDocument();
   });
 
   it("focuses the editor for the file that is already open", async () => {

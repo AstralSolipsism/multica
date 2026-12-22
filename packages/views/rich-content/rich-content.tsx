@@ -300,6 +300,7 @@ export function RichLink({ href: originalHref, children }: { href?: string; chil
   const plainLink = (
     <a
       href={href}
+      data-link-open-via-anchor={linkOverride ? "" : undefined}
       role={linkOverride && !href ? "link" : undefined}
       tabIndex={linkOverride && !href ? 0 : undefined}
       onKeyDown={linkOverride?.onKeyDown}

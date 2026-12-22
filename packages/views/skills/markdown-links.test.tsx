@@ -3,11 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactElement } from "react";
+import { createRef, useState, type ReactElement } from "react";
 import type * as CorePaths from "@multica/core/paths";
+import type * as EditorLinkHoverCard from "../editor/link-hover-card";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
 import { renderWithI18n } from "../test/i18n";
 import { RichContent } from "../rich-content";
+import { LinkHoverCard } from "../editor/link-hover-card";
 import { FileViewer } from "./components/file-viewer";
 import {
   resolveSkillMarkdownLink,
@@ -16,9 +18,9 @@ import {
 } from "./markdown-links";
 
 vi.mock("../issues/hooks", () => ({ useResolveIssueIdentifier: () => null }));
-vi.mock("../editor/link-hover-card", () => ({
+vi.mock("../editor/link-hover-card", async (importOriginal) => ({
+  ...(await importOriginal<typeof EditorLinkHoverCard>()),
   useLinkHover: () => ({}),
-  LinkHoverCard: () => null,
 }));
 vi.mock("@multica/core/api", () => ({
   api: { getAttachmentTextContent: vi.fn() },
@@ -62,7 +64,7 @@ function renderSkillMarkdown(
   content: string,
   options: {
     currentPath?: string;
-    onNavigate?: (path: string) => void;
+    onNavigate?: (path: string, anchor?: string) => void;
     onSameFileAnchor?: (anchor: string) => void;
   } = {},
 ) {
@@ -161,9 +163,36 @@ describe("Skill Markdown rendering", () => {
     expect(navigatedPaths).toEqual([]);
 
     fireEvent.click(link);
-    expect(onNavigate).toHaveBeenCalledWith("references/guide.md");
+    expect(onNavigate).toHaveBeenCalledWith("references/guide.md", anchor);
     expect(navigatedPaths).toEqual([expected]);
     expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens a managed link through the real hover-card action", async () => {
+    const onNavigate = vi.fn();
+    const anchor = "guide";
+    const href = skillMarkdownFileHref(
+      "/acme/skills/skill-1",
+      "references/guide.md",
+      anchor,
+    );
+    renderSkillMarkdown(`[Guide](references/guide.md#${anchor})`, { onNavigate });
+    const link = screen.getByRole("link", { name: "Guide" }) as HTMLAnchorElement;
+
+    renderWithI18n(
+      <LinkHoverCard
+        visible
+        href={href}
+        anchorEl={link}
+        cardRef={createRef<HTMLDivElement>()}
+        onCardEnter={() => {}}
+        onCardLeave={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open link" }));
+
+    expect(onNavigate).toHaveBeenCalledWith("references/guide.md", anchor);
+    expect(navigatedPaths).toEqual([href]);
   });
 
   it("blocks missing and out-of-bounds targets without exposing their raw href", () => {
@@ -228,5 +257,59 @@ describe("Skill Markdown rendering", () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 105, behavior: "auto" });
     expect(scrollIntoView).not.toHaveBeenCalled();
     expect(onAnchorHandled).toHaveBeenCalledOnce();
+  });
+
+  it("repeats local scrolling for a second activation of the same URL", () => {
+    const client = new QueryClient();
+    const adapter = navigation();
+    const content = "[Details](#details)\n\n# Details";
+
+    function RepeatedAnchorPreview() {
+      const [anchorRevision, setAnchorRevision] = useState(0);
+      return (
+        <NavigationProvider value={adapter}>
+          <QueryClientProvider client={client}>
+            <SkillMarkdownLinkProvider
+              currentPath="references/guide.md"
+              fileMap={files}
+              hrefFor={(path, anchor) =>
+                skillMarkdownFileHref("/acme/skills/skill-1", path, anchor)
+              }
+              onNavigate={(_path, anchor) => {
+                if (anchor) setAnchorRevision((revision) => revision + 1);
+              }}
+            >
+              <FileViewer
+                path="references/guide.md"
+                content={content}
+                mode="preview"
+                readOnly
+                anchor="details"
+                anchorRevision={anchorRevision}
+                onChange={() => {}}
+              />
+            </SkillMarkdownLinkProvider>
+          </QueryClientProvider>
+        </NavigationProvider>
+      );
+    }
+
+    const result = renderWithI18n(<RepeatedAnchorPreview />);
+    const scroller = result.container.querySelector<HTMLElement>(".overflow-y-auto")!;
+    scroller.style.overflowY = "auto";
+    scroller.getBoundingClientRect = () => ({ top: 20 }) as DOMRect;
+    screen.getByRole("heading", { name: "Details" }).getBoundingClientRect = () =>
+      ({ top: 120 }) as DOMRect;
+    const scrollTo = vi.fn();
+    Object.assign(scroller, { scrollTo });
+    const link = screen.getByRole("link", { name: "Details" });
+
+    fireEvent.click(link);
+    scroller.scrollTop = 0;
+    fireEvent.click(link);
+
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    expect(navigatedPaths).toHaveLength(2);
+    expect(navigatedPaths[0]).toBe(navigatedPaths[1]);
   });
 });

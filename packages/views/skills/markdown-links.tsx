@@ -133,8 +133,8 @@ export function SkillMarkdownLinkProvider({
   currentPath: string;
   fileMap: ReadonlyMap<string, string>;
   hrefFor?: (path: string, anchor?: string) => string;
-  /** Runs only for an unmodified in-place click on a real href. */
-  onNavigate?: (path: string) => void;
+  /** Runs only for an unmodified in-place open of a real href. */
+  onNavigate?: (path: string, anchor?: string) => void;
   /** Keeps an anchor in the current preview instead of changing file routes. */
   onSameFileAnchor?: (anchor: string) => void;
   /** Snapshot previews handle every package link locally. */
@@ -202,7 +202,7 @@ export function SkillMarkdownLinkProvider({
               !event.shiftKey &&
               !event.altKey
             ) {
-              onNavigate(path);
+              onNavigate(path, anchor);
             }
           }
         : undefined,
