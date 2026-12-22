@@ -40,12 +40,17 @@ MULTICA = os.environ.get("MULTICA_CLI_PATH", "multica")
 EXCLUDE_BLOCK = "effort-tuner-exclude"
 COMMENT_FILE = "effort-tuner-comment.md"
 # Tracking-issue status section (OL-1794). The script owns everything from
-# this heading up to the next heading and rewrites it in place; the hidden
-# marker line inside carries the previous round's alert fingerprint, which
-# is all the edge detection needs — no extra file or database.
+# this heading up to the next heading and rewrites it in place; the `state:`
+# line inside carries the previous round's alert fingerprint, which is all
+# the edge detection needs — no extra file or database. The collaborative
+# editor's Markdown round-trip drops HTML comments and escapes bare
+# underscores but keeps inline code, so that line and the params line are
+# inline code (OL-1814).
 STATUS_HEADING = "## 最新状态"
-STATE_PREFIX = "<!-- effort-tuner-state "
-STATE_SUFFIX = " -->"
+STATE_PREFIX = "state: `"
+STATE_SUFFIX = "`"
+FINGERPRINT_LEN = 16   # lowercase hex digits, what fingerprint() cuts to
+FINGERPRINT_HEX = frozenset("0123456789abcdef")
 REFRESHED_PREFIX = "刷新于 "
 
 # codex-cli 0.177.4 `codex debug models`; cheapest first.
@@ -526,16 +531,24 @@ def status_section(description):
 
 
 def state_fingerprint(section):
-    """The fingerprint the previous round left in its status section, or None."""
+    """The fingerprint the previous round left in its status section, or None.
+
+    String splitting and hex checking, no regex: only exactly FINGERPRINT_LEN
+    lowercase hex digits between the markers count, so a hand-edited or
+    mangled `state:` line reads as no fingerprint.
+    """
     for line in section:
         if line.startswith(STATE_PREFIX) and line.endswith(STATE_SUFFIX):
-            return line[len(STATE_PREFIX):-len(STATE_SUFFIX)]
+            fp = line[len(STATE_PREFIX):len(line) - len(STATE_SUFFIX)]
+            if len(fp) == FINGERPRINT_LEN and FINGERPRINT_HEX.issuperset(fp):
+                return fp
     return None
 
 
 def fingerprint(reasons):
     """Digest of a round's alert reasons: the same reason set, same value."""
-    return hashlib.sha256("\n".join(sorted(set(reasons))).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(
+        "\n".join(sorted(set(reasons))).encode("utf-8")).hexdigest()[:FINGERPRINT_LEN]
 
 
 def substantive(lines):
@@ -593,8 +606,8 @@ def render_status(now, applied, issues, alerts, model_lines, managed, fp):
     if alerts:
         lines += ["**整体降智，换档没用，要不要换模型由 Master 决定**",
                   *("- " + msg for _, msg in alerts), ""]
-    lines.append("params: tie_range=%d freshness=%dh future=%dh "
-                 "degrade_threshold=%d window=%dd"
+    lines.append("params: `tie_range=%d freshness=%dh future=%dh "
+                 "degrade_threshold=%d window=%dd`"
                  % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
                     DEGRADE_THRESHOLD, HISTORY_WINDOW_DAYS))
     return lines

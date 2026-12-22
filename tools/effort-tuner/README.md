@@ -5,8 +5,8 @@ Codex 推理强度（effort/thinking level）自动调档脚本。从 codexradar
 最便宜"的档位。每轮结果写回跟踪 issue 正文的 `## 最新状态` 区（原地覆盖，结果无实质变化时跳过），
 评论区只留边沿告警。规则来自 [OL-252](https://multica.outlune.com/issues/OL-252)，实现对应 OL-259，
 数据源迁移对应 OL-1463，gpt-6.3-astra 入表（`persistent` 静默忽略）与 omp `openai-codex/*` agent
-的纳入对应 OL-1767，正文原地刷新与边沿告警对应 OL-1794。现行跟踪单为
-[OL-1793](https://multica.outlune.com/issues/OL-1793)。
+的纳入对应 OL-1767，正文原地刷新与边沿告警对应 OL-1794，指纹行与 `params` 行在协同编辑器往返后
+保持原样对应 OL-1814。现行跟踪单为 [OL-1793](https://multica.outlune.com/issues/OL-1793)。
 
 只依赖 Python 3 标准库；`multica` CLI 需可用且已登录（脚本优先使用环境变量
 `MULTICA_CLI_PATH`，未设置时回退到 PATH 里的 `multica`）。
@@ -109,8 +109,8 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
    - **正文 `## 最新状态` 区**：每轮通过 `multica issue edit-description <issue> --old <旧状态区>
      --new <新状态区>` 原地覆盖。状态区从 `## 最新状态` 标题行起，到下一行以 `#` 开头的标题
      （或正文末尾）止，按行切分定位；区末的空行留在区外，正文其余部分（排除名单、维护说明等）
-     原样保留。内容依次为：隐藏的状态指纹标记行（`<!-- effort-tuner-state <指纹> -->`，渲染后
-     不可见）、刷新时间（UTC）、结论（换档 / 异常 / 整体降智的计数）、本轮换档、各模型最新批次
+     原样保留。内容依次为：状态指纹行（``state: `<16 位小写十六进制指纹>` ``）、刷新时间（UTC）、
+     结论（换档 / 异常 / 整体降智的计数）、本轮换档、各模型最新批次
      各档分数与所选档位及 7 天峰值对照、所有在管 agent 的当前档位（本轮改成功的按新档位列出）、
      异常、整体降智。异常部分写明这一轮因此没改哪些 agent。**相邻两轮结果无实质变化时跳过
      写回**：比较时忽略指纹标记行、刷新时间行与空行，其余行相同即视为无变化，所以页面上的刷新
@@ -120,10 +120,13 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
      违反、`completed_at:<model>` / `points:<model>` / `score_max:<model>` / `scores:<model>`），
      运行期问题按发生位置命名（`stale:<model>`、`write:<agent-id>`、`degrade:<model>` 等），
      报错正文里的动态内容（时间、回显的 stderr）不进标签。标签集合排序
-     去重后取 SHA-256 前 16 位作为状态指纹，随状态区写回。仅当本轮有异常或整体降智，且指纹与
-     状态区里记录的上轮指纹不同（首次进入异常、首次触发整体降智或告警原因变化）时发一条提醒，
-     正文列出当前全部异常与整体降智并指向正文状态区；同一原因持续存在时不重复发。去重只依赖
-     状态区里的指纹，不引入额外文件或数据库。不 @ 任何人。通过
+     去重后取 SHA-256 前 16 位作为状态指纹，随状态区以 ``state: `<指纹>` `` 行内代码写回：跟踪单
+     正文经协同编辑器往返落盘时，HTML 注释会被剥离成空行、裸下划线会被转义成 `\_`，而行内代码
+     原样保留，所以指纹不用隐藏注释，区末 `params:` 行的参数也整行包在行内代码里。回读只用字符串
+     切分加十六进制字符校验（不用正则），恰好 16 位小写十六进制才算指纹，否则视为没有上轮指纹。
+     仅当本轮有异常或整体降智，且指纹与状态区里记录的上轮指纹不同（首次进入异常、首次触发整体
+     降智或告警原因变化）时发一条提醒，正文列出当前全部异常与整体降智并指向正文状态区；同一
+     原因持续存在时不重复发。去重只依赖状态区里的指纹，不引入额外文件或数据库。不 @ 任何人。通过
      `multica issue comment add <issue> --content-file <文件>` 发送，文件
      `effort-tuner-comment.md` 写在**当前工作目录**，发送后自动删除。
    - **兜底**：跟踪单正文缺少 `## 最新状态` 标题（或出现多次）时不写正文，把该问题作为异常
@@ -137,7 +140,8 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
 `DEGRADE_THRESHOLD=10`、`HISTORY_WINDOW_DAYS=7`、`FUTURE_TOLERANCE_HOURS=24`、
 `FETCH_BUDGET_S=600`（环境变量
 `EFFORT_TUNER_BUDGET_S` 可覆盖）、`TRENDS_URL`、`TRENDS_SCHEMA`、`SCORE_MAX`，以及状态区的
-`STATUS_HEADING="## 最新状态"` 与指纹标记前后缀 `STATE_PREFIX` / `STATE_SUFFIX`。
+`STATUS_HEADING="## 最新状态"` 与指纹行前后缀 `STATE_PREFIX` / `STATE_SUFFIX`、指纹长度与
+十六进制字符集 `FINGERPRINT_LEN` / `FINGERPRINT_HEX`。
 
 ## 测试
 
@@ -145,7 +149,7 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
 python3 tools/effort-tuner/test_effort_tuner.py   # 或 python3 -m pytest tools/effort-tuner/test_effort_tuner.py
 ```
 
-不访问网络，111 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
+不访问网络，112 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
 （含 `+00:00` / `+08:00` 混合偏移、最新批次缺 gpt-6-astra、不同 compatibility_key 的批次、
 GPT-6.2 两个型号，以及网站列了 `persistent` 七档的 gpt-6.3-astra 批次）。覆盖：排除名单
 解析与注入、在管 agent 过滤、时间戳归一化、按 UTC 从新到旧选批次、损坏批次（时间戳 /
@@ -157,9 +161,11 @@ GPT-6.2 两个型号，以及网站列了 `persistent` 七档的 gpt-6.3-astra �
 schema/score_max/`batches` 结构校验、`MULTICA_CLI_PATH` 优先级、gpt-6.3-astra 入表、
 `persistent` 静默忽略（不选档、不计入峰值、不报不一致、坏分数点不阻断）、omp
 `openai-codex/` 组独立选档（档位上限、不一致判定、降智峰值）与排除边界（omp 其他厂商
-model、排除名单）、状态区按行定位（到下一标题为止、空行留在区外、缺节与重复标题）、指纹标记
-回读与无实质变化判定、状态区与告警正文的渲染，以及用假 multica / 假 HTTP 的端到端轮次测试
-（dry-run 只打印不写不发、原地替换且正文其余部分保留、无变化跳过写回、同一异常只告警一次、
+model、排除名单）、状态区按行定位（到下一标题为止、空行留在区外、缺节与重复标题）、指纹行
+回读（纯字符串切分 + 十六进制校验）、协同编辑器往返后指纹行与反引号 `params` 行原样保留、
+无实质变化判定、状态区与告警正文的渲染，以及用假 multica / 假 HTTP 的端到端轮次测试（假
+multica 落盘同样经编辑器往返；dry-run 只打印不写不发、原地替换且正文其余部分保留、无变化
+跳过写回、同一异常只告警一次、
 原因变化再次告警、网络失败与数据契约违反按原因区分（切换再告警、同因持续静默、报错正文不进
 指纹）、真实轮次的整体降智告警（首次写入状态区并发一条评论、持续降智不重复发）、
 缺节 / 写回冲突 / agent 列表失败的兜底、写入失败继续、回读不一致继续、
@@ -168,5 +174,5 @@ model、排除名单）、状态区按行定位（到下一标题为止、空行
 ## 文件
 
 - `effort_tuner.py` — 脚本本体
-- `test_effort_tuner.py` — 单元测试（111 个，离线）
+- `test_effort_tuner.py` — 单元测试（112 个，离线）
 - `fixtures/intelligence-trends.json` — codexradar.com 数据源的精简样例
