@@ -15,7 +15,7 @@ import { agentListOptions } from "@multica/core/workspace/queries";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
-import { BookOpen, LayoutGrid, Lightbulb, ListChecks, Send } from "@multica/ui/icons";
+import { AlertCircle, BookOpen, LayoutGrid, Lightbulb, ListChecks, Send } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationGallery } from "./gallery";
@@ -171,6 +171,27 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
   const status = statusQuery.data;
   const managementAgent = managementQuery.data;
   const notConfigured = errorCode(statusQuery.error) === "inspiration_not_configured";
+  const health = status?.health;
+  const healthDetails = isAdmin && health?.status === "degraded" ? [
+    health.model_circuits.length > 0
+      ? t(($) => $.page.health_model_circuits, { models: health.model_circuits.join(", ") })
+      : null,
+    health.source_circuits.length > 0
+      ? t(($) => $.page.health_source_circuits, { sources: health.source_circuits.join(", ") })
+      : null,
+    health.original_error_count > 0
+      ? t(($) => $.page.health_original_errors, { count: health.original_error_count })
+      : null,
+    health.derived_missing_count > 0
+      ? t(($) => $.page.health_derived_missing, { count: health.derived_missing_count })
+      : null,
+    health.derived_unsynced_count > 0
+      ? t(($) => $.page.health_derived_unsynced, { count: health.derived_unsynced_count })
+      : null,
+    health.gpu_deferred
+      ? t(($) => $.page.health_gpu_deferred, { count: health.gpu_deferred.count })
+      : null,
+  ].filter((detail): detail is string => detail !== null) : [];
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-page-canvas text-foreground" aria-label={t(($) => $.page.workspace_label)}>
@@ -213,6 +234,14 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
           <InspirationIngestControl workspaceId={workspaceId} isAdmin={isAdmin} />
         </div>
       </header>
+
+      {isAdmin && health?.status === "degraded" ? (
+        <Alert className="m-3 mb-0">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>{t(($) => $.page.health_title)}</AlertTitle>
+          <AlertDescription>{healthDetails.join(" · ")}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {managementQuery.isError ? (
         <Alert variant="destructive" className="m-3 mb-0">

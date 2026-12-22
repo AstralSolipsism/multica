@@ -166,6 +166,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("InspirationWiki", () => {
@@ -235,6 +236,26 @@ describe("InspirationWiki", () => {
     }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") });
     expect(state.toast.success).toHaveBeenCalledWith("概念保存成功（操作 edit-op）");
+  });
+
+  it("debounces mount searches until 300ms after the last keystroke", async () => {
+    renderWiki();
+    const open = await screen.findByRole("button", { name: "申请挂载样例" });
+    vi.useFakeTimers();
+    fireEvent.click(open);
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
+    vi.mocked(api.listInspirationItems).mockClear();
+    const input = screen.getByLabelText("检索已上架灵感");
+
+    fireEvent.change(input, { target: { value: "镜" } });
+    fireEvent.change(input, { target: { value: "镜头" } });
+    fireEvent.change(input, { target: { value: "镜头节奏" } });
+    await vi.advanceTimersByTimeAsync(299);
+    expect(api.listInspirationItems).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
+    expect(api.listInspirationItems).toHaveBeenCalledWith("ws-1", expect.objectContaining({ q: "镜头节奏" }));
   });
 
   it("submits a member post mount with only its highlight paragraph", async () => {

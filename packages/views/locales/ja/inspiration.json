@@ -27,7 +27,14 @@
     "not_configured_title": "インスピレーションが設定されていません",
     "unavailable_title": "インスピレーションは一時的に利用できません",
     "not_configured_description": "サーバーに KB_API_BASE_URL または KB_API_SERVICE_TOKEN が設定されていません。管理者に設定を依頼してから再試行してください。",
-    "load_failed": "リクエストに失敗しました。接続を確認して再試行してください。"
+    "load_failed": "リクエストに失敗しました。接続を確認して再試行してください。",
+    "health_title": "インスピレーションに注意が必要です",
+    "health_model_circuits": "モデルのサーキットブレーカー: {{models}}",
+    "health_source_circuits": "ソースのサーキットブレーカー: {{sources}}",
+    "health_original_errors": "オリジナルエラー: {{count}}",
+    "health_derived_missing": "派生メディア不足: {{count}}",
+    "health_derived_unsynced": "派生メディア未同期: {{count}}",
+    "health_gpu_deferred": "GPU の連続延期: {{count}}"
   },
   "gallery": {
     "categories_label": "インスピレーションのカテゴリ",
@@ -47,6 +54,7 @@
     "empty_all_description": "取り込まれて公開されたインスピレーションがここに表示されます。",
     "empty_filtered_description": "別のコンテンツタイプを選ぶか、すべてのインスピレーションに戻ってください。",
     "clear_filter": "フィルターをクリア",
+    "clear_search": "検索をクリア",
     "open_item": "{{action}}：{{title}}",
     "play_video": "動画クリップを再生",
     "view_post": "画像付き投稿を表示",

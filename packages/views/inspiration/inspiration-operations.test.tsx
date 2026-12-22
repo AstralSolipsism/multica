@@ -243,6 +243,64 @@ describe("InspirationGallery", () => {
     expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
   });
 
+  it("debounces rapid searches and clears the query after 300ms", async () => {
+    vi.useFakeTimers();
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
+    vi.mocked(api.listInspirationItems).mockClear();
+    const input = screen.getByLabelText("检索已上架灵感");
+
+    fireEvent.change(input, { target: { value: "镜" } });
+    fireEvent.change(input, { target: { value: "镜头" } });
+    fireEvent.change(input, { target: { value: "镜头节奏" } });
+    await vi.advanceTimersByTimeAsync(299);
+    expect(api.listInspirationItems).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ q: "镜头节奏", offset: 0 }));
+
+    fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(2));
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ q: undefined, offset: 0 }));
+  });
+
+  it("opens a video search hit at its transcript anchor", async () => {
+    const hit = { ...card("video-1", "命中视频"), anchor: "video-1@12500-17500:L2-3" };
+    vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 1, items: [hit] });
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "播放视频切片：命中视频" }));
+
+    expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
+      slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" },
+    }), { autoplay: true });
+  });
+
+  it("opens a post search hit at its highlighted paragraph", async () => {
+    const hit: InspirationCard = {
+      ...card("post-1", "命中图文"),
+      content_type: "post",
+      slice: null,
+      post: { highlight_paragraph: 0, page_count: 3, aspect_ratio: "3:4" },
+      anchor: "post-1#p2",
+    };
+    vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 1, items: [hit] });
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "查看图文：命中图文" }));
+
+    expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
+      post: expect.objectContaining({ highlight_paragraph: 2 }),
+    }), { autoplay: false });
+  });
+
   it("starts a fresh offset-zero query when category and content filters change", async () => {
     vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => {
       if (params.content_type === "post") return { total: 1, items: [card("post-1", "图文条目")] };

@@ -27,7 +27,14 @@
     "not_configured_title": "인스피레이션이 설정되지 않았습니다",
     "unavailable_title": "인스피레이션을 일시적으로 사용할 수 없습니다",
     "not_configured_description": "서버에 KB_API_BASE_URL 또는 KB_API_SERVICE_TOKEN이 설정되지 않았습니다. 관리자에게 설정을 완료해 달라고 요청한 후 다시 시도해 주세요.",
-    "load_failed": "요청에 실패했습니다. 연결을 확인하고 다시 시도해 주세요."
+    "load_failed": "요청에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.",
+    "health_title": "인스피레이션 확인이 필요합니다",
+    "health_model_circuits": "모델 서킷 브레이커: {{models}}",
+    "health_source_circuits": "소스 서킷 브레이커: {{sources}}",
+    "health_original_errors": "원본 오류: {{count}}",
+    "health_derived_missing": "누락된 파생 미디어: {{count}}",
+    "health_derived_unsynced": "동기화되지 않은 파생 미디어: {{count}}",
+    "health_gpu_deferred": "GPU 연속 지연: {{count}}"
   },
   "gallery": {
     "categories_label": "인스피레이션 카테고리",
@@ -47,6 +54,7 @@
     "empty_all_description": "가져와 게시된 인스피레이션이 여기에 표시됩니다.",
     "empty_filtered_description": "다른 콘텐츠 유형을 선택하거나 모든 인스피레이션으로 돌아가세요.",
     "clear_filter": "필터 지우기",
+    "clear_search": "검색 지우기",
     "open_item": "{{action}}: {{title}}",
     "play_video": "동영상 클립 재생",
     "view_post": "이미지 게시물 보기",
