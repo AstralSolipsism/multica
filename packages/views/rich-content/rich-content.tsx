@@ -252,14 +252,24 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   const onActivate = href ? resolveRichLink?.(href) : null;
   if (onActivate) {
     return (
-      <a role="link" tabIndex={0} className="cursor-pointer"
+      <a
+        role="link"
+        tabIndex={0}
+        className="cursor-pointer"
         onClick={(event) => {
           event.preventDefault();
           if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onActivate();
         }}
         onAuxClick={(event) => event.preventDefault()}
-        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onActivate(); } }}
-      >{children}</a>
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onActivate();
+          }
+        }}
+      >
+        {children}
+      </a>
     );
   }
   if (href?.startsWith("slash://skill/")) {
