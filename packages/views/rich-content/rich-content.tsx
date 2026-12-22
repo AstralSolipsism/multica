@@ -72,6 +72,8 @@ import {
 import { preprocessMarkdown } from "../editor/utils/preprocess";
 import { highlightToHtml } from "../editor/utils/highlight-markdown";
 import { rehypeMathSource } from "./math-source";
+import { RichLinkContext } from "./link-context";
+import { rehypeHeadingSlugs } from "./heading-slugs";
 import { AttachmentDownloadProvider } from "../editor/attachment-download-context";
 import {
   EntityAttachmentsProvider,
@@ -237,7 +239,7 @@ function unfurlableEntityLink(
   return entity;
 }
 
-export function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
+export function RichLink({ href: originalHref, children }: { href?: string; children?: ReactNode }) {
   const slug = useWorkspaceSlug();
   const appOrigin = useAppOrigin();
   const attachmentLink = useOpenAttachmentLink();
@@ -246,6 +248,8 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   // (web), modified clicks are left to the browser — the only way to get a
   // real background tab.
   const desktopTabs = !!useOptionalNavigation()?.openInNewTab;
+  const linkOverride = useContext(RichLinkContext)?.(originalHref ?? "");
+  const href = linkOverride ? linkOverride.href : originalHref;
 
   if (href?.startsWith("slash://skill/")) {
     const rawLabel = (childrenToLabel(children) ?? "").replace(/^[/$]/, "");
@@ -296,7 +300,13 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
   const plainLink = (
     <a
       href={href}
+      data-link-open-via-anchor={linkOverride ? "" : undefined}
+      role={linkOverride && !href ? "link" : undefined}
+      tabIndex={linkOverride && !href ? 0 : undefined}
+      onKeyDown={linkOverride?.onKeyDown}
       onClick={(e) => {
+        linkOverride?.onClick?.(e);
+        if (e.defaultPrevented) return;
         if (!href) {
           e.preventDefault();
           return;
@@ -315,6 +325,8 @@ export function RichLink({ href, children }: { href?: string; children?: ReactNo
         openLink(href, slug, appOrigin, resolveClickIntent(e));
       }}
       onAuxClick={(e) => {
+        linkOverride?.onAuxClick?.(e);
+        if (e.defaultPrevented) return;
         if (e.button !== 1 || !href) return;
         // Web: native middle click on a real anchor already opens a
         // background tab. Desktop: the native window-open request dead-ends
@@ -685,6 +697,7 @@ export const REMARK_PLUGINS: NonNullable<ReactMarkdownOptions["remarkPlugins"]> 
 export const REHYPE_PLUGINS: NonNullable<ReactMarkdownOptions["rehypePlugins"]> = [
   rehypeRaw,
   [rehypeSanitize, markdownSanitizeSchema],
+  rehypeHeadingSlugs,
   rehypeMathSource,
   rehypeKatex,
 ];

@@ -205,6 +205,12 @@ function LinkHoverCard({
   const handleOpen = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
+    // Managed links own navigation side effects such as restoring a preview;
+    // opening their URL directly would bypass the anchor's shared handler.
+    if (anchorEl?.hasAttribute("data-link-open-via-anchor")) {
+      anchorEl.click();
+      return;
+    }
     if (attachmentLink.open(href)) return;
     openLink(href, slug, appOrigin);
   };
