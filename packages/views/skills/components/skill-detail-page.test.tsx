@@ -175,6 +175,7 @@ function renderRoutedPage(initialUrl: string) {
     defaultOptions: { queries: { retry: false } },
   });
   const controls = {
+    queryClient,
     back: () => {},
     forward: () => {},
     url: () => initialUrl,
@@ -421,25 +422,38 @@ describe("SkillDetailPage files view", () => {
   });
 
   it("restores the complete files route across overview back and forward", async () => {
-    const router = renderRoutedPage(
-      "/acme/skills/skill-1?view=files&file=patterns.md",
+    const router = renderRoutedPage("/acme/skills/skill-1?view=files");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
     );
-    const patternsTab = await screen.findByRole("tab", { name: "patterns.md" });
-    await vi.waitFor(() => expect(patternsTab).toHaveAttribute("aria-selected", "true"));
 
     await userEvent.click(screen.getByRole("link", { name: "aiforui-animations" }));
-    await userEvent.click(within(section("Content")).getByRole("button", { name: "Edit" }));
-    expect(router.url()).toBe("/acme/skills/skill-1?view=files");
-    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+    await screen.findByRole("heading", { name: "Files", level: 2 });
+    await userEvent.click(
+      within(section("Files")).getByRole("button", { name: "patterns.md" }),
+    );
+    expect(screen.getByRole("tab", { name: "patterns.md" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
     act(() => router.back());
     expect(await screen.findByRole("heading", { name: "Content", level: 2 })).toBeVisible();
-    act(() => router.forward());
+    act(() => router.back());
     expect(router.url()).toBe("/acme/skills/skill-1?view=files");
     expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    act(() => router.forward());
+    expect(await screen.findByRole("heading", { name: "Content", level: 2 })).toBeVisible();
+    act(() => router.forward());
+    expect(router.url()).toBe("/acme/skills/skill-1?view=files&file=patterns.md");
+    expect(screen.getByRole("tab", { name: "patterns.md" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -450,6 +464,44 @@ describe("SkillDetailPage files view", () => {
     expect(
       await screen.findByRole("heading", { name: "Content", level: 2 }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SkillDetailPage conflicted draft navigation", () => {
+  it("falls back to SKILL.md and retains typing after back opens a locally deleted file", async () => {
+    const router = renderRoutedPage(
+      "/acme/skills/skill-1?view=files&file=patterns.md",
+    );
+    await vi.waitFor(() =>
+      expect(screen.getByRole("tab", { name: "patterns.md" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for patterns.md" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    await remoteUpdate(router.queryClient, { description: "Rewritten by the agent" });
+    expect(await screen.findByText("Someone else updated this skill")).toBeVisible();
+
+    act(() => router.back());
+    expect(router.url()).toBe(
+      "/acme/skills/skill-1?view=files&file=patterns.md",
+    );
+    await vi.waitFor(() =>
+      expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("textbox", { name: /SKILL\.md/ });
+    await userEvent.type(editor, "x");
+    expect((editor as HTMLTextAreaElement).value).toContain("x");
+    expect(editor).toHaveFocus();
   });
 });
 

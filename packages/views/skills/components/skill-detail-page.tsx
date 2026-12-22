@@ -636,8 +636,13 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     setSelectedPath(urlFile || SKILL_MD);
   }, [filesRoute, urlFile]);
 
+  // A conflict intentionally keeps the previous draft's seed timestamp. What
+  // matters here is that this workspace/skill owns a usable draft, not that
+  // the server object has the same revision as the baseline we are protecting.
   const draftSeeded =
-    !!skill && seededKeyRef.current === `${wsId}:${skill.id}@${skill.updated_at}`;
+    !!skill &&
+    seededKeyRef.current !== null &&
+    seededKeyRef.current.startsWith(`${wsId}:${skill.id}@`);
 
   useEffect(() => {
     if (draftSeeded && selectedPath !== SKILL_MD && !fileMap.has(selectedPath)) {

@@ -109,7 +109,6 @@ export function SkillVersionsTab({
   const [selectedPath, setSelectedPath] = useState(SKILL_MD);
   const [mode, setMode] = useState<FileMode>("preview");
   const [pendingAnchor, setPendingAnchor] = useState<string>();
-  const [anchorRevision, setAnchorRevision] = useState(0);
   const fileMap = useMemo(() => {
     const map = new Map<string, string>();
     map.set(SKILL_MD, detail?.content ?? "");
@@ -125,7 +124,6 @@ export function SkillVersionsTab({
     setSelectedPath(path);
     setMode("preview");
     setPendingAnchor(anchor);
-    if (anchor) setAnchorRevision((revision) => revision + 1);
   }, []);
   const handleAnchorHandled = useCallback(() => setPendingAnchor(undefined), []);
 
@@ -316,7 +314,6 @@ export function SkillVersionsTab({
                 mode={mode}
                 readOnly
                 anchor={pendingAnchor}
-                anchorRevision={anchorRevision}
                 onChange={() => {}}
                 onAnchorHandled={handleAnchorHandled}
               />
