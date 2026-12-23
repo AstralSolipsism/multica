@@ -109,7 +109,7 @@ export function RuntimeDetail({
   const paths = useWorkspacePaths();
   const navigation = useNavigation();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const { data: agents = [], isPending: agentsPending } = useQuery(agentListOptions(wsId));
+  const { data: agents = [], isSuccess: agentsLoaded } = useQuery(agentListOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
   const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
   const { byAgent: presenceMap } = useWorkspacePresenceMap(wsId);
@@ -240,7 +240,7 @@ export function RuntimeDetail({
               runtime={runtime}
               now={now}
               agents={agents}
-              agentsPending={agentsPending}
+              agentsLoaded={agentsLoaded}
               rateLimits={workspaceRateLimits?.rate_limits[runtime.id] ?? null}
             />
           )}

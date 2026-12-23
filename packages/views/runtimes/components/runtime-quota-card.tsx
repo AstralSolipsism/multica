@@ -102,14 +102,14 @@ function AccountPoolQuotaSubject({
 export function RuntimeQuotaCard({
   runtime,
   now,
-  agents = [],
-  agentsPending = false,
+  agents,
+  agentsLoaded = agents !== undefined,
   rateLimits,
 }: {
   runtime: AgentRuntime;
   now: number;
   agents?: Agent[];
-  agentsPending?: boolean;
+  agentsLoaded?: boolean;
   rateLimits?: RuntimeRateLimits | null;
 }) {
   const { t } = useT("quota");
@@ -119,15 +119,16 @@ export function RuntimeQuotaCard({
   const evaluation = evaluateRuntimeQuotaSnapshot(runtime, now, rateLimits);
   const state = evaluation?.state;
   const accountPools = isOmp ? evaluation?.accountPools ?? null : null;
+  const poolAgents = agentsLoaded ? agents ?? [] : [];
   const partition = accountPools
-    ? partitionAccountPools(accountPools.pools, agents, runtime.id)
+    ? partitionAccountPools(accountPools.pools, poolAgents, runtime.id)
     : null;
-  const hasActiveAgents = agents.some(
+  const hasActiveAgents = poolAgents.some(
     (agent) => agent.runtime_id === runtime.id && !agent.archived_at,
   );
   // The all-pools fallback is a display policy, not evidence of usage. Only
-  // an agent-less Runtime marks every pool unused; pending queries mark none.
-  const canIdentifyUnusedPools = partition != null && !agentsPending &&
+  // a successful empty query can mark every pool unused.
+  const canIdentifyUnusedPools = partition != null && agentsLoaded &&
     (!hasActiveAgents || partition.filtered);
 
   if (!state || (accountPools && partition?.all.length === 0)) return null;

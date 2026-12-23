@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -314,8 +315,18 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 	if !row.Enabled {
 		t.Fatal("row must be enabled for a real poll")
 	}
+	h.Bus = events.New()
+	var updates []events.Event
+	h.Bus.SubscribeAll(func(e events.Event) {
+		if e.WorkspaceID == testWorkspaceID {
+			updates = append(updates, e)
+		}
+	})
 	if err := h.PollDueSource(context.Background(), row); err != nil {
 		t.Fatalf("poll: %v", err)
+	}
+	if len(updates) != 1 || updates[0].Type != protocol.EventRuntimeTelemetryUpdated || updates[0].MemberPrivateUserID != testUserID {
+		t.Fatalf("private poll events = %+v", updates)
 	}
 	if got := atomic.LoadInt32(&hits); got != 2 {
 		t.Fatalf("endpoint hits = %d, want 2 (create probe + poll)", got)
@@ -577,6 +588,37 @@ func TestPatchVisibilityOnlyDoesNotProbe(t *testing.T) {
 	}
 	if stored != nil {
 		t.Fatalf("stored base_url = %v, want NULL", *stored)
+	}
+}
+
+func TestPatchOpenCodeReplacesUnreadableCredential(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h := withQuotaSourceBox(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/zen/go/v1/usage" || r.Header.Get("Authorization") != "Bearer replacement" {
+			t.Error("expected a Go probe with the replacement key")
+		}
+		_, _ = w.Write([]byte(`{"usage":{"rolling":{"status":"ok","percent":18}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
+	var id string
+	if err := testPool.QueryRow(t.Context(), `INSERT INTO quota_source
+		(owner_id, kind, name, base_url, credential_ciphertext, credential_hint)
+		VALUES ($1, 'opencode', 'unreadable', $2, 'broken', '') RETURNING id::text`, testUserID, srv.URL).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM quota_source WHERE id = $1", id) })
+	path := "/api/me/quota-sources/" + id
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
+		map[string]string{"opencode_mode": "payg"})).Want(http.StatusInternalServerError)
+	var updated QuotaSourceResponse
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
+		map[string]string{"credential": "replacement"})).Want(http.StatusOK).JSON(&updated)
+	if updated.OpenCodeMode != "go" || updated.Quota == nil {
+		t.Fatalf("replacement mode = %q, quota = %+v", updated.OpenCodeMode, updated.Quota)
 	}
 }
 

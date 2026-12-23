@@ -42,7 +42,7 @@
     "pool_needs_relogin": "需重登",
     "all_relogin": "该号池的账号均需重新登录。",
     "unused": "未被使用",
-    "idle": "空闲",
+    "reserve": "保底预留",
     "idle_pools_other": "{{count}} 个闲置服务商号池",
     "more_accounts_other": "另有 {{count}} 个账号，在运行时详情中查看",
     "pool_recovery_at": "最快 {{time}} 恢复（#{{account}}）"

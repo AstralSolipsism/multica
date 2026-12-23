@@ -42,7 +42,7 @@
     "pool_needs_relogin": "재로그인 필요",
     "all_relogin": "이 풀의 모든 계정에 재로그인이 필요합니다.",
     "unused": "사용되지 않음",
-    "idle": "유휴",
+    "reserve": "예비 계정",
     "idle_pools_other": "사용하지 않는 제공업체 풀 {{count}}개",
     "more_accounts_other": "추가 계정 {{count}}개는 Runtime 세부 정보에서 확인하세요",
     "pool_recovery_at": "가장 빠른 복구: {{time}} (#{{account}})"

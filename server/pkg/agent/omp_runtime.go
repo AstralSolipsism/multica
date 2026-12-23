@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -176,6 +177,11 @@ func appendOmpRuntimeArgs(args []string, opts *OmpRuntimeOpts, advisorConfigPath
 	provided := ompProvidedFlags(customArgs)
 	for _, f := range opts.flags(advisorConfigPath) {
 		if provided[f.name] {
+			// OMP merges repeated configs by key. User overlays are already
+			// in args, so put the managed defaults before all of them.
+			if f.name == "--config" {
+				args = slices.Insert(args, 0, f.name, f.value)
+			}
 			continue
 		}
 		if (f.name == "--prewalk" || f.name == "--prewalk-into") && provided["--no-prewalk"] {

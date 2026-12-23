@@ -132,6 +132,8 @@ test("agents page folder explorer: in-place tree, presence, and placements", asy
     });
     await expect(designRow).toContainText("1 running");
     await expect(designRow).toContainText("3 online");
+    const preview = designRow.locator('[title="Alpha"]');
+    await expect(preview).toBeVisible();
     if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/01-in-place-status.png`, fullPage: true });
 
     await gammaRow.getByRole("button", { name: "Row actions" }).click();
@@ -156,7 +158,8 @@ test("agents page folder explorer: in-place tree, presence, and placements", asy
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.locator('[role="row"]', { hasText: "Gamma" })).toHaveCount(2);
 
-    const search = page.getByRole("textbox", { name: "Search agents…" });
+    await page.getByRole("button", { name: "Search agents" }).click();
+    const search = page.getByRole("textbox", { name: "Search agents" });
     await search.fill("Gamma");
     await expect(page.getByText("Design / Game design", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "+1", exact: true })).toBeVisible();
@@ -175,9 +178,10 @@ test("agents page folder explorer: in-place tree, presence, and placements", asy
     expect(squadNameBox.width).toBeGreaterThan(40);
     if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/04-laptop-1366.png`, fullPage: true });
 
-    await page.getByRole("button", { name: "Last active", exact: true }).first().click();
-    await page.getByRole("switch", { name: "Model", exact: true }).click();
-    await page.getByRole("switch", { name: "Created", exact: true }).click();
+    await page.getByRole("button", { name: "Display settings" }).click();
+    for (const name of ["Owner", "Access", "Created"]) {
+      await page.getByRole("switch", { name, exact: true }).click();
+    }
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1440, height: 900 });
     const allColumnsNameBox = await page.getByText("Game design", { exact: true }).boundingBox();
@@ -188,27 +192,25 @@ test("agents page folder explorer: in-place tree, presence, and placements", asy
       .locator("..")
       .boundingBox();
     if (!nameCellBox) throw new Error("Folder name track missing with all columns");
-    const countLabel = designRow.getByText("3 agents", { exact: true });
-    const squadLabel = page.getByText("Squad", { exact: true });
-    if (nameCellBox.width <= 22 * 16) {
-      await expect(countLabel).toBeHidden();
-      await expect(squadLabel).toBeHidden();
+    await expect(designRow.getByText("3 agents", { exact: true })).toBeVisible();
+    await expect(page.getByText("Squad", { exact: true })).toBeVisible();
+    if (nameCellBox.width < 22 * 16) {
+      await expect(preview).toBeHidden();
     } else {
-      await expect(countLabel).toBeVisible();
-      await expect(squadLabel).toBeVisible();
+      await expect(preview).toBeVisible();
     }
     if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/05-all-columns-1440.png`, fullPage: true });
 
     await page.setViewportSize({ width: 600, height: 900 });
     const alphaRowForLayout = page.locator('[role="row"]', { hasText: "Alpha" });
     const visibleCellCount = (row: typeof designRow) => row.evaluate((element) =>
-      Array.from(element.querySelectorAll<HTMLElement>('[role="cell"]'))
+      Array.from(element.querySelectorAll<HTMLElement>('[role="gridcell"]'))
         .filter((cell) => getComputedStyle(cell).display !== "none")
         .length,
     );
     expect(await visibleCellCount(designRow)).toBe(await visibleCellCount(alphaRowForLayout));
-    const folderStatusBox = await designRow.getByRole("cell").filter({ hasText: "1 running" }).boundingBox();
-    const agentStatusBox = await alphaRowForLayout.getByRole("cell").filter({ hasText: "Online" }).boundingBox();
+    const folderStatusBox = await designRow.getByRole("gridcell").filter({ hasText: "1 running" }).boundingBox();
+    const agentStatusBox = await alphaRowForLayout.getByRole("gridcell").filter({ hasText: "Online" }).boundingBox();
     if (!folderStatusBox || !agentStatusBox) throw new Error("Status cells missing at 600px");
     expect(Math.abs(folderStatusBox.x - agentStatusBox.x)).toBeLessThanOrEqual(1);
     if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/06-narrow-600.png`, fullPage: true });

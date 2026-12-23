@@ -17,9 +17,9 @@ function message(index: number): ChatMessage {
   };
 }
 
-async function history() {
+async function history(limit = 3) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  let rows = Array.from({ length: 12 }, (_, i) => message(i));
+  let rows = Array.from({ length: limit * 4 }, (_, i) => message(i));
   const request = vi.mocked(api.listChatMessagesPage).mockImplementation(async (_, options) => {
     const candidates = rows.filter((row) => !options?.before || row.id < options.before.id);
     const messages = candidates.slice(-(options?.limit ?? 50));
@@ -30,7 +30,7 @@ async function history() {
       next_cursor: hasMore && first ? { id: first.id, created_at: first.created_at } : null,
     };
   });
-  const observer = new InfiniteQueryObserver(qc, chatMessagesPageOptions("session", 3));
+  const observer = new InfiniteQueryObserver(qc, chatMessagesPageOptions("session", limit));
   const unsubscribe = observer.subscribe(() => {});
   await observer.refetch();
   await observer.fetchNextPage();
@@ -76,6 +76,22 @@ describe("chat history pagination during realtime refresh (OL-1166)", () => {
     h.request.mockClear();
     await h.observer.refetch();
     expect(h.request).toHaveBeenCalledTimes(2);
+    h.close();
+  });
+
+  it("bounds the newest page and keeps a continuous cursor after sustained growth", async () => {
+    const h = await history(50);
+    // Two 50-row pages. The newest can absorb 50 more before the window slides.
+    for (const [added, visible] of [[1, 101], [49, 150], [1, 150], [120, 150], [0, 150]] as const) {
+      const start = h.rows().length;
+      h.change([...h.rows(), ...Array.from({ length: added }, (_, i) => message(start + i))]);
+      h.request.mockClear();
+      await h.observer.refetch();
+      expect(h.request).toHaveBeenCalledTimes(2);
+      expect(h.messages()).toEqual(h.rows().slice(-visible));
+    }
+    await h.observer.fetchNextPage();
+    expect(h.messages()).toEqual(h.rows().slice(-200));
     h.close();
   });
 
