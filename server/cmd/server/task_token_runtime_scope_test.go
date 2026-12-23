@@ -22,6 +22,7 @@ import (
 // agent), every /api/runtimes/{runtimeId}/* route must reject requests that
 // target a runtime in another workspace with 404.
 func TestTaskTokenCannotAccessRuntimesInOtherWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	db := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsA := db.Workspace(t, "Runtime Scope A", "runtime-scope-a-"+uuid.NewString())
 	wsB := db.Workspace(t, "Runtime Scope B", "runtime-scope-b-"+uuid.NewString())

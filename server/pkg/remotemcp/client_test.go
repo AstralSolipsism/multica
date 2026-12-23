@@ -26,6 +26,7 @@ func (r staticResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.
 func TestValidatePublicHTTPSEndpoint(t *testing.T) {
 	resolver := staticResolver{
 		"mcp.example.com": {netip.MustParseAddr("8.8.8.8")},
+		"nat64.example":   {netip.MustParseAddr("64:ff9b::7f00:1")},
 		"private.example": {netip.MustParseAddr("169.254.169.254")},
 	}
 	endpoint, err := ValidatePublicHTTPSEndpoint(context.Background(), "https://mcp.example.com/v1/mcp", []string{"mcp.example.com"}, resolver)
@@ -37,6 +38,7 @@ func TestValidatePublicHTTPSEndpoint(t *testing.T) {
 		"https://localhost/mcp",
 		"https://token@mcp.example.com/mcp",
 		"https://private.example/mcp",
+		"https://nat64.example/mcp",
 	} {
 		if _, err := ValidatePublicHTTPSEndpoint(context.Background(), raw, nil, resolver); err == nil {
 			t.Fatalf("endpoint %q was accepted", raw)
@@ -44,6 +46,33 @@ func TestValidatePublicHTTPSEndpoint(t *testing.T) {
 	}
 	if _, err := ValidatePublicHTTPSEndpoint(context.Background(), "https://mcp.example.com/mcp", []string{"other.example.com"}, resolver); err == nil || !strings.Contains(err.Error(), "policy") {
 		t.Fatalf("host policy error = %v", err)
+	}
+}
+
+func TestIsPublicAddressRefusesRangesEmbeddingIPv4(t *testing.T) {
+	// NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16) carry an IPv4
+	// address in their low bits, so a host resolving into one of them is a
+	// route to that address on a network that translates the prefix.
+	for _, tt := range []struct {
+		name    string
+		address string
+		public  bool
+	}{
+		{"public IPv4", "8.8.8.8", true},
+		{"public IPv6", "2606:4700:4700::1111", true},
+		{"NAT64 well-known prefix to 127.0.0.1", "64:ff9b::7f00:1", false},
+		{"NAT64 local-use prefix to 10.0.0.1", "64:ff9b:1::a00:1", false},
+		{"6to4 to 169.254.169.254", "2002:a9fe:a9fe::", false},
+		{"6to4 to 192.168.1.1", "2002:c0a8:101::", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// The fake-ip allowance widens only 198.18.0.0/15, never these.
+			for _, allowProxyFakeIP := range []bool{false, true} {
+				if got := isPublicAddress(netip.MustParseAddr(tt.address), allowProxyFakeIP); got != tt.public {
+					t.Errorf("isPublicAddress(%s, allowProxyFakeIP=%v) = %v, want %v", tt.address, allowProxyFakeIP, got, tt.public)
+				}
+			}
+		})
 	}
 }
 

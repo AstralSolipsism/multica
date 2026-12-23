@@ -36,6 +36,7 @@ func cleanupActivities(t *testing.T, issueID string) {
 }
 
 func TestActivityIssueCreated(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -77,6 +78,7 @@ func TestActivityIssueCreated(t *testing.T) {
 }
 
 func TestActivityIssueCreated_AutopilotMapPayload(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -135,6 +137,7 @@ func TestActivityIssueCreated_AutopilotMapPayload(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_StatusChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -186,6 +189,7 @@ func TestActivityIssueUpdated_StatusChanged(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_AssigneeChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -248,6 +252,7 @@ func TestActivityIssueUpdated_AssigneeChanged(t *testing.T) {
 // a workflow handoff (MUL-7420): one status row carrying who the issue went
 // to and the brief, and no separate assignee row repeating it.
 func TestActivityIssueUpdated_WorkflowHandoff(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -307,6 +312,7 @@ func TestActivityIssueUpdated_WorkflowHandoff(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_NoChangeFlags(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -346,6 +352,7 @@ func TestActivityIssueUpdated_NoChangeFlags(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_TitleChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -397,6 +404,7 @@ func TestActivityIssueUpdated_TitleChanged(t *testing.T) {
 }
 
 func TestActivityTaskCompleted(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -438,6 +446,7 @@ func TestActivityTaskCompleted(t *testing.T) {
 }
 
 func TestActivityTaskFailed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -572,6 +581,7 @@ func newDuplicateTestIssues(t *testing.T, queries *db.Queries) (bus *events.Bus,
 // Marking is a status write to cancelled; the mark row replaces the status
 // row rather than sitting beside it.
 func TestActivityIssueUpdated_DuplicateMarked(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, duplicateID, originalID := newDuplicateTestIssues(t, queries)
 
@@ -599,6 +609,7 @@ func TestActivityIssueUpdated_DuplicateMarked(t *testing.T) {
 // Reopening removes the mark; the unmarked row carries the new status the
 // suppressed status row would have named.
 func TestActivityIssueUpdated_DuplicateUnmarked(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, duplicateID, originalID := newDuplicateTestIssues(t, queries)
 
@@ -623,6 +634,7 @@ func TestActivityIssueUpdated_DuplicateUnmarked(t *testing.T) {
 // Moving a mark from one original to another reads as leaving the first and
 // joining the second, on all three issues. The status did not move.
 func TestActivityIssueUpdated_DuplicateRepointed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, duplicateID, firstID := newDuplicateTestIssues(t, queries)
 	secondID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -647,6 +659,7 @@ func TestActivityIssueUpdated_DuplicateRepointed(t *testing.T) {
 // Deleting the original clears the mark. The original's log goes with it, so
 // only the duplicate gets a row, naming the identifier the delete path passed.
 func TestActivityIssueUpdated_DuplicateOriginalDeleted(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, duplicateID, _ := newDuplicateTestIssues(t, queries)
 	gone := "00000000-0000-4000-8000-00000000dead"
@@ -662,6 +675,7 @@ func TestActivityIssueUpdated_DuplicateOriginalDeleted(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_DuplicateUnchanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, duplicateID, originalID := newDuplicateTestIssues(t, queries)
 
@@ -679,6 +693,7 @@ func TestActivityIssueUpdated_DuplicateUnchanged(t *testing.T) {
 // A plain cancel with no mark still logs its status row: only a mark change
 // replaces it.
 func TestActivityIssueUpdated_PlainCancelKeepsStatusRow(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus, issueID, _ := newDuplicateTestIssues(t, queries)
 
@@ -695,6 +710,7 @@ func TestActivityIssueUpdated_PlainCancelKeepsStatusRow(t *testing.T) {
 // The real write path: marking and reopening through UpdateIssue produce one
 // duplicate row per side and no generic status row.
 func TestActivityDuplicateMarkThroughUpdateIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	duplicateID := createTestIssue(t, testWorkspaceID, testUserID)
 	originalID := createTestIssue(t, testWorkspaceID, testUserID)
@@ -740,6 +756,7 @@ func TestActivityDuplicateMarkThroughUpdateIssue(t *testing.T) {
 // without touching it; the writes that later clear it must not log a mark
 // being removed, and a real status move keeps its status row.
 func TestActivityLeftoverDuplicatePointer(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	send := func(t *testing.T, method, issueID string, body map[string]any) {
 		t.Helper()
@@ -827,6 +844,7 @@ func TestActivityLeftoverDuplicatePointer(t *testing.T) {
 }
 
 func TestActivityIssueUpdated_ProjectParentStageAndBlockers(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)

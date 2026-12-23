@@ -27,6 +27,7 @@ import (
 // sys_cron_executions": the next runner re-enters the dispatch and
 // must reuse the in-flight run instead of duplicating it.
 func TestDispatchAutopilotForPlanIsIdempotent(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -154,6 +155,7 @@ func TestDispatchAutopilotForPlanIsIdempotent(t *testing.T) {
 }
 
 func TestDispatchAutopilotSuppressesRecentDuplicateIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -227,6 +229,7 @@ func TestDispatchAutopilotSuppressesRecentDuplicateIssue(t *testing.T) {
 // planned_at would silently disable the idempotency guard, and the
 // only safe answer is an error.
 func TestDispatchAutopilotForPlanRejectsZeroArgs(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -277,6 +280,7 @@ func TestDispatchAutopilotForPlanRejectsZeroArgs(t *testing.T) {
 // to release the partial-unique slot, then create a fresh dispatched
 // run with the downstream linkage actually populated.
 func TestDispatchAutopilotForPlanRecoversPartialRun(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, mode := range []string{"run_only", "create_issue"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()

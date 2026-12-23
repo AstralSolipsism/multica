@@ -99,6 +99,7 @@ func submissionResult(t *testing.T, results <-chan submissionHTTPResult, want in
 }
 
 func TestChatSubmissionConcurrentParentDelete(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, parent := range []string{"session", "workspace"} {
 		t.Run(parent, func(t *testing.T) {
 			fx := workspaceFixture(t)
@@ -154,6 +155,7 @@ func TestChatSubmissionConcurrentParentDelete(t *testing.T) {
 }
 
 func TestChatSubmissionDeleteWinsBeforeSendTransaction(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, keyed := range []bool{false, true} {
 		t.Run(fmt.Sprint(keyed), func(t *testing.T) {
 			sessionID, _ := submissionSession(t)
@@ -207,6 +209,7 @@ func (tx submissionMissingAgentTx) QueryRow(ctx context.Context, sql string, arg
 }
 
 func TestChatSubmissionMissingAgentIsNotMissingSession(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	hub := realtime.NewHub()
 	go hub.Run()
@@ -237,6 +240,7 @@ func (w *submissionFailingWakeup) NotifyTaskAvailable(string, string) {
 }
 
 func TestChatSubmissionRecoversPostCommitNotificationFailure(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	hub := realtime.NewHub()
 	go hub.Run()
@@ -270,6 +274,7 @@ func TestChatSubmissionRecoversPostCommitNotificationFailure(t *testing.T) {
 }
 
 func TestChatSubmissionConcurrentPayloadConflict(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	id := uuid.NewString()
 	start := make(chan struct{})

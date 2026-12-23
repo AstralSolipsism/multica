@@ -457,6 +457,7 @@ func (a routeAnswer) String() string {
 // project-scoped parameter, a workspace admin outside the project must get
 // the answer a missing id gets, and a project member must not.
 func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Private project routes", "private-routes-"+uuid.NewString())
 	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")

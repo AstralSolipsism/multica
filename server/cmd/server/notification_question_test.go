@@ -16,6 +16,7 @@ import (
 // started the run, instead of that member's new_comment; other subscribers see
 // the comment as usual. Answering it archives the item.
 func TestNotification_AgentQuestionGoesToAskerAndRetiresOnAnswer(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -108,6 +109,7 @@ func TestNotification_AgentQuestionGoesToAskerAndRetiresOnAnswer(t *testing.T) {
 // Acting on an issue clears your own notifications for it, but not another
 // agent's unanswered question: that one is cleared by its own answer.
 func TestActorAutoArchiveKeepsOpenQuestions(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)

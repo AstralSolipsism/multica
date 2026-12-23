@@ -9,6 +9,7 @@ import (
 // Exercise routing and the JSON contract; group/filter semantics live in the
 // handler suite, where fixtures isolate every archive from other test data.
 func TestArchivedInboxPageAndFacetsThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	resp := authRequest(t, "GET", "/api/inbox/archived/page?group_id="+uuid.NewString(), nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("archive page status = %d", resp.StatusCode)

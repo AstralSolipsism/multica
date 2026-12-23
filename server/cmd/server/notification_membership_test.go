@@ -50,6 +50,7 @@ func removeNotificationMember(t *testing.T, userID, memberID, method string) {
 }
 
 func TestNotification_CurrentMembership(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, source := range []string{
 		"issue reaction", "comment reaction", "created assignee", "updated assignee", "previous assignee",
 		"description mention created", "description mention updated", "comment mention",
@@ -183,6 +184,7 @@ func TestNotification_CurrentMembership(t *testing.T) {
 // A comment that @-mentions both a squad and one of its human members
 // notifies that member exactly once, as a direct mention.
 func TestNotification_SquadAndMemberMention(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	recipient := fx.User(t, "Recipient", "squad-and-member-recipient@example.test")
 	fx.Member(t, testWorkspaceID, recipient, "member")
@@ -248,6 +250,7 @@ func (q originLookupFailure) QueryRow(ctx context.Context, sql string, args ...a
 }
 
 func TestNotification_ServiceMembership(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, source := range []string{"quick_create_done", "quick_create_failed", "quick_create_unconfirmed", "children_done"} {
 		for _, state := range []string{"current", "delete", "leave"} {
 			t.Run(source+"/"+state, func(t *testing.T) {

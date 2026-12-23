@@ -86,6 +86,7 @@ func reloadAutopilotStatus(t *testing.T, queries *db.Queries, id pgtype.UUID) st
 }
 
 func TestAutopilotFailureMonitor_PausesOffenderAndNotifiesCreator(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 
@@ -162,6 +163,7 @@ func TestAutopilotFailureMonitor_PausesOffenderAndNotifiesCreator(t *testing.T) 
 }
 
 func TestAutopilotFailureMonitor_LeavesAlreadyPausedAlone(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	cfg := failureMonitorConfig{
@@ -194,6 +196,7 @@ func TestAutopilotFailureMonitor_LeavesAlreadyPausedAlone(t *testing.T) {
 }
 
 func TestAutopilotFailureMonitor_AgentCreatorRoutesToOwner(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	cfg := failureMonitorConfig{
@@ -231,6 +234,7 @@ func TestAutopilotFailureMonitor_AgentCreatorRoutesToOwner(t *testing.T) {
 }
 
 func TestAutopilotFailureMonitor_FormerCreatorFallsBackToWorkspaceManagers(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	cfg := failureMonitorConfig{
@@ -272,6 +276,7 @@ func TestAutopilotFailureMonitor_FormerCreatorFallsBackToWorkspaceManagers(t *te
 }
 
 func TestAutopilotFailureMonitor_BelowThresholdNoOp(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	cfg := failureMonitorConfig{

@@ -282,6 +282,7 @@ func strPtr(s string) *string { return &s }
 // - member vs agent thread starters
 // - presence/absence of @mentions
 func TestCommentTriggerOnComment(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssueAssignedToAgent(t, "Comment trigger integration test", agentID)
 	t.Cleanup(func() {
@@ -448,6 +449,7 @@ func TestCommentTriggerOnComment(t *testing.T) {
 // TestCommentTriggerAtAllSuppression verifies that @all mentions do not
 // trigger agent execution — @all is a broadcast, not a direct request.
 func TestCommentTriggerAtAllSuppression(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssueAssignedToAgent(t, "@all suppression test", agentID)
 	t.Cleanup(func() {
@@ -488,6 +490,7 @@ func TestCommentTriggerAtAllSuppression(t *testing.T) {
 // TestCommentTriggerOnAssignNoStatusGate verifies that assigning an agent to
 // a non-todo issue still triggers the agent (status gate was removed).
 func TestCommentTriggerOnAssignNoStatusGate(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 
 	// Create an in_progress issue.
@@ -523,6 +526,7 @@ func TestCommentTriggerOnAssignNoStatusGate(t *testing.T) {
 // TestCommentTriggerOnMentionNoStatusGate verifies that @mentioning an agent
 // on a done issue still triggers the agent (no status gate on on_mention).
 func TestCommentTriggerOnMentionNoStatusGate(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 
 	// Create a done issue (not assigned to agent).
@@ -551,6 +555,7 @@ func TestCommentTriggerOnMentionNoStatusGate(t *testing.T) {
 // owns plain replies in that thread, while explicit mentions in the reply still
 // trigger normally.
 func TestCommentTriggerThreadExplicitMentions(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 
 	// Create an issue NOT assigned to the agent, so on_comment won't fire.
@@ -673,6 +678,7 @@ func TestCommentTriggerThreadExplicitMentions(t *testing.T) {
 // prompt that has no record of the now-deleted user request — both of
 // which manifest as "the agent still sees the deleted comment".
 func TestDeleteCommentCancelsTriggeredTasks(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssueAssignedToAgent(t, "Delete-comment cancels task test", agentID)
 	t.Cleanup(func() {
@@ -703,6 +709,7 @@ func TestDeleteCommentCancelsTriggeredTasks(t *testing.T) {
 // TestCommentThreadsQueueSeparatelyFromAssignment verifies that each root
 // comment queues independently of other threads and the assignment task.
 func TestCommentThreadsQueueSeparatelyFromAssignment(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssueAssignedToAgent(t, "Coalescing test", agentID)
 	t.Cleanup(func() {
@@ -734,6 +741,7 @@ func TestCommentThreadsQueueSeparatelyFromAssignment(t *testing.T) {
 // assignee was unconditionally skipped in the mention path (assuming
 // on_comment handled it), but on_comment is suppressed for terminal statuses.
 func TestCommentTriggerMentionAssigneeDoneIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 
 	// Create an issue assigned to the agent, then mark it done.

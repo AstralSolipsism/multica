@@ -36,6 +36,7 @@ func seedAutopilotScheduleTrigger(t *testing.T, queries *db.Queries, ap db.Autop
 }
 
 func TestAutopilotRunOnlyTaskTerminalEventsUpdateRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -248,6 +249,7 @@ func runTaskWithBudget(t *testing.T, queries *db.Queries, taskID pgtype.UUID, ma
 // VEN-661 regression: a Codex no-progress failure with no retries left fails
 // the linked run.
 func TestAutopilotCreateIssueTaskNoProgressFailureUpdatesRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue no-progress listener")
 
@@ -275,6 +277,7 @@ func TestAutopilotCreateIssueTaskNoProgressFailureUpdatesRun(t *testing.T) {
 // generalization: an ordinary, non-retryable agent failure must also close the
 // linked run instead of leaving it stuck in issue_created.
 func TestAutopilotCreateIssueTaskAgentErrorFailureUpdatesRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue agent-error listener")
 
@@ -304,6 +307,7 @@ func TestAutopilotCreateIssueTaskAgentErrorFailureUpdatesRun(t *testing.T) {
 // active retry task still exists for the issue, so the run must stay open until
 // the final attempt resolves.
 func TestAutopilotCreateIssueTaskRetryPendingKeepsRunOpen(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue retry-pending listener")
 
@@ -365,6 +369,7 @@ func requireRunStatus(t *testing.T, f linkedIssueAutopilotFixture, want string) 
 // the linked issue finishing cleanly is run success, and a later blocked
 // status on the issue must not flip it to failed. (MUL-8200)
 func TestAutopilotCreateIssueTaskCompletionCompletesRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue completion listener")
 
@@ -384,6 +389,7 @@ func TestAutopilotCreateIssueTaskCompletionCompletesRun(t *testing.T) {
 // reviewer blocks the issue while the autopilot's task is still running. The
 // run must stay open and complete once the task finishes. (MUL-8200)
 func TestAutopilotCreateIssueBlockedIssueKeepsRunOpen(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue blocked listener")
 
@@ -400,6 +406,7 @@ func TestAutopilotCreateIssueBlockedIssueKeepsRunOpen(t *testing.T) {
 // TestAutopilotCreateIssueCancelledBeforeTaskFailsRun: cancelling the issue
 // before any task finishes still fails the run, so it does not hang. (MUL-8200)
 func TestAutopilotCreateIssueCancelledBeforeTaskFailsRun(t *testing.T) {
+	requireIntegrationDB(t)
 	f := dispatchCreateIssueAutopilot(t, "Create-issue cancelled listener")
 
 	setLinkedIssueStatus(t, f, "cancelled")
@@ -413,6 +420,7 @@ func TestAutopilotCreateIssueCancelledBeforeTaskFailsRun(t *testing.T) {
 // in_review/done while the dispatch task still runs must not complete the run;
 // the task's failure decides it. (MUL-8200 review)
 func TestAutopilotCreateIssueEarlyDeliveryWaitsForTaskOutcome(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, status := range []string{"in_review", "done"} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
@@ -438,6 +446,7 @@ func TestAutopilotCreateIssueEarlyDeliveryWaitsForTaskOutcome(t *testing.T) {
 // the same issue completing must not stand in for the autopilot's own
 // dispatch. (MUL-8200 review)
 func TestAutopilotCreateIssueUnrelatedMentionDoesNotSettleRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue unrelated mention")
 	runTaskWithBudget(t, f.queries, f.taskID, 1)
@@ -477,6 +486,7 @@ func TestAutopilotCreateIssueUnrelatedMentionDoesNotSettleRun(t *testing.T) {
 // TestAutopilotCreateIssueRetryCompletionCompletesRun: an auto-retry of the
 // dispatch task is part of the dispatch chain, so its success completes the run.
 func TestAutopilotCreateIssueRetryCompletionCompletesRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Create-issue retry completion listener")
 
@@ -501,6 +511,7 @@ func TestAutopilotCreateIssueRetryCompletionCompletesRun(t *testing.T) {
 // failure is committed but task:failed not yet processed when the issue moves
 // to in_review; the committed failure must win. (MUL-8200 re-review)
 func TestAutopilotCreateIssueDeliveryAfterCommittedFailureFailsRun(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Delivery racing failure notification")
 	runTaskWithBudget(t, f.queries, f.taskID, 1)
@@ -531,6 +542,7 @@ func TestAutopilotCreateIssueDeliveryAfterCommittedFailureFailsRun(t *testing.T)
 // enqueued between issue:created and the dispatch enqueue is older than the
 // real dispatch and must still not settle the run. (MUL-8200 re-review)
 func TestAutopilotCreateIssueMentionEnqueuedBeforeDispatch(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fixture := dbfx.New(testPool, testWorkspaceID, testUserID)
 	runtimeID := fixture.Runtime(t, "Dispatch order runtime")
@@ -599,6 +611,7 @@ func TestAutopilotCreateIssueMentionEnqueuedBeforeDispatch(t *testing.T) {
 // the dispatch task is queued but before its link is written; the task's
 // failure must still fail the run. (MUL-8200 third review)
 func TestAutopilotCreateIssueDeliveryBetweenEnqueueAndLink(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fixture := dbfx.New(testPool, testWorkspaceID, testUserID)
 	runtimeID := fixture.Runtime(t, "Link window runtime")
@@ -657,6 +670,7 @@ func TestAutopilotCreateIssueDeliveryBetweenEnqueueAndLink(t *testing.T) {
 // dispatch (crash before enqueue or before link) still settles the run from
 // its task outcome. (MUL-8200 third review)
 func TestAutopilotCreateIssueWebhookRecoveryLinksDispatch(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, taskWasEnqueued := range []bool{false, true} {
 		name := "before_enqueue"
 		if taskWasEnqueued {
@@ -699,6 +713,7 @@ func TestAutopilotCreateIssueWebhookRecoveryLinksDispatch(t *testing.T) {
 // dispatched before task_id was recorded still fails from its dispatch task.
 // (MUL-8200 third review)
 func TestAutopilotCreateIssuePreUpgradeRunObservesTaskFailure(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	f := dispatchCreateIssueAutopilot(t, "Pre-upgrade running autopilot")
 	fixture := dbfx.New(testPool, testWorkspaceID, testUserID)
@@ -714,6 +729,7 @@ func TestAutopilotCreateIssuePreUpgradeRunObservesTaskFailure(t *testing.T) {
 // yet, in_review waits while the issue is agent-assigned (enqueue pending) and
 // completes the run once the issue belongs to a member. (MUL-8200)
 func TestAutopilotCreateIssueDeliveryWithoutDispatchTask(t *testing.T) {
+	requireIntegrationDB(t)
 	f := dispatchCreateIssueAutopilot(t, "Create-issue delivery without dispatch task")
 	fixture := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fixture.Exec(t, "UPDATE autopilot_run SET task_id = NULL WHERE id = $1", f.run.ID)
@@ -733,6 +749,7 @@ func TestAutopilotCreateIssueDeliveryWithoutDispatchTask(t *testing.T) {
 // agent_task_queue row. This is the fix for "活跃 schedule 持续给离线 local
 // agent 入队".
 func TestAutopilotDispatchSkipsWhenRuntimeOffline(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -824,6 +841,7 @@ func TestAutopilotDispatchSkipsWhenRuntimeOffline(t *testing.T) {
 // issue/task to be claimed when the runtime comes back instead of silently
 // recording an unrecoverable skipped run.
 func TestAutopilotCreateIssueDispatchCreatesIssueWhenRuntimeOffline(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -936,6 +954,7 @@ func TestAutopilotCreateIssueDispatchCreatesIssueWhenRuntimeOffline(t *testing.T
 // separately by the errDispatchSkipped unwrap unit test in the service
 // package.
 func TestManualTriggerDoesNotErrorOnPostAdmissionSkip(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()

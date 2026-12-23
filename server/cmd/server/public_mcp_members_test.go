@@ -21,9 +21,7 @@ import (
 )
 
 func TestPublicMCPListMembersAssignmentAndVisibility(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	slug := "mcp-members-" + uuid.NewString()[:8]

@@ -22,6 +22,7 @@ import (
 // only connection is held, so the first query of GET /api/workspaces/{id}
 // blocks until the client goes away.
 func TestClientCanceledReadRecordedAs499(t *testing.T) {
+	requireIntegrationDB(t)
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		dbURL = "postgres://multica:multica@localhost:5432/multica?sslmode=disable"

@@ -900,6 +900,50 @@ func TestPiExecuteKeepsTurnErrorWhenProcessExitsNonZero(t *testing.T) {
 	}
 }
 
+func TestPiExecuteAppendsStderrTailWhenProcessDiesWithoutTurnError(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fixture is POSIX-only")
+	}
+
+	// A CLI that dies without reporting a turn error (V8 abort, OOM) leaves
+	// "exit status N" as the whole Result.Error, with the reason only in the
+	// daemon log. The sanitized stderr tail travels with the error instead.
+	script := "#!/bin/sh\ncat >/dev/null\nprintf 'FATAL ERROR: Reached heap limit\\nAuthorization: Bearer s3cr3t\\n' >&2\nexit 134\n"
+	fakePath := filepath.Join(t.TempDir(), "pi")
+	writeTestExecutable(t, fakePath, []byte(script))
+
+	backend, err := New("pi", Config{ExecutablePath: fakePath, Logger: slog.Default()})
+	if err != nil {
+		t.Fatalf("new pi backend: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	session, err := backend.Execute(ctx, "prompt-ignored", ExecOptions{Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+
+	if result.Status != "failed" {
+		t.Fatalf("expected status=failed, got %q (error=%q)", result.Status, result.Error)
+	}
+	for _, want := range []string{
+		"exited with error: exit status 134",
+		" stderr: FATAL ERROR: Reached heap limit\nAuthorization: [REDACTED]",
+	} {
+		if !strings.Contains(result.Error, want) {
+			t.Fatalf("Error: got %q, want it to carry %q", result.Error, want)
+		}
+	}
+	if strings.Contains(result.Error, "s3cr3t") {
+		t.Fatalf("Error: got %q, want the bearer token redacted", result.Error)
+	}
+}
+
 // piKeyErrorAgentEnd is the agent_end Pi 0.74.0 emits when the provider's API
 // key command fails: one empty assistant message, and nothing else reports it.
 const piKeyErrorAgentEnd = `{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":""}],"model":"test","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0},"stopReason":"error","errorMessage":"Failed to resolve API key for provider \"gateway\" from shell command: key-helper"}]}`

@@ -11,6 +11,7 @@ import (
 )
 
 func TestScheduleEditBoundary(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := t.Context()
 	q := db.New(testPool)
 	for _, tc := range []struct {

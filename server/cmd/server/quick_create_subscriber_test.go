@@ -31,6 +31,7 @@ import (
 // (agent finished without producing an issue) does not invent a subscriber
 // row — there is nothing to subscribe to.
 func TestQuickCreateFailure_DoesNotSubscribeRequester(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -100,6 +101,7 @@ func TestQuickCreateFailure_DoesNotSubscribeRequester(t *testing.T) {
 // final output — which the prompt requires to be the CLI error — instead of the
 // opaque "agent finished without creating an issue".
 func TestQuickCreateFailure_SurfacesAgentOutput(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -172,6 +174,7 @@ func TestQuickCreateFailure_SurfacesAgentOutput(t *testing.T) {
 // terminal notification — and one that does NOT assert a failure we never
 // observed, nor reuse the agent's output as if it were the confirmed reason.
 func TestQuickCreateLookupFault_WritesUnconfirmedInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -253,6 +256,7 @@ func TestQuickCreateLookupFault_WritesUnconfirmedInbox(t *testing.T) {
 // inbox row. Agent output is untrusted text that can contain whatever the run
 // echoed, so credentials must never land in the notification.
 func TestQuickCreateFailure_RedactsAgentOutput(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -322,6 +326,7 @@ func TestQuickCreateFailure_RedactsAgentOutput(t *testing.T) {
 // for the identical reason and leave the user with nothing. The terminal write
 // must be detached from the caller's cancellation.
 func TestQuickCreateLookupCancelled_StillWritesUnconfirmedInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	setupCtx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()

@@ -49,6 +49,7 @@ func createAssignmentListenerTestSquad(t *testing.T) string {
 // checking only for zero squad rows would also pass in the broken version
 // because PostgreSQL rejects those rows before the listeners log and return.
 func TestSquadAssigneeListenersSkipUnsupportedRecipientWrites(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)

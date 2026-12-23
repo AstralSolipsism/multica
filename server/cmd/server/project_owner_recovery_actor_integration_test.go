@@ -17,9 +17,7 @@ import (
 // projects (MUL-9284). A task token (mat_) authenticates as the owner, but
 // may not list private projects or add the owner to one; the owner's own JWT and PAT keep both abilities.
 func TestPrivateProjectOwnerRecoveryRejectsMachineCredentials(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	f := dbfx.New(testPool, testWorkspaceID, testUserID)
 	f.WorkspaceID = f.Workspace(t, "Private project recovery", "private-recovery-"+uuid.NewString())
 	f.Member(t, f.WorkspaceID, f.UserID, "owner")

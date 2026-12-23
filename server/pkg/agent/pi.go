@@ -959,7 +959,9 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 			if lastTurnError != "" {
 				finalError = fmt.Sprintf("%s; %s exited with error: %v", lastTurnError, label, waitErr)
 			} else {
-				finalError = fmt.Sprintf("%s exited with error: %v", label, waitErr)
+				// No provider message to prefer: keep the crash reason, which
+				// is otherwise only in the daemon's stderr log.
+				finalError = withAgentStderr(fmt.Sprintf("%s exited with error: %v", label, waitErr), label, stderrWatch.stderrSummary())
 			}
 		} else if writeErr != nil && finalStatus == "completed" {
 			authoritativeTerminal = true
@@ -1104,6 +1106,15 @@ func (w *piStderrWatcher) resumeRefused() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return bytes.Contains(w.tail, []byte(piResumeRefusedMarker))
+}
+
+// stderrSummary returns the sanitized last agentStderrTailBytes of the retained
+// stderr, for Result.Error when Pi exits without a structured turn error — the
+// same purpose stderrTail serves for the other backends.
+func (w *piStderrWatcher) stderrSummary() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return sanitizeAgentDiagnostic(tailText(w.tail, agentStderrTailBytes))
 }
 
 // ── Pi event types ──

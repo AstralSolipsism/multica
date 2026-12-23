@@ -44,9 +44,7 @@ func lastChatTaskSessionParams(chatSessionID string) db.GetLastChatTaskSessionPa
 // A — same dead session, now looking perfectly healthy. Judging each session by
 // its LATEST terminal state is what stops that.
 func TestGetLastChatTaskSessionDoesNotResurrectFromOlderCompletedRow(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-resurrect")
@@ -75,9 +73,7 @@ func TestGetLastChatTaskSessionDoesNotResurrectFromOlderCompletedRow(t *testing.
 // counterpart: retiring one session must not cost the chat its memory of a
 // genuinely different, healthy one.
 func TestGetLastChatTaskSessionKeepsHealthyDistinctSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-distinct")
@@ -113,9 +109,7 @@ func TestGetLastChatTaskSessionKeepsHealthyDistinctSession(t *testing.T) {
 // next task on the same chat. The row carries agent_error.unknown — what every
 // daemon version writes for this text — so only the ILIKE guard drops it.
 func TestGetLastChatTaskSessionExcludesAuthResolutionFailure(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-auth-resolve")
@@ -139,9 +133,7 @@ func TestGetLastChatTaskSessionExcludesAuthResolutionFailure(t *testing.T) {
 // error that merely resembles it, or a healthy conversation loses its resume
 // context on every follow-up.
 func TestGetLastChatTaskSessionKeepsSessionOnAuthAdjacentError(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-auth-adjacent")
@@ -171,9 +163,7 @@ func TestGetLastChatTaskSessionKeepsSessionOnAuthAdjacentError(t *testing.T) {
 // trace of the abandoned session is retired_session_id — without it, the older
 // completed row still pointing at that session hands it straight back.
 func TestRetiredSessionExcludedFromIssueResume(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -205,9 +195,7 @@ func TestRetiredSessionExcludedFromIssueResume(t *testing.T) {
 
 // TestRetiredSessionExcludedFromChatResume is the chat mirror of the above.
 func TestRetiredSessionExcludedFromChatResume(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-retired")
@@ -238,9 +226,7 @@ func TestRetiredSessionExcludedFromChatResume(t *testing.T) {
 // filters. Declining to OVERWRITE the pointer — the old behaviour — left it in
 // place; the fail transaction has to actively clear it.
 func TestFailTaskClearsPoisonedChatPointer(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-pointer")
@@ -285,9 +271,7 @@ func TestFailTaskClearsPoisonedChatPointer(t *testing.T) {
 // transient failure must keep the pointer, because resuming is exactly how the
 // conversation survives a blip.
 func TestFailTaskKeepsChatPointerOnTransientFailure(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "transient-pointer")
@@ -337,9 +321,7 @@ func TestFailTaskKeepsChatPointerOnTransientFailure(t *testing.T) {
 // is what covers the rest, and for a daemon too old to report the failure it is
 // still open (see the PR notes).
 func TestGetLastChatTaskSessionExcludesOverflowedResumeFromOlderCompletedRow(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "overflow-resume")

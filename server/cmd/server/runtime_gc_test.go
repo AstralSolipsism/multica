@@ -21,9 +21,7 @@ import (
 )
 
 func TestRuntimeGC_KeepsTerminalTaskHistory(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "history")
 	agentID := createRuntimeGCFixtureAgent(t, ctx, runtimeID, "history")
@@ -116,9 +114,7 @@ func TestRuntimeGC_KeepsTerminalTaskHistory(t *testing.T) {
 }
 
 func TestRuntimeGC_ProtectsEveryNonTerminalTaskStatus(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	agentID := runtimeGCFixtureAgentID(t, ctx)
 
@@ -153,9 +149,7 @@ func TestRuntimeGC_ProtectsEveryNonTerminalTaskStatus(t *testing.T) {
 }
 
 func TestRuntimeGCCandidates_ExcludeBlockedRuntimes(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	agentID := runtimeGCFixtureAgentID(t, ctx)
 	drainableRuntimeID := createRuntimeGCFixtureRuntime(t, ctx, "candidate-drainable")
@@ -210,9 +204,7 @@ func TestRuntimeGCCandidates_ExcludeBlockedRuntimes(t *testing.T) {
 }
 
 func TestRuntimeGC_ArchivedAgentTaskPinnedToAnotherRuntimeFailsClosed(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	staleRuntimeID := createRuntimeGCFixtureRuntime(t, ctx, "cross-runtime-owner")
 	otherRuntimeID := createRuntimeGCFixtureRuntime(t, ctx, "cross-runtime-task")
@@ -243,9 +235,7 @@ func TestRuntimeGC_ArchivedAgentTaskPinnedToAnotherRuntimeFailsClosed(t *testing
 }
 
 func TestRuntimeGC_RechecksRuntimeEligibilityUnderLock(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "eligibility-changed")
 	if _, err := testPool.Exec(ctx, `UPDATE agent_runtime SET status = 'online', last_seen_at = now() WHERE id = $1`, runtimeID); err != nil {
@@ -269,9 +259,7 @@ func TestRuntimeGC_RechecksRuntimeEligibilityUnderLock(t *testing.T) {
 }
 
 func TestRuntimeGC_DeletesSystemAgentAndRuntime(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "system-agent")
 	agentID := createRuntimeGCFixtureAgent(t, ctx, runtimeID, "system-agent")
@@ -304,9 +292,7 @@ func TestRuntimeGC_DeletesSystemAgentAndRuntime(t *testing.T) {
 // Builder conversation its creator can return to (a message or a saved
 // configuration) by unbinding the carrier, and still removes untouched ones.
 func TestRuntimeGC_KeepsBuilderConversationsUnbound(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "builder-conversations")
 	newCarrier := func(suffix string) (string, string) {
@@ -371,9 +357,7 @@ func TestRuntimeGC_KeepsBuilderConversationsUnbound(t *testing.T) {
 // another runtime. Teardown deletes that agent, which would cascade to the
 // run, so GC keeps the runtime like manual retirement does.
 func TestRuntimeGC_SystemAgentTaskOnAnotherRuntimeKeepsRuntime(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "system-task-elsewhere")
 	otherRuntimeID := createRuntimeGCFixtureRuntime(t, ctx, "system-task-host")
@@ -417,9 +401,7 @@ func TestRuntimeGC_SystemAgentTaskOnAnotherRuntimeKeepsRuntime(t *testing.T) {
 // A chat send holds its session and agent and then waits for the runtime that
 // GC has locked. GC must give way instead of waiting on the session behind it.
 func TestRuntimeGC_YieldsToBusyDependency(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "busy-dependency")
 	agentID := createRuntimeGCFixtureAgent(t, ctx, runtimeID, "busy-dependency")
@@ -469,9 +451,7 @@ func TestRuntimeGC_YieldsToBusyDependency(t *testing.T) {
 }
 
 func TestRuntimeGC_ProfileBackedInstanceKeepsProfile(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	profileID := createRuntimeGCFixtureProfile(t, ctx, "preserved")
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "profile-backed")
@@ -497,9 +477,7 @@ func TestRuntimeGC_ProfileBackedInstanceKeepsProfile(t *testing.T) {
 }
 
 func TestRuntimeGC_LegacyProfileProtectsOnlyCreatorsMachines(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	for _, tc := range []struct {
 		name, dependency                    string
 		creatorOwns, noCreator, wantDeleted bool
@@ -554,9 +532,7 @@ func TestRuntimeGC_LegacyProfileProtectsOnlyCreatorsMachines(t *testing.T) {
 }
 
 func TestRuntimeGC_CrossWorkspaceAgentReferenceFailsClosed(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	foreignWorkspaceID := createRuntimeGCFixtureWorkspace(t, ctx, "mismatch")
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "workspace-mismatch")
@@ -586,9 +562,7 @@ func TestRuntimeGC_CrossWorkspaceAgentReferenceFailsClosed(t *testing.T) {
 }
 
 func TestRuntimeGCBatch_PublishesSystemActorAndDeduplicatesWorkspaceRefresh(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	workspaceID := createRuntimeGCFixtureWorkspace(t, ctx, "events")
 	runtimeA := createRuntimeGCFixtureRuntimeForWorkspace(t, ctx, workspaceID, "events-a")
@@ -631,9 +605,7 @@ func TestRuntimeGCBatch_PublishesSystemActorAndDeduplicatesWorkspaceRefresh(t *t
 }
 
 func TestRuntimeGC_RollsBackDetachedHistoryWhenDeleteFails(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "rollback")
 	agentID := runtimeGCFixtureAgentID(t, ctx)
@@ -662,9 +634,7 @@ func TestRuntimeGC_RollsBackDetachedHistoryWhenDeleteFails(t *testing.T) {
 }
 
 func TestRuntimeGC_RuntimeLockRejectsConcurrentEnqueue(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "enqueue-race")
@@ -732,9 +702,7 @@ func TestRuntimeGC_RuntimeLockRejectsConcurrentEnqueue(t *testing.T) {
 }
 
 func TestRuntimeGC_TickBudgetBoundsWholeBatch(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	runtimeID := createRuntimeGCFixtureRuntime(t, ctx, "tick-budget")
 	starter := &blockingRuntimeGCTxStarter{}

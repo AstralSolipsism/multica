@@ -138,9 +138,7 @@ func setAgentRuntimeOffline(t *testing.T, agentID string, lastSeenAgo time.Durat
 }
 
 func TestRefreshAgentStatusFromTasks(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "dispatched")
@@ -204,9 +202,7 @@ func TestRefreshAgentStatusFromTasks(t *testing.T) {
 }
 
 func TestStartTaskSkipsUnchangedAgentStatusWriteAndBroadcast(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "dispatched")
@@ -258,9 +254,7 @@ func TestStartTaskSkipsUnchangedAgentStatusWriteAndBroadcast(t *testing.T) {
 // WorkspaceID so it reaches frontend WebSocket clients (events without WorkspaceID
 // are silently dropped by the WS listener — that was the original bug).
 func TestSweepStaleTasksBroadcastsWithWorkspaceID(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -353,9 +347,7 @@ func TestSweepStaleTasksBroadcastsWithWorkspaceID(t *testing.T) {
 // TestSweepStaleTasksReconcileAgentStatus verifies that after the sweeper fails
 // stale tasks, the agent status is reconciled from "working" back to "idle".
 func TestSweepStaleTasksReconcileAgentStatus(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, _ := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -417,9 +409,7 @@ func TestSweepStaleTasksReconcileAgentStatus(t *testing.T) {
 // TestSweepDispatchedStaleTask verifies the sweeper handles dispatched tasks
 // stuck beyond the dispatch timeout.
 func TestSweepDispatchedStaleTask(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "dispatched")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -499,9 +489,7 @@ func TestSweepDispatchedStaleTask(t *testing.T) {
 // behavior for the pre-start window: an expired prepare lease must not consume
 // a retry while the runtime has only recently gone offline.
 func TestSweepDispatchedTaskWaitsThroughReconnectGrace(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "dispatched")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -537,9 +525,7 @@ func TestSweepDispatchedTaskWaitsThroughReconnectGrace(t *testing.T) {
 // multi-hour research / training runs — the primary motivation for the
 // liveness-keyed sweep predicate.
 func TestSweepRunningTaskSkippedWhenRuntimeFresh(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -575,9 +561,7 @@ func TestSweepRunningTaskSkippedWhenRuntimeFresh(t *testing.T) {
 }
 
 func TestSweepRunningTaskWaitsThroughReconnectGrace(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -611,9 +595,7 @@ func TestSweepRunningTaskWaitsThroughReconnectGrace(t *testing.T) {
 // Steady heartbeats are not required to rewrite last_seen_at, so only an
 // offline row's last_seen_at starts the reconnect grace.
 func TestSweepRunningTaskOnOnlineRuntimeIgnoresLastSeenAge(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -650,9 +632,7 @@ func TestSweepRunningTaskOnOnlineRuntimeIgnoresLastSeenAge(t *testing.T) {
 // running task is killed once both its own deadline and the runtime reconnect
 // grace have elapsed.
 func TestSweepRunningTaskKilledBeyondReconnectGrace(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
 	t.Cleanup(func() { cleanupSweeperFixture(t, issueID, agentID) })
@@ -691,9 +671,7 @@ func TestSweepRunningTaskKilledBeyondReconnectGrace(t *testing.T) {
 }
 
 func TestOfflineRuntimeTasksRespectReconnectGrace(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
@@ -744,9 +722,7 @@ func TestOfflineRuntimeTasksRespectReconnectGrace(t *testing.T) {
 }
 
 func TestRuntimeReconnectRetryHasBoundedTerminalPath(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	issueID, agentID, parentID := setupSweeperTestFixture(t, "running")
@@ -857,9 +833,7 @@ func TestRuntimeReconnectRetryHasBoundedTerminalPath(t *testing.T) {
 // Without this fix the issue stays in_progress permanently — the agent never runs
 // to update the status because it was never dispatched.
 func TestSweepResetsInProgressIssueToTodo(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 
@@ -948,9 +922,7 @@ func TestSweepResetsInProgressIssueToTodo(t *testing.T) {
 // issues that are truly stuck in in_progress — it must not clobber issues whose
 // agents already moved them forward (e.g. to in_review) before the task timed out.
 func TestSweepDoesNotResetIssueAlreadyInReview(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 
@@ -1031,9 +1003,7 @@ func TestSweepDoesNotResetIssueAlreadyInReview(t *testing.T) {
 // closed overnight fails inside one sweep tick.
 // A runtime_offline retry stays exempt throughout; FailExpiredRuntimeReconnectRetries owns its exit.
 func TestExpireStaleQueuedTasks(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 
@@ -1267,9 +1237,7 @@ func TestExpireStaleQueuedTasks(t *testing.T) {
 // TestExpireStaleQueuedTasksRespectsBatchLimit verifies the per-tick cap so
 // that a large backlog behind a departed runtime cannot monopolise a sweep.
 func TestExpireStaleQueuedTasksRespectsBatchLimit(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 

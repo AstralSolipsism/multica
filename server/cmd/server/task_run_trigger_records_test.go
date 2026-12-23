@@ -44,6 +44,7 @@ func createdID(t *testing.T, name string, rec interface{ Bytes() []byte }) strin
 // A run of someone else's agent still cannot touch them, and the profile stays
 // with runs the person started on their own runtime.
 func TestTaskRunKeepsItsTriggersOwnRecords(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	ownAgent := mintRunToken(t, db, db.UserID, f.runtimeID, f.agentB, f.memberB)
@@ -112,6 +113,7 @@ func TestTaskRunKeepsItsTriggersOwnRecords(t *testing.T) {
 // own agent: otherwise the runtime owner could move the member's other agents
 // onto their machine or rewrite what they run.
 func TestTaskRunOnAnotherRuntimeCannotManageItsTriggersAgents(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	ownAgent := mintRunToken(t, db, db.UserID, f.runtimeID, f.agentB, f.memberB)
@@ -168,6 +170,7 @@ func TestTaskRunOnAnotherRuntimeCannotManageItsTriggersAgents(t *testing.T) {
 // admin's own agent on a runtime a plain member owns holds the member role, so
 // it cannot delete a view shared with the workspace.
 func TestTaskRunRecordedForItsTriggerKeepsTheRoleCap(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	memberRuntime := db.Runtime(t, "Member runtime", dbfx.Cols{"owner_id": f.memberB, "visibility": "public"})

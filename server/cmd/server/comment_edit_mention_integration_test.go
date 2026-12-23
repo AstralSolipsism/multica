@@ -7,6 +7,7 @@ import (
 )
 
 func TestEditCommentTriggers(t *testing.T) {
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssue(t, "Edit comment triggers integration test")
 	t.Cleanup(func() {

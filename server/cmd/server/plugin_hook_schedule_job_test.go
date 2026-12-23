@@ -46,6 +46,7 @@ type receivedScheduledHook struct {
 // is reclaimed by the same DB execution row with the same delivery_id and a
 // fresh invocation.
 func TestPluginHookScheduleTwoReplicasRetryWithStableDelivery(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

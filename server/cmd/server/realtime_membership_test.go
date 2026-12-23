@@ -88,6 +88,7 @@ func wantRealtimeMembershipClosed(t *testing.T, conn *websocket.Conn) {
 }
 
 func TestRealtimeMemberRevocation(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, method := range []string{"delete", "leave"} {
 		for _, failCommit := range []bool{false, true} {
 			name := method
@@ -172,6 +173,7 @@ func TestRealtimeMemberRevocation(t *testing.T) {
 }
 
 func TestRealtimeBatchMembershipPairs(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	firstWS := fx.Workspace(t, "Batch one", "realtime-batch-one")
 	secondWS := fx.Workspace(t, "Batch two", "realtime-batch-two")
