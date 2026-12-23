@@ -13,9 +13,17 @@ for file in .env .env.worktree apps/web/.env apps/web/.env.*; do
   fi
 done
 
-# A renamed or removed spec must fail before building, rather than silently
+# Mirrors playwright.retained.config.ts testMatch (the single source of truth):
+# a renamed or removed spec must fail before building, rather than silently
 # reducing Playwright's testMatch to the remaining file.
-for spec in e2e/onboarding-smoke.spec.ts e2e/dag-task-lines.spec.ts e2e/comments.spec.ts; do
+for spec in \
+  e2e/onboarding-smoke.spec.ts \
+  e2e/dag-task-lines.spec.ts \
+  e2e/comments.spec.ts \
+  e2e/labrastro-comments-composer.spec.ts \
+  e2e/labrastro-marketing-boundary.spec.ts \
+  e2e/labrastro-wiki-comments.spec.ts \
+  e2e/labrastro-wiki-rich-content.spec.ts; do
   if [[ ! -f "$spec" ]]; then
     printf 'Required retained E2E spec is missing: %s\n' "$spec" >&2
     exit 1

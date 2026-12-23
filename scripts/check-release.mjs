@@ -5,9 +5,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
-import { normalizeGitVersion } from "../apps/desktop/scripts/package.mjs";
+import { isCliEntrypoint, normalizeGitVersion } from "../apps/desktop/scripts/package.mjs";
 
+export { isCliEntrypoint };
 export const RELEASE_REPOSITORY = "AstralSolipsism/multica";
 const TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-labrastro\.([1-9]\d*)$/;
 
@@ -166,7 +166,7 @@ export function releaseEnvironment(metadata) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isCliEntrypoint(import.meta.url)) {
   try {
     const { values } = parseCli({
       repository: { type: "string", default: process.env.LABRASTRO_RELEASE_REPOSITORY },

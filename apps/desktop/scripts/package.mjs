@@ -485,11 +485,21 @@ async function main() {
   }
 }
 
+// True only when this module is the script Node was asked to run. argv[1] can
+// name this file through a symlinked checkout path (Node resolves the main
+// module's real path, argv does not) or not be a file at all (`node -`,
+// `node -e`), so compare real paths and fail closed on anything else.
+export function isCliEntrypoint(metaUrl, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
 // Only run when invoked as a CLI, not when imported by a test file.
-if (
-  process.argv[1] &&
-  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
-) {
+if (isCliEntrypoint(import.meta.url)) {
   main().catch((error) => {
     console.error(error);
     process.exit(1);
