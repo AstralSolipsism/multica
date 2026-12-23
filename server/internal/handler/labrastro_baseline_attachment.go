@@ -230,75 +230,38 @@ func lockBaselineAttachmentAccess(ctx context.Context, r *http.Request, q *db.Qu
 	return nil
 }
 
-// attachmentInHiddenProject reports whether an attachment belongs to an issue,
-// to a comment on an issue, or to an engineering-baseline page in one of the
-// hidden projects. Every owner that resolves is checked: a row that carries
-// more than one owner (legacy mixed rows) must not become readable through the
-// more permissive one.
-func (h *Handler) attachmentInHiddenProject(ctx context.Context, hidden projectaccess.Hidden, att db.Attachment) (bool, error) {
-	if hidden.Empty() {
+// baselineAttachmentInHiddenProject answers for a page-bound attachment: the
+// page's project decides, and a page-bound row whose page is gone is an orphan
+// that must never be exposed. A row without a page is not hidden here.
+func (h *Handler) baselineAttachmentInHiddenProject(ctx context.Context, hidden projectaccess.Hidden, att db.Attachment) (bool, error) {
+	if !att.BaselinePageID.Valid {
 		return false, nil
 	}
-	hiddenProject := func(projectID pgtype.UUID) bool { return !hidden.CanSeeProject(projectID) }
-	if att.IssueID.Valid {
-		projectID, err := h.Queries.GetIssueProjectID(ctx, att.IssueID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
-		}
-		if err == nil && hiddenProject(projectID) {
-			return true, nil
-		}
+	page, err := h.Queries.LabrastroGetBaselinePage(ctx, db.LabrastroGetBaselinePageParams{WorkspaceID: att.WorkspaceID, ID: att.BaselinePageID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
 	}
-	if att.CommentID.Valid {
-		projectID, err := h.Queries.GetCommentIssueProjectID(ctx, att.CommentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
-		}
-		if err == nil && hiddenProject(projectID) {
-			return true, nil
-		}
+	if err != nil {
+		return false, err
 	}
-	if att.BaselinePageID.Valid {
-		page, err := h.Queries.LabrastroGetBaselinePage(ctx, db.LabrastroGetBaselinePageParams{WorkspaceID: att.WorkspaceID, ID: att.BaselinePageID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A page-bound row whose page is gone is an orphan; never expose it.
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if hiddenProject(page.ProjectID) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return !hidden.CanSeeProject(page.ProjectID), nil
 }
 
+// attachmentNotFoundKey carries a caller's own not-found wording through
+// requireAttachmentVisible, whose signature is upstream's.
+type attachmentNotFoundKey struct{}
+
+// attachmentNotFoundText is what requireAttachmentVisible writes on a 404.
+func attachmentNotFoundText(r *http.Request) string {
+	if text, _ := r.Context().Value(attachmentNotFoundKey{}).(string); text != "" {
+		return text
+	}
+	return "attachment not found"
+}
+
+// requireAttachmentVisibleWithNotFound is requireAttachmentVisible with the
+// caller's not-found wording: a media job names its input attachment, so a
+// caller cannot tell a hidden input from a missing one.
 func (h *Handler) requireAttachmentVisibleWithNotFound(w http.ResponseWriter, r *http.Request, workspaceID string, att db.Attachment, notFound string) bool {
-	if !att.IssueID.Valid && !att.CommentID.Valid && !att.BaselinePageID.Valid {
-		// Outside any issue (docs, chat): a guest (MUL-9420) sees nothing
-		// outside its projects, except what it uploaded itself, such as an
-		// image in a comment it has not posted yet.
-		userID := requestUserID(r)
-		ownUpload := att.UploaderType == "member" && uuidToString(att.UploaderID) == userID
-		if !ownUpload && h.isGuest(r, workspaceID, userID) {
-			writeError(w, http.StatusNotFound, notFound)
-			return false
-		}
-		return true
-	}
-	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
-	if !ok {
-		return false
-	}
-	inHidden, err := h.attachmentInHiddenProject(r.Context(), hidden, att)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to resolve project access")
-		return false
-	}
-	if inHidden {
-		writeError(w, http.StatusNotFound, notFound)
-		return false
-	}
-	return true
+	return h.requireAttachmentVisible(w, r.WithContext(context.WithValue(r.Context(), attachmentNotFoundKey{}, notFound)), workspaceID, att)
 }

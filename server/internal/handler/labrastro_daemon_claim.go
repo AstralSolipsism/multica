@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -59,71 +58,37 @@ func (h *Handler) applyIssueSessionGap(r *http.Request, task *db.AgentTaskQueue,
 	}
 }
 
-func (h *Handler) applyChatSessionHistory(ctx context.Context, task *db.AgentTaskQueue, sessionID pgtype.UUID, resp *AgentTaskResponse) {
-	contextRevision := pgtype.Int8{}
-	if task.ChannelContextRevision.Valid {
-		contextRevision = task.ChannelContextRevision
-	}
-	latest, latestErr := h.Queries.GetLatestChatSessionCandidate(ctx, db.GetLatestChatSessionCandidateParams{
+// chatSessionCandidate is the newest terminal session of a chat generation
+// before the resume filters GetLastChatTaskSession apply. A failed lookup
+// leaves ok false and every gap check is skipped.
+type chatSessionCandidate struct {
+	row db.GetLatestChatSessionCandidateRow
+	ok  bool
+}
+
+// applyChatSessionCandidateGap inspects the newest session even when the chat
+// pointer is complete: it may still name an older healthy session after a
+// newer one was retired or ended in a failure the resume filters exclude.
+// Disclose the gap and drop a pointer to the excluded session, retaining the
+// workdir. The candidate is returned for discloseFallbackGap.
+func (h *Handler) applyChatSessionCandidateGap(ctx context.Context, sessionID pgtype.UUID, contextRevision pgtype.Int8, resp *AgentTaskResponse) chatSessionCandidate {
+	latest, err := h.Queries.GetLatestChatSessionCandidate(ctx, db.GetLatestChatSessionCandidateParams{
 		ChatSessionID:          sessionID,
 		ChannelContextRevision: contextRevision,
 	})
-	// A complete chat pointer can still name an older healthy session,
-	// or a poisoned session left by a server predating the fail-time clear.
-	// Disclose the gap in either case, retaining the workdir.
-	if latestErr == nil && (latest.Retired || (latest.Status == "failed" && service.ResumeUnsafeFailure(latest.FailureReason.String, latest.Error.String))) {
+	if err == nil && (latest.Retired || (latest.Status == "failed" && service.ResumeUnsafeFailure(latest.FailureReason.String, latest.Error.String))) {
 		resp.PriorSessionResumeUnavailable = true
 		if resp.PriorSessionID == latest.SessionID.String {
 			resp.PriorSessionID = ""
 		}
 	}
-	// GetLastChatTaskSession currently has exactly two consumers: the
-	// prior session and prior workdir fields. Keep this guard coupled to
-	// both so adding a third consumer cannot silently skip its fallback.
-	// Context-scoped channel tasks always resolve both fields from task
-	// rows in their own generation; the Chat-wide pointer may belong to a
-	// different generation when independent debounce timers race.
-	if task.ChannelContextRevision.Valid || chatSessionResumeFallbackNeeded(resp.PriorSessionID, resp.PriorWorkDir) {
-		h.Metrics.RecordChatClaimSessionFallbackNeeded()
-		started := time.Now()
-		prior, err := h.Queries.GetLastChatTaskSession(ctx, db.GetLastChatTaskSessionParams{
-			ChatSessionID:          sessionID,
-			ChannelContextRevision: contextRevision,
-		})
-		h.Metrics.ObserveChatClaimLastSessionQuery(time.Since(started).Seconds())
-		if (err == nil || errors.Is(err, pgx.ErrNoRows)) && latestErr == nil && latest.SessionID != prior.SessionID {
-			resp.PriorSessionResumeUnavailable = true
-		}
-		switch {
-		case err == nil && prior.SessionID.Valid:
-			h.Metrics.RecordChatClaimSessionFallbackHit()
-			if resp.PriorSessionID == "" && prior.RuntimeID == task.RuntimeID {
-				resp.PriorSessionID = prior.SessionID.String
-			}
-			if prior.WorkDir.Valid && resp.PriorWorkDir == "" {
-				resp.PriorWorkDir = prior.WorkDir.String
-			}
-		case errors.Is(err, pgx.ErrNoRows):
-			h.Metrics.RecordChatClaimSessionFallbackMiss()
-		case err == nil:
-			// Defensive only: the SQL excludes NULL session ids, but
-			// preserve miss semantics if that contract ever changes.
-			h.Metrics.RecordChatClaimSessionFallbackMiss()
-		default:
-			h.Metrics.RecordChatClaimSessionFallbackError()
-		}
-	}
+	return chatSessionCandidate{row: latest, ok: err == nil}
+}
 
-	// MUL-5305: continuity-gap disclosure is independent of whether
-	// either pointer field needed fallback, so this query stays
-	// unconditional for non-force-fresh chat claims.
-	started := time.Now()
-	missing, err := h.Queries.GetLatestChatTaskRolloutMissing(ctx, db.GetLatestChatTaskRolloutMissingParams{
-		ChatSessionID:          sessionID,
-		ChannelContextRevision: contextRevision,
-	})
-	h.Metrics.ObserveChatClaimRolloutMissingQuery(time.Since(started).Seconds())
-	if err == nil && missing {
+// discloseFallbackGap flags a fallback that landed on an older session than
+// the generation's newest candidate.
+func (c chatSessionCandidate) discloseFallbackGap(priorErr error, prior pgtype.Text, resp *AgentTaskResponse) {
+	if (priorErr == nil || errors.Is(priorErr, pgx.ErrNoRows)) && c.ok && c.row.SessionID != prior {
 		resp.PriorSessionResumeUnavailable = true
 	}
 }

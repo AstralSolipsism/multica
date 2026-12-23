@@ -37,7 +37,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
-	agentpkg "github.com/multica-ai/multica/server/pkg/agent"
+	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -944,7 +944,7 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 						DaemonID:    strToText(req.DaemonID),
 						Name:        name,
 						RuntimeMode: "local",
-						Provider:    agentpkg.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
+						Provider:    agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
 						Status:      status,
 						DeviceInfo:  deviceInfo,
 						Metadata:    metadata,
@@ -987,7 +987,7 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusInternalServerError, "failed to register runtime")
 				return
 			}
-			provider = agentpkg.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily)
+			provider = agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily)
 			inserted = prow.Inserted
 			registered = db.AgentRuntime{
 				ID:             prow.ID,
@@ -1180,7 +1180,7 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 					DaemonID:        strToText(req.DaemonID),
 					Name:            name,
 					RuntimeMode:     "local",
-					Provider:        agentpkg.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
+					Provider:        agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
 					Status:          "offline",
 					DeviceInfo:      strings.TrimSpace(req.DeviceName),
 					Metadata:        metadata,
@@ -4509,8 +4509,58 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// reads belong after it: a task that cannot load its input is preserved
 		// for redelivery and must not spend two more queries before returning.
 		if !task.ForceFreshSession {
-			h.applyChatSessionHistory(r.Context(), task, cs.ID, &resp)
+			contextRevision := pgtype.Int8{}
+			if task.ChannelContextRevision.Valid {
+				contextRevision = task.ChannelContextRevision
+			}
+			latest := h.applyChatSessionCandidateGap(r.Context(), cs.ID, contextRevision, &resp)
+			// GetLastChatTaskSession currently has exactly two consumers: the
+			// prior session and prior workdir fields. Keep this guard coupled to
+			// both so adding a third consumer cannot silently skip its fallback.
+			// Context-scoped channel tasks always resolve both fields from task
+			// rows in their own generation; the Chat-wide pointer may belong to a
+			// different generation when independent debounce timers race.
+			if task.ChannelContextRevision.Valid || chatSessionResumeFallbackNeeded(resp.PriorSessionID, resp.PriorWorkDir) {
+				h.Metrics.RecordChatClaimSessionFallbackNeeded()
+				started := time.Now()
+				prior, err := h.Queries.GetLastChatTaskSession(r.Context(), db.GetLastChatTaskSessionParams{
+					ChatSessionID:          cs.ID,
+					ChannelContextRevision: contextRevision,
+				})
+				h.Metrics.ObserveChatClaimLastSessionQuery(time.Since(started).Seconds())
+				latest.discloseFallbackGap(err, prior.SessionID, &resp)
+				switch {
+				case err == nil && prior.SessionID.Valid:
+					h.Metrics.RecordChatClaimSessionFallbackHit()
+					if resp.PriorSessionID == "" && prior.RuntimeID == task.RuntimeID {
+						resp.PriorSessionID = prior.SessionID.String
+					}
+					if prior.WorkDir.Valid && resp.PriorWorkDir == "" {
+						resp.PriorWorkDir = prior.WorkDir.String
+					}
+				case errors.Is(err, pgx.ErrNoRows):
+					h.Metrics.RecordChatClaimSessionFallbackMiss()
+				case err == nil:
+					// Defensive only: the SQL excludes NULL session ids, but
+					// preserve miss semantics if that contract ever changes.
+					h.Metrics.RecordChatClaimSessionFallbackMiss()
+				default:
+					h.Metrics.RecordChatClaimSessionFallbackError()
+				}
+			}
 
+			// MUL-5305: continuity-gap disclosure is independent of whether
+			// either pointer field needed fallback, so this query stays
+			// unconditional for non-force-fresh chat claims.
+			started := time.Now()
+			missing, err := h.Queries.GetLatestChatTaskRolloutMissing(r.Context(), db.GetLatestChatTaskRolloutMissingParams{
+				ChatSessionID:          cs.ID,
+				ChannelContextRevision: contextRevision,
+			})
+			h.Metrics.ObserveChatClaimRolloutMissingQuery(time.Since(started).Seconds())
+			if err == nil && missing {
+				resp.PriorSessionResumeUnavailable = true
+			}
 		} else if task.RetryOfTaskID.Valid {
 			// Same as the issue branch. The retry lineage is what separates this
 			// from a user-requested fresh start (the Lark fresh-session command),

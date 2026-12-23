@@ -66,6 +66,29 @@ func TestMediaJobWorkspaceBoundPAT(t *testing.T) {
 	}
 }
 
+// A media job names its input: one the caller cannot see answers with the same
+// wording as a missing one, so a hidden attachment stays indistinguishable.
+func TestMediaJobInputNotFoundWording(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	hidden := dbfx.Insert(t, "attachment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "issue_id": f.secretIssue, "uploader_type": "member", "uploader_id": testUserID,
+		"filename": "secret.png", "url": "secret.png", "content_type": "image/png", "size_bytes": 1,
+	})
+	for _, tc := range []struct{ name, user, input string }{
+		{"hidden", f.outsider, hidden},
+		{"missing", f.insider, uuid.NewString()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := newRequest("POST", "/api/media/jobs", protocol.MediaRequest{Capability: "image-generate", Prompt: "image", Inputs: []protocol.MediaInput{{AttachmentID: tc.input}}})
+			req.Header.Set("X-User-ID", tc.user)
+			resp := testutil.Call(t, testHandler.CreateMediaJob, req).Want(http.StatusNotFound)
+			if got := resp.Map()["error"]; got != "input attachment not found" {
+				t.Fatalf("error = %v, want the input not-found wording", got)
+			}
+		})
+	}
+}
+
 func TestMediaRoutingReceiptAndCancellation(t *testing.T) {
 	h := *testHandler
 	first := mediaTestRuntime(t, "codex", 5)

@@ -123,6 +123,33 @@ type replyPostNode struct {
 	UserID string `json:"user_id,omitempty"`
 }
 
+// sendLiteralReply posts body as a post text node rather than through Lark's
+// text markup, so model-written tags cannot become mentions; only the verified
+// IDs become at nodes.
+func (p *Patcher) sendLiteralReply(ctx context.Context, creds InstallationCredentials, binding ChatSessionBinding, body string, mentions []string, t ReplyTarget) error {
+	_, err := p.client.SendTextMessage(ctx, SendTextParams{
+		InstallationID: creds, ChatID: outboundChatID(binding), Text: body,
+		Literal: true, VerifiedMentions: mentions, ReplyTarget: t,
+	})
+	return err
+}
+
+// prependTextMentions and prependMarkdownMentions are the upstream single-ID
+// prefixes applied to every verified recipient, trigger sender first.
+func prependTextMentions(ids []string, body string) string {
+	for i := len(ids) - 1; i >= 0; i-- {
+		body = prependTextMention(ids[i], body)
+	}
+	return body
+}
+
+func prependMarkdownMentions(ids []string, body string) string {
+	for i := len(ids) - 1; i >= 0; i-- {
+		body = prependMarkdownMention(ids[i], body)
+	}
+	return body
+}
+
 // The body is always a text node; only verified personal IDs become at nodes.
 func literalChatReply(body string, mentions []string) any {
 	nodes := make([]replyPostNode, 0, len(mentions)*2+1)

@@ -3873,6 +3873,78 @@ func runIssueCancelTask(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func runIssueSearch(cmd *cobra.Command, args []string) error {
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := cli.APIContext(context.Background())
+	defer cancel()
+
+	params := url.Values{}
+	params.Set("q", args[0])
+	limit, offset, err := applyIssueSearchPage(cmd, client, params)
+	if err != nil {
+		return err
+	}
+	if v, _ := cmd.Flags().GetBool("include-closed"); v {
+		params.Set("include_closed", "true")
+	}
+	if projectInput, _ := cmd.Flags().GetString("project"); projectInput != "" {
+		if client.WorkspaceID == "" {
+			if _, err := requireWorkspaceID(cmd); err != nil {
+				return err
+			}
+		}
+		project, err := resolveProjectID(ctx, client, projectInput)
+		if err != nil {
+			return err
+		}
+		params.Set("project_id", project.ID)
+	}
+
+	path := "/api/issues/search?" + params.Encode()
+
+	var result map[string]any
+	if err := client.GetJSON(ctx, path, &result); err != nil {
+		return fmt.Errorf("search issues: %w", err)
+	}
+
+	issuesRaw, _ := result["issues"].([]any)
+
+	output, _ := cmd.Flags().GetString("output")
+	if output == "json" {
+		return cli.PrintJSON(os.Stdout, issueSearchJSONPage(result, issuesRaw, limit, offset))
+	}
+
+	headers := []string{"KEY", "TITLE", "STATUS", "MATCH"}
+	rows := make([][]string, 0, len(issuesRaw))
+	for _, raw := range issuesRaw {
+		issue, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		matchInfo := strVal(issue, "match_source")
+		if snippet := strVal(issue, "matched_snippet"); snippet != "" {
+			if utf8.RuneCountInString(snippet) > 50 {
+				runes := []rune(snippet)
+				snippet = string(runes[:47]) + "..."
+			}
+			matchInfo += ": " + snippet
+		}
+		rows = append(rows, []string{
+			strVal(issue, "identifier"),
+			strVal(issue, "title"),
+			strVal(issue, "status"),
+			matchInfo,
+		})
+	}
+	cli.PrintTable(os.Stdout, headers, rows)
+	printIssueSearchHasMore(result, offset, len(issuesRaw))
+	return nil
+}
+
 // Subscriber commands
 
 func runIssueSubscriberList(cmd *cobra.Command, args []string) error {

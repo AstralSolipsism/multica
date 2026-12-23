@@ -249,6 +249,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/service/issue.go` | lazy comment carrier: option, preparation, transactional binding | `BaselineThreadID`, `prepareBaselineThread`, `bindBaselineThread` | 3 |
 | `server/internal/handler/workspace.go` | delete-workspace cascade | `deleteWorkspaceEngineeringAndProjects`, baseline attachment cleanup | 5 |
 | `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
+| `server/internal/handler/project_access.go` | hidden-project check for a page-bound attachment: the page's project decides and an orphan page fails closed; `requireAttachmentVisible` keeps such rows out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject` (`labrastro_baseline_attachment.go`), `att.BaselinePageID` | 3 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
 upstream base `7665d8f7f348baca3495e14f6d40e10b46651f52` (one commit
@@ -306,7 +307,7 @@ and nothing else:
 | --- | --- | --- |
 | 1 | `runIssuePullRequestsLink` | One brand string in the unsynced-PR error. |
 | 2 | `runIssueCommentList` | Local flag-combination validation runs before the client, issue resolution and request (`c30be728e`); one copy of the rules. |
-| 3 | `issueSearchCmd`, `issueSearchMaxLimit` | OL-458 `--scope`/`--offset` flags and 50-row page clamp (`issueSearchMaxLimit`) declared in place; upstream `runIssueSearch` body removed in favor of fork-owned `cmd_labrastro_issue_search.go`. |
+| 3 | `issueSearchCmd`, `issueSearchMaxLimit`, `runIssueSearch` | OL-458 `--scope`/`--offset` flags and the 50-row page clamp (`issueSearchMaxLimit`) declared in place. `runIssueSearch` stays at its upstream position (OL-1850) and makes three calls into fork-owned `cmd_labrastro_issue_search.go`: `applyIssueSearchPage` (workspace/`--scope`/`--offset` preflight and the effective `--limit`/`--offset`/`--scope`), `issueSearchJSONPage` (the `limit`/`offset`/`has_more` envelope) and `printIssueSearchHasMore` (the table `--offset` hint). |
 
 OL-1753 registers `agent folder` in the fork-owned `cmd_agent_folder.go`
 via `agentCmd.AddCommand(newAgentFolderCmd())`. No insertion in `cmd_agent.go`
@@ -347,6 +348,25 @@ it up" while reshuffling any daemon code.
 - `codex.go` keeps the Labrastro Agent SDK title and the pool safety checks
   for open commands, collaboration calls and active agents. Reset those sets
   in `codex_process.go`. Keep `codexResultUsageMap` and JSONL parsing upstream.
+
+## Restored host-file thin plugs (OL-1850)
+
+Six upstream files once carried whole upstream functions cut out into fork
+files, so every sync met a delete/modify conflict on them. Those functions
+are back at their upstream positions; the fork difference is the plug below.
+After every sync, confirm each plug still compiles, still points at the fork
+symbol, and that no whole-function copy has reappeared in a fork file.
+
+| Upstream file | Anchor (function / block) | Plug | Fork symbol / file |
+| --- | --- | --- | --- |
+| `server/internal/integrations/lark/outbound.go` | `processEvent` → `sendChatReply`; `sendChatReply` body | The call passes `inst.BotOpenID` instead of `mentionOpenID(binding)`. `literal := strings.ContainsAny(content, "<&")` and `mentions := p.replyMentionIDs(...)` open the body; a literal body skips `linkReplyReferences` and the card decision and `deliver` routes it to `sendLiteralReply`; both mention prefixes and the media card body use the plural helpers. The media lease, card-refused downgrade and attachment hand-off are upstream's | `replyMentionIDs`, `sendLiteralReply`, `prependTextMentions`, `prependMarkdownMentions` (`reply_mentions.go`) |
+| `server/internal/handler/project_access.go` | `attachmentInHiddenProject`, `requireAttachmentVisible` | Every owner (`IssueID`, `CommentID`, baseline page) is checked in turn through `ownerInHiddenProject`; never collapse this back to upstream's single-branch `switch`, which lets a mixed row through its more permissive owner. The page owner is one tail call. `requireAttachmentVisible` reads its 404 wording once (`attachmentNotFoundText`) and keeps `BaselinePageID` out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject`, `attachmentNotFoundText`, `requireAttachmentVisibleWithNotFound` (`labrastro_baseline_attachment.go`) |
+| `server/internal/handler/agent.go` | `UpdateAgent`, before the runtime-loading condition | `levelInRequest := req.ThinkingLevel != nil` and `clearLegacyThinkingLevel(&req, existing)`; the condition tests `levelInRequest`. The MUL-2339 `thinking_level` block itself is upstream's | `clearLegacyThinkingLevel` (`labrastro_agent_thinking.go`) |
+| `server/internal/handler/daemon.go` | `buildClaimedTaskResponse`, `!task.ForceFreshSession` chat block | Two lines: `latest := h.applyChatSessionCandidateGap(...)` after `contextRevision`, and `latest.discloseFallbackGap(err, prior.SessionID, &resp)` after `GetLastChatTaskSession`. The fallback `switch` and the MUL-5305 rollout query are upstream's. `pkg/agent` is imported under upstream's name; the import order and struct alignment differ only because upstream's file is not gofmt-clean and the fork's must be | `chatSessionCandidate`, `applyChatSessionCandidateGap`, `discloseFallbackGap` (`labrastro_daemon_claim.go`) |
+| `server/internal/daemon/dsh_profile_test.go` | `TestDshProfileWithExplicitHomeOnly`, `TestDshMulticaProfilePresent` | Upstream tests in place, adapted to the launcher-level `dshMulticaProfileState` through the `dshLauncherForHome` fixture; the fork-only multibyte-tail and migration-refusal cases stay in `dsh_profile_labrastro_test.go` | `dshLauncherForHome` (same file), `dsh_profile_labrastro_test.go` |
+
+`server/cmd/multica/cmd_issue.go` completes the six; its plug is row 3 of
+[the high-churn ledger](#high-churn-file-thin-plug-ledger-cmd_issuego--daemongo).
 
 ### Auth and account-deletion thin-plug anchors
 
