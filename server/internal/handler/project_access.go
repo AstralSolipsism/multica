@@ -291,7 +291,9 @@ func (h *Handler) requireAssigneeCanAccessProject(w http.ResponseWriter, r *http
 // is never readable through its more permissive one.
 func (h *Handler) attachmentInHiddenProject(ctx context.Context, hidden projectaccess.Hidden, att db.Attachment) (bool, error) {
 	if hidden.Empty() {
-		return false, nil
+		// No project is hidden from this caller, but a page-bound row whose
+		// page is gone is an orphan that must stay invisible either way.
+		return h.baselineAttachmentInHiddenProject(ctx, hidden, att)
 	}
 	var projectID pgtype.UUID
 	var err error
