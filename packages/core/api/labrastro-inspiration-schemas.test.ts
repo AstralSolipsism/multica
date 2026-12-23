@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  InspirationIngestJobsSchema,
   InspirationReviewItemSchema,
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
+// Byte-identical to kb/tests/fixtures at e57dd3e011ad6755d6abb9094f72046e893b0d43.
+import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {
   item_key: "bili:1",
@@ -23,6 +26,13 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("accepts Unix-second job timestamps alongside the kb ISO timestamp", () => {
+    const job = contract.jobs.jobs[0]!;
+    expect(InspirationIngestJobsSchema.parse({
+      jobs: [{ ...job, created_at: 1767225601 }],
+    }).jobs[0]).toMatchObject({ created_at: 1767225601, title: null, batch_id: job.batch_id });
+  });
+
   it("parses the optional administrator health projection", () => {
     const status = {
       caller: { user_id: "admin", name: "管理员", role: "admin" },
@@ -99,6 +109,7 @@ describe("inspiration row compatibility", () => {
     const mount = {
       record_key: "mount:c:bili:1",
       concept_id: "c",
+      concept_title: "构图",
       title: "挂载条目",
       item_key: "bili:1",
       note: "挂载说明",

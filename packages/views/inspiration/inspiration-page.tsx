@@ -113,7 +113,11 @@ function ChatWithPlayerFocus({
 export function InspirationPage() {
   const workspace = useCurrentWorkspace();
   const workspaceId = workspace?.id ?? "";
-  return <InspirationPageContent key={workspaceId} workspaceId={workspaceId} />;
+  return (
+    <InspirationPlayerProvider workspaceId={workspaceId}>
+      <InspirationPageContent key={workspaceId} workspaceId={workspaceId} />
+    </InspirationPlayerProvider>
+  );
 }
 
 function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
@@ -268,7 +272,7 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
           </div>
         ) : null}
         {status ? (
-          <InspirationPlayerProvider workspaceId={workspaceId}>
+          <>
             <div className="p-3 sm:p-5">
               {view === "gallery" ? (
                 <InspirationGallery
@@ -291,7 +295,9 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
                 />
               ) : null}
               {view === "review" && isAdmin ? <InspirationReview workspaceId={workspaceId} /> : null}
-              {view === "submissions" && !isAdmin ? <InspirationSubmissions workspaceId={workspaceId} /> : null}
+              {view === "submissions" && !isAdmin ? (
+                <InspirationSubmissions workspaceId={workspaceId} onOpenConcept={openConcept} />
+              ) : null}
             </div>
             <InspirationPlayerSurface />
             {managementAgent ? (
@@ -304,7 +310,7 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
                 onRequestAgentPicker={() => setAgentPickerRequest((value) => value + 1)}
               />
             ) : null}
-          </InspirationPlayerProvider>
+          </>
         ) : null}
       </main>
     </section>

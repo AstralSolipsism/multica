@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, inspirationKeys } from "@multica/core/api";
+import { api, clientErrorMessage, inspirationKeys } from "@multica/core/api";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { useInspirationUndo } from "./use-inspiration-undo";
@@ -10,7 +10,7 @@ import { useInspirationUndo } from "./use-inspiration-undo";
 type DismissInput = { all_closed: true } | { record_keys: string[] };
 
 function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return clientErrorMessage(error) ?? fallback;
 }
 
 export function useInspirationDismiss(workspaceId: string) {

@@ -5,13 +5,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@multica/core";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, inspirationKeys, type InspirationCard, type InspirationReviewItem } from "@multica/core/api";
+import {
+  api,
+  inspirationKeys,
+  InspirationCardSchema,
+  InspirationReviewItemSchema,
+  InspirationReviewSchema,
+  InspirationSubmissionListSchema,
+  type InspirationCard,
+  type InspirationReviewItem,
+} from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import type { ReactElement } from "react";
 import { InspirationGallery } from "./gallery";
 import { InspirationIngestControl } from "./ingest-control";
 import { InspirationReview } from "./review";
 import { InspirationSubmissions } from "./submissions";
+import { InspirationReceiptMessage } from "./inspiration-chat";
+import { parseInspirationChatBlocks } from "./chat-protocol";
 
 const { openItem, toast } = vi.hoisted(() => ({
   openItem: vi.fn(),
@@ -38,7 +49,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
 }));
 
 function card(itemKey: string, title: string): InspirationCard {
-  return {
+  return InspirationCardSchema.parse({
     item_key: itemKey,
     title,
     platform: "bilibili",
@@ -53,7 +64,7 @@ function card(itemKey: string, title: string): InspirationCard {
     concepts: [],
     slice: { start_seconds: 1, end_seconds: 20, preferred_media: "video" },
     post: null,
-  };
+  });
 }
 
 function renderWithQuery(ui: ReactElement, client = new QueryClient({
@@ -81,10 +92,10 @@ beforeEach(() => {
       created_at: "2026-12-21T08:00:00Z",
     }],
   });
-  vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue({
+  vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
     my_pending_count: 0,
     items: [{ record_key: "ingest:video-1", state: "ok", item: card("video-1", "入库条目"), reject_reason: "" }],
-  });
+  }));
   vi.mocked(api.ingestInspiration).mockResolvedValue({
     batch_id: "batch-2",
     submissions: [{ status: "queued", job_id: "job-2", item_key: "video-2" }],
@@ -104,6 +115,8 @@ beforeEach(() => {
   vi.mocked(api.decideInspirationReview).mockResolvedValue({ operation_id: "review-op" });
   vi.mocked(api.batchApproveInspirationReview).mockResolvedValue({ operation_id: "batch-op" });
   vi.mocked(api.dismissMyInspirationSubmissions).mockResolvedValue({ operation_id: "dismiss-op" });
+  vi.mocked(api.undoInspirationOperation).mockResolvedValue({ operation_id: "dismiss-op", undone: true });
+  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -462,7 +475,7 @@ describe("InspirationGallery", () => {
 describe("InspirationReview", () => {
   it("approves and rejects concept proposals with a quick reason", async () => {
     const user = userEvent.setup();
-    const concept = (conceptId: string, title: string): InspirationReviewItem => ({
+    const concept = (conceptId: string, title: string): InspirationReviewItem => InspirationReviewItemSchema.parse({
       review_id: `concept:${conceptId}`,
       kind: "concept",
       concept: {
@@ -483,6 +496,7 @@ describe("InspirationReview", () => {
     });
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
+    expect(await screen.findAllByText("提案人 成员 · 补齐术语")).toHaveLength(2);
     await user.click(await screen.findByRole("button", { name: "概念提案2" }));
     const approveRow = screen.getByRole("heading", { name: "提议概念\"节奏\"" }).closest("article") as HTMLElement;
     await user.click(within(approveRow).getByRole("button", { name: "同意概念" }));
@@ -522,19 +536,19 @@ describe("InspirationReview", () => {
 
   it("renders null scores and heterogeneous records, and approves a corrected category", async () => {
     const user = userEvent.setup();
-    const reviewItem: InspirationReviewItem = {
+    const reviewItem: InspirationReviewItem = InspirationReviewItemSchema.parse({
       review_id: "item:video-1",
       kind: "uncertain",
       item: card("video-1", "待审批视频"),
       candidates: [
-        { category: "美术 / 构图", score: null },
+        { category: "美术 / 构图", score: null, evidence: "主体居中且留白一致" },
         { category: "美术 / 光影", score: 0.42 },
       ],
-      pending_reason: "两个分类都可能合适",
-    };
+      pending_reason: "no_fit",
+    });
     const evidence = card("video-2", "证据条目");
-    const mountItem = card("video-3", "挂载视频");
-    vi.mocked(api.getInspirationReview).mockResolvedValue({
+    const mountItem = { ...card("video-3", "挂载视频"), slice: null };
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
       total: 3,
       items: [
         reviewItem,
@@ -579,14 +593,19 @@ describe("InspirationReview", () => {
           item: mountItem,
         },
       ],
-    });
+    }));
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
     const nullScore = await screen.findByRole("button", { name: "美术 / 构图" });
     expect(nullScore).not.toHaveTextContent("NaN");
     expect(screen.getByText("新分类说明")).toBeInTheDocument();
     expect(screen.getByText("挂载说明")).toBeInTheDocument();
+    expect(screen.getByText("现有分类都不合适，请确认或改选分类。")).toBeInTheDocument();
+    expect(screen.getByText("美术 / 构图：主体居中且留白一致")).toBeInTheDocument();
+    expect(screen.getByText("申请片段 1–20 秒 · 视频切片")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "预览 挂载视频" }));
+    expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ slice: expect.objectContaining({ start_seconds: 1, end_seconds: 20 }) }));
     await user.click(screen.getByRole("button", { name: "证据条目" }));
     expect(openItem).toHaveBeenCalledWith(evidence);
 
@@ -597,6 +616,15 @@ describe("InspirationReview", () => {
       review_id: "item:video-1",
       action: "reclassify",
       category: "美术 / 光影",
+    }));
+
+    const categoryRow = screen.getByRole("heading", { name: "新建分类\"美术 / 新分类\"" }).closest("article") as HTMLElement;
+    await user.selectOptions(within(categoryRow).getByLabelText("也可以不新建，改入已有分类："), "美术 / 构图");
+    await user.click(within(categoryRow).getByRole("button", { name: "确认改入已有分类" }));
+    await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
+      review_id: "catprop:new",
+      action: "reclassify",
+      category: "美术 / 构图",
     }));
   });
 });
@@ -614,14 +642,52 @@ describe("InspirationSubmissions", () => {
         reject_reason: "概念重名",
       }],
     });
-    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" />);
+    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={vi.fn()} />);
 
-    expect(await screen.findByText("申请概念\"rhythm\"")).toBeInTheDocument();
+    expect(await screen.findByText("申请概念\"节奏\"")).toBeInTheDocument();
     expect(screen.getByText("概念重名")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "清除记录" }));
     await waitFor(() => expect(api.dismissMyInspirationSubmissions).toHaveBeenCalledWith("ws-1", {
       record_keys: ["concept:rhythm"],
     }));
+  });
+
+  it("uses readable concept titles and opens approved concepts and mounts", async () => {
+    const onOpenConcept = vi.fn();
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
+      my_pending_count: 0,
+      items: [
+        { record_key: "concept:rhythm", concept_id: "rhythm", title: "节奏", state: "ok", reject_reason: "" },
+        {
+          record_key: "mount:rhythm:video-2",
+          concept_id: "rhythm",
+          concept_title: "节奏",
+          title: "原始条目",
+          item_key: "video-2",
+          note: "挂载说明",
+          start_seconds: 1,
+          end_seconds: 20,
+          preferred_media: "video",
+          highlight_paragraph: null,
+          added_by_type: "member",
+          added_by_id: "me",
+          added_by_name: "我",
+          state: "ok",
+          requested_at: "2026-12-21T08:00:00Z",
+          decided_by_id: "admin",
+          decided_at: "2026-12-21T09:00:00Z",
+          reject_reason: "",
+        },
+      ],
+    }));
+    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={onOpenConcept} />);
+
+    const titles = await screen.findAllByRole("button", { name: "节奏" });
+    expect(titles).toHaveLength(2);
+    for (const title of titles) await userEvent.setup().click(title);
+    expect(onOpenConcept).toHaveBeenCalledTimes(2);
+    expect(onOpenConcept).toHaveBeenCalledWith("rhythm");
+    expect(screen.getByText("申请挂载到\"节奏\"")).toBeInTheDocument();
   });
 
   it("distinguishes ingest and mount records and reports an invalid undo", async () => {
@@ -633,6 +699,7 @@ describe("InspirationSubmissions", () => {
         {
           record_key: "mount:concept-1:video-2",
           concept_id: "concept-1",
+          concept_title: "构图概念",
           title: "挂载条目",
           item_key: "video-2",
           note: "挂载补充说明",
@@ -651,19 +718,37 @@ describe("InspirationSubmissions", () => {
       ],
     });
     vi.mocked(api.undoInspirationOperation).mockRejectedValue(new Error("undo_not_latest"));
-    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" />);
+    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={vi.fn()} />);
 
     expect(await screen.findByText("入库条目")).toBeInTheDocument();
     expect(screen.getByText("挂载补充说明")).toBeInTheDocument();
     expect(screen.getByText("挂载说明不足")).toBeInTheDocument();
 
-    const mountRow = screen.getByText("挂载条目").closest("article") as HTMLElement;
+    const mountRow = screen.getByText("构图概念").closest("article") as HTMLElement;
     await user.click(within(mountRow).getByRole("button", { name: "清除记录" }));
     const undoButton = await screen.findByRole("button", { name: "撤销上一步" });
     await user.click(undoButton);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("undo_not_latest");
+    expect(await screen.findByRole("alert")).toHaveTextContent("撤销失败，只能撤销最近一步且内容未变化的操作");
     expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "dismiss-op");
-    expect(toast.error).toHaveBeenCalledWith("undo_not_latest");
+    expect(toast.error).toHaveBeenCalledWith("撤销失败，只能撤销最近一步且内容未变化的操作");
+  });
+});
+
+describe("InspirationReceiptMessage", () => {
+  it("keeps the undone state after unmount and prevents duplicate undo", async () => {
+    const user = userEvent.setup();
+    const block = parseInspirationChatBlocks("```kb-receipt\n{\"operation_id\":\"chat-op\",\"summary\":[\"已完成\"]}\n```")[0];
+    expect(block?.kind).toBe("receipt");
+    if (block?.kind !== "receipt") return;
+    const first = renderWithQuery(<InspirationReceiptMessage workspaceId="ws-1" receipt={block.receipt} />);
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled());
+    expect(api.undoInspirationOperation).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    renderWithQuery(<InspirationReceiptMessage workspaceId="ws-1" receipt={block.receipt} />);
+    expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled();
+    expect(api.undoInspirationOperation).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,7 +4,11 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type * as CoreApi from "@multica/core/api";
-import type { InspirationStatus } from "@multica/core/api";
+import {
+  InspirationManagementAgentSchema,
+  InspirationStatusSchema,
+  type InspirationStatus,
+} from "@multica/core/api";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import { InspirationPage } from "./inspiration-page";
 
@@ -21,12 +25,12 @@ vi.mock("@multica/core/permissions", () => ({
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
-    getInspirationStatus: vi.fn(async () => ({
+    getInspirationStatus: vi.fn(async () => InspirationStatusSchema.parse({
       caller: { user_id: "u1", name: "Member", role: callerRole },
       categories: [], concepts: [], gallery_total: 0, my_pending_total: 0, ingest_running_total: 0,
       health,
     })),
-    getInspirationManagementAgent: vi.fn(async () => ({
+    getInspirationManagementAgent: vi.fn(async () => InspirationManagementAgentSchema.parse({
       agent_id: "agent-1",
       agent: { id: "agent-1", name: "Manager", avatar_url: null },
       caller: { user_id: "u1", name: "Member", role: "member" },

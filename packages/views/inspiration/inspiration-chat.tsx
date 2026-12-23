@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   api,
+  clientErrorMessage,
   inspirationKeys,
   type InspirationItemDetail,
   type InspirationManagementAgent,
@@ -182,7 +183,7 @@ export function InspirationAgentPicker({
         </div>
         {save.error ? (
           <p role="alert" className="text-caption text-destructive">
-            {save.error instanceof Error ? save.error.message : t(($) => $.chat.save_agent_failed)}
+            {clientErrorMessage(save.error) ?? t(($) => $.chat.save_agent_failed)}
           </p>
         ) : null}
         <div className="flex justify-end border-t border-border pt-2">
@@ -237,7 +238,7 @@ function InspirationCardMessage({
     return (
       <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-caption">
         <p className="text-destructive">
-          {detail.error instanceof Error ? detail.error.message : t(($) => $.chat.item_load_failed)}
+          {clientErrorMessage(detail.error) ?? t(($) => $.chat.item_load_failed)}
         </p>
         <Button type="button" variant="outline" size="xs" className="mt-2" onClick={() => void detail.refetch()}>
           {t(($) => $.common.retry)}
@@ -293,7 +294,7 @@ function InspirationCardMessage({
   );
 }
 
-function InspirationReceiptMessage({
+export function InspirationReceiptMessage({
   workspaceId,
   receipt,
 }: {
@@ -301,11 +302,19 @@ function InspirationReceiptMessage({
   receipt: InspirationKbReceipt;
 }) {
   const { t } = useT("inspiration");
-  const undo = useInspirationUndo(workspaceId, {
-    onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
-    onError: (error) => toast.error(error.message || t(($) => $.chat.undo_failed)),
+  const storageKey = `inspiration-chat:${workspaceId}:undone:${receipt.operation_id}`;
+  const [locallyUndone, setLocallyUndone] = useState(() => {
+    try { return window.localStorage.getItem(storageKey) === "1"; } catch { return false; }
   });
-  const undone = receipt.undone === true || undo.isSuccess;
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => {
+      try { window.localStorage.setItem(storageKey, "1"); } catch { /* Live state still prevents duplicate undo. */ }
+      setLocallyUndone(true);
+      toast.success(t(($) => $.chat.undone_toast));
+    },
+    onError: (error) => toast.error(clientErrorMessage(error) ?? t(($) => $.chat.undo_failed)),
+  });
+  const undone = receipt.undone === true || locallyUndone;
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
       <div className="flex items-start gap-2.5">
@@ -581,7 +590,7 @@ export function InspirationChat({
       setResumeFollowNonce((nonce) => nonce + 1);
       return true;
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : t(($) => $.chat.send_failed));
+      setSendError(clientErrorMessage(error) ?? t(($) => $.chat.send_failed));
       return false;
     } finally {
       setSending(false);

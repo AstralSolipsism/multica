@@ -1,0 +1,222 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
+import { I18nProvider } from "@multica/core/i18n/react";
+import {
+  api,
+  InspirationCardSchema,
+  InspirationIngestJobsSchema,
+  InspirationIngestResultSchema,
+  InspirationItemDetailSchema,
+  InspirationItemListSchema,
+  InspirationStatusSchema,
+  InspirationSubmissionListSchema,
+} from "@multica/core/api";
+import type * as CoreApi from "@multica/core/api";
+import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
+import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
+import { InspirationGallery } from "./gallery";
+import { InspirationIngestControl } from "./ingest-control";
+import { InspirationCover } from "./item-cover";
+
+const { openItem, toast } = vi.hoisted(() => ({
+  openItem: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast }));
+vi.mock("./player", () => ({ useInspirationPlayer: () => ({ openItem }) }));
+vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => undefined }));
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof CoreApi>()),
+  api: {
+    getBaseUrl: vi.fn(() => "https://api.example.test"),
+    ingestInspiration: vi.fn(),
+    listInspirationItems: vi.fn(),
+    listInspirationIngestJobs: vi.fn(),
+    getInspirationItem: vi.fn(),
+    getMyInspirationSubmissions: vi.fn(),
+    getInspirationStatus: vi.fn(),
+    dismissMyInspirationSubmissions: vi.fn(),
+  },
+}));
+
+function renderWithQuery(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </I18nProvider>,
+  );
+}
+
+function renderControl() {
+  return renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
+}
+
+async function submit(value: string) {
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("粘贴链接或分享文本入库");
+  fireEvent.change(input, { target: { value } });
+  await user.click(screen.getByRole("button", { name: "入库" }));
+  return input;
+}
+
+beforeEach(() => {
+  vi.mocked(api.listInspirationIngestJobs).mockResolvedValue(InspirationIngestJobsSchema.parse({ jobs: [] }));
+  vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(
+    InspirationSubmissionListSchema.parse(contract.my_submissions),
+  );
+  vi.mocked(api.ingestInspiration).mockResolvedValue(InspirationIngestResultSchema.parse(contract.ingest_queued));
+  vi.mocked(api.getInspirationStatus).mockResolvedValue(InspirationStatusSchema.parse(contract.status_ok));
+  vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 0, items: [] }));
+  vi.mocked(api.getInspirationItem).mockResolvedValue(InspirationItemDetailSchema.parse(contract.item_video));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("InspirationIngestControl", () => {
+  it("prefers job titles and renders Unix-second creation times in the local locale", async () => {
+    const seconds = 1_767_225_600;
+    const jobs = InspirationIngestJobsSchema.parse({
+      jobs: [{ ...contract.jobs.jobs[1], title: "任务标题", created_at: seconds }],
+    });
+    const ingest = contract.my_submissions.items[0]!;
+    if (!("item" in ingest)) throw new Error("ingest fixture is missing its item");
+    const submissions = InspirationSubmissionListSchema.parse({
+      ...contract.my_submissions,
+      items: [{ ...ingest, item: { ...ingest.item, title: "提交标题" } }],
+    });
+    vi.mocked(api.listInspirationIngestJobs).mockResolvedValue(jobs);
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(submissions);
+    const user = userEvent.setup();
+    renderControl();
+    await user.click(screen.getByRole("button", { name: "入库队列" }));
+
+    const title = await screen.findByTitle("任务标题");
+    const time = title.parentElement?.querySelector("time");
+    expect(time).toHaveAttribute("datetime", new Date(seconds * 1_000).toISOString());
+    expect(time).toHaveTextContent(new Date(seconds * 1_000).toLocaleString("zh-Hans"));
+  });
+
+  it("uses readable concept titles rather than concept ids in queued submissions", async () => {
+    const user = userEvent.setup();
+    renderControl();
+    await user.click(screen.getByRole("button", { name: "入库队列" }));
+
+    expect(await screen.findByText("挂载到 节奏")).toBeInTheDocument();
+    expect(screen.getByText("申请概念\"节奏\"")).toBeInTheDocument();
+    expect(screen.queryByText("rhythm")).not.toBeInTheDocument();
+  });
+
+  it("keeps failed input and explains unsupported image posts", async () => {
+    vi.mocked(api.ingestInspiration).mockResolvedValue(InspirationIngestResultSchema.parse(contract.ingest_failed));
+    renderControl();
+    const input = await submit("图文分享 https://example.com/post");
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      "暂不支持图文内容入库，请改提交视频链接或分享文本。",
+    ));
+    expect(input).toHaveValue("图文分享 https://example.com/post");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reports a paused source without claiming success or clearing input", async () => {
+    vi.mocked(api.ingestInspiration).mockResolvedValue(InspirationIngestResultSchema.parse(contract.ingest_paused));
+    renderControl();
+    const input = await submit("https://example.com/risk-controlled");
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      "来源风控暂停，未创建入库任务；请稍后重试或更换来源。",
+    ));
+    expect(input).toHaveValue("https://example.com/risk-controlled");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reports every mixed result and opens a duplicate through the existing player", async () => {
+    const result = InspirationIngestResultSchema.parse({
+      batch_id: contract.ingest_queued.batch_id,
+      submissions: [
+        ...contract.ingest_queued.submissions,
+        ...contract.ingest_failed.submissions,
+        ...contract.ingest_paused.submissions,
+        ...contract.ingest_duplicate.submissions,
+      ],
+    });
+    vi.mocked(api.ingestInspiration).mockResolvedValue(result);
+    renderControl();
+    const input = await submit("一批混合内容");
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("已提交 1 条入库请求"));
+    expect(toast.error).toHaveBeenCalledWith("暂不支持图文内容入库，请改提交视频链接或分享文本。");
+    expect(toast.warning).toHaveBeenCalledWith("来源风控暂停，未创建入库任务；请稍后重试或更换来源。");
+    const duplicate = toast.warning.mock.calls.find(([message]) => message === "这条内容已在灵感库中。");
+    const options = duplicate?.[1] as { action: { label: string; onClick: () => Promise<void> } } | undefined;
+    expect(options?.action.label).toBe("打开已有条目");
+    await options?.action.onClick();
+
+    expect(api.getInspirationItem).toHaveBeenCalledWith("ws-1", "douyin", "7690497342344039707");
+    expect(openItem).toHaveBeenCalledWith(InspirationItemDetailSchema.parse(contract.item_video));
+    expect(input).toHaveValue("一批混合内容");
+  });
+
+  it("uses the localized request-error fallback instead of a transport message", async () => {
+    vi.mocked(api.ingestInspiration).mockRejectedValue(new TypeError("Failed to fetch"));
+    renderControl();
+    const input = await submit("https://example.com/offline");
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("入库失败，请稍后重试"));
+    expect(toast.error).not.toHaveBeenCalledWith("Failed to fetch");
+    expect(input).toHaveValue("https://example.com/offline");
+  });
+});
+
+describe("InspirationGallery and covers", () => {
+  it("shows the real total duration for a video without an explicit slice", async () => {
+    const result = InspirationItemListSchema.parse({
+      total: 1,
+      items: [{ ...contract.items.items[0], slice: null, duration_seconds: 20.432 }],
+    });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(result);
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    expect(await screen.findByText("0:20")).toBeInTheDocument();
+  });
+
+  it("retries a fresh cover source after an item refresh", async () => {
+    const item = InspirationCardSchema.parse(contract.items.items[0]);
+    const view = renderWithQuery(<InspirationCover item={item} />);
+    const first = document.querySelector("img")!;
+    fireEvent.error(first);
+    await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(first);
+    await waitFor(() => expect(screen.queryByRole("img")).not.toBeInTheDocument());
+
+    const refreshed = InspirationCardSchema.parse({
+      ...contract.items.items[0],
+      item_key: "douyin:refreshed",
+      platform_item_id: "refreshed",
+    });
+    view.rerender(
+      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+        <QueryClientProvider client={new QueryClient()}>
+          <InspirationCover item={refreshed} />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
+    const replacement = document.querySelector("img")!;
+    expect(new URL(replacement.src).pathname.endsWith("/refreshed/media/cover")).toBe(true);
+    expect(new URL(replacement.src).searchParams.get("fallback")).toBeNull();
+    fireEvent.error(replacement);
+    await waitFor(() => expect(new URL(replacement.src).searchParams.get("fallback")).toBe("1"));
+  });
+});

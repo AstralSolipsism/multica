@@ -5,7 +5,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
-import { api, inspirationKeys, type InspirationCard, type InspirationItemDetail, type InspirationManagementAgent } from "@multica/core/api";
+import {
+  api,
+  InspirationCardSchema,
+  InspirationItemDetailSchema,
+  inspirationKeys,
+  type InspirationCard,
+  type InspirationItemDetail,
+  type InspirationManagementAgent,
+} from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import {
   InspirationPlayerProvider,
@@ -26,7 +34,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   api: { getBaseUrl: vi.fn(() => "https://api.example.test"), getInspirationItem: vi.fn() },
 }));
 
-const card: InspirationCard = {
+const card: InspirationCard = InspirationCardSchema.parse({
   item_key: "douyin:one",
   title: "A real item",
   platform: "douyin",
@@ -41,9 +49,9 @@ const card: InspirationCard = {
   concepts: [],
   slice: { start_seconds: 12, end_seconds: 24, preferred_media: "video" },
   post: null,
-};
+});
 
-const detail: InspirationItemDetail = {
+const detail: InspirationItemDetail = InspirationItemDetailSchema.parse({
   ...card,
   url: "https://example.com/item",
   author: "Author",
@@ -51,7 +59,7 @@ const detail: InspirationItemDetail = {
   description: "Description",
   summary: "Summary",
   timeline: [],
-};
+});
 
 function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: boolean }) {
   const { openItem, play } = useInspirationPlayer();
@@ -113,6 +121,19 @@ describe("InspirationPlayerSurface", () => {
     expect(video.pause).toHaveBeenCalled();
     expect(video.currentTime).toBe(45);
     expect(screen.getByRole("button", { name: "继续播放" })).toBeInTheDocument();
+  });
+
+  it("plays the full video when the card has no explicit slice", async () => {
+    const unsliced = InspirationCardSchema.parse({ ...card, slice: null });
+    const user = userEvent.setup();
+    renderPlayer(unsliced);
+    await user.click(screen.getByRole("button", { name: "play" }));
+    const video = document.querySelector("video")!;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(0);
+    expect(new URL(video.src).pathname.endsWith("/media/video")).toBe(true);
+    expect(screen.getByText("从 0:00 播放到 1:30")).toBeInTheDocument();
   });
 
   it("uses full playback for the ordinary play entry", async () => {
@@ -321,9 +342,20 @@ describe("InspirationPlayerSurface", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("媒体加载失败");
     expect(video.src.split("fallback=1")).toHaveLength(2);
 
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBeNull());
+    expect(screen.queryByText("媒体加载失败，原始地址和直连地址均不可用。")).not.toBeInTheDocument();
+    fireEvent.error(video);
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(video);
+    expect(await screen.findByRole("alert")).toHaveTextContent("媒体加载失败");
+
     await user.click(screen.getByRole("button", { name: "关闭详情" }));
     expect(screen.getByRole("region", { name: "正在播放" })).toBeInTheDocument();
     expect(document.querySelector("video")).toBe(video);
+    await user.click(screen.getByRole("button", { name: "打开正在播放的 A real item" }));
+    await waitFor(() => expect(new URL(video.src).searchParams.get("fallback")).toBeNull());
+    expect(screen.queryByText("媒体加载失败，原始地址和直连地址均不可用。")).not.toBeInTheDocument();
   });
 
   it("continues playback exactly once through fallback", async () => {
@@ -385,6 +417,10 @@ describe("InspirationPlayerSurface", () => {
     const first = document.querySelector("video")!;
     fireEvent.loadedMetadata(first);
     expect(first.currentTime).toBe(12);
+    fireEvent.error(first);
+    await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(first);
+    expect(await screen.findByRole("alert")).toHaveTextContent("媒体加载失败");
 
     const mountedClip: InspirationCard = {
       ...card,
@@ -398,6 +434,7 @@ describe("InspirationPlayerSurface", () => {
 
     expect(replacement).not.toBe(first);
     expect(replacement.currentTime).toBe(30);
+    expect(screen.queryByText("媒体加载失败，原始地址和直连地址均不可用。")).not.toBeInTheDocument();
   });
 
   it("keeps the source and playback controls when replaying a cloned card at the same anchor", async () => {
@@ -548,6 +585,27 @@ describe("InspirationPlayerSurface", () => {
     pendingPlay.reject(new DOMException("old workspace stopped", "AbortError"));
     await Promise.resolve();
     expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
+  });
+
+  it("localizes detail metadata and preserves meaningful summary lines without an empty highlight", async () => {
+    const richDetail = InspirationItemDetailSchema.parse({
+      ...detail,
+      highlight: "  ",
+      summary: "  构图要点\n保持平衡  ",
+      published_at: "2026-09-28T16:17:31+08:00",
+      submitted_by: { user_id: "u", name: "张", via: "chat", note: "  来自晨会分享  " },
+    });
+    vi.mocked(api.getInspirationItem).mockResolvedValue(richDetail);
+    const user = userEvent.setup();
+    renderPlayer(card);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    const summary = await screen.findByText((_, element) => element?.textContent === "构图要点\n保持平衡");
+    expect(summary).toHaveClass("whitespace-pre-line");
+    expect(screen.queryByText("一句话亮点")).not.toBeInTheDocument();
+    expect(screen.getByText("来自晨会分享")).toBeInTheDocument();
+    const published = screen.getByText(new Date("2026-09-28T16:17:31+08:00").toLocaleString("zh-Hans"));
+    expect(published).toHaveAttribute("datetime", "2026-09-28T16:17:31+08:00");
   });
 
   it("scrolls to the API's zero-based highlight paragraph", async () => {

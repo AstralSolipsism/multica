@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
+  clientErrorMessage,
   inspirationKeys,
   isInspirationIngestSubmission,
   isInspirationMountSubmission,
@@ -20,11 +21,11 @@ import { useInspirationDismiss } from "./use-inspiration-dismiss";
 type SubmissionFilter = "all" | InspirationSubmission["state"];
 
 function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return clientErrorMessage(error) ?? fallback;
 }
 
 
-export function InspirationSubmissions({ workspaceId }: { workspaceId: string }) {
+export function InspirationSubmissions({ workspaceId, onOpenConcept }: { workspaceId: string; onOpenConcept: (conceptId: string) => void }) {
   const { t } = useT("inspiration");
   const { openItem } = useInspirationPlayer();
   const { busy, dismiss, latestOperationId, undo } = useInspirationDismiss(workspaceId);
@@ -100,7 +101,7 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
 
       {actionError && (
         <div role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-body text-destructive">
-          {errorMessage(actionError, t(($) => $.submissions.action_failed))}
+          {errorMessage(actionError, undo.error ? t(($) => $.submissions.undo_failed) : t(($) => $.submissions.action_failed))}
         </div>
       )}
 
@@ -133,7 +134,11 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
         <div className="grid gap-3">
           {visibleItems.map((record) => {
             const ingestRecord = isInspirationIngestSubmission(record);
-            const title = ingestRecord ? record.item.title : record.title;
+            const title = ingestRecord
+              ? record.item.title
+              : isInspirationMountSubmission(record)
+                ? record.concept_title
+                : record.title;
             const closed = record.state !== "pending";
             return (
               <article key={record.record_key} className="rounded-xl border border-border bg-card p-4">
@@ -156,12 +161,18 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                         {ingestRecord
                           ? t(($) => $.common.ingest)
                           : isInspirationMountSubmission(record)
-                            ? t(($) => $.submissions.request_mount, { concept: record.concept_id })
-                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
+                            ? t(($) => $.submissions.request_mount, { concept: record.concept_title })
+                            : t(($) => $.submissions.request_concept, { concept: record.title })}
                       </Badge>
                       {ingestRecord && <span className="text-caption text-muted-foreground">{record.item.platform}</span>}
                     </div>
-                    <h2 className="mt-2 text-title-sm font-semibold">{title}</h2>
+                    <h2 className="mt-2 text-title-sm font-semibold">
+                      {!ingestRecord && record.state === "ok" ? (
+                        <button type="button" className="text-left underline-offset-4 outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenConcept(record.concept_id)}>
+                          {title}
+                        </button>
+                      ) : title}
+                    </h2>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     {ingestRecord && (
@@ -188,6 +199,15 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                 ) : isInspirationMountSubmission(record) ? (
                   <div className="mt-3 rounded-lg bg-muted px-3 py-2 text-body">
                     <p>{record.note || t(($) => $.submissions.no_mount_note)}</p>
+                    <p className="mt-1 text-caption text-muted-foreground">
+                      {record.highlight_paragraph !== null && record.highlight_paragraph !== undefined
+                        ? t(($) => $.wiki.paragraph, { number: record.highlight_paragraph + 1 })
+                        : t(($) => $.review.requested_segment, {
+                            start: record.start_seconds ?? 0,
+                            end: record.end_seconds ?? 0,
+                            media: record.preferred_media === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip),
+                          })}
+                    </p>
                     <p className="mt-1 text-caption text-muted-foreground">
                       {record.added_by_name} · {record.added_by_type} · {record.item_key}
                     </p>

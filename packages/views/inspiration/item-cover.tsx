@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, inspirationMediaUrl, type InspirationCard } from "@multica/core/api";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { ImageIcon } from "@multica/ui/icons";
@@ -22,6 +22,7 @@ export function useInspirationImageSource(
   const original = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, false, workspaceId);
   const fallback = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, true, workspaceId);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => setFailedSrc(null), [original, fallback]);
   const failed = failedSrc === fallback;
   const src = failedSrc === original || failed ? fallback : original;
   return {

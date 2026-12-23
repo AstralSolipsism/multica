@@ -1,0 +1,931 @@
+{
+  "approve": {
+    "operation_id": "00000000-0000-4000-8000-000000000003"
+  },
+  "category_create": {
+    "operation_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "category_recreate": {
+    "operation_id": "00000000-0000-4000-8000-000000000002"
+  },
+  "concept": {
+    "category": "设计/构图",
+    "concept_id": "rhythm",
+    "definition": "",
+    "format_version": 1,
+    "proposed_by": {
+      "name": "张",
+      "reason": "观察留白",
+      "role": "member",
+      "user_id": "u"
+    },
+    "reject_reason": null,
+    "related_concepts": [],
+    "samples": [
+      {
+        "added_by_id": "u",
+        "added_by_name": "张",
+        "added_by_type": "member",
+        "end_seconds": 6.0,
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "item_key": "douyin:7690497342344039707",
+        "note": "听节拍",
+        "preferred_media": "audio",
+        "reject_reason": "",
+        "requested_at": "2026-01-01T08:00:00+08:00",
+        "start_seconds": 2.0,
+        "state": "pending"
+      }
+    ],
+    "scenarios": [],
+    "status": "proposed",
+    "title": "节奏"
+  },
+  "concept_create": {
+    "operation_id": "00000000-0000-4000-8000-000000000004"
+  },
+  "concepts": {
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ]
+  },
+  "error_400": {
+    "code": "invalid_input",
+    "message": "输入有误，请检查填写的内容"
+  },
+  "error_403": {
+    "caller": {
+      "name": "张",
+      "role": "member",
+      "user_id": "u"
+    },
+    "code": "admin_required",
+    "message": "仅管理员可执行此操作",
+    "my_pending_count": 0
+  },
+  "error_404": {
+    "code": "concept_not_found",
+    "message": "概念不存在或不可见"
+  },
+  "error_409": {
+    "code": "already_exists",
+    "message": "该记录已存在，请勿重复提交"
+  },
+  "ingest_duplicate": {
+    "batch_id": "00000000-0000-4000-8000-000000000006",
+    "submissions": [
+      {
+        "item_key": "douyin:7690497342344039707",
+        "job_id": null,
+        "status": "duplicate"
+      }
+    ]
+  },
+  "ingest_failed": {
+    "batch_id": "00000000-0000-4000-8000-000000000007",
+    "submissions": [
+      {
+        "code": "unsupported_content_type",
+        "status": "failed"
+      }
+    ]
+  },
+  "ingest_paused": {
+    "batch_id": "00000000-0000-4000-8000-000000000008",
+    "submissions": [
+      {
+        "code": "source_access_gate",
+        "status": "paused"
+      }
+    ]
+  },
+  "ingest_queued": {
+    "batch_id": "00000000-0000-4000-8000-00000000000b",
+    "submissions": [
+      {
+        "item_key": "douyin:7690497342344039708",
+        "job_id": "00000000-0000-4000-8000-00000000000c",
+        "status": "queued"
+      }
+    ]
+  },
+  "item_post": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "concepts": [],
+    "content_type": "post",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 0,
+    "has_cover": true,
+    "highlight": "",
+    "highlight_paragraph": 1,
+    "images": [
+      "page-0"
+    ],
+    "item_key": "douyin:9000000000000000001",
+    "paragraphs": [
+      "观察光线",
+      "保留阴影"
+    ],
+    "platform": "douyin",
+    "platform_item_id": "9000000000000000001",
+    "post": {
+      "aspect_ratio": "3:4",
+      "cover_text": null,
+      "highlight_paragraph": 1,
+      "page_count": 1,
+      "tagline": null
+    },
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "slice": null,
+    "submitted_by": null,
+    "summary": "",
+    "title": "光影笔记",
+    "url": "https://www.douyin.com/video/9000000000000000001"
+  },
+  "item_video": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "concepts": [],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "slice": null,
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "item_video_slice": {
+    "author": {
+      "id": "1",
+      "name": "作者",
+      "url": "https://www.douyin.com/user/1"
+    },
+    "categories": [
+      "设计/构图"
+    ],
+    "category": "设计/构图",
+    "concepts": [],
+    "content_type": "video",
+    "description": "片头示范 #摄影",
+    "duration_seconds": 20.432,
+    "has_cover": true,
+    "highlight": "画面留白",
+    "item_key": "douyin:7690497342344039707",
+    "platform": "douyin",
+    "platform_item_id": "7690497342344039707",
+    "post": null,
+    "published_at": "2026-09-28T16:17:31+08:00",
+    "slice": {
+      "end_seconds": 8,
+      "preferred_media": "video",
+      "start_seconds": 1
+    },
+    "submitted_by": {
+      "name": "张",
+      "note": null,
+      "user_id": "u",
+      "via": "chat"
+    },
+    "summary": "构图要点\n保持平衡",
+    "timeline": [
+      {
+        "attribute": null,
+        "start_seconds": 1.0,
+        "text": "注意留白。"
+      }
+    ],
+    "title": "镜头构图",
+    "url": "https://www.douyin.com/video/7690497342344039707"
+  },
+  "items": {
+    "items": [
+      {
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      }
+    ],
+    "total": 1
+  },
+  "jobs": {
+    "jobs": [
+      {
+        "batch_id": "00000000-0000-4000-8000-00000000000b",
+        "created_at": "2026-01-01T08:00:01.250000+08:00",
+        "error_code": null,
+        "item_key": "douyin:7690497342344039708",
+        "job_id": "00000000-0000-4000-8000-00000000000c",
+        "status": "queued",
+        "title": null
+      },
+      {
+        "batch_id": null,
+        "created_at": "2026-01-01T08:00:00+08:00",
+        "error_code": "derived_media_failed",
+        "item_key": "douyin:7690497342344039707",
+        "job_id": "00000000-0000-4000-8000-000000000009",
+        "status": "failed",
+        "title": "镜头构图"
+      }
+    ]
+  },
+  "media_meta": {
+    "available": true,
+    "content_type": "video/mp4",
+    "object_key": "",
+    "s3_synced": false
+  },
+  "mount": {
+    "operation_id": "00000000-0000-4000-8000-000000000005"
+  },
+  "my_submissions": {
+    "items": [
+      {
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "record_key": "ingest:douyin:7690497342344039707",
+        "reject_reason": "",
+        "state": "ok"
+      },
+      {
+        "concept_id": "rhythm",
+        "record_key": "concept:rhythm",
+        "reject_reason": "",
+        "state": "pending",
+        "title": "节奏"
+      },
+      {
+        "added_by_id": "u",
+        "added_by_name": "张",
+        "added_by_type": "member",
+        "concept_id": "rhythm",
+        "concept_title": "节奏",
+        "end_seconds": 6.0,
+        "item_key": "douyin:7690497342344039707",
+        "note": "听节拍",
+        "preferred_media": "audio",
+        "record_key": "mount:rhythm:douyin:7690497342344039707",
+        "reject_reason": "",
+        "requested_at": "2026-01-01T08:00:00+08:00",
+        "start_seconds": 2.0,
+        "state": "pending",
+        "title": "镜头构图"
+      }
+    ],
+    "my_pending_count": 2
+  },
+  "review_all": {
+    "items": [
+      {
+        "candidates": [],
+        "item": {
+          "categories": [],
+          "category": null,
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "",
+          "item_key": "douyin:9000000000000000000",
+          "platform": "douyin",
+          "platform_item_id": "9000000000000000000",
+          "post": null,
+          "slice": null,
+          "submitted_by": null,
+          "title": "镜头构图"
+        },
+        "kind": "unsorted",
+        "pending_reason": "unclassified",
+        "review_id": "item:douyin:9000000000000000000"
+      },
+      {
+        "candidates": [
+          {
+            "category": "设计/构图",
+            "evidence": null,
+            "score": null
+          }
+        ],
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "post",
+          "duration_seconds": 0,
+          "has_cover": true,
+          "highlight": "",
+          "item_key": "douyin:9000000000000000001",
+          "platform": "douyin",
+          "platform_item_id": "9000000000000000001",
+          "post": {
+            "aspect_ratio": "3:4",
+            "cover_text": null,
+            "highlight_paragraph": 1,
+            "page_count": 1,
+            "tagline": null
+          },
+          "slice": null,
+          "submitted_by": null,
+          "title": "光影笔记"
+        },
+        "kind": "uncertain",
+        "pending_reason": null,
+        "review_id": "item:douyin:9000000000000000001"
+      },
+      {
+        "category": "摄影",
+        "description": "拍摄方法",
+        "evidence": [
+          "douyin:7690497342344039707"
+        ],
+        "evidence_items": [
+          {
+            "categories": [
+              "设计/构图"
+            ],
+            "category": "设计/构图",
+            "concepts": [],
+            "content_type": "video",
+            "duration_seconds": 20.432,
+            "has_cover": true,
+            "highlight": "画面留白",
+            "item_key": "douyin:7690497342344039707",
+            "platform": "douyin",
+            "platform_item_id": "7690497342344039707",
+            "post": null,
+            "slice": {
+              "end_seconds": 8,
+              "preferred_media": "video",
+              "start_seconds": 1
+            },
+            "submitted_by": {
+              "name": "张",
+              "note": null,
+              "user_id": "u",
+              "via": "chat"
+            },
+            "title": "镜头构图"
+          }
+        ],
+        "kind": "newcat",
+        "reason": "光线",
+        "review_id": "catprop:p1"
+      },
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "kind": "concept",
+        "review_id": "concept:rhythm"
+      },
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "kind": "mount",
+        "review_id": "mount:rhythm:douyin:7690497342344039707",
+        "sample": {
+          "added_by_id": "u",
+          "added_by_name": "张",
+          "added_by_type": "member",
+          "end_seconds": 6.0,
+          "item_key": "douyin:7690497342344039707",
+          "note": "听节拍",
+          "preferred_media": "audio",
+          "reject_reason": "",
+          "requested_at": "2026-01-01T08:00:00+08:00",
+          "start_seconds": 2.0,
+          "state": "pending"
+        }
+      }
+    ],
+    "total": 5
+  },
+  "review_concept": {
+    "items": [
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "kind": "concept",
+        "review_id": "concept:rhythm"
+      }
+    ],
+    "total": 1
+  },
+  "review_mount": {
+    "items": [
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "kind": "mount",
+        "review_id": "mount:rhythm:douyin:7690497342344039707",
+        "sample": {
+          "added_by_id": "u",
+          "added_by_name": "张",
+          "added_by_type": "member",
+          "end_seconds": 6.0,
+          "item_key": "douyin:7690497342344039707",
+          "note": "听节拍",
+          "preferred_media": "audio",
+          "reject_reason": "",
+          "requested_at": "2026-01-01T08:00:00+08:00",
+          "start_seconds": 2.0,
+          "state": "pending"
+        }
+      }
+    ],
+    "total": 1
+  },
+  "review_newcat": {
+    "items": [
+      {
+        "category": "摄影",
+        "description": "拍摄方法",
+        "evidence": [
+          "douyin:7690497342344039707"
+        ],
+        "evidence_items": [
+          {
+            "categories": [
+              "设计/构图"
+            ],
+            "category": "设计/构图",
+            "concepts": [],
+            "content_type": "video",
+            "duration_seconds": 20.432,
+            "has_cover": true,
+            "highlight": "画面留白",
+            "item_key": "douyin:7690497342344039707",
+            "platform": "douyin",
+            "platform_item_id": "7690497342344039707",
+            "post": null,
+            "slice": {
+              "end_seconds": 8,
+              "preferred_media": "video",
+              "start_seconds": 1
+            },
+            "submitted_by": {
+              "name": "张",
+              "note": null,
+              "user_id": "u",
+              "via": "chat"
+            },
+            "title": "镜头构图"
+          }
+        ],
+        "kind": "newcat",
+        "reason": "光线",
+        "review_id": "catprop:p1"
+      }
+    ],
+    "total": 1
+  },
+  "review_uncertain": {
+    "items": [
+      {
+        "candidates": [
+          {
+            "category": "设计/构图",
+            "evidence": null,
+            "score": null
+          }
+        ],
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "post",
+          "duration_seconds": 0,
+          "has_cover": true,
+          "highlight": "",
+          "item_key": "douyin:9000000000000000001",
+          "platform": "douyin",
+          "platform_item_id": "9000000000000000001",
+          "post": {
+            "aspect_ratio": "3:4",
+            "cover_text": null,
+            "highlight_paragraph": 1,
+            "page_count": 1,
+            "tagline": null
+          },
+          "slice": null,
+          "submitted_by": null,
+          "title": "光影笔记"
+        },
+        "kind": "uncertain",
+        "pending_reason": null,
+        "review_id": "item:douyin:9000000000000000001"
+      }
+    ],
+    "total": 1
+  },
+  "review_unsorted": {
+    "items": [
+      {
+        "candidates": [],
+        "item": {
+          "categories": [],
+          "category": null,
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "",
+          "item_key": "douyin:9000000000000000000",
+          "platform": "douyin",
+          "platform_item_id": "9000000000000000000",
+          "post": null,
+          "slice": null,
+          "submitted_by": null,
+          "title": "镜头构图"
+        },
+        "kind": "unsorted",
+        "pending_reason": "unclassified",
+        "review_id": "item:douyin:9000000000000000000"
+      }
+    ],
+    "total": 1
+  },
+  "search_fallback": {
+    "items": [
+      {
+        "anchor": "douyin:7690497342344039707@1000-20432",
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      }
+    ],
+    "total": 1
+  },
+  "status_degraded": {
+    "caller": {
+      "name": "张",
+      "role": "admin",
+      "user_id": "a"
+    },
+    "categories": [
+      {
+        "hue": 330,
+        "id": "c1",
+        "parent": "",
+        "path": "设计"
+      },
+      {
+        "hue": 257,
+        "id": "c2",
+        "parent": "设计",
+        "path": "设计/构图"
+      }
+    ],
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ],
+    "gallery_total": 1,
+    "health": {
+      "derived_missing_count": 3,
+      "derived_unsynced_count": 0,
+      "gpu_deferred": null,
+      "model_circuits": [],
+      "original_error_count": 0,
+      "source_circuits": [],
+      "status": "degraded"
+    },
+    "ingest_running_total": 0,
+    "my_pending_total": 0,
+    "review_pending_total": 5
+  },
+  "status_member": {
+    "caller": {
+      "name": "张",
+      "role": "member",
+      "user_id": "u"
+    },
+    "categories": [
+      {
+        "hue": 330,
+        "id": "c1",
+        "parent": "",
+        "path": "设计"
+      },
+      {
+        "hue": 257,
+        "id": "c2",
+        "parent": "设计",
+        "path": "设计/构图"
+      }
+    ],
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ],
+    "gallery_total": 1,
+    "ingest_running_total": 1,
+    "my_pending_total": 2
+  },
+  "status_ok": {
+    "caller": {
+      "name": "张",
+      "role": "admin",
+      "user_id": "a"
+    },
+    "categories": [
+      {
+        "hue": 330,
+        "id": "c1",
+        "parent": "",
+        "path": "设计"
+      },
+      {
+        "hue": 257,
+        "id": "c2",
+        "parent": "设计",
+        "path": "设计/构图"
+      }
+    ],
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ],
+    "gallery_total": 1,
+    "health": {
+      "derived_missing_count": 0,
+      "derived_unsynced_count": 0,
+      "gpu_deferred": null,
+      "model_circuits": [],
+      "original_error_count": 0,
+      "source_circuits": [],
+      "status": "ok"
+    },
+    "ingest_running_total": 0,
+    "my_pending_total": 0,
+    "review_pending_total": 5
+  },
+  "undo": {
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+    "undone": true
+  }
+}
