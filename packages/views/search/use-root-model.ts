@@ -29,6 +29,7 @@ import { useObjectSearch, type ObjectHits, type PaletteChat, type PaletteDoc, ty
 import { useRecentItems, type RecentItem } from "./use-recent-items";
 import { useServerSearch, type SearchResults } from "./use-server-search";
 import { useDocSearch } from "./use-doc-search";
+import { useWikiSearch, type WikiSearchModel } from "./labrastro-wiki-search";
 import { useChatSearch } from "./use-chat-search";
 
 // The palette's Pages group is generated from WORKSPACE_PAGES, the same
@@ -98,6 +99,7 @@ export interface RootModel {
   commands: Scored<PaletteCommand>[];
   pages: Scored<NavPage>[];
   objects: ObjectHits;
+  wiki: WikiSearchModel;
   server: { results: SearchResults; isLoading: boolean; stale: boolean };
   partitioned: ReturnType<typeof partitionAggregatedSearchResults>;
   liveIssueScore: number;
@@ -243,6 +245,7 @@ export function useRootModel(
   const searchContent = scope === "all" && !guest;
   const docSearch = useDocSearch(searching, searchContent);
   const chatSearch = useChatSearch(searching, searchContent);
+  const wiki = useWikiSearch(wsId, searching, contexts, { active, scope, guest });
   const objects = useObjectSearch(scope === "issues" || scope === "commands" ? "" : q, active);
   const recent = useRecentItems(active && !rawQuery.trim());
   const recentIssues = useRecentIssuesStore(selectRecentIssues(wsId));
@@ -416,6 +419,7 @@ export function useRootModel(
       visibleObjects.workspaces.length;
     const hasResults =
       objectCount > 0 ||
+      wiki.hits.length > 0 ||
       results.issues.length > 0 ||
       results.projects.length > 0 ||
       pages.length > 0 ||
@@ -446,6 +450,7 @@ export function useRootModel(
       commands,
       pages,
       objects: visibleObjects,
+      wiki,
       server,
       partitioned,
       liveIssueScore,
@@ -485,5 +490,6 @@ export function useRootModel(
     singleGroup,
     singleTarget,
     text,
+    wiki,
   ]);
 }

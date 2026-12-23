@@ -31,6 +31,7 @@ export type CommandBarContext =
     }
   | { kind: "issues"; issues: Issue[]; clearSelection: () => void }
   | { kind: "project"; project: Project }
+  | { kind: "wiki"; projectId: string; onJump: (slug: string, anchor?: string) => void }
   | { kind: "agent"; agent: Agent }
   | { kind: "autopilot"; autopilot: Autopilot }
   | {
