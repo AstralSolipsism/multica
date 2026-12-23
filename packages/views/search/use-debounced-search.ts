@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCurrentWorkspace } from "@multica/core/paths";
 
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -32,8 +32,15 @@ export function useDebouncedSearch<T extends object>(
     };
   }, [q, workspaceId, search, empty]);
 
-  // Keep earlier hits during a query change, never across workspaces.
-  return q && results && results.workspaceId === workspaceId
-    ? { ...results.data, query: results.query }
-    : { ...empty, query: "" };
+  // Keep earlier hits during a query change, never across workspaces. The
+  // object changes only with its content, so a consumer that memoizes on it
+  // (useRootModel) is not invalidated by an unrelated re-render.
+  const hasQuery = Boolean(q);
+  return useMemo(
+    () =>
+      hasQuery && results && results.workspaceId === workspaceId
+        ? { ...results.data, query: results.query }
+        : { ...empty, query: "" },
+    [hasQuery, results, workspaceId, empty],
+  );
 }

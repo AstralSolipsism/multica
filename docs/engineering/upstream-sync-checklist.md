@@ -193,6 +193,9 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
 | `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
 | `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
+| `packages/core/command-bar/context-store.ts` | Wiki page-local navigation context | `kind: "wiki"` | 1 |
+| `packages/views/search/use-root-model.ts` | baseline Wiki search model plug | `useWikiSearch`, `WikiSearchModel` (`labrastro-wiki-search.tsx`) | 6 |
+| `packages/views/search/root-view.tsx` | baseline Wiki ranked and page-prioritized group slot | `WikiSearchGroup` (`labrastro-wiki-search.tsx`) | 12 |
 | `packages/core/types/api.ts` | project table and pending issue filters | `IssueTableFilters.milestone`, `ListIssuesParams.engineering_pending` | 2 |
 | `packages/core/api/client.ts` | serialize pending filter | `engineering_pending` | 1 |
 | `server/internal/handler/issue.go` | scope pending list and count | `engineeringPendingPredicate` | 8 |

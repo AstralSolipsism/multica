@@ -2,15 +2,20 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
+import { useSearchStore } from "@multica/core/command-bar";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
+import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
 import type { ApiClient } from "@multica/core/api/client";
 import { WikiThreadSchema, type WikiPageRead, type WikiTree } from "@multica/core/api";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { GlobalShortcuts } from "../../layout/global-shortcuts";
+import { SearchCommand } from "../../search/search-command";
 import { EngineeringBaselineWiki } from "./engineering-baseline";
-import { WikiSearchPalette } from "./engineering-baseline-search";
 // Load the real discussion panel before the interaction assertions start timing.
 import "./engineering-baseline-comments";
 
@@ -113,7 +118,10 @@ function pageRead(): WikiPageRead {
   };
 }
 
-function renderWiki(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderWiki(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  commandBar = false,
+) {
   const adapter = {
     push: vi.fn(), replace, back: vi.fn(),
     pathname: `/acme/projects/${PROJECT}/engineering`,
@@ -121,9 +129,17 @@ function renderWiki(queryClient = new QueryClient({ defaultOptions: { queries: {
   } as unknown as NavigationAdapter;
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <NavigationProvider value={adapter}>
-        <EngineeringBaselineWiki workspaceSlug="acme" workspaceId={WS} projectId={PROJECT} />
-      </NavigationProvider>
+      <WorkspaceSlugProvider slug="acme">
+        <NavigationProvider value={adapter}>
+          <EngineeringBaselineWiki workspaceSlug="acme" workspaceId={WS} projectId={PROJECT} />
+          {commandBar && (
+            <>
+              <SidebarProvider><GlobalShortcuts /></SidebarProvider>
+              <SearchCommand />
+            </>
+          )}
+        </NavigationProvider>
+      </WorkspaceSlugProvider>
     </QueryClientProvider>,
     { locale: "zh-Hans" },
   );
@@ -137,6 +153,7 @@ let getAgent: Mock;
 let listSquads: Mock;
 
 beforeEach(() => {
+  useSearchStore.setState({ open: false });
   replace = vi.fn();
   searchParams = new URLSearchParams();
   getProjectWikiTree = vi.fn(async () => tree());
@@ -153,6 +170,7 @@ beforeEach(() => {
   setApiInstance({
     getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
     listMembers, listAgents, getAgent, listSquads,
+    listWorkspaces: async () => [{ id: WS, slug: "acme", name: "Acme", issue_prefix: "OL" }],
   } as unknown as ApiClient);
 });
 
@@ -223,19 +241,31 @@ describe("EngineeringBaselineWiki", () => {
     expect(getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture")).toHaveLength(0);
   });
 
-  it("cleans truncated mention destinations in body search results", async () => {
-    const searchProjectWiki = vi.fn(async () => ({ results: [{
-      pageId: PAGE_ID, slug: "overview", title: "项目概览", sectionAnchor: "rules", sectionTitle: "Rules", match: "body",
-      snippet: "截断边界](mention://issue/9999) needle __重点__", score: 1,
-    }] }));
-    setApiInstance({ searchProjectWiki } as unknown as ApiClient);
-    const { container } = renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <WikiSearchPalette wsId={WS} projectId={PROJECT} pages={[]} open onOpenChange={vi.fn()} onJump={vi.fn()} />
-    </QueryClientProvider>);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "needle" } });
-    expect(await screen.findByText("截断边界 needle 重点")).toBeVisible();
-    expect(searchProjectWiki).toHaveBeenCalled();
-    expect(container.textContent).not.toContain("mention://");
+  it("opens the global command bar from the Wiki toolbar", async () => {
+    renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "在基线中查找" }));
+
+    expect(useSearchStore.getState().open).toBe(true);
+    expect(document.querySelector("[data-wiki-search]")).toBeNull();
+  });
+
+  it.each([
+    { label: "⌘K", platform: "macos" as const, metaKey: true, ctrlKey: false },
+    { label: "Ctrl+K", platform: "linux" as const, metaKey: false, ctrlKey: true },
+  ])("routes $label from a mounted Wiki only to the global command bar", async ({ platform, metaKey, ctrlKey }) => {
+    configureShortcutPlatform(platform);
+    try {
+      renderWiki(undefined, true);
+      await screen.findByRole("button", { name: "在基线中查找" });
+      fireEvent.keyDown(document, { key: "k", metaKey, ctrlKey, bubbles: true, cancelable: true });
+
+      await waitFor(() => expect(document.querySelectorAll('[data-mc="command-palette"]')).toHaveLength(1));
+      expect(useSearchStore.getState().open).toBe(true);
+      expect(document.querySelector("[data-wiki-search]")).toBeNull();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    } finally {
+      configureShortcutPlatform(null);
+    }
   });
 
   it("renders the tree, reader meta, wikilink chip, backlink footer and outline", async () => {

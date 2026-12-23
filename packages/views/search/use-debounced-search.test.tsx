@@ -8,8 +8,9 @@ const index = vi.hoisted(() => ({
   searchDocs: vi.fn(),
   searchChats: vi.fn(),
 }));
+const workspace = vi.hoisted(() => ({ current: { id: "w1", issue_prefix: "MUL" } as { id: string; issue_prefix: string } }));
 vi.mock("@multica/core/search-index", () => index);
-vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ issue_prefix: "MUL" }) }));
+vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => workspace.current }));
 
 import { useDocSearch } from "./use-doc-search";
 import { useChatSearch } from "./use-chat-search";
@@ -21,6 +22,7 @@ const issue = { id: "i1", identifier: "MUL-1", title: "Rotate keys" };
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  workspace.current = { id: "w1", issue_prefix: "MUL" };
   index.isLocalSearchReady.mockReturnValue(true);
   index.searchIssues.mockResolvedValue({ issues: [issue], total: 1 });
   index.searchProjects.mockResolvedValue({ projects: [], total: 0 });
@@ -42,6 +44,49 @@ describe("palette content search", () => {
     await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
     await act(async () => previous.resolve({ chats: [{ id: "old" }] }));
     expect(result.current).toEqual({ query: "beta", chats: [{ id: "new" }] });
+  });
+
+  it("returns the same object until its own results change", async () => {
+    index.searchChats.mockResolvedValue({ chats: [{ id: "c1" }] });
+    const { result, rerender } = renderHook((q) => useChatSearch(q, true), { initialProps: "" });
+    const empty = result.current;
+    rerender("  ");
+    expect(result.current).toBe(empty);
+    rerender("a");
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    const hits = result.current;
+    // A re-render that changes nothing, then one that keeps these hits while
+    // the next query is still debouncing.
+    rerender("a");
+    expect(result.current).toBe(hits);
+    rerender("al");
+    expect(result.current).toBe(hits);
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    expect(result.current).not.toBe(hits);
+    expect(result.current).toEqual({ query: "al", chats: [{ id: "c1" }] });
+  });
+
+  it("drops the previous workspace's hits on switch and ignores its request that lands late", async () => {
+    const late = Promise.withResolvers<{ chats: { id: string }[] }>();
+    index.searchChats
+      .mockResolvedValueOnce({ chats: [{ id: "w1 hit" }] })
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ chats: [{ id: "w2 hit" }] });
+    const { result, rerender } = renderHook((q) => useChatSearch(q, true), { initialProps: "a" });
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    expect(result.current).toEqual({ query: "a", chats: [{ id: "w1 hit" }] });
+    rerender("ab");
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    const [inFlight] = index.searchChats.mock.calls[1]!;
+    expect(inFlight).toMatchObject({ q: "ab" });
+
+    workspace.current = { id: "w2", issue_prefix: "MUL" };
+    rerender("ab");
+    expect(inFlight.signal.aborted).toBe(true);
+    expect(result.current).toEqual({ query: "", chats: [] });
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    await act(async () => late.resolve({ chats: [{ id: "w1 late" }] }));
+    expect(result.current).toEqual({ query: "ab", chats: [{ id: "w2 hit" }] });
   });
 
   it("shows local issue results without waiting for a doc search that never returns", async () => {

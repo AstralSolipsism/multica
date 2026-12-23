@@ -31,6 +31,7 @@ import { ActorRow, AgentPresenceText, IssueResultRow, ObjectRow, ProjectResultRo
 import type { IssueTarget } from "./types";
 import type { PaletteView } from "./use-object-search";
 import type { BestMatch, HandToAgentSeed, RootModel } from "./use-root-model";
+import { WikiSearchGroup } from "./labrastro-wiki-search";
 
 const EMPTY_UNREAD_SUMMARY: InboxWorkspaceUnread[] = [];
 
@@ -44,6 +45,7 @@ const TYPE_ORDER = [
   "squads",
   "members",
   "docs",
+  "wiki",
   "projects",
   "issues",
   "autopilots",
@@ -390,6 +392,14 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
       ),
     });
   }
+  if (model.wiki.hits.length > 0) {
+    groups.push({
+      key: "wiki",
+      type: "wiki",
+      score: model.wiki.score,
+      node: <WikiSearchGroup key="wiki" model={model.wiki} query={query} />,
+    });
+  }
   if (objects.workspaces.length > 0) {
     groups.push({
       key: "workspaces",
@@ -428,10 +438,15 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
     (a, b) => b.score - a.score || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type),
   );
 
+  const prioritizedWiki =
+    model.wiki.onJump !== null && model.wiki.hits.some((hit) => !hit.stale)
+      ? groups.find((group) => group.type === "wiki")
+      : undefined;
   const nothing = !model.hasResults && !best;
 
   return (
     <>
+      {prioritizedWiki?.node}
       {best && (
         <BestMatchGroups
           best={best}
@@ -440,7 +455,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
           canCreateIssue={!guest}
         />
       )}
-      {groups.map((group) => group.node)}
+      {groups.map((group) => group === prioritizedWiki ? null : group.node)}
       {partitioned.hasCancelled && (
         <PaletteGroup heading={t(($) => $.groups.cancelled)}>
           {partitioned.cancelledProjects.map((project) => (
