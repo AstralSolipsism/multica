@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"io"
 	"log/slog"
 	"net/url"
 	"os"
@@ -40,6 +41,9 @@ const (
 	attachmentEdgeCacheTTL = 2 * time.Second
 	// attachmentEdgeDefaultMaxAge is the default for ATTACHMENT_EDGE_STATE_MAX_AGE.
 	attachmentEdgeDefaultMaxAge = 60 * time.Second
+	// attachmentEdgeStateMaxBytes caps one read of the state file, whose
+	// protocol is a single short line.
+	attachmentEdgeStateMaxBytes = 4 << 10
 )
 
 // attachmentEdge reads the edge health file for the dynamic edge. Build it
@@ -81,13 +85,13 @@ func newAttachmentEdgeFromEnv() *attachmentEdge {
 		}
 	}
 	rawFallback := os.Getenv("ATTACHMENT_EDGE_FALLBACK_MODE")
-	fallback, ok := attachmentDownloadModeProxy, true
-	if rawFallback != "" {
-		fallback, ok = normalizeAttachmentDownloadMode(rawFallback)
-	}
-	if !ok {
+	fallback := attachmentDownloadModeProxy
+	// A fallback has to name a mode of its own: auto resolves back to the
+	// edge that just went down, and a blank value is no choice.
+	if mode, ok := normalizeAttachmentDownloadMode(rawFallback); ok && mode != attachmentDownloadModeAuto {
+		fallback = mode
+	} else if rawFallback != "" {
 		slog.Warn("invalid ATTACHMENT_EDGE_FALLBACK_MODE, using proxy", "value", rawFallback)
-		fallback = attachmentDownloadModeProxy
 	}
 	defaultHost, _ := parseEdgeHost(os.Getenv("CLOUDFRONT_DOMAIN"))
 	slog.Info("attachment edge state file enabled",
@@ -121,19 +125,30 @@ func (e *attachmentEdge) current() attachmentEdgeState {
 	return e.state
 }
 
-// read parses the state file afresh. Every failure is a down state.
+// read parses the state file afresh. Every failure is a down state. Content
+// and modification time come from one open handle, so a file replaced between
+// the two cannot lend a fresh timestamp to stale content, and no more than
+// attachmentEdgeStateMaxBytes is ever read.
 func (e *attachmentEdge) read() attachmentEdgeState {
 	down := func(reason string) attachmentEdgeState { return attachmentEdgeState{reason: reason} }
-	data, err := os.ReadFile(e.path)
+	f, err := os.Open(e.path)
 	if err != nil {
 		return down("unreadable")
 	}
-	info, err := os.Stat(e.path)
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return down("unreadable")
 	}
 	if e.now().Sub(info.ModTime()) > e.maxAge {
 		return down("stale")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, attachmentEdgeStateMaxBytes+1))
+	if err != nil {
+		return down("unreadable")
+	}
+	if len(data) > attachmentEdgeStateMaxBytes {
+		return down("invalid")
 	}
 	firstLine, _, _ := strings.Cut(string(data), "\n")
 	fields := strings.Fields(firstLine)
