@@ -569,11 +569,15 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     params.delete("thread");
     if (anchor) params.set("section", anchor);
     else params.delete("section");
+    // Revisiting the current section does not change the URL effect's target.
+    if (anchor && slug === selected?.slug && anchor === urlSection && !urlThread && !historyOpen && !graphView) {
+      flashSection(anchor);
+    }
     const query = params.toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
     setLeftOpen(false);
     setRightOpen(false);
-  }, [navigation]);
+  }, [navigation, selected?.slug, urlSection, urlThread, historyOpen, graphView, flashSection]);
   const changeHistory = useCallback((open: boolean, revision?: number) => {
     setHistoryOpen(open);
     const params = new URLSearchParams(navigation.searchParams);

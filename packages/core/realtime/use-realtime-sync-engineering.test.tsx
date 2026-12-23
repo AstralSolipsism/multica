@@ -192,16 +192,30 @@ it.each([
     useQuery({ queryKey: issueKeys.timeline(issueId), queryFn: listTimeline, initialData: [] });
   }, { wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
 
-  act(() => {
-    if (type === "comment:resolved" || type === "comment:unresolved") {
-      for (const [event, handler] of vi.mocked(ws.on).mock.calls) {
-        if (event === type) (handler as (payload: unknown) => void)(payload);
-      }
-    } else {
-      replayRealtimeEvent({ type, payload });
-    }
-  });
+  act(() => { replayRealtimeEvent({ type, payload }); });
   expect(listIssues).toHaveBeenCalledTimes(queueReads);
   expect(listTimeline).not.toHaveBeenCalled();
+  expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
+});
+
+it.each([
+  ["project:updated", { project: { id: "project" } }],
+  ["member:added", { member: { user_id: "other" } }],
+  ["member:updated", { member: { user_id: "other", role: "admin" } }],
+  ["member:removed", { user_id: "other", workspace_id: "ws-1" }],
+] as const)("%s refreshes the queues whose decision makers may have changed", (type, payload) => {
+  const qc = new QueryClient();
+  const ws = createMockWs();
+  const stores = { authStore: { getState: () => ({ user: { id: "me" } }) } } as unknown as RealtimeSyncStores;
+  const project = projectKeys.engineeringDecisionIssues("ws-1", "project");
+  const sibling = projectKeys.engineeringDecisionIssues("ws-1", "sibling");
+  const other = projectKeys.engineeringDecisionIssues("ws-2", "project");
+  for (const key of [project, sibling, other]) qc.setQueryData(key, { issues: [] });
+  renderHook(() => useRealtimeSync(ws, stores), {
+    wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+  });
+  act(() => { replayRealtimeEvent({ type, payload }); });
+  expect(qc.getQueryState(project)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(sibling)?.isInvalidated).toBe(type !== "project:updated");
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });

@@ -455,7 +455,7 @@ func (s *engineeringState) projectDeciderIDs() []pgtype.UUID {
 	if len(s.config.DeciderMemberIds) > 0 {
 		return s.config.DeciderMemberIds
 	}
-	if s.project.LeadType.String == "member" {
+	if s.project.LeadType.String == "member" && s.project.LeadID.Valid {
 		return []pgtype.UUID{s.project.LeadID}
 	}
 	return nil
@@ -885,9 +885,11 @@ func (h *Handler) engineeringPendingIssues(r *http.Request, s *engineeringState)
 		return nil, err
 	}
 	deciders = append(deciders, s.projectDeciderIDs()...)
-	mentions := make([]string, len(deciders))
-	for i, id := range deciders {
-		mentions[i] = "%mention://member/" + uuidToString(id) + "%"
+	mentions := make([]string, 0, len(deciders))
+	for _, id := range deciders {
+		if id.Valid {
+			mentions = append(mentions, "%mention://member/"+uuidToString(id)+"%")
+		}
 	}
 	picks, err := s.q.LabrastroEngineeringPendingComments(ctx, db.LabrastroEngineeringPendingCommentsParams{
 		WorkspaceID: ws, ProjectID: s.project.ID, IssueIds: ids, Mentions: mentions,

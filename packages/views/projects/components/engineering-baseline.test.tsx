@@ -11,6 +11,8 @@ import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBaselineWiki } from "./engineering-baseline";
 import { WikiSearchPalette } from "./engineering-baseline-search";
+// Load the real discussion panel before the interaction assertions start timing.
+import "./engineering-baseline-comments";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), mockRestore: vi.fn() } }));
 vi.mock("@multica/core/auth", () => ({
@@ -155,8 +157,13 @@ beforeEach(() => {
 });
 
 describe("EngineeringBaselineWiki", () => {
-  it("flashes a section deep link once across page refreshes", async () => {
+  it("flashes a section on arrival and explicit revisits, but not on data refresh", async () => {
+    searchParams.set("page", "overview");
     searchParams.set("section", "rules");
+    const read = pageRead();
+    read.contentMarkdown = "## Rules\n\nSee [[overview#Rules]].";
+    read.links = [{ raw: "overview#Rules", display: "Overview", target: "overview", section: "Rules", kind: "page", state: "resolved", targetSlug: "overview", sectionAnchor: "rules", candidates: [] }];
+    getProjectWikiPage.mockResolvedValue(read);
     const qc = new QueryClient();
     renderWiki(qc);
     const heading = await screen.findByRole("heading", { name: "Rules" });
@@ -166,11 +173,14 @@ describe("EngineeringBaselineWiki", () => {
     try {
       const key = projectWikiPageOptions(WS, PROJECT, "overview", WIKI_PAGE_READ_OPTIONS).queryKey;
       await act(async () => {
-        qc.setQueryData(key, { ...pageRead(), relatedIssues: [] });
+        qc.setQueryData(key, { ...read, relatedIssues: [] });
         await vi.advanceTimersByTimeAsync(1);
       });
       await act(() => vi.advanceTimersByTimeAsync(350));
       expect(scroll).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Overview › Rules" }));
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(scroll).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -189,7 +199,7 @@ describe("EngineeringBaselineWiki", () => {
       getProjectEngineeringConfig: async () => ({ engineering: { enabled: true } }),
     } as unknown as ApiClient);
     renderWiki();
-    const panel = await screen.findByText("§ Rules", {}, { timeout: 4000 });
+    const panel = await screen.findByText("§ Rules");
     fireEvent.click(within(panel.closest<HTMLElement>("[data-wiki-comments]")!).getByRole("button", { name: "从此段新建任务" }));
     const dialog = await screen.findByRole("dialog");
     const tab = document.querySelector("[data-wiki-open-comments]");

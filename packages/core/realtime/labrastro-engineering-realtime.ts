@@ -10,7 +10,6 @@ import type {
   CommentCreatedPayload,
   CommentDeletedPayload,
   CommentUpdatedPayload,
-  ProjectUpdatedPayload,
   ProjectBaselineChangedPayload,
   ProjectBaselineCommentChangedPayload,
   ProjectEngineeringUpdatedPayload,
@@ -30,21 +29,6 @@ export function subscribeLabrastroEngineeringEvents(
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
     }
   });
-
-  // A project lead or workspace manager change can change which mention wins.
-  const unsubLead = ws.on("project:updated", (p) => {
-    const wsId = getCurrentWsId();
-    const id = (p as ProjectUpdatedPayload).project?.id;
-    if (wsId && id) qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, id) });
-  });
-  const refreshManagers = () => {
-    const wsId = getCurrentWsId();
-    if (wsId) qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionRoot(wsId) });
-  };
-  const unsubManagers = (["member:added", "member:updated", "member:removed"] as const)
-    .map((event) => ws.on(event, refreshManagers));
-  const unsubResolutions = (["comment:resolved", "comment:unresolved"] as const)
-    .map((event) => ws.on(event, (p) => refreshEngineeringQuestions(qc, p as CommentUpdatedPayload)));
 
   const unsubProjectBaselineChanged = ws.on("project_baseline:changed", (p) => {
     const { project_id } = p as ProjectBaselineChangedPayload;
@@ -74,8 +58,6 @@ export function subscribeLabrastroEngineeringEvents(
 
   return () => {
     unsubProjectEngineeringUpdated();
-    unsubLead();
-    for (const unsub of [...unsubManagers, ...unsubResolutions]) unsub();
     unsubProjectBaselineChanged();
     unsubProjectBaselineCommentChanged();
   };

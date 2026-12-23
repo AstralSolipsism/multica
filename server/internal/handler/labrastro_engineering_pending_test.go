@@ -66,6 +66,10 @@ func TestLabrastroEngineeringPending(t *testing.T) {
 		t.Fatal("disabled project returned pending issues")
 	}
 	f.enable()
+	// A member lead can be cleared without resetting lead_type. An ordinary
+	// mention must still lose to the root until that member becomes a decider.
+	dbfx.Exec(t, `UPDATE project SET lead_type = 'member', lead_id = NULL WHERE id = $1`, f.project)
+	explicit := dbfx.Comment(t, plain, "[@Member](mention://member/"+f.memberUser+")", testutil.Cols{"parent_id": root})
 	got := read()
 	if len(got) != 4 || got[0].ID != open || got[1].ID != mentioned || got[2].ID != plain || got[3].ID != empty || got[3].Comment != nil {
 		t.Fatalf("pending issues: %+v", got)
@@ -78,7 +82,6 @@ func TestLabrastroEngineeringPending(t *testing.T) {
 	if got[0].Comment.Question == nil || got[0].Comment.ParentID == nil {
 		t.Fatal("nested card lost question or parent")
 	}
-	explicit := dbfx.Comment(t, plain, "[@Member](mention://member/"+f.memberUser+")", testutil.Cols{"parent_id": root})
 	testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{
 		"decider_member_ids": []string{f.memberUser},
 	}, nil)).Want(200)
