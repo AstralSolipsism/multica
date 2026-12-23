@@ -1,5 +1,5 @@
 import { api } from "../api";
-import type { SearchDocsResponse, SearchIssuesResponse, SearchProjectsResponse } from "../types";
+import type { SearchChatsResponse, SearchDocsResponse, SearchIssuesResponse, SearchProjectsResponse } from "../types";
 import { LocalSearchIndexClient, startSearchIndexWorker } from "./client";
 
 let client: LocalSearchIndexClient | null = null;
@@ -34,6 +34,11 @@ export async function searchProjects(params: Parameters<typeof api.searchProject
  */
 export async function searchDocs(params: Parameters<typeof api.searchDocs>[0]): Promise<SearchDocsResponse> {
   return api.searchDocs(params);
+}
+
+/** Chat messages stay on the server, outside the workspace index. */
+export async function searchChats(params: Parameters<typeof api.searchChatSessions>[0]): Promise<SearchChatsResponse> {
+  return api.searchChatSessions(params);
 }
 
 /** Whether searches in this tab are currently answered locally. */
