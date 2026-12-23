@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -99,13 +100,13 @@ func TestSourceRecordsUseAuthorizedRouteRevision(t *testing.T) {
 	if _, err := svc.ListRouteDeliveries(ctx, member, original, nil, 50, 0); !errors.Is(err, ErrRouteNotFound) {
 		t.Fatalf("list with stale route: %v", err)
 	}
-	if _, _, err := svc.GetSourceDelivery(ctx, member, original, id); !errors.Is(err, ErrDeliveryNotFound) {
+	if _, _, err := svc.GetSourceDelivery(ctx, member, original, id, projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
 		t.Fatalf("detail with stale route: %v", err)
 	}
-	if _, err := svc.RetryRouteDelivery(ctx, member, original, id); !errors.Is(err, ErrDeliveryNotFound) {
+	if _, err := svc.RetryRouteDelivery(ctx, member, original, id, projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
 		t.Fatalf("retry with stale route: %v", err)
 	}
-	if d, _, err := svc.GetSourceDelivery(ctx, member, current, id); err != nil || d.Status != DeliveryStatusFailed {
+	if d, _, err := svc.GetSourceDelivery(ctx, member, current, id, projectaccess.Hidden{}); err != nil || d.Status != DeliveryStatusFailed {
 		t.Fatalf("detail at current revision: %s, %v", d.Status, err)
 	}
 }

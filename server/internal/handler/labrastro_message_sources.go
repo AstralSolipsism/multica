@@ -456,7 +456,13 @@ func (h *Handler) GetMessageRouteDelivery(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	d, receipts, err := h.MessageDelivery.GetSourceDelivery(r.Context(), member, route, deliveryID)
+	// The record is judged under the request's whole bound, which for an agent
+	// run is its originator and the agent's owner together.
+	hidden, ok := h.requestHiddenProjects(w, r, util.UUIDToString(workspaceID))
+	if !ok {
+		return
+	}
+	d, receipts, err := h.MessageDelivery.GetSourceDelivery(r.Context(), member, route, deliveryID, hidden)
 	if err != nil {
 		writeMessageDeliveryError(w, err)
 		return
@@ -491,7 +497,11 @@ func (h *Handler) RetryMessageRouteDelivery(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	d, err := h.MessageDelivery.RetryRouteDelivery(r.Context(), member, route, deliveryID)
+	hidden, ok := h.requestHiddenProjects(w, r, util.UUIDToString(workspaceID))
+	if !ok {
+		return
+	}
+	d, err := h.MessageDelivery.RetryRouteDelivery(r.Context(), member, route, deliveryID, hidden)
 	if err != nil {
 		writeMessageDeliveryError(w, err)
 		return
