@@ -101,8 +101,9 @@ def safe_all(values):
 
 class TunerError(Exception):
     """A failed multica call or an unusable trends payload. The round catches
-    it per step and reports the message in the status section; only a failed
-    status write ends the run with exit 1."""
+    it per step and reports the message in the status section; only a tracking
+    issue that cannot be read or a failed status write ends the run with
+    exit 1."""
 
 
 def run_multica(args):
