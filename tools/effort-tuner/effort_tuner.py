@@ -13,6 +13,7 @@ import json
 import math
 import os
 import re
+import string
 import subprocess
 import sys
 import time
@@ -36,12 +37,21 @@ FETCH_BUDGET_S = int(os.environ.get("EFFORT_TUNER_BUDGET_S", "600"))
 MULTICA = os.environ.get("MULTICA_CLI_PATH", "multica")
 EXCLUDE_BLOCK = "effort-tuner-exclude"
 # Tracking-issue status section (OL-1794). The script owns everything from
-# this heading up to the next heading and rewrites it in place. The
-# collaborative editor's Markdown round-trip drops HTML comments and escapes
-# bare underscores but keeps inline code, so the params line is inline code
-# (OL-1814).
+# this heading up to the next heading and rewrites it in place, always
+# matching the stored text verbatim for `--old`.
 STATUS_HEADING = "## 最新状态"
 REFRESHED_PREFIX = "刷新于 "
+# The collaborative editor re-saves a description through its Markdown codec
+# (packages/views/editor/schema/codec.ts): its parser drops the backslash of
+# every `\` + ASCII punctuation escape, and its serializer encodes & < > as
+# HTML entities and backslash-escapes \ ` * _ [ ] ~. The skip comparison
+# undoes both on either side, so a section read back from the issue equals the
+# freshly rendered text it came from, whatever an agent name or an anomaly
+# message contains.
+# shortcut: Markdown structure the codec rebuilds differently — a bare URL
+# autolinked, `_x_` emphasised as `*x*`, stray backticks or `**` — rewrites
+# every round; teach the comparison about it if an agent name ever carries one
+ESCAPED = frozenset(string.punctuation)
 
 # codex-cli 0.177.4 `codex debug models`; cheapest first.
 EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
@@ -497,11 +507,27 @@ def status_section(description):
     return lines[start:end]
 
 
+def plain(text):
+    """One line as the script rendered it, before the editor's Markdown
+    normalization: every backslash before ASCII punctuation dropped, left to
+    right (a literal backslash is itself escaped), then the entities,
+    `&amp;` last like the codec's own decoder."""
+    chars, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and text[i + 1:i + 2] in ESCAPED:
+            i += 1
+        chars.append(text[i])
+        i += 1
+    return "".join(chars).replace("&lt;", "<").replace("&gt;", ">") \
+        .replace("&quot;", '"').replace("&amp;", "&")
+
+
 def substantive(lines):
-    """The result-bearing lines of a status section. The refresh time and
-    blank lines are dropped, so two rounds with the same outcome compare
-    equal and the second write is skipped."""
-    return [line.strip() for line in lines
+    """The result-bearing lines of a status section in their plain form. The
+    refresh time and blank lines are dropped, so two rounds with the same
+    outcome compare equal whether or not the editor re-saved the stored
+    section, and the second write is skipped."""
+    return [plain(line.strip()) for line in lines
             if line.strip() and not line.startswith(REFRESHED_PREFIX)]
 
 

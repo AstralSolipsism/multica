@@ -12,6 +12,7 @@ import itertools
 import json
 import os
 import re
+import string
 import subprocess
 import sys
 import unittest
@@ -122,17 +123,36 @@ state: `0123456789abcdef`
 params: `tie_range=5 freshness=72h future=24h degrade_threshold=10 window=7d`"""
 
 
+def editor_escape(text):
+    """What the editor's Markdown codec (packages/views/editor/schema) makes
+    of a run of text outside inline code: marked drops the backslash of every
+    `\` + ASCII punctuation escape, the serializer then encodes & < > as HTML
+    entities and backslash-escapes \\ ` * _ [ ] ~."""
+    chars, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in string.punctuation:
+            i += 1
+        chars.append(text[i])
+        i += 1
+    text = "".join(chars)
+    for ch, entity in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):
+        text = text.replace(ch, entity)
+    return "".join("\\" + ch if ch in "\\`*_[]~" else ch for ch in text)
+
+
 def editor_saves(text):
-    """What the collaborative editor stores for a description (OL-1814): an
-    HTML comment line comes back empty and a bare underscore outside inline
-    code is escaped; inline code itself is kept verbatim."""
+    """What the collaborative editor stores for a description. Paired `**`
+    stay bold delimiters and backticked spans stay inline code; every other
+    character outside inline code goes through editor_escape."""
     lines = []
     for line in text.split("\n"):
-        if line.startswith("<!--") and line.endswith("-->"):
-            lines.append("")
-        else:
-            lines.append("`".join(p.replace("_", "\\_") if i % 2 == 0 else p
-                                  for i, p in enumerate(line.split("`"))))
+        parts = line.split("**")
+        if len(parts) % 2 == 0:        # one `**` too many: that one is text
+            parts[-2:] = [parts[-2] + "**" + parts[-1]]
+        lines.append("**".join(
+            "`".join(editor_escape(part) if i % 2 == 0 else part
+                     for i, part in enumerate(piece.split("`")))
+            for piece in parts))
     return "\n".join(lines)
 
 
@@ -721,12 +741,19 @@ class StatusSectionTests(unittest.TestCase):
                      "## 最新状态（旧）\n"):
             self.assertIsNone(et.status_section(desc), desc)
 
-    def test_section_survives_the_editor_round_trip(self):
-        # OL-1814: the editor escapes bare underscores but keeps inline code,
-        # so the params line comes back as written and the next round can skip
-        lines = et.render_status(NOW, [], [], {}, {})
-        saved = editor_saves("\n".join(lines)).splitlines()
-        self.assertEqual(et.substantive(saved), et.substantive(lines))
+    def test_substantive_undoes_the_editor_text_encoding(self):
+        # the codec's encoding of one line of raw text, and plain() on it
+        self.assertEqual(editor_saves("x a_b*c[d]~<e>& q"),
+                         "x a\\_b\\*c\\[d\\]\\~&lt;e&gt;&amp; q")
+        raw = "x C:\\Users \\_y\\\\. q"        # a literal backslash, an escaped one, an escape
+        self.assertEqual(editor_saves(raw), "x C:\\\\Users \\_y\\\\. q")
+        self.assertEqual(et.plain(editor_saves(raw)), et.plain(raw))
+        self.assertEqual(et.plain("a\\_b\\*c\\[d\\]\\~&lt;e&gt;&amp;\\`\\\\f &quot;q&quot; &amp;lt;"),
+                         "a_b*c[d]~<e>&`\\f \"q\" &lt;")
+        managed = {ID1: agent(ID1, "gpt-6-astra", "xhigh", name="test_agent[1]")}
+        lines = et.render_status(NOW, [], ["got <非法值，已省略>"], {}, managed)
+        self.assertEqual(et.substantive(editor_saves("\n".join(lines)).splitlines()),
+                         et.substantive(lines))
 
     def test_substantive_ignores_time_and_blank_lines(self):
         quiet = et.render_status(NOW, [], [], {}, {})
@@ -994,6 +1021,37 @@ class RoundTests(unittest.TestCase):
             self.assertNotIn(text, after)
         self.run_with_budget(m, FakeHTTP(), now=NOW + datetime.timedelta(hours=6))
         self.assertEqual(len(m.edits), 1)
+
+    def test_same_result_is_written_once_despite_the_editor_round_trip(self):
+        # the editor stores `test_agent` as `test\_agent`; the next round still
+        # renders `test_agent` and must not count that as a change
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="test_agent")])
+        self.run_with_budget(m, FakeHTTP())
+        self.assertIn("test\\_agent", m.issue["description"])
+        self.run_with_budget(m, FakeHTTP(), now=NOW + datetime.timedelta(hours=6))
+        self.assertEqual(len(m.edits), 1)
+
+    def test_a_persistent_anomaly_is_written_once(self):
+        # the section follows the text: normal → score_max anomaly → same →
+        # schema anomaly → same. The messages carry an underscore and angle
+        # brackets, which the editor stores escaped and as entities.
+        def bad_score_max(p):
+            b = next(b for b in p["batches"] if b["id"] == "fixture-20261117-astra")
+            b["score_max"] = 100
+
+        def bad_schema(p):
+            p["schema"] = "[@all](mention://all/all)"
+
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="one")])
+        self.run_with_budget(m, FakeHTTP(load()))
+        for _ in range(2):
+            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_score_max)))
+        self.assertEqual(len(m.edits), 2)       # normal, then the anomaly once
+        self.assertIn("score\\_max 不是 150：100", m.issue["description"])
+        for _ in range(2):
+            self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_schema)))
+        self.assertEqual(len(m.edits), 3)       # the text changed, then stable again
+        self.assertIn("&lt;非法值，已省略&gt;", m.issue["description"])
 
     def test_fetch_failure_changes_nothing_and_reports(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
