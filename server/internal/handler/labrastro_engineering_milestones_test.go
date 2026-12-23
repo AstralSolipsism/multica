@@ -15,6 +15,13 @@ func init() {
 	workspaceDeletionManifest["project_engineering_issue_milestone"] = workspaceDelete
 }
 
+func TestLabrastroPruneIgnoresMalformedMove(t *testing.T) {
+	for _, issue := range []any{nil, "unknown", IssueResponse{ID: "bad"}} {
+		testHandler.pruneMovedIssueMilestones(events.Event{WorkspaceID: testWorkspaceID, Payload: map[string]any{"project_changed": true, "issue": issue}})
+	}
+	testHandler.pruneMovedIssueMilestones(events.Event{WorkspaceID: "bad", Payload: map[string]any{"project_changed": true, "issue": IssueResponse{ID: uuid.NewString()}}})
+}
+
 func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	issueA := dbfx.Issue(t, "Milestone task A", testutil.Cols{"project_id": f.project})

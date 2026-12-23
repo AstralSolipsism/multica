@@ -2,9 +2,7 @@
 // (see docs/engineering/upstream-sync-checklist.md).
 
 import type { QueryClient } from "@tanstack/react-query";
-import { isDeletedComment } from "../issues/comment-deletion";
-import { issueKeys } from "../issues/queries";
-import type { ListIssuesResponse } from "../types/api";
+import type { EngineeringPendingIssue } from "../api";
 import type { WSClient } from "../api/ws-client";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
@@ -12,6 +10,7 @@ import type {
   CommentCreatedPayload,
   CommentDeletedPayload,
   CommentUpdatedPayload,
+  ProjectUpdatedPayload,
   ProjectBaselineChangedPayload,
   ProjectBaselineCommentChangedPayload,
   ProjectEngineeringUpdatedPayload,
@@ -27,9 +26,25 @@ export function subscribeLabrastroEngineeringEvents(
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
       refreshEngineeringIssueTables(qc, wsId, project_id);
+      qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, project_id) });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
     }
   });
+
+  // A project lead or workspace manager change can change which mention wins.
+  const unsubLead = ws.on("project:updated", (p) => {
+    const wsId = getCurrentWsId();
+    const id = (p as ProjectUpdatedPayload).project?.id;
+    if (wsId && id) qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, id) });
+  });
+  const refreshManagers = () => {
+    const wsId = getCurrentWsId();
+    if (wsId) qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionRoot(wsId) });
+  };
+  const unsubManagers = (["member:added", "member:updated", "member:removed"] as const)
+    .map((event) => ws.on(event, refreshManagers));
+  const unsubResolutions = (["comment:resolved", "comment:unresolved"] as const)
+    .map((event) => ws.on(event, (p) => refreshEngineeringQuestions(qc, p as CommentUpdatedPayload)));
 
   const unsubProjectBaselineChanged = ws.on("project_baseline:changed", (p) => {
     const { project_id } = p as ProjectBaselineChangedPayload;
@@ -59,6 +74,8 @@ export function subscribeLabrastroEngineeringEvents(
 
   return () => {
     unsubProjectEngineeringUpdated();
+    unsubLead();
+    for (const unsub of [...unsubManagers, ...unsubResolutions]) unsub();
     unsubProjectBaselineChanged();
     unsubProjectBaselineCommentChanged();
   };
@@ -69,17 +86,18 @@ export function refreshEngineeringQuestions(
   payload: CommentCreatedPayload | CommentUpdatedPayload | CommentDeletedPayload,
 ) {
   const comment = "comment" in payload ? payload.comment : undefined;
-  if (comment && !comment.question && !isDeletedComment(comment)) return;
   const issueId = "issue_id" in payload ? payload.issue_id : comment?.issue_id;
   const wsId = getCurrentWsId();
   if (!wsId || !issueId) return;
 
-  // Deletes and tombstones carry no question marker. Only queued issues can lose a card.
+  // A new question can add an issue. Other edits can change the selected
+  // mention or root only for an issue already in the queue.
   const queryKey = engineeringProjectKeys.engineeringDecisionRoot(wsId);
-  const queued = qc.getQueriesData<ListIssuesResponse>({ queryKey })
-    .some(([, data]) => data?.issues.some((issue) => issue.id === issueId));
-  if (comment?.question || queued) qc.invalidateQueries({ queryKey });
-
-  // The shared comment handler only marks timelines stale. A retained row stays mounted.
-  if (queued) qc.refetchQueries({ queryKey: issueKeys.timeline(issueId), exact: true, type: "active" });
+  if (comment?.question) {
+    qc.invalidateQueries({ queryKey });
+    return;
+  }
+  for (const [key, data] of qc.getQueriesData<{ issues: EngineeringPendingIssue[] }>({ queryKey })) {
+    if (data?.issues.some((issue) => issue.id === issueId)) qc.invalidateQueries({ queryKey: key });
+  }
 }

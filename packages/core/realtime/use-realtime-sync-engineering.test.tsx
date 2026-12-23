@@ -44,6 +44,7 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
     authStore: { getState: () => ({ user: { id: "user-1" } }) },
   } as unknown as RealtimeSyncStores;
   const configKey = projectKeys.engineeringConfig("ws-1", "project-1");
+  const pendingKey = projectKeys.engineeringDecisionIssues("ws-1", "project-1");
   const wikiKey = projectKeys.wikiTree("ws-1", "project-1", false);
   const otherProjectConfigKey = projectKeys.engineeringConfig("ws-1", "project-2");
   const otherProjectWikiKey = projectKeys.wikiTree("ws-1", "project-2", false);
@@ -51,6 +52,7 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   const otherWorkspaceWikiKey = projectKeys.wikiTree("ws-2", "project-1", false);
   for (const key of [
     configKey,
+    pendingKey,
     wikiKey,
     otherProjectConfigKey,
     otherProjectWikiKey,
@@ -77,6 +79,7 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   });
 
   // Baseline changes leave the configuration-only read alone.
+  expect(qc.getQueryState(pendingKey)?.isInvalidated).toBe(!invalidatesWiki);
   expect(qc.getQueryState(configKey)?.isInvalidated).toBe(!invalidatesWiki);
   // Page writes refresh the whole wiki subtree for the affected project only.
   expect(qc.getQueryState(wikiKey)?.isInvalidated).toBe(invalidatesWiki);
@@ -162,16 +165,18 @@ it("reconnect refreshes engineering reads that project-wide invalidation no long
 });
 
 it.each([
-  // Event, payload, expected queue reads, expected timeline reads.
-  ["comment:created", { comment: { issue_id: "queued", question: {} } }, 1, 1],
-  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: "2026-12-01" } }, 1, 1],
-  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: null } }, 1, 1],
-  ["comment:updated", { comment: { issue_id: "queued", deleted_at: "2026-12-01" } }, 1, 1],
-  ["comment:deleted", { issue_id: "queued", comment_id: "q" }, 1, 1],
-  ["comment:created", { comment: { issue_id: "queued" } }, 0, 0],
-  ["comment:created", { comment: { issue_id: "outside", question: {} } }, 1, 0],
-  ["comment:deleted", { issue_id: "outside", comment_id: "other" }, 0, 0],
-] as const)("%s scopes queue and timeline refreshes for %j", (type, payload, queueReads, timelineReads) => {
+  // Event, payload, expected queue reads.
+  ["comment:created", { comment: { issue_id: "queued", question: {} } }, 1],
+  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: "2026-12-01" } }, 1],
+  ["comment:updated", { comment: { issue_id: "queued", question: {}, question_answered_at: null } }, 1],
+  ["comment:updated", { comment: { issue_id: "queued", deleted_at: "2026-12-01" } }, 1],
+  ["comment:deleted", { issue_id: "queued", comment_id: "q" }, 1],
+  ["comment:created", { comment: { issue_id: "queued" } }, 1],
+  ["comment:resolved", { comment: { issue_id: "queued", resolved_at: "2026-12-01" } }, 1],
+  ["comment:unresolved", { comment: { issue_id: "queued" } }, 1],
+  ["comment:created", { comment: { issue_id: "outside", question: {} } }, 1],
+  ["comment:deleted", { issue_id: "outside", comment_id: "other" }, 0],
+] as const)("%s scopes queue and timeline refreshes for %j", (type, payload, queueReads) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const ws = createMockWs();
   const key = projectKeys.engineeringDecisionIssues("ws-1", "project");
@@ -187,8 +192,16 @@ it.each([
     useQuery({ queryKey: issueKeys.timeline(issueId), queryFn: listTimeline, initialData: [] });
   }, { wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
 
-  act(() => { replayRealtimeEvent({ type, payload }); });
+  act(() => {
+    if (type === "comment:resolved" || type === "comment:unresolved") {
+      for (const [event, handler] of vi.mocked(ws.on).mock.calls) {
+        if (event === type) (handler as (payload: unknown) => void)(payload);
+      }
+    } else {
+      replayRealtimeEvent({ type, payload });
+    }
+  });
   expect(listIssues).toHaveBeenCalledTimes(queueReads);
-  expect(listTimeline).toHaveBeenCalledTimes(timelineReads);
+  expect(listTimeline).not.toHaveBeenCalled();
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });
