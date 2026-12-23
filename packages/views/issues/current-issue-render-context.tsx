@@ -12,7 +12,7 @@ export type CurrentIssueRenderContextValue = Readonly<{
 }>;
 
 /**
- * The issue identity for the rendered content.
+ * The issue identity that owns the content currently being rendered.
  *
  * It intentionally defaults to null: content renderers are shared by issue
  * detail, inbox, chat, and other surfaces, and only an explicit issue-detail
