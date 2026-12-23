@@ -65,16 +65,16 @@ vi.mock("@multica/views/platform", () => ({
   useDesktopUnreadBadge: () => {},
 }));
 
+// The rail and its compact sheet are the only surfaces that carry New issue
+// and search, so each gets a marker for the entry assertions.
 vi.mock("@multica/views/layout", () => ({
   AppBottomBar: () => null,
-  AppRail: () => null,
+  AppRail: () => <div data-testid="app-rail" />,
   RAIL_ICON_BUTTON_CLASS: "",
   AppShellProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  CompactNavSheet: () => null,
+  CompactNavSheet: () => <div data-testid="compact-nav-sheet" />,
   GlobalShortcuts: () => null,
   NavigationProgress: () => null,
-  NewIssueButton: () => null,
-  SearchButton: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => null,
   // In a panel space the shell's toggleNav is the sidebar toggle.
@@ -201,6 +201,16 @@ describe("DesktopShell sidebar trigger", () => {
     expect(wrapper).toHaveClass("bg-app-shell");
     expect(wrapper?.parentElement).toHaveClass("flex", "h-screen");
     expect(wrapper?.parentElement).not.toHaveClass("bg-app-shell");
+  });
+
+  // New issue and search live in the rail, and in its compact sheet below md,
+  // as on web and upstream. The top bar must not grow a second pair.
+  it("leaves new issue and search to the rail and its compact sheet, not the top bar", () => {
+    const { container, getByTestId } = renderShell();
+
+    expect(getByTestId("app-rail")).toBeInTheDocument();
+    expect(getByTestId("compact-nav-sheet")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="title-bar-actions"]')).toBeNull();
   });
 
   it("keeps full clearance for compact layouts in either sidebar state", () => {

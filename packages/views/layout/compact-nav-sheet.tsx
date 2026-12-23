@@ -21,7 +21,7 @@ import { SpacePanelOpenProvider } from "./space-panel-open-context";
  * Below `md` the rail and the current space's panel move into one sheet,
  * opened by the page header's nav trigger.
  */
-export function CompactNavSheet({ globalActions = true, railFooterSlot }: { globalActions?: boolean; railFooterSlot?: ReactNode } = {}) {
+export function CompactNavSheet({ railFooterSlot }: { railFooterSlot?: ReactNode } = {}) {
   const { t } = useT("layout");
   const { isCompact, openMobile, setOpenMobile } = useSidebar();
   const { pathname } = useNavigation();
@@ -53,7 +53,7 @@ export function CompactNavSheet({ globalActions = true, railFooterSlot }: { glob
           <SheetTitle>{t(($) => $.rail.label)}</SheetTitle>
           <SheetDescription>{t(($) => $.rail.sheet_description)}</SheetDescription>
         </SheetHeader>
-        <AppRail globalActions={globalActions} footerSlot={railFooterSlot} />
+        <AppRail footerSlot={railFooterSlot} />
         {hasPanel && (
           <div className="my-2 mr-2 flex w-[260px] min-w-0 flex-col overflow-hidden rounded-xl bg-page-canvas shadow-surface ring-1 ring-surface-border">
             <SpacePanelOpenProvider open={openMobile}>

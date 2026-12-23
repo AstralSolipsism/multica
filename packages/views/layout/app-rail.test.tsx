@@ -24,13 +24,14 @@ const state = vi.hoisted(() => ({
   chat: { activeSessionId: null as string | null, isOpen: false },
   stuck: [] as unknown[],
   desktop: false,
+  guest: false,
   markAllInboxRead: vi.fn(),
   markAllChatsRead: vi.fn(),
 }));
 
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/permissions")>()),
-  useIsGuest: () => false,
+  useIsGuest: () => state.guest,
 }));
 vi.mock("../navigation", () => ({
   AppLink: ({
@@ -177,6 +178,7 @@ beforeEach(() => {
   state.chat = { activeSessionId: null, isOpen: false };
   state.stuck = [];
   state.desktop = false;
+  state.guest = false;
   state.markAllInboxRead.mockReset();
   state.markAllChatsRead.mockReset();
   useRailOrderStore.setState({ order: null });
@@ -191,6 +193,13 @@ describe("AppRail global actions", () => {
   it("carries New issue and search", () => {
     renderRail();
     expect(screen.getByRole("button", { name: /^new issue$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Search..." })).toBeTruthy();
+  });
+
+  it("hides New issue but keeps search for guests", () => {
+    state.guest = true;
+    renderRail();
+    expect(screen.queryByRole("button", { name: /^new issue$/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Search..." })).toBeTruthy();
   });
 });
