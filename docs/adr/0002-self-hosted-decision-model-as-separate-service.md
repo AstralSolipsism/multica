@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: deprecated
 ---
 
 # 自部署决策模型以独立的 `/v1/systemone` 服务接入
+
+> 2026-12-23 起失效（OL-1846 退役智能调档）：daemon 不再挂载决策引擎，文中的来源列表、超时切换、熔断、健康快照与回退，以及门禁评测（`multica jev evaluate` 与 managed-evaluation 手册）都已移除，契约文档 §10.0 也已随契约删除。按 `/v1/systemone` 协议调用来源的通用 JEV 客户端（`server/internal/daemon/jev/jev.go`）原样保留为独立库，不再随任务启动。本文仅作决策历史保留。
 
 OL-1013 要用平台自己微调的 Laya 模型替代外部来源，需求写明不把 ONNX Runtime 编进 `multica` 二进制。因此，模型作为独立进程运行，提供与外部来源相同的 `POST /v1/systemone` 接口。服务栈是 Laya 官方的 `laya-serve`，以 FP16 常驻 149 的 GPU：OL-1018 实测后，负责人按方案 A 淘汰了 EdgeJev（见契约文档 §10.0）。daemon 把它当作普通来源 `self-hosted`，经 HTTP 调用。
 
