@@ -37,7 +37,7 @@ export function AgentFolderAvatars({
     .map((agent, index) => ({ agent, index }))
     .sort((a, b) => priority(a.agent) - priority(b.agent) || a.index - b.index)
     .map(({ agent }) => agent);
-  const ring = "ring-2 ring-[var(--folder-row-background)]";
+  const ring = "ring-2 ring-background group-hover/row:ring-surface-hover group-data-menu-open/row:ring-surface-hover";
   const overflow = "size-6 shrink-0 items-center justify-center rounded-full bg-border text-caption tabular-nums text-muted-foreground";
   return (
     <span className="flex shrink-0 items-center -space-x-1.5">
