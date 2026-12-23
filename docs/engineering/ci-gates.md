@@ -3,8 +3,9 @@
 The `CI` workflow keeps `frontend` and `backend` as its scope aggregates.
 `scripts/ci-scope.mjs` validates the path decision and every dependency result:
 selected jobs must succeed and only unselected jobs may be skipped. Daily and
-manual runs select all scopes. After this workflow has merged into `main`,
-branch protection must require **`CI required`**:
+manual runs select all scopes. After this workflow has merged into `main`, the
+optional [branch protection rule](#main-branch-protection) takes **`CI required`**
+as its required check:
 it always runs and requires both aggregates to succeed, rejecting failed,
 cancelled, skipped or missing results. The release workflow also has a `backend`
 job, so its skipped packaging result must not be mistaken for the CI gate.
@@ -69,8 +70,14 @@ bash scripts/test-retained-e2e.sh
 ```
 
 The script builds the actual Go server and production Web app, applies all
-migrations to the job's disposable PostgreSQL 17 service, and runs exactly
-`onboarding-smoke.spec.ts`, `dag-task-lines.spec.ts` and `comments.spec.ts`. Before any build or
+migrations to the job's disposable PostgreSQL 17 service, and runs exactly the
+seven specs in `playwright.retained.config.ts` `testMatch`: `onboarding-smoke.spec.ts`,
+`dag-task-lines.spec.ts`, `comments.spec.ts`, `labrastro-comments-composer.spec.ts`,
+`labrastro-marketing-boundary.spec.ts`, `labrastro-wiki-comments.spec.ts` and
+`labrastro-wiki-rich-content.spec.ts`. That configuration is the single source
+of truth: a spec added there must also be added to the runner's precheck and to
+the [sync checklist](upstream-sync-checklist.md#product-and-delivery-gates).
+Before any build or
 migration, it verifies that all required spec files exist; a rename or deletion
 fails the gate instead of silently running fewer files. It uses local test
 credentials, API `127.0.0.1:18080`, Web `127.0.0.1:13000` and database
@@ -105,6 +112,32 @@ pnpm exec playwright install --with-deps chromium
 bash scripts/test-retained-e2e.sh
 ```
 
+A sandbox without container permission is equivalent: provision a **new
+one-off native** PostgreSQL 17 instance (server plus contrib, which provides
+the required `pgcrypto` and `pg_trgm`; the optional `pg_bigm`/`pg_cron` steps
+already skip when unavailable) instead of the container. From that disposable
+checkout, as an unprivileged user (`initdb` refuses to run as root):
+
+```bash
+pg_dir="$(mktemp -d)"
+initdb -D "$pg_dir" -E UTF8
+pg_ctl -D "$pg_dir" -l "$pg_dir/server.log" \
+  -o "-p 15432 -c listen_addresses=127.0.0.1" start
+psql -h 127.0.0.1 -p 15432 -d postgres <<'SQL'
+CREATE ROLE labrastro_e2e LOGIN PASSWORD 'labrastro_e2e';
+CREATE DATABASE labrastro_e2e OWNER labrastro_e2e;
+SQL
+trap 'pg_ctl -D "$pg_dir" stop; rm -rf "$pg_dir"' EXIT
+pnpm install --frozen-lockfile
+pnpm exec playwright install --with-deps chromium
+bash scripts/test-retained-e2e.sh
+```
+
+The isolation requirement is what matters — a fresh UTF-8 cluster created for
+this run, loopback-only on port 15432, destroyed afterwards — not the
+container. A sync or acceptance task must not block on the container form
+(OL-1349).
+
 Do not point this recipe at a shared database or tunnel production to the test
 port. Existing developer checkouts should continue using their managed
 `make up`/`make down` environment and ordinary `playwright.config.ts`.
@@ -118,7 +151,16 @@ an existing-account smoke test does not satisfy this gate.
 
 ## Main branch protection
 
-A repository administrator must configure the following in this order:
+This is a one-time repository administration setting and an independent,
+optional operations recommendation for the repository owner — not a per-PR,
+per-sync or per-release gate. Agents hold no branch-administration access; an
+unprotected `main` (for example a `404 Branch not protected` lookup) must not
+block, hold or fail a sync, review or merge (OL-1349). The workspace
+discipline — PR, green `CI required`, cross-family review before merge —
+applies either way.
+
+A repository administrator configuring it should apply the following in this
+order:
 
 1. **Require a pull request: on. Required approvals: 0** (leave **Require
    approvals** unchecked). Authors and reviewing agents share the GitHub
@@ -144,8 +186,8 @@ After saving the rule, verify in GitHub that an ordinary direct update to main
 is disallowed and a PR with a failed/missing required aggregate cannot merge;
 use the rule UI/API, not a destructive test push. Token access to repository
 content does not establish access to branch administration. When the current
-token is denied, put these exact settings in the PR and ask Master to configure
-them without changing identities.
+token is denied, list these exact settings as the recommendation for Master
+without changing identities, and continue the task without waiting on it.
 
 See [GitHub's branch protection reference](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 and [Playwright's service lifecycle](https://playwright.dev/docs/test-webserver).

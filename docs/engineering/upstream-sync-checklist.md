@@ -89,13 +89,18 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   `scripts/local-images.mjs`, `.github/workflows/release.yml`). Unset adds no
   fields.
 - [ ] Run `bash scripts/check-gofmt.sh` and the
-  [isolated retained E2E gate](ci-gates.md), including
-  `e2e/onboarding-smoke.spec.ts`, `e2e/dag-task-lines.spec.ts` and
-  `e2e/comments.spec.ts`. Record the exact
-  head SHA, run URL, test outcomes and report artifact. A skipped, failed or
-  missing selected job is not a pass; never substitute a production smoke run.
-- [ ] Require `CI required` (both validated aggregates) on the final PR head, with the branch
-  protection settings in [CI gates](ci-gates.md#main-branch-protection).
+  [isolated retained E2E gate](ci-gates.md) with all seven specs listed by
+  `playwright.retained.config.ts` (`testMatch` is the source of truth). Record
+  the exact head SHA, run URL, test outcomes and report artifact. A skipped,
+  failed or missing selected job is not a pass; never substitute a production
+  smoke run. A new one-off native UTF-8 PostgreSQL 17 instance is equivalent to
+  the container recipe on a sandbox without container permission
+  ([CI gates](ci-gates.md#retained-product-e2e)).
+- [ ] Require `CI required` (both validated aggregates) on the final PR head.
+  GitHub `main` branch protection is a one-time repository administration
+  setting and an independent optional operations recommendation
+  ([CI gates](ci-gates.md#main-branch-protection)), not a per-sync check item:
+  an unprotected `main` must not block the sync (OL-1349).
   Follow the workspace review rule, including two sequential expert approvals
   for CI/release changes. Leave merge to the reviewer; migration/deployment,
   release publication and live feed activation remain separately authorized.
