@@ -110,3 +110,19 @@ func TestPiStderrSummarySanitizesBeforeLimiting(t *testing.T) {
 		})
 	}
 }
+
+// TestPiStderrSummaryDropsUnterminatedFragment covers the retention cut with
+// no line end anywhere after it: the whole retained tail is then a fragment
+// whose key is gone, so the summary is empty rather than 2048 bytes of it.
+func TestPiStderrSummaryDropsUnterminatedFragment(t *testing.T) {
+	t.Parallel()
+
+	value := strings.Repeat(piFakeCredentialChunk, 1000)
+	w := newPiStderrWatcher(io.Discard)
+	if _, err := w.Write([]byte("Authorization: Bearer " + value)); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if got := w.stderrSummary(); got != "" {
+		t.Fatalf("unterminated stderr fragment retained %d bytes, want none", len(got))
+	}
+}
