@@ -218,6 +218,7 @@ func TestBuildOmpArgsCustomArgsOverride(t *testing.T) {
 			"--smol=kimi-code/k2.5",                  // inline-value form wins
 			"--plan-yolo-into", "openai/gpt-6-astra", // separate-value form wins
 			"--config=/custom/omp.yml",
+			"--config", "/custom/project.yml",
 			"--tools", "read",
 		},
 	}
@@ -228,8 +229,11 @@ func TestBuildOmpArgsCustomArgsOverride(t *testing.T) {
 	if !slices.Contains(args, "--smol=kimi-code/k2.5") {
 		t.Fatalf("custom --smol missing: %v", args)
 	}
-	if slices.Contains(args, "--config") || !slices.Contains(args, "--config=/custom/omp.yml") {
-		t.Fatalf("custom settings must override the managed overlay: %v", args)
+	managed := slices.Index(args, "--config")
+	custom := slices.Index(args, "--config=/custom/omp.yml")
+	if managed < 0 || managed >= custom || args[managed+1] != filepath.Join(dir, ompSettingsOverlayName) ||
+		!slices.Equal(args[custom+1:custom+3], []string{"--config", "/custom/project.yml"}) {
+		t.Fatalf("managed overlay must precede both custom overlays: %v", args)
 	}
 	// Exactly one --plan-yolo-into: the custom_args one survives, the managed
 	// twin is dropped.

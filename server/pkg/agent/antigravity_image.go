@@ -150,7 +150,7 @@ func GenerateAntigravityImage(ctx context.Context, command Command, sourceHome, 
 	if result.Path != "" {
 		return result, nil // A tail error must not replay a successful generation.
 	}
-	if state.rateLimited || result.RateLimited || antigravityImageLogLimited(dir, logPath) {
+	if result.RateLimited || antigravityImageLogLimited(dir, logPath) {
 		return AntigravityImageResult{RateLimited: true}, nil
 	}
 	if runErr != nil || !state.completed {
@@ -161,7 +161,7 @@ func GenerateAntigravityImage(ctx context.Context, command Command, sourceHome, 
 
 type antigravityImageStream struct {
 	parent      string
-	child       string
+	children    []string
 	completed   bool
 	rateLimited bool
 }
@@ -173,6 +173,7 @@ func antigravityImageConversation(id string) bool {
 
 func parseAntigravityImageStream(raw []byte) (antigravityImageStream, error) {
 	var state antigravityImageStream
+	seen := make(map[string]bool)
 	scanner := newAgentStreamScanner(bytes.NewReader(raw))
 	for scanner.Scan() {
 		var event struct {
@@ -210,15 +211,24 @@ func parseAntigravityImageStream(raw []byte) (antigravityImageStream, error) {
 				if child.Type != "image-generator" {
 					continue
 				}
-				if !antigravityImageConversation(child.ID) || child.ID == state.parent || (state.child != "" && child.ID != state.child) {
-					return state, errors.New("ambiguous Antigravity image subagent")
+				if !antigravityImageConversation(child.ID) || child.ID == state.parent {
+					return state, errors.New("invalid Antigravity image subagent")
 				}
-				state.child = child.ID
+				if !seen[child.ID] {
+					seen[child.ID] = true
+					state.children = append(state.children, child.ID)
+				}
 			}
 		case "result":
-			if result := event.Result; result != nil && result.ConversationID == state.parent {
+			result := event.Result
+			if result == nil || (result.ConversationID != state.parent && !seen[result.ConversationID]) {
+				continue
+			}
+			if result.ConversationID == state.parent {
 				state.completed = result.Status == "SUCCESS"
-				state.rateLimited = !state.completed && antigravityImageQuotaError(result.Error)
+			}
+			if result.Status != "SUCCESS" && antigravityImageQuotaError(result.Error) {
+				state.rateLimited = true
 			}
 		}
 	}
@@ -226,16 +236,13 @@ func parseAntigravityImageStream(raw []byte) (antigravityImageStream, error) {
 }
 
 func (s antigravityImageStream) receipt(appData string) (AntigravityImageResult, error) {
-	var result AntigravityImageResult
+	result := AntigravityImageResult{RateLimited: s.rateLimited}
 	if s.parent == "" {
 		return result, nil
 	}
 	brain := filepath.Join(appData, "brain")
 	artifactRoot := filepath.Join(brain, s.parent)
-	for _, id := range []string{s.parent, s.child} {
-		if id == "" {
-			continue
-		}
+	for _, id := range append([]string{s.parent}, s.children...) {
 		// Derive the transcript path from a validated conversation ID. Never
 		// follow arbitrary log_uri values supplied by the process.
 		path := filepath.Join(brain, id, ".system_generated", "logs", "transcript.jsonl")
@@ -263,6 +270,7 @@ func (s antigravityImageStream) receipt(appData string) (AntigravityImageResult,
 		result.RateLimited = result.RateLimited || next.RateLimited
 	}
 	if result.Path != "" {
+		// A cooldown tells the daemon to retry. Never replay a valid image.
 		result.RateLimited = false
 	}
 	return result, nil

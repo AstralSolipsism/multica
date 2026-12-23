@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -318,9 +319,16 @@ func TestAntigravityImageStreamIsolation(t *testing.T) {
 				id = "../../host"
 			}
 			e.Encode(map[string]any{"event": "step_update", "step_update": map[string]any{"conversation_id": parent, "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent", "subagent_info": map[string]any{"subagents": []map[string]string{{"type_name": "image-generator", "conversation_id": id, "log_uri": "file:///host/secret"}}}}})
-			e.Encode(map[string]any{"event": "result", "result": map[string]string{"conversation_id": parent, "status": "ERROR", "error": "RESOURCE_EXHAUSTED"}})
+			const second = "11111111-1111-4111-8111-111111111111"
 			if mode == "multiple-children" {
-				e.Encode(map[string]any{"event": "step_update", "step_update": map[string]any{"conversation_id": agyimage.Parent, "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent", "subagent_info": map[string]any{"subagents": []map[string]string{{"type_name": "image-generator", "conversation_id": "11111111-1111-4111-8111-111111111111"}}}}})
+				e.Encode(map[string]any{"event": "step_update", "step_update": map[string]any{"conversation_id": agyimage.Parent, "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent", "subagent_info": map[string]any{"subagents": []map[string]string{
+					{"type_name": "image-generator", "conversation_id": second},
+					{"type_name": "image-generator", "conversation_id": id},
+				}}}})
+				e.Encode(map[string]any{"event": "result", "result": map[string]string{"conversation_id": second, "status": "ERROR", "error": "RESOURCE_EXHAUSTED"}})
+				e.Encode(map[string]any{"event": "result", "result": map[string]string{"conversation_id": parent, "status": "SUCCESS"}})
+			} else {
+				e.Encode(map[string]any{"event": "result", "result": map[string]string{"conversation_id": parent, "status": "ERROR", "error": "RESOURCE_EXHAUSTED"}})
 			}
 			if mode == "conflicting-init" {
 				e.Encode(map[string]any{"event": "init", "conversation_id": agyimage.Child})
@@ -330,8 +338,12 @@ func TestAntigravityImageStreamIsolation(t *testing.T) {
 			}
 			state, err := parseAntigravityImageStream(raw.Bytes())
 			if strings.HasPrefix(mode, "foreign-") {
-				if err != nil || state.child != "" || state.rateLimited {
+				if err != nil || len(state.children) != 0 || state.rateLimited {
 					t.Fatalf("foreign event accepted: %+v %v", state, err)
+				}
+			} else if mode == "multiple-children" {
+				if err != nil || !state.completed || !state.rateLimited || !slices.Equal(state.children, []string{id, second}) {
+					t.Fatalf("image children = %v, error = %v", state.children, err)
 				}
 			} else if err == nil {
 				t.Fatalf("unsafe stream accepted: %+v", state)
@@ -360,8 +372,8 @@ func TestAntigravityImageTranscriptDiscovery(t *testing.T) {
 			state := antigravityImageStream{parent: agyimage.Parent, completed: true}
 			producer := state.parent
 			if mode != "parent" {
-				state.child = agyimage.Child
-				producer = state.child
+				producer = agyimage.Child
+				state.children = []string{producer}
 			}
 			transcript := filepath.Join(brain, producer, ".system_generated", "logs", "transcript.jsonl")
 			if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
@@ -395,5 +407,52 @@ func TestAntigravityImageTranscriptDiscovery(t *testing.T) {
 				t.Fatalf("receipt=%+v err=%v", result, err)
 			}
 		})
+	}
+}
+
+func TestAntigravityMultipleImageReceipts(t *testing.T) {
+	const second = "11111111-1111-4111-8111-111111111111"
+	state := antigravityImageStream{parent: agyimage.Parent, children: []string{agyimage.Child, second}}
+	root := antigravityImageTestDir(t)
+	brain := filepath.Join(root, "brain")
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receipt := func(child, output string) {
+		t.Helper()
+		var raw bytes.Buffer
+		e := json.NewEncoder(&raw)
+		e.Encode(map[string]any{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []map[string]string{{"name": "generate_image"}}})
+		if output == "" {
+			e.Encode(map[string]any{"step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "ERROR", "error": "RESOURCE_EXHAUSTED"})
+		} else {
+			write(output, []byte("image"))
+			e.Encode(map[string]any{"step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "DONE", "content": "Generated image is saved at " + output + "."})
+		}
+		write(filepath.Join(brain, child, ".system_generated", "logs", "transcript.jsonl"), raw.Bytes())
+	}
+
+	out := filepath.Join(brain, state.parent, "generated.png")
+	receipt(second, "")
+	if got, err := state.receipt(root); err != nil || !got.RateLimited {
+		t.Fatalf("second child limit = %+v, %v", got, err)
+	}
+	receipt(agyimage.Child, out)
+	if got, err := state.receipt(root); err != nil || got.Path != out || got.RateLimited {
+		t.Fatalf("successful image must not be retried: %+v, %v", got, err)
+	}
+	receipt(second, out)
+	if got, err := state.receipt(root); err != nil || got.Path != out {
+		t.Fatalf("same artifact = %+v, %v", got, err)
+	}
+	receipt(second, filepath.Join(brain, state.parent, "other.png"))
+	if _, err := state.receipt(root); err == nil {
+		t.Fatal("accepted two distinct images")
 	}
 }
