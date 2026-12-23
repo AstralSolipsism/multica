@@ -88,6 +88,7 @@ func subscriberCount(t *testing.T, queries *db.Queries, issueID string) int {
 }
 
 func TestSubscriberIssueCreated_CreatorSubscribed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -123,6 +124,7 @@ func TestSubscriberIssueCreated_CreatorSubscribed(t *testing.T) {
 }
 
 func TestSubscriberIssueCreated_CreatorAndAssignee(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -167,6 +169,7 @@ func TestSubscriberIssueCreated_CreatorAndAssignee(t *testing.T) {
 }
 
 func TestSubscriberIssueCreated_SelfAssign(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -207,6 +210,7 @@ func TestSubscriberIssueCreated_SelfAssign(t *testing.T) {
 }
 
 func TestSubscriberDescriptionMentionsSkipNonRecipients(t *testing.T) {
+	requireIntegrationDB(t)
 	fixture := testutil.New(testPool, testWorkspaceID, testUserID)
 	memberID := fixture.User(t, "Mentioned member", "subscriber-description-mentions@multica.ai")
 	fixture.Member(t, testWorkspaceID, memberID, "member")
@@ -283,6 +287,7 @@ func TestSubscriberDescriptionMentionsSkipNonRecipients(t *testing.T) {
 }
 
 func TestSubscriberIssueUpdated_AssigneeChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -322,6 +327,7 @@ func TestSubscriberIssueUpdated_AssigneeChanged(t *testing.T) {
 }
 
 func TestSubscriberIssueUpdated_NoAssigneeChange(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -357,6 +363,7 @@ func TestSubscriberIssueUpdated_NoAssigneeChange(t *testing.T) {
 }
 
 func TestSubscriberCommentCreated_CommenterSubscribed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -391,6 +398,7 @@ func TestSubscriberCommentCreated_CommenterSubscribed(t *testing.T) {
 }
 
 func TestSubscriberAddedEventPublished(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
 
@@ -443,6 +451,7 @@ func TestSubscriberAddedEventPublished(t *testing.T) {
 // Autopilot publishes EventIssueCreated with a map[string]any payload (not handler.IssueResponse).
 // The listener must still subscribe the creator.
 func TestSubscriberIssueCreated_AutopilotMapPayload(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -503,6 +512,7 @@ func TestExtractIssueFields_AutopilotMapCarriesTitleStatusProject(t *testing.T) 
 }
 
 func TestSubscriberCommentCreated_InvalidMemberMentionDoesNotBreakValidSubscription(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 

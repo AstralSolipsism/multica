@@ -21,6 +21,7 @@ import (
 // runs, whatever projects the guest may read. A member outside a private
 // project still gets the graph, without that project's issues.
 func TestIssueGraphRouteRefusesGuestsAndHidesPrivateProjects(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Issue graph guests", "issue-graph-guests-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project WHERE workspace_id = $1`, fx.WorkspaceID)

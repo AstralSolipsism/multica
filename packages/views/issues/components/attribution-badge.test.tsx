@@ -5,12 +5,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskAttribution } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 
+vi.mock("@multica/core/api", () => ({
+  api: { getBaseUrl: () => "https://api.example.test" },
+}));
+
 // The avatar is presentational plumbing here; stub it so the tests assert the
 // badge's own text/tone rather than the shared avatar's fallback behavior.
 vi.mock("@multica/ui/components/common/actor-avatar", () => ({
-  ActorAvatar: ({ name }: { name: string }) => (
-    <span data-testid="actor-avatar">{name}</span>
-  ),
+  ActorAvatar: ({
+    name,
+    avatarUrl,
+  }: {
+    name: string;
+    avatarUrl?: string | null;
+  }) => <img data-testid="actor-avatar" src={avatarUrl ?? undefined} alt={name} />,
 }));
 
 import { AttributionBadge } from "./attribution-badge";
@@ -151,9 +159,35 @@ describe("AttributionBadge", () => {
     );
 
     // Only the avatar (name plumbs through the stub) — no "on behalf of" chip.
-    expect(screen.getByTestId("actor-avatar")).toHaveTextContent("Ada Lovelace");
+    expect(screen.getByRole("img", { name: "Ada Lovelace" })).toBeInTheDocument();
     expect(screen.queryByText("On behalf of Ada Lovelace")).toBeNull();
   });
+
+  it.each(["badge", "avatar", "inline"] as const)(
+    "resolves an uploaded avatar against the API origin in the %s variant",
+    (variant) => {
+      // URL edge cases belong to core/workspace/avatar-url.test.ts; this guards
+      // each variant's wiring to the resolver. A bare path would load against
+      // the app origin, which is not the API's on desktop or a remote server.
+      const attribution: TaskAttribution = {
+        source: "direct_human",
+        precise: true,
+        initiator: {
+          id: "u1",
+          name: "Ada Lovelace",
+          avatar_url: "/uploads/member-avatar.png",
+        },
+      };
+      renderWithI18n(
+        <AttributionBadge attribution={attribution} variant={variant} />,
+      );
+
+      expect(screen.getByRole("img", { name: "Ada Lovelace" })).toHaveAttribute(
+        "src",
+        "https://api.example.test/uploads/member-avatar.png",
+      );
+    },
+  );
 
   it("avatar variant renders nothing without an accountable member", () => {
     const attribution: TaskAttribution = {

@@ -37,6 +37,7 @@ func countSubscriberAddedEvents(bus *events.Bus, issueID string) *int {
 // user into their cache on that event, so the UI claimed "watching" while the
 // DB said otherwise — and the user kept receiving nothing.
 func TestAddSubscriber_NoBroadcastWhenTombstoneRefusesWrite(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -71,6 +72,7 @@ func TestAddSubscriber_NoBroadcastWhenTombstoneRefusesWrite(t *testing.T) {
 // TestAddSubscriber_BroadcastsOnRealInsert is the other half: the suppression
 // above must not silence legitimate subscriptions.
 func TestAddSubscriber_BroadcastsOnRealInsert(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 
@@ -93,6 +95,7 @@ func TestAddSubscriber_BroadcastsOnRealInsert(t *testing.T) {
 // longer a passive delegate, so the reduced delivery tier must stop applying.
 // ON CONFLICT DO NOTHING pinned reason at 'delegated' forever.
 func TestDelegatedUpgradesToDirectReason(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 
@@ -133,6 +136,7 @@ func TestDelegatedUpgradesToDirectReason(t *testing.T) {
 // silently suppressed every child the agent would ever file underneath it. The
 // two choices then differed only for descendants that already existed.
 func TestUnsubscribeIssueScopeLeavesFutureChildrenAlone(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -174,6 +178,7 @@ func TestUnsubscribeIssueScopeLeavesFutureChildrenAlone(t *testing.T) {
 // subscription the server had already dropped. The query has to report every
 // issue it touched for the handler to broadcast per issue.
 func TestUnsubscribeSubtreeReportsEveryAffectedIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

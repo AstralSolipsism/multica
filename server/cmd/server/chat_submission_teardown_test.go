@@ -12,6 +12,7 @@ import (
 )
 
 func TestChatSubmissionWorkspaceDeletionIsScoped(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	neighbourSession, _ := submissionSession(t)
 	body := map[string]any{"content": "workspace-scoped acceptance", "submission_id": uuid.NewString()}
@@ -58,6 +59,7 @@ FROM chat_submission_receipt WHERE chat_session_id=$1
 }
 
 func TestChatSubmissionRuntimeUnbindKeepsUserReceipts(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	runtimeID := fx.Runtime(t, "Submission runtime teardown", testutil.Cols{"owner_id": testUserID})
 	agentID := fx.Agent(t, "Persistent submission agent", runtimeID)
@@ -90,6 +92,7 @@ func TestChatSubmissionRuntimeUnbindKeepsUserReceipts(t *testing.T) {
 }
 
 func TestChatSubmissionProfileAndGCTeardown(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, path := range []string{"profile", "gc"} {
 		t.Run(path, func(t *testing.T) {
 			fx := workspaceFixture(t)

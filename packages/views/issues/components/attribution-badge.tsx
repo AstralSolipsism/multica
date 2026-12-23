@@ -1,6 +1,7 @@
 "use client";
 
 import type { TaskAttribution } from "@multica/core/types";
+import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import {
@@ -134,7 +135,7 @@ export function AttributionBadge({
                 <ActorAvatar
                   name={name}
                   initials={initialsOf(name)}
-                  avatarUrl={initiatorInline.avatar_url}
+                  avatarUrl={resolvePublicFileUrl(initiatorInline.avatar_url)}
                   size="xs"
                   className="shrink-0"
                 />
@@ -169,7 +170,7 @@ export function AttributionBadge({
               <ActorAvatar
                 name={name}
                 initials={initialsOf(name)}
-                avatarUrl={initiator.avatar_url}
+                avatarUrl={resolvePublicFileUrl(initiator.avatar_url)}
                 size="xs"
               />
             </span>
@@ -214,7 +215,7 @@ export function AttributionBadge({
       <ActorAvatar
         name={name}
         initials={initialsOf(name)}
-        avatarUrl={initiator.avatar_url}
+        avatarUrl={resolvePublicFileUrl(initiator.avatar_url)}
         size="xs"
         className="shrink-0"
       />

@@ -959,7 +959,9 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 			if lastTurnError != "" {
 				finalError = fmt.Sprintf("%s; %s exited with error: %v", lastTurnError, label, waitErr)
 			} else {
-				finalError = fmt.Sprintf("%s exited with error: %v", label, waitErr)
+				// No provider message to prefer: keep the crash reason, which
+				// is otherwise only in the daemon's stderr log.
+				finalError = withAgentStderr(fmt.Sprintf("%s exited with error: %v", label, waitErr), label, stderrWatch.stderrSummary())
 			}
 		} else if writeErr != nil && finalStatus == "completed" {
 			authoritativeTerminal = true
@@ -1073,14 +1075,18 @@ const piResumeRefusedMarker = "Stored session working directory does not exist"
 const piStderrTailLimit = 8 << 10
 
 // piStderrWatcher tees Pi's stderr to the debug log while retaining a bounded
-// tail to test for a resume refusal. Writes arrive from the child process
-// goroutine and resumeRefused is read from the result goroutine after Wait, so
-// the buffer is mutex-guarded rather than relying on that ordering.
+// tail, both to test for a resume refusal and to summarize a crash in
+// Result.Error. Writes arrive from the child process goroutine and resumeRefused
+// is read from the result goroutine after Wait, so the buffer is mutex-guarded
+// rather than relying on that ordering.
 type piStderrWatcher struct {
 	log io.Writer
 
 	mu   sync.Mutex
 	tail []byte
+	// truncated records that older writes were dropped, which leaves the
+	// start of tail inside a line.
+	truncated bool
 }
 
 func newPiStderrWatcher(log io.Writer) *piStderrWatcher {
@@ -1092,6 +1098,7 @@ func (w *piStderrWatcher) Write(p []byte) (int, error) {
 	w.tail = append(w.tail, p...)
 	if len(w.tail) > piStderrTailLimit {
 		w.tail = w.tail[len(w.tail)-piStderrTailLimit:]
+		w.truncated = true
 	}
 	w.mu.Unlock()
 	// Never fail the child's stderr write on a logging problem: a short write
@@ -1104,6 +1111,30 @@ func (w *piStderrWatcher) resumeRefused() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return bytes.Contains(w.tail, []byte(piResumeRefusedMarker))
+}
+
+// stderrSummary returns a sanitized tail of the retained stderr for
+// Result.Error when Pi exits without a structured turn error — the same
+// purpose stderrTail serves for the other backends.
+//
+// Sanitizing runs over the whole retained buffer, while a credential still has
+// the key that identifies it, and the byte limit is applied to the result:
+// limiting first would hand the sanitizer the end of a long credential with
+// its key cut away. Once Pi has written more than the buffer keeps, the
+// buffer's first line is such a fragment already — its start, and with it its
+// key, is gone — so it is dropped whole rather than guessed at.
+func (w *piStderrWatcher) stderrSummary() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	tail := w.tail
+	if w.truncated {
+		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
+			tail = tail[i+1:]
+		} else {
+			tail = nil
+		}
+	}
+	return tailText([]byte(sanitizeAgentDiagnostic(string(tail))), agentStderrTailBytes)
 }
 
 // ── Pi event types ──

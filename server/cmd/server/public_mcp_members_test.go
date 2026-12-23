@@ -21,9 +21,7 @@ import (
 )
 
 func TestPublicMCPListMembersAssignmentAndVisibility(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	slug := "mcp-members-" + uuid.NewString()[:8]
@@ -64,8 +62,8 @@ func TestPublicMCPListMembersAssignmentAndVisibility(t *testing.T) {
 	bus := events.New()
 	registerActivityListeners(bus, db.New(testPool))
 	var (
-		eventsMu     sync.Mutex
-		updatedEvts  []map[string]any
+		eventsMu    sync.Mutex
+		updatedEvts []map[string]any
 	)
 	bus.Subscribe(protocol.EventIssueUpdated, func(e events.Event) {
 		if payload, ok := e.Payload.(map[string]any); ok {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestChatCompletionDoesNotCreateInboxNotification(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 	var inboxEvents int

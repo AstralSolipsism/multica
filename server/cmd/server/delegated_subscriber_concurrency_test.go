@@ -106,6 +106,7 @@ func assertFinishes(t *testing.T, done <-chan struct{}, what string) {
 // pre-tombstone snapshot, the user silently becomes a watcher again on exactly
 // the tree they just left.
 func TestDelegatedSubscribe_BlocksOnConcurrentSubtreeOptOut(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -147,6 +148,7 @@ func TestDelegatedSubscribe_BlocksOnConcurrentSubtreeOptOut(t *testing.T) {
 // insert were still two statements, so a revoke landing between them produced
 // exactly the ghost subscriber the check existed to prevent.
 func TestDelegatedSubscribe_BlocksOnConcurrentMemberRevoke(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)

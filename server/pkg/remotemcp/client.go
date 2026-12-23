@@ -124,6 +124,11 @@ func isPublicAddress(address netip.Addr, allowProxyFakeIP bool) bool {
 		netip.MustParsePrefix("203.0.113.0/24"),
 		netip.MustParsePrefix("224.0.0.0/4"),
 		netip.MustParsePrefix("240.0.0.0/4"),
+		// IPv6 that embeds an IPv4 destination: on a NAT64 or 6to4 network it
+		// routes to that address, loopback and RFC 1918 included.
+		netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("64:ff9b:1::/48"),
+		netip.MustParsePrefix("2002::/16"),
 		netip.MustParsePrefix("2001:db8::/32"),
 		netip.MustParsePrefix("fc00::/7"),
 		netip.MustParsePrefix("fe80::/10"),

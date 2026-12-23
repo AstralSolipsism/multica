@@ -8,6 +8,7 @@ import (
 )
 
 func TestMaintenanceRoutesAreAbsentFromPublicServer(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, path := range []string{"/maintenance/jobs", "/api/maintenance/jobs", "/maintenance/jobs/00000000-0000-0000-0000-000000000001/advance"} {
 		req, err := http.NewRequest("POST", testServer.URL+path, bytes.NewBufferString("{}"))
 		if err != nil {

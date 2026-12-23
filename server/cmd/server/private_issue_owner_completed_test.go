@@ -23,6 +23,7 @@ import (
 // while authorized creators and requesters still receive member-private
 // task:owner_completed signals without opening issue detail.
 func TestPrivateIssueTaskCompletionPrivacy(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fx := workspaceFixture(t)
 	ownerID := fx.User(t, "Private project owner", "private-issue-owner@example.test")

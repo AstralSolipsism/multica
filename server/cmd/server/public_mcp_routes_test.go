@@ -22,9 +22,7 @@ import (
 )
 
 func TestPublicMCPEndToEndRoutesAndIsolation(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsASlug := "mcp-a-" + uuid.NewString()[:8]

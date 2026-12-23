@@ -80,6 +80,7 @@ func chatPrivacyRequest(t *testing.T, server *httptest.Server, token, method, pa
 // the owner still receives all three, and every member still sees the task
 // lifecycle that drives agent presence.
 func TestChatRealtimeIsPrivateToSessionOwner(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fx := workspaceFixture(t)
 	bystanderID := fx.User(t, "Chat bystander", "chat-privacy-bystander@example.test")
@@ -190,6 +191,7 @@ func TestChatRealtimeIsPrivateToSessionOwner(t *testing.T) {
 // authorized against its own workspace only, so user-scope delivery would
 // carry the agent's transcript and reply past the removal.
 func TestChatRealtimeStopsAtWorkspaceRemoval(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fx := workspaceFixture(t)
 	creatorID := fx.User(t, "Removed chat creator", "chat-removed-creator@example.test")

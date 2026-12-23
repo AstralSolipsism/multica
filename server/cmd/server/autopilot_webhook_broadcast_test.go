@@ -22,6 +22,7 @@ import (
 // leak here is a permission bypass that no write gate can see. The leak predates
 // MUL-7108 and is closed with it, since it is the same bypass.
 func TestAutopilotWebhookTokenIsNotBroadcastToTheWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 
 	email := fmt.Sprintf("autopilot-broadcast-reader-%d@multica.test", time.Now().UnixNano())

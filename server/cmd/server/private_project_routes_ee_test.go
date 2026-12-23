@@ -31,6 +31,7 @@ func init() {
 // A workspace admin outside the project must not see where it is filed, and
 // moving it must answer as for a project that does not exist.
 func TestProjectFolderRoutesHidePrivateProjects(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Private project folders", "private-folders-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project_folder WHERE workspace_id = $1`, fx.WorkspaceID)

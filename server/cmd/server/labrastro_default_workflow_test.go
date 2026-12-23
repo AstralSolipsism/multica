@@ -16,6 +16,7 @@ import (
 
 // Repaired default workflows keep custom statuses usable through the router.
 func TestDefaultWorkflowCustomStatusesThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 	ctx, q := context.Background(), db.New(testPool)
 	workspace := toPgUUID(t, testWorkspaceID)

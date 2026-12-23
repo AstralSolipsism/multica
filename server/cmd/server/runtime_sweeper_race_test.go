@@ -18,9 +18,7 @@ import (
 // MarkRuntimesOfflineByIDs preserves it explicitly via the stale predicate
 // re-check.
 func TestMarkRuntimesOfflineByIDs_RespectsConcurrentHeartbeat(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 
@@ -88,9 +86,7 @@ func TestMarkRuntimesOfflineByIDs_RespectsConcurrentHeartbeat(t *testing.T) {
 // path still works: a runtime whose last_seen_at really is past the stale
 // threshold gets marked offline by the same query.
 func TestMarkRuntimesOfflineByIDs_OfflinesGenuinelyStale(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

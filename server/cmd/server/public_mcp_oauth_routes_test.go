@@ -26,9 +26,7 @@ import (
 )
 
 func TestPublicMCPOAuth21AndResourcesEndToEnd(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsASlug := "mcp-oauth-a-" + uuid.NewString()[:8]
@@ -416,9 +414,7 @@ func TestPublicMCPOAuth21AndResourcesEndToEnd(t *testing.T) {
 }
 
 func TestPublicMCPAuditLogsEndToEnd(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsSlug := "mcp-audit-" + uuid.NewString()[:8]

@@ -46,6 +46,7 @@ func listCommentAttachmentIDs(t *testing.T, commentID string) []string {
 }
 
 func TestUpdateCommentAttachments(t *testing.T) {
+	requireIntegrationDB(t)
 	issueID := createIssue(t, "Attachment edit integration test")
 	t.Cleanup(func() {
 		resp := authRequest(t, "DELETE", "/api/issues/"+issueID, nil)

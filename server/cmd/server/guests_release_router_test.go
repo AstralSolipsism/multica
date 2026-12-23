@@ -17,9 +17,7 @@ import (
 // Cloud deployment, so adding guests is refused rather than treated as
 // self-host; with no Cloud URL at all, guests are offered.
 func TestGuestsFailClosedWhenCloudPlansAreUnavailable(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	f := dbfx.New(testPool, testWorkspaceID, testUserID)
 	f.WorkspaceID = f.Workspace(t, "Guest release", "guest-release-"+uuid.NewString())
 	f.Member(t, f.WorkspaceID, f.UserID, "owner")

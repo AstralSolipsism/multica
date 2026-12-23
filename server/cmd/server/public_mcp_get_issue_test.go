@@ -23,9 +23,7 @@ import (
 // the window size of the first call; a long reply reads back whole; and
 // reading a comment by ID follows the issue's access rules.
 func TestPublicMCPGetIssuePagesLongDiscussion(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	const maxResultBytes = 60_000
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)

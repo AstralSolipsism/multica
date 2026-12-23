@@ -104,6 +104,7 @@ func setupAutopilotScheduleJob(t *testing.T, cron string) (db.AutopilotTrigger, 
 // row tagged with the canonical UTC planned_at. This is the
 // occurrence-level idempotency contract from MUL-3551 §1.
 func TestAutopilotScheduleJobDispatchesOnce(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	// `*/1 * * * *` fires every minute. Trigger.created_at is
@@ -171,6 +172,7 @@ func TestAutopilotScheduleJobDispatchesOnce(t *testing.T) {
 // stretch), the CatchUpLatestOnly hook should fire ONCE per tick — not
 // replay every missed occurrence.
 func TestAutopilotScheduleJobMissedSchedulesCollapse(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	trigger, mgr, _ := setupAutopilotScheduleJob(t, "*/5 * * * *")
@@ -224,6 +226,7 @@ func TestAutopilotScheduleJobMissedSchedulesCollapse(t *testing.T) {
 // the row finally transitions to SUCCESS — all without duplicating
 // the autopilot_run.
 func TestAutopilotScheduleJobCrashRecovery(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	trigger, mgr, _ := setupAutopilotScheduleJob(t, "*/1 * * * *")
@@ -345,6 +348,7 @@ func TestAutopilotScheduleJobCrashRecovery(t *testing.T) {
 // should win the claim, the other no-ops via the sys_cron_executions
 // uniqueness key.
 func TestAutopilotScheduleJobTwoRunnersSingleWinner(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -435,6 +439,7 @@ func TestAutopilotScheduleJobTwoRunnersSingleWinner(t *testing.T) {
 // reloaded the autopilot, but never re-checked the trigger's
 // enabled flag in-handler).
 func TestAutopilotScheduleJobDisabledTriggerSkips(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	trigger, mgr, _ := setupAutopilotScheduleJob(t, "*/1 * * * *")
@@ -481,6 +486,7 @@ func TestAutopilotScheduleJobDisabledTriggerSkips(t *testing.T) {
 // it after a successful claim. JobSpec.Handler is a public field on
 // the JobSpec, so no test-only export is needed.
 func TestAutopilotScheduleJobPausedAutopilotSkipsAtHandler(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -555,6 +561,7 @@ func TestAutopilotScheduleJobPausedAutopilotSkipsAtHandler(t *testing.T) {
 // row, and NO autopilot_run created. The bad cron MUST NOT silently
 // look like a SUCCESS.
 func TestAutopilotScheduleJobBadCronStaysSilent(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	trigger, mgr, _ := setupAutopilotScheduleJob(t, "*/1 * * * *")
@@ -679,6 +686,7 @@ func seedColdStartTrigger(t *testing.T, cron string) (db.AutopilotTrigger, *db.Q
 // `max(created_at, now-24h)` which still includes Mon 17:00 UTC and
 // the hook would replay it — the exact bug we are pinning.
 func TestAutopilotScheduleJobColdStartHonorsLastFiredAt(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	trigger, queries, autopilotSvc := seedColdStartTrigger(t, "0 17 * * 1-5")
 
@@ -741,6 +749,7 @@ func TestAutopilotScheduleJobColdStartHonorsLastFiredAt(t *testing.T) {
 // fire (Tue 12:00 UTC) inside the deterministic `(created_at=Tue
 // 11:50 UTC, now=Tue 12:05 UTC]` window.
 func TestAutopilotScheduleJobColdStartBrandNewTriggerStillFires(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	trigger, queries, autopilotSvc := seedColdStartTrigger(t, "0 12 * * *")
 
@@ -785,6 +794,7 @@ func TestAutopilotScheduleJobColdStartBrandNewTriggerStillFires(t *testing.T) {
 // history must not immediately fire an hours-old occurrence just because it
 // became schedulable after the configured time had already passed.
 func TestAutopilotScheduleJobColdStartSkipsStaleMissedOccurrence(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	trigger, queries, autopilotSvc := seedColdStartTrigger(t, "7 9 * * *")
 

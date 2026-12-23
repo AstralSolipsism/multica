@@ -19,9 +19,7 @@ const inputTokenOverflowError = "API Error: 400 This request has ~1234567 input 
 const inputTokenPerMinuteError = "This request has 1500000 input tokens, but your plan supports up to 1000000 tokens per minute"
 
 func TestGetLastTaskSessionExcludesInputTokenOverflow(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -42,9 +40,7 @@ func TestGetLastTaskSessionExcludesInputTokenOverflow(t *testing.T) {
 }
 
 func TestGetLastTaskSessionKeepsSessionOnPerMinuteTokenQuota(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -70,9 +66,7 @@ func TestGetLastTaskSessionKeepsSessionOnPerMinuteTokenQuota(t *testing.T) {
 }
 
 func TestGetLastChatTaskSessionExcludesInputTokenOverflow(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	_, agentID, runtimeID := setupRerunTestFixture(t)
 	chatSessionID := newPoisonTestChatSession(t, agentID, runtimeID, "poison-input-tokens")

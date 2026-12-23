@@ -17,6 +17,7 @@ import (
 // agent, so "Submit again" and "Open full form" recreated the issue without
 // its project, parent issue, squad, priority, due date and attachments.
 func TestQuickCreateFailure_InboxKeepsOriginalRequestFields(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	taskSvc := service.NewTaskService(queries, testPool, nil, events.New())

@@ -48,6 +48,7 @@ func TestLabrastroYSKRealtimeScopes(t *testing.T) {
 }
 
 func TestLabrastroYSKRouterRejectsTaskTokens(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 	runtime := fx.Runtime(t, "YSK runtime")
 	agent := fx.Agent(t, "YSK router agent", runtime)

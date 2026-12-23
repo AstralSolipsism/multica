@@ -99,7 +99,16 @@ func (s *stderrTail) TotalBytes() int64 {
 func (s *stderrTail) Tail() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return strings.TrimSpace(strings.ToValidUTF8(string(s.buf), ""))
+	return tailText(s.buf, s.max)
+}
+
+// tailText renders the last max bytes of a retained stderr buffer the way
+// Tail reports one: valid UTF-8 and whitespace-trimmed.
+func tailText(buf []byte, max int) string {
+	if len(buf) > max {
+		buf = buf[len(buf)-max:]
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(string(buf), ""))
 }
 
 // withAgentStderr appends a stderr tail hint to an error message when

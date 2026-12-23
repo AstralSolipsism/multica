@@ -13,6 +13,7 @@ import (
 )
 
 func TestNotification_MalformedMemberMentionPreservesValidRecipients(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, tc := range []struct {
 		name       string
 		mentionAll bool
@@ -113,6 +114,7 @@ func TestNotifyMentionedMembersOnlyMalformedIDs(t *testing.T) {
 }
 
 func TestNotification_CommentMentionAutoSubscribesFromSubsequentCommentsOnly(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	projectID := createTestProject(t)
 

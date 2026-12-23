@@ -47,6 +47,7 @@ func submissionSend(t *testing.T, sessionID string, body any) map[string]any {
 }
 
 func TestChatSubmissionNormalControl(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	first := submissionSend(t, sessionID, map[string]any{"content": "first normal turn"})
 	second := submissionSend(t, sessionID, map[string]any{"content": "second normal turn"})
@@ -131,6 +132,7 @@ func (rt submissionLostResponse) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func TestChatSubmissionResponseLossReplay(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	body := map[string]any{"content": "response loss turn", "submission_id": uuid.NewString()}
 	raw, err := json.Marshal(body)

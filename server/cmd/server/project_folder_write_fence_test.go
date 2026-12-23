@@ -71,6 +71,7 @@ func checkFilingAnswer(t *testing.T, round int, answer routeAnswer, projectID, f
 // waits for it; released, the request completes. That wait is what keeps a
 // filing and a folder deletion from interleaving.
 func TestProjectFolderWritesSerializePerWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Folder write fence", "folder-fence-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project_folder WHERE workspace_id = $1`, fx.WorkspaceID)
@@ -104,6 +105,7 @@ func TestProjectFolderWritesSerializePerWorkspace(t *testing.T) {
 // workspace id differently (an uppercase header) waits on the same lock as
 // the canonical spelling.
 func TestProjectFolderWriteLockIgnoresWorkspaceSpelling(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Folder fence spelling", "folder-spelling-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project_folder WHERE workspace_id = $1`, fx.WorkspaceID)
@@ -137,6 +139,7 @@ func TestProjectFolderWriteLockIgnoresWorkspaceSpelling(t *testing.T) {
 // two connections, concurrent filings and folder deletions all finish, none
 // answers 5xx, and the committed references stay resolvable.
 func TestProjectFolderWritesCompleteOnAMinimalPool(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Folder fence pool", "folder-pool-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project_folder WHERE workspace_id = $1`, fx.WorkspaceID)
@@ -224,6 +227,7 @@ func TestProjectFolderWritesCompleteOnAMinimalPool(t *testing.T) {
 // project must not remain filed, and every committed folder_id in the
 // workspace must resolve.
 func TestProjectFolderFileAndDeleteRaceKeepsReferencesResolvable(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Folder write races", "folder-races-"+uuid.NewString())
 	fx.Cleanup(t, `DELETE FROM project_folder WHERE workspace_id = $1`, fx.WorkspaceID)

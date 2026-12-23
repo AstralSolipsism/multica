@@ -44,6 +44,7 @@ func requireWorkspaceDispatchPayload(t *testing.T, fb *fakeBroadcaster, want map
 }
 
 func TestPrivateProjectQuickCreateDispatchOmitsPrompt(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 	project := fx.Project(t, "Private client project", testutil.Cols{"visibility": "private"})
@@ -81,6 +82,7 @@ func TestPrivateProjectQuickCreateDispatchOmitsPrompt(t *testing.T) {
 }
 
 func TestTaskDispatchKeepsIssueAndChatRoutingWithoutContext(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, kind := range []string{"issue", "chat"} {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()

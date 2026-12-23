@@ -12,9 +12,7 @@ import (
 // read or mutate the owner's subscription credentials. The client also
 // forges X-Actor-Source to prove Auth's server-set stamp wins.
 func TestQuotaSourceRoutesRejectTaskToken(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	var agentID string

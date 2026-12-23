@@ -17,6 +17,7 @@ import (
 )
 
 func TestLocalUploadEntryIsDisabled(t *testing.T) {
+	requireIntegrationDB(t)
 	t.Setenv("S3_BUCKET", "")
 	t.Setenv("LOCAL_UPLOAD_BASE_URL", "")
 	dir := t.TempDir()
@@ -57,6 +58,7 @@ func TestLocalUploadEntryIsDisabled(t *testing.T) {
 }
 
 func TestLocalAttachmentAPIStillRequiresMembership(t *testing.T) {
+	requireIntegrationDB(t)
 	t.Setenv("CORS_ALLOWED_ORIGINS", "https://app.example.test")
 	t.Setenv("S3_BUCKET", "")
 	t.Setenv("LOCAL_UPLOAD_BASE_URL", "")

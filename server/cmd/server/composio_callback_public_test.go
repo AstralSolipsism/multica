@@ -20,6 +20,7 @@ import (
 // middleware. The precise non-401 code is incidental; what this test pins is
 // that the request is NOT rejected by auth.
 func TestComposioCallbackIsPublic_NoCookieNot401(t *testing.T) {
+	requireIntegrationDB(t)
 	// Deliberately send NO Authorization header / cookie — simulate the
 	// cookie-stripped browser redirect coming back from Composio.
 	resp, err := http.Get(testServer.URL + "/api/integrations/composio/callback?state=bogus&status=success&connected_account_id=ca_x")
@@ -38,6 +39,7 @@ func TestComposioCallbackIsPublic_NoCookieNot401(t *testing.T) {
 // moving the callback out of the Auth group must NOT loosen the four
 // session-scoped endpoints. A cookie-less request to them must still 401.
 func TestComposioNonCallbackEndpointsStayGated(t *testing.T) {
+	requireIntegrationDB(t)
 	gated := []struct {
 		method string
 		path   string

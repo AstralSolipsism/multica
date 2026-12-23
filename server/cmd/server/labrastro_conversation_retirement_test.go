@@ -16,6 +16,7 @@ import (
 // no longer stamps roots, so the fixture writes the pre-upgrade lineage that
 // 551 recorded and then applies the real 9066 file over it.
 func TestRetiredConversationWorkLosesExecutionAfterUpgrade(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 	ctx := context.Background()
 	grantor := fx.User(t, "Retired grantor", "retired-grantor@example.test")

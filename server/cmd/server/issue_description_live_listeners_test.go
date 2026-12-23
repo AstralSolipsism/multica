@@ -39,6 +39,7 @@ func publishDescriptionChange(bus *events.Bus, issueID, actorID, prev, next stri
 }
 
 func TestActivityLiveDescriptionSessionIsOneEntryPerEditor(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerActivityListeners(bus, queries)
@@ -84,6 +85,7 @@ func TestActivityLiveDescriptionSessionIsOneEntryPerEditor(t *testing.T) {
 }
 
 func TestNotificationLiveDescriptionMentionNotifiesOnce(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 

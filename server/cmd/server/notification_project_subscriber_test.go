@@ -118,6 +118,7 @@ func publishComment(bus *events.Bus, issueID, authorID string) {
 }
 
 func TestNotification_ProjectSubscriber_IssueEvents(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -179,6 +180,7 @@ func TestNotification_ProjectSubscriber_IssueEvents(t *testing.T) {
 }
 
 func TestNotification_ProjectSubscriberRevokedPrivateAccess(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 	email := "notif-project-revoked@multica.ai"
@@ -208,6 +210,7 @@ func TestNotification_ProjectSubscriberRevokedPrivateAccess(t *testing.T) {
 // endpoint. That opt-out must hold for that issue alone, survive a project
 // re-subscribe, and yield to an explicit issue subscribe.
 func TestNotification_ProjectSubscriber_LeaveOneIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -258,6 +261,7 @@ func TestNotification_ProjectSubscriber_LeaveOneIssue(t *testing.T) {
 }
 
 func TestNotification_ProjectSubscriber_IssueCreatedRespectsMute(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 

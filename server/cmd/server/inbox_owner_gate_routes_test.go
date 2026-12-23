@@ -102,6 +102,7 @@ func mintInboxTaskToken(t *testing.T, f *dbfx.Fixture, taskID, agentID string) s
 // human. This walks the real router, so a new route is covered the moment it
 // is registered: an agent run another human triggered must be refused.
 func TestEveryInboxRouteDeniesMachineCredentialsWithoutOwnerTrigger(t *testing.T) {
+	requireIntegrationDB(t)
 	db := dbfx.New(testPool, testWorkspaceID, testUserID)
 	db.WorkspaceID = db.Workspace(t, "Inbox owner gate routes", "inbox-gate-routes-"+uuid.NewString())
 	db.Member(t, db.WorkspaceID, db.UserID, "owner")

@@ -119,6 +119,7 @@ func newNotificationBus(t *testing.T, queries *db.Queries) *events.Bus {
 // created with an assignee different from the creator, the assignee receives an
 // "issue_assigned" inbox notification and the creator receives nothing.
 func TestNotification_IssueCreated_AssigneeNotified(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -186,6 +187,7 @@ func TestNotification_IssueCreated_AssigneeNotified(t *testing.T) {
 // TestNotification_IssueCreated_SelfAssign verifies that when the creator
 // assigns the issue to themselves, no notification is generated.
 func TestNotification_IssueCreated_SelfAssign(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -234,6 +236,7 @@ func TestNotification_IssueCreated_SelfAssign(t *testing.T) {
 // TestNotification_IssueCreated_NoAssignee verifies that when an issue is
 // created without an assignee, no notifications are generated.
 func TestNotification_IssueCreated_NoAssignee(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -278,6 +281,7 @@ func TestNotification_IssueCreated_NoAssignee(t *testing.T) {
 // TestNotification_StatusChanged verifies that all subscribers except the actor
 // receive a "status_changed" notification when an issue status changes.
 func TestNotification_StatusChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -360,6 +364,7 @@ func TestNotification_StatusChanged(t *testing.T) {
 // by default (MUL-9449): only a member who turned them on gets a row, and an
 // explicit "muted" still drops it.
 func TestNotification_StatusChanged_Muted(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -413,6 +418,7 @@ func TestNotification_StatusChanged_Muted(t *testing.T) {
 // TestNotification_ReactionAdded_Muted verifies that reactions="muted" stops
 // the reaction_added row an issue creator would otherwise get.
 func TestNotification_ReactionAdded_Muted(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -469,6 +475,7 @@ func TestNotification_ReactionAdded_Muted(t *testing.T) {
 // `new_comment` row as well, while a subscriber who muted mentions still gets
 // the comment.
 func TestNotification_CommentMentionIsOneNotification(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -546,6 +553,7 @@ func TestNotification_CommentMentionIsOneNotification(t *testing.T) {
 // TestNotification_CommentCreated verifies that all subscribers except the
 // commenter receive a "new_comment" notification.
 func TestNotification_CommentCreated(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -625,6 +633,7 @@ func TestNotification_CommentCreated(t *testing.T) {
 // because the generic comment:created listener treated all comments
 // identically. The fix is to gate at author_type='system'.
 func TestNotification_SystemCommentSkipsInboxAndMentions(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -685,6 +694,7 @@ func TestNotification_SystemCommentSkipsInboxAndMentions(t *testing.T) {
 // author_type='system' early-return, AddIssueSubscriber would log a noisy
 // constraint violation on every child-done event.
 func TestSubscriberSystemCommentDoesNotSubscribe(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -720,6 +730,7 @@ func TestSubscriberSystemCommentDoesNotSubscribe(t *testing.T) {
 // - Other subscribers get "assignee_changed" (Subscriber), excluding actor + old + new
 // - Actor gets nothing
 func TestNotification_AssigneeChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -818,6 +829,7 @@ func TestNotification_AssigneeChanged(t *testing.T) {
 // TestNotification_TaskCompleted verifies that task:completed events do NOT
 // create inbox notifications (completion is visible from the status change).
 func TestNotification_TaskCompleted(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -857,6 +869,7 @@ func TestNotification_TaskCompleted(t *testing.T) {
 // TestNotification_TaskFailed verifies that subscribers get a "task_failed"
 // notification when a task fails, excluding the agent.
 func TestNotification_TaskFailed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -906,6 +919,7 @@ func TestNotification_TaskFailed(t *testing.T) {
 // TestNotification_PriorityChanged verifies that all subscribers except the actor
 // receive a "priority_changed" notification when an issue priority changes.
 func TestNotification_PriorityChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -971,6 +985,7 @@ func TestNotification_PriorityChanged(t *testing.T) {
 // TestNotification_DueDateChanged verifies that all subscribers except the actor
 // receive a "due_date_changed" notification when an issue due date changes.
 func TestNotification_DueDateChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1032,6 +1047,7 @@ func TestNotification_DueDateChanged(t *testing.T) {
 // TestNotification_StartDateChanged verifies that subscribers (except the actor)
 // receive a "start_date_changed" notification when an issue start date changes.
 func TestNotification_StartDateChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1092,6 +1108,7 @@ func TestNotification_StartDateChanged(t *testing.T) {
 // TestNotification_ParentBubble_StatusChanged verifies that a status_changed
 // event on a sub-issue bubbles to subscribers of the parent issue.
 func TestNotification_ParentBubble_StatusChanged(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1156,6 +1173,7 @@ func TestNotification_ParentBubble_StatusChanged(t *testing.T) {
 // are the loudest signal and we explicitly want to keep them off the parent
 // watcher's inbox.
 func TestNotification_ParentBubble_NewCommentSuppressed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1208,6 +1226,7 @@ func TestNotification_ParentBubble_NewCommentSuppressed(t *testing.T) {
 // TestNotification_ParentBubble_PriorityChangeSuppressed verifies that a
 // priority change on a sub-issue does NOT bubble to parent subscribers.
 func TestNotification_ParentBubble_PriorityChangeSuppressed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1318,6 +1337,7 @@ func publishStatusChangeBy(bus *events.Bus, issueID, newStatus, prevStatus, acto
 // affected member recipient, an inbox:batch-archived event fires per
 // recipient, and sibling notifications on the same issue are untouched.
 func TestNotification_StatusChange_ArchivesStaleTaskFailed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1444,6 +1464,7 @@ func countActiveInboxForIssue(t *testing.T, recipientID, issueID string) int {
 // while every other recipient keeps theirs, including the status_changed row
 // that tells them the issue is done.
 func TestNotification_StatusChange_DoneArchivesIssueInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1507,6 +1528,7 @@ func TestNotification_StatusChange_DoneArchivesIssueInbox(t *testing.T) {
 // that completing an issue leaves the inbox alone when the actor turned
 // auto_archive_completed off, or when an agent made the change.
 func TestNotification_StatusChange_DoneKeepsInboxWhenNotArchivedByActor(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 
 	actorEmail := "notif-done-keep-actor@multica.ai"
@@ -1559,6 +1581,7 @@ func TestNotification_StatusChange_DoneKeepsInboxWhenNotArchivedByActor(t *testi
 // that is not done or closed keeps the issue's notifications for a member who
 // turned off archiving on other status changes.
 func TestNotification_StatusChange_TerminalArchivesIssueInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	setNotificationPref(t, testUserID, "auto_archive_on_status", "muted")
 	for _, tc := range []struct {
 		status     string
@@ -1666,6 +1689,7 @@ func publishLabelsChangedBy(bus *events.Bus, issueID, actorID string) {
 // actor's own notifications once enabled in preferences, and that other
 // recipients keep theirs.
 func TestNotification_HandlingArchivesIssueInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 
 	customEmail := "notif-handled-archive-custom@multica.ai"
@@ -1744,6 +1768,7 @@ func TestNotification_HandlingArchivesIssueInbox(t *testing.T) {
 // action the member turned off, and for an agent actor. Moving to an unstarted
 // status never archives even when status-advance auto-archive is turned on.
 func TestNotification_HandlingKeepsInbox(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 
 	defaultEmail := "notif-handled-keep-default@multica.ai"
@@ -1820,6 +1845,7 @@ func TestNotification_HandlingKeepsInbox(t *testing.T) {
 // transition to a non-terminal status (e.g. in_progress) does NOT archive
 // existing task_failed inbox rows.
 func TestNotification_StatusChange_NonTerminalKeepsTaskFailed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -1864,6 +1890,7 @@ func TestNotification_StatusChange_NonTerminalKeepsTaskFailed(t *testing.T) {
 // followed by a new task failure produces a fresh, visible task_failed row.
 // This guards the "reopen and rerun" path described in the design.
 func TestNotification_StatusChange_ReopenSurfacesNewTaskFailed(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
