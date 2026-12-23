@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { checkRelease, releaseEnvironment, RELEASE_REPOSITORY } from "./check-release.mjs";
+import { checkRelease, isCliEntrypoint, releaseEnvironment, RELEASE_REPOSITORY } from "./check-release.mjs";
 import { deriveVersion } from "../apps/desktop/scripts/package.mjs";
 
 const script = fileURLToPath(new URL("./check-release.mjs", import.meta.url));
@@ -395,4 +395,33 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   assert.match(config, /name_template: "\{\{ .ProjectName \}\}-cli-\{\{ .Version \}\}-\{\{ .Os \}\}-\{\{ .Arch \}\}"/);
   assert.equal([...config.matchAll(/- NOTICE/g)].length, 2);
   assert.equal([...config.matchAll(/- LICENSE\*/g)].length, 2);
+});
+
+test("CLI entry follows a symlinked checkout and fails closed for non-file argv", t => {
+  const dir = mkdtempSync(join(tmpdir(), "labrastro-release-link-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A symlinked checkout keeps the link in argv[1] while Node resolves the
+  // main module to its real path, so comparing the two literally never matches
+  // (junction: a directory link needs no privilege on Windows).
+  symlinkSync(dirname(script), join(dir, "linked"), "junction");
+  const linked = join(dir, "linked", "check-release.mjs");
+  assert.notEqual(linked, script);
+  const url = pathToFileURL(script).href;
+  assert.equal(isCliEntrypoint(url, script), true);
+  assert.equal(isCliEntrypoint(url, linked), true);
+  // `node -`, no argv, a missing path and another existing file: never an entry.
+  assert.equal(isCliEntrypoint(url, "-"), false);
+  assert.equal(isCliEntrypoint(url, ""), false);
+  assert.equal(isCliEntrypoint(url, join(dir, "missing.mjs")), false);
+  assert.equal(isCliEntrypoint(url, fileURLToPath(import.meta.url)), false);
+  // Imported by this test file: argv[1] names the test, not the script.
+  assert.equal(isCliEntrypoint(url), false);
+  // Through the symlinked path the preflight must still run and reject the
+  // missing repository instead of exiting 0 without checking anything.
+  const child = spawnSync(process.execPath, [linked], {
+    cwd: dir, encoding: "utf8",
+    env: { PATH: process.env.PATH, LABRASTRO_RELEASE_REPOSITORY: "", GITHUB_REPOSITORY: "" },
+  });
+  assert.equal(child.status, 1, child.stderr);
+  assert.match(child.stderr, /^\[release\] repository must be /m);
 });
