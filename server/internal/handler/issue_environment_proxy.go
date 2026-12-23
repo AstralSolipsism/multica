@@ -608,7 +608,14 @@ func (p *environmentProxy) initProxy(dial func(context.Context, string, string) 
 			target := pr.In.Context().Value(environmentTunnelContextKey{}).(environmentSessionClaims)
 			port := strconv.Itoa(int(target.Port))
 			pr.Out.URL.Scheme = "http"
-			pr.Out.URL.Host = target.EnvID + "." + target.RuntimeID + ".env.internal:" + port
+			// The pool key names the member too. A tunnel is recorded under the
+			// member who opened it and closed by their revocation, so it must
+			// never carry another member's requests.
+			poolKey := target.EnvID + "." + target.RuntimeID
+			if target.UserID != "" {
+				poolKey += "." + target.UserID
+			}
+			pr.Out.URL.Host = poolKey + ".env.internal:" + port
 			pr.Out.Host = "localhost:" + port
 			pr.SetXForwarded()
 			pr.Out.Header.Set("X-Forwarded-Proto", p.base.Scheme)

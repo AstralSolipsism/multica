@@ -73,7 +73,7 @@ async function selectionAction(
   if (await direct.count()) {
     await expect(direct).toBeVisible();
     if (activate) await direct.click();
-    return direct;
+    return;
   }
   const more = selection.getByRole("button", { name: "More", exact: true });
   await expect(more).toBeVisible();
@@ -84,7 +84,10 @@ async function selectionAction(
     await item.focus();
     await item.press("Enter");
   }
-  return item;
+  // Checkbox items keep More open. Close it before the next action can
+  // toggle it shut and target an item during the exit transition.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
 async function enterFocus(page: Page, taskId: string) {
@@ -266,7 +269,6 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
     await taskC.click();
     const selection = page.getByRole("region", { name: "Selection" });
     await selectionAction(page, selection, "Open detail");
-    if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
     expect(await toolbarHeight()).toBe(40);
     // Highlight prerequisites (via More if the width collapsed it): only the
     // chain keeps full strength.
@@ -307,6 +309,8 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
       activate: true,
       menuRole: "menuitemcheckbox",
     });
+    const scopeTag = selection.locator("[data-dag-scope]");
+    await expect(scopeTag).toHaveText("One layer");
     // Escape clears the selection when the canvas node holds focus.
     await taskC.focus();
     await page.keyboard.press("Escape");
@@ -316,7 +320,6 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
     // The click cycle: select with the one-layer neighborhood; a second
     // single click past the double-click window switches to all upstream +
     // downstream; a third returns. The selection zone names the scope.
-    const scopeTag = selection.locator("[data-dag-scope]");
     await taskC.click();
     await expect(scopeTag).toHaveText("One layer");
     await expect(page.locator("[data-dag-edge-layer] > g").first()).toHaveClass(/opacity-15/);

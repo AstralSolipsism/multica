@@ -84,6 +84,27 @@ func TestLabrastroBaselineWikiNavigationContextAndImpact(t *testing.T) {
 	testutil.Call(t, testHandler.LabrastroWikiImpact, f.request("task", "GET", "/baseline/impact?page=client&section=Leaf", nil, nil)).Want(200)
 }
 
+func TestLabrastroWikiImpactSectionScope(t *testing.T) {
+	f := commentFixture(t)
+	for _, section := range []string{"Child", "B"} {
+		createWikiComment(t, f, "session", "Review", map[string]any{"section": section, "quote": ""})
+	}
+	f.create("session", "Links", "links", nil, nil, "## A\n[[discussion#Child]]\n## B\n[[discussion#B]]\n## C\n[[discussion]]")
+	impact := func() *testutil.Response {
+		return testutil.Call(t, testHandler.LabrastroWikiImpact, f.request("task", "GET", "/baseline/impact?page=discussion&section=A", nil, nil))
+	}
+	var out struct {
+		Impact      []engineering.ImpactNode
+		OpenThreads int `json:"open_threads"`
+	}
+	impact().Want(200).JSON(&out)
+	if len(out.Impact) != 1 || out.Impact[0].Section != "A" || out.Impact[0].ViaSection != "A / Child" || out.OpenThreads != 1 {
+		t.Errorf("parent scope: %+v", out)
+	}
+	f.flip("session", "discussion", 1, nil, true)
+	wantBaselineWikiCode(t, impact(), 404, "baseline_page_not_found")
+}
+
 func waitWikiSummary(t *testing.T, project, page string) {
 	t.Helper()
 	p, _ := util.ParseUUID(project)

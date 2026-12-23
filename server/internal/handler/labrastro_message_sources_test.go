@@ -193,6 +193,146 @@ func TestMessageSourceRoutes_MemberRemovalCancelsDiagnosticRetry(t *testing.T) {
 	}
 }
 
+// A personal route stays visible to its owner; a record of it does not once
+// the issue it quotes is hidden from them. Retry answers like the detail and
+// leaves the record alone, then works again once the owner sees the issue.
+func TestMessageSourceRoutes_RetryFollowsSourceSight(t *testing.T) {
+	fx := newSourceHTTPFixture(t, "retry-source-sight")
+	user := plainMember(t, "source-retry-recipient")
+	dbfx.Insert(t, "channel_user_binding", testutil.Cols{
+		"workspace_id": testWorkspaceID, "multica_user_id": user, "installation_id": fx.installID,
+		"channel_type": "feishu", "channel_user_id": "ou_source_retry",
+	})
+	var created sourceRouteResponse
+	testutil.Call(t, testHandler.CreateMessageSourceRoute, newRequestAs(user, "POST", "/api/message-routes", map[string]any{
+		"source_kind": "inbox", "installation_id": fx.installID, "target_type": "member",
+	})).Want(http.StatusCreated).JSON(&created)
+	project := dbfx.Project(t, "hidden retry source")
+	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", project)
+	issue := dbfx.Issue(t, "private retry source")
+	records := map[string]string{}
+	for _, status := range []string{"failed", "uncertain"} {
+		records[status] = dbfx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+			"id": testutil.Raw("gen_random_uuid()"), "workspace_id": testWorkspaceID, "route_id": created.Route.ID,
+			"dedup_key": "retry-sight:" + status, "source_ref_id": testutil.Raw("gen_random_uuid()"),
+			"source_kind": "inbox", "source_scope": "inbox", "status": status,
+			"source_ref":       testutil.Raw(fmt.Sprintf(`'{"issue_id":"%s"}'::jsonb`, issue)),
+			"content_snapshot": `{"body":"private retry snapshot"}`, "target_snapshot": "{}",
+			"installation_id": fx.installID, "target_key": created.Route.TargetKey,
+		})
+	}
+	retry := func(record string) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, testHandler.RetryMessageRouteDelivery, withURLParams(
+			newRequestAs(user, "POST", "/api/message-routes/"+created.Route.ID+"/message-deliveries/"+record+"/retry", nil),
+			"routeId", created.Route.ID, "deliveryId", record))
+	}
+	// The route stays the owner's; only the issue it quotes leaves their sight.
+	dbfx.Exec(t, "UPDATE issue SET project_id=$1 WHERE id=$2", project, issue)
+	for status, record := range records {
+		res := retry(record)
+		if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "private retry snapshot") {
+			t.Fatalf("%s retry on a hidden source: %d %s", status, res.Code, res.Body.String())
+		}
+		if n := dbfx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status=$2", record, status); n != 1 {
+			t.Fatalf("%s retry on a hidden source re-queued the record", status)
+		}
+	}
+	dbfx.Exec(t, "INSERT INTO project_member (workspace_id,project_id,user_id) VALUES ($1,$2,$3)", testWorkspaceID, project, user)
+	for status, record := range records {
+		retry(record).Want(http.StatusOK)
+		if n := dbfx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status=$2", record, status); n != 0 {
+			t.Fatalf("%s retry by a member who sees the issue left the record alone", status)
+		}
+	}
+}
+
+// An agent run is bounded by its originator and the agent's owner together. A
+// run a project member starts for an agent an outsider owns reads no record
+// quoting the private project — neither the member's own personal record nor
+// one of a team rule since retargeted to the whole workspace — and retries
+// none, until the owner sees the project too.
+func TestMessageSourceRoutes_AgentRunBoundByAgentOwner(t *testing.T) {
+	fx := newSourceHTTPFixture(t, "agent-run-bound")
+	insider := plainMember(t, "source-run-originator")
+	owner := plainMember(t, "source-run-agent-owner")
+	dbfx.Exec(t, "UPDATE member SET role='admin' WHERE workspace_id=$1 AND user_id=$2", testWorkspaceID, insider)
+	project := dbfx.Project(t, "private agent-run source")
+	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", project)
+	dbfx.Exec(t, "INSERT INTO project_member (workspace_id,project_id,user_id) VALUES ($1,$2,$3)", testWorkspaceID, project, insider)
+	issue := dbfx.Issue(t, "private agent-run source", testutil.Cols{"project_id": project})
+	dbfx.Insert(t, "channel_user_binding", testutil.Cols{
+		"workspace_id": testWorkspaceID, "multica_user_id": insider, "installation_id": fx.installID,
+		"channel_type": "feishu", "channel_user_id": "ou_source_agent",
+	})
+	var personal sourceRouteResponse
+	testutil.Call(t, testHandler.CreateMessageSourceRoute, newRequestAs(insider, "POST", "/api/message-routes", map[string]any{
+		"source_kind": "inbox", "installation_id": fx.installID, "target_type": "member",
+	})).Want(http.StatusCreated).JSON(&personal)
+	// A team rule whose records were decided in the private project, since
+	// retargeted to the whole workspace.
+	team := dbfx.Insert(t, "labrastro_message_route", testutil.Cols{
+		"id":           testutil.Raw("gen_random_uuid()"),
+		"workspace_id": testWorkspaceID, "installation_id": fx.installID, "source_kind": "comment",
+		"target_type": "group", "target_chat_id": "oc_source_agent", "target_key": "group:oc_source_agent",
+		"created_by": insider, "updated_by": insider,
+	})
+	ref := testutil.Raw(fmt.Sprintf(`'{"issue_id":"%s"}'::jsonb`, issue))
+	records := map[string]string{
+		personal.Route.ID: dbfx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+			"id": testutil.Raw("gen_random_uuid()"), "workspace_id": testWorkspaceID, "route_id": personal.Route.ID,
+			"dedup_key": "agent-run-personal", "source_ref_id": testutil.Raw("gen_random_uuid()"),
+			"source_kind": "inbox", "source_scope": "inbox", "status": "failed", "source_ref": ref,
+			"content_snapshot": `{"body":"private agent-run snapshot"}`, "target_snapshot": "{}",
+			"installation_id": fx.installID, "target_key": personal.Route.TargetKey,
+		}),
+		team: dbfx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+			"id": testutil.Raw("gen_random_uuid()"), "workspace_id": testWorkspaceID, "route_id": team,
+			"dedup_key": "agent-run-team", "source_kind": "comment", "source_scope": "comment", "status": "failed",
+			"source_ref_id": testutil.Raw("gen_random_uuid()"), "source_project_id": project, "source_ref": ref,
+			"content_snapshot": `{"body":"private agent-run snapshot"}`, "target_snapshot": "{}",
+			"installation_id": fx.installID, "target_key": "group:oc_source_agent",
+		}),
+	}
+	agentID := dbfx.Agent(t, "source-run-agent-"+project, handlerTestRuntimeID(t), testutil.Cols{"owner_id": owner})
+	taskID := dbfx.Task(t, agentID, testutil.Cols{"originator_user_id": insider, "accountable_user_id": insider, "runtime_id": handlerTestRuntimeID(t)})
+	call := func(handler http.HandlerFunc, run bool, method, route, record, suffix string) *testutil.Response {
+		t.Helper()
+		path := "/api/message-routes/" + route + "/message-deliveries/" + record + suffix
+		var req *http.Request
+		if run {
+			req = taskTokenRequest(method, path, agentID, taskID)
+		} else {
+			req = newRequestAs(insider, method, path, nil)
+		}
+		req.Header.Set("X-User-ID", insider) // a run acts as its originator
+		return testutil.Call(t, handler, withURLParams(req, "routeId", route, "deliveryId", record))
+	}
+	for route, record := range records {
+		for _, entry := range []struct {
+			handler http.HandlerFunc
+			method  string
+			suffix  string
+		}{
+			{testHandler.GetMessageRouteDelivery, http.MethodGet, ""},
+			{testHandler.RetryMessageRouteDelivery, http.MethodPost, "/retry"},
+		} {
+			res := call(entry.handler, true, entry.method, route, record, entry.suffix)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "private agent-run snapshot") {
+				t.Fatalf("run for an agent owned outside the project: %s%s = %d %s", entry.method, entry.suffix, res.Code, res.Body.String())
+			}
+		}
+		if n := dbfx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status='failed'", record); n != 1 {
+			t.Fatal("a refused run retry re-queued the record")
+		}
+	}
+	// The originator alone sees the project, and so does the run once the
+	// agent's owner does.
+	call(testHandler.GetMessageRouteDelivery, false, http.MethodGet, team, records[team], "").Want(http.StatusOK)
+	dbfx.Exec(t, "INSERT INTO project_member (workspace_id,project_id,user_id) VALUES ($1,$2,$3)", testWorkspaceID, project, owner)
+	call(testHandler.GetMessageRouteDelivery, true, http.MethodGet, personal.Route.ID, records[personal.Route.ID], "").Want(http.StatusOK)
+}
+
 type sourceRouteResponse struct {
 	Route struct {
 		ID           string   `json:"id"`

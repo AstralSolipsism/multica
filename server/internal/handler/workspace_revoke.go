@@ -424,6 +424,10 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 	if err := tx.Commit(ctx); err != nil {
 		return empty, err
 	}
+	// The preview sessions a removed or demoted member still holds are
+	// refused in memory once the membership change is final, whether or not
+	// the member owned a runtime (publishRevocation returns early then).
+	h.revokeEnvironmentMember(workspaceID, userID)
 	limitAdmission.record(ctx)
 	// After commit, like publishRevocation: admins are told about what is
 	// still waiting only once the cancellations are final.

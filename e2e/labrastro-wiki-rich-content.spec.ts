@@ -161,12 +161,15 @@ test("Wiki rich text, source issue saves and nested issue navigation", async ({ 
     });
     await page.getByRole("button", { name: "Add comment", exact: true }).click();
     const panel = page.locator("[data-wiki-comments]");
-    await panel.locator('[contenteditable="true"]').fill("Confirmed the formula and highlighted passage.");
+    const message = "Confirmed the formula and highlighted passage.";
+    await panel.locator('[contenteditable="true"]').fill(message);
     await panel.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(panel.getByText("Confirmed the formula and highlighted passage.")).toBeVisible();
+    await expect(panel.locator("[data-wiki-comment]").getByText(message, { exact: true })).toBeVisible();
     const threads = await request("/baseline/pages/handbook/threads?state=all");
-    expect(threads.threads[0].anchor.exact).toBe("高亮 与公式 $x^2$ 后续。");
-    expect(threads.threads[0].location.state).toBe("anchored");
+    expect(threads.threads).toMatchObject([{
+      anchor: { exact: "高亮 与公式 $x^2$ 后续。" },
+      location: { state: "anchored" },
+    }]);
     await page.screenshot({ path: testInfo.outputPath("wiki-anchored-comment.png") });
 
     // History rows retain keyboard activation; the nested link owns Enter/click.

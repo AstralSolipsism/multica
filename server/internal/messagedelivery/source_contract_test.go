@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -131,7 +132,7 @@ func TestSourceAssignmentRetryKeepsFrozenTransition(t *testing.T) {
 	if errs := s.decideSourcesErr(ctx); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if _, err := s.RetryRouteDelivery(ctx, loadMember(t), loadRoute(t, util.UUIDToString(frozen.RouteID)), frozen.ID); err != nil {
+	if _, err := s.RetryRouteDelivery(ctx, loadMember(t), loadRoute(t, util.UUIDToString(frozen.RouteID)), frozen.ID, projectaccess.Hidden{}); err != nil {
 		t.Fatal(err)
 	}
 	sender.fn = nil

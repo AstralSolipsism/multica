@@ -136,14 +136,18 @@ func TestNewAttachmentEdgeFromEnv_Config(t *testing.T) {
 	}
 	t.Setenv("ATTACHMENT_EDGE_STATE_FILE", " /run/edge/state ")
 	t.Setenv("ATTACHMENT_EDGE_STATE_MAX_AGE", "soon")
-	t.Setenv("ATTACHMENT_EDGE_FALLBACK_MODE", "edge")
-	got := newAttachmentEdgeFromEnv()
-	if got == nil || got.path != "/run/edge/state" || got.maxAge != attachmentEdgeDefaultMaxAge || got.fallback != attachmentDownloadModeProxy {
-		t.Fatalf("invalid settings must fall back to defaults, got %+v", got)
+	// auto would resolve straight back to the edge that went down, and a
+	// blank or unknown value names no fallback at all.
+	for _, fallback := range []string{"edge", "auto", " AUTO ", "  "} {
+		t.Setenv("ATTACHMENT_EDGE_FALLBACK_MODE", fallback)
+		got := newAttachmentEdgeFromEnv()
+		if got == nil || got.path != "/run/edge/state" || got.maxAge != attachmentEdgeDefaultMaxAge || got.fallback != attachmentDownloadModeProxy {
+			t.Fatalf("ATTACHMENT_EDGE_FALLBACK_MODE=%q must fall back to the defaults, got %+v", fallback, got)
+		}
 	}
 	t.Setenv("ATTACHMENT_EDGE_STATE_MAX_AGE", "5m")
 	t.Setenv("ATTACHMENT_EDGE_FALLBACK_MODE", " Presign ")
-	if got = newAttachmentEdgeFromEnv(); got.maxAge != 5*time.Minute || got.fallback != attachmentDownloadModePresign {
+	if got := newAttachmentEdgeFromEnv(); got.maxAge != 5*time.Minute || got.fallback != attachmentDownloadModePresign {
 		t.Fatalf("valid settings not honored: %+v", got)
 	}
 }
@@ -266,6 +270,7 @@ func TestAttachmentEdge_UnavailableStatesFallBackToProxy(t *testing.T) {
 		{"scheme-less host", func(t *testing.T) { env.writeState(t, "up //"+edgeTestAltHost+"\n") }},
 		{"host without a name", func(t *testing.T) { env.writeState(t, "up https://:443\n") }},
 		{"extra field after the host", func(t *testing.T) { env.writeState(t, "up "+edgeTestAltHost+" extra\n") }},
+		{"oversized file", func(t *testing.T) { env.writeState(t, "up\n"+strings.Repeat("x", attachmentEdgeStateMaxBytes)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.cause(t)

@@ -1,7 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { Issue, TimelineEntry } from "@multica/core/types";
+import type { TimelineEntry } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringDecisions } from "./engineering-decisions";
@@ -18,9 +18,8 @@ const issue = {
   identifier: "OL-1",
   title: "Choose the delivery contract",
   status: "blocked",
-  assignee_type: "squad",
-  assignee_id: "squad-1",
-} as Issue;
+  parent_issue_id: null,
+};
 const comment = {
   id: "comment-1",
   type: "comment",
@@ -52,8 +51,7 @@ function renderDecisions(reviewStage: number | null = null, includeSecond = fals
       <NavigationProvider value={navigation}>
         <EngineeringDecisions
           workspaceSlug="acme"
-          issues={includeSecond ? [issue, otherIssue] : [issue]}
-          timelines={{ [issue.id]: { comment, loading: false, error: false }, ...(includeSecond ? { [otherIssue.id]: { comment: otherComment, loading: false, error: false } } : {}) }}
+          issues={[{ ...issue, comment }, ...(includeSecond ? [{ ...otherIssue, comment: otherComment }] : [])]}
           reviewStage={reviewStage}
           onReview={vi.fn()}
         />

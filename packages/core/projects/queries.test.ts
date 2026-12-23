@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
@@ -106,43 +106,13 @@ describe("project engineering queries", () => {
     ]);
   });
 
-  it("lists blocked issues and open questions in the project without filtering by decider", async () => {
-    const issues = [{ id: "issue-1" }];
-    const listIssues = vi.fn().mockResolvedValue({ issues, total: 1 });
-    setApiInstance({ listIssues } as unknown as ApiClient);
+  it("loads the entire decision queue and selected comments with one request", async () => {
+    const issues = Array.from({ length: 101 }, (_, index) => ({ id: String(index), comment: { id: String(index) } }));
+    const getProjectEngineeringPending = vi.fn().mockResolvedValue({ issues });
+    setApiInstance({ getProjectEngineeringPending } as unknown as ApiClient);
     const options = projectEngineeringDecisionIssuesOptions("ws-1", "project-1");
-
-    const observer = new QueryObserver(qc, options);
-    const unsubscribe = observer.subscribe(() => {});
-    try {
-      await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(issues));
-    } finally {
-      unsubscribe();
-    }
-    expect(listIssues).toHaveBeenCalledWith({
-      workspace_id: "ws-1",
-      project_id: "project-1",
-      engineering_pending: true,
-      limit: 100,
-      offset: 0,
-    });
-    expect(options.queryKey).toEqual([
-      "issues", "ws-1", "engineering-decisions", "project-1",
-    ]);
-  });
-
-  it("follows the server total past the 100-issue page boundary", async () => {
-    const issues = Array.from({ length: 101 }, (_, index) => ({ id: `issue-${index + 1}` }));
-    const listIssues = vi.fn(async ({ offset = 0 }) => ({ issues: issues.slice(offset, offset + 100), total: issues.length }));
-    setApiInstance({ listIssues } as unknown as ApiClient);
-    const observer = new QueryObserver(qc, projectEngineeringDecisionIssuesOptions("ws-1", "project-1"));
-    const unsubscribe = observer.subscribe(() => {});
-    try {
-      await vi.waitFor(() => expect(observer.getCurrentResult().data).toHaveLength(101));
-      expect(observer.getCurrentResult().data?.at(-1)?.id).toBe("issue-101");
-    } finally {
-      unsubscribe();
-    }
-    expect(listIssues.mock.calls.map(([input]) => input.offset)).toEqual([0, 100]);
+    expect(options.queryKey).toEqual(["issues", "ws-1", "engineering-decisions", "project-1"]);
+    await expect(qc.fetchQuery(options)).resolves.toEqual({ issues });
+    expect(getProjectEngineeringPending).toHaveBeenCalledExactlyOnceWith("ws-1", "project-1");
   });
 });

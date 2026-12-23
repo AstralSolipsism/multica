@@ -275,9 +275,29 @@ export function createLabrastroRealtimeMessageHandler(
       if (wsId) void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
       return true;
     }
-    if (msg.type === "comment:created" || msg.type === "comment:updated" || msg.type === "comment:deleted") {
-      refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
-      return false;
+    // Pending decisions also depend on the project lead and workspace managers.
+    // Keep the shared sync handlers active for all of these events.
+    switch (msg.type) {
+      case "project:updated": {
+        const wsId = getCurrentWsId();
+        const id = (msg.payload as WSEventPayload<typeof msg.type>).project?.id;
+        if (wsId && id) qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionIssues(wsId, id) });
+        return false;
+      }
+      case "member:added":
+      case "member:updated":
+      case "member:removed": {
+        const wsId = getCurrentWsId();
+        if (wsId) qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionRoot(wsId) });
+        return false;
+      }
+      case "comment:created":
+      case "comment:updated":
+      case "comment:deleted":
+      case "comment:resolved":
+      case "comment:unresolved":
+        refreshEngineeringQuestions(qc, msg.payload as WSEventPayload<typeof msg.type>);
+        return false;
     }
     if (msg.type === "inbox:read" || msg.type === "inbox:unread") {
       const payload = msg.payload as {

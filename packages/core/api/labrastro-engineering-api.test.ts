@@ -15,6 +15,18 @@ const workspaceHeaders = { "X-Workspace-ID": "ws-1", "X-Workspace-Slug": "" };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("wiki api methods", () => {
+  it("reads pending issues with their selected comments and rejects malformed comments", async () => {
+    const issue = { id: "i", identifier: "OL-1", title: "Review", status: "blocked", parent_issue_id: null };
+    const comment = { type: "comment", id: "c", actor_type: "member", actor_id: "m", created_at: "2026-10-01T00:00:00Z" };
+    const fetchMock = vi.fn().mockReturnValueOnce(stub({ issues: [{ ...issue, comment }] }))
+      .mockReturnValueOnce(stub({ issues: [{ ...issue, comment: {} }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient("https://example.test");
+    await expect(api.getProjectEngineeringPending("ws-1", "p")).resolves.toMatchObject({ issues: [{ ...issue, comment }] });
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/projects/p/engineering/pending");
+    await expect(api.getProjectEngineeringPending("ws-1", "p")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
+  });
+
   it("posts a page create with the wire payload", async () => {
     const fetchMock = vi.fn().mockImplementation(() =>
       stub({ page: { id: "00000000-0000-4000-8000-000000000001", slug: "overview", title: "T", position: 0, current_revision_number: 1 }, revision: { id: "00000000-0000-4000-8000-000000000002", page_id: "00000000-0000-4000-8000-000000000001", revision_number: 1, revision_kind: "create", title: "T", slug: "overview", created_by_type: "member", created_by_id: "00000000-0000-4000-8000-000000000009", created_at: "2026-11-12T00:00:00Z" }, rebased: false }));

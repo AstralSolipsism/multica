@@ -21,6 +21,7 @@ package messagedelivery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -506,8 +507,9 @@ func deliveryFromNewerRouteRevision(route db.LabrastroMessageRoute, revision pgt
 
 // RetryRouteDelivery re-queues a failed/uncertain delivery of ONE route —
 // using the shared retry transition after checking the immutable route
-// identity. A delivery from another route (or workspace) is not found.
-func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, error) {
+// identity. A delivery from another route (or workspace) is not found, and so
+// is one outside the request's bound on projects (hidden).
+func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID, hidden projectaccess.Hidden) (db.LabrastroMessageDelivery, error) {
 	if err := s.sourceRouteAuthority(ctx, route, member); err != nil {
 		return db.LabrastroMessageDelivery{}, err
 	}
@@ -524,12 +526,16 @@ func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, rout
 	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, ErrDeliveryNotFound
 	}
+	// A record the member may no longer read is not theirs to send again.
+	if err := s.sourceDeliveryAuthority(ctx, d, hidden, member.UserID); err != nil {
+		return db.LabrastroMessageDelivery{}, err
+	}
 	return s.retryDelivery(ctx, d)
 }
 
 // GetSourceDelivery loads one record with its receipt ledger for a source
 // route. The delivery must belong to the route in the path.
-func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID) (db.LabrastroMessageDelivery, []db.LabrastroMessageReceipt, error) {
+func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route db.LabrastroMessageRoute, deliveryID pgtype.UUID, hidden projectaccess.Hidden) (db.LabrastroMessageDelivery, []db.LabrastroMessageReceipt, error) {
 	if err := s.sourceRouteAuthority(ctx, route, member); err != nil {
 		return db.LabrastroMessageDelivery{}, nil, err
 	}
@@ -541,7 +547,52 @@ func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route
 	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
 	}
+	if err := s.sourceDeliveryAuthority(ctx, d, hidden, member.UserID); err != nil {
+		return db.LabrastroMessageDelivery{}, nil, err
+	}
 	return d, receipts, nil
+}
+
+// sourceDeliveryAuthority re-judges, at read time, the sight of what a record's
+// frozen snapshots quote: the project range it was decided in and the issue its
+// source record belongs to. The request's bound comes first: an agent run is
+// bounded by its originator and the agent's owner together, while the fresh
+// read below knows only the member. A send-gate refusal keeps the content for
+// audit, so a delivery cancelled for lost authorization is refused outright,
+// and so is a reference that cannot be read. Every refusal is a missing record.
+func (s *Service) sourceDeliveryAuthority(ctx context.Context, d db.LabrastroMessageDelivery, hidden projectaccess.Hidden, userID pgtype.UUID) error {
+	if d.Status == DeliveryStatusCancelled && d.ErrorCode.String == ErrorCodeAuthorizationLost {
+		return ErrDeliveryNotFound
+	}
+	issueID, readable := sourceIssueID(d.SourceRef)
+	if !readable || d.SourceProjectID.Valid && !hidden.CanSeeProject(d.SourceProjectID) {
+		return ErrDeliveryNotFound
+	}
+	refused := func(err error) error {
+		if errors.Is(err, ErrAuthorizationLost) {
+			return ErrDeliveryNotFound
+		}
+		return err
+	}
+	if err := refused(projectAuthority(ctx, s.Queries, d.WorkspaceID, d.SourceProjectID, userID)); err != nil {
+		return err
+	}
+	return refused(s.inboxSourceAuthority(ctx, d.WorkspaceID, issueID, userID, hidden))
+}
+
+// sourceIssueID reads the issue a record's frozen reference names. A record
+// without one is legitimate; a reference that names an issue it cannot parse
+// is not, and names nothing anybody can vouch for.
+func sourceIssueID(raw []byte) (pgtype.UUID, bool) {
+	var ref sourceRef
+	if json.Unmarshal(raw, &ref) != nil {
+		return pgtype.UUID{}, len(raw) == 0
+	}
+	if ref.IssueID == "" {
+		return pgtype.UUID{}, true
+	}
+	id, err := util.ParseUUID(ref.IssueID)
+	return id, err == nil
 }
 
 // TestSourceSend exercises the REAL send path for one personal/team rule

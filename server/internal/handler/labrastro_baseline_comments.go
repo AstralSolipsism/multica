@@ -18,6 +18,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -730,8 +731,10 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		return
 	}
 	if completed.ID.Valid {
+		resp := issueToResponse(completed, s.issuePrefix)
+		h.fillStatusCategory(r.Context(), thread.WorkspaceID, projectaccess.Hidden{}, &resp)
 		h.publish(protocol.EventIssueUpdated, uuidToString(thread.WorkspaceID), actor.kind, uuidToString(actor.id), map[string]any{
-			"issue":          issueToResponse(completed, h.getIssuePrefix(r.Context(), thread.WorkspaceID)),
+			"issue":          resp,
 			"status_changed": true, "prev_status": previous,
 		})
 	}

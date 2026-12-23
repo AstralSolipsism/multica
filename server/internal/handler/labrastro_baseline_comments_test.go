@@ -224,6 +224,9 @@ func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 	updates := 0
 	h.Bus.Subscribe(protocol.EventIssueUpdated, func(e events.Event) {
 		updates++
+		if issue := e.Payload.(map[string]any)["issue"].(IssueResponse); issue.ID != carrier || issue.StatusCategory != "done" {
+			t.Errorf("carrier event: %+v", issue)
+		}
 		status, _, _ := issueStatusAndAssignee(t, carrier)
 		if status != "done" {
 			t.Errorf("carrier status at publication=%s", status)
@@ -235,6 +238,12 @@ func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 	}
 	if updates != 1 {
 		t.Fatalf("carrier updates=%d", updates)
+	}
+	dbfx.Exec(t, "UPDATE issue SET status='cancelled' WHERE id=$1", carrier)
+	resolveWikiComment(t, f, "session", created.Thread.ID, false)
+	resolveWikiComment(t, f, "session", created.Thread.ID, true)
+	if status, _, _ := issueStatusAndAssignee(t, carrier); status != "cancelled" {
+		t.Fatalf("terminal carrier overwritten: %s", status)
 	}
 }
 

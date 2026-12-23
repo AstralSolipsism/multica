@@ -108,10 +108,7 @@ func (c *httpAPIClient) SendDeliveryMessage(ctx context.Context, creds Installat
 		} `json:"data"`
 	}
 	if err := c.doAuthedJSON(ctx, creds, http.MethodPost, path, body, &resp); err != nil {
-		var statusErr *larkAPIStatusError
-		if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusUnauthorized || isTokenError(statusErr.Code)) {
-			c.invalidateToken(creds.AppID)
-		}
+		c.evictRejectedToken(creds, err)
 		return "", fmt.Errorf("lark delivery: send message: %w", err)
 	}
 	if resp.Code != 0 || resp.Data.MessageID == "" {
@@ -121,6 +118,18 @@ func (c *httpAPIClient) SendDeliveryMessage(ctx context.Context, creds Installat
 		return "", &APIError{Op: "delivery send", Code: resp.Code, Msg: resp.Msg}
 	}
 	return resp.Data.MessageID, nil
+}
+
+// evictRejectedToken drops the cached tenant_access_token when Lark refused
+// the request for the token itself: a bare HTTP 401, which carries no token
+// error code doAuthedJSON could act on, or a token error code on the HTTP
+// layer. Every delivery call dials with the same cache, so a verifier that
+// skipped this would keep replaying a token the send path already evicted.
+func (c *httpAPIClient) evictRejectedToken(creds InstallationCredentials, err error) {
+	var statusErr *larkAPIStatusError
+	if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusUnauthorized || isTokenError(statusErr.Code)) {
+		c.invalidateToken(creds.AppID)
+	}
 }
 
 // GetDeliveryMessageChat resolves the owning chat of one message via
@@ -141,6 +150,7 @@ func (c *httpAPIClient) GetDeliveryMessageChat(ctx context.Context, creds Instal
 		} `json:"data"`
 	}
 	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+		c.evictRejectedToken(creds, err)
 		return "", fmt.Errorf("lark delivery: get message chat: %w", err)
 	}
 	if resp.Code != 0 {
@@ -171,6 +181,7 @@ func (c *httpAPIClient) GetDeliveryChatInfo(ctx context.Context, creds Installat
 		} `json:"data"`
 	}
 	if err := c.doAuthedJSON(ctx, creds, http.MethodGet, path, nil, &resp); err != nil {
+		c.evictRejectedToken(creds, err)
 		return fmt.Errorf("lark delivery: get chat info: %w", err)
 	}
 	if resp.Code != 0 {
