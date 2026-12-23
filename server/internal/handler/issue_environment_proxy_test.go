@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -1013,6 +1015,144 @@ func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
 	}
 	if cookie, _ := launchPreviewAs(t, proxyRouter(rebuilt), id, testUserID); page(rebuiltServer, cookie) != http.StatusOK {
 		t.Fatalf("member preview launched after the rebuild = %d", page(rebuiltServer, cookie))
+	}
+}
+
+// A tunnel is recorded under the member who opened it, and a member's
+// revocation closes their tunnels. No tunnel may therefore serve two members:
+// another member's warm connection must not carry the stream a revocation has
+// to cut, nor may a revocation cut a stream that runs on the leaving member's
+// warm connection.
+func TestEnvironmentProxyTunnelsAreNotSharedBetweenMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		warmLeaver bool
+		demote     bool
+		cut        bool
+	}{
+		{"removed member's stream on another member's warm tunnel", false, false, true},
+		{"guest's stream on another member's warm tunnel", false, true, true},
+		{"another member's stream on the removed member's warm tunnel", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, _, _ := proxyFixture(t)
+			h := proxyTestHandler(t, EnvironmentProxyLimits{})
+			previous := testHandler.envProxy
+			testHandler.envProxy = h.envProxy
+			t.Cleanup(func() { testHandler.envProxy = previous })
+			upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/stream" {
+					io.WriteString(w, "preview")
+					return
+				}
+				// An endless stream: one event every 10 ms until the request ends.
+				for tick := 0; ; tick++ {
+					if _, err := fmt.Fprintf(w, "data: %d\n\n", tick); err != nil {
+						return
+					}
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			})
+			server, opened := startPreviewTunnelTest(t, h, proxyRouter(h), upstream)
+			// get previews path as user. No client timeout: the proxy ends a
+			// stream, or the read after the revocation gives up.
+			get := func(user, path string) (*bufio.Reader, io.Closer) {
+				t.Helper()
+				cookie, host := launchPreviewAs(t, proxyRouter(h), id, user)
+				req, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Host, req.Header["Sec-Fetch-Mode"] = host, []string{"cors"}
+				req.AddCookie(cookie)
+				resp, err := (&http.Client{}).Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { resp.Body.Close() })
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s as %s = %d", path, user, resp.StatusCode)
+				}
+				return bufio.NewReader(resp.Body), resp.Body
+			}
+			warm := func(user string) {
+				t.Helper()
+				reader, body := get(user, "/page")
+				if _, err := io.Copy(io.Discard, reader); err != nil {
+					t.Fatal(err)
+				}
+				body.Close()
+			}
+			workspace, actor := parseUUID(testWorkspaceID), parseUUID(testUserID)
+			leaver := dbfx.User(t, "leaving", "env-leaving-"+uuid.NewString()+"@example.com")
+			leaverMember := parseUUID(dbfx.Member(t, testWorkspaceID, leaver, "member"))
+			bystander := testUserID
+			if tc.warmLeaver {
+				warm(leaver)
+			} else {
+				warm(bystander)
+			}
+			streamUser := leaver
+			if tc.warmLeaver {
+				streamUser = bystander
+			}
+			stream, _ := get(streamUser, "/stream")
+			if line, err := stream.ReadString('\n'); err != nil || !strings.HasPrefix(line, "data: ") {
+				t.Fatalf("the stream's first event = %q, %v", line, err)
+			}
+			// Each member's preview reached the environment on a tunnel of its own.
+			if got := opened.Load(); got != 2 {
+				t.Fatalf("tunnels opened = %d, want one per member", got)
+			}
+			var err error
+			if tc.demote {
+				_, err = testHandler.revokeAndDemoteToGuest(t.Context(), workspace, parseUUID(leaver), leaverMember, actor, []pgtype.UUID{}, "member", memberLimit{})
+			} else {
+				_, err = testHandler.revokeAndRemoveMember(t.Context(), workspace, parseUUID(leaver), leaverMember, actor)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// read reports n further events of the stream, or every one until it
+			// ends when n is negative: a nil error says the events arrived, a
+			// non-nil one that the stream ended.
+			read := func(n int) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					for i := 0; n < 0 || i < n; i++ {
+						if _, err := stream.ReadString('\n'); err != nil {
+							done <- err
+							return
+						}
+					}
+					close(done)
+				}()
+				return done
+			}
+			if tc.cut {
+				// What was already on its way may still arrive; the stream itself
+				// has to end.
+				select {
+				case <-read(-1):
+				case <-time.After(3 * time.Second):
+					t.Fatal("the stream outlived its member's revocation")
+				}
+			} else {
+				select {
+				case err := <-read(3):
+					if err != nil {
+						t.Fatalf("another member's stream was cut by the revocation: %v", err)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("another member's stream stalled after the revocation")
+				}
+			}
+		})
 	}
 }
 
