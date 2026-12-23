@@ -1395,8 +1395,10 @@ export class ApiClient {
   // both pieces have to come from a single read.
   private async parseErrorBody(res: Response, fallback: string): Promise<{ message: string; body: unknown }> {
     try {
-      const data = await res.json() as { error?: string };
-      const message = typeof data.error === "string" && data.error ? data.error : fallback;
+      const data = await res.json() as { error?: string; message?: string };
+      const message = typeof data.error === "string" && data.error
+        ? data.error
+        : typeof data.message === "string" && data.message ? data.message : fallback;
       return { message, body: data };
     } catch {
       return { message: fallback, body: undefined };

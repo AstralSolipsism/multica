@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  InspirationIngestJobsSchema,
   InspirationReviewItemSchema,
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
+// Byte-identical to kb/tests/fixtures at e57dd3e011ad6755d6abb9094f72046e893b0d43.
+import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {
   item_key: "bili:1",
@@ -23,6 +26,13 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("accepts Unix-second job timestamps alongside the kb ISO timestamp", () => {
+    const job = contract.jobs.jobs[0]!;
+    expect(InspirationIngestJobsSchema.parse({
+      jobs: [{ ...job, created_at: 1767225601 }],
+    }).jobs[0]).toMatchObject({ created_at: 1767225601, title: null, batch_id: job.batch_id });
+  });
+
   it("parses the optional administrator health projection", () => {
     const status = {
       caller: { user_id: "admin", name: "管理员", role: "admin" },
@@ -46,6 +56,22 @@ describe("inspiration row compatibility", () => {
     const withoutHealth: Record<string, unknown> = { ...status };
     delete withoutHealth.health;
     expect(InspirationStatusSchema.parse(withoutHealth)).not.toHaveProperty("health");
+  });
+
+  it("accepts null and omitted reject reasons for every submission kind", () => {
+    const ingest = contract.my_submissions.items[0]!;
+
+    expect(InspirationSubmissionSchema.parse({ ...ingest, reject_reason: null }))
+      .toMatchObject({ record_key: ingest.record_key, reject_reason: null });
+
+    for (const submission of contract.my_submissions.items) {
+      const omitted: Record<string, unknown> = { ...submission };
+      delete omitted.reject_reason;
+
+      expect(InspirationSubmissionSchema.parse({ ...submission, reject_reason: null }).reject_reason).toBeNull();
+      expect(InspirationSubmissionSchema.parse(omitted)).not.toHaveProperty("reject_reason");
+      expect(InspirationSubmissionSchema.parse(submission).reject_reason).toBe(submission.reject_reason);
+    }
   });
 
   it("retains created_at and other additional fields on review and submission rows", () => {
@@ -99,6 +125,7 @@ describe("inspiration row compatibility", () => {
     const mount = {
       record_key: "mount:c:bili:1",
       concept_id: "c",
+      concept_title: "构图",
       title: "挂载条目",
       item_key: "bili:1",
       note: "挂载说明",

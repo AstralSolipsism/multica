@@ -11,7 +11,6 @@ import {
 import { toast } from "sonner";
 import {
   api,
-  clientErrorMessage,
   inspirationKeys,
   type InspirationCard,
   type InspirationCategory,
@@ -62,14 +61,12 @@ import { formatInspirationDuration, sameItemAnchor } from "./format";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import { useInspirationUndo } from "./use-inspiration-undo";
+import { inspirationErrorMessage } from "./errors";
+import { anchoredSampleItem } from "./sample-anchor";
 import type { InspirationFocus } from "./types";
 
 type Notice = { kind: "success" | "error"; message: string } | null;
 type ConceptSample = InspirationConceptDetail["samples"][number];
-
-function errorMessage(error: unknown, fallback: string): string {
-  return clientErrorMessage(error) ?? fallback;
-}
 
 function categoryName(category: InspirationCategory): string {
   const parts = category.path.split("/");
@@ -358,34 +355,6 @@ function ConceptGrid({
   );
 }
 
-function anchoredSampleItem(sample: ConceptSample): InspirationCard {
-  const item = sample.item;
-  if (item.content_type === "video" && item.slice) {
-    const preferredMedia = sample.preferred_media;
-    return {
-      ...item,
-      slice: {
-        ...item.slice,
-        start_seconds: sample.start_seconds ?? item.slice.start_seconds,
-        end_seconds: sample.end_seconds ?? item.slice.end_seconds,
-        preferred_media: preferredMedia === "audio" || preferredMedia === "video"
-          ? preferredMedia
-          : item.slice.preferred_media,
-      },
-    };
-  }
-  if (item.content_type === "post" && item.post) {
-    return {
-      ...item,
-      post: {
-        ...item.post,
-        highlight_paragraph: sample.highlight_paragraph ?? item.post.highlight_paragraph,
-      },
-    };
-  }
-  return { ...item };
-}
-
 function SampleRow({
   workspaceId,
   concept,
@@ -405,7 +374,10 @@ function SampleRow({
   const queryClient = useQueryClient();
   const { activeItem, drawerItem, isPlaying, play, openItem, closeItem, togglePlayback } =
     useInspirationPlayer();
-  const item = anchoredSampleItem(sample);
+  const item = anchoredSampleItem(sample.item, sample);
+  const undo = useInspirationUndo(workspaceId, {
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.undo_failed), t(($) => $.common.admin_required))),
+  });
   const isVideo = item.content_type === "video";
   const isActive = sameItemAnchor(activeItem, item);
   const isDrawerOpen = sameItemAnchor(drawerItem, item);
@@ -414,12 +386,17 @@ function SampleRow({
     mutationFn: () => api.unmountInspirationConcept(workspaceId, concept.concept_id, item.item_key),
     onSuccess: (operation) => {
       void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
-      const message = `${t(($) => $.wiki.operation_success, { action: t(($) => $.wiki.sample_removed_action), operation: operation.operation_id })}：${item.title}`;
+      const message = t(($) => $.wiki.operation_success_named, {
+        action: t(($) => $.wiki.sample_removed_action),
+        title: item.title,
+      });
       onNotice({ kind: "success", message });
-      toast.success(message);
+      toast.success(message, {
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
+      });
     },
     onError: (error) => {
-      const message = errorMessage(error, t(($) => $.wiki.remove_sample_failed));
+      const message = inspirationErrorMessage(error, t(($) => $.wiki.remove_sample_failed), t(($) => $.common.admin_required));
       onNotice({ kind: "error", message });
       toast.error(message);
     },
@@ -545,6 +522,9 @@ function MountDialog({
 }) {
   const { t } = useT("inspiration");
   const queryClient = useQueryClient();
+  const undo = useInspirationUndo(workspaceId, {
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.undo_failed), t(($) => $.common.admin_required))),
+  });
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300).trim();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -552,7 +532,7 @@ function MountDialog({
   const [start, setStart] = useState("0");
   const [end, setEnd] = useState("");
   const [preferredMedia, setPreferredMedia] = useState<"audio" | "video">("video");
-  const [highlight, setHighlight] = useState("0");
+  const [highlight, setHighlight] = useState("1");
   const [validation, setValidation] = useState<string | null>(null);
   const items = useQuery({
     queryKey: [...inspirationKeys.items(workspaceId), "mount", concept.concept_id, debouncedSearch],
@@ -571,24 +551,34 @@ function MountDialog({
       api.mountInspirationConcept(workspaceId, concept.concept_id, input),
     onSuccess: (operation) => {
       void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
-      const message = t(($) => $.wiki.operation_success, {
+      const message = t(($) => $.wiki.operation_success_named, {
         action: isAdmin ? t(($) => $.wiki.mount_action) : t(($) => $.wiki.mount_request_action),
-        operation: operation.operation_id,
+        title: concept.title,
       });
       onNotice({ kind: "success", message });
-      toast.success(message);
+      toast.success(message, {
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
+      });
       onClose();
     },
     onError: (error) => {
-      const message = errorMessage(error, isAdmin ? t(($) => $.wiki.mount_failed) : t(($) => $.wiki.mount_request_failed));
+      const message = inspirationErrorMessage(error, isAdmin ? t(($) => $.wiki.mount_failed) : t(($) => $.wiki.mount_request_failed), t(($) => $.common.admin_required));
       onNotice({ kind: "error", message });
       toast.error(message);
     },
   });
 
   const selected = items.data?.items.find((item) => item.item_key === selectedKey) ?? null;
+  const selectedDetail = useQuery({
+    queryKey: selected
+      ? inspirationKeys.item(workspaceId, selected.platform, selected.platform_item_id)
+      : [...inspirationKeys.items(workspaceId), "detail", "none"],
+    queryFn: () => api.getInspirationItem(workspaceId, selected!.platform, selected!.platform_item_id),
+    enabled: selected?.content_type === "post",
+  });
+  const paragraphs = selectedDetail.data?.paragraphs;
   const mountedKeys = useMemo(
-    () => new Set(concept.samples.filter((sample) => sample.state !== "rejected").map((sample) => sample.item_key)),
+    () => new Set(concept.samples.map((sample) => sample.item_key)),
     [concept.samples],
   );
 
@@ -599,7 +589,7 @@ function MountDialog({
     setStart(String(item.slice?.start_seconds ?? 0));
     setEnd(String(item.slice?.end_seconds ?? item.duration_seconds));
     setPreferredMedia("video");
-    setHighlight(String(item.post?.highlight_paragraph ?? 0));
+    setHighlight(String((item.post?.highlight_paragraph ?? 0) + 1));
   };
 
   const submit = (event: FormEvent) => {
@@ -612,8 +602,12 @@ function MountDialog({
     if (selected.content_type === "video") {
       const startSeconds = Number(start);
       const endSeconds = Number(end);
-      if (!Number.isFinite(startSeconds) || startSeconds < 0 || !Number.isFinite(endSeconds) || endSeconds <= startSeconds) {
-        setValidation(t(($) => $.wiki.invalid_range));
+      if (
+        !Number.isFinite(startSeconds) || startSeconds < 0 ||
+        !Number.isFinite(endSeconds) || endSeconds <= startSeconds ||
+        endSeconds > selected.duration_seconds
+      ) {
+        setValidation(t(($) => $.wiki.invalid_range, { duration: selected.duration_seconds }));
         return;
       }
       shape = {
@@ -622,12 +616,19 @@ function MountDialog({
         preferred_media: preferredMedia,
       };
     } else {
-      const paragraph = Number(highlight);
-      if (!Number.isInteger(paragraph) || paragraph < 0) {
-        setValidation(t(($) => $.wiki.invalid_paragraph));
+      if (!paragraphs) {
+        setValidation(t(($) => $.chat.item_load_failed));
         return;
       }
-      shape = { highlight_paragraph: paragraph };
+      const paragraph = Number(highlight);
+      if (
+        !Number.isInteger(paragraph) || paragraph < 1 ||
+        paragraph > paragraphs.length
+      ) {
+        setValidation(t(($) => $.wiki.invalid_paragraph, { count: paragraphs.length }));
+        return;
+      }
+      shape = { highlight_paragraph: paragraph - 1 };
     }
     const trimmedNote = note.trim();
     mount.mutate({
@@ -669,7 +670,7 @@ function MountDialog({
               </div>
             ) : items.isError ? (
               <div className="p-4 text-body text-destructive" role="alert">
-                <p>{errorMessage(items.error, t(($) => $.wiki.items_load_failed))}</p>
+                <p>{inspirationErrorMessage(items.error, t(($) => $.wiki.items_load_failed), t(($) => $.common.admin_required))}</p>
                 <Button type="button" size="xs" variant="outline" className="mt-2" onClick={() => void items.refetch()}>
                   {t(($) => $.common.reload)}
                 </Button>
@@ -734,10 +735,22 @@ function MountDialog({
                     </label>
                   </div>
                 </>
+              ) : selectedDetail.isPending ? (
+                <p role="status" className="flex items-center gap-2 text-body text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                  {t(($) => $.player.loading_details)}
+                </p>
+              ) : !paragraphs ? (
+                <div role="alert" className="text-body text-destructive">
+                  <p>{inspirationErrorMessage(selectedDetail.error, t(($) => $.chat.item_load_failed), t(($) => $.common.admin_required))}</p>
+                  <Button type="button" size="xs" variant="outline" className="mt-2" onClick={() => void selectedDetail.refetch()}>
+                    {t(($) => $.common.reload)}
+                  </Button>
+                </div>
               ) : (
                 <label className="grid gap-1.5 text-caption text-muted-foreground">
                   {t(($) => $.wiki.highlight_paragraph)}
-                  <Input type="number" min="0" step="1" required value={highlight} onChange={(event) => setHighlight(event.target.value)} />
+                  <Input type="number" min="1" max={paragraphs.length} step="1" required value={highlight} onChange={(event) => setHighlight(event.target.value)} />
                 </label>
               )}
               <label className="grid gap-1.5 text-caption text-muted-foreground">
@@ -748,12 +761,12 @@ function MountDialog({
           ) : null}
           {validation || mount.isError ? (
             <p className="text-body text-destructive" role="alert">
-              {validation ?? errorMessage(mount.error, t(($) => $.wiki.submit_failed))}
+              {validation ?? inspirationErrorMessage(mount.error, t(($) => $.wiki.submit_failed), t(($) => $.common.admin_required))}
             </p>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{t(($) => $.common.cancel)}</Button>
-            <Button type="submit" disabled={!selected || mount.isPending}>
+            <Button type="submit" disabled={!selected || mount.isPending || (selected.content_type === "post" && !paragraphs)}>
               {mount.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Plus />}
               {mount.isPending ? t(($) => $.common.submitting) : isAdmin ? t(($) => $.wiki.confirm_mount) : t(($) => $.wiki.submit_request)}
             </Button>
@@ -773,6 +786,7 @@ function ConceptDetail({
   onSelectConcept,
   onFocusChange,
   onNotice,
+  onArchive,
 }: {
   workspaceId: string;
   conceptId: string;
@@ -782,15 +796,23 @@ function ConceptDetail({
   onSelectConcept: (id: string) => void;
   onFocusChange: (focus: Partial<InspirationFocus>) => void;
   onNotice: (notice: Notice) => void;
+  onArchive: () => void;
 }) {
   const { t } = useT("inspiration");
   const statusLabel = useStatusLabel();
   const queryClient = useQueryClient();
+  const undo = useInspirationUndo(workspaceId, {
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.undo_failed), t(($) => $.common.admin_required))),
+  });
   const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("");
   const [definition, setDefinition] = useState("");
   const [scenarios, setScenarios] = useState("");
   const [related, setRelated] = useState<string[]>([]);
   const [mountOpen, setMountOpen] = useState(false);
+  const titleId = useId();
+  const categoryId = useId();
   const definitionId = useId();
   const scenariosId = useId();
   const detail = useQuery({
@@ -805,18 +827,28 @@ function ConceptDetail({
 
   const update = useMutation({
     mutationFn: (input: InspirationConceptUpdate) => api.updateInspirationConcept(workspaceId, conceptId, input),
-    onSuccess: (operation) => {
-      void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
-      const message = t(($) => $.wiki.operation_success, {
-        action: t(($) => $.wiki.concept_saved_action),
-        operation: operation.operation_id,
+    onSuccess: async (operation, input) => {
+      const archived = input.status === "archived";
+      if (archived) {
+        onArchive();
+        void queryClient.invalidateQueries({ queryKey: inspirationKeys.status(workspaceId) });
+        void queryClient.invalidateQueries({ queryKey: inspirationKeys.review(workspaceId) });
+        void queryClient.invalidateQueries({ queryKey: inspirationKeys.items(workspaceId) });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+      }
+      const message = t(($) => $.wiki.operation_success_named, {
+        action: archived ? t(($) => $.wiki.concept_archived_action) : t(($) => $.wiki.concept_saved_action),
+        title: input.title ?? concept.title,
       });
       onNotice({ kind: "success", message });
-      toast.success(message);
+      toast.success(message, {
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
+      });
       setEditing(false);
     },
     onError: (error) => {
-      const message = errorMessage(error, t(($) => $.wiki.concept_save_failed));
+      const message = inspirationErrorMessage(error, t(($) => $.wiki.concept_save_failed), t(($) => $.common.admin_required));
       onNotice({ kind: "error", message });
       toast.error(message);
     },
@@ -837,7 +869,7 @@ function ConceptDetail({
     return (
       <EmptyState
         title={t(($) => $.wiki.concept_load_failed_title)}
-        description={errorMessage(detail.error, t(($) => $.wiki.concept_load_failed_description))}
+        description={inspirationErrorMessage(detail.error, t(($) => $.wiki.concept_load_failed_description), t(($) => $.common.admin_required))}
         action={
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onBack}>{t(($) => $.wiki.back_to_grid)}</Button>
@@ -849,11 +881,13 @@ function ConceptDetail({
   }
 
   const concept = detail.data;
-  const canEdit = concept.status === "active";
+  const canEdit = concept.status === "active" || concept.status === "proposed";
   const relatedOptions = concepts.filter((candidate) => candidate.concept_id !== concept.concept_id);
-  const samples = concept.samples.filter((sample) => sample.state !== "rejected");
+  const samples = concept.samples;
 
   const startEditing = () => {
+    setTitle(concept.title);
+    setCategory(concept.category);
     setDefinition(concept.definition);
     setScenarios(concept.scenarios.join("\n"));
     setRelated(concept.related_concepts);
@@ -868,6 +902,8 @@ function ConceptDetail({
   const save = (event: FormEvent) => {
     event.preventDefault();
     update.mutate({
+      title: title.trim(),
+      category,
       definition: definition.trim(),
       scenarios: scenarios.split("\n").map((scenario) => scenario.trim()).filter((scenario) => scenario.length > 0),
       related_concepts: related,
@@ -901,13 +937,21 @@ function ConceptDetail({
               <Pencil /> {t(($) => $.wiki.edit_concept)}
             </Button>
           )
-        ) : (
+        ) : concept.status === "rejected" || concept.status === "archived" ? (
           <p className="text-caption text-muted-foreground">{t(($) => $.wiki.only_published_editable)}</p>
-        )}
+        ) : null}
       </div>
 
       {editing ? (
         <form onSubmit={save} className="mb-8 grid gap-5 rounded-xl border border-border bg-card p-4">
+          <div className="grid gap-2">
+            <label htmlFor={titleId} className="text-label font-medium">{t(($) => $.wiki.concept_title)}</label>
+            <Input id={titleId} required value={title} onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <label htmlFor={categoryId} className="text-label font-medium">{t(($) => $.wiki.concept_category)}</label>
+            <Input id={categoryId} required value={category} onChange={(event) => setCategory(event.target.value)} />
+          </div>
           <div className="grid gap-2">
             <label htmlFor={definitionId} className="text-label font-medium">{t(($) => $.wiki.definition)}</label>
             <Textarea id={definitionId} value={definition} onChange={(event) => setDefinition(event.target.value)} className="min-h-28 leading-7" />
@@ -942,9 +986,20 @@ function ConceptDetail({
             {!relatedOptions.length ? <p className="text-caption text-muted-foreground">{t(($) => $.wiki.no_related_options)}</p> : null}
           </fieldset>
           {update.isError ? (
-            <p className="text-body text-destructive" role="alert">{errorMessage(update.error, t(($) => $.wiki.concept_save_failed))}</p>
+            <p className="text-body text-destructive" role="alert">{inspirationErrorMessage(update.error, t(($) => $.wiki.concept_save_failed), t(($) => $.common.admin_required))}</p>
           ) : null}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            {isAdmin ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-destructive"
+                disabled={update.isPending}
+                onClick={() => update.mutate({ status: "archived" })}
+              >
+                {t(($) => $.wiki.archive_concept)}
+              </Button>
+            ) : null}
             <Button type="button" variant="outline" onClick={() => setEditing(false)} disabled={update.isPending}>{t(($) => $.common.cancel)}</Button>
             <Button type="submit" disabled={update.isPending}>
               {update.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Save />}
@@ -983,7 +1038,7 @@ function ConceptDetail({
                   const target = concepts.find((candidate) => candidate.concept_id === id);
                   return (
                     <Button key={id} type="button" size="xs" variant="outline" onClick={() => selectRelated(id)}>
-                      <Link2 /> {target?.title ?? id}
+                      <Link2 /> {target?.title ?? t(($) => $.wiki.unknown_concept)}
                     </Button>
                   );
                 })}
@@ -1119,12 +1174,59 @@ function CreateConceptDialog({
               <Textarea id={reasonId} value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-20 leading-6" />
             </div>
           )}
-          {error ? <p role="alert" className="text-body text-destructive">{errorMessage(error, t(($) => $.wiki.concept_create_failed))}</p> : null}
+          {error ? <p role="alert" className="text-body text-destructive">{inspirationErrorMessage(error, t(($) => $.wiki.concept_create_failed), t(($) => $.common.admin_required))}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>{t(($) => $.common.cancel)}</Button>
             <Button type="submit" disabled={pending || !title.trim() || !category}>
               {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Plus />}
               {pending ? t(($) => $.common.submitting) : isAdmin ? t(($) => $.wiki.create_concept) : t(($) => $.wiki.propose_concept)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CreateCategoryDialog({
+  pending,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  pending: boolean;
+  error: Error | null;
+  onClose: () => void;
+  onSubmit: (path: string) => void;
+}) {
+  const { t } = useT("inspiration");
+  const [path, setPath] = useState("");
+  const pathId = useId();
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.wiki.create_category)}</DialogTitle>
+          <DialogDescription>{t(($) => $.wiki.create_category_description)}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = path.trim();
+            if (trimmed && !pending) onSubmit(trimmed);
+          }}
+        >
+          <div className="grid gap-2">
+            <label htmlFor={pathId} className="text-label font-medium">{t(($) => $.wiki.category_path)}</label>
+            <Input id={pathId} autoFocus required value={path} onChange={(event) => setPath(event.target.value)} />
+          </div>
+          {error ? <p role="alert" className="text-body text-destructive">{inspirationErrorMessage(error, t(($) => $.wiki.category_create_failed), t(($) => $.common.admin_required))}</p> : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>{t(($) => $.common.cancel)}</Button>
+            <Button type="submit" disabled={pending || !path.trim()}>
+              {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Plus />}
+              {pending ? t(($) => $.common.submitting) : t(($) => $.wiki.create_category)}
             </Button>
           </DialogFooter>
         </form>
@@ -1157,13 +1259,14 @@ export function InspirationWiki({
   const [showGrid, setShowGrid] = useState(selectedConceptId === null);
   const [notice, setNotice] = useState<Notice>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const undo = useInspirationUndo(workspaceId, {
     onSuccess: () => {
       onSelectConcept(null);
       onFocusChange({ view: "wiki", concept: undefined, item: undefined });
       toast.success(t(($) => $.review.undo_success));
     },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.undo_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.undo_failed), t(($) => $.common.admin_required))),
   });
   const create = useMutation({
     mutationFn: (input: InspirationConceptInput) => api.createInspirationConcept(workspaceId, input),
@@ -1172,9 +1275,9 @@ export function InspirationWiki({
       setShowGrid(false);
       onSelectConcept(input.concept_id);
       onFocusChange({ view: "wiki", category: input.category, concept: input.concept_id, item: undefined });
-      const message = t(($) => $.wiki.operation_success, {
+      const message = t(($) => $.wiki.operation_success_named, {
         action: isAdmin ? t(($) => $.wiki.concept_created_action) : t(($) => $.wiki.concept_proposed_action),
-        operation: operation.operation_id,
+        title: input.title,
       });
       setNotice({ kind: "success", message });
       toast.success(message, {
@@ -1183,7 +1286,30 @@ export function InspirationWiki({
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
     onError: (error) => {
-      const message = errorMessage(error, t(($) => $.wiki.concept_create_failed));
+      const message = inspirationErrorMessage(error, t(($) => $.wiki.concept_create_failed), t(($) => $.common.admin_required));
+      setNotice({ kind: "error", message });
+      toast.error(message);
+    },
+  });
+
+  const createCategory = useMutation({
+    mutationFn: (path: string) => api.createInspirationCategory(workspaceId, { path }),
+    onSuccess: async (operation, input) => {
+      setCategoryOpen(false);
+      setSelectedCategory(input);
+      setShowGrid(true);
+      const message = t(($) => $.wiki.operation_success_named, {
+        action: t(($) => $.wiki.category_created_action),
+        title: input,
+      });
+      setNotice({ kind: "success", message });
+      toast.success(message, {
+        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
+      });
+      await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+    },
+    onError: (error) => {
+      const message = inspirationErrorMessage(error, t(($) => $.wiki.category_create_failed), t(($) => $.common.admin_required));
       setNotice({ kind: "error", message });
       toast.error(message);
     },
@@ -1225,6 +1351,11 @@ export function InspirationWiki({
         >
           <Plus aria-hidden /> {isAdmin ? t(($) => $.wiki.create_concept) : t(($) => $.wiki.propose_concept)}
         </Button>
+        {isAdmin ? (
+          <Button type="button" size="sm" variant="ghost" className="mb-2 w-full justify-start" onClick={() => setCategoryOpen(true)}>
+            <Folder aria-hidden /> {t(($) => $.wiki.create_category)}
+          </Button>
+        ) : null}
         <ConceptTree
           categories={categories}
           concepts={concepts}
@@ -1255,6 +1386,11 @@ export function InspirationWiki({
             }}
             onFocusChange={onFocusChange}
             onNotice={setNotice}
+            onArchive={() => {
+              setShowGrid(true);
+              onSelectConcept(null);
+              onFocusChange({ view: "wiki", category: selectedSummary?.category ?? selectedCategory ?? undefined, concept: undefined, item: undefined });
+            }}
           />
         ) : (
           <ConceptGrid
@@ -1265,6 +1401,14 @@ export function InspirationWiki({
           />
         )}
       </main>
+      {categoryOpen ? (
+        <CreateCategoryDialog
+          pending={createCategory.isPending}
+          error={createCategory.error}
+          onClose={() => setCategoryOpen(false)}
+          onSubmit={createCategory.mutate}
+        />
+      ) : null}
       {createOpen ? (
         <CreateConceptDialog
           categories={categories}

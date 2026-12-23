@@ -60,6 +60,7 @@ import {
 import { ChatInput } from "../chat/components/chat-input";
 import { ChatWindowMessages } from "../chat/components/chat-window-messages";
 import { InspirationCover } from "./item-cover";
+import { inspirationErrorMessage } from "./errors";
 import { useInspirationPlayer } from "./player";
 import { useInspirationUndo } from "./use-inspiration-undo";
 import {
@@ -182,7 +183,7 @@ export function InspirationAgentPicker({
         </div>
         {save.error ? (
           <p role="alert" className="text-caption text-destructive">
-            {save.error instanceof Error ? save.error.message : t(($) => $.chat.save_agent_failed)}
+            {inspirationErrorMessage(save.error, t(($) => $.chat.save_agent_failed), t(($) => $.common.admin_required))}
           </p>
         ) : null}
         <div className="flex justify-end border-t border-border pt-2">
@@ -237,7 +238,7 @@ function InspirationCardMessage({
     return (
       <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-caption">
         <p className="text-destructive">
-          {detail.error instanceof Error ? detail.error.message : t(($) => $.chat.item_load_failed)}
+          {inspirationErrorMessage(detail.error, t(($) => $.chat.item_load_failed), t(($) => $.common.admin_required))}
         </p>
         <Button type="button" variant="outline" size="xs" className="mt-2" onClick={() => void detail.refetch()}>
           {t(($) => $.common.retry)}
@@ -293,19 +294,26 @@ function InspirationCardMessage({
   );
 }
 
-function InspirationReceiptMessage({
+export function InspirationReceiptMessage({
   workspaceId,
   receipt,
+  undoneOperationIds,
+  onUndone,
 }: {
   workspaceId: string;
   receipt: InspirationKbReceipt;
+  undoneOperationIds?: ReadonlySet<string>;
+  onUndone?: (operationId: string) => void;
 }) {
   const { t } = useT("inspiration");
   const undo = useInspirationUndo(workspaceId, {
-    onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
-    onError: (error) => toast.error(error.message || t(($) => $.chat.undo_failed)),
+    onSuccess: () => {
+      onUndone?.(receipt.operation_id);
+      toast.success(t(($) => $.chat.undone_toast));
+    },
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.chat.undo_failed), t(($) => $.common.admin_required))),
   });
-  const undone = receipt.undone === true || undo.isSuccess;
+  const undone = receipt.undone === true || undoneOperationIds?.has(receipt.operation_id) === true;
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
       <div className="flex items-start gap-2.5">
@@ -421,6 +429,7 @@ export function InspirationChat({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [resumeFollowNonce, setResumeFollowNonce] = useState(0);
+  const [undoneOperations, setUndoneOperations] = useState<Record<string, ReadonlySet<string>>>({});
   const storageKey = `inspiration-chat:${workspaceId}:window`;
   const dockLeft = isAdmin && focus.view === "review";
   const [layout, setLayout] = useState<ChatLayout>(() => readChatLayout(storageKey, dockLeft));
@@ -428,6 +437,13 @@ export function InspirationChat({
   layoutRef.current = layout;
   const gestureRef = useRef<Gesture | null>(null);
   const previousAgentId = useRef(agentId);
+
+  const markOperationUndone = useCallback((operationId: string) => {
+    setUndoneOperations((current) => ({
+      ...current,
+      [workspaceId]: new Set(current[workspaceId]).add(operationId),
+    }));
+  }, [workspaceId]);
 
   useEffect(() => {
     setLayout(readChatLayout(storageKey, dockLeft));
@@ -581,7 +597,7 @@ export function InspirationChat({
       setResumeFollowNonce((nonce) => nonce + 1);
       return true;
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : t(($) => $.chat.send_failed));
+      setSendError(inspirationErrorMessage(error, t(($) => $.chat.send_failed), t(($) => $.common.admin_required)));
       return false;
     } finally {
       setSending(false);
@@ -617,12 +633,14 @@ export function InspirationChat({
               key={`receipt:${index}:${block.receipt.operation_id}`}
               workspaceId={workspaceId}
               receipt={block.receipt}
+              undoneOperationIds={undoneOperations[workspaceId]}
+              onUndone={markOperationUndone}
             />
           );
         })}
       </div>
     );
-  }, [onOpenConcept, workspaceId]);
+  }, [markOperationUndone, onOpenConcept, undoneOperations, workspaceId]);
 
   if (!agent && !isAdmin) return null;
 

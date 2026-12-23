@@ -16,7 +16,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ApiError,
   api,
-  clientErrorMessage,
   inspirationKeys,
   inspirationMediaUrl,
   type InspirationCard,
@@ -27,6 +26,7 @@ import { ExternalLink, ImageIcon, Loader2, Pause, Play, RotateCcw, X } from "@mu
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover, useInspirationImageSource } from "./item-cover";
+import { inspirationErrorMessage } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import type { InspirationPlayerContextValue } from "./types";
 
@@ -49,6 +49,14 @@ interface InternalPlayerValue {
 
 const PlayerContext = createContext<InspirationPlayerContextValue | null>(null);
 const InternalPlayerContext = createContext<InternalPlayerValue | null>(null);
+
+function withFullVideoSlice(item: InspirationCard): InspirationCard {
+  if (item.content_type !== "video" || item.slice) return item;
+  return {
+    ...item,
+    slice: { start_seconds: 0, end_seconds: item.duration_seconds, preferred_media: "video" },
+  };
+}
 
 function mediaKey(item: InspirationCard | null) {
   if (!item) return null;
@@ -78,17 +86,18 @@ export function InspirationPlayerProvider({
   const activeMediaKey = mediaKey(activeItem);
 
   const play = useCallback((item: InspirationCard, options?: { preview?: boolean }) => {
-    if (item.content_type !== "video" || !item.slice) return;
-    setActiveItem(item);
+    if (item.content_type !== "video") return;
+    setActiveItem(withFullVideoSlice(item));
     setFullPlayback(!options?.preview);
     seekRequestRef.current = null;
     setSeekRequest(null);
     setIsPlaying(true);
   }, []);
   const openItem = useCallback((item: InspirationCard, options?: { autoplay?: boolean }) => {
-    setDrawerItem(item);
-    if (options?.autoplay) play(item);
-    else if (sameItemAnchor(activeItem, item)) setFullPlayback(true);
+    const opened = withFullVideoSlice(item);
+    setDrawerItem(opened);
+    if (options?.autoplay) play(opened);
+    else if (sameItemAnchor(activeItem, opened)) setFullPlayback(true);
   }, [activeItem, play]);
   const closeItem = useCallback(() => setDrawerItem(null), []);
   const stop = useCallback(() => {
@@ -105,8 +114,8 @@ export function InspirationPlayerProvider({
     setIsPlaying((playing) => !playing);
   }, [activeItem]);
   const seek = useCallback((item: InspirationCard, seconds: number) => {
-    if (item.content_type !== "video" || !item.slice) return;
-    setActiveItem(item);
+    if (item.content_type !== "video") return;
+    setActiveItem(withFullVideoSlice(item));
     setFullPlayback(true);
     const request = { seconds };
     seekRequestRef.current = request;
@@ -275,7 +284,10 @@ export function InspirationPlayerSurface() {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-y-4 right-4 z-40 w-[min(28rem,calc(100vw-2rem))] max-sm:inset-y-2 max-sm:right-2 max-sm:w-[calc(100vw-1rem)]">
+      <div className={cn(
+        "pointer-events-none fixed inset-y-4 right-4 z-50 w-[min(28rem,calc(100vw-2rem))] max-sm:inset-y-2 max-sm:right-2 max-sm:w-[calc(100vw-1rem)]",
+        drawerItem && activeItem && !drawerIsActive && "max-sm:bottom-40",
+      )}>
         <aside
           aria-label={t(($) => $.player.details_label)}
           role="dialog"
@@ -350,7 +362,10 @@ export function InspirationPlayerSurface() {
       </div>
 
       {activeItem && !drawerIsActive ? (
-        <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating" role="region" aria-label={t(($) => $.player.playing_region)}>
+        <div className={cn(
+          "pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating",
+          drawerItem && "bottom-24 z-60",
+        )} role="region" aria-label={t(($) => $.player.playing_region)}>
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
@@ -423,7 +438,24 @@ function ActiveMedia({
   const resumeTime = useRef<number | null>(null);
   const positioned = useRef(false);
   const internalSeek = useRef(false);
+  const wasVisible = useRef(visible);
   const slice = item.slice;
+
+  const retryMedia = useCallback(() => {
+    resumeTime.current = positioned.current ? mediaRef.current?.currentTime ?? null : null;
+    positioned.current = false;
+    switchingSource.current = true;
+    playRequestRef.current += 1;
+    setFallback(false);
+    setMediaError(false);
+    setIsPlaying(true);
+  }, [mediaRef, playRequestRef, setIsPlaying]);
+
+  useEffect(() => {
+    const reopened = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (reopened && mediaError) retryMedia();
+  }, [mediaError, retryMedia, visible]);
 
   useEffect(() => {
     const media = mediaRef.current;
@@ -531,7 +563,12 @@ function ActiveMedia({
         <span>{t(($) => $.player.play_from_to, { start: formatInspirationDuration(slice.start_seconds), end: formatInspirationDuration(fullPlayback ? item.duration_seconds : slice.end_seconds) })}</span>
         <span>{variant === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip)}</span>
       </div>
-      {mediaError ? <p className="mt-2 text-caption text-destructive" role="alert">{t(($) => $.player.media_failed)}</p> : null}
+      {mediaError ? (
+        <div className="mt-2 flex items-center justify-between gap-3" role="alert">
+          <p className="text-caption text-destructive">{t(($) => $.player.media_failed)}</p>
+          <Button type="button" size="xs" variant="outline" onClick={retryMedia}>{t(($) => $.common.retry)}</Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -661,19 +698,27 @@ function DetailBody({
 }
 
 function DetailText({ detail }: { detail: InspirationItemDetail }) {
-  const { t } = useT("inspiration");
+  const { t, i18n } = useT("inspiration");
+  const highlight = detail.highlight.trim();
+  const summary = detail.summary.trim();
+  const note = detail.submitted_by?.note?.trim();
   return (
     <>
       <h2 className="text-title-sm font-semibold leading-snug tracking-[-0.02em]">{detail.title}</h2>
       <div className="mt-1 flex flex-wrap gap-2 text-caption text-muted-foreground">
         <span>{typeof detail.author === "string" ? detail.author : detail.author.name}</span>
-        {detail.published_at ? <time dateTime={detail.published_at}>{detail.published_at}</time> : null}
+        {detail.published_at ? (
+          <time dateTime={detail.published_at}>{new Date(detail.published_at).toLocaleString(i18n.language)}</time>
+        ) : null}
       </div>
-      <section className="mt-5">
-        <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>
-        <p className="rounded-lg bg-brand/10 p-3 text-body font-medium">{detail.highlight}</p>
-      </section>
-      {detail.summary ? <p className="mt-4 text-body leading-6 text-muted-foreground">{detail.summary}</p> : null}
+      {note ? <p className="mt-2 text-body text-muted-foreground">{note}</p> : null}
+      {highlight ? (
+        <section className="mt-5">
+          <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>
+          <p className="rounded-lg bg-brand/10 p-3 text-body font-medium">{highlight}</p>
+        </section>
+      ) : null}
+      {summary ? <p className="mt-4 whitespace-pre-line text-body leading-6 text-muted-foreground">{summary}</p> : null}
     </>
   );
 }
@@ -687,7 +732,7 @@ function DetailError({ error, retry }: { error: Error; retry: () => void }) {
       <p className="max-w-xs text-body text-muted-foreground">
         {unavailable
           ? t(($) => $.player.unavailable_description)
-          : clientErrorMessage(error) ?? t(($) => $.player.details_failed_description)}
+          : inspirationErrorMessage(error, t(($) => $.player.details_failed_description), t(($) => $.common.admin_required))}
       </p>
       {!unavailable ? <Button type="button" variant="outline" onClick={retry}><RotateCcw aria-hidden="true" />{t(($) => $.common.reload)}</Button> : null}
     </div>

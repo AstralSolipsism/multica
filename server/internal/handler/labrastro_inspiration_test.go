@@ -300,6 +300,7 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 		{http.MethodGet, "/api/inspiration/review?kind=mount", "/v1/inspiration/review", "kind=mount"},
 		{http.MethodPost, "/api/inspiration/review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodPost, "/api/inspiration/review/batch-approve", "/v1/inspiration/review/batch-approve", ""},
+		{http.MethodPost, "/api/inspiration/categories", "/v1/inspiration/categories", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount", "/v1/inspiration/concepts/fugue/unmount", ""},
 		{http.MethodPost, "/api/inspiration/x/../review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodGet, "/api/inspiration//review", "/v1/inspiration/review", ""},
@@ -335,8 +336,9 @@ func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
 		want    bool
 	}{
 		{"review", true}, {"review/decide", true}, {"review/batch-approve", true}, {"review/x/y", true},
-		{"concepts/fugue/unmount", true},
+		{"categories", true}, {"concepts/fugue/unmount", true},
 		{"concepts", false}, {"concepts/fugue", false}, {"concepts/fugue/mount", false}, {"concepts/unmount/x", false},
+		{"categories/x", false},
 		{"items", false}, {"items/douyin/1", false}, {"items/douyin/1/media/video", false}, {"ingest", false}, {"ingest/jobs", false},
 		{"my-submissions", false}, {"operations/op/undo", false},
 	} {

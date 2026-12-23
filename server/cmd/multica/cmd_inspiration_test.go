@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/spf13/pflag"
@@ -173,6 +175,7 @@ func TestInspirationCLI_ReadCommandsHitTheProxyPaths(t *testing.T) {
 		{[]string{"concept", "list"}, "/api/inspiration/concepts"},
 		{[]string{"concept", "get", "fugue"}, "/api/inspiration/concepts/fugue"},
 		{[]string{"review", "list"}, "/api/inspiration/review?kind=all"},
+		{[]string{"review", "list", "--kind", "concept"}, "/api/inspiration/review?kind=concept"},
 		{[]string{"review", "list", "--kind", "mount"}, "/api/inspiration/review?kind=mount"},
 		{[]string{"my-submissions"}, "/api/inspiration/my-submissions"},
 	} {
@@ -215,11 +218,14 @@ func TestInspirationCLI_WriteCommandsSendTheContractBodies(t *testing.T) {
 	}{
 		{[]string{"ingest", "--input", "https://example.com/s/1", "--note", "n"}, http.MethodPost, "/api/inspiration/ingest", `{"input":"https://example.com/s/1","note":"n"}`},
 		{[]string{"ingest", "--file", note}, http.MethodPost, "/api/inspiration/ingest", `{"input":"https://example.com/s/1 复调分享","note":""}`},
-		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐/复调", "--definition", "D", "--scenario", "a", "--scenario", "b", "--related", "hitstop"},
-			http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐/复调","definition":"D","scenarios":["a","b"],"related_concepts":["hitstop"]}`},
+		{[]string{"category", "create", "--path", "音乐/复调", "--description", "Polyphony"}, http.MethodPost, "/api/inspiration/categories", `{"path":"音乐/复调","description":"Polyphony"}`},
+		{[]string{"category", "create", "--path", "音乐/复调"}, http.MethodPost, "/api/inspiration/categories", `{"path":"音乐/复调"}`},
+		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐/复调", "--definition", "D", "--scenario", "a", "--scenario", "b", "--related", "hitstop", "--reason", "useful", "--status", "proposed"},
+			http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐/复调","definition":"D","scenarios":["a","b"],"related_concepts":["hitstop"],"reason":"useful","status":"proposed"}`},
 		// kb rejects a new page without a concept_id or a definition key.
 		{[]string{"concept", "create", "--id", "fugue", "--title", "Fugue", "--category", "音乐"}, http.MethodPost, "/api/inspiration/concepts", `{"concept_id":"fugue","title":"Fugue","category":"音乐","definition":""}`},
 		{[]string{"concept", "update", "fugue", "--definition", "D2"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"definition":"D2"}`},
+		{[]string{"concept", "update", "fugue", "--status", "active"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"status":"active"}`},
 		// A scenario is a sentence: its comma is text, not a separator.
 		{[]string{"concept", "update", "fugue", "--scenario", "Slow, then fast"}, http.MethodPut, "/api/inspiration/concepts/fugue", `{"scenarios":["Slow, then fast"]}`},
 		{[]string{"mount", "fugue", "--item", "douyin:1", "--note", "n", "--start", "1.5", "--end", "9", "--preferred-media", "audio"},
@@ -272,6 +278,7 @@ func TestInspirationCLI_RefusesBadArgumentsBeforeSending(t *testing.T) {
 		"concept create --title T --category C --definition D",
 		"concept update fugue",
 		"concept update fugue --id x",
+		"category create",
 		"mount fugue",
 		"unmount fugue",
 		"review decide --id item:a",
@@ -331,7 +338,7 @@ func TestInspirationCLI_TableOutput(t *testing.T) {
 			[]string{"ITEM_KEY", "STATUS", "CODE", "douyin:1", "queued", "bad_link"}, []string{"batch_id", "job_id"}, false},
 		{"ingest jobs", []string{"ingest", "jobs"},
 			`{"jobs":[{"job_id":"j1","batch_id":"b1","item_key":"douyin:1","status":"ok","error_code":null,"created_at":"2026-12-21T00:00:00Z"}]}`,
-			[]string{"ITEM_KEY", "STATUS", "ERROR_CODE", "CREATED_AT", "douyin:1", "2026-12-21T00:00:00Z"}, []string{"batch_id", "job_id"}, false},
+			[]string{"BATCH_ID", "ITEM_KEY", "STATUS", "ERROR_CODE", "CREATED_AT", "b1", "douyin:1", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Local().Format(time.DateTime)}, []string{"job_id"}, false},
 		{"concept get prints the whole page", []string{"concept", "get", "fugue"},
 			`{"concept_id":"fugue","title":"Fugue","definition":"D","scenarios":["a"],"samples":[]}`,
 			[]string{`"title": "Fugue"`, `"definition": "D"`}, nil, false},
@@ -386,6 +393,251 @@ func TestInspirationCLI_RefusalKeepsTheServersWords(t *testing.T) {
 		var httpErr *cli.HTTPError
 		if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusForbidden {
 			t.Fatalf("the underlying HTTP error was lost: %v", err)
+		}
+	}
+}
+
+func loadInspirationContract(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate inspiration CLI test source")
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(source), "..", "..", "..", "packages", "core", "api", "__fixtures__", "inspiration-contract.v1.json"))
+	if err != nil {
+		t.Fatalf("read shared inspiration contract: %v", err)
+	}
+	var fixture map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse shared inspiration contract: %v", err)
+	}
+	if len(fixture) != 33 {
+		t.Fatalf("shared inspiration contract has %d responses, want 33", len(fixture))
+	}
+	return fixture
+}
+
+// Every golden response goes through the real command (or the shared renderer
+// for media metadata, which has no CLI command). Expected cell values are read
+// from that response, rather than copied into this test.
+func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
+	fixture := loadInspirationContract(t)
+	used := map[string]bool{}
+	take := func(t *testing.T, name string) json.RawMessage {
+		t.Helper()
+		raw, ok := fixture[name]
+		if !ok {
+			t.Fatalf("shared inspiration contract lacks %q", name)
+		}
+		used[name] = true
+		return raw
+	}
+	oldLocal := time.Local
+	time.Local = time.FixedZone("contract-test", -7*60*60)
+	t.Cleanup(func() { time.Local = oldLocal })
+
+	cases := []struct {
+		name   string
+		args   []string
+		status int
+	}{
+		{name: "approve", args: []string{"review", "decide", "--id", "item:x", "--action", "approve"}},
+		{name: "category_create", args: []string{"category", "create", "--path", "p"}},
+		{name: "category_recreate", args: []string{"category", "create", "--path", "p"}},
+		{name: "concept", args: []string{"concept", "get", "c"}},
+		{name: "concept_create", args: []string{"concept", "create", "--id", "c", "--title", "t", "--category", "p", "--reason", "r", "--status", "proposed"}},
+		{name: "concepts", args: []string{"concept", "list"}},
+		{name: "error_400", args: []string{"ingest", "--input", "x"}, status: http.StatusBadRequest},
+		{name: "error_403", args: []string{"review", "list"}, status: http.StatusForbidden},
+		{name: "error_404", args: []string{"concept", "get", "missing"}, status: http.StatusNotFound},
+		{name: "error_409", args: []string{"category", "create", "--path", "p"}, status: http.StatusConflict},
+		{name: "ingest_duplicate", args: []string{"ingest", "--input", "x"}},
+		{name: "ingest_failed", args: []string{"ingest", "--input", "x"}},
+		{name: "ingest_paused", args: []string{"ingest", "--input", "x"}},
+		{name: "ingest_queued", args: []string{"ingest", "--input", "x"}},
+		{name: "item_post", args: []string{"item", "p/i"}},
+		{name: "item_video", args: []string{"item", "p/i"}},
+		{name: "item_video_slice", args: []string{"item", "p/i"}},
+		{name: "items", args: []string{"list"}},
+		{name: "jobs", args: []string{"ingest", "jobs"}},
+		{name: "media_meta"},
+		{name: "mount", args: []string{"mount", "c", "--item", "p:i"}},
+		{name: "my_submissions", args: []string{"my-submissions"}},
+		{name: "review_all", args: []string{"review", "list", "--kind", "all"}},
+		{name: "review_concept", args: []string{"review", "list", "--kind", "concept"}},
+		{name: "review_mount", args: []string{"review", "list", "--kind", "mount"}},
+		{name: "review_newcat", args: []string{"review", "list", "--kind", "newcat"}},
+		{name: "review_uncertain", args: []string{"review", "list", "--kind", "uncertain"}},
+		{name: "review_unsorted", args: []string{"review", "list", "--kind", "unsorted"}},
+		{name: "search_fallback", args: []string{"search", "q"}},
+		{name: "status_degraded", args: []string{"status"}},
+		{name: "status_member", args: []string{"status"}},
+		{name: "status_ok", args: []string{"status"}},
+		{name: "undo", args: []string{"undo", "op"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := take(t, tc.name)
+			if tc.status != 0 {
+				newInspirationCLI(t, func(inspirationCLICall) (int, string) { return tc.status, string(raw) })
+				out, err := runInspiration(t, tc.args...)
+				if err == nil || out != "" {
+					t.Fatalf("error response: stdout = %q, error = %v", out, err)
+				}
+				var body struct {
+					Message string `json:"message"`
+				}
+				if json.Unmarshal(raw, &body) != nil || body.Message == "" || !strings.Contains(cli.FormatError(err, false), body.Message) {
+					t.Fatalf("error = %q, want golden message %q", cli.FormatError(err, false), body.Message)
+				}
+				return
+			}
+
+			var out string
+			if tc.name == "media_meta" {
+				var rendered strings.Builder
+				if err := printInspiration(&rendered, raw, "table"); err != nil {
+					t.Fatalf("render media metadata: %v", err)
+				}
+				out = rendered.String()
+			} else {
+				newInspirationCLI(t, okInspiration(string(raw)))
+				var err error
+				out, err = runInspiration(t, tc.args...)
+				if err != nil {
+					t.Fatalf("run golden response: %v", err)
+				}
+			}
+			if out == "" {
+				t.Fatal("golden response produced no output")
+			}
+
+			rows := func(key string) []map[string]any {
+				t.Helper()
+				var envelope map[string]json.RawMessage
+				if json.Unmarshal(raw, &envelope) != nil || len(envelope[key]) == 0 {
+					t.Fatalf("golden response lacks %q rows", key)
+				}
+				var rows []map[string]any
+				if json.Unmarshal(envelope[key], &rows) != nil || len(rows) == 0 {
+					t.Fatalf("golden %q rows are unreadable or empty", key)
+				}
+				return rows
+			}
+			field := func(record map[string]any, key string) any {
+				if record == nil {
+					return nil
+				}
+				return record[key]
+			}
+			first := func(values ...any) any {
+				for _, value := range values {
+					if value != nil {
+						return value
+					}
+				}
+				return nil
+			}
+			wantText := func(value any) {
+				t.Helper()
+				if text, ok := value.(string); ok && text != "" && !strings.Contains(out, text) {
+					t.Errorf("output lacks golden value %q:\n%s", text, out)
+				}
+			}
+
+			switch tc.name {
+			case "items", "search_fallback":
+				for _, row := range rows("items") {
+					wantText(row["item_key"])
+					wantText(row["title"])
+					wantText(row["category"])
+				}
+			case "concepts":
+				for _, row := range rows("concepts") {
+					wantText(row["concept_id"])
+					wantText(row["title"])
+					wantText(row["category"])
+					wantText(row["status"])
+				}
+			case "jobs":
+				for i, row := range rows("jobs") {
+					for _, column := range []string{"batch_id", "item_key", "title", "status", "error_code"} {
+						if row[column] == nil {
+							if got := inspirationCell(inspirationField(row, column)); got != "" {
+								t.Errorf("nullable %s rendered as %q", column, got)
+							}
+						}
+						wantText(row[column])
+					}
+					created, ok := row["created_at"].(string)
+					parsed, err := time.Parse(time.RFC3339Nano, created)
+					if !ok || err != nil {
+						t.Fatalf("golden created_at = %q, %v", created, err)
+					}
+					want := parsed.Local().Format(time.DateTime)
+					if !strings.Contains(out, want) {
+						t.Errorf("job time lacks local %q:\n%s", want, out)
+					}
+					if i == 0 {
+						seconds := float64(parsed.Unix()) + float64(parsed.Nanosecond())/float64(time.Second)
+						if got := inspirationTimestamp(seconds); got != want {
+							t.Errorf("Unix seconds rendered as %q, want %q", got, want)
+						}
+					}
+				}
+			case "review_all", "review_concept", "review_mount", "review_newcat", "review_uncertain", "review_unsorted":
+				for _, row := range rows("items") {
+					item, _ := row["item"].(map[string]any)
+					concept, _ := row["concept"].(map[string]any)
+					wantText(row["review_id"])
+					wantText(row["kind"])
+					wantText(first(field(row, "title"), field(item, "title"), field(concept, "title")))
+					wantText(field(concept, "title"))
+					wantText(first(field(row, "category"), field(item, "category"), field(concept, "category")))
+					if tc.name == "review_newcat" {
+						lines := strings.Split(strings.TrimSpace(out), "\n")
+						titleStart := strings.Index(lines[0], "TITLE")
+						categoryStart := strings.Index(lines[0], "CATEGORY")
+						cells := []rune(lines[1])
+						if titleStart < 0 || categoryStart <= titleStart || categoryStart > len(cells) {
+							t.Fatalf("newcat table lacks TITLE column boundaries:\n%s", out)
+						}
+						if got, want := strings.TrimSpace(string(cells[titleStart:categoryStart])), row["category"]; got != want {
+							t.Errorf("TITLE cell = %q, want proposal category %q:\n%s", got, want, out)
+						}
+					}
+				}
+			case "my_submissions":
+				for _, row := range rows("items") {
+					item, _ := row["item"].(map[string]any)
+					wantText(row["record_key"])
+					wantText(row["state"])
+					wantText(first(field(row, "title"), field(item, "title")))
+				}
+			case "ingest_duplicate", "ingest_failed", "ingest_paused", "ingest_queued":
+				for _, row := range rows("submissions") {
+					wantText(row["item_key"])
+					wantText(row["status"])
+					wantText(row["code"])
+				}
+			case "approve", "category_create", "category_recreate", "concept_create", "mount", "undo":
+				var receipt map[string]any
+				if err := json.Unmarshal(raw, &receipt); err != nil {
+					t.Fatalf("golden receipt is unreadable: %v", err)
+				}
+				wantText(receipt["operation_id"])
+			default:
+				if !sameJSON(out, string(raw)) {
+					t.Fatalf("detail response changed during rendering:\n%s", out)
+				}
+			}
+		})
+	}
+	if len(used) != len(fixture) {
+		for name := range fixture {
+			if !used[name] {
+				t.Errorf("golden response %q was not rendered", name)
+			}
 		}
 	}
 }

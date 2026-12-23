@@ -19,10 +19,8 @@ import { useT } from "../i18n";
 import { useInspirationPlayer } from "./player";
 import { InspirationCover } from "./item-cover";
 import { useInspirationUndo } from "./use-inspiration-undo";
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
+import { inspirationErrorMessage } from "./errors";
+import { anchoredSampleItem } from "./sample-anchor";
 
 function ItemPreview({ item, onOpen }: { item: InspirationCard; onOpen: (item: InspirationCard) => void }) {
   const { t } = useT("inspiration");
@@ -53,7 +51,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
   const { openItem } = useInspirationPlayer();
   const undo = useInspirationUndo(workspaceId, {
     onSuccess: () => toast.success(t(($) => $.review.undo_success)),
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.undo_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.undo_failed), t(($) => $.common.admin_required))),
   });
   const [filter, setFilter] = useState<InspirationReviewKind>("all");
   const [selections, setSelections] = useState<Record<string, string>>({});
@@ -106,42 +104,62 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
       operationFeedback(input.action === "reject" ? t(($) => $.review.rejected_toast) : t(($) => $.review.approved_toast), operation.operation_id);
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.review_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.review_failed), t(($) => $.common.admin_required))),
   });
   const batchApprove = useMutation({
-    mutationFn: (reviewIds: string[]) => api.batchApproveInspirationReview(workspaceId, reviewIds),
+    mutationFn: (reviewItems: Extract<InspirationReviewItem, { kind: "unsorted" | "uncertain" }>[]) =>
+      api.batchApproveInspirationReview(workspaceId, reviewItems.map((item) => item.review_id)),
     onSuccess: async (operation) => {
       operationFeedback(t(($) => $.review.batch_success), operation.operation_id);
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.review.batch_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.review.batch_failed), t(($) => $.common.admin_required))),
   });
 
   const items = reviewQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.kind === filter);
-  const batchIds = items.flatMap((item) => {
+  const batchItems = items.flatMap((item) => {
     if (item.kind !== "unsorted" && item.kind !== "uncertain") return [];
     const topChoice = item.candidates[0]?.category;
-    return topChoice && (selections[item.review_id] ?? topChoice) === topChoice
-      ? [item.review_id]
+    return topChoice && item.item.categories.length === 1 && item.item.categories[0] === topChoice &&
+      (selections[item.review_id] ?? topChoice) === topChoice
+      ? [item]
       : [];
   });
   const categories = statusQuery.data?.categories ?? [];
   const busy = decide.isPending || batchApprove.isPending || undo.isPending;
   const actionError = decide.error ?? batchApprove.error ?? undo.error;
 
+  const pendingReason = (item: Extract<InspirationReviewItem, { kind: "unsorted" | "uncertain" }>) => {
+    switch (item.pending_reason) {
+      case "unclassified": return t(($) => $.review.pending_unclassified);
+      case "no_fit": return t(($) => $.review.pending_no_fit);
+      case "emptied": return t(($) => $.review.pending_emptied);
+      default: return item.kind === "unsorted" ? t(($) => $.review.unsorted_reason) : t(($) => $.review.uncertain_reason);
+    }
+  };
+
   const approve = (item: InspirationReviewItem) => {
+    if (item.kind === "newcat") {
+      const category = selections[item.review_id];
+      decide.mutate({
+        review_id: item.review_id,
+        action: category ? "reclassify" : "approve",
+        ...(category ? { category } : {}),
+      });
+      return;
+    }
     if (item.kind !== "unsorted" && item.kind !== "uncertain") {
       decide.mutate({ review_id: item.review_id, action: "approve" });
       return;
     }
     const category = selections[item.review_id] ?? item.candidates[0]?.category ?? "";
     if (!category) return;
-    const changed = category !== item.candidates[0]?.category;
+    const changed = item.item.categories.length !== 1 || item.item.categories[0] !== category;
     decide.mutate({
       review_id: item.review_id,
       action: changed ? "reclassify" : "approve",
-      ...(changed ? { category } : {}),
+      category,
     });
   };
 
@@ -169,15 +187,15 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
           </h1>
           <p className="mt-1 text-body text-muted-foreground">{t(($) => $.review.description)}</p>
         </div>
-        {batchIds.length > 0 && (
+        {batchItems.length > 0 && (
           <Button
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={() => batchApprove.mutate(batchIds)}
+            onClick={() => batchApprove.mutate(batchItems)}
           >
             {batchApprove.isPending ? <ListChecks aria-hidden className="animate-pulse motion-reduce:animate-none" /> : <CircleCheck aria-hidden />}
-            {t(($) => $.review.batch_approve, { count: batchIds.length })}
+            {t(($) => $.review.batch_approve, { count: batchItems.length })}
           </Button>
         )}
       </header>
@@ -210,7 +228,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
       )}
       {actionError && (
         <div role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-body text-destructive">
-          {errorMessage(actionError, t(($) => $.review.action_failed))}
+          {inspirationErrorMessage(actionError, t(($) => $.review.action_failed), t(($) => $.common.admin_required))}
         </div>
       )}
 
@@ -222,7 +240,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
           <div>
             <p className="font-medium text-destructive">{t(($) => $.review.load_failed_title)}</p>
-            <p className="mt-1 text-body text-destructive">{errorMessage(reviewQuery.error, t(($) => $.review.try_again))}</p>
+            <p className="mt-1 text-body text-destructive">{inspirationErrorMessage(reviewQuery.error, t(($) => $.review.try_again), t(($) => $.common.admin_required))}</p>
           </div>
           <Button type="button" variant="outline" onClick={() => reviewQuery.refetch()}>{t(($) => $.common.retry)}</Button>
         </div>
@@ -254,7 +272,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                     </span>
                   </div>
                 ) : (
-                  <ItemPreview item={item.item} onOpen={openItem} />
+                  <ItemPreview item={item.kind === "mount" ? anchoredSampleItem(item.item, item.sample) : item.item} onOpen={openItem} />
                 )}
 
                 <div className="min-w-0">
@@ -272,8 +290,11 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                     <>
                       <h2 className="mt-2 text-title-sm font-semibold">{item.item.title}</h2>
                       <p className="mt-1 text-body text-muted-foreground">
-                        {item.pending_reason || (item.kind === "unsorted" ? t(($) => $.review.unsorted_reason) : t(($) => $.review.uncertain_reason))}
+                        {pendingReason(item)}
                       </p>
+                      {item.item.submitted_by?.note ? (
+                        <p className="mt-2 rounded-lg bg-muted px-3 py-2 text-body text-muted-foreground">{item.item.submitted_by.note}</p>
+                      ) : null}
                       <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.review.candidate_categories, { title: item.item.title })}>
                         {item.candidates.map((candidate) => {
                           const selected = (selections[item.review_id] ?? item.candidates[0]?.category) === candidate.category;
@@ -312,6 +333,15 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                           ))}
                         </select>
                       </div>
+                      {item.candidates.some((candidate) => candidate.evidence) ? (
+                        <ul className="mt-2 list-disc space-y-1 pl-5 text-caption text-muted-foreground">
+                          {item.candidates.flatMap((candidate) => candidate.evidence ? [
+                            <li key={candidate.category}>
+                              {t(($) => $.review.candidate_evidence, { category: candidate.category, evidence: candidate.evidence })}
+                            </li>,
+                          ] : [])}
+                        </ul>
+                      ) : null}
                       {(selections[item.review_id] ?? item.candidates[0]?.category) && (
                         <p className="mt-2 text-caption text-muted-foreground">
                           {t(($) => $.review.will_categorize)}<span className="text-foreground">{selections[item.review_id] ?? item.candidates[0]?.category}</span>
@@ -323,12 +353,26 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                       <h2 className="mt-2 text-title-sm font-semibold">{t(($) => $.review.new_category_title, { category: item.category })}</h2>
                       <p className="mt-1 text-body text-muted-foreground">{item.description}</p>
                       <p className="mt-2 text-body">{item.reason}</p>
+                      <label className="mt-3 block text-caption text-muted-foreground" htmlFor={`category-${item.review_id}`}>{t(($) => $.review.reclassify_new_category)}</label>
+                      <select
+                        id={`category-${item.review_id}`}
+                        value={selections[item.review_id] ?? ""}
+                        disabled={decidingThis || categories.length === 0}
+                        onChange={(event) => setSelections((current) => ({ ...current, [item.review_id]: event.target.value }))}
+                        className="mt-1 h-8 max-w-full rounded-md border border-input bg-background px-2 text-body text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                      >
+                        <option value="">{t(($) => $.review.keep_new_category)}</option>
+                        {categories.map((category) => <option key={category.id} value={category.path}>{category.path}</option>)}
+                      </select>
                       {item.evidence.length > 0 && (
                         <ul className="mt-2 list-disc space-y-1 pl-5 text-body text-muted-foreground">
                           {item.evidence.map((evidence) => <li key={evidence}>{evidence}</li>)}
                         </ul>
                       )}
-                      {item.evidence_items.length > 0 && (
+                      {selections[item.review_id] && (
+                        <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.review.reclassify_new_category_hint)}</p>
+                      )}
+                      {!selections[item.review_id] && item.evidence_items.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2" aria-label={t(($) => $.review.affected_items)}>
                           {item.evidence_items.map((evidenceItem) => (
                             <Button
@@ -355,6 +399,13 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                         {t(($) => $.review.new_concept, { title: item.concept.title })}
                       </h2>
                       <p className="mt-1 text-body text-muted-foreground">{item.concept.category}</p>
+                      {item.concept.proposed_by && typeof item.concept.proposed_by.name === "string" ? (
+                        <p className="mt-2 text-body text-muted-foreground">
+                          {t(($) => $.review.proposed_by, { name: item.concept.proposed_by.name })}
+                          {typeof item.concept.proposed_by.reason === "string" && item.concept.proposed_by.reason
+                            ? ` · ${item.concept.proposed_by.reason}` : ""}
+                        </p>
+                      ) : null}
                       <p className="mt-3 max-w-[68ch] whitespace-pre-wrap text-body leading-6">
                         {item.concept.definition || t(($) => $.wiki.empty_definition)}
                       </p>
@@ -367,6 +418,16 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                           : t(($) => $.review.mount_to_concept, { title: item.concept.title })}
                       </h2>
                       <p className="mt-1 text-body text-muted-foreground">{item.item.title}</p>
+                      <p className="mt-2 text-caption text-muted-foreground">
+                        {item.item.content_type === "video"
+                          ? t(($) => $.review.requested_segment, {
+                              start: item.sample.start_seconds ?? item.item.slice?.start_seconds ?? 0,
+                              end: item.sample.end_seconds ?? item.item.slice?.end_seconds ?? item.item.duration_seconds,
+                              media: (item.sample.preferred_media ?? item.item.slice?.preferred_media) === "audio"
+                                ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip),
+                            })
+                          : t(($) => $.wiki.paragraph, { number: (item.sample.highlight_paragraph ?? item.item.post?.highlight_paragraph ?? 0) + 1 })}
+                      </p>
                       <blockquote className="mt-3 rounded-lg bg-muted px-3 py-2 text-body text-foreground">
                         {item.sample.note || t(($) => $.review.no_mount_note)}
                       </blockquote>
@@ -389,7 +450,9 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                     {decidingThis && decide.variables?.action !== "reject"
                       ? t(($) => $.common.submitting)
                       : item.kind === "newcat"
-                        ? t(($) => $.review.approve_new_category)
+                        ? selections[item.review_id]
+                          ? t(($) => $.review.confirm_reclassify)
+                          : t(($) => $.review.approve_new_category)
                         : item.kind === "concept"
                           ? t(($) => $.review.approve_concept)
                           : item.kind === "mount"

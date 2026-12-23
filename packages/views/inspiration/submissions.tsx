@@ -16,15 +16,12 @@ import { CircleCheck, Inbox, Play, Trash2, Undo2 } from "@multica/ui/icons";
 import { useT } from "../i18n";
 import { useInspirationPlayer } from "./player";
 import { useInspirationDismiss } from "./use-inspiration-dismiss";
+import { inspirationErrorMessage } from "./errors";
 
 type SubmissionFilter = "all" | InspirationSubmission["state"];
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
 
-
-export function InspirationSubmissions({ workspaceId }: { workspaceId: string }) {
+export function InspirationSubmissions({ workspaceId, onOpenConcept }: { workspaceId: string; onOpenConcept: (conceptId: string) => void }) {
   const { t } = useT("inspiration");
   const { openItem } = useInspirationPlayer();
   const { busy, dismiss, latestOperationId, undo } = useInspirationDismiss(workspaceId);
@@ -41,6 +38,13 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
     queryFn: () => api.getMyInspirationSubmissions(workspaceId),
     enabled: Boolean(workspaceId),
   });
+
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
+  const visibleConceptIds = new Set(statusQuery.data?.concepts.map((concept) => concept.concept_id));
 
   const items = submissionsQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.state === filter);
@@ -100,7 +104,7 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
 
       {actionError && (
         <div role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-body text-destructive">
-          {errorMessage(actionError, t(($) => $.submissions.action_failed))}
+          {inspirationErrorMessage(actionError, undo.error ? t(($) => $.submissions.undo_failed) : t(($) => $.submissions.action_failed), t(($) => $.common.admin_required))}
         </div>
       )}
 
@@ -112,7 +116,7 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
           <div>
             <p className="font-medium text-destructive">{t(($) => $.submissions.load_failed_title)}</p>
-            <p className="mt-1 text-body text-destructive">{errorMessage(submissionsQuery.error, t(($) => $.submissions.try_again))}</p>
+            <p className="mt-1 text-body text-destructive">{inspirationErrorMessage(submissionsQuery.error, t(($) => $.submissions.try_again), t(($) => $.common.admin_required))}</p>
           </div>
           <Button type="button" variant="outline" onClick={() => submissionsQuery.refetch()}>{t(($) => $.common.retry)}</Button>
         </div>
@@ -156,12 +160,21 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                         {ingestRecord
                           ? t(($) => $.common.ingest)
                           : isInspirationMountSubmission(record)
-                            ? t(($) => $.submissions.request_mount, { concept: record.concept_id })
-                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
+                            ? t(($) => $.submissions.request_mount, { concept: record.concept_title })
+                            : t(($) => $.submissions.request_concept, { concept: record.title })}
                       </Badge>
                       {ingestRecord && <span className="text-caption text-muted-foreground">{record.item.platform}</span>}
                     </div>
                     <h2 className="mt-2 text-title-sm font-semibold">{title}</h2>
+                    {!ingestRecord && (isInspirationMountSubmission(record) || record.state === "ok") && (
+                      visibleConceptIds.has(record.concept_id) ? (
+                        <button type="button" className="mt-1 rounded-sm text-left text-body text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenConcept(record.concept_id)}>
+                          {isInspirationMountSubmission(record) ? record.concept_title : record.title}
+                        </button>
+                      ) : isInspirationMountSubmission(record) ? (
+                        <p className="mt-1 text-body text-muted-foreground">{record.concept_title}</p>
+                      ) : null
+                    )}
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     {ingestRecord && (
@@ -188,6 +201,15 @@ export function InspirationSubmissions({ workspaceId }: { workspaceId: string })
                 ) : isInspirationMountSubmission(record) ? (
                   <div className="mt-3 rounded-lg bg-muted px-3 py-2 text-body">
                     <p>{record.note || t(($) => $.submissions.no_mount_note)}</p>
+                    <p className="mt-1 text-caption text-muted-foreground">
+                      {record.highlight_paragraph !== null && record.highlight_paragraph !== undefined
+                        ? t(($) => $.wiki.paragraph, { number: record.highlight_paragraph + 1 })
+                        : t(($) => $.review.requested_segment, {
+                            start: record.start_seconds ?? 0,
+                            end: record.end_seconds ?? 0,
+                            media: record.preferred_media === "audio" ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip),
+                          })}
+                    </p>
                     <p className="mt-1 text-caption text-muted-foreground">
                       {record.added_by_name} · {record.added_by_type} · {record.item_key}
                     </p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, inspirationMediaUrl, type InspirationCard } from "@multica/core/api";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { ImageIcon } from "@multica/ui/icons";
@@ -18,10 +18,12 @@ export function useInspirationImageSource(
   item: InspirationCard,
   variant: string,
   workspaceId?: string,
+  retryKey?: number,
 ) {
   const original = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, false, workspaceId);
   const fallback = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, true, workspaceId);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => setFailedSrc(null), [item, original, fallback, retryKey]);
   const failed = failedSrc === fallback;
   const src = failedSrc === original || failed ? fallback : original;
   return {
@@ -35,14 +37,16 @@ export function InspirationCover({
   item,
   className,
   sizes,
+  retryKey,
 }: {
   item: InspirationCard;
   className?: string;
   sizes?: string;
+  retryKey?: number;
 }) {
   const { t } = useT("inspiration");
   const workspaceId = useCurrentWorkspace()?.id;
-  const image = useInspirationImageSource(item, "cover", workspaceId);
+  const image = useInspirationImageSource(item, "cover", workspaceId, retryKey);
   const showImage = item.has_cover && !image.failed;
   const aspectRatio = item.content_type === "post"
     ? postRatios[item.post?.aspect_ratio ?? "3:4"]
