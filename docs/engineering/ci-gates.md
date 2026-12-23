@@ -113,30 +113,16 @@ bash scripts/test-retained-e2e.sh
 ```
 
 A sandbox without container permission is equivalent: provision a **new
-one-off native** PostgreSQL 17 instance (server plus contrib, which provides
-the required `pgcrypto` and `pg_trgm`; the optional `pg_bigm`/`pg_cron` steps
-already skip when unavailable) instead of the container. From that disposable
-checkout, as an unprivileged user (`initdb` refuses to run as root):
-
-```bash
-pg_dir="$(mktemp -d)"
-initdb -D "$pg_dir" -E UTF8
-pg_ctl -D "$pg_dir" -l "$pg_dir/server.log" \
-  -o "-p 15432 -c listen_addresses=127.0.0.1" start
-psql -h 127.0.0.1 -p 15432 -d postgres <<'SQL'
-CREATE ROLE labrastro_e2e LOGIN PASSWORD 'labrastro_e2e';
-CREATE DATABASE labrastro_e2e OWNER labrastro_e2e;
-SQL
-trap 'pg_ctl -D "$pg_dir" stop; rm -rf "$pg_dir"' EXIT
-pnpm install --frozen-lockfile
-pnpm exec playwright install --with-deps chromium
-bash scripts/test-retained-e2e.sh
-```
-
-The isolation requirement is what matters — a fresh UTF-8 cluster created for
-this run, loopback-only on port 15432, destroyed afterwards — not the
-container. A sync or acceptance task must not block on the container form
-(OL-1349).
+one-off native** PostgreSQL 17 instance instead of the container — a fresh
+UTF-8 cluster created for this run, with the contrib extensions (`pgcrypto`
+and `pg_trgm`; the optional `pg_bigm`/`pg_cron` steps already skip when
+unavailable) and the same role, database and loopback port 15432. The
+isolation requirement is what matters, not the container: port 15432 must be
+free before that instance starts, the role/database setup and the runner
+below talk only to the instance started for this run (stop at once if it
+fails to start; never continue against a port another process owns), and the
+instance and its data directory are removed afterwards. A sync or acceptance
+task must not block on the container form (OL-1349).
 
 Do not point this recipe at a shared database or tunnel production to the test
 port. Existing developer checkouts should continue using their managed
