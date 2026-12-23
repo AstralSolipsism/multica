@@ -835,12 +835,12 @@ class FakeMultica:
         self.issue = issue if issue is not None else {"description": DESC}
         self.update_fails = set(update_fails)
         self.get_fails = set(get_fails)
-        self.readback = dict(readback or {})   # agent_id -> value returned by get
+        self.readback = dict(readback or {})   # agent_id -> level kept instead of the target
         self.edit_fails = edit_fails           # edit-description refuses the write
         self.list_fails = list_fails           # runtime list fails
         self.edits = []    # (old, new) description edits that landed
         self.calls = []
-        self.applied = {}   # agent_id -> thinking_level after a successful update
+        self.applied = {}   # agent_id -> level the server holds after an update
 
     def __call__(self, args):
         self.calls.append(args)
@@ -851,16 +851,18 @@ class FakeMultica:
             return [{"id": "rt-codex", "provider": "codex"},
                     {"id": "rt-omp", "provider": "omp"}]
         if head == "agent" and args[1] == "list":
-            return self.agents
+            # a level written in an earlier round is what this list reports
+            return [dict(a, thinking_level=self.applied.get(a["id"], a.get("thinking_level") or ""))
+                    for a in self.agents]
         if head == "agent" and args[1] == "get":
             if args[2] in self.get_fails:
                 raise et.TunerError("multica agent get failed: 500")
-            return {"thinking_level": self.readback.get(args[2], self.applied.get(args[2]))}
+            return {"thinking_level": self.applied.get(args[2])}
         if head == "agent" and args[1] == "update":
             if args[2] in self.update_fails:
                 raise et.TunerError("multica agent update failed: 403 denied")
             i = args.index("--thinking-level")
-            self.applied[args[2]] = args[i + 1]
+            self.applied[args[2]] = self.readback.get(args[2], args[i + 1])
             return {}
         if head == "issue" and args[1] == "get":
             return self.issue
@@ -1063,6 +1065,20 @@ class RoundTests(unittest.TestCase):
         self.assertIn("抓取失败", m.edits[0][1])
         self.assertIn("本轮未改任何 agent", m.edits[0][1])
 
+    def test_change_record_clears_on_the_next_round(self):
+        # round 1 moves the agent and lists it; round 2 reads the new level,
+        # so the record drops out of the section (one refresh); round 3 has
+        # nothing new to write
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
+        counts = []
+        for _ in range(3):
+            self.run_with_budget(m, FakeHTTP())
+            counts.append(len(m.edits))
+        self.assertEqual(counts, [1, 2, 2])
+        self.assertIn("- %s (one): max → xhigh" % ID1, m.edits[0][1])
+        self.assertNotIn("本轮换档", m.edits[1][1])
+        self.assertEqual([c[2] for c in m.calls if c[:2] == ["agent", "update"]], [ID1])
+
     def test_missing_status_section_exits_1_without_writing(self):
         for desc in (NO_SECTION, DESC + "\n\n## 最新状态\n\nduplicate"):
             m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="one")],
@@ -1090,11 +1106,11 @@ class RoundTests(unittest.TestCase):
                             completed="2026-11-17T00:00:00Z"),
                 with_points("gpt-6-astra", {e: 120.0 for e in ASTRA_ORDER},
                             completed="2026-11-18T00:00:00Z")]
-        m = FakeMultica([agent(ID1, "gpt-6-astra", "high", name="one")])
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "low", name="one")])
         code, _, _ = self.run_with_budget(m, FakeHTTP(self.astra_payload(degraded)))
         self.assertEqual(code, 0)
         status = m.edits[0][1]
-        self.assertIn("结论：换档 1", status)
+        self.assertIn("结论：一切正常，本轮无换档", status)
         self.assertIn("7 天峰值 140.0（2026-11-17）", status)
         self.assertNotIn("整体降智", status)
         # six hours later nothing changed: no second write
