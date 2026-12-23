@@ -403,13 +403,14 @@ describe("the floating chat on a side chat", () => {
   });
 
   it("retries a lost first-send response in the same session", async () => {
-    apiMock.createChatSession.mockResolvedValue({
+    const session = {
       ...sideChat,
       id: "new-1",
       agent_id: "agent-2",
       title: "hello",
       tip_source: undefined,
-    });
+    };
+    apiMock.createChatSession.mockResolvedValue(session);
     apiMock.sendChatMessage.mockRejectedValueOnce(new Error("response lost"));
     useChatStore.getState().setOpen(true);
     renderWithYsk(<ChatWindow />);
@@ -427,9 +428,14 @@ describe("the floating chat on a side chat", () => {
     expect(useChatStore.getState().activeSessionId).toBeNull();
     expect(commitInput).not.toHaveBeenCalled();
 
+    // The server accepted the first send. Its session is now listed even
+    // though the client only learns of the acceptance on replay.
+    apiMock.listChatSessions.mockResolvedValue([session]);
     await act(async () => {
       expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], attempt)).toBe(true);
     });
+    await screen.findByRole("button", { name: session.title });
+    expect(apiMock.createChatSession).toHaveBeenCalledTimes(1);
     expect(apiMock.sendChatMessage).toHaveBeenCalledTimes(2);
     expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(1, "new-1", "hello", undefined, "side-stable-submission-id", sendOptions);
     expect(apiMock.sendChatMessage).toHaveBeenNthCalledWith(2, "new-1", "hello", undefined, "side-stable-submission-id", sendOptions);
