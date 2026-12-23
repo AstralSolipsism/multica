@@ -21,6 +21,7 @@ package messagedelivery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -541,7 +542,30 @@ func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route
 	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
 	}
+	if err := s.sourceDeliveryAuthority(ctx, d, member.UserID); err != nil {
+		if errors.Is(err, ErrAuthorizationLost) {
+			return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
+		}
+		return db.LabrastroMessageDelivery{}, nil, err
+	}
 	return d, receipts, nil
+}
+
+// sourceDeliveryAuthority re-judges, at read time, the member's sight of what a
+// record's frozen snapshots quote: the project range it was decided in and the
+// issue its source record belongs to. A send-gate refusal keeps the content for
+// audit, so a delivery cancelled for lost authorization is refused outright.
+func (s *Service) sourceDeliveryAuthority(ctx context.Context, d db.LabrastroMessageDelivery, userID pgtype.UUID) error {
+	if d.Status == DeliveryStatusCancelled && d.ErrorCode.String == ErrorCodeAuthorizationLost {
+		return ErrAuthorizationLost
+	}
+	var ref sourceRef
+	_ = json.Unmarshal(d.SourceRef, &ref)
+	issueID, _ := util.ParseUUID(ref.IssueID)
+	if err := projectAuthority(ctx, s.Queries, d.WorkspaceID, d.SourceProjectID, userID); err != nil {
+		return err
+	}
+	return s.inboxSourceAuthority(ctx, d.WorkspaceID, issueID, userID)
 }
 
 // TestSourceSend exercises the REAL send path for one personal/team rule
