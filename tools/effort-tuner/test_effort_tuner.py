@@ -124,10 +124,10 @@ params: `tie_range=5 freshness=72h future=24h degrade_threshold=10 window=7d`"""
 
 
 def editor_escape(text):
-    """What the editor's Markdown codec (packages/views/editor/schema) makes
+    r"""What the editor's Markdown codec (packages/views/editor/schema) makes
     of a run of text outside inline code: marked drops the backslash of every
     `\` + ASCII punctuation escape, the serializer then encodes & < > as HTML
-    entities and backslash-escapes \\ ` * _ [ ] ~."""
+    entities and backslash-escapes \ ` * _ [ ] ~."""
     chars, i = [], 0
     while i < len(text):
         if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in string.punctuation:
@@ -140,18 +140,47 @@ def editor_escape(text):
     return "".join("\\" + ch if ch in "\\`*_[]~" else ch for ch in text)
 
 
+def editor_segments(text):
+    """Split a run of text into (is_code, chunk) pairs the way marked finds
+    inline code: a backtick string opens a span that the next backtick string
+    of the same length closes; an unclosed one is text."""
+    segments, i = [], 0
+    while i < len(text):
+        if text[i] != "`":
+            end = text.find("`", i)
+            end = len(text) if end < 0 else end
+            segments.append((False, text[i:end]))
+            i = end
+            continue
+        j = i
+        while j < len(text) and text[j] == "`":
+            j += 1
+        fence, close = text[i:j], j
+        while close < len(text) and not (text.startswith(fence, close) and
+                                         text[close + len(fence):close + len(fence) + 1] != "`"):
+            close += 1
+        if close == len(text):                 # nothing closes this string
+            segments.append((False, fence))
+            i = j
+        else:
+            segments.append((True, text[j:close]))
+            i = close + len(fence)
+    return segments
+
+
 def editor_saves(text):
     """What the collaborative editor stores for a description. Paired `**`
-    stay bold delimiters and backticked spans stay inline code; every other
-    character outside inline code goes through editor_escape."""
+    stay bold delimiters and inline code keeps its content verbatim, stored
+    between single backticks whatever opened it; every other character
+    outside inline code goes through editor_escape."""
     lines = []
     for line in text.split("\n"):
         parts = line.split("**")
         if len(parts) % 2 == 0:        # one `**` too many: that one is text
             parts[-2:] = [parts[-2] + "**" + parts[-1]]
         lines.append("**".join(
-            "`".join(editor_escape(part) if i % 2 == 0 else part
-                     for i, part in enumerate(piece.split("`")))
+            "".join("`%s`" % chunk if is_code else editor_escape(chunk)
+                    for is_code, chunk in editor_segments(piece))
             for piece in parts))
     return "\n".join(lines)
 
@@ -1317,14 +1346,18 @@ class RoundTests(unittest.TestCase):
         self.assertIn(ID1, m.edits[0][1])
 
     def test_invalid_exclude_list_changes_nothing_and_reports(self):
+        # the block stays missing: the same message is reported every round
+        # and, the editor keeping inline code as written, written once
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max")],
                         issue={"description": "## 最新状态\n\n> placeholder\n\nno block at all"})
-        http = FakeHTTP()
-        code, _, _ = self.run_with_budget(m, http)
-        self.assertEqual(code, 0)
+        http, rounds = FakeHTTP(), []
+        for hours in (0, 6, 12):
+            code, _, _ = self.run_with_budget(m, http, now=NOW + datetime.timedelta(hours=hours))
+            rounds.append((code, len(m.edits)))
+        self.assertEqual(rounds, [(0, 1)] * 3)
         self.assertEqual(http.calls, [])
         self.assertFalse(any(c[:2] == ["agent", "update"] for c in m.calls))
-        self.assertIn("本轮未改任何 agent", m.edits[0][1])
+        self.assertIn("has no `effort-tuner-exclude` block；本轮未改任何 agent", m.edits[0][1])
 
     def test_excluded_agent_not_written_and_not_reported(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one"),

@@ -48,9 +48,10 @@ REFRESHED_PREFIX = "刷新于 "
 # undoes both on either side, so a section read back from the issue equals the
 # freshly rendered text it came from, whatever an agent name or an anomaly
 # message contains.
-# shortcut: Markdown structure the codec rebuilds differently — a bare URL
-# autolinked, `_x_` emphasised as `*x*`, stray backticks or `**` — rewrites
-# every round; teach the comparison about it if an agent name ever carries one
+# shortcut: Markdown structure the codec rebuilds differently — a bare URL or
+# email address autolinked, `_x_` emphasised as `*x*`, `~x~` struck through
+# as `~~x~~`, stray backticks or `**` — rewrites every round; teach the
+# comparison about it if an agent name ever carries one
 ESCAPED = frozenset(string.punctuation)
 
 # codex-cli 0.177.4 `codex debug models`; cheapest first.
@@ -141,7 +142,9 @@ def parse_exclude_list(description):
     """
     match = re.search(r"```" + EXCLUDE_BLOCK + r"\s*\n(.*?)```", description, re.S)
     if not match:
-        raise TunerError("tracking-issue description has no ```%s``` block" % EXCLUDE_BLOCK)
+        # inline code with single backticks: the editor stores that verbatim,
+        # so the message in the status section does not rewrite it every round
+        raise TunerError("tracking-issue description has no `%s` block" % EXCLUDE_BLOCK)
     ids = set()
     for line_no, raw in enumerate(match.group(1).splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
