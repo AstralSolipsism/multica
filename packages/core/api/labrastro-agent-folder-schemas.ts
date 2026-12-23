@@ -48,7 +48,6 @@ export const AgentFolderDeletedSchema = z.object({ deleted: z.literal(true) });
 export const AgentPlacementUpdatedSchema = z.object({ updated: z.literal(true) });
 
 export type AgentFolder = z.infer<typeof AgentFolderSchema>;
-export type AgentPlacement = z.infer<typeof AgentPlacementSchema>;
 export type AgentSquadFolder = z.infer<typeof AgentSquadFolderSchema>;
 export type AgentFolderTree = z.infer<typeof AgentFolderTreeSchema>;
 export type AgentFolderDeleted = z.infer<typeof AgentFolderDeletedSchema>;
