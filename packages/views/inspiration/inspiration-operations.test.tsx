@@ -11,9 +11,15 @@ import {
   inspirationKeys,
   InspirationCardSchema,
   InspirationManagementAgentSchema,
+  InspirationIngestJobsSchema,
+  InspirationIngestResultSchema,
+  InspirationItemListSchema,
+  InspirationOperationSchema,
   InspirationReviewItemSchema,
   InspirationReviewSchema,
+  InspirationStatusSchema,
   InspirationSubmissionListSchema,
+  InspirationUndoSchema,
   type InspirationCard,
   type InspirationReviewItem,
 } from "@multica/core/api";
@@ -89,8 +95,8 @@ function renderWithQuery(ui: ReactElement, client = new QueryClient({
 }
 
 beforeEach(() => {
-  vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 0, items: [] });
-  vi.mocked(api.listInspirationIngestJobs).mockResolvedValue({
+  vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 0, items: [] }));
+  vi.mocked(api.listInspirationIngestJobs).mockResolvedValue(InspirationIngestJobsSchema.parse({
     jobs: [{
       job_id: "job-1",
       batch_id: "batch-1",
@@ -99,16 +105,16 @@ beforeEach(() => {
       error_code: null,
       created_at: "2026-12-21T08:00:00Z",
     }],
-  });
+  }));
   vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
     my_pending_count: 0,
     items: [{ record_key: "ingest:video-1", state: "ok", item: card("video-1", "入库条目"), reject_reason: "" }],
   }));
-  vi.mocked(api.ingestInspiration).mockResolvedValue({
+  vi.mocked(api.ingestInspiration).mockResolvedValue(InspirationIngestResultSchema.parse({
     batch_id: "batch-2",
     submissions: [{ status: "queued", job_id: "job-2", item_key: "video-2" }],
-  });
-  vi.mocked(api.getInspirationStatus).mockResolvedValue({
+  }));
+  vi.mocked(api.getInspirationStatus).mockResolvedValue(InspirationStatusSchema.parse({
     caller: { user_id: "admin", name: "管理员", role: "admin" },
     categories: [
       { id: "comp", path: "美术 / 构图", parent: null, hue: 20 },
@@ -119,11 +125,11 @@ beforeEach(() => {
     my_pending_total: 0,
     ingest_running_total: 0,
     review_pending_total: 3,
-  });
-  vi.mocked(api.decideInspirationReview).mockResolvedValue({ operation_id: "review-op" });
-  vi.mocked(api.batchApproveInspirationReview).mockResolvedValue({ operation_id: "batch-op" });
-  vi.mocked(api.dismissMyInspirationSubmissions).mockResolvedValue({ operation_id: "dismiss-op" });
-  vi.mocked(api.undoInspirationOperation).mockResolvedValue({ operation_id: "dismiss-op", undone: true });
+  }));
+  vi.mocked(api.decideInspirationReview).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "review-op" }));
+  vi.mocked(api.batchApproveInspirationReview).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "batch-op" }));
+  vi.mocked(api.dismissMyInspirationSubmissions).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "dismiss-op" }));
+  vi.mocked(api.undoInspirationOperation).mockResolvedValue(InspirationUndoSchema.parse({ operation_id: "dismiss-op", undone: true }));
   window.localStorage.clear();
 });
 
@@ -137,7 +143,7 @@ afterEach(() => {
 describe("InspirationIngestControl", () => {
   it("does not start the two-second polling loop for paused jobs", async () => {
     vi.useFakeTimers();
-    vi.mocked(api.listInspirationIngestJobs).mockResolvedValue({
+    vi.mocked(api.listInspirationIngestJobs).mockResolvedValue(InspirationIngestJobsSchema.parse({
       jobs: [{
         job_id: "job-paused",
         batch_id: "batch-paused",
@@ -146,8 +152,8 @@ describe("InspirationIngestControl", () => {
         error_code: null,
         created_at: "2026-12-21T08:00:00Z",
       }],
-    });
-    vi.mocked(api.getInspirationStatus).mockResolvedValue({
+    }));
+    vi.mocked(api.getInspirationStatus).mockResolvedValue(InspirationStatusSchema.parse({
       caller: { user_id: "member", name: "成员", role: "member" },
       categories: [],
       concepts: [],
@@ -155,7 +161,7 @@ describe("InspirationIngestControl", () => {
       my_pending_total: 0,
       ingest_running_total: 1,
       review_pending_total: 0,
-    });
+    }));
     renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
 
     await vi.waitFor(() => expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(1));
@@ -176,8 +182,8 @@ describe("InspirationIngestControl", () => {
       created_at: "2026-12-21T08:00:00Z",
     };
     vi.mocked(api.listInspirationIngestJobs)
-      .mockResolvedValueOnce({ jobs: [jobs] })
-      .mockResolvedValue({ jobs: [{ ...jobs, status: "succeeded" }] });
+      .mockResolvedValueOnce(InspirationIngestJobsSchema.parse({ jobs: [jobs] }))
+      .mockResolvedValue(InspirationIngestJobsSchema.parse({ jobs: [{ ...jobs, status: "succeeded" }] }));
     renderWithQuery(
       <>
         <InspirationIngestControl workspaceId="ws-1" isAdmin={false} />
@@ -205,13 +211,13 @@ describe("InspirationIngestControl", () => {
 
   it("shows a rejection reason in the queue and dismisses only closed records", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue({
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
       my_pending_count: 1,
       items: [
         { record_key: "concept:rhythm", concept_id: "rhythm", title: "节奏", state: "rejected", reject_reason: "概念重名" },
         { record_key: "concept:balance", concept_id: "balance", title: "平衡", state: "pending", reject_reason: "" },
       ],
-    });
+    }));
     renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
 
     await user.click(screen.getByRole("button", { name: "入库队列" }));
@@ -250,7 +256,7 @@ describe("InspirationIngestControl", () => {
 describe("InspirationGallery", () => {
   it("continues past the first 40 items without duplicating accumulated pages", async () => {
     const firstPage = Array.from({ length: 40 }, (_, index) => card(`video-${index + 1}`, `条目 ${index + 1}`));
-    vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => ({
+    vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => InspirationItemListSchema.parse({
       total: 41,
       items: params.offset === 40 ? [card("video-41", "条目 41")] : firstPage,
     }));
@@ -318,7 +324,7 @@ describe("InspirationGallery", () => {
     const first = { ...card("video-1", "甲命中"), anchor: "video-1@2000-3000" };
     const second = { ...card("video-1", "乙方命中"), anchor: "video-1@12500-17500:L13-27" };
     const firstKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", "甲"];
-    client.setQueryData(firstKey, { pages: [{ total: 1, items: [first] }], pageParams: [0] });
+    client.setQueryData(firstKey, { pages: [InspirationItemListSchema.parse({ total: 1, items: [first] })], pageParams: [0] });
     await client.invalidateQueries({ queryKey: firstKey, refetchType: "none" });
     const firstResponse = Promise.withResolvers<{ total: number; items: InspirationCard[] }>();
     const calls: Array<string | undefined> = [];
@@ -329,7 +335,7 @@ describe("InspirationGallery", () => {
         firstSignal = params.signal;
         return firstResponse.promise;
       }
-      return Promise.resolve({ total: params.q === "乙方" ? 1 : 0, items: params.q === "乙方" ? [second] : [] });
+      return Promise.resolve(InspirationItemListSchema.parse({ total: params.q === "乙方" ? 1 : 0, items: params.q === "乙方" ? [second] : [] }));
     });
     vi.useFakeTimers();
     renderWithQuery(
@@ -376,7 +382,7 @@ describe("InspirationGallery", () => {
     const secondResponse = Promise.withResolvers<{ total: number; items: InspirationCard[] }>();
     vi.mocked(api.listInspirationItems).mockImplementation((_workspaceId, params = {}) => {
       if (params.q === "乙") return secondResponse.promise;
-      return Promise.resolve({ total: params.q === "甲" ? 1 : 0, items: params.q === "甲" ? [first] : [] });
+      return Promise.resolve(InspirationItemListSchema.parse({ total: params.q === "甲" ? 1 : 0, items: params.q === "甲" ? [first] : [] }));
     });
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
@@ -393,7 +399,7 @@ describe("InspirationGallery", () => {
     expect(screen.queryByText("没有符合条件的灵感")).not.toBeInTheDocument();
     expect(screen.getByLabelText("正在加载灵感")).toBeInTheDocument();
 
-    secondResponse.resolve({ total: 1, items: [second] });
+    secondResponse.resolve(InspirationItemListSchema.parse({ total: 1, items: [second] }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "播放视频切片：乙命中" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "播放视频切片：乙命中" }));
     expect(openItem).toHaveBeenCalledWith(expect.objectContaining({
@@ -403,7 +409,7 @@ describe("InspirationGallery", () => {
 
   it("opens a video search hit at its transcript anchor", async () => {
     const hit = { ...card("video-1", "命中视频"), anchor: "video-1@12500-17500:L2-3" };
-    vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 1, items: [hit] });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [hit] }));
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
     );
@@ -420,7 +426,7 @@ describe("InspirationGallery", () => {
     "video-1@12500-12500:L13-27",
   ])("opens an equal-time video hit at 12.5 seconds: %s", async (anchor) => {
     const hit = { ...card("video-1", "同刻字幕"), anchor };
-    vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 1, items: [hit] });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [hit] }));
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
     );
@@ -440,7 +446,7 @@ describe("InspirationGallery", () => {
       post: { highlight_paragraph: 0, page_count: 3, aspect_ratio: "3:4" },
       anchor: "post-1#p2",
     };
-    vi.mocked(api.listInspirationItems).mockResolvedValue({ total: 1, items: [hit] });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [hit] }));
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
     );
@@ -454,9 +460,9 @@ describe("InspirationGallery", () => {
 
   it("starts a fresh offset-zero query when category and content filters change", async () => {
     vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => {
-      if (params.content_type === "post") return { total: 1, items: [card("post-1", "图文条目")] };
-      if (params.category === "美术") return { total: 1, items: [card("art-1", "分类条目")] };
-      return { total: 1, items: [card("all-1", "全部条目")] };
+      if (params.content_type === "post") return InspirationItemListSchema.parse({ total: 1, items: [card("post-1", "图文条目")] });
+      if (params.category === "美术") return InspirationItemListSchema.parse({ total: 1, items: [card("art-1", "分类条目")] });
+      return InspirationItemListSchema.parse({ total: 1, items: [card("all-1", "全部条目")] });
     });
     renderWithQuery(
       <InspirationGallery
@@ -499,10 +505,10 @@ describe("InspirationReview", () => {
         scenarios: [],
       },
     });
-    vi.mocked(api.getInspirationReview).mockResolvedValue({
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
       total: 2,
       items: [concept("rhythm", "节奏"), concept("composition", "构图")],
-    });
+    }));
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
     expect(await screen.findAllByText("提案人 成员 · 补齐术语")).toHaveLength(2);
@@ -525,31 +531,43 @@ describe("InspirationReview", () => {
     }));
   });
 
-  it.each([
-    { name: "empty categories", categories: [] },
-    { name: "multiple categories", categories: ["设计/构图", "设计/光影"] },
-    { name: "an already unique AI top choice", categories: ["设计/构图"] },
-  ])("uses an explicit category unless batch confirm preserves $name", async ({ categories }) => {
-    const item = InspirationReviewItemSchema.parse({
+  it("batches only uniquely categorized rows and leaves a mixed selection for explicit approval", async () => {
+    const user = userEvent.setup();
+    const eligible = InspirationReviewItemSchema.parse(contract.review_uncertain.items[0]);
+    const explicit = InspirationReviewItemSchema.parse({
       ...contract.review_uncertain.items[0],
-      item: { ...contract.review_uncertain.items[0]!.item, categories, category: categories[0] ?? null },
+      review_id: "item:explicit",
+      item: {
+        ...contract.review_uncertain.items[0]!.item,
+        item_key: "explicit",
+        title: "需要明确归类",
+        categories: [],
+        category: null,
+      },
     });
-    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({ total: 1, items: [item] }));
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
+      total: 2,
+      items: [eligible, explicit],
+    }));
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
-    await userEvent.setup().click(await screen.findByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await user.click(await screen.findByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await waitFor(() => expect(api.batchApproveInspirationReview).toHaveBeenCalledWith("ws-1", [eligible.review_id]));
+    expect(api.batchApproveInspirationReview).toHaveBeenCalledTimes(1);
+    expect(api.decideInspirationReview).not.toHaveBeenCalled();
 
-    if (categories.length === 1 && categories[0] === "设计/构图") {
-      await waitFor(() => expect(api.batchApproveInspirationReview).toHaveBeenCalledWith("ws-1", [item.review_id]));
-      expect(api.decideInspirationReview).not.toHaveBeenCalled();
-    } else {
-      await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
-        review_id: item.review_id,
-        action: "reclassify",
-        category: "设计/构图",
-      }));
-      expect(api.batchApproveInspirationReview).not.toHaveBeenCalled();
-    }
+    const toastOptions = toast.success.mock.calls[0]?.[1];
+    toastOptions?.action?.onClick();
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "batch-op"));
+
+    const row = screen.getByRole("heading", { name: "需要明确归类" }).closest("article") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "确认归类" }));
+    await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
+      review_id: "item:explicit",
+      action: "reclassify",
+      category: "设计/构图",
+    }));
+    expect(api.batchApproveInspirationReview).toHaveBeenCalledTimes(1);
   });
 
   it("localizes admin failures without losing readable KB errors or exposing 5xx details", async () => {
@@ -567,6 +585,14 @@ describe("InspirationReview", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
     await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("分类定义不完整"));
 
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("Bad Request", 400, "Bad Request"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("批量确认失败，请刷新后重试"));
+
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("", 422, "Unprocessable Entity"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("批量确认失败，请刷新后重试"));
+
     vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("pgx secret detail", 500, "Internal Server Error"));
     await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
     await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("批量确认失败，请刷新后重试"));
@@ -574,7 +600,7 @@ describe("InspirationReview", () => {
   });
 
   it("excludes a human-corrected row from AI top-choice batch approval", async () => {
-    vi.mocked(api.getInspirationReview).mockResolvedValue({
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
       total: 1,
       items: [{
         review_id: "item:v",
@@ -582,7 +608,7 @@ describe("InspirationReview", () => {
         item: card("v", "Example"),
         candidates: [{ category: "A", score: 0.6 }, { category: "B", score: 0.4 }],
       }],
-    });
+    }));
     renderWithQuery(<InspirationReview workspaceId="ws-1" />);
 
     fireEvent.click((await screen.findByText("B")).closest("button")!);
@@ -677,6 +703,8 @@ describe("InspirationReview", () => {
 
     const categoryRow = screen.getByRole("heading", { name: "新建分类\"美术 / 新分类\"" }).closest("article") as HTMLElement;
     await user.selectOptions(within(categoryRow).getByLabelText("也可以不新建，改入已有分类："), "美术 / 构图");
+    expect(within(categoryRow).queryByText("同意后将这 1 条移入新分类")).not.toBeInTheDocument();
+    expect(within(categoryRow).getByText("不会创建新分类，相关内容将改入所选的已有分类。")).toBeInTheDocument();
     await user.click(within(categoryRow).getByRole("button", { name: "确认改入已有分类" }));
     await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
       review_id: "catprop:new",
@@ -687,9 +715,10 @@ describe("InspirationReview", () => {
 });
 
 describe("InspirationSubmissions", () => {
-  it("shows a rejected concept proposal and dismisses its closed record", async () => {
+  it("shows a rejected concept proposal as text and dismisses its closed record", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue({
+    const onOpenConcept = vi.fn();
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
       my_pending_count: 0,
       items: [{
         record_key: "concept:rhythm",
@@ -698,10 +727,13 @@ describe("InspirationSubmissions", () => {
         state: "rejected",
         reject_reason: "概念重名",
       }],
-    });
-    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={vi.fn()} />);
+    }));
+    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={onOpenConcept} />);
 
     expect(await screen.findByText("申请概念\"节奏\"")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "申请概念\"节奏\"" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("申请概念\"节奏\""));
+    expect(onOpenConcept).not.toHaveBeenCalled();
     expect(screen.getByText("概念重名")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "清除记录" }));
     await waitFor(() => expect(api.dismissMyInspirationSubmissions).toHaveBeenCalledWith("ws-1", {
@@ -709,8 +741,12 @@ describe("InspirationSubmissions", () => {
     }));
   });
 
-  it("uses readable concept titles and opens approved concepts and mounts", async () => {
+  it("uses readable concept titles and opens visible approved concepts and approved or rejected mounts", async () => {
     const onOpenConcept = vi.fn();
+    vi.mocked(api.getInspirationStatus).mockResolvedValue(InspirationStatusSchema.parse({
+      ...contract.status_ok,
+      concepts: [{ concept_id: "rhythm", title: "节奏", category: "设计", status: "active" }],
+    }));
     vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
       my_pending_count: 0,
       items: [
@@ -735,16 +771,36 @@ describe("InspirationSubmissions", () => {
           decided_at: "2026-12-21T09:00:00Z",
           reject_reason: "",
         },
+        {
+          record_key: "mount:rhythm:video-3",
+          concept_id: "rhythm",
+          concept_title: "节奏",
+          title: "被驳回的挂载",
+          item_key: "video-3",
+          note: "仍需保留记录",
+          start_seconds: 2,
+          end_seconds: 12,
+          preferred_media: "video",
+          highlight_paragraph: null,
+          added_by_type: "member",
+          added_by_id: "me",
+          added_by_name: "我",
+          state: "rejected",
+          requested_at: "2026-12-21T08:00:00Z",
+          decided_by_id: "admin",
+          decided_at: "2026-12-21T09:00:00Z",
+          reject_reason: "片段不准确",
+        },
       ],
     }));
     renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={onOpenConcept} />);
 
     const titles = await screen.findAllByRole("button", { name: "节奏" });
-    expect(titles).toHaveLength(2);
+    expect(titles).toHaveLength(3);
     for (const title of titles) await userEvent.setup().click(title);
-    expect(onOpenConcept).toHaveBeenCalledTimes(2);
+    expect(onOpenConcept).toHaveBeenCalledTimes(3);
     expect(onOpenConcept).toHaveBeenCalledWith("rhythm");
-    expect(screen.getByText("申请挂载到\"节奏\"")).toBeInTheDocument();
+    expect(screen.getAllByText("申请挂载到\"节奏\"")).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "原始条目" })).toBeInTheDocument();
   });
 
@@ -763,7 +819,7 @@ describe("InspirationSubmissions", () => {
 
   it("distinguishes ingest and mount records and reports an invalid undo", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue({
+    vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
       my_pending_count: 0,
       items: [
         { record_key: "ingest:video-1", state: "ok", item: card("video-1", "入库条目"), reject_reason: "" },
@@ -787,7 +843,7 @@ describe("InspirationSubmissions", () => {
           reject_reason: "挂载说明不足",
         },
       ],
-    });
+    }));
     vi.mocked(api.undoInspirationOperation).mockRejectedValue(new Error("undo_not_latest"));
     renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={vi.fn()} />);
 
@@ -796,7 +852,8 @@ describe("InspirationSubmissions", () => {
     expect(screen.getByText("挂载说明不足")).toBeInTheDocument();
 
     const mountRow = screen.getByRole("heading", { name: "挂载条目" }).closest("article") as HTMLElement;
-    expect(within(mountRow).getByRole("button", { name: "构图概念" })).toBeInTheDocument();
+    expect(within(mountRow).getByText("构图概念")).toBeInTheDocument();
+    expect(within(mountRow).queryByRole("button", { name: "构图概念" })).not.toBeInTheDocument();
     await user.click(within(mountRow).getByRole("button", { name: "清除记录" }));
     const undoButton = await screen.findByRole("button", { name: "撤销上一步" });
     await user.click(undoButton);

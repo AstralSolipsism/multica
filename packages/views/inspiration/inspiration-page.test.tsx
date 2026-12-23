@@ -152,7 +152,7 @@ it("resets the real player, drawer and chat focus on workspace change but not vi
     </I18nProvider>
   );
   const view = render(pageTree());
-  fireEvent.click(await screen.findByRole("button", { name: /镜头构图/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "播放视频切片：镜头构图" }));
   const video = document.querySelector("video")!;
   fireEvent.loadedMetadata(video);
 

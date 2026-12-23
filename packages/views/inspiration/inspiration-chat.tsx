@@ -306,18 +306,14 @@ export function InspirationReceiptMessage({
   onUndone?: (operationId: string) => void;
 }) {
   const { t } = useT("inspiration");
-  const [locallyUndone, setLocallyUndone] = useState(false);
   const undo = useInspirationUndo(workspaceId, {
     onSuccess: () => {
-      setLocallyUndone(true);
       onUndone?.(receipt.operation_id);
       toast.success(t(($) => $.chat.undone_toast));
     },
     onError: (error) => toast.error(clientErrorMessage(error) ?? t(($) => $.chat.undo_failed)),
   });
-  const undone = receipt.undone === true || (onUndone
-    ? undoneOperationIds?.has(receipt.operation_id) === true
-    : locallyUndone);
+  const undone = receipt.undone === true || undoneOperationIds?.has(receipt.operation_id) === true;
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
       <div className="flex items-start gap-2.5">

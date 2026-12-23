@@ -603,7 +603,7 @@ describe("InspirationPlayerSurface", () => {
 
     const drawer = screen.getByRole("dialog");
     expect(drawer.parentElement).toHaveClass("max-sm:bottom-40");
-    expect(screen.getByRole("region", { name: "正在播放" })).toHaveClass("bottom-24", "z-[60]");
+    expect(screen.getByRole("region", { name: "正在播放" })).toHaveClass("bottom-24", "z-60");
     await user.click(screen.getByRole("button", { name: "暂停" }));
     expect(video.pause).toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "关闭播放" }));

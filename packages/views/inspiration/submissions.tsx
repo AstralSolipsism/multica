@@ -39,6 +39,13 @@ export function InspirationSubmissions({ workspaceId, onOpenConcept }: { workspa
     enabled: Boolean(workspaceId),
   });
 
+  const statusQuery = useQuery({
+    queryKey: inspirationKeys.status(workspaceId),
+    queryFn: () => api.getInspirationStatus(workspaceId),
+    enabled: Boolean(workspaceId),
+  });
+  const visibleConceptIds = new Set(statusQuery.data?.concepts.map((concept) => concept.concept_id));
+
   const items = submissionsQuery.data?.items ?? [];
   const visibleItems = filter === "all" ? items : items.filter((item) => item.state === filter);
   const closedCount = items.filter((item) => item.state !== "pending").length;
@@ -160,9 +167,13 @@ export function InspirationSubmissions({ workspaceId, onOpenConcept }: { workspa
                     </div>
                     <h2 className="mt-2 text-title-sm font-semibold">{title}</h2>
                     {!ingestRecord && (isInspirationMountSubmission(record) || record.state === "ok") && (
-                      <button type="button" className="mt-1 text-left text-body text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenConcept(record.concept_id)}>
-                        {isInspirationMountSubmission(record) ? record.concept_title : record.title}
-                      </button>
+                      visibleConceptIds.has(record.concept_id) ? (
+                        <button type="button" className="mt-1 rounded-sm text-left text-body text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenConcept(record.concept_id)}>
+                          {isInspirationMountSubmission(record) ? record.concept_title : record.title}
+                        </button>
+                      ) : isInspirationMountSubmission(record) ? (
+                        <p className="mt-1 text-body text-muted-foreground">{record.concept_title}</p>
+                      ) : null
                     )}
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">

@@ -364,7 +364,7 @@ export function InspirationPlayerSurface() {
       {activeItem && !drawerIsActive ? (
         <div className={cn(
           "pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating",
-          drawerItem && "bottom-24 z-[60]",
+          drawerItem && "bottom-24 z-60",
         )} role="region" aria-label={t(($) => $.player.playing_region)}>
           <button
             type="button"

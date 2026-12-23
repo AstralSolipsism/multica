@@ -10,6 +10,7 @@ import {
   type InspirationCategory,
   type InspirationConceptDetail,
   type InspirationConceptSummary,
+  type InspirationItemDetail,
   InspirationCardSchema,
   InspirationCategorySchema,
   InspirationConceptDetailSchema,
@@ -17,6 +18,8 @@ import {
   InspirationSampleSchema,
   InspirationItemDetailSchema,
   InspirationItemListSchema,
+  InspirationOperationSchema,
+  InspirationUndoSchema,
 } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
@@ -171,16 +174,16 @@ beforeEach(() => {
     summary: "",
     paragraphs: ["第一段", "第二段", "第三段"],
   }));
-  vi.mocked(api.createInspirationCategory).mockResolvedValue({ operation_id: "category-op" });
-  vi.mocked(api.createInspirationConcept).mockResolvedValue({ operation_id: "create-op" });
-  vi.mocked(api.undoInspirationOperation).mockResolvedValue({ operation_id: "create-op", undone: true });
-  vi.mocked(api.updateInspirationConcept).mockResolvedValue({ operation_id: "edit-op" });
-  vi.mocked(api.mountInspirationConcept).mockResolvedValue({ operation_id: "mount-op" });
-  vi.mocked(api.unmountInspirationConcept).mockResolvedValue({ operation_id: "unmount-op" });
-  vi.mocked(api.listInspirationItems).mockResolvedValue({
+  vi.mocked(api.createInspirationCategory).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "category-op" }));
+  vi.mocked(api.createInspirationConcept).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "create-op" }));
+  vi.mocked(api.undoInspirationOperation).mockResolvedValue(InspirationUndoSchema.parse({ operation_id: "create-op", undone: true }));
+  vi.mocked(api.updateInspirationConcept).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "edit-op" }));
+  vi.mocked(api.mountInspirationConcept).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "mount-op" }));
+  vi.mocked(api.unmountInspirationConcept).mockResolvedValue(InspirationOperationSchema.parse({ operation_id: "unmount-op" }));
+  vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({
     total: 2,
     items: [card("video-2", "Video sample", "video"), card("post-1", "Post sample", "post")],
-  });
+  }));
 });
 
 afterEach(() => {
@@ -281,12 +284,39 @@ describe("InspirationWiki", () => {
     expect(api.listInspirationItems).toHaveBeenCalledWith("ws-1", expect.objectContaining({ q: "镜头节奏" }));
   });
 
+  it("waits for post details and recovers from a detail failure before mounting", async () => {
+    const pendingDetail = Promise.withResolvers<InspirationItemDetail>();
+    vi.mocked(api.getInspirationItem).mockReturnValueOnce(pendingDetail.promise);
+    renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "申请挂载样例" }));
+    fireEvent.click((await screen.findByText("Post sample")).closest("button")!);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("正在加载详情");
+    expect(screen.getByRole("button", { name: "提交申请" })).toBeDisabled();
+    expect(screen.queryByLabelText("高亮段落序号（从 1 开始）")).not.toBeInTheDocument();
+    expect(api.mountInspirationConcept).not.toHaveBeenCalled();
+
+    pendingDetail.reject(new Error("forbidden"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法读取灵感详情");
+    expect(screen.getByRole("button", { name: "提交申请" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+
+    const paragraph = await screen.findByLabelText("高亮段落序号（从 1 开始）");
+    expect(paragraph).toHaveAttribute("max", "3");
+    expect(screen.getByRole("button", { name: "提交申请" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", {
+      item_key: "post-1",
+      highlight_paragraph: 1,
+    }));
+  });
+
   it("submits a member post mount with only its highlight paragraph", async () => {
     renderWiki();
     fireEvent.click(await screen.findByRole("button", { name: "申请挂载样例" }));
     const title = await screen.findByText("Post sample");
     fireEvent.click(title.closest("button")!);
-    fireEvent.change(screen.getByLabelText("高亮段落序号（从 1 开始）"), { target: { value: "3" } });
+    fireEvent.change(await screen.findByLabelText("高亮段落序号（从 1 开始）"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("挂载说明（可选）"), { target: { value: "第三段直接解释概念" } });
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
 
@@ -460,24 +490,23 @@ describe("InspirationWiki", () => {
     await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", expect.objectContaining({ item_key: "video-2" })));
   });
 
-  it("hides rejected samples on an active concept and lets the same item return to pending", async () => {
-    const rejected = { ...sample(card("video-1", "Rejected sample", "video")), state: "rejected" as const, reject_reason: "定位不准确" };
-    const pending = { ...rejected, state: "pending" as const, reject_reason: null };
+  it("lets an item missing from concept detail return as pending after remounting", async () => {
+    const media = card("video-1", "Remounted sample", "video");
+    const pending = { ...sample(media), state: "pending" as const, reject_reason: null };
     vi.mocked(api.getInspirationConcept)
-      .mockResolvedValueOnce(detail([rejected]))
+      .mockResolvedValueOnce(detail())
       .mockResolvedValueOnce(detail([pending]));
-    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [rejected.item] }));
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [media] }));
     renderWiki();
 
     expect(await screen.findByText("这个概念还没有样例")).toBeInTheDocument();
-    expect(screen.queryByText("Rejected sample")).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "申请挂载样例" })[0]!);
     const dialog = screen.getByRole("dialog");
-    fireEvent.click((await within(dialog).findByText("Rejected sample")).closest("button")!);
+    fireEvent.click((await within(dialog).findByText("Remounted sample")).closest("button")!);
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
 
     await waitFor(() => expect(api.mountInspirationConcept).toHaveBeenCalledWith("ws-1", "hitstop", expect.objectContaining({ item_key: "video-1" })));
-    expect(await screen.findByText("Rejected sample")).toBeInTheDocument();
+    expect(await screen.findByText("Remounted sample")).toBeInTheDocument();
     expect(screen.getByText("待审批")).toBeInTheDocument();
   });
 
@@ -488,7 +517,7 @@ describe("InspirationWiki", () => {
     renderWiki({ isAdmin: true });
     fireEvent.click(await screen.findByRole("button", { name: "挂载样例" }));
     fireEvent.click((await screen.findByText(golden.title)).closest("button")!);
-    const paragraph = screen.getByLabelText("高亮段落序号（从 1 开始）");
+    const paragraph = await screen.findByLabelText("高亮段落序号（从 1 开始）");
     await waitFor(() => expect(paragraph).toHaveAttribute("max", "2"));
 
     fireEvent.click(screen.getByRole("button", { name: "确认挂载" }));
@@ -532,7 +561,7 @@ describe("InspirationWiki", () => {
     expect(api.mountInspirationConcept).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText("Post sample").closest("button")!);
-    const paragraph = screen.getByLabelText("高亮段落序号（从 1 开始）");
+    const paragraph = await screen.findByLabelText("高亮段落序号（从 1 开始）");
     fireEvent.change(paragraph, { target: { value: "0" } });
     fireEvent.submit(paragraph.closest("form")!);
     expect(await screen.findByRole("alert")).toHaveTextContent("1 到 3");

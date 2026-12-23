@@ -214,8 +214,34 @@ describe("InspirationGallery and covers", () => {
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /镜头构图/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "播放视频切片：镜头构图" }));
     expect(openItem).toHaveBeenCalledWith({ ...item, slice }, { autoplay: true });
+  });
+
+  it("keeps the focused card mounted across a refresh and resets its failed cover", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const item = InspirationCardSchema.parse(contract.items.items[0]);
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [item] }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+      queryClient,
+    );
+    const button = await screen.findByRole("button", { name: "播放视频切片：镜头构图" });
+    button.focus();
+    const image = document.querySelector("img")!;
+    fireEvent.error(image);
+    await waitFor(() => expect(new URL(image.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(image);
+    await waitFor(() => expect(document.querySelector("img")).toBeNull());
+
+    const refreshed = InspirationCardSchema.parse({ ...contract.items.items[0], highlight: "刷新后的亮点" });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [refreshed] }));
+    await queryClient.refetchQueries({ queryKey: inspirationKeys.items("ws-1") });
+
+    expect(await screen.findByText("刷新后的亮点")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "播放视频切片：镜头构图" })).toBe(button);
+    expect(button).toHaveFocus();
+    await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
   });
 
   it("retries both cover sources once when a component update keeps the same item id and URLs", async () => {
