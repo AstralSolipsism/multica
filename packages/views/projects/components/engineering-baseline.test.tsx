@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
+import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
 import type { ApiClient } from "@multica/core/api/client";
@@ -20,13 +21,6 @@ vi.mock("./engineering-baseline-graph", () => ({
   WikiLocalGraph: () => <div data-testid="wiki-local-graph" />,
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "11111111-1111-4111-8111-111111111111" }));
-vi.mock("@multica/core/workspace/hooks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@multica/core/workspace/hooks")>();
-  return {
-    ...actual,
-    useActorName: () => ({ getActorName: (type: string, id: string) => (type === "agent" ? `Agent ${id}` : "Owner") }),
-  };
-});
 vi.mock("../../rich-content/rich-code-block", () => ({
   isRichFenceLanguage: (language: string) => language === "mermaid" || language === "html",
   shouldUpgradeFence: (language: string | undefined, isFenceClosed: boolean) =>
@@ -117,13 +111,12 @@ function pageRead(): WikiPageRead {
   };
 }
 
-function renderWiki() {
+function renderWiki(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const adapter = {
     push: vi.fn(), replace, back: vi.fn(),
     pathname: `/acme/projects/${PROJECT}/engineering`,
     searchParams, hash: "", openInNewTab: vi.fn(), getShareableUrl: (path: string) => path,
   } as unknown as NavigationAdapter;
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <NavigationProvider value={adapter}>
@@ -162,6 +155,51 @@ beforeEach(() => {
 });
 
 describe("EngineeringBaselineWiki", () => {
+  it("flashes a section deep link once across page refreshes", async () => {
+    searchParams.set("section", "rules");
+    const qc = new QueryClient();
+    renderWiki(qc);
+    const heading = await screen.findByRole("heading", { name: "Rules" });
+    const scroll = vi.spyOn(heading, "scrollIntoView");
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
+    try {
+      const key = projectWikiPageOptions(WS, PROJECT, "overview", WIKI_PAGE_READ_OPTIONS).queryKey;
+      await act(async () => {
+        qc.setQueryData(key, { ...pageRead(), relatedIssues: [] });
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the thread open when Escape dismisses the issue dialog", async () => {
+    searchParams.set("thread", "thread-1");
+    const thread = WikiThreadSchema.parse({
+      id: "thread-1", page_id: PAGE_ID, anchor: { kind: "section", section_anchor: "rules", section_title: "Rules", revision_number: 6 },
+      location: { state: "anchored", section_anchor: "rules" }, comments: [],
+      created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
+    });
+    setApiInstance({
+      getProjectWikiTree, getProjectWikiPage, listMembers, listAgents, listSquads,
+      getProjectWikiThreads: async () => ({ threads: [thread] }),
+      getProjectEngineeringConfig: async () => ({ engineering: { enabled: true } }),
+    } as unknown as ApiClient);
+    renderWiki();
+    const panel = await screen.findByText("§ Rules", {}, { timeout: 4000 });
+    fireEvent.click(within(panel.closest<HTMLElement>("[data-wiki-comments]")!).getByRole("button", { name: "从此段新建任务" }));
+    const dialog = await screen.findByRole("dialog");
+    const tab = document.querySelector("[data-wiki-open-comments]");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(tab).toHaveAttribute("aria-selected", "true");
+  });
+
   it("uses the tree excerpt without fetching a linked body", async () => {
     const result = tree();
     result.pages[1]!.excerpt = "Cached summary.";
