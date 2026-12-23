@@ -909,38 +909,72 @@ func TestPiExecuteAppendsStderrTailWhenProcessDiesWithoutTurnError(t *testing.T)
 	// A CLI that dies without reporting a turn error (V8 abort, OOM) leaves
 	// "exit status N" as the whole Result.Error, with the reason only in the
 	// daemon log. The sanitized stderr tail travels with the error instead.
-	script := "#!/bin/sh\ncat >/dev/null\nprintf 'FATAL ERROR: Reached heap limit\\nAuthorization: Bearer s3cr3t\\n' >&2\nexit 134\n"
-	fakePath := filepath.Join(t.TempDir(), "pi")
-	writeTestExecutable(t, fakePath, []byte(script))
+	longValue := strings.Repeat(piFakeCredentialChunk, 70)
+	tests := []struct {
+		name       string
+		stderr     string
+		want       string
+		credential string
+	}{
+		{
+			name:   "short log",
+			stderr: "FATAL ERROR: Reached heap limit\nAuthorization: Bearer s3cr3t\n",
+			want:   " stderr: FATAL ERROR: Reached heap limit\nAuthorization: [REDACTED]",
+		},
+		{
+			// About 2.5 KB with a 700-byte credential: limiting the tail
+			// before sanitizing it cut the credential off from its key.
+			name:       "credential longer than the summary limit",
+			stderr:     "Authorization: Bearer " + longValue + "\n" + piCrashDiagnostics(1781) + "\n",
+			want:       " stderr: ",
+			credential: longValue,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			script := "#!/bin/sh\ncat >/dev/null\ncat >&2 <<'EOF'\n" + tt.stderr + "EOF\nexit 134\n"
+			fakePath := filepath.Join(t.TempDir(), "pi")
+			writeTestExecutable(t, fakePath, []byte(script))
 
-	backend, err := New("pi", Config{ExecutablePath: fakePath, Logger: slog.Default()})
-	if err != nil {
-		t.Fatalf("new pi backend: %v", err)
-	}
+			backend, err := New("pi", Config{ExecutablePath: fakePath, Logger: slog.Default()})
+			if err != nil {
+				t.Fatalf("new pi backend: %v", err)
+			}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	session, err := backend.Execute(ctx, "prompt-ignored", ExecOptions{Timeout: 5 * time.Second})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	for range session.Messages {
-	}
-	result := <-session.Result
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			session, err := backend.Execute(ctx, "prompt-ignored", ExecOptions{Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			for range session.Messages {
+			}
+			result := <-session.Result
 
-	if result.Status != "failed" {
-		t.Fatalf("expected status=failed, got %q (error=%q)", result.Status, result.Error)
-	}
-	for _, want := range []string{
-		"exited with error: exit status 134",
-		" stderr: FATAL ERROR: Reached heap limit\nAuthorization: [REDACTED]",
-	} {
-		if !strings.Contains(result.Error, want) {
-			t.Fatalf("Error: got %q, want it to carry %q", result.Error, want)
-		}
-	}
-	if strings.Contains(result.Error, "s3cr3t") {
-		t.Fatalf("Error: got %q, want the bearer token redacted", result.Error)
+			if result.Status != "failed" {
+				t.Fatalf("expected status=failed, got %q (error=%q)", result.Status, result.Error)
+			}
+			if !strings.Contains(result.Error, "exited with error: exit status 134") {
+				t.Fatalf("Error: got %q, want it to carry the exit status", result.Error)
+			}
+			if !strings.Contains(result.Error, tt.want) {
+				t.Fatalf("Error: got %q, want it to carry %q", result.Error, tt.want)
+			}
+			_, summary, ok := strings.Cut(result.Error, " stderr: ")
+			if !ok {
+				t.Fatalf("Error: got %q, want a stderr summary", result.Error)
+			}
+			if len(summary) > agentStderrTailBytes {
+				t.Fatalf("stderr summary is %d bytes, want at most %d", len(summary), agentStderrTailBytes)
+			}
+			if !strings.Contains(summary, piCrashReason) {
+				t.Fatalf("stderr summary %q lost the crash reason", summary)
+			}
+			if strings.Contains(result.Error, "s3cr3t") {
+				t.Fatalf("Error: got %q, want the bearer token redacted", result.Error)
+			}
+			piAssertNoCredentialFragment(t, result.Error, tt.credential)
+		})
 	}
 }
 
