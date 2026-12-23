@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -263,23 +264,14 @@ func (h *Handler) labrastroHydrateTipChatSources(r *http.Request, sessions []Cha
 	for i, session := range sessions {
 		ids[i] = parseUUID(session.ID)
 	}
-	rows, err := h.Queries.LabrastroListTipChatSources(r.Context(), db.LabrastroListTipChatSourcesParams{
+	rows, denied, err := h.labrastroVisibleTipChatSources(r.Context(), db.LabrastroListTipChatSourcesParams{
 		WorkspaceID: parseUUID(sessions[0].WorkspaceID), UserID: parseUUID(requestUserID(r)), SessionIds: ids,
 	})
 	if err != nil {
 		return nil, err
 	}
 	bySession := make(map[string]*LabrastroTipChatSource, len(rows))
-	denied := make(map[string]bool)
 	for _, row := range rows {
-		visible, err := h.labrastroTipChatVisible(r.Context(), row.ChatSessionID, parseUUID(requestUserID(r)))
-		if err != nil {
-			return nil, err
-		}
-		if !visible {
-			denied[uuidToString(row.ChatSessionID)] = true
-			continue
-		}
 		source, err := labrastroTipChatSource(row)
 		if err != nil {
 			return nil, err
@@ -295,6 +287,45 @@ func (h *Handler) labrastroHydrateTipChatSources(r *http.Request, sessions []Cha
 		visible = append(visible, session)
 	}
 	return visible, nil
+}
+
+// Search checks source access for every credential, without returning snapshots.
+func (h *Handler) labrastroFilterChatSearch(ctx context.Context, workspace, user pgtype.UUID, hits []SearchChatResponse) ([]SearchChatResponse, error) {
+	if len(hits) == 0 {
+		return hits, nil
+	}
+	ids := make([]pgtype.UUID, len(hits))
+	for i, hit := range hits {
+		ids[i] = parseUUID(hit.ID)
+	}
+	_, denied, err := h.labrastroVisibleTipChatSources(ctx, db.LabrastroListTipChatSourcesParams{
+		WorkspaceID: workspace, UserID: user, SessionIds: ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(hits, func(hit SearchChatResponse) bool { return denied[hit.ID] }), nil
+}
+
+func (h *Handler) labrastroVisibleTipChatSources(ctx context.Context, params db.LabrastroListTipChatSourcesParams) ([]db.LabrastroTipChat, map[string]bool, error) {
+	rows, err := h.Queries.LabrastroListTipChatSources(ctx, params)
+	if err != nil {
+		return nil, nil, err
+	}
+	denied := make(map[string]bool)
+	visible := rows[:0]
+	for _, row := range rows {
+		ok, err := h.labrastroTipChatVisible(ctx, row.ChatSessionID, params.UserID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok {
+			visible = append(visible, row)
+		} else {
+			denied[uuidToString(row.ChatSessionID)] = true
+		}
+	}
+	return visible, denied, nil
 }
 
 // Saved side-chat content and resumed model sessions inherit both the snapshot
