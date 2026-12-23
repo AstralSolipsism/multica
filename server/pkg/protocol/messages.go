@@ -6,9 +6,6 @@ const (
 	// DaemonCapabilityEnvironmentTunnelV1 allows preview tunnel rendezvous
 	// over the authenticated daemon WebSocket.
 	DaemonCapabilityEnvironmentTunnelV1 = "environment-tunnel-v1"
-	// DaemonCapabilityThinkingAdaptV1 allows claims to carry the reserved
-	// adaptive thinking mode. Older daemons receive an empty thinking level.
-	DaemonCapabilityThinkingAdaptV1     = "thinking-adapt-v1"
 	DaemonCapabilityYouShouldKnowV1     = "you-should-know-v1"
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
 	DaemonCapabilityCoalescedCommentsV1 = "coalesced-comments-v1"
@@ -595,10 +592,6 @@ type DaemonHeartbeatRequestPayload struct {
 	// the sampler's shared CapturedAt. Same backward-compat story as
 	// PlanQuota.
 	Metrics *HostMetrics `json:"metrics,omitempty"`
-	// ThinkingAdapt carries the daemon's Jev health snapshot (contract §3)
-	// for adaptive thinking. Only runtimes whose provider supports thinking
-	// control attach it. Same backward-compat story as PlanQuota.
-	ThinkingAdapt *ThinkingAdaptSnapshot `json:"thinking_adapt,omitempty"`
 }
 
 // DaemonHeartbeatAckPayload is the server's reply to DaemonHeartbeatRequestPayload.
@@ -660,9 +653,8 @@ const (
 const DaemonHeartbeatMaxBatchRuntimes = 200
 
 type HeartbeatExtras struct {
-	PlanQuota     *RuntimePlanQuota      `json:"plan_quota,omitempty"`
-	Metrics       *HostMetrics           `json:"metrics,omitempty"`
-	ThinkingAdapt *ThinkingAdaptSnapshot `json:"thinking_adapt,omitempty"`
+	PlanQuota *RuntimePlanQuota `json:"plan_quota,omitempty"`
+	Metrics   *HostMetrics      `json:"metrics,omitempty"`
 }
 
 // DaemonHeartbeatBatchRequest is the batch form of POST /api/daemon/heartbeat

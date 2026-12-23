@@ -17,7 +17,6 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
-	"github.com/multica-ai/multica/server/internal/daemon/jev"
 	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
@@ -226,20 +225,6 @@ type Config struct {
 	// PlanQuotaOmpInterval paces the omp collector
 	// (MULTICA_OMP_QUOTA_POLL_INTERVAL, default 2m).
 	PlanQuotaOmpInterval time.Duration
-
-	// Jev adaptive-thinking decision engine (OL-992 S1-3). All values are
-	// daemon-local in the MULTICA_ZENMUX_MANAGEMENT_API_KEY sense: secrets
-	// are read from the environment only, never logged, never serialized,
-	// never reported. One client per daemon shares source health and the breaker.
-	JevDisabled  bool          // MULTICA_JEV_DISABLED: local opt-out, always fail-open
-	JevSources   []jev.Source  // MULTICA_JEV_SOURCES (ordered, default opencode-free); resolved, unusable entries skipped
-	JevTimeout   time.Duration // MULTICA_JEV_TIMEOUT_MS, default 1500ms
-	JevSourceEnv jev.SourceEnv // raw credentials for the optional opencode/dashscope/self-hosted sources
-
-	// Jev decision-sample collection (OL-1013 S1-2). Samples carry redacted
-	// run summaries and stay on this machine.
-	JevCollectDir      string // MULTICA_JEV_COLLECT_DIR: sample directory; empty disables collection entirely
-	JevCollectMaxBytes int64  // MULTICA_JEV_COLLECT_MAX_MB, default 1 GiB; over cap, stop writing (old files are kept)
 }
 
 // Overrides allows CLI flags to override environment variables and defaults.
@@ -805,12 +790,6 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		ProfileCommandOverrides:         profileCommandOverrides,
 		PlanQuotaKimiInterval:           labrastro.PlanQuotaKimiInterval,
 		PlanQuotaOmpInterval:            labrastro.PlanQuotaOmpInterval,
-		JevDisabled:                     labrastro.JevDisabled,
-		JevSources:                      labrastro.JevSources,
-		JevTimeout:                      labrastro.JevTimeout,
-		JevSourceEnv:                    labrastro.JevSourceEnv,
-		JevCollectDir:                   labrastro.JevCollectDir,
-		JevCollectMaxBytes:              labrastro.JevCollectMaxBytes,
 	}, nil
 }
 

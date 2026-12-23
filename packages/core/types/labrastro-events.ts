@@ -39,15 +39,10 @@ export interface LabrastroWorkspaceScopedPayload {
   workspace_id?: string;
 }
 
+/** The daemon's tag on a run launched with a fixed thinking level. */
 export interface TaskMessageThinkingMetadata {
   level: string;
-  mode: "adapt" | "fixed";
-  step?: number;
-  source?: string;
-  confidence?: number;
-  probabilities?: Record<string, number>;
-  latency_ms?: number;
-  fallback?: "timeout" | "error" | "invalid" | "breaker" | "disabled" | "no_candidates";
+  mode: "fixed";
   [key: string]: unknown;
 }
 

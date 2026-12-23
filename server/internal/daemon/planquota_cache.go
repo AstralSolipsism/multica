@@ -8,7 +8,6 @@ package daemon
 import (
 	"time"
 
-	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -57,18 +56,9 @@ func (d *Daemon) recordRuntimePlanQuota(runtimeID string, quota *protocol.Runtim
 // heartbeatExtrasFor assembles the optional heartbeat attachments for one
 // runtime: its cached plan-quota snapshot (nil when the provider reported
 // nothing) and the latest fresh host metrics sample (nil when the sampler
-// has none). ThinkingAdapt carries the Jev health snapshot, but only for
-// providers Multica can deliver a reasoning effort to at all
-// (agent.ThinkingControlSupported, contract §8): on anything else the field
-// would describe a dial the runtime does not have.
+// has none).
 func (d *Daemon) heartbeatExtrasFor(runtimeID string) HeartbeatExtras {
 	extras := HeartbeatExtras{Metrics: d.latestHostMetrics()}
-	if d.jevClient != nil {
-		if rt := d.findRuntime(runtimeID); rt != nil && agent.ThinkingControlSupported(rt.Provider) {
-			snap := d.jevClient.Snapshot()
-			extras.ThinkingAdapt = &snap
-		}
-	}
 	if cached, ok := d.planQuotaCache.Load(runtimeID); ok {
 		if entry, ok := cached.(planQuotaCacheEntry); ok {
 			extras.PlanQuota = entry.quota

@@ -24,17 +24,6 @@
   "observed_ago": "updated {{time}} ago",
   "source_daemon": "via daemon",
   "source_external": "via external push",
-  "thinking_adapt": {
-    "available": "Available",
-    "degraded": "Degraded (Adapt uses the CLI default level when decisions fail)",
-    "unavailable": "Unavailable (Adapt has fallen back to the CLI default level)",
-    "idle": "Not used yet",
-    "status_unknown": "Status unknown",
-    "source_opencode_free": "OpenCode Zen (free)",
-    "source_opencode": "OpenCode Zen",
-    "source_dashscope": "Alibaba Cloud Model Studio",
-    "source_self_hosted": "Self-hosted"
-  },
   "account_pools": {
     "accounts_available": "{{available}}/{{total}} accounts available",
     "accounts_available_aria": "{{available}} of {{total}} accounts available",

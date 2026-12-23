@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: deprecated
 ---
 
 # 自适应存为 `thinking_level` 的保留值 `_adapt`
+
+> 2026-12-23 起失效（OL-1846 退役智能调档）：保留值 `_adapt`、能力位 `thinking-adapt-v1` 与决策引擎挂载已从代码移除。存量记录里的 `_adapt` 在任务领取时按空串（跟随 CLI 配置）下发，并在该智能体下次更新时清空。本文仅作决策历史保留。
 
 自适应是第三种挡位设定，另外两种是跟随 CLI 配置（`thinking_level` 为空）和固定挡位（其他取值）。负责人 2026-10-21 在 OL-992 中决定（D1、D2）：不新增字段，把自适应存为 `thinking_level` 的保留值 `_adapt`；外发采用零配置，不设开关。
 

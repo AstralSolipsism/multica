@@ -198,8 +198,6 @@ There are three display contracts:
 Global subscription reset times, refilled windows and interruption wording follow
 the same display rules as Runtime quota. Balance and health observations use
 elapsed past durations only for freshness; they do not manufacture reset times.
-The old Runtime-level Thinking Adapt quota rows/cards are not alternate entry
-points for these global monitors.
 
 ## Focused verification
 

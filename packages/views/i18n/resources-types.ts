@@ -68,7 +68,7 @@ declare global {
     auth: typeof auth;
     settings: typeof settings & typeof forkUi.settings;
     issues: typeof issues & typeof forkUi.issues;
-    agents: typeof agents & typeof agentConfig.agents & typeof forkUi.agents;
+    agents: typeof agents & typeof agentConfig.agents;
     editor: typeof editor & typeof forkUi.editor;
     onboarding: typeof onboarding;
     invite: typeof invite;

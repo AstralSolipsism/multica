@@ -150,13 +150,22 @@ describe("useRealtimeSync — task:message fanout guards (MUL-6396)", () => {
   it("parses live metadata before caching a message", () => {
     const handler = mount();
     const release = holdTimeline(HELD_TASK);
+    // A fixed thinking tag reaches the cache as sent; a tag from the retired
+    // adaptive mode is dropped by the schema while its sibling field survives.
     handler({
       ...msg(HELD_TASK, 1),
-      metadata: { thinking: { level: "high", mode: "adapt", confidence: "bad" }, future: true },
+      metadata: { thinking: { level: "high", mode: "fixed" }, future: true },
     });
-    expect(cached(qc, HELD_TASK)?.[0]?.metadata).toEqual({
-      thinking: { level: "high", mode: "adapt", confidence: undefined }, future: true,
+    handler({
+      ...msg(HELD_TASK, 2),
+      metadata: { thinking: { level: "high", mode: "adapt" }, future: true },
     });
+    vi.advanceTimersByTime(FLUSH_MS);
+    const messages = cached(qc, HELD_TASK);
+    expect(messages?.[0]?.metadata).toEqual({
+      thinking: { level: "high", mode: "fixed" }, future: true,
+    });
+    expect(messages?.[1]?.metadata).toEqual({ future: true });
     release();
   });
 

@@ -46,20 +46,9 @@ export interface RuntimeSystemStats {
   stale: boolean;
 }
 
-export interface RuntimeThinkingAdapt {
-  status: string;
-  active_source: string;
-  last_latency_ms: number;
-  decisions_ok: number;
-  decisions_fallback: number;
-  since: string | null;
-  updated_at: string | null;
-}
-
 export interface LabrastroRuntimeDeviceFields {
   plan_quota?: RuntimePlanQuota | null;
   system_stats?: RuntimeSystemStats | null;
-  thinking_adapt?: RuntimeThinkingAdapt | null;
 }
 
 export interface LabrastroStoredAgentDraftFields {
