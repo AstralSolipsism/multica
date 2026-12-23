@@ -64,10 +64,10 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 // Circular by design (see package.mjs); bindings are only used at call time.
-import { checkRelease, parseCli, sha256File, writeFileAtomic } from "../../../scripts/check-release.mjs";
+import { checkRelease, isCliEntrypoint, parseCli, sha256File, writeFileAtomic } from "../../../scripts/check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
@@ -1022,9 +1022,6 @@ function main() {
   );
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isCliEntrypoint(import.meta.url)) {
   main();
 }
