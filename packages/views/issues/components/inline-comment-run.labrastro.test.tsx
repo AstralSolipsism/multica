@@ -45,12 +45,11 @@ function setup(initialTask: AgentTask) {
 }
 
 describe("InlineCommentRun thinking-level badge", () => {
-  const tagged = (seq: number, level: string, step: number, extra: Record<string, unknown> = {}): TaskMessagePayload => ({
-    task_id: id,
-    issue_id: "issue",
+  const tagged = (seq: number, level: string): TaskMessagePayload => ({
+    task_id: id, issue_id: "issue",
     seq,
     type: "thinking",
-    metadata: { thinking: { level, mode: "adapt", step, ...extra } },
+    metadata: { thinking: { level, mode: "fixed" } },
   });
 
   it("keeps a thinking-level badge presentational inside the activity disclosure", async () => {
@@ -69,28 +68,18 @@ describe("InlineCommentRun thinking-level badge", () => {
 
   it("shows the current level next to the activity summary and keeps row expansion working", async () => {
     vi.mocked(api.listTaskMessages).mockResolvedValue([
-      tagged(1, "low", 1),
+      tagged(1, "xhigh"),
       { task_id: id, issue_id: "issue", seq: 2, type: "tool_use", tool: "exec_command",
-        input: { command: "pnpm test" }, metadata: { thinking: { level: "xhigh", mode: "adapt", step: 2 } } },
+        input: { command: "pnpm test" }, metadata: { thinking: { level: "xhigh", mode: "fixed" } } },
     ]);
     setup(task());
     const badge = await screen.findByText("xhigh");
     expect(screen.getByText("pnpm test")).toBeInTheDocument();
-    expect(badge).toHaveTextContent("↑");
     const trigger = screen.getByRole("button", { name: /View activity/ });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(badge);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByRole("button", { name: "Open full log" })).toBeInTheDocument();
-  });
-
-  it("shows the fallback state as the default level", async () => {
-    vi.mocked(api.listTaskMessages).mockResolvedValue([
-      { task_id: id, issue_id: "issue", seq: 1, type: "thinking",
-        metadata: { thinking: { level: "", mode: "adapt", fallback: "no_candidates" } } },
-    ]);
-    setup(task());
-    expect(await screen.findByText("Default")).toBeInTheDocument();
   });
 
   it("renders no badge for streams without metadata", async () => {
@@ -101,7 +90,7 @@ describe("InlineCommentRun thinking-level badge", () => {
   });
 
   it("drops the badge once the run is no longer active", async () => {
-    vi.mocked(api.listTaskMessages).mockResolvedValue([tagged(1, "xhigh", 1)]);
+    vi.mocked(api.listTaskMessages).mockResolvedValue([tagged(1, "xhigh")]);
     const { rerender } = setup(task());
     await screen.findByText("xhigh");
     rerender(task({ status: "completed", completed_at: "2026-09-07T00:01:00Z" }));

@@ -71,15 +71,6 @@ describe("RuntimeList quota heading", () => {
       last_seen_at: "2027-01-15T00:00:00Z",
       created_at: "2027-01-15T00:00:00Z",
       updated_at: "2027-01-15T00:00:00Z",
-      thinking_adapt: {
-        status: "available",
-        active_source: "opencode-free",
-        last_latency_ms: 290,
-        decisions_ok: 12,
-        decisions_fallback: 3,
-        since: null,
-        updated_at: null,
-      },
       plan_quota: {
         provider: "claude",
         status: "ok",
@@ -122,7 +113,6 @@ describe("RuntimeList quota heading", () => {
     expect(within(grid).queryByRole("columnheader", { name: "Cost" })).not.toBeInTheDocument();
     expect(within(grid).queryByRole("columnheader", { name: "CLI" })).not.toBeInTheDocument();
     expect(within(grid).getByText("v0.1.33")).toBeInTheDocument();
-    expect(within(grid).queryByText(/Adapt ·/)).not.toBeInTheDocument();
     expect(within(grid).getByText("75%")).toBeInTheDocument();
   });
 });

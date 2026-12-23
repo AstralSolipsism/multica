@@ -2,10 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import type {
-  RuntimeModel,
-  RuntimeThinkingAdapt,
-} from "@multica/core/types";
+import type { RuntimeModel } from "@multica/core/types";
 import { runtimeModelsOptions } from "@multica/core/runtimes";
 import { ObjectProperty } from "../../../layout/object-page";
 import { SettingsRow } from "../../../settings/components/settings-layout";
@@ -41,8 +38,6 @@ export function ThinkingPropRow({
   model,
   value,
   canEdit,
-  adaptSupported = false,
-  adaptSnapshot = null,
   onChange,
 }: {
   runtimeId: string | null;
@@ -53,8 +48,6 @@ export function ThinkingPropRow({
   model: string;
   value: string;
   canEdit: boolean;
-  adaptSupported?: boolean;
-  adaptSnapshot?: RuntimeThinkingAdapt | null;
   onChange: (next: string) => Promise<void> | void;
 }) {
   const { t } = useT("agents");
@@ -73,8 +66,6 @@ export function ThinkingPropRow({
         value={value}
         levels={levels}
         canEdit={canEdit}
-        adaptSupported={adaptSupported}
-        adaptSnapshot={adaptSnapshot}
         allowClear={levels.length === 0 || !thinkingLevelRequiredForProvider(provider)}
         onChange={onChange}
       />
@@ -91,8 +82,6 @@ export function ThinkingSettingField({
   model,
   value,
   canEdit,
-  adaptSupported = false,
-  adaptSnapshot = null,
   onChange,
 }: {
   label: ReactNode;
@@ -102,8 +91,6 @@ export function ThinkingSettingField({
   model: string;
   value: string;
   canEdit: boolean;
-  adaptSupported?: boolean;
-  adaptSnapshot?: RuntimeThinkingAdapt | null;
   onChange: (next: string) => Promise<void> | void;
 }) {
   const modelsQuery = useQuery(
@@ -123,8 +110,6 @@ export function ThinkingSettingField({
         value={value}
         levels={levels}
         canEdit={canEdit}
-        adaptSupported={adaptSupported}
-        adaptSnapshot={adaptSnapshot}
         allowClear={levels.length === 0 || !thinkingLevelRequiredForProvider(provider)}
         onChange={onChange}
       />

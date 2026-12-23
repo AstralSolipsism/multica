@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import type { Agent, RuntimeDevice } from "../types";
 import {
-  applyDraftModelChange,
   applyDraftRuntimeChange,
   buildCreateAgentRequest,
   buildDuplicateDraft,
@@ -64,37 +63,6 @@ const sourceAgent = (overrides: Partial<Agent> = {}): Agent =>
     archived_by: null,
     ...overrides,
   }) as Agent;
-
-describe("agent draft execution overrides", () => {
-  it("keeps Adapt only when the replacement model has enough candidates", () => {
-    const current = { ...draft(), thinkingLevel: "_adapt" };
-    const levels = [
-      { value: "low", label: "Low" },
-      { value: "high", label: "High" },
-    ];
-
-    expect(
-      applyDraftModelChange(current, "model-2", levels).thinkingLevel,
-    ).toBe("_adapt");
-    expect(
-      applyDraftModelChange(current, "model-2", [levels[1]!]).thinkingLevel,
-    ).toBe("");
-  });
-
-  it("copies Adapt when the duplicate stays on its runtime", () => {
-    const duplicate = buildDuplicateDraft(
-      sourceAgent({ thinking_level: "_adapt" }),
-      {
-        runtimes: [CODEX_RUNTIME],
-        currentUserId: "user-1",
-        fallbackRuntimeId: "runtime-1",
-        nameSuffix: " copy",
-      },
-    );
-
-    expect(duplicate.thinkingLevel).toBe("_adapt");
-  });
-});
 
 it("serializes OMP runtime roles only for an OMP create target", () => {
   const current: AgentDraft = {

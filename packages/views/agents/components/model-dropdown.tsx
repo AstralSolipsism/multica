@@ -7,10 +7,7 @@ import {
   refreshRuntimeModels,
   runtimeModelsOptions,
 } from "@multica/core/runtimes";
-import type {
-  RuntimeModel,
-  RuntimeModelThinkingLevel,
-} from "@multica/core/types";
+import type { RuntimeModel } from "@multica/core/types";
 import {
   Popover,
   PopoverTrigger,
@@ -49,15 +46,9 @@ export function ModelDropdown({
   workspaceSlug?: string;
   runtimeOnline: boolean;
   value: string;
-  onChange: (
-    value: string,
-    levels?: readonly RuntimeModelThinkingLevel[],
-  ) => void;
+  onChange: (value: string) => void;
   /** Automatic value cleanup, separate from explicit user selections. */
-  onAutomaticChange?: (
-    value: string,
-    levels?: readonly RuntimeModelThinkingLevel[],
-  ) => void;
+  onAutomaticChange?: (value: string) => void;
   disabled?: boolean;
 }) {
   const { t } = useT("agents");
@@ -120,12 +111,8 @@ export function ModelDropdown({
   );
   const canCreate = trimmedSearch.length > 0 && !exactMatch;
 
-  const select = (
-    id: string,
-    levels?: readonly RuntimeModelThinkingLevel[],
-  ) => {
-    if (levels === undefined) onChange(id);
-    else onChange(id, levels);
+  const select = (id: string) => {
+    onChange(id);
     setOpen(false);
     setSearch("");
   };
@@ -234,9 +221,7 @@ export function ModelDropdown({
                     <button
                       type="button"
                       key={m.id}
-                      onClick={() =>
-                        select(m.id, m.thinking?.supported_levels)
-                      }
+                      onClick={() => select(m.id)}
                       className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body transition-colors ${
                         m.id === value ? "bg-accent" : "hover:bg-accent/50"
                       }`}

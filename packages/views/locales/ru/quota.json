@@ -26,17 +26,6 @@
   "observed_ago": "обновлено {{time}} назад",
   "source_daemon": "через демон",
   "source_external": "через внешнюю отправку",
-  "thinking_adapt": {
-    "available": "Доступно",
-    "degraded": "Нестабильно (Adapt использует уровень CLI по умолчанию при сбоях выбора)",
-    "unavailable": "Недоступно (Adapt переключился на уровень CLI по умолчанию)",
-    "idle": "Ещё не использовался",
-    "status_unknown": "Статус неизвестен",
-    "source_opencode_free": "OpenCode Zen (бесплатно)",
-    "source_opencode": "OpenCode Zen",
-    "source_dashscope": "Alibaba Cloud Model Studio",
-    "source_self_hosted": "На собственном сервере"
-  },
   "account_pools": {
     "accounts_available": "Доступно аккаунтов: {{available}}/{{total}}",
     "accounts_available_aria": "Доступность аккаунтов: {{available}} из {{total}}",

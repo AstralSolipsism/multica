@@ -1,14 +1,11 @@
 import { z } from "zod";
 
+// Tags written by the retired adaptive mode (mode "adapt") fail this schema;
+// TaskMessageMetadataSchema catches that and drops the tag, so old adaptive
+// transcripts carry no badge.
 export const TaskMessageThinkingMetadataSchema = z.object({
   level: z.string(),
-  mode: z.enum(["adapt", "fixed"]),
-  step: z.number().int().nonnegative().optional().catch(undefined),
-  source: z.string().optional().catch(undefined),
-  confidence: z.number().min(0).max(1).optional().catch(undefined),
-  probabilities: z.record(z.string(), z.number().min(0).max(1)).optional().catch(undefined),
-  latency_ms: z.number().nonnegative().optional().catch(undefined),
-  fallback: z.enum(["timeout", "error", "invalid", "breaker", "disabled", "no_candidates"]).optional().catch(undefined),
+  mode: z.literal("fixed"),
 }).loose();
 
 export const TaskMessageMetadataSchema = z.object({

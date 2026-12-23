@@ -23,17 +23,6 @@
   "observed_ago": "{{time}} 전 업데이트됨",
   "source_daemon": "데몬 경유",
   "source_external": "외부 푸시 경유",
-  "thinking_adapt": {
-    "available": "사용 가능",
-    "degraded": "저하됨(결정 실패 시 CLI 기본 레벨로 폴백)",
-    "unavailable": "사용할 수 없음(적응이 CLI 기본 레벨로 폴백됨)",
-    "idle": "아직 사용하지 않음",
-    "status_unknown": "상태 알 수 없음",
-    "source_opencode_free": "OpenCode Zen(무료)",
-    "source_opencode": "OpenCode Zen",
-    "source_dashscope": "Alibaba Cloud Model Studio",
-    "source_self_hosted": "자체 호스팅"
-  },
   "account_pools": {
     "accounts_available": "{{available}}/{{total}} 계정 사용 가능",
     "accounts_available_aria": "계정 {{total}}개 중 {{available}}개 사용 가능",

@@ -13,7 +13,6 @@ import {
   AGENT_MAX_CONCURRENT_TASKS_MIN,
   agentDescriptionLength,
   isAgentDescriptionWithinLimit,
-  runtimeSupportsThinkingAdapt,
 } from "@multica/core/agents";
 import { useAuthStore } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
@@ -429,8 +428,6 @@ export function AgentDetailInspector({
                     provider={runtime?.provider ?? ""}
                     model={agent.model ?? ""}
                     value={agent.thinking_level ?? ""}
-                    adaptSupported={runtimeSupportsThinkingAdapt(runtime)}
-                    adaptSnapshot={runtime?.thinking_adapt ?? null}
                     canEdit={canEdit}
                     onChange={(thinkingLevel) =>
                       update({ thinking_level: thinkingLevel })

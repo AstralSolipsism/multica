@@ -24,17 +24,6 @@
   "observed_ago": "mis à jour il y a {{time}}",
   "source_daemon": "via le daemon",
   "source_external": "via un envoi externe",
-  "thinking_adapt": {
-    "available": "Disponible",
-    "degraded": "Dégradé (Adaptatif utilise le niveau CLI par défaut en cas d'échec)",
-    "unavailable": "Indisponible (Adaptatif utilise le niveau CLI par défaut)",
-    "idle": "Pas encore utilisé",
-    "status_unknown": "Statut inconnu",
-    "source_opencode_free": "OpenCode Zen (gratuit)",
-    "source_opencode": "OpenCode Zen",
-    "source_dashscope": "Alibaba Cloud Model Studio",
-    "source_self_hosted": "Auto-hébergé"
-  },
   "account_pools": {
     "accounts_available": "{{available}}/{{total}} comptes disponibles",
     "accounts_available_aria": "{{available}} comptes disponibles sur {{total}}",
