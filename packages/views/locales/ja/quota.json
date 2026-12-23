@@ -42,7 +42,7 @@
     "pool_needs_relogin": "再ログインが必要",
     "all_relogin": "このプールのすべてのアカウントで再ログインが必要です。",
     "unused": "未使用",
-    "idle": "アイドル",
+    "reserve": "予備枠",
     "idle_pools_other": "未使用プロバイダープール {{count}} 件",
     "more_accounts_other": "ほかに {{count}} 個のアカウントがあります。Runtime 詳細で確認してください",
     "pool_recovery_at": "最短 {{time}} に復旧（#{{account}}）"

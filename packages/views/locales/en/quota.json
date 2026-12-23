@@ -43,7 +43,7 @@
     "pool_needs_relogin": "Re-login required",
     "all_relogin": "Every account in this pool requires re-login.",
     "unused": "Not used",
-    "idle": "Idle",
+    "reserve": "Reserved",
     "idle_pools_one": "{{count}} idle provider pool",
     "idle_pools_other": "{{count}} idle provider pools",
     "more_accounts_one": "{{count}} more account; open Runtime details to view it",

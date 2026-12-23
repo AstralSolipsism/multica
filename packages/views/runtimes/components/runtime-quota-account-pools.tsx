@@ -178,7 +178,7 @@ export function AccountPoolAccountsTable({
                       <span className="truncate">#{index + 1} ({account.label})</span>
                       {account.status === "reserve" && (
                         <span className="shrink-0 text-faint-foreground">
-                          {" · "}{t(($) => $.account_pools.idle)}
+                          {" · "}{t(($) => $.account_pools.reserve)}
                         </span>
                       )}
                     </span>

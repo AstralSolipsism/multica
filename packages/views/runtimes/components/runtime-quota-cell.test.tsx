@@ -815,14 +815,23 @@ describe("OMP account pools", () => {
     },
   );
 
-  it("does not mark pools unused while the agent list is pending", () => {
+  it("does not mark pools unused before the agent list succeeds", () => {
     renderWithI18n(
-      <RuntimeQuotaCard runtime={ompRuntime()} now={NOW} agents={[]} agentsPending />,
+      <RuntimeQuotaCard runtime={ompRuntime()} now={NOW} agents={[]} agentsLoaded={false} />,
     );
 
     for (const name of ["Kimi Code", "Claude", "Codex", "Z.AI"]) {
       expect(screen.getByText(name).parentElement).not.toHaveTextContent("Not used");
     }
+  });
+
+  it("identifies an account held in reserve as unavailable", () => {
+    const runtime = quotaRuntime("omp", {
+      account_pools: [ompPool("zai", [ompAccount("a", "ok", 70, 60), ompAccount("b", "reserve", 5, 4)])],
+    });
+    renderWithI18n(<RuntimeQuotaCard runtime={runtime} now={NOW} />);
+    expect(screen.getByText("#2 (b)").parentElement).toHaveTextContent("· Reserved");
+    expect(screen.getByText("1/2 accounts available")).toBeInTheDocument();
   });
 
   it("marks every pool unused when the Runtime has no active agents", () => {

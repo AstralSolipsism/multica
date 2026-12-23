@@ -43,7 +43,7 @@
     "pool_needs_relogin": "Reconnexion requise",
     "all_relogin": "Tous les comptes de ce pool nécessitent une reconnexion.",
     "unused": "Non utilisé",
-    "idle": "Inactif",
+    "reserve": "En réserve",
     "idle_pools_one": "{{count}} pool de fournisseur inactif",
     "idle_pools_other": "{{count}} pools de fournisseurs inactifs",
     "more_accounts_one": "{{count}} compte supplémentaire ; consultez les détails du Runtime pour l'afficher",

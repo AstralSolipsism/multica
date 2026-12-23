@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/quotasource"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -457,7 +458,9 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	opencodeChanged := false
 	if row.Kind == "opencode" {
 		plaintext, err := h.openQuotaSourceCredential(r.Context(), row)
-		if err != nil {
+		// A replacement can recover an unreadable envelope. Parsing the
+		// empty plaintext uses the same Go default as a legacy API key.
+		if err != nil && credential == "" {
 			writeError(w, http.StatusInternalServerError, "stored credential unreadable")
 			return
 		}
@@ -681,6 +684,27 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 		ID: row.ID, Snapshot: body, NextPollSecs: quotaSourcePollInterval.Seconds(),
 	}); err != nil || n == 0 {
 		slog.Warn("quota source: success write failed", "error", err)
+		return
+	}
+	// Owners see their sources in every workspace, even without a runtime.
+	// Send only an invalidation. The workspace read filters shared cards by
+	// machine visibility and keeps provider errors private to the owner.
+	workspaces, err := h.Queries.ListWorkspaces(ctx, row.OwnerID)
+	if err != nil {
+		slog.Warn("quota source: workspace lookup failed", "error", err)
+		return
+	}
+	for _, ws := range workspaces {
+		event := events.Event{
+			Type:        protocol.EventRuntimeTelemetryUpdated,
+			WorkspaceID: uuidToString(ws.ID),
+			ActorType:   "system",
+			Payload:     map[string]any{},
+		}
+		if row.Visibility == "private" {
+			event.MemberPrivateUserID = uuidToString(row.OwnerID)
+		}
+		h.Bus.Publish(event)
 	}
 }
 
