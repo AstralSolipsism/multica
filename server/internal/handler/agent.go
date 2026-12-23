@@ -2384,6 +2384,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		targetRuntimeID = runtime.ID
 		targetProvider = runtime.Provider
 	}
+	// Settle the retired "_adapt" before the checks below judge the stored
+	// value: the update lands on an empty level, whatever else it changes.
+	clearLegacyThinkingLevel(&req, existing)
 	// Validate the settings the agent will have after this update, not only the
 	// fields in the request: a Qoder agent must never be left with settings the
 	// bridge refuses at run time.

@@ -10,9 +10,19 @@ import (
 
 // legacyThinkingLevelAdapt is the reserved value the retired adaptive mode
 // stored in thinking_level (OL-1846). Rows may still carry it: a claim hands
-// the daemon the runtime default in its place, and the next agent update
-// clears it instead of validating it like a level.
+// the daemon the runtime default in its place, and any agent update clears it
+// instead of validating it like a level.
 const legacyThinkingLevelAdapt = "_adapt"
+
+// clearLegacyThinkingLevel turns an omitted thinking_level into an explicit
+// clear while the row still carries the retired "_adapt", so every check in
+// the update judges the value the row lands on. An explicit "_adapt" is left
+// as sent and rejected like any unknown level.
+func clearLegacyThinkingLevel(req *UpdateAgentRequest, existing db.Agent) {
+	if req.ThinkingLevel == nil && existing.ThinkingLevel.String == legacyThinkingLevelAdapt {
+		req.ThinkingLevel = new(string)
+	}
+}
 
 func (h *Handler) applyAgentThinkingUpdate(w http.ResponseWriter, r *http.Request, req UpdateAgentRequest, existing db.Agent, targetRuntimeID pgtype.UUID, targetProvider string, params *db.UpdateAgentParams) (bool, bool) {
 	// thinking_level handling (MUL-2339). Tri-state semantics:
@@ -20,6 +30,8 @@ func (h *Handler) applyAgentThinkingUpdate(w http.ResponseWriter, r *http.Reques
 	//     runtime change in this same request would make the *existing*
 	//     value invalid for the new provider's fixed enum or token syntax,
 	//     reject 400. Exact dynamic-catalog compatibility is daemon-owned.
+	//     (A stored "_adapt" never reaches this branch: clearLegacyThinkingLevel
+	//     already turned it into an explicit clear.)
 	//   - field set to "" → explicit clear (run ClearAgentThinkingLevel post-update)
 	//   - field set to value → validate against the target runtime's fixed enum
 	//     or dynamic-token syntax; reject literal-invalid with 400. Per-model
@@ -56,8 +68,6 @@ func (h *Handler) applyAgentThinkingUpdate(w http.ResponseWriter, r *http.Reques
 			}
 			params.ThinkingLevel = pgtype.Text{String: value, Valid: true}
 		}
-	} else if existing.ThinkingLevel.String == legacyThinkingLevelAdapt {
-		shouldClearThinkingLevel = true
 	} else if req.RuntimeID != nil && existing.ThinkingLevel.Valid && existing.ThinkingLevel.String != "" {
 		// Runtime is changing but the caller didn't touch thinking_level.
 		// If the existing value is not in the new provider's enum at all,

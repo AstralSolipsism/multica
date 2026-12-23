@@ -104,4 +104,45 @@ func TestLegacyAdaptThinkingLevel(t *testing.T) {
 			}
 		})
 	}
+
+	// Qoder agents refuse every level, so the switch validates the stored value
+	// before the update clears it. The CLI sends the runtime change alone.
+	switchToQoder := func(t *testing.T, stored string, body map[string]any) (string, *testutil.Response) {
+		runtimeID := dbfx.Runtime(t, "legacy adapt qoder", testutil.Cols{"provider": "claude"})
+		qoderRuntimeID := dbfx.Runtime(t, "legacy adapt qoder target", testutil.Cols{"provider": "qoder_cloud"})
+		id := dbfx.Agent(t, "legacy adapt qoder", runtimeID, testutil.Cols{"thinking_level": stored})
+		body["runtime_id"] = qoderRuntimeID
+		body["runtime_config"] = map[string]any{"qoder_agent_id": "agent_1"}
+		return id, testutil.Call(t, testHandler.UpdateAgent, withURLParam(newRequest(http.MethodPut, "/api/agents/"+id, body), "id", id))
+	}
+	storedLevel := func(t *testing.T, id string) string {
+		var stored string
+		dbfx.QueryRow(t, "SELECT COALESCE(thinking_level, '') FROM agent WHERE id=$1", id).Scan(&stored)
+		return stored
+	}
+
+	t.Run("runtime change to Qoder Cloud clears", func(t *testing.T) {
+		id, response := switchToQoder(t, "_adapt", map[string]any{})
+		var updated AgentResponse
+		response.Want(http.StatusOK).JSON(&updated)
+		if stored := storedLevel(t, id); updated.ThinkingLevel != "" || stored != "" {
+			t.Fatalf("retired level survived the switch: response=%q stored=%q", updated.ThinkingLevel, stored)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, stored string
+		body         map[string]any
+	}{
+		{"explicit retired value", "_adapt", map[string]any{"thinking_level": "_adapt"}},
+		{"real level the target refuses", "high", map[string]any{}},
+	} {
+		t.Run("still rejected: "+tc.name, func(t *testing.T) {
+			id, response := switchToQoder(t, tc.stored, tc.body)
+			response.Want(http.StatusBadRequest)
+			if stored := storedLevel(t, id); stored != tc.stored {
+				t.Fatalf("rejected switch rewrote thinking_level: %q", stored)
+			}
+		})
+	}
 }
