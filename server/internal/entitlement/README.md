@@ -332,6 +332,37 @@ the breakdown matches the counter even for a call that finishes after the
 month turned. Refused calls, an approved call that fails its checks before
 running, Remote MCP calls and every call while the gate is off have none.
 
+## Environment proxy limit
+
+`environment_proxy` caps how many remote environments a workspace previews at
+once through the environment proxy
+(`server/internal/handler/issue_environment_proxy.go`). It carries a `limit`
+and no period: it is a ceiling on concurrent previews, not a budget that
+resets.
+
+Only `enforce` limits anything:
+
+| Action | Preview |
+| --- | --- |
+| `off` | every member who can see the issue launches and proxies a preview |
+| `observe` | the same, even past the limit |
+| `enforce` | only while the workspace holds fewer active environments than `limit`; a `limit` of 0 refuses every preview and leaves environments on their direct URLs |
+
+An enforcing refusal answers `402`: `environment_proxy_disabled` for a
+`limit` of 0, `environment_proxy_limit_reached` past it, each carrying
+`limit` and `policy_revision`. `off`, `observe` (including a stale `enforce`
+served downgraded) and self-hosted deployments never refuse. The gate is read
+when a launch ticket is issued and travels inside the sealed preview session,
+so a proxied request never waits on Cloud: the session's limit is counted
+against the workspace's leases, one per environment, held while the
+environment is in use and for two idle minutes after. A launch refused past
+the limit releases its ticket and takes no lease. Attempts are not recorded
+in `entitlement_limit_overage`.
+
+A session lasts ten minutes and ends at once when its environment or runtime
+is revoked, or when its member leaves the workspace or becomes a guest; a
+later launch is authorized again from the member's current access.
+
 ## Paid features
 
 A paid feature is restricted for a workspace whose plan does not include it.

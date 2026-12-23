@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/daemonws"
@@ -266,9 +267,15 @@ func (db *previewQueryCounter) Exec(ctx context.Context, sql string, args ...any
 
 func launchPreview(t *testing.T, router http.Handler, id string) (*http.Cookie, string) {
 	t.Helper()
+	return launchPreviewAs(t, router, id, testUserID)
+}
+
+// launchPreviewAs is launchPreview for a session cookie issued to user.
+func launchPreviewAs(t *testing.T, router http.Handler, id, user string) (*http.Cookie, string) {
+	t.Helper()
 	launchPath := environmentLaunchURL(id, "/docs?q=1&f=2", true)
 	req := httptest.NewRequest(http.MethodGet, testAppOrigin+launchPath.String(), nil)
-	req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: proxyToken(t, testUserID)})
+	req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: proxyToken(t, user)})
 	rec := callPreview(router, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("launch failed: %d %s", rec.Code, rec.Body.String())
@@ -897,6 +904,99 @@ func TestEnvironmentProxySnapshotRevokesSession(t *testing.T) {
 	req.AddCookie(cookie)
 	if got := callPreview(router, req); got.Code != http.StatusUnauthorized {
 		t.Fatalf("old preview cookie survived a port change: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// A preview cookie outlives the membership it was issued under. Removing the
+// member, or making them a guest, refuses it at once and closes the tunnel it
+// opened — for a member who owns no runtime too — while another member's
+// session stands and a later launch is authorized afresh.
+func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
+	id, _, _ := proxyFixture(t)
+	h := proxyTestHandler(t, EnvironmentProxyLimits{})
+	previous := testHandler.envProxy
+	testHandler.envProxy = h.envProxy
+	t.Cleanup(func() { testHandler.envProxy = previous })
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/socket" {
+			ws, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_, _, _ = ws.ReadMessage()
+			return
+		}
+		io.WriteString(w, "preview")
+	})
+	router := proxyRouter(h)
+	server, _ := startPreviewTunnelTest(t, h, router, upstream)
+	client := &http.Client{Timeout: 2 * time.Second}
+	var cookie, bystander *http.Cookie
+	var host string
+	page := func(cookie *http.Cookie) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, server.URL+"/page", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host, req.Header["Sec-Fetch-Mode"] = host, []string{"cors"}
+		req.AddCookie(cookie)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	workspace, actor := parseUUID(testWorkspaceID), parseUUID(testUserID)
+	newMember := func() (string, pgtype.UUID) {
+		t.Helper()
+		user := dbfx.User(t, "leaving", "env-leaving-"+uuid.NewString()+"@example.com")
+		return user, parseUUID(dbfx.Member(t, testWorkspaceID, user, "member"))
+	}
+
+	leaver, leaverMember := newMember()
+	cookie, host = launchPreviewAs(t, router, id, leaver)
+	bystander, _ = launchPreviewAs(t, router, id, testUserID)
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/socket",
+		http.Header{"Host": {host}, "Origin": {"http://" + host}, "Cookie": {cookie.String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if got := page(cookie); got != http.StatusOK {
+		t.Fatalf("member preview = %d, want %d", got, http.StatusOK)
+	}
+	if _, err := testHandler.revokeAndRemoveMember(t.Context(), workspace, parseUUID(leaver), leaverMember, actor); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(cookie); got != http.StatusUnauthorized {
+		t.Fatalf("removed member's preview cookie still served: %d", got)
+	}
+	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = ws.ReadMessage()
+	var netErr net.Error
+	if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+		t.Fatalf("removal did not close the member's preview tunnel: %v", err)
+	}
+	if got := page(bystander); got != http.StatusOK {
+		t.Fatalf("removal refused another member's preview: %d", got)
+	}
+	// Only sessions issued before the removal are refused.
+	dbfx.Member(t, testWorkspaceID, leaver, "member")
+	if cookie, host = launchPreviewAs(t, router, id, leaver); page(cookie) != http.StatusOK {
+		t.Fatalf("returning member preview = %d", page(cookie))
+	}
+	guest, guestMember := newMember()
+	if cookie, _ = launchPreviewAs(t, router, id, guest); page(cookie) != http.StatusOK {
+		t.Fatalf("member preview before demotion = %d", page(cookie))
+	}
+	if _, err := testHandler.revokeAndDemoteToGuest(t.Context(), workspace, parseUUID(guest), guestMember, actor, []pgtype.UUID{}, "member", memberLimit{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(cookie); got != http.StatusUnauthorized {
+		t.Fatalf("guest's preview cookie from before the demotion still served: %d", got)
 	}
 }
 
