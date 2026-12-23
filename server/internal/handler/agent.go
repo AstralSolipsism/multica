@@ -2384,14 +2384,16 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		targetRuntimeID = runtime.ID
 		targetProvider = runtime.Provider
 	}
-	// Settle the retired "_adapt" before the checks below judge the stored
-	// value: the update lands on an empty level, whatever else it changes.
-	clearLegacyThinkingLevel(&req, existing)
 	// Validate the settings the agent will have after this update, not only the
 	// fields in the request: a Qoder agent must never be left with settings the
-	// bridge refuses at run time.
+	// bridge refuses at run time. Whether the runtime is needed at all is
+	// judged on the request as sent: settling a stored "_adapt" into an
+	// explicit clear must not ask for it (an unbound agent still edits its
+	// description), while the checks below judge the level the update lands on.
+	levelInRequest := req.ThinkingLevel != nil
+	clearLegacyThinkingLevel(&req, existing)
 	runtimeChange := req.RuntimeConfig != nil || req.RuntimeID != nil
-	if runtimeChange || req.CustomArgs != nil || req.McpConfig != nil || req.Model != nil || req.ThinkingLevel != nil || req.ServiceTier != nil {
+	if runtimeChange || req.CustomArgs != nil || req.McpConfig != nil || req.Model != nil || levelInRequest || req.ServiceTier != nil {
 		provider := targetProvider
 		if provider == "" {
 			var ok bool

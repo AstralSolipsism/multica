@@ -145,4 +145,20 @@ func TestLegacyAdaptThinkingLevel(t *testing.T) {
 			}
 		})
 	}
+
+	// Deleting a runtime keeps its agents and only clears the binding, so a
+	// later edit must not need the runtime to settle the stale level.
+	t.Run("unrelated edit on an unbound agent clears", func(t *testing.T) {
+		runtimeID := dbfx.Runtime(t, "legacy adapt unbound", testutil.Cols{"provider": "claude"})
+		id := dbfx.Agent(t, "legacy adapt unbound", runtimeID, testutil.Cols{"thinking_level": "_adapt"})
+		if _, err := testHandler.Queries.UnbindUserAgentsFromRuntime(context.Background(), parseUUID(runtimeID)); err != nil {
+			t.Fatal(err)
+		}
+		var response AgentResponse
+		testutil.Call(t, testHandler.UpdateAgent, withURLParam(newRequest(http.MethodPut, "/api/agents/"+id, map[string]any{"description": "edited"}), "id", id)).
+			Want(http.StatusOK).JSON(&response)
+		if response.Description != "edited" || storedLevel(t, id) != "" {
+			t.Fatalf("unbound edit: description=%q stored level=%q", response.Description, storedLevel(t, id))
+		}
+	})
 }
