@@ -153,6 +153,37 @@ func TestLabrastroNonImporterCannotRenameOrMovePackageRoot(t *testing.T) {
 	}
 }
 
+// A package importer who cannot view one of its packaged skills holds only
+// part of the package: the entries that would rewrite it answer like a
+// missing package, exactly as they do for the package's other readers.
+func TestLabrastroRestrictedPackageWriteEntriesAnswerNotFound(t *testing.T) {
+	fx := labrastroPackageDBFixture(t)
+	source := labrastroTestFixture(map[string]string{"alpha/SKILL.md": "alpha"})
+	source.install(t)
+	preview := labrastroPreview(t, fx, testUserID, source.url())
+	report := labrastroApply(t, fx, testUserID, source.url(), preview.PreviewID, nil)
+	other := fx.User(t, "other", uuid.NewString()+"@example.com")
+	fx.Exec(t, "UPDATE skill SET created_by=$2, visibility='members' WHERE id=$1", report.Results[0].SkillID, other)
+	fx.Exec(t, "UPDATE member SET role='member' WHERE workspace_id=$1 AND user_id=$2", fx.WorkspaceID, testUserID)
+	var before, after string
+	fx.QueryRow(t, "SELECT candidates::text FROM labrastro_skill_package WHERE id=$1", report.Package.ID).Scan(&before)
+	for _, entry := range []struct {
+		handler http.HandlerFunc
+		body    map[string]any
+		params  []string
+	}{
+		{testHandler.LabrastroPreviewPackage, map[string]any{"url": source.url()}, nil},
+		{testHandler.LabrastroApplyPackage, map[string]any{"url": source.url(), "preview_id": preview.PreviewID}, nil},
+		{testHandler.LabrastroRescanPackage, map[string]any{"url": source.url()}, []string{"packageId", report.Package.ID}},
+	} {
+		labrastroCall(t, fx, testUserID, entry.handler, "POST", entry.body, entry.params...).Want(404)
+	}
+	fx.QueryRow(t, "SELECT candidates::text FROM labrastro_skill_package WHERE id=$1", report.Package.ID).Scan(&after)
+	if after != before {
+		t.Fatalf("a refused entry rewrote the package candidate cache: %s -> %s", before, after)
+	}
+}
+
 func TestLabrastroPackageCandidateLimitRejectsOversizedSource(t *testing.T) {
 	files := map[string]string{}
 	for i := 0; i <= labrastroMaxCandidates; i++ {
