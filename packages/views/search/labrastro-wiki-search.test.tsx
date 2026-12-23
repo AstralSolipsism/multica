@@ -104,8 +104,8 @@ describe("useWikiSearch", () => {
       pages: [
         {
           id: "page-1",
-          slug: "operations",
-          title: "Operations",
+          slug: "ops",
+          title: "Delivery guide",
           archivedAt: null,
           sections: [{ anchor: "rotation", title: "Rotation policy", level: 2 }],
         },
@@ -188,7 +188,7 @@ describe("useWikiSearch", () => {
         scope: "all",
         guest: false,
       }),
-      { initialProps: "operations", wrapper: wrapper(client) },
+      { initialProps: "delivery", wrapper: wrapper(client) },
     );
 
     await waitFor(() => expect(result.current.hits.map((hit) => hit.key)).toEqual(["wiki:page-1:"]));
