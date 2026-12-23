@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -252,7 +253,7 @@ func (s *Service) gateInboxSource(ctx context.Context, d db.LabrastroMessageDeli
 	} else if err != nil {
 		return s.retryGate(d.ID, "load recipient membership failed", err)
 	}
-	if err := s.inboxSourceAuthority(ctx, d.WorkspaceID, item.IssueID, item.RecipientID); errors.Is(err, ErrAuthorizationLost) {
+	if err := s.inboxSourceAuthority(ctx, d.WorkspaceID, item.IssueID, item.RecipientID, projectaccess.Hidden{}); errors.Is(err, ErrAuthorizationLost) {
 		return rejectGate(DeliveryStatusCancelled, ErrorCodeAuthorizationLost, "recipient cannot access source issue")
 	} else if err != nil {
 		return s.retryGate(d.ID, "check recipient project access failed", err)

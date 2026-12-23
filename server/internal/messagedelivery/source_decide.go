@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/notify"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -85,7 +86,7 @@ func (s *Service) decideInboxPair(ctx context.Context, row db.ListLabrastroMessa
 		installationID:  row.InstallationID, targetKey: row.TargetKey,
 		kind: SourceKindInbox, content: content, ref: ref,
 	}
-	if err := s.inboxSourceAuthority(ctx, row.ItemWorkspaceID, row.ItemIssueID, row.RecipientID); err != nil {
+	if err := s.inboxSourceAuthority(ctx, row.ItemWorkspaceID, row.ItemIssueID, row.RecipientID, projectaccess.Hidden{}); err != nil {
 		if !errors.Is(err, ErrAuthorizationLost) {
 			return err
 		}

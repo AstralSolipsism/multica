@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +23,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/daemonws"
@@ -266,9 +269,15 @@ func (db *previewQueryCounter) Exec(ctx context.Context, sql string, args ...any
 
 func launchPreview(t *testing.T, router http.Handler, id string) (*http.Cookie, string) {
 	t.Helper()
+	return launchPreviewAs(t, router, id, testUserID)
+}
+
+// launchPreviewAs is launchPreview for a session cookie issued to user.
+func launchPreviewAs(t *testing.T, router http.Handler, id, user string) (*http.Cookie, string) {
+	t.Helper()
 	launchPath := environmentLaunchURL(id, "/docs?q=1&f=2", true)
 	req := httptest.NewRequest(http.MethodGet, testAppOrigin+launchPath.String(), nil)
-	req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: proxyToken(t, testUserID)})
+	req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: proxyToken(t, user)})
 	rec := callPreview(router, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("launch failed: %d %s", rec.Code, rec.Body.String())
@@ -897,6 +906,253 @@ func TestEnvironmentProxySnapshotRevokesSession(t *testing.T) {
 	req.AddCookie(cookie)
 	if got := callPreview(router, req); got.Code != http.StatusUnauthorized {
 		t.Fatalf("old preview cookie survived a port change: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// A preview cookie outlives the membership it was issued under. Removing the
+// member, or making them a guest, refuses it at once and closes the tunnel it
+// opened — for a member who owns no runtime too — while another member's
+// session stands and a later launch is authorized afresh. A rebuilt proxy
+// holds no revocation at all, so it refuses every session signed before it.
+func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
+	id, _, _ := proxyFixture(t)
+	h := proxyTestHandler(t, EnvironmentProxyLimits{})
+	previous := testHandler.envProxy
+	testHandler.envProxy = h.envProxy
+	t.Cleanup(func() { testHandler.envProxy = previous })
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/socket" {
+			ws, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_, _, _ = ws.ReadMessage()
+			return
+		}
+		io.WriteString(w, "preview")
+	})
+	router := proxyRouter(h)
+	server, _ := startPreviewTunnelTest(t, h, router, upstream)
+	client := &http.Client{Timeout: 2 * time.Second}
+	var bystander *http.Cookie
+	var host string
+	page := func(server *httptest.Server, cookie *http.Cookie) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, server.URL+"/page", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host, req.Header["Sec-Fetch-Mode"] = host, []string{"cors"}
+		req.AddCookie(cookie)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	workspace, actor := parseUUID(testWorkspaceID), parseUUID(testUserID)
+	newMember := func() (string, pgtype.UUID) {
+		t.Helper()
+		user := dbfx.User(t, "leaving", "env-leaving-"+uuid.NewString()+"@example.com")
+		return user, parseUUID(dbfx.Member(t, testWorkspaceID, user, "member"))
+	}
+
+	leaver, leaverMember := newMember()
+	leaverCookie, host := launchPreviewAs(t, router, id, leaver)
+	bystander, _ = launchPreviewAs(t, router, id, testUserID)
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/socket",
+		http.Header{"Host": {host}, "Origin": {"http://" + host}, "Cookie": {leaverCookie.String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if got := page(server, leaverCookie); got != http.StatusOK {
+		t.Fatalf("member preview = %d, want %d", got, http.StatusOK)
+	}
+	if _, err := testHandler.revokeAndRemoveMember(t.Context(), workspace, parseUUID(leaver), leaverMember, actor); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(server, leaverCookie); got != http.StatusUnauthorized {
+		t.Fatalf("removed member's preview cookie still served: %d", got)
+	}
+	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = ws.ReadMessage()
+	var netErr net.Error
+	if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+		t.Fatalf("removal did not close the member's preview tunnel: %v", err)
+	}
+	if got := page(server, bystander); got != http.StatusOK {
+		t.Fatalf("removal refused another member's preview: %d", got)
+	}
+	// Only sessions issued before the removal are refused.
+	dbfx.Member(t, testWorkspaceID, leaver, "member")
+	if fresh, _ := launchPreviewAs(t, router, id, leaver); page(server, fresh) != http.StatusOK {
+		t.Fatalf("returning member preview = %d", page(server, fresh))
+	}
+	guest, guestMember := newMember()
+	guestCookie, _ := launchPreviewAs(t, router, id, guest)
+	if got := page(server, guestCookie); got != http.StatusOK {
+		t.Fatalf("member preview before demotion = %d", got)
+	}
+	if _, err := testHandler.revokeAndDemoteToGuest(t.Context(), workspace, parseUUID(guest), guestMember, actor, []pgtype.UUID{}, "member", memberLimit{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(server, guestCookie); got != http.StatusUnauthorized {
+		t.Fatalf("guest's preview cookie from before the demotion still served: %d", got)
+	}
+	// A rebuilt proxy holds none of these revocations, so a session the previous
+	// instance signed is refused there whoever holds it; a member who may
+	// preview launches again.
+	rebuilt := proxyTestHandler(t, EnvironmentProxyLimits{})
+	testHandler.envProxy = rebuilt.envProxy
+	rebuiltServer, _ := startPreviewTunnelTest(t, rebuilt, proxyRouter(rebuilt), upstream)
+	for name, stale := range map[string]*http.Cookie{"removed member": leaverCookie, "guest": guestCookie, "member": bystander} {
+		if got := page(rebuiltServer, stale); got != http.StatusUnauthorized {
+			t.Fatalf("%s's session from the previous instance after the rebuild: %d", name, got)
+		}
+	}
+	if cookie, _ := launchPreviewAs(t, proxyRouter(rebuilt), id, testUserID); page(rebuiltServer, cookie) != http.StatusOK {
+		t.Fatalf("member preview launched after the rebuild = %d", page(rebuiltServer, cookie))
+	}
+}
+
+// A tunnel is recorded under the member who opened it, and a member's
+// revocation closes their tunnels. No tunnel may therefore serve two members:
+// another member's warm connection must not carry the stream a revocation has
+// to cut, nor may a revocation cut a stream that runs on the leaving member's
+// warm connection.
+func TestEnvironmentProxyTunnelsAreNotSharedBetweenMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		warmLeaver bool
+		demote     bool
+		cut        bool
+	}{
+		{"removed member's stream on another member's warm tunnel", false, false, true},
+		{"guest's stream on another member's warm tunnel", false, true, true},
+		{"another member's stream on the removed member's warm tunnel", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, _, _ := proxyFixture(t)
+			h := proxyTestHandler(t, EnvironmentProxyLimits{})
+			previous := testHandler.envProxy
+			testHandler.envProxy = h.envProxy
+			t.Cleanup(func() { testHandler.envProxy = previous })
+			upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/stream" {
+					io.WriteString(w, "preview")
+					return
+				}
+				// An endless stream: one event every 10 ms until the request ends.
+				for tick := 0; ; tick++ {
+					if _, err := fmt.Fprintf(w, "data: %d\n\n", tick); err != nil {
+						return
+					}
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			})
+			server, opened := startPreviewTunnelTest(t, h, proxyRouter(h), upstream)
+			// get previews path as user. No client timeout: the proxy ends a
+			// stream, or the read after the revocation gives up.
+			get := func(user, path string) (*bufio.Reader, io.Closer) {
+				t.Helper()
+				cookie, host := launchPreviewAs(t, proxyRouter(h), id, user)
+				req, err := http.NewRequest(http.MethodGet, server.URL+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Host, req.Header["Sec-Fetch-Mode"] = host, []string{"cors"}
+				req.AddCookie(cookie)
+				resp, err := (&http.Client{}).Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { resp.Body.Close() })
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s as %s = %d", path, user, resp.StatusCode)
+				}
+				return bufio.NewReader(resp.Body), resp.Body
+			}
+			warm := func(user string) {
+				t.Helper()
+				reader, body := get(user, "/page")
+				if _, err := io.Copy(io.Discard, reader); err != nil {
+					t.Fatal(err)
+				}
+				body.Close()
+			}
+			workspace, actor := parseUUID(testWorkspaceID), parseUUID(testUserID)
+			leaver := dbfx.User(t, "leaving", "env-leaving-"+uuid.NewString()+"@example.com")
+			leaverMember := parseUUID(dbfx.Member(t, testWorkspaceID, leaver, "member"))
+			bystander := testUserID
+			if tc.warmLeaver {
+				warm(leaver)
+			} else {
+				warm(bystander)
+			}
+			streamUser := leaver
+			if tc.warmLeaver {
+				streamUser = bystander
+			}
+			stream, _ := get(streamUser, "/stream")
+			if line, err := stream.ReadString('\n'); err != nil || !strings.HasPrefix(line, "data: ") {
+				t.Fatalf("the stream's first event = %q, %v", line, err)
+			}
+			// Each member's preview reached the environment on a tunnel of its own.
+			if got := opened.Load(); got != 2 {
+				t.Fatalf("tunnels opened = %d, want one per member", got)
+			}
+			var err error
+			if tc.demote {
+				_, err = testHandler.revokeAndDemoteToGuest(t.Context(), workspace, parseUUID(leaver), leaverMember, actor, []pgtype.UUID{}, "member", memberLimit{})
+			} else {
+				_, err = testHandler.revokeAndRemoveMember(t.Context(), workspace, parseUUID(leaver), leaverMember, actor)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// read reports n further events of the stream, or every one until it
+			// ends when n is negative: a nil error says the events arrived, a
+			// non-nil one that the stream ended.
+			read := func(n int) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					for i := 0; n < 0 || i < n; i++ {
+						if _, err := stream.ReadString('\n'); err != nil {
+							done <- err
+							return
+						}
+					}
+					close(done)
+				}()
+				return done
+			}
+			if tc.cut {
+				// What was already on its way may still arrive; the stream itself
+				// has to end.
+				select {
+				case <-read(-1):
+				case <-time.After(3 * time.Second):
+					t.Fatal("the stream outlived its member's revocation")
+				}
+			} else {
+				select {
+				case err := <-read(3):
+					if err != nil {
+						t.Fatalf("another member's stream was cut by the revocation: %v", err)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("another member's stream stalled after the revocation")
+				}
+			}
+		})
 	}
 }
 

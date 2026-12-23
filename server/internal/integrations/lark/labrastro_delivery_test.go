@@ -370,3 +370,46 @@ func TestDeliveryRejectedTokenIsEvicted(t *testing.T) {
 		})
 	}
 }
+
+// The target verifiers share the send path's token cache: a bare HTTP 401
+// there must evict the cached token too, or each later call replays it.
+func TestDeliveryVerifierBareUnauthorizedEvictsToken(t *testing.T) {
+	for _, call := range []struct {
+		name string
+		path string
+		ok   map[string]any
+		dial func(context.Context, *httpAPIClient) error
+	}{
+		{"message chat", "/open-apis/im/v1/messages/om_anchor", map[string]any{"code": 0, "data": map[string]any{"items": []map[string]any{{"chat_id": "oc_chat"}}}},
+			func(ctx context.Context, c *httpAPIClient) error {
+				_, err := c.GetDeliveryMessageChat(ctx, testCreds(), "om_anchor")
+				return err
+			}},
+		{"chat info", "/open-apis/im/v1/chats/oc_chat", map[string]any{"code": 0},
+			func(ctx context.Context, c *httpAPIClient) error {
+				return c.GetDeliveryChatInfo(ctx, testCreds(), "oc_chat")
+			}},
+	} {
+		t.Run(call.name, func(t *testing.T) {
+			fake := newLarkFake(t)
+			fake.stubToken("tenant-token", 3600)
+			fake.mux.HandleFunc(call.path, func(w http.ResponseWriter, _ *http.Request) {
+				if fake.sendN.Add(1) == 1 {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				writeJSON(w, call.ok)
+			})
+			client := newTestClient(fake, time.Now)
+			if err := call.dial(t.Context(), client); err == nil {
+				t.Fatal("expected a token rejection")
+			}
+			if err := call.dial(t.Context(), client); err != nil {
+				t.Fatalf("call after rejection: %v", err)
+			}
+			if calls := fake.tokenN.Load(); calls != 2 {
+				t.Fatalf("tenant token fetches = %d, want 2", calls)
+			}
+		})
+	}
+}

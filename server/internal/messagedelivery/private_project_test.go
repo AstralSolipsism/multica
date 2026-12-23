@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -351,11 +352,11 @@ func TestPrivateProjectTeamRouteRequiresProjectMembers(t *testing.T) {
 				{"test_send", func() error { _, err := s.TestSourceSend(t.Context(), route, outsider); return err }},
 				{"list_deliveries", func() error { _, err := s.ListRouteDeliveries(t.Context(), outsider, route, nil, 50, 0); return err }},
 				{"get_delivery", func() error {
-					_, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0])
+					_, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0], projectaccess.Hidden{})
 					return err
 				}},
 				{"retry", func() error {
-					_, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1])
+					_, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1], projectaccess.Hidden{})
 					return err
 				}},
 				{"delete", func() error { return s.DeleteRoute(t.Context(), route, outsider) }},
@@ -400,11 +401,11 @@ func TestPrivateProjectTeamRouteRequiresProjectMembers(t *testing.T) {
 			if err != nil || len(records) != 2 {
 				t.Fatalf("member delivery list: %+v, %v", records, err)
 			}
-			d, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0])
+			d, _, err := s.GetSourceDelivery(t.Context(), outsider, route, deliveries[0], projectaccess.Hidden{})
 			if err != nil || !strings.Contains(string(d.ContentSnapshot), "private comment") {
 				t.Fatalf("member snapshot missing: %+v, %v", d, err)
 			}
-			if _, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1]); err != nil {
+			if _, err := s.RetryRouteDelivery(t.Context(), outsider, route, deliveries[1], projectaccess.Hidden{}); err != nil {
 				t.Fatal(err)
 			}
 			if n, err := s.RevokeSourceTarget(t.Context(), outsider, approval); err != nil || n != 2 {
@@ -462,6 +463,87 @@ func TestPrivateProjectTeamSendRechecksBothPrincipals(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The record keeps its snapshot after a refusal, so reading and retrying it
+// re-judge the member's sight of what the snapshot quotes.
+func TestPrivateProjectDeliveryRecordFollowsSourceSight(t *testing.T) {
+	fx := newSourceFixture(t, "private-record-sight")
+	resetSourceScanCursors(t)
+	testFx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", fx.project)
+	fx.bindMember(t, fx.memberB, "ou_record_inbox")
+	fx.personalRoute(t, "personal", fx.memberB, nil)
+	item := fx.inboxItem(t, fx.memberB, "status_changed", fx.issue)
+	s := newTestService(&fakeSender{fn: func(SendRequest) (SendResult, error) {
+		return SendResult{}, &SendError{Class: ClassTransient, Err: errors.New("temporary transport failure")}
+	}}, nil)
+	if errs := s.decideSourcesErr(t.Context()); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	id := sourceDeliveryID(t, item)
+	processPrivateMessage(t, s, id)
+	member, err := s.Queries.GetMemberByUserAndWorkspace(t.Context(), db.GetMemberByUserAndWorkspaceParams{WorkspaceID: mustUUID(testWSID), UserID: mustUUID(fx.memberB)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := loadRoute(t, fx.routes[0])
+	// A transient send failure re-queues the record; its snapshot stays.
+	if d, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id), projectaccess.Hidden{}); err != nil || d.Status != DeliveryStatusQueued {
+		t.Fatalf("record while the member sees the issue: %s, %v", d.Status, err)
+	}
+	testFx.Exec(t, "UPDATE labrastro_message_delivery SET status='failed' WHERE id=$1", id)
+	var ref string
+	testFx.QueryRow(t, "SELECT source_ref::text FROM labrastro_message_delivery WHERE id=$1", id).Scan(&ref)
+	refused := func(why string) {
+		t.Helper()
+		if _, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id), projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
+			t.Fatalf("record %s: %v", why, err)
+		}
+		if _, err := s.RetryRouteDelivery(t.Context(), member, route, mustUUID(id), projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
+			t.Fatalf("retry of a record %s: %v", why, err)
+		}
+		if n := testFx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status='failed'", id); n != 1 {
+			t.Fatalf("a refused retry of a record %s re-queued it", why)
+		}
+	}
+	// A reference that cannot be read names nothing anybody can vouch for.
+	for _, unreadable := range []string{`{"issue_id":"not-a-uuid"}`, `{"issue_id":42}`} {
+		testFx.Exec(t, "UPDATE labrastro_message_delivery SET source_ref=$2 WHERE id=$1", id, unreadable)
+		refused("with reference " + unreadable)
+	}
+	testFx.Exec(t, "UPDATE labrastro_message_delivery SET source_ref=$2 WHERE id=$1", id, ref)
+	// The issue moves into a private project the member is not in: its record goes with it.
+	testFx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", fx.issue, fx.project)
+	refused("after its source issue was hidden")
+	// Seeing the issue again makes the record retryable once more.
+	privateMessageMember(t, fx.project, fx.memberB)
+	if d, err := s.RetryRouteDelivery(t.Context(), member, route, mustUUID(id), projectaccess.Hidden{}); err != nil || d.Status != DeliveryStatusQueued {
+		t.Fatalf("retry by a member who sees the issue: %s, %v", d.Status, err)
+	}
+	// Out of sight again, the re-queued record is cancelled by the send gate.
+	testFx.Exec(t, "DELETE FROM project_member WHERE project_id=$1 AND user_id=$2", fx.project, fx.memberB)
+	testFx.Exec(t, "UPDATE labrastro_message_delivery SET status='queued', next_attempt_at=now() WHERE id=$1", id)
+	processPrivateMessage(t, s, id)
+	// A team record keeps the project range it was decided in, even once its
+	// route is retargeted to a range the reader can see.
+	testFx.Exec(t, "UPDATE member SET role='admin' WHERE workspace_id=$1 AND user_id=$2", testWSID, fx.memberB)
+	team := fx.teamRoute(t, "record", RouteSourceComment, "oc_record", testutil.Cols{"project_id": fx.project, "created_by": fx.memberB, "updated_by": fx.memberB})
+	record := testFx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+		"id": testutil.Raw("gen_random_uuid()"), "workspace_id": testWSID, "route_id": team, "route_revision": 1,
+		"installation_id": fx.install, "target_key": TargetKey(TargetGroup, "", "oc_record", ""),
+		"dedup_key": "record-range-" + team, "source_kind": RouteSourceComment, "source_scope": RouteSourceComment,
+		"source_ref_id": testutil.Raw("gen_random_uuid()"), "source_project_id": fx.project,
+		"status": DeliveryStatusSent, "content_snapshot": `{"body":"private comment"}`, "target_snapshot": "{}",
+	})
+	testFx.Exec(t, "UPDATE labrastro_message_route SET project_id=NULL, revision=revision+1 WHERE id=$1", team)
+	if _, _, err := s.GetSourceDelivery(t.Context(), member, loadRoute(t, team), mustUUID(record), projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
+		t.Fatalf("record whose decided project range is hidden: %v", err)
+	}
+	// A cancellation for lost authorization outlives the member's regained sight.
+	privateMessageMember(t, fx.project, fx.memberB)
+	if _, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id), projectaccess.Hidden{}); !errors.Is(err, ErrDeliveryNotFound) {
+		t.Fatalf("record cancelled for lost authorization: %v", err)
 	}
 }
 

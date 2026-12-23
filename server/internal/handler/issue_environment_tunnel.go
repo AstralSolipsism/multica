@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/envtunnel"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -58,7 +59,11 @@ func (l EnvironmentProxyLimits) withDefaults() EnvironmentProxyLimits {
 }
 
 type environmentProxyState struct {
-	mu           sync.Mutex
+	mu sync.Mutex
+	// startedAt is when this instance came up. The revocation table lives and
+	// dies with the instance, so a session signed before it is refused: what it
+	// was revoked for can no longer be known here, and a launch authorizes anew.
+	startedAt    int64
 	launchNonces map[string]int64
 	revoked      map[environmentRevocationKey]int64
 	leases       map[string]map[string]*environmentLease
@@ -70,9 +75,12 @@ type environmentProxyState struct {
 	activeGlobal int
 }
 
+// environmentRevocationKey names what a revocation reaches: an environment, a
+// runtime, or every session one member launched in one workspace.
 type environmentRevocationKey struct {
-	envID     string
-	runtimeID string
+	envID               string
+	runtimeID           string
+	workspaceID, userID string
 }
 
 type environmentLease struct {
@@ -96,6 +104,7 @@ type environmentTunnelSlots struct {
 }
 
 func (s *environmentProxyState) init() {
+	s.startedAt = time.Now().UnixNano()
 	s.launchNonces = make(map[string]int64)
 	s.revoked = make(map[environmentRevocationKey]int64)
 	s.leases = make(map[string]map[string]*environmentLease)
@@ -134,9 +143,10 @@ func (s *environmentProxyState) consumeLaunch(claims environmentLaunchClaims) bo
 }
 
 func (s *environmentProxyState) validLocked(target environmentSessionClaims, now time.Time) bool {
-	return target.ExpiresAt > now.Unix() &&
+	return target.IssuedAt >= s.startedAt && target.ExpiresAt > now.Unix() &&
 		target.IssuedAt > s.revoked[environmentRevocationKey{envID: target.EnvID}] &&
-		target.IssuedAt > s.revoked[environmentRevocationKey{runtimeID: target.RuntimeID}]
+		target.IssuedAt > s.revoked[environmentRevocationKey{runtimeID: target.RuntimeID}] &&
+		target.IssuedAt > s.revoked[environmentRevocationKey{workspaceID: target.WorkspaceID, userID: target.UserID}]
 }
 
 func (s *environmentProxyState) sessionValid(target environmentSessionClaims, now time.Time) bool {
@@ -236,9 +246,25 @@ func (h *Handler) revokeEnvironmentSession(id string) {
 	}
 }
 
+// revokeEnvironmentMember ends every preview session the member holds in the
+// workspace. A session cookie outlives the membership it was issued under by
+// up to ten minutes, so removal and demotion to guest refuse it here; a
+// session issued afterwards is authorized afresh at launch.
+func (h *Handler) revokeEnvironmentMember(workspaceID, userID pgtype.UUID) {
+	if h.envProxy != nil {
+		h.envProxy.state.revoke(environmentRevocationKey{workspaceID: uuidToString(workspaceID), userID: uuidToString(userID)})
+	}
+}
+
 func (s *environmentProxyState) revoke(key environmentRevocationKey) {
 	matches := func(envID, runtimeID string) bool {
 		return key.envID != "" && envID == key.envID || key.runtimeID != "" && runtimeID == key.runtimeID
+	}
+	// A lease belongs to an environment every member shares; a member's
+	// revocation reaches only the dials and tunnels that member opened.
+	target := func(t environmentSessionClaims) bool {
+		return matches(t.EnvID, t.RuntimeID) ||
+			key.workspaceID != "" && t.WorkspaceID == key.workspaceID && t.UserID == key.userID
 	}
 	s.mu.Lock()
 	now := time.Now()
@@ -255,13 +281,13 @@ func (s *environmentProxyState) revoke(key environmentRevocationKey) {
 		}
 	}
 	for _, pending := range s.pending {
-		if matches(pending.target.EnvID, pending.target.RuntimeID) {
+		if target(pending.target) {
 			pending.cancel()
 		}
 	}
 	var connections []*trackedEnvironmentTunnel
-	for conn, target := range s.active {
-		if matches(target.EnvID, target.RuntimeID) {
+	for conn, claims := range s.active {
+		if target(claims) {
 			connections = append(connections, conn)
 		}
 	}

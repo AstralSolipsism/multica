@@ -495,7 +495,12 @@ func labrastroPlanMigration(a labrastroSkillActor, source labrastroOrganizationS
 				var candidates []labrastroSkillCandidateSummary
 				if json.Unmarshal(existing.Candidates, &candidates) != nil || labrastroJSONHash(candidates) != labrastroJSONHash(p.Candidates) {
 					item.Action = "update"
-					if labrastroRequirePackageOwner(existing, a, target.Member) != nil {
+					// Restricted paths hide part of the package from this member, so
+					// the difference may be only their own view: writing it would
+					// drop the candidates a member with the full view keeps.
+					if len(a.hiddenPaths[existing.ID]) != 0 {
+						conflict("package", p.ID, "forbidden", "package candidate update requires full view of the package")
+					} else if labrastroRequirePackageOwner(existing, a, target.Member) != nil {
 						conflict("package", p.ID, "forbidden", "package candidate update requires importer or admin permission")
 					}
 				}

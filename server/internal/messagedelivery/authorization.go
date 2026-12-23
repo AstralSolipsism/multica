@@ -52,7 +52,10 @@ func projectAuthority(ctx context.Context, q *db.Queries, workspaceID, projectID
 	return nil
 }
 
-func (s *Service) inboxSourceAuthority(ctx context.Context, workspaceID, issueID, recipientID pgtype.UUID) error {
+// inboxSourceAuthority judges a recipient's sight of the issue a source record
+// belongs to, under the request's bound on projects as well: the zero value of
+// hidden bounds nothing.
+func (s *Service) inboxSourceAuthority(ctx context.Context, workspaceID, issueID, recipientID pgtype.UUID, hidden projectaccess.Hidden) error {
 	if !issueID.Valid {
 		return nil
 	}
@@ -62,6 +65,9 @@ func (s *Service) inboxSourceAuthority(ctx context.Context, workspaceID, issueID
 	}
 	if err != nil {
 		return err
+	}
+	if !hidden.CanSeeProject(issue.ProjectID) {
+		return ErrAuthorizationLost
 	}
 	return projectAuthority(ctx, s.Queries, workspaceID, issue.ProjectID, recipientID)
 }

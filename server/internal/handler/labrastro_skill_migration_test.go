@@ -325,6 +325,14 @@ func TestLabrastroMigrationConflicts(t *testing.T) {
 			f.target.Exec(t, "UPDATE member SET role='member' WHERE workspace_id=$1 AND user_id=$2", f.target.WorkspaceID, testUserID)
 			f.snapshot.Packages[0].Candidates = append(f.snapshot.Packages[0].Candidates, labrastroSkillCandidateSummary{Path: "new", Name: "new"})
 		}},
+		{"restricted package", "forbidden", func(t *testing.T, f *migrationFixture) {
+			// The importer keeps the package but can no longer view one of its skills.
+			migrationApply(t, testHandler, f.target, f.snapshot, migrationPreview(t, testHandler, f.target, f.snapshot).PreviewID, 200)
+			other := f.target.User(t, "other", uuid.NewString()+"@example.com")
+			f.target.Exec(t, "UPDATE skill SET created_by=$1, visibility='members' WHERE id=$2", other, f.skills["alpha"])
+			f.target.Exec(t, "UPDATE member SET role='member' WHERE workspace_id=$1 AND user_id=$2", f.target.WorkspaceID, testUserID)
+			f.snapshot.Packages[0].Candidates = append(f.snapshot.Packages[0].Candidates, labrastroSkillCandidateSummary{Path: "new", Name: "new"})
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
