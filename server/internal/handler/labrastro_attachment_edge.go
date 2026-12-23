@@ -128,8 +128,9 @@ func (e *attachmentEdge) current() attachmentEdgeState {
 
 // read parses the state file afresh. Every failure is a down state. Content
 // and modification time come from one open handle, so a file replaced between
-// the two cannot lend a fresh timestamp to stale content, and no more than
-// attachmentEdgeStateMaxBytes is ever read.
+// the two cannot lend a fresh timestamp to stale content; at most one byte
+// past attachmentEdgeStateMaxBytes is ever read, which is how an oversized
+// file tells itself apart.
 func (e *attachmentEdge) read() attachmentEdgeState {
 	down := func(reason string) attachmentEdgeState { return attachmentEdgeState{reason: reason} }
 	f, err := os.Open(e.path)
