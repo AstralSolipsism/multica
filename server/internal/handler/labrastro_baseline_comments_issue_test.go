@@ -10,7 +10,7 @@ import (
 func TestBaselineCommentsIssueBindingLifecycle(t *testing.T) {
 	f := commentFixture(t)
 	foreign := commentFixture(t)
-	issue := dbfx.Issue(t, "Same project", testutil.Cols{"project_id": f.project})
+	issue := dbfx.Issue(t, "Same project", testutil.Cols{"project_id": f.project, "status": "in_progress"})
 	other := dbfx.Issue(t, "Other project", testutil.Cols{"project_id": foreign.project})
 	create := func(id any) *testutil.Response {
 		return testutil.Call(t, testHandler.LabrastroCreateWikiThread, f.request("member", "POST", "/baseline/pages/discussion/threads", map[string]any{
@@ -62,6 +62,9 @@ func TestBaselineCommentsIssueBindingLifecycle(t *testing.T) {
 		t.Fatalf("foreign refs: %+v", refs)
 	}
 	resolveWikiComment(t, f, "task", id, true)
+	if status, _, _ := issueStatusAndAssignee(t, issue); status != "in_progress" {
+		t.Fatalf("manually bound issue closed: %s", status)
+	}
 	if len(read("")) != 0 || len(read("?state=resolved")) != 1 {
 		t.Fatal("resolved filter returned wrong threads")
 	}

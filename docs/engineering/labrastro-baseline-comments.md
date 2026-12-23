@@ -73,6 +73,15 @@ binds the carrier inside the creation transaction. It chooses the first
 unstarted workflow step without an effective handoff and leaves it unassigned.
 Concurrent mentions reuse one carrier. No finalize-time enqueue plug is added.
 
+Resolving a thread with `{resolved: true}` also completes its lazily created
+carrier in the same transaction. The issue must belong to this project, have
+the title prefix `Wiki 讨论 · ` and include `Thread: <thread-id>` in its
+description. Manually linked ordinary issues, carriers of other threads and
+issues already in a done or closed category keep their status. Completion
+uses the workflow's `done` step or its first writable done-category step.
+After commit, a status change emits `issue:updated` with `status_category`.
+Reopening a discussion leaves the carrier's status unchanged.
+
 Copy only this comment into the carrier, prefixed with inert page/section/quote
 snapshots, a deep link and CLI read/reply/write instructions. All user text in
 the header passes through `AnnotationTicketText`; only the original body has

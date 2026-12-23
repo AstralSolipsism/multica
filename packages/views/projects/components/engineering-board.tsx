@@ -16,18 +16,17 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import type { IssueGraphNode } from "@multica/core/api";
+import type { EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { statusCategoryOfKey } from "@multica/core/issues";
 import { issueRouteRef, paths } from "@multica/core/paths";
-import type { Issue } from "@multica/core/types";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { AppLink, useNavigation } from "../../navigation";
-import { EngineeringDecisions, type EngineeringDecisionTimeline } from "./engineering-decisions";
+import { EngineeringDecisions } from "./engineering-decisions";
 import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./engineering-utils";
 import { useFormatRelativeDate } from "./labels";
 
@@ -71,9 +70,8 @@ interface EngineeringBoardProps {
   saving: boolean;
   onSummarySave: (summary: string) => Promise<boolean>;
   onAdvanceStage: (nextStage: number) => Promise<boolean>;
-  issues: readonly Issue[];
+  issues: readonly EngineeringPendingIssue[];
   issueMilestones?: Readonly<Record<string, number>>;
-  timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
   decisionLoading: boolean;
   decisionError: boolean;
@@ -97,7 +95,6 @@ export function EngineeringBoard({
   onAdvanceStage,
   issues,
   issueMilestones,
-  timelines,
   reviewStage,
   decisionLoading,
   decisionError,
@@ -243,7 +240,7 @@ export function EngineeringBoard({
           <span>{t(($) => $.errors.decisionIssues)}</span><Button type="button" variant="outline" size="sm" onClick={onRetryDecisions}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : hasWaiting ? (
-        <EngineeringDecisions workspaceSlug={workspaceSlug} issues={stageIssues} issueMilestones={issueMilestones} activeStage={stageNumber} timelines={timelines} reviewStage={stageReview} finalReview={showingCurrent && !next} onReview={() => setReviewOpen(true)} />
+        <EngineeringDecisions workspaceSlug={workspaceSlug} issues={stageIssues} issueMilestones={issueMilestones} activeStage={stageNumber} reviewStage={stageReview} finalReview={showingCurrent && !next} onReview={() => setReviewOpen(true)} />
       ) : (
         <div className="flex flex-col p-4 md:px-5">
           <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border @[560px]:grid-cols-4" data-board-buckets>

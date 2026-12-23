@@ -1,8 +1,6 @@
-import { isOpenQuestion } from "../../issues/components/agent-question-card";
 import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
 import { normalizeIssueStatusCategory } from "@multica/core/issue-statuses/queries";
-import { compareRfc3339Nano } from "@multica/core/projects/queries";
-import type { Agent, Member, Project, TimelineEntry } from "@multica/core/types";
+import type { Agent, Member, Project } from "@multica/core/types";
 
 export const STRIXNOVA_ENGINEERING_SKILLS = [
   "strixnova-discovery",
@@ -10,48 +8,9 @@ export const STRIXNOVA_ENGINEERING_SKILLS = [
   "strixnova-tdd-and-debugging",
 ] as const;
 
-export function engineeringDecisionKind(
-  entry: TimelineEntry | null,
-  deciderIds: readonly string[] = [],
-): "card" | "mention" | null {
-  if (entry && isOpenQuestion(entry)) return "card";
-  if (!entry?.content || entry.resolved_at || entry.deleted_at) return null;
-  return deciderIds.some((id) => entry.content?.includes(`mention://member/${id}`)) ? "mention" : null;
-}
-
-export function selectEngineeringComment(
-  entries: readonly TimelineEntry[],
-  deciderIds: readonly string[] = [],
-): TimelineEntry | null {
-  const comments = entries.filter((entry) => entry.type === "comment")
-    .sort((a, b) => compareRfc3339Nano(b.created_at, a.created_at) || b.id.localeCompare(a.id));
-  const question = comments.find(isOpenQuestion);
-  if (question) return question;
-  const byId = new Map(comments.map((entry) => [entry.id, entry]));
-  const hasResolvedAncestor = (entry: TimelineEntry) => {
-    const visited = new Set<string>();
-    let ancestorId = entry.parent_id;
-    while (ancestorId && !visited.has(ancestorId)) {
-      visited.add(ancestorId);
-      const ancestor = byId.get(ancestorId);
-      if (!ancestor) break;
-      if (ancestor.resolved_at) return true;
-      ancestorId = ancestor.parent_id;
-    }
-    return false;
-  };
-  const unresolved = comments
-    .filter((entry) => !entry.resolved_at && !hasResolvedAncestor(entry))
-    .filter((entry) => !entry.deleted_at && !entry.question && !entry.question_answer && entry.content?.trim());
-  return unresolved.find((entry) => engineeringDecisionKind(entry, deciderIds) === "mention")
-    ?? unresolved.find((entry) => !entry.parent_id)
-    ?? null;
-}
-
 export interface EngineeringPermissions {
   isAdmin: boolean;
   isDecider: boolean;
-  deciderIds: string[];
 }
 
 export function engineeringPermissions(
@@ -60,18 +19,11 @@ export function engineeringPermissions(
   project: Project | undefined,
   config: EngineeringConfig,
 ): EngineeringPermissions {
-  const adminIds = members.filter((member) => member.role === "owner" || member.role === "admin").map((member) => member.user_id);
-  const deciderIds = new Set(adminIds);
-  if (config.deciderMemberIds.length > 0) {
-    for (const id of config.deciderMemberIds) deciderIds.add(id);
-  } else if (project?.lead_type === "member" && project.lead_id) {
-    deciderIds.add(project.lead_id);
-  }
-  return {
-    isAdmin: !!userId && adminIds.includes(userId),
-    isDecider: !!userId && deciderIds.has(userId),
-    deciderIds: [...deciderIds].sort(),
-  };
+  const isAdmin = members.some((member) => member.user_id === userId && (member.role === "owner" || member.role === "admin"));
+  const isDecider = isAdmin || (!!userId && (config.deciderMemberIds.length > 0
+    ? config.deciderMemberIds.includes(userId)
+    : project?.lead_type === "member" && project.lead_id === userId));
+  return { isAdmin, isDecider };
 }
 
 export type EngineeringStageStatus = "completed" | "review" | "current" | "locked";
