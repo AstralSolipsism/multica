@@ -30,6 +30,7 @@ export {
 } from "./labrastro-engineering-schemas";
 export type {
   EngineeringConfig,
+  EngineeringPendingIssue,
   EngineeringStage,
   WikiPage,
   WikiTree,

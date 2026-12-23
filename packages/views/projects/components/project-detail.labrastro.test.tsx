@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(), copyTextAndHtml: vi.fn(), deleteProject: vi.fn(), getProject: vi.fn(),
   getProjectMembers: vi.fn(), getProjectSubscription: vi.fn(), setProjectSubscription: vi.fn(),
   updateProjectEngineering: vi.fn(), getProjectEngineeringConfig: vi.fn(),
-  getProjectWikiTree: vi.fn(), listIssues: vi.fn(), toastError: vi.fn(),
+  getProjectWikiTree: vi.fn(), getProjectEngineeringPending: vi.fn(), toastError: vi.fn(),
   getShareableUrl: vi.fn((path: string) => `https://app.example${path}`),
   push: vi.fn(), replace: vi.fn(), recordVisit: vi.fn(),
 }));
@@ -126,7 +126,7 @@ vi.mock("../../editor", () => ({
 vi.mock("../../issues/components/issue-peek", () => ({ IssuePeekHost: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
 vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
-vi.mock("./engineering-board", () => ({ EngineeringBoard: () => <div data-testid="engineering-board" /> }));
+vi.mock("./engineering-board", () => ({ EngineeringBoard: ({ wikiPageCount, latestWikiPage }: { wikiPageCount: number; latestWikiPage: { title: string } | null }) => <div data-testid="engineering-board">{wikiPageCount} {latestWikiPage?.title}</div> }));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
@@ -223,7 +223,7 @@ beforeEach(() => {
   mocks.updateProjectEngineering.mockReset().mockResolvedValue(engineeringResponse(true));
   mocks.getProjectEngineeringConfig.mockReset().mockImplementation(async () => mocks.engineering);
   mocks.getProjectWikiTree.mockReset().mockResolvedValue({ pages: [], limits: { maxDepth: 6, maxPages: 500 } });
-  mocks.listIssues.mockReset().mockResolvedValue({ issues: [], total: 0 });
+  mocks.getProjectEngineeringPending.mockReset().mockResolvedValue({ issues: [] });
   mocks.toastError.mockReset();
   mocks.push.mockReset();
   mocks.replace.mockReset();
@@ -232,7 +232,7 @@ beforeEach(() => {
     getProjectSubscription: mocks.getProjectSubscription, setProjectSubscription: mocks.setProjectSubscription,
     updateProjectEngineering: mocks.updateProjectEngineering,
     getProjectEngineeringConfig: mocks.getProjectEngineeringConfig,
-    listIssues: mocks.listIssues,
+    getProjectEngineeringPending: mocks.getProjectEngineeringPending,
     getProjectWikiTree: mocks.getProjectWikiTree,
   } as unknown as ApiClient);
   useProjectTabStore.setState({ lastTab: {} });
@@ -270,7 +270,7 @@ describe("ProjectDetail engineering shell", () => {
     const enableButton = await screen.findByRole("button", { name: "Enable Engineering" });
     expect(mocks.getProjectEngineeringConfig).toHaveBeenCalledWith("workspace-1", PROJECT.id);
     expect(mocks.dagGraphEnabledCalls.every((enabled) => !enabled)).toBe(true);
-    expect(mocks.listIssues).not.toHaveBeenCalled();
+    expect(mocks.getProjectEngineeringPending).not.toHaveBeenCalled();
     expect(mocks.getProjectWikiTree).not.toHaveBeenCalled();
     expect(screen.queryByRole("tab", { name: /Baseline Wiki/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(4);
@@ -383,7 +383,7 @@ describe("ProjectDetail engineering shell", () => {
     expect(mocks.onLayoutChanged).not.toHaveBeenCalled();
   });
 
-  it("loads ?tab=wiki with a single parallel tree(include_initial_page=true) request, seeds initial page, and reuses cache across tabs", async () => {
+  it("seeds the initial Wiki page in parallel and keeps overview subscribed to tree invalidation", async () => {
     const initialPage = {
       page: {
         id: "44444444-4444-4444-8444-444444444444", slug: "overview", title: "Overview", parentId: null, position: 0,
@@ -422,10 +422,18 @@ describe("ProjectDetail engineering shell", () => {
     expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
     expect(mocks.getProjectWikiTree).toHaveBeenCalledTimes(1);
 
-    // Switching to overview reuses the sections=true cache without fetching tree(sections=false).
+    expect(mocks.getProjectEngineeringPending).not.toHaveBeenCalled();
+    // A cached full tree must not disable overview updates.
     view.navigate("tab=overview");
     expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
-    expect(mocks.getProjectWikiTree).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId("engineering-board")).toHaveTextContent("1 Overview"));
+    expect(mocks.getProjectEngineeringPending).toHaveBeenCalledTimes(1);
+    mocks.getProjectWikiTree.mockResolvedValue({ pages: [
+      initialPage.page, { ...initialPage.page, id: "other", title: "New page", updatedAt: "2026-11-01T00:00:00Z" },
+    ] });
+    await qc.invalidateQueries({ queryKey: projectKeys.wikiRoot("workspace-1", PROJECT.id) });
+    await waitFor(() => expect(screen.getByTestId("engineering-board")).toHaveTextContent("2 New page"));
+    expect(mocks.getProjectWikiTree).toHaveBeenLastCalledWith("workspace-1", PROJECT.id, { sections: false });
   });
 
   it("silently ignores 409 engineering_disabled from parallel wiki tree fetch and falls back to overview", async () => {

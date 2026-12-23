@@ -92,6 +92,10 @@ func (h *Handler) LabrastroWikiImpact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := pages[i]
+	if p.ArchivedAt.Valid {
+		writeEngineeringError(w, baselineError(404, "baseline_page_not_found"))
+		return
+	}
 	idx, err := s.cachedWikiIndex(r.Context(), pages)
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -123,11 +127,7 @@ func (h *Handler) LabrastroWikiImpact(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	nodes := idx.Impact(p.Slug, section, depth)
-	anchors := map[string]bool{}
-	if section != "" {
-		anchors[section] = true
-	}
-	open, _, err := wikiOpenThreads(r.Context(), s, p, anchors)
+	open, _, err := wikiOpenThreads(r.Context(), s, p, idx.ImpactAnchors(p.Slug, section))
 	if err != nil {
 		writeEngineeringError(w, err)
 		return

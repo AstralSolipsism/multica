@@ -10,10 +10,14 @@ the existing Issue/comment dispatch path. See
 [labrastro-baseline-comments.md](labrastro-baseline-comments.md) for OL-1333's
 comment API, anchoring and lazy carrier contract.
 
-The overview uses `GET /api/issues?project_id=<id>&engineering_pending=true`.
-The filter includes blocked issues and nonterminal issues with an unanswered
-agent question. Multiple questions count once per issue. Answering the last
-question leaves the issue in the queue only if it is still blocked.
+The overview makes one `GET /api/projects/{id}/engineering/pending` request.
+It shares the `engineering_pending=true` issue filter for blocked issues and
+nonterminal issues with an unanswered agent question. Each issue appears once.
+The server selects the newest unanswered question, then the newest unresolved
+mention of a decision maker, then the newest unresolved root comment. The last
+two choices exclude replies under resolved ancestors, question cards and answers.
+Deleted comments never qualify. The queue puts questions first, then mentions,
+then other blockers, sorting each group by issue number.
 
 All endpoints require workspace membership and a project in the selected
 workspace. Every workspace member (owner/admin/member) and every task-token
@@ -25,6 +29,7 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | Method | Suffix | Result |
 | --- | --- | --- |
 | GET | `/engineering` | `engineering` configuration, live project `issue_milestones` (`{ "<issue_id>": milestone }`, `{}` when disabled) |
+| GET | `/engineering/pending` | `{issues: [{id, identifier, title, status, status_category, parent_issue_id, comment}]}`. Each `comment` is a `TimelineEntry` or `null` for a blocker without a matching comment. Disabled projects return `{issues: []}`. |
 | PATCH | `/engineering` | Updated `engineering` configuration (permissions below) |
 | GET | `/engineering/issue-milestones` | Live project issue milestone assignments (`items: [{issue_id, identifier, title, status, milestone}]`, `[]` when disabled); optional `?milestone=N` and `?issue_id=<uuid>` filters |
 | PATCH | `/engineering/issue-milestones` | Bind/update (`milestone: N >= 1`) or clear (`milestone: null`) milestone for 1–100 issues belonging to this project (workspace human members and workspace `task_token` agents; `409 engineering_disabled` when disabled, `422 engineering_issue_project_mismatch` on cross-project issues; publishes `project_engineering:updated`) |
@@ -45,7 +50,7 @@ mismatched credentials return 403 `baseline_credential_denied`. Routes use
 | GET | `/baseline/pages/{page}/diff` | `structure` (only changed fields, `{from,to}`) plus section-level `sections` diff |
 | POST | `/baseline/pages/{page}/rollback` | New `rollback` revision restoring vN (full snapshot default, `content_only` keeps live structure) |
 | GET | `/baseline/pages/{page}/backlinks` | Pages whose resolved `[[links]]` target this page |
-| GET | `/baseline/activity` | Project-wide recent revisions, including archived pages |
+| GET | `/baseline/activity` | CLI only. Project-wide recent revisions, including archived pages |
 | GET | `/baseline/search` | Title/body search mapped to sections with ±60 rune snippets |
 
 `{page}` accepts a UUID or a project-unique slug.
@@ -94,7 +99,9 @@ Resending the same current milestone is allowed. Successful agent writes record
 - `GET /baseline/impact?page=<slug>&section=<anchor-or-title>&depth=2` traverses
   up to 100 deduplicated reverse-link section nodes, with source and target
   anchors and depth, plus the target's open-thread count and at most 100
-  related issues in unstarted/started lifecycle categories.
+  related issues in unstarted/started lifecycle categories. The target section
+  includes descendant anchors for both backlinks and open discussions.
+  Archived targets return 404 `baseline_page_not_found`.
 
 Migration 9081 creates `project_baseline_section_summary`; 9082 adds the unique
 `(workspace_id, project_id, content_sha256)` concurrent index. It is a derived
@@ -251,17 +258,23 @@ both directions agree by construction; the shared golden fixture
 
 Search filters unarchived pages by `strpos` over lowercased title/body, maps
 hits to sections and returns ±60 rune snippets (`match: title|section|body`).
-Activity lists recent revisions including archived pages (kinds cover create /
-rename / move / archive / rollback), powering the overview feed.
+Only the CLI consumes the activity feed, which includes archived pages.
+The overview derives the page count and latest update from active pages in
+`/baseline/tree?sections=false` and refreshes on `project_baseline:changed`.
 
 ## Project Context
 
-`resolveClaimProjectContext` appends a bounded tree outline (≤ 2000 runes) starting with `当前主攻里程碑：M<N>`:
-pre-order listing of depth ≤ 3 with `slug 标题 vN`, root pages add an H2 title
-outline (≤ 120 runes), overflow collapses into 「另有 K 页」, archived pages
-are skipped, comment data contribute zero bytes, and the tail
-carries the `tree` / `get` / `write --base` CLI hints. Any read failure leaves
-the original description unchanged.
+`appendEngineeringProjectDescription` adds a `### 工程管理` section with a
+2,000-rune budget. It reports `当前主攻里程碑：M<N>`, `交付里程碑：尚未划分（常驻基线模式）`
+or `交付里程碑：M1..M<N> 已全部完成`. When milestones exist, an issue claim
+also reports `本单归属里程碑`. A configured `推进方针` follows.
+
+The directory lists active pages in preorder through depth three as
+`slug 标题 vN`. Root pages include up to 120 runes of H1/H2 titles. Extra
+pages collapse into `另有 K 页`. An empty Wiki shows `当前 Wiki 尚无页面`.
+The footer points to `map`, `get`, `impact` and `write --base`, with setup hints
+when pages or milestones are missing. Discussions stay out of the claim.
+Read failures leave the original description unchanged.
 
 
 ## Obsidian Vault

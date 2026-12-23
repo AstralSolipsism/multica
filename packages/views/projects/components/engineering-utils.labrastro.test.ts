@@ -1,30 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
-import type { Agent, Member, Project, TimelineEntry } from "@multica/core/types";
+import type { Agent, Member, Project } from "@multica/core/types";
 import {
   buildEngineeringRoadmap,
   engineeringPermissions,
   resolveEngineeringIssueMilestones,
-  selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
 
-const comment = (
-  id: string,
-  content: string,
-  createdAt: string,
-  options: { parentId?: string | null; resolvedAt?: string | null } = {},
-): TimelineEntry => ({
-  id,
-  type: "comment",
-  actor_type: "member",
-  actor_id: "user-1",
-  created_at: createdAt,
-  content,
-  parent_id: options.parentId ?? null,
-  resolved_at: options.resolvedAt ?? null,
-});
 const config = (deciderMemberIds: string[] = []) => ({ deciderMemberIds }) as EngineeringConfig;
 const members = [
   { user_id: "owner-1", role: "owner" },
@@ -47,79 +31,17 @@ const node = (
   parentIssueId,
 }) as IssueGraphNode;
 
-describe("selectEngineeringComment", () => {
-  it("prioritizes a nested open question and falls back to context after the answer", () => {
-    const question: TimelineEntry = {
-      ...comment("q", "Scope?", "2026-01-03T00:00:00Z", { parentId: "root" }),
-      question: { questions: [{ id: "scope", title: "Scope?", type: "single", options: [], allow_other: true }] },
-    };
-    const root = comment("root", "Context", "2026-01-02T00:00:00Z");
-    expect(selectEngineeringComment([root, question])).toBe(question);
-    const answer = {
-      ...comment("a", "[@Lead](mention://member/lead) All", "2026-01-04T00:00:00Z", { parentId: "q" }),
-      question_answer: { question_comment_id: "q", answers: [] },
-    };
-    const answered = { ...question, parent_id: null, question_answered_at: answer.created_at };
-    expect(selectEngineeringComment([root, answered, answer], ["lead"])).toBe(root);
-  });
-
-  it("supports structured decider mentions without inspecting a fixed first line", () => {
-    const entries = [
-      comment("mention", "Arbitrary prose\n[@Master](mention://member/decider-1)", "2026-01-01T00:00:00Z"),
-      comment("new", "newest unresolved", "2026-01-03T00:00:00Z"),
-    ];
-    expect(selectEngineeringComment(entries, ["decider-1"])?.id).toBe("mention");
-  });
-
-  it("falls back to the newest unresolved root and returns null when every root is resolved", () => {
-    const unresolved = [
-      comment("old", "plain", "2026-01-01T00:00:00Z"),
-      comment("new", "latest root", "2026-01-03T00:00:00Z"),
-      comment("reply", "latest reply", "2026-01-04T00:00:00Z", { parentId: "new" }),
-    ];
-    expect(selectEngineeringComment(unresolved)?.id).toBe("new");
-    const resolved = [
-      comment("old", "plain", "2026-01-01T00:00:00Z", { resolvedAt: "2026-01-02T00:00:00Z" }),
-      comment("resolved-card", "context", "2026-01-02T00:00:00Z", { resolvedAt: "2026-01-03T00:00:00Z" }),
-      comment("resolved-new", "resolved root", "2026-01-04T00:00:00Z", { resolvedAt: "2026-01-05T00:00:00Z" }),
-    ];
-    expect(selectEngineeringComment(resolved)).toBeNull();
-    expect(selectEngineeringComment([])).toBeNull();
-  });
-
-  it("selects the newest card at nanosecond precision", () => {
-    const card = "context";
-    const entries = [
-      comment("newer", card, "2026-01-01T00:00:00.123000001Z"),
-      comment("older", card, "2026-01-01T00:00:00.123Z"),
-    ];
-    expect(selectEngineeringComment(entries)?.id).toBe("newer");
-  });
-
-  it("walks the full ancestor chain before treating a nested card as unresolved", () => {
-    const resolvedThread = [
-      comment("resolved-root", "done", "2026-01-01T00:00:00Z", { resolvedAt: "2026-01-02T00:00:00Z" }),
-      comment("middle", "reply", "2026-01-02T00:00:00Z", { parentId: "resolved-root" }),
-      comment("nested-card", "context", "2026-01-03T00:00:00Z", { parentId: "middle" }),
-    ];
-    expect(selectEngineeringComment(resolvedThread)).toBeNull();
-    expect(selectEngineeringComment([
-      ...resolvedThread,
-      comment("active", "current discussion", "2026-01-04T00:00:00Z"),
-    ])?.id).toBe("active");
-  });
-});
-
 describe("engineeringPermissions", () => {
   it("includes admins and the human project lead by default", () => {
     const project = { lead_type: "member", lead_id: "lead-1" } as Project;
-    expect(engineeringPermissions("lead-1", members, project, config())).toEqual({ isAdmin: false, isDecider: true, deciderIds: ["lead-1", "owner-1"] });
+    expect(engineeringPermissions("lead-1", members, project, config())).toEqual({ isAdmin: false, isDecider: true });
     expect(engineeringPermissions("member-1", members, project, config()).isDecider).toBe(false);
   });
 
   it("uses the explicit decider list while retaining admins", () => {
     const result = engineeringPermissions("member-1", members, undefined, config(["member-1"]));
-    expect(result).toEqual({ isAdmin: false, isDecider: true, deciderIds: ["member-1", "owner-1"] });
+    expect(result).toEqual({ isAdmin: false, isDecider: true });
+    expect(engineeringPermissions("owner-1", members, undefined, config(["member-1"])).isDecider).toBe(true);
     expect(engineeringPermissions("lead-1", members, undefined, config(["member-1"])).isDecider).toBe(false);
   });
 });

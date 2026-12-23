@@ -11,6 +11,36 @@ SELECT * FROM member WHERE workspace_id = $1 AND user_id = $2 FOR SHARE;
 -- name: LabrastroGetEngineering :one
 SELECT * FROM project_engineering WHERE workspace_id = $1 AND project_id = $2;
 
+-- name: LabrastroEngineeringPendingComments :many
+-- Rank only candidate IDs. Fetch full comment rows only for the winners.
+WITH RECURSIVE scoped AS (
+    SELECT c.id, c.issue_id, c.parent_id, c.created_at, c.resolved_at,
+           CASE
+             WHEN c.deleted_at IS NOT NULL THEN NULL
+             WHEN c.question IS NOT NULL AND c.question_answered_at IS NULL
+                  AND c.question->'questions'->0 IS NOT NULL THEN 0
+             WHEN c.question IS NOT NULL OR c.question_answer IS NOT NULL
+                  OR btrim(c.content, E' \t\r\n') = '' THEN NULL
+             WHEN c.content LIKE ANY(sqlc.arg(mentions)::text[]) THEN 1
+             WHEN c.parent_id IS NULL THEN 2
+           END AS priority
+    FROM comment c
+    JOIN issue i ON i.id = c.issue_id AND i.workspace_id = c.workspace_id AND i.project_id = sqlc.arg(project_id)
+    WHERE c.workspace_id = sqlc.arg(workspace_id) AND c.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
+), resolved AS (
+    SELECT id, issue_id FROM scoped WHERE resolved_at IS NOT NULL
+    UNION
+    SELECT s.id, s.issue_id FROM scoped s
+    JOIN resolved r ON r.issue_id = s.issue_id AND r.id = s.parent_id
+), picked AS (
+    SELECT DISTINCT ON (s.issue_id) s.id, s.priority
+    FROM scoped s LEFT JOIN resolved r ON r.id = s.id
+    WHERE s.priority = 0 OR (s.priority IS NOT NULL AND r.id IS NULL)
+    ORDER BY s.issue_id, s.priority, s.created_at DESC, s.id DESC
+)
+SELECT sqlc.embed(c), picked.priority::int AS priority
+FROM picked JOIN comment c ON c.id = picked.id;
+
 -- name: LabrastroPutEngineering :one
 INSERT INTO project_engineering (workspace_id, project_id, enabled, current_stage, mode_summary,
     decider_member_ids, updated_by_type, updated_by_id, stages)

@@ -4,6 +4,7 @@ import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
+  EngineeringPendingSchema, type EngineeringPendingIssue,
   EngineeringIssueMilestonesUpdatedSchema, EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
   WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, WikiVaultImportSchema, type WikiAttachment, type WikiVaultImport,
@@ -53,6 +54,11 @@ const labrastroEngineeringApi = {
       throw error;
     }
     return parseRequiredResponse<WikiVaultImport>(raw, WikiVaultImportSchema, endpoint);
+  },
+  async getProjectEngineeringPending(this: ApiClient, workspaceId: string, projectId: string) {
+    const endpoint = `${projectPath(projectId)}/engineering/pending`;
+    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
+    return parseRequiredResponse<{ issues: EngineeringPendingIssue[] }>(raw, EngineeringPendingSchema, endpoint);
   },
   async getProjectEngineeringConfig(this: ApiClient, workspaceId: string, projectId: string) {
     const endpoint = `${projectPath(projectId)}/engineering`;

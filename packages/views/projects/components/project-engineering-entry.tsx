@@ -5,7 +5,7 @@ import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/is
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Settings } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
@@ -18,7 +18,6 @@ import { api, ApiError, errorCode, type EngineeringStage as EngineeringStageConf
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
-import { issueTimelineOptions } from "@multica/core/issues/queries";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
   compareRfc3339Nano,
@@ -30,18 +29,15 @@ import {
 } from "@multica/core/projects/queries";
 import { useSetProjectIssueMilestones, useUpdateProjectEngineering } from "@multica/core/projects/mutations";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
-import type { Issue, IssueTableQuerySpec, Project } from "@multica/core/types";
+import type { IssueTableQuerySpec, Project } from "@multica/core/types";
 import type { ProjectTab } from "@multica/core/projects/tab-store";
 import { useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
-import type { EngineeringDecisionTimeline } from "./engineering-decisions";
 import { EngineeringSettings } from "./engineering-settings";
 import {
   buildEngineeringRoadmap,
-  engineeringDecisionKind,
   engineeringPermissions,
   resolveEngineeringIssueMilestones,
-  selectEngineeringComment,
   strixnovaSkillBindings,
 } from "./engineering-utils";
 
@@ -225,35 +221,7 @@ export function useProjectEngineeringShell({
     ...projectEngineeringDecisionIssuesOptions(wsId, projectId),
     enabled: enabled && tab === "overview",
   });
-  const pendingIssues = useMemo(() => decisionIssuesQuery.data ?? [], [decisionIssuesQuery.data]);
-  const timelineQueries = useQueries({
-    queries: pendingIssues.map((issue) => ({
-      ...issueTimelineOptions(issue.id),
-      enabled: enabled && tab === "overview",
-    })),
-  });
-  const timelines = useMemo(() => Object.fromEntries(pendingIssues.map((issue, index) => {
-    const query = timelineQueries[index];
-    const timeline: EngineeringDecisionTimeline = {
-      comment: query?.data ? selectEngineeringComment(query.data, permissions?.deciderIds) : null,
-      loading: !!query?.isLoading,
-      error: !!query?.isError,
-      retry: query ? () => void query.refetch() : undefined,
-    };
-    return [issue.id, timeline];
-  })), [pendingIssues, timelineQueries, permissions?.deciderIds]);
-  const decisionIssues = useMemo(() => {
-    const priority = (issue: Issue) => {
-      const kind = engineeringDecisionKind(timelines[issue.id]?.comment ?? null, permissions?.deciderIds);
-      if (kind === "card") return 0;
-      if (kind === "mention") return 1;
-      return 2;
-    };
-    return pendingIssues.filter((issue) => {
-      const timeline = timelines[issue.id]!;
-      return issue.status === "blocked" || timeline.loading || timeline.error || timeline.comment?.question;
-    }).sort((a, b) => priority(a) - priority(b) || a.identifier.localeCompare(b.identifier, undefined, { numeric: true }));
-  }, [pendingIssues, permissions?.deciderIds, timelines]);
+  const decisionIssues = useMemo(() => decisionIssuesQuery.data ?? [], [decisionIssuesQuery.data]);
   const graphSpec = useMemo<IssueTableQuerySpec>(() => ({
     scope: { kind: "project", project_id: projectId },
     filters: {},
@@ -273,12 +241,11 @@ export function useProjectEngineeringShell({
     [projectNodes, issueMilestones, decisionIssues],
   );
 
-  const canReuseFullTree = Boolean(fullTreeQuery.data) && !queryClient.getQueryState(fullTreeKey)?.isInvalidated;
   const lightTreeQuery = useQuery({
     ...projectWikiTreeOptions(wsId, projectId, false),
-    enabled: enabled && rawTab !== "wiki" && !canReuseFullTree,
+    enabled: enabled && rawTab !== "wiki",
   });
-  const wikiTreeQuery = tab === "wiki" || canReuseFullTree ? fullTreeQuery : lightTreeQuery;
+  const wikiTreeQuery = tab === "wiki" ? fullTreeQuery : lightTreeQuery;
   const wikiTreeError = wikiTreeQuery.isError && errorCode(wikiTreeQuery.error) !== "engineering_disabled";
   const livePages = useMemo(
     () => (wikiTreeQuery.data?.pages ?? []).filter((page) => page.archivedAt === null),
@@ -356,7 +323,6 @@ export function useProjectEngineeringShell({
               onAdvanceStage={async (currentStage) => saveConfig({ currentStage })}
               issues={decisionIssues}
               issueMilestones={decisionIssueMilestones}
-              timelines={timelines}
               reviewStage={permissions.isDecider && currentSummary?.status === "review" ? config.currentStage : null}
               decisionLoading={decisionIssuesQuery.isLoading}
               decisionError={decisionIssuesQuery.isError}

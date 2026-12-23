@@ -502,7 +502,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         event.preventDefault();
         setSearchOpen((open) => !open);
       }
-      if (event.key === "Escape" && (leftOpen || rightOpen || discussion.mode !== "outline")) {
+      if (event.key === "Escape" && !issueDialog && (leftOpen || rightOpen || discussion.mode !== "outline")) {
         setDiscussion({ mode: "outline" });
         setLeftOpen(false);
         setRightOpen(false);
@@ -510,18 +510,18 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [leftOpen, rightOpen, discussion.mode]);
+  }, [leftOpen, rightOpen, discussion.mode, issueDialog]);
 
-  const flashSection = useCallback((anchor: string | undefined) => {
-    if (!anchor) return;
+  const flashSection = useCallback((anchor: string) => {
     const element = document.getElementById(`s-${anchor}`);
-    if (!element) return;
+    if (!element) return false;
     element.scrollIntoView({ behavior: "smooth", block: "start" });
     // Toggle the flash class on the outer section wrapper so [data-wiki-markdown]
     // DOM stays immutable for passage-comment anchor invariants even when memoized.
     const flashTarget = element.closest("[data-wiki-comment-section]") ?? element;
     flashTarget.classList.add("wiki-flash");
     window.setTimeout(() => flashTarget.classList.remove("wiki-flash"), FLASH_MS);
+    return true;
   }, []);
 
   const openDiscussion = useCallback((next: WikiDiscussion) => {
@@ -534,11 +534,19 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const openThread = useCallback((id: string, siblings: string[]) => openDiscussion({ mode: "thread", id, siblings }), [openDiscussion]);
   const composeComment = useCallback((anchor: WikiCommentAnchor) => openDiscussion({ mode: "compose", anchor }), [openDiscussion]);
   // Thread deep links are handled by the range highlighter once the anchor is located.
+  const flashedSection = useRef<string | null>(null);
   useEffect(() => {
-    if (!urlSection || urlThread || !pageQuery.data) return;
-    const timer = window.setTimeout(() => flashSection(urlSection), 300);
+    if (!urlSection || urlThread || !selectedId) {
+      flashedSection.current = null;
+      return;
+    }
+    const target = `${selectedId}:${urlSection}`;
+    if (!pageQuery.data || flashedSection.current === target) return;
+    const timer = window.setTimeout(() => {
+      if (flashSection(urlSection)) flashedSection.current = target;
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [urlSection, urlThread, pageQuery.data, flashSection]);
+  }, [selectedId, urlSection, urlThread, pageQuery.data, flashSection]);
   const unlinkIssue = async (id: string) => {
     if (issueAction.isPending) return;
     try {
@@ -561,12 +569,15 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     params.delete("thread");
     if (anchor) params.set("section", anchor);
     else params.delete("section");
+    // Revisiting the current section does not change the URL effect's target.
+    if (anchor && slug === selected?.slug && anchor === urlSection && !urlThread && !historyOpen && !graphView) {
+      flashSection(anchor);
+    }
     const query = params.toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
-    if (anchor) window.setTimeout(() => flashSection(anchor), 300);
     setLeftOpen(false);
     setRightOpen(false);
-  }, [flashSection, navigation]);
+  }, [navigation, selected?.slug, urlSection, urlThread, historyOpen, graphView, flashSection]);
   const changeHistory = useCallback((open: boolean, revision?: number) => {
     setHistoryOpen(open);
     const params = new URLSearchParams(navigation.searchParams);

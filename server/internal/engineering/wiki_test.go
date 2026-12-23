@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestWikiExcerptBoundsFirstParagraph(t *testing.T) {
+	const prefix = "---\ntags: [wiki]\n---\n## Intro\n"
+	// The last rune straddles the 4 KiB source boundary.
+	text, at := wikiExcerpt(prefix + "start\nx" + strings.Repeat(" ", 4088) + "末尾")
+	if text != "start x" || at != len(prefix) {
+		t.Fatalf("excerpt %q at %d", text, at)
+	}
+	text, _ = wikiExcerpt(strings.Repeat("例", 5000))
+	if text != strings.Repeat("例", 160) {
+		t.Fatalf("excerpt %q", text)
+	}
+}
+
 type wikiFixturePage struct {
 	Slug     string `json:"slug"`
 	Title    string `json:"title"`

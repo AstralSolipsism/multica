@@ -10,7 +10,6 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -216,10 +215,19 @@ func wikiExcerpt(content string) (excerpt string, at int) {
 			return ast.WalkContinue, nil
 		}
 		at = frontmatterEnd + int(paragraph.Lines().At(0).Start)
+		const maxSourceBytes = 4 << 10
 		var source strings.Builder
 		for i := 0; i < paragraph.Lines().Len(); i++ {
 			segment := paragraph.Lines().At(i)
-			source.Write(segment.Value(input))
+			line := segment.Value(input)
+			if n := maxSourceBytes - source.Len(); len(line) > n {
+				for n > 0 && !utf8.RuneStart(line[n]) {
+					n--
+				}
+				source.Write(line[:n])
+				break
+			}
+			source.Write(line)
 		}
 		runes := []rune(renderedCommentText(source.String()))
 		excerpt = string(runes[:min(160, len(runes))])
@@ -390,7 +398,7 @@ func (idx *WikiIndex) resolveSection(link WikiLink, page int) WikiLink {
 	return link
 }
 
-var wikiMarkdownParser = goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(parser.WithAutoHeadingID(), wikiInlines))
+var wikiMarkdownParser = goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(wikiInlines))
 
 // ExtractWikiLinks walks the goldmark AST and returns every `[[…]]` occurrence
 // in document order. Inline code and fenced code blocks never produce links.
