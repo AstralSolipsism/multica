@@ -297,24 +297,27 @@ function InspirationCardMessage({
 export function InspirationReceiptMessage({
   workspaceId,
   receipt,
+  undoneOperationIds,
+  onUndone,
 }: {
   workspaceId: string;
   receipt: InspirationKbReceipt;
+  undoneOperationIds?: ReadonlySet<string>;
+  onUndone?: (operationId: string) => void;
 }) {
   const { t } = useT("inspiration");
-  const storageKey = `inspiration-chat:${workspaceId}:undone:${receipt.operation_id}`;
-  const [locallyUndone, setLocallyUndone] = useState(() => {
-    try { return window.localStorage.getItem(storageKey) === "1"; } catch { return false; }
-  });
+  const [locallyUndone, setLocallyUndone] = useState(false);
   const undo = useInspirationUndo(workspaceId, {
     onSuccess: () => {
-      try { window.localStorage.setItem(storageKey, "1"); } catch { /* Live state still prevents duplicate undo. */ }
       setLocallyUndone(true);
+      onUndone?.(receipt.operation_id);
       toast.success(t(($) => $.chat.undone_toast));
     },
     onError: (error) => toast.error(clientErrorMessage(error) ?? t(($) => $.chat.undo_failed)),
   });
-  const undone = receipt.undone === true || locallyUndone;
+  const undone = receipt.undone === true || (onUndone
+    ? undoneOperationIds?.has(receipt.operation_id) === true
+    : locallyUndone);
   return (
     <section className="rounded-xl bg-muted/60 p-3" data-kb-receipt={receipt.operation_id}>
       <div className="flex items-start gap-2.5">
@@ -430,6 +433,7 @@ export function InspirationChat({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [resumeFollowNonce, setResumeFollowNonce] = useState(0);
+  const [undoneOperations, setUndoneOperations] = useState<Record<string, ReadonlySet<string>>>({});
   const storageKey = `inspiration-chat:${workspaceId}:window`;
   const dockLeft = isAdmin && focus.view === "review";
   const [layout, setLayout] = useState<ChatLayout>(() => readChatLayout(storageKey, dockLeft));
@@ -437,6 +441,13 @@ export function InspirationChat({
   layoutRef.current = layout;
   const gestureRef = useRef<Gesture | null>(null);
   const previousAgentId = useRef(agentId);
+
+  const markOperationUndone = useCallback((operationId: string) => {
+    setUndoneOperations((current) => ({
+      ...current,
+      [workspaceId]: new Set(current[workspaceId]).add(operationId),
+    }));
+  }, [workspaceId]);
 
   useEffect(() => {
     setLayout(readChatLayout(storageKey, dockLeft));
@@ -626,12 +637,14 @@ export function InspirationChat({
               key={`receipt:${index}:${block.receipt.operation_id}`}
               workspaceId={workspaceId}
               receipt={block.receipt}
+              undoneOperationIds={undoneOperations[workspaceId]}
+              onUndone={markOperationUndone}
             />
           );
         })}
       </div>
     );
-  }, [onOpenConcept, workspaceId]);
+  }, [markOperationUndone, onOpenConcept, undoneOperations, workspaceId]);
 
   if (!agent && !isAdmin) return null;
 

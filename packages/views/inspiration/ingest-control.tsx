@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
-  clientErrorMessage,
   inspirationKeys,
   isInspirationIngestSubmission,
   isInspirationMountSubmission,
@@ -20,6 +19,7 @@ import { useT } from "../i18n";
 import { useInspirationDismiss } from "./use-inspiration-dismiss";
 import { parseKbItemKey } from "./chat-protocol";
 import { useInspirationPlayer } from "./player";
+import { inspirationErrorMessage } from "./errors";
 
 const ACTIVE_JOBS: Record<string, true> = {
   queued: true,
@@ -100,7 +100,7 @@ export function InspirationIngestControl({
       });
       openItem(item);
     } catch (error) {
-      toast.error(clientErrorMessage(error) ?? t(($) => $.ingest.open_existing_failed));
+      toast.error(inspirationErrorMessage(error, t(($) => $.ingest.open_existing_failed), t(($) => $.common.admin_required)));
     }
   };
 
@@ -145,7 +145,7 @@ export function InspirationIngestControl({
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
     onError: (error) => {
-      toast.error(clientErrorMessage(error) ?? t(($) => $.ingest.submit_failed));
+      toast.error(inspirationErrorMessage(error, t(($) => $.ingest.submit_failed), t(($) => $.common.admin_required)));
     },
   });
 
@@ -240,7 +240,7 @@ export function InspirationIngestControl({
             </div>
           ) : jobsQuery.isError ? (
             <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
-              <span>{clientErrorMessage(jobsQuery.error) ?? t(($) => $.ingest.jobs_load_failed)}</span>
+              <span>{inspirationErrorMessage(jobsQuery.error, t(($) => $.ingest.jobs_load_failed), t(($) => $.common.admin_required))}</span>
               <Button type="button" size="xs" variant="outline" onClick={() => jobsQuery.refetch()}>
                 {t(($) => $.common.retry)}
               </Button>
@@ -296,7 +296,7 @@ export function InspirationIngestControl({
               </div>
             ) : submissionsQuery.isError ? (
               <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
-                <span>{clientErrorMessage(submissionsQuery.error) ?? t(($) => $.ingest.submissions_load_failed)}</span>
+                <span>{inspirationErrorMessage(submissionsQuery.error, t(($) => $.ingest.submissions_load_failed), t(($) => $.common.admin_required))}</span>
                 <Button type="button" size="xs" variant="outline" onClick={() => submissionsQuery.refetch()}>
                   {t(($) => $.common.retry)}
                 </Button>

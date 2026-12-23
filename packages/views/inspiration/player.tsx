@@ -286,7 +286,7 @@ export function InspirationPlayerSurface() {
     <>
       <div className={cn(
         "pointer-events-none fixed inset-y-4 right-4 z-50 w-[min(28rem,calc(100vw-2rem))] max-sm:inset-y-2 max-sm:right-2 max-sm:w-[calc(100vw-1rem)]",
-        drawerItem && activeItem && !drawerIsActive && "max-sm:bottom-24",
+        drawerItem && activeItem && !drawerIsActive && "max-sm:bottom-40",
       )}>
         <aside
           aria-label={t(($) => $.player.details_label)}
@@ -362,7 +362,10 @@ export function InspirationPlayerSurface() {
       </div>
 
       {activeItem && !drawerIsActive ? (
-        <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating" role="region" aria-label={t(($) => $.player.playing_region)}>
+        <div className={cn(
+          "pointer-events-auto fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground p-2 text-background shadow-floating",
+          drawerItem && "bottom-24 z-[60]",
+        )} role="region" aria-label={t(($) => $.player.playing_region)}>
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"

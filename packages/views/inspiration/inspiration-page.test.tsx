@@ -1,14 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
-import { useState, type ReactNode } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as CoreApi from "@multica/core/api";
 import {
+  api,
+  InspirationItemDetailSchema,
+  InspirationItemListSchema,
   InspirationManagementAgentSchema,
   InspirationStatusSchema,
   type InspirationStatus,
 } from "@multica/core/api";
+import type { InspirationFocus } from "./types";
+import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import { InspirationPage } from "./inspiration-page";
 
@@ -25,6 +30,7 @@ vi.mock("@multica/core/permissions", () => ({
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
+    getBaseUrl: vi.fn(() => "https://api.example.test"),
     getInspirationStatus: vi.fn(async () => InspirationStatusSchema.parse({
       caller: { user_id: "u1", name: "Member", role: callerRole },
       categories: [], concepts: [], gallery_total: 0, my_pending_total: 0, ingest_running_total: 0,
@@ -35,21 +41,22 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
       agent: { id: "agent-1", name: "Manager", avatar_url: null },
       caller: { user_id: "u1", name: "Member", role: "member" },
     })),
+    listInspirationItems: vi.fn(),
+    getInspirationItem: vi.fn(),
   },
-}));
-vi.mock("./player", () => ({
-  InspirationPlayerProvider: ({ children }: { children: ReactNode }) => children,
-  InspirationPlayerSurface: () => null,
-  useInspirationPlayer: () => ({ activeItem: null, drawerItem: null }),
 }));
 vi.mock("./inspiration-chat", () => ({
   InspirationAgentPicker: () => null,
-  InspirationChat: () => {
+  InspirationChat: ({ focus }: { focus: InspirationFocus }) => {
     const [open, setOpen] = useState(false);
-    return <button onClick={() => setOpen(true)}>{open ? "chat open" : "chat closed"}</button>;
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>{open ? "chat open" : "chat closed"}</button>
+        <span>chat item: {focus.item ?? "none"}</span>
+      </>
+    );
   },
 }));
-vi.mock("./gallery", () => ({ InspirationGallery: () => null }));
 vi.mock("./ingest-control", () => ({ InspirationIngestControl: () => null }));
 vi.mock("./review", () => ({ InspirationReview: () => null }));
 vi.mock("./submissions", () => ({ InspirationSubmissions: () => null }));
@@ -59,6 +66,20 @@ vi.mock("./wiki", () => ({
     onSelectConcept: (conceptId: string) => void;
   }) => <button onClick={() => onSelectConcept("concept-a")}>{selectedConceptId ?? "no concept"}</button>,
 }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.listInspirationItems).mockImplementation(async () => InspirationItemListSchema.parse({
+    total: workspaceId === "ws-a" ? 1 : 0,
+    items: workspaceId === "ws-a" ? [contract.items.items[0]] : [],
+  }));
+  vi.mocked(api.getInspirationItem).mockImplementation(async () =>
+    InspirationItemDetailSchema.parse(contract.item_video));
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 afterEach(() => {
   cleanup();
@@ -112,6 +133,50 @@ it.each([
 
   await waitFor(() => expect(screen.queryByLabelText("正在加载灵感库")).not.toBeInTheDocument());
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("resets the real player, drawer and chat focus on workspace change but not view change", async () => {
+  const anchored = {
+    ...contract.items.items[0],
+    slice: null,
+    anchor: `${contract.item_video.item_key}@12500-17500:L2-3`,
+  };
+  vi.mocked(api.listInspirationItems).mockImplementation(async () => InspirationItemListSchema.parse({
+    total: workspaceId === "ws-a" ? 1 : 0,
+    items: workspaceId === "ws-a" ? [anchored] : [],
+  }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const pageTree = () => (
+    <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+      <QueryClientProvider client={queryClient}><InspirationPage /></QueryClientProvider>
+    </I18nProvider>
+  );
+  const view = render(pageTree());
+  fireEvent.click(await screen.findByRole("button", { name: /镜头构图/ }));
+  const video = document.querySelector("video")!;
+  fireEvent.loadedMetadata(video);
+
+  expect(video.currentTime).toBe(12.5);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByText(`chat item: ${anchored.item_key}`)).toBeInTheDocument();
+  vi.mocked(video.pause).mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "概念 Wiki" }));
+  expect(document.querySelector("video")).toBe(video);
+  fireEvent.click(screen.getByRole("button", { name: "画廊" }));
+  expect(document.querySelector("video")).toBe(video);
+  expect(video.pause).not.toHaveBeenCalled();
+
+  workspaceId = "ws-b";
+  view.rerender(pageTree());
+
+  await waitFor(() => expect(document.querySelector("video")).toBeNull());
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText("镜头构图")).not.toBeInTheDocument();
+  expect(await screen.findByText("chat item: none")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "chat closed" })).toBeInTheDocument();
+  expect(video.pause).toHaveBeenCalled();
+  expect(video.load).toHaveBeenCalled();
+  expect(api.getInspirationItem).not.toHaveBeenCalledWith("ws-b", "douyin", anchored.platform_item_id);
 });
 
 it("resets view, concept selection and chat when the workspace changes in place", async () => {

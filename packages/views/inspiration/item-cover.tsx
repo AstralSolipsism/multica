@@ -22,7 +22,7 @@ export function useInspirationImageSource(
   const original = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, false, workspaceId);
   const fallback = inspirationMediaUrl(api.getBaseUrl(), item.platform, item.platform_item_id, variant, true, workspaceId);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  useEffect(() => setFailedSrc(null), [original, fallback]);
+  useEffect(() => setFailedSrc(null), [item, original, fallback]);
   const failed = failedSrc === fallback;
   const src = failedSrc === original || failed ? fallback : original;
   return {

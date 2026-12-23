@@ -58,6 +58,22 @@ describe("inspiration row compatibility", () => {
     expect(InspirationStatusSchema.parse(withoutHealth)).not.toHaveProperty("health");
   });
 
+  it("accepts null and omitted reject reasons for every submission kind", () => {
+    const ingest = contract.my_submissions.items[0]!;
+
+    expect(InspirationSubmissionSchema.parse({ ...ingest, reject_reason: null }))
+      .toMatchObject({ record_key: ingest.record_key, reject_reason: null });
+
+    for (const submission of contract.my_submissions.items) {
+      const omitted: Record<string, unknown> = { ...submission };
+      delete omitted.reject_reason;
+
+      expect(InspirationSubmissionSchema.parse({ ...submission, reject_reason: null }).reject_reason).toBeNull();
+      expect(InspirationSubmissionSchema.parse(omitted)).not.toHaveProperty("reject_reason");
+      expect(InspirationSubmissionSchema.parse(submission).reject_reason).toBe(submission.reject_reason);
+    }
+  });
+
   it("retains created_at and other additional fields on review and submission rows", () => {
     const review = InspirationReviewItemSchema.parse({
       review_id: "item:a",

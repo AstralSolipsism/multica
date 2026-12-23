@@ -387,6 +387,9 @@ func inspirationList(value any) ([]any, bool) {
 // inspirationField reads a column off a row, then off the nested item or
 // concept cards carried by review entries and submissions.
 func inspirationField(record map[string]any, column string) any {
+	if column == "title" && record["kind"] == "newcat" {
+		return record["category"]
+	}
 	if value, ok := record[column]; ok {
 		return value
 	}

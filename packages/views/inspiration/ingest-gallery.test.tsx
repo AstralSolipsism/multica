@@ -13,6 +13,7 @@ import {
   InspirationItemListSchema,
   InspirationStatusSchema,
   InspirationSubmissionListSchema,
+  inspirationKeys,
 } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
@@ -43,8 +44,10 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
   },
 }));
 
-function renderWithQuery(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function renderWithQuery(
+  ui: ReactElement,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
+) {
   return render(
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
       <QueryClientProvider client={client}>{ui}</QueryClientProvider>
@@ -190,33 +193,104 @@ describe("InspirationGallery and covers", () => {
     expect(await screen.findByText("0:20")).toBeInTheDocument();
   });
 
-  it("retries a fresh cover source after an item refresh", async () => {
+  it.each([
+    {
+      anchor: "@12500-17500:L2-3",
+      slice: { start_seconds: 12.5, end_seconds: 17.5, preferred_media: "video" as const },
+    },
+    { anchor: "@summary", slice: null },
+    { anchor: "@17500-12500:L2-3", slice: null },
+  ])("forwards only a valid anchor on an unsliced video: $anchor", async ({ anchor, slice }) => {
+    const item = InspirationItemListSchema.parse({
+      total: 1,
+      items: [{
+        ...contract.items.items[0],
+        slice: null,
+        anchor: `${contract.item_video.item_key}${anchor}`,
+      }],
+    }).items[0]!;
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [item] }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /镜头构图/ }));
+    expect(openItem).toHaveBeenCalledWith({ ...item, slice }, { autoplay: true });
+  });
+
+  it("retries both cover sources once when a component update keeps the same item id and URLs", async () => {
     const item = InspirationCardSchema.parse(contract.items.items[0]);
     const view = renderWithQuery(<InspirationCover item={item} />);
     const first = document.querySelector("img")!;
+    const originalSrc = first.src;
     fireEvent.error(first);
     await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
     fireEvent.error(first);
-    await waitFor(() => expect(screen.queryByRole("img")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector("img")).toBeNull());
 
     const refreshed = InspirationCardSchema.parse({
       ...contract.items.items[0],
-      item_key: "douyin:refreshed",
-      platform_item_id: "refreshed",
+      title: "刷新后的标题",
     });
-    view.rerender(
+    const refreshedTree = (
       <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
         <QueryClientProvider client={new QueryClient()}>
           <InspirationCover item={refreshed} />
         </QueryClientProvider>
-      </I18nProvider>,
+      </I18nProvider>
     );
+    view.rerender(refreshedTree);
 
     await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
     const replacement = document.querySelector("img")!;
-    expect(new URL(replacement.src).pathname.endsWith("/refreshed/media/cover")).toBe(true);
-    expect(new URL(replacement.src).searchParams.get("fallback")).toBeNull();
+    expect(replacement.src).toBe(originalSrc);
     fireEvent.error(replacement);
     await waitFor(() => expect(new URL(replacement.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(replacement);
+    await waitFor(() => expect(document.querySelector("img")).toBeNull());
+
+    view.rerender(refreshedTree);
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("allows one new primary/fallback cycle after a real query refresh reuses unchanged cached data", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.mocked(api.listInspirationItems).mockImplementation(async () => InspirationItemListSchema.parse({
+      total: 1,
+      items: [contract.items.items[0]],
+    }));
+    const gallery = (
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />
+    );
+    const tree = (
+      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+        <QueryClientProvider client={client}>{gallery}</QueryClientProvider>
+      </I18nProvider>
+    );
+    const view = render(tree);
+    await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
+    const first = document.querySelector("img")!;
+    const originalSrc = first.src;
+    fireEvent.error(first);
+    await waitFor(() => expect(new URL(first.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(first);
+    await waitFor(() => expect(document.querySelector("img")).toBeNull());
+
+    const queryKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", ""];
+    const cached = client.getQueryData(queryKey);
+    await client.refetchQueries({ queryKey: inspirationKeys.items("ws-1") });
+    expect(client.getQueryData(queryKey)).toBe(cached);
+    await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
+    const refreshed = document.querySelector("img")!;
+    expect(refreshed.src).toBe(originalSrc);
+
+    fireEvent.error(refreshed);
+    await waitFor(() => expect(new URL(refreshed.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(refreshed);
+    await waitFor(() => expect(document.querySelector("img")).toBeNull());
+    const requestCount = vi.mocked(api.listInspirationItems).mock.calls.length;
+    view.rerender(tree);
+    expect(document.querySelector("img")).toBeNull();
+    expect(api.listInspirationItems).toHaveBeenCalledTimes(requestCount);
   });
 });

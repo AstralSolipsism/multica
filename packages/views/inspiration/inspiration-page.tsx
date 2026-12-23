@@ -114,7 +114,7 @@ export function InspirationPage() {
   const workspace = useCurrentWorkspace();
   const workspaceId = workspace?.id ?? "";
   return (
-    <InspirationPlayerProvider workspaceId={workspaceId}>
+    <InspirationPlayerProvider key={workspaceId} workspaceId={workspaceId}>
       <InspirationPageContent key={workspaceId} workspaceId={workspaceId} />
     </InspirationPlayerProvider>
   );

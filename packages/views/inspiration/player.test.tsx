@@ -587,6 +587,29 @@ describe("InspirationPlayerSurface", () => {
     expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
   });
 
+  it("keeps playback controls outside the drawer when another item is open", async () => {
+    const other = InspirationCardSchema.parse({
+      ...card,
+      item_key: "douyin:two",
+      platform_item_id: "two",
+      title: "Another item",
+    });
+    const view = renderPlayer(card);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "play" }));
+    const video = document.querySelector("video")!;
+    view.rerender(playerTree(other));
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    const drawer = screen.getByRole("dialog");
+    expect(drawer.parentElement).toHaveClass("max-sm:bottom-40");
+    expect(screen.getByRole("region", { name: "正在播放" })).toHaveClass("bottom-24", "z-[60]");
+    await user.click(screen.getByRole("button", { name: "暂停" }));
+    expect(video.pause).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "关闭播放" }));
+    expect(screen.queryByRole("region", { name: "正在播放" })).not.toBeInTheDocument();
+  });
+
   it("localizes detail metadata and preserves meaningful summary lines without an empty highlight", async () => {
     const richDetail = InspirationItemDetailSchema.parse({
       ...detail,

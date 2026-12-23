@@ -594,6 +594,24 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 					wantText(first(field(row, "title"), field(item, "title"), field(concept, "title")))
 					wantText(field(concept, "title"))
 					wantText(first(field(row, "category"), field(item, "category"), field(concept, "category")))
+					if tc.name == "review_newcat" {
+						lines := strings.Split(strings.TrimSpace(out), "\n")
+						headers := strings.Fields(lines[0])
+						cells := strings.Fields(lines[1])
+						titleColumn := -1
+						for i, header := range headers {
+							if header == "TITLE" {
+								titleColumn = i
+								break
+							}
+						}
+						if titleColumn < 0 || titleColumn >= len(cells) {
+							t.Fatalf("newcat table lacks a TITLE cell:\n%s", out)
+						}
+						if got, want := cells[titleColumn], row["category"]; got != want {
+							t.Errorf("TITLE cell = %q, want proposal category %q:\n%s", got, want, out)
+						}
+					}
 				}
 			case "my_submissions":
 				for _, row := range rows("items") {

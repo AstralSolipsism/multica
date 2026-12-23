@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@multica/core";
 import { I18nProvider } from "@multica/core/i18n/react";
 import zhHansInspiration from "../locales/zh-Hans/inspiration.json";
 import {
   api,
+  ApiError,
   inspirationKeys,
   InspirationCardSchema,
+  InspirationManagementAgentSchema,
   InspirationReviewItemSchema,
   InspirationReviewSchema,
   InspirationSubmissionListSchema,
@@ -16,13 +18,13 @@ import {
   type InspirationReviewItem,
 } from "@multica/core/api";
 import type * as CoreApi from "@multica/core/api";
-import type { ReactElement } from "react";
+import contract from "../../core/api/__fixtures__/inspiration-contract.v1.json";
+import type { ReactElement, ReactNode } from "react";
 import { InspirationGallery } from "./gallery";
 import { InspirationIngestControl } from "./ingest-control";
 import { InspirationReview } from "./review";
 import { InspirationSubmissions } from "./submissions";
-import { InspirationReceiptMessage } from "./inspiration-chat";
-import { parseInspirationChatBlocks } from "./chat-protocol";
+import { InspirationChat } from "./inspiration-chat";
 
 const { openItem, toast } = vi.hoisted(() => ({
   openItem: vi.fn(),
@@ -31,6 +33,12 @@ const { openItem, toast } = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast }));
 vi.mock("./player", () => ({ useInspirationPlayer: () => ({ openItem }) }));
+vi.mock("../chat/components/chat-input", () => ({ ChatInput: () => null }));
+vi.mock("../chat/components/chat-window-messages", () => ({
+  ChatWindowMessages: ({ renderContent }: {
+    renderContent: (content: string, renderDefault: (value: string) => ReactNode) => ReactNode;
+  }) => renderContent("```kb-receipt\n{\"operation_id\":\"chat-op\",\"summary\":[\"已完成\"]}\n```", (value) => value),
+}));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
   api: {
@@ -121,6 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.useRealTimers();
 });
@@ -516,6 +525,54 @@ describe("InspirationReview", () => {
     }));
   });
 
+  it.each([
+    { name: "empty categories", categories: [] },
+    { name: "multiple categories", categories: ["设计/构图", "设计/光影"] },
+    { name: "an already unique AI top choice", categories: ["设计/构图"] },
+  ])("uses an explicit category unless batch confirm preserves $name", async ({ categories }) => {
+    const item = InspirationReviewItemSchema.parse({
+      ...contract.review_uncertain.items[0],
+      item: { ...contract.review_uncertain.items[0]!.item, categories, category: categories[0] ?? null },
+    });
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({ total: 1, items: [item] }));
+    renderWithQuery(<InspirationReview workspaceId="ws-1" />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "按 AI 首选批量确认（1）" }));
+
+    if (categories.length === 1 && categories[0] === "设计/构图") {
+      await waitFor(() => expect(api.batchApproveInspirationReview).toHaveBeenCalledWith("ws-1", [item.review_id]));
+      expect(api.decideInspirationReview).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(api.decideInspirationReview).toHaveBeenCalledWith("ws-1", {
+        review_id: item.review_id,
+        action: "reclassify",
+        category: "设计/构图",
+      }));
+      expect(api.batchApproveInspirationReview).not.toHaveBeenCalled();
+    }
+  });
+
+  it("localizes admin failures without losing readable KB errors or exposing 5xx details", async () => {
+    const item = InspirationReviewItemSchema.parse(contract.review_uncertain.items[0]);
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({ total: 1, items: [item] }));
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(
+      new ApiError("Admins only", 403, "Forbidden", { code: "admin_required" }),
+    );
+    renderWithQuery(<InspirationReview workspaceId="ws-1" />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("仅工作区管理员可以执行此操作");
+    expect(screen.queryByText("Admins only")).not.toBeInTheDocument();
+
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("分类定义不完整", 400, "Bad Request"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("分类定义不完整"));
+
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("pgx secret detail", 500, "Internal Server Error"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("批量确认失败，请刷新后重试"));
+    expect(screen.queryByText("pgx secret detail")).not.toBeInTheDocument();
+  });
+
   it("excludes a human-corrected row from AI top-choice batch approval", async () => {
     vi.mocked(api.getInspirationReview).mockResolvedValue({
       total: 1,
@@ -688,6 +745,20 @@ describe("InspirationSubmissions", () => {
     expect(onOpenConcept).toHaveBeenCalledTimes(2);
     expect(onOpenConcept).toHaveBeenCalledWith("rhythm");
     expect(screen.getByText("申请挂载到\"节奏\"")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "原始条目" })).toBeInTheDocument();
+  });
+
+  it("localizes an admin rejection when clearing queue records", async () => {
+    vi.mocked(api.dismissMyInspirationSubmissions).mockRejectedValue(
+      new ApiError("Admins only", 403, "Forbidden", { code: "admin_required" }),
+    );
+    renderWithQuery(<InspirationSubmissions workspaceId="ws-1" onOpenConcept={vi.fn()} />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "清除记录" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("仅工作区管理员可以执行此操作");
+    expect(toast.error).toHaveBeenCalledWith("仅工作区管理员可以执行此操作。");
+    expect(screen.queryByText("Admins only")).not.toBeInTheDocument();
   });
 
   it("distinguishes ingest and mount records and reports an invalid undo", async () => {
@@ -724,7 +795,8 @@ describe("InspirationSubmissions", () => {
     expect(screen.getByText("挂载补充说明")).toBeInTheDocument();
     expect(screen.getByText("挂载说明不足")).toBeInTheDocument();
 
-    const mountRow = screen.getByText("构图概念").closest("article") as HTMLElement;
+    const mountRow = screen.getByRole("heading", { name: "挂载条目" }).closest("article") as HTMLElement;
+    expect(within(mountRow).getByRole("button", { name: "构图概念" })).toBeInTheDocument();
     await user.click(within(mountRow).getByRole("button", { name: "清除记录" }));
     const undoButton = await screen.findByRole("button", { name: "撤销上一步" });
     await user.click(undoButton);
@@ -735,20 +807,75 @@ describe("InspirationSubmissions", () => {
   });
 });
 
-describe("InspirationReceiptMessage", () => {
-  it("keeps the undone state after unmount and prevents duplicate undo", async () => {
-    const user = userEvent.setup();
-    const block = parseInspirationChatBlocks("```kb-receipt\n{\"operation_id\":\"chat-op\",\"summary\":[\"已完成\"]}\n```")[0];
-    expect(block?.kind).toBe("receipt");
-    if (block?.kind !== "receipt") return;
-    const first = renderWithQuery(<InspirationReceiptMessage workspaceId="ws-1" receipt={block.receipt} />);
+describe("InspirationChat", () => {
+  const managementAgent = InspirationManagementAgentSchema.parse({
+    agent_id: "agent-1",
+    agent: { id: "agent-1", name: "KB Agent", avatar_url: null },
+    caller: { user_id: "user-1", name: "User", role: "member" },
+  });
+
+  function chat(workspaceId: string) {
+    return <InspirationChat
+      workspaceId={workspaceId}
+      managementAgent={managementAgent}
+      isAdmin={false}
+      focus={{ view: "gallery" }}
+      onOpenConcept={vi.fn()}
+      onRequestAgentPicker={vi.fn()}
+    />;
+  }
+
+  async function undoAndCollapse(user: UserEvent) {
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
     await user.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled());
-    expect(api.undoInspirationOperation).toHaveBeenCalledTimes(1);
-    first.unmount();
+    await user.click(screen.getByRole("button", { name: "收起对话" }));
+  }
 
-    renderWithQuery(<InspirationReceiptMessage workspaceId="ws-1" receipt={block.receipt} />);
+  it("keeps the undone state after collapse and prevents duplicate undo", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(chat("ws-1"));
+    await undoAndCollapse(user);
+
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
     expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled();
     expect(api.undoInspirationOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the undone state after collapse when storage is unavailable", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("storage disabled"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage disabled"); });
+    const user = userEvent.setup();
+    renderWithQuery(chat("ws-1"));
+    await undoAndCollapse(user);
+
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
+    expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled();
+    expect(api.undoInspirationOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it("isolates undone operations by workspace", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const view = renderWithQuery(chat("ws-1"), client);
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled());
+
+    view.rerender(
+      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+        <QueryClientProvider client={client}>{chat("ws-2")}</QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-2", "chat-op"));
+
+    view.rerender(
+      <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
+        <QueryClientProvider client={client}>{chat("ws-1")}</QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled();
   });
 });

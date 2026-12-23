@@ -234,7 +234,7 @@ export function InspirationGallery({
           <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 2xl:columns-4">
             {items.map((item) => (
               <GalleryCard
-                key={item.item_key}
+                key={`${item.item_key}:${itemsQuery.dataUpdatedAt}`}
                 item={item}
                 onOpen={() => {
                   onFocusChange({ view: "gallery", item: item.item_key });

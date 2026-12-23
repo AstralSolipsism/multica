@@ -232,7 +232,7 @@ export const InspirationSubmissionSchema = z.union([
     record_key: z.string(),
     state: z.enum(["pending", "ok", "rejected"]),
     item: InspirationCardSchema,
-    reject_reason: z.string(),
+    reject_reason: z.string().nullish(),
   }).loose(),
   InspirationConceptSubmissionSchema,
   InspirationSampleSchema.extend({
