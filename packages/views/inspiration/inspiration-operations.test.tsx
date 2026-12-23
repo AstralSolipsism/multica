@@ -209,6 +209,21 @@ describe("InspirationIngestControl", () => {
     expect(api.listInspirationIngestJobs).toHaveBeenCalledTimes(settledJobCalls);
   });
 
+  it("uses the localized queue fallback for a proxy configuration error", async () => {
+    vi.mocked(api.listInspirationIngestJobs).mockRejectedValue(new ApiError(
+      "inspiration is not configured",
+      403,
+      "Forbidden",
+      { code: "inspiration_not_configured", error: "inspiration is not configured" },
+    ));
+    renderWithQuery(<InspirationIngestControl workspaceId="ws-1" isAdmin={false} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "入库队列" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("任务加载失败");
+    expect(screen.queryByText("inspiration is not configured")).not.toBeInTheDocument();
+  });
+
   it("shows a rejection reason in the queue and dismisses only closed records", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getMyInspirationSubmissions).mockResolvedValue(InspirationSubmissionListSchema.parse({
@@ -254,6 +269,18 @@ describe("InspirationIngestControl", () => {
 });
 
 describe("InspirationGallery", () => {
+  it("uses the localized gallery fallback for a proxy 403", async () => {
+    vi.mocked(api.listInspirationItems).mockRejectedValue(
+      new ApiError("Forbidden", 403, "Forbidden", { error: "Forbidden" }),
+    );
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("灵感列表暂时无法获取，请检查网络后重试。");
+    expect(screen.queryByText("Forbidden")).not.toBeInTheDocument();
+  });
+
   it("continues past the first 40 items without duplicating accumulated pages", async () => {
     const firstPage = Array.from({ length: 40 }, (_, index) => card(`video-${index + 1}`, `条目 ${index + 1}`));
     vi.mocked(api.listInspirationItems).mockImplementation(async (_workspaceId, params = {}) => InspirationItemListSchema.parse({
@@ -541,8 +568,8 @@ describe("InspirationReview", () => {
         ...contract.review_uncertain.items[0]!.item,
         item_key: "explicit",
         title: "需要明确归类",
-        categories: [],
-        category: null,
+        categories: ["设计/构图", "设计/光影"],
+        category: "设计/构图",
       },
     });
     vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
@@ -553,6 +580,7 @@ describe("InspirationReview", () => {
 
     await user.click(await screen.findByRole("button", { name: "按 AI 首选批量确认（1）" }));
     await waitFor(() => expect(api.batchApproveInspirationReview).toHaveBeenCalledWith("ws-1", [eligible.review_id]));
+    expect(api.batchApproveInspirationReview).not.toHaveBeenCalledWith("ws-1", expect.arrayContaining([explicit.review_id]));
     expect(api.batchApproveInspirationReview).toHaveBeenCalledTimes(1);
     expect(api.decideInspirationReview).not.toHaveBeenCalled();
 
@@ -890,6 +918,20 @@ describe("InspirationChat", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "已撤销" })).toBeDisabled());
     await user.click(screen.getByRole("button", { name: "收起对话" }));
   }
+
+  it("uses the localized undo fallback for a proxy 403", async () => {
+    vi.mocked(api.undoInspirationOperation).mockRejectedValue(
+      new ApiError("Forbidden", 403, "Forbidden", { error: "Forbidden" }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(chat("ws-1"));
+
+    await user.click(screen.getByRole("button", { name: "打开与KB Agent的对话" }));
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("撤销失败"));
+    expect(toast.error).not.toHaveBeenCalledWith("Forbidden");
+  });
 
   it("keeps the undone state after collapse and prevents duplicate undo", async () => {
     const user = userEvent.setup();

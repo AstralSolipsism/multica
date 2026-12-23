@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
-  clientErrorMessage,
   errorCode,
   inspirationKeys,
   type InspirationManagementAgent,
@@ -19,6 +18,7 @@ import { AlertCircle, BookOpen, LayoutGrid, Lightbulb, ListChecks, Send } from "
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationGallery } from "./gallery";
+import { inspirationErrorMessage } from "./errors";
 import { InspirationIngestControl } from "./ingest-control";
 import { InspirationAgentPicker, InspirationChat } from "./inspiration-chat";
 import { InspirationPlayerProvider, InspirationPlayerSurface, useInspirationPlayer } from "./player";
@@ -250,7 +250,7 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
       {managementQuery.isError ? (
         <Alert variant="destructive" className="m-3 mb-0">
           <AlertTitle>{t(($) => $.page.agent_status_title)}</AlertTitle>
-          <AlertDescription>{clientErrorMessage(managementQuery.error) ?? t(($) => $.page.try_again)}</AlertDescription>
+          <AlertDescription>{inspirationErrorMessage(managementQuery.error, t(($) => $.page.try_again), t(($) => $.common.admin_required))}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -263,7 +263,7 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
               <AlertDescription>
                 {notConfigured
                   ? t(($) => $.page.not_configured_description)
-                  : clientErrorMessage(statusQuery.error) ?? t(($) => $.page.load_failed)}
+                  : inspirationErrorMessage(statusQuery.error, t(($) => $.page.load_failed), t(($) => $.common.admin_required))}
               </AlertDescription>
               <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void statusQuery.refetch()}>
                 {t(($) => $.common.reload)}

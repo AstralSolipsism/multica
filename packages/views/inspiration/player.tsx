@@ -16,7 +16,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ApiError,
   api,
-  clientErrorMessage,
   inspirationKeys,
   inspirationMediaUrl,
   type InspirationCard,
@@ -27,6 +26,7 @@ import { ExternalLink, ImageIcon, Loader2, Pause, Play, RotateCcw, X } from "@mu
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover, useInspirationImageSource } from "./item-cover";
+import { inspirationErrorMessage } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
 import type { InspirationPlayerContextValue } from "./types";
 
@@ -732,7 +732,7 @@ function DetailError({ error, retry }: { error: Error; retry: () => void }) {
       <p className="max-w-xs text-body text-muted-foreground">
         {unavailable
           ? t(($) => $.player.unavailable_description)
-          : clientErrorMessage(error) ?? t(($) => $.player.details_failed_description)}
+          : inspirationErrorMessage(error, t(($) => $.player.details_failed_description), t(($) => $.common.admin_required))}
       </p>
       {!unavailable ? <Button type="button" variant="outline" onClick={retry}><RotateCcw aria-hidden="true" />{t(($) => $.common.reload)}</Button> : null}
     </div>

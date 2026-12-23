@@ -218,30 +218,37 @@ describe("InspirationGallery and covers", () => {
     expect(openItem).toHaveBeenCalledWith({ ...item, slice }, { autoplay: true });
   });
 
-  it("keeps the focused card mounted across a refresh and resets its failed cover", async () => {
+  it("keeps a healthy cover and focused card mounted while a failed cover resets", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const item = InspirationCardSchema.parse(contract.items.items[0]);
-    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [item] }));
+    const healthy = InspirationCardSchema.parse({
+      ...contract.items.items[0],
+      item_key: "douyin:healthy",
+      platform_item_id: "healthy",
+      title: "健康封面",
+    });
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 2, items: [item, healthy] }));
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
       queryClient,
     );
-    const button = await screen.findByRole("button", { name: "播放视频切片：镜头构图" });
+    const button = await screen.findByRole("button", { name: "播放视频切片：健康封面" });
     button.focus();
-    const image = document.querySelector("img")!;
-    fireEvent.error(image);
-    await waitFor(() => expect(new URL(image.src).searchParams.get("fallback")).toBe("1"));
-    fireEvent.error(image);
-    await waitFor(() => expect(document.querySelector("img")).toBeNull());
+    const [image, healthyImage] = document.querySelectorAll("img");
+    fireEvent.error(image!);
+    await waitFor(() => expect(new URL(image!.src).searchParams.get("fallback")).toBe("1"));
+    fireEvent.error(image!);
+    await waitFor(() => expect(document.querySelector("img")).toBe(healthyImage));
 
     const refreshed = InspirationCardSchema.parse({ ...contract.items.items[0], highlight: "刷新后的亮点" });
-    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 1, items: [refreshed] }));
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 2, items: [refreshed, healthy] }));
     await queryClient.refetchQueries({ queryKey: inspirationKeys.items("ws-1") });
 
     expect(await screen.findByText("刷新后的亮点")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "播放视频切片：镜头构图" })).toBe(button);
+    expect(screen.getByRole("button", { name: "播放视频切片：健康封面" })).toBe(button);
     expect(button).toHaveFocus();
-    await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
+    await waitFor(() => expect(document.querySelectorAll("img")).toHaveLength(2));
+    expect(Array.from(document.querySelectorAll("img"))).toContain(healthyImage);
   });
 
   it("retries both cover sources once when a component update keeps the same item id and URLs", async () => {

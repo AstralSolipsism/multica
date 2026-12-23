@@ -13,7 +13,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   api,
-  clientErrorMessage,
   inspirationKeys,
   type InspirationItemDetail,
   type InspirationManagementAgent,
@@ -61,6 +60,7 @@ import {
 import { ChatInput } from "../chat/components/chat-input";
 import { ChatWindowMessages } from "../chat/components/chat-window-messages";
 import { InspirationCover } from "./item-cover";
+import { inspirationErrorMessage } from "./errors";
 import { useInspirationPlayer } from "./player";
 import { useInspirationUndo } from "./use-inspiration-undo";
 import {
@@ -183,7 +183,7 @@ export function InspirationAgentPicker({
         </div>
         {save.error ? (
           <p role="alert" className="text-caption text-destructive">
-            {clientErrorMessage(save.error) ?? t(($) => $.chat.save_agent_failed)}
+            {inspirationErrorMessage(save.error, t(($) => $.chat.save_agent_failed), t(($) => $.common.admin_required))}
           </p>
         ) : null}
         <div className="flex justify-end border-t border-border pt-2">
@@ -238,7 +238,7 @@ function InspirationCardMessage({
     return (
       <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-caption">
         <p className="text-destructive">
-          {clientErrorMessage(detail.error) ?? t(($) => $.chat.item_load_failed)}
+          {inspirationErrorMessage(detail.error, t(($) => $.chat.item_load_failed), t(($) => $.common.admin_required))}
         </p>
         <Button type="button" variant="outline" size="xs" className="mt-2" onClick={() => void detail.refetch()}>
           {t(($) => $.common.retry)}
@@ -311,7 +311,7 @@ export function InspirationReceiptMessage({
       onUndone?.(receipt.operation_id);
       toast.success(t(($) => $.chat.undone_toast));
     },
-    onError: (error) => toast.error(clientErrorMessage(error) ?? t(($) => $.chat.undo_failed)),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.chat.undo_failed), t(($) => $.common.admin_required))),
   });
   const undone = receipt.undone === true || undoneOperationIds?.has(receipt.operation_id) === true;
   return (
@@ -597,7 +597,7 @@ export function InspirationChat({
       setResumeFollowNonce((nonce) => nonce + 1);
       return true;
     } catch (error) {
-      setSendError(clientErrorMessage(error) ?? t(($) => $.chat.send_failed));
+      setSendError(inspirationErrorMessage(error, t(($) => $.chat.send_failed), t(($) => $.common.admin_required)));
       return false;
     } finally {
       setSending(false);
