@@ -465,8 +465,8 @@ func TestPrivateProjectTeamSendRechecksBothPrincipals(t *testing.T) {
 	}
 }
 
-// The record keeps its snapshot after a refusal, so reading it re-judges the
-// member's sight of what the snapshot quotes.
+// The record keeps its snapshot after a refusal, so reading and retrying it
+// re-judge the member's sight of what the snapshot quotes.
 func TestPrivateProjectDeliveryRecordFollowsSourceSight(t *testing.T) {
 	fx := newSourceFixture(t, "private-record-sight")
 	resetSourceScanCursors(t)
@@ -491,12 +491,37 @@ func TestPrivateProjectDeliveryRecordFollowsSourceSight(t *testing.T) {
 	if d, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id)); err != nil || d.Status != DeliveryStatusQueued {
 		t.Fatalf("record while the member sees the issue: %s, %v", d.Status, err)
 	}
+	testFx.Exec(t, "UPDATE labrastro_message_delivery SET status='failed' WHERE id=$1", id)
+	var ref string
+	testFx.QueryRow(t, "SELECT source_ref::text FROM labrastro_message_delivery WHERE id=$1", id).Scan(&ref)
+	refused := func(why string) {
+		t.Helper()
+		if _, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id)); !errors.Is(err, ErrDeliveryNotFound) {
+			t.Fatalf("record %s: %v", why, err)
+		}
+		if _, err := s.RetryRouteDelivery(t.Context(), member, route, mustUUID(id)); !errors.Is(err, ErrDeliveryNotFound) {
+			t.Fatalf("retry of a record %s: %v", why, err)
+		}
+		if n := testFx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status='failed'", id); n != 1 {
+			t.Fatalf("a refused retry of a record %s re-queued it", why)
+		}
+	}
+	// A reference that cannot be read names nothing anybody can vouch for.
+	for _, unreadable := range []string{`{"issue_id":"not-a-uuid"}`, `{"issue_id":42}`} {
+		testFx.Exec(t, "UPDATE labrastro_message_delivery SET source_ref=$2 WHERE id=$1", id, unreadable)
+		refused("with reference " + unreadable)
+	}
+	testFx.Exec(t, "UPDATE labrastro_message_delivery SET source_ref=$2 WHERE id=$1", id, ref)
 	// The issue moves into a private project the member is not in: its record goes with it.
 	testFx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", fx.issue, fx.project)
-	if _, _, err := s.GetSourceDelivery(t.Context(), member, route, mustUUID(id)); !errors.Is(err, ErrDeliveryNotFound) {
-		t.Fatalf("record after its source issue was hidden: %v", err)
+	refused("after its source issue was hidden")
+	// Seeing the issue again makes the record retryable once more.
+	privateMessageMember(t, fx.project, fx.memberB)
+	if d, err := s.RetryRouteDelivery(t.Context(), member, route, mustUUID(id)); err != nil || d.Status != DeliveryStatusQueued {
+		t.Fatalf("retry by a member who sees the issue: %s, %v", d.Status, err)
 	}
-	// Re-queued, the send gate cancels the delivery for lost authorization.
+	// Out of sight again, the re-queued record is cancelled by the send gate.
+	testFx.Exec(t, "DELETE FROM project_member WHERE project_id=$1 AND user_id=$2", fx.project, fx.memberB)
 	testFx.Exec(t, "UPDATE labrastro_message_delivery SET status='queued', next_attempt_at=now() WHERE id=$1", id)
 	processPrivateMessage(t, s, id)
 	// A team record keeps the project range it was decided in, even once its

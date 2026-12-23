@@ -193,6 +193,60 @@ func TestMessageSourceRoutes_MemberRemovalCancelsDiagnosticRetry(t *testing.T) {
 	}
 }
 
+// A personal route stays visible to its owner; a record of it does not once
+// the issue it quotes is hidden from them. Retry answers like the detail and
+// leaves the record alone, then works again once the owner sees the issue.
+func TestMessageSourceRoutes_RetryFollowsSourceSight(t *testing.T) {
+	fx := newSourceHTTPFixture(t, "retry-source-sight")
+	user := plainMember(t, "source-retry-recipient")
+	dbfx.Insert(t, "channel_user_binding", testutil.Cols{
+		"workspace_id": testWorkspaceID, "multica_user_id": user, "installation_id": fx.installID,
+		"channel_type": "feishu", "channel_user_id": "ou_source_retry",
+	})
+	var created sourceRouteResponse
+	testutil.Call(t, testHandler.CreateMessageSourceRoute, newRequestAs(user, "POST", "/api/message-routes", map[string]any{
+		"source_kind": "inbox", "installation_id": fx.installID, "target_type": "member",
+	})).Want(http.StatusCreated).JSON(&created)
+	project := dbfx.Project(t, "hidden retry source")
+	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", project)
+	issue := dbfx.Issue(t, "private retry source")
+	records := map[string]string{}
+	for _, status := range []string{"failed", "uncertain"} {
+		records[status] = dbfx.Insert(t, "labrastro_message_delivery", testutil.Cols{
+			"id": testutil.Raw("gen_random_uuid()"), "workspace_id": testWorkspaceID, "route_id": created.Route.ID,
+			"dedup_key": "retry-sight:" + status, "source_ref_id": testutil.Raw("gen_random_uuid()"),
+			"source_kind": "inbox", "source_scope": "inbox", "status": status,
+			"source_ref":       testutil.Raw(fmt.Sprintf(`'{"issue_id":"%s"}'::jsonb`, issue)),
+			"content_snapshot": `{"body":"private retry snapshot"}`, "target_snapshot": "{}",
+			"installation_id": fx.installID, "target_key": created.Route.TargetKey,
+		})
+	}
+	retry := func(record string) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, testHandler.RetryMessageRouteDelivery, withURLParams(
+			newRequestAs(user, "POST", "/api/message-routes/"+created.Route.ID+"/message-deliveries/"+record+"/retry", nil),
+			"routeId", created.Route.ID, "deliveryId", record))
+	}
+	// The route stays the owner's; only the issue it quotes leaves their sight.
+	dbfx.Exec(t, "UPDATE issue SET project_id=$1 WHERE id=$2", project, issue)
+	for status, record := range records {
+		res := retry(record)
+		if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "private retry snapshot") {
+			t.Fatalf("%s retry on a hidden source: %d %s", status, res.Code, res.Body.String())
+		}
+		if n := dbfx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status=$2", record, status); n != 1 {
+			t.Fatalf("%s retry on a hidden source re-queued the record", status)
+		}
+	}
+	dbfx.Exec(t, "INSERT INTO project_member (workspace_id,project_id,user_id) VALUES ($1,$2,$3)", testWorkspaceID, project, user)
+	for status, record := range records {
+		retry(record).Want(http.StatusOK)
+		if n := dbfx.Count(t, "SELECT count(*) FROM labrastro_message_delivery WHERE id=$1 AND status=$2", record, status); n != 0 {
+			t.Fatalf("%s retry by a member who sees the issue left the record alone", status)
+		}
+	}
+}
+
 type sourceRouteResponse struct {
 	Route struct {
 		ID           string   `json:"id"`

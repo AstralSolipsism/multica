@@ -525,6 +525,10 @@ func (s *Service) RetryRouteDelivery(ctx context.Context, member db.Member, rout
 	if d.RouteID != route.ID || deliveryFromNewerRouteRevision(route, d.RouteRevision) {
 		return db.LabrastroMessageDelivery{}, ErrDeliveryNotFound
 	}
+	// A record the member may no longer read is not theirs to send again.
+	if err := s.sourceDeliveryAuthority(ctx, d, member.UserID); err != nil {
+		return db.LabrastroMessageDelivery{}, err
+	}
 	return s.retryDelivery(ctx, d)
 }
 
@@ -543,9 +547,6 @@ func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route
 		return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
 	}
 	if err := s.sourceDeliveryAuthority(ctx, d, member.UserID); err != nil {
-		if errors.Is(err, ErrAuthorizationLost) {
-			return db.LabrastroMessageDelivery{}, nil, ErrDeliveryNotFound
-		}
 		return db.LabrastroMessageDelivery{}, nil, err
 	}
 	return d, receipts, nil
@@ -554,18 +555,41 @@ func (s *Service) GetSourceDelivery(ctx context.Context, member db.Member, route
 // sourceDeliveryAuthority re-judges, at read time, the member's sight of what a
 // record's frozen snapshots quote: the project range it was decided in and the
 // issue its source record belongs to. A send-gate refusal keeps the content for
-// audit, so a delivery cancelled for lost authorization is refused outright.
+// audit, so a delivery cancelled for lost authorization is refused outright, and
+// so is a reference that cannot be read. Every refusal is a missing record.
 func (s *Service) sourceDeliveryAuthority(ctx context.Context, d db.LabrastroMessageDelivery, userID pgtype.UUID) error {
 	if d.Status == DeliveryStatusCancelled && d.ErrorCode.String == ErrorCodeAuthorizationLost {
-		return ErrAuthorizationLost
+		return ErrDeliveryNotFound
 	}
-	var ref sourceRef
-	_ = json.Unmarshal(d.SourceRef, &ref)
-	issueID, _ := util.ParseUUID(ref.IssueID)
-	if err := projectAuthority(ctx, s.Queries, d.WorkspaceID, d.SourceProjectID, userID); err != nil {
+	issueID, readable := sourceIssueID(d.SourceRef)
+	if !readable {
+		return ErrDeliveryNotFound
+	}
+	refused := func(err error) error {
+		if errors.Is(err, ErrAuthorizationLost) {
+			return ErrDeliveryNotFound
+		}
 		return err
 	}
-	return s.inboxSourceAuthority(ctx, d.WorkspaceID, issueID, userID)
+	if err := refused(projectAuthority(ctx, s.Queries, d.WorkspaceID, d.SourceProjectID, userID)); err != nil {
+		return err
+	}
+	return refused(s.inboxSourceAuthority(ctx, d.WorkspaceID, issueID, userID))
+}
+
+// sourceIssueID reads the issue a record's frozen reference names. A record
+// without one is legitimate; a reference that names an issue it cannot parse
+// is not, and names nothing anybody can vouch for.
+func sourceIssueID(raw []byte) (pgtype.UUID, bool) {
+	var ref sourceRef
+	if json.Unmarshal(raw, &ref) != nil {
+		return pgtype.UUID{}, len(raw) == 0
+	}
+	if ref.IssueID == "" {
+		return pgtype.UUID{}, true
+	}
+	id, err := util.ParseUUID(ref.IssueID)
+	return id, err == nil
 }
 
 // TestSourceSend exercises the REAL send path for one personal/team rule
