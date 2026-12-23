@@ -14,6 +14,28 @@ import (
 func init() {
 	projectScopedRouteParams["environment-proxy/{environmentId}"] = func(f *privateRouteFixture, _ string) string { return f.environment() }
 	projectScopedRouteParams["tips/{tipId}"] = func(f *privateRouteFixture, _ string) string { return f.tip() }
+	// A team notification rule, its records and its approvals are scoped to a
+	// project. The automation surface reaches the same-named children through
+	// its autopilot, which the autopilots/{id} parameter already names.
+	projectScopedRouteParams["message-routes/{routeId}"] = func(f *privateRouteFixture, _ string) string { return f.messageRoute("team") }
+	projectScopedRouteParams["message-deliveries/{deliveryId}"] = func(f *privateRouteFixture, _ string) string { return f.messageDelivery("team") }
+	projectScopedRouteParams["message-approved-targets/{targetId}"] = func(f *privateRouteFixture, _ string) string { return f.messageApproval("team") }
+	automationOwned := map[string]privateRouteResolver{
+		"message-routes/{routeId}":            func(f *privateRouteFixture, _ string) string { return f.messageRoute("automation") },
+		"message-deliveries/{deliveryId}":     func(f *privateRouteFixture, _ string) string { return f.messageDelivery("automation") },
+		"message-approved-targets/{targetId}": func(f *privateRouteFixture, _ string) string { return f.messageApproval("automation") },
+	}
+	revision := func(*privateRouteFixture, string) string { return `{"expected_revision":1}` }
+	reenable := func(*privateRouteFixture, string) string { return `{"enabled":true,"expected_revision":1}` }
+	privateProjectRouteRequests["PUT /api/message-routes/{routeId}/"] = privateRouteRequest{body: revision}
+	privateProjectRouteRequests["POST /api/message-routes/{routeId}/enable"] = privateRouteRequest{body: reenable}
+	privateProjectRouteRequests["PUT /api/autopilots/{id}/message-routes/{routeId}/"] = privateRouteRequest{body: revision, params: automationOwned}
+	privateProjectRouteRequests["DELETE /api/autopilots/{id}/message-routes/{routeId}/"] = privateRouteRequest{params: automationOwned}
+	privateProjectRouteRequests["POST /api/autopilots/{id}/message-routes/{routeId}/enable"] = privateRouteRequest{body: reenable, params: automationOwned}
+	privateProjectRouteRequests["POST /api/autopilots/{id}/message-routes/{routeId}/test-send"] = privateRouteRequest{params: automationOwned}
+	privateProjectRouteRequests["GET /api/autopilots/{id}/message-deliveries/{deliveryId}/"] = privateRouteRequest{params: automationOwned}
+	privateProjectRouteRequests["POST /api/autopilots/{id}/message-deliveries/{deliveryId}/retry"] = privateRouteRequest{params: automationOwned}
+	privateProjectRouteRequests["DELETE /api/autopilots/{id}/message-approved-targets/{targetId}"] = privateRouteRequest{params: automationOwned}
 	routeParamsOutsideProjects["agent-folders/{folderId}"] = outsideProjectParam{why: "a workspace folder of agents"}
 	routeParamsOutsideProjects["agent-placements/{agentId}"] = outsideProjectParam{why: "a workspace agent moved between folders"}
 	routeParamsOutsideProjects["agent-squad-placements/{squadId}"] = outsideProjectParam{why: "a workspace squad moved between folders"}
@@ -25,20 +47,10 @@ func init() {
 	routeParamsOutsideProjects["inputs/{attachmentID}"] = outsideProjectParam{why: "an input attachment named by the caller's own media job"}
 	routeParamsOutsideProjects["quota-sources/{id}"] = outsideProjectParam{why: "the caller's own quota source"}
 	routeParamsOutsideProjects["workspaces/{workspaceId}"] = outsideProjectParam{why: "the workspace itself"}
-	routeParamsOutsideProjects["message-routes/{routeId}"] = outsideProjectParam{why: "a personal/team notification route of the caller"}
-	routeParamsOutsideProjects["message-deliveries/{deliveryId}"] = outsideProjectParam{why: "a delivery of the caller's own notification route"}
-	routeParamsOutsideProjects["message-approved-targets/{targetId}"] = outsideProjectParam{why: "an approved external target of the caller's own notification route"}
 	routeParamsOutsideProjects["items/{platform}"] = outsideProjectParam{why: "a platform of the inspiration library in the external kb service; the proxy checks workspace membership itself and kb decides item visibility"}
 	routeParamsOutsideProjects["items/{platformItemID}"] = outsideProjectParam{why: "an inspiration library item in the external kb service"}
 	routeParamsOutsideProjects["media/{variant}"] = outsideProjectParam{why: "a derived media variant of an inspiration library item in the external kb service"}
 	routePrefixesNotProbed["/api/projects/{id}/baseline/"] = "engineering baseline routes are children of the projects/{id} gate probed here; TestLabrastroPrivateProjectEngineeringHTTP covers hidden pages and threads"
-	privateProjectRoutesNotProbed["PUT /api/autopilots/{id}/message-routes/{routeId}/"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"
-	privateProjectRoutesNotProbed["DELETE /api/autopilots/{id}/message-routes/{routeId}/"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"
-	privateProjectRoutesNotProbed["POST /api/autopilots/{id}/message-routes/{routeId}/enable"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"
-	privateProjectRoutesNotProbed["POST /api/autopilots/{id}/message-routes/{routeId}/test-send"] = "a route child of the autopilots/{id} gate probed here; the route is loaded through that autopilot"
-	privateProjectRoutesNotProbed["GET /api/autopilots/{id}/message-deliveries/{deliveryId}/"] = "a delivery child of the autopilots/{id} gate probed here; the delivery is loaded through that autopilot"
-	privateProjectRoutesNotProbed["POST /api/autopilots/{id}/message-deliveries/{deliveryId}/retry"] = "a delivery child of the autopilots/{id} gate probed here; the delivery is loaded through that autopilot"
-	privateProjectRoutesNotProbed["DELETE /api/autopilots/{id}/message-approved-targets/{targetId}"] = "a target child of the autopilots/{id} gate probed here; the approval is loaded through that autopilot"
 	privateProjectRoutesNotProbed["GET /api/environment-proxy/{environmentId}/launch"] = "the launch route needs a live environment proxy, which the shared fixture does not stand up; existence is hidden by the environments/{environmentId} gate probed here"
 	privateProjectRouteRequests["POST /api/tips/{tipId}/state"] = privateRouteRequest{body: func(*privateRouteFixture, string) string { return `{"state":"known"}` }}
 	privateProjectRouteRequests["PATCH /api/projects/{id}/engineering/issue-milestones"] = privateRouteRequest{
@@ -55,6 +67,67 @@ func (f *privateRouteFixture) tip() string {
 			"agent_id": f.shared.agentID, "tag": "you_should_know",
 			"line": "Private route probe tip", "title": "Probe", "explanation": "Private route probe tip explanation",
 		})
+	})
+}
+
+// messageInstallation is the bot every message fixture pins. No installation
+// row is needed: a probe stops before the platform is contacted.
+func (f *privateRouteFixture) messageInstallation() string {
+	return f.once("messageInstallation", uuid.NewString)
+}
+
+// messageRoute is a team notification rule scoped to the private project or,
+// for the automation surface, a rule of the fixture's autopilot.
+func (f *privateRouteFixture) messageRoute(surface string) string {
+	return f.once("messageRoute:"+surface, func() string {
+		cols := dbfx.Cols{
+			"id": uuid.NewString(), "workspace_id": f.fx.WorkspaceID, "installation_id": f.messageInstallation(),
+			"target_type": "group", "target_chat_id": "oc_probe", "target_key": "group:oc_probe",
+			"created_by": f.shared.insiderID, "updated_by": f.shared.insiderID,
+		}
+		if surface == "automation" {
+			cols["autopilot_id"] = f.autopilot()
+		} else {
+			cols["source_kind"], cols["project_id"] = "comment", f.projectID
+		}
+		return f.fx.Insert(f.t, "labrastro_message_route", cols)
+	})
+}
+
+// messageDelivery is a failed, retryable record of messageRoute; the team one
+// quotes the private issue.
+func (f *privateRouteFixture) messageDelivery(surface string) string {
+	return f.once("messageDelivery:"+surface, func() string {
+		cols := dbfx.Cols{
+			"id": uuid.NewString(), "workspace_id": f.fx.WorkspaceID, "route_id": f.messageRoute(surface), "route_revision": 1,
+			"installation_id": f.messageInstallation(), "target_key": "group:oc_probe", "dedup_key": uuid.NewString(),
+			"status": "failed", "content_snapshot": `{"body":"Private route probe notice"}`, "target_snapshot": "{}",
+		}
+		if surface == "automation" {
+			cols["autopilot_id"], cols["run_id"] = f.autopilot(), f.autopilotRun()
+			cols["source_kind"], cols["source_scope"] = "run_only", "run"
+		} else {
+			cols["source_kind"], cols["source_scope"] = "comment", "comment"
+			cols["source_ref_id"], cols["source_project_id"] = f.comment(), f.projectID
+			cols["source_ref"] = `{"issue_id":"` + f.issue() + `"}`
+		}
+		return f.fx.Insert(f.t, "labrastro_message_delivery", cols)
+	})
+}
+
+// messageApproval is the workspace consent for messageRoute's destination.
+func (f *privateRouteFixture) messageApproval(surface string) string {
+	return f.once("messageApproval:"+surface, func() string {
+		cols := dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "installation_id": f.messageInstallation(),
+			"target_type": "group", "target_key": "group:oc_probe", "approved_by": f.shared.insiderID,
+		}
+		if surface == "automation" {
+			cols["autopilot_id"] = f.autopilot()
+		} else {
+			cols["source_kind"], cols["project_id"] = "comment", f.projectID
+		}
+		return f.fx.Insert(f.t, "labrastro_message_approved_target", cols)
 	})
 }
 
