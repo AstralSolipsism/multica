@@ -58,24 +58,7 @@ export function projectEngineeringConfigOptions(wsId: string, projectId: string)
 export function projectEngineeringDecisionIssuesOptions(wsId: string, projectId: string) {
   return queryOptions({
     queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, projectId),
-    queryFn: async () => {
-      const issues = [];
-      let total = 0;
-      for (;;) {
-        const response = await api.listIssues({
-          workspace_id: wsId,
-          project_id: projectId,
-          engineering_pending: true,
-          limit: 100,
-          offset: issues.length,
-        });
-        total = response.total;
-        if (!response.issues.length) break;
-        issues.push(...response.issues);
-        if (issues.length >= total) break;
-      }
-      return { issues, total };
-    },
+    queryFn: () => api.getProjectEngineeringPending(wsId, projectId),
     select: (data) => data.issues,
     enabled: Boolean(wsId && projectId),
   });

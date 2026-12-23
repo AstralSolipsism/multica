@@ -1,4 +1,16 @@
 import { z } from "zod";
+import type { Issue, TimelineEntry } from "../types";
+import { IssueSchema, TimelineEntriesSchema } from "./schemas";
+
+export type EngineeringPendingIssue = Pick<Issue, "id" | "identifier" | "title" | "status" | "status_category" | "parent_issue_id"> & {
+  comment: TimelineEntry | null;
+};
+
+export const EngineeringPendingSchema = z.object({
+  issues: z.array(IssueSchema.pick({
+    id: true, identifier: true, title: true, status: true, status_category: true, parent_issue_id: true,
+  }).extend({ comment: TimelineEntriesSchema.unwrap().nullable() })),
+});
 
 const id = z.string().uuid();
 const actor = z.enum(["member", "agent", "unknown"]).catch("unknown");

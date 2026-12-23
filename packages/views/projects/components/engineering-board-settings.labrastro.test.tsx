@@ -2,8 +2,8 @@ import React from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { EngineeringConfig, IssueGraphNode } from "@multica/core/api";
-import type { Issue, MemberWithUser } from "@multica/core/types";
+import type { EngineeringConfig, EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
+import type { MemberWithUser } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBoard } from "./engineering-board";
@@ -93,7 +93,6 @@ describe("EngineeringBoard", () => {
             onSummarySave={onSummarySave}
             onAdvanceStage={vi.fn(async () => true)}
             issues={[]}
-            timelines={{}}
             reviewStage={null}
             decisionLoading={false}
             decisionError={false}
@@ -163,7 +162,6 @@ describe("EngineeringBoard", () => {
             onSummarySave={vi.fn(async () => true)}
             onAdvanceStage={onAdvanceStage}
             issues={[]}
-            timelines={{}}
             reviewStage={1}
             decisionLoading={false}
             decisionError={false}
@@ -196,12 +194,12 @@ describe("EngineeringBoard", () => {
     ];
     const bindings = { "m1-done": 1, "m2-done": 2, "m3-done": 3, "474": 4 };
     const blockedIssues = [
-      { id: "474", identifier: "PPTM-474", title: "M4 root blocker", status: "blocked", parent_issue_id: null },
-      { id: "476", identifier: "PPTM-476", title: "M2 child blocker", status: "blocked", parent_issue_id: "m2-done" },
-    ] as unknown as Issue[];
+      { id: "474", identifier: "PPTM-474", title: "M4 root blocker", status: "blocked", comment: null, parent_issue_id: null },
+      { id: "476", identifier: "PPTM-476", title: "M2 child blocker", status: "blocked", comment: null, parent_issue_id: "m2-done" },
+    ] satisfies EngineeringPendingIssue[];
     const onRetryDecisions = vi.fn();
     const qc = new QueryClient();
-    const board = (issues: Issue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { currentStage?: number; loading?: boolean; error?: boolean; empty?: boolean } = {}) => (
+    const board = (issues: EngineeringPendingIssue[], issueMilestones: Readonly<Record<string, number>>, reviewStage: number | null, state: { currentStage?: number; loading?: boolean; error?: boolean; empty?: boolean } = {}) => (
       <QueryClientProvider client={qc}>
         <NavigationProvider value={navAdapter}>
           <EngineeringBoard
@@ -209,7 +207,7 @@ describe("EngineeringBoard", () => {
             roadmap={state.empty ? buildEngineeringRoadmap([], [], 1) : buildEngineeringRoadmap(nodes, stages, state.currentStage ?? 1, bindings)}
             modeSummary="Ship clean" canDecide saving={false} onSummarySave={vi.fn(async () => true)}
             onAdvanceStage={vi.fn(async () => true)} issues={issues} issueMilestones={issueMilestones}
-            timelines={{}} reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
+            reviewStage={reviewStage} decisionLoading={!!state.loading} decisionError={!!state.error}
             onRetryDecisions={onRetryDecisions} wikiPageCount={0} latestWikiPage={null}
             wikiLoading={false} onOpenIssues={vi.fn()} onOpenWiki={vi.fn()}
           />
@@ -264,7 +262,7 @@ describe("EngineeringBoard", () => {
     expect(screen.queryByText("Engineering data is unavailable")).toBeNull();
     expect(document.querySelector("[data-board-buckets]")).not.toBeNull();
 
-    const question = { id: "301", identifier: "OL-301", title: "Open question", status: "todo" } as Issue;
+    const question = { id: "301", identifier: "OL-301", title: "Open question", status: "todo", parent_issue_id: null, comment: null };
     view.rerender(board([question], nodeMilestones, null, { currentStage: 5 }));
     expect(document.querySelector('[data-decision-content="OL-301"]')).not.toBeNull();
     view.rerender(board([question], nodeMilestones, null));
@@ -275,10 +273,10 @@ describe("EngineeringBoard", () => {
     expect(document.querySelector('[data-decision-content="OL-301"]')).not.toBeNull();
 
     const carryover = [
-      { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked" },
-      { id: "11", identifier: "OL-11", title: "Global blocker", status: "blocked" },
-      { id: "12", identifier: "OL-12", title: "M2 blocker", status: "blocked" },
-    ] as unknown as Issue[];
+      { id: "10", identifier: "OL-10", title: "M1 leftover", status: "blocked", comment: null, parent_issue_id: null },
+      { id: "11", identifier: "OL-11", title: "Global blocker", status: "blocked", comment: null, parent_issue_id: null },
+      { id: "12", identifier: "OL-12", title: "M2 blocker", status: "blocked", comment: null, parent_issue_id: null },
+    ] satisfies EngineeringPendingIssue[];
     view.rerender(board(carryover, { "10": 1, "12": 2 }, null, { currentStage: 2 }));
     expect([...document.querySelectorAll("[data-decision-issue]")].map((el) => el.getAttribute("data-decision-issue"))).toEqual(["OL-10", "OL-11", "OL-12"]);
     expect([...document.querySelectorAll("[data-decision-milestone]")].map((el) => el.textContent)).toEqual(["M1", "No milestone"]);

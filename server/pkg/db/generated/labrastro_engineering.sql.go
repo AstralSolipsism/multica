@@ -663,6 +663,105 @@ func (q *Queries) LabrastroEngineeringMilestoneContext(ctx context.Context, arg 
 	return i, err
 }
 
+const labrastroEngineeringPendingComments = `-- name: LabrastroEngineeringPendingComments :many
+WITH RECURSIVE scoped AS (
+    SELECT c.id, c.issue_id, c.parent_id, c.created_at, c.resolved_at,
+           CASE
+             WHEN c.deleted_at IS NOT NULL THEN NULL
+             WHEN c.question IS NOT NULL AND c.question_answered_at IS NULL
+                  AND c.question->'questions'->0 IS NOT NULL THEN 0
+             WHEN c.question IS NOT NULL OR c.question_answer IS NOT NULL
+                  OR btrim(c.content, E' \t\r\n') = '' THEN NULL
+             WHEN c.content LIKE ANY($1::text[]) THEN 1
+             WHEN c.parent_id IS NULL THEN 2
+           END AS priority
+    FROM comment c
+    JOIN issue i ON i.id = c.issue_id AND i.workspace_id = c.workspace_id AND i.project_id = $2
+    WHERE c.workspace_id = $3 AND c.issue_id = ANY($4::uuid[])
+), resolved AS (
+    SELECT id, issue_id FROM scoped WHERE resolved_at IS NOT NULL
+    UNION
+    SELECT s.id, s.issue_id FROM scoped s
+    JOIN resolved r ON r.issue_id = s.issue_id AND r.id = s.parent_id
+), picked AS (
+    SELECT DISTINCT ON (s.issue_id) s.id, s.priority
+    FROM scoped s LEFT JOIN resolved r ON r.id = s.id
+    WHERE s.priority = 0 OR (s.priority IS NOT NULL AND r.id IS NULL)
+    ORDER BY s.issue_id, s.priority, s.created_at DESC, s.id DESC
+)
+SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, picked.priority::int AS priority
+FROM picked JOIN comment c ON c.id = picked.id
+`
+
+type LabrastroEngineeringPendingCommentsParams struct {
+	Mentions    []string      `json:"mentions"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+type LabrastroEngineeringPendingCommentsRow struct {
+	Comment  Comment `json:"comment"`
+	Priority int32   `json:"priority"`
+}
+
+// Rank only candidate IDs. Fetch full comment rows only for the winners.
+func (q *Queries) LabrastroEngineeringPendingComments(ctx context.Context, arg LabrastroEngineeringPendingCommentsParams) ([]LabrastroEngineeringPendingCommentsRow, error) {
+	rows, err := q.db.Query(ctx, labrastroEngineeringPendingComments,
+		arg.Mentions,
+		arg.ProjectID,
+		arg.WorkspaceID,
+		arg.IssueIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LabrastroEngineeringPendingCommentsRow{}
+	for rows.Next() {
+		var i LabrastroEngineeringPendingCommentsRow
+		if err := rows.Scan(
+			&i.Comment.ID,
+			&i.Comment.IssueID,
+			&i.Comment.AuthorType,
+			&i.Comment.AuthorID,
+			&i.Comment.Content,
+			&i.Comment.Type,
+			&i.Comment.CreatedAt,
+			&i.Comment.UpdatedAt,
+			&i.Comment.ParentID,
+			&i.Comment.WorkspaceID,
+			&i.Comment.ResolvedAt,
+			&i.Comment.ResolvedByType,
+			&i.Comment.ResolvedByID,
+			&i.Comment.SourceTaskID,
+			&i.Comment.QuickActionID,
+			&i.Comment.ViaPluginID,
+			&i.Comment.Revision,
+			&i.Comment.RecoverySettledAt,
+			&i.Comment.DeletedAt,
+			&i.Comment.SuppressedAgentIds,
+			&i.Comment.PinnedAt,
+			&i.Comment.PinnedByType,
+			&i.Comment.PinnedByID,
+			&i.Comment.ActorSource,
+			&i.Comment.ActorSourceLabel,
+			&i.Comment.Question,
+			&i.Comment.QuestionAnswer,
+			&i.Comment.QuestionAnsweredAt,
+			&i.Comment.QuestionAnswerCommentID,
+			&i.Priority,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labrastroGetBaselinePage = `-- name: LabrastroGetBaselinePage :one
 SELECT id, workspace_id, project_id, current_revision_id, created_at, updated_at, title, position, parent_id, slug, last_revision_number, archived_at FROM project_baseline_page WHERE workspace_id = $1 AND id = $2
 `

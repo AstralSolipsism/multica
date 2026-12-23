@@ -40,10 +40,13 @@ test("Wiki selection comments, realtime replies, lifecycle and narrow deep links
     await page.getByRole("button", { name: "Add comment", exact: true }).click();
     const panel = page.locator("[data-wiki-comments]");
     await expect(panel.getByText("stable passage", { exact: true })).toBeVisible();
-    await panel.locator('[contenteditable="true"]').fill("Please clarify the ownership.");
+    const message = "Please clarify the ownership.";
+    await panel.locator('[contenteditable="true"]').fill(message);
     await panel.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(panel.getByText("Please clarify the ownership.", { exact: true })).toBeVisible();
+    const comment = panel.locator("[data-wiki-comment]").getByText(message, { exact: true });
+    await expect(comment).toBeVisible();
     const list = await request("/baseline/pages/discussion/threads?state=all", "GET");
+    expect(list.threads).toHaveLength(1);
     const thread = list.threads[0];
     expect(thread.anchor.exact).toBe("stable passage");
     expect(thread.issue_id).toBeUndefined();
@@ -62,7 +65,7 @@ test("Wiki selection comments, realtime replies, lifecycle and narrow deep links
     await page.screenshot({ path: testInfo.outputPath("wiki-comments-wide.png") });
     await page.setViewportSize({ width: 860, height: 800 });
     await page.goto(`${url}&section=Rules&thread=${thread.id}`);
-    await expect(panel.getByText("Please clarify the ownership.", { exact: true })).toBeVisible();
+    await expect(comment).toBeVisible();
     const drawer = await page.locator("[data-wiki-outline-column]").boundingBox();
     expect(drawer?.x).toBeGreaterThanOrEqual(0);
     expect((drawer?.x ?? 0) + (drawer?.width ?? 0)).toBeLessThanOrEqual(860);

@@ -167,8 +167,17 @@ type ImpactNode struct {
 	Snippet    string `json:"snippet"`
 }
 
+func (idx *WikiIndex) ImpactAnchors(slug, section string) map[string]bool {
+	i := idx.PageIndex(slug)
+	if section == "" || i < 0 {
+		return nil
+	}
+	return sectionScopeAnchors(idx.outlines[i], []SectionSlice{{Anchor: section}})
+}
+
 func (idx *WikiIndex) Impact(slug, section string, depth int) []ImpactNode {
 	out := []ImpactNode{}
+	anchors := idx.ImpactAnchors(slug, section)
 	queue := []ImpactNode{{Slug: slug, Section: section}}
 	seen := map[string]bool{slug + "\x00" + section: true}
 	for len(queue) > 0 && len(out) < 100 {
@@ -178,7 +187,13 @@ func (idx *WikiIndex) Impact(slug, section string, depth int) []ImpactNode {
 			continue
 		}
 		for _, link := range idx.BacklinksFor(node.Slug) {
-			if node.Section != "" && link.SectionAnchor != node.Section && !(node.Depth > 0 && link.SectionAnchor == "") {
+			viaSection := node.Section
+			if node.Depth == 0 && section != "" {
+				if !anchors[link.SectionAnchor] {
+					continue
+				}
+				viaSection = link.SectionAnchor
+			} else if node.Section != "" && link.SectionAnchor != "" && link.SectionAnchor != node.Section {
 				continue
 			}
 			key := link.Slug + "\x00" + link.SourceAnchor
@@ -186,7 +201,7 @@ func (idx *WikiIndex) Impact(slug, section string, depth int) []ImpactNode {
 				continue
 			}
 			seen[key] = true
-			next := ImpactNode{Slug: link.Slug, Section: link.SourceAnchor, Via: node.Slug, ViaSection: node.Section, Depth: node.Depth + 1, Snippet: link.Snippet}
+			next := ImpactNode{Slug: link.Slug, Section: link.SourceAnchor, Via: node.Slug, ViaSection: viaSection, Depth: node.Depth + 1, Snippet: link.Snippet}
 			out = append(out, next)
 			queue = append(queue, next)
 			if len(out) == 100 {

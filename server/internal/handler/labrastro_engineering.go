@@ -21,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -219,9 +220,20 @@ func (h *Handler) pruneMovedIssueMilestones(event events.Event) {
 	if fields["project_changed"] != true {
 		return
 	}
-	issue := fields["issue"].(IssueResponse)
-	err := h.Queries.LabrastroPruneMismatchedEngineeringIssueMilestones(context.Background(), db.LabrastroPruneMismatchedEngineeringIssueMilestonesParams{
-		WorkspaceID: parseUUID(event.WorkspaceID), IssueIds: []pgtype.UUID{parseUUID(issue.ID)},
+	issue, ok := fields["issue"].(IssueResponse)
+	if !ok {
+		return
+	}
+	workspaceID, err := util.ParseUUID(event.WorkspaceID)
+	if err != nil {
+		return
+	}
+	issueID, err := util.ParseUUID(issue.ID)
+	if err != nil {
+		return
+	}
+	err = h.Queries.LabrastroPruneMismatchedEngineeringIssueMilestones(context.Background(), db.LabrastroPruneMismatchedEngineeringIssueMilestonesParams{
+		WorkspaceID: workspaceID, IssueIds: []pgtype.UUID{issueID},
 	})
 	if err != nil {
 		slog.Error("prune moved issue milestones", "issue_id", issue.ID, "err", err)
@@ -233,6 +245,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
 	}
 	r.Get("/api/projects/{id}/engineering", h.LabrastroGetEngineering)
+	r.Get("/api/projects/{id}/engineering/pending", h.LabrastroEngineeringPending)
 	r.Get("/api/projects/{id}/engineering/issue-milestones", h.LabrastroListEngineeringIssueMilestones)
 	r.Patch("/api/projects/{id}/engineering/issue-milestones", h.LabrastroPatchEngineeringIssueMilestones)
 	r.Get("/api/projects/{id}/baseline/pages/{page}/threads", h.LabrastroWikiThreads)
@@ -413,7 +426,7 @@ func (h *Handler) engineeringStateWithAccess(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return s.fail(w, r, err)
 	}
-	s.issuePrefix = workspace.IssuePrefix
+	s.issuePrefix = issuePrefixForWorkspace(workspace)
 	s.config, err = s.q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.config = db.ProjectEngineering{WorkspaceID: project.WorkspaceID, ProjectID: project.ID, CurrentStage: 1, Stages: []byte("[]"), DeciderMemberIds: []pgtype.UUID{}}
@@ -435,13 +448,17 @@ func (s *engineeringState) fail(w http.ResponseWriter, r *http.Request, err erro
 }
 
 func (s *engineeringState) isDecider() bool {
-	if roleAllowed(s.member.Role, "owner", "admin") {
-		return true
-	}
+	return roleAllowed(s.member.Role, "owner", "admin") || slices.Contains(s.projectDeciderIDs(), s.member.UserID)
+}
+
+func (s *engineeringState) projectDeciderIDs() []pgtype.UUID {
 	if len(s.config.DeciderMemberIds) > 0 {
-		return slices.Contains(s.config.DeciderMemberIds, s.member.UserID)
+		return s.config.DeciderMemberIds
 	}
-	return s.project.LeadType.String == "member" && s.project.LeadID == s.member.UserID
+	if s.project.LeadType.String == "member" && s.project.LeadID.Valid {
+		return []pgtype.UUID{s.project.LeadID}
+	}
+	return nil
 }
 
 func (h *Handler) LabrastroGetEngineering(w http.ResponseWriter, r *http.Request) {
@@ -805,4 +822,100 @@ func engineeringPendingPredicate(terminal string) string {
 		SELECT 1 FROM comment c WHERE c.workspace_id = i.workspace_id AND c.issue_id = i.id
 		AND c.deleted_at IS NULL AND c.question IS NOT NULL AND c.question_answered_at IS NULL
 	)))`, terminal)
+}
+
+type engineeringPendingIssue struct {
+	wikiRelatedIssue
+	ParentIssueID *string        `json:"parent_issue_id"`
+	Comment       *TimelineEntry `json:"comment"`
+	priority      int32
+}
+
+func (h *Handler) LabrastroEngineeringPending(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.engineeringState(w, r, false)
+	if !ok {
+		return
+	}
+	issues := []engineeringPendingIssue{}
+	if s.config.Enabled {
+		var err error
+		issues, err = h.engineeringPendingIssues(r, s)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]any{"issues": issues})
+}
+
+func (h *Handler) engineeringPendingIssues(r *http.Request, s *engineeringState) ([]engineeringPendingIssue, error) {
+	ctx, ws := r.Context(), s.project.WorkspaceID
+	terminal, err := h.terminalIssueStatusKeys(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.DB.Query(ctx, `SELECT i.id, i.number, i.title, i.status, i.parent_issue_id
+		FROM issue i WHERE i.workspace_id = $1 AND i.project_id = $2 AND `+engineeringPendingPredicate("$3")+`
+		ORDER BY i.number`, ws, s.project.ID, terminal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	issues := []engineeringPendingIssue{}
+	ids := []pgtype.UUID{}
+	positions := map[pgtype.UUID]int{}
+	for rows.Next() {
+		var id, parent pgtype.UUID
+		var number int32
+		item := engineeringPendingIssue{priority: 2}
+		if err := rows.Scan(&id, &number, &item.Title, &item.Status, &parent); err != nil {
+			return nil, err
+		}
+		item.ID, item.ParentIssueID = uuidToString(id), uuidToPtr(parent)
+		item.Identifier = fmt.Sprintf("%s-%d", s.issuePrefix, number)
+		positions[id] = len(issues)
+		ids = append(ids, id)
+		issues = append(issues, item)
+	}
+	if rows.Err() != nil || len(issues) == 0 {
+		return issues, rows.Err()
+	}
+	deciders, err := s.q.ListWorkspaceManagerUserIDs(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	deciders = append(deciders, s.projectDeciderIDs()...)
+	mentions := make([]string, 0, len(deciders))
+	for _, id := range deciders {
+		if id.Valid {
+			mentions = append(mentions, "%mention://member/"+uuidToString(id)+"%")
+		}
+	}
+	picks, err := s.q.LabrastroEngineeringPendingComments(ctx, db.LabrastroEngineeringPendingCommentsParams{
+		WorkspaceID: ws, ProjectID: s.project.ID, IssueIds: ids, Mentions: mentions,
+	})
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]db.Comment, len(picks))
+	for i, pick := range picks {
+		comments[i] = pick.Comment
+	}
+	entries := h.commentsToEntries(r, comments)
+	h.hydrateTimelineMemberActors(ctx, entries)
+	for i, pick := range picks {
+		item := &issues[positions[pick.Comment.IssueID]]
+		item.Comment, item.priority = &entries[i], pick.Priority
+	}
+	// A non-blocker needs a usable card even if the last question was
+	// answered between the candidate read and the comment read.
+	issues = slices.DeleteFunc(issues, func(item engineeringPendingIssue) bool {
+		return item.Status != issuestatus.Blocked && (item.Comment == nil || item.Comment.Question == nil)
+	})
+	statuses := issuestatus.NewResolver(ws)
+	for i, item := range issues {
+		issues[i].StatusCategory = issuestatus.WireCategory(item.Status, statuses.Category(ctx, s.q, item.Status))
+	}
+	slices.SortStableFunc(issues, func(a, b engineeringPendingIssue) int { return cmp.Compare(a.priority, b.priority) })
+	return issues, statuses.Err()
 }

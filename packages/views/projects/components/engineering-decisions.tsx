@@ -6,7 +6,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { issueRouteRef, paths } from "@multica/core/paths";
-import type { Issue, TimelineEntry } from "@multica/core/types";
+import type { EngineeringPendingIssue } from "@multica/core/api";
 import { issueStatusCategory } from "@multica/core/issues";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -15,28 +15,19 @@ import { AppLink } from "../../navigation";
 import { CommentBodyContent } from "../../issues/components/agent-question-card";
 import { StatusIcon } from "../../issues/components/status-icon";
 
-export interface EngineeringDecisionTimeline {
-  comment: TimelineEntry | null;
-  loading: boolean;
-  error: boolean;
-  retry?: () => void;
-}
-
 interface EngineeringDecisionsProps {
   workspaceSlug: string;
-  issues: readonly Issue[];
+  issues: readonly EngineeringPendingIssue[];
   issueMilestones?: Readonly<Record<string, number>>;
   activeStage?: number;
-  timelines: Readonly<Record<string, EngineeringDecisionTimeline>>;
   reviewStage: number | null;
   finalReview?: boolean;
   onReview: () => void;
 }
 
-function EngineeringDecisionDetail({ workspaceSlug, issue, timeline }: {
+function EngineeringDecisionDetail({ workspaceSlug, issue }: {
   workspaceSlug: string;
-  issue: Issue;
-  timeline: EngineeringDecisionTimeline;
+  issue: EngineeringPendingIssue;
 }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
@@ -51,13 +42,9 @@ function EngineeringDecisionDetail({ workspaceSlug, issue, timeline }: {
         </div>
       </header>
       <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {timeline.loading ? <p className="text-caption text-muted-foreground">{t(($) => $.decisions.loading)}</p> : null}
-        {timeline.error ? <div className="text-caption text-destructive"><p>{t(($) => $.errors.timeline)}</p>{timeline.retry ? <Button type="button" variant="outline" size="sm" className="mt-2" onClick={timeline.retry}>{t(($) => $.actions.retry)}</Button> : null}</div> : null}
-        {!timeline.loading && !timeline.error ? (
-          timeline.comment ? (
-            <CommentBodyContent key={timeline.comment.id} issueId={issue.id} entry={timeline.comment} />
-          ) : <p className="text-caption text-muted-foreground">{t(($) => $.decisions.noComment)}</p>
-        ) : null}
+        {issue.comment ? (
+          <CommentBodyContent key={issue.comment.id} issueId={issue.id} entry={issue.comment} />
+        ) : <p className="text-caption text-muted-foreground">{t(($) => $.decisions.noComment)}</p>}
       </div>
       <footer className="flex shrink-0 justify-end border-t px-5 py-2">
         <AppLink href={paths.workspace(workspaceSlug).issueDetail(issueRouteRef(issue))} className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-caption hover:bg-muted">
@@ -68,7 +55,7 @@ function EngineeringDecisionDetail({ workspaceSlug, issue, timeline }: {
   );
 }
 
-export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, activeStage, timelines, reviewStage, finalReview, onReview }: EngineeringDecisionsProps) {
+export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, activeStage, reviewStage, finalReview, onReview }: EngineeringDecisionsProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
@@ -89,7 +76,6 @@ export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, a
         <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto">
           {issues.map((issue) => {
             const selected = selectedIssue?.id === issue.id;
-            const timeline = timelines[issue.id];
             const milestone = issueMilestones?.[issue.id];
             const milestoneLabel = issueMilestones && activeStage !== undefined && milestone !== activeStage
               ? (milestone !== undefined ? t(($) => $.stage.label, { number: milestone }) : t(($) => $.milestone.none))
@@ -110,7 +96,7 @@ export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, a
                 </span>
                 <span className="mt-1 line-clamp-2 block text-label font-medium">{issue.title}</span>
                 <span className="mt-1 block truncate text-caption text-muted-foreground">
-                  {timeline?.loading ? t(($) => $.decisions.loading) : timeline?.error ? t(($) => $.errors.timeline) : timeline?.comment?.question?.questions[0]?.title ?? t(($) => $.decisions.blockedHint)}
+                  {issue.comment?.question?.questions[0]?.title ?? t(($) => $.decisions.blockedHint)}
                 </span>
               </button>
             );
@@ -128,7 +114,6 @@ export function EngineeringDecisions({ workspaceSlug, issues, issueMilestones, a
         <EngineeringDecisionDetail
           workspaceSlug={workspaceSlug}
           issue={selectedIssue}
-          timeline={timelines[selectedIssue.id] ?? { comment: null, loading: true, error: false }}
         />
       ) : showReview ? (
         <div className="flex min-h-0 flex-col items-center justify-center gap-4 p-6 text-center">
