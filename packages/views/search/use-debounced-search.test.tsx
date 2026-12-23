@@ -6,11 +6,14 @@ const index = vi.hoisted(() => ({
   searchIssues: vi.fn(),
   searchProjects: vi.fn(),
   searchDocs: vi.fn(),
+  searchChats: vi.fn(),
 }));
 vi.mock("@multica/core/search-index", () => index);
 vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ issue_prefix: "MUL" }) }));
 
-import { DOC_SEARCH_DEBOUNCE_MS, useDocSearch } from "./use-doc-search";
+import { useDocSearch } from "./use-doc-search";
+import { useChatSearch } from "./use-chat-search";
+import { SEARCH_DEBOUNCE_MS } from "./use-debounced-search";
 import { useServerSearch } from "./use-server-search";
 
 const issue = { id: "i1", identifier: "MUL-1", title: "Rotate keys" };
@@ -24,14 +27,30 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe("palette doc search", () => {
+describe("palette content search", () => {
+  it("debounces chat requests and ignores a superseded response even if it arrives last", async () => {
+    const previous = Promise.withResolvers<{ chats: { id: string }[] }>();
+    index.searchChats.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ chats: [{ id: "new" }] });
+    const { result, rerender } = renderHook((q) => useChatSearch(q, true), { initialProps: "a" });
+    rerender("alpha");
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    expect(index.searchChats).toHaveBeenCalledTimes(1);
+    const [params] = index.searchChats.mock.calls[0]!;
+    expect(params).toMatchObject({ q: "alpha", limit: 10 });
+    rerender("beta");
+    expect(params.signal.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    await act(async () => previous.resolve({ chats: [{ id: "old" }] }));
+    expect(result.current).toEqual({ query: "beta", chats: [{ id: "new" }] });
+  });
+
   it("shows local issue results without waiting for a doc search that never returns", async () => {
     index.searchDocs.mockReturnValue(new Promise(() => {}));
     const { result } = renderHook(({ q }) => ({ server: useServerSearch(q, { projects: true }), docs: useDocSearch(q, true) }), {
       initialProps: { q: "rot" },
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(DOC_SEARCH_DEBOUNCE_MS + 50);
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS + 50);
     });
     expect(result.current.server.results).toMatchObject({ query: "rot", issues: [issue] });
     expect(result.current.server.stale).toBe(false);
@@ -48,7 +67,7 @@ describe("palette doc search", () => {
       });
     }
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(DOC_SEARCH_DEBOUNCE_MS);
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
     });
     expect(index.searchDocs).toHaveBeenCalledTimes(1);
     expect(index.searchDocs).toHaveBeenCalledWith(expect.objectContaining({ q: "rota", limit: 10 }));
@@ -58,7 +77,7 @@ describe("palette doc search", () => {
   it("does not search docs in a scoped search", async () => {
     renderHook(() => useDocSearch("rota", false));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(DOC_SEARCH_DEBOUNCE_MS * 2);
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS * 2);
     });
     expect(index.searchDocs).not.toHaveBeenCalled();
   });
