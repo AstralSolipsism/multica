@@ -300,14 +300,18 @@ func SectionScopeAnchors(content string, sections []SectionSlice) map[string]boo
 	return sectionScopeAnchors(scanHeadingLevels(content, true), sections)
 }
 
-func sectionScopeAnchors(headings []documentHeading, sections []SectionSlice) map[string]bool {
+// Both source headings and cached map sections embed Heading.
+func (h Heading) scopeHeading() Heading { return h }
+
+func sectionScopeAnchors[T interface{ scopeHeading() Heading }](headings []T, sections []SectionSlice) map[string]bool {
 	selected := map[string]bool{}
 	for _, s := range sections {
 		selected[s.Anchor] = true
 	}
 	out := map[string]bool{}
 	scopeLevel := 0
-	for _, h := range headings {
+	for _, item := range headings {
+		h := item.scopeHeading()
 		if scopeLevel != 0 && h.Level <= scopeLevel {
 			scopeLevel = 0
 		}
