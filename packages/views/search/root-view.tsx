@@ -31,6 +31,7 @@ import { ActorRow, AgentPresenceText, IssueResultRow, ObjectRow, ProjectResultRo
 import type { IssueTarget } from "./types";
 import type { PaletteView } from "./use-object-search";
 import type { BestMatch, HandToAgentSeed, RootModel } from "./use-root-model";
+import { WikiSearchGroup } from "./labrastro-wiki-search";
 
 const EMPTY_UNREAD_SUMMARY: InboxWorkspaceUnread[] = [];
 
@@ -44,6 +45,7 @@ const TYPE_ORDER = [
   "squads",
   "members",
   "docs",
+  "wiki",
   "projects",
   "issues",
   "autopilots",
@@ -386,6 +388,14 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
           })}
         </PaletteGroup>
       ),
+    });
+  }
+  if (model.wiki.hits.length > 0) {
+    groups.push({
+      key: "wiki",
+      type: "wiki",
+      score: model.wiki.score,
+      node: <WikiSearchGroup key="wiki" model={model.wiki} query={query} />,
     });
   }
   if (objects.workspaces.length > 0) {

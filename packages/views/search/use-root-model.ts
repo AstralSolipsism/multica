@@ -29,6 +29,7 @@ import { useObjectSearch, type ObjectHits, type PaletteDoc, type Scored } from "
 import { useRecentItems, type RecentItem } from "./use-recent-items";
 import { useServerSearch, type SearchResults } from "./use-server-search";
 import { useDocSearch } from "./use-doc-search";
+import { useWikiSearch, type WikiSearchModel } from "./labrastro-wiki-search";
 
 // The palette's Pages group is generated from WORKSPACE_PAGES, the same
 // registry the sidebar nav and the desktop tab bar read. It used to be a
@@ -97,6 +98,7 @@ export interface RootModel {
   commands: Scored<PaletteCommand>[];
   pages: Scored<NavPage>[];
   objects: ObjectHits;
+  wiki: WikiSearchModel;
   server: { results: SearchResults; isLoading: boolean; stale: boolean };
   partitioned: ReturnType<typeof partitionAggregatedSearchResults>;
   liveIssueScore: number;
@@ -219,6 +221,7 @@ export function useRootModel(
   // A guest (MUL-9420) has no docs; the server refuses doc search.
   const guest = useIsGuest(wsId);
   const docSearch = useDocSearch(searching, scope === "all" && !guest);
+  const wiki = useWikiSearch(wsId, searching, contexts, { active, scope, guest });
   const objects = useObjectSearch(scope === "issues" || scope === "commands" ? "" : q, active);
   const recent = useRecentItems(active && !rawQuery.trim());
   const recentIssues = useRecentIssuesStore(selectRecentIssues(wsId));
@@ -390,6 +393,7 @@ export function useRootModel(
       visibleObjects.workspaces.length;
     const hasResults =
       objectCount > 0 ||
+      wiki.hits.length > 0 ||
       results.issues.length > 0 ||
       results.projects.length > 0 ||
       pages.length > 0 ||
@@ -420,6 +424,7 @@ export function useRootModel(
       commands,
       pages,
       objects: visibleObjects,
+      wiki,
       server,
       partitioned,
       liveIssueScore,
@@ -457,5 +462,6 @@ export function useRootModel(
     singleGroup,
     singleTarget,
     text,
+    wiki,
   ]);
 }

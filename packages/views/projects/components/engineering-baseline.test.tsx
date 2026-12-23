@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
+import { useSearchStore } from "@multica/core/command-bar";
 import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
@@ -10,7 +11,6 @@ import { WikiThreadSchema, type WikiPageRead, type WikiTree } from "@multica/cor
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBaselineWiki } from "./engineering-baseline";
-import { WikiSearchPalette } from "./engineering-baseline-search";
 // Load the real discussion panel before the interaction assertions start timing.
 import "./engineering-baseline-comments";
 
@@ -137,6 +137,7 @@ let getAgent: Mock;
 let listSquads: Mock;
 
 beforeEach(() => {
+  useSearchStore.setState({ open: false });
   replace = vi.fn();
   searchParams = new URLSearchParams();
   getProjectWikiTree = vi.fn(async () => tree());
@@ -223,19 +224,12 @@ describe("EngineeringBaselineWiki", () => {
     expect(getProjectWikiPage.mock.calls.filter((call) => call[2] === "architecture")).toHaveLength(0);
   });
 
-  it("cleans truncated mention destinations in body search results", async () => {
-    const searchProjectWiki = vi.fn(async () => ({ results: [{
-      pageId: PAGE_ID, slug: "overview", title: "项目概览", sectionAnchor: "rules", sectionTitle: "Rules", match: "body",
-      snippet: "截断边界](mention://issue/9999) needle __重点__", score: 1,
-    }] }));
-    setApiInstance({ searchProjectWiki } as unknown as ApiClient);
-    const { container } = renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <WikiSearchPalette wsId={WS} projectId={PROJECT} pages={[]} open onOpenChange={vi.fn()} onJump={vi.fn()} />
-    </QueryClientProvider>);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "needle" } });
-    expect(await screen.findByText("截断边界 needle 重点")).toBeVisible();
-    expect(searchProjectWiki).toHaveBeenCalled();
-    expect(container.textContent).not.toContain("mention://");
+  it("opens the global command bar from the Wiki toolbar", async () => {
+    renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "在基线中查找" }));
+
+    expect(useSearchStore.getState().open).toBe(true);
+    expect(document.querySelector("[data-wiki-search]")).toBeNull();
   });
 
   it("renders the tree, reader meta, wikilink chip, backlink footer and outline", async () => {

@@ -15,7 +15,11 @@ import { takeInboxBarAction } from "@multica/core/inbox/auto-archive";
 import { inboxUnreadSummaryOptions } from "@multica/core/inbox/queries";
 import { useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
 import { issueViewEverywhereOptions } from "@multica/core/issue-views/queries";
-import { projectListOptions } from "@multica/core/projects/queries";
+import {
+  projectEngineeringConfigOptions,
+  projectListOptions,
+  projectWikiTreeOptions,
+} from "@multica/core/projects/queries";
 import { docDetailOptions, docTreeOptions } from "@multica/core/docs";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { issueDetailOptions, issueTasksOptions, issueTimelineOptions } from "@multica/core/issues/queries";
@@ -1740,6 +1744,79 @@ describe("SearchCommand", () => {
 
       await waitFor(() => expect(resultValues()).toEqual(["issue-hit"]), { timeout: 2000 });
       expect(renderedHeadings()).not.toContain("Cancelled");
+    });
+  });
+
+  describe("baseline Wiki results", () => {
+    const seedWiki = () => {
+      seed(projectEngineeringConfigOptions("ws-test", "proj-1"), { engineering: { enabled: true } });
+      seed(projectWikiTreeOptions("ws-test", "proj-1", true), {
+        pages: [
+          {
+            id: "wiki-page-ops",
+            slug: "ops",
+            title: "Operations",
+            archivedAt: null,
+            sections: [{ anchor: "rotation", title: "Rotation policy", level: 2 }],
+          },
+          {
+            id: "wiki-page-archived",
+            slug: "rotation-archive",
+            title: "Rotation archive",
+            archivedAt: "2026-01-01T00:00:00Z",
+            sections: [],
+          },
+        ],
+      });
+    };
+
+    it("uses the current issue's project, excludes archived pages, and deep-links to the section", async () => {
+      seedWiki();
+      registerContext({
+        kind: "issue",
+        issue: makeIssue({ id: "issue-wiki", project_id: "proj-1" }),
+      });
+      const user = userEvent.setup();
+      renderSearch();
+      await user.type(input(), "rotation");
+
+      const wiki = await screen.findByRole("group", { name: "Baseline Wiki" });
+      const rows = within(wiki).getAllByRole("option");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent("Operations › Rotation policy");
+      expect(wiki).not.toHaveTextContent("Rotation archive");
+      fireEvent.click(rows[0]!);
+
+      expect(mockPush).toHaveBeenCalledWith(
+        "/ws-test/projects/proj-1?tab=wiki&page=ops&section=rotation",
+      );
+      expect(useSearchStore.getState().open).toBe(false);
+    });
+
+    it("promotes the group inside the Wiki and uses its page-local jump", async () => {
+      seedWiki();
+      seed(docTreeOptions("ws-test"), {
+        folders: [],
+        docs: [{ id: "doc-rotation", title: "Rotation", folderId: null }],
+      });
+      registerContext({
+        kind: "project",
+        project: { id: "proj-1", title: "Delivery", archived_at: null },
+      } as CommandBarContext);
+      const onJump = vi.fn();
+      registerContext({ kind: "wiki", projectId: "proj-1", onJump });
+      const user = userEvent.setup();
+      renderSearch();
+      await user.type(input(), "rotation");
+
+      const wiki = await screen.findByRole("group", { name: "Baseline Wiki" });
+      expect(await screen.findByRole("group", { name: "Docs" })).toBeInTheDocument();
+      expect(renderedHeadings()[0]).toBe("Baseline Wiki");
+      fireEvent.click(within(wiki).getByRole("option"));
+
+      expect(onJump).toHaveBeenCalledWith("ops", "rotation");
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(useSearchStore.getState().open).toBe(false);
     });
   });
 
