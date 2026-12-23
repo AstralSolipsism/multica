@@ -5,9 +5,8 @@ export function inspirationErrorMessage(
   fallback: string,
   adminRequired: string,
 ): string {
-  if (errorCode(error) === "admin_required") return adminRequired;
-  const message = clientErrorMessage(error);
-  return message && Array.from(message).some((char) => char >= "\u3400" && char <= "\u9fff")
-    ? message
-    : fallback;
+  const code = errorCode(error);
+  if (code === "admin_required") return adminRequired;
+  if (!code) return fallback;
+  return clientErrorMessage(error) ?? fallback;
 }

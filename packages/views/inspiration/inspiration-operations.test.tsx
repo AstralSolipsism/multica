@@ -581,7 +581,9 @@ describe("InspirationReview", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("仅工作区管理员可以执行此操作");
     expect(screen.queryByText("Admins only")).not.toBeInTheDocument();
 
-    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(new ApiError("分类定义不完整", 400, "Bad Request"));
+    vi.mocked(api.batchApproveInspirationReview).mockRejectedValueOnce(
+      new ApiError("分类定义不完整", 400, "Bad Request", { code: "invalid_category", message: "分类定义不完整" }),
+    );
     await userEvent.setup().click(screen.getByRole("button", { name: "按 AI 首选批量确认（1）" }));
     await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("分类定义不完整"));
 
