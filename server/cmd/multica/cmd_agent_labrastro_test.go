@@ -15,7 +15,7 @@ import (
 // passed through verbatim; provider-level validation is the server's job
 // (IsKnownThinkingValue), exactly as `--model` defers model validation.
 func TestAgentCreateSendsThinkingLevelLabrastro(t *testing.T) {
-	const level = "_adapt"
+	const level = "high"
 	var gotMethod, gotPath string
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func TestAgentCreateSendsThinkingLevelLabrastro(t *testing.T) {
 }
 
 func TestAgentUpdateSendsThinkingLevelLabrastro(t *testing.T) {
-	const level = "_adapt"
+	const level = "high"
 	var gotMethod, gotPath string
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

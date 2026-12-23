@@ -2448,9 +2448,6 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	d.logger.Debug("background loops launched (workspace-sync, terminal-report-replay, task-wakeup, heartbeat, gc, auto-update, token-renewal); health now reporting ready")
 	err = d.pollLoop(ctx, taskWakeups)
 	d.logger.Debug("daemon main loop returning", "error", err)
-	// Drain the decision-sample writer after in-flight tasks finished, so
-	// outcomes enqueued during shutdown still reach the file.
-	d.closeThinkingSamples()
 	return err
 }
 
@@ -6794,7 +6791,6 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 	// when the server signals the task should stop — either the task reached
 	// a terminal state (completed/failed/cancelled) or the task row is
 	// deleted (404).
-	ctx = withThinkingRun(ctx)
 	runCtx, runCancel := context.WithCancel(withYouShouldKnowStop(ctx, task))
 	defer runCancel()
 
@@ -6887,7 +6883,6 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 	if err != nil {
 		terminalSummaryPhase = "failed"
 		taskLog.Error("task failed", "error", err)
-		d.sampleThinkingOutcome(ctx, "failed", taskRunFailureReason(err))
 		// runTask may have reached worktree finalization before returning the
 		// error. Preserve any delivery metadata that defer attached to the named
 		// result, especially the actual/preserved workdir and delivered branch.
@@ -6953,11 +6948,6 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 		terminalSummaryPhase = "cancelled"
 	}
 
-	// Outcome sample before the terminal report: reporting can block up to
-	// terminalTaskReportTimeout (6 minutes) and shutdown closes the collector
-	// after 30 seconds, so an outcome enqueued after a slow report would be lost.
-	// Sampled after the shutdown mapping so it pairs with the reported reason.
-	d.sampleThinkingOutcome(ctx, result.Status, result.FailureReason)
 	d.reportTaskResult(ctx, task.ID, result, taskLog)
 
 	// Write GC metadata after the task finishes so the periodic GC loop
@@ -8895,7 +8885,6 @@ func resolveTaskModelSelection(
 	runtimeCmd agent.Command,
 	sel taskModelSelection,
 	taskLog *slog.Logger,
-	thinking *thinkingRun,
 ) taskModelSelection {
 	capabilityChecksPending := sel.ThinkingLevel != "" || sel.ServiceTier != ""
 
@@ -8938,10 +8927,6 @@ func resolveTaskModelSelection(
 			sel.ServiceTier = ""
 		}
 	}
-	if sel.ThinkingLevel == agent.ThinkingLevelAdapt {
-		sel.ThinkingLevel = resolveAdaptiveThinking(ctx, provider, sel.Model, loadCatalog, thinking, taskLog)
-		return sel
-	}
 	// Per-model guard: the server validates the literal token against the
 	// provider's enum, but per-model gaps (Codex's per-model
 	// `supported_reasoning_levels`, Claude's per-model `supportedEffortLevels`)
@@ -8976,7 +8961,6 @@ func resolveTaskModelSelection(
 		}
 	}
 
-	recordFixedThinking(thinking, sel.ThinkingLevel)
 	return sel
 }
 
@@ -10416,24 +10400,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		thinkingLevel = task.Agent.ThinkingLevel
 		serviceTier = task.Agent.ServiceTier
 	}
-	thinking := d.prepareThinkingRun(ctx, task)
 	selection := resolveTaskModelSelection(ctx, provider, agent.NewCommand(entry.Path, profileFixedArgs),
-		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog, thinking)
-	requestedThinkingLevel := thinkingLevel
+		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
 	model, thinkingLevel, serviceTier = selection.Model, selection.ThinkingLevel, selection.ServiceTier
-	ctx = context.WithValue(ctx, thinkingRunKey{}, thinking)
-
-	// Per-step adaptive effort (contract §6): when the run asked for _adapt,
-	// the run-level candidates are available, and this Claude can rewrite per-turn
-	// effort, install the labrastro-effort mod and serve its decisions. The
-	// mod loads through the same CLAUDE_CODE_PLUGIN_DIRS as labrastro-ysk.
-	if vars := d.prepareStepEffort(task, provider, model, resolvedVersion, requestedThinkingLevel, thinkingLevel,
-		thinking.Candidates, env, agentEnv, taskLog); vars != nil {
-		for key, value := range vars {
-			agentEnv[key] = value
-		}
-		defer d.stepEffort.remove(task.ID)
-	}
+	ctx = withThinkingLevel(ctx, thinkingLevel)
 
 	var idleWatchdogTimeout time.Duration
 	if provider == "opencode" || provider == "codearts" {
@@ -10765,7 +10735,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			result, tools = d.repairWorktreeDelivery(ctx, backend, execOpts, result, tools, problem, env, taskLog, task.ID, &msgSeq)
 		}
 	}
-	thinking.ToolCalls = tools
 	phaseRecorder.Mark(taskPhaseTurnCompleted)
 
 	stopCursorMcpAuthMirror()
@@ -11709,7 +11678,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 				// can't be misattributed to backend silence.
 				observedAt := time.Now().UTC()
 				lastActivityAt.Store(int64(awakeclock.Now()))
-				msg = d.tagThinkingMessage(ctx, taskID, msg)
+				msg = tagThinkingMessage(ctx, msg)
 				switch msg.Type {
 				case agent.MessageStatus:
 					// Persist the session/work_dir as soon as the backend
