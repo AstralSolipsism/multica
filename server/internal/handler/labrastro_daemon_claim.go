@@ -34,7 +34,6 @@ func (h *Handler) storeWSHeartbeatExtras(ctx context.Context, runtimeID string, 
 	// runtime row at connection time — the authenticated identity carries no
 	// daemon id when the daemon heartbeats with a user PAT).
 	h.storeHeartbeatMetrics(ctx, leaseState.WorkspaceID, leaseState.DaemonID, req.Metrics)
-	h.storeHeartbeatThinkingAdapt(ctx, leaseState.WorkspaceID, leaseState.DaemonID, req.ThinkingAdapt)
 }
 
 func (h *Handler) storeHTTPHeartbeatExtras(ctx context.Context, rt db.AgentRuntime, req protocol.HeartbeatExtras) {
@@ -42,7 +41,6 @@ func (h *Handler) storeHTTPHeartbeatExtras(ctx context.Context, rt db.AgentRunti
 	// the helpers swallow validation/persistence failures internally.
 	h.storeHeartbeatPlanQuota(ctx, rt, req.PlanQuota)
 	h.storeHeartbeatMetrics(ctx, uuidToString(rt.WorkspaceID), rt.DaemonID.String, req.Metrics)
-	h.storeHeartbeatThinkingAdapt(ctx, uuidToString(rt.WorkspaceID), rt.DaemonID.String, req.ThinkingAdapt)
 }
 
 func (h *Handler) applyIssueSessionGap(r *http.Request, task *db.AgentTaskQueue, resp *AgentTaskResponse, priorSessionID pgtype.Text, priorErr error) {

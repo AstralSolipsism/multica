@@ -9,7 +9,6 @@ export type {
   RuntimePlanQuotaAccountPool,
   RuntimePlanQuotaWindow,
   RuntimeSystemStats,
-  RuntimeThinkingAdapt,
   SkillImportDiagnostic,
 } from "./labrastro-agent";
 

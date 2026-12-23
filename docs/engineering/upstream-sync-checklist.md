@@ -89,13 +89,18 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   `scripts/local-images.mjs`, `.github/workflows/release.yml`). Unset adds no
   fields.
 - [ ] Run `bash scripts/check-gofmt.sh` and the
-  [isolated retained E2E gate](ci-gates.md), including
-  `e2e/onboarding-smoke.spec.ts`, `e2e/dag-task-lines.spec.ts` and
-  `e2e/comments.spec.ts`. Record the exact
-  head SHA, run URL, test outcomes and report artifact. A skipped, failed or
-  missing selected job is not a pass; never substitute a production smoke run.
-- [ ] Require `CI required` (both validated aggregates) on the final PR head, with the branch
-  protection settings in [CI gates](ci-gates.md#main-branch-protection).
+  [isolated retained E2E gate](ci-gates.md) with all seven specs listed by
+  `playwright.retained.config.ts` (`testMatch` is the source of truth). Record
+  the exact head SHA, run URL, test outcomes and report artifact. A skipped,
+  failed or missing selected job is not a pass; never substitute a production
+  smoke run. A new one-off native UTF-8 PostgreSQL 17 instance is equivalent to
+  the container recipe on a sandbox without container permission
+  ([CI gates](ci-gates.md#retained-product-e2e)).
+- [ ] Require `CI required` (both validated aggregates) on the final PR head.
+  GitHub `main` branch protection is a one-time repository administration
+  setting and an independent optional operations recommendation
+  ([CI gates](ci-gates.md#main-branch-protection)), not a per-sync check item:
+  an unprotected `main` must not block the sync (OL-1349).
   Follow the workspace review rule, including two sequential expert approvals
   for CI/release changes. Leave merge to the reviewer; migration/deployment,
   release publication and live feed activation remain separately authorized.
@@ -315,13 +320,14 @@ Blockers are read from upstream `effective_issue_blocker` by the fork-owned
 
 | Anchor (function / symbol) | Fork file providing the implementation |
 | --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440), `d.closeThinkingSamples()` (~line 2453) — fork state, lifecycle and task hooks live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `jevprobe.go`, `hostmetrics.go`, `thinking_step.go`, `media.go` |
+| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440) — fork state and lifecycle live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `hostmetrics.go`, `media.go` |
 | `SendHeartbeatBatch` (~5224) uses `heartbeatBatchExtras(batch)` keyed by runtime ID. Single heartbeats (~5285, ~5447) use the same `heartbeatExtrasFor` directly. | `labrastro_client.go`, `planquota_cache.go` |
 | Terminal usage conversion (~line 10820): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
+| Task launch (~line 10406): `ctx = withThinkingLevel(ctx, thinkingLevel)` after `resolveTaskModelSelection`; drain loop (~line 11682): `msg = tagThinkingMessage(ctx, msg)` — the fixed-level transcript tag behind the thinking badge. Adaptive thinking was retired (OL-1846): no Jev, sample or step-effort plug remains | `thinking_tag.go` |
 | `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1696, 1766, 1776): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
 | DSH reason consts `dshMissingProfileReason` (~line 2712) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
 
-Keep `startLabrastroLoops` limited to host metrics, Jev, Kimi, OMP and media.
+Keep `startLabrastroLoops` limited to host metrics, Kimi, OMP and media.
 Do not restore `antigravityPlanQuotaLoop`. Antigravity uses upstream
 `agy usage --output-format json` and `rate_limits` for both the status bar
 and Runtimes. Only OMP and Kimi use the daemon's `plan_quota` cache.
@@ -334,9 +340,9 @@ it up" while reshuffling any daemon code.
 
 ### `server/pkg/agent` quota boundaries
 
-- `agent.go` keeps OMP options, tips, effort hooks, reply expectations and
-  message metadata. Keep quota delivery on upstream rate-limit hooks.
-- `claude.go` keeps branding, tips, effort and stream message attribution.
+- `agent.go` keeps OMP options, tips, reply expectations and message
+  metadata. Keep quota delivery on upstream rate-limit hooks.
+- `claude.go` keeps branding, tips and stream message attribution.
   Use upstream `parseClaudeRateLimitEvent` for the entire quota path.
 - `codex.go` keeps the Labrastro Agent SDK title and the pool safety checks
   for open commands, collaboration calls and active agents. Reset those sets

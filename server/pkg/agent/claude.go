@@ -663,12 +663,11 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage, line string) {
 		end, failed := t.endIfDoneLocked()
 		sid := t.sessionID
 		t.mu.Unlock()
-		// A ui_log the labrastro-ysk or labrastro-effort mod wrote is never a
-		// task event. Its callbacks run unlocked, like the rate-limit ones.
-		if t.backend.consumeYouShouldKnowLog(msg, line, t.opts) || t.backend.consumeEffortLog(msg, line, t.opts) {
+		// A ui_log the labrastro-ysk mod wrote is never a task event. Its
+		// callback runs unlocked, like the rate-limit ones.
+		if t.backend.consumeYouShouldKnowLog(msg, line, t.opts) {
 			return
 		}
-		t.backend.observePerTurnEffort(msg, line, t.opts)
 		trySend(t.msgCh, Message{Type: MessageStatus, Status: "running", SessionID: sid})
 		if end {
 			t.endTurn(failed)

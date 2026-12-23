@@ -74,44 +74,17 @@ describe("Labrastro runtime list fields", () => {
     await expect(new ApiClient("https://api.example.test").listRuntimes()).resolves.toEqual([]);
   });
 
-  it("keeps member sharing alongside quota and adaptive thinking snapshots", async () => {
+  it("keeps member sharing alongside the plan-quota snapshot", async () => {
     const member = "123e4567-e89b-42d3-a456-426614174000";
     const quota = { provider: "codex", windows: [{ used_percent: 25 }], observed_at: 1000 };
     stubOk([
-      { id: "rt-1", shared_with: [member], plan_quota: quota, thinking_adapt: { status: "available" } },
+      { id: "rt-1", shared_with: [member], plan_quota: quota },
       { id: "rt-2", shared_with: "invalid", plan_quota: quota },
       { id: "rt-3" },
     ]);
     const runtimes = await new ApiClient("https://api.example.test").listRuntimes();
-    expect(runtimes[0]).toMatchObject({ shared_with: [member], plan_quota: quota, thinking_adapt: { status: "available" } });
+    expect(runtimes[0]).toMatchObject({ shared_with: [member], plan_quota: quota });
     expect(runtimes[1]).toMatchObject({ shared_with: [], plan_quota: quota });
     expect(runtimes[2]?.shared_with).toEqual([]);
-  });
-
-  it("parses thinking_adapt snapshots tolerantly", async () => {
-    stubOk([
-      {
-        id: "rt-1",
-        name: "Claude (box)",
-        thinking_adapt: {
-          status: "available",
-          active_source: "opencode-free",
-          last_latency_ms: 290,
-          decisions_ok: 8,
-          decisions_fallback: 1,
-          since: "2026-10-21T00:00:00Z",
-          updated_at: "2026-10-21T00:10:00Z",
-        },
-      },
-      { id: "rt-2", name: "Codex (box)" },
-      { id: "rt-3", name: "Kimi (box)", thinking_adapt: { status: "some-new-status", decisions_ok: 3 } },
-      { id: "rt-4", name: "Pi (box)", thinking_adapt: "not-a-snapshot" },
-    ]);
-    const runtimes = await new ApiClient("https://api.example.test").listRuntimes();
-    expect(runtimes.map((r) => r.id)).toEqual(["rt-1", "rt-2", "rt-3", "rt-4"]);
-    expect(runtimes[0]?.thinking_adapt).toMatchObject({ status: "available", active_source: "opencode-free", decisions_ok: 8 });
-    expect(runtimes[1]?.thinking_adapt).toBeNull();
-    expect(runtimes[2]?.thinking_adapt).toMatchObject({ status: "some-new-status", decisions_ok: 3 });
-    expect(runtimes[3]?.thinking_adapt).toBeNull();
   });
 });

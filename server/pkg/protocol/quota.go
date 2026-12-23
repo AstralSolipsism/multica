@@ -1,7 +1,5 @@
 package protocol
 
-import "github.com/multica-ai/multica/server/internal/daemon/jev"
-
 // Runtime plan quota and host metrics wire types.
 //
 // The plan-quota shape crosses the daemon -> server heartbeat boundary, the
@@ -226,11 +224,3 @@ type QuotaSourceSnapshot struct {
 	// Probe carries the free-tier health probe outcome.
 	Probe *QuotaSourceProbe `json:"probe,omitempty"`
 }
-
-// ThinkingAdaptSnapshot is the daemon's Jev health snapshot (contract §3)
-// for adaptive thinking levels. It travels as "thinking_adapt" on daemon
-// heartbeats of thinking-capable runtimes, is cached in Redis keyed by
-// (workspace id, daemon id) like HostMetrics, and is exposed on the runtime
-// list API as "thinking_adapt". Carries only source names — never URLs,
-// keys, or run content.
-type ThinkingAdaptSnapshot = jev.Snapshot

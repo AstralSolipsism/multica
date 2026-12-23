@@ -106,31 +106,31 @@ afterEach(() => {
 });
 
 describe("AgentTranscriptDialog thinking-level badge", () => {
-  const tagged = (seq: number, level: string, step: number, extra: Record<string, unknown> = {}): TaskMessagePayload => ({
+  const tagged = (seq: number, level: string): TaskMessagePayload => ({
     task_id: "task-1", issue_id: "issue-1", seq, type: "thinking",
-    metadata: { thinking: { level, mode: "adapt", step, ...extra } },
+    metadata: { thinking: { level, mode: "fixed" } },
   });
 
   it("shows the current level next to the status chip while the run is live", () => {
-    renderDialog([], { task: liveTask, isLive: true, messages: [tagged(1, "low", 1), tagged(2, "xhigh", 2)] });
+    renderDialog([], { task: liveTask, isLive: true, messages: [tagged(1, "xhigh"), tagged(2, "xhigh")] });
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("xhigh")).toBeInTheDocument();
   });
 
   it("switches to the run summary once the run has ended", () => {
-    renderDialog([], { messages: [tagged(1, "low", 1), tagged(2, "xhigh", 2), tagged(3, "xhigh", 3, { fallback: "timeout" })] });
-    expect(screen.getByText("Adapt · 3 steps · peak xhigh")).toBeInTheDocument();
+    renderDialog([], { messages: [tagged(1, "xhigh"), tagged(2, "xhigh")] });
+    expect(screen.getByText("Fixed · xhigh")).toBeInTheDocument();
     expect(screen.queryByText("xhigh")).not.toBeInTheDocument();
   });
 
   it("renders no badge for runs whose messages carry no metadata", () => {
     renderDialog(items, { messages: [{ task_id: "task-1", issue_id: "issue-1", seq: 1, type: "text", content: "hello" }] });
-    expect(screen.queryByText(/Adapt ·/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Fixed ·/)).not.toBeInTheDocument();
   });
 
   it("renders no badge when the caller has no raw messages", () => {
     renderDialog(items);
-    expect(screen.queryByText(/Adapt ·/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Fixed ·/)).not.toBeInTheDocument();
   });
 });
 

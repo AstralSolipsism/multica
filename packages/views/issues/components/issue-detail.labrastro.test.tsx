@@ -11,7 +11,6 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { useResolvedExpandStore } from "@multica/core/issues/stores/resolved-expand-store";
 import { useCommentCollapseStore } from "@multica/core/issues/stores";
 import { useIssueSidebarSectionsStore } from "@multica/core/issues/stores/issue-sidebar-sections-store";
-import { useCurrentIssueRenderContext } from "../current-issue-render-context";
 import { useHtmlBlockHostActions } from "../../editor/html-block-host-actions";
 import type { CommentInputRef } from "./comment-input";
 import { useLabrastroHtmlCommentActions } from "./labrastro-html-comment-actions";
@@ -23,11 +22,7 @@ import enForkUi from "../../locales/en/fork-ui.json";
 
 const S = vi.hoisted(() => {
   const mockViewport = { isMobile: false };
-  const contentEditorMounts = { count: 0 };
-  const readonlyContentRenders: string[] = [];
-  const renderedIssueContext: { current: any } = { current: null };
   const renderedHtmlActions: { current: any } = { current: null };
-  const descriptionSelectionAction: { current: any } = { current: undefined };
   const emptyDraftAttachments: unknown[] = [];
   const archiveSectionProps: { current: any } = { current: null };
   const mockAuthUser = { id: "user-1", email: "test@test.com", name: "Test User" };
@@ -74,8 +69,7 @@ const S = vi.hoisted(() => {
     listProjects: vi.fn().mockResolvedValue({ projects: [] }),
   };
   return {
-    mockViewport, contentEditorMounts, readonlyContentRenders, renderedIssueContext,
-    renderedHtmlActions, descriptionSelectionAction, emptyDraftAttachments,
+    mockViewport, renderedHtmlActions, emptyDraftAttachments,
     archiveSectionProps, mockAuthUser, mockRecordVisit, setCommentDraft,
     scrollIntoViewSpy, scrollToIndexSpy, mockOpenModal, mockApiObj,
   };
@@ -215,15 +209,11 @@ vi.mock("@multica/core/paths", async () => {
   };
 });
 
-// Injectable navigation: the provider passes the adapter value through into a
-// context the tests can feed with a REAL platform adapter (the web/desktop
-// deep-link integration suites); without one, views fall back to an inert
-// stub like before.
-const testNavigation = vi.hoisted(() => ({ Ctx: null as unknown as React.Context<any> }));
+// Injectable navigation: the provider passes the adapter value through a
+// context; without one, views fall back to an inert stub.
 vi.mock("../../navigation", async () => {
   const React = await vi.importActual<typeof import("react")>("react");
   const Ctx = React.createContext<any>(null);
-  testNavigation.Ctx = Ctx;
   return {
     // Real hold hook (pure React) used by the Work panel's issue header.
     ...(await vi.importActual<typeof import("../../navigation/use-held-until-arrival")>(
@@ -299,8 +289,6 @@ vi.mock("../../editor", async () => ({
   isPreviewable: () => false,
   ReadonlyContent: ({ content }: { content: string }) => {
     S.renderedHtmlActions.current = useHtmlBlockHostActions();
-    S.renderedIssueContext.current = useCurrentIssueRenderContext();
-    S.readonlyContentRenders.push(content);
     return <div data-testid="readonly-content">{content}</div>;
   },
   ContentEditor: forwardRef(function MockContentEditor(
@@ -311,12 +299,10 @@ vi.mock("../../editor", async () => ({
       placeholder,
       flushPendingOnUnmount,
       onReady,
-      selectionAction,
     }: any,
     ref: any,
   ) {
     const initialValue = syncedValue ?? defaultValue ?? "";
-    if (syncedValue !== undefined) S.descriptionSelectionAction.current = selectionAction;
     const valueRef = useRef(initialValue);
     const baseRef = useRef(initialValue);
     const [editorValue, setEditorValue] = useState(initialValue);
@@ -326,7 +312,6 @@ vi.mock("../../editor", async () => ({
     // Only the imperative adoptContent channel lands after that point.
     const dirtyRef = useRef(false);
     useEffect(() => {
-      S.contentEditorMounts.count += 1;
       onReady?.();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

@@ -12,12 +12,7 @@ import type {
   AgentConversationStarter,
   CreateAgentRequest,
   RuntimeDevice,
-  RuntimeModelThinkingLevel,
 } from "../types";
-import {
-  hasAdaptThinkingCandidates,
-  THINKING_LEVEL_ADAPT,
-} from "./thinking-adapt";
 import {
   AGENT_MAX_CONCURRENT_TASKS_MAX,
   AGENT_MAX_CONCURRENT_TASKS_MIN,
@@ -105,15 +100,9 @@ export function applyDraftRuntimeChange(
 export function applyDraftModelChange(
   draft: AgentDraft,
   model: string,
-  levels?: readonly RuntimeModelThinkingLevel[],
 ): AgentDraft {
   if (model === draft.model) return draft;
-  const thinkingLevel =
-    draft.thinkingLevel === THINKING_LEVEL_ADAPT &&
-    hasAdaptThinkingCandidates(levels)
-      ? THINKING_LEVEL_ADAPT
-      : "";
-  return { ...draft, model, thinkingLevel, serviceTier: "" };
+  return { ...draft, model, thinkingLevel: "", serviceTier: "" };
 }
 
 /**

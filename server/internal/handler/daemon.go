@@ -1757,7 +1757,7 @@ func (h *Handler) daemonHeartbeatSingle(w http.ResponseWriter, r *http.Request, 
 	}
 	updateMs = time.Since(updateStart).Milliseconds()
 
-	h.storeHTTPHeartbeatExtras(r.Context(), rt, protocol.HeartbeatExtras{PlanQuota: req.PlanQuota, Metrics: req.Metrics, ThinkingAdapt: req.ThinkingAdapt})
+	h.storeHTTPHeartbeatExtras(r.Context(), rt, protocol.HeartbeatExtras{PlanQuota: req.PlanQuota, Metrics: req.Metrics})
 	ack, m, err := h.processHeartbeat(r.Context(), runtimeID, req.DaemonHeartbeatRequestPayload, redisRound)
 	probeModelMs = m.ProbeModelMs
 	popModelMs = m.PopModelMs
@@ -3746,7 +3746,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		RuntimeConfig:         runtimeConfig,
 		DisabledRuntimeSkills: disabledRuntimeSkillsFor(agent.DisabledRuntimeSkills, runtimeID, runtime.Provider),
 	}
-	if resp.Agent.ThinkingLevel == agentpkg.ThinkingLevelAdapt && !requestHasClientCapability(r, protocol.DaemonCapabilityThinkingAdaptV1) {
+	// A stored legacy adaptive level reaches the daemon as the runtime default.
+	if resp.Agent.ThinkingLevel == legacyThinkingLevelAdapt {
 		resp.Agent.ThinkingLevel = ""
 	}
 	// Snapshot the agent's persistent OpenClaw model override for this claim.
@@ -3833,9 +3834,6 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 		}
 		resp.ThreadName = issue.Title
-		if resp.Agent != nil && resp.Agent.ThinkingLevel == agentpkg.ThinkingLevelAdapt {
-			resp.IssueDescription = issue.Description.String
-		}
 		issueNumber = issue.Number
 
 		// Issue-state delta (MUL-7344). Every field below already sits on the

@@ -23,17 +23,6 @@
   "observed_ago": "更新于 {{time}} 前",
   "source_daemon": "来自守护进程",
   "source_external": "来自外部推送",
-  "thinking_adapt": {
-    "available": "可用",
-    "degraded": "已降级（决策失败时回退默认挡位）",
-    "unavailable": "暂不可用（自适应已回退默认挡位）",
-    "idle": "尚未使用",
-    "status_unknown": "状态未知",
-    "source_opencode_free": "OpenCode Zen 免费通道",
-    "source_opencode": "OpenCode Zen",
-    "source_dashscope": "阿里云百炼",
-    "source_self_hosted": "自部署"
-  },
   "account_pools": {
     "accounts_available": "{{available}}/{{total}} 账号可用",
     "accounts_available_aria": "{{total}} 个账号中 {{available}} 个可用",

@@ -63,8 +63,6 @@ export function extractSectionSubtree(content: string, anchor: string): string |
   return sections.slice(index, end).map((section) => section.markdown).join("");
 }
 
-export const normalizeCommentText = (text: string) => text.replace(/\s+/g, " ").trim();
-
 function occurrences(text: string, exact: string): number[] {
   const out: number[] = [];
   if (!exact) return out;

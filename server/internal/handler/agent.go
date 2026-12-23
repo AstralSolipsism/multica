@@ -564,9 +564,6 @@ type AgentTaskResponse struct {
 	// scan. Absent on old servers, which is the safe reading (MUL-6984).
 	NewCommentsDeltaKnown bool `json:"new_comments_delta_known,omitempty"`
 
-	// IssueDescription is sent only for adaptive decisions, not the agent brief.
-	IssueDescription string `json:"issue_description,omitempty"`
-
 	// IssueStateDeltaKnown is the same contract as NewCommentsDeltaKnown, for
 	// the ISSUE record rather than its comments: the server compared this
 	// claim's title / description against the
@@ -1719,19 +1716,14 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	// Pi has a fixed token universe and a daemon-discovered per-model subset.
 	// Per-model gaps are enforced by the daemon at execution time (MUL-2339):
 	// combination-invalid values are logged and omitted from the invocation.
-	if req.ThinkingLevel == agent.ThinkingLevelAdapt {
-		if rejection := h.adaptThinkingRejection(r.Context(), runtime.Provider, runtime.ID, req.Model); rejection != "" {
-			writeError(w, http.StatusBadRequest, rejection)
-			return
-		}
-	} else if !agent.IsKnownThinkingValue(runtime.Provider, req.ThinkingLevel) {
+	if !agent.IsKnownThinkingValue(runtime.Provider, req.ThinkingLevel) {
 		writeError(w, http.StatusBadRequest, thinkingLevelRejection(runtime.Provider, req.ThinkingLevel))
 		return
 	}
 	// For ACP-catalog providers the provider name is not the capability answer
 	// — this runtime's own discovered catalog is. Keeps a Hermes Agent user's
 	// clear 400 instead of accepting a level the daemon would later drop.
-	if req.ThinkingLevel != "" && req.ThinkingLevel != agent.ThinkingLevelAdapt {
+	if req.ThinkingLevel != "" {
 		switch h.acpThinkingDecision(r.Context(), runtime.Provider, runtime.ID, req.Model, req.ThinkingLevel) {
 		case acpEffortAbsent:
 			writeError(w, http.StatusBadRequest, thinkingCapabilityRejection(runtime.Provider))
@@ -2394,9 +2386,14 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Validate the settings the agent will have after this update, not only the
 	// fields in the request: a Qoder agent must never be left with settings the
-	// bridge refuses at run time.
+	// bridge refuses at run time. Whether the runtime is needed at all is
+	// judged on the request as sent: settling a stored "_adapt" into an
+	// explicit clear must not ask for it (an unbound agent still edits its
+	// description), while the checks below judge the level the update lands on.
+	levelInRequest := req.ThinkingLevel != nil
+	clearLegacyThinkingLevel(&req, existing)
 	runtimeChange := req.RuntimeConfig != nil || req.RuntimeID != nil
-	if runtimeChange || req.CustomArgs != nil || req.McpConfig != nil || req.Model != nil || req.ThinkingLevel != nil || req.ServiceTier != nil {
+	if runtimeChange || req.CustomArgs != nil || req.McpConfig != nil || req.Model != nil || levelInRequest || req.ServiceTier != nil {
 		provider := targetProvider
 		if provider == "" {
 			var ok bool

@@ -47,8 +47,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { checkRelease, parseCli, sha256File } from "./check-release.mjs";
+import { fileURLToPath } from "node:url";
+import { checkRelease, isCliEntrypoint, parseCli, sha256File } from "./check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -334,9 +334,6 @@ function main() {
   );
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isCliEntrypoint(import.meta.url)) {
   main();
 }

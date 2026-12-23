@@ -110,13 +110,6 @@ export function projectWikiRevisionOptions(wsId: string, projectId: string, page
   });
 }
 
-export function projectWikiDiffOptions(wsId: string, projectId: string, page: string, from: number, to?: number) {
-  return queryOptions({
-    queryKey: engineeringProjectKeys.wikiDiff(wsId, projectId, page, from, to),
-    queryFn: () => api.diffProjectWikiPage(wsId, projectId, page, { from, to }),
-  });
-}
-
 function parseRfc3339Nano(timestamp: string): bigint {
   const fraction = /\.(\d{1,9})(?=Z$|[+-]\d{2}:\d{2}$)/.exec(timestamp);
   const seconds = Date.parse(fraction ? timestamp.replace(fraction[0], "") : timestamp);

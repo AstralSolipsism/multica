@@ -2,14 +2,7 @@
 
 import { useState } from "react";
 import { Brain, ChevronDown } from "@multica/ui/icons";
-import {
-  hasAdaptThinkingCandidates,
-  THINKING_LEVEL_ADAPT,
-} from "@multica/core/agents";
-import type {
-  RuntimeModelThinkingLevel,
-  RuntimeThinkingAdapt,
-} from "@multica/core/types";
+import type { RuntimeModelThinkingLevel } from "@multica/core/types";
 import { Label } from "@multica/ui/components/ui/label";
 import {
   PickerItem,
@@ -17,7 +10,6 @@ import {
 } from "../../../issues/components/pickers";
 import { CHIP_CLASS } from "./chip";
 import { useT } from "../../../i18n";
-import { ThinkingAdaptItem } from "../../../common/thinking-adapt-item";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 
 /**
@@ -41,8 +33,6 @@ export function ThinkingPicker({
   allowClear = true,
   variant = "chip",
   showLabel = true,
-  adaptSupported = false,
-  adaptSnapshot = null,
   onChange,
 }: {
   /** Persisted thinking_level — "" means "follow local CLI config". */
@@ -58,27 +48,19 @@ export function ThinkingPicker({
   allowClear?: boolean;
   variant?: "chip" | "field";
   showLabel?: boolean;
-  adaptSupported?: boolean;
-  adaptSnapshot?: RuntimeThinkingAdapt | null;
   onChange: (next: string) => Promise<void> | void;
 }) {
   const { t } = useT("agents");
-  const { t: tf } = useT("fork-ui");
   const [open, setOpen] = useState(false);
 
-  const showAdapt = hasAdaptThinkingCandidates(levels);
-  const adaptLabel = tf(($) => $.agents.thinking_adapt.label);
   const selected = value ? levels.find((l) => l.value === value) : undefined;
   // Unknown-but-set value (model swap that dropped the option, CLI upgrade
   // that trimmed the catalog): show the raw token so the user can see what
   // is actually persisted and clear it, rather than silently labelling it
   // "Default" when the backend would still send the stale value.
-  const triggerLabel =
-    value === THINKING_LEVEL_ADAPT
-      ? adaptLabel
-      : selected
-        ? selected.label
-        : value || t(($) => $.pickers.thinking_default);
+  const triggerLabel = selected
+    ? selected.label
+    : value || t(($) => $.pickers.thinking_default);
   const triggerTitle = t(($) => $.pickers.thinking_tooltip, {
     value: triggerLabel,
   });
@@ -164,15 +146,6 @@ export function ThinkingPicker({
         </>
       }
     >
-      {showAdapt && (
-        <ThinkingAdaptItem
-          selected={value === THINKING_LEVEL_ADAPT}
-          adaptSupported={adaptSupported}
-          adaptSnapshot={adaptSnapshot}
-          onSelect={() => void select(THINKING_LEVEL_ADAPT)}
-          render={(props) => <PickerItem {...props} />}
-        />
-      )}
       {levels.map((l) => (
         <PickerItem
           key={l.value}

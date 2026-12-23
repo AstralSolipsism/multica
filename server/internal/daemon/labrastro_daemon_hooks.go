@@ -5,15 +5,10 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/multica-ai/multica/server/internal/daemon/jev"
-	"github.com/multica-ai/multica/server/internal/daemon/jevsample"
 	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
 type daemonLabrastroState struct {
-	jevClient  *jev.Client
-	jevSamples *jevsample.Collector
-
 	nativeMediaMu        sync.Mutex
 	nativeMediaExecutors map[string]mediaExecutor
 	nativeMediaVerdicts  map[string]nativeMediaVerdict
@@ -26,20 +21,9 @@ type daemonLabrastroState struct {
 	// runtime heartbeat attaches the same latest sample when it is fresh.
 	// Started by Run.
 	hostMetrics *hostMetricsSampler
-
-	// jevProbe keeps the Jev snapshot fresh between adaptive decisions
-	// (contract §3): one Probe per 10 idle minutes, only after real use.
-	// Started by Run.
-	jevProbe *jevProbeScheduler
-
-	// stepEffort holds the live per-step effort runs (thinking-decision
-	// endpoint), keyed by task id and reached through the same task-scoped
-	// bearer tokens as repoCheckoutTasks.
-	stepEffort stepEffortRuns
 }
 
 func (d *Daemon) initLabrastro() {
-	d.initThinkingHooks()
 	d.hostMetrics = newHostMetricsSampler(d.logger)
 }
 
@@ -49,10 +33,6 @@ func (d *Daemon) startLabrastroLoops(ctx context.Context, cancel context.CancelF
 	// start; only its goroutine launches here, so heartbeats simply omit the
 	// field until the first sample lands.
 	go d.hostMetrics.run(ctx)
-
-	// Jev health probing (contract §3): one business-content-free probe per
-	// 10 idle minutes, only on daemons that already used adaptive thinking.
-	go d.jevProbeLoop(ctx)
 
 	// Plan-quota collectors feed the heartbeat plan_quota channel for
 	// providers whose quota lives behind a programmatic API rather
@@ -71,10 +51,6 @@ func (d *Daemon) prepareTaskLabrastroHooks(execOpts *agent.ExecOptions, task Tas
 	flushTips := func() {}
 	if youShouldKnow {
 		execOpts.OnYouShouldKnow, flushTips = d.youShouldKnowReporter(task.ID, taskLog)
-	}
-	if stepEffortRun, ok := d.stepEffort.get(task.ID); ok {
-		execOpts.OnEffortEffect = stepEffortRun.observeEffect
-		execOpts.OnPerTurnEffort = d.perTurnEffortCallback(task.ID)
 	}
 	return flushTips
 }
