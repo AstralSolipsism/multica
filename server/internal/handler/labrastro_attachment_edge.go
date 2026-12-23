@@ -42,7 +42,8 @@ const (
 	// attachmentEdgeDefaultMaxAge is the default for ATTACHMENT_EDGE_STATE_MAX_AGE.
 	attachmentEdgeDefaultMaxAge = 60 * time.Second
 	// attachmentEdgeStateMaxBytes caps one read of the state file, whose
-	// protocol is a single short line.
+	// protocol is a single short line: read() asks for one byte more, to tell
+	// an oversized file from one that fits.
 	attachmentEdgeStateMaxBytes = 4 << 10
 )
 
