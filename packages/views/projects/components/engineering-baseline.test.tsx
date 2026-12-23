@@ -3,13 +3,18 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
 import { useSearchStore } from "@multica/core/command-bar";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
+import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
 import type { ApiClient } from "@multica/core/api/client";
 import { WikiThreadSchema, type WikiPageRead, type WikiTree } from "@multica/core/api";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { GlobalShortcuts } from "../../layout/global-shortcuts";
+import { SearchCommand } from "../../search/search-command";
 import { EngineeringBaselineWiki } from "./engineering-baseline";
 // Load the real discussion panel before the interaction assertions start timing.
 import "./engineering-baseline-comments";
@@ -113,7 +118,10 @@ function pageRead(): WikiPageRead {
   };
 }
 
-function renderWiki(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderWiki(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  commandBar = false,
+) {
   const adapter = {
     push: vi.fn(), replace, back: vi.fn(),
     pathname: `/acme/projects/${PROJECT}/engineering`,
@@ -121,9 +129,17 @@ function renderWiki(queryClient = new QueryClient({ defaultOptions: { queries: {
   } as unknown as NavigationAdapter;
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <NavigationProvider value={adapter}>
-        <EngineeringBaselineWiki workspaceSlug="acme" workspaceId={WS} projectId={PROJECT} />
-      </NavigationProvider>
+      <WorkspaceSlugProvider slug="acme">
+        <NavigationProvider value={adapter}>
+          <EngineeringBaselineWiki workspaceSlug="acme" workspaceId={WS} projectId={PROJECT} />
+          {commandBar && (
+            <>
+              <SidebarProvider><GlobalShortcuts /></SidebarProvider>
+              <SearchCommand />
+            </>
+          )}
+        </NavigationProvider>
+      </WorkspaceSlugProvider>
     </QueryClientProvider>,
     { locale: "zh-Hans" },
   );
@@ -154,6 +170,7 @@ beforeEach(() => {
   setApiInstance({
     getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
     listMembers, listAgents, getAgent, listSquads,
+    listWorkspaces: async () => [{ id: WS, slug: "acme", name: "Acme", issue_prefix: "OL" }],
   } as unknown as ApiClient);
 });
 
@@ -230,6 +247,25 @@ describe("EngineeringBaselineWiki", () => {
 
     expect(useSearchStore.getState().open).toBe(true);
     expect(document.querySelector("[data-wiki-search]")).toBeNull();
+  });
+
+  it.each([
+    { label: "⌘K", platform: "macos" as const, metaKey: true, ctrlKey: false },
+    { label: "Ctrl+K", platform: "linux" as const, metaKey: false, ctrlKey: true },
+  ])("routes $label from a mounted Wiki only to the global command bar", async ({ platform, metaKey, ctrlKey }) => {
+    configureShortcutPlatform(platform);
+    try {
+      renderWiki(undefined, true);
+      await screen.findByRole("button", { name: "在基线中查找" });
+      fireEvent.keyDown(document, { key: "k", metaKey, ctrlKey, bubbles: true, cancelable: true });
+
+      await waitFor(() => expect(document.querySelectorAll('[data-mc="command-palette"]')).toHaveLength(1));
+      expect(useSearchStore.getState().open).toBe(true);
+      expect(document.querySelector("[data-wiki-search]")).toBeNull();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    } finally {
+      configureShortcutPlatform(null);
+    }
   });
 
   it("renders the tree, reader meta, wikilink chip, backlink footer and outline", async () => {

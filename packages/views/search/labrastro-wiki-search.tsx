@@ -137,17 +137,14 @@ export function mergeWikiHits(
     if (hit.match === "body") fromServer.set(wikiTargetKey(hit.pageId, hit.sectionAnchor || undefined), hit);
   }
   const merged = local.map((hit) => {
-    const snippet = stale
-      ? undefined
-      : fromServer.get(wikiTargetKey(hit.pageId, hit.anchor))?.snippet;
-    const excerpt = snippet ? plainWikiExcerpt(snippet) : "";
+    const key = wikiTargetKey(hit.pageId, hit.anchor);
+    const serverHit = fromServer.get(key);
+    fromServer.delete(key);
+    const excerpt = !stale && serverHit?.snippet ? plainWikiExcerpt(serverHit.snippet) : "";
     return excerpt ? { ...hit, snippet: excerpt } : hit;
   });
-  const listed = new Set(local.map((hit) => wikiTargetKey(hit.pageId, hit.anchor)));
   for (const hit of fromServer.values()) {
     const key = wikiTargetKey(hit.pageId, hit.sectionAnchor || undefined);
-    if (listed.has(key)) continue;
-    listed.add(key);
     const excerpt = hit.snippet ? plainWikiExcerpt(hit.snippet) : "";
     merged.push({
       key: `wiki:${key}`,
@@ -196,10 +193,13 @@ export function useWikiSearch(
     [enabled, needle, tree.data?.pages],
   );
   const body = useWikiBodySearch(wsId, projectId, q, enabled);
-  const stale = body.projectId !== (projectId ?? "") || body.query !== q;
+  const bodyMatchesProject = body.projectId === (projectId ?? "");
+  const stale = bodyMatchesProject && body.query !== q;
   const hits = useMemo(
-    () => enabled ? mergeWikiHits(local, body.hits, needle, stale) : [],
-    [body.hits, enabled, local, needle, stale],
+    () => enabled
+      ? mergeWikiHits(local, bodyMatchesProject ? body.hits : NO_BODY_RESULTS.hits, needle, stale)
+      : [],
+    [body.hits, bodyMatchesProject, enabled, local, needle, stale],
   );
   const currentWiki = projectId && wikiContext?.projectId === projectId ? wikiContext : null;
 

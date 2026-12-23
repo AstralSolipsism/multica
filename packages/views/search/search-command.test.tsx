@@ -18,6 +18,7 @@ import { issueViewEverywhereOptions } from "@multica/core/issue-views/queries";
 import {
   projectEngineeringConfigOptions,
   projectListOptions,
+  projectWikiSearchOptions,
   projectWikiTreeOptions,
 } from "@multica/core/projects/queries";
 import { docDetailOptions, docTreeOptions } from "@multica/core/docs";
@@ -1795,6 +1796,7 @@ describe("SearchCommand", () => {
 
     it("promotes the group inside the Wiki and uses its page-local jump", async () => {
       seedWiki();
+      seed(agentListOptions("ws-test"), [makeAgent("agent-rotation", "Rotation policy")]);
       seed(docTreeOptions("ws-test"), {
         folders: [],
         docs: [{ id: "doc-rotation", title: "Rotation", folderId: null }],
@@ -1809,14 +1811,64 @@ describe("SearchCommand", () => {
       renderSearch();
       await user.type(input(), "rotation");
 
-      const wiki = await screen.findByRole("group", { name: "Baseline Wiki" });
+      await screen.findByRole("group", { name: "Baseline Wiki" });
       expect(await screen.findByRole("group", { name: "Docs" })).toBeInTheDocument();
-      expect(renderedHeadings()[0]).toBe("Baseline Wiki");
-      fireEvent.click(within(wiki).getByRole("option"));
+      await waitFor(() => expect(selectedValue()).toBe("wiki:wiki-page-ops:rotation"));
+      expect(renderedValues()[0]).toBe("wiki:wiki-page-ops:rotation");
+      expect(renderedHeadings().slice(0, 3)).toEqual(["Baseline Wiki", "Best match", "Actions"]);
+      await user.keyboard("{Enter}");
 
       expect(onJump).toHaveBeenCalledWith("ops", "rotation");
       expect(mockPush).not.toHaveBeenCalled();
       expect(useSearchStore.getState().open).toBe(false);
+    });
+
+    it("keeps stale body rows inert and preserves best-match selection when only grey Wiki rows remain", async () => {
+      seed(projectEngineeringConfigOptions("ws-test", "proj-1"), { engineering: { enabled: true } });
+      seed(projectWikiTreeOptions("ws-test", "proj-1", true), { pages: [] });
+      seed(projectWikiSearchOptions("ws-test", "proj-1", "rotation", 50), {
+        results: [{
+          pageId: "wiki-page-body",
+          slug: "ops",
+          title: "Operations",
+          sectionAnchor: "rotation",
+          sectionTitle: "Rotation body",
+          snippet: "Rotation body excerpt",
+          match: "body",
+        }],
+      });
+      seed(agentListOptions("ws-test"), [
+        makeAgent("agent-rotation", "Rotation policy"),
+        makeAgent("agent-policy", "Policy"),
+      ]);
+      api("searchIssues").mockImplementation(({ q }: { q: string }) =>
+        q === "rotation" ? Promise.resolve({ issues: [], total: 0 }) : new Promise(() => {}),
+      );
+      api("searchProjects").mockImplementation(({ q }: { q: string }) =>
+        q === "rotation" ? Promise.resolve({ projects: [], total: 0 }) : new Promise(() => {}),
+      );
+      registerContext({
+        kind: "project",
+        project: { id: "proj-1", title: "Delivery", archived_at: null },
+      } as CommandBarContext);
+      const onJump = vi.fn();
+      registerContext({ kind: "wiki", projectId: "proj-1", onJump });
+      const user = userEvent.setup();
+      renderSearch();
+      await user.type(input(), "rotation");
+      await screen.findByRole("option", { name: /Rotation body/ });
+
+      fireEvent.change(input(), { target: { value: "policy" } });
+
+      const staleBodyRow = await screen.findByRole("option", { name: /Rotation body/ });
+      await waitFor(() => expect(staleBodyRow).toHaveAttribute("aria-disabled", "true"));
+      await waitFor(() => expect(selectedValue()).toBe("best:agent:agent-policy"));
+      expect(renderedHeadings()[0]).toBe("Best match");
+      fireEvent.click(staleBodyRow);
+      fireEvent.keyDown(input(), { key: "Enter" });
+
+      expect(onJump).not.toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith("/ws-test/agents/agent-policy");
     });
   });
 

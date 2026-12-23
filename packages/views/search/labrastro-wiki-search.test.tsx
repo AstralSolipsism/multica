@@ -7,11 +7,16 @@ import type { ApiClient } from "@multica/core/api/client";
 import type { WikiSearchHit } from "@multica/core/api";
 import type { CommandBarContext } from "@multica/core/command-bar";
 import {
+  projectEngineeringConfigOptions,
+  projectWikiTreeOptions,
+} from "@multica/core/projects/queries";
+import {
   mergeWikiHits,
   useWikiSearch,
   type WikiPaletteHit,
 } from "./labrastro-wiki-search";
 import type { SearchScope } from "./matching";
+import { DOC_SEARCH_DEBOUNCE_MS } from "./use-doc-search";
 
 const WS = "ws-1";
 const PROJECT = "project-1";
@@ -173,6 +178,125 @@ describe("useWikiSearch", () => {
 
     expect(result.current.hits).toHaveLength(2);
     expect(result.current.hits.every((hit) => hit.stale)).toBe(true);
+  });
+
+  it("matches page titles, slugs, and section titles", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(
+      (query: string) => useWikiSearch(WS, query, [projectContext], {
+        active: true,
+        scope: "all",
+        guest: false,
+      }),
+      { initialProps: "operations", wrapper: wrapper(client) },
+    );
+
+    await waitFor(() => expect(result.current.hits.map((hit) => hit.key)).toEqual(["wiki:page-1:"]));
+    rerender("ops");
+    expect(result.current.hits.map((hit) => hit.key)).toEqual(["wiki:page-1:"]);
+    rerender("rotation");
+    expect(result.current.hits.map((hit) => hit.key)).toEqual(["wiki:page-1:rotation"]);
+    expect(result.current.hits.some((hit) => hit.pageId === "archived-page")).toBe(false);
+  });
+
+  it("debounces consecutive input so only the final query reaches the body API", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(
+      (query: string) => useWikiSearch(WS, query, [projectContext], {
+        active: true,
+        scope: "all",
+        guest: false,
+      }),
+      { initialProps: "r", wrapper: wrapper(client) },
+    );
+
+    await waitFor(() => expect(result.current.hits).not.toHaveLength(0));
+    rerender("ro");
+    rerender("rot");
+    rerender("rotation");
+    expect(searchProjectWiki).not.toHaveBeenCalled();
+    await act(() => new Promise((resolve) => setTimeout(resolve, DOC_SEARCH_DEBOUNCE_MS + 25)));
+
+    expect(searchProjectWiki.mock.calls.map((call) => call[2])).toEqual(["rotation"]);
+  });
+
+  it("drops another project's body hits on the switching frame and after its late response", async () => {
+    const firstA = Promise.withResolvers<{ results: WikiSearchHit[] }>();
+    const lateA = Promise.withResolvers<{ results: WikiSearchHit[] }>();
+    const bPage = {
+      id: "page-b",
+      slug: "next",
+      title: "B current",
+      parentId: null,
+      position: 0,
+      archivedAt: null,
+      currentRevisionNumber: 1,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      depth: 1,
+      revisionCount: 1,
+      sections: [],
+      tags: [],
+      aliases: [],
+      current: null,
+    };
+    searchProjectWiki.mockImplementation((_ws: string, project: string, query: string) => {
+      if (project === "project-a" && query === "rotation") return firstA.promise;
+      if (project === "project-a" && query === "next") return lateA.promise;
+      return Promise.resolve({ results: [] });
+    });
+    getProjectWikiTree.mockImplementation((_ws: string, project: string) => ({
+      pages: project === "project-b" ? [bPage] : [],
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(projectEngineeringConfigOptions(WS, "project-b").queryKey, {
+      engineering: {
+        projectId: "project-b",
+        workspaceId: WS,
+        enabled: true,
+        currentStage: 1,
+        modeSummary: "Staged",
+        deciderMemberIds: [],
+        stages: [],
+      },
+      issueMilestones: {},
+    });
+    client.setQueryData(projectWikiTreeOptions(WS, "project-b", true).queryKey, {
+      pages: [bPage],
+      limits: { maxDepth: 6, maxPages: 500 },
+    });
+    const issueContext = (projectId: string) => ({
+      kind: "issue",
+      issue: { id: `issue-${projectId}`, project_id: projectId },
+    } as CommandBarContext);
+    const { result, rerender } = renderHook(
+      ({ projectId, query }: { projectId: string; query: string }) => useWikiSearch(
+        WS,
+        query,
+        [issueContext(projectId)],
+        { active: true, scope: "all", guest: false },
+      ),
+      { initialProps: { projectId: "project-a", query: "rotation" }, wrapper: wrapper(client) },
+    );
+
+    await waitFor(() => expect(searchProjectWiki).toHaveBeenCalledWith(WS, "project-a", "rotation", { limit: 50 }));
+    await act(async () => firstA.resolve({
+      results: [bodyHit({ pageId: "page-a", title: "A private", snippet: "A private excerpt" })],
+    }));
+    await waitFor(() => expect(result.current.hits.map((hit) => hit.title)).toContain("A private"));
+
+    rerender({ projectId: "project-a", query: "next" });
+    await waitFor(() => expect(searchProjectWiki).toHaveBeenCalledWith(WS, "project-a", "next", { limit: 50 }));
+    rerender({ projectId: "project-b", query: "next" });
+
+    expect(result.current.projectId).toBe("project-b");
+    expect(result.current.hits.map((hit) => hit.title)).toEqual(["B current"]);
+    expect(result.current.hits.some((hit) => hit.title.includes("A ") || hit.snippet?.includes("A "))).toBe(false);
+
+    await act(async () => lateA.resolve({
+      results: [bodyHit({ pageId: "page-a-late", title: "A late", snippet: "A late excerpt" })],
+    }));
+    expect(result.current.hits.map((hit) => hit.title)).toEqual(["B current"]);
   });
 
   it("does not query outside all-scope, for guests, or when engineering is disabled", async () => {

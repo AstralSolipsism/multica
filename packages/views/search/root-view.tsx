@@ -436,10 +436,15 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
     (a, b) => b.score - a.score || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type),
   );
 
+  const prioritizedWiki =
+    model.wiki.onJump !== null && model.wiki.hits.some((hit) => !hit.stale)
+      ? groups.find((group) => group.type === "wiki")
+      : undefined;
   const nothing = !model.hasResults && !best;
 
   return (
     <>
+      {prioritizedWiki?.node}
       {best && (
         <BestMatchGroups
           best={best}
@@ -448,7 +453,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
           canCreateIssue={!guest}
         />
       )}
-      {groups.map((group) => group.node)}
+      {groups.map((group) => group === prioritizedWiki ? null : group.node)}
       {partitioned.hasCancelled && (
         <PaletteGroup heading={t(($) => $.groups.cancelled)}>
           {partitioned.cancelledProjects.map((project) => (
