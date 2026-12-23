@@ -15,9 +15,7 @@ import (
 // deleting its mat_ token, so the token row outlives the task. Auth must
 // refuse it anyway: a token authenticates only while its task is live.
 func TestTaskTokenRejectedAfterOfflineSweepFailsTask(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")
@@ -81,9 +79,7 @@ func TestTaskTokenRejectedAfterOfflineSweepFailsTask(t *testing.T) {
 // GetTaskTokenByHash: every live status authenticates, every terminal one
 // does not, whatever path put the task there.
 func TestTaskTokenLiveOnlyWhileTaskIsLive(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	issueID, agentID, taskID := setupSweeperTestFixture(t, "running")

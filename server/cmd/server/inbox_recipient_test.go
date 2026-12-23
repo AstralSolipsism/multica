@@ -15,6 +15,7 @@ import (
 )
 
 func TestCreateInboxItem_RecipientWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	otherWorkspace := fx.Workspace(t, "Other workspace", "inbox-recipient-other")
 	member := fx.User(t, "Member", "inbox-query-member@example.test")

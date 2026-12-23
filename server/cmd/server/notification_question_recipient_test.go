@@ -170,6 +170,7 @@ func (fx *questionFixture) wantOnlyQuestion(t *testing.T, issueID string, recipi
 // MUL-11905: the card went to whoever armed the autopilot instead of the member
 // it named, because every run in the chain carries that person's authorization.
 func TestAgentQuestionRecipient_WhoStartedTheChain(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 	assigned := testutil.Cols{"assignee_type": "member", "assignee_id": fx.assignee}
 	created := testutil.Cols{"creator_type": "member", "creator_id": fx.creator}
@@ -236,6 +237,7 @@ func TestAgentQuestionRecipient_WhoStartedTheChain(t *testing.T) {
 }
 
 func TestAgentQuestionRecipient_MentionedMembersComeFirst(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 
 	// The reported case: a squad issue an agent created, several handoffs into
@@ -313,6 +315,7 @@ func TestAgentQuestionRecipient_MentionedMembersComeFirst(t *testing.T) {
 // A mention link may spell a UUID in any case. It is still one member, who gets
 // one row.
 func TestAgentQuestionRecipient_OneCardHoweverTheMentionIsSpelled(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 	upper := strings.ToUpper(fx.ann)
 	for name, mentions := range map[string]string{
@@ -332,6 +335,7 @@ func TestAgentQuestionRecipient_OneCardHoweverTheMentionIsSpelled(t *testing.T) 
 // Closing a question retires every card it leaves, wherever delivery has got to
 // when it closes.
 func TestAgentQuestionRecipient_ClosedAroundDelivery(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 	var announced []string
 	onAnnounce := func() {}
@@ -452,6 +456,7 @@ func TestAgentQuestionRecipient_ClosedAroundDelivery(t *testing.T) {
 // whose card was written while the answer held the question closed. These cases
 // go through the real answer endpoint, with only the start made to fail.
 func TestAgentQuestionRecipient_AnswerTakenBack(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 	hub := realtime.NewHub()
 	go hub.Run()
@@ -602,6 +607,7 @@ func waitBlockedBy(t *testing.T, pid int) {
 
 // The unread dot follows the same recipient rule as the card.
 func TestAgentQuestionRecipient_UnreadDotFollowsTheCard(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := newQuestionFixture(t)
 	issueID := fx.issue(t, testutil.Cols{"assignee_type": "member", "assignee_id": fx.assignee})
 	for _, id := range []string{fx.armed, fx.assignee} {

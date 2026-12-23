@@ -59,6 +59,9 @@ const (
 	integrationTestWorkspaceSlug = "integration-tests"
 )
 
+// TestMain runs the whole package even when no database is reachable: the
+// shared fixtures then stay nil and every test that needs one skips itself
+// through requireIntegrationDB, so the unit tests beside them still run.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 	dbURL := os.Getenv("DATABASE_URL")
@@ -69,12 +72,12 @@ func TestMain(m *testing.M) {
 	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		fmt.Printf("Skipping integration tests: could not connect to database: %v\n", err)
-		os.Exit(0)
+		os.Exit(m.Run())
 	}
 	if err := pool.Ping(ctx); err != nil {
 		fmt.Printf("Skipping integration tests: database not reachable: %v\n", err)
 		pool.Close()
-		os.Exit(0)
+		os.Exit(m.Run())
 	}
 
 	testPool = pool
@@ -124,6 +127,15 @@ func TestMain(m *testing.M) {
 	testServer.Close()
 	pool.Close()
 	os.Exit(code)
+}
+
+// requireIntegrationDB skips a test that needs the shared fixtures when
+// TestMain found no reachable database.
+func requireIntegrationDB(t *testing.T) {
+	t.Helper()
+	if testPool == nil {
+		t.Skip("no database connection")
+	}
 }
 
 func setupIntegrationTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, string, error) {
@@ -239,6 +251,7 @@ func generateTestJWT(userID, email, name string) (string, error) {
 // ---- Health ----
 
 func TestHealth(t *testing.T) {
+	requireIntegrationDB(t)
 	resp, err := http.Get(testServer.URL + "/health")
 	if err != nil {
 		t.Fatalf("health check failed: %v", err)
@@ -257,6 +270,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestReadinessEndpoints(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, path := range []string{"/readyz", "/healthz"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := http.Get(testServer.URL + path)
@@ -290,6 +304,7 @@ func TestReadinessEndpoints(t *testing.T) {
 }
 
 func TestConfigRouteIsPublic(t *testing.T) {
+	requireIntegrationDB(t)
 	resp, err := http.Get(testServer.URL + "/api/config")
 	if err != nil {
 		t.Fatalf("config request failed: %v", err)
@@ -309,6 +324,7 @@ func TestConfigRouteIsPublic(t *testing.T) {
 // ---- Auth ----
 
 func TestSendCodeAndVerify(t *testing.T) {
+	requireIntegrationDB(t)
 	const email = "integration-sendcode@multica.ai"
 	ctx := context.Background()
 
@@ -399,6 +415,7 @@ func TestSendCodeAndVerify(t *testing.T) {
 }
 
 func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	const email = "new-integration-verify@multica.ai"
 	ctx := context.Background()
 
@@ -471,6 +488,7 @@ func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
 }
 
 func TestAuthRoutesFailClosedWhenRedisUnavailable(t *testing.T) {
+	requireIntegrationDB(t)
 	brokenRedis := redis.NewClient(&redis.Options{
 		Addr:        "127.0.0.1:1",
 		DialTimeout: 50 * time.Millisecond,
@@ -514,6 +532,7 @@ func TestAuthRoutesFailClosedWhenRedisUnavailable(t *testing.T) {
 }
 
 func TestProtectedRoutesRequireAuth(t *testing.T) {
+	requireIntegrationDB(t)
 	paths := []string{"/api/me", "/api/issues", "/api/agents", "/api/inbox", "/api/workspaces"}
 
 	for _, path := range paths {
@@ -529,6 +548,7 @@ func TestProtectedRoutesRequireAuth(t *testing.T) {
 }
 
 func TestInvalidJWT(t *testing.T) {
+	requireIntegrationDB(t)
 	cases := []struct {
 		name  string
 		token string
@@ -568,6 +588,7 @@ func TestInvalidJWT(t *testing.T) {
 // ---- Issues CRUD through full router ----
 
 func TestIssuesCRUDThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	// Create
 	resp := authRequest(t, "POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
 		"title":    "Integration test issue",
@@ -660,6 +681,7 @@ func TestIssuesCRUDThroughRouter(t *testing.T) {
 // ---- Comments through full router ----
 
 func TestCommentsThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	// Create issue
 	resp := authRequest(t, "POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
 		"title": "Comment integration test",
@@ -710,6 +732,7 @@ func TestCommentsThroughRouter(t *testing.T) {
 // ---- Agents through full router ----
 
 func TestAgentsThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	// List
 	resp := authRequest(t, "GET", "/api/agents?workspace_id="+testWorkspaceID, nil)
 	if resp.StatusCode != 200 {
@@ -754,6 +777,7 @@ func TestAgentsThroughRouter(t *testing.T) {
 // ---- Workspaces through full router ----
 
 func TestWorkspacesThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	// List
 	resp := authRequest(t, "GET", "/api/workspaces", nil)
 	if resp.StatusCode != 200 {
@@ -819,6 +843,7 @@ func TestWorkspacesThroughRouter(t *testing.T) {
 // that DELETE returns 403, leaving the workspace intact. This guards against both
 // router misconfiguration (missing middleware) and handler regressions.
 func TestDeleteWorkspaceRequiresOwner(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	const slug = "integration-tests-delete-403"
@@ -870,6 +895,7 @@ func TestDeleteWorkspaceRequiresOwner(t *testing.T) {
 }
 
 func TestDingTalkGroupsThroughRouterSupportsFilteredWorkspaceAndAgentScopes(t *testing.T) {
+	requireIntegrationDB(t)
 	removedRouteResp := authRequest(t, http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/dingtalk/group-routes", nil)
 	removedRouteResp.Body.Close()
 	if removedRouteResp.StatusCode != http.StatusNotFound {
@@ -1071,6 +1097,7 @@ RETURNING id
 // ---- Inbox through full router ----
 
 func TestInboxThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	resp := authRequest(t, "GET", "/api/inbox", nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("ListInbox: expected 200, got %d", resp.StatusCode)
@@ -1084,6 +1111,7 @@ func TestInboxThroughRouter(t *testing.T) {
 }
 
 func TestInboxUnreadSummaryThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	// Seed one unread inbox item for the test user in the test workspace.
@@ -1191,6 +1219,7 @@ func listArchivedInbox(t *testing.T) []inboxItemJSON {
 }
 
 func TestArchivedInboxThroughRouter(t *testing.T) {
+	requireIntegrationDB(t)
 	issueID := seedArchivedFixtureIssue(t, "Archived fixture")
 	if _, err := testPool.Exec(context.Background(), `
 		INSERT INTO inbox_item (workspace_id, recipient_type, recipient_id, type, title, issue_id, archived)
@@ -1218,6 +1247,7 @@ func TestArchivedInboxThroughRouter(t *testing.T) {
 // leaves old archived rows sitting next to a fresh active one — without the
 // query's NOT EXISTS guard the issue would render in BOTH lists.
 func TestArchivedInboxExcludesIssuesWithActiveItems(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	revivedIssue := seedArchivedFixtureIssue(t, "Revived fixture")
 	quietIssue := seedArchivedFixtureIssue(t, "Quiet fixture")
@@ -1260,6 +1290,7 @@ func TestArchivedInboxExcludesIssuesWithActiveItems(t *testing.T) {
 // the unread badge again — that is correct, not a regression: the unread count
 // only ever included non-archived rows.
 func TestUnarchiveInboxPreservesUnread(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	issueID := seedArchivedFixtureIssue(t, "Unarchive fixture")
 
@@ -1341,6 +1372,7 @@ func TestUnarchiveInboxPreservesUnread(t *testing.T) {
 // so flipping the whole group would resurrect siblings the user already dealt
 // with. The restored item counts toward the unread badge again.
 func TestMarkInboxUnreadIsItemScoped(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	issueID := seedArchivedFixtureIssue(t, "Mark unread fixture")
 
@@ -1400,6 +1432,7 @@ func TestMarkInboxUnreadIsItemScoped(t *testing.T) {
 // The read/unread endpoints resolve the item within the caller's workspace and
 // recipient scope, so someone else's notification is not addressable.
 func TestMarkInboxUnreadRejectsForeignItem(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	var foreignItemID string
 	if err := testPool.QueryRow(ctx, `
@@ -1429,6 +1462,7 @@ func TestMarkInboxUnreadRejectsForeignItem(t *testing.T) {
 }
 
 func TestUnarchiveInboxRejectsForeignItem(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	var foreignItemID string
 	if err := testPool.QueryRow(ctx, `
@@ -1463,6 +1497,7 @@ func TestUnarchiveInboxRejectsForeignItem(t *testing.T) {
 // must mirror the inbox UI (issue is read when its newest item is read), so a
 // read-newest / unread-older issue must NOT light the switcher dot (MUL-3695).
 func TestInboxUnreadSummaryDedupesByIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	var issueID string
@@ -1527,6 +1562,7 @@ func TestInboxUnreadSummaryDedupesByIssue(t *testing.T) {
 // ---- 404 for non-existent resources ----
 
 func TestNonExistentResources(t *testing.T) {
+	requireIntegrationDB(t)
 	fakeUUID := "00000000-0000-0000-0000-000000000000"
 
 	cases := []struct {
@@ -1552,6 +1588,7 @@ func TestNonExistentResources(t *testing.T) {
 // ---- Invalid request bodies ----
 
 func TestInvalidRequestBodies(t *testing.T) {
+	requireIntegrationDB(t)
 	resp := authRequest(t, "POST", "/api/issues?workspace_id="+testWorkspaceID, nil)
 	defer resp.Body.Close()
 	// Sending nil body should fail with 400
@@ -1566,6 +1603,7 @@ func TestInvalidRequestBodies(t *testing.T) {
 // ---- WebSocket integration through full router ----
 
 func TestWebSocketIntegration(t *testing.T) {
+	requireIntegrationDB(t)
 	// Connect WebSocket client (no token in URL — first-message auth)
 	wsURL := "ws" + strings.TrimPrefix(testServer.URL, "http") + "/ws?workspace_id=" + testWorkspaceID
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)

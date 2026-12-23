@@ -461,6 +461,7 @@ func (a routeAnswer) String() string {
 // project-scoped parameter, a workspace admin outside the project must get
 // the answer a missing id gets, and a project member must not.
 func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Private project routes", "private-routes-"+uuid.NewString())
 	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")
@@ -656,6 +657,7 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 // must fail closed with 403 feature_disabled identically for insiders, outsiders, and
 // nonexistent project IDs (no existence oracle and no workbench writes when flag is off).
 func TestEditProjectDescription_DisabledFlagReturns403WithoutProbingPrivateProject(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	fx.WorkspaceID = fx.Workspace(t, "Disabled flag project routes", "disabled-flag-routes-"+uuid.NewString())
 	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")

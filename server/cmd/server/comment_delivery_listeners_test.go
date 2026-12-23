@@ -10,6 +10,7 @@ import (
 )
 
 func TestCommentDeliveryWakeupOnTerminalTask(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := events.New()
 	registerCommentDeliveryWakeups(bus, db.New(testPool))
 	issueID := createTestIssue(t, testWorkspaceID, testUserID)

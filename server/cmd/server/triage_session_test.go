@@ -39,9 +39,7 @@ func lastTaskSession(t *testing.T, agentID, issueID string) (db.GetLastTaskSessi
 // The triage session is the newest one on the issue, so before the exclusion
 // this lookup returned it.
 func TestGetLastTaskSessionExcludesTriageRuns(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
 
@@ -54,9 +52,7 @@ func TestGetLastTaskSessionExcludesTriageRuns(t *testing.T) {
 // An execution session next to a triage one is still resumable: the filter
 // removes triage runs, not the issue.
 func TestGetLastTaskSessionKeepsExecutionSessionBesideTriage(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
 
@@ -80,9 +76,7 @@ func TestGetLastTaskSessionKeepsExecutionSessionBesideTriage(t *testing.T) {
 // The three CTEs are excluded independently, so each needs its own proof that a
 // triage run cannot reach through it and invalidate a healthy session.
 func TestTriageRunsCannotInvalidateAnExecutionSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	// retired_sessions: a triage run retiring the execution session must not
@@ -176,9 +170,7 @@ func TestTriageRunsCannotInvalidateAnExecutionSession(t *testing.T) {
 // accept that it lost the previous turn's context — about a turn it was never
 // entitled to (MUL-7189 §5.6).
 func TestGetLatestTaskRolloutMissingIgnoresTriageRuns(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })

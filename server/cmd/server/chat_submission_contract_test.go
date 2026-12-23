@@ -79,6 +79,7 @@ func submissionCounts(t *testing.T, sessionID string, wantMessages, wantTasks, w
 }
 
 func TestChatSubmissionIdentityAndConflict(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	path := "/api/chat/sessions/" + sessionID + "/messages"
 	id := uuid.NewString()
@@ -115,6 +116,7 @@ type submissionWakeupCounter struct{ calls atomic.Int32 }
 func (w *submissionWakeupCounter) NotifyTaskAvailable(string, string) { w.calls.Add(1) }
 
 func TestChatSubmissionConcurrentFirstSendAndPersistentReplay(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	bus := events.New()
 	var messageEvents, queuedEvents atomic.Int32
@@ -201,6 +203,7 @@ func TestChatSubmissionConcurrentFirstSendAndPersistentReplay(t *testing.T) {
 }
 
 func TestChatSubmissionAttachmentSnapshotAndCanonicalRequest(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	fx := workspaceFixture(t)
 	newAttachment := func() string {
@@ -236,6 +239,7 @@ func TestChatSubmissionAttachmentSnapshotAndCanonicalRequest(t *testing.T) {
 }
 
 func TestChatSubmissionReplayAfterArchiveAndDelete(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	fx := workspaceFixture(t)
 	body := map[string]any{"content": "accepted before archive", "submission_id": uuid.NewString()}
@@ -255,6 +259,7 @@ func TestChatSubmissionReplayAfterArchiveAndDelete(t *testing.T) {
 }
 
 func TestChatSubmissionTransactionFailureRollsBackTurn(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	body := map[string]any{"content": "atomic accepted turn", "submission_id": uuid.NewString()}
 	hub := realtime.NewHub()
@@ -280,6 +285,7 @@ func TestChatSubmissionTransactionFailureRollsBackTurn(t *testing.T) {
 }
 
 func TestChatSubmissionActorAndSessionNamespaces(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	path := "/api/chat/sessions/" + sessionID + "/messages"
 	body := map[string]any{"content": "scoped identity", "submission_id": uuid.NewString()}
@@ -316,6 +322,7 @@ func TestChatSubmissionActorAndSessionNamespaces(t *testing.T) {
 }
 
 func TestChatSubmissionCurrentAuthorizationBeforeReplay(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	fx := workspaceFixture(t)
 	body := map[string]any{"content": "private acceptance", "submission_id": uuid.NewString()}
@@ -360,6 +367,7 @@ func TestChatSubmissionCurrentAuthorizationBeforeReplay(t *testing.T) {
 }
 
 func TestChatSubmissionCancelAndExplicitRestore(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	body := map[string]any{"content": "draft to restore", "submission_id": uuid.NewString()}
 	first := submissionSend(t, sessionID, body)
@@ -385,6 +393,7 @@ func TestChatSubmissionCancelAndExplicitRestore(t *testing.T) {
 }
 
 func TestChatSubmissionQueueEditPreservesAcceptance(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, _ := submissionSession(t)
 	submissionSend(t, sessionID, map[string]any{"content": "visible head"})
 	body := map[string]any{"content": "original follow-up", "submission_id": uuid.NewString()}
@@ -402,6 +411,7 @@ func TestChatSubmissionQueueEditPreservesAcceptance(t *testing.T) {
 }
 
 func TestChatSubmissionIgnoresSpoofedActorHeaders(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	body := map[string]any{"content": "member actor", "submission_id": uuid.NewString()}
 	accepted := submissionSend(t, sessionID, body)
@@ -435,6 +445,7 @@ func TestChatSubmissionIgnoresSpoofedActorHeaders(t *testing.T) {
 }
 
 func TestChatSubmissionPreservesProjectContextContract(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	caller := fx.User(t, "Submission project member", uuid.NewString()+"@example.test")
 	fx.Member(t, testWorkspaceID, caller, "member")
@@ -470,6 +481,7 @@ func TestChatSubmissionPreservesProjectContextContract(t *testing.T) {
 }
 
 func TestChatSubmissionAttachmentOwnershipPerActor(t *testing.T) {
+	requireIntegrationDB(t)
 	sessionID, agentID := submissionSession(t)
 	fx := workspaceFixture(t)
 	attachment := fx.Insert(t, "attachment", testutil.Cols{

@@ -128,6 +128,7 @@ func subscriberReason(t *testing.T, queries *db.Queries, issueID, userType, user
 // agent-assigned sub-issue ends up with a full subscriber list and zero members
 // to notify. The human the run is attributed to must be subscribed instead.
 func TestDelegatedSubscribe_AgentCreatedSubIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -154,6 +155,7 @@ func TestDelegatedSubscribe_AgentCreatedSubIssue(t *testing.T) {
 // covers the path that used to be hand-written at task completion and now
 // resolves through the same shared rule.
 func TestDelegatedSubscribe_QuickCreateKeepsDirectReason(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -172,6 +174,7 @@ func TestDelegatedSubscribe_QuickCreateKeepsDirectReason(t *testing.T) {
 // TestDelegatedSubscribe_UnattributedOriginSubscribesNobody: when the origin run
 // carries no human (degraded attribution), we must not invent one to notify.
 func TestDelegatedSubscribe_UnattributedOriginSubscribesNobody(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -195,6 +198,7 @@ func TestDelegatedSubscribe_UnattributedOriginSubscribesNobody(t *testing.T) {
 // of the rule is not enough — a real trigger_owner run carries a real member as
 // originator, so nothing about the row it hands the listener looks degraded.
 func TestDelegatedSubscribe_ArmedTriggerRunSubscribesNobody(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -220,6 +224,7 @@ func TestDelegatedSubscribe_ArmedTriggerRunSubscribesNobody(t *testing.T) {
 // started the chain, must reach opposite answers — otherwise a fix that simply
 // stopped subscribing below the first hop would pass.
 func TestDelegatedSubscribe_ChainRootDecidesBelowTheFirstHop(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -262,6 +267,7 @@ func TestDelegatedSubscribe_ChainRootDecidesBelowTheFirstHop(t *testing.T) {
 // asserts is one that moves by accident. Both sides are pinned, because a test
 // for the truncation alone would still pass if the walk stopped at hop 3.
 func TestDelegatedSubscribe_LineageWalkStopsAt32Hops(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -312,6 +318,7 @@ func TestDelegatedSubscribe_LineageWalkStopsAt32Hops(t *testing.T) {
 // local hop and reports 'delegation' — unproven, so nobody is subscribed; without
 // it, the walk reads a foreign root, sees direct_human, and subscribes.
 func TestDelegatedSubscribe_ForeignLineageResolvesNobody(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -365,6 +372,7 @@ func TestDelegatedSubscribe_ForeignLineageResolvesNobody(t *testing.T) {
 // the agent files under it: the rule fires per issue, and an agent-built tree
 // keeps growing after the user has already said no.
 func TestDelegatedSubscribe_RespectsSubtreeOptOut(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -397,6 +405,7 @@ func TestDelegatedSubscribe_RespectsSubtreeOptOut(t *testing.T) {
 // ABSENCE, which any later auto-subscribe rule silently overwrote. It must now
 // survive a rule that would otherwise re-add the same person.
 func TestUnsubscribeIsDurableAgainstAutoRules(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 
@@ -496,6 +505,7 @@ func TestDeliverDelegated(t *testing.T) {
 // because it "was" in_review; collapsing to four categories left those keys raw
 // and silently stopped them.
 func TestIssueStatusIsHandoff(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	workspaceID := util.MustParseUUID(testWorkspaceID)
@@ -570,6 +580,7 @@ func TestIssueStatusIsHandoff(t *testing.T) {
 // subscriber of the parent and a delegate on the child. They must be told the
 // child finished, and told once — not twice via the bubble, and not zero times.
 func TestDelegatedTier_ChildCompletionDeliversExactlyOnce(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	bus := events.New()
@@ -643,6 +654,7 @@ func TestDelegatedTier_ChildCompletionDeliversExactlyOnce(t *testing.T) {
 // human's behalf reaches that human's inbox when it is created, unless a parent
 // they already watch leads there (MUL-9314).
 func TestDelegatedIssueCreated_NotifiesTheHumanOwner(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 	agentID, runtimeID := firstFixtureAgent(t)

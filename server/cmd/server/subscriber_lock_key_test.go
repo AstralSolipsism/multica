@@ -25,6 +25,7 @@ import (
 // test pins that: a competing transaction holds the lock under the canonical
 // lowercase spelling, and an uppercase acquisition of the same UUID must block.
 func TestLockSubscriberWrites_KeyedOnUUIDValueNotSpelling(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

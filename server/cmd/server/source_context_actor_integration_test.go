@@ -11,9 +11,7 @@ import (
 )
 
 func TestSourceContextRoutesRejectAuthoritativeTaskToken(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	var agentID string

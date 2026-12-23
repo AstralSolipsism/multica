@@ -26,9 +26,7 @@ import (
 )
 
 func TestPublicMCPOAuthLegacyRedirects(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	// An older client can have a mix of valid and retired callbacks.
 	const valid = "https://例子.example/callback"
@@ -111,6 +109,7 @@ func TestPublicMCPOAuthLegacyRedirects(t *testing.T) {
 }
 
 func TestPublicMCPOAuth21AndResourcesEndToEnd(t *testing.T) {
+	requireIntegrationDB(t)
 	t.Run("loopback", func(t *testing.T) {
 		testPublicMCPOAuthFlow(t, "http://127.0.0.1:54321/callback")
 	})
@@ -120,10 +119,6 @@ func TestPublicMCPOAuth21AndResourcesEndToEnd(t *testing.T) {
 }
 
 func testPublicMCPOAuthFlow(t *testing.T, redirectURI string) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
-
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsASlug := "mcp-oauth-a-" + uuid.NewString()[:8]
 	wsA := fx.Workspace(t, "OAuth Workspace A", wsASlug, dbfx.Cols{"issue_prefix": "MOA"})
@@ -512,9 +507,7 @@ func testPublicMCPOAuthFlow(t *testing.T, redirectURI string) {
 }
 
 func TestPublicMCPAuditLogsEndToEnd(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
 	wsSlug := "mcp-audit-" + uuid.NewString()[:8]

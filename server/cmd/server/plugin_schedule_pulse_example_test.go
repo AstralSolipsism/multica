@@ -70,6 +70,7 @@ func schedulePulseExampleDir(t *testing.T) string {
 // storage and then drops the connection; the retry keeps the same delivery_id
 // and does not increment the pulse count.
 func TestSchedulePulseExampleManifestDrivesDurableRetry(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

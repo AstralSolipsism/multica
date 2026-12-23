@@ -24,6 +24,7 @@ import (
 // the real credential. Only the credential differs, so the opposite outcomes
 // can be explained by nothing else.
 func TestAutopilotWritesIgnoreForgedAgentIdentity(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := testutil.New(testPool, testWorkspaceID, testUserID)
 
 	var agentID, runtimeID string

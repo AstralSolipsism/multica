@@ -50,6 +50,7 @@ func addWorkspaceMember(t *testing.T, userID string) (revoke func()) {
 // a ghost watcher accumulating inbox rows, and restored history if they ever
 // rejoin. Membership has to be re-checked at write time.
 func TestDelegatedSubscribe_SkipsOriginatorRemovedFromWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)
@@ -81,6 +82,7 @@ func TestDelegatedSubscribe_SkipsOriginatorRemovedFromWorkspace(t *testing.T) {
 // control for the test above. Without it, a membership check that rejected
 // EVERYONE would still pass the negative case.
 func TestDelegatedSubscribe_SubscribesOriginatorStillInWorkspace(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := events.New()
 	registerSubscriberListeners(bus, testPool)

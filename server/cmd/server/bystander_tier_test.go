@@ -49,6 +49,7 @@ func inboxCount(t *testing.T, queries *db.Queries, recipientID string) int {
 // handoff; the owner, an explicit follower and a member who chose "all" hear
 // the routine move too.
 func TestBystanderTier_StatusChange(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -98,6 +99,7 @@ func TestBystanderTier_StatusChange(t *testing.T) {
 
 // An issue assigned to an agent the subscriber owns is their own issue.
 func TestBystanderTier_OwnAgentIsOwnIssue(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -132,6 +134,7 @@ func TestBystanderTier_OwnAgentIsOwnIssue(t *testing.T) {
 // A bystander still hears a reply in a thread they took part in, and nothing
 // from a thread they did not.
 func TestBystanderTier_ThreadReply(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 
@@ -187,6 +190,7 @@ func TestBystanderTier_ThreadReply(t *testing.T) {
 // A member who watches the project and commented on someone else's issue in it
 // has a commenter row, but the project path still delivers every event — once.
 func TestBystanderTier_ProjectWatcherKeepsEveryEvent(t *testing.T) {
+	requireIntegrationDB(t)
 	queries := db.New(testPool)
 	bus := newNotificationBus(t, queries)
 

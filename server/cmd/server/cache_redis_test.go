@@ -82,6 +82,7 @@ const hungRedisBudget = 3 * time.Second
 // main builds them, all pointed at the same hung Redis, so this also fails if
 // a cache is wired back onto the store client.
 func TestRequestPathCachesFallBackWhenRedisHangs(t *testing.T) {
+	requireIntegrationDB(t)
 	opts := hungRedis(t)
 	store := newNamedRedisClient(opts, "store")
 	cache := newCacheRedisClient(opts)

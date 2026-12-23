@@ -55,9 +55,7 @@ func containsID(ids []string, want string) bool {
 // repointed to the newest comment and the earlier ones are recorded in
 // coalesced_comment_ids so the single run must address them all.
 func TestConsecutiveCommentsMergeNotDropped(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	agentID := getAgentID(t)
 	issueID := createIssueAssignedToAgent(t, "Merge-not-drop test", agentID)
 	clearTasks(t, issueID) // drop the assignment task so we start clean
@@ -102,9 +100,7 @@ func TestConsecutiveCommentsMergeNotDropped(t *testing.T) {
 // query (MUL-4195): it must surface member comments newer than the run's
 // started_at anchor and ignore agent-authored comments (the anti-loop rule).
 func TestGetLatestMemberCommentForIssueSince(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 
@@ -201,9 +197,7 @@ func pgUUIDToText(u pgtype.UUID) string {
 //     merge target (its claim response is already built), so merging returns
 //     ErrNoRows and the comment is left to completion reconciliation.
 func TestMergeCommentIntoPendingTask_RecomputesOriginatorAndSkipsDispatched(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 
@@ -329,9 +323,7 @@ func taskOriginator(t *testing.T, issueID, agentID string) string {
 // `status = 'queued'` only; the deferred row is left to its own escalation
 // lifecycle.
 func TestMergeCommentIntoPendingTask_TargetsQueuedNotDeferred(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	queries := db.New(testPool)
 

@@ -25,9 +25,7 @@ import (
 // If a future refactor drops the workspace_id arg from any of these queries,
 // the cross-workspace call would mutate the row and this test will fail.
 func TestWorkspaceScopeGuard(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	ctx := context.Background()
 	queries := db.New(testPool)

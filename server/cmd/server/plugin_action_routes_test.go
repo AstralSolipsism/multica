@@ -10,6 +10,7 @@ import (
 )
 
 func TestPluginActionRouteTrustBoundaries(t *testing.T) {
+	requireIntegrationDB(t)
 	tests := []struct {
 		name          string
 		method        string

@@ -19,6 +19,7 @@ import (
 // REVERSE VERIFICATION: register begin and status in the member group again,
 // and the member's requests reach the handlers instead of a 403.
 func TestWecomScanInstallIsForWorkspaceAdmins(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 
 	var memberID string

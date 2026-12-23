@@ -150,6 +150,7 @@ func (f *runAuthorityFixture) workspaceName(t *testing.T) string {
 // agent owner and the triggering human. A run nobody triggered holds at
 // most the member role.
 func TestTaskRunRoleIsCappedAtThePeopleBehindIt(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 
@@ -189,6 +190,7 @@ func TestTaskRunRoleIsCappedAtThePeopleBehindIt(t *testing.T) {
 
 // Group 2: the run a member triggered cannot raise that member's role.
 func TestTaskRunCannotPromoteItsTrigger(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	path := "/api/workspaces/" + f.db.WorkspaceID + "/members/" + f.memberBRow + "/"
 	for _, role := range []string{"admin", "owner"} {
@@ -207,6 +209,7 @@ func TestTaskRunCannotPromoteItsTrigger(t *testing.T) {
 // the caller's behalf, refuses even the most privileged run: one the
 // workspace owner started on their own runtime with their own agent.
 func TestEveryMembershipRouteRefusesTaskTokens(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 
@@ -287,6 +290,7 @@ func TestEveryMembershipRouteRefusesTaskTokens(t *testing.T) {
 // notification settings) is reachable only by a run that owner started on
 // their own runtime with their own agent.
 func TestEveryAccountRouteRefusesRunsTheOwnerDidNotStart(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 
@@ -351,6 +355,7 @@ func TestEveryAccountRouteRefusesRunsTheOwnerDidNotStart(t *testing.T) {
 // Group 6: the runtime owner's chat transcripts stay private to runs the
 // owner started, through the task routes as well as the chat routes.
 func TestTaskRunCannotReadItsRuntimeOwnersChats(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	session := db.ChatSession(t, f.agentA)
@@ -400,6 +405,7 @@ func TestTaskRunCannotReadItsRuntimeOwnersChats(t *testing.T) {
 // so a run another person triggered cannot open the owner's private agent to
 // them, archive it, or lend out the owner's runtime.
 func TestTaskRunJudgesOwnershipByEveryoneBehindIt(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	agent := "/api/agents/" + f.privateAgentA
@@ -441,6 +447,7 @@ func TestTaskRunJudgesOwnershipByEveryoneBehindIt(t *testing.T) {
 // act for whoever is signed in. Every such route refuses a
 // run, even one the owner started on their own runtime with their own agent.
 func TestEveryIntegrationRouteRefusesTaskTokens(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	platforms := []string{"lark", "slack", "wecom", "dingtalk", "weixin", "telegram"}
 	routes := f.walk(t, func(method, pattern string) bool {
@@ -465,6 +472,7 @@ func TestEveryIntegrationRouteRefusesTaskTokens(t *testing.T) {
 // machine skills are imported from is judged by everyone behind the run, the
 // same as owning an agent or a runtime.
 func TestTaskRunJudgesCreatorshipByEveryoneBehindIt(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 
@@ -521,6 +529,7 @@ func TestTaskRunJudgesCreatorshipByEveryoneBehindIt(t *testing.T) {
 // refuses every machine credential, even a run the owner started on their own
 // runtime with their own agent.
 func TestEveryAgentConfigurationRouteRefusesMachineCredentials(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 
@@ -585,6 +594,7 @@ func TestEveryAgentConfigurationRouteRefusesMachineCredentials(t *testing.T) {
 // no machine credential changes an agent's access, MCP config or CLI
 // arguments, even on the owner's own agent in a run the owner started.
 func TestMachineCredentialsCannotChangeWhatAnAgentRuns(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newRunAuthorityFixture(t)
 	db := f.db
 	agent := "/api/agents/" + f.agentA

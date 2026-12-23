@@ -134,6 +134,7 @@ func newTurnTestBus(t *testing.T) *events.Bus {
 //     final report to default user, zero duplicates for opt-in user, and lights
 //     issue_unread attributed to outsideID's run.
 func TestTurnSettlement_DirectHandoffAndMultiHopChain(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -244,6 +245,7 @@ func TestTurnSettlement_DirectHandoffAndMultiHopChain(t *testing.T) {
 // that explicit @member callouts and taskless (source_task_id IS NULL) agent
 // comments deliver right away and do not duplicate on task completion.
 func TestTurnSettlement_ExplicitMentionAndNullSourceTaskDeliverImmediately(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -301,6 +303,7 @@ func TestTurnSettlement_ExplicitMentionAndNullSourceTaskDeliverImmediately(t *te
 //   - queued task on offline runtime does NOT block;
 //   - child_done blocks only while an open child has an active task.
 func TestTurnSettlement_ActiveWorkGating(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -726,6 +729,7 @@ func TestTurnSettlement_ActiveWorkGating(t *testing.T) {
 // TestTurnSettlement_ConcurrentCompletionsIdempotent verifies that two tasks
 // completing concurrently on the same issue settle the cursor once (MUL-10815).
 func TestTurnSettlement_ConcurrentCompletionsIdempotent(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -773,6 +777,7 @@ func TestTurnSettlement_ConcurrentCompletionsIdempotent(t *testing.T) {
 // recovery suppression, system diagnostic comment suppression, and terminal
 // failure delivery.
 func TestTurnSettlement_FailureBoundaries(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -857,6 +862,7 @@ func TestTurnSettlement_FailureBoundaries(t *testing.T) {
 //     newer explicit @member comment (C2), T1 completing afterward does NOT
 //     re-deliver C1.
 func TestTurnSettlement_CursorDoesNotFallBackOrRegress(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -1016,9 +1022,7 @@ func (r fakeReplicaRow) Scan(dest ...any) error {
 // must reuse one generic plan per connection from the first call and must not
 // leave the forced mode on the connection.
 func TestIssueHasActiveWorkReusesGenericPlan(t *testing.T) {
-	if testPool == nil {
-		t.Skip("database not available")
-	}
+	requireIntegrationDB(t)
 	ctx := t.Context()
 	// A dedicated connection starts with an empty statement cache, so the
 	// plan counters below belong to these calls only.
@@ -1074,9 +1078,7 @@ func TestIssueHasActiveWorkReusesGenericPlan(t *testing.T) {
 // open child under child_done, an open blocker under blockers_done), queued
 // work must count only while its runtime is online or when it has no runtime.
 func TestIssueHasActiveWorkRuntimeStatus(t *testing.T) {
-	if testPool == nil {
-		t.Skip("database not available")
-	}
+	requireIntegrationDB(t)
 	fx := newTurnSettlementFixture(t)
 	systemWakeup := func(t *testing.T, issueID, rule string) {
 		fx.f.Insert(t, "issue_wakeup", testutil.Cols{
@@ -1184,6 +1186,7 @@ func publishTaskCancelledEvent(bus *events.Bus, issueID, agentID, taskID string)
 //     a bogus squad_result, while delegated failures with active recovery keep
 //     the pending state untouched.
 func TestTurnSettlement_AgentHandoffsAndAbortedTurnsNeverSettle(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -1461,6 +1464,7 @@ func TestTurnSettlement_AgentHandoffsAndAbortedTurnsNeverSettle(t *testing.T) {
 //   - A parallel thread's "cc @recipient" does NOT clobber the main thread's
 //     pending turn cursor regardless of completion order or top-level layout.
 func TestTurnSettlement_PerRecipientHumanMentionIsolation(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 
@@ -1817,6 +1821,7 @@ func TestTurnSettlement_PerRecipientHumanMentionIsolation(t *testing.T) {
 // keyset cursor so newer idle issues settle without starvation, then wrap
 // around once the tail is reached.
 func TestTurnSettlement_SweeperResumesPastWaitingBacklog(t *testing.T) {
+	requireIntegrationDB(t)
 	bus := newTurnTestBus(t)
 	fx := newTurnSettlementFixture(t)
 	ctx := context.Background()
@@ -1913,6 +1918,7 @@ func (b beforeLockTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQue
 //     idle pre-check and LockIssueNotifyCursor is detected inside the lock and
 //     left pending instead of being settled mid-run.
 func TestTurnSettlement_ParallelAbortionWakeupLineageAndLockRecheck(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	fx := newTurnSettlementFixture(t)
 	q := db.New(testPool)
@@ -2158,6 +2164,7 @@ func TestTurnSettlement_ParallelAbortionWakeupLineageAndLockRecheck(t *testing.T
 //     thread that terminated before the new report was created does not clear
 //     the new report.
 func TestTurnSettlement_RetryChainActiveHandlerAndStaleCancelEvent(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	q := db.New(testPool)
 	fx := newTurnSettlementFixture(t)
@@ -2316,6 +2323,7 @@ func TestTurnSettlement_RetryChainActiveHandlerAndStaleCancelEvent(t *testing.T)
 // comment until the retry settles, expires, or is cancelled, without letting
 // unrelated offline tasks block other tracks on the same issue (MUL-11687).
 func TestTurnSettlement_DeferredReconnectRetryHoldsPending(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	q := db.New(testPool)
 
@@ -2580,6 +2588,7 @@ func (tr *retryExpiryOverlapTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Co
 // between READ COMMITTED snapshots and settle an interim progress comment
 // (MUL-11687).
 func TestTurnSettlement_OverlappingReconnectRetryExpiry(t *testing.T) {
+	requireIntegrationDB(t)
 	ctx := context.Background()
 	q := db.New(testPool)
 

@@ -174,6 +174,7 @@ func (f *pluginConsentFixture) snapshot(t *testing.T) string {
 }
 
 func TestPluginManagementRejectsMachineCredentials(t *testing.T) {
+	requireIntegrationDB(t)
 	f := newPluginConsentFixture(t)
 	base := f.base()
 	installation := base + "/" + f.installationID
@@ -214,6 +215,7 @@ func TestPluginManagementRejectsMachineCredentials(t *testing.T) {
 }
 
 func TestPluginManagementPreservesHumanAuthorization(t *testing.T) {
+	requireIntegrationDB(t)
 	for _, credential := range []string{"jwt", "pat"} {
 		t.Run(credential, func(t *testing.T) {
 			f := newPluginConsentFixture(t)

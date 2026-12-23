@@ -9,6 +9,7 @@ import (
 )
 
 func TestWeixinRoutesRequireWorkspaceAdminForQRAndDisconnect(t *testing.T) {
+	requireIntegrationDB(t)
 	f := testutil.New(testPool, testWorkspaceID, testUserID)
 	user := f.User(t, "WeChat route member", "weixin-route-"+time.Now().Format("150405.000000000")+"@example.test")
 	f.Member(t, testWorkspaceID, user, "member")

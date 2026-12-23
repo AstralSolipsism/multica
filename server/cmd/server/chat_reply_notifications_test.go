@@ -117,6 +117,7 @@ func TestChatReplyAlertInvalidContextIsDropped(t *testing.T) {
 }
 
 func TestChatReplyAlertReachesOtherWorkspaceConnection(t *testing.T) {
+	requireIntegrationDB(t)
 	fx := workspaceFixture(t)
 	source := fx.Workspace(t, "Chat source", "chat-alert-source")
 	other := fx.Workspace(t, "Chat destination", "chat-alert-destination")

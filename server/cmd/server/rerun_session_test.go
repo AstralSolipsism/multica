@@ -83,9 +83,7 @@ func cleanupRerunFixture(t *testing.T, issueID string) {
 // SQL-level half of the rerun-poisoned-session fix: without the filter, a
 // rerun would inherit the same session and replay the same bad output.
 func TestGetLastTaskSessionExcludesPoisonedFailures(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -136,9 +134,7 @@ func TestGetLastTaskSessionExcludesPoisonedFailures(t *testing.T) {
 // follow-up continues from the last real conversation instead of the dropped
 // pointer that produced the reported regression.
 func TestGetLastTaskSessionFallsBackWhenLatestSessionBlanked(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -185,9 +181,7 @@ func TestGetLastTaskSessionFallsBackWhenLatestSessionBlanked(t *testing.T) {
 // query's text guard keeps the next task off the poisoned session. This drives
 // that exact row shape.
 func TestGetLastTaskSessionExcludesEmptyHistoryMessage(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -217,9 +211,7 @@ func TestGetLastTaskSessionExcludesEmptyHistoryMessage(t *testing.T) {
 // that a field was empty. A false positive here silently drops conversation
 // context on every follow-up, which is worse than the bug it guards against.
 func TestGetLastTaskSessionKeepsToolEmptinessError(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -256,9 +248,7 @@ func TestGetLastTaskSessionKeepsToolEmptinessError(t *testing.T) {
 // is what un-wedges an issue stuck before the fix deployed without a daemon
 // upgrade.
 func TestGetLastTaskSessionExcludesAuthResolutionFailure(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -287,9 +277,7 @@ func TestGetLastTaskSessionExcludesAuthResolutionFailure(t *testing.T) {
 // conversation context on every follow-up, which is worse than the bug it
 // guards against.
 func TestGetLastTaskSessionKeepsSessionOnAuthAdjacentError(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -328,9 +316,7 @@ func TestGetLastTaskSessionKeepsSessionOnAuthAdjacentError(t *testing.T) {
 // session) + GetLatestTaskRolloutMissing (the disclosure signal
 // buildClaimedTaskResponse reads).
 func TestCompletedTaskRolloutMissingWithholdsAndDisclosesGap(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -411,9 +397,7 @@ func TestCompletedTaskRolloutMissingWithholdsAndDisclosesGap(t *testing.T) {
 // so there is no window between the fail committing and a separate marker where
 // the retry could observe the bad pointer or a false gap flag.
 func TestFailedTaskRolloutMissingForcesNullOverMidFlightPin(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -456,9 +440,7 @@ func TestFailedTaskRolloutMissingForcesNullOverMidFlightPin(t *testing.T) {
 // TestGetLastTaskSessionFallbackPoisonedClassifier covers the second
 // poisoned classifier so adding a third doesn't silently break this rule.
 func TestGetLastTaskSessionFallbackPoisonedClassifier(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -487,9 +469,7 @@ func TestGetLastTaskSessionFallbackPoisonedClassifier(t *testing.T) {
 // forever. The daemon classifies these as 'api_invalid_request' and the
 // SQL filter must skip them on the resume lookup.
 func TestGetLastTaskSessionExcludesAPIInvalidRequest(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -516,9 +496,7 @@ func TestGetLastTaskSessionExcludesAPIInvalidRequest(t *testing.T) {
 // resuming it can replay the same stuck Codex state. The resume lookup must
 // skip that session.
 func TestGetLastTaskSessionExcludesCodexSemanticInactivity(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -554,9 +532,7 @@ func TestGetLastTaskSessionExcludesCodexSemanticInactivity(t *testing.T) {
 }
 
 func TestCreateRetryTaskFreshensCodexSemanticInactivity(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -599,9 +575,7 @@ func TestCreateRetryTaskFreshensCodexSemanticInactivity(t *testing.T) {
 }
 
 func TestCreateRetryTaskKeepsOrdinaryTimeoutSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -651,9 +625,7 @@ func TestCreateRetryTaskKeepsOrdinaryTimeoutSession(t *testing.T) {
 // which already has three poisoned 'agent_error' rows when this PR
 // merges). The SQL must skip the bad row on text shape alone.
 func TestGetLastTaskSessionExcludesLegacyAPI400(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -701,9 +673,7 @@ func TestGetLastTaskSessionExcludesLegacyAPI400(t *testing.T) {
 // task resume the prior session. Without this guard rail, the MUL-1921
 // fix would regress MUL-1128's resume contract for everything else.
 func TestGetLastTaskSessionKeepsBenignAgentErrorWithSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -736,9 +706,7 @@ func TestGetLastTaskSessionKeepsBenignAgentErrorWithSession(t *testing.T) {
 // is the call-site half of the fix: even if the SQL filter ever misses a
 // poisoned classifier, manual rerun never resumes.
 func TestRerunIssueSetsForceFreshSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, _, _ := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -769,9 +737,7 @@ func TestRerunIssueSetsForceFreshSession(t *testing.T) {
 // (squad worker, @-mention agent, or a prior assignee) re-fires the new
 // assignee instead, which is the MUL-2457 bug.
 func TestRerunIssueTargetsSourceTaskAgent(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, primaryAgentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -851,9 +817,7 @@ func TestRerunIssueTargetsSourceTaskAgent(t *testing.T) {
 // against malicious requests and because picking up an unrelated task's
 // agent would silently misroute the rerun.
 func TestRerunIssueRejectsCrossIssueTask(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueAID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueAID) })
@@ -916,9 +880,7 @@ func TestRerunIssueRejectsCrossIssueTask(t *testing.T) {
 // issue run that has lost the original comment context — see MUL-2457
 // review feedback.
 func TestRerunIssueInheritsTriggerCommentFromSourceTask(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -988,9 +950,7 @@ func TestRerunIssueInheritsTriggerCommentFromSourceTask(t *testing.T) {
 // auto-retry / comment-triggered tasks keep resuming the prior session
 // (MUL-1128 contract).
 func TestEnqueueTaskForIssueDoesNotForceFreshSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, _, _ := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1023,9 +983,7 @@ func TestEnqueueTaskForIssueDoesNotForceFreshSession(t *testing.T) {
 // the completed row — which points at the exact same dead session. The
 // per-session-latest-state selection must invalidate the whole session.
 func TestGetLastTaskSessionExcludesPoisonedOriginSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1063,9 +1021,7 @@ func TestGetLastTaskSessionExcludesPoisonedOriginSession(t *testing.T) {
 // poisoned session (completed origin + newer poisoned resume, same id) is
 // invalidated, a DIFFERENT healthy session on the same issue is still eligible.
 func TestGetLastTaskSessionFallsBackToHealthyDistinctSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1111,9 +1067,7 @@ func TestGetLastTaskSessionFallsBackToHealthyDistinctSession(t *testing.T) {
 // 'agent_error', e.g. a new-server + old-daemon deploy window) must still be
 // excluded on error-text shape alone via the oversized-image ILIKE clause.
 func TestGetLastTaskSessionExcludesKiroOversizedImageByText(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1141,9 +1095,7 @@ func TestGetLastTaskSessionExcludesKiroOversizedImageByText(t *testing.T) {
 // cleanly again (a newer 'completed' row on the same id), it becomes resumable
 // once more.
 func TestGetLastTaskSessionRestoresRecoveredSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1185,9 +1137,7 @@ func TestGetLastTaskSessionRestoresRecoveredSession(t *testing.T) {
 // NOT be filtered — otherwise a benign failure would needlessly drop a
 // resumable session.
 func TestGetLastTaskSessionKeepsDimensionPhraseWithoutImageMarker(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1230,9 +1180,7 @@ func TestGetLastTaskSessionKeepsDimensionPhraseWithoutImageMarker(t *testing.T) 
 // key off the failure being newer than the candidate rather than off the failed
 // row carrying the session.
 func TestGetLastTaskSessionExcludesOverflowedResumeFromOlderCompletedRow(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1273,9 +1221,7 @@ func TestGetLastTaskSessionExcludesOverflowedResumeFromOlderCompletedRow(t *test
 // every later turn on the issue would start cold forever, trading a permanent
 // stall for permanent amnesia.
 func TestGetLastTaskSessionResumesAgainAfterOverflowRecovery(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
@@ -1320,9 +1266,7 @@ func TestGetLastTaskSessionResumesAgainAfterOverflowRecovery(t *testing.T) {
 // current daemon takes: it names the thread it could not read via
 // retired_session_id, so the block does not have to rely on timing at all.
 func TestGetLastTaskSessionExcludesOverflowRetiredSession(t *testing.T) {
-	if testPool == nil {
-		t.Skip("no database connection")
-	}
+	requireIntegrationDB(t)
 
 	issueID, agentID, runtimeID := setupRerunTestFixture(t)
 	t.Cleanup(func() { cleanupRerunFixture(t, issueID) })
