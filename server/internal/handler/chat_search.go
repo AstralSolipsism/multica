@@ -22,7 +22,7 @@ type SearchChatResponse struct {
 // not fan out into an unbounded LIKE ALL scan over every message.
 const maxChatSearchTerms = 6
 
-// Search only the caller's sessions, newest matching message per session.
+// Search only the caller's sessions, best matching message per session.
 // All terms must occur in the same message. Anchor the bounded window on
 // the full phrase when present, otherwise on the first term. Only the kinds
 // the transcript shows are searched: a new internal kind stays out until it

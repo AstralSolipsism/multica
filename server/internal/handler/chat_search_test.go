@@ -64,8 +64,10 @@ func TestSearchChatSessions(t *testing.T) {
 	// The other kind the transcript shows.
 	opening := dbfx.ChatSession(t, agent, mine)
 	chatMessage(t, opening, "onboarding_opening", phrase, 6)
+	// The known internal kinds and one no server knows yet: only the two
+	// listed kinds are searched, so a kind added later stays out by default.
 	hidden := dbfx.ChatSession(t, agent, mine)
-	for _, kind := range []string{"channel_command", "onboarding_kickoff", "hidden_context", "wakeup", "no_response"} {
+	for _, kind := range []string{"channel_command", "onboarding_kickoff", "hidden_context", "wakeup", "no_response", "future_internal"} {
 		chatMessage(t, hidden, kind, phrase, 7)
 	}
 	search := func(limit string) []SearchChatResponse {
