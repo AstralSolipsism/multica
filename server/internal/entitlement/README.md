@@ -346,7 +346,7 @@ Only `enforce` limits anything:
 | --- | --- |
 | `off` | every member who can see the issue launches and proxies a preview |
 | `observe` | the same, even past the limit |
-| `enforce` | only while the workspace holds fewer active environments than `limit`; a `limit` of 0 refuses every preview and leaves environments on their direct URLs |
+| `enforce` | a further environment only while the workspace holds fewer active environments than `limit`; one that already holds a lease keeps previewing when the workspace is full. A `limit` of 0 refuses every preview and leaves environments on their direct URLs |
 
 An enforcing refusal answers `402`: `environment_proxy_disabled` for a
 `limit` of 0, `environment_proxy_limit_reached` past it, each carrying
@@ -360,8 +360,10 @@ the limit releases its ticket and takes no lease. Attempts are not recorded
 in `entitlement_limit_overage`.
 
 A session lasts ten minutes and ends at once when its environment or runtime
-is revoked, or when its member leaves the workspace or becomes a guest; a
-later launch is authorized again from the member's current access.
+is revoked, or when its member leaves the workspace or becomes a guest. The
+revocations live in the proxy's memory, so a session signed before the proxy
+was last started is refused as well; a later launch is authorized again from
+the member's current access.
 
 ## Paid features
 

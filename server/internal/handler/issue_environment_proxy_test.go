@@ -910,7 +910,8 @@ func TestEnvironmentProxySnapshotRevokesSession(t *testing.T) {
 // A preview cookie outlives the membership it was issued under. Removing the
 // member, or making them a guest, refuses it at once and closes the tunnel it
 // opened — for a member who owns no runtime too — while another member's
-// session stands and a later launch is authorized afresh.
+// session stands and a later launch is authorized afresh. A rebuilt proxy
+// holds no revocation at all, so it refuses every session signed before it.
 func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
 	id, _, _ := proxyFixture(t)
 	h := proxyTestHandler(t, EnvironmentProxyLimits{})
@@ -932,9 +933,9 @@ func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
 	router := proxyRouter(h)
 	server, _ := startPreviewTunnelTest(t, h, router, upstream)
 	client := &http.Client{Timeout: 2 * time.Second}
-	var cookie, bystander *http.Cookie
+	var bystander *http.Cookie
 	var host string
-	page := func(cookie *http.Cookie) int {
+	page := func(server *httptest.Server, cookie *http.Cookie) int {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodGet, server.URL+"/page", nil)
 		if err != nil {
@@ -957,21 +958,21 @@ func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
 	}
 
 	leaver, leaverMember := newMember()
-	cookie, host = launchPreviewAs(t, router, id, leaver)
+	leaverCookie, host := launchPreviewAs(t, router, id, leaver)
 	bystander, _ = launchPreviewAs(t, router, id, testUserID)
 	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/socket",
-		http.Header{"Host": {host}, "Origin": {"http://" + host}, "Cookie": {cookie.String()}})
+		http.Header{"Host": {host}, "Origin": {"http://" + host}, "Cookie": {leaverCookie.String()}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	if got := page(cookie); got != http.StatusOK {
+	if got := page(server, leaverCookie); got != http.StatusOK {
 		t.Fatalf("member preview = %d, want %d", got, http.StatusOK)
 	}
 	if _, err := testHandler.revokeAndRemoveMember(t.Context(), workspace, parseUUID(leaver), leaverMember, actor); err != nil {
 		t.Fatal(err)
 	}
-	if got := page(cookie); got != http.StatusUnauthorized {
+	if got := page(server, leaverCookie); got != http.StatusUnauthorized {
 		t.Fatalf("removed member's preview cookie still served: %d", got)
 	}
 	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -980,23 +981,38 @@ func TestEnvironmentProxyMemberRemovalRevokesSession(t *testing.T) {
 	if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
 		t.Fatalf("removal did not close the member's preview tunnel: %v", err)
 	}
-	if got := page(bystander); got != http.StatusOK {
+	if got := page(server, bystander); got != http.StatusOK {
 		t.Fatalf("removal refused another member's preview: %d", got)
 	}
 	// Only sessions issued before the removal are refused.
 	dbfx.Member(t, testWorkspaceID, leaver, "member")
-	if cookie, host = launchPreviewAs(t, router, id, leaver); page(cookie) != http.StatusOK {
-		t.Fatalf("returning member preview = %d", page(cookie))
+	if fresh, _ := launchPreviewAs(t, router, id, leaver); page(server, fresh) != http.StatusOK {
+		t.Fatalf("returning member preview = %d", page(server, fresh))
 	}
 	guest, guestMember := newMember()
-	if cookie, _ = launchPreviewAs(t, router, id, guest); page(cookie) != http.StatusOK {
-		t.Fatalf("member preview before demotion = %d", page(cookie))
+	guestCookie, _ := launchPreviewAs(t, router, id, guest)
+	if got := page(server, guestCookie); got != http.StatusOK {
+		t.Fatalf("member preview before demotion = %d", got)
 	}
 	if _, err := testHandler.revokeAndDemoteToGuest(t.Context(), workspace, parseUUID(guest), guestMember, actor, []pgtype.UUID{}, "member", memberLimit{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := page(cookie); got != http.StatusUnauthorized {
+	if got := page(server, guestCookie); got != http.StatusUnauthorized {
 		t.Fatalf("guest's preview cookie from before the demotion still served: %d", got)
+	}
+	// A rebuilt proxy holds none of these revocations, so a session the previous
+	// instance signed is refused there whoever holds it; a member who may
+	// preview launches again.
+	rebuilt := proxyTestHandler(t, EnvironmentProxyLimits{})
+	testHandler.envProxy = rebuilt.envProxy
+	rebuiltServer, _ := startPreviewTunnelTest(t, rebuilt, proxyRouter(rebuilt), upstream)
+	for name, stale := range map[string]*http.Cookie{"removed member": leaverCookie, "guest": guestCookie, "member": bystander} {
+		if got := page(rebuiltServer, stale); got != http.StatusUnauthorized {
+			t.Fatalf("%s's session from the previous instance after the rebuild: %d", name, got)
+		}
+	}
+	if cookie, _ := launchPreviewAs(t, proxyRouter(rebuilt), id, testUserID); page(rebuiltServer, cookie) != http.StatusOK {
+		t.Fatalf("member preview launched after the rebuild = %d", page(rebuiltServer, cookie))
 	}
 }
 

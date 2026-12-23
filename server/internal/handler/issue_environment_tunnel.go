@@ -59,7 +59,11 @@ func (l EnvironmentProxyLimits) withDefaults() EnvironmentProxyLimits {
 }
 
 type environmentProxyState struct {
-	mu           sync.Mutex
+	mu sync.Mutex
+	// startedAt is when this instance came up. The revocation table lives and
+	// dies with the instance, so a session signed before it is refused: what it
+	// was revoked for can no longer be known here, and a launch authorizes anew.
+	startedAt    int64
 	launchNonces map[string]int64
 	revoked      map[environmentRevocationKey]int64
 	leases       map[string]map[string]*environmentLease
@@ -100,6 +104,7 @@ type environmentTunnelSlots struct {
 }
 
 func (s *environmentProxyState) init() {
+	s.startedAt = time.Now().UnixNano()
 	s.launchNonces = make(map[string]int64)
 	s.revoked = make(map[environmentRevocationKey]int64)
 	s.leases = make(map[string]map[string]*environmentLease)
@@ -138,7 +143,7 @@ func (s *environmentProxyState) consumeLaunch(claims environmentLaunchClaims) bo
 }
 
 func (s *environmentProxyState) validLocked(target environmentSessionClaims, now time.Time) bool {
-	return target.ExpiresAt > now.Unix() &&
+	return target.IssuedAt >= s.startedAt && target.ExpiresAt > now.Unix() &&
 		target.IssuedAt > s.revoked[environmentRevocationKey{envID: target.EnvID}] &&
 		target.IssuedAt > s.revoked[environmentRevocationKey{runtimeID: target.RuntimeID}] &&
 		target.IssuedAt > s.revoked[environmentRevocationKey{workspaceID: target.WorkspaceID, userID: target.UserID}]
