@@ -16,7 +16,7 @@ import {
   type WikiPaletteHit,
 } from "./labrastro-wiki-search";
 import type { SearchScope } from "./matching";
-import { DOC_SEARCH_DEBOUNCE_MS } from "./use-doc-search";
+import { SEARCH_DEBOUNCE_MS } from "./use-debounced-search";
 
 const WS = "ws-1";
 const PROJECT = "project-1";
@@ -215,7 +215,7 @@ describe("useWikiSearch", () => {
     rerender("rot");
     rerender("rotation");
     expect(searchProjectWiki).not.toHaveBeenCalled();
-    await act(() => new Promise((resolve) => setTimeout(resolve, DOC_SEARCH_DEBOUNCE_MS + 25)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 25)));
 
     expect(searchProjectWiki.mock.calls.map((call) => call[2])).toEqual(["rotation"]);
   });

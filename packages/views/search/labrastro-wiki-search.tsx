@@ -17,7 +17,7 @@ import { scoreText, type SearchScope } from "./matching";
 import { usePalette } from "./palette-context";
 import { ObjectRow } from "./result-rows";
 import { PaletteGroup, ROW_ICON_CLASS } from "./rows";
-import { DOC_SEARCH_DEBOUNCE_MS } from "./use-doc-search";
+import { SEARCH_DEBOUNCE_MS } from "./use-debounced-search";
 
 const BODY_RESULTS_LIMIT = 50;
 const SERVER_ONLY_SCORE = 10;
@@ -77,7 +77,7 @@ function useWikiBodySearch(
           if (!cancelled) setResults({ projectId, query: q, hits: [] });
         },
       );
-    }, DOC_SEARCH_DEBOUNCE_MS);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
