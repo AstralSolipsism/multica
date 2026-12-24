@@ -528,9 +528,11 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
       mocks.editorProps.last?.onSubmit?.();
     });
     expect(mocks.sendChatMessage).not.toHaveBeenCalled();
-    expect(
-      (mocks.messageListProps.last?.queue as Record<string, unknown> | undefined)?.sendNowDisabled,
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        (mocks.messageListProps.last?.queue as Record<string, unknown> | undefined)?.sendNowDisabled,
+      ).toBe(true),
+    );
   });
 
   it("MUL-11728: wires selection annotations, image lightbox reply, and system-turn queue filtering in Space", async () => {
