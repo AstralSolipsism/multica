@@ -308,9 +308,10 @@ restore the thin plug before merging rather than raising the budget.
 The two high-churn hosts deserve the discipline most: upstream rewrites
 `server/cmd/multica/cmd_issue.go` and `server/internal/daemon/daemon.go`
 often. Fork implementation code stays in separate fork-owned files
-(`cmd_labrastro_issue_search.go` holds `runIssueSearch`; `labrastro_daemon_hooks.go`,
-`planquota_cache.go`, `hostmetrics.go`, `media.go` and `thinking_tag.go` hold
-the daemon plugs) and the hosts carry only the anchors the ledger names. In
+(`cmd_labrastro_issue_search.go` holds the search page helpers that
+`runIssueSearch` calls; `labrastro_daemon_hooks.go`, `planquota_cache.go`,
+`hostmetrics.go`, `media.go` and `thinking_tag.go` hold the daemon plugs) and
+the hosts carry only the anchors the ledger names. In
 particular:
 
 - The CLI attachment rewrite uses upstream `applyAttachmentLinks`; it carries
@@ -369,6 +370,49 @@ Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 prefix that issue and project events invalidate;
 `packages/core/projects/queries.test.ts` pins the key shapes so an upstream
 key reshape fails tests instead of silently missing cache invalidation.
+
+Six hosts once carried whole upstream functions cut out into fork files, so
+every sync met a delete/modify conflict on them: `cmd_issue.go`,
+`server/internal/integrations/lark/outbound.go`,
+`server/internal/handler/project_access.go`, `agent.go` and `daemon.go` under
+that directory, and `server/internal/daemon/dsh_profile_test.go`. Since
+OL-1850 those functions are back at their upstream positions and each host
+carries only its plug; the implementation stays in the fork-owned file the
+ledger entry's purpose names. After every sync, confirm each plug still
+points at the fork symbol and that no whole-function copy has reappeared in a
+fork file. What the anchors and the budgets cannot express:
+
+- `cmd_issue.go`: `runIssueSearch` keeps its upstream position and makes
+  three calls into `cmd_labrastro_issue_search.go`: `applyIssueSearchPage`
+  (workspace, `--scope` and `--offset` preflight and the effective page),
+  `issueSearchJSONPage` (the `limit`/`offset`/`has_more` envelope) and
+  `printIssueSearchHasMore` (the table `--offset` hint).
+- `lark/outbound.go`: `processEvent` passes the bot's `inst.BotOpenID`; the
+  trigger's verified recipients come from `replyMentionIDs`
+  (`reply_mentions.go`). A body carrying `<` or `&` goes out as a literal
+  post (`sendLiteralReply`) and skips `linkReplyReferences` and the card
+  decision. The media lease, card-refused downgrade and attachment hand-off
+  are upstream's.
+- `handler/project_access.go`: every owner (`IssueID`, `CommentID`, baseline
+  page) is checked in turn through `ownerInHiddenProject`; never collapse
+  this back to upstream's single-branch `switch`, which lets a mixed row
+  through its more permissive owner. The page owner is one tail call.
+  Upstream's `hidden.Empty()` early return is the same call: a caller who
+  sees every project skips the owner lookups, never the orphan-page check (a
+  row without a page still answers without a query). `requireAttachmentVisible`
+  keeps `BaselinePageID` out of the "outside any issue" guest branch.
+- `handler/daemon.go`: the import order and struct alignment differ from
+  upstream only because upstream's file is not gofmt-clean and the fork's
+  must be. The fallback `switch` and the prior-session query are upstream's;
+  the fork adds the candidate lookup ahead of that query and the fallback
+  gap between it and the `switch`. `gateTipChatClaim` is the chat claim's
+  access check (403 `chat source access revoked`): an upstream change to the
+  chat block of `buildClaimedTaskResponse` needs a review of that gate.
+- `server/internal/daemon/dsh_profile_test.go`: the upstream tests run
+  against the launcher-level `dshMulticaProfileState` (`dsh_profile_home.go`),
+  which reads `DSH_HOME` from the launcher and never from its own
+  environment; the fork-only multibyte-tail and migration-refusal cases stay
+  in `dsh_profile_labrastro_test.go`.
 
 ## Plugin-route re-evaluation triggers
 
