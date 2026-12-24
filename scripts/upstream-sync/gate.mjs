@@ -327,10 +327,20 @@ export function mergedUpstream(base, head, upstreamRef, cwd) {
 /**
  * The newest official release `head` contains beyond `floor`: a sync merged
  * by hand leaves the `upstream` branch behind, and the fork is then reviewed
- * against the release it actually carries, not against the stale branch.
+ * against the release it actually carries, not against the stale branch. The
+ * official repository has to answer: tags that cannot be listed are an error,
+ * never "no newer release", which would measure the head against a branch
+ * that may be behind and blame the head for the difference.
  */
 function containedRelease(head, floor, official, cwd) {
-  return releaseTags(official, cwd).find(({ sha }) => commitSha(sha, cwd) && isAncestor(floor, sha, cwd) && isAncestor(sha, head, cwd)) ?? null;
+  let tags;
+  try {
+    tags = releaseTags(official, cwd);
+  } catch (error) {
+    throw new Error("the fork contains the `upstream` branch, so the release it carries is read from the official repository's tags, which cannot be listed: "
+      + `${error.message}`);
+  }
+  return tags.find(({ sha }) => commitSha(sha, cwd) && isAncestor(floor, sha, cwd) && isAncestor(sha, head, cwd)) ?? null;
 }
 
 /**

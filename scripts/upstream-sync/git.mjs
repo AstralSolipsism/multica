@@ -74,12 +74,6 @@ export function config(key, cwd) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-/** Every value of a multi-valued git config key; empty when it is unset. */
-export function configAll(key, cwd) {
-  const result = spawnSync("git", ["config", "--get-all", key], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return result.status === 0 || result.status === 1 ? lines(result.stdout) : [];
-}
-
 export function mergeBase(a, b, cwd) {
   return git(["merge-base", a, b], { cwd }).trim();
 }
@@ -201,19 +195,14 @@ export function releaseRank(a, b) {
 
 /**
  * `{ name, sha }` of every release tag the repository at `url` lists
- * (annotated tags peeled to the commit), newest first; an empty list when it
- * cannot be reached. Asked anonymously: the header a checkout stored for
- * GitHub is not sent along.
+ * (annotated tags peeled to the commit), newest first. Asked anonymously: the
+ * header a checkout stored for GitHub is not sent along. A repository that
+ * cannot be reached is an error, never an empty list: "no newer release" and
+ * "could not ask" must not read the same.
  */
 export function releaseTags(url, cwd) {
-  let listed;
-  try {
-    listed = git(["ls-remote", "--tags", url], { cwd, auth: "" });
-  } catch {
-    return [];
-  }
   const tags = new Map();
-  for (const line of lines(listed)) {
+  for (const line of lines(git(["ls-remote", "--tags", url], { cwd, auth: "" }))) {
     const [sha, ref] = line.split("\t");
     const peeled = ref.endsWith("^{}");
     const name = ref.slice("refs/tags/".length, peeled ? -"^{}".length : undefined);

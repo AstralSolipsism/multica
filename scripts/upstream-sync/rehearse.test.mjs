@@ -59,8 +59,6 @@ const WORKFLOW_REFUSAL = "remote: refusing to allow a GitHub App to create or up
   + "The requested ref fails the workflow permission check.";
 /**
  * A `git` on PATH that is git, except that it reports `origin` as the fork on
-/**
- * A `git` on PATH that is git, except that it reports `origin` as the fork on
  * GitHub (what a real checkout has; the fixture routes that URL to a local
  * bare repository), and, when `refuse` names a push argument, fails that push
  * the way GitHub fails the credential of a workflow without the Workflows
@@ -453,7 +451,8 @@ test("a report cannot move upstream to a commit that is not the official release
   const forkTip = git(r.clone, "rev-parse", "main").trim();
   const forged = { ...report, upstream: { ...report.upstream, ref: forkTip, sha: forkTip } };
   const gh = recorder();
-  assert.throws(() => gitView(t)(() => publish({ cwd: r.clone, report: forged, official: r.official, rules: RULES, ...gh })), says("is not in the official repository"));
+  assert.throws(() => gitView(t)(() => publish({ cwd: r.clone, report: forged, official: r.official, rules: RULES, ...gh })),
+    says(`cannot confirm ${forkTip} in the official repository (no tag, main or branch of it holds commit ${forkTip.slice(0, 12)} now): the ref is gone or the report was altered; run the rehearsal again`));
   assert.deepEqual(gh.calls, []);
   assert.equal(Object.keys(heads(r)).length, 2, "nothing moved");
   assert.throws(() => publish({ cwd: r.clone, report: { status: "rehearsed" }, official: r.official, rules: RULES }), says("not a rehearsal report"));
@@ -482,6 +481,95 @@ test("a report is published only for the release it names and the mainline base 
   // Nothing moved, so the untouched report still goes through.
   const result = gitView(t)(() => publish({ cwd: r.clone, report, official: r.official, rules: RULES, ...recorder(created("https://github.com/fork/multica/pull/3\n")) }));
   assert.equal(result.publish.pushed, true);
+});
+
+test("publishing asks the official repository again: refs an earlier rehearsal left in the checkout prove nothing", (t) => {
+  // Every attempt: refused before any gh call, with neither the mirror nor a sync branch moved.
+  const refused = (r, report, message) => {
+    const gh = recorder();
+    assert.throws(() => gitView(t)(() => publish({ cwd: r.clone, report, official: r.official, rules: RULES, ...gh })), says(message));
+    assert.deepEqual(gh.calls, []);
+    assert.deepEqual(remoteHeads(r).sort(), ["main", "upstream"]);
+    assert.equal(heads(r).upstream, r.sha("v0.1.0"));
+  };
+
+  // A branch rehearsal; the branch then moves on. The checkout still holds the old tip under the private namespace.
+  const moved = remotes(t, { next: { "docs/new.txt": "new\n" } });
+  const report = rehearse({ cwd: moved.clone, official: moved.official, ref: "feature/preview", rules: RULES, gates: () => [] });
+  assert.equal(git(moved.clone, "rev-parse", "refs/upstream-sync/heads/feature/preview").trim(), report.upstream.sha);
+  git(moved.official, "checkout", "--quiet", "feature/preview");
+  commit(moved.official, "the branch moves on", { "docs/newer.txt": "newer\n" });
+  git(moved.official, "checkout", "--quiet", "main");
+  refused(moved, report, `the report names feature/preview at ${report.upstream.sha.slice(0, 12)} but the official repository holds it at `
+    + `${git(moved.official, "rev-parse", "feature/preview").trim().slice(0, 12)}: the ref moved or the report was altered; run the rehearsal again`);
+
+  // A tag rehearsal; the tag is then revoked while its commit stays on main.
+  const revoked = remotes(t, { next: { "docs/new.txt": "new\n" } });
+  const tagged = rehearse({ cwd: revoked.clone, official: revoked.official, ref: REF, rules: RULES, gates: () => [] });
+  git(revoked.official, "tag", "-d", REF);
+  refused(revoked, tagged, `cannot confirm ${REF} in the official repository (no tag, main or branch of it holds commit ${tagged.upstream.sha.slice(0, 12)} now): `
+    + "the ref is gone or the report was altered; run the rehearsal again");
+
+  // A commit only an official branch reached; the branch is then deleted.
+  const orphaned = remotes(t, { next: { "docs/new.txt": "new\n" } });
+  git(orphaned.official, "checkout", "--quiet", "-b", "scratch", "v0.1.0");
+  commit(orphaned.official, "only on scratch", { "docs/scratch.txt": "one\n" });
+  const only = git(orphaned.official, "rev-parse", "HEAD").trim();
+  git(orphaned.official, "checkout", "--quiet", "main");
+  const bySha = rehearse({ cwd: orphaned.clone, official: orphaned.official, ref: only, rules: RULES, gates: () => [] });
+  assert.equal(bySha.upstream.sha, only);
+  git(orphaned.official, "branch", "-D", "scratch");
+  refused(orphaned, bySha, `cannot confirm ${only} in the official repository`);
+
+  // Nothing changed in the official repository: the same checkout publishes.
+  const kept = remotes(t, { next: { "docs/new.txt": "new\n" } });
+  const unchanged = rehearse({ cwd: kept.clone, official: kept.official, ref: REF, rules: RULES, gates: () => [] });
+  assert.equal(gitView(t)(() => publish({ cwd: kept.clone, report: unchanged, official: kept.official, rules: RULES, ...recorder() })).publish.pushed, true);
+});
+
+test("a Go file upstream deleted while the fork changed it goes to a person: heavy report, no draft PR, the branch still moves", (t) => {
+  // A thin plug, a hand-written file in the generator's directory and sqlc output: upstream's side cannot be shown to be generated.
+  const cases = [["host.go", "package host\n\nfunc forkChanged() {}\n"], [`${SQLC}comment_row.go`, "package db\n\n// changed by the fork\n"], [`${SQLC}chat.sql.go`, `${GENERATED}// fork\n`]];
+  for (const [path, forkSide] of cases) {
+    const r = remotes(t, { next: { [path]: null }, fork: { [path]: forkSide } });
+    assert.equal(isGenerated(path, { cwd: r.clone, ours: "main", theirs: REF, rules: RULES }), false, path);
+    const report = rehearse({ cwd: r.clone, official: r.official, ref: REF, rules: RULES, gates: () => [] });
+    assert.deepEqual([report.status, report.channel, report.publishable, report.fastForward, report.conflicts], ["rehearsed", "heavy", false, true, [path]], path);
+    assert.deepEqual(report.conflictClasses.generated, []);
+    assert.equal(report.review.upstreamRef, r.sha(REF), path);
+  }
+  // The command line writes the report and its outputs instead of failing; publishing it moves `upstream` and nothing else.
+  const r = remotes(t, { next: { [`${SQLC}chat.sql.go`]: null }, fork: { [`${SQLC}chat.sql.go`]: `${GENERATED}// fork\n` } });
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  const file = join(dir, "outputs.txt");
+  const run = spawnSync(process.execPath, [script, "--official", r.official, "--ref", REF, "--out", out, "--github-output", file], { cwd: r.clone, env: CHILD, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  const outputs = Object.fromEntries(read(file, "utf8").split("\n").flatMap((line) => {
+    const at = line.indexOf("=");
+    return at > 0 ? [[line.slice(0, at), line.slice(at + 1)]] : [];
+  }));
+  assert.deepEqual([outputs.status, outputs.channel, outputs.publish, outputs.upstream], ["rehearsed", "heavy", "false", "true"]);
+  const saved = JSON.parse(read(join(out, "report.json"), "utf8"));
+  assert.deepEqual(saved.conflicts, [`${SQLC}chat.sql.go`]);
+  const gh = recorder();
+  const result = gitView(t)(() => publish({ cwd: r.clone, report: saved, official: r.official, rules: RULES, ...gh }));
+  assert.deepEqual([result.publish, result.upstreamBranch.pushed], [null, true]);
+  assert.deepEqual(Object.keys(heads(r)).sort(), ["main", "upstream"], "no sync branch for a conflict a person must settle");
+  assert.deepEqual(gh.calls, []);
+});
+
+test("origin with two push targets, the fork first and the official repository second, is refused with both named", (t) => {
+  const r = remotes(t);
+  const official = "ssh://git@github.com/multica-ai/multica.git";
+  // As a real checkout has it: the fork on GitHub, and a second push URL that git pushes to as well.
+  git(r.clone, "config", "--unset", `url.${r.origin}.insteadOf`);
+  git(r.clone, "remote", "set-url", "--add", "--push", "origin", FORK_URL);
+  git(r.clone, "remote", "set-url", "--add", "--push", "origin", official);
+  assert.deepEqual(remoteUrls(r.clone), { fetch: [FORK_URL], push: [FORK_URL, official] });
+  // The first target alone would pass; the validation reads every one.
+  assert.throws(() => remoteRepository(r.clone),
+    says("every fetch and push URL of origin must name one GitHub repository; found fetch fork/multica, push fork/multica and multica-ai/multica"));
 });
 
 test("a push GitHub refuses for lack of the Workflows permission names the credential to configure", (t) => {

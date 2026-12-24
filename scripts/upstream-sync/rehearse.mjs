@@ -15,8 +15,9 @@
 // tree, so the job that holds the write token never runs unreviewed upstream
 // code. Everything the report claims is verified again before anything is
 // written: where git will actually fetch and push (rewrites applied), the
-// release as the official repository holds it under the report's own name,
-// and the base as the fork's mainline stands now. A push of files under
+// release as the official repository holds it under the report's own name
+// (fetched anew, whatever the checkout already held), and the base as the
+// fork's mainline stands now. A push of files under
 // .github/workflows needs a credential with the Workflows permission, which
 // the default GITHUB_TOKEN never has; the workflow's publish job uses the
 // repository secret UPSTREAM_SYNC_TOKEN when it exists.
@@ -83,24 +84,35 @@ export function resolveRef(cwd, ref) {
   return found ? { ref: wanted, sha: commitSha(found, cwd), label: wanted } : null;
 }
 
+/** Drop every ref of the private namespace. What an earlier run left there says nothing about the official repository now: a tag it revoked, a branch that moved or was deleted, a commit fetched earlier. */
+function forgetOfficial(cwd) {
+  const refs = lines(git(["for-each-ref", "--format=%(refname)", NAMESPACE], { cwd }));
+  if (refs.length > 0) git(["update-ref", "--stdin"], { cwd, input: refs.map((ref) => `delete ${ref}\n`).join("") });
+}
+
 /**
- * Fetch `ref` from the official repository and resolve it. A commit SHA that
- * no tag or main contains is looked up where it can only come from, the
- * official branches, which are fetched for that purpose: a fresh checkout
- * can rehearse any commit of an official branch by its SHA.
+ * Fetch `ref` from the official repository and resolve it. On the network the
+ * namespace is rebuilt first, so every ref the resolution sees was fetched
+ * from the official repository in this run. A commit SHA that no tag or main
+ * contains is looked up where it can only come from, the official branches,
+ * which are fetched for that purpose: a fresh checkout can rehearse any commit
+ * of an official branch by its SHA. Off the network (`--no-fetch`) the
+ * namespace is read as it stands.
  */
 function settleRef(cwd, official, ref, fetch) {
-  if (fetch) fetchOfficial(cwd, official);
+  if (!fetch) return resolveRef(cwd, ref);
+  forgetOfficial(cwd);
+  fetchOfficial(cwd, official);
   let target = resolveRef(cwd, ref);
-  if (target || !fetch) return target;
+  if (target) return target;
   try {
     fetchOfficial(cwd, official, { ref });
   } catch {
-    // Reported below as an unresolvable ref.
+    // No branch of that name (or the repository is unreachable): unresolvable below.
   }
   target = resolveRef(cwd, ref);
   if (target || !isSha(ref)) return target;
-  fetchOfficial(cwd, official, { heads: true });
+  fetchOfficial(cwd, official, { ref, heads: true });
   return resolveRef(cwd, ref);
 }
 
@@ -109,12 +121,16 @@ function settleRef(cwd, official, ref, fetch) {
  * Go file both sides hold as generated code (the "Code generated … DO NOT
  * EDIT." first line of the Go convention, which sqlc writes and a hand-written
  * file in its output directory does not). The fork's deletion counts as its
- * side. Anything else, a hand-written file in a generator's directory
- * included, goes to a person.
+ * side; upstream's does not: a Go file upstream deleted while the fork
+ * changed it cannot be confirmed generated on both sides and leaves the fork
+ * copy without its source. Anything else, a hand-written file in a
+ * generator's directory included, goes to a person.
  */
 export function isGenerated(path, { cwd, ours, theirs, rules = ledger } = {}) {
   if (rules.generatedPaths.includes(path)) return true;
-  return path.endsWith(".go") && marksGenerated(cwd, theirs, path)
+  if (!path.endsWith(".go")) return false;
+  const upstreamHas = objectSha(`${theirs}:${path}`, cwd) !== null;
+  return upstreamHas && marksGenerated(cwd, theirs, path)
     && (!objectSha(`${ours}:${path}`, cwd) || marksGenerated(cwd, ours, path));
 }
 
@@ -413,24 +429,23 @@ export function rehearse({ cwd, repo = REPO, rules = ledger, base = `origin/${ru
  * - where the writes go: every fetch and push URL of `origin` as git will use
  *   it (rewrites applied), and the repository this runs in, must be the
  *   ledger's fork and never the official repository;
- * - the release: resolved again by the report's own name from the official
- *   repository, it must be the commit the report reviewed;
+ * - the release: resolved again by the report's own name from refs fetched
+ *   anew from the official repository (nothing an earlier run left in the
+ *   checkout counts), it must be the commit the report reviewed;
  * - the base: the fork's mainline as origin holds it now must be the commit
  *   the report reviewed, so a stale or altered report never builds a sync
  *   branch on anything else;
  * - the merge: rebuilt from that base and release, it may conflict in
  *   generated files only.
  *
- * The merged tree is never executed. `repositoryOf` names the repository
- * `origin` writes to; tests substitute it to route the fork to a local
- * repository.
+ * The merged tree is never executed.
  */
-export function publish({ cwd, report, official, fetch = true, rules = ledger, run = defaultRunner, repositoryOf = remoteRepository }) {
+export function publish({ cwd, report, official, fetch = true, rules = ledger, run = defaultRunner }) {
   official ??= rules.official;
   if (!report?.upstream?.ref || !report.upstream.sha || !report.base || !["rehearsed", "up-to-date"].includes(report.status)) {
     throw new Error("the report is not a rehearsal report (status, base and upstream.ref/sha are required)");
   }
-  const fork = repositoryOf(cwd);
+  const fork = remoteRepository(cwd);
   const officialRepository = githubRepository(official);
   const here = process.env.GITHUB_REPOSITORY?.toLowerCase();
   if (fork === officialRepository || here === officialRepository) throw new Error("refusing to publish: origin is the official repository");
@@ -438,7 +453,10 @@ export function publish({ cwd, report, official, fetch = true, rules = ledger, r
     throw new Error(`refusing to publish: origin and this run must be ${rules.fork}, found origin ${fork}${here ? ` and run ${here}` : ""}`);
   }
   const target = settleRef(cwd, official, report.upstream.ref, fetch);
-  if (!target) throw new Error(`commit ${report.upstream.sha} is not in the official repository; the report cannot be published`);
+  if (!target) {
+    throw new Error(`cannot confirm ${report.upstream.ref} in the official repository (no tag, main or branch of it holds commit ${report.upstream.sha.slice(0, 12)} now): `
+      + "the ref is gone or the report was altered; run the rehearsal again");
+  }
   if (target.sha !== report.upstream.sha) {
     throw new Error(`the report names ${report.upstream.ref} at ${report.upstream.sha.slice(0, 12)} but the official repository holds it at ${target.sha.slice(0, 12)}: `
       + "the ref moved or the report was altered; run the rehearsal again");

@@ -25,8 +25,9 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   `// Code generated … DO NOT EDIT.` line (sqlc's output); a hand-written file
   inside a generator's directory (`server/pkg/db/generated/comment_row.go` and
   its likes) conflicts for a person, and so does a file either side stopped
-  marking. The workflow never pushes to the official repository and never
-  merges into `main`.
+  marking or a Go file upstream deleted while the fork changed it. The
+  workflow never pushes to the official repository and never merges into
+  `main`.
 - The `CI` job `upstream-sync` runs the ledger review on every `sync/*`
   branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
   changes that merge upstream ancestry the base lacks, on changes to the
@@ -36,10 +37,13 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   baseline is the tip the head merged; for a head that merely contains the
   `upstream` branch it is the newest official release the head contains
   (`git ls-remote --tags`, read-only) when that is newer than the branch, with
-  a hint to fast-forward the branch. A sync merged by hand leaves the branch
-  behind otherwise: after merging such a sync, run
-  `git push origin <upstream commit>:refs/heads/upstream` (a credential with
-  the Workflows permission when the release changed workflow files).
+  a hint to fast-forward the branch; an official repository that cannot be
+  asked fails the review as "could not run" (exit 2, nothing attributed to
+  the head) rather than measure it against a branch that may be behind. A
+  sync merged by hand leaves the branch behind otherwise: after merging such
+  a sync, run `git push origin <upstream commit>:refs/heads/upstream` (a
+  credential with the Workflows permission when the release changed workflow
+  files).
 - The workflow runs on the default branch only. Its credential is the
   repository secret `UPSTREAM_SYNC_TOKEN` when it exists (a fine-grained
   token or GitHub App token on this repository alone with Contents,
@@ -69,6 +73,12 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   costs one fetch of every official branch (about two minutes and 400 MB on a
   runner). A commit of this fork is refused even though GitHub serves it from
   the official URL.
+- `--publish --report <report.json>` trusts nothing the checkout remembers:
+  the private refs it holds from the official repository are dropped and
+  fetched again, and the report's ref must resolve to the commit the report
+  reviewed. A tag revoked or a branch moved since the rehearsal is refused
+  before any write, with a message to run the rehearsal again. `--no-fetch`
+  reads the refs as they stand and is for offline use only.
 - Locally, from a checkout whose `origin` is the fork:
 
   ```sh

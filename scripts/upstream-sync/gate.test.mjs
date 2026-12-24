@@ -21,7 +21,8 @@ const cli = (args, cwd, ledgerFile) => spawnSync(process.execPath, [script, "--l
 
 test("a fork already level with upstream reviews clean", (t) => {
   const s = scenario(t);
-  const report = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger });
+  // The official repository is asked (it holds no tags): the answer is that there is no newer release.
+  const report = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger, official: s.cwd });
   assert.equal(report.ok, true);
   assert.deepEqual(statuses(report), CHECKS.map((id) => [id, "info"]));
   assert.deepEqual(report.delta, { commits: 0, files: 0, migrations: { added: [], modified: [], removed: [] } });
@@ -279,10 +280,19 @@ test("a release the fork already contains outranks an `upstream` branch left beh
   const moved = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream", ledger: s.ledger, official: s.cwd });
   assert.equal(moved.upstreamRef, tip);
   assert.deepEqual(moved.checks[0].findings, []);
-  // No official repository to ask (the default ledger): the branch tip stands.
-  const unasked = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger });
-  assert.equal(unasked.upstreamRef, git(s.cwd, "rev-parse", "upstream~1").trim());
-  assert.deepEqual(unasked.checks[0].findings, []);
+  // The official repository cannot be asked (the default ledger names none): an error that says so,
+  // never "no newer release", which would measure main against a branch that may be behind.
+  assert.throws(() => checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger }),
+    (error) => says("the official repository's tags, which cannot be listed: git ls-remote --tags /nonexistent-upstream/official.git failed")(error) && !says("plug-budget")(error));
+  // From the command line that is "could not run", with no finding against the head; detect never asks.
+  const ledgerFile = join(tempDir(t), "ledger.json");
+  writeFileSync(ledgerFile, JSON.stringify(RULES));
+  const blind = cli(["check", "--base", "main", "--head", "main", "--upstream-ref", "upstream~1"], s.cwd, ledgerFile);
+  assert.equal(blind.status, 2, blind.stdout + blind.stderr);
+  assert.ok(blind.stderr.includes("cannot be listed"), blind.stderr);
+  assert.equal(blind.stdout, "", "nothing is attributed to a baseline that could not be established");
+  const detect = cli(["detect", "--base", "main", "--head", "main", "--upstream-ref", "upstream~1"], s.cwd, ledgerFile);
+  assert.deepEqual([detect.status, detect.stdout.trim(), detect.stderr.includes("cannot be listed")], [0, "false", false], "an ordinary change is still decided without the official repository");
 });
 
 test("detect: sync branches, merged upstream ancestry and gate changes need the review; ordinary changes do not", (t) => {
