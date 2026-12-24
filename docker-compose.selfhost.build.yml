@@ -20,6 +20,8 @@ services:
         COMMIT: ${COMMIT:?Set COMMIT to the full source SHA}
         DATE: ${DATE:?Set DATE to the source commit time}
         NEXT_PUBLIC_APP_VERSION: ${VERSION:?Set VERSION from the source identity}
+        # CDN origin for /_next/static; unset keeps development assets same-origin.
+        NEXT_ASSET_PREFIX: ${NEXT_ASSET_PREFIX:-}
 
   collab:
     image: multica-collab:dev

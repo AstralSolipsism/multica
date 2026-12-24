@@ -9,6 +9,10 @@ import { isCliEntrypoint, normalizeGitVersion } from "../apps/desktop/scripts/pa
 
 export { isCliEntrypoint };
 export const RELEASE_REPOSITORY = "AstralSolipsism/multica";
+// CDN origin every candidate web build bakes in for /_next/static. An unset
+// NEXT_ASSET_PREFIX builds same-origin assets, so candidate entries resolve
+// it through resolveCandidateAssetPrefix and assert the built output carries it.
+export const PRODUCTION_ASSET_PREFIX = "https://static.outlune.com";
 const TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-labrastro\.([1-9]\d*)$/;
 
 // Shared release-script primitives. Every candidate script already imports
@@ -30,6 +34,29 @@ export function parseCli(options, { allowPositionals = false } = {}) {
 
 function requireThat(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+/** Mirrors the web app's build-time plug: trim, then drop trailing slashes. */
+export function normalizeAssetPrefix(raw) {
+  let prefix = raw.trim();
+  while (prefix.endsWith("/")) prefix = prefix.slice(0, -1);
+  return prefix;
+}
+
+/**
+ * The assetPrefix a candidate web build must carry. Unset means the
+ * production CDN origin; an explicit value must be exactly an https origin.
+ * An empty, slash-only or non-https value would silently fall back to
+ * same-origin assets, so it is rejected instead of passed through.
+ */
+export function resolveCandidateAssetPrefix(env = process.env) {
+  if (env.NEXT_ASSET_PREFIX === undefined) return PRODUCTION_ASSET_PREFIX;
+  const prefix = normalizeAssetPrefix(env.NEXT_ASSET_PREFIX);
+  let url = null;
+  try { url = new URL(prefix); } catch { /* reported below with the other non-origins */ }
+  requireThat(url?.protocol === "https:" && url.origin === prefix,
+    `NEXT_ASSET_PREFIX must be an https:// origin such as ${PRODUCTION_ASSET_PREFIX}, or unset (got ${JSON.stringify(env.NEXT_ASSET_PREFIX)})`);
+  return prefix;
 }
 
 function tagParts(tag) {
