@@ -70,7 +70,7 @@ export function ChatIdDisclosure({ id }: { id: string }) {
       </code>
       <button
         type="button"
-        className="shrink-0 rounded-xs p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="shrink-0 rounded-xs p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
         aria-label={open ? t(($) => $.picker.hide_id) : t(($) => $.picker.show_id)}
         aria-expanded={open}
         onClick={(e) => {

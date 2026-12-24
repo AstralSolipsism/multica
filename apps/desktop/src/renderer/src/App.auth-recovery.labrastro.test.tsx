@@ -59,6 +59,7 @@ vi.mock("@multica/core/platform", () => ({
 }));
 
 vi.mock("@multica/core/i18n", () => ({
+  HTML_LANG: { en: "en" },
   pickLocale: () => "en",
 }));
 

@@ -28,7 +28,7 @@ function ItemPreview({ item, onOpen }: { item: InspirationCard; onOpen: (item: I
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className="group w-full overflow-hidden rounded-lg border border-border bg-card text-left outline-none transition-[border-color,background-color] hover:border-ring/70 focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group w-full overflow-hidden rounded-lg border border-border bg-card text-left outline-none transition-[border-color,background-color] hover:border-ring/70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
       aria-label={t(($) => $.review.preview, { title: item.title })}
     >
       <span className="relative block">
@@ -325,7 +325,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                               setSelections((current) => ({ ...current, [item.review_id]: event.target.value }));
                             }
                           }}
-                          className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-body text-foreground outline-none transition-colors hover:border-ring/70 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                          className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-body text-foreground outline-none transition-colors hover:border-ring/70 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                         >
                           <option value="">{t(($) => $.review.change_category_option)}</option>
                           {categories.map((category) => (
@@ -359,7 +359,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                         value={selections[item.review_id] ?? ""}
                         disabled={decidingThis || categories.length === 0}
                         onChange={(event) => setSelections((current) => ({ ...current, [item.review_id]: event.target.value }))}
-                        className="mt-1 h-8 max-w-full rounded-md border border-input bg-background px-2 text-body text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                        className="mt-1 h-8 max-w-full rounded-md border border-input bg-background px-2 text-body text-foreground outline-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                       >
                         <option value="">{t(($) => $.review.keep_new_category)}</option>
                         {categories.map((category) => <option key={category.id} value={category.path}>{category.path}</option>)}

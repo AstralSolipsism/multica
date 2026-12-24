@@ -60,7 +60,9 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
   return {
     ...actual,
-    WorkspaceSlugProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+    WorkspaceSlugProvider: ({ children }: { children: ReactNode }) => (
+      <actual.WorkspaceSlugProvider slug="acme">{children}</actual.WorkspaceSlugProvider>
+    ),
     useCurrentWorkspace: () => null,
   };
 });

@@ -35,7 +35,7 @@ const theme = cn(
   "[--smc-border:rgba(255,255,255,0.08)] [--smc-border-strong:rgba(255,255,255,0.15)]",
   "[--smc-ink:#f1f5f9] [--smc-ink-secondary:#94a3b8] [--smc-ink-tertiary:#64748b] [--smc-focus:#bae6fd]",
   "[--smc-shadow:0_10px_30px_-6px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)]",
-  "[--smc-active-shadow:0_1px_2px_rgba(0,0,0,0.12)] [--smc-ease-out:cubic-bezier(0.23,1,0.32,1)]",
+  "[--smc-active-shadow:0_1px_2px_rgba(0,0,0,0.12)]",
   "[--smc-brand:linear-gradient(135deg,#f8fafc_0%,#94a3b8_100%)] [--smc-brand-shadow:0_0_8px_rgba(255,255,255,0.35)]",
   "[--smc-manual:linear-gradient(90deg,rgba(148,163,184,0.3),#bae6fd)]",
   "[--smc-todo-border:rgba(226,232,240,0.65)] [--smc-todo-bg:rgba(148,163,184,0.45)]",
@@ -55,7 +55,7 @@ const island = cn(
   font,
 );
 const control = cn(
-  "h-7! cursor-pointer border-0! bg-transparent! font-[inherit]! text-[11.5px]! font-medium! whitespace-nowrap text-[var(--smc-ink-secondary)]! [box-shadow:none] transition-[color,background-color,scale]! duration-140! outline-none!",
+  "h-7! cursor-pointer border-0! bg-transparent! font-[inherit]! text-[11.5px]! font-medium! whitespace-nowrap text-[var(--smc-ink-secondary)]! [box-shadow:none] transition-[color,background-color,scale]! duration-150! outline-none!",
   "hover:bg-[var(--smc-hover)]! hover:text-[var(--smc-ink)]! focus-visible:outline-solid! focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-[var(--smc-focus)]! active:scale-[0.97] pointer-coarse:min-h-10! motion-reduce:transition-[color,background-color]! motion-reduce:active:scale-100",
 );
 const active = "bg-[var(--smc-active)]! text-[var(--smc-ink)]! [box-shadow:var(--smc-active-shadow)]! hover:bg-[var(--smc-active)]!";
@@ -279,7 +279,7 @@ export function StarMapControls({
                 loop
                 value={selection}
                 onValueChange={setSearchSelection}
-                className="relative h-auto! w-[146px] overflow-visible rounded-md! bg-transparent! p-0! text-[var(--smc-ink)] transition-[width] duration-180 ease-[var(--smc-ease-out)] focus-within:w-[196px] @max-[760px]:w-[min(150px,32vw)] @max-[760px]:focus-within:w-[min(150px,32vw)] @max-[540px]:w-10 @max-[540px]:focus-within:w-[min(150px,38vw)] motion-reduce:transition-[border-color,background-color] motion-reduce:focus-within:w-[146px] [&_[data-slot=command-input-wrapper]]:p-0 [&_[data-slot=input-group]]:h-7! [&_[data-slot=input-group]]:rounded-md! [&_[data-slot=input-group]]:border-transparent [&_[data-slot=input-group]]:bg-[var(--smc-hover)] [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:focus-within:border-[var(--smc-border-strong)] [&_[data-slot=input-group]]:focus-within:bg-[var(--smc-solid)] [&_[data-slot=input-group-addon]]:gap-0 [&_[data-slot=input-group-addon]]:py-0 [&_[data-slot=input-group-addon]]:text-[var(--smc-ink-tertiary)] [&_svg]:size-3 pointer-coarse:[&_[data-slot=input-group]]:h-10!"
+                className="relative h-auto! w-[146px] overflow-visible rounded-md! bg-transparent! p-0! text-[var(--smc-ink)] transition-[width] duration-200 ease-ui-out focus-within:w-[196px] @max-[760px]:w-[min(150px,32vw)] @max-[760px]:focus-within:w-[min(150px,32vw)] @max-[540px]:w-10 @max-[540px]:focus-within:w-[min(150px,38vw)] motion-reduce:transition-[border-color,background-color] motion-reduce:focus-within:w-[146px] [&_[data-slot=command-input-wrapper]]:p-0 [&_[data-slot=input-group]]:h-7! [&_[data-slot=input-group]]:rounded-md! [&_[data-slot=input-group]]:border-transparent [&_[data-slot=input-group]]:bg-[var(--smc-hover)] [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:focus-within:border-[var(--smc-border-strong)] [&_[data-slot=input-group]]:focus-within:bg-[var(--smc-solid)] [&_[data-slot=input-group-addon]]:gap-0 [&_[data-slot=input-group-addon]]:py-0 [&_[data-slot=input-group-addon]]:text-[var(--smc-ink-tertiary)] [&_svg]:size-3 pointer-coarse:[&_[data-slot=input-group]]:h-10!"
               >
                 <CommandInput
                   ref={searchInput}
@@ -330,7 +330,7 @@ export function StarMapControls({
                         value={resultValue(result)}
                         aria-label={`${result.identifier} ${result.title}`}
                         onSelect={() => locate(result.id)}
-                        className="min-h-[34px] w-full cursor-pointer gap-2 rounded-md bg-transparent px-2 py-1.5 text-[12px] text-[var(--smc-ink)] transition-colors duration-120 outline-none hover:bg-[var(--smc-hover)] hover:text-[var(--smc-ink)] data-selected:bg-[var(--smc-hover)]! data-selected:text-[var(--smc-ink)]! pointer-coarse:min-h-10 [&>svg]:hidden"
+                        className="min-h-[34px] w-full cursor-pointer gap-2 rounded-md bg-transparent px-2 py-1.5 text-[12px] text-[var(--smc-ink)] transition-colors duration-100 outline-none hover:bg-[var(--smc-hover)] hover:text-[var(--smc-ink)] data-selected:bg-[var(--smc-hover)]! data-selected:text-[var(--smc-ink)]! pointer-coarse:min-h-10 [&>svg]:hidden"
                       >
                         <span className="min-w-[46px] flex-none font-mono text-[11px] text-[var(--smc-ink-secondary)]">{result.identifier}</span>
                         <span className="min-w-0 truncate">{result.title}</span>
@@ -388,7 +388,7 @@ export function StarMapControls({
                 >
                   <span className={cn("inline-block flex-none", swatches[option.swatch])} aria-hidden />
                   <span>{option.label}</span>
-                  <Check className={cn("ml-auto size-[13px]! opacity-0 transition-opacity duration-120 motion-reduce:transition-[color,background-color,opacity]", layers[option.key] && "opacity-100")} aria-hidden />
+                  <Check className={cn("ml-auto size-[13px]! opacity-0 transition-opacity duration-100 motion-reduce:transition-[color,background-color,opacity]", layers[option.key] && "opacity-100")} aria-hidden />
                 </Button>
               ))}
             </PopoverContent>
