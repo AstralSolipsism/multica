@@ -29,7 +29,7 @@ import { pathToFileURL } from "node:url";
 import { migrationNumber } from "../check-migration-numbers.mjs";
 import {
   blobs, branchChangedPaths, changedPaths, commitCount, commitSha, extension, fileStem, filesAt, git,
-  isAncestor, lines, mergeBase, numstat, objectSha, prefetch, treeBlobs,
+  isAncestor, lines, mergeBase, numstat, objectSha, prefetch, releaseTags, treeBlobs,
 } from "./git.mjs";
 import ledger from "./ledger.json" with { type: "json" };
 
@@ -88,9 +88,11 @@ function definesFunction(body, name) {
 
 /**
  * Upstream migrations must arrive byte-identical. The only exceptions are the
- * migrations the fork deliberately keeps its own version of, file by file: each
- * of their up and down SQL must still be the version the fork had before the
- * sync (`before`), never upstream's and never something else.
+ * migrations the fork deliberately keeps its own version of, file by file:
+ * every file the fork had before the sync (`base`) must still be there,
+ * byte for byte, whatever upstream did to it; a file that is gone, adopted
+ * from upstream or rewritten is an error, and so is a listed file the fork
+ * never had a version of.
  */
 function migrations({ cwd, head, base, upstreamRef, delta, ledger: rules }) {
   const findings = [];
@@ -111,22 +113,32 @@ function migrations({ cwd, head, base, upstreamRef, delta, ledger: rules }) {
         "differs from upstream; a migration already recorded on installed databases stays byte-identical unless it is listed in migrationExceptions"));
     }
   }
-  const controlled = new Map(treeBlobs(base, cwd, exceptionFiles).map((entry) => [entry.path, entry.oid]));
+  const controlled = new Map(treeBlobs(base, cwd, [...exceptionFiles]).map((entry) => [entry.path, entry.oid]));
   for (const path of exceptionFiles) {
-    // A fork file upstream never had is a fork migration, not an exception.
-    if (!upstream.has(path) && !fork.has(path)) continue;
-    const ours = fork.get(path) ?? null;
+    const file = path.slice(MIGRATIONS.length + 1);
     const before = controlled.get(path);
-    const theirs = upstream.get(path) ?? null;
-    if (before === null && ours !== null && theirs === null) {
-      findings.push(finding("error", "migration-exception-unknown-upstream", path, "is listed in migrationExceptions but upstream has no such file"));
+    if (before === undefined) {
+      // The fork had no version of this file before the sync, so there is none to keep.
+      if (fork.has(path) && !upstream.has(path)) {
+        findings.push(finding("error", "migration-exception-unknown-upstream", path, "is listed in migrationExceptions but upstream has no such file"));
+      } else if (upstream.has(path)) {
+        findings.push(finding("error", "migration-exception-without-fork-version", path,
+          `the fork had no version of ${file} before the sync; drop it from migrationExceptions, or restore the fork version before syncing`));
+      }
+      continue;
+    }
+    const ours = fork.get(path);
+    const theirs = upstream.get(path);
+    if (ours === undefined) {
+      findings.push(finding("error", "migration-exception-removed", path,
+        `the fork's ${file} is gone after the sync; restore it from ${base.slice(0, 12)}, whatever upstream did to it`));
     } else if (ours !== before) {
       findings.push(finding("error", ours === theirs ? "migration-exception-adopted" : "migration-exception-rewritten", path,
         ours === theirs
-          ? `now carries upstream's SQL; the fork keeps its own ${path.slice(MIGRATIONS.length + 1)} (restore it from ${base.slice(0, 12)})`
+          ? `now carries upstream's ${file}; the fork keeps its own (restore it from ${base.slice(0, 12)})`
           : `differs from the fork version before the sync (${base.slice(0, 12)}); restore it, or change it in a PR of its own`));
     }
-    if (delta.changed.has(path)) {
+    if (theirs !== undefined && delta.changed.has(path)) {
       findings.push(finding("risk", "migration-exception-upstream-changed", path,
         "upstream changed a file of the migration the fork keeps an exception for; re-apply the fork version deliberately"));
     }
@@ -313,11 +325,22 @@ export function mergedUpstream(base, head, upstreamRef, cwd) {
 }
 
 /**
+ * The newest official release `head` contains beyond `floor`: a sync merged
+ * by hand leaves the `upstream` branch behind, and the fork is then reviewed
+ * against the release it actually carries, not against the stale branch.
+ */
+function containedRelease(head, floor, official, cwd) {
+  return releaseTags(official, cwd).find(({ sha }) => commitSha(sha, cwd) && isAncestor(floor, sha, cwd) && isAncestor(sha, head, cwd)) ?? null;
+}
+
+/**
  * Review `head` (the fork after the merge) against `upstreamRef` with `base`
  * (the fork before the merge).
  *
  * The upstream tip under review is the one `head` merged: named by a merge in
- * its history, or simply contained in it. Until the fork takes newer upstream
+ * its history, or simply contained in it, as the newest official release it
+ * contains when that is newer than the `upstream` branch (a hint then asks
+ * for the branch to be fast-forwarded). Until the fork takes newer upstream
  * history (the `upstream` branch moves first, a draft PR is still open), a
  * head without it is reviewed in its steady state against the merge base, so
  * a full run or a change to the gate's files never reports the new history as
@@ -325,14 +348,24 @@ export function mergedUpstream(base, head, upstreamRef, cwd) {
  * `containsUpstream` (the rehearsal's snapshot). `conflicts` lists paths still
  * unresolved.
  */
-export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], branch, containsUpstream = false, ledger: rules = ledger }) {
+export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], branch, containsUpstream = false, ledger: rules = ledger, official = rules.official }) {
   head = commitSha(head, cwd);
   base = commitSha(base, cwd);
-  upstreamRef = commitSha(upstreamRef, cwd);
-  if (!head || !base || !upstreamRef) throw new Error(`unresolvable ref among head=${head}, base=${base}, upstream=${upstreamRef}`);
-  const merged = mergedUpstream(base, head, upstreamRef, cwd) ?? (isAncestor(upstreamRef, head, cwd) ? upstreamRef : null);
-  if (merged) upstreamRef = merged;
-  else if (!containsUpstream && !branch?.startsWith(rules.syncBranchPrefix)) upstreamRef = mergeBase(head, upstreamRef, cwd);
+  const branchTip = commitSha(upstreamRef, cwd);
+  if (!head || !base || !branchTip) throw new Error(`unresolvable ref among head=${head}, base=${base}, upstream=${upstreamRef}`);
+  upstreamRef = branchTip;
+  const baseline = [];
+  const named = mergedUpstream(base, head, branchTip, cwd);
+  if (named) upstreamRef = named;
+  else if (isAncestor(branchTip, head, cwd)) {
+    // The newest official release the fork contains beyond the `upstream` branch.
+    const release = containedRelease(head, branchTip, official, cwd);
+    if (release && release.sha !== branchTip) {
+      upstreamRef = release.sha;
+      baseline.push(finding("hint", "upstream-branch-behind", "refs/heads/upstream",
+        `origin/upstream is at ${branchTip.slice(0, 12)} while the fork already contains ${release.name} (${release.sha.slice(0, 12)}); fast-forward it: git push origin ${release.sha}:refs/heads/upstream`));
+    }
+  } else if (!containsUpstream && !branch?.startsWith(rules.syncBranchPrefix)) upstreamRef = mergeBase(head, branchTip, cwd);
   const upstreamBase = mergeBase(base, upstreamRef, cwd);
   const files = changedPaths(upstreamBase, upstreamRef, cwd);
   // Every file the checks read, fetched up front for a blobless checkout.
@@ -356,6 +389,7 @@ export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], branch
     delta: { files, migrations: migrationDelta, changed: new Set(files.map(({ path }) => path)) },
   };
   const checks = [
+    finish("baseline", `Upstream baseline ${upstreamRef.slice(0, 12)}`, baseline),
     migrations(context), incomingMigrations(context), thinPlugs(context),
     brandAssets(context), gofmtExceptions(context), brandOverlays(context),
   ];

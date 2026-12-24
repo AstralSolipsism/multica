@@ -13,13 +13,21 @@
 // the trial merge as `sync/upstream-<label>` and opens or updates its draft
 // PR. Publishing runs git and gh only; it never executes code from the merged
 // tree, so the job that holds the write token never runs unreviewed upstream
-// code. Everything the report claims is verified again, from the official
-// repository and from the fork's remote, before anything is written.
+// code. Everything the report claims is verified again before anything is
+// written: where git will actually fetch and push (rewrites applied), the
+// release as the official repository holds it under the report's own name,
+// and the base as the fork's mainline stands now. A push of files under
+// .github/workflows needs a credential with the Workflows permission, which
+// the default GITHUB_TOKEN never has; the workflow's publish job uses the
+// repository secret UPSTREAM_SYNC_TOKEN when it exists.
 //
 // Usage (from any checkout of the fork, remote `origin` = the fork):
 //   node scripts/upstream-sync/rehearse.mjs [--ref <tag|sha|branch>] [--label <name>]
 //       [--official <url>] [--no-fetch] [--base origin/main] [--out <dir>] [--github-output <file>] [--ledger <file>]
 //   node scripts/upstream-sync/rehearse.mjs --publish --report <report.json> [--official <url>] [--no-fetch] [--ledger <file>]
+//
+// The ledger names the official repository (official) and the fork's mainline
+// branch (baseBranch).
 //
 // Exit codes: 0 completed, 1 it could not complete.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,11 +37,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { checkSync, describe } from "./gate.mjs";
 import {
-  commitSha, config, digits, git, githubRepository, isAncestor, isSha, lines, remoteRepository, treeBlobs, unresolvedPaths,
+  commitSha, config, git, githubRepository, isAncestor, isRelease, isSha, lines, objectSha, redact, releaseRank, remoteRepository, treeBlobs,
+  unresolvedPaths,
 } from "./git.mjs";
 import ledger from "./ledger.json" with { type: "json" };
 
-export const OFFICIAL = "https://github.com/multica-ai/multica.git";
 const NAMESPACE = "refs/upstream-sync";
 const MARKER = "Upstream-sync-rehearsal:";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -41,36 +49,25 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 /**
  * Bring the official tags and main into a private namespace, anonymously even
  * when the checkout stored a token; local tags are never rewritten. A named
- * branch lands under heads, a commit SHA under commits. An object the clone
- * already has is not transferred again (GitHub even serves a fork's own
- * commits), so the fetch alone proves nothing about where a commit comes
- * from; `resolveRef` checks that official history contains it.
+ * branch lands under heads, a commit SHA under commits; `heads` takes every
+ * official branch. An object the clone already has is not transferred again
+ * (GitHub even serves a fork's own commits), so the fetch alone proves
+ * nothing about where a commit comes from; `resolveRef` checks that official
+ * history contains it.
  */
-export function fetchOfficial(cwd, official, ref) {
-  const targets = !ref ? [] : [isSha(ref) ? `${ref}:${NAMESPACE}/commits/${ref}` : `+refs/heads/${ref}:${NAMESPACE}/heads/${ref}`];
-  git(["-c", "http.https://github.com/.extraheader=", "fetch", "--no-tags", official,
-    `+refs/tags/*:${NAMESPACE}/tags/*`, `+refs/heads/main:${NAMESPACE}/heads/main`, ...targets], { cwd });
+export function fetchOfficial(cwd, official, { ref, heads = false } = {}) {
+  const targets = [];
+  if (ref) targets.push(isSha(ref) ? `${ref}:${NAMESPACE}/commits/${ref}` : `+refs/heads/${ref}:${NAMESPACE}/heads/${ref}`);
+  if (heads) targets.push(`+refs/heads/*:${NAMESPACE}/heads/*`);
+  git(["fetch", "--no-tags", official, `+refs/tags/*:${NAMESPACE}/tags/*`, `+refs/heads/main:${NAMESPACE}/heads/main`, ...targets], { cwd, auth: "" });
 }
-
-function releaseRank(a, b) {
-  const left = a.slice(1).split(".").map(Number);
-  const right = b.slice(1).split(".").map(Number);
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    const delta = (left[i] ?? 0) - (right[i] ?? 0);
-    if (delta !== 0) return delta;
-  }
-  return 0;
-}
-
-const isRelease = (name) => name.startsWith("v") && !name.includes("-") && name.slice(1).split(".").every(digits);
 
 /**
  * Resolve a tag, SHA or branch of the official repository to a commit and a
  * branch-safe label. Only the private namespace counts: a commit is an
  * upstream release only when history fetched from the official repository
  * (its tags, main, or a branch fetched by name) contains it, never because it
- * happens to exist in this fork. A commit on none of those is reached through
- * its branch: `--ref <branch>`, not `--ref <sha>`.
+ * happens to exist in this fork.
  */
 export function resolveRef(cwd, ref) {
   const prefix = `${NAMESPACE}/tags/`;
@@ -86,18 +83,59 @@ export function resolveRef(cwd, ref) {
   return found ? { ref: wanted, sha: commitSha(found, cwd), label: wanted } : null;
 }
 
-export const isGenerated = (path, rules = ledger) =>
-  rules.generatedPaths.some((rule) => rule.endsWith("/") ? path.startsWith(rule) : rule === path);
+/**
+ * Fetch `ref` from the official repository and resolve it. A commit SHA that
+ * no tag or main contains is looked up where it can only come from, the
+ * official branches, which are fetched for that purpose: a fresh checkout
+ * can rehearse any commit of an official branch by its SHA.
+ */
+function settleRef(cwd, official, ref, fetch) {
+  if (fetch) fetchOfficial(cwd, official);
+  let target = resolveRef(cwd, ref);
+  if (target || !fetch) return target;
+  try {
+    fetchOfficial(cwd, official, { ref });
+  } catch {
+    // Reported below as an unresolvable ref.
+  }
+  target = resolveRef(cwd, ref);
+  if (target || !isSha(ref)) return target;
+  fetchOfficial(cwd, official, { heads: true });
+  return resolveRef(cwd, ref);
+}
 
-/** Group each conflicted path by what it means for the fork. */
-export function classifyConflicts(conflicts, { brandAssets, rules = ledger }) {
+/**
+ * Whether a path may take the fork's side without a person: a lockfile, or a
+ * Go file both sides hold as generated code (the "Code generated … DO NOT
+ * EDIT." first line of the Go convention, which sqlc writes and a hand-written
+ * file in its output directory does not). The fork's deletion counts as its
+ * side. Anything else, a hand-written file in a generator's directory
+ * included, goes to a person.
+ */
+export function isGenerated(path, { cwd, ours, theirs, rules = ledger } = {}) {
+  if (rules.generatedPaths.includes(path)) return true;
+  return path.endsWith(".go") && marksGenerated(cwd, theirs, path)
+    && (!objectSha(`${ours}:${path}`, cwd) || marksGenerated(cwd, ours, path));
+}
+
+function marksGenerated(cwd, ref, path) {
+  const bytes = git(["show", `${ref}:${path}`], { cwd, encoding: "buffer" });
+  const first = bytes.toString("utf8").split("\n")[0].trim();
+  return first.startsWith("// Code generated ") && first.endsWith(" DO NOT EDIT.");
+}
+
+/**
+ * Group each conflicted path by what it means for the fork. `generated` is
+ * the set of paths that may take the fork's side (`isGenerated`).
+ */
+export function classifyConflicts(conflicts, { brandAssets, generated = new Set(), rules = ledger }) {
   const classes = { migrations: [], brandAssets: [], thinPlugs: [], generated: [], other: [] };
   const plugs = new Set(rules.thinPlugs.map((plug) => plug.path));
   for (const path of conflicts) {
     if (path.startsWith("server/migrations/")) classes.migrations.push(path);
     else if (brandAssets.has(path)) classes.brandAssets.push(path);
     else if (plugs.has(path)) classes.thinPlugs.push(path);
-    else if (isGenerated(path, rules)) classes.generated.push(path);
+    else if (generated.has(path)) classes.generated.push(path);
     else classes.other.push(path);
   }
   return classes;
@@ -142,14 +180,16 @@ function snapshot(worktree, conflicts) {
 const onPath = (command) => (process.env.PATH ?? "").split(delimiter).some((dir) => existsSync(join(dir, command)));
 
 /**
- * The gates that already exist, run from the trusted checkout against the
- * merged tree. A gate that reads the tree's contents (`needsCleanTree`) waits
- * for a merge without conflict markers; the ones that read git objects do not.
+ * The gates that already exist: the trusted checkout's scripts and
+ * dependencies, run against the merged tree. A gate that reads the tree's
+ * contents (`needsCleanTree`) waits for a merge without conflict markers; the
+ * ones that read git objects do not, and run where those objects are (`cwd`,
+ * the fork's clone: the snapshot commit exists there and nowhere else).
  */
-export const defaultGates = ({ repo, root, base, head, rules = ledger }) => [
+export const defaultGates = ({ cwd, repo, root, base, head, rules = ledger }) => [
   { id: "brand-sync", title: "node scripts/brand/sync.mjs --check", command: [process.execPath, join(repo, "scripts/brand/sync.mjs"), "--check", "--root", root], cwd: repo, needsCleanTree: true },
   { id: "branding", title: "node scripts/check-branding.mjs", command: [process.execPath, join(repo, "scripts/check-branding.mjs"), root], cwd: repo, needs: join(repo, "node_modules/typescript"), needsCleanTree: true },
-  { id: "migration-numbers", title: "node scripts/check-migration-numbers.mjs", command: [process.execPath, join(repo, "scripts/check-migration-numbers.mjs"), "--base", base, "--head", head], cwd: repo },
+  { id: "migration-numbers", title: "node scripts/check-migration-numbers.mjs", command: [process.execPath, join(repo, "scripts/check-migration-numbers.mjs"), "--base", base, "--head", head], cwd },
   { id: "gofmt", title: "bash scripts/check-gofmt.sh", command: ["bash", join(repo, "scripts/check-gofmt.sh")], cwd: root, needs: "gofmt", needsCleanTree: true },
   ...rules.goTests.map(({ id, package: pkg, test }) => ({
     id, title: `go test ${pkg} -run ${test}`, command: ["go", "test", pkg, "-run", test, "-count=1"], cwd: join(root, "server"), needs: "go", needsCleanTree: true,
@@ -181,8 +221,21 @@ export function fastForwardable(cwd, sha) {
   }
 }
 
+/**
+ * A push GitHub refused for lack of the Workflows permission, said in terms
+ * of what to do: the default GITHUB_TOKEN never has it, so changes under
+ * .github/workflows need the scoped credential (or a hand push). Any other
+ * failure stays git's.
+ */
+function refused(error, what, repository) {
+  if (!error.message.includes("without `workflows` permission")) throw error;
+  return new Error(`GitHub refused to push ${what}: the push changes files under .github/workflows and this run's credential has no Workflows permission, `
+    + `which the default GITHUB_TOKEN never has. Set the repository secret UPSTREAM_SYNC_TOKEN to a token on ${repository} with Contents, Workflows and `
+    + `Pull requests read and write, or push ${what} by hand`);
+}
+
 /** Move this repository's `upstream` branch to `sha` when that is a fast-forward; never force it. */
-export function pushUpstream({ cwd, sha }) {
+export function pushUpstream({ cwd, sha, repository }) {
   const current = lines(git(["ls-remote", "--heads", "origin", "refs/heads/upstream"], { cwd }))[0]?.split("\t")[0] ?? null;
   if (current === null) return { pushed: false, note: "origin has no upstream branch; left as is" };
   if (current === sha) return { pushed: false, note: "already at this commit" };
@@ -194,7 +247,11 @@ export function pushUpstream({ cwd, sha }) {
     descends = false; // the branch tip is not available locally: do not risk a non-fast-forward
   }
   if (!descends) return { pushed: false, note: "this release does not descend from upstream; branch left as is" };
-  git(["push", "origin", `${sha}:refs/heads/upstream`], { cwd });
+  try {
+    git(["push", "origin", `${sha}:refs/heads/upstream`], { cwd });
+  } catch (error) {
+    throw refused(error, `\`upstream\` to ${sha.slice(0, 12)}`, repository);
+  }
   return { pushed: true, note: "" };
 }
 
@@ -203,7 +260,7 @@ export function pushUpstream({ cwd, sha }) {
  * Only generated files may still conflict: the fork copy stands for a file
  * the fork has, and the fork's deletion stands for one it has not.
  */
-export function pushSyncBranch({ cwd, worktree, base, upstream, label, conflicts, rules = ledger }) {
+export function pushSyncBranch({ cwd, worktree, base, upstream, label, conflicts, rules = ledger, repository }) {
   const branch = `${rules.draftBranchPrefix}${label}`;
   const remote = lines(git(["ls-remote", "--heads", "origin", `refs/heads/${branch}`], { cwd }))[0]?.split("\t")[0] ?? "";
   if (remote) {
@@ -223,7 +280,7 @@ export function pushSyncBranch({ cwd, worktree, base, upstream, label, conflicts
     }
   }
   const message = [`Trial merge of multica-ai/multica ${label} (${upstream.sha}) into main, opened by the upstream sync rehearsal.`,
-    conflicts.length > 0 ? `Conflicts in generated files keep the fork copy; regenerate them (${rules.generatedPaths.join(", ")}) before review.` : "",
+    conflicts.length > 0 ? `Conflicts in generated files keep the fork copy; regenerate them (${rules.generatedPaths.join(", ")}, sqlc output) before review.` : "",
     `${MARKER} ${upstream.sha}`].filter(Boolean).join("\n");
   // A fixed date makes reruns produce the same commit, so an unchanged rehearsal pushes nothing new.
   const env = { GIT_AUTHOR_DATE: upstream.date, GIT_COMMITTER_DATE: upstream.date };
@@ -231,7 +288,11 @@ export function pushSyncBranch({ cwd, worktree, base, upstream, label, conflicts
   git(["-c", `user.name=${config("user.name", cwd) ?? "github-actions[bot]"}`,
     "-c", `user.email=${config("user.email", cwd) ?? "41898282+github-actions[bot]@users.noreply.github.com"}`,
     "commit", "--no-verify", "--quiet", "-m", `Sync upstream ${label}\n${message}`], { cwd: worktree, env });
-  git(["push", `--force-with-lease=refs/heads/${branch}:${remote}`, "origin", `HEAD:refs/heads/${branch}`], { cwd: worktree, env });
+  try {
+    git(["push", `--force-with-lease=refs/heads/${branch}:${remote}`, "origin", `HEAD:refs/heads/${branch}`], { cwd: worktree, env });
+  } catch (error) {
+    throw refused(error, `\`${branch}\``, repository);
+  }
   return { branch, pushed: true, commit: commitSha("HEAD", worktree), note: "" };
 }
 
@@ -277,7 +338,7 @@ export function renderReport(report, { pullRequestBody = false } = {}) {
     `- Upstream \`${upstream.label}\` at \`${upstream.sha.slice(0, 12)}\`: ${review ? `${review.delta.commits} commits and ${review.delta.files} changed paths since baseline \`${review.upstreamBase.slice(0, 12)}\`` : "trial merge only"}.`,
     `- Channel: **${channel}**${publishable ? " (no conflicts outside generated files)" : " (conflicts need a manual sync)"}.`,
     pullRequestBody
-      ? "- Opened by the upstream sync rehearsal (`scripts/upstream-sync/rehearse.mjs --publish`) as a draft. CI runs that the workflow's own pushes trigger wait for approval by someone with write access; a hand push starts them at once."
+      ? "- Opened by the upstream sync rehearsal (`scripts/upstream-sync/rehearse.mjs --publish`) as a draft. Pushes to this branch start no workflow (this repository's `push` triggers are `main` only). Opened with the default `GITHUB_TOKEN`, this PR's `pull_request` runs wait for approval (Approve workflows to run); opened with the scoped `UPSTREAM_SYNC_TOKEN`, they start at once."
       : `- Draft PR: ${publish ? `\`${publish.branch}\` ${publish.pushed ? "pushed" : "kept"} (${publish.pullRequest})` : "none (rehearsal only)"}.`,
     `- \`upstream\` branch: ${upstreamBranch
       ? (upstreamBranch.pushed ? "fast-forwarded to this release" : upstreamBranch.note)
@@ -310,20 +371,11 @@ export function renderReport(report, { pullRequestBody = false } = {}) {
  * the trusted checkout whose scripts and dependencies are used. Nothing is
  * written: the trial merge lives in a temporary worktree.
  */
-export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, official = OFFICIAL, fetch = true, rules = ledger, gates = defaultGates }) {
-  if (fetch) fetchOfficial(cwd, official);
-  let target = resolveRef(cwd, ref);
-  if (!target && fetch) {
-    // A branch, or a commit only reachable from one, needs its own fetch.
-    try {
-      fetchOfficial(cwd, official, ref);
-    } catch {
-      // Reported below as an unresolvable ref.
-    }
-    target = resolveRef(cwd, ref);
-  }
-  if (!target) throw new Error(`cannot resolve upstream ref "${ref}" in the official repository's tags or main`
-    + `${isSha(ref) ? "; a commit on a branch is reached through the branch: --ref <branch>" : ""}`);
+export function rehearse({ cwd, repo = REPO, rules = ledger, base = `origin/${rules.baseBranch}`, ref, label, official, fetch = true, gates = defaultGates }) {
+  official ??= rules.official;
+  let target = settleRef(cwd, official, ref, fetch);
+  if (!target) throw new Error(`cannot resolve upstream ref "${ref}": it is not a tag, main or a branch of the official repository`
+    + `${isSha(ref) ? `, and no official tag, main or branch contains that commit` : ""}`);
   target = { ...target, label: label ?? target.label, date: git(["log", "-1", "--format=%cI", target.sha], { cwd }).trim() };
   const baseSha = commitSha(base, cwd);
   if (!baseSha) throw new Error(`base ${base} does not resolve to a commit`);
@@ -333,14 +385,16 @@ export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, o
 
   const { worktree, conflicts } = trialMerge(cwd, baseSha, target.sha);
   try {
+    const generated = new Set(conflicts.filter((path) => isGenerated(path, { cwd, ours: baseSha, theirs: target.sha, rules })));
     const conflictClasses = classifyConflicts(conflicts, {
       brandAssets: new Set(Object.keys(JSON.parse(git(["show", `${baseSha}:${rules.brand.manifest}`], { cwd })).assets)),
+      generated,
       rules,
     });
-    const publishable = conflicts.every((path) => isGenerated(path, rules));
+    const publishable = generated.size === conflicts.length;
     const head = snapshot(worktree, conflicts);
     const review = checkSync({ cwd, head, base: baseSha, upstreamRef: target.sha, conflicts, ledger: rules, containsUpstream: true });
-    const runs = runGates(gates({ repo, root: worktree, base: baseSha, head, rules }), conflicts.length);
+    const runs = runGates(gates({ cwd, repo, root: worktree, base: baseSha, head, rules }), conflicts.length);
     const heavy = conflicts.length > 0 || review.checks.some((check) => check.status === "error" || check.status === "risk")
       || runs.some((gate) => gate.status === "fail");
     return {
@@ -352,52 +406,65 @@ export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, o
 }
 
 /**
- * Act on a rehearsal report. Every write target is verified first: all fetch
- * and push URLs of `origin`, and the repository this runs in, must be the
- * ledger's fork and never the official repository. The release and the base
- * are resolved again from the official repository, so a report cannot move
- * `upstream` to a commit that is not an official one, and the sync branch is
- * built on the base the report reviewed. The merged tree is never executed.
+ * Act on a rehearsal report. Nothing the report says is trusted past the
+ * checks that can be made again, and every one of them runs before the first
+ * write:
+ *
+ * - where the writes go: every fetch and push URL of `origin` as git will use
+ *   it (rewrites applied), and the repository this runs in, must be the
+ *   ledger's fork and never the official repository;
+ * - the release: resolved again by the report's own name from the official
+ *   repository, it must be the commit the report reviewed;
+ * - the base: the fork's mainline as origin holds it now must be the commit
+ *   the report reviewed, so a stale or altered report never builds a sync
+ *   branch on anything else;
+ * - the merge: rebuilt from that base and release, it may conflict in
+ *   generated files only.
+ *
+ * The merged tree is never executed. `repositoryOf` names the repository
+ * `origin` writes to; tests substitute it to route the fork to a local
+ * repository.
  */
-export function publish({ cwd, report, official = OFFICIAL, fetch = true, rules = ledger, run = defaultRunner }) {
-  if (!report?.upstream?.sha || !report.base || !["rehearsed", "up-to-date"].includes(report.status)) {
-    throw new Error("the report is not a rehearsal report (status, base and upstream.sha are required)");
+export function publish({ cwd, report, official, fetch = true, rules = ledger, run = defaultRunner, repositoryOf = remoteRepository }) {
+  official ??= rules.official;
+  if (!report?.upstream?.ref || !report.upstream.sha || !report.base || !["rehearsed", "up-to-date"].includes(report.status)) {
+    throw new Error("the report is not a rehearsal report (status, base and upstream.ref/sha are required)");
   }
-  const fork = remoteRepository(cwd);
+  const fork = repositoryOf(cwd);
   const officialRepository = githubRepository(official);
   const here = process.env.GITHUB_REPOSITORY?.toLowerCase();
   if (fork === officialRepository || here === officialRepository) throw new Error("refusing to publish: origin is the official repository");
   if (fork !== rules.fork || (here && here !== rules.fork)) {
     throw new Error(`refusing to publish: origin and this run must be ${rules.fork}, found origin ${fork}${here ? ` and run ${here}` : ""}`);
   }
-  // The release as the report named it: by SHA, and through its branch when it
-  // is on none of the tags or main. Whatever exists in this fork, only history
-  // fetched from the official repository vouches for the commit.
-  const wanted = isSha(report.upstream.ref ?? "") ? [report.upstream.sha] : [report.upstream.sha, report.upstream.ref];
-  for (const name of fetch ? wanted : []) {
-    try {
-      fetchOfficial(cwd, official, name);
-    } catch {
-      // Not in the official repository under this name: resolved below.
-    }
-  }
-  const target = resolveRef(cwd, report.upstream.sha);
+  const target = settleRef(cwd, official, report.upstream.ref, fetch);
   if (!target) throw new Error(`commit ${report.upstream.sha} is not in the official repository; the report cannot be published`);
+  if (target.sha !== report.upstream.sha) {
+    throw new Error(`the report names ${report.upstream.ref} at ${report.upstream.sha.slice(0, 12)} but the official repository holds it at ${target.sha.slice(0, 12)}: `
+      + "the ref moved or the report was altered; run the rehearsal again");
+  }
+  if (fetch) git(["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${rules.baseBranch}`], { cwd });
+  const mainline = commitSha(fetch ? "FETCH_HEAD" : `refs/remotes/origin/${rules.baseBranch}`, cwd);
+  if (!mainline) throw new Error(`origin/${rules.baseBranch} does not resolve; the report's base cannot be checked`);
+  if (report.base !== mainline) {
+    throw new Error(`the report reviewed base ${report.base.slice(0, 12)} but origin/${rules.baseBranch} is at ${mainline.slice(0, 12)}: `
+      + "main moved since the rehearsal, or the base is not the mainline; run the rehearsal again");
+  }
+  const baseSha = report.base;
   target.label = report.upstream.label;
   target.date = git(["log", "-1", "--format=%cI", target.sha], { cwd }).trim();
-  const baseSha = commitSha(report.base, cwd);
-  if (!baseSha) throw new Error(`the report's base ${report.base} is not in this checkout`);
 
-  const result = { ...report, publish: null, upstreamBranch: pushUpstream({ cwd, sha: target.sha }) };
+  const result = { ...report, publish: null, upstreamBranch: pushUpstream({ cwd, sha: target.sha, repository: fork }) };
   if (report.status === "up-to-date" || !report.publishable) return result;
 
   const { worktree, conflicts } = trialMerge(cwd, baseSha, target.sha);
   try {
     // The same base and the same release give the same merge; anything else means the report is stale.
-    if (!conflicts.every((path) => isGenerated(path, rules))) {
-      throw new Error(`the merge of ${target.label} into ${baseSha.slice(0, 12)} conflicts outside generated files (${conflicts.filter((path) => !isGenerated(path, rules)).slice(0, 5).join(", ")}); the report no longer describes it`);
+    const generated = new Set(conflicts.filter((path) => isGenerated(path, { cwd, ours: baseSha, theirs: target.sha, rules })));
+    if (generated.size !== conflicts.length) {
+      throw new Error(`the merge of ${target.label} into ${baseSha.slice(0, 12)} conflicts outside generated files (${conflicts.filter((path) => !generated.has(path)).slice(0, 5).join(", ")}); the report no longer describes it`);
     }
-    result.publish = pushSyncBranch({ cwd, worktree, base: baseSha, upstream: target, label: target.label, conflicts, rules });
+    result.publish = pushSyncBranch({ cwd, worktree, base: baseSha, upstream: target, label: target.label, conflicts, rules, repository: fork });
     if (result.publish.pushed) {
       // The draft PR carries the rehearse job's full report, rendered for the PR.
       result.publish.body = renderReport({ ...result, publish: { ...result.publish, pullRequest: "" } }, { pullRequestBody: true });
@@ -436,15 +503,15 @@ function main(argv) {
   };
   const mode = argv.includes("--publish") ? "publish" : "rehearsal";
   try {
-    const common = { cwd: process.cwd(), official: flag("--official") ?? OFFICIAL, fetch: !argv.includes("--no-fetch") };
-    common.rules = flag("--ledger") ? JSON.parse(readFileSync(flag("--ledger"), "utf8")) : ledger;
+    const rules = flag("--ledger") ? JSON.parse(readFileSync(flag("--ledger"), "utf8")) : ledger;
+    const common = { cwd: process.cwd(), official: flag("--official") ?? rules.official, fetch: !argv.includes("--no-fetch"), rules };
     let report;
     if (mode === "publish") {
       const reportFile = flag("--report");
       if (!reportFile) throw new Error("--publish needs --report <report.json>");
       report = publish({ ...common, report: JSON.parse(readFileSync(reportFile, "utf8")) });
     } else {
-      report = rehearse({ ...common, base: flag("--base") ?? "origin/main", ref: flag("--ref"), label: flag("--label") });
+      report = rehearse({ ...common, base: flag("--base") ?? `origin/${rules.baseBranch}`, ref: flag("--ref"), label: flag("--label") });
     }
     const summary = renderReport(report);
     if (mode === "publish") {
@@ -469,7 +536,7 @@ function main(argv) {
     });
     return 0;
   } catch (error) {
-    console.error(`${mode} failed: ${error.message}`);
+    console.error(redact(`${mode} failed: ${error.message}`));
     return 1;
   }
 }

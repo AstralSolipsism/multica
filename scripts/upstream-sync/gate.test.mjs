@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { checkSync, detectSync, mergedUpstream } from "./gate.mjs";
-import { ENV, RULES, commit, git, scenario, tempDir, write } from "./fixture.mjs";
+import { ENV, RULES, UPSTREAM_NEXT, commit, git, scenario, tempDir, write } from "./fixture.mjs";
 
 const script = fileURLToPath(new URL("./gate.mjs", import.meta.url));
-const CHECKS = ["migrations", "incoming-migrations", "thin-plugs", "brand-assets", "gofmt-exceptions", "brand-overlays"];
+const CHECKS = ["baseline", "migrations", "incoming-migrations", "thin-plugs", "brand-assets", "gofmt-exceptions", "brand-overlays"];
 const review = (s, conflicts = []) => checkSync({ cwd: s.cwd, head: s.head, base: s.base, upstreamRef: s.upstreamRef, ledger: s.ledger, conflicts });
 // Error-message matchers; the upstream-sync scripts and tests use no regular expressions.
 const says = (text) => (error) => error.message.includes(text);
@@ -61,7 +61,7 @@ test("migrations: a rewritten, removed or colliding upstream migration fails; th
   // The sync adopted upstream's 467 up SQL: an error on its own, whatever the down file says.
   const adopted = review(scenario(t, { upstreamNext }));
   assert.deepEqual(codes(adopted, "migrations"), ["upstream-migration-in-fork-range", "migration-exception-adopted", "migration-exception-upstream-changed"]);
-  assert.ok(adopted.checks[0].findings.find((entry) => entry.code === "migration-exception-adopted").message.includes("now carries upstream's SQL"));
+  assert.ok(codes(adopted, "migrations").includes("migration-exception-adopted") && JSON.stringify(adopted.checks).includes("now carries upstream's 467_override.up.sql; the fork keeps its own"));
   assert.equal(adopted.ok, false);
 });
 
@@ -73,7 +73,30 @@ test("migrations: each file of the exception is held to the fork's version, up a
   assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: upstreamSql[`${GO}467_override.up.sql`] }), ["migration-exception-adopted"]);
   assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.down.sql`]: upstreamSql[`${GO}467_override.down.sql`] }), ["migration-exception-adopted"]);
   assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: "UPDATE t SET x = 3;\n" }), ["migration-exception-rewritten"]);
-  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: null }), ["upstream-migration-removed", "migration-exception-rewritten"]);
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: null }), ["upstream-migration-removed", "migration-exception-removed"]);
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.down.sql`]: null }), ["upstream-migration-removed", "migration-exception-removed"]);
+
+  // Upstream and the merge both drop a file: whether the controlled file survives is decided by the fork's base, not by what is left to compare.
+  const both = (path) => review(scenario(t, { upstreamNext: { [path]: null }, merged: { [path]: null } }));
+  for (const path of Object.keys(forkSql)) {
+    const dropped = both(path);
+    assert.deepEqual(codes(dropped, "migrations"), ["migration-exception-removed"], path);
+    assert.equal(dropped.ok, false);
+    assert.ok(dropped.checks.find((check) => check.id === "migrations").findings[0].message.includes(`the fork's ${path.slice(GO.length)} is gone after the sync`));
+  }
+  // Upstream alone drops it and the fork keeps its file: nothing to report.
+  assert.deepEqual(codes(review(scenario(t, { upstreamNext: { [`${GO}467_override.down.sql`]: null }, merged: forkSql })), "migrations"), []);
+
+  // A listed file the fork never had a version of is a ledger error, not a free pass.
+  const s = scenario(t);
+  git(s.cwd, "checkout", "--quiet", "-b", "lean", "main");
+  git(s.cwd, "rm", "--quiet", "--", `${GO}467_override.down.sql`);
+  git(s.cwd, "commit", "--quiet", "-m", "the fork never overrode the down file");
+  git(s.cwd, "checkout", "--quiet", "-b", "lean-sync", "lean");
+  spawnSync("git", ["merge", "--no-commit", "--no-ff", "upstream"], { cwd: s.cwd, env: ENV, stdio: "ignore" });
+  commit(s.cwd, "lean sync", { ...UPSTREAM_NEXT, [`${GO}467_override.down.sql`]: upstreamSql[`${GO}467_override.down.sql`] });
+  const neverHad = checkSync({ cwd: s.cwd, head: "lean-sync", base: "lean", upstreamRef: "upstream", ledger: s.ledger });
+  assert.deepEqual(codes(neverHad, "migrations"), ["migration-exception-without-fork-version"]);
 });
 
 test("incoming migrations: foreign keys, grants and a wakeup capture redefinition are risks; comments are not", (t) => {
@@ -102,7 +125,7 @@ test("thin plugs: lost anchors, restored symbols and residual over budget fail; 
 
   const budget = review(scenario(t, { merged: { "host.go": "package host\n\nfunc Upstream() {}\n\nfunc forkPlug() {}\nfunc extra() {}\n" } }));
   assert.deepEqual(plugFindings(budget), [["plug-budget-exceeded", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
-  assert.ok(budget.checks[2].findings[0].message.includes("+3/-0 exceeds the budget +2/-0"), budget.checks[2].findings[0].message);
+  assert.ok(codes(budget, "thin-plugs").includes("plug-budget-exceeded") && JSON.stringify(budget.checks).includes("+3/-0 exceeds the budget +2/-0"));
 
   const removed = review(scenario(t, { merged: { "host.go": "package host\n\nfunc forkPlug() {}\n" } }));
   assert.deepEqual(plugFindings(removed), [["plug-budget-exceeded", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
@@ -234,6 +257,32 @@ test("an upstream branch ahead of the head reviews the steady state; only a sync
   assert.equal(synced.upstreamRef, tip);
   assert.equal(synced.ok, true);
   assert.deepEqual(synced.delta.migrations.added, ["002_new"]);
+});
+
+test("a release the fork already contains outranks an `upstream` branch left behind, and says so", (t) => {
+  const s = scenario(t);
+  const tip = git(s.cwd, "rev-parse", "upstream").trim();
+  git(s.cwd, "tag", "v0.2.0", "upstream");
+  git(s.cwd, "tag", "v0.2.1-rc1", "upstream");
+  // The release was merged into main by hand; the `upstream` branch still sits at the fork point.
+  git(s.cwd, "checkout", "--quiet", "main");
+  git(s.cwd, "merge", "--quiet", "--no-edit", "sync");
+  const stale = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger, official: s.cwd });
+  assert.equal(stale.upstreamRef, tip, "reviewed against the release main carries, not against the stale branch");
+  assert.deepEqual(stale.delta.commits, 0);
+  assert.equal(stale.ok, true, "the residuals of the release, not of a branch a release behind");
+  assert.deepEqual(stale.checks.find((check) => check.id === "baseline").findings, [{
+    severity: "hint", code: "upstream-branch-behind", path: "refs/heads/upstream",
+    message: `origin/upstream is at ${git(s.cwd, "rev-parse", "upstream~1").trim().slice(0, 12)} while the fork already contains v0.2.0 (${tip.slice(0, 12)}); fast-forward it: git push origin ${tip}:refs/heads/upstream`,
+  }]);
+  // The branch moved too: nothing to say. A release the fork lacks, or a pre-release, does not count.
+  const moved = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream", ledger: s.ledger, official: s.cwd });
+  assert.equal(moved.upstreamRef, tip);
+  assert.deepEqual(moved.checks[0].findings, []);
+  // No official repository to ask (the default ledger): the branch tip stands.
+  const unasked = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger });
+  assert.equal(unasked.upstreamRef, git(s.cwd, "rev-parse", "upstream~1").trim());
+  assert.deepEqual(unasked.checks[0].findings, []);
 });
 
 test("detect: sync branches, merged upstream ancestry and gate changes need the review; ordinary changes do not", (t) => {

@@ -7,12 +7,42 @@ import { execFileSync, spawnSync } from "node:child_process";
 
 const MAX_BUFFER = 256 * 1024 * 1024;
 
-/** `git` stdout as a string (or Buffer when `encoding` is "buffer"); throws with git's stderr. */
-export function git(args, { cwd, input, encoding = "utf8", env } = {}) {
+/**
+ * Strip the credentials of every URL in `text` (`scheme://user:password@host`
+ * becomes `scheme://***@host`), in any protocol and without patterns: the
+ * user information is whatever lies between `://` and the first `@` or `/`.
+ */
+export function redact(text) {
+  let out = "";
+  let rest = String(text);
+  for (let scheme = rest.indexOf("://"); scheme !== -1; scheme = rest.indexOf("://")) {
+    out += rest.slice(0, scheme + "://".length);
+    rest = rest.slice(scheme + "://".length);
+    let stop = 0;
+    while (stop < rest.length && !"/@ \n".includes(rest[stop])) stop++;
+    const credentials = rest.slice(0, stop);
+    if (rest[stop] === "@" && credentials.length > 0) out += "***";
+    else out += credentials;
+    if (stop < rest.length) {
+      out += rest[stop];
+      rest = rest.slice(stop + 1);
+    }
+  }
+  return out + rest;
+}
+
+/**
+ * `git` stdout as a string (or Buffer when `encoding` is "buffer"); throws with git's stderr.
+ * `auth` sets the HTTP header GitHub authenticates (`""` makes the request
+ * anonymous whatever the checkout stored); it is never part of the error
+ * message.
+ */
+export function git(args, { cwd, input, encoding = "utf8", env, auth } = {}) {
+  const command = auth === undefined ? args : ["-c", `http.https://github.com/.extraheader=${auth}`, ...args];
   try {
-    return execFileSync("git", args, { cwd, encoding: encoding === "buffer" ? null : encoding, input, env: env && { ...process.env, ...env }, maxBuffer: MAX_BUFFER, stdio: ["pipe", "pipe", "pipe"] });
+    return execFileSync("git", command, { cwd, encoding: encoding === "buffer" ? null : encoding, input, env: env && { ...process.env, ...env }, maxBuffer: MAX_BUFFER, stdio: ["pipe", "pipe", "pipe"] });
   } catch (error) {
-    throw new Error(`git ${args.join(" ")} failed: ${error.stderr?.toString().trim() || error.message}`);
+    throw new Error(redact(`git ${args.join(" ")} failed: ${error.stderr?.toString().trim() || error.message}`));
   }
 }
 
@@ -155,6 +185,42 @@ export function prefetch(cwd, ref, paths) {
 const allChars = (alphabet) => (text) => text.length > 0 && [...text].every((ch) => alphabet.includes(ch));
 export const digits = allChars("0123456789");
 export const isSha = (text) => text.length === 40 && allChars("0123456789abcdef")(text.toLowerCase());
+/** A release tag name: `vX.Y.Z` with no suffix. */
+export const isRelease = (name) => name.startsWith("v") && !name.includes("-") && name.slice(1).split(".").every(digits);
+
+/** Whether release tag `a` is older (negative), equal (0) or newer (positive) than `b`. */
+export function releaseRank(a, b) {
+  const left = a.slice(1).split(".").map(Number);
+  const right = b.slice(1).split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const delta = (left[i] ?? 0) - (right[i] ?? 0);
+    if (delta !== 0) return delta;
+  }
+  return 0;
+}
+
+/**
+ * `{ name, sha }` of every release tag the repository at `url` lists
+ * (annotated tags peeled to the commit), newest first; an empty list when it
+ * cannot be reached. Asked anonymously: the header a checkout stored for
+ * GitHub is not sent along.
+ */
+export function releaseTags(url, cwd) {
+  let listed;
+  try {
+    listed = git(["ls-remote", "--tags", url], { cwd, auth: "" });
+  } catch {
+    return [];
+  }
+  const tags = new Map();
+  for (const line of lines(listed)) {
+    const [sha, ref] = line.split("\t");
+    const peeled = ref.endsWith("^{}");
+    const name = ref.slice("refs/tags/".length, peeled ? -"^{}".length : undefined);
+    if (isRelease(name) && (!tags.has(name) || peeled)) tags.set(name, sha);
+  }
+  return [...tags].map(([name, sha]) => ({ name, sha })).sort((a, b) => releaseRank(b.name, a.name));
+}
 
 /**
  * `owner/repository` of a GitHub remote URL in any protocol (`https`,
@@ -180,16 +246,39 @@ export function githubRepository(url) {
 }
 
 /**
+ * Every fetch URL and push URL of `remote` as git itself will use them:
+ * `url.<base>.insteadOf` and `pushInsteadOf` rewrites applied, and, where push
+ * URLs are configured, those in place of the fetch URL. What the config says
+ * is not where a push lands; this is.
+ */
+export function remoteUrls(cwd, remote = "origin") {
+  const read = (flags) => {
+    const result = spawnSync("git", ["remote", "get-url", ...flags, "--all", remote], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (result.status !== 0) throw new Error(`cannot read the URLs of remote ${remote}: ${redact(result.stderr.trim())}`);
+    return lines(result.stdout);
+  };
+  const fetch = read([]);
+  const push = read(["--push"]);
+  return { fetch, push: push.length > 0 ? push : fetch };
+}
+
+/** A URL as it may appear in a message: its GitHub repository, or the kind of target it is; never the URL itself. */
+const describeUrl = (url) => githubRepository(url)
+  ?? (url.includes("://") || url.startsWith("git@") ? "a URL outside github.com" : "a local path");
+
+/**
  * The one GitHub repository (`owner/repository`) that every fetch and push
- * URL of `remote` names; an error naming what it found instead. `git push`
- * writes to every push URL, so a second one is never ignored. The URLs are
- * read as configured: a local `insteadOf` rewriting is the operator's own.
+ * URL of `origin` names once git has applied its rewrites; an error naming
+ * what it found instead. `git push` writes to every push URL, so a second one
+ * is never ignored, and a configured `fork/multica` that `insteadOf` routes
+ * elsewhere is judged by where it goes.
  */
 export function remoteRepository(cwd, remote = "origin") {
-  const urls = [...configAll(`remote.${remote}.url`, cwd), ...configAll(`remote.${remote}.pushurl`, cwd)];
-  const owners = new Set(urls.map(githubRepository));
+  const { fetch, push } = remoteUrls(cwd, remote);
+  const owners = new Set([...fetch, ...push].map(githubRepository));
   if (owners.size !== 1 || owners.has(null)) {
-    throw new Error(`every fetch and push URL of ${remote} must name one GitHub repository; found ${urls.join(", ")}`);
+    const describe = (urls) => urls.map(describeUrl).join(" and ");
+    throw new Error(`every fetch and push URL of ${remote} must name one GitHub repository; found fetch ${describe(fetch)}, push ${describe(push)}`);
   }
   return [...owners][0];
 }
