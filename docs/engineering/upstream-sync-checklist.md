@@ -310,9 +310,8 @@ The two high-churn hosts deserve the discipline most: upstream rewrites
 often. Fork implementation code stays in separate fork-owned files
 (`cmd_labrastro_issue_search.go` holds the search page helpers that
 `runIssueSearch` calls; `labrastro_daemon_hooks.go`, `planquota_cache.go`,
-`hostmetrics.go`, `media.go` and `thinking_tag.go` hold the daemon plugs) and
-the hosts carry only the anchors the ledger names. In
-particular:
+`hostmetrics.go`, `media.go` and `thinking_tag.go` hold the daemon plugs)
+and the hosts carry only the anchors the ledger names. In particular:
 
 - The CLI attachment rewrite uses upstream `applyAttachmentLinks`; it carries
   no fork plug. Blockers use upstream's native flags (`--blocked-by`,
@@ -399,8 +398,9 @@ fork file. What the anchors and the budgets cannot express:
   through its more permissive owner. The page owner is one tail call.
   Upstream's `hidden.Empty()` early return is the same call: a caller who
   sees every project skips the owner lookups, never the orphan-page check (a
-  row without a page still answers without a query). `requireAttachmentVisible`
-  keeps `BaselinePageID` out of the "outside any issue" guest branch.
+  row without a page still answers without a query).
+  `requireAttachmentVisible` keeps `BaselinePageID` out of the "outside any
+  issue" guest branch.
 - `handler/daemon.go`: the import order and struct alignment differ from
   upstream only because upstream's file is not gofmt-clean and the fork's
   must be. The fallback `switch` and the prior-session query are upstream's;
