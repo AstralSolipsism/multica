@@ -60,11 +60,15 @@ locally with Git and the CI Go 1.26 toolchain on `PATH`.
 
 The `upstream-sync` job feeds `backend` and is selected on every run through
 the `always` scope, so a skipped or failed result fails `CI required`. Its
-first step decides in seconds whether the change is an upstream sync — the
-branch is under `sync/`, the head merges upstream ancestry the base lacks,
-the change touches the gate's own files (`gatePaths` in
-`scripts/upstream-sync/ledger.json`), or the run is a scheduled or manual full
-run — and only then runs `node scripts/upstream-sync/gate.mjs check`. Every
+first step, `scripts/upstream-sync/ci-detect.sh`, decides in seconds whether
+the change is an upstream sync — the branch is under `sync/`, the head merges
+upstream ancestry the base lacks, the change touches the gate's own files
+(`gatePaths` in `scripts/upstream-sync/ledger.json`), or the run is a
+scheduled or manual full run — and only then runs
+`node scripts/upstream-sync/gate.mjs check`. The script prints the one
+`run=true|false` line the second step reads and fails the step when the
+detection itself fails (a base that does not resolve is a broken run, never an
+ordinary change), so a review that could not run never reads as a skip. Every
 other pull request pays one blobless checkout and that detection step.
 
 The review is ledger-driven and records no commit: it takes the previous

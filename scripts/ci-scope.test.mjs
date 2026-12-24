@@ -234,16 +234,25 @@ for (const gate of ["frontend", "backend"]) {
 
 // The upstream-sync gate decides its own depth, so it is selected on every
 // event and must succeed on every event; its short circuit lives in the job.
+// The detection step is scripts/upstream-sync/ci-detect.sh, exercised for real
+// (error exit, ordinary skip, enforced review) in scripts/upstream-sync/ci-detect.test.mjs;
+// here only its wiring in the job.
 test("the upstream-sync gate is always selected and always required", () => {
   assert.equal(productionMapping("backend")["upstream-sync"], "always");
-  assert.match(jobs["upstream-sync"], /^    if: \$\{\{ needs\.changes\.outputs\.always == 'true' \}\}$/m);
-  assert.match(jobs["upstream-sync"], /^          filter: blob:none$/m);
-  assert.match(jobs["upstream-sync"], /^          persist-credentials: false$/m);
-  assert.match(jobs["upstream-sync"], /run: echo "run=\$\(node scripts\/upstream-sync\/gate\.mjs detect --base "\$BASE" --head "\$HEAD" --branch "\$BRANCH" --event "\$EVENT_NAME"\)" >> "\$GITHUB_OUTPUT"$/m);
-  assert.match(jobs["upstream-sync"], /^        if: steps\.sync\.outputs\.run == 'true'$/m);
-  assert.match(jobs["upstream-sync"], /run: node scripts\/upstream-sync\/gate\.mjs check --base "\$BASE" --head "\$HEAD" --branch "\$BRANCH"$/m);
+  const job = jobs["upstream-sync"];
+  const linesOf = job.split("\n").map((line) => line.trim());
+  for (const line of [
+    "if: ${{ needs.changes.outputs.always == 'true' }}", "filter: blob:none", "persist-credentials: false",
+    // `github.base_ref` is the context's name; the event payload has no `base_ref`.
+    "BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || github.sha }}",
+    'run: bash scripts/upstream-sync/ci-detect.sh >> "$GITHUB_OUTPUT"',
+    "if: steps.sync.outputs.run == 'true'",
+    'run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD" --branch "$BRANCH"',
+  ]) {
+    assert.ok(linesOf.includes(line), line);
+  }
   // The other jobs already run the gates it chains; the review itself needs no toolchain.
-  assert.doesNotMatch(jobs["upstream-sync"], /pnpm\/action-setup|actions\/setup-go|pnpm install/);
+  for (const tooling of ["pnpm/action-setup", "actions/setup-go", "pnpm install"]) assert.equal(job.includes(tooling), false, tooling);
   for (const event of ["pull_request", "push", "schedule", "workflow_dispatch"]) {
     const outputs = decideScopes(event, event === "pull_request" || event === "push" ? filterFiles(["README.md"]) : {});
     assert.equal(productionNeeds("backend", outputs)["upstream-sync"].result, "success", event);

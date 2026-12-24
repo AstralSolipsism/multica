@@ -852,6 +852,15 @@ jobs:
     if: ${{ needs.changes.outputs.always == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One definition of the comparison for both steps. A pull request compares
+    # its head with the base branch as fetched (`github.base_ref` is the
+    # context's name; the event payload has no `base_ref`); a push with its
+    # previous tip; a scheduled or manual run with its own commit.
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || github.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.1.0
@@ -871,21 +880,14 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: git fetch --no-tags --filter=blob:none origin "+refs/pull/$NUMBER/head:refs/remotes/pull/$NUMBER/head"
 
+      # The script prints `run=true|false` and fails the step when detection
+      # itself fails; wrapping the command in an echo would swallow that exit.
       - name: Detect an upstream sync
         id: sync
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.base_ref) || github.event.before || github.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: echo "run=$(node scripts/upstream-sync/gate.mjs detect --base "$BASE" --head "$HEAD" --branch "$BRANCH" --event "$EVENT_NAME")" >> "$GITHUB_OUTPUT"
+        run: bash scripts/upstream-sync/ci-detect.sh >> "$GITHUB_OUTPUT"
 
       - name: Review the upstream sync
         if: steps.sync.outputs.run == 'true'
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.base_ref) || github.event.before || github.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD" --branch "$BRANCH"
 
   # Preserve the existing required-check name while allowing tests, generated

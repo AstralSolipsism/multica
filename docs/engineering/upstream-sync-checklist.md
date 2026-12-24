@@ -26,9 +26,17 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
   changes that merge upstream ancestry the base lacks, on changes to the
   gate's own files and on full runs; every other PR pays only the detection
-  step. CI does not start for the draft PR the workflow opens
-  (pull requests created with `GITHUB_TOKEN` trigger no workflow): push to
-  the branch, or dispatch `CI` on it.
+  step (`scripts/upstream-sync/ci-detect.sh`, which fails the step when the
+  detection itself fails rather than skipping the review). CI runs that the
+  workflow's own pushes trigger, the draft PR included, wait for approval by
+  someone with write access (Actions → the run → Approve and run); a hand
+  push to the branch starts CI at once.
+- The workflow runs on the default branch only, with the built-in `GITHUB_TOKEN`
+  as its only credential: no release or deployment is triggered by it. The
+  `publish` job needs the repository setting "Allow GitHub Actions to create
+  and approve pull requests" (Settings → Actions → General → Workflow
+  permissions); until an owner enables it, that job fails naming the sync
+  branch it pushed, and the draft PR is opened from the branch by hand.
 - Locally, from a checkout whose `origin` is the fork:
 
   ```sh
@@ -47,18 +55,23 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   `467_autopilot_trigger_creator_from_autopilot` (`migrationExceptions` in the
   ledger): the fork version changes column comments only and never infers a
   legacy trigger's principal from its autopilot creator; its no-backfill
-  behavior and unresolved-trigger denial must survive. A rewritten, removed or
-  dropped-override migration is an error; an upstream change to the exception
-  is a risk to re-review. For every exception carried forward, record
+  behavior and unresolved-trigger denial must survive. The exception is
+  policed file by file: each of its up and down SQL must equal the fork's
+  version before the sync (`main`), so adopting upstream's up or down SQL
+  alone is an error, never a pass. A rewritten, removed or adopted-override
+  migration is an error; an upstream change to the exception is a risk to
+  re-review. For every exception carried forward, record
   filename, upstream SHA, fork SHA, before/after behavior, rationale, affected
   existing installations and new-install/upgrade evidence in the sync PR
   (reconcile the historical record with OL-110 T14; never rewrite a migration
   already recorded on an installed database).
 - [ ] `incoming-migrations` flags an upstream migration that redefines
   `capture_issue_wakeup` (fork 9009/9028, restored to upstream 579 by 9066) or
-  carries a foreign-key or permission statement. For the wakeup capture run
-  from `server/`: `go test ./internal/migrations -run TestLabrastroWakeupCapture -count=1`
-  (the rehearsal and `backend-tests` run it as well).
+  carries a foreign-key or permission statement; it reads the incoming SQL
+  from git, so a conflicted rehearsal reports it too. For the wakeup capture
+  run from `server/`: `go test ./internal/migrations -run TestLabrastroWakeupCapture -count=1`
+  (the rehearsal and `backend-tests` run it as well; the rehearsal's Go gates
+  wait for a merge without conflict markers).
 - [ ] If that inventory fails after an upstream replacement, add a **new fork
   migration** after every existing 9xxx one that re-applies the newest
   upstream definition verbatim; a fresh install runs 9009/9028/9066 after any
@@ -243,6 +256,11 @@ particular:
   `agentCmd.AddCommand(newAgentFolderCmd())`. Verify the single
   `references/agent-folders.md` routing row in the built-in
   `multica-platform/SKILL.md` separately from the ledger.
+- `runIssueCommentList` validates flag combinations locally before it looks up
+  credentials or calls the client. The ledger's `cmd_issue.go` entry carries
+  no anchor for that order; the fork-owned Go test
+  `TestRunIssueCommentListFlagGuardsBeforeCredentials` (`cmd_issue_labrastro_test.go`)
+  holds it, and the rehearsal runs it (`goTests` in the ledger).
 - Keep `startLabrastroLoops` limited to host metrics, Kimi, OMP and media. Do
   not restore `antigravityPlanQuotaLoop` (the ledger rejects it). Antigravity
   uses upstream `agy usage --output-format json` and `rate_limits` for both
