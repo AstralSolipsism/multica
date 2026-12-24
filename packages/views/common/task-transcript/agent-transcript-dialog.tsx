@@ -1107,8 +1107,6 @@ export function AgentTranscriptDialog({
   // switches to the per-run summary once it settles (D3).
   const runActive = effectiveStatus === "running" || effectiveStatus === "dispatched";
 
-  // Trigger source: one word answering "why does this run exist" — more useful
-  // up front than the runtime/provider diagnostics, which live in the ⓘ popover.
   const triggerLabel = task.parent_task_id
     ? t(($) => $.transcript.trigger_retry)
     : task.wakeup_id

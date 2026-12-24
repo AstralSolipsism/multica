@@ -168,10 +168,13 @@ vi.mock("@multica/core/navigation", async (importOriginal) => {
 vi.mock("@multica/core/realtime", () => ({
   removeChatMessageFromCaches: h.removeFromCaches,
 }));
-vi.mock("@multica/core/logger", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@multica/core/logger")>(),
-  createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
-}));
+vi.mock("@multica/core/logger", () => {
+  const noop = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+  return {
+    createLogger: () => noop,
+    noopLogger: noop,
+  };
+});
 vi.mock("../../i18n", () => ({ useT: () => ({ t: () => "x" }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 

@@ -13,14 +13,16 @@ import { BuilderConversation } from "./builder-conversation";
 vi.mock("react-virtuoso", () => ({
   Virtuoso: ({
     data,
+    firstItemIndex = 0,
     itemContent,
   }: {
     data: unknown[];
+    firstItemIndex?: number;
     itemContent: (index: number, item: unknown) => React.ReactNode;
   }) => (
     <div>
       {data.map((item, idx) => (
-        <div key={idx}>{itemContent(idx, item)}</div>
+        <div key={idx}>{itemContent(firstItemIndex + idx, item)}</div>
       ))}
     </div>
   ),
@@ -81,20 +83,20 @@ function renderBuilder(overrides: Partial<Parameters<typeof BuilderConversation>
 describe("BuilderConversation failure recovery (MUL-11898)", () => {
   it("retries a failed turn via onSend when runtime is online and idle", () => {
     const { onSend } = renderBuilder();
-    const retryBtn = screen.getByRole("button", { name: enChat.message_list.resend_action });
+    const retryBtn = screen.getByRole("button", { name: enChat.message_list.retry_action });
     fireEvent.click(retryBtn);
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledWith("Build a release triage agent");
   });
 
-  it("hides Resend while runtime is offline or another turn is pending", () => {
+  it("hides Retry while runtime is offline or another turn is pending", () => {
     renderBuilder({ runtimeOnline: false });
-    expect(screen.queryByRole("button", { name: enChat.message_list.resend_action })).toBeNull();
+    expect(screen.queryByRole("button", { name: enChat.message_list.retry_action })).toBeNull();
 
     renderBuilder({
       runtimeOnline: true,
       pendingTask: { task_id: "t-running", status: "running" },
     });
-    expect(screen.queryByRole("button", { name: enChat.message_list.resend_action })).toBeNull();
+    expect(screen.queryByRole("button", { name: enChat.message_list.retry_action })).toBeNull();
   });
 });

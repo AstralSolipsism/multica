@@ -205,8 +205,7 @@ export function useChatWorkspaceController(opts?: {
     ? agents.find((a) => a.id === currentSession.agent_id) ?? null
     : null;
 
-  // Resolve selected agent: open session's agent → stored preference → first
-  // available. New chats have no session, so they fall through to the picker.
+  // Resolve selected agent: open session's agent → stored preference → first available.
   // A side chat is only ever with the tip's agent: no fallback (OL-288 §5).
   const activeAgent =
     sessionAgent ??

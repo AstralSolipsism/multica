@@ -1467,8 +1467,6 @@ export function ChatInput({
             mentionMode={contextItems ? "context" : "default"}
             mentionContextItems={contextItems}
             mentionProjectId={projectId}
-            enableSlashCommands={slashSkills !== undefined}
-            slashCommandMode="blocks"
             disableSkills={slashSkills === undefined}
             skillPickerMode="execute"
             slashSkills={slashSkills}
