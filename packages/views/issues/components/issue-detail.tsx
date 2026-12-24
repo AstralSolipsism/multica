@@ -2762,7 +2762,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
   const unavailableComment = !!highlightCommentId && highlightMissing && !timelineFetching && !timelineError &&
-    !timeline.some((entry) => entry.id === highlightCommentId);
+    !timeline.some((entry) => entry.id === highlightCommentId) &&
+    !commentTasks?.some((task) => task.id === highlightCommentId);
   const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
     containerKey: scrollContainerKey,

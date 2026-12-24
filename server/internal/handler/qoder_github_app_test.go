@@ -390,3 +390,15 @@ func TestRepositoryInstallationTokenTransientStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryInstallationTokenConnectionFailure(t *testing.T) {
+	srv := httptest.NewServer(nil)
+	srv.Close()
+	prev := githubAPIBase
+	githubAPIBase = srv.URL
+	t.Cleanup(func() { githubAPIBase = prev })
+	_, err := requestRepositoryInstallationToken(t.Context(), "jwt", 1, "owner", "repo", nil)
+	if !errors.Is(err, qoderruntime.ErrGitHubAppTransient) {
+		t.Fatalf("expected a retryable connection failure, got %v", err)
+	}
+}
