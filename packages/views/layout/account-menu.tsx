@@ -55,7 +55,7 @@ import { ThemeSwatch, useAppliedMode, useColorThemes, useThemeLabel } from "../s
 import { useAppShell } from "./app-shell-context";
 import { DISCORD_URL, DiscordIcon } from "./discord";
 import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
-import { SHOW_MULTICA_HELP_LINKS } from "../onboarding/labrastro-marketing";
+import { LanguageScene } from "./language-scene";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
 
 const THEMES = [
@@ -311,18 +311,21 @@ export function AccountMenu({
           ) : null}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          {SHOW_MULTICA_HELP_LINKS && (
-            <>
-              <ExternalItem
-                href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
-                icon={<BookOpen />}
-                label={t(($) => $.help.docs)}
-              />
-              <ExternalItem href={CHANGELOG_URL} icon={<History />} label={t(($) => $.help.changelog)} />
-              <ExternalItem href={DISCORD_URL} icon={<DiscordIcon />} label={t(($) => $.help.discord)} />
-            </>
+        <DropdownMenuGroup className="relative">
+          {arriving && (
+            <LanguageScene
+              key={destination}
+              locale={language.currentLocale}
+              onFinish={() => setDestination(null)}
+            />
           )}
+          <ExternalItem
+            href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
+            icon={<BookOpen />}
+            label={t(($) => $.help.docs)}
+          />
+          <ExternalItem href={CHANGELOG_URL} icon={<History />} label={t(($) => $.help.changelog)} />
+          <ExternalItem href={DISCORD_URL} icon={<DiscordIcon />} label={t(($) => $.help.discord)} />
           {!isDesktopShell() && (
             <ExternalItem
               href={DOWNLOAD_URL}

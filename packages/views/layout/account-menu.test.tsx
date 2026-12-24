@@ -175,7 +175,7 @@ describe("AccountMenu language submenu", () => {
     fireEvent.click(await screen.findByRole("menuitemradio", { name }));
   }
 
-  it("switches in place and keeps focus without the retired scenery", async () => {
+  it("switches in place, keeps focus and clears the scenery after one pass", async () => {
     renderWithI18n(<AccountMenu />);
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
     await select("日本語");
@@ -185,7 +185,13 @@ describe("AccountMenu language submenu", () => {
     expect(document.documentElement.lang).toBe("ja-JP");
     expect(language.persist).toHaveBeenCalledWith("ja");
     expect(language.setUser).toHaveBeenCalledWith(expect.objectContaining({ language: "ja" }));
-    expect(document.querySelector(".language-scene")).toBeNull();
+    const scene = document.querySelector(".language-scene");
+    expect(scene).toHaveAttribute("aria-hidden", "true");
+    // React uses the prefixed event when jsdom lacks AnimationEvent.
+    fireEvent(scene!.querySelector(".trip-far")!, new Event(
+      "AnimationEvent" in window ? "animationend" : "webkitAnimationEnd", { bubbles: true },
+    ));
+    await waitFor(() => expect(scene).not.toBeInTheDocument());
     expect(trigger).toBeInTheDocument();
   });
 

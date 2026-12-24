@@ -9,15 +9,15 @@ import { useT } from "../i18n";
 
 // Keep web startup on a single language. Desktop already bundles these modules.
 const bundles = {
-  en: () => import("../locales/en"),
-  "zh-Hans": () => import("../locales/zh-Hans"),
-  "zh-Hant": () => import("../locales/zh-Hant"),
-  ko: () => import("../locales/ko"),
-  ja: () => import("../locales/ja"),
-  fr: () => import("../locales/fr"),
-  es: () => import("../locales/es"),
-  ru: () => import("../locales/ru"),
-  "pt-BR": () => import("../locales/pt-BR"),
+  en: () => import("../locales/effective/en"),
+  "zh-Hans": () => import("../locales/effective/zh-Hans"),
+  "zh-Hant": () => import("../locales/effective/zh-Hant"),
+  ko: () => import("../locales/effective/ko"),
+  ja: () => import("../locales/effective/ja"),
+  fr: () => import("../locales/effective/fr"),
+  es: () => import("../locales/effective/es"),
+  ru: () => import("../locales/effective/ru"),
+  "pt-BR": () => import("../locales/effective/pt-BR"),
 } satisfies Record<SupportedLocale, () => Promise<unknown>>;
 
 // Both entry points share one adapter. Fetch translations in parallel, but
