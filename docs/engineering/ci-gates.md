@@ -67,9 +67,14 @@ the change touches the gate's own files (`gatePaths` in
 run — and only then runs `node scripts/upstream-sync/gate.mjs check`. Every
 other pull request pays one blobless checkout and that detection step.
 
-The review is ledger-driven and records no commit: it compares the head with
-`origin/upstream` and takes the previous upstream baseline from
-`git merge-base`. The job installs nothing; the gates the
+The review is ledger-driven and records no commit: it takes the previous
+upstream baseline from `git merge-base`. A head that merged upstream names the
+tip in its own merge commit, so a manual sync is reviewed against what it
+merged. A head that has not taken the `upstream` branch's newest history yet
+(the rehearsal moved the branch first, a draft PR is still open) is reviewed in
+its steady state against the merge base, so the branch moving never turns a
+full run or an ordinary pull request red; only a `sync/*` branch is held to the
+tip. The job installs nothing; the gates the
 [rehearsal](upstream-sync-checklist.md) chains (`scripts/brand/sync.mjs`,
 `check-branding.mjs`, `check-gofmt.sh`, `check-migration-numbers.mjs` and the
 wakeup-capture Go test) already run in their own jobs on the same pull request.

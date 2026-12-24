@@ -7,11 +7,12 @@
 // that already exist (skipped when their toolchain is absent). The result is a
 // structured report with a light/heavy channel decision.
 //
-// With --publish it additionally fast-forwards this repository's `upstream`
-// branch and idempotently creates or updates the draft `sync/upstream-<label>`
-// PR, but only when nothing outside generated files conflicts. Publishing runs
-// git and gh only; it never executes code from the merged tree, so the job
-// that holds the write token never runs unreviewed upstream code.
+// With --publish it additionally moves this repository's `upstream` branch
+// forward whenever the release descends from it, and idempotently creates or
+// updates the draft `sync/upstream-<label>` PR when nothing outside generated
+// files conflicts. Publishing runs git and gh only; it never executes code
+// from the merged tree, so the job that holds the write token never runs
+// unreviewed upstream code.
 //
 // Usage (from any checkout of the fork, remote `origin` = the fork):
 //   node scripts/upstream-sync/rehearse.mjs [--ref <tag|sha|branch>] [--label <name>]
@@ -35,10 +36,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /**
  * Bring the official tags and main into a private namespace, anonymously even
- * when the checkout stored a token; local tags are never rewritten.
+ * when the checkout stored a token; local tags are never rewritten. A named
+ * `ref` lands under heads, a commit SHA under commits, so a commit that is on
+ * neither main nor a tag can still be resolved.
  */
 export function fetchOfficial(cwd, official, ref) {
-  const target = ref ? [isSha(ref) ? ref : `+refs/heads/${ref}:${NAMESPACE}/heads/${ref}`] : [];
+  const target = !ref ? [] : [isSha(ref) ? `${ref}:${NAMESPACE}/commits/${ref}` : `+refs/heads/${ref}:${NAMESPACE}/heads/${ref}`];
   git(["-c", "http.https://github.com/.extraheader=", "fetch", "--no-tags", official,
     `+refs/tags/*:${NAMESPACE}/tags/*`, `+refs/heads/main:${NAMESPACE}/heads/main`, ...target], { cwd });
 }
@@ -61,9 +64,9 @@ export function resolveRef(cwd, ref) {
   const tags = lines(git(["for-each-ref", "--format=%(refname)", prefix], { cwd })).map((name) => name.slice(prefix.length));
   const wanted = ref || tags.filter(isRelease).sort(releaseRank).at(-1);
   if (!wanted) throw new Error("no official release tag was fetched");
-  for (const candidate of [`${prefix}${wanted}`, wanted, `${NAMESPACE}/heads/${wanted}`]) {
+  for (const candidate of [`${prefix}${wanted}`, `${NAMESPACE}/heads/${wanted}`, `${NAMESPACE}/commits/${wanted}`, wanted]) {
     const sha = commitSha(candidate, cwd);
-    if (sha) return { ref: wanted, sha, label: candidate === wanted ? sha.slice(0, 12) : wanted };
+    if (sha) return { ref: wanted, sha, label: isSha(wanted) ? wanted.slice(0, 12) : wanted };
   }
   return null;
 }
@@ -92,12 +95,16 @@ export function removeWorktree(cwd, worktree) {
   rmSync(worktree, { recursive: true, force: true });
 }
 
+// The trial merge and its snapshot commit are thrown away, so they carry their
+// own identity: a CI checkout configures none.
+const IDENTITY = ["-c", "user.name=upstream-sync", "-c", "user.email=upstream-sync@localhost"];
+
 /** Merge `theirs` into `ours` in a throwaway worktree with the brand driver on. */
 export function trialMerge(cwd, ours, theirs) {
   const worktree = mkdtempSync(join(tmpdir(), "upstream-sync-"));
   try {
     git(["worktree", "add", "--detach", worktree, ours], { cwd });
-    const merge = spawnSync("git", ["-c", "merge.labrastro-brand.driver=true", "merge", "--no-commit", "--no-ff", theirs],
+    const merge = spawnSync("git", ["-c", "merge.labrastro-brand.driver=true", ...IDENTITY, "merge", "--no-commit", "--no-ff", theirs],
       { cwd: worktree, encoding: "utf8" });
     // A conflicted merge stops with MERGE_HEAD in place; any other nonzero exit is a tool failure.
     const stopped = existsSync(join(git(["rev-parse", "--git-dir"], { cwd: worktree }).trim(), "MERGE_HEAD"));
@@ -113,8 +120,7 @@ export function trialMerge(cwd, ours, theirs) {
 /** Commit the trial merge as it stands so the review can read it through git. */
 function snapshot(worktree, conflicts) {
   if (conflicts.length > 0) git(["add", "--", ...conflicts], { cwd: worktree });
-  git(["-c", "user.name=upstream-sync", "-c", "user.email=upstream-sync@localhost", "commit", "--no-verify", "--quiet", "-m", "upstream-sync rehearsal"],
-    { cwd: worktree });
+  git([...IDENTITY, "commit", "--no-verify", "--quiet", "-m", "upstream-sync rehearsal"], { cwd: worktree });
   return commitSha("HEAD", worktree);
 }
 
@@ -143,11 +149,38 @@ export function runGates(gates) {
   });
 }
 
-/** `owner/repository` of a GitHub remote, whatever its protocol; undefined for any other host. */
+/** `owner/repository` of a GitHub remote, whatever its protocol; undefined for any other host or a local path. */
 function githubRepository(url) {
   const lower = url.trim().toLowerCase();
   const path = lower.startsWith("git@github.com:") ? lower.slice("git@github.com:".length) : lower.split("://")[1]?.slice("github.com/".length);
   return path?.endsWith(".git") ? path.slice(0, -".git".length) : path;
+}
+
+/** Whether this repository's `upstream` branch is behind `sha` and `sha` descends from it. */
+export function fastForwardable(cwd, sha) {
+  const current = commitSha("refs/remotes/origin/upstream", cwd);
+  if (current === null || current === sha) return false;
+  try {
+    return isAncestor(current, sha, cwd);
+  } catch {
+    return false; // `sha` is not available locally, so it cannot be shown to descend from the branch
+  }
+}
+
+/** Move this repository's `upstream` branch to `sha` when that is a fast-forward; never force it. */
+export function pushUpstream({ cwd, sha }) {
+  const current = lines(git(["ls-remote", "--heads", "origin", "refs/heads/upstream"], { cwd }))[0]?.split("\t")[0] ?? null;
+  if (current === null) return { pushed: false, note: "origin has no upstream branch; left as is" };
+  if (current === sha) return { pushed: false, note: "already at this commit" };
+  let descends;
+  try {
+    descends = isAncestor(current, sha, cwd);
+  } catch {
+    descends = false; // the branch tip is not available locally: do not risk a non-fast-forward
+  }
+  if (!descends) return { pushed: false, note: "this release does not descend from upstream; branch left as is" };
+  git(["push", "origin", `${sha}:refs/heads/upstream`], { cwd });
+  return { pushed: true, note: "" };
 }
 
 /** Push the trial merge as the sync branch unless someone advanced it by hand. */
@@ -182,14 +215,19 @@ export function pushSyncBranch({ cwd, worktree, upstream, label, conflicts, rule
   return { branch, pushed: true, commit: commitSha("HEAD", worktree), note: "" };
 }
 
-/** Create the draft PR once, then only refresh its body on later rehearsals. */
-export function syncPullRequest({ branch, title, bodyFile, run }) {
-  const existing = JSON.parse(run(["pr", "list", "--head", branch, "--state", "open", "--json", "number"]));
+/**
+ * Create the draft PR once, then only refresh its body on later rehearsals.
+ * Every call names `repository`: this fork's `gh` would otherwise address the
+ * official parent repository.
+ */
+export function syncPullRequest({ repository, branch, title, bodyFile, run }) {
+  const scope = ["--repo", repository];
+  const existing = JSON.parse(run(["pr", "list", ...scope, "--head", branch, "--state", "open", "--json", "number"]));
   if (existing.length > 0) {
-    run(["pr", "edit", String(existing[0].number), "--body-file", bodyFile]);
+    run(["pr", "edit", ...scope, String(existing[0].number), "--body-file", bodyFile]);
     return `updated #${existing[0].number}`;
   }
-  return `created ${run(["pr", "create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body-file", bodyFile]).trim()}`;
+  return `created ${run(["pr", "create", ...scope, "--draft", "--base", "main", "--head", branch, "--title", title, "--body-file", bodyFile]).trim()}`;
 }
 
 const count = (list) => `${list.length} ${list.length === 1 ? "path" : "paths"}`;
@@ -198,7 +236,7 @@ const LIST_LIMIT = 15;
 
 /** Markdown for the job summary and the draft PR body. */
 export function renderReport(report, { pullRequestBody = false } = {}) {
-  const { status, upstream, channel, publishable, publish, conflicts, conflictClasses, review, gates } = report;
+  const { status, upstream, channel, publishable, publish, fastForward, upstreamBranch, conflicts, conflictClasses, review, gates } = report;
   if (status === "up-to-date") {
     return [`## Upstream sync rehearsal: ${upstream.label}`, "",
       `- \`${upstream.label}\` at \`${upstream.sha.slice(0, 12)}\` is already contained in the fork base; nothing to merge or publish.`, ""].join("\n");
@@ -211,6 +249,9 @@ export function renderReport(report, { pullRequestBody = false } = {}) {
     pullRequestBody
       ? "- Opened by the upstream sync rehearsal (`scripts/upstream-sync/rehearse.mjs --publish`) as a draft. CI starts with the next push to this branch."
       : `- Draft PR: ${publish ? `\`${publish.branch}\` ${publish.pushed ? "pushed" : "kept"} (${publish.pullRequest})` : "none (rehearsal only)"}.`,
+    `- \`upstream\` branch: ${upstreamBranch
+      ? (upstreamBranch.pushed ? "fast-forwarded to this release" : upstreamBranch.note)
+      : fastForward ? "fast-forwards to this release" : "stays where it is; this release does not descend from it"}.`,
     "",
     "### Trial merge", "",
     `- Conflicts: ${count(conflicts)}${classes.length > 0 ? ` (${classes.map(([name, paths]) => `${name} ${paths.length}`).join(", ")})` : ""}.`,
@@ -236,10 +277,12 @@ export function renderReport(report, { pullRequestBody = false } = {}) {
 
 /**
  * Run one rehearsal. `cwd` is a checkout of the fork (remote `origin`), `repo`
- * the trusted checkout whose scripts and dependencies are used.
+ * the trusted checkout whose scripts and dependencies are used, and
+ * `repository` the `owner/name` that owns the draft PR when `origin` is not a
+ * GitHub remote (tests; CI derives it from `origin`).
  */
 export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, official = OFFICIAL, fetch = true,
-  publish = false, bodyFile, rules = ledger, run, gates = defaultGates }) {
+  publish = false, bodyFile, rules = ledger, run, gates = defaultGates, repository }) {
   if (fetch) fetchOfficial(cwd, official);
   let target = resolveRef(cwd, ref);
   if (!target && fetch) {
@@ -256,7 +299,7 @@ export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, o
   const baseSha = commitSha(base, cwd);
   if (!baseSha) throw new Error(`base ${base} does not resolve to a commit`);
   if (isAncestor(target.sha, baseSha, cwd)) {
-    return { upstream: target, base: baseSha, status: "up-to-date", channel: "light", publishable: false,
+    return { upstream: target, base: baseSha, status: "up-to-date", channel: "light", publishable: false, fastForward: false,
       publish: null, conflicts: [], conflictClasses: null, review: null, gates: null };
   }
   const { worktree, conflicts } = trialMerge(cwd, baseSha, target.sha);
@@ -266,22 +309,30 @@ export function rehearse({ cwd, repo = REPO, base = "origin/main", ref, label, o
       rules,
     });
     const publishable = conflicts.every((path) => isGenerated(path, rules));
-    const result = { upstream: target, base: baseSha, status: "rehearsed", publishable, conflicts, conflictClasses, publish: null };
+    const result = {
+      upstream: target, base: baseSha, status: "rehearsed", publishable,
+      fastForward: fastForwardable(cwd, target.sha), conflicts, conflictClasses, publish: null,
+    };
     if (publish) {
       // Publishing stays git-only: the merged tree is never executed here.
-      const origin = githubRepository(git(["remote", "get-url", "--push", "origin"], { cwd }));
-      if (origin && origin === githubRepository(official)) {
-        throw new Error("refusing to publish: origin push URL is the official repository");
-      }
-      git(["push", "origin", `${target.sha}:refs/heads/upstream`], { cwd });
+      const fork = githubRepository(git(["remote", "get-url", "--push", "origin"], { cwd }));
+      if (fork && fork === githubRepository(official)) throw new Error("refusing to publish: origin push URL is the official repository");
+      const owner = fork ?? repository ?? process.env.GITHUB_REPOSITORY;
+      if (publishable && !owner) throw new Error("cannot tell which repository owns the draft PR: origin is not a GitHub remote; set GITHUB_REPOSITORY");
+      // The branch moves whenever the release descends from it, heavy sync included; the draft PR needs a clean merge.
+      result.upstreamBranch = pushUpstream({ cwd, sha: target.sha });
+      if (!publishable) return { ...result, channel: "heavy", review: null, gates: null };
       result.publish = pushSyncBranch({ cwd, worktree, upstream: target, label: target.label, conflicts, rules });
+      // The rehearse job hands over its full report; only a standalone run writes its own summary.
       const file = bodyFile ?? join(worktree, "upstream-sync-summary.md");
-      writeFileSync(file, renderReport({ ...result, review: null, gates: null, channel: publishable ? "light" : "heavy" }, { pullRequestBody: true }));
-      result.publish.pullRequest = syncPullRequest({ branch: result.publish.branch, title: `Sync upstream ${target.label}`, bodyFile: file, run: run ?? defaultRunner });
-      return { ...result, channel: publishable ? "light" : "heavy", review: null, gates: null };
+      if (!bodyFile) writeFileSync(file, renderReport({ ...result, review: null, gates: null }, { pullRequestBody: true }));
+      result.publish.pullRequest = syncPullRequest({
+        repository: owner, branch: result.publish.branch, title: `Sync upstream ${target.label}`, bodyFile: file, run: run ?? defaultRunner,
+      });
+      return { ...result, channel: "light", review: null, gates: null };
     }
     const head = snapshot(worktree, conflicts);
-    const review = checkSync({ cwd, head, base: baseSha, upstreamRef: target.sha, conflicts, ledger: rules });
+    const review = checkSync({ cwd, head, base: baseSha, upstreamRef: target.sha, conflicts, ledger: rules, containsUpstream: true });
     // The existing gates read the merged tree from disk; conflict markers would only add noise.
     const runs = conflicts.length === 0 ? runGates(gates({ repo, root: worktree, base: baseSha, head, rules })) : null;
     const heavy = conflicts.length > 0 || review.checks.some((check) => check.status === "error" || check.status === "risk")
@@ -334,7 +385,8 @@ function main(argv) {
     writeOutputs(flag("--github-output"), {
       status: report.status,
       channel: report.channel,
-      publish: String(Boolean(report.publish?.pushed)),
+      publish: String(report.publishable),
+      upstream: String(report.fastForward),
       sha: report.upstream.sha,
       label: report.upstream.label,
       summary,

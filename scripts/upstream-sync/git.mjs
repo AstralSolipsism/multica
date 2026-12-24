@@ -69,9 +69,9 @@ export function numstat(from, to, paths, cwd) {
   return stats;
 }
 
-/** Paths `head` changed since it forked from `base` (the three-dot diff). */
-export const branchChangedPaths = (base, head, cwd) =>
-  lines(git(["diff", "--name-only", `${base}...${head}`], { cwd }));
+/** Paths under `paths` that `head` changed since it forked from `base` (the three-dot diff). */
+export const branchChangedPaths = (base, head, cwd, paths = []) =>
+  lines(git(["diff", "--name-only", `${base}...${head}`, "--", ...paths], { cwd }));
 
 export const commitCount = (from, to, cwd) =>
   Number(git(["rev-list", "--count", `${from}..${to}`], { cwd }).trim());
@@ -115,5 +115,23 @@ export function filesAt(ref, paths, cwd) {
 }
 
 export const fileStem = (path) => basename(path).slice(0, basename(path).indexOf("."));
-export const digits = (text) => text.length > 0 && [...text].every((ch) => "0123456789".includes(ch));
-export const isSha = (text) => text.length === 40 && [...text.toLowerCase()].every((ch) => digits(ch));
+
+/**
+ * In a partial (blobless) clone, bring the blobs of `paths` at `ref` over in one
+ * request. Git would otherwise fetch them one by one as they are read, which
+ * costs a round trip per file. Only `ref`'s own tree is examined; a full clone
+ * has nothing missing and fetches nothing.
+ */
+export function prefetch(cwd, ref, paths) {
+  if (paths.length === 0) return;
+  const missing = lines(git(["rev-list", "--objects", "-n", "1", "--missing=print", ref, "--", ...paths], { cwd }))
+    .filter((line) => line.startsWith("?")).map((line) => line.slice(1));
+  if (missing.length === 0) return;
+  const promisor = git(["config", "--name-only", "--get-regexp", "^remote\..*\.promisor$"], { cwd }).trim().split("\n")[0];
+  const remote = promisor.slice("remote.".length, -".promisor".length);
+  git(["-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", remote, "--no-tags", "--no-write-fetch-head",
+    "--recurse-submodules=no", "--filter=blob:none", "--stdin"], { cwd, input: `${missing.join("\n")}\n` });
+}
+const allChars = (alphabet) => (text) => text.length > 0 && [...text].every((ch) => alphabet.includes(ch));
+export const digits = allChars("0123456789");
+export const isSha = (text) => text.length === 40 && allChars("0123456789abcdef")(text.toLowerCase());

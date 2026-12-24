@@ -241,7 +241,7 @@ test("the upstream-sync gate is always selected and always required", () => {
   assert.match(jobs["upstream-sync"], /^          persist-credentials: false$/m);
   assert.match(jobs["upstream-sync"], /run: echo "run=\$\(node scripts\/upstream-sync\/gate\.mjs detect --base "\$BASE" --head "\$HEAD" --branch "\$BRANCH" --event "\$EVENT_NAME"\)" >> "\$GITHUB_OUTPUT"$/m);
   assert.match(jobs["upstream-sync"], /^        if: steps\.sync\.outputs\.run == 'true'$/m);
-  assert.match(jobs["upstream-sync"], /run: node scripts\/upstream-sync\/gate\.mjs check --base "\$BASE" --head "\$HEAD"$/m);
+  assert.match(jobs["upstream-sync"], /run: node scripts\/upstream-sync\/gate\.mjs check --base "\$BASE" --head "\$HEAD" --branch "\$BRANCH"$/m);
   // The other jobs already run the gates it chains; the review itself needs no toolchain.
   assert.doesNotMatch(jobs["upstream-sync"], /pnpm\/action-setup|actions\/setup-go|pnpm install/);
   for (const event of ["pull_request", "push", "schedule", "workflow_dispatch"]) {

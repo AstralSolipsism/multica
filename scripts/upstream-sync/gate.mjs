@@ -20,7 +20,7 @@
 //   node scripts/upstream-sync/gate.mjs detect [--base origin/main] [--head HEAD]
 //           [--branch <name>] [--upstream-ref origin/upstream] [--event <name>]
 //   node scripts/upstream-sync/gate.mjs check [--base origin/main] [--head HEAD]
-//           [--upstream-ref origin/upstream] [--json <file>] [--ledger <file>]
+//           [--upstream-ref origin/upstream] [--branch <name>] [--json <file>] [--ledger <file>]
 //
 // Exit codes: 0 nothing to review or no error, 1 review errors, 2 could not run.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,7 @@ import { pathToFileURL } from "node:url";
 import { migrationNumber } from "../check-migration-numbers.mjs";
 import {
   blobs, branchChangedPaths, changedPaths, commitCount, commitSha, fileStem, filesAt, git,
-  isAncestor, lines, mergeBase, numstat, objectSha, treeBlobs,
+  isAncestor, lines, mergeBase, numstat, objectSha, prefetch, treeBlobs,
 } from "./git.mjs";
 import ledger from "./ledger.json" with { type: "json" };
 
@@ -277,18 +277,36 @@ export function mergedUpstream(base, head, upstreamRef, cwd) {
 
 /**
  * Review `head` (the fork after the merge) against `upstreamRef` with `base`
- * (the fork before the merge). A merge in `head`'s history names the upstream
- * tip it merged and wins over `upstreamRef`. `conflicts` lists paths still
+ * (the fork before the merge).
+ *
+ * The upstream tip under review is the one `head` merged: named by a merge in
+ * its history, or simply contained in it. Until the fork takes newer upstream
+ * history (the `upstream` branch moves first, a draft PR is still open), a
+ * head without it is reviewed in its steady state against the merge base, so
+ * a full run or a change to the gate's files never reports the new history as
+ * lost. A `sync/*` branch is held to the tip, and so is a caller that states
+ * `containsUpstream` (the rehearsal's snapshot). `conflicts` lists paths still
  * unresolved.
  */
-export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], ledger: rules = ledger }) {
+export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], branch, containsUpstream = false, ledger: rules = ledger }) {
   head = commitSha(head, cwd);
   base = commitSha(base, cwd);
   upstreamRef = commitSha(upstreamRef, cwd);
   if (!head || !base || !upstreamRef) throw new Error(`unresolvable ref among head=${head}, base=${base}, upstream=${upstreamRef}`);
-  upstreamRef = mergedUpstream(base, head, upstreamRef, cwd) ?? upstreamRef;
+  const merged = mergedUpstream(base, head, upstreamRef, cwd) ?? (isAncestor(upstreamRef, head, cwd) ? upstreamRef : null);
+  if (merged) upstreamRef = merged;
+  else if (!containsUpstream && !branch?.startsWith(rules.syncBranchPrefix)) upstreamRef = mergeBase(head, upstreamRef, cwd);
   const upstreamBase = mergeBase(base, upstreamRef, cwd);
   const files = changedPaths(upstreamBase, upstreamRef, cwd);
+  // Every file the checks read, fetched up front for a blobless checkout.
+  const read = [...new Set([
+    ...rules.thinPlugs.map((plug) => plug.path), rules.brand.manifest, rules.gofmtExceptions,
+    ...rules.brand.overlays.flatMap(({ overlay, source }) => [overlay, source]),
+  ])];
+  const incoming = files.filter(({ status, path }) => status !== "D" && path.startsWith(`${MIGRATIONS}/`) && path.endsWith(".up.sql")).map(({ path }) => path);
+  prefetch(cwd, head, read);
+  prefetch(cwd, upstreamRef, [...read, ...incoming]);
+  prefetch(cwd, upstreamBase, rules.brand.overlays.map(({ source }) => source));
   const migrationDelta = Object.fromEntries(["A", "M", "D"].map((status) => [
     status === "A" ? "added" : status === "M" ? "modified" : "removed",
     files.filter((entry) => entry.status === status && entry.path.startsWith(`${MIGRATIONS}/`) && entry.path.endsWith(".up.sql"))
@@ -339,7 +357,7 @@ export function detectSync({ cwd, base, head, branch, upstreamRef, event, ledger
   if (merged) return { sync: true, reason: `${head} merges ${merged.slice(0, 12)}` };
   const shared = mergeBase(head, upstream, cwd);
   if (!isAncestor(shared, base, cwd)) return { sync: true, reason: `${head} merges upstream ancestry that ${base} lacks` };
-  const gate = branchChangedPaths(base, head, cwd).filter((path) => rules.gatePaths.some((rule) => under(rule, path)));
+  const gate = rules.gatePaths.flatMap((rule) => branchChangedPaths(base, head, cwd, [rule]));
   if (gate.length > 0) return { sync: true, reason: `changes the sync gate: ${gate.slice(0, 3).join(", ")}` };
   return { sync: false, reason: "ordinary change" };
 }
@@ -366,7 +384,7 @@ function main(argv) {
       return 0;
     }
     if (command === "check") {
-      const report = checkSync(options);
+      const report = checkSync({ ...options, branch: flag("--branch") });
       console.log(describe(report));
       const { added, modified, removed } = report.delta.migrations;
       console.log(`${report.delta.commits} upstream commit(s), ${report.delta.files} changed path(s), migrations +${added.length}/~${modified.length}/-${removed.length} since baseline ${report.upstreamBase.slice(0, 12)}; ${JSON.stringify(severityRank(report))}`);

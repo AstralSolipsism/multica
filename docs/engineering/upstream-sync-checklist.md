@@ -17,9 +17,11 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   tag, SHA or branch) fetches `multica-ai/multica` read-only, fast-forwards
   the `upstream` branch, trial-merges with the brand driver, runs every check
   below plus the existing gates, and writes a report with a light/heavy
-  channel decision. It opens or updates a draft `sync/upstream-<ref>` PR only
-  when nothing outside generated files conflicts; it never pushes upstream
-  and never merges into `main`.
+  channel decision. The `upstream` branch moves forward whenever the release
+  descends from it, heavy sync included. A draft `sync/upstream-<ref>` PR opens
+  or updates only when nothing outside generated files conflicts; a heavy sync
+  without one turns the run red once the branch has moved. The workflow never
+  pushes to the official repository and never merges into `main`.
 - The `CI` job `upstream-sync` runs the ledger review on every `sync/*`
   branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
   changes that merge upstream ancestry the base lacks, on changes to the

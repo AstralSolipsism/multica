@@ -183,6 +183,37 @@ test("a manual sync PR names its upstream tip in its merge commit, whatever the 
   assert.equal(detectSync({ cwd: s.cwd, base: "main", head: "integration", upstreamRef: "upstream" }).sync, false);
 });
 
+test("an upstream branch ahead of the head reviews the steady state; only a sync branch or a merged tip is held to it", (t) => {
+  const s = scenario(t);
+  const tip = git(s.cwd, "rev-parse", "upstream").trim();
+  const review = (extra) => checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream", ledger: s.ledger, ...extra });
+  // The upstream branch moved first (the rehearsal fast-forwarded it) and main has not taken the release yet.
+  const steady = review();
+  assert.equal(steady.ok, true, "a full run on main stays green");
+  assert.equal(steady.upstreamRef, git(s.cwd, "rev-parse", "upstream~1").trim(), "reviewed against the merge base");
+  assert.deepEqual(steady.delta, { commits: 0, files: 0, migrations: { added: [], modified: [], removed: [] } });
+
+  // The same for an ordinary pull request that touches the gate's own files.
+  git(s.cwd, "checkout", "--quiet", "-b", "gate", "main");
+  commit(s.cwd, "gate change", { "scripts/upstream-sync/ledger.json": "{}\n" });
+  const gate = checkSync({ cwd: s.cwd, head: "gate", base: "main", upstreamRef: "upstream", branch: "feature/gate", ledger: s.ledger });
+  assert.equal(gate.ok, true);
+  const ledgerFile = join(tempDir(t), "ledger.json");
+  writeFileSync(ledgerFile, JSON.stringify(RULES));
+  const cliRun = spawnSync(process.execPath, [script, "--ledger", ledgerFile, "check", "--base", "main", "--head", "gate",
+    "--upstream-ref", "upstream", "--branch", "feature/gate"], { cwd: s.cwd, env: ENV, encoding: "utf8" });
+  assert.equal(cliRun.status, 0, cliRun.stdout + cliRun.stderr);
+
+  // A sync branch is expected to contain the tip, with or without a name that says so.
+  assert.equal(review({ branch: "sync/upstream-v9" }).ok, false);
+  assert.deepEqual(codes(review({ branch: "sync/upstream-v9" }), "migrations"), ["upstream-migration-removed", "upstream-migration-removed"]);
+  assert.equal(review({ containsUpstream: true }).ok, false, "the rehearsal's snapshot is held to the tip it merged");
+  const synced = checkSync({ cwd: s.cwd, head: "sync", base: "main", upstreamRef: "upstream", branch: "sync/upstream-v9", ledger: s.ledger });
+  assert.equal(synced.upstreamRef, tip);
+  assert.equal(synced.ok, true);
+  assert.deepEqual(synced.delta.migrations.added, ["002_new"]);
+});
+
 test("detect: sync branches, merged upstream ancestry and gate changes need the review; ordinary changes do not", (t) => {
   const s = scenario(t);
   const detect = (options) => detectSync({ cwd: s.cwd, base: "main", head: "main", upstreamRef: "upstream", ledger: RULES, ...options });

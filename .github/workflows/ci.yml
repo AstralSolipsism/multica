@@ -843,8 +843,10 @@ jobs:
   # Ledger review of an upstream sync (scripts/upstream-sync/ledger.json).
   # Every run pays one detection step; only a sync branch, a change that merges
   # upstream ancestry the base lacks, a change to the gate's own files, or a
-  # full run executes the review. The other jobs already run the gates the
-  # rehearsal chains, so this job installs nothing.
+  # full run executes the review. A head that has not taken the `upstream`
+  # branch's newest history is reviewed in its steady state, so a fast-forwarded
+  # branch never turns ordinary runs red. The other jobs already run the gates
+  # the rehearsal chains, so this job installs nothing.
   upstream-sync:
     needs: changes
     if: ${{ needs.changes.outputs.always == 'true' }}
@@ -883,7 +885,8 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.base_ref) || github.event.before || github.sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD"
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD" --branch "$BRANCH"
 
   # Preserve the existing required-check name while allowing tests, generated
   # SQL verification, and the vulnerability scan to run independently.

@@ -141,6 +141,8 @@ export function remotes(t, { next = {}, fork = {} } = {}) {
   const push = (cwd, ...refs) => git(cwd, "push", "--quiet", "origin", ...refs);
 
   git(dir, "init", "--quiet", "-b", "main", official);
+  // Like GitHub, hand out a commit that is reachable but on no default branch or tag.
+  git(official, "config", "uploadpack.allowReachableSHA1InWant", "true");
   write(official, UPSTREAM_BASE);
   commit(official, "base", { "server/example_test.go": UNFORMATTED });
   git(official, "tag", "v0.1.0");

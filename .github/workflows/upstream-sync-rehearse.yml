@@ -3,10 +3,11 @@ name: Upstream sync rehearsal
 # Rehearses the next multica-ai/multica release without touching either side's
 # default branch: fetches the official repository read-only, trial-merges the
 # release into main with the brand merge driver, reviews the result
-# (scripts/upstream-sync) and, when nothing outside generated files conflicts,
-# fast-forwards this repository's `upstream` branch and opens or updates a
-# draft `sync/upstream-<ref>` PR. Nothing is ever pushed to multica-ai/multica
-# and nothing merges into main.
+# (scripts/upstream-sync) and reports with a light/heavy channel decision.
+# `publish` then moves this repository's `upstream` branch forward whenever the
+# release descends from it, and opens or updates a draft `sync/upstream-<label>`
+# PR when nothing outside generated files conflicts. Nothing is ever pushed to
+# multica-ai/multica and nothing merges into main.
 #
 # `rehearse` executes the merged tree (the existing gates, Go tests) and gets a
 # read-only token. `publish` holds the write token and runs git and gh only, so
@@ -83,27 +84,21 @@ jobs:
           path: ${{ runner.temp }}/upstream-sync
           retention-days: 14
 
-      # A heavy rehearsal without a draft PR has no other surface: fail the run
-      # so the failure notification points at the report.
-      - name: Flag a sync that needs manual work
-        if: steps.rehearse.outputs.channel == 'heavy' && steps.rehearse.outputs.publish != 'true'
-        env:
-          LABEL: ${{ steps.rehearse.outputs.label }}
-        run: |
-          echo "::error::Upstream $LABEL needs a manual sync; see the job summary and the upstream-sync-report artifact."
-          exit 1
-
     outputs:
       status: ${{ steps.rehearse.outputs.status }}
       channel: ${{ steps.rehearse.outputs.channel }}
       publish: ${{ steps.rehearse.outputs.publish }}
+      upstream: ${{ steps.rehearse.outputs.upstream }}
       sha: ${{ steps.rehearse.outputs.sha }}
       label: ${{ steps.rehearse.outputs.label }}
       summary: ${{ steps.rehearse.outputs.summary }}
 
+  # `publish` is whether a draft PR is warranted (no conflicts outside generated
+  # files); `upstream` is whether the release descends from the `upstream` branch.
+  # A heavy sync still moves the branch and gets no draft PR.
   publish:
     needs: rehearse
-    if: ${{ needs.rehearse.outputs.publish == 'true' }}
+    if: ${{ needs.rehearse.outputs.publish == 'true' || needs.rehearse.outputs.upstream == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,12 +117,30 @@ jobs:
           SUMMARY: ${{ needs.rehearse.outputs.summary }}
         run: printf '%s\n' "$SUMMARY" > "$RUNNER_TEMP/upstream-sync-summary.md"
 
-      - name: Fast-forward upstream and open the draft PR
+      - name: Move the upstream branch and open the draft PR
         env:
           GH_TOKEN: ${{ github.token }}
+          # This repository is a fork; every gh call names it so none reaches the parent.
+          GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.rehearse.outputs.sha }}
           LABEL: ${{ needs.rehearse.outputs.label }}
         run: |
           node scripts/upstream-sync/rehearse.mjs --publish \
             --ref "$SHA" --label "$LABEL" \
             --body "$RUNNER_TEMP/upstream-sync-summary.md"
+
+  # A heavy sync without a draft PR has no other surface. Runs after `publish`
+  # so the `upstream` branch has moved before the run turns red and the failure
+  # notification points at the report.
+  flag:
+    name: Flag a sync that needs manual work
+    needs: [rehearse, publish]
+    if: ${{ always() && needs.rehearse.outputs.channel == 'heavy' && needs.rehearse.outputs.publish != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail the run so the notification points at the report
+        env:
+          LABEL: ${{ needs.rehearse.outputs.label }}
+        run: |
+          echo "::error::Upstream $LABEL needs a manual sync; see the rehearsal job summary and the upstream-sync-report artifact."
+          exit 1
