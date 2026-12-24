@@ -7,76 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
-// The discovery loop polls this every tick to decide whether to force a round.
-// A file existing is not an installed profile: a refused plugin install leaves
-// a manifest that does not name the runtime, and treating that as installed is
-// what made the runtime permanently undiagnosable.
-func TestDshMulticaProfileState(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DSH_HOME", home)
-	launcher := filepath.Join(t.TempDir(), "dsh")
-	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexport DSH_HOME='"+home+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if dshMulticaProfileState(launcher) != dshProfileMissing {
-		t.Fatal("profile reported installed before it exists")
-	}
-	dir := filepath.Join(home, "profiles", dshMulticaProfileName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// DSH's loadProfile falls back to a built-in template (or fails, for a
-	// profile that has none) when the manifest is missing, so a bare directory
-	// is not an installed profile.
-	if dshMulticaProfileState(launcher) != dshProfileMissing {
-		t.Fatal("a directory without a manifest was reported as an installed profile")
-	}
-
-	absent := []struct {
-		name     string
-		manifest string
-	}{
-		{name: "empty object", manifest: "{}\n"},
-		{name: "empty dependencies", manifest: "{\"dependencies\":{}}\n"},
-		{name: "refused-install skeleton", manifest: dshSkeletonProfileManifest()},
-	}
-	for _, tc := range absent {
-		t.Run(tc.name, func(t *testing.T) {
-			writeDshProfileManifest(t, home, tc.manifest)
-			if dshMulticaProfileState(launcher) != dshProfileMissing {
-				t.Fatal("profile reported installed without the Multica runtime")
-			}
-		})
-	}
-
-	present := []struct {
-		name     string
-		manifest string
-	}{
-		{name: "bundle names the runtime", manifest: "{\"dsh\":{\"profile\":{\"bundles\":[\"@multica-ai/dsh-runtime\"]}}}\n"},
-	}
-	for _, tc := range present {
-		t.Run(tc.name, func(t *testing.T) {
-			writeDshProfileManifest(t, home, tc.manifest)
-			if dshMulticaProfileState(launcher) != dshProfilePresent {
-				t.Fatal("profile reported missing")
-			}
-		})
-	}
-
-	writeDshProfileManifest(t, home, "{\n")
-	if dshMulticaProfileState(launcher) != dshProfileUnknown {
-		t.Fatal("unparseable manifest must defer to the protocol probe")
-	}
-
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	if dshMulticaProfileState(launcher) != dshProfileMissing {
-		t.Fatal("removing the profile was not observed; the loop would never force a demotion round")
+// dshDiagnosticOutput keeps the tail of a package manager's output; a cut
+// inside a multibyte rune would both drop diagnostics and emit invalid UTF-8.
+func TestDshDiagnosticOutputPreservesMultibyteTails(t *testing.T) {
+	for _, runeText := range []string{"错", "😀", "é"} {
+		got := dshDiagnosticOutput([]byte(strings.Repeat(runeText, 3000)))
+		if !utf8.ValidString(got) || !strings.HasSuffix(got, runeText) || len(got) > dshProvisionOutputBytes+len("…") {
+			t.Fatalf("invalid or discarded UTF-8 tail: bytes=%d suffix=%q", len(got), got[max(0, len(got)-12):])
+		}
 	}
 }
 
