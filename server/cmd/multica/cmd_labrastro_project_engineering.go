@@ -27,7 +27,7 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 		if action == "set" {
 			sub.Short = "Update the approach and milestone plan"
 			sub.Long = "On enabled projects, task agents and human deciders can update the approach and replace or clear milestones. Only human deciders can change the current milestone. Only human workspace owners and admins can enable or disable engineering and manage deciders."
-			sub.Flags().Int32("current-milestone", 1, "Current milestone (positive integer)")
+			sub.Flags().Int32("current-milestone", 0, "Current milestone (positive integer)")
 			sub.Flags().String("mode-summary", "", "Engineering approach summary")
 			sub.Flags().String("milestones-file", "", "UTF-8 JSON milestone array inside the current directory")
 			sub.Flags().Bool("clear-milestones", false, "Clear all configured milestones")
@@ -391,7 +391,7 @@ func engineeringRequestError(err error, configWrite bool) error {
 	if errors.As(err, &httpErr) {
 		serverCode := cli.ServerErrorCode(err)
 		if httpErr.StatusCode == 403 && (serverCode == "engineering_not_decider" || configWrite && serverCode == "") {
-			return baselineFailure(1, "工程管理启用后，任务智能体和人类决定人可修改推进方针和里程碑列表。仅人类决定人可切换当前里程碑。")
+			return baselineFailure(1, "on enabled projects, task agents and human deciders can update the approach and replace or clear milestones; only human deciders can change the current milestone")
 		}
 		if httpErr.StatusCode == 401 {
 			return baselineRequestError(err, configWrite)
