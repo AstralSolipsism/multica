@@ -768,12 +768,29 @@ describe("OMP account pools", () => {
     const agents = [quotaAgent("kimi-code/k2.5")];
 
     const chips = renderChips(runtime, "en", agents);
-    expect(chips.container).toBeEmptyDOMElement();
+    const chip = chipTrigger(/^Omp: 1 idle provider pool$/);
+    expect(within(chip).getByText("—")).toBeInTheDocument();
+    expect(within(chip).queryByText("Claude")).not.toBeInTheDocument();
+    await userEvent.hover(chip);
+    const chipCard = (await screen.findByText("Omp · dev.local")).closest<HTMLElement>(
+      '[data-slot="hover-card-content"]',
+    )!;
+    expect(within(chipCard).getByText("Claude")).toBeInTheDocument();
+    expect(within(chipCard).getByRole("row", { name: /#1 \(idle\)/ })).toHaveTextContent("72%");
     chips.unmount();
 
     const cell = renderWithI18n(<RuntimeQuotaCell runtime={runtime} now={NOW} agents={agents} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByText("Claude")).not.toBeInTheDocument();
+    const trigger = screen.getByLabelText("1 idle provider pool", {
+      selector: '[data-slot="hover-card-trigger"]',
+    });
+    expect(trigger).toHaveTextContent("—");
+    expect(within(trigger).queryByText("Claude")).not.toBeInTheDocument();
+    await userEvent.hover(trigger);
+    const card = (await screen.findByText("#1 (idle)")).closest<HTMLElement>(
+      '[data-slot="hover-card-content"]',
+    )!;
+    expect(within(card).getByText("Claude")).toBeInTheDocument();
+    expect(within(card).getByRole("row", { name: /#1 \(idle\)/ })).toHaveTextContent("72%");
     cell.unmount();
 
     renderWithI18n(<RuntimeQuotaCard runtime={runtime} now={NOW} agents={agents} />);

@@ -523,6 +523,7 @@ export interface DagFlowNodesOptions {
   geometry: DagSceneGeometry;
   statusColorOf: (statusKey: string) => string | null;
   projectNames: ReadonlyMap<string, string>;
+  independentGroupLabel: string;
   connectable?: boolean;
 }
 
@@ -534,7 +535,7 @@ export function dagSceneFlowNodes(
   model: DagCanvasModel,
   options: DagFlowNodesOptions,
 ): DagCanvasFlowNode[] {
-  const { geometry, statusColorOf, projectNames, connectable = false } = options;
+  const { geometry, statusColorOf, projectNames, independentGroupLabel, connectable = false } = options;
   if (model.kind === "overview") {
     return model.overview.cards.flatMap((card) => {
       const box = geometry.nodes[card.id];
@@ -549,7 +550,7 @@ export function dagSceneFlowNodes(
           card,
           statusColor: card.issue ? statusColorOf(card.issue.status) : null,
         },
-        ariaLabel: card.issue ? dagIssueAriaLabel(card.issue) : card.id,
+        ariaLabel: card.issue ? dagIssueAriaLabel(card.issue) : independentGroupLabel,
         selected: false,
         draggable: false,
         zIndex: 2,

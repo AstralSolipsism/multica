@@ -19,6 +19,7 @@ import {
   useViewStore,
   useViewStoreApi,
 } from "@multica/core/issues/stores/view-store-context";
+import { useT } from "../../i18n";
 import {
   dagLevelViewportKey,
   type DagLevel,
@@ -150,6 +151,7 @@ export function DagSceneCanvasInner({
   relationVisibility,
   blockerConnection,
 }: DagSceneCanvasProps) {
+  const { t: tDag } = useT("dag");
   const storeApi = useViewStoreApi();
   const selectedNodeId = useViewStore((s) => s.dagSelectedNodeId);
   const focusState = useViewStore((s) => s.dagFocus);
@@ -410,9 +412,10 @@ export function DagSceneCanvasInner({
         geometry,
         statusColorOf,
         projectNames,
+        independentGroupLabel: tDag(($) => $.independent_group),
         connectable: blockerConnection?.enabled,
       }),
-    [model, geometry, statusColorOf, projectNames, blockerConnection?.enabled],
+    [model, geometry, statusColorOf, projectNames, tDag, blockerConnection?.enabled],
   );
   const nodes = useMemo(
     () => applySimplified(baseNodes, simplified),

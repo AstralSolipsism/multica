@@ -71,8 +71,9 @@ export function MachineQuotaChips({
     });
   }
   const runtimeChips = machine.quotaChips.filter((chip) => {
-    const quotaView = quotaViews.get(chip.runtimeId);
-    return !quotaView?.partition || quotaView.partition.serving.length > 0;
+    const partition = quotaViews.get(chip.runtimeId)?.partition;
+    return !partition || partition.serving.length > 0 ||
+      (partition.filtered && partition.serving.length === 0 && partition.idle.length > 0);
   });
   if (runtimeChips.length === 0) return null;
 
@@ -200,9 +201,22 @@ function QuotaChipFace({
   const label = runtime ? runtimeRowLabel(runtime, machine.title) : chip.provider;
   const state = quotaView?.evaluation.state ?? null;
   const interruptedText = chip.interrupted ? t(($) => $.collection_interrupted) : null;
+  const showIdlePools = quotaView?.partition?.filtered === true &&
+    quotaView.partition.serving.length === 0 &&
+    quotaView.partition.idle.length > 0;
 
   let summaries: ChipSummary[];
-  if (quotaView?.partition) {
+  if (quotaView?.partition && showIdlePools) {
+    summaries = [{
+      key: "idle",
+      label: null,
+      value: "—",
+      percent: null,
+      tone: chip.tone,
+      aria: t(($) => $.account_pools.idle_pools, { count: quotaView.partition.idle.length }),
+      muted: true,
+    }];
+  } else if (quotaView?.partition) {
     summaries = quotaView.partition.serving.map((pool) => {
       const relogin = accountPoolNeedsRelogin(pool);
       const percent = !relogin && !pool.exhausted && pool.windows.length > 0
