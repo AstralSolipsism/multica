@@ -576,6 +576,35 @@ describe("IssueDetail (comment navigation)", () => {
       expect(rootBlock).not.toHaveAttribute(COMMENT_HIGHLIGHTED_ATTR, "true");
     });
 
+    it.each([
+      ["Comments", "completed"],
+      ["Activity", "failed"],
+    ])("lands on a filtered run from %s without reporting a missing comment", async (filter, status) => {
+      mockApiObj.listTimeline.mockResolvedValue([...mockTimeline, {
+        type: "activity", id: "activity", actor_type: "member", actor_id: "user-1",
+        action: "priority_changed", details: { from: "low", to: "high" }, created_at: "2026-01-17T00:30:00Z",
+      }]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([{
+        id: "run", agent_id: "agent-1", issue_id: "issue-1", status, delivered_comment_ids: [],
+        created_at: "2026-01-18T00:00:00Z", completed_at: "2026-01-18T00:05:00Z",
+      }]);
+      const client = createTestQueryClient();
+      const page = (highlightCommentId?: string) => (
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <QueryClientProvider client={client}>
+            <IssueDetail issueId="issue-1" highlightCommentId={highlightCommentId} />
+          </QueryClientProvider>
+        </I18nProvider>
+      );
+      const { rerender } = render(page());
+      const tab = await screen.findByRole("tab", { name: (label) => label.startsWith(filter) });
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute("aria-selected", "true");
+      rerender(page("run"));
+      await waitFor(() => expect(hasHighlightedComment(document.getElementById("comment-run"))).toBe(true));
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
     it("lands on a run that left no comment by its task id", async () => {
       const taskId = "7c1f3a9e-2b4d-4e8a-9f60-0a1b2c3d4e5f";
       const task: AgentTask = {

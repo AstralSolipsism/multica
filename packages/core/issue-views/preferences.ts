@@ -71,15 +71,16 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
       api.putIssueViewPreference({ ...scope, prefs }, workspaceSlug),
     onMutate: async (write) => {
       const { workspaceId, update, loadDefault } = write;
-      let fallback;
-      if (update) {
-        const saved = await queryClient.ensureQueryData(issueViewPreferenceOptions(workspaceId, scope));
-        if (!saved.updated_at) fallback = await loadDefault?.();
-      }
+      if (update) await queryClient.ensureQueryData(issueViewPreferenceOptions(workspaceId, scope));
       const key = issueViewPrefKeys.scope(workspaceId, scope);
       await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<IssueViewPreference>(key);
-      // Multiple actions can share a cold read. Apply each to the latest optimistic copy.
+      let previous = queryClient.getQueryData<IssueViewPreference>(key);
+      let fallback;
+      if (loadDefault && !previous?.updated_at) {
+        fallback = await loadDefault();
+        // Other actions may have applied or rolled back while the defaults loaded.
+        previous = queryClient.getQueryData<IssueViewPreference>(key);
+      }
       if (update) write.prefs = update(previous?.updated_at ? previous.prefs : fallback);
       const optimistic: IssueViewPreference = {
         scope_type: scope.scope_type,

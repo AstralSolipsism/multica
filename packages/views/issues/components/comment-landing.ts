@@ -7,13 +7,14 @@
  * threads) is testable from a table without rendering the page.
  */
 
-// A filtered comment can lack a visible row while still present in the timeline.
+// A filter can hide either a comment or the run named by a notification.
 export function isCommentUnavailable(
   id: string | undefined,
   missingAfterLoad: boolean,
   timeline: readonly { id: string }[],
+  tasks: readonly { id: string }[] | undefined,
 ): boolean {
-  return !!id && missingAfterLoad && !timeline.some((entry) => entry.id === id);
+  return !!id && missingAfterLoad && !timeline.some((entry) => entry.id === id) && !tasks?.some((task) => task.id === id);
 }
 
 export interface CommentLandingInput {

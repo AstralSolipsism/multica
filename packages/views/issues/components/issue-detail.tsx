@@ -2756,7 +2756,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
   const unavailableComment = isCommentUnavailable(
-    highlightCommentId, highlightMissing && !timelineFetching && !timelineError, timeline,
+    highlightCommentId, highlightMissing && !timelineFetching && !timelineError, timeline, commentTasks,
   );
   const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
@@ -3533,7 +3533,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           return;
         }
       }
-    } else if (effectiveTimelineFilter === "activity") {
+    } else if (!unavailableComment && effectiveTimelineFilter === "activity") {
       setTimelineFilter("all");
       return;
     }

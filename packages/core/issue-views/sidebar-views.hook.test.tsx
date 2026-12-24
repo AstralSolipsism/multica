@@ -9,7 +9,9 @@ import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import type { IssueViewPreference } from "../api/schemas";
 import { createQueryClient } from "../query-client";
-import { useSidebarViews } from "./sidebar-views";
+import { issueViewPrefKeys } from "./preferences";
+import { issueViewKeys } from "./queries";
+import { SIDEBAR_VIEWS_SCOPE, useSidebarViews } from "./sidebar-views";
 
 const preference = (order: string[], updated_at = "2026-10-30T00:00:00Z"): IssueViewPreference => ({
   scope_type: "sidebar",
@@ -55,6 +57,22 @@ describe("useSidebarViews writes", () => {
     });
     await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(2));
     expect(putIssueViewPreference.mock.calls[1]![0].prefs.order).toEqual(["view:a", "view:c"]);
+  });
+
+  it("derives the default order if a previous write rolls back during cancellation", async () => {
+    const { result } = setup(preference(["view:a"]));
+    await waitFor(() => expect(result.current.isStarred("view:a")).toBe(true));
+    qc.setQueryData(issueViewKeys.everywhere("ws-1"), []);
+    const cancel = qc.cancelQueries.bind(qc);
+    vi.spyOn(qc, "cancelQueries").mockImplementationOnce(async (...args) => {
+      await cancel(...args);
+      qc.setQueryData(issueViewPrefKeys.scope("ws-1", SIDEBAR_VIEWS_SCOPE), preference([], ""));
+    });
+    act(() => result.current.star("view:b"));
+    await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(1));
+    expect(putIssueViewPreference.mock.calls[0]![0].prefs.order).toEqual([
+      "builtin:all_issues", "builtin:my_work", "builtin:working", "builtin:subscribed", "view:b",
+    ]);
   });
 
   it("keeps starred views that have not loaded when unstarring a built-in", async () => {
