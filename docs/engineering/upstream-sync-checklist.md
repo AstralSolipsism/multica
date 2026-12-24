@@ -20,23 +20,55 @@ a commit: the previous upstream baseline is the `git merge-base` of `main` and
   channel decision. The `upstream` branch moves forward whenever the release
   descends from it, heavy sync included. A draft `sync/upstream-<ref>` PR opens
   or updates only when nothing outside generated files conflicts; a heavy sync
-  without one turns the run red once the branch has moved. The workflow never
-  pushes to the official repository and never merges into `main`.
+  without one turns the run red once the branch has moved. Generated means
+  `pnpm-lock.yaml` or a Go file that both sides open with the Go convention's
+  `// Code generated … DO NOT EDIT.` line (sqlc's output); a hand-written file
+  inside a generator's directory (`server/pkg/db/generated/comment_row.go` and
+  its likes) conflicts for a person, and so does a file either side stopped
+  marking. The workflow never pushes to the official repository and never
+  merges into `main`.
 - The `CI` job `upstream-sync` runs the ledger review on every `sync/*`
   branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
   changes that merge upstream ancestry the base lacks, on changes to the
   gate's own files and on full runs; every other PR pays only the detection
   step (`scripts/upstream-sync/ci-detect.sh`, which fails the step when the
-  detection itself fails rather than skipping the review). CI runs that the
-  workflow's own pushes trigger, the draft PR included, wait for approval by
-  someone with write access (Actions → the run → Approve and run); a hand
-  push to the branch starts CI at once.
-- The workflow runs on the default branch only, with the built-in `GITHUB_TOKEN`
-  as its only credential: no release or deployment is triggered by it. The
-  `publish` job needs the repository setting "Allow GitHub Actions to create
-  and approve pull requests" (Settings → Actions → General → Workflow
-  permissions); until an owner enables it, that job fails naming the sync
-  branch it pushed, and the draft PR is opened from the branch by hand.
+  detection itself fails rather than skipping the review). The upstream
+  baseline is the tip the head merged; for a head that merely contains the
+  `upstream` branch it is the newest official release the head contains
+  (`git ls-remote --tags`, read-only) when that is newer than the branch, with
+  a hint to fast-forward the branch. A sync merged by hand leaves the branch
+  behind otherwise: after merging such a sync, run
+  `git push origin <upstream commit>:refs/heads/upstream` (a credential with
+  the Workflows permission when the release changed workflow files).
+- The workflow runs on the default branch only. Its credential is the
+  repository secret `UPSTREAM_SYNC_TOKEN` when it exists (a fine-grained
+  token or GitHub App token on this repository alone with Contents,
+  Workflows and Pull requests read and write) and the built-in `GITHUB_TOKEN`
+  otherwise. What each one cannot do, and what it triggers:
+  - The built-in token never has the Workflows permission. A release that
+    changes files under `.github/workflows` (upstream's `ci.yml` changes ride
+    along) is refused at the push, and `publish` fails naming the secret,
+    before anything is written. Configure `UPSTREAM_SYNC_TOKEN` (Settings →
+    Secrets and variables → Actions) to let those releases through.
+  - Opening the draft PR with the built-in token needs the repository setting
+    "Allow GitHub Actions to create and approve pull requests" (Settings →
+    Actions → General → Workflow permissions); until an owner enables it,
+    `publish` fails naming the sync branch it pushed, and the draft PR is
+    opened from the branch by hand. A token in `UPSTREAM_SYNC_TOKEN` with
+    Pull requests write opens it regardless of that setting.
+  - Pushes with either credential start no workflow: this repository's `push`
+    triggers are `main` only, and events caused by the built-in
+    `GITHUB_TOKEN` create no run at all. The draft PR's `pull_request` runs
+    (`CI`, `migration-numbers`, `mobile-verify` and `release.yml`'s
+    validation, each by path) wait for approval when the PR was opened with
+    the built-in token (**Approve workflows to run** on the PR) and start at
+    once when it was opened with `UPSTREAM_SYNC_TOKEN`. No release or
+    deployment workflow is triggered either way.
+- A `--ref` that is a full 40-character SHA is official only when an official
+  tag, `main` or branch contains it; a commit only an official branch reaches
+  costs one fetch of every official branch (about two minutes and 400 MB on a
+  runner). A commit of this fork is refused even though GitHub serves it from
+  the official URL.
 - Locally, from a checkout whose `origin` is the fork:
 
   ```sh

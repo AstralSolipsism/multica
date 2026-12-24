@@ -10,8 +10,17 @@ name: Upstream sync rehearsal
 # multica-ai/multica and nothing merges into main.
 #
 # `rehearse` executes the merged tree (the existing gates, Go tests) and gets a
-# read-only token. `publish` holds the write token and runs git and gh only, so
-# unreviewed upstream code never meets it.
+# read-only token. `publish` holds the write credential and runs git and gh
+# only, so unreviewed upstream code never meets it.
+#
+# The credential is the repository secret UPSTREAM_SYNC_TOKEN when it exists
+# (a fine-grained token or GitHub App token on this repository alone, with
+# Contents, Workflows and Pull requests read and write) and the built-in
+# GITHUB_TOKEN otherwise. The built-in token never has the Workflows
+# permission, so a release that changes files under .github/workflows is
+# refused at the push: the job then fails naming the secret, and nothing is
+# pushed. Workflow runs triggered by the two differ; the sync checklist
+# (docs/engineering/upstream-sync-checklist.md) says how.
 #
 # Both jobs run the default branch's scripts only: a dispatch from another
 # branch does nothing, so nothing unreviewed decides what the write job does.
@@ -100,12 +109,12 @@ jobs:
   # files); `upstream` is whether the release descends from the `upstream` branch.
   # A heavy sync still moves the branch and gets no draft PR.
   #
-  # The default token is the only credential. `actions: write` is what lets it
-  # push commits that change files under .github/workflows, which an upstream
-  # sync carries. Opening the draft PR additionally needs the repository
-  # setting "Allow GitHub Actions to create and approve pull requests"; until an
-  # owner enables it, this job fails with a message that names the pushed
-  # branch, and the draft PR is opened from it by hand.
+  # Opening the draft PR with the built-in token needs the repository setting
+  # "Allow GitHub Actions to create and approve pull requests"; until an owner
+  # enables it, this job fails with a message that names the pushed branch, and
+  # the draft PR is opened from it by hand. Pushing changes under
+  # .github/workflows needs UPSTREAM_SYNC_TOKEN; without it such a release is
+  # refused at the push, before anything is written.
   publish:
     needs: rehearse
     if: ${{ needs.rehearse.outputs.publish == 'true' || needs.rehearse.outputs.upstream == 'true' }}
@@ -114,14 +123,15 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
       - name: Checkout
         uses: actions/checkout@v6.1.0
         with:
           # The default branch's workflow and scripts, never a dispatched branch.
-          # The stored token pushes `upstream` and the sync branch to this repository only.
+          # The scoped secret when it exists, the built-in token otherwise; either
+          # pushes `upstream` and the sync branch to this repository only.
           ref: ${{ github.event.repository.default_branch }}
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
           fetch-depth: 0
           filter: blob:none
 
@@ -131,9 +141,19 @@ jobs:
           name: upstream-sync-report
           path: ${{ runner.temp }}/upstream-sync
 
+      - name: Note the credential in use
+        env:
+          SCOPED: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+        run: |
+          if [ "$SCOPED" = "true" ]; then
+            echo "::notice title=UPSTREAM_SYNC_TOKEN::Pushing with the scoped secret: workflow file changes and the draft PR go through, and the draft PR's workflow runs start at once."
+          else
+            echo "::notice title=GITHUB_TOKEN::UPSTREAM_SYNC_TOKEN is not configured: a release that changes files under .github/workflows is refused at the push, and the draft PR's workflow runs wait for approval. See the sync checklist."
+          fi
+
       - name: Move the upstream branch and open the draft PR
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           node scripts/upstream-sync/rehearse.mjs --publish \
