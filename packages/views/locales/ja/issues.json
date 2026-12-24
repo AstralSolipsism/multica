@@ -858,6 +858,7 @@
     "delete_desc": "このコメントは完全に削除されます。この操作は元に戻せません。",
     "delete_desc_with_replies": "このコメントとすべての返信が完全に削除されます。この操作は元に戻せません。",
     "delete_desc_replies_kept": "このコメントは完全に削除されます。返信はスレッドに残ります。この操作は元に戻せません。",
+    "link_unavailable": "このコメントは削除されたか、表示できません。",
     "deleted_placeholder": "このコメントは削除されました",
     "delete_action": "削除",
     "cancel_action": "キャンセル",

@@ -104,6 +104,16 @@ describe("ApiClient schema fallback", () => {
   });
 
   describe("listTimeline", () => {
+    it("reports truncated kinds without changing the entry array", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[]", {
+        headers: { "X-Timeline-Truncated": "activity,comment" },
+      })));
+      const onTruncated = vi.fn();
+      const client = new ApiClient("https://api.example.test");
+      await expect(client.listTimeline("issue-1", { onTruncated })).resolves.toEqual([]);
+      expect(onTruncated).toHaveBeenCalledWith(["activity", "comment"]);
+    });
+
     it("falls back to an empty array when the body is null", async () => {
       stubFetchJson(null);
       const client = new ApiClient("https://api.example.test");

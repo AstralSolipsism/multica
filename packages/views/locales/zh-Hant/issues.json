@@ -858,6 +858,7 @@
     "delete_desc": "這條評論會被永久刪除，無法撤銷。",
     "delete_desc_with_replies": "這條評論及其全部回覆會被永久刪除，無法撤銷。",
     "delete_desc_replies_kept": "這條評論會被永久刪除，它的回覆會保留在討論中，無法撤銷。",
+    "link_unavailable": "這則留言已刪除或無法存取。",
     "deleted_placeholder": "評論已刪除",
     "delete_action": "刪除",
     "cancel_action": "取消",

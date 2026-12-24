@@ -24,6 +24,8 @@ func repositoryKey(raw string) (string, error) {
 	return "https://github.com/" + strings.ToLower(strings.Join(parts, "/")), nil
 }
 
+var ErrGitHubAppTransient = errors.New("temporarily unable to create a GitHub repository installation token")
+
 // ErrGitHubAppNotCovered reports that the workspace's GitHub App integration
 // cannot authorize a repository; callers fall back to other credentials or
 // reject the run.

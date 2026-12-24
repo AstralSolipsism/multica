@@ -22,7 +22,7 @@ describe("useSidebarViews writes", () => {
   let qc: QueryClient;
   let putIssueViewPreference: ReturnType<typeof vi.fn>;
 
-  function setup(saved: IssueViewPreference) {
+  function setup(saved: IssueViewPreference, enabled = true) {
     putIssueViewPreference = vi.fn(async (body: { prefs: { order: string[] } }) => preference(body.prefs.order));
     setApiInstance({
       getIssueViewPreference: vi.fn(async () => saved),
@@ -31,7 +31,7 @@ describe("useSidebarViews writes", () => {
       listPins: vi.fn(async () => []),
       putIssueViewPreference,
     } as unknown as ApiClient);
-    return renderHook(() => useSidebarViews("ws-1", "me"), {
+    return renderHook(() => useSidebarViews("ws-1", "me", enabled), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={qc}>{children}</QueryClientProvider>
       ),
@@ -45,6 +45,16 @@ describe("useSidebarViews writes", () => {
   afterEach(() => {
     qc.clear();
     vi.restoreAllMocks();
+  });
+
+  it("merges actions made before the saved order arrives", async () => {
+    const { result } = setup(preference(["view:a", "view:b"]), false);
+    act(() => {
+      result.current.unstar("view:b");
+      result.current.star("view:c");
+    });
+    await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(2));
+    expect(putIssueViewPreference.mock.calls[1]![0].prefs.order).toEqual(["view:a", "view:c"]);
   });
 
   it("keeps starred views that have not loaded when unstarring a built-in", async () => {

@@ -7,6 +7,15 @@
  * threads) is testable from a table without rendering the page.
  */
 
+// A filtered comment can lack a visible row while still present in the timeline.
+export function isCommentUnavailable(
+  id: string | undefined,
+  missingAfterLoad: boolean,
+  timeline: readonly { id: string }[],
+): boolean {
+  return !!id && missingAfterLoad && !timeline.some((entry) => entry.id === id);
+}
+
 export interface CommentLandingInput {
   /** The `#comment-…` target, if the URL carries one. */
   highlightCommentId?: string;

@@ -14,6 +14,7 @@ import {
   hasHighlightedComment,
   resetIssueDetailTestState,
 } from "../../test/issue-detail-harness";
+import { toast } from "sonner";
 import { IssueDetail } from "./issue-detail";
 import { COMMENT_HIGHLIGHT_DURATION_MS } from "./comment-highlight";
 import { ScrollRestorationProvider, type ScrollRestorationAdapter } from "../../platform";
@@ -36,6 +37,38 @@ describe("IssueDetail (comment navigation)", () => {
   });
 
   describe("highlightCommentId scroll-to-comment", () => {
+    it("loads the linked thread outside a truncated window", async () => {
+      mockApiObj.listTimeline.mockImplementation(async (_, options) => {
+        options.onTruncated(["comment"]);
+        return mockTimeline;
+      });
+      mockApiObj.listComments.mockResolvedValue([{
+        ...mockTimeline[0], id: "old", author_type: "member", author_id: "user-1",
+        type: "comment", content: "Historical comment",
+      }]);
+      renderIssueDetailWithHighlight("old");
+      await waitFor(() => expect(hasHighlightedComment(document.getElementById("comment-old"))).toBe(true));
+      expect(mockApiObj.listComments).toHaveBeenCalledWith("issue-1", { thread: "old" });
+    });
+
+    it("consumes an inaccessible link once even with an empty timeline", async () => {
+      mockApiObj.listTimeline.mockImplementation(async (_, options) => {
+        options.onTruncated(["comment"]);
+        return [];
+      });
+      mockApiObj.listComments.mockRejectedValue(new Error("gone"));
+      const onHighlightLanded = vi.fn();
+      render(
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <QueryClientProvider client={createTestQueryClient()}>
+            <IssueDetail issueId="issue-1" highlightCommentId="gone" onHighlightLanded={onHighlightLanded} />
+          </QueryClientProvider>
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(onHighlightLanded).toHaveBeenCalledTimes(1));
+      expect(toast.error).toHaveBeenCalledWith("This comment was deleted or is unavailable.");
+    });
+
     it.each([
       { kind: "root", delayedViewport: false, lateScrollReset: false },
       { kind: "reply", delayedViewport: false, lateScrollReset: false },

@@ -156,15 +156,17 @@ export function useChatWorkspaceController(opts?: {
   const { data: agents = [], isSuccess: agentsLoaded } = useQuery(
     agentListOptions(wsId),
   );
-  const { data: members = [], isSuccess: membersLoaded } = useQuery(
-    memberListOptions(wsId),
-  );
+  const { data: members = [], isSuccess: membersLoaded } = useQuery({
+    ...memberListOptions(wsId),
+    enabled: isActive,
+  });
   const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery(
     chatSessionsOptions(wsId),
   );
-  const { data: projects = [], isSuccess: projectsLoaded } = useQuery(
-    projectListOptions(wsId),
-  );
+  const { data: projects = [], isSuccess: projectsLoaded } = useQuery({
+    ...projectListOptions(wsId),
+    enabled: isActive,
+  });
 
   // Labrastro (OL-362): a YSK side chat is left out of the list until its
   // first message; the lookup resolves it from its own record.

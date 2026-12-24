@@ -1332,28 +1332,35 @@ func TestCreateWorktreeExcludesAgentSidecars(t *testing.T) {
 		t.Fatalf("sync failed: %v", err)
 	}
 
-	workDir := t.TempDir()
-	result, err := cache.CreateWorktree(WorktreeParams{
-		WorkspaceID: "ws-1",
-		RepoURL:     sourceRepo,
-		WorkDir:     workDir,
-		AgentName:   "CodeBuddy",
-		TaskID:      "codebuddy-exclude-test",
-	})
-	if err != nil {
-		t.Fatalf("CreateWorktree failed: %v", err)
+	paths := make(chan string, 2)
+	for _, id := range []string{"first", "second"} {
+		workDir := t.TempDir()
+		go func() {
+			result, err := cache.CreateWorktree(WorktreeParams{
+				WorkspaceID: "ws-1", RepoURL: sourceRepo, WorkDir: workDir, AgentName: "CodeBuddy", TaskID: id,
+			})
+			if err != nil {
+				t.Errorf("CreateWorktree: %v", err)
+				paths <- ""
+				return
+			}
+			paths <- result.Path
+		}()
 	}
-
-	exclude := gitInfoExclude(t, result.Path)
-	if !strings.Contains(exclude, ".codebuddy\n") {
-		t.Fatalf("expected .git/info/exclude to contain .codebuddy, got:\n%s", exclude)
+	path, other := <-paths, <-paths
+	if t.Failed() {
+		return
 	}
-	if !strings.Contains(exclude, "CODEBUDDY.md\n") {
-		t.Fatalf("expected .git/info/exclude to contain CODEBUDDY.md, got:\n%s", exclude)
+	exclude := gitInfoExclude(t, path)
+	if gitInfoExclude(t, other) != exclude {
+		t.Fatal("worktrees disagree on exclusions")
 	}
-	for _, pattern := range []string{".pi\n", ".omp\n"} {
-		if !strings.Contains(exclude, pattern) {
-			t.Fatalf("expected .git/info/exclude to contain %q, got:\n%s", pattern, exclude)
+	for _, pattern := range agentGitExcludePatterns {
+		if strings.Count(exclude, "\n"+pattern+"\n") != 1 {
+			t.Fatalf("expected one %q in %s", pattern, exclude)
+		}
+		if err := exec.Command("git", "-C", path, "check-ignore", "--no-index", pattern).Run(); err != nil {
+			t.Fatalf("git does not ignore %q: %v", pattern, err)
 		}
 	}
 }
@@ -1409,10 +1416,10 @@ func TestCreateWorktreeDoesNotExcludeReasonixProjectConfig(t *testing.T) {
 
 func gitInfoExclude(t *testing.T, worktreePath string) string {
 	t.Helper()
-	cmd := exec.Command("git", "-C", worktreePath, "rev-parse", "--git-dir")
+	cmd := exec.Command("git", "-C", worktreePath, "rev-parse", "--git-common-dir")
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("git rev-parse --git-dir failed in %s: %v", worktreePath, err)
+		t.Fatalf("git rev-parse --git-common-dir failed in %s: %v", worktreePath, err)
 	}
 	gitDir := strings.TrimSpace(string(out))
 	if !filepath.IsAbs(gitDir) {
