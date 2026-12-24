@@ -1414,7 +1414,17 @@ func (s *AutopilotService) SyncRunFromTask(ctx context.Context, task db.AgentTas
 	} else {
 		run, err = s.Queries.GetAutopilotRunByTaskLink(ctx, task.ID)
 	}
-	if err != nil || run.IssueID.Valid {
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("failed to load autopilot run for task",
+				"run_id", util.UUIDToString(task.AutopilotRunID),
+				"task_id", util.UUIDToString(task.ID),
+				"error", err,
+			)
+		}
+		return
+	}
+	if run.IssueID.Valid {
 		return
 	}
 	if err := s.Queries.PreserveAutopilotRunTaskLink(ctx, db.PreserveAutopilotRunTaskLinkParams{ID: run.ID, TaskID: task.ID}); err != nil {

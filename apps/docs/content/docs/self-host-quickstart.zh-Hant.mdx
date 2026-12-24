@@ -60,7 +60,7 @@ make selfhost
 2. 隨機生成 `JWT_SECRET`、PostgreSQL 密碼和 `MULTICA_VCS_SECRET_KEY`（自託管 Git 集成的加密密鑰）
 3. 從當前源碼本地構建 backend 和 frontend；按需獲取 PostgreSQL 和構建／運行基礎鏡像
 4. 創建持久化數據卷並啓動三個容器
-5. 等待 backend 開始響應健康檢查
+5. 輪詢 `/health` 約一分鐘。
 
 </Accordion>
 </Accordions>
