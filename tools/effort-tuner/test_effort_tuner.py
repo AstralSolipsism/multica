@@ -807,18 +807,18 @@ class StatusRenderTests(unittest.TestCase):
         self.assertTrue(body.startswith(et.STATUS_HEADING + "\n\n" + et.REFRESHED_PREFIX
                                         + "2026-11-19T03:00:00Z\n"), body)
         self.assertIn("结论：换档 1", body)
-        self.assertIn("- %s (A): max → xhigh" % ID1, body)
+        self.assertIn("- %s (`A`): max → xhigh" % ID1, body)
         self.assertIn("- " + line, body)
         # the effort written this round already is the agent's current level
-        self.assertIn("- gpt-6-astra：A（%s）xhigh" % ID1, body)
-        self.assertIn("- openai-codex/gpt-6.3-astra：B（%s）high" % ID2, body)
+        self.assertIn("- `gpt-6-astra`：`A`（%s）xhigh" % ID1, body)
+        self.assertIn("- `openai-codex/gpt-6.3-astra`：`B`（%s）high" % ID2, body)
         self.assertTrue(body.endswith("params: `tie_range=5 freshness=72h future=24h window=7d`"),
                         body)
 
     def test_anomaly_section(self):
         body = self.render(issues=["m is stale"])
         self.assertIn("结论：异常 1", body)
-        self.assertIn("**异常**\n- m is stale", body)
+        self.assertIn("**异常**\n- `m is stale`", body)
 
     def test_quiet_round(self):
         body = self.render()
@@ -829,7 +829,25 @@ class StatusRenderTests(unittest.TestCase):
     def test_model_line_without_scores_or_peak(self):
         line = et.model_line("gpt-6-astra", None, {"low": None, "high": 90.5},
                              ["low", "high"], "2026-11-17", (None, None))
-        self.assertEqual(line, "gpt-6-astra（批次 2026-11-17）：low missing · high 90.5 → 本轮不动；7 天峰值 —")
+        self.assertEqual(line, "`gpt-6-astra`（批次 2026-11-17）：low missing · high 90.5 → 本轮不动；7 天峰值 —")
+
+    def test_dynamic_text_is_inline_code(self):
+        # every agent name and model, and each whole anomaly message, sits in
+        # inline code the editor stores verbatim (OL-1869)
+        name = "ops_bot[1] _x_"
+        issue = "agent %s (%s) 改为 xhigh 失败：回读为 got_x" % (ID1, name)
+        line = et.model_line("gpt-6-astra", "xhigh", {"low": 1.0}, ["low"], "2026-11-17", (None, None))
+        body = "\n".join(et.render_status(NOW, [(ID1, name, "max", "xhigh")], [issue],
+                                          {"gpt-6-astra": line},
+                                          {ID1: agent(ID1, "gpt-6-astra", "xhigh", name=name)}))
+        for text in ("- %s (`%s`): max → xhigh" % (ID1, name),
+                     "- `gpt-6-astra`（批次 2026-11-17）：low 1.0 → xhigh；7 天峰值 —",
+                     "- `gpt-6-astra`：`%s`（%s）xhigh" % (name, ID1),
+                     "- `%s`" % issue):
+            self.assertIn(text, body)
+        # one line, no backtick, nothing for blank text
+        self.assertEqual(et.code(" a\n b `c` "), "`a b ´c´`")
+        self.assertEqual(et.code(" \n"), "")
 
 
 class CliPathTests(unittest.TestCase):
@@ -971,10 +989,10 @@ class RoundTests(unittest.TestCase):
                          [["issue", "edit-description", "OL-1793", "--old", old, "--new", new]])
         self.assertEqual(old, "## 最新状态\n\n> 等待脚本改造合入并完成首次刷新。")
         self.assertTrue(new.startswith(et.STATUS_HEADING + "\n\n" + et.REFRESHED_PREFIX), new)
-        self.assertIn("- %s (one): max → xhigh" % ID1, new)
-        self.assertIn("- gpt-6-astra（批次 2026-11-17）：low 96.4 · medium 117.9 · high 120.9 · "
+        self.assertIn("- %s (`one`): max → xhigh" % ID1, new)
+        self.assertIn("- `gpt-6-astra`（批次 2026-11-17）：low 96.4 · medium 117.9 · high 120.9 · "
                       "xhigh 130.7 · max 130.5 · ultra 130.5 → xhigh；7 天峰值 130.7（2026-11-17）", new)
-        self.assertIn("- gpt-6-astra：one（%s）xhigh" % ID1, new)
+        self.assertIn("- `gpt-6-astra`：`one`（%s）xhigh" % ID1, new)
         after = m.issue["description"]
         self.assertTrue(after.startswith("rules\n\n" + new + "\n\n## 不调档名单\n\n"), after)
         self.assertIn("```effort-tuner-exclude\n%s\n```\n\n## 维护说明\n\n- see README" % ID2, after)
@@ -1006,8 +1024,8 @@ class RoundTests(unittest.TestCase):
         updates = [c for c in m.calls if c[:2] == ["agent", "update"]]
         self.assertEqual([(c[2], c[4]) for c in updates], [(ID1, "ultra"), (ID3, "xhigh")])
         new = m.edits[-1][1]
-        codex = next(l for l in new.splitlines() if l.startswith("- gpt-6.3-astra（"))
-        omp = next(l for l in new.splitlines() if l.startswith("- openai-codex/gpt-6.3-astra（"))
+        codex = next(l for l in new.splitlines() if l.startswith("- `gpt-6.3-astra`（"))
+        omp = next(l for l in new.splitlines() if l.startswith("- `openai-codex/gpt-6.3-astra`（"))
         self.assertIn("ultra 145.0 → ultra", codex)
         self.assertIn("max 127.5 → xhigh", omp)   # a codex-only rung never reaches omp
         self.assertNotIn("ultra", omp)
@@ -1022,7 +1040,7 @@ class RoundTests(unittest.TestCase):
         self.assertFalse(any(c[:2] == ["issue", "edit-description"] for c in m.calls))
         self.assertIn("dry-run: would set %s (one) thinking_level max → xhigh" % ID1, out)
         self.assertIn("dry-run: would refresh the status section in place", out)
-        self.assertIn("- gpt-6-astra：one（%s）xhigh" % ID1, out)
+        self.assertIn("- `gpt-6-astra`：`one`（%s）xhigh" % ID1, out)
 
     def test_quiet_round_writes_once_then_skips(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="one")])
@@ -1045,7 +1063,7 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(m.edits[0][0], old)
         new = m.edits[0][1]
-        self.assertIn("- gpt-6-astra：one（%s）xhigh" % ID1, new)
+        self.assertIn("- `gpt-6-astra`：`one`（%s）xhigh" % ID1, new)
         after = m.issue["description"]
         self.assertTrue(after.startswith("rules\n\n" + new + "\n\n## 不调档名单\n\n"), after)
         for text in ("state:", "整体降智", "degrade_threshold", "degrade:"):
@@ -1054,18 +1072,40 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(len(m.edits), 1)
 
     def test_same_result_is_written_once_despite_the_editor_round_trip(self):
-        # the editor stores `test_agent` as `test\_agent`; the next round still
-        # renders `test_agent` and must not count that as a change
+        # the editor would store a bare `test_agent` as `test\_agent`; the name
+        # is inline code now and reaches the issue as written, so the next
+        # round does not count the editor as a change either
         m = FakeMultica([agent(ID1, "gpt-6-astra", "xhigh", name="test_agent")])
         self.run_with_budget(m, FakeHTTP())
-        self.assertIn("test\\_agent", m.issue["description"])
+        self.assertIn("`test_agent`（", m.issue["description"])
         self.run_with_budget(m, FakeHTTP(), now=NOW + datetime.timedelta(hours=6))
         self.assertEqual(len(m.edits), 1)
 
+    def test_markdown_active_names_and_errors_are_written_once(self):
+        # what the editor would turn into emphasis, a link, another line or a
+        # code span reaches the stored description verbatim inside the
+        # section's inline code, and the anomaly that persists stays written
+        # once (OL-1869)
+        name = "ops_bot[1] _x_"
+        excerpt = "Error: _bad_ at https://ops.example/x\n\tsee `C:\\tmp\\log`"
+        m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name=name)])
+
+        def multica(args):
+            if args[:2] == ["agent", "update"]:
+                raise et.TunerError("multica agent update failed: " + excerpt)
+            return m(args)
+        for hours in (0, 6, 12):
+            self.run_with_budget(multica, FakeHTTP(), now=NOW + datetime.timedelta(hours=hours))
+        self.assertEqual(len(m.edits), 1)
+        stored = m.issue["description"]
+        self.assertIn("- `gpt-6-astra`：`%s`（%s）max" % (name, ID1), stored)
+        self.assertIn("- `agent %s (%s) 改为 xhigh 失败：multica agent update failed: "
+                      "Error: _bad_ at https://ops.example/x see ´C:\\tmp\\log´`" % (ID1, name), stored)
+
     def test_a_persistent_anomaly_is_written_once(self):
         # the section follows the text: normal → score_max anomaly → same →
-        # schema anomaly → same. The messages carry an underscore and angle
-        # brackets, which the editor stores escaped and as entities.
+        # schema anomaly → same. The messages carry underscores and angle
+        # brackets, which inline code keeps as written.
         def bad_score_max(p):
             b = next(b for b in p["batches"] if b["id"] == "fixture-20261117-astra")
             b["score_max"] = 100
@@ -1078,11 +1118,13 @@ class RoundTests(unittest.TestCase):
         for _ in range(2):
             self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_score_max)))
         self.assertEqual(len(m.edits), 2)       # normal, then the anomaly once
-        self.assertIn("score\\_max 不是 150：100", m.issue["description"])
+        self.assertIn("`model gpt-6-astra: 最新批次 score_max 不是 150：100；本轮未改该模型的 agent：",
+                      m.issue["description"])
         for _ in range(2):
             self.run_with_budget(m, FakeHTTP(self.astra_payload(bad_schema)))
         self.assertEqual(len(m.edits), 3)       # the text changed, then stable again
-        self.assertIn("&lt;非法值，已省略&gt;", m.issue["description"])
+        self.assertIn("`intelligence-trends schema 不对：expected <非法值，已省略>, "
+                      "got <非法值，已省略>；本轮未改任何 agent`", m.issue["description"])
 
     def test_fetch_failure_changes_nothing_and_reports(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one")])
@@ -1104,7 +1146,7 @@ class RoundTests(unittest.TestCase):
             self.run_with_budget(m, FakeHTTP())
             counts.append(len(m.edits))
         self.assertEqual(counts, [1, 2, 2])
-        self.assertIn("- %s (one): max → xhigh" % ID1, m.edits[0][1])
+        self.assertIn("- %s (`one`): max → xhigh" % ID1, m.edits[0][1])
         self.assertNotIn("本轮换档", m.edits[1][1])
         self.assertEqual([c[2] for c in m.calls if c[:2] == ["agent", "update"]], [ID1])
 
@@ -1357,7 +1399,8 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(rounds, [(0, 1)] * 3)
         self.assertEqual(http.calls, [])
         self.assertFalse(any(c[:2] == ["agent", "update"] for c in m.calls))
-        self.assertIn("has no `effort-tuner-exclude` block；本轮未改任何 agent", m.edits[0][1])
+        self.assertIn("`tracking-issue description has no effort-tuner-exclude block；本轮未改任何 agent`",
+                      m.edits[0][1])
 
     def test_excluded_agent_not_written_and_not_reported(self):
         m = FakeMultica([agent(ID1, "gpt-6-astra", "max", name="one"),
@@ -1383,7 +1426,7 @@ class RoundTests(unittest.TestCase):
         updates = [c for c in m.calls if c[:2] == ["agent", "update"]]
         self.assertEqual(len(updates), 2)          # both agents attempted
         status = m.edits[0][1]
-        self.assertIn("- %s (one): max → xhigh" % ID1, status)   # applied one listed
+        self.assertIn("- %s (`one`): max → xhigh" % ID1, status)   # applied one listed
         anomalies = status.split("**异常**\n")[1]
         self.assertIn("失败", anomalies)
         self.assertIn(ID3, anomalies)

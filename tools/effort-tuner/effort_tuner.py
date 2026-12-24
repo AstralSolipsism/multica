@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767 / OL-1794 / OL-1838).
+"""Codex effort auto-tuner (OL-259 / OL-1463 / OL-1767 / OL-1794 / OL-1838 / OL-1869).
 
 Reads codexradar.com's four-task intelligence-trends dataset for the models
 used by managed Codex agents and moves each agent to the cheapest reasoning
@@ -44,14 +44,14 @@ REFRESHED_PREFIX = "刷新于 "
 # The collaborative editor re-saves a description through its Markdown codec
 # (packages/views/editor/schema/codec.ts): its parser drops the backslash of
 # every `\` + ASCII punctuation escape, and its serializer encodes & < > as
-# HTML entities and backslash-escapes \ ` * _ [ ] ~. The skip comparison
-# undoes both on either side, so a section read back from the issue equals the
-# freshly rendered text it came from, whatever an agent name or an anomaly
-# message contains.
-# shortcut: Markdown structure the codec rebuilds differently — a bare URL or
-# email address autolinked, `_x_` emphasised as `*x*`, `~x~` struck through
-# as `~~x~~`, stray backticks or `**` — rewrites every round; teach the
-# comparison about it if an agent name ever carries one
+# HTML entities and backslash-escapes \ ` * _ [ ] ~ outside inline code,
+# whose content it keeps verbatim. The skip comparison undoes both on either
+# side, so a section read back from the issue equals the freshly rendered text
+# it came from. Dynamic text is rendered as inline code (see code()) because
+# the comparison does not rebuild Markdown structure the codec changes — a
+# bare URL or email address autolinked, `_x_` emphasised as `*x*`, `~x~`
+# struck through as `~~x~~`, stray backticks or `**` — which would otherwise
+# rewrite every round while such text persists
 ESCAPED = frozenset(string.punctuation)
 
 # codex-cli 0.177.4 `codex debug models`; cheapest first.
@@ -142,9 +142,7 @@ def parse_exclude_list(description):
     """
     match = re.search(r"```" + EXCLUDE_BLOCK + r"\s*\n(.*?)```", description, re.S)
     if not match:
-        # inline code with single backticks: the editor stores that verbatim,
-        # so the message in the status section does not rewrite it every round
-        raise TunerError("tracking-issue description has no `%s` block" % EXCLUDE_BLOCK)
+        raise TunerError("tracking-issue description has no %s block" % EXCLUDE_BLOCK)
     ids = set()
     for line_no, raw in enumerate(match.group(1).splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -535,6 +533,15 @@ def substantive(lines):
             if line.strip() and not line.startswith(REFRESHED_PREFIX)]
 
 
+def code(text):
+    """`text` quoted as inline code for the status section, "" when blank.
+    The editor keeps what sits between backticks verbatim but stores it
+    between single backticks whatever opened it, so the text is made one
+    line (whitespace runs collapse) and carries no backtick (´ stands in)."""
+    text = " ".join(str(text).replace("`", "´").split())
+    return "`%s`" % text if text else ""
+
+
 def level_lines(managed, applied):
     """One line per model with its managed agents' current levels, sorted.
     An effort written this round already is the agent's current level."""
@@ -545,8 +552,8 @@ def level_lines(managed, applied):
     by_model = {}
     for model, name, agent_id, level in rows:
         by_model.setdefault(model, []).append(
-            "%s（%s）%s" % (name, agent_id, level or "(empty)"))
-    return ["%s：%s" % (model, "、".join(names))
+            "%s（%s）%s" % (code(name), agent_id, level or "(empty)"))
+    return ["%s：%s" % (code(model), "、".join(names))
             for model, names in sorted(by_model.items())]
 
 
@@ -556,20 +563,25 @@ def model_line(model, target, scores, common, day, peak):
                                   else fmt_score(scores[e])) for e in common)
     best, peak_day = peak
     return "%s（批次 %s）：%s → %s；7 天峰值 %s" % (
-        model, safe(day), rungs or "无候选档", target or "本轮不动",
+        code(model), safe(day), rungs or "无候选档", target or "本轮不动",
         "—" if best is None else "%s（%s）" % (fmt_score(best), safe(peak_day)))
 
 
 def render_status(now, applied, issues, model_lines, managed):
     """The tracking issue's `## 最新状态` section for one round, heading
-    included. issues are message strings."""
+    included. issues are message strings. Every agent name, model name and
+    anomaly message is inline code: the editor keeps those verbatim, so text
+    the codec would otherwise rebuild (see ESCAPED) does not rewrite the
+    section every round."""
     summary = ["%s %d" % (label, len(items)) for items, label in
                ((applied, "换档"), (issues, "异常")) if items]
     lines = [STATUS_HEADING, "",
              REFRESHED_PREFIX + now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "",
              "结论：%s" % ("、".join(summary) or "一切正常，本轮无换档"), ""]
     if applied:
-        lines += ["**本轮换档**", *("- %s (%s): %s → %s" % c for c in applied), ""]
+        lines += ["**本轮换档**",
+                  *("- %s (%s): %s → %s" % (c[0], code(c[1]), c[2], c[3])
+                    for c in applied), ""]
     if model_lines:
         lines += ["**各模型最新批次（满分 %d）**" % SCORE_MAX,
                   *("- " + model_lines[m] for m in sorted(model_lines)), ""]
@@ -577,7 +589,7 @@ def render_status(now, applied, issues, model_lines, managed):
     if levels:
         lines += ["**在管智能体当前档位**", *("- " + line for line in levels), ""]
     if issues:
-        lines += ["**异常**", *("- " + msg for msg in issues), ""]
+        lines += ["**异常**", *("- " + code(msg) for msg in issues), ""]
     lines.append("params: `tie_range=%d freshness=%dh future=%dh window=%dd`"
                  % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
                     HISTORY_WINDOW_DAYS))
