@@ -351,62 +351,14 @@ func TestPrivateProjectHidesMixedPageAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var attachmentID string
-	if err := testPool.QueryRow(context.Background(), `
-		INSERT INTO attachment (workspace_id, issue_id, baseline_page_id, uploader_type, uploader_id, filename, url, content_type, size_bytes)
-		VALUES ($1, $2, $3, 'member', $4, 'secret.html', $5, 'text/html', $6)
-		RETURNING id::text
-	`, testWorkspaceID, f.publicIssue, pageID, testUserID, url, len(body)).Scan(&attachmentID); err != nil {
-		t.Fatal(err)
-	}
-
-	read := func(userID string) *testutil.Response {
-		req, _ := newPreviewRequest(t, attachmentID, testWorkspaceID)
-		req.Header.Set("X-User-ID", userID)
-		return testutil.Call(t, testHandler.GetAttachmentContent, req)
-	}
-	// The row also carries a visible issue; the hidden page owner must win.
-	read(f.outsider).Want(http.StatusNotFound)
-	read(f.insider).Want(http.StatusOK)
-}
-
-// A page-bound row whose page is gone is an orphan: it stays invisible to
-// every member, including one who sees every project and therefore skips the
-// hidden-owner lookups altogether. While the page exists, a member of its
-// project still reads it.
-func TestOrphanPageAttachmentFailsClosed(t *testing.T) {
-	f := newPrivateProjectFixture(t)
-	var pageID string
-	if err := testPool.QueryRow(context.Background(), `
-		INSERT INTO project_baseline_page (workspace_id, project_id, title, slug, position, current_revision_id, last_revision_number)
-		VALUES ($1, $2, 'orphaned canvas', $3, 0, gen_random_uuid(), 0)
-		RETURNING id::text
-	`, testWorkspaceID, f.projectID, "orphaned-canvas-"+uuid.NewString()[:8]).Scan(&pageID); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), "DELETE FROM attachment WHERE baseline_page_id = $1", pageID)
-		testPool.Exec(context.Background(), "DELETE FROM project_baseline_page WHERE id = $1", pageID)
-	})
-
-	store := &mockStorage{}
-	originalStorage, originalSigner := testHandler.Storage, testHandler.CFSigner
-	testHandler.Storage, testHandler.CFSigner = store, nil
-	t.Cleanup(func() { testHandler.Storage, testHandler.CFSigner = originalStorage, originalSigner })
-
-	body := []byte("<html><body>orphaned canvas</body></html>")
-	url, err := store.Upload(context.Background(), "orphaned-canvas.html", body, "text/html", "orphan.html")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// One row answers to the page alone; the other also carries a visible
-	// issue, which must not rescue it once the page is gone.
+	// issue, which must not rescue it from a hidden or missing page.
 	var attachments []string
 	for _, issue := range []any{nil, f.publicIssue} {
 		var attachmentID string
 		if err := testPool.QueryRow(context.Background(), `
 			INSERT INTO attachment (workspace_id, issue_id, baseline_page_id, uploader_type, uploader_id, filename, url, content_type, size_bytes)
-			VALUES ($1, $2, $3, 'member', $4, 'orphan.html', $5, 'text/html', $6)
+			VALUES ($1, $2, $3, 'member', $4, 'secret.html', $5, 'text/html', $6)
 			RETURNING id::text
 		`, testWorkspaceID, issue, pageID, testUserID, url, len(body)).Scan(&attachmentID); err != nil {
 			t.Fatal(err)
@@ -427,11 +379,15 @@ func TestOrphanPageAttachmentFailsClosed(t *testing.T) {
 		t.Fatal("the insider must see every project for this test to exercise the page check")
 	}
 
+	// The hidden page owner wins over the visible issue.
 	for _, attachmentID := range attachments {
 		read(attachmentID, f.insider).Want(http.StatusOK)
 		read(attachmentID, f.outsider).Want(http.StatusNotFound)
 	}
 
+	// A page-bound row whose page is gone is an orphan: it stays invisible to
+	// every member, including one who sees every project and therefore skips
+	// the hidden-owner lookups altogether.
 	if _, err := testPool.Exec(context.Background(), "DELETE FROM project_baseline_page WHERE id = $1", pageID); err != nil {
 		t.Fatal(err)
 	}
