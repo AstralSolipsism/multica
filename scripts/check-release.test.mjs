@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { checkRelease, isCliEntrypoint, releaseEnvironment, RELEASE_REPOSITORY } from "./check-release.mjs";
+import { checkRelease, isCliEntrypoint, normalizeAssetPrefix, PRODUCTION_ASSET_PREFIX, releaseEnvironment,
+  RELEASE_REPOSITORY, resolveCandidateAssetPrefix } from "./check-release.mjs";
 import { deriveVersion } from "../apps/desktop/scripts/package.mjs";
 
 const script = fileURLToPath(new URL("./check-release.mjs", import.meta.url));
@@ -382,6 +383,16 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   assert.match(workflow, /args: release --clean --skip=publish/);
   assert.match(workflow, /merge-multiple: false/);
   assert.match(workflow, /LABRASTRO_CANDIDATE_ENABLED/);
+  // Production serves /_next/static from the CDN: the dispatch default is the
+  // production origin, prepare refuses anything else, and the post-release
+  // verifier's contract test runs wherever the release scripts' tests do.
+  assert.ok(workflow.includes('\n        default: "https://static.outlune.com"\n'), "dispatch defaults to the production CDN origin");
+  const paths = workflow.split("\n  pull_request:\n")[1].split("\npermissions:\n")[0];
+  assert.equal(paths.split("'scripts/verify-web-asset-prefix*'").length, 3, "both path filters watch the verifier");
+  assert.ok(jobBlock("prepare").includes("resolveCandidateAssetPrefix(process.env)"), "prepare must validate the asset prefix");
+  // Both `verify` (pull requests) and `qa-web` (dispatch) run the release
+  // scripts' contract tests, the post-release verifier's included.
+  assert.equal(workflow.split("node --test scripts/check-release.test.mjs scripts/build-candidate-web.test.mjs scripts/local-images.test.mjs scripts/verify-web-asset-prefix.test.mjs\n").length, 3);
   assert.match(workflow, /args: check/);
   assert.match(read(".github/actions/setup-candidate/action.yml"), /node scripts\/check-release.mjs --require-tag --mode candidate/);
   const config = read(".goreleaser.yml");
@@ -395,6 +406,18 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   assert.match(config, /name_template: "\{\{ .ProjectName \}\}-cli-\{\{ .Version \}\}-\{\{ .Os \}\}-\{\{ .Arch \}\}"/);
   assert.equal([...config.matchAll(/- NOTICE/g)].length, 2);
   assert.equal([...config.matchAll(/- LICENSE\*/g)].length, 2);
+});
+
+test("candidate asset prefix defaults to the production CDN origin and rejects silent same-origin fallbacks", () => {
+  assert.equal(PRODUCTION_ASSET_PREFIX, "https://static.outlune.com");
+  assert.equal(normalizeAssetPrefix("  https://static.example.com// "), "https://static.example.com");
+  assert.equal(normalizeAssetPrefix("///"), "");
+  assert.equal(resolveCandidateAssetPrefix({}), PRODUCTION_ASSET_PREFIX);
+  assert.equal(resolveCandidateAssetPrefix({ NEXT_ASSET_PREFIX: " https://static.example.com/ " }), "https://static.example.com");
+  for (const value of ["", "  ", "///", "http://static.outlune.com", "https://static.outlune.com/cdn", "https://user@static.outlune.com", "static.outlune.com", "not a url"]) {
+    assert.throws(() => resolveCandidateAssetPrefix({ NEXT_ASSET_PREFIX: value }),
+      { message: `NEXT_ASSET_PREFIX must be an https:// origin such as ${PRODUCTION_ASSET_PREFIX}, or unset (got ${JSON.stringify(value)})` }, JSON.stringify(value));
+  }
 });
 
 test("CLI entry follows a symlinked checkout and fails closed for non-file argv", t => {

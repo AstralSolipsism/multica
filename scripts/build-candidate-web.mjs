@@ -14,8 +14,11 @@
 //       STANDALONE=true NEXT_PUBLIC_APP_VERSION="$VERSION" pnpm --filter @multica/web build
 //     so the user-visible version matches the candidate tag — never a dev or
 //     0.0.0 placeholder.
-//   - An optional NEXT_ASSET_PREFIX is passed through for a CDN origin for
-//     /_next/static; unset builds stay same-origin.
+//   - NEXT_ASSET_PREFIX is the production CDN origin for /_next/static unless
+//     an explicit https origin is exported (scripts/check-release.mjs); an
+//     explicit empty or non-https value fails before building. The standalone
+//     output must carry exactly that assetPrefix: Next's own serialized config
+//     (required-server-files.json) is read back and recorded as `asset_prefix`.
 //   - The archive labrastro-web-<version>-linux-amd64-node-standalone.tar.gz
 //     contains the standalone output with .next/static and public assets
 //     merged into their runtime locations, LICENSE/NOTICE, the unmodified
@@ -48,7 +51,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkRelease, isCliEntrypoint, parseCli, sha256File } from "./check-release.mjs";
+import { checkRelease, isCliEntrypoint, parseCli, resolveCandidateAssetPrefix, sha256File } from "./check-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..");
@@ -66,6 +69,11 @@ function requireThat(condition, message) {
 
 export function webArchiveName(version) {
   return `labrastro-web-${version}-linux-amd64-node-standalone.tar.gz`;
+}
+
+/** `config.assetPrefix` as Next serialized it into required-server-files.json ("" = same-origin). */
+export function builtAssetPrefix(requiredServerFiles) {
+  return JSON.parse(readFileSync(requiredServerFiles, "utf8")).config?.assetPrefix ?? "";
 }
 
 function walkFiles(root) {
@@ -93,7 +101,11 @@ function walkFiles(root) {
  * x64 host. Building on anything else would produce an archive that
  * silently carries the wrong platform's native dependencies.
  */
-export function buildWebStandalone(metadata, { spawnImpl = spawnSync, webRoot = join(repoRoot, "apps", "web") } = {}) {
+export function buildWebStandalone(metadata, {
+  spawnImpl = spawnSync,
+  webRoot = join(repoRoot, "apps", "web"),
+  assetPrefix = resolveCandidateAssetPrefix(process.env),
+} = {}) {
   requireThat(
     process.platform === WEB_ARCHIVE_HOST.platform && process.arch === WEB_ARCHIVE_HOST.arch,
     `web candidate archives are linux/amd64; build on a ${WEB_ARCHIVE_HOST.platform}/${WEB_ARCHIVE_HOST.arch} host ` +
@@ -108,7 +120,7 @@ export function buildWebStandalone(metadata, { spawnImpl = spawnSync, webRoot = 
       ...process.env,
       STANDALONE: "true",
       NEXT_PUBLIC_APP_VERSION: metadata.version,
-      NEXT_ASSET_PREFIX: process.env.NEXT_ASSET_PREFIX ?? "",
+      NEXT_ASSET_PREFIX: assetPrefix,
     },
   });
   if (result.error) throw result.error;
@@ -123,8 +135,11 @@ export function buildWebStandalone(metadata, { spawnImpl = spawnSync, webRoot = 
  * an exact string literal. The client bundle is what the user's browser
  * runs; a server-side hit alone cannot prove the user-visible version, and
  * a substring check would accept 0.4.43-labrastro.20 for .2.
+ *
+ * The CDN origin is likewise read back from Next's serialized config: a
+ * build that silently fell back to same-origin assets is not the candidate.
  */
-export function verifyStandaloneBuild(webRoot, { version, builtAfter }) {
+export function verifyStandaloneBuild(webRoot, { version, builtAfter, assetPrefix }) {
   const nextDir = join(webRoot, ".next");
   const standaloneDir = join(nextDir, "standalone");
   const staticDir = join(nextDir, "static");
@@ -144,6 +159,11 @@ export function verifyStandaloneBuild(webRoot, { version, builtAfter }) {
     "missing standalone server entry apps/web/server.js",
   );
   requireThat(existsSync(staticDir), "missing .next/static directory");
+  const requiredServerFiles = join(standaloneDir, "apps", "web", ".next", "required-server-files.json");
+  requireThat(existsSync(requiredServerFiles), "missing standalone apps/web/.next/required-server-files.json — did a STANDALONE build run?");
+  const builtPrefix = builtAssetPrefix(requiredServerFiles);
+  requireThat(builtPrefix === assetPrefix,
+    `built assetPrefix ${JSON.stringify(builtPrefix)} differs from the candidate NEXT_ASSET_PREFIX ${JSON.stringify(assetPrefix)}`);
 
   // The user-visible version is inlined into client chunks as a JS string
   // literal. Require the EXACT literal (any quote style) so a different
@@ -163,7 +183,7 @@ export function verifyStandaloneBuild(webRoot, { version, builtAfter }) {
     `candidate version ${version} not found as an exact literal in the client bundle — ` +
       "output was not produced by this version's build",
   );
-  return { buildId, standaloneDir, staticDir, serverEntry };
+  return { buildId, standaloneDir, staticDir, serverEntry, assetPrefix: builtPrefix };
 }
 
 /**
@@ -177,6 +197,7 @@ export function assembleWebCandidate({
   webRoot = join(repoRoot, "apps", "web"),
   evidence,
   repoRoot: sourceRoot = repoRoot,
+  assetPrefix = resolveCandidateAssetPrefix(process.env),
 }) {
   const { tag, version } = metadata;
   requireThat(
@@ -186,6 +207,7 @@ export function assembleWebCandidate({
   const { standaloneDir, staticDir, buildId } = verifyStandaloneBuild(webRoot, {
     version,
     builtAfter: evidence?.build_started_at_ms,
+    assetPrefix,
   });
 
   const assetsDir = join(artifactDir, "assets");
@@ -225,6 +247,7 @@ export function assembleWebCandidate({
     tag,
     version,
     commit: metadata.commit,
+    asset_prefix: assetPrefix,
     build_id: buildId,
     build_platform: `${process.platform}/${process.arch}`,
     ...evidence,
@@ -296,8 +319,9 @@ function main() {
     repoRoot,
   );
   const artifactDir = resolve(repoRoot, metadata.artifact_dir);
+  const assetPrefix = resolveCandidateAssetPrefix(process.env);
   const buildStartedAt = new Date();
-  const { startedAt } = buildWebStandalone(metadata);
+  const { startedAt } = buildWebStandalone(metadata, { assetPrefix });
   const buildFinishedAt = new Date();
   const nodeVersion = process.version;
   let pnpmVersion = null;
@@ -309,6 +333,7 @@ function main() {
   const { artifacts } = assembleWebCandidate({
     metadata,
     artifactDir,
+    assetPrefix,
     evidence: {
       build_started_at: buildStartedAt.toISOString(),
       build_started_at_ms: startedAt,
@@ -325,6 +350,7 @@ function main() {
       {
         tag: metadata.tag,
         version: metadata.version,
+        asset_prefix: assetPrefix,
         artifact_dir: metadata.artifact_dir,
         artifacts: artifacts.map((a) => a.name),
       },

@@ -153,6 +153,9 @@ def main():
         root = Path(temp)
         env = fixture(root)
         with patch.dict(os.environ, env):
+            # The fixture bakes the production CDN origin; CI exports an empty
+            # NEXT_ASSET_PREFIX on pull_request events, which is a rejected input.
+            os.environ.pop("NEXT_ASSET_PREFIX", None)
             meta = c.identity()
             inputs = build_inputs(root, meta)
             c.load_inputs(inputs, meta, CTX)
@@ -214,8 +217,54 @@ def main():
                 c.write_json(bundle.parent / "receipt.json",
                              {**receipt, "files": [{"name": f["name"], "bytes": bundle.stat().st_size, "sha256": c.sha(bundle)}
                                                    if f["name"] == "images.json" else f for f in receipt["files"]]})
+            # The compiled assetPrefix inside the web archive must be the
+            # candidate CDN origin and agree with web-build.json (OL-1864).
+            web_bundle = inputs / "candidate-123-1-web"
+            originals = {p.name: p.read_bytes() for p in web_bundle.iterdir() if p.name != "receipt.json"}
+            receipt = c.read(web_bundle / "receipt.json")
+            tree = f'labrastro-web-{meta["version"]}-linux-amd64-node-standalone'
+            archive_name = tree + ".tar.gz"
+            # The builder recorded the resolved candidate CDN origin.
+            assert c.read(web_bundle / "web-build.json")["asset_prefix"] == c.asset_prefix()
+
+            def tamper(archive_prefix=None, evidence_prefix=None):
+                archive = web_bundle / archive_name
+                with tempfile.TemporaryDirectory() as work:
+                    c.extract(archive, Path(work), tree)
+                    unpacked = Path(work) / tree
+                    if archive_prefix is not None:
+                        (unpacked / "apps/web/.next/required-server-files.json").write_text(json.dumps({"config": {"assetPrefix": archive_prefix}}))
+                    if evidence_prefix is not None:
+                        # A builder that recorded the wrong prefix, in both its
+                        # embedded and flat evidence copies.
+                        evidence = c.read(unpacked / "web-build.json")
+                        evidence["asset_prefix"] = evidence_prefix
+                        c.write_json(unpacked / "web-build.json", evidence)
+                        c.write_json(web_bundle / "web-build.json", evidence)
+                    with tarfile.open(archive, "w:gz") as tar:
+                        for path in sorted(unpacked.rglob("*")):
+                            tar.add(path, arcname=f'{tree}/{path.relative_to(unpacked).as_posix()}', recursive=False)
+                # The inventory pins both files' bytes; keep it self-consistent
+                # so assembly reaches the asset-prefix check itself.
+                inventory = c.read(web_bundle / "web-inventory.json")
+                for entry in inventory["artifacts"]:
+                    if entry["name"] in {archive_name, "web-build.json"}:
+                        entry.update(bytes=(web_bundle / entry["name"]).stat().st_size, sha256=c.sha(web_bundle / entry["name"]))
+                c.write_json(web_bundle / "web-inventory.json", inventory)
+                c.write_json(web_bundle / "receipt.json", {**receipt, "files": [
+                    {"name": f["name"], "bytes": (web_bundle / f["name"]).stat().st_size, "sha256": c.sha(web_bundle / f["name"])}
+                    if f["name"] in {"web-inventory.json", "web-build.json", archive_name} else f for f in receipt["files"]]})
+                shutil.rmtree(output, ignore_errors=True)
+                shutil.rmtree(root / "apps/desktop/dist", ignore_errors=True)
+                reject(lambda: c.assemble(inputs, output, meta, CTX, NEEDS), "asset prefix differs" if evidence_prefix else "assetPrefix differs")
+                for name, body in originals.items():
+                    (web_bundle / name).write_bytes(body)
+                c.write_json(web_bundle / "receipt.json", receipt)
+
+            tamper(archive_prefix="")
+            tamper(evidence_prefix="https://static.example.com")
             shutil.rmtree(output)
-            shutil.rmtree(root / "apps/desktop/dist")
+            shutil.rmtree(root / "apps/desktop/dist", ignore_errors=True)
             c.assemble(inputs, output, meta, CTX, NEEDS)
             c.verify_candidate(output, meta, CTX)
             missing = output / "downloads/desktop" / meta["tag"] / f'labrastro-desktop-{meta["version"]}-windows-arm64.exe'
@@ -277,7 +326,7 @@ def main():
             reject(lambda: c.extract(archive, root / "dist/extract"), "unsafe path")
             (inputs / "candidate-123-1-cli/linked").symlink_to(receipt_path)
             reject(lambda: c.load_inputs(inputs, meta, CTX), "linked handoff")
-    print("PASS: complete offline contract assembly; 32 job-failure gates; missing/corrupt/version/repository/attempt/feed/existing-release/API/traversal failures. Synthetic fixtures only.")
+    print("PASS: complete offline contract assembly; 32 job-failure gates; missing/corrupt/version/repository/attempt/feed/existing-release/API/traversal/asset-prefix failures. Synthetic fixtures only.")
 
 
 if __name__ == "__main__":
