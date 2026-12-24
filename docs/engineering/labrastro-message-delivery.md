@@ -64,6 +64,17 @@ text. The HTTP mapping in `labrastro_message_delivery.go` defines the stable
 response codes, including `route_revision_conflict`, `route_target_not_approved`,
 `route_not_self`, and `delivery_not_retryable`.
 
+Automation lists also take `run_ids`, a badge summary over several runs: a
+comma-separated list of up to 100 run UUIDs that stands alone — `run_id`,
+`status`, `limit`, `offset`, a repeated `run_ids` parameter, or a malformed
+UUID is a 400. The response echoes the requested list as `applied_run_ids`
+and returns at most the three newest deliveries of each run in `deliveries`.
+Every row carries `total`, the count over all of the run's deliveries, and
+`in_flight`, true while any of them is `queued` or `sending`. Runs of another
+automation and deliveries persisted under another workspace are left out. The
+summary keeps the list's automation-write gate, so a member without that
+access gets 403.
+
 ## Decisions, retries, and compensation
 
 - A unique dedup key records one decision per source and normalized target.

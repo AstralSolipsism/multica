@@ -184,7 +184,7 @@ func TestLabrastroEngineeringCLIMilestoneErrors(t *testing.T) {
 	}
 	status, errCode = 403, "baseline_credential_denied"
 	_, stderr, code = executeEngineering(t, "milestone", "set", baselineTestProject, "--milestone", "1", "--issue", issueUUID)
-	if code != 1 || strings.Contains(stderr, "人类决定人") || !strings.Contains(stderr, "baseline_credential_denied") {
+	if code != 1 || strings.Contains(stderr, "only human deciders") || !strings.Contains(stderr, "baseline_credential_denied") {
 		t.Fatalf("403=%d %s", code, stderr)
 	}
 	_, stderr, code = executeEngineering(t, "set", baselineTestProject, "--mode-summary", "Pilot")
@@ -328,7 +328,25 @@ func TestLabrastroEngineeringCLIHumanRequired(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"error": "SECRET_RESPONSE"})
 	})
 	out, stderr, code := executeEngineering(t, "set", baselineTestProject, "--current-milestone", "9", "--output", "json")
-	if code != 1 || out != "" || !strings.Contains(stderr, "仅人类决定人可切换当前里程碑") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
+	if code != 1 || out != "" || !strings.Contains(stderr, "only human deciders can change the current milestone") || !strings.Contains(stderr, "task agents and human deciders can update the approach and replace or clear milestones") || strings.Contains(stderr, "SECRET_RESPONSE") || len(calls()) != 1 {
 		t.Fatalf("refusal=%d %s %s %+v", code, out, stderr, calls())
+	}
+}
+
+func TestLabrastroEngineeringCLISetHelpOmitsUnusedCurrentMilestoneDefault(t *testing.T) {
+	out, stderr, code := executeEngineering(t, "set", "--help")
+	if code != 0 || stderr != "" {
+		t.Fatalf("help=%d %s %s", code, out, stderr)
+	}
+	// --current-milestone is sent only when passed: its default is never used,
+	// so the help must not advertise one.
+	line := ""
+	for _, candidate := range strings.Split(out, "\n") {
+		if strings.Contains(candidate, "--current-milestone") {
+			line = candidate
+		}
+	}
+	if !strings.Contains(line, "--current-milestone int32") || !strings.Contains(line, "Current milestone (positive integer)") || strings.Contains(line, "default") {
+		t.Fatalf("--current-milestone help line: %q", line)
 	}
 }

@@ -281,6 +281,22 @@ describe("DagSceneCanvas contracts", () => {
     expect(store.getState().dagSelectedDependencyIds).toBeNull();
   });
 
+  it("activates bus segments with Enter and Space and exposes their dependency count", async () => {
+    const { store } = harness(busFixture());
+    await waitFor(() => expect(nodeOf("y")).toBeTruthy());
+    const first = document.querySelector('[data-dag-bus-hit="s0"]')!;
+    expect(first).toHaveAttribute("role", "button");
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(first).toHaveAttribute("aria-label", "2 dependencies");
+    expect(first.closest("svg")).not.toHaveAttribute("aria-hidden");
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(store.getState().dagSelectedDependencyIds).toEqual(["a-x", "a-y"]);
+
+    const second = document.querySelector('[data-dag-bus-hit="s4"]')!;
+    fireEvent.keyDown(second, { key: " " });
+    expect(store.getState().dagSelectedDependencyIds).toEqual(["a-y", "b-y"]);
+  });
+
   it("selecting a card whose only cross-line dependencies are satisfied still overlays them", async () => {
     harness(satisfiedFixture(), (store) => store.setState({ dagSelectedNodeId: "issue:r4" }));
     await waitFor(() => expect(nodeOf("issue:r4")).toBeTruthy());

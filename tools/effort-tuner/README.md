@@ -6,7 +6,8 @@ Codex 推理强度（effort/thinking level）自动调档脚本。从 codexradar
 规则来自 [OL-252](https://multica.outlune.com/issues/OL-252)，实现对应 OL-259，
 数据源迁移对应 OL-1463，gpt-6.3-astra 入表（`persistent` 静默忽略）与 omp `openai-codex/*` agent
 的纳入对应 OL-1767，正文原地刷新对应 OL-1794，`params` 行在协同编辑器往返后保持原样对应 OL-1814，
-纯正文刷新模式对应 OL-1838。现行跟踪单为 [OL-1793](https://multica.outlune.com/issues/OL-1793)。
+纯正文刷新模式对应 OL-1838，动态标识与异常行包进行内代码对应 OL-1869。现行跟踪单为
+[OL-1793](https://multica.outlune.com/issues/OL-1793)。
 
 只依赖 Python 3 标准库；`multica` CLI 需可用且已登录（脚本优先使用环境变量
 `MULTICA_CLI_PATH`，未设置时回退到 PATH 里的 `multica`）。
@@ -45,7 +46,7 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
    agent ID，`#` 后为注释，空行忽略。名单里的 agent 完全静默跳过（包括模型检查，不报异常）。
    代码块缺失或某行不是合法 UUID 时，这一轮不改任何配置，并把该异常写进状态区
    （异常带行号；该行内容同样经 `safe()` 白名单化，从界面复制的提及链接不会原样回显；
-   缺块提示里的块名用行内代码，编辑器往返后不变，所以持续缺块时状态区只写一次）。
+   缺块提示整行是行内代码，编辑器往返后不变，所以持续缺块时状态区只写一次）。
 3. **档位表**（codex-cli 0.177.4 `codex debug models`；2026-11 补充 GPT-6.2，2026-12 补充
    gpt-6.3-astra）：
    - gpt-6.3-astra / gpt-6-astra / gpt-6.1-sol / gpt-6.1-terra / gpt-6.2-sol / gpt-6.2-astra /
@@ -112,11 +113,14 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
    刷新时间行与空行，并把两侧文本都还原成脚本渲染时的原样，其余行相同即视为无变化，所以页面上
    的刷新时间是最近一次有变化的写回时间。还原撤销的是协同编辑器保存正文时的 Markdown 规整
    （`packages/views/editor/schema/codec.ts`）：解析时吞掉 `\` + ASCII 标点的反斜杠，序列化时把
-   行内代码之外的 `& < >` 存成 HTML 实体、`` \ ` * _ [ ] ~ `` 加反斜杠转义。所以智能体名或
-   异常文本里带下划线、尖括号、反斜杠也不会每轮重写；传给 `--old` 的始终是落盘原文。`params:`
-   行的参数包在行内代码里，编辑器往返时原样保留（OL-1814）。比较不重建 Markdown 结构：文本里
-   出现裸 URL 或邮箱地址、`_x_`、`~x~`、孤立反引号或 `**` 时，编辑器会把它们改成链接、
-   `*x*`、`~~x~~`、代码段或加粗，这类内容持续期间每轮都会写回。
+   行内代码之外的 `& < >` 存成 HTML 实体、`` \ ` * _ [ ] ~ `` 加反斜杠转义，行内代码里的内容
+   原样保留。所以智能体名或异常文本里带下划线、尖括号、反斜杠也不会每轮重写；传给 `--old`
+   的始终是落盘原文。`params:` 行的参数包在行内代码里，编辑器往返时原样保留（OL-1814）。
+   动态文本同样全是行内代码（OL-1869）：每个智能体名、模型名和整条异常文本（含回读档位与
+   `stderr` 摘录）各包在一对反引号里。比较不重建 Markdown 结构——裸 URL 或邮箱地址、`_x_`、
+   `~x~`、孤立反引号或 `**` 会被编辑器改成链接、`*x*`、`~~x~~`、代码段或加粗——而行内代码
+   不会，所以这类内容持续期间也不再每轮写回。行内代码按行写：其中的空白（含换行）折叠成一个
+   空格，反引号以 `´` 代替，因为编辑器只会用单个反引号包住行内代码。
    **兜底**：跟踪单正文缺少 `## 最新状态` 标题（或出现多次）时不写正文，本轮其余工作照常，
    结束时把该问题打印到 stderr 并以退出码 1 结束；状态区写回失败（例如有人同时编辑了正文，旧
    状态区不再唯一匹配）同样以退出码 1 结束。`runtime list` / `agent list` 失败记为异常、
@@ -135,7 +139,7 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
 python3 tools/effort-tuner/test_effort_tuner.py   # 或 python3 -m pytest tools/effort-tuner/test_effort_tuner.py
 ```
 
-不访问网络，109 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
+不访问网络，111 个用例约 0.3 秒跑完。`fixtures/intelligence-trends.json` 是数据源的精简样例
 （含 `+00:00` / `+08:00` 混合偏移、最新批次缺 gpt-6-astra、不同 compatibility_key 的批次、
 GPT-6.2 两个型号，以及网站列了 `persistent` 七档的 gpt-6.3-astra 批次）。覆盖：排除名单
 解析与注入、在管 agent 过滤、时间戳归一化、按 UTC 从新到旧选批次、损坏批次（时间戳 /
@@ -149,16 +153,17 @@ schema/score_max/`batches` 结构校验、`MULTICA_CLI_PATH` 优先级、gpt-6.3
 `openai-codex/` 组独立选档（档位上限、不一致判定、峰值）与排除边界（omp 其他厂商
 model、排除名单）、状态区按行定位（到下一标题为止、空行留在区外、缺节与重复标题）、
 无实质变化判定（忽略刷新时间行与空行，并撤销编辑器的反斜杠转义与 HTML 实体编码）、
-状态区的渲染，以及用假 multica / 假 HTTP 的端到端轮次测试（假
-multica 落盘同样经编辑器往返，`agent list` 反映已写入的档位；dry-run 只打印不写、原地替换
-且正文其余部分保留、无变化跳过写回、带下划线的智能体名与持续异常跨轮只写一次、状态区跟随
-文本变化、首轮换档 / 次轮清除换档记录 / 第三轮不再写回、旧格式状态区（指纹行、整体降智段、
-旧 `params`）首轮整体覆盖后下一轮稳定跳过、7 天峰值只显示在模型行内、
+状态区的渲染（动态标识与异常行为行内代码，含换行折叠与反引号兜底），以及用假 multica /
+假 HTTP 的端到端轮次测试（假 multica 落盘同样经编辑器往返，`agent list` 反映已写入的档位；
+dry-run 只打印不写、原地替换且正文其余部分保留、无变化跳过写回、带下划线的智能体名与持续
+异常跨轮只写一次、含 Markdown 结构字符的智能体名与报错摘录原样落盘且持续异常跨轮只写一次、
+状态区跟随文本变化、首轮换档 / 次轮清除换档记录 / 第三轮不再写回、旧格式状态区（指纹行、
+整体降智段、旧 `params`）首轮整体覆盖后下一轮稳定跳过、7 天峰值只显示在模型行内、
 缺节 / 写回失败以退出码 1 结束并把错误打到 stderr、写入失败继续、回读不一致继续、
 名单非法不抓不改、持续缺块只写一次、提及注入不生效等）。
 
 ## 文件
 
 - `effort_tuner.py` — 脚本本体
-- `test_effort_tuner.py` — 单元测试（109 个，离线）
+- `test_effort_tuner.py` — 单元测试（111 个，离线）
 - `fixtures/intelligence-trends.json` — codexradar.com 数据源的精简样例

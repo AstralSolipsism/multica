@@ -176,7 +176,7 @@ func TestMessageDeliveries_RunBadges(t *testing.T) {
 	request := func(query string) *http.Request {
 		return withURLParams(newRequest("GET", "/api/autopilots/"+fx.autopilotID+"/message-deliveries?run_ids="+query, nil), "id", fx.autopilotID)
 	}
-	var result struct {
+	var result, scoped struct {
 		Rows    []db.ListLabrastroMessageRunBadgesRow `json:"deliveries"`
 		Applied []string                              `json:"applied_run_ids"`
 	}
@@ -196,7 +196,36 @@ func TestMessageDeliveries_RunBadges(t *testing.T) {
 	if seen[runs[0]] != 3 || seen[runs[1]] != 3 {
 		t.Fatalf("wrong runs: %v", seen)
 	}
-	for _, bad := range []string{"", ids + ",bad", ids + "&run_id=" + runs[0], strings.Repeat(runs[0]+",", 100) + runs[1]} {
+
+	// The batch stays inside its workspace and automation: another
+	// automation's run, and a row persisted under a foreign workspace for a
+	// requested run, reach neither the rows nor the per-run total.
+	other := newMDFixture(t, "run-badges-other", "run_only")
+	foreignRun := dbfx.Insert(t, "autopilot_run", testutil.Cols{
+		"autopilot_id": other.autopilotID, "source": "schedule", "status": "completed",
+	})
+	mdRecord(t, other, testWorkspaceID, foreignRun, "group:foreign-automation", "queued", "run_only", time.Now())
+	otherWS := dbfx.Workspace(t, "Other badge workspace", fmt.Sprintf("md-badge-%d", time.Now().UnixNano()))
+	mdRecord(t, fx, otherWS, runs[2], "group:foreign-workspace", "queued", "run_only", time.Now())
+	batch := runs[0] + "," + runs[2] + "," + foreignRun
+	testutil.Call(t, testHandler.ListMessageDeliveries, request(batch)).Want(http.StatusOK).JSON(&scoped)
+	if strings.Join(scoped.Applied, ",") != batch || len(scoped.Rows) != 6 {
+		t.Fatalf("batch escaped its workspace/automation: %+v", scoped)
+	}
+	for _, row := range scoped.Rows {
+		if id := util.UUIDToString(row.RunID); row.Total != 4 || (id != runs[0] && id != runs[2]) {
+			t.Fatalf("foreign row reached the summary: %+v", row)
+		}
+	}
+
+	// The summary keeps the list's automation-write gate.
+	reader := plainMember(t, "badge-reader")
+	req := withURLParams(newRequestAs(reader, "GET", "/api/autopilots/"+fx.autopilotID+"/message-deliveries?run_ids="+ids, nil), "id", fx.autopilotID)
+	testutil.Call(t, testHandler.ListMessageDeliveries, req).Want(http.StatusForbidden)
+
+	// run_ids stands alone: once, and without run_id, status, limit or offset.
+	for _, bad := range []string{"", ids + ",bad", ids + "&run_id=" + runs[0], ids + "&run_ids=" + runs[2],
+		ids + "&status=failed", ids + "&limit=1", ids + "&offset=1", strings.Repeat(runs[0]+",", 100) + runs[1]} {
 		testutil.Call(t, testHandler.ListMessageDeliveries, request(bad)).Want(http.StatusBadRequest)
 	}
 }

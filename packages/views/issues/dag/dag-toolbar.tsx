@@ -126,7 +126,7 @@ export function DagToolbar({
   return (
     <>
     <div
-      className="flex h-10 shrink-0 items-center gap-2 overflow-hidden border-b px-2 text-caption text-muted-foreground"
+      className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b px-2 py-0.5 text-caption text-muted-foreground"
       data-dag-toolbar
     >
       {level.kind === "line" && (
@@ -201,7 +201,7 @@ export function DagToolbar({
         role="region"
         aria-label={tDag(($) => $.selection_region_label)}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
+          "flex min-w-40 flex-1 items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
           (selection || busSelection) && "bg-accent/60 text-foreground",
         )}
       >
@@ -242,7 +242,7 @@ export function DagToolbar({
           </>
         )}
       </div>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex min-w-0 flex-wrap items-center gap-1">
         {pending && (
           <span className="inline-flex items-center gap-1.5" role="status">
             <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />

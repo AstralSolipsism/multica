@@ -13,6 +13,7 @@ import {
   type DagCanvasModel,
 } from "./dag-scene-flow";
 import { DAG_GROUP_HEADER_HEIGHT } from "./dag-constants";
+import { useT } from "../../i18n";
 import {
   dagBusDependencyIds,
   dagMotionPlan,
@@ -157,6 +158,7 @@ export const DagEdgeLayer = memo(function DagEdgeLayer({
   reducedMotion,
   onBusClick,
 }: DagEdgeLayerProps) {
+  const { t: tDag } = useT("dag");
   const routeMaskId = useId();
   const states = useMemo(() => dagDependencyStates(model), [model]);
   const composed = useMemo(
@@ -502,7 +504,7 @@ export const DagEdgeLayer = memo(function DagEdgeLayer({
 
   return (
     <>
-      <svg data-dag-edge-layer {...windowedSvgProps} aria-hidden>
+      <svg data-dag-edge-layer {...windowedSvgProps}>
         <g className={dimmed ? "opacity-15 transition-opacity" : "transition-opacity"}>
           {segmentGroups.map(([key, group]) => {
             const style = STATE_STYLE[group.state];
@@ -638,15 +640,19 @@ export const DagEdgeLayer = memo(function DagEdgeLayer({
               if (!busIds.length) return [];
               const hit = hitSegment(segment, 8);
               if (!hit) return [];
+              const label = tDag(($) => $.edge_count, { count: busIds.length });
               return [
                 <line
                   key={`hit:${segment.id}`}
                   data-dag-bus-hit={segment.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={label}
                   x1={hit.start.x}
                   y1={hit.start.y}
                   x2={hit.end.x}
                   y2={hit.end.y}
-                  className="nopan stroke-transparent transition-colors hover:stroke-foreground/15"
+                  className="nopan stroke-transparent transition-colors hover:stroke-foreground/15 focus-visible:stroke-brand/30 focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
                   strokeWidth={10}
                   strokeLinecap="round"
                   style={{ pointerEvents: "stroke", cursor: "pointer" }}
@@ -654,8 +660,14 @@ export const DagEdgeLayer = memo(function DagEdgeLayer({
                     event.stopPropagation();
                     onBusClick(busIds);
                   }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onBusClick(busIds);
+                  }}
                 >
-                  <title>{busIds.length}</title>
+                  <title>{label}</title>
                 </line>,
               ];
             })}

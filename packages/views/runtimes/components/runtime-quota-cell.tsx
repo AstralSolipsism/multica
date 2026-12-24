@@ -63,20 +63,27 @@ export function RuntimeQuotaCell({
   const accountPoolPartition = accountPools
     ? partitionAccountPools(accountPools.pools, agents, runtime.id)
     : null;
-
-  if (!state || (accountPoolPartition && accountPoolPartition.serving.length === 0)) {
+  if (!state || accountPoolPartition?.all.length === 0) {
     return <CollectionEmptyValue />;
   }
+  const showIdlePools = accountPoolPartition?.serving.length === 0;
   const trigger = (
     <span
       tabIndex={0}
+      aria-label={showIdlePools
+        ? t(($) => $.account_pools.idle_pools, { count: accountPoolPartition.idle.length })
+        : undefined}
       className="flex w-full flex-col gap-1.5 rounded-sm leading-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {accountPoolPartition ? (
-        <AccountPoolQuotaList
-          partition={accountPoolPartition}
-          interrupted={state.interrupted}
-        />
+        showIdlePools ? (
+          <CollectionEmptyValue />
+        ) : (
+          <AccountPoolQuotaList
+            partition={accountPoolPartition}
+            interrupted={state.interrupted}
+          />
+        )
       ) : (
         state.pools.map((pool) => (
           <span

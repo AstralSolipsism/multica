@@ -467,13 +467,13 @@ describe("dagSceneFlowNodes", () => {
     };
     const nodes = dagSceneFlowNodes(
       { kind: "overview", overview },
-      { geometry, statusColorOf: () => null, projectNames: new Map() },
+      { geometry, statusColorOf: () => null, projectNames: new Map(), independentGroupLabel: "Independent issues" },
     );
     const line = nodes.find((node) => node.id === "issue:r1")!;
     expect(line.position).toEqual({ x: 10, y: 20 });
     expect(line.type).toBe("dagOverviewCard");
     expect(line.ariaLabel).toBe("T-R1 Task r1");
-    expect(nodes.find((node) => node.id === DAG_INDEPENDENT_GROUP)?.ariaLabel).toBe(DAG_INDEPENDENT_GROUP);
+    expect(nodes.find((node) => node.id === DAG_INDEPENDENT_GROUP)?.ariaLabel).toBe("Independent issues");
   });
 
   it("nests line frames and tasks with relative positions and stage labels", () => {
@@ -512,7 +512,7 @@ describe("dagSceneFlowNodes", () => {
     };
     const nodes = dagSceneFlowNodes(
       { kind: "line", line },
-      { geometry, statusColorOf: () => null, projectNames: new Map() },
+      { geometry, statusColorOf: () => null, projectNames: new Map(), independentGroupLabel: "Independent issues" },
     );
     const byId = new Map(nodes.map((node) => [node.id, node]));
     expect(byId.get("r1")!.position).toEqual({ x: 0, y: 0 });
@@ -556,7 +556,7 @@ describe("dagSceneFlowNodes", () => {
     };
     const nodes = dagSceneFlowNodes(
       { kind: "independent", tasks },
-      { geometry, statusColorOf: () => null, projectNames: new Map() },
+      { geometry, statusColorOf: () => null, projectNames: new Map(), independentGroupLabel: "Independent issues" },
     );
     expect(nodes.map((node) => node.id).sort()).toEqual(["solo-1", "solo-2"]);
     expect(nodes.map((node) => node.ariaLabel)).toEqual(["T-SOLO-1 Task solo-1", "T-SOLO-2 Task solo-2"]);
