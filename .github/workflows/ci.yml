@@ -1605,7 +1605,7 @@ jobs:
   candidate-checks:
     needs: changes
     if: ${{ needs.changes.outputs.candidate == 'true' }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6.1.0
       - uses: pnpm/action-setup@v4.3.0

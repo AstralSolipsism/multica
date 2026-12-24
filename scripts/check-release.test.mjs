@@ -366,7 +366,7 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   const jobBlock = name => jobs.split(`\n  ${name}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
   for (const job of ["qa-web", "backend", "assemble"]) {
     const lines = jobBlock(job).split("\n");
-    assert.ok(lines.includes("    runs-on: ubuntu-26.04"), job);
+    assert.ok(lines.includes("    runs-on: ubuntu-latest"), job);
     assert.ok(lines.some(line => line.endsWith(" --no-install-recommends qemu-user")), job);
   }
   assert.match(jobs, /test "\$GITHUB_REPOSITORY" = AstralSolipsism\/multica/);

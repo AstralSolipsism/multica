@@ -322,7 +322,7 @@ test("required aggregates own the format and isolated browser gates", () => {
   assert.match(jobs["retained-e2e-tests"], /^        run: bash scripts\/test-retained-e2e\.sh$/m);
   assert.equal(productionMapping("backend")["candidate-checks"], "candidate");
   const candidateLines = jobs["candidate-checks"].split("\n");
-  assert.ok(candidateLines.includes("    runs-on: ubuntu-26.04"));
+  assert.ok(candidateLines.includes("    runs-on: ubuntu-latest"));
   assert.ok(candidateLines.some(line => line.endsWith(" --no-install-recommends qemu-user")));
   assert.doesNotMatch(jobs["candidate-checks"], /continue-on-error:/);
   assert.match(jobs.changes, /^          bash scripts\/test-retained-e2e\.test\.sh$/m);
