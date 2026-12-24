@@ -39,11 +39,11 @@ bit-for-bit reproducibility across toolchains.
 
 Backend archive building/verification runs on Linux and executes the version
 entrypoint of every binary on both targets. Install QEMU user emulation for the
-other architecture (`qemu-aarch64` / `qemu-aarch64-static` on amd64,
-`qemu-x86_64` / `qemu-x86_64-static` on arm64, available in `qemu-user-static`
-on Debian/Ubuntu). It is invoked directly from PATH; privileged binfmt
-registration is unnecessary. A missing runner fails verification and prevents
-the builder from delivering a partially verified archive set.
+other architecture. On Ubuntu 26.04, install `qemu-user` for `qemu-aarch64`
+on amd64 or `qemu-x86_64` on arm64. The verifier also accepts the `-static`
+variants from older distributions. It invokes the emulator directly from PATH, so
+privileged binfmt registration is unnecessary. A missing runner fails verification
+and prevents the builder from delivering a partially verified archive set.
 
 `make selfhost` creates `.env` only when absent. It uses a development version
 for **both** applications, full `COMMIT`, and commit `DATE`; it rejects a pinned

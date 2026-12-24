@@ -556,7 +556,10 @@ export function CodeTab() {
             }
           >
             <Switch
-              checked={flags.coAuthor}
+              checked={
+                flags.enabled &&
+                (workspace.settings as Record<string, unknown> | undefined)?.co_authored_by_enabled === true
+              }
               disabled={featureDisabled("co_authored_by_enabled")}
               onCheckedChange={(v) => persistSetting("co_authored_by_enabled", v)}
               aria-label={t(($) => $.github.feature_co_author_label)}

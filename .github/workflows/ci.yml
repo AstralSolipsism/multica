@@ -381,9 +381,8 @@ jobs:
   retained-e2e-tests:
     needs: changes
     if: ${{ needs.changes.outputs.e2e == 'true' }}
-    # @playwright/test@1.58.2 cannot install Chromium on ubuntu-26.04 (what
-    # ubuntu-latest now resolves to); pin ubuntu-24.04 until Playwright
-    # gains ubuntu-26.04 support.
+    # Playwright 1.58.2 has no ubuntu26.04-x64 dependency list. Move once
+    # playwright install --with-deps chromium supports that runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -1606,10 +1605,7 @@ jobs:
   candidate-checks:
     needs: changes
     if: ${{ needs.changes.outputs.candidate == 'true' }}
-    # ubuntu-26.04 (what ubuntu-latest now resolves to) ships qemu-user-static
-    # as a virtual package with no installation candidate; pin ubuntu-24.04
-    # until the package or image strategy moves past it.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6.1.0
       - uses: pnpm/action-setup@v4.3.0
@@ -1628,11 +1624,11 @@ jobs:
         # Offline integration of scripts/candidate.py against a synthetic
         # fixture repo. Needs the desktop toolchain modules (js-yaml, asar,
         # electron-updater) via pnpm, Go + GoReleaser for the six CLI
-        # targets, and qemu-user-static to execute the arm64 fixture CLI on
+        # targets, and qemu-user to execute the arm64 fixture CLI on
         # x64 runners. Gated by the dedicated "candidate" scope so unrelated
         # PRs do not pay for the installs (OL-1102).
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user-static
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
           curl -fsSL "https://github.com/goreleaser/goreleaser/releases/download/v2.12.2/goreleaser_Linux_x86_64.tar.gz" | sudo tar -xz -C /usr/local/bin goreleaser
           goreleaser --version
           python3 scripts/candidate.test.py

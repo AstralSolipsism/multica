@@ -189,6 +189,8 @@ def main():
             shutil.rmtree(root / "apps/desktop/dist")
             c.assemble(inputs, output, meta, CTX, NEEDS)
             manifest = c.verify_candidate(output, meta, CTX)
+            cli = c.read(output / "assets/release-validation.json")["cli"]
+            assert sorted(row["version_execution"] for row in cli if row["os"] == "linux") == ["native", "qemu"]
             assert manifest["internal_upload_complete"] is False and len(manifest["images"]) == 4
             reject(lambda: c.assemble(inputs, output, meta, CTX, NEEDS), "already exists")
             reject(lambda: c.verify_cli(output / "assets", {**meta, "commit": "b" * 40}), "wrong vcs.revision")
