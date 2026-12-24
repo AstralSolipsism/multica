@@ -454,7 +454,7 @@ export function useChatConversationCore(options: UseChatConversationCoreOptions)
 
   const { data: members = [] } = useQuery({
     ...memberListOptions(wsId),
-    enabled: memberRoleOverride === undefined,
+    enabled: isActive && memberRoleOverride === undefined,
   });
   const memberRole =
     memberRoleOverride !== undefined

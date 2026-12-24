@@ -6,6 +6,7 @@ import {
   issueBehavesAsAny,
   issueStatusCategory,
 } from "@multica/core/issues";
+import { isCommentUnavailable } from "./comment-landing";
 import { IssueFlowCard } from "../../workflows/issue-flow-card";
 import { IssueAppRequests } from "../../common/app-requests";
 import { useStatusLabel } from "../utils/status-label";
@@ -2118,7 +2119,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     submitComment, submitReply,
     retryPendingComment, editPendingComment, discardPendingComment,
     editComment, deleteComment, toggleResolveComment, togglePinComment, toggleReaction: handleToggleReaction,
-  } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
+  } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId, linkedCommentId);
   const handleSubmitComment = useCallback<typeof submitComment>(
     (...args) => {
       preserveVisibleContextBeforeSend("comment");
@@ -2754,6 +2755,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // to land on, so the issue opens where the reader left off instead of at
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
+  const unavailableComment = isCommentUnavailable(
+    highlightCommentId, highlightMissing && !timelineFetching && !timelineError, timeline, commentTasks,
+  );
   const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
     containerKey: scrollContainerKey,
@@ -3479,7 +3483,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // ref populates only on the post-loading render, so it's the signal that
   // the timeline (and the deep-link target id) has actually rendered.
   useEffect(() => {
-    if (!highlightCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
+    if (!highlightCommentId || (allItems.length === 0 && !unavailableComment) || timelineLoading || commentTasksLoading) return;
     // An explicit replay request (re-click on the already-open notification
     // row): the host cleared the memento entry and bumped the token, so
     // re-arm the landing guard and fall through to the jump.
@@ -3529,7 +3533,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           return;
         }
       }
-    } else if (effectiveTimelineFilter === "activity") {
+    } else if (!unavailableComment && effectiveTimelineFilter === "activity") {
       setTimelineFilter("all");
       return;
     }
@@ -3574,7 +3578,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     );
     const container = scrollContainerEl;
     if (!container) return;
-    if (targetIdx < 0) return;
     const markUserCancelled = () => {
       completed = true;
       landedCommentIdRef.current = undefined;
@@ -3588,6 +3591,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       releaseLandingOverscan();
     };
     let completed = false;
+    if (unavailableComment) {
+      markUserCancelled();
+      toast.error(t(($) => $.comment.link_unavailable));
+      return;
+    }
+    if (targetIdx < 0) return;
     cancelActiveLandingRef.current = markUserCancelled;
     if (!timelineSized) {
       // Virtuoso measures nothing while the list is below the viewport, and
@@ -3641,7 +3650,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         interruptedLandingRef.current = highlightCommentId;
       }
     };
-  }, [highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
+  }, [unavailableComment, t, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useMemo } from "react";
 import {
+  skipToken,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -133,21 +134,23 @@ function appendTimelineEntry(
   }
 }
 
-export function useIssueTimeline(issueId: string, userId?: string, focusCommentId?: string) {
+export function useIssueTimeline(issueId: string, userId?: string, focusCommentId?: string, linkedCommentId?: string) {
   const { t } = useT("issues");
   const qc = useQueryClient();
 
   const query = useQuery(issueTimelineOptions(issueId));
   const { data, isLoading: loading, dataUpdatedAt } = query;
 
-  const needsThread = !!focusCommentId && !loading && !data?.some((entry) => entry.id === focusCommentId);
+  const { data: truncated } = useQuery<string[]>({
+    queryKey: [...issueKeys.timeline(issueId), "truncated"],
+    queryFn: skipToken,
+  });
+  const threadId = focusCommentId ?? (truncated?.includes("comment") ? linkedCommentId : undefined);
+  const needsThread = !!threadId && !loading && !data?.some((entry) => entry.id === threadId);
   const threadQuery = useQuery({
-    ...issueCommentThreadOptions(issueId, focusCommentId ?? ""),
+    ...issueCommentThreadOptions(issueId, threadId ?? ""),
     enabled: needsThread,
   });
-  useEffect(() => {
-    if (threadQuery.error && needsThread) toast.error(t(($) => $.detail.load_failed));
-  }, [threadQuery.error, needsThread, t]);
   const pendingComments = usePendingCommentsStore(
     useMemo(() => selectPendingComments(issueId), [issueId]),
   );
