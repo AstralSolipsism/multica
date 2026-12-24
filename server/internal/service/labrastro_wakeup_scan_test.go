@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -92,9 +91,11 @@ func TestWakeupStaleSnapshotAdvancesScanOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			start := time.Now()
 			if err := dispatch(ctx, w); err != nil {
 				t.Fatal(err)
 			}
+			s.touchVisited(ctx, []pgtype.UUID{w.ID}, start, wakeupTouchTimeout)
 			after, err := f.q.LocklessWakeup(ctx, w.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -131,19 +132,7 @@ func observationReceipt(t *testing.T, f principalFixture, w db.IssueWakeup, key,
 	})
 }
 
-type dispatchOutcomeDB struct {
-	db.DBTX
-	touches int
-}
-
-func (q *dispatchOutcomeDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if strings.HasPrefix(sql, "-- name: TouchWakeupDispatch ") {
-		q.touches++
-	}
-	return q.DBTX.Exec(ctx, sql, args...)
-}
-
-func TestWakeupTickRotatesWithoutOuterTouch(t *testing.T) {
+func TestWakeupTickRotatesAfterBatchTouch(t *testing.T) {
 	for _, system := range []bool{false, true} {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("system=%v/fail=%v", system, fail), func(t *testing.T) {
@@ -166,8 +155,6 @@ func TestWakeupTickRotatesWithoutOuterTouch(t *testing.T) {
 				// A stale snapshot succeeds without consuming inputs; it must
 				// rotate just as a pre-rule-lock failure does.
 				f.Exec(t, "UPDATE issue_wakeup SET revision=revision+1,updated_at=now()-interval '2 hours' WHERE id=$1", w.ID)
-				probe := &dispatchOutcomeDB{DBTX: f.Pool}
-				s.Tasks.Queries = db.New(probe)
 				if fail {
 					holder, err := f.Pool.Begin(ctx)
 					if err != nil {
@@ -178,12 +165,11 @@ func TestWakeupTickRotatesWithoutOuterTouch(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				start := time.Now()
 				errs := s.dispatchFromTick(ctx, w)
+				s.touchVisited(ctx, []pgtype.UUID{w.ID}, start, wakeupTouchTimeout)
 				if (len(errs) > 0) != fail {
 					t.Fatalf("fail=%v: dispatch errors=%v", fail, errs)
-				}
-				if probe.touches != 0 {
-					t.Fatalf("dispatch repeated %d outer scan-order writes", probe.touches)
 				}
 				for _, lane := range []string{"input", "due"} {
 					// Keep both rules due to exercise the same ordering in

@@ -1,26 +1,18 @@
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { configStore } from "@multica/core/config";
-import type {
-  GitHubInstallation,
-  ListGitHubAppInstallationsResponse,
-} from "@multica/core/types";
 import enCommon from "../../locales/en/common.json";
-import enForkUi from "../../locales/en/fork-ui.json";
 import enSettings from "../../locales/en/settings.json";
 
 const mockUpdateWorkspace = vi.hoisted(() => vi.fn());
 const mockDeleteInstallation = vi.hoisted(() => vi.fn());
-const mockGetConnectURL = vi.hoisted(() => vi.fn());
-const platformMocks = vi.hoisted(() => ({ openExternal: vi.fn(), desktop: false }));
-const mockConnectInstallation = vi.hoisted(() => vi.fn());
+const mockConnectGitHub = vi.hoisted(() => vi.fn());
+const mockConnectExistingGitHub = vi.hoisted(() => vi.fn());
+const mockConnectNewInstallGitHub = vi.hoisted(() => vi.fn());
 const mockInvalidate = vi.hoisted(() => vi.fn());
-const mockFetchQuery = vi.hoisted(() => vi.fn());
-const mockToastSuccess = vi.hoisted(() => vi.fn());
-const mockToastError = vi.hoisted(() => vi.fn());
 
 const workspaceRef = vi.hoisted(() => ({
   current: {
@@ -36,48 +28,41 @@ const roleRef = vi.hoisted(() => ({
 }));
 const installationsRef = vi.hoisted(() => ({
   current: {
-    installations: [] as GitHubInstallation[],
+    installations: [] as {
+      id: string;
+      account_login: string;
+      connected_by?: string;
+      missing_permissions?: string[];
+      permissions_url?: string;
+    }[],
     configured: true,
-    repository_browse_configured: true,
     can_manage: true as boolean,
   },
 }));
-// The reusable-installation query as useQuery reports it, and every set of
-// options it was declared with. code-github.test.tsx covers the same decision
-// against a real QueryClient.
-const appInstallationsRef = vi.hoisted(() => ({
-  current: {
-    status: "success" as "pending" | "error" | "success",
-    data: undefined as ListGitHubAppInstallationsResponse | undefined,
-    isFetching: false,
-  },
-}));
-const appInstallationsOptions = vi.hoisted(() => ({
-  calls: [] as { enabled?: boolean }[],
-}));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (opts: { queryKey: unknown[]; enabled?: boolean }) => {
-    const key = JSON.stringify(opts.queryKey);
-    if (key.includes("app-installations")) {
-      appInstallationsOptions.calls.push(opts);
-      // Like TanStack, a disabled query keeps whatever list it cached; it just
-      // never fetches.
-      return opts.enabled === false
-        ? { ...appInstallationsRef.current, isFetching: false }
-        : appInstallationsRef.current;
-    }
-    return key.includes("installations") ? { data: installationsRef.current } : { data: [] };
-  },
-  useQueryClient: () => ({
-    setQueryData: vi.fn(),
-    invalidateQueries: mockInvalidate,
-    fetchQuery: mockFetchQuery,
-  }),
+  useQuery: (opts: { queryKey: unknown[] }) =>
+    JSON.stringify(opts.queryKey).includes("installations")
+      ? { data: installationsRef.current }
+      : { data: [] },
+  useQueryClient: () => ({ setQueryData: vi.fn(), invalidateQueries: mockInvalidate }),
   queryOptions: <T,>(opts: T) => opts,
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
-vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => workspaceRef.current }));
+vi.mock("@multica/core/paths", () => ({
+  useCurrentWorkspace: () => workspaceRef.current,
+  useWorkspacePaths: () => ({ apps: () => "/acme/apps" }),
+}));
+vi.mock("../../common/use-composio-available", () => ({
+  useComposioAvailable: () => false,
+}));
+vi.mock("../../navigation", () => ({
+  AppLink: ({ href, children, className }: { href: string; children: ReactNode; className?: string }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
+}));
 vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({
     role: roleRef.current,
@@ -98,25 +83,25 @@ vi.mock("@multica/core/github", async () => {
     githubInstallationsOptions: () => ({ queryKey: ["github", "installations"] }),
   };
 });
-vi.mock("@multica/core/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@multica/core/api")>();
-  return {
-    ...actual,
-    api: {
-      updateWorkspace: mockUpdateWorkspace,
-      deleteGitHubInstallation: mockDeleteInstallation,
-      getGitHubConnectURL: mockGetConnectURL,
-      connectGitHubInstallation: mockConnectInstallation,
-    },
-  };
-});
-vi.mock("sonner", () => ({ toast: { success: mockToastSuccess, error: mockToastError } }));
-vi.mock("../../platform", async (importOriginal) => ({
-  ...await importOriginal(),
-  isDesktopShell: () => platformMocks.desktop,
-  openExternal: platformMocks.openExternal,
+vi.mock("@multica/core/api", () => ({
+  api: {
+    updateWorkspace: mockUpdateWorkspace,
+    deleteGitHubInstallation: mockDeleteInstallation,
+    getGitHubConnectURL: mockConnectGitHub,
+  },
 }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The repository list and self-hosted rows have their own tests.
+vi.mock("./use-connect-github", () => ({
+  useConnectGitHub: () => ({
+    connecting: false,
+    connect: mockConnectGitHub,
+    connectExisting: mockConnectExistingGitHub,
+    connectNewInstall: mockConnectNewInstallGitHub,
+    connectedInstallationID: "",
+    reset: vi.fn(),
+  }),
+}));
 vi.mock("./repositories-section", () => ({ RepositoriesSection: () => null }));
 vi.mock("./code-vcs", () => ({ VCSConnectionRows: () => <div>VCS rows</div> }));
 // The merge rule editor has its own test on the statuses it offers.
@@ -126,13 +111,9 @@ vi.mock("./pr-merge-status-row", () => ({
   ),
 }));
 
-import { useGitHubConnectionStore } from "@multica/core/github";
 import { CodeTab } from "./code-tab";
 
-const TEST_RESOURCES = {
-  en: { common: enCommon, settings: enSettings, "fork-ui": enForkUi },
-};
-const INSTALL_URL = "https://github.com/apps/x";
+const TEST_RESOURCES = { en: { common: enCommon, settings: enSettings } };
 
 function Wrapper({ children }: { children: ReactNode }) {
   return (
@@ -141,33 +122,6 @@ function Wrapper({ children }: { children: ReactNode }) {
     </I18nProvider>
   );
 }
-
-function account(
-  fields: Pick<GitHubInstallation, "id" | "installation_id" | "account_login" | "account_type"> &
-    Partial<GitHubInstallation>,
-): GitHubInstallation {
-  return {
-    workspace_id: "workspace-1",
-    account_avatar_url: null,
-    created_at: "2026-10-01T00:00:00Z",
-    ...fields,
-  };
-}
-
-const acme = account({
-  id: "inst-1",
-  installation_id: 101,
-  account_login: "acme",
-  account_type: "Organization",
-  connected_by: "Ada",
-});
-const beta = account({
-  id: "inst-2",
-  installation_id: 102,
-  account_login: "beta",
-  account_type: "User",
-  connected_by: "Bob",
-});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -179,18 +133,7 @@ beforeEach(() => {
     settings: { pr_merge_status: "done" },
   };
   roleRef.current = "owner";
-  installationsRef.current = {
-    installations: [],
-    configured: true,
-    repository_browse_configured: true,
-    can_manage: true,
-  };
-  appInstallationsRef.current = {
-    status: "success",
-    data: { installations: [], configured: true },
-    isFetching: false,
-  };
-  appInstallationsOptions.calls = [];
+  installationsRef.current = { installations: [], configured: true, can_manage: true };
   configStore
     .getState()
     .setAuthConfig({ allowSignup: true, vcsIntegrationAvailable: false });
@@ -198,83 +141,77 @@ beforeEach(() => {
     ...workspaceRef.current,
     ...payload,
   }));
-  mockGetConnectURL.mockResolvedValue({ configured: true, url: INSTALL_URL });
 });
 
-function connect(...accounts: GitHubInstallation[]) {
+function connect() {
   installationsRef.current = {
-    ...installationsRef.current,
-    installations: accounts.length > 0 ? accounts : [acme],
+    installations: [{ id: "inst-1", account_login: "acme", connected_by: "Ada" }],
+    configured: true,
+    can_manage: true,
   };
 }
 
-function spyOnWindowOpen() {
-  return vi.spyOn(window, "open").mockImplementation(() => null);
-}
-
 describe("CodeTab — GitHub", () => {
-  it("offers to connect GitHub and opens the install flow", async () => {
-    const open = spyOnWindowOpen();
+  it("offers to connect GitHub through the shared connection action", async () => {
     const user = userEvent.setup();
     render(<CodeTab />, { wrapper: Wrapper });
-
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener"),
-    );
-    open.mockRestore();
+    expect(mockConnectGitHub).toHaveBeenCalledOnce();
   });
 
-  it("registers the desktop connection flow instead of a bare browser window", async () => {
-    const open = spyOnWindowOpen();
-    mockGetConnectURL.mockResolvedValueOnce({
-      configured: true,
-      url: INSTALL_URL,
-      connection_id: "desktop-nonce",
-    });
-    platformMocks.desktop = true;
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Connect GitHub" }));
-
-    await waitFor(() =>
-      expect(platformMocks.openExternal).toHaveBeenCalledWith(INSTALL_URL, { webTarget: "same-tab" }),
-    );
-    expect(mockGetConnectURL).toHaveBeenCalledWith("workspace-1", { desktop: true, returnTo: undefined });
-    expect(open).not.toHaveBeenCalled();
-    expect(useGitHubConnectionStore.getState().connection).toEqual({
-      workspaceID: "workspace-1",
-      connectionID: "desktop-nonce",
-      installationID: "",
-    });
-    // The completion event matches the registered connection and completes it.
-    act(() =>
-      useGitHubConnectionStore.getState().complete({
-        installation: { id: "install-1", workspace_id: "workspace-1" },
-        connection_id: "desktop-nonce",
-      }),
-    );
-    expect(useGitHubConnectionStore.getState().connection?.installationID).toBe("install-1");
-    open.mockRestore();
-    platformMocks.desktop = false;
-  });
-
-  it("lists every connected account in its own row, with who connected it", () => {
-    connect(acme, beta);
+  it("names the account and who connected it", () => {
+    connect();
     render(<CodeTab />, { wrapper: Wrapper });
 
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByText("acme")).toBeInTheDocument();
-    expect(screen.getByText("Organization")).toBeInTheDocument();
+    expect(screen.getByText("Connected to acme")).toBeInTheDocument();
     expect(screen.getByText("Connected by Ada")).toBeInTheDocument();
-    expect(screen.getByText("beta")).toBeInTheDocument();
-    expect(screen.getByText("Personal account")).toBeInTheDocument();
-    expect(screen.getByText("Connected by Bob")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Actions for acme" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Actions for beta" })).toBeInTheDocument();
+  });
+
+  it("keeps adding available with two connections and attributes each connection", async () => {
+    connect();
+    installationsRef.current.installations.push({ id: "inst-2", account_login: "other-org", connected_by: "Grace" });
+    const user = userEvent.setup();
+    render(<CodeTab />, { wrapper: Wrapper });
+
+    expect(screen.getByText("Connected by Ada")).toBeInTheDocument();
+    expect(screen.getByText("Connected by Grace")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add account or organization" }));
+    expect(mockConnectGitHub).toHaveBeenCalledOnce();
+    expect(mockDeleteInstallation).not.toHaveBeenCalled();
+    expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it.each([["acme", "inst-1"], ["other-org", "inst-2"]])(
+    "disconnects only %s and leaves the other connection and workspace settings intact",
+    async (login, id) => {
+      connect();
+      installationsRef.current.installations.push({ id: "inst-2", account_login: "other-org", connected_by: "Grace" });
+      const user = userEvent.setup();
+      const { rerender } = render(<CodeTab />, { wrapper: Wrapper });
+
+      await user.click(screen.getByRole("button", { name: `Disconnect ${login}` }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).toHaveTextContent(login!);
+      expect(mockDeleteInstallation).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+      await waitFor(() => expect(mockDeleteInstallation).toHaveBeenCalledExactlyOnceWith("workspace-1", id));
+      expect(mockUpdateWorkspace).not.toHaveBeenCalled();
+      installationsRef.current.installations = installationsRef.current.installations.filter((installation) => installation.id !== id);
+      rerender(<CodeTab />);
+      expect(screen.getByText(id === "inst-1" ? "Connected to other-org" : "Connected to acme")).toBeInTheDocument();
+    },
+  );
+
+  it("shows both connections without management controls when can_manage is false", () => {
+    connect();
+    installationsRef.current.installations.push({ id: "inst-2", account_login: "other-org", connected_by: "Grace" });
+    installationsRef.current.can_manage = false;
+    render(<CodeTab />, { wrapper: Wrapper });
+    expect(screen.getByText("Connected to acme")).toBeInTheDocument();
+    expect(screen.getByText("Connected to other-org")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Disconnect|Add account|GitHub actions/ })).toBeNull();
   });
 
   it("pauses GitHub from the row menu, keeping the other settings", async () => {
@@ -311,12 +248,7 @@ describe("CodeTab — GitHub", () => {
   // A pause outlives a disconnect. Resuming must not need an App, or an
   // unconfigured deployment could never turn Co-authored-by back on.
   it("resumes paused GitHub features without an installation", async () => {
-    installationsRef.current = {
-      installations: [],
-      configured: false,
-      repository_browse_configured: false,
-      can_manage: true,
-    };
+    installationsRef.current = { installations: [], configured: false, can_manage: true };
     workspaceRef.current.settings = { github_enabled: false };
     const user = userEvent.setup();
     render(<CodeTab />, { wrapper: Wrapper });
@@ -334,79 +266,45 @@ describe("CodeTab — GitHub", () => {
     });
   });
 
-  it("disconnects only the chosen account, after a confirmation naming it", async () => {
-    connect(acme, beta);
+  it("disconnects only after confirmation", async () => {
+    connect();
     mockDeleteInstallation.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<CodeTab />, { wrapper: Wrapper });
 
-    // The GitHub row's menu cannot tell accounts apart, so it no longer disconnects.
-    await user.click(screen.getByRole("button", { name: "GitHub actions" }));
-    expect(await screen.findByRole("menuitem", { name: "Pause GitHub features" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Disconnect" })).toBeNull();
-    await user.keyboard("{Escape}");
-
-    await user.click(screen.getByRole("button", { name: "Actions for beta" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+    await user.click(screen.getByRole("button", { name: "Disconnect acme" }));
     expect(mockDeleteInstallation).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect beta?" });
-    // The upstream copy takes the account name as an interpolation, so a
-    // missing `login` would surface the literal placeholder in every locale.
-    expect(dialog.querySelector('[data-slot="alert-dialog-description"]') as HTMLElement).toHaveTextContent(
-      "Disconnect beta from this workspace?",
-    );
-    expect(dialog.querySelector('[data-slot="alert-dialog-description"]') as HTMLElement).not.toHaveTextContent("{{login}}");
+    const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
 
     await waitFor(() =>
-      expect(mockDeleteInstallation).toHaveBeenCalledWith("workspace-1", "inst-2"),
+      expect(mockDeleteInstallation).toHaveBeenCalledWith("workspace-1", "inst-1"),
     );
-    expect(mockDeleteInstallation).toHaveBeenCalledTimes(1);
-    expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["github", "workspace-1"] });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("keeps the account when its disconnect is cancelled", async () => {
-    connect(acme, beta);
+  it.each(["cancel", "confirm"])("keeps the account name in the outgoing confirmation on %s", async (action) => {
+    connect();
+    installationsRef.current.installations.push({ id: "inst-2", account_login: "other-org" });
+    mockDeleteInstallation.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<CodeTab />, { wrapper: Wrapper });
 
-    await user.click(screen.getByRole("button", { name: "Actions for acme" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect acme?" });
-    // Keep the outgoing description node: jsdom does not run the exit
-    // animation, and the account name must survive it.
-    const description = dialog.querySelector('[data-slot="alert-dialog-description"]') as HTMLElement;
-    expect(description).toHaveTextContent("Disconnect acme from this workspace?");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
+    await user.click(screen.getByRole("button", { name: "Disconnect acme" }));
+    const dialog = await screen.findByRole("alertdialog");
+    // Keep the outgoing node: jsdom does not run the dialog's exit animation.
+    const description = within(dialog).getByText(/^Disconnect acme from this workspace\?/);
+    await user.click(within(dialog).getByRole("button", { name: action === "cancel" ? "Cancel" : "Disconnect" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
     expect(description).toHaveTextContent("Disconnect acme from this workspace?");
-    expect(mockDeleteInstallation).not.toHaveBeenCalled();
-  });
+    if (action === "cancel") {
+      expect(mockDeleteInstallation).not.toHaveBeenCalled();
+    } else {
+      expect(mockDeleteInstallation).toHaveBeenCalledExactlyOnceWith("workspace-1", "inst-1");
+    }
 
-  it("still connects another account once one is connected", async () => {
-    connect();
-    const open = spyOnWindowOpen();
-    const user = userEvent.setup();
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    await user.click(screen.getByRole("button", { name: "Add account" }));
-
-    await waitFor(() =>
-      expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener"),
-    );
-    expect(mockConnectInstallation).not.toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it("keeps Add account disabled, and says why, when the deployment cannot connect GitHub", () => {
-    connect();
-    installationsRef.current.configured = false;
-    render(<CodeTab />, { wrapper: Wrapper });
-
-    expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
-    expect(screen.getByText("GITHUB_APP_SLUG")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Disconnect other-org" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Disconnect other-org from this workspace?");
   });
 
   it("shows members the connection read-only and who can change it", () => {
@@ -416,11 +314,7 @@ describe("CodeTab — GitHub", () => {
     render(<CodeTab />, { wrapper: Wrapper });
 
     expect(screen.getByRole("note")).toHaveTextContent("View only");
-    expect(screen.getByText("acme")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "GitHub actions" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Actions for acme" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
-    expect(appInstallationsOptions.calls).toEqual([]);
     expect(screen.getByRole("switch", { name: "Pull Request sidebar" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -475,7 +369,11 @@ describe("CodeTab — pull requests", () => {
 
   it("defaults existing workspaces to host identity mode and lets admins switch to Managed Bot", async () => {
     const user = userEvent.setup();
-    connect();
+    installationsRef.current = {
+      installations: [{ id: "inst-1", account_login: "acme", connected_by: "Alice" }],
+      configured: true,
+      can_manage: true,
+    };
     mockUpdateWorkspace.mockResolvedValueOnce({
       ...workspaceRef.current,
       settings: { agent_git_identity_mode: "bot" },
@@ -495,10 +393,11 @@ describe("CodeTab — pull requests", () => {
       expect(mockUpdateWorkspace).toHaveBeenCalledWith("workspace-1", {
         settings: { pr_merge_status: "done", agent_git_identity_mode: "bot" },
       });
+      expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["github", "workspace-1"] });
     });
   });
 
-  it("shows Managed Bot co-author description when bot mode is active", () => {
+  it("shows decoupled non-managed scope for Co-authored-by switch when bot mode is active", () => {
     workspaceRef.current = {
       ...workspaceRef.current,
       settings: { agent_git_identity_mode: "bot" },
@@ -509,7 +408,10 @@ describe("CodeTab — pull requests", () => {
       screen.getByRole("radio", { name: /Managed Bot identity/i }),
     ).toHaveAttribute("aria-checked", "true");
     expect(
-      screen.getByText(/agents author commits and append the human triggerer as Co-authored-by/i),
+      screen.getByText("Co-authored-by: multica-agent <github@multica.ai>"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/applies only to non-managed repositories/i),
     ).toBeInTheDocument();
   });
 
@@ -520,4 +422,101 @@ describe("CodeTab — pull requests", () => {
     expect(screen.getByRole("radio", { name: /Managed Bot identity/i })).toBeDisabled();
     expect(screen.getByRole("radio", { name: /Runtime host Git identity/i })).toBeDisabled();
   });
+
+  it("shows conditional permission update notice only for installations missing permissions", () => {
+    installationsRef.current = {
+      installations: [
+        {
+          id: "inst-1",
+          account_login: "multica-ai",
+          connected_by: "Jiayuan",
+          missing_permissions: ["workflows"],
+          permissions_url: "https://github.com/organizations/multica-ai/settings/installations/1",
+        },
+        {
+          id: "inst-2",
+          account_login: "forrestchang",
+          connected_by: "Jiayuan",
+        },
+      ],
+      configured: true,
+      can_manage: true,
+    };
+
+    render(<CodeTab />, { wrapper: Wrapper });
+
+    expect(screen.getAllByText(/Permissions update needed/i)).toHaveLength(1);
+    expect(screen.getByText(/Missing CI workflow permission/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Update permissions/i })).toBeInTheDocument();
+  });
+
+  it("hides the Update permissions button when the caller cannot manage GitHub", () => {
+    roleRef.current = "member";
+    installationsRef.current = {
+      installations: [
+        {
+          id: "inst-1",
+          account_login: "multica-ai",
+          missing_permissions: ["contents", "workflows"],
+          permissions_url: "https://github.com/organizations/multica-ai/settings/installations/1",
+        },
+      ],
+      configured: true,
+      can_manage: false,
+    };
+
+    render(<CodeTab />, { wrapper: Wrapper });
+
+    expect(screen.getByText(/Missing permissions: Contents, Workflows/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Update permissions/i })).not.toBeInTheDocument();
+  });
+
+  it("offers Install on another account or organization in the menu when zero installations are connected", async () => {
+    installationsRef.current = { installations: [], configured: true, can_manage: true };
+    const user = userEvent.setup();
+
+    render(<CodeTab />, { wrapper: Wrapper });
+
+    await user.click(screen.getByRole("button", { name: "GitHub actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Connect existing installation" })).toBeNull();
+    await user.click(await screen.findByRole("menuitem", { name: "Install on another account or organization" }));
+
+    await waitFor(() => {
+      expect(mockConnectNewInstallGitHub).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("offers Connect existing installation in the menu once connected", async () => {
+    connect();
+    const user = userEvent.setup();
+
+    render(<CodeTab />, { wrapper: Wrapper });
+
+    await user.click(screen.getByRole("button", { name: "GitHub actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Connect existing installation" }));
+
+    await waitFor(() => {
+      expect(mockConnectExistingGitHub).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([true, false])(
+    "lets workspace admins pause GitHub features with zero installations when configured=%s",
+    async (configured) => {
+      installationsRef.current = { installations: [], configured, can_manage: true };
+      workspaceRef.current.settings = {};
+      const user = userEvent.setup();
+
+      render(<CodeTab />, { wrapper: Wrapper });
+
+      await user.click(screen.getByRole("button", { name: "GitHub actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Pause GitHub features" }));
+
+      await waitFor(() => {
+        expect(mockUpdateWorkspace).toHaveBeenCalledWith("workspace-1", {
+          settings: { github_enabled: false },
+        });
+      });
+    },
+  );
 });

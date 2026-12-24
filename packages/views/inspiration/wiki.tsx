@@ -337,7 +337,7 @@ function ConceptGrid({
                   type="button"
                   key={concept.concept_id}
                   onClick={() => onSelectConcept(concept)}
-                  className="group flex min-h-32 flex-col items-start rounded-xl border border-border bg-card p-4 text-left shadow-none outline-none transition-[border-color,background-color,scale] hover:border-ring/50 hover:bg-surface-hover active:scale-[0.99] focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none motion-reduce:active:scale-100"
+                  className="group flex min-h-32 flex-col items-start rounded-xl border border-border bg-card p-4 text-left shadow-none outline-none transition-[border-color,background-color,scale] hover:border-ring/50 hover:bg-surface-hover active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none motion-reduce:active:scale-100"
                 >
                   <BookOpen className="mb-4 size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
                   <span className="text-title-sm font-medium text-balance">{concept.title}</span>
@@ -431,7 +431,7 @@ function SampleRow({
       <button
         type="button"
         onClick={handlePrimaryAction}
-        className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:aspect-auto sm:min-h-20"
+        className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring sm:aspect-auto sm:min-h-20"
         aria-label={t(($) => $.wiki.open_sample, {
           action: isVideo ? t(($) => $.wiki.play_video_sample) : t(($) => $.wiki.expand_highlight),
           title: item.title,
@@ -1158,7 +1158,7 @@ function CreateConceptDialog({
               required
               value={category}
               onChange={(event) => setCategory(event.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-3 text-body text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="h-9 rounded-md border border-input bg-background px-3 text-body text-foreground outline-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <option value="" disabled>{t(($) => $.wiki.select_category)}</option>
               {categories.map((entry) => <option key={entry.id} value={entry.path}>{entry.path}</option>)}

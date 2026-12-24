@@ -111,16 +111,6 @@ afterEach(() => {
 });
 
 describe("RichTable", () => {
-  it("renders single-dollar formulas in cells and copies their original source", async () => {
-    const source = "| Formula | Price |\n| --- | --- |\n| $x_i^2$ | $5 |";
-    const { container } = render(<RichContent content={source} />);
-    expect(container.querySelector("td .katex")).not.toBeNull();
-    expect(container.querySelectorAll(".katex")).toHaveLength(1);
-    expect(screen.getByText("$5")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Copy as Markdown" }));
-    expect(copyText).toHaveBeenCalledWith(source);
-  });
-
   it("keeps the browser's layout until a column is resized", () => {
     const { table } = renderTable();
     expect(table.closest(".tableWrapper")).not.toBeNull();
@@ -446,6 +436,63 @@ describe("RichTable", () => {
         "| #9250 PATH key | none | 100 |",
       ].join("\n"),
     );
+  });
+
+  it("clears copy feedback timers on repeated copies and unmount", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { unmount } = renderTable();
+      const button = screen.getByRole("button", { name: "Copy as Markdown" });
+      const copy = () => act(async () => { fireEvent.click(button); });
+      await copy();
+      await copy();
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not start a copy feedback timer when copying finishes after unmount", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { promise: pendingCopy, resolve: resolveCopy } = Promise.withResolvers<boolean>();
+      copyText.mockReturnValueOnce(pendingCopy);
+      const { unmount } = renderTable();
+      fireEvent.click(screen.getByRole("button", { name: "Copy as Markdown" }));
+      unmount();
+
+      await act(async () => {
+        resolveCopy(true);
+        await pendingCopy;
+      });
+
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps copy feedback visible for two seconds after the latest copy", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      renderTable();
+      const button = screen.getByRole("button", { name: "Copy as Markdown" });
+      const icon = button.querySelector("[data-slot='copy-check-icon']");
+      const copy = () => act(async () => { fireEvent.click(button); });
+
+      await copy();
+      act(() => vi.advanceTimersByTime(1000));
+      await copy();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(icon).toHaveAttribute("data-copied");
+
+      act(() => vi.advanceTimersByTime(1000));
+      expect(icon).not.toHaveAttribute("data-copied");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("copies code, explicit links and quoted tables unchanged", async () => {

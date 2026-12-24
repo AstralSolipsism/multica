@@ -50,7 +50,7 @@ export function ChatListVirtuosoMock({
   data: unknown[];
   itemContent: (i: number, item: unknown) => ReactElement;
   computeItemKey: (i: number, item: unknown) => string;
-  followOutput?: (atBottom: boolean) => "smooth" | "auto" | false;
+  followOutput?: false | ((atBottom: boolean) => "smooth" | "auto" | false);
   totalListHeightChanged?: () => void;
 }) {
   reportContentHeightChanged = totalListHeightChanged;
@@ -65,8 +65,8 @@ export function ChatListVirtuosoMock({
   return (
     <div
       data-testid="virtuoso-rows"
-      data-follow-at-bottom={String(followOutput?.(true))}
-      data-follow-away-from-bottom={String(followOutput?.(false))}
+      data-follow-at-bottom={String(followOutput && followOutput(true))}
+      data-follow-away-from-bottom={String(followOutput && followOutput(false))}
     >
       {data.map((item, i) => (
         <div key={computeItemKey(i, item)} data-row-key={computeItemKey(i, item)}>

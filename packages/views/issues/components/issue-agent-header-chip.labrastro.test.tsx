@@ -30,6 +30,7 @@ vi.mock("@multica/ui/components/ui/popover", async () => {
   };
 });
 vi.mock("./execution-log-section", () => ({ ActiveTaskRow: () => null }));
+vi.mock("./switch-queued-agent-picker", () => ({ SwitchQueuedAgentPicker: () => null }));
 vi.mock("../../common/task-transcript/agent-transcript-dialog", () => ({ AgentTranscriptDialog: () => null }));
 vi.mock("@tanstack/react-query", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-query")>("@tanstack/react-query");

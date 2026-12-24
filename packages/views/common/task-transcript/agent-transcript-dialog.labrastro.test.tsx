@@ -147,7 +147,7 @@ describe("AgentTranscriptDialog Skill/MCP badges", () => {
     expect(screen.getAllByText("MCP · docs / search").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTitle("Skill · ponytail"));
-    const inspector = screen.getByRole("complementary");
+    const inspector = screen.getByRole("region", { name: "Skill" });
     expect(within(inspector).getByText("Skill · ponytail")).toBeInTheDocument();
     expect(within(inspector).getByText("Skill", { exact: true })).toBeInTheDocument();
     fireEvent.click(within(inspector).getByRole("button", { name: "Close details" }));

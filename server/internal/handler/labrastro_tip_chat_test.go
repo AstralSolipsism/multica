@@ -571,9 +571,14 @@ func TestLabrastroTipChatPaginationSkipsHiddenRowsBeforeLimit(t *testing.T) {
 	f := newTipChatFixture(t)
 	session := f.openTipChat(t, f.tip(t, "pagination"), 201)
 	for _, value := range []struct{ kind, content string }{
-		{"message", "one"}, {"hidden_context", "hidden two"}, {"message", "two"}, {"onboarding_kickoff", "hidden three"}, {"message", "three"},
+		{"message", "one"}, {"hidden_context", "hidden two"}, {"message", "two"},
+		{"onboarding_kickoff", "hidden three"}, {"project_kickoff", "hidden project"}, {"message", "three"},
 	} {
 		f.Insert(t, "chat_message", testutil.Cols{"chat_session_id": session.ID, "role": "user", "message_kind": value.kind, "content": value.content})
+	}
+	messages, err := f.h.Queries.ListChatMessages(t.Context(), parseUUID(session.ID))
+	if err != nil || len(messages) != 3 {
+		t.Fatalf("visible messages = %d, want 3, err = %v", len(messages), err)
 	}
 	var cursor *ChatMessagesCursorResponse
 	for _, want := range []string{"three", "two", "one"} {
@@ -586,7 +591,7 @@ func TestLabrastroTipChatPaginationSkipsHiddenRowsBeforeLimit(t *testing.T) {
 		r.URL.RawQuery = params.Encode()
 		var page ChatMessagesPageResponse
 		testutil.Call(t, f.tipChatHandler(f.h.ListChatMessagesPage), r).Want(200).JSON(&page)
-		if len(page.Messages) != 1 || page.Messages[0].Content != want || page.HasMore != (want != "one") {
+		if len(page.Messages) != 1 || page.Messages[0].Content != want || page.HasMore != (want != "one") || (page.NextCursor != nil) != page.HasMore {
 			t.Fatalf("page for %s: %+v", want, page)
 		}
 		cursor = page.NextCursor

@@ -6,7 +6,6 @@ import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
-import { githubKeys } from "../github/queries";
 import { invalidateIssueQueries } from "../issues/invalidation";
 import {
   onInboxReadState,
@@ -65,11 +64,6 @@ const extraRefreshes: Record<string, (qc: QueryClient, wsId: string) => void> = 
     // Telemetry updates refetch runtime state only; daemon heartbeat and
     // registration semantics stay on the upstream daemon prefix.
     qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-  },
-  github_installation: (qc, wsId) => {
-    // Another manager connecting or disconnecting here flips `connected` on
-    // the installations offered for reuse.
-    qc.invalidateQueries({ queryKey: githubKeys.appInstallations(wsId) });
   },
 };
 

@@ -65,6 +65,7 @@ func (h *Handler) applyChatSessionHistory(ctx context.Context, task *db.AgentTas
 		contextRevision = task.ChannelContextRevision
 	}
 	latest, latestErr := h.Queries.GetLatestChatSessionCandidate(ctx, db.GetLatestChatSessionCandidateParams{
+		AgentID:                task.AgentID,
 		ChatSessionID:          sessionID,
 		ChannelContextRevision: contextRevision,
 	})
@@ -87,6 +88,7 @@ func (h *Handler) applyChatSessionHistory(ctx context.Context, task *db.AgentTas
 		h.Metrics.RecordChatClaimSessionFallbackNeeded()
 		started := time.Now()
 		prior, err := h.Queries.GetLastChatTaskSession(ctx, db.GetLastChatTaskSessionParams{
+			AgentID:                task.AgentID,
 			ChatSessionID:          sessionID,
 			ChannelContextRevision: contextRevision,
 		})
@@ -119,6 +121,7 @@ func (h *Handler) applyChatSessionHistory(ctx context.Context, task *db.AgentTas
 	// unconditional for non-force-fresh chat claims.
 	started := time.Now()
 	missing, err := h.Queries.GetLatestChatTaskRolloutMissing(ctx, db.GetLatestChatTaskRolloutMissingParams{
+		AgentID:                task.AgentID,
 		ChatSessionID:          sessionID,
 		ChannelContextRevision: contextRevision,
 	})

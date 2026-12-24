@@ -783,7 +783,7 @@ func TestAutopilotDispatchSkipsWhenRuntimeOffline(t *testing.T) {
 		t.Fatalf("create offline agent: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, agentID)
+		_, _ = testPool.Exec(context.Background(), dbfx.DeleteAgentByID, agentID)
 	})
 
 	ap, err := queries.CreateAutopilot(ctx, db.CreateAutopilotParams{
@@ -873,7 +873,7 @@ func TestAutopilotCreateIssueDispatchCreatesIssueWhenRuntimeOffline(t *testing.T
 		t.Fatalf("create offline agent: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, agentID)
+		_, _ = testPool.Exec(context.Background(), dbfx.DeleteAgentByID, agentID)
 	})
 
 	ap, err := queries.CreateAutopilot(ctx, db.CreateAutopilotParams{
@@ -986,7 +986,7 @@ func TestManualTriggerDoesNotErrorOnPostAdmissionSkip(t *testing.T) {
 		t.Fatalf("create agent: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, agentID)
+		_, _ = testPool.Exec(context.Background(), dbfx.DeleteAgentByID, agentID)
 	})
 
 	ap, err := queries.CreateAutopilot(ctx, db.CreateAutopilotParams{

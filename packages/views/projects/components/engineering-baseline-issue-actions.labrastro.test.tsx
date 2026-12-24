@@ -8,8 +8,12 @@ import { workspaceListOptions } from "@multica/core/workspace/queries";
 import { renderWithI18n } from "../../test/i18n";
 import { WikiIssueDialog, type WikiIssueMode } from "./engineering-baseline-issue-actions";
 
-const { searchIssues } = vi.hoisted(() => ({ searchIssues: vi.fn() }));
-vi.mock("@multica/core/search-index", () => ({ searchIssues }));
+const { searchIssuesLite } = vi.hoisted(() => ({ searchIssuesLite: vi.fn() }));
+vi.mock("@multica/core/search-index", () => ({
+  searchIssuesLite,
+  resolveSearchIssue: async (issue: unknown) => issue,
+  isLocalSearchReady: () => true,
+}));
 
 const bound = WikiThreadSchema.parse({
   id: "thread", page_id: "page", issue_id: "issue",
@@ -72,7 +76,7 @@ it("creates an unstaged issue, binds it to the current project milestone, and re
 });
 
 it("filters the native picker to this project and binds the existing thread without touching its milestone", async () => {
-  searchIssues.mockResolvedValue({ issues: [
+  searchIssuesLite.mockResolvedValue({ issues: [
     { ...own, id: "foreign", title: "Issue in another project", project_id: "other" },
     own,
   ] });

@@ -9,7 +9,6 @@ export type {
   SkillImportDiagnostic,
 } from "./labrastro-agent";
 export type { ChatSendAttempt } from "./chat";
-export type { GitHubAppInstallation, ListGitHubAppInstallationsResponse } from "./github";
 export type {
   LarkAnchorsPage,
   LarkChatsPage,

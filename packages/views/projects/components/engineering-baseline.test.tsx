@@ -28,10 +28,8 @@ vi.mock("./engineering-baseline-graph", () => ({
   WikiLocalGraph: () => <div data-testid="wiki-local-graph" />,
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "11111111-1111-4111-8111-111111111111" }));
-vi.mock("../../rich-content/rich-code-block", () => ({
-  isRichFenceLanguage: (language: string) => language === "mermaid" || language === "html",
-  shouldUpgradeFence: (language: string | undefined, isFenceClosed: boolean) =>
-    (language === "mermaid" || language === "html") && isFenceClosed,
+vi.mock("../../rich-content/rich-code-block", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../rich-content/rich-code-block")>(),
   RichFenceBlock: ({ body }: { body: string }) => <div data-testid="rich-fence">{body}</div>,
   CodeBlockShell: ({ code }: { code: string }) => <pre data-testid="code-shell">{code}</pre>,
   StaticCodeBody: ({ body }: { body: string }) => <code>{body}</code>,

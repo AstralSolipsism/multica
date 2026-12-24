@@ -17,7 +17,11 @@ import type {
   ListIssuesResponse,
 } from "../types";
 import { findIssueLocation, removeIssueFromBuckets } from "./cache-helpers";
-import { refreshIssueTableQueries, refreshSidebarIssueQueries } from "./projection-refresh";
+import {
+  refreshIssueTableQueries,
+  refreshIssueTreeQueries,
+  refreshSidebarIssueQueries,
+} from "./projection-refresh";
 import { issueKeys } from "./queries";
 import { useRecentIssuesStore } from "./stores/recent-issues-store";
 
@@ -200,6 +204,9 @@ export function cleanupDeletedIssueCaches(
   qc.removeQueries({ queryKey: issueKeys.attachments(issueId) });
   qc.removeQueries({ queryKey: issueKeys.tasks(issueId) });
   qc.removeQueries({ queryKey: issueKeys.children(wsId, issueId) });
+  qc.removeQueries({ queryKey: issueKeys.tree(wsId, issueId) });
+  // An open tree that still shows the deleted issue must not keep a link to it.
+  refreshIssueTreeQueries(qc, wsId, [issueId], { truncated: true });
   qc.removeQueries({ queryKey: labelKeys.byIssue(wsId, issueId) });
 
   qc.invalidateQueries({ queryKey: issueKeys.childProgress(wsId) });

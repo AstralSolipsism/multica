@@ -1055,18 +1055,16 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	// issue at the highest position — genuinely beyond the 50-row first page
 	// (review round 3: without explicit positions everything ties at 0 and
 	// the created_at DESC tie-breaker put the target on page one).
-	setPosition := func(issueID string, position float64) {
+	// Isolate pagination from unrelated issues left in the shared workspace.
+	projectID := dbfx.Project(t, "Property filter pagination")
+	createIssue := func(title string, position int) string {
 		t.Helper()
-		if _, err := testPool.Exec(context.Background(),
-			`UPDATE issue SET position = $1 WHERE id = $2`, position, issueID); err != nil {
-			t.Fatalf("set position: %v", err)
-		}
+		return dbfx.Issue(t, title, testutil.Cols{"project_id": projectID, "position": position})
 	}
 	for i := 0; i < 54; i++ {
-		setPosition(createPropertyTestIssue(t, fmt.Sprintf("filter pad %02d", i)), float64(i))
+		createIssue(fmt.Sprintf("filter pad %02d", i), i)
 	}
-	target := createPropertyTestIssue(t, "filter target beyond page one")
-	setPosition(target, 1000)
+	target := createIssue("filter target beyond page one", 1000)
 	if w := setIssuePropertyRaw(t, target, sel.ID, hitID); w.Code != http.StatusOK {
 		t.Fatalf("seed select: %d %s", w.Code, w.Body.String())
 	}
@@ -1077,8 +1075,8 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 		t.Fatalf("seed checkbox: %d %s", w.Code, w.Body.String())
 	}
 
-	numLow := createPropertyTestIssue(t, "sort low")
-	numHigh := createPropertyTestIssue(t, "sort high")
+	numLow := createIssue("sort low", 0)
+	numHigh := createIssue("sort high", 0)
 	if w := setIssuePropertyRaw(t, numLow, num.ID, 1); w.Code != http.StatusOK {
 		t.Fatalf("seed low: %d %s", w.Code, w.Body.String())
 	}
@@ -1089,7 +1087,7 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	listIssues := func(query string) []IssueResponse {
 		t.Helper()
 		w := httptest.NewRecorder()
-		testHandler.ListIssues(w, newRequest("GET", "/api/issues"+query, nil))
+		testHandler.ListIssues(w, newRequest("GET", "/api/issues"+query+"&project_id="+projectID, nil))
 		if w.Code != http.StatusOK {
 			t.Fatalf("ListIssues%s: expected 200, got %d: %s", query, w.Code, w.Body.String())
 		}
@@ -1962,7 +1960,7 @@ func createPropertyTestMember(t *testing.T) string {
 		t.Fatalf("create second member user: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM "user" WHERE email = $1`, email)
+		testPool.Exec(context.Background(), testutil.DeleteUserByEmail, email)
 	})
 	if _, err := testPool.Exec(ctx,
 		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`,

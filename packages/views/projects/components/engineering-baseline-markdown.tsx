@@ -53,14 +53,14 @@ import {
   COMPONENTS,
   REMARK_PLUGINS,
   REHYPE_PLUGINS,
-  ClosedFenceContext,
+  FenceGateContext,
   RichCode,
   RichLink,
   RichPre,
-  computeClosedFences,
+  computeFences,
   readFencedCodeChild,
   shouldUpgradeFence,
-  useClosedFence,
+  useFenceGate,
 } from "../../rich-content";
 import { rendersAsPlainText } from "../../rich-content/markdown-limit";
 import { RichTableSourceContext } from "../../rich-content/rich-table";
@@ -374,7 +374,7 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
 
 /**
  * `pre` override: the shared RichPre decides fence upgrades through the same
- * ClosedFenceContext gate; the wiki only wraps UPGRADED fences (mermaid/html)
+ * FenceGateContext gate; the wiki only wraps UPGRADED fences (mermaid/html)
  * in a `data-wiki-comment-source` carrier so text-selection comment anchors
  * keep indexing the raw source — the contract the server's
  * `renderedCommentText` reproduces.
@@ -382,8 +382,8 @@ function WikiLinkChip({ link, raw, meta, onNavigate, onCreateMissing }: {
 function WikiCode({ className, children, node, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
   const language = /language-(\w+)/.exec(className || "")?.[1];
   const isBlock = !!node?.position && node.position.start.line !== node.position.end.line;
-  const fence = useClosedFence(node?.position?.start.offset);
-  if (isBlock && language === "mermaid" && shouldUpgradeFence(language, fence != null)) {
+  const { fence } = useFenceGate(node?.position?.start.offset);
+  if (isBlock && language === "mermaid" && shouldUpgradeFence(language, fence?.closed === true)) {
     return <WikiMermaidBlock body={String(children).replace(/\n$/, "")} title={fence?.title} />;
   }
   return <RichCode className={className} node={node} {...props}>{children}</RichCode>;
@@ -391,8 +391,8 @@ function WikiCode({ className, children, node, ...props }: ComponentPropsWithout
 
 function WikiPre({ children }: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
   const { language, offset } = readFencedCodeChild(children);
-  const fence = useClosedFence(offset);
-  if (shouldUpgradeFence(language, fence != null)) {
+  const { fence } = useFenceGate(offset);
+  if (shouldUpgradeFence(language, fence?.closed === true)) {
     return <div data-wiki-comment-source={getTextContent(children).replace(/\n$/, "")}><RichPre>{children}</RichPre></div>;
   }
   return <RichPre>{children}</RichPre>;
@@ -545,7 +545,7 @@ function RichWikiMarkdown({
     () => highlightToHtml(preprocessMarkdown(markdown, { cdnDomain, autolinkIssueIdentifiers: !useMentionedIssues })),
     [markdown, cdnDomain, useMentionedIssues],
   );
-  const closedFences = useMemo(() => computeClosedFences(processed), [processed]);
+  const fenceGate = useMemo(() => ({ fences: computeFences(processed), phase: "settled" as const }), [processed]);
   const tableSource = useMemo(() => ({ source: markdown, rendered: processed }), [markdown, processed]);
 
   // When the caller supplies server-authoritative section anchors, adopt them
@@ -643,7 +643,7 @@ function RichWikiMarkdown({
       data-mc="content"
       aria-label={t(($) => $.wiki.bodyLabel)}
     >
-      <ClosedFenceContext.Provider value={closedFences}>
+      <FenceGateContext.Provider value={fenceGate}>
         <RichTableSourceContext.Provider value={tableSource}>
           <WikiEmbedRuntimeContext.Provider value={embedRuntime}>
             <ReactMarkdown
@@ -656,7 +656,7 @@ function RichWikiMarkdown({
             </ReactMarkdown>
           </WikiEmbedRuntimeContext.Provider>
         </RichTableSourceContext.Provider>
-      </ClosedFenceContext.Provider>
+      </FenceGateContext.Provider>
       {!disableLinkHover ? <LinkHoverCard {...hover} /> : null}
     </div>
   );

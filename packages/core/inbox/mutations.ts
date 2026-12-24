@@ -9,7 +9,14 @@ import {
   type ArchivedInboxCache,
 } from "./queries";
 import { isInboxItemSnoozed } from "./snooze";
-import { canPatchInboxList, onArchivedInboxInvalidate, onInboxInvalidate, onInboxSummaryInvalidate } from "./ws-updaters";
+import {
+  canPatchInboxList,
+  onArchivedInboxInvalidate,
+  inboxQueriesExceptSnoozed,
+  onInboxInvalidate,
+  onInboxListsInvalidate,
+  onInboxSummaryInvalidate,
+} from "./ws-updaters";
 import { useWorkspaceId } from "../hooks";
 import { buildIssueStatusCatalog, issueStatusKeys } from "../issue-statuses/queries";
 import {
@@ -51,8 +58,18 @@ function refreshInboxAfterWrite(qc: QueryClient, wsId: string) {
 // Capture uncertainty before cancellation or optimistic writes clear it.
 // A successful single-item write only refreshes projections it cannot patch.
 function refreshSingleInboxWrite(qc: QueryClient, wsId: string, refreshList: boolean) {
-  if (refreshList || !canPatchInboxList(qc, wsId)) void onInboxInvalidate(qc, wsId);
+  if (refreshList || !canPatchInboxList(qc, wsId)) void onInboxListsInvalidate(qc, wsId);
   else void onArchivedInboxInvalidate(qc, wsId);
+  void onInboxSummaryInvalidate(qc);
+}
+
+/**
+ * {@link refreshInboxAfterWrite} for a read or unread: the snoozed list carries
+ * no read state, so it is left alone. Pair with cancelling
+ * `inboxQueriesExceptSnoozed`, so its request is never cut off either.
+ */
+function refreshInboxAfterRead(qc: QueryClient, wsId: string) {
+  void onInboxListsInvalidate(qc, wsId);
   void onInboxSummaryInvalidate(qc);
 }
 
@@ -165,7 +182,7 @@ export function useMarkInboxRead() {
     mutationFn: (id: string) => api.markInboxRead(id),
     onMutate: async (id) => {
       const refreshList = !canPatchInboxList(qc, wsId);
-      await qc.cancelQueries({ queryKey: inboxKeys.all(wsId) });
+      await qc.cancelQueries(inboxQueriesExceptSnoozed(wsId));
       const prev = qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId));
       const issueId = cachedInboxIssueId(qc, wsId, id);
       const markRead = (old: InboxItem[] | undefined) =>
@@ -217,7 +234,7 @@ export function useMarkIssueInboxRead(wsId: string) {
   return useMutation({
     mutationFn: (issueId: string) => api.markIssueInboxRead(issueId),
     onSuccess: (result) => {
-      if (result.count !== 0) refreshInboxAfterWrite(qc, wsId);
+      if (result.count !== 0) refreshInboxAfterRead(qc, wsId);
     },
   });
 }
@@ -251,7 +268,7 @@ export function useMarkInboxUnread() {
     mutationFn: (id: string) => api.markInboxUnread(id),
     onMutate: async (id) => {
       const refreshList = !canPatchInboxList(qc, wsId);
-      await qc.cancelQueries({ queryKey: inboxKeys.all(wsId) });
+      await qc.cancelQueries(inboxQueriesExceptSnoozed(wsId));
       const prev = qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId));
       const markUnread = (old: InboxItem[] | undefined) =>
         old?.map((item) => (item.id === id ? { ...item, read: false } : item));
@@ -389,6 +406,8 @@ export interface UnsubscribeArchiveVariables {
   scope: InboxUnsubscribeScope;
   /** Undo turn claimed at action initiation so late responses never hijack Z. */
   undoTurn?: number;
+  /** Route to return to on Undo when the actioned row was open. */
+  returnHref?: string;
 }
 
 /**
@@ -466,8 +485,6 @@ export interface MarkDoneArchiveVariables {
   issueId: string;
   /** Status before the write, captured so Undo restores it faithfully. */
   prevStatus: IssueStatus;
-  /** Display label (identifier or title) for the confirmation toast. */
-  label: string;
   /** Target terminal status key; defaults to built-in "done". */
   targetStatus?: IssueStatus;
   /** Route to return to on Undo when the actioned row was open. */
@@ -778,7 +795,7 @@ export function useMarkAllInboxRead() {
       restoreUnreadSummary(qc, ctx?.prevSummary);
     },
     onSettled: () => {
-      refreshInboxAfterWrite(qc, wsId);
+      refreshInboxAfterRead(qc, wsId);
     },
   });
 }

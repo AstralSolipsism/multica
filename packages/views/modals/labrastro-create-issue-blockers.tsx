@@ -18,8 +18,8 @@ export function useLabrastroCreateIssueBlockers({
   childIssueIds: string[];
 }) {
   const { t } = useT("issues");
-  const initialBlockedBy = useIssueDraftStore((state) => state.draft.manual.blocked_by);
-  const setManual = useIssueDraftStore((state) => state.setManual);
+  const initialBlockedBy = useIssueDraftStore((state) => state.draft.blocked_by);
+  const setDraft = useIssueDraftStore((state) => state.setDraft);
   const [blockedByIds, setBlockedByIds] = useState<string[]>(() => initialBlockedBy ?? []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const workspaceId = useWorkspaceId();
@@ -28,7 +28,7 @@ export function useLabrastroCreateIssueBlockers({
   });
   const update = (ids: string[]) => {
     setBlockedByIds(ids);
-    setManual({ blocked_by: ids });
+    setDraft({ blocked_by: ids });
   };
 
   return {

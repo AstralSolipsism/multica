@@ -55,6 +55,12 @@ export interface GitHubInstallation {
    * Optional because older backends and minimum-visibility deployments may
    * omit it; the UI renders the "connected by" line only when present. */
   connected_by?: string;
+  /** Canonical GitHub App permission names missing or below the recommended
+   * level for the workspace's active Git identity mode. Omitted when complete. */
+  missing_permissions?: string[];
+  /** Direct GitHub settings URL to review/approve missing permissions.
+   * Admin-only and omitted when `missing_permissions` is empty. */
+  permissions_url?: string;
 }
 
 /** Why a PR is on an issue: linked by hand, or matched in its title / branch.
@@ -92,7 +98,7 @@ export interface PRAutoComplete {
 /** Why PRs cannot link to the workspace's issues: no GitHub App or Git host
  * is connected, or GitHub auto-linking is off in workspace settings. Unknown
  * future reasons are kept as strings. */
-export type PRAutoLinkReason = "no_integration" | "disabled" | (string & {});
+export type PRAutoLinkReason = "no_integration" | "disabled" | "local_gh_only" | (string & {});
 
 export interface PRAutoLink {
   active: boolean;
@@ -202,24 +208,6 @@ export interface ListGitHubInstallationsResponse {
    * Older backends predating MUL-2413 omit the field; treat absence as
    * `false` for read-only safety. */
   can_manage?: boolean;
-}
-
-/** A GitHub App installation the caller already manages: it is bound to some
- * workspace where they are owner or admin. Never the App's full installation
- * list, so an account that was never connected anywhere does not appear. */
-export interface GitHubAppInstallation {
-  installation_id: number;
-  account_login: string;
-  account_type: "User" | "Organization" | (string & {});
-  account_avatar_url: string | null;
-  /** Already bound to the requesting workspace. */
-  connected: boolean;
-}
-
-export interface ListGitHubAppInstallationsResponse {
-  installations: GitHubAppInstallation[];
-  /** False without GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY; the list is then empty. */
-  configured: boolean;
 }
 
 export interface GitHubConnectResponse {

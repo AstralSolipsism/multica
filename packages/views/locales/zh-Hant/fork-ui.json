@@ -29,9 +29,6 @@
       "glb_paused": "已暫停",
       "glb_preview_failed": "無法載入此 3D 模型，請下載後使用其他檢視器檢查。",
       "glb_webgl_unavailable": "WebGL 無法使用，無法預覽此 3D 模型，請下載後使用其他檢視器檢查。"
-    },
-    "mention": {
-      "group_wiki": "基線 Wiki"
     }
   },
   "runtimes": {

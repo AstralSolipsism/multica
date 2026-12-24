@@ -428,7 +428,7 @@ export function InspirationChat({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [resumeFollowNonce, setResumeFollowNonce] = useState(0);
+  const [sendScrollNonce, setSendScrollNonce] = useState(0);
   const [undoneOperations, setUndoneOperations] = useState<Record<string, ReadonlySet<string>>>({});
   const storageKey = `inspiration-chat:${workspaceId}:window`;
   const dockLeft = isAdmin && focus.view === "review";
@@ -594,7 +594,7 @@ export function InspirationChat({
       void queryClient.invalidateQueries({ queryKey: chatKeys.messagesPage(targetSessionId) });
       void queryClient.invalidateQueries({ queryKey: chatKeys.sessions(workspaceId) });
       commitInput?.();
-      setResumeFollowNonce((nonce) => nonce + 1);
+      if (!result.queued) setSendScrollNonce((nonce) => nonce + 1);
       return true;
     } catch (error) {
       setSendError(inspirationErrorMessage(error, t(($) => $.chat.send_failed), t(($) => $.common.admin_required)));
@@ -710,7 +710,7 @@ export function InspirationChat({
           onQuickAction={(action: ChatQuickAction) => sendMessage(action.prompt)}
           quickActionsDisabled={sending || !!pendingTaskId}
           quickActionsPendingMessageId={null}
-          resumeFollowNonce={resumeFollowNonce}
+          sendScrollNonce={sendScrollNonce}
           transformContent={stripKbContext}
           transformUserContent={stripKbContext}
           renderContent={renderContent}

@@ -19,3 +19,4 @@ export { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./types";
 export { matchLocale, pickLocale } from "./pick-locale";
 export { mergeResources } from "./merge-resources";
 export { LOCALE_COOKIE } from "./browser-cookie-adapter";
+export { HTML_LANG } from "./html-lang";
