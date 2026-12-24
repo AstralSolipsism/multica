@@ -376,3 +376,17 @@ func TestIssueQoderRepositoryTokenRejectsWiderScope(t *testing.T) {
 		t.Fatalf("wide-scope token accepted: token=%q err=%v", token, err)
 	}
 }
+
+func TestRepositoryInstallationTokenTransientStatus(t *testing.T) {
+	for _, status := range []int{408, 429, 503, 404} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		prev := githubAPIBase
+		githubAPIBase = srv.URL
+		_, err := requestRepositoryInstallationToken(t.Context(), "jwt", 1, "owner", "repo", nil)
+		githubAPIBase = prev
+		srv.Close()
+		if errors.Is(err, qoderruntime.ErrGitHubAppTransient) != (status != 404) {
+			t.Errorf("status %d: %v", status, err)
+		}
+	}
+}

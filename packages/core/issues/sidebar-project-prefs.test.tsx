@@ -91,6 +91,15 @@ describe("sidebar project prefs", () => {
     expect(result.current.prefs.issueSettings).toEqual(DEFAULT_SIDEBAR_ISSUE_SETTINGS);
   });
 
+  it("applies a cold update over the saved order", async () => {
+    const { result } = setup(async () => doc({ order: ["p1"] }));
+    act(() => result.current.update({ projectSettings: { showCount: false } }));
+    await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(1));
+    expect(putIssueViewPreference.mock.calls[0]![0].prefs).toMatchObject({
+      order: ["p1"], projects: { showCount: false },
+    });
+  });
+
   it("does not write before the saved copy has loaded", async () => {
     const { result } = setup(() => new Promise(() => {}));
 

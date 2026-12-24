@@ -868,6 +868,7 @@
     "delete_desc": "Este comentario se eliminará permanentemente. No se puede deshacer.",
     "delete_desc_with_replies": "Este comentario y todas sus respuestas se eliminarán permanentemente. No se puede deshacer.",
     "delete_desc_replies_kept": "Este comentario se eliminará permanentemente. Sus respuestas se mantienen en la conversación. No se puede deshacer.",
+    "link_unavailable": "Este comentario se eliminó o no está disponible.",
     "deleted_placeholder": "Este comentario se ha eliminado",
     "delete_action": "Eliminar",
     "cancel_action": "Cancelar",

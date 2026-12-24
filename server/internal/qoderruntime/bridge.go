@@ -489,6 +489,10 @@ func (b *Bridge) stepRun(ctx context.Context, r *run) error {
 		// Resolve credentials before reusing a session too, so a revoked or
 		// changed repository credential is never carried into a follow-up.
 		resources, fingerprint, rotating, err := b.sessionResources(ctx, r.Resources)
+		if errors.Is(err, ErrGitHubAppTransient) || errors.Is(err, context.DeadlineExceeded) {
+			r.RetryAt = time.Now().Add(30 * time.Second)
+			return b.persist()
+		}
 		if err != nil {
 			return b.reject(ctx, r, err.Error())
 		}
@@ -860,12 +864,6 @@ func (b *Bridge) refreshRunningCredentials(ctx context.Context, r *run) error {
 		r.CredentialIssuedAt = time.Now().Add(-credentialRefreshInterval + time.Minute)
 		return b.persist()
 	}
-	if !rotating {
-		// Credentials became manual mid-flight (for example an operator bound
-		// a PAT); nothing expires anymore.
-		r.CredentialIssuedAt = time.Time{}
-		return b.persist()
-	}
 	if err := b.refreshRepositoryCredentials(ctx, r.SessionID, resources); err != nil {
 		b.log.WarnContext(ctx, "Qoder credential refresh push failed", "task_id", r.TaskID, "error", err)
 		if errors.Is(err, errRefreshRefused) {
@@ -875,7 +873,11 @@ func (b *Bridge) refreshRunningCredentials(ctx context.Context, r *run) error {
 		}
 		return b.persist()
 	}
-	r.CredentialIssuedAt = time.Now()
+	if rotating {
+		r.CredentialIssuedAt = time.Now()
+	} else {
+		r.CredentialIssuedAt = time.Time{}
+	}
 	return b.persist()
 }
 

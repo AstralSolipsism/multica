@@ -1259,12 +1259,15 @@ func requestRepositoryInstallationToken(ctx context.Context, appJWT string, inst
 		// admin-only installation id); keep that out of member-visible
 		// task failures and log it instead.
 		slog.WarnContext(ctx, "github: create repository installation token request failed", "error", err)
-		return "", errors.New("cannot reach GitHub to create a repository installation token")
+		return "", qoderruntime.ErrGitHubAppTransient
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusCreated {
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
-		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 408 && res.StatusCode != 429 {
+		if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout || res.StatusCode == http.StatusTooManyRequests {
+			return "", fmt.Errorf("%w: github status %d", qoderruntime.ErrGitHubAppTransient, res.StatusCode)
+		}
+		if res.StatusCode >= 400 {
 			// A 422 naming ungranted permissions is a configuration gap the
 			// workspace admin can fix; anything else means the installation
 			// does not cover this repository.

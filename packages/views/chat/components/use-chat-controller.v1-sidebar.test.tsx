@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   DEFAULT_V1_SIDEBAR_PREFS,
@@ -53,7 +53,7 @@ vi.mock("@multica/core/workspace/queries", () => ({
 vi.mock("@multica/core/projects/queries", () => ({
   projectListOptions: () => ({
     queryKey: ["workspaces", h.wsId, "projects"],
-    queryFn: async () => [],
+    queryFn: async () => [{ id: "p1" }],
   }),
 }));
 
@@ -218,6 +218,22 @@ describe("useChatWorkspaceController V1 sidebar auto-add on 1:1 DM send", () => 
     h.addAgent.mockReset();
     h.sendChatMessage.mockReset();
     h.createChatSession.mockReset();
+  });
+
+  it("loads members and projects on first open and resolves the default agent and project choices", async () => {
+    h.selectedAgentId = null;
+    h.activeSessionId = null;
+    const qc = new QueryClient();
+    const { result, rerender } = renderHook((isActive) => useChatWorkspaceController({ isActive }), {
+      initialProps: false, wrapper: makeWrapper(qc),
+    });
+    for (const key of ["members", "projects"]) {
+      expect(qc.getQueryState(["workspaces", h.wsId, key])?.fetchStatus).toBe("idle");
+    }
+    rerender(true);
+    await waitFor(() => expect(result.current.agentsSettled && result.current.projects.length).toBe(1));
+    expect(result.current.activeAgent?.id).toBe("ag-a");
+    expect(result.current.projects[0]?.id).toBe("p1");
   });
 
   it("does not re-add a removed agent when continuing to send messages in the existing session", async () => {

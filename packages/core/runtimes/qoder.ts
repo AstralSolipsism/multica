@@ -22,7 +22,7 @@ export const qoderOptions = (wsId: string) =>
   queryOptions({
     queryKey: qoderKey(wsId),
     queryFn: () => api.getQoderConnection(wsId),
-    refetchInterval: 5000,
+    refetchInterval: (q) => (q.state.data?.available === true ? 5000 : false),
   });
 export function useSaveQoder(wsId: string) {
   const qc = useQueryClient();

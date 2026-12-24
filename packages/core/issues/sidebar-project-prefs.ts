@@ -92,19 +92,19 @@ export function useSidebarProjectPrefs(wsId: string): SidebarProjectPrefs & { lo
  * it waits until the saved one has loaded rather than replace it with defaults.
  */
 export function useUpdateSidebarProjectPrefs(wsId: string) {
-  const { projectSettings, issueSettings, projectOrder, loaded } = useSidebarProjectPrefs(wsId);
+  const { projectSettings, issueSettings, projectOrder } = useSidebarProjectPrefs(wsId);
   const save = useUpdateIssueViewPreference(wsId, SIDEBAR_PROJECTS_SCOPE);
   return useCallback(
     (patch: SidebarProjectPrefsPatch) => {
-      if (!loaded) return;
-      save(
-        sidebarProjectPrefsToDoc({
-          projectSettings: { ...projectSettings, ...patch.projectSettings },
-          issueSettings: { ...issueSettings, ...patch.issueSettings },
-          projectOrder: patch.projectOrder ?? projectOrder,
-        }),
-      );
+      save((saved) => {
+        const base = saved ? sidebarProjectPrefsFromDoc(saved) : { projectSettings, issueSettings, projectOrder };
+        return sidebarProjectPrefsToDoc({
+          projectSettings: { ...base.projectSettings, ...patch.projectSettings },
+          issueSettings: { ...base.issueSettings, ...patch.issueSettings },
+          projectOrder: patch.projectOrder ?? base.projectOrder,
+        });
+      });
     },
-    [loaded, save, projectSettings, issueSettings, projectOrder],
+    [save, projectSettings, issueSettings, projectOrder],
   );
 }

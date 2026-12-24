@@ -47,6 +47,16 @@ describe("useSidebarViews writes", () => {
     vi.restoreAllMocks();
   });
 
+  it("merges actions made before the saved order arrives", async () => {
+    const { result } = setup(preference(["view:a", "view:b"]));
+    act(() => {
+      result.current.unstar("view:b");
+      result.current.star("view:c");
+    });
+    await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(2));
+    expect(putIssueViewPreference.mock.calls[1]![0].prefs.order).toEqual(["view:a", "view:c"]);
+  });
+
   it("keeps starred views that have not loaded when unstarring a built-in", async () => {
     const { result } = setup(preference(["builtin:my_work", "view:a", "builtin:all_issues", "view:b"]));
     await waitFor(() => expect(result.current.isStarred("view:a")).toBe(true));

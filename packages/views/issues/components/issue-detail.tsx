@@ -2125,7 +2125,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     submitComment, submitReply,
     retryPendingComment, editPendingComment, discardPendingComment,
     editComment, deleteComment, toggleResolveComment, togglePinComment, toggleReaction: handleToggleReaction,
-  } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
+  } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId, linkedCommentId);
   const handleSubmitComment = useCallback<typeof submitComment>(
     (...args) => {
       preserveVisibleContextBeforeSend("comment");
@@ -2761,6 +2761,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // to land on, so the issue opens where the reader left off instead of at
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
+  const unavailableComment = !!highlightCommentId && highlightMissing && !timelineFetching && !timelineError &&
+    !timeline.some((entry) => entry.id === highlightCommentId);
   const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
     containerKey: scrollContainerKey,
@@ -3587,6 +3589,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       releaseLandingChrome();
       releaseLandingOverscan();
     };
+    if (unavailableComment) {
+      markUserCancelled();
+      toast.error(t(($) => $.comment.link_unavailable));
+      return;
+    }
     // The description is already scrollable while the timeline is in
     // flight. A reader taking over now owns the viewport just as they do
     // during virtual row measurement and alignment.
@@ -3721,7 +3728,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         interruptedLandingRef.current = highlightCommentId;
       }
     };
-  }, [highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, completeAnchorRestore, releaseLandingOverscan, releaseLandingChrome]);
+  }, [unavailableComment, t, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, preservedTrailingActivityIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, expandHandoffGroupFor, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, completeAnchorRestore, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {

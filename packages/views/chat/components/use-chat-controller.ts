@@ -156,15 +156,17 @@ export function useChatWorkspaceController(opts?: {
   const { data: agents = [], isSuccess: agentsLoaded, isLoading: agentsLoading } = useQuery(
     agentListOptions(wsId),
   );
-  const { data: members = [], isSuccess: membersLoaded } = useQuery(
-    memberListOptions(wsId),
-  );
+  const { data: members = [], isSuccess: membersLoaded } = useQuery({
+    ...memberListOptions(wsId),
+    enabled: isActive,
+  });
   const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery(
     chatSessionsOptions(wsId),
   );
-  const { data: projects = [], isSuccess: projectsLoaded } = useQuery(
-    projectListOptions(wsId),
-  );
+  const { data: projects = [], isSuccess: projectsLoaded } = useQuery({
+    ...projectListOptions(wsId),
+    enabled: isActive,
+  });
 
   const currentSession = activeSessionId
     ? sessions.find((s) => s.id === activeSessionId)
