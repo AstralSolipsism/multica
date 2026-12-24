@@ -17,7 +17,7 @@ WITH history AS (
            COALESCE(completed_at, started_at, dispatched_at, created_at) AS terminal_at
     FROM agent_task_queue
     WHERE agent_id = $1 AND issue_id = $2
-      AND COALESCE(context->>'type', '') <> 'triage'
+      AND COALESCE(context->>'type', '') NOT IN ('triage', 'quick_create')
       AND status IN ('completed', 'failed', 'cancelled')
 )
 SELECT session_id, (SELECT work_dir FROM history WHERE work_dir IS NOT NULL AND work_dir <> '' ORDER BY terminal_at DESC LIMIT 1) AS work_dir

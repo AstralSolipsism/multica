@@ -62,8 +62,14 @@ func Deliver(ctx context.Context, queries *db.Queries, pub Publisher, n Notifica
 	if err != nil || !inserted {
 		return item, inserted, err
 	}
-	publish(pub, newEvent(item, n.IssueStatus, n.IssuePriority))
+	Announce(pub, item, n.IssueStatus, n.IssuePriority)
 	return item, true, nil
+}
+
+// Announce publishes the event for a new row. Deliver does this itself; call
+// it only for a row that was written without telling its recipient.
+func Announce(pub Publisher, item db.InboxItem, issueStatus, issuePriority *string) {
+	publish(pub, newEvent(item, issueStatus, issuePriority))
 }
 
 // Deferred holds announcing events until the transaction that wrote their rows

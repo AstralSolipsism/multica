@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createChatStore, registerChatStore } from "@multica/core/chat";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { useSidebar } from "@multica/ui/components/ui/sidebar";
 import { RESOURCES } from "@multica/views/locales";
@@ -41,7 +42,7 @@ vi.mock("@multica/core/paths", () => ({
   WorkspaceSlugProvider: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
-  paths: { workspace: () => ({ inbox: () => "/acme/inbox" }) },
+  paths: { workspace: () => ({ inbox: () => "/acme/inbox", chat: () => "/acme/chat" }) },
   useCurrentWorkspace: () => null,
 }));
 
@@ -58,23 +59,23 @@ vi.mock("@multica/core/workspace", () => ({
 }));
 
 vi.mock("@multica/views/navigation", () => ({
-  useNavigation: () => ({ push: vi.fn() }),
+  useNavigation: () => ({ push: vi.fn(), pathname: "/acme/issues" }),
 }));
 
 vi.mock("@multica/views/platform", () => ({
   useDesktopUnreadBadge: () => {},
 }));
 
+// The rail and its compact sheet are the only surfaces that carry New issue
+// and search, so each gets a marker for the entry assertions.
 vi.mock("@multica/views/layout", () => ({
   AppBottomBar: () => null,
-  AppRail: () => null,
+  AppRail: () => <div data-testid="app-rail" />,
   RAIL_ICON_BUTTON_CLASS: "",
   AppShellProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  CompactNavSheet: () => null,
+  CompactNavSheet: () => <div data-testid="compact-nav-sheet" />,
   GlobalShortcuts: () => null,
   NavigationProgress: () => null,
-  NewIssueButton: () => null,
-  SearchButton: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => null,
   // In a panel space the shell's toggleNav is the sidebar toggle.
@@ -178,10 +179,10 @@ describe("DesktopShell sidebar trigger", () => {
       "data-external-trigger",
       "true",
     );
-    // The toolbar floats over the 56px rail; the tabs start past the rest
+    // The toolbar floats over the 48px rail; the tabs start past the rest
     // of it whether or not the panel inside the card is open.
     const mainTopBar = container.querySelector('[data-slot="main-top-bar"]');
-    expect(mainTopBar).toHaveStyle({ paddingLeft: "144px" });
+    expect(mainTopBar).toHaveStyle({ paddingLeft: "152px" });
 
     fireEvent.click(
       container.querySelector('[data-sidebar="trigger"]')!,
@@ -190,7 +191,7 @@ describe("DesktopShell sidebar trigger", () => {
       "data-sidebar-state",
       "collapsed",
     );
-    expect(mainTopBar).toHaveStyle({ paddingLeft: "144px" });
+    expect(mainTopBar).toHaveStyle({ paddingLeft: "152px" });
     expect(queryByRole("status", { name: /loading workspace/i })).toBeNull();
   });
 
@@ -201,6 +202,16 @@ describe("DesktopShell sidebar trigger", () => {
     expect(wrapper).toHaveClass("bg-app-shell");
     expect(wrapper?.parentElement).toHaveClass("flex", "h-screen");
     expect(wrapper?.parentElement).not.toHaveClass("bg-app-shell");
+  });
+
+  // New issue and search live in the rail, and in its compact sheet below md,
+  // as on web and upstream. The top bar must not grow a second pair.
+  it("leaves new issue and search to the rail and its compact sheet, not the top bar", () => {
+    const { container, getByTestId } = renderShell();
+
+    expect(getByTestId("app-rail")).toBeInTheDocument();
+    expect(getByTestId("compact-nav-sheet")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="title-bar-actions"]')).toBeNull();
   });
 
   it("keeps full clearance for compact layouts in either sidebar state", () => {
@@ -248,11 +259,11 @@ describe("DesktopShell sidebar trigger", () => {
     });
 
     const mainTopBar = container.querySelector('[data-slot="main-top-bar"]');
-    expect(mainTopBar).toHaveStyle({ paddingLeft: "144px" });
+    expect(mainTopBar).toHaveStyle({ paddingLeft: "152px" });
     expect(mainTopBar).not.toHaveAttribute("data-titlebar-overlay");
 
     act(() => onFullScreen?.(true));
-    expect(mainTopBar).toHaveStyle({ paddingLeft: "68px" });
+    expect(mainTopBar).toHaveStyle({ paddingLeft: "76px" });
     unmount();
 
     const winRender = renderShell({
@@ -261,7 +272,59 @@ describe("DesktopShell sidebar trigger", () => {
       onFullScreenChanged: () => () => {},
     });
     const winTopBar = winRender.container.querySelector('[data-slot="main-top-bar"]');
-    expect(winTopBar).toHaveStyle({ paddingLeft: "68px" });
+    expect(winTopBar).toHaveStyle({ paddingLeft: "76px" });
     expect(winTopBar).toHaveAttribute("data-titlebar-overlay", "true");
+  });
+
+  it("keeps desktop canvas framing and chat menu shortcuts working on touch-primary Windows devices", () => {
+    const toggleSpy = vi.fn();
+    const startNewChatSpy = vi.fn();
+    const chatStore = createChatStore({
+      storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+    chatStore.setState({
+      floatingChatEnabled: true,
+      toggle: toggleSpy,
+      startNewChat: startNewChatSpy,
+    });
+    registerChatStore(chatStore);
+
+    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList);
+
+    let onAppMenuCommand: ((cmd: string) => void) | null = null;
+    try {
+      const { container } = renderShell({
+        appInfo: { version: "0.17.0", os: "windows" },
+        onAppMenuCommand: (cb: (cmd: string) => void) => {
+          onAppMenuCommand = cb;
+          return () => {
+            onAppMenuCommand = null;
+          };
+        },
+      });
+
+      const canvas = container.querySelector('[data-slot="main-canvas"]');
+      expect(canvas).toHaveClass("mb-2", "md:mb-0", "ring-hairline", "ring-page-border");
+      expect(canvas).not.toHaveClass("md:pointer-coarse:mb-2");
+
+      act(() => {
+        onAppMenuCommand?.("toggle-chat");
+        onAppMenuCommand?.("new-chat");
+      });
+
+      expect(toggleSpy).toHaveBeenCalledTimes(1);
+      expect(startNewChatSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });

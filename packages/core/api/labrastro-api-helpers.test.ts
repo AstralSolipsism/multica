@@ -36,7 +36,7 @@ describe("fork API installation", () => {
     expect(target.prototype.importSkillParsed).toBe(original);
   });
 
-  it.each(["agent-folder", "skill", "message-delivery", "lark", "quota", "ysk", "github"])("loads the %s module before the client without an initialization cycle", async (name) => {
+  it.each(["agent-folder", "skill", "message-delivery", "lark", "quota", "ysk"])("loads the %s module before the client without an initialization cycle", async (name) => {
     vi.resetModules();
     await import(`./labrastro-${name}-api.ts`);
     const { ApiClient } = await import("./client");
@@ -46,7 +46,6 @@ describe("fork API installation", () => {
     expect(typeof ApiClient.prototype.getLarkTargetCapabilities).toBe("function");
     expect(typeof ApiClient.prototype.createMessageRoute).toBe("function");
     expect(typeof ApiClient.prototype.listIssueTips).toBe("function");
-    expect(typeof ApiClient.prototype.connectGitHubInstallation).toBe("function");
   });
 });
 

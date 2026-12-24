@@ -159,6 +159,15 @@ const labrastroInspirationApi = {
     return parseRequiredResponse(raw, InspirationIngestJobsSchema, "GET /api/inspiration/ingest/jobs");
   },
 
+  async createInspirationCategory(this: ApiClient, wsId: string, input: { path: string }): Promise<InspirationOperation> {
+    const raw = await clientFetch<unknown>(this, "/api/inspiration/categories", {
+      method: "POST",
+      headers: workspaceHeaders(wsId),
+      body: JSON.stringify(input),
+    });
+    return parseRequiredResponse(raw, InspirationOperationSchema, "POST /api/inspiration/categories");
+  },
+
   async listInspirationConcepts(this: ApiClient, wsId: string): Promise<z.infer<typeof InspirationConceptListSchema>> {
     const raw = await clientFetch<unknown>(this, "/api/inspiration/concepts", { headers: workspaceHeaders(wsId) });
     return parseRequiredResponse(raw, InspirationConceptListSchema, "GET /api/inspiration/concepts");

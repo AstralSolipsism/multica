@@ -40,6 +40,7 @@ import {
   AgentTreeRowMenuItems,
   type AgentTreeActions,
 } from "./agent-tree-actions";
+import { V1AgentSidebarMenuItem } from "../../layout/v1-agent-sidebar-toggle";
 
 interface AgentRowActionsProps {
   agent: Agent;
@@ -61,6 +62,8 @@ interface AgentRowActionsProps {
    *  tree loaded. */
   treeActions?: AgentTreeActions;
   parentFolderId?: string | null;
+  /** Optional pre-computed latest 1:1 DM timestamp for V1 sidebar toggle. */
+  lastChatAt?: number;
 }
 
 /**
@@ -78,6 +81,7 @@ export function AgentRowActions({
   triggerHidden,
   treeActions,
   parentFolderId,
+  lastChatAt,
 }: AgentRowActionsProps) {
   const { t } = useT("agents");
   const { t: tCommon } = useT("common");
@@ -178,6 +182,11 @@ export function AgentRowActions({
           <Settings2 className="h-3.5 w-3.5" />
           {t(($) => $.detail.settings)}
         </DropdownMenuItem>
+        <V1AgentSidebarMenuItem
+          entry={{ kind: "agent", agent }}
+          lastChatAt={lastChatAt}
+          iconClassName="h-3.5 w-3.5"
+        />
         {showStop && (
           <DropdownMenuItem
             onClick={() => setConfirmCancel(true)}

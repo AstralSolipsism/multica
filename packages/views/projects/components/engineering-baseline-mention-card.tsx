@@ -142,34 +142,23 @@ export function renderWikiMentionChip(ref: WikiMentionRef): ReactElement {
 
 /** Thin plug row renderer for `item.type === "wiki"` inside MentionList. */
 export function WikiMentionRow({
-  item,
-  selected,
-  onSelect,
-  buttonRef,
+  children,
+  description,
 }: {
-  item: { label: string; description?: string };
-  selected: boolean;
-  onSelect: () => void;
-  buttonRef: (el: HTMLButtonElement | null) => void;
+  children: React.ReactNode;
+  description?: string;
 }) {
   return (
-    <button
-      type="button"
-      ref={buttonRef}
-      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-caption transition-colors ${
-        selected ? "bg-accent" : "hover:bg-accent/50"
-      }`}
-      onClick={onSelect}
-    >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-        <BookOpen className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+    <>
+      <span className="flex size-5 shrink-0 items-center justify-center">
+        <BookOpen className="size-3.5 text-muted-foreground" aria-hidden="true" />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-foreground">{item.label}</span>
-        {item.description && (
-          <span className="block truncate text-muted-foreground">{item.description}</span>
-        )}
+      <span data-slot="mention-label" className="min-w-0 flex-1 truncate font-medium text-foreground">
+        {children}
       </span>
-    </button>
+      <span className="ml-auto max-w-[40%] truncate text-micro text-muted-foreground">
+        {description || "Wiki"}
+      </span>
+    </>
   );
 }

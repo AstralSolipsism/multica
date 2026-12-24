@@ -237,7 +237,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
     >
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 block size-full cursor-grab opacity-0 outline-none transition-opacity duration-180 ease-ui-out -outline-offset-2 active:cursor-grabbing data-[visible=true]:opacity-100 not-data-[autofocused]:focus-visible:outline-2 not-data-[autofocused]:focus-visible:outline-solid not-data-[autofocused]:focus-visible:outline-brand motion-reduce:transition-none"
+        className="absolute inset-0 block size-full cursor-grab opacity-0 outline-none transition-opacity duration-200 ease-ui-out -outline-offset-2 active:cursor-grabbing data-[visible=true]:opacity-100 not-data-[autofocused]:focus-visible:outline-2 not-data-[autofocused]:focus-visible:outline-solid not-data-[autofocused]:focus-visible:outline-brand motion-reduce:transition-none"
         data-visible={status === "ready"} tabIndex={0}
         aria-label={`${t(($) => $.attachment.glb_canvas_label)}: ${filename}`}
         onBlur={(event) => {
@@ -289,7 +289,7 @@ export default function LabrastroGlbViewer(props: LabrastroGlbViewerProps) {
             </div>
 
             {pick && (
-              <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-180 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
+              <div className={cn(GLASS_CLASS, "flex max-w-full animate-in fade-in-0 slide-in-from-bottom-1.5 items-center gap-0.5 rounded-lg p-0.75 duration-200 ease-ui-out motion-reduce:animate-none @max-3xl/stage:w-full @max-3xl/stage:flex-wrap @max-3xl/stage:gap-1.5 @max-3xl/stage:p-1.5")}>
                 <LocateFixed className="h-4 w-7 shrink-0 text-brand @max-3xl/stage:hidden" />
                 <div className="flex items-center gap-3.5 pr-2.5 pl-0.5 font-mono text-label font-medium whitespace-nowrap tabular-nums @max-3xl/stage:flex-[1_0_100%] @max-3xl/stage:justify-between @max-3xl/stage:gap-1.5 @max-3xl/stage:px-1.5 @max-3xl/stage:pt-0.5 @max-3xl/stage:pb-0">
                   {pick.map((value, index) => (

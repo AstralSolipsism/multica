@@ -41,6 +41,7 @@ import {
   useArchiveWikiPage, useCreateWikiPage, useMoveWikiPage, useRenameWikiPage, useRestoreWikiPage,
   useRollbackWikiPage, useWriteWikiPage,
 } from "@multica/core/projects/mutations";
+import { useSearchStore } from "@multica/core/command-bar";
 import { buildActorNameResolver } from "@multica/core/workspace/hooks";
 import {
   agentDetailOptions,
@@ -59,6 +60,7 @@ import {
   type WikiMarkdownProps,
 } from "./engineering-baseline-markdown";
 import { useNavigation } from "../../navigation";
+import { useRegisterCommandBarContext } from "../../search/register-context";
 import { type WikiMoveIntent, WikiTreePanel } from "./engineering-baseline-tree";
 import { splitCommentSections } from "@multica/core/projects/queries";
 import { useWikiCommentAction, wikiThreadsOptions } from "@multica/core/projects/queries";
@@ -90,7 +92,6 @@ function wikiConflictFromError(cause: unknown) {
 const WikiObsidianIo = lazy(() => import("./engineering-baseline-obsidian-io"));
 const WikiEditor = lazy(() => import("./engineering-baseline-editor").then((module) => ({ default: module.WikiEditor })));
 const WikiHistoryView = lazy(() => import("./engineering-baseline-history").then((module) => ({ default: module.WikiHistoryView })));
-const WikiSearchPalette = lazy(() => import("./engineering-baseline-search").then((module) => ({ default: module.WikiSearchPalette })));
 const WikiCommentsPanel = lazy(() => import("./engineering-baseline-comments").then((module) => ({ default: module.WikiCommentsPanel })));
 const WikiIssueDialog = lazy(() => import("./engineering-baseline-issue-actions").then((module) => ({ default: module.WikiIssueDialog })));
 const WikiGlobalGraph = lazy(() => import("./engineering-baseline-graph").then((module) => ({ default: module.WikiGlobalGraph })));
@@ -405,7 +406,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   const [issueDialog, setIssueDialog] = useState<{ mode: WikiIssueMode; target: WikiIssueTarget; pageId: string } | null>(null);
   const [discussion, setDiscussion] = useState<WikiDiscussion>({ mode: "outline" });
   const [commentsVisited, setCommentsVisited] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(urlHistory);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ scope: "page" | "section"; anchor?: string; title?: string } | null>(null);
@@ -498,10 +498,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSearchOpen((open) => !open);
-      }
       if (event.key === "Escape" && !issueDialog && (leftOpen || rightOpen || discussion.mode !== "outline")) {
         setDiscussion({ mode: "outline" });
         setLeftOpen(false);
@@ -596,6 +592,10 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     }
     doNavigate(slug, anchor);
   }, [editor, editorDirty, doNavigate]);
+  useRegisterCommandBarContext(useMemo(
+    () => ({ kind: "wiki", projectId: props.projectId, onJump: navigateToPage }),
+    [navigateToPage, props.projectId],
+  ));
   const changeView = useCallback((view: "reader" | "graph") => {
     if (view === "graph" && editor && editorDirty && selected) {
       setPendingLeave({ slug: selected.slug, view });
@@ -1038,7 +1038,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
             ))}
             {historyOpen ? <><ChevronRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate font-medium text-foreground">{t(($) => $.wiki.historyTabTitle)}</span></> : null}
           </nav>
-          {!graphView ? <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => setSearchOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button> : null}
+          {!graphView ? <button type="button" className="hidden size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground @[520px]:grid" aria-label={t(($) => $.wiki.searchPlaceholder)} onClick={() => useSearchStore.getState().setOpen(true)}><span className="text-caption">{t(($) => $.wiki.searchShortcut)}</span></button> : null}
           {!editor && !historyOpen ? (
             <Button type="button" variant="ghost" size="icon-sm" className="ml-auto shrink-0"
               aria-label={t(($) => $.wiki.obsidian.title)} title={t(($) => $.wiki.obsidian.title)} onClick={() => setObsidianOpen(true)}>
@@ -1240,19 +1240,6 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
           </div>
         ) : null}
       </aside>
-
-      {searchOpen ? (
-        <Suspense fallback={null}>
-          <WikiSearchPalette
-            wsId={wsId}
-            projectId={props.projectId}
-            pages={pages}
-            open={searchOpen}
-            onOpenChange={setSearchOpen}
-            onJump={(target) => navigateToPage(target.slug, target.anchor)}
-          />
-        </Suspense>
-      ) : null}
 
       <Dialog open={!!pendingLeave} onOpenChange={(open) => { if (!open) setPendingLeave(null); }}>
         <DialogContent>

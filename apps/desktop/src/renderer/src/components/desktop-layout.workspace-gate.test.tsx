@@ -52,8 +52,15 @@ vi.mock("@multica/core/paths", () => ({
   WorkspaceSlugProvider: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
-  paths: { workspace: () => ({ inbox: () => "/acme/inbox" }) },
+  paths: { workspace: () => ({ inbox: () => "/acme/inbox", docs: () => "/acme/docs" }) },
   useCurrentWorkspace: () => null,
+  useWorkspaceSlug: () => (state.wsList.some((w) => w.slug === state.currentSlug) ? state.currentSlug : null),
+  useWorkspacePaths: () => {
+    if (!state.wsList.some((w) => w.slug === state.currentSlug)) {
+      throw new Error("useRequiredWorkspaceSlug called outside a workspace-scoped route");
+    }
+    return { inbox: () => "/acme/inbox", docs: () => "/acme/docs" };
+  },
 }));
 
 vi.mock("@multica/core/platform", () => ({
@@ -84,11 +91,9 @@ vi.mock("@multica/views/layout", () => ({
   AppShellCanvasSkeleton: () => <div data-testid="app-shell-canvas-skeleton" />,
   RAIL_ICON_BUTTON_CLASS: "",
   AppShellProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  CompactNavSheet: () => null,
+  CompactNavSheet: () => <div data-testid="compact-nav-sheet" />,
   GlobalShortcuts: () => <div data-testid="global-shortcuts" />,
   NavigationProgress: () => <div data-testid="navigation-progress" />,
-  NewIssueButton: () => null,
-  SearchButton: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => <div data-testid="space-panel" />,
   useAppShell: () => ({ hasPanel: true }),
@@ -183,6 +188,7 @@ describe("DesktopShell workspace gating", () => {
     const { queryByRole, queryByTestId } = renderShell();
 
     expect(queryByTestId("app-rail")).not.toBeNull();
+    expect(queryByTestId("compact-nav-sheet")).not.toBeNull();
     expect(queryByTestId("app-bottom-bar")).not.toBeNull();
     expect(queryByTestId("space-panel")).not.toBeNull();
     expect(queryByTestId("search-command")).not.toBeNull();
@@ -221,6 +227,7 @@ describe("DesktopShell workspace gating", () => {
     const { queryByTestId } = renderShell();
 
     expect(queryByTestId("app-rail")).toBeNull();
+    expect(queryByTestId("compact-nav-sheet")).toBeNull();
     expect(queryByTestId("app-bottom-bar")).toBeNull();
     expect(queryByTestId("space-panel")).toBeNull();
     expect(queryByTestId("search-command")).toBeNull();

@@ -302,7 +302,9 @@ export function mergeBuilderDraft(
         : current.instructions,
     conversationStarters,
     model,
-    // Thinking and speed belong to the previous model.
+    // The builder can move the model, which invalidates whatever thinking /
+    // speed the user picked for the previous one. It never sets these two
+    // itself, so an unchanged model simply preserves them.
     thinkingLevel: model === current.model ? current.thinkingLevel : "",
     serviceTier: model === current.model ? current.serviceTier : "",
     skillIds: new Set(skillIds),

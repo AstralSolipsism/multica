@@ -9,10 +9,8 @@ function link(overrides: Partial<WikiLink>): WikiLink {
     targetSlug: "", sectionAnchor: null, candidates: [], ...overrides,
   };
 }
-vi.mock("../../rich-content/rich-code-block", () => ({
-  isRichFenceLanguage: (language: string) => language === "mermaid" || language === "html",
-  shouldUpgradeFence: (language: string | undefined, isFenceClosed: boolean) =>
-    (language === "mermaid" || language === "html") && isFenceClosed,
+vi.mock("../../rich-content/rich-code-block", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../rich-content/rich-code-block")>(),
   RichFenceBlock: ({ body }: { body: string }) => <div data-testid="rich-fence">{body}</div>,
   CodeBlockShell: ({ code }: { code: string }) => <pre data-testid="code-shell">{code}</pre>,
   StaticCodeBody: ({ body }: { body: string }) => <code>{body}</code>,

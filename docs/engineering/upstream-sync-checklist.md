@@ -6,9 +6,8 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.17.0 + `7665d8f7f`**, commit
-`7665d8f7f348baca3495e14f6d40e10b46651f52` (tag `v0.17.0`
-`1d0a81802feb37dd60091fd7c365a6035c1ed99e` + 1 post-tag commit). Each sync's
+Current upstream baseline: **v0.17.2**, commit
+`a1b38eb190cb0c5f07378279d05f3f5960c37cc8`. Each sync's
 merge lineage, migration evidence and measurements are recorded in its sync PR
 and upgrade issue, not in per-sync ledger files under `docs/engineering/`
 (OL-1539).
@@ -36,6 +35,13 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   upstream migration and would otherwise end on the older body. Do not merely
   update the expected filenames. Point `TestLabrastroWakeupCaptureMatchesUpstream`
   at the new pair and verify both fresh-install and upgrade order.
+
+- [ ] Run `TestLegacyForeignKeysMatchList` and check the application cascades for
+  tables without foreign keys. `DeleteChatSessionRows` must delete the tip source
+  (9025) for both session and account deletion. Issue deletion must clear tips
+  and milestone assignments (9083), and skill deletion must clear placements
+  (9001). Exercise `TestLabrastroTipChatLifecycle`, `TestLabrastroDeleteIssueMilestone`
+  and `TestLabrastroDeleteSkillPlacement` against migrated PostgreSQL.
 
 ## Go formatting scope
 
@@ -104,6 +110,22 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   Follow the workspace review rule, including two sequential expert approvals
   for CI/release changes. Leave merge to the reviewer; migration/deployment,
   release publication and live feed activation remain separately authorized.
+
+## Upstream ownership since v0.17.2
+
+- Use the upstream GitHub App connection, installation reuse and permission
+  checks. Keep migrations 079 and 133. Do not restore the OL-928 installation
+  listing, binding routes or client overrides. Before deployment verify
+  `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_SLUG`,
+  `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_BOT_USER_ID`.
+- Use upstream Antigravity MCP handling (#13126), terminal tool steps and
+  billing (#13130), Codex pool safety (#13132), skill Markdown links (#13506),
+  table behavior (#13539) and Composio fixtures (#13540). Do not replay these
+  patches. Keep the independent branding, stdin and supplemental prompt
+  behavior, explicit-zero usage accounting, Wiki links and math coverage.
+- Leave `FF_MULTICA_V1` off by default. Keep the flat mention picker with
+  cached Wiki suggestions and reserved search slots. Check localized release
+  copy for 0.17.0–0.17.2 and the self-hosted exclusion of `workspace-plans`.
 
 ## Retained fork product constraints
 
@@ -193,9 +215,12 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
 | `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
 | `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
+| `packages/core/command-bar/context-store.ts` | Wiki page-local navigation context | `kind: "wiki"` | 1 |
+| `packages/views/search/use-root-model.ts` | baseline Wiki search model plug | `useWikiSearch`, `WikiSearchModel` (`labrastro-wiki-search.tsx`) | 6 |
+| `packages/views/search/root-view.tsx` | baseline Wiki ranked and page-prioritized group slot | `WikiSearchGroup` (`labrastro-wiki-search.tsx`) | 12 |
 | `packages/core/types/api.ts` | project table and pending issue filters | `IssueTableFilters.milestone`, `ListIssuesParams.engineering_pending` | 2 |
 | `packages/core/api/client.ts` | serialize pending filter | `engineering_pending` | 1 |
-| `server/internal/handler/issue.go` | scope pending list and count | `engineeringPendingPredicate` | 8 |
+| `server/internal/handler/issue.go` | pending list and milestone cleanup | `engineeringPendingPredicate`, `LabrastroDeleteEngineeringIssueMilestones` | 4 |
 | `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 4 |
 | `packages/views/issues/surface/use-issue-surface-controller.ts` | table spec, active filters and selection scope | `useEngineeringMilestone` | 7 |
 | `packages/views/issues/surface/use-issue-surface-data.ts` | client-side Gantt membership | `useEngineeringGanttIssues` | 2 |
@@ -222,7 +247,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wiki-markdown`, `./projects/wikilink-resolution`, `./projects/wiki-frontmatter` | 4 |
 | `packages/views/package.json` | Quartz graph runtime and TypeScript declarations | `pixi.js`, `@tweenjs/tween.js`, `d3-drag`/`d3-force`/`d3-selection`/`d3-zoom`, four `@types/d3-*` packages | 10 |
 | `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
-| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 9 |
+| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 7 |
 | `packages/views/editor/attachment-preview-modal.tsx` | lazy GLB preview branch and icon | `LabrastroGlbPreview` | 5 |
 | `packages/views/editor/hooks/use-inline-media-url.ts` | share preview retry and recovery with the lazy viewer | `retryAttachmentPreview`, `recoverFailedPreview` | 2 |
 | `packages/views/editor/utils/preview.ts` | GLB type, detection and preview eligibility | `glb` | 3 |
@@ -230,7 +255,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 8 |
 | `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
 | `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 3 |
-| `packages/views/editor/extensions/mention-suggestion.tsx` | `@` Wiki group, row, reserved slots, project prefetch and cache subscription. `isMentionObjectType` includes `wiki` in the existing `objects` tab (任务/文档) | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 20 |
+| `packages/views/editor/extensions/mention-suggestion.tsx` | Flat Wiki rows, relevance merge, reserved slots, project prefetch and cache subscription | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 24 |
 | `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
 | `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 4 |
 | `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 1 |
@@ -252,8 +277,7 @@ an upstream insertion requires updating this ledger in the same PR.
 | `server/internal/handler/project_access.go` | page-bound attachment visibility: the page's project decides and an orphan page fails closed, also for a caller whose empty hidden set skips the owner lookups; `requireAttachmentVisible` keeps such rows out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject` ×2 (`labrastro_baseline_attachment.go`), `att.BaselinePageID` | 4 |
 
 "Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `7665d8f7f348baca3495e14f6d40e10b46651f52` (one commit
-after v0.17.0). Count matching added lines, including comments, with this command
+upstream base `a1b38eb190cb0c5f07378279d05f3f5960c37cc8` (v0.17.2). Count matching added lines, including comments, with this command
 for each file except `packages/views/package.json` and the two What's New files.
 For `whats-new/releases.ts`, verify the wrapper import, invocation and closing
 `]);` against the diff. For `whats-new/heroes.test.tsx`, verify the single
@@ -261,7 +285,7 @@ removed `workspace-plans` fixture and the Labrastro label in `pinned-comments`.
 Neither registration uses engineering names.
 
 ```sh
-git diff -U0 7665d8f7f348baca3495e14f6d40e10b46651f52 HEAD -- "$file" |
+git diff -U0 a1b38eb190cb0c5f07378279d05f3f5960c37cc8 HEAD -- "$file" |
   grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
   grep -Eic 'engineering|milestone|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
 ```
@@ -299,7 +323,7 @@ with the fork's `issue_dependency` backend, and blockers use upstream's native
 flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
 `runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
 file keeps exactly three non-dependency differences from upstream
-`7665d8f7f348baca3495e14f6d40e10b46651f52`; after every sync,
+`a1b38eb190cb0c5f07378279d05f3f5960c37cc8`; after every sync,
 `git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
 and nothing else:
 
@@ -345,9 +369,10 @@ it up" while reshuffling any daemon code.
   metadata. Keep quota delivery on upstream rate-limit hooks.
 - `claude.go` keeps branding, tips and stream message attribution.
   Use upstream `parseClaudeRateLimitEvent` for the entire quota path.
-- `codex.go` keeps the Labrastro Agent SDK title and the pool safety checks
-  for open commands, collaboration calls and active agents. Reset those sets
-  in `codex_process.go`. Keep `codexResultUsageMap` and JSONL parsing upstream.
+- `codex.go` keeps the Labrastro Agent SDK title. Pool safety checks for open
+  commands, collaboration calls and active agents, their resets in
+  `codex_process.go`, `codexResultUsageMap` and JSONL parsing follow upstream.
+  Fork media jobs use the shared owned-process wait path.
 
 ## Restored host-file thin plugs (OL-1850)
 
@@ -362,7 +387,7 @@ symbol, and that no whole-function copy has reappeared in a fork file.
 | `server/internal/integrations/lark/outbound.go` | `processEvent` → `sendChatReply`; `sendChatReply` body | The call passes `inst.BotOpenID` instead of `mentionOpenID(binding)`. `literal := strings.ContainsAny(content, "<&")` and `mentions := p.replyMentionIDs(...)` open the body; a literal body skips `linkReplyReferences` and the card decision and `deliver` routes it to `sendLiteralReply`; both mention prefixes and the media card body use the plural helpers. The media lease, card-refused downgrade and attachment hand-off are upstream's | `replyMentionIDs`, `sendLiteralReply`, `prependTextMentions`, `prependMarkdownMentions` (`reply_mentions.go`) |
 | `server/internal/handler/project_access.go` | `attachmentInHiddenProject`, `requireAttachmentVisible` | Every owner (`IssueID`, `CommentID`, baseline page) is checked in turn through `ownerInHiddenProject`; never collapse this back to upstream's single-branch `switch`, which lets a mixed row through its more permissive owner. The page owner is one tail call. Upstream's `hidden.Empty()` early return is the same call: a caller who sees every project skips the owner lookups, never the orphan-page check (a row without a page still answers without a query). `requireAttachmentVisible` reads its 404 wording once (`attachmentNotFoundText`) and keeps `BaselinePageID` out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject`, `attachmentNotFoundText`, `requireAttachmentVisibleWithNotFound` (`labrastro_baseline_attachment.go`) |
 | `server/internal/handler/agent.go` | `UpdateAgent`, before the runtime-loading condition | `levelInRequest := req.ThinkingLevel != nil` and `clearLegacyThinkingLevel(&req, existing)`; the condition tests `levelInRequest`. The MUL-2339 `thinking_level` block itself is upstream's | `clearLegacyThinkingLevel` (`labrastro_agent_thinking.go`) |
-| `server/internal/handler/daemon.go` | `buildClaimedTaskResponse`, `!task.ForceFreshSession` chat block | Two lines: `latest := h.applyChatSessionCandidateGap(...)` after `contextRevision`, and `latest.discloseFallbackGap(err, prior.SessionID, &resp)` after `GetLastChatTaskSession`. The fallback `switch` and the MUL-5305 rollout query are upstream's. `pkg/agent` is imported under upstream's name; the import order and struct alignment differ only because upstream's file is not gofmt-clean and the fork's must be | `chatSessionCandidate`, `applyChatSessionCandidateGap`, `discloseFallbackGap` (`labrastro_daemon_claim.go`) |
+| `server/internal/handler/daemon.go` | `buildClaimedTaskResponse`, `!forceFresh` chat block | Two lines: `latest := h.applyChatSessionCandidateGap(r.Context(), task, cs.ID, contextRevision, &resp)` after `contextRevision`, and `latest.discloseFallbackGap(err, prior.SessionID, &resp)` after `GetLastChatTaskSession`. The fallback `switch` and the MUL-5305 rollout query are upstream's, agent-scoped since v0.17.2 like the candidate lookup in the plug. `pkg/agent` is imported under upstream's name; the import order and struct alignment differ only because upstream's file is not gofmt-clean and the fork's must be | `chatSessionCandidate`, `applyChatSessionCandidateGap`, `discloseFallbackGap` (`labrastro_daemon_claim.go`) |
 | `server/internal/daemon/dsh_profile_test.go` | `TestDshProfileWithExplicitHomeOnly`, `TestDshMulticaProfilePresent` | Upstream tests in place, adapted to the launcher-level `dshMulticaProfileState` through the `dshLauncherForHome` fixture; the fork-only multibyte-tail and migration-refusal cases stay in `dsh_profile_labrastro_test.go` | `dshLauncherForHome` (same file), `dsh_profile_labrastro_test.go` |
 
 `server/cmd/multica/cmd_issue.go` completes the six; its plug is row 3 of

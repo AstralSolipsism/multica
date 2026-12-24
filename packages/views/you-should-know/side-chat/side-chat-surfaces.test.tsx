@@ -423,7 +423,7 @@ describe("the floating chat on a side chat", () => {
     const commitInput = vi.fn();
     const attempt: { submissionId: string; sessionId?: string } = { submissionId: "side-stable-submission-id" };
     await act(async () => {
-      expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], attempt)).toBe(false);
+      expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], { attempt })).toBe(false);
     });
     expect(useChatStore.getState().activeSessionId).toBeNull();
     expect(commitInput).not.toHaveBeenCalled();
@@ -432,7 +432,7 @@ describe("the floating chat on a side chat", () => {
     // though the client only learns of the acceptance on replay.
     apiMock.listChatSessions.mockResolvedValue([session]);
     await act(async () => {
-      expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], attempt)).toBe(true);
+      expect(await composerProps.current!.onSend("hello", undefined, commitInput, [], { attempt })).toBe(true);
     });
     await screen.findByRole("button", { name: session.title });
     expect(apiMock.createChatSession).toHaveBeenCalledTimes(1);

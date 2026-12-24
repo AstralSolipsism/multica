@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/spf13/cobra"
@@ -17,7 +18,7 @@ import (
 
 // inspirationAccessNote is appended to every subcommand's help: it states the
 // two gates the server enforces regardless of what the prompt says.
-const inspirationAccessNote = "Reviewing, reclassifying, rejecting, unmounting and reading the review queue need a workspace admin. " +
+const inspirationAccessNote = "Reviewing, reclassifying, rejecting, creating categories, unmounting and reading the review queue need a workspace admin. " +
 	"An agent run may write only as the workspace's bound inspiration management agent, on behalf of the member who triggered it, and never above that member's role."
 
 // inspirationChatProtocol makes the chat reply format discoverable through the
@@ -81,6 +82,17 @@ var (
 		Short: "List ingest jobs (yours; --all needs an admin)",
 		Args:  cobra.NoArgs,
 		RunE:  runInspirationIngestJobs,
+	}
+	inspirationCategoryCmd = &cobra.Command{
+		Use:   "category",
+		Short: "Manage the category tree",
+		Long:  "Manage the inspiration library's category tree.\n\n" + inspirationAccessNote,
+	}
+	inspirationCategoryCreateCmd = &cobra.Command{
+		Use:   "create --path <category-path>",
+		Short: "Create a category (admin)",
+		Args:  cobra.NoArgs,
+		RunE:  runInspirationCategoryCreate,
 	}
 	inspirationConceptCmd = &cobra.Command{
 		Use:   "concept",
@@ -177,16 +189,17 @@ var (
 func init() {
 	inspirationCmd.AddCommand(
 		inspirationStatusCmd, inspirationListCmd, inspirationSearchCmd, inspirationItemCmd, inspirationIngestCmd,
-		inspirationConceptCmd, inspirationMountCmd, inspirationUnmountCmd, inspirationReviewCmd,
+		inspirationCategoryCmd, inspirationConceptCmd, inspirationMountCmd, inspirationUnmountCmd, inspirationReviewCmd,
 		inspirationMySubmissionsCmd, inspirationDismissCmd, inspirationUndoCmd,
 	)
 	inspirationIngestCmd.AddCommand(inspirationIngestJobsCmd)
+	inspirationCategoryCmd.AddCommand(inspirationCategoryCreateCmd)
 	inspirationConceptCmd.AddCommand(inspirationConceptListCmd, inspirationConceptGetCmd, inspirationConceptCreateCmd, inspirationConceptUpdateCmd)
 	inspirationReviewCmd.AddCommand(inspirationReviewListCmd, inspirationReviewDecideCmd, inspirationReviewBatchApproveCmd)
 
 	for _, cmd := range []*cobra.Command{
 		inspirationStatusCmd, inspirationListCmd, inspirationSearchCmd, inspirationItemCmd, inspirationIngestCmd, inspirationIngestJobsCmd,
-		inspirationConceptListCmd, inspirationConceptGetCmd, inspirationConceptCreateCmd, inspirationConceptUpdateCmd,
+		inspirationCategoryCreateCmd, inspirationConceptListCmd, inspirationConceptGetCmd, inspirationConceptCreateCmd, inspirationConceptUpdateCmd,
 		inspirationMountCmd, inspirationUnmountCmd, inspirationReviewListCmd, inspirationReviewDecideCmd, inspirationReviewBatchApproveCmd,
 		inspirationMySubmissionsCmd, inspirationDismissCmd, inspirationUndoCmd,
 	} {
@@ -205,10 +218,17 @@ func init() {
 	inspirationIngestCmd.Flags().String("note", "", "A note to keep with the submission")
 	inspirationIngestJobsCmd.Flags().Bool("all", false, "List everyone's ingest jobs (admin)")
 
+	inspirationCategoryCreateCmd.Flags().String("path", "", "Category path to create")
+	_ = inspirationCategoryCreateCmd.MarkFlagRequired("path")
+	inspirationCategoryCreateCmd.Flags().String("description", "", "Category description (defaults to its path)")
+
 	registerInspirationConceptBodyFlags(inspirationConceptCreateCmd, true)
 	inspirationConceptCreateCmd.Flags().String("id", "", "Stable concept id: letters, digits, - and _")
 	_ = inspirationConceptCreateCmd.MarkFlagRequired("id")
+	inspirationConceptCreateCmd.Flags().String("reason", "", "Why this concept is proposed")
+	inspirationConceptCreateCmd.Flags().String("status", "", "Initial status: active or proposed")
 	registerInspirationConceptBodyFlags(inspirationConceptUpdateCmd, false)
+	inspirationConceptUpdateCmd.Flags().String("status", "", "Concept status (admin): active, proposed, archived or rejected")
 
 	inspirationMountCmd.Flags().String("item", "", "The gallery item's item_key")
 	inspirationMountCmd.Flags().String("note", "", "Why this item shows the concept")
@@ -218,7 +238,7 @@ func init() {
 	inspirationMountCmd.Flags().Int("paragraph", 0, "Highlighted paragraph index, 0-based (post items)")
 	inspirationUnmountCmd.Flags().String("item", "", "The sample's item_key")
 
-	inspirationReviewListCmd.Flags().String("kind", "all", "Only this kind: all, unsorted, uncertain, newcat or mount")
+	inspirationReviewListCmd.Flags().String("kind", "all", "Only this kind: all, unsorted, uncertain, newcat, concept or mount")
 	inspirationReviewDecideCmd.Flags().String("id", "", "The review item's review_id, as listed")
 	inspirationReviewDecideCmd.Flags().String("action", "", "approve, reclassify or reject")
 	inspirationReviewDecideCmd.Flags().String("category", "", "The category path for reclassify")
@@ -252,11 +272,11 @@ func inspirationOutput(cmd *cobra.Command) (string, error) {
 	return output, nil
 }
 
-// inspirationRelay keeps a refusal's own words: the server says who has to
-// act, and that is what an agent passes on instead of "forbidden".
+// inspirationRelay keeps the library's own words instead of replacing a
+// structured refusal or validation error with a generic HTTP status.
 func inspirationRelay(err error) error {
 	var httpErr *cli.HTTPError
-	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusForbidden {
+	if errors.As(err, &httpErr) {
 		var body struct {
 			Message string `json:"message"`
 		}
@@ -326,7 +346,11 @@ func printInspiration(w io.Writer, raw json.RawMessage, output string, columns .
 		record, _ := row.(map[string]any)
 		cells := make([]string, len(columns))
 		for i, column := range columns {
-			cells[i] = inspirationCell(inspirationField(record, column))
+			value := inspirationField(record, column)
+			if column == "created_at" {
+				value = inspirationTimestamp(value)
+			}
+			cells[i] = inspirationCell(value)
 		}
 		table = append(table, cells)
 	}
@@ -360,17 +384,47 @@ func inspirationList(value any) ([]any, bool) {
 	return nil, false
 }
 
-// inspirationField reads a column off a row. A row that lacks the column is
-// read through its `item` card, the library's nested item: review entries and
-// submissions carry the gallery item there.
+// inspirationField reads a column off a row, then off the nested item or
+// concept cards carried by review entries and submissions.
 func inspirationField(record map[string]any, column string) any {
+	if column == "title" && record["kind"] == "newcat" {
+		return record["category"]
+	}
 	if value, ok := record[column]; ok {
 		return value
 	}
-	if item, ok := record["item"].(map[string]any); ok {
-		return item[column]
+	for _, nested := range []string{"item", "concept"} {
+		if card, ok := record[nested].(map[string]any); ok {
+			key := column
+			if nested == "concept" && column == "concept_title" {
+				key = "title"
+			}
+			if value, ok := card[key]; ok {
+				return value
+			}
+		}
 	}
 	return nil
+}
+
+// inspirationTimestamp renders kb's ISO timestamps and legacy Unix seconds in
+// the reader's local timezone. Unknown values remain visible unchanged.
+func inspirationTimestamp(value any) any {
+	var at time.Time
+	switch v := value.(type) {
+	case string:
+		parsed, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return value
+		}
+		at = parsed
+	case float64:
+		seconds := int64(v)
+		at = time.Unix(seconds, int64((v-float64(seconds))*float64(time.Second)))
+	default:
+		return value
+	}
+	return at.Local().Format(time.DateTime)
 }
 
 func inspirationCell(value any) string {
@@ -503,7 +557,20 @@ func runInspirationIngestJobs(cmd *cobra.Command, _ []string) error {
 	if all, _ := cmd.Flags().GetBool("all"); all {
 		path += "?scope=all"
 	}
-	return inspirationGet(cmd, client, path, "item_key", "status", "error_code", "created_at")
+	return inspirationGet(cmd, client, path, "batch_id", "item_key", "title", "status", "error_code", "created_at")
+}
+
+func runInspirationCategoryCreate(cmd *cobra.Command, _ []string) error {
+	path, _ := cmd.Flags().GetString("path")
+	body := map[string]any{"path": path}
+	if cmd.Flags().Changed("description") {
+		body["description"], _ = cmd.Flags().GetString("description")
+	}
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	return inspirationSend(cmd, client, http.MethodPost, inspirationRoute+"/categories", body, "operation_id")
 }
 
 func runInspirationConceptList(cmd *cobra.Command, _ []string) error {
@@ -545,6 +612,12 @@ func inspirationConceptBody(cmd *cobra.Command, creating bool) map[string]any {
 	if cmd.Flags().Changed("related") {
 		body["related_concepts"], _ = cmd.Flags().GetStringSlice("related")
 	}
+	if creating && cmd.Flags().Changed("reason") {
+		body["reason"], _ = cmd.Flags().GetString("reason")
+	}
+	if cmd.Flags().Changed("status") {
+		body["status"], _ = cmd.Flags().GetString("status")
+	}
 	return body
 }
 
@@ -560,7 +633,7 @@ func runInspirationConceptCreate(cmd *cobra.Command, _ []string) error {
 func runInspirationConceptUpdate(cmd *cobra.Command, args []string) error {
 	body := inspirationConceptBody(cmd, false)
 	if len(body) == 0 {
-		return fmt.Errorf("pass at least one of --title, --category, --definition, --scenario or --related")
+		return fmt.Errorf("pass at least one of --title, --category, --definition, --scenario, --related or --status")
 	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
@@ -616,15 +689,15 @@ func runInspirationUnmount(cmd *cobra.Command, args []string) error {
 func runInspirationReviewList(cmd *cobra.Command, _ []string) error {
 	kind, _ := cmd.Flags().GetString("kind")
 	switch kind {
-	case "all", "unsorted", "uncertain", "newcat", "mount":
+	case "all", "unsorted", "uncertain", "newcat", "concept", "mount":
 	default:
-		return fmt.Errorf("--kind must be all, unsorted, uncertain, newcat or mount")
+		return fmt.Errorf("--kind must be all, unsorted, uncertain, newcat, concept or mount")
 	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return err
 	}
-	return inspirationGet(cmd, client, inspirationRoute+"/review?kind="+kind, "review_id", "kind", "title", "category")
+	return inspirationGet(cmd, client, inspirationRoute+"/review?kind="+kind, "review_id", "kind", "title", "concept_title", "category")
 }
 
 func runInspirationReviewDecide(cmd *cobra.Command, _ []string) error {

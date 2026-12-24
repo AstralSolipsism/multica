@@ -24,6 +24,7 @@ import { WorkspaceAvatar } from "../workspace/workspace-avatar";
 import { useT } from "../i18n";
 import { HighlightText } from "./highlight-text";
 import { stripMentionMarkdown } from "../issues/utils/strip-mention-markdown";
+import { settingsHref } from "../settings/components/settings-navigation";
 import { useIssueTargetWriter } from "./issue-target";
 import { usePalette } from "./palette-context";
 import { CommandGroupView, CommandRow, PaletteGroup, ROW_CLASS, ROW_ICON_CLASS, RowHint } from "./rows";
@@ -31,6 +32,8 @@ import { ActorRow, AgentPresenceText, IssueResultRow, ObjectRow, ProjectResultRo
 import type { IssueTarget } from "./types";
 import type { PaletteView } from "./use-object-search";
 import type { BestMatch, HandToAgentSeed, RootModel } from "./use-root-model";
+import { WikiSearchGroup } from "./labrastro-wiki-search";
+import { settingRowValue, settingsGroupScore } from "./use-settings-search";
 
 const EMPTY_UNREAD_SUMMARY: InboxWorkspaceUnread[] = [];
 
@@ -44,12 +47,14 @@ const TYPE_ORDER = [
   "squads",
   "members",
   "docs",
+  "wiki",
   "projects",
   "issues",
   "autopilots",
   "chats",
   "skills",
   "workspaces",
+  "settings",
 ] as const;
 
 interface RankedGroup {
@@ -311,15 +316,17 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
     groups.push({
       key: "chats",
       type: "chats",
-      score: objects.chats[0]!.score,
+      score: objects.chats.slice(0, 3).reduce((max, entry) => Math.max(max, entry.score), 0),
       node: (
         <PaletteGroup key="chats" heading={t(($) => $.groups.chats)}>
-          {objects.chats.map(({ item: session }) => (
+          {objects.chats.map(({ item: { session, snippet, stale } }) => (
             <ObjectRow
               key={session.id}
+              disabled={stale}
               value={`chat:${session.id}`}
               icon={<MessageSquare className={ROW_ICON_CLASS} />}
               title={session.title}
+              detail={snippet ? stripMentionMarkdown(snippet) : undefined}
               query={query}
               onSelect={() => palette.navigate(p.chatSession(session.id))}
             />
@@ -388,6 +395,57 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
       ),
     });
   }
+  if (model.wiki.hits.length > 0) {
+    groups.push({
+      key: "wiki",
+      type: "wiki",
+      score: model.wiki.score,
+      node: <WikiSearchGroup key="wiki" model={model.wiki} query={query} />,
+    });
+  }
+  if (model.settings.length > 0) {
+    const settingsLabel = t(($) => $.groups.settings);
+    groups.push({
+      key: "settings",
+      type: "settings",
+      score: settingsGroupScore(model.settings[0]!.score),
+      node: (
+        <PaletteGroup key="settings" heading={settingsLabel}>
+          {model.settings.map(({ item: hit }) => {
+            const TabIcon = hit.tab.icon;
+            const value = settingRowValue(hit.entry);
+            const pathLabel =
+              hit.entry.anchor || hit.entry.integration
+                ? `${settingsLabel} › ${hit.tab.label}`
+                : `${settingsLabel} › ${hit.tab.scopeNavLabel}`;
+            return (
+              <ObjectRow
+                key={value}
+                value={value}
+                icon={<TabIcon className={ROW_ICON_CLASS} />}
+                title={hit.entry.title}
+                query={query}
+                detail={
+                  hit.snippet ? (
+                    <HighlightText text={hit.snippet} query={query} />
+                  ) : undefined
+                }
+                typeLabel={pathLabel}
+                onSelect={() =>
+                  palette.navigate(
+                    settingsHref(p.settings(), new URLSearchParams(), hit.entry.tab, {
+                      section: hit.entry.anchor,
+                      integration: hit.entry.integration,
+                    }),
+                  )
+                }
+              />
+            );
+          })}
+        </PaletteGroup>
+      ),
+    });
+  }
   if (objects.workspaces.length > 0) {
     groups.push({
       key: "workspaces",
@@ -426,10 +484,15 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
     (a, b) => b.score - a.score || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type),
   );
 
+  const prioritizedWiki =
+    model.wiki.onJump !== null && model.wiki.hits.some((hit) => !hit.stale)
+      ? groups.find((group) => group.type === "wiki")
+      : undefined;
   const nothing = !model.hasResults && !best;
 
   return (
     <>
+      {prioritizedWiki?.node}
       {best && (
         <BestMatchGroups
           best={best}
@@ -438,7 +501,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
           canCreateIssue={!guest}
         />
       )}
-      {groups.map((group) => group.node)}
+      {groups.map((group) => group === prioritizedWiki ? null : group.node)}
       {partitioned.hasCancelled && (
         <PaletteGroup heading={t(($) => $.groups.cancelled)}>
           {partitioned.cancelledProjects.map((project) => (
@@ -547,7 +610,7 @@ function HandToAgentRow({ seed, disabled }: { seed: HandToAgentSeed; disabled: b
         disabled={disabled}
         onSelect={() => {
           palette.close();
-          useModalStore.getState().open("quick-create-issue", { ...seed });
+          useModalStore.getState().open("create-issue", { ...seed, isolated_draft: true });
         }}
         className={ROW_CLASS}
       >

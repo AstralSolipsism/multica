@@ -167,7 +167,7 @@ describe("wiki @-mention suggestion", () => {
     expect(getProjectWikiTree).toHaveBeenCalledOnce();
 
     await act(async () => resolveTree(treeA));
-    expect(await screen.findByText("基线 Wiki")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(await screen.findByRole("button", { name: /架构设计/ })).toBeInTheDocument();
 
     // Archiving the page in the active full tree while the @ menu is open removes it.

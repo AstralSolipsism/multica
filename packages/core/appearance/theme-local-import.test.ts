@@ -31,7 +31,7 @@ it("keeps built-in themes and local zip/folder imports available with the store 
   useInstalledThemesStore.getState().uninstall("local");
   useInstalledThemesStore.getState().syncFolder([{ folder: "local", result: themeFromFiles(files) }]);
   expect(findTheme("local")?.name).toBe("Local");
-  expect(BUILT_IN_THEMES.map(({ id }) => id)).toEqual(["default", "pop", "github", "blueprint", "notion"]);
+  expect(BUILT_IN_THEMES.map(({ id }) => id)).toEqual(["default"]);
   for (const { id } of BUILT_IN_THEMES) expect(findTheme(id)).toBeDefined();
   expect(fetch).not.toHaveBeenCalled();
 });

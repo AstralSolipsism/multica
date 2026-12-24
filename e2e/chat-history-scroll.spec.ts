@@ -138,12 +138,12 @@ for (const top of [4, 40]) {
     // Let input handling capture its anchor before a genuinely late response.
     await page.waitForTimeout(150);
     release();
-    await expect(row.getByRole("button", { name: "Bash history-step-29", exact: true })).toBeAttached();
+    await expect(row.getByRole("button", { name: "Run history-step-29", exact: true })).toBeAttached();
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath("fold-top-after.png") });
     expect(Math.abs(await triggerTop() - top)).toBeLessThan(2);
     await expect(trigger).toBeInViewport();
-    await expect(row.getByRole("button", { name: "Bash history-step-0", exact: true })).toBeInViewport();
+    await expect(row.getByRole("button", { name: "Run history-step-0", exact: true })).toBeInViewport();
     expect(transcriptRequests).toBe(1);
   });
 }

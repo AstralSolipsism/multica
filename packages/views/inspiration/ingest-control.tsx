@@ -17,6 +17,9 @@ import { AlertCircle, Link2, ListChecks, Trash2 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { useInspirationDismiss } from "./use-inspiration-dismiss";
+import { parseKbItemKey } from "./chat-protocol";
+import { useInspirationPlayer } from "./player";
+import { inspirationErrorMessage } from "./errors";
 
 const ACTIVE_JOBS: Record<string, true> = {
   queued: true,
@@ -64,6 +67,7 @@ export function InspirationIngestControl({
   };
   const scope = isAdmin ? "all" : "mine";
   const { dismiss } = useInspirationDismiss(workspaceId);
+  const { openItem } = useInspirationPlayer();
 
   const jobsQuery = useQuery({
     queryKey: [...inspirationKeys.jobs(workspaceId), scope],
@@ -83,23 +87,65 @@ export function InspirationIngestControl({
     enabled: open && Boolean(workspaceId),
   });
 
+  const openExisting = async (itemKey: string) => {
+    const parsed = parseKbItemKey(itemKey);
+    if (!parsed) {
+      toast.error(t(($) => $.ingest.open_existing_failed));
+      return;
+    }
+    try {
+      const item = await queryClient.fetchQuery({
+        queryKey: inspirationKeys.item(workspaceId, parsed.platform, parsed.id),
+        queryFn: () => api.getInspirationItem(workspaceId, parsed.platform, parsed.id),
+      });
+      openItem(item);
+    } catch (error) {
+      toast.error(inspirationErrorMessage(error, t(($) => $.ingest.open_existing_failed), t(($) => $.common.admin_required)));
+    }
+  };
+
   const ingest = useMutation({
     mutationFn: (value: string) => api.ingestInspiration(workspaceId, value),
     onSuccess: async (result) => {
-      setInput("");
+      if (!result.submissions.some((submission) =>
+        submission.status === "failed" || (submission.status === "paused" && !submission.job_id))) {
+        setInput("");
+      }
       setOpen(true);
-      const failed = result.submissions.filter((submission) => submission.status === "failed");
-      if (result.submissions.length > 0 && failed.length === result.submissions.length) {
-        toast.error(t(($) => $.ingest.all_failed));
-      } else if (failed.length > 0) {
-        toast.warning(t(($) => $.ingest.partial_failed, { count: failed.length }));
-      } else {
-        toast.success(t(($) => $.ingest.submitted));
+      let accepted = 0;
+      for (const submission of result.submissions) {
+        if (submission.status === "failed") {
+          toast.error(submission.code === "unsupported_content_type"
+            ? t(($) => $.ingest.failed_unsupported_content_type)
+            : submission.code === "source_access_gate"
+              ? t(($) => $.ingest.failed_source_access_gate)
+              : t(($) => $.ingest.submission_failed));
+        } else if (submission.status === "paused") {
+          toast.warning(t(($) => submission.job_id ? $.ingest.submission_job_paused : $.ingest.submission_paused));
+        } else if (submission.status === "duplicate") {
+          const itemKey = submission.item_key;
+          toast.warning(
+            t(($) => $.ingest.submission_duplicate),
+            itemKey ? {
+              action: {
+                label: t(($) => $.ingest.open_existing),
+                onClick: () => openExisting(itemKey),
+              },
+            } : undefined,
+          );
+        } else {
+          accepted += 1;
+        }
+      }
+      if (accepted > 0) {
+        toast.success(accepted === result.submissions.length
+          ? t(($) => $.ingest.submitted)
+          : t(($) => $.ingest.submitted_count, { count: accepted }));
       }
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
     onError: (error) => {
-      toast.error(error instanceof Error && error.message ? error.message : t(($) => $.ingest.submit_failed));
+      toast.error(inspirationErrorMessage(error, t(($) => $.ingest.submit_failed), t(($) => $.common.admin_required)));
     },
   });
 
@@ -194,7 +240,7 @@ export function InspirationIngestControl({
             </div>
           ) : jobsQuery.isError ? (
             <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
-              <span>{jobsQuery.error.message || t(($) => $.ingest.jobs_load_failed)}</span>
+              <span>{inspirationErrorMessage(jobsQuery.error, t(($) => $.ingest.jobs_load_failed), t(($) => $.common.admin_required))}</span>
               <Button type="button" size="xs" variant="outline" onClick={() => jobsQuery.refetch()}>
                 {t(($) => $.common.retry)}
               </Button>
@@ -203,28 +249,35 @@ export function InspirationIngestControl({
             <p className="py-2 text-body text-muted-foreground">{t(($) => $.ingest.no_jobs)}</p>
           ) : (
             <div className="divide-y divide-border" aria-live="polite">
-              {jobs.map((job) => (
-                <div key={job.job_id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-body font-medium" title={titleForJob(job.item_key, job.job_id)}>
-                        {titleForJob(job.item_key, job.job_id)}
-                      </p>
-                      <time className="text-caption text-muted-foreground" dateTime={job.created_at}>
-                        {new Date(job.created_at).toLocaleString(i18n.language)}
-                      </time>
+              {jobs.map((job) => {
+                const title = job.title || titleForJob(job.item_key, job.job_id);
+                const createdAt = new Date(typeof job.created_at === "number" ? job.created_at * 1_000 : job.created_at);
+                return (
+                  <div key={job.job_id} className="py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-body font-medium" title={title}>
+                          {title}
+                        </p>
+                        <time
+                          className="text-caption text-muted-foreground"
+                          dateTime={typeof job.created_at === "string" ? job.created_at : createdAt.toISOString()}
+                        >
+                          {createdAt.toLocaleString(i18n.language)}
+                        </time>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
+                        {jobLabels[job.status] ?? job.status}
+                      </span>
                     </div>
-                    <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
-                      {jobLabels[job.status] ?? job.status}
-                    </span>
+                    {job.error_code && (
+                      <p className="mt-1.5 flex items-center gap-1.5 text-caption text-destructive">
+                        <AlertCircle aria-hidden className="size-3.5" /> {job.error_code}
+                      </p>
+                    )}
                   </div>
-                  {job.error_code && (
-                    <p className="mt-1.5 flex items-center gap-1.5 text-caption text-destructive">
-                      <AlertCircle aria-hidden className="size-3.5" /> {job.error_code}
-                    </p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -243,7 +296,7 @@ export function InspirationIngestControl({
               </div>
             ) : submissionsQuery.isError ? (
               <div role="alert" className="flex items-center justify-between gap-3 text-body text-destructive">
-                <span>{submissionsQuery.error.message || t(($) => $.ingest.submissions_load_failed)}</span>
+                <span>{inspirationErrorMessage(submissionsQuery.error, t(($) => $.ingest.submissions_load_failed), t(($) => $.common.admin_required))}</span>
                 <Button type="button" size="xs" variant="outline" onClick={() => submissionsQuery.refetch()}>
                   {t(($) => $.common.retry)}
                 </Button>
@@ -262,8 +315,8 @@ export function InspirationIngestControl({
                         {isInspirationIngestSubmission(record)
                           ? t(($) => $.common.ingest)
                           : isInspirationMountSubmission(record)
-                            ? t(($) => $.ingest.mounted_to, { concept: record.concept_id })
-                            : t(($) => $.submissions.request_concept, { concept: record.concept_id })}
+                            ? t(($) => $.ingest.mounted_to, { concept: record.concept_title })
+                            : t(($) => $.submissions.request_concept, { concept: record.title })}
                       </p>
                       {record.state === "rejected" && (
                         <p className="mt-1 text-caption text-destructive">

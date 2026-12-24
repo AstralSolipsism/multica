@@ -34,7 +34,7 @@ export function inspirationItemAtAnchor(item: InspirationCard): InspirationCard 
   }
 
   const prefix = `${item.item_key}@`;
-  if (!item.slice || !anchor.startsWith(prefix)) return item;
+  if (!anchor.startsWith(prefix)) return item;
   const timingAndLines = anchor.slice(prefix.length);
   const lineOffset = timingAndLines.indexOf(":L");
   const timing = lineOffset === -1 ? timingAndLines : timingAndLines.slice(0, lineOffset);
@@ -48,7 +48,11 @@ export function inspirationItemAtAnchor(item: InspirationCard): InspirationCard 
   if (endSeconds <= startSeconds) return item;
   return {
     ...item,
-    slice: { ...item.slice, start_seconds: startSeconds, end_seconds: endSeconds },
+    slice: {
+      start_seconds: startSeconds,
+      end_seconds: endSeconds,
+      preferred_media: item.slice?.preferred_media ?? "video",
+    },
   };
 }
 

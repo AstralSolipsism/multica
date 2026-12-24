@@ -1,7 +1,24 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiClient } from "./client";
+import { ApiClient, ApiError, clientErrorMessage, errorCode } from "./client";
 import { inspirationKeys, inspirationMediaPath, inspirationMediaUrl } from "./labrastro-inspiration-api";
+import { parseRequiredResponse } from "./labrastro-api-helpers";
+import {
+  InspirationConceptDetailSchema,
+  InspirationConceptListSchema,
+  InspirationIngestJobsSchema,
+  InspirationIngestResultSchema,
+  InspirationItemDetailSchema,
+  InspirationItemListSchema,
+  InspirationMediaMetaSchema,
+  InspirationOperationSchema,
+  InspirationReviewSchema,
+  InspirationStatusSchema,
+  InspirationSubmissionListSchema,
+  InspirationUndoSchema,
+} from "./labrastro-inspiration-schemas";
+// Byte-identical to kb/tests/fixtures at e57dd3e011ad6755d6abb9094f72046e893b0d43.
+import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,6 +64,72 @@ function sample() {
 }
 
 describe("inspiration transport contracts", () => {
+  const responseSchemas = {
+    approve: InspirationOperationSchema,
+    category_create: InspirationOperationSchema,
+    category_recreate: InspirationOperationSchema,
+    concept: InspirationConceptDetailSchema,
+    concept_create: InspirationOperationSchema,
+    concepts: InspirationConceptListSchema,
+    ingest_duplicate: InspirationIngestResultSchema,
+    ingest_failed: InspirationIngestResultSchema,
+    ingest_paused: InspirationIngestResultSchema,
+    ingest_queued: InspirationIngestResultSchema,
+    item_post: InspirationItemDetailSchema,
+    item_video: InspirationItemDetailSchema,
+    item_video_slice: InspirationItemDetailSchema,
+    items: InspirationItemListSchema,
+    jobs: InspirationIngestJobsSchema,
+    media_meta: InspirationMediaMetaSchema,
+    mount: InspirationOperationSchema,
+    my_submissions: InspirationSubmissionListSchema,
+    review_all: InspirationReviewSchema,
+    review_concept: InspirationReviewSchema,
+    review_mount: InspirationReviewSchema,
+    review_newcat: InspirationReviewSchema,
+    review_uncertain: InspirationReviewSchema,
+    review_unsorted: InspirationReviewSchema,
+    search_fallback: InspirationItemListSchema,
+    status_degraded: InspirationStatusSchema,
+    status_member: InspirationStatusSchema,
+    status_ok: InspirationStatusSchema,
+    undo: InspirationUndoSchema,
+  };
+
+  it.each(Object.entries(responseSchemas))("parses real kb response %s through the response policy", (name, schema) => {
+    const parsed = parseRequiredResponse(contract[name as keyof typeof responseSchemas], schema, `fixture ${name}`);
+    expect(Object.keys(parsed as object)).not.toHaveLength(0);
+  });
+
+  it.each([
+    ["error_400", 400],
+    ["error_403", 403],
+    ["error_404", 404],
+    ["error_409", 409],
+  ] as const)("reads real kb error %s through ApiClient", async (name, status) => {
+    const body = contract[name];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    })));
+
+    const error = await client().listInspirationItems("ws-1").catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ message: body.message, status, body });
+    expect(errorCode(error)).toBe(body.code);
+  });
+
+  it("keeps structured 5xx messages behind the client-safe error boundary", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      message: "database stack trace", code: "internal_error",
+    }), { status: 500, headers: { "Content-Type": "application/json" } })));
+
+    const error = await client().listInspirationItems("ws-1").catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ message: "database stack trace", body: { code: "internal_error" } });
+    expect(errorCode(error)).toBe("internal_error");
+    expect(clientErrorMessage(error)).toBeUndefined();
+  });
+
   it("encodes both item path segments and only adds fallback on demand", () => {
     expect(inspirationMediaPath("bili", "video/1", "page-0")).toBe(
       "/api/inspiration/items/bili/video%2F1/media/page-0",
@@ -113,7 +196,7 @@ describe("inspiration transport contracts", () => {
       my_pending_count: 1,
       items: [
         { record_key: "ingest:bili:video/1", state: "ok", item: card(), reject_reason: "" },
-        { ...sample(), record_key: "mount:fugue:bili:video/1", concept_id: "fugue", title: "切片" },
+        { ...sample(), record_key: "mount:fugue:bili:video/1", concept_id: "fugue", concept_title: "复调", title: "切片" },
       ],
     })));
 

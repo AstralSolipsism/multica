@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   api,
-  clientErrorMessage,
   inspirationKeys,
   type InspirationCard,
   type InspirationCategory,
@@ -29,6 +28,7 @@ import type { InspirationFocus } from "./types";
 import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import { formatInspirationDuration, inspirationItemAtAnchor } from "./format";
+import { inspirationErrorMessage } from "./errors";
 
 type ContentFilter = "all" | "video" | "post";
 
@@ -212,7 +212,7 @@ export function InspirationGallery({
           <GalleryMessage
             icon={AlertCircle}
             title={t(($) => $.gallery.load_failed_title)}
-            description={clientErrorMessage(itemsQuery.error) ?? t(($) => $.gallery.load_failed_description)}
+            description={inspirationErrorMessage(itemsQuery.error, t(($) => $.gallery.load_failed_description), t(($) => $.common.admin_required))}
             action={<Button type="button" onClick={() => void itemsQuery.refetch()}>{t(($) => $.common.reload)}</Button>}
           />
         ) : null}
@@ -236,6 +236,7 @@ export function InspirationGallery({
               <GalleryCard
                 key={item.item_key}
                 item={item}
+                coverRetryKey={itemsQuery.dataUpdatedAt}
                 onOpen={() => {
                   onFocusChange({ view: "gallery", item: item.item_key });
                   const anchoredItem = inspirationItemAtAnchor(item);
@@ -262,7 +263,7 @@ export function InspirationGallery({
   );
 }
 
-function GalleryCard({ item, onOpen }: { item: InspirationCard; onOpen: () => void }) {
+function GalleryCard({ item, coverRetryKey, onOpen }: { item: InspirationCard; coverRetryKey: number; onOpen: () => void }) {
   const { t } = useT("inspiration");
   return (
     <article className="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card transition-[border-color,box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-menu motion-reduce:transform-none motion-reduce:transition-none">
@@ -276,7 +277,7 @@ function GalleryCard({ item, onOpen }: { item: InspirationCard; onOpen: () => vo
         })}
       >
         <div className="relative">
-          <InspirationCover item={item} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 44vw, 92vw" />
+          <InspirationCover retryKey={coverRetryKey} item={item} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 44vw, 92vw" />
           <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-0.5 text-caption text-white">{item.platform}</span>
           {item.content_type === "video" ? (
             <>

@@ -46,7 +46,7 @@ export const InspirationSubmittedBySchema = z.object({
   user_id: z.string(),
   name: z.string(),
   via: z.enum(["web", "chat", "api"]),
-  note: z.string().optional(),
+  note: z.string().nullish(),
 }).loose();
 
 export const InspirationSliceSchema = z.object({
@@ -59,8 +59,8 @@ export const InspirationPostSchema = z.object({
   highlight_paragraph: z.number().int().nonnegative(),
   page_count: z.number().int().positive(),
   aspect_ratio: z.enum(["16:9", "3:4", "1:1", "4:5"]),
-  cover_text: z.string().optional(),
-  tagline: z.string().optional(),
+  cover_text: z.string().nullish(),
+  tagline: z.string().nullish(),
 }).loose();
 
 export const InspirationCardSchema = z.object({
@@ -90,6 +90,13 @@ export const InspirationTimelineLineSchema = z.object({
   start_seconds: z.number().nonnegative(),
   attribute: z.string().nullable(),
   text: z.string(),
+}).loose();
+
+export const InspirationMediaMetaSchema = z.object({
+  available: z.boolean(),
+  content_type: z.string(),
+  object_key: z.string(),
+  s3_synced: z.boolean(),
 }).loose();
 
 export const InspirationItemDetailSchema = InspirationCardSchema.extend({
@@ -127,11 +134,12 @@ export const InspirationIngestResultSchema = z.object({
 export const InspirationIngestJobsSchema = z.object({
   jobs: z.array(z.object({
     job_id: z.string(),
-    batch_id: z.string(),
+    batch_id: z.string().nullish(),
     item_key: z.string().nullable(),
     status: z.string(),
     error_code: z.string().nullable(),
-    created_at: z.string(),
+    created_at: z.union([z.string(), z.number()]),
+    title: z.string().nullish(),
   }).loose()),
 }).loose();
 
@@ -149,7 +157,7 @@ export const InspirationSampleSchema = z.object({
   requested_at: z.string(),
   decided_by_id: z.string().nullish(),
   decided_at: z.string().nullish(),
-  reject_reason: z.string(),
+  reject_reason: z.string().nullish(),
 }).loose();
 
 export const InspirationConceptSchema = InspirationConceptSummarySchema.extend({
@@ -158,6 +166,7 @@ export const InspirationConceptSchema = InspirationConceptSummarySchema.extend({
   proposed_by: z.record(z.string(), z.unknown()).nullable(),
   definition: z.string(),
   scenarios: z.array(z.string()),
+  reject_reason: z.string().nullish(),
 });
 
 export const InspirationConceptDetailSchema = InspirationConceptSchema.extend({
@@ -170,8 +179,8 @@ export const InspirationConceptListSchema = z.object({
 
 export const InspirationCandidateSchema = z.object({
   category: z.string(),
-  score: z.number().nullable().optional(),
-  evidence: z.string().optional(),
+  score: z.number().nullish(),
+  evidence: z.string().nullish(),
 }).loose();
 
 export const InspirationConceptSubmissionSchema = z.object({
@@ -179,7 +188,7 @@ export const InspirationConceptSubmissionSchema = z.object({
   concept_id: z.string(),
   title: z.string(),
   state: z.enum(["pending", "ok", "rejected"]),
-  reject_reason: z.string(),
+  reject_reason: z.string().nullish(),
 }).loose();
 
 export const InspirationReviewItemSchema = z.union([
@@ -188,7 +197,7 @@ export const InspirationReviewItemSchema = z.union([
     kind: z.enum(["unsorted", "uncertain"]),
     item: InspirationCardSchema,
     candidates: z.array(InspirationCandidateSchema),
-    pending_reason: z.string().nullable().optional(),
+    pending_reason: z.string().nullish(),
   }).loose(),
   z.object({
     review_id: z.string(),
@@ -223,12 +232,13 @@ export const InspirationSubmissionSchema = z.union([
     record_key: z.string(),
     state: z.enum(["pending", "ok", "rejected"]),
     item: InspirationCardSchema,
-    reject_reason: z.string(),
+    reject_reason: z.string().nullish(),
   }).loose(),
   InspirationConceptSubmissionSchema,
   InspirationSampleSchema.extend({
     record_key: z.string(),
     concept_id: z.string(),
+    concept_title: z.string(),
     title: z.string(),
   }).loose(),
 ]);

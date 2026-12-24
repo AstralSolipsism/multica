@@ -6,12 +6,9 @@ import { api, inspirationKeys } from "@multica/core/api";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { useInspirationUndo } from "./use-inspiration-undo";
+import { inspirationErrorMessage } from "./errors";
 
 type DismissInput = { all_closed: true } | { record_keys: string[] };
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
 
 export function useInspirationDismiss(workspaceId: string) {
   const { t } = useT("inspiration");
@@ -22,7 +19,7 @@ export function useInspirationDismiss(workspaceId: string) {
       setLatestOperationId(null);
       toast.success(t(($) => $.submissions.undo_success));
     },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.undo_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.submissions.undo_failed), t(($) => $.common.admin_required))),
   });
   const dismiss = useMutation({
     mutationFn: (input: DismissInput) => api.dismissMyInspirationSubmissions(workspaceId, input),
@@ -33,7 +30,7 @@ export function useInspirationDismiss(workspaceId: string) {
       });
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
-    onError: (error) => toast.error(errorMessage(error, t(($) => $.submissions.dismiss_failed))),
+    onError: (error) => toast.error(inspirationErrorMessage(error, t(($) => $.submissions.dismiss_failed), t(($) => $.common.admin_required))),
   });
 
   return {

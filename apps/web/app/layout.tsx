@@ -160,7 +160,7 @@ export default async function RootLayout({
     <html
       lang={HTML_LANG[locale]}
       suppressHydrationWarning
-      className={cn("antialiased font-sans h-full", inter.variable, geistMono.variable, jetbrainsMono.variable, sourceSerif.variable)}
+      className={cn("font-sans h-full", inter.variable, geistMono.variable, jetbrainsMono.variable, sourceSerif.variable)}
     >
       <body className="h-full overflow-hidden">
         {/*
@@ -189,8 +189,8 @@ export default async function RootLayout({
             devToolbarApiUrl={devToolbarApiUrl}
           >
             {children}
+            <Toaster />
           </WebProviders>
-          <Toaster />
         </ThemeProvider>
         {googleAnalyticsId && <GoogleAnalytics measurementId={googleAnalyticsId} />}
       </body>

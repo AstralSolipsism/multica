@@ -16,12 +16,18 @@ SELECT t.session_id, t.status, t.failure_reason, t.error,
        EXISTS (
            SELECT 1 FROM agent_task_queue r
            WHERE r.chat_session_id = t.chat_session_id
+             AND r.agent_id = t.agent_id
+             AND NOT COALESCE((r.context->>'isolated_session')::boolean, FALSE)
              AND ($1::bigint IS NULL
                   OR COALESCE(r.channel_context_revision, 1) = $1::bigint)
              AND r.retired_session_id = t.session_id
        ) AS retired
 FROM agent_task_queue t
+JOIN chat_session cs ON cs.id = t.chat_session_id
 WHERE t.chat_session_id = $2
+  AND t.agent_id = $3
+  AND NOT COALESCE((t.context->>'isolated_session')::boolean, FALSE)
+  AND (cs.session_rollover_at IS NULL OR t.completed_at > cs.session_rollover_at)
   AND (
     $1::bigint IS NULL
     OR COALESCE(t.channel_context_revision, 1) = $1::bigint
@@ -35,6 +41,7 @@ LIMIT 1
 type GetLatestChatSessionCandidateParams struct {
 	ChannelContextRevision pgtype.Int8 `json:"channel_context_revision"`
 	ChatSessionID          pgtype.UUID `json:"chat_session_id"`
+	AgentID                pgtype.UUID `json:"agent_id"`
 }
 
 type GetLatestChatSessionCandidateRow struct {
@@ -48,7 +55,7 @@ type GetLatestChatSessionCandidateRow struct {
 // Inspect the latest candidate even when the chat pointer is complete: it may
 // still name an older healthy session after a newer session was discarded.
 func (q *Queries) GetLatestChatSessionCandidate(ctx context.Context, arg GetLatestChatSessionCandidateParams) (GetLatestChatSessionCandidateRow, error) {
-	row := q.db.QueryRow(ctx, getLatestChatSessionCandidate, arg.ChannelContextRevision, arg.ChatSessionID)
+	row := q.db.QueryRow(ctx, getLatestChatSessionCandidate, arg.ChannelContextRevision, arg.ChatSessionID, arg.AgentID)
 	var i GetLatestChatSessionCandidateRow
 	err := row.Scan(
 		&i.SessionID,

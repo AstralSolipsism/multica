@@ -47,7 +47,7 @@ const (
 	// inspirationProxyTimeout bounds one proxied JSON call. A media stream
 	// runs on the request's own context instead, for as long as the client
 	// reads.
-	inspirationProxyTimeout = time.Minute
+	inspirationProxyTimeout = 105 * time.Second
 	// inspirationMetaTimeout bounds the placement lookup that precedes a
 	// media request; past it the request streams from `kb` directly.
 	inspirationMetaTimeout = 5 * time.Second
@@ -367,11 +367,11 @@ func inspirationWriteMethod(method string) bool {
 }
 
 // inspirationAdminOnly reports whether a canonical subpath is an admin-only
-// route: the review queue and its decisions, and removing a sample from a
-// concept. Editing a page is not among them: kb lets any member edit a live
-// page and refuses the rest itself, in its own words.
+// route: the review queue and its decisions, creating a category, and removing
+// a sample from a concept. Editing a page is not among them: kb lets any member
+// edit a live page and refuses the rest itself, in its own words.
 func inspirationAdminOnly(subpath string) bool {
-	if subpath == "review" || strings.HasPrefix(subpath, "review/") {
+	if subpath == "categories" || subpath == "review" || strings.HasPrefix(subpath, "review/") {
 		return true
 	}
 	concept, ok := strings.CutPrefix(subpath, "concepts/")
@@ -473,7 +473,7 @@ func (h *Handler) LabrastroInspirationProxy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if inspirationAdminOnly(subpath) && caller.role != inspirationRoleAdmin {
-		writeInspirationRefusal(w, "admin_required", "the review queue and removing samples are reserved for workspace admins", caller)
+		writeInspirationRefusal(w, "admin_required", "the review queue, creating categories and removing samples are reserved for workspace admins", caller)
 		return
 	}
 	if !h.requireInspirationManagementAgent(w, r, caller) {

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
+import { COALESCED_REFRESH_WINDOW_MS } from "./coalesced-refresh";
 
 vi.mock("../platform/workspace-storage", () => ({
   getCurrentWsId: vi.fn(() => "ws-1"),
@@ -353,12 +354,17 @@ it("keeps the generic refresh for a full agent update that also carries status",
   } finally { unmount(); qc.clear(); vi.useRealTimers(); }
 });
 
-it("coalesces squad status refreshes without refetching static folders", () => {
+it("coalesces squad status refreshes without refetching static folders", async () => {
   vi.useFakeTimers();
+  focusManager.setFocused(true);
   vi.mocked(getCurrentWsId).mockReturnValue("ws-1");
   const qc = new QueryClient();
   const ws = createMockWs();
+  const memberStatusKey = workspaceKeys.squadMemberStatus("ws-1", "squad-1");
+  const squadsKey = workspaceKeys.squads("ws-1");
   qc.setQueryData(workspaceKeys.agents("ws-1"), [{ id: "agent-1", status: "idle" }]);
+  qc.setQueryData(memberStatusKey, []);
+  qc.setQueryData(squadsKey, []);
   const invalidate = vi.spyOn(qc, "invalidateQueries");
   const { unmount } = renderHook(() => useRealtimeSync(ws, createStores()), { wrapper: createWrapper(qc) });
   try {
@@ -370,9 +376,12 @@ it("coalesces squad status refreshes without refetching static folders", () => {
       } as never);
     }
     expect(invalidate).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(100);
+    // Agent status first debounces for 100ms, then joins the 1s fixed window.
+    await vi.advanceTimersByTimeAsync(100 + COALESCED_REFRESH_WINDOW_MS);
     expect(invalidate).toHaveBeenCalledTimes(1);
-  } finally { unmount(); qc.clear(); vi.useRealTimers(); }
+    expect(qc.getQueryState(memberStatusKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(squadsKey)?.isInvalidated).toBe(false);
+  } finally { unmount(); qc.clear(); focusManager.setFocused(undefined); vi.useRealTimers(); }
 });
 
 it("keeps the generic refresh for agent status events without a status patch", async () => {

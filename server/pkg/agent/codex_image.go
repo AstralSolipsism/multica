@@ -86,7 +86,7 @@ func withCodexImageClient(ctx context.Context, command Command, cwd, home string
 		if scanner.Err() != nil {
 			cancel()
 		}
-		waitErr := cmd.Wait()
+		waitErr := waitOwnedProcessTree(cmd)
 		if waitErr == nil {
 			waitErr = io.EOF
 		}

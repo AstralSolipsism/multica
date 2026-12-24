@@ -71,8 +71,9 @@ type chatSessionCandidate struct {
 // newer one was retired or ended in a failure the resume filters exclude.
 // Disclose the gap and drop a pointer to the excluded session, retaining the
 // workdir. The candidate is returned for discloseFallbackGap.
-func (h *Handler) applyChatSessionCandidateGap(ctx context.Context, sessionID pgtype.UUID, contextRevision pgtype.Int8, resp *AgentTaskResponse) chatSessionCandidate {
+func (h *Handler) applyChatSessionCandidateGap(ctx context.Context, task *db.AgentTaskQueue, sessionID pgtype.UUID, contextRevision pgtype.Int8, resp *AgentTaskResponse) chatSessionCandidate {
 	latest, err := h.Queries.GetLatestChatSessionCandidate(ctx, db.GetLatestChatSessionCandidateParams{
+		AgentID:                task.AgentID,
 		ChatSessionID:          sessionID,
 		ChannelContextRevision: contextRevision,
 	})

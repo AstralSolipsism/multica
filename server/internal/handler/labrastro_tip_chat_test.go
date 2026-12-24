@@ -351,6 +351,33 @@ func TestLabrastroTipChatFirstTurnAndVisibility(t *testing.T) {
 	testutil.Call(t, f.tipChatHandler(f.h.GetChatSession), r).Want(http.StatusForbidden)
 }
 
+func TestLabrastroTipChatSearchRechecksSourceAccess(t *testing.T) {
+	f := newTipChatFixture(t)
+	project := f.Project(t, "Tip search project")
+	f.Exec(t, `UPDATE issue SET project_id=$2 WHERE id=$1`, f.issue, project)
+	session := f.openTipChat(t, f.tip(t, "search source"), http.StatusCreated)
+	f.Insert(t, "chat_message", testutil.Cols{"chat_session_id": session.ID, "role": "user", "content": "needle"})
+	token := inboxTaskCredential(t, f.task, f.agent, f.WorkspaceID, testUserID)
+	search := func() []SearchChatResponse {
+		t.Helper()
+		req := testutil.WithHeaders(testutil.JSONRequest("GET", "/api/chat/sessions/search?q=needle", nil),
+			"Authorization", "Bearer "+token, "X-Workspace-ID", f.WorkspaceID)
+		var out struct{ Chats []SearchChatResponse }
+		serve := middleware.Auth(f.h.Queries, nil, nil)(f.tipChatHandler(f.h.SearchChatSessions))
+		testutil.Call(t, serve.ServeHTTP, req).Want(http.StatusOK).JSON(&out)
+		return out.Chats
+	}
+	if hits := search(); len(hits) != 1 || hits[0].ID != session.ID || hits[0].TipSource != nil {
+		t.Fatalf("expected a visible hit without its tip snapshot: %+v", hits)
+	}
+	f.Exec(t, `UPDATE chat_session SET project_id=NULL WHERE id=$1`, session.ID)
+	f.Exec(t, `UPDATE member SET role='member' WHERE workspace_id=$1 AND user_id=$2`, f.WorkspaceID, testUserID)
+	f.Exec(t, `UPDATE project SET visibility='private' WHERE id=$1`, project)
+	if hits := search(); len(hits) != 0 {
+		t.Fatalf("search exposed a private source: %+v", hits)
+	}
+}
+
 func TestLabrastroTipChatSubmissionReplayRechecksSourceAccess(t *testing.T) {
 	f := newTipChatFixture(t)
 	project := f.Project(t, "Tip receipt project")
@@ -544,9 +571,14 @@ func TestLabrastroTipChatPaginationSkipsHiddenRowsBeforeLimit(t *testing.T) {
 	f := newTipChatFixture(t)
 	session := f.openTipChat(t, f.tip(t, "pagination"), 201)
 	for _, value := range []struct{ kind, content string }{
-		{"message", "one"}, {"hidden_context", "hidden two"}, {"message", "two"}, {"onboarding_kickoff", "hidden three"}, {"message", "three"},
+		{"message", "one"}, {"hidden_context", "hidden two"}, {"message", "two"},
+		{"onboarding_kickoff", "hidden three"}, {"project_kickoff", "hidden project"}, {"message", "three"},
 	} {
 		f.Insert(t, "chat_message", testutil.Cols{"chat_session_id": session.ID, "role": "user", "message_kind": value.kind, "content": value.content})
+	}
+	messages, err := f.h.Queries.ListChatMessages(t.Context(), parseUUID(session.ID))
+	if err != nil || len(messages) != 3 {
+		t.Fatalf("visible messages = %d, want 3, err = %v", len(messages), err)
 	}
 	var cursor *ChatMessagesCursorResponse
 	for _, want := range []string{"three", "two", "one"} {
@@ -559,7 +591,7 @@ func TestLabrastroTipChatPaginationSkipsHiddenRowsBeforeLimit(t *testing.T) {
 		r.URL.RawQuery = params.Encode()
 		var page ChatMessagesPageResponse
 		testutil.Call(t, f.tipChatHandler(f.h.ListChatMessagesPage), r).Want(200).JSON(&page)
-		if len(page.Messages) != 1 || page.Messages[0].Content != want || page.HasMore != (want != "one") {
+		if len(page.Messages) != 1 || page.Messages[0].Content != want || page.HasMore != (want != "one") || (page.NextCursor != nil) != page.HasMore {
 			t.Fatalf("page for %s: %+v", want, page)
 		}
 		cursor = page.NextCursor
