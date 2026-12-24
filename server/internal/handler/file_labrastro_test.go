@@ -132,9 +132,25 @@ func TestUploadMediaLimitUsesFileBytes(t *testing.T) {
 		{"archive.mp4", "PK\x03\x04data", 413},
 		{"archive.svg", "PK\x03\x04data", 413},
 		{"picture.bin", "\x89PNG\r\n\x1a\n", 200},
+		// a real WebM (EBML) header sniffs as video: over the cap, still accepted
+		{"clip.webm", "\x1a\x45\xdf\xa3\x42\x82\x84webm", 200},
 		{"small.bin", "1234567", 200},
 	} {
 		req := newUploadFormRequest(t, "/api/upload-file?media=1", tc.name, []byte(tc.data))
 		testutil.Call(t, h.UploadFile, req).Want(tc.status)
 	}
+}
+
+// TestUploadMediaLimitLetsVideoPastUploadLimit closes the `video/` branch of
+// isImageOrVideo at the real caps: a file over the 100 MiB upload limit whose
+// leading bytes are a genuine MP4 header is media and is accepted. One real
+// cap costs seconds under -race, so the WebM header runs over a lowered cap
+// above.
+func TestUploadMediaLimitLetsVideoPastUploadLimit(t *testing.T) {
+	h := *testHandler
+	h.Storage = &mockStorage{}
+	data := make([]byte, maxUploadSize+1)
+	copy(data, "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom")
+	req := newUploadFormRequest(t, "/api/upload-file?media=1", "clip.mp4", data)
+	testutil.Call(t, h.UploadFile, req).Want(http.StatusOK)
 }

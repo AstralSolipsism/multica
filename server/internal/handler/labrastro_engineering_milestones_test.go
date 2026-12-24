@@ -274,3 +274,20 @@ func TestLabrastroMilestoneClaimAndReset(t *testing.T) {
 		t.Fatalf("empty stage=%d", got)
 	}
 }
+
+// project_engineering_issue_milestone has no foreign key: only the delete's
+// own statement clears it, so workspace teardown must leave no row behind.
+func TestLabrastroWorkspaceDeletionClearsIssueMilestones(t *testing.T) {
+	workspace := dbfx.Workspace(t, "Milestone teardown", "milestone-teardown-"+uuid.NewString()[:8])
+	project := dbfx.Project(t, "Milestone teardown project", testutil.Cols{"workspace_id": workspace})
+	issue := dbfx.Issue(t, "Milestone teardown task", testutil.Cols{"workspace_id": workspace, "project_id": project})
+	dbfx.InsertNoID(t, "project_engineering_issue_milestone",
+		testutil.Cols{"workspace_id": workspace, "project_id": project, "issue_id": issue, "milestone": 1},
+		"workspace_id=$1", workspace)
+	if err := deleteWorkspaceEngineeringAndProjects(t.Context(), testHandler.Queries, parseUUID(workspace)); err != nil {
+		t.Fatal(err)
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM project_engineering_issue_milestone WHERE workspace_id=$1`, workspace); n != 0 {
+		t.Fatalf("workspace teardown left %d milestone rows", n)
+	}
+}
