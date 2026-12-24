@@ -47,6 +47,12 @@ def identity():
     return json.loads(run(["node", "scripts/check-release.mjs", "--require-tag", "--mode", "candidate"]))
 
 
+def asset_prefix():
+    # Same resolver as the web builder and image packer: the dispatch input, or the production CDN origin.
+    return run(["node", "--input-type=module", "-e",
+                "import { resolveCandidateAssetPrefix } from './scripts/check-release.mjs'; console.log(resolveCandidateAssetPrefix(process.env))"])
+
+
 def context():
     require(os.environ.get("GITHUB_REPOSITORY") == REPOSITORY, "not the target GitHub repository")
     result = {k: os.environ.get(v, "") for k, v in (("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"))}
@@ -300,6 +306,12 @@ def assemble_tree(inputs, output, meta, ctx, needs):
         unpacked = Path(temp) / tree
         require(read(unpacked / "web-build.json") == web, "Web archive evidence differs")
         require((unpacked / "apps/web/server.js").is_file(), "Web entry missing")
+        # The compiled assetPrefix is what the browser is served: it must be the
+        # candidate CDN origin and agree with the builder's evidence.
+        prefix = asset_prefix()
+        require(prefix and web.get("asset_prefix") == prefix, "Web asset prefix differs from the candidate input")
+        built = (read(unpacked / "apps/web/.next/required-server-files.json").get("config") or {}).get("assetPrefix") or ""
+        require(built == prefix, "Web archive assetPrefix differs from the candidate input")
         # packages/ee/LICENSE ships with the compiled @multica/ee code and must
         # stay unmodified (EE redistribution, section 3).
         for notice in ("LICENSE", "NOTICE", "packages/ee/LICENSE"):

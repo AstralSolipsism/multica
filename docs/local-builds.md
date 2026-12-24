@@ -50,7 +50,11 @@ for **both** applications, full `COMMIT`, and commit `DATE`; it rejects a pinned
 candidate tag or candidate inputs. Clear an old `MULTICA_IMAGE_TAG` for a new
 development build. For later direct Compose commands, export the tag printed
 at startup (or record it in `.env`). The base Compose fails if the tag is unset,
-and missing application images fail without pulling them.
+and missing application images fail without pulling them. Development images keep
+`/_next/static` same-origin: `docker-compose.selfhost.build.yml` passes an exported
+`NEXT_ASSET_PREFIX` to `Dockerfile.web` and an unset one as an empty string.
+`Dockerfile.web` then proves the build baked exactly that value — an empty
+`assetPrefix` only passes when nothing was requested.
 
 ## Prepare a reviewed candidate
 
@@ -188,6 +192,19 @@ in `images.json` as `native_modules`. Runtime-stage base pins are read from the
 source Dockerfiles at the reviewed commit, so a security bump there flows into
 archive-packaged images automatically.
 
+Candidate web builds bake the production CDN origin `https://static.outlune.com`
+for `/_next/static` (`PRODUCTION_ASSET_PREFIX` in `scripts/check-release.mjs`):
+an unset `NEXT_ASSET_PREFIX` would otherwise build same-origin assets.
+`node scripts/build-candidate-web.mjs` and `scripts/local-images.mjs`
+resolve the prefix through one function: unset means the production origin, while
+an exported value must be exactly an `https://` origin — empty, slash-only or
+non-https values fail before anything builds. Both image build paths and the
+standalone archive are then checked against Next's own serialized build config
+(`required-server-files.json`), so a build that silently fell back to same-origin
+assets fails verification; `--verify` of an existing image resolves the same
+expected value from the environment. The resolved prefix is recorded as
+`asset_prefix` in `web-build.json` and the web image's `build-info.json`.
+
 `dist/candidate/<tag>/local-images/linux-<arch>/images.json` records these results,
 full local IDs, versions, toolchains and build/verification times. `images.env`
 contains public build identity and `MULTICA_IMAGE_TAG` only. Empty RepoDigests
@@ -197,6 +214,25 @@ failed check; the command exits nonzero. Existing candidate image tags are not
 overwritten. For a deliberate rebuild, use a separate local Docker context;
 `--no-cache` is available there. Verify each architecture in its own host/context
 and collect both evidence files rather than replacing one local tag repeatedly.
+
+After a deployment, check what the browser is actually served (Node 22+, no
+other dependencies):
+
+```bash
+node scripts/verify-web-asset-prefix.mjs --require-cf-hit
+```
+
+It requires HTTP 200 from `https://multica.outlune.com/login` (`--url` to check
+another page) and follows no redirect. A reference is the complete value
+enclosing `/_next/static/` in one of Next's output shapes — an HTML attribute
+value, a JSON string of the RSC payload or a `Link` header target — and must
+start with the expected prefix (one that only contains the prefix inside
+another URL counts as that other URL's reference); an occurrence anywhere else,
+an unclosed value or one with whitespace inside fails the check. The first
+referenced asset, query included, must then return 200 on two consecutive
+requests — the second one with `cf-cache-status: HIT` under
+`--require-cf-hit`. Any same-origin fallback, foreign origin, redirect, missing
+reference or failed asset request exits nonzero.
 
 ## Use the existing custom Compose
 

@@ -240,9 +240,9 @@ clean-tree check carries the same single `apps/web/next-env.d.ts` exemption).
 | --- | --- | --- |
 | GoReleaser, repo root | Export the three inputs; `goreleaser release --clean --skip=publish`. The before-hook requires the tag and checks GoReleaser's selected tag/version against them. CLI archives land in `dist/goreleaser/`. No Homebrew or Release write. Snapshot versions fail this candidate entry; use normal source builds for dev. | OL-79 guard; OL-83 collection |
 | `make build` / direct Go build | Run preflight first, then `make build VERSION="$VERSION" COMMIT="$COMMIT" DATE="$DATE"`. `GOOS` and `GOARCH` select the binary target; `CGO_ENABLED=0` for distributed CLI. All distributed Go binaries retain full source SHA and Go build metadata. | OL-82 |
-| Web standalone | Preflight, then `node scripts/build-candidate-web.mjs`. It runs `STANDALONE=true NEXT_PUBLIC_APP_VERSION="$VERSION" pnpm --filter @multica/web build` itself, refuses output it cannot prove belongs to this version, and packs standalone output, `.next/static`, public assets, LICENSE/NOTICE and `web-build.json` evidence into `labrastro-web-<version>-linux-amd64-node-standalone.tar.gz` under `C/assets/` plus the inactive `C/downloads/releases/<tag>/`. | OL-81 |
+| Web standalone | Preflight, then `node scripts/build-candidate-web.mjs`. It runs `STANDALONE=true NEXT_PUBLIC_APP_VERSION="$VERSION" NEXT_ASSET_PREFIX=… pnpm --filter @multica/web build` itself (asset prefix below), refuses output it cannot prove belongs to this version or that baked another asset prefix, and packs standalone output, `.next/static`, public assets, LICENSE/NOTICE and `web-build.json` evidence into `labrastro-web-<version>-linux-amd64-node-standalone.tar.gz` under `C/assets/` plus the inactive `C/downloads/releases/<tag>/`. | OL-81 |
 | Desktop `apps/desktop/scripts/package.mjs` | Preflight runs before cleanup/build inside `package.mjs` whenever the three release inputs are set; the preflight version goes to `extraMetadata.version` and the same version/full SHA/date reach `bundle-cli.mjs` as `VERSION`/`COMMIT`/`DATE`. Candidate packaging is always local: `--publish never` is pinned and any other publish mode fails. Invoke through `pnpm -C apps/desktop package -- --linux AppImage --win --x64 --arm64`. Generic internal feed stays configured. Afterwards `node apps/desktop/scripts/stage-candidate.mjs` verifies each target (app version/notices, bundled CLI platform/arch/version, installer hashes, channel pact) and writes the version directory, proposed feeds and inventory below. | OL-81 |
-| Local `Dockerfile` / `Dockerfile.web` | Preflight on host source, backend args `VERSION`, `COMMIT`, `DATE`; Web arg `NEXT_PUBLIC_APP_VERSION`. Local image names `labrastro-backend:$LABRASTRO_RELEASE_TAG` and `labrastro-web:$LABRASTRO_RELEASE_TAG`; record full revision/version OCI labels and local Image IDs. Use local build/load, never push. `scripts/local-images.mjs --from-archives backend,web` packages the same tags from the candidate component archives after SHA-256 verification against their builder evidence, without recompiling (web archive is linux/amd64 only; other architectures build web from source). | OL-82 |
+| Local `Dockerfile` / `Dockerfile.web` | Preflight on host source, backend args `VERSION`, `COMMIT`, `DATE`; Web args `NEXT_PUBLIC_APP_VERSION` and `NEXT_ASSET_PREFIX` (asset prefix below). Local image names `labrastro-backend:$LABRASTRO_RELEASE_TAG` and `labrastro-web:$LABRASTRO_RELEASE_TAG`; record full revision/version OCI labels and local Image IDs. Use local build/load, never push. `scripts/local-images.mjs --from-archives backend,web` packages the same tags from the candidate component archives after SHA-256 verification against their builder evidence, without recompiling (web archive is linux/amd64 only; other architectures build web from source). | OL-82 |
 
 The table is the interface for successor work. Web and Desktop candidate
 entries are implemented as `scripts/build-candidate-web.mjs`,
@@ -263,6 +263,39 @@ writes `backend-build.json` with its `artifacts[]` array (there is no
 `C/activation/desktop/*.yml`; Web emits `C/assets/web-build.json`. All of
 these are inactive proposals — never live pointer writes.
 
+### Static asset prefix
+
+Production serves `/_next/static` from the CDN origin `https://static.outlune.com`
+(`PRODUCTION_ASSET_PREFIX` in `scripts/check-release.mjs`). Every candidate entry
+resolves `NEXT_ASSET_PREFIX` through that module: unset means the production
+origin; an explicit value must be exactly an `https://` origin. An empty,
+slash-only or non-https value is rejected before anything builds — it would
+silently fall back to same-origin assets. The `prepare` job fails on such a
+dispatch input first.
+
+The baked prefix is asserted, not assumed: Next's own serialized build config
+(`required-server-files.json`) must carry exactly the resolved prefix, in the
+standalone builder, in `Dockerfile.web` (same `RUN` as the build; `""` is
+expected only for `make selfhost`, which keeps development assets same-origin),
+in `local-images.mjs` for both image build paths, and in `candidate.py` against
+`web-build.json`'s `asset_prefix` during assembly. A web build that fell back to
+`""` fails each of them.
+
+After deployment, verify what the browser is actually served:
+
+```bash
+node scripts/verify-web-asset-prefix.mjs --require-cf-hit
+```
+
+It requires HTTP 200 from `https://multica.outlune.com/login` (override with
+`--url`) and follows no redirect. A reference is the complete value enclosing
+`/_next/static/` in one of Next's output shapes — an HTML attribute value, a
+JSON string of the RSC payload or a `Link` header target — and must start with
+the prefix (one that only contains the prefix inside another URL is that other
+URL's reference); an occurrence anywhere else, an unclosed value or one with
+whitespace inside fails the check. The first referenced asset, query included,
+must then return 200 twice (the second response `cf-cache-status: HIT` with
+`--require-cf-hit`).
 
 ## Artifact directory and inventory
 
@@ -433,9 +466,13 @@ create/move tags, activate feeds or upload internally. There is no historical
 rebuild dispatch mode. Historical local verification still uses the separately
 reviewed history record and component `--mode rebuild` contract above.
 
+`next_asset_prefix` defaults to `https://static.outlune.com`; leave it unset for
+production. Passing it explicitly requires an `https://` origin (see
+[static asset prefix](#static-asset-prefix)), and empty is rejected.
+
 | Job | Required work and handoff |
 | --- | --- |
-| `verify`, `prepare` | Static guards/actionlint/GoReleaser check; fresh full fork checkout, exact tag/SHA/main preflight; refuse any existing Release; preserve successful candidate preflight |
+| `verify`, `prepare` | Static guards/actionlint/GoReleaser check; fresh full fork checkout, exact tag/SHA/main preflight; resolve and validate the asset prefix; refuse any existing Release; preserve successful candidate preflight |
 | `qa-go` | Isolated PostgreSQL/Redis, migrations, guarded race tests, live `govulncheck`, Bash installer regressions |
 | `qa-web` | Locked pnpm install; Web/Desktop/shared typechecks and tests without Turbo result reuse; packaging/feed, backend, image-contract and aggregate regressions |
 | `cli` | GoReleaser `release --clean --skip=publish`, explicitly selected candidate tag; all six targets and both naming schemes |

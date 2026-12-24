@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkRelease, parseCli, releaseEnvironment, sha256File } from "./check-release.mjs";
+import { checkRelease, parseCli, releaseEnvironment, resolveCandidateAssetPrefix, sha256File } from "./check-release.mjs";
 
 const run = (args, options = {}) => (execFileSync("docker", args, { encoding: "utf8", ...options }) ?? "").trim();
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
@@ -40,6 +40,9 @@ const ARCHIVE_BINARIES = [...BACKEND_COMMANDS, "build-info.json", "expected-migr
 // redistribution (ee/LICENSE section 3) requires the unmodified license next
 // to the compiled @multica/ee code, so it is verified like LICENSE and NOTICE.
 const WEB_NOTICES = ["LICENSE", "NOTICE", "packages/ee/LICENSE"];
+// Next's serialized build config ships inside every web image at this path on
+// both build paths; its assetPrefix is the CDN origin the build baked in.
+const IMAGE_REQUIRED_SERVER_FILES = "/app/apps/web/.next/required-server-files.json";
 
 export { BACKEND_COMMANDS };
 
@@ -166,7 +169,7 @@ export function verifyArchiveEvidence(component, identity, arch) {
   return { name, sha256: actual, bytes: entry.bytes };
 }
 
-function buildFromArchive(component, identity, arch, descriptor, scratch, noCache) {
+function buildFromArchive(component, identity, arch, descriptor, scratch, noCache, assetPrefix) {
   const context = join(scratch, `archive-${component}`);
   const app = join(context, "app");
   mkdirSync(app, { recursive: true });
@@ -192,7 +195,7 @@ function buildFromArchive(component, identity, arch, descriptor, scratch, noCach
   // escaping. The backend keeps the archive's own build-info.json untouched.
   if (component === "web") {
     writeFileSync(join(context, "build-info.json"), `${JSON.stringify({
-      version: identity.version, commit: identity.commit, date: identity.date })}\n`);
+      version: identity.version, commit: identity.commit, date: identity.date, asset_prefix: assetPrefix })}\n`);
   }
   run(["build", "--platform", `linux/${arch}`, ...(noCache ? ["--no-cache"] : []),
     "--file", join(context, "Dockerfile"), "--tag", `labrastro-${component}:${identity.tag}`, context], { stdio: "inherit" });
@@ -202,7 +205,7 @@ function archiveMemberBytes(archivePath, member) {
   return execFileSync("tar", ["-xOzf", archivePath, member], { maxBuffer: 1 << 26 });
 }
 
-function verifyImages(identity, arch) {
+function verifyImages(identity, arch, assetPrefix) {
   return ["backend", "web"].map(component => {
     const name = `labrastro-${component}:${identity.tag}`;
     const [info] = JSON.parse(run(["image", "inspect", name]));
@@ -290,6 +293,11 @@ function verifyImages(identity, arch) {
           e.isDirectory() ? matches(path.join(dir,e.name)) : e.name.endsWith('.js') && fs.readFileSync(path.join(dir,e.name),'utf8').includes(JSON.stringify(version))); }
         if (!matches('/app/apps/web/.next/static')) throw Error('compiled Web version missing');
         for (const name of ${JSON.stringify(WEB_NOTICES)}) if (!fs.statSync('/app/'+name).size) throw Error(name+' missing');`]);
+      // The compiled assetPrefix must be the candidate CDN origin: a build
+      // that silently fell back to same-origin assets is not the candidate.
+      execute("node", ["-e", `const {config}=JSON.parse(require('fs').readFileSync('${IMAGE_REQUIRED_SERVER_FILES}','utf8'));
+        const built=config?.assetPrefix??'';
+        if(built!==${JSON.stringify(assetPrefix)}) throw Error('image assetPrefix '+JSON.stringify(built)+' differs from the candidate NEXT_ASSET_PREFIX '+JSON.stringify(${JSON.stringify(assetPrefix)}));`]);
       // Native-dependency probe (#19): the standalone server traces sharp into
       // node_modules; load it for real on the image's own runtime (no network,
       // read-only). A glibc/musl mismatch fails closed here instead of at the
@@ -313,7 +321,7 @@ function verifyImages(identity, arch) {
         requireThat((execute("cat", ["/app/web-build.json"]).trimEnd() + "\n") === hostBytes.toString("utf8"),
           "image web-build.json differs from the verified candidate archive");
       }
-      evidence = { ...metadata, compiled_version: "passed", native_modules: "sharp:loaded",
+      evidence = { ...metadata, compiled_version: "passed", compiled_asset_prefix: "passed", native_modules: "sharp:loaded",
         ...(archiveAnchored ? { archive_anchor: "passed" } : {}) };
     }
     return { component, name, id: info.Id, os: info.Os, arch: info.Architecture,
@@ -339,6 +347,9 @@ function main() {
   const identity = checkRelease({ repository: process.env.LABRASTRO_RELEASE_REPOSITORY,
     tag: process.env.LABRASTRO_RELEASE_TAG, sha: process.env.LABRASTRO_RELEASE_SHA,
     mode: process.env.LABRASTRO_RELEASE_MODE ?? "candidate", requireTag: true });
+  // The CDN origin every candidate web image must carry; unset means the
+  // production default, an explicit empty or non-https value is rejected.
+  const assetPrefix = resolveCandidateAssetPrefix(process.env);
   const output = resolve(identity.artifact_dir, "local-images", `linux-${values.arch}`);
   mkdirSync(output, { recursive: true });
   const started = new Date().toISOString();
@@ -366,7 +377,7 @@ function main() {
       };
       for (const component of ["backend", "web"]) {
         if (fromArchives.includes(component)) {
-          buildFromArchive(component, identity, values.arch, descriptors[component], scratch, values["no-cache"]);
+          buildFromArchive(component, identity, values.arch, descriptors[component], scratch, values["no-cache"], assetPrefix);
           continue;
         }
         // Source fallback keeps a full local build available.
@@ -374,15 +385,14 @@ function main() {
         const dockerfile = component === "backend" ? "Dockerfile" : "Dockerfile.web";
         const buildArgs = ["VERSION", "COMMIT", "DATE", ...(component === "web" ? ["NEXT_PUBLIC_APP_VERSION"] : [])]
           .flatMap(key => ["--build-arg", `${key}=${releaseEnvironment(identity)[key]}`]);
-        // Optional CDN origin for /_next/static; only the web build reads it.
-        if (component === "web" && process.env.NEXT_ASSET_PREFIX)
-          buildArgs.push("--build-arg", `NEXT_ASSET_PREFIX=${process.env.NEXT_ASSET_PREFIX}`);
+        // The CDN origin for /_next/static; only the web build reads it.
+        if (component === "web") buildArgs.push("--build-arg", `NEXT_ASSET_PREFIX=${assetPrefix}`);
         run(["build", "--platform", `linux/${values.arch}`, ...(values["no-cache"] ? ["--no-cache"] : []),
           "--file", join(scratch, dockerfile), "--tag", `labrastro-${component}:${identity.tag}`, ...buildArgs, scratch], { stdio: "inherit" });
       }
     } finally { rmSync(scratch, { recursive: true, force: true }); }
   }
-  const images = verifyImages(identity, values.arch);
+  const images = verifyImages(identity, values.arch, assetPrefix);
   writeFileSync(join(output, "images.json"), JSON.stringify({ ...identity, started_at: started,
     verified_at: new Date().toISOString(), docker: JSON.parse(run(["version", "--format", "{{json .}}"])), images }, null, 2) + "\n");
   writeFileSync(join(output, "images.env"), Object.entries({ ...releaseEnvironment(identity), MULTICA_IMAGE_TAG: identity.tag })
