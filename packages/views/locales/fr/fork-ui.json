@@ -107,9 +107,6 @@
       "glb_paused": "En pause",
       "glb_preview_failed": "Impossible de charger ce modèle 3D. Téléchargez-le pour l’examiner dans une autre visionneuse.",
       "glb_webgl_unavailable": "WebGL est indisponible : ce modèle 3D ne peut pas être prévisualisé. Téléchargez-le pour l’examiner dans une autre visionneuse."
-    },
-    "mention": {
-      "group_wiki": "Wiki de référence"
     }
   },
   "chat": {

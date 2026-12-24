@@ -1,89 +1,29 @@
-/** @vitest-environment jsdom */
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { expect, it, vi } from "vitest";
+import type { Workspace } from "../types";
+import { workspaceKeys } from "../workspace/queries";
 import { useLocalSearchIndexSync } from "./hooks";
 
-const mocks = vi.hoisted(() => ({
-  attach: vi.fn(),
-  detach: vi.fn(),
-  prune: vi.fn(),
-  poke: vi.fn(),
-}));
+const index = vi.hoisted(() => ({ attach: vi.fn(), detach: vi.fn(), prune: vi.fn(), poke: vi.fn() }));
+vi.mock("./instance", () => ({ getLocalSearchIndex: () => index }));
 
-vi.mock("./instance", () => ({
-  getLocalSearchIndex: () => mocks,
-}));
+const workspace = (issue_prefix: string) => [{ id: "ws", slug: "acme", issue_prefix } as Workspace];
 
-vi.mock("@tanstack/react-query", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQuery: () => ({ data: undefined }),
-}));
-
-describe("useLocalSearchIndexSync", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+it("reattaches with the new issue prefix when the workspace list changes it", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(workspaceKeys.list(), workspace("LRO"));
+  renderHook(() => useLocalSearchIndexSync(null, "user", "ws", "acme"), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    ),
   });
+  const attached = { userId: "user", workspaceId: "ws", workspaceSlug: "acme" };
+  expect(index.attach.mock.calls).toEqual([[{ ...attached, issuePrefix: "LRO" }]]);
 
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-  });
-
-  it("defers the first attach until the browser is idle", () => {
-    let idleCallback: (() => void) | undefined;
-    vi.stubGlobal("requestIdleCallback", vi.fn((callback: () => void) => {
-      idleCallback = callback;
-      return 7;
-    }));
-    vi.stubGlobal("cancelIdleCallback", vi.fn());
-
-    const { unmount } = renderHook(() =>
-      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"),
-    );
-    expect(mocks.attach).not.toHaveBeenCalled();
-
-    act(() => idleCallback?.());
-    expect(mocks.attach).toHaveBeenCalledWith({
-      userId: "user-1",
-      workspaceId: "ws-1",
-      workspaceSlug: "workspace",
-    });
-
-    unmount();
-    expect(mocks.detach).toHaveBeenCalledTimes(1);
-  });
-
-  it("falls back to a bounded timer when idle callbacks are unavailable", () => {
-    vi.stubGlobal("requestIdleCallback", undefined);
-    vi.useFakeTimers();
-
-    renderHook(() => useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"));
-    expect(mocks.attach).not.toHaveBeenCalled();
-
-    act(() => {
-      vi.advanceTimersByTime(2_999);
-    });
-    expect(mocks.attach).not.toHaveBeenCalled();
-
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(mocks.attach).toHaveBeenCalledTimes(1);
-  });
-
-  it("cancels a pending idle attach without detaching another target", () => {
-    const cancelIdleCallback = vi.fn();
-    vi.stubGlobal("requestIdleCallback", vi.fn(() => 11));
-    vi.stubGlobal("cancelIdleCallback", cancelIdleCallback);
-
-    const { unmount } = renderHook(() =>
-      useLocalSearchIndexSync(null, "user-1", "ws-1", "workspace"),
-    );
-    unmount();
-
-    expect(cancelIdleCallback).toHaveBeenCalledWith(11);
-    expect(mocks.attach).not.toHaveBeenCalled();
-    expect(mocks.detach).not.toHaveBeenCalled();
-  });
+  qc.setQueryData(workspaceKeys.list(), workspace("AIWORK"));
+  await waitFor(() => expect(index.attach).toHaveBeenCalledTimes(2));
+  expect(index.attach).toHaveBeenLastCalledWith({ ...attached, issuePrefix: "AIWORK" });
 });

@@ -159,8 +159,8 @@ const labrastroCoreApi = {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    submissionIdOrOptions?: string | { queue?: boolean; workspace?: LabrastroWorkspaceScope },
-    options?: { queue?: boolean; workspace?: LabrastroWorkspaceScope },
+    submissionIdOrOptions?: string | { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
+    options?: { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
   ): Promise<SendChatMessageResponse> {
     const submissionId = typeof submissionIdOrOptions === "string" ? submissionIdOrOptions : undefined;
     const legacyOptions = typeof submissionIdOrOptions === "object" ? submissionIdOrOptions : undefined;
@@ -169,9 +169,11 @@ const labrastroCoreApi = {
     const body: {
       content: string;
       steer: boolean;
+      preserve_order?: boolean;
       attachment_ids?: string[];
       submission_id?: string;
     } = { content, steer: queue !== true };
+    if (options?.preserveOrder ?? legacyOptions?.preserveOrder) body.preserve_order = true;
     if (submissionId) body.submission_id = submissionId;
     if (attachmentIds && attachmentIds.length > 0) body.attachment_ids = attachmentIds;
     const raw = await clientFetch<unknown>(this, `/api/chat/sessions/${sessionId}/messages`, {
@@ -243,8 +245,8 @@ declare module "./client" {
       sessionId: string,
       content: string,
       attachmentIds?: string[],
-      submissionIdOrOptions?: string | { queue?: boolean; workspace?: LabrastroWorkspaceScope },
-      options?: { queue?: boolean; workspace?: LabrastroWorkspaceScope },
+      submissionIdOrOptions?: string | { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
+      options?: { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
     ): Promise<SendChatMessageResponse>;
     getGitHubConnectURL(
       workspaceId: string,

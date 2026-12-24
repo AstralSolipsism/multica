@@ -105,9 +105,6 @@
       "glb_paused": "一時停止中",
       "glb_preview_failed": "この 3D モデルを読み込めませんでした。ダウンロードして別のビューアで確認してください。",
       "glb_webgl_unavailable": "WebGL を利用できないため、この 3D モデルをプレビューできません。ダウンロードして別のビューアで確認してください。"
-    },
-    "mention": {
-      "group_wiki": "ベースライン Wiki"
     }
   },
   "chat": {

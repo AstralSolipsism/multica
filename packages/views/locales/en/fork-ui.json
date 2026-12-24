@@ -107,9 +107,6 @@
       "glb_paused": "Paused",
       "glb_preview_failed": "Couldn't load this 3D model. Download it to inspect it in another viewer.",
       "glb_webgl_unavailable": "WebGL is unavailable, so this 3D model can't be previewed. Download it to inspect it in another viewer."
-    },
-    "mention": {
-      "group_wiki": "Baseline Wiki"
     }
   },
   "chat": {

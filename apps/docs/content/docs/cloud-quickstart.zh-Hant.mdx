@@ -25,8 +25,8 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
 智能體在你連接的電腦上執行工作。打開側邊欄 **團隊** 下的 **運行時**：
 
-- **用 Desktop**：Desktop 會自動把這臺電腦註冊爲運行時，並檢測已安裝的 AI 編程工具。剛安裝的工具，點"刷新"重新檢測。
-- **用 Web，或需要添加另一臺電腦**：點右上角的 **添加**，選擇 **其他機器或服務器**，在目標電腦的終端裏運行彈窗給出的兩條命令：
+- **用 Desktop**：登入後，桌面應用會自動連線這臺電腦，為偵測到的每種受支援工具分別註冊一個執行時。
+- **用 Web，或需要新增另一臺電腦**：點右上角的 **新增執行時**，選擇 **其他機器或伺服器**，在目標電腦的終端裡執行彈窗給出的兩條命令：
 
 <Tabs groupId="os" persist items={["macOS / Linux", "Windows"]}>
 <Tab value="macOS / Linux">
@@ -52,7 +52,7 @@ multica setup
 
 如果目標電腦上沒有瀏覽器，第二個指令改用 `multica setup --remote`。在另一臺裝置上開啟終端機顯示的網址，確認登錄後，將一次性代碼貼回原本的終端機。
 
-**成功標誌**：運行時列表裏出現一臺在線的電腦。
+**成功標誌**：在已連線的電腦下可以看到你要用的工具，狀態為線上。
 
 ![Add a computer 彈窗：兩條命令與等待檢測提示](/images/docs/quickstart-add-computer.webp)
 
@@ -102,9 +102,9 @@ multica setup
 
 | 現象 | 先檢查什麼 |
 |---|---|
-| 沒有找到運行時 | 確認 AI 編程工具已經安裝並能在終端中運行。Desktop 點"刷新"；CLI 方式重新運行 `multica setup`。 |
-| 運行時顯示離線 | Desktop 保持打開；CLI 方式運行 `multica daemon status`，未啓動時運行 `multica daemon start`。 |
-| 任務一直排隊 | 確認智能體使用的運行時在線。運行時達到併發上限時，新運行會繼續排隊。 |
+| 沒有找到執行時 | 確認工具能在終端機裡執行並已登入，再[檢查守護程序與工具路徑](/install-agent-runtime#4-重新檢測並確認上線)。 |
+| 執行時顯示離線 | Desktop 保持開啟；CLI 方式執行 `multica daemon status`，未啟動時執行 `multica daemon start`。 |
+| 任務一直排隊 | 確認 AI 代理使用的執行時線上。執行時達到併發上限時，新執行會繼續排隊。 |
 
 更多情況見[故障排查](/troubleshooting)。
 

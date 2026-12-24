@@ -299,7 +299,7 @@ func TestListWorkspaceWorkingAgents(t *testing.T) {
 		t.Fatalf("insert outsider user: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM "user" WHERE id = $1`, outsiderUserID)
+		testPool.Exec(ctx, testutil.DeleteUserByID, outsiderUserID)
 	})
 
 	var outsiderAgentID string
@@ -319,7 +319,7 @@ func TestListWorkspaceWorkingAgents(t *testing.T) {
 		t.Fatalf("insert outsider agent: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM agent WHERE id = $1`, outsiderAgentID)
+		testPool.Exec(ctx, testutil.DeleteAgentByID, outsiderAgentID)
 	})
 
 	insertedSquadIDs := make([]string, 0, 3)
@@ -858,7 +858,7 @@ func TestCreateAgent_RejectsDuplicateName(t *testing.T) {
 	// Clean up any agents created by this test.
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(),
-			`DELETE FROM agent WHERE workspace_id = $1 AND name = $2`,
+			testutil.DeleteAgentsWhere("workspace_id = $1 AND name = $2"),
 			testWorkspaceID, "duplicate-name-test-agent",
 		)
 	})
@@ -938,7 +938,7 @@ func TestAgentName_ArchivedAgentFreesItsName(t *testing.T) {
 	}
 	createdID, _ := created["id"].(string)
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, createdID)
+		testPool.Exec(context.Background(), testutil.DeleteAgentByID, createdID)
 	})
 
 	const renameName = "archived-frees-name-rename"
@@ -1038,7 +1038,7 @@ func TestCreateAgent_AssignsAvatarDefault(t *testing.T) {
 			agentName := "avatar-default-test-" + tt.name
 			t.Cleanup(func() {
 				testPool.Exec(context.Background(),
-					`DELETE FROM agent WHERE workspace_id = $1 AND name = $2`,
+					testutil.DeleteAgentsWhere("workspace_id = $1 AND name = $2"),
 					testWorkspaceID, agentName,
 				)
 			})

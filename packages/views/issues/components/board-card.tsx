@@ -41,6 +41,7 @@ import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-requ
 import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import {
   PEEK_TARGET_ATTR,
+  isIssueRowLink,
   useIsIssuePeeked,
   useIssuePeekActions,
   useIssuePeekLinkProps,
@@ -141,7 +142,7 @@ export const BoardCardContent = memo(function BoardCardContent({
   const priorityLabel = t(($) => $.priority[issue.priority]);
   const priorityIconNode = showPriority ? (
     canEdit ? (
-      <CardControl className="flex">
+      <CardControl className="relative z-10 flex">
         <PriorityPicker
           priority={issue.priority}
           onUpdate={handleUpdate}
@@ -170,8 +171,8 @@ export const BoardCardContent = memo(function BoardCardContent({
   // The parent row gives this container the leftover space; min-w-0 and
   // max-w-full make the nested picker trigger respect that limit.
   const assigneeContainerClass = assigneeName
-    ? "flex min-w-0 max-w-full items-center"
-    : "inline-flex items-center";
+    ? "relative z-10 flex min-w-0 max-w-full items-center"
+    : "relative z-10 inline-flex items-center";
 
   const assigneeInner = hasAssignee ? (
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -265,7 +266,7 @@ export const BoardCardContent = memo(function BoardCardContent({
             </span>
           )}
           {showPullRequests && (
-            <IssuePullRequestChips pullRequests={pullRequests} max={2} insideLink />
+            <IssuePullRequestChips pullRequests={pullRequests} max={2} className="relative z-10" />
           )}
           {cardCustomProperties.map((property) => (
             <span
@@ -291,7 +292,7 @@ export const BoardCardContent = memo(function BoardCardContent({
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {showStartDate && (
                 canEdit ? (
-                  <CardControl className="flex shrink-0">
+                  <CardControl className="relative z-10 flex shrink-0">
                     <StartDatePicker
                       startDate={issue.start_date}
                       onUpdate={handleUpdate}
@@ -313,7 +314,7 @@ export const BoardCardContent = memo(function BoardCardContent({
               )}
               {showDueDate && (
                 canEdit ? (
-                  <CardControl className="flex shrink-0">
+                  <CardControl className="relative z-10 flex shrink-0">
                     <DueDatePicker
                       dueDate={issue.due_date}
                       onUpdate={handleUpdate}
@@ -418,7 +419,7 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
         data-cursor={cursor ? "" : undefined}
         {...attributes}
         {...listeners}
-        className={`group/card transition-opacity duration-150 ease-ui-out motion-reduce:transition-none ${isDragging ? "opacity-30" : ""}`}
+        className={`group/card relative isolate transition-opacity duration-150 ease-ui-out motion-reduce:transition-none ${isDragging ? "opacity-30" : ""}`}
         onKeyDown={
           peek
             ? (e) => {
@@ -426,17 +427,19 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
                 // never a picker button inside it). The board registers no
                 // keyboard drag sensor, so Space is free here.
                 if (e.key !== " " || e.repeat) return;
-                if (e.target !== e.currentTarget && (e.target as HTMLElement).tagName !== "A") return;
+                if (e.target !== e.currentTarget && !isIssueRowLink(e.target)) return;
                 e.preventDefault();
                 peek.toggle(issue.id);
               }
             : undefined
         }
       >
+        {/* Stretch the issue link behind independent controls, as in list rows. */}
         <AppLink
           href={p.issueDetail(issueRouteRef(issue))}
           newTabTitle={issue.identifier}
-          className={`group block transition-colors ${isDragging ? "pointer-events-none" : ""}`}
+          aria-label={`${issue.identifier} ${issue.title}`}
+          className={`absolute inset-0 rounded-board-card ${isDragging ? "pointer-events-none" : ""}`}
           {...peekLinkProps}
         >
           <BoardCardContent

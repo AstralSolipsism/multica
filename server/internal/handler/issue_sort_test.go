@@ -43,6 +43,7 @@ func TestListIssuesSortsByStatusAndUpdatedAt(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM issue WHERE project_id = $1`, projectID)
 		_, _ = testPool.Exec(context.Background(), `DELETE FROM project WHERE id = $1`, projectID)
 	})
 
@@ -238,6 +239,7 @@ func TestListIssuesStatusSortFollowsCatalogOrder(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM issue WHERE project_id = $1`, projectID)
 		_, _ = testPool.Exec(context.Background(), `DELETE FROM project WHERE id = $1`, projectID)
 	})
 

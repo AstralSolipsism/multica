@@ -31,6 +31,7 @@ import {
   Bot,
   ChevronDown,
   Crown,
+  Download,
   FileQuestion,
   Globe,
   Link2,
@@ -87,7 +88,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AvatarUploadControl } from "../../common/avatar-upload-control";
-import { ContentEditor } from "../../editor/content-editor";
+import { ContentEditor, type ContentEditorRef } from "../../editor/content-editor";
 import { TitleEditor } from "../../editor/title-editor";
 import { ReadonlyContent } from "../../editor/readonly-content";
 import { StatusIcon } from "../../issues/components/status-icon";
@@ -101,6 +102,7 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
+import { V1AgentSidebarMenuItem } from "../../layout/v1-agent-sidebar-toggle";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -368,10 +370,24 @@ export function SquadDetailPage() {
               <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-44">
+              <V1AgentSidebarMenuItem entry={{ kind: "squad", squad }} />
               <DropdownMenuItem onClick={copyLink}>
                 <Link2 className="size-3.5" />
                 {t(($) => $.detail.copy_link)}
               </DropdownMenuItem>
+              {!archived && myRole !== "guest" && (
+                <DropdownMenuItem
+                  onClick={() =>
+                    useModalStore.getState().open("export-squad", {
+                      squadId: squad.id,
+                      squadName: squad.name,
+                    })
+                  }
+                >
+                  <Download className="size-3.5" />
+                  {t(($) => $.page.export_action)}
+                </DropdownMenuItem>
+              )}
               {canManage && !archived && (
                 <>
                   <DropdownMenuItem onClick={() => push(createAgentHref)}>
@@ -798,6 +814,7 @@ function SquadInstructionsSection({
   onSave: (instructions: string) => Promise<void>;
 }) {
   const { t } = useT("squads");
+  const editorRef = useRef<ContentEditorRef>(null);
   const saved = squad.instructions ?? "";
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(saved);
@@ -809,9 +826,12 @@ function SquadInstructionsSection({
   }, [saved, editing]);
 
   const handleSave = async () => {
+    // A paste or deletion can still be inside the editor debounce.
+    const pending = editorRef.current?.flushPendingUpdate();
+    if (pending != null) setValue(pending);
     setSaving(true);
     try {
-      await onSave(value);
+      await onSave(pending ?? value);
       setEditing(false);
     } catch {
       // toast handled by parent
@@ -838,6 +858,7 @@ function SquadInstructionsSection({
           </p>
           <div className="rounded-lg border bg-card px-3 py-2.5 transition-colors focus-within:border-input">
             <ContentEditor
+              ref={editorRef}
               key={squad.id}
               value={value}
               onUpdate={setValue}

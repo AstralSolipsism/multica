@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/publicip"
 	"github.com/multica-ai/multica/server/pkg/httptransport"
 )
 
@@ -60,17 +61,12 @@ func validatePublicHTTPSEndpoint(ctx context.Context, raw string, allowedHosts [
 	if len(allowedHosts) > 0 && !hostAllowed(host, allowedHosts) {
 		return nil, errors.New("endpoint host is outside the Plugin endpoint policy")
 	}
-	if resolver == nil {
-		resolver = net.DefaultResolver
+	_, err = publicip.LookupWithProxyFakeIP(ctx, resolver, host, allowProxyFakeIP)
+	if errors.Is(err, publicip.ErrNonPublic) {
+		return nil, fmt.Errorf("endpoint host resolves to %w", err)
 	}
-	addresses, err := resolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addresses) == 0 {
+	if err != nil {
 		return nil, fmt.Errorf("resolve endpoint host: %w", err)
-	}
-	for _, address := range addresses {
-		if !isPublicAddress(address.Unmap(), allowProxyFakeIP) {
-			return nil, fmt.Errorf("endpoint host resolves to non-public address %s", address)
-		}
 	}
 	return endpoint, nil
 }
@@ -89,56 +85,6 @@ func hostAllowed(host string, policies []string) bool {
 		}
 	}
 	return false
-}
-
-// proxyFakeIPPool is 198.18.0.0/15 (RFC 2544 benchmarking), the pool a
-// transparent proxy in fake-ip mode (Mihomo/Clash enhanced-mode) answers
-// every public hostname with; the proxy maps a connection to a pool address
-// back to the original hostname. Behind such a gateway a pool address is the
-// resolver's only honest answer for a public host, so callers serving users
-// on one may accept it; everywhere else the range is unrouted and stays
-// refused. The default policy refuses it.
-var proxyFakeIPPool = netip.MustParsePrefix("198.18.0.0/15")
-
-// isPublicAddress reports whether address may carry a public destination.
-// allowProxyFakeIP additionally accepts the transparent-proxy fake-ip pool;
-// every other reserved range — loopback, RFC 1918, CGNAT, link-local,
-// 0.0.0.0/8, TEST-NETs, 240/4 and the IPv6 equivalents — is refused either
-// way.
-func isPublicAddress(address netip.Addr, allowProxyFakeIP bool) bool {
-	if !address.IsValid() || address.IsPrivate() || address.IsLoopback() || address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() || address.IsMulticast() || address.IsUnspecified() {
-		return false
-	}
-	if proxyFakeIPPool.Contains(address) {
-		return allowProxyFakeIP
-	}
-	// IANA special-purpose and metadata ranges not covered by netip's helpers.
-	// IsUnspecified covers only 0.0.0.0 itself; the rest of "this network"
-	// routes to the local machine on Linux and must not pass either.
-	blocked := []netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),
-		netip.MustParsePrefix("100.64.0.0/10"),
-		netip.MustParsePrefix("192.0.0.0/24"),
-		netip.MustParsePrefix("192.0.2.0/24"),
-		netip.MustParsePrefix("198.51.100.0/24"),
-		netip.MustParsePrefix("203.0.113.0/24"),
-		netip.MustParsePrefix("224.0.0.0/4"),
-		netip.MustParsePrefix("240.0.0.0/4"),
-		// IPv6 that embeds an IPv4 destination: on a NAT64 or 6to4 network it
-		// routes to that address, loopback and RFC 1918 included.
-		netip.MustParsePrefix("64:ff9b::/96"),
-		netip.MustParsePrefix("64:ff9b:1::/48"),
-		netip.MustParsePrefix("2002::/16"),
-		netip.MustParsePrefix("2001:db8::/32"),
-		netip.MustParsePrefix("fc00::/7"),
-		netip.MustParsePrefix("fe80::/10"),
-	}
-	for _, prefix := range blocked {
-		if prefix.Contains(address) {
-			return false
-		}
-	}
-	return address.IsGlobalUnicast()
 }
 
 func NewSecureHTTPClient(endpoint *url.URL) *http.Client {
@@ -169,20 +115,21 @@ func newSecureHTTPClient(endpoint *url.URL, allowProxyFakeIP bool) *http.Client 
 		if !strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(endpoint.Hostname(), ".")) {
 			return nil, errors.New("remote MCP redirect changed endpoint host")
 		}
-		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		if err != nil || len(addresses) == 0 {
+		var addresses []netip.Addr
+		if devOrigin {
+			// The host pin above still applies to the operator's dev origin.
+			addresses, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		} else {
+			addresses, err = publicip.LookupWithProxyFakeIP(ctx, net.DefaultResolver, host, allowProxyFakeIP)
+			if errors.Is(err, publicip.ErrNonPublic) {
+				return nil, errors.New("remote MCP endpoint resolved to a non-public address")
+			}
+		}
+		if err != nil {
 			return nil, fmt.Errorf("resolve endpoint host: %w", err)
 		}
 		for _, candidate := range addresses {
-			candidate = candidate.Unmap()
-			// The host pin above still holds for a dev origin, so a redirect
-			// pointing somewhere else is refused either way. What this skips is
-			// only "the address must be on the public internet"; a fake-ip-aware
-			// caller additionally accepts the proxy pool, nothing more.
-			if !devOrigin && !isPublicAddress(candidate, allowProxyFakeIP) {
-				return nil, errors.New("remote MCP endpoint resolved to a non-public address")
-			}
-			connection, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), port))
+			connection, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.Unmap().String(), port))
 			if dialErr == nil {
 				return connection, nil
 			}

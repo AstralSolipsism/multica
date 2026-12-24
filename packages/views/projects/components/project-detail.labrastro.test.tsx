@@ -42,6 +42,7 @@ vi.mock("@multica/core/pins", () => ({
   useCreatePin: () => ({ mutate: vi.fn() }), useDeletePin: () => ({ mutate: vi.fn() }),
 }));
 vi.mock("@multica/core/workspace/queries", () => ({
+  workspaceListOptions: () => ({ queryKey: ["workspaces"], queryFn: async () => [{ id: "workspace-1" }] }),
   memberListOptions: () => ({ queryKey: ["members"], queryFn: async () => [{ user_id: "user-1", name: "User One", role: mocks.role }] }),
   agentListOptions: () => ({ queryKey: ["agents"], queryFn: async () => [] }),
 }));

@@ -63,6 +63,7 @@ describe("HTML block bridge", () => {
     const window = {
       innerWidth: 640,
       innerHeight: initial,
+      location: { hash: "" },
       addEventListener(type: string, listener: (event?: unknown) => void) {
         // load has both a capture listener and a final measurement.
         const previous = listeners.get(type);
@@ -73,6 +74,7 @@ describe("HTML block bridge", () => {
       },
     };
     let measure!: () => void;
+    const getElementsByName = vi.fn();
     runInNewContext(__HTML_BLOCK_BRIDGE__, {
       parent,
       window,
@@ -85,6 +87,8 @@ describe("HTML block bridge", () => {
       },
       document: {
         readyState: "complete",
+        querySelector: () => null,
+        getElementsByName,
         body: { children: [], childNodes: [{ nodeType: 3 }] },
         createRange: () => ({
           selectNodeContents: () => {},
@@ -94,19 +98,42 @@ describe("HTML block bridge", () => {
       getComputedStyle: () => ({}),
     });
     return {
+      getElementsByName,
       listeners,
       parent,
       window,
       advance(ms: number) { now += ms; },
       layout(height: number) { bottom = height; },
       resize(height: number) { bottom = height; measure(); },
+      follow(height: number) { window.innerHeight = bottom; bottom = height; measure(); },
       flush() { while (frames.length) frames.shift()!(); },
     };
   }
 
+  it("reveals a named anchor when the browser has no :target match", () => {
+    const { listeners, parent, window, getElementsByName } = interactionBridge();
+    const anchor = { tagName: "A", scrollIntoView: vi.fn() };
+    window.location.hash = "#last%20row";
+    getElementsByName.mockReturnValue([{ tagName: "INPUT" }, anchor]);
+    listeners.get("message")!({ source: parent, data: { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "reveal" } });
+    expect(getElementsByName).toHaveBeenCalledWith("last row");
+    expect(anchor.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it("ignores deferred resize notifications without swallowing the first script error", () => {
+    const { listeners, parent, window } = interactionBridge();
+    const onError = listeners.get("error")!;
+    onError({ target: window, message: "ResizeObserver loop completed with undelivered notifications." });
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+    onError({ target: window, message: "Chart failed", lineno: 3, error: new Error("Chart failed") });
+    expect(parent.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "error", message: "Chart failed", line: 3 }), "*",
+    );
+  });
+
   it("repeats an unchanged height only when its parent requests a measurement", () => {
     const { parent, listeners } = bridge({ children: [], childNodes: [{ nodeType: 3 }] });
-    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 };
+    const height = { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", reset: true, height: 200, bodyHeight: 200 };
     expect(parent.postMessage).toHaveBeenLastCalledWith(height, "*");
     listeners.get("load")!();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
@@ -136,7 +163,7 @@ describe("HTML block bridge", () => {
       getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 300, height: 300 }),
     };
     const { parent, listeners, range } = bridge({ children: [flow], childNodes: [flow] });
-    const height = (total: number, body = total) => ({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: total, bodyHeight: body });
+    const height = (total: number, body = total) => ({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", reset: true, height: total, bodyHeight: body });
     expect(parent.postMessage).toHaveBeenLastCalledWith(height(300), "*");
     expect(range).not.toHaveBeenCalled(); // A body Range would include the hidden card's text.
     parent.postMessage.mockClear();
@@ -155,7 +182,7 @@ describe("HTML block bridge", () => {
       getBoundingClientRect: () => ({ top: 0, bottom: 300, width: 320, height: 300 }),
     };
     const { parent } = bridge({ children: [canvas], childNodes: [canvas] }, 120);
-    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 300, bodyHeight: 300 }, "*");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", reset: true, height: 300, bodyHeight: 300 }, "*");
   });
 
   it.each([[512, 440], [464, 536], [592, 520]])(
@@ -176,7 +203,7 @@ describe("HTML block bridge", () => {
   );
 
   it("separates a fast click from its hover before the first observer delivery", () => {
-    const { listeners, parent, layout, resize } = interactionBridge(512);
+    const { listeners, parent, layout, resize, follow } = interactionBridge(512);
     listeners.get("pointerover")!({ pointerType: "mouse" });
     layout(440);
     listeners.get("pointerdown")!({ isTrusted: true });
@@ -187,16 +214,16 @@ describe("HTML block bridge", () => {
     listeners.get("keydown")!({ isTrusted: true });
     resize(160);
     expect(parent.postMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ height: 160, interaction: true }), "*",
+      expect.objectContaining({ height: 160, reset: true }), "*",
     );
-    resize(200);
+    follow(200);
     expect(parent.postMessage).toHaveBeenLastCalledWith(
       { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 200, bodyHeight: 200 }, "*",
     );
   });
 
   it.each(["click", "input", "keydown"])("keeps an async %s resize through pointer retargeting", (type) => {
-    const { listeners, parent, resize, advance } = interactionBridge();
+    const { listeners, parent, resize, follow, advance } = interactionBridge();
     listeners.get(type)!({ isTrusted: true });
     advance(60);
     listeners.get("pointerover")!({ pointerType: "mouse", buttons: 0 });
@@ -205,9 +232,9 @@ describe("HTML block bridge", () => {
     // new height should start a new growth sequence.
     advance(80);
     listeners.get("pointerover")!({ pointerType: "mouse", buttons: 0 });
-    resize(320);
+    follow(320);
     expect(parent.postMessage.mock.calls.slice(1).map(([data]) => data)).toEqual([
-      { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 240, bodyHeight: 240, interaction: true },
+      { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 240, bodyHeight: 240, reset: true },
       { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 320, bodyHeight: 320 },
     ]);
   });
@@ -226,20 +253,20 @@ describe("HTML block bridge", () => {
     flush();
     resize(560);
     expect(parent.postMessage).toHaveBeenLastCalledWith(
-      { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", height: 560, bodyHeight: 560 }, "*",
+      { [HTML_BLOCK_MESSAGE_KEY]: 1, type: "height", reset: true, height: 560, bodyHeight: 560 }, "*",
     );
   });
 
   it("settles a short user transition even if equal steps tripped the viewport guard", () => {
-    const { listeners, parent, resize, advance, window } = interactionBridge();
+    const { listeners, parent, follow, advance, window } = interactionBridge();
     const state = () => parent.postMessage.mock.calls.reduce(
       (previous, [data]) => nextHtmlBlockHeight(
-        data.interaction ? INITIAL_HTML_BLOCK_HEIGHT : previous, data.height,
+        data.reset ? INITIAL_HTML_BLOCK_HEIGHT : previous, data.height,
       ),
       INITIAL_HTML_BLOCK_HEIGHT,
     );
     listeners.get("click")!({ isTrusted: true });
-    for (const height of [280, 289, 299, 308, 319, 330, 336]) resize(height);
+    for (const height of [280, 289, 299, 308, 319, 330, 336]) follow(height);
     expect(state().height).toBe(299);
     window.innerHeight = state().height!;
     // The last frame already rounded to 336 before transitionend.
@@ -249,9 +276,28 @@ describe("HTML block bridge", () => {
     listeners.get("transitionend")!({ isTrusted: true });
     expect(state().height).toBe(336);
     advance(500);
-    for (const height of [346, 356, 366, 376]) resize(height);
+    for (const height of [346, 356, 366, 376]) follow(height);
     listeners.get("transitionend")!({ isTrusted: true });
     expect(state().height).toBe(356);
+  });
+
+  it("distinguishes repeated asynchronous batches from feedback and recovers after a freeze", () => {
+    const { parent, window, listeners, resize, follow } = interactionBridge(220);
+    const state = () => parent.postMessage.mock.calls.reduce(
+      (previous, [data]) => nextHtmlBlockHeight(data.reset ? INITIAL_HTML_BLOCK_HEIGHT : previous, data.height),
+      INITIAL_HTML_BLOCK_HEIGHT,
+    );
+    for (const height of [320, 420, 520, 620, 720]) {
+      resize(height);
+      expect(state().height).toBe(height);
+      window.innerHeight = height;
+      listeners.get("resize")!();
+    }
+    for (const height of [760, 800, 840, 880]) follow(height);
+    expect(state().frozen).toBe(true);
+    resize(160);
+    expect(state().height).toBe(160);
+    expect(state().frozen).toBe(false);
   });
 
   it("remeasures a decoded image even when hover held its exact height before load", () => {
@@ -467,12 +513,12 @@ describe("readHtmlBlockMessage", () => {
   });
 
   it("clamps what the sandbox sends", () => {
-    expect(readHtmlBlockMessage(msg({ type: "height", height: 1e9, interaction: true }))).toEqual({
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 1e9, reset: true }))).toEqual({
       type: "height",
       height: HTML_BLOCK_MAX_CONTENT_PX,
-      interaction: true,
+      reset: true,
     });
-    expect(readHtmlBlockMessage(msg({ type: "height", height: 240, interaction: "true" }))).toEqual({
+    expect(readHtmlBlockMessage(msg({ type: "height", height: 240, reset: "true" }))).toEqual({
       type: "height", height: 240,
     });
     expect(readHtmlBlockMessage(msg({ type: "height", height: 1e9 }))).toEqual({

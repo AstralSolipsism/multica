@@ -40,7 +40,7 @@ export function ChatReplyActionsProvider({
         record = { content, attempt: { submissionId: createSafeId() } };
         attemptsRef.current.set(key, record);
       }
-      const ok = await handleSend(content, undefined, undefined, [], record.attempt);
+      const ok = await handleSend(content, undefined, undefined, [], { attempt: record.attempt });
       if (ok && attemptsRef.current.get(key) === record) attemptsRef.current.delete(key);
       return ok;
     },

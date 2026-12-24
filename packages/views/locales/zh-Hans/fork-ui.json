@@ -105,9 +105,6 @@
       "glb_paused": "已暂停",
       "glb_preview_failed": "无法加载此 3D 模型，请下载后使用其他查看器检查。",
       "glb_webgl_unavailable": "WebGL 不可用，无法预览此 3D 模型，请下载后使用其他查看器检查。"
-    },
-    "mention": {
-      "group_wiki": "基线 Wiki"
     }
   },
   "chat": {

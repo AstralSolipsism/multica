@@ -341,11 +341,12 @@ func TestBaselineCommentsFourClaimPathsUnchanged(t *testing.T) {
 				var out struct {
 					Task *struct {
 						ID          string `json:"id"`
+						ProjectID   string `json:"project_id"`
 						Description string `json:"project_description"`
 					} `json:"task"`
 				}
 				testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(200).JSON(&out)
-				if out.Task == nil || out.Task.ID != task || out.Task.Description == "" {
+				if out.Task == nil || out.Task.ID != task || out.Task.ProjectID != f.project || (out.Task.Description == "") != (kind == "quick_create") {
 					t.Fatalf("claim did not return expected context: %+v", out.Task)
 				}
 				dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed' WHERE id=$1`, task)

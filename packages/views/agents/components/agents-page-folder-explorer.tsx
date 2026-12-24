@@ -325,6 +325,7 @@ export function useAgentsPageFolderExplorer({
   search,
   filters,
   duplicateHref,
+  latestChatByAgent,
   onMoved,
 }: {
   wsId: string;
@@ -334,6 +335,7 @@ export function useAgentsPageFolderExplorer({
   search: string;
   filters: AgentListFilters;
   duplicateHref: (agent: Agent) => string;
+  latestChatByAgent: ReadonlyMap<string, number>;
   onMoved: () => void;
 }): AgentsPageFolderExplorer {
   const { t: tFolder } = useT("agent-folders");
@@ -575,6 +577,7 @@ export function useAgentsPageFolderExplorer({
             presence={row.presence}
             canManage={row.canManage}
             duplicateHref={duplicateHref(row.agent)}
+            lastChatAt={latestChatByAgent.get(row.agent.id) ?? 0}
             treeActions={treeActions}
             parentFolderId={listRow.parentFolderId}
           />
@@ -605,7 +608,7 @@ export function useAgentsPageFolderExplorer({
         </CollectionRowMenu>
       );
     },
-    [duplicateHref, treeActions, squads, isAdmin, currentUserId, tFolder, navigation, paths],
+    [duplicateHref, latestChatByAgent, treeActions, squads, isAdmin, currentUserId, tFolder, navigation, paths],
   );
 
   const selection = useCallback(

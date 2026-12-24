@@ -1,7 +1,7 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { partialMatchKey, type QueryClient, type QueryFilters, type QueryKey } from "@tanstack/react-query";
 import { inboxKeys, mapArchivedInboxCache, type ArchivedInboxCache } from "./queries";
 import { useInboxSelectionStore } from "./selection-store";
-import type { InboxItem, IssueAssigneeType, IssuePriority, IssueStatus } from "../types";
+import type { InboxItem, IssueAssigneeType, IssuePriority, IssueStatus, SnoozedInboxIssue } from "../types";
 
 // Re-read a query because the server changed — in a way that is never answered
 // by a request that was already on the wire before the change.
@@ -27,8 +27,12 @@ import type { InboxItem, IssueAssigneeType, IssuePriority, IssueStatus } from ".
 // summary. They are rendered side by side (the badge next to the rows it
 // counts), so a hole in either one shows up as the two disagreeing (MUL-6967).
 async function refreshInboxQuery(qc: QueryClient, queryKey: QueryKey) {
-  await qc.cancelQueries({ queryKey });
-  await qc.invalidateQueries({ queryKey });
+  await refreshInboxQueries(qc, { queryKey });
+}
+
+async function refreshInboxQueries(qc: QueryClient, filters: QueryFilters) {
+  await qc.cancelQueries(filters);
+  await qc.invalidateQueries(filters);
 }
 
 // A partial patch cannot replace a missing or uncertain snapshot. Also fall
@@ -60,7 +64,14 @@ export async function onInboxNew(qc: QueryClient, wsId: string, item: InboxItem)
     await refreshInboxQuery(qc, inboxKeys.list(wsId));
   }
   // A new active row hides the entire issue from every archive projection.
-  await onArchivedInboxInvalidate(qc, wsId);
+  // A row that joins a snooze arrives as `inbox:snoozed`, never as this event.
+  // So the snoozed list changes only when the row ended a snooze on its issue,
+  // which takes that issue off the list.
+  const refreshes = [onArchivedInboxInvalidate(qc, wsId)];
+  if (item.issue_id && snoozedListMayHold(qc, wsId, item.issue_id)) {
+    refreshes.push(onInboxSnoozedInvalidate(qc, wsId));
+  }
+  await Promise.all(refreshes);
 }
 
 export async function onInboxReadState(
@@ -289,6 +300,80 @@ export function cancelInboxLists(qc: QueryClient, wsId: string): boolean {
 // is still marked invalidated.
 export async function onInboxInvalidate(qc: QueryClient, wsId: string) {
   await refreshInboxQuery(qc, inboxKeys.all(wsId));
+}
+
+// The snoozed list (`snoozedInboxOptions`) stays mounted for the whole
+// workspace session (`useInboxSnoozeWake`), so every refresh that reaches it
+// is a request. It carries no read state and changes only with a snooze, an
+// unsnooze, or a row leaving or waking a snoozed issue. Reads and new
+// notifications, most inbox events, refresh the lists without it; reconnect,
+// snooze wake and every other caller of `onInboxInvalidate` still refresh it.
+
+/**
+ * Every workspace inbox query but the snoozed list. Also what to cancel ahead
+ * of an optimistic patch that leaves the snoozed list alone: a refresh that
+ * skips it could not make up for a cancelled request.
+ */
+export function inboxQueriesExceptSnoozed(wsId: string): QueryFilters {
+  const snoozedKey = inboxKeys.snoozed(wsId);
+  return {
+    queryKey: inboxKeys.all(wsId),
+    predicate: (query) => !partialMatchKey(query.queryKey, snoozedKey),
+  };
+}
+
+/** `onInboxInvalidate` without the snoozed list. */
+export async function onInboxListsInvalidate(qc: QueryClient, wsId: string) {
+  await refreshInboxQueries(qc, inboxQueriesExceptSnoozed(wsId));
+}
+
+export async function onInboxSnoozedInvalidate(qc: QueryClient, wsId: string) {
+  await refreshInboxQuery(qc, inboxKeys.snoozed(wsId));
+}
+
+// Whether the snoozed list may hold the issue, or any issue when `issueId` is
+// missing. A list that is not loaded yet may hold anything.
+function snoozedListMayHold(qc: QueryClient, wsId: string, issueId: string | null) {
+  const snoozed = qc.getQueryData<SnoozedInboxIssue[]>(inboxKeys.snoozed(wsId));
+  if (snoozed === undefined) return true;
+  if (!issueId) return snoozed.length > 0;
+  return snoozed.some((entry) => entry.issue_id === issueId);
+}
+
+/**
+ * Whether an inbox event that reaches the generic `inbox` refresh can change
+ * the snoozed list. `inbox:new` has its own handler (`onInboxNew`).
+ *
+ * - Reads never do: the list carries no read state. A snooze or unsnooze is
+ *   repeated as an empty `inbox:batch-read` for older clients, but always
+ *   sends its own `inbox:snoozed` / `inbox:unsnoozed` too.
+ * - Archive, unarchive and delete change it only through an issue already on
+ *   it: archiving ends a snooze, so nothing restored comes back snoozed. When
+ *   the event names no issue (a delete, most batch archives), any entry may
+ *   be the one, so an empty list is the only safe skip.
+ * - Snooze, unsnooze and anything unknown refresh it.
+ */
+export function inboxEventChangesSnoozed(
+  qc: QueryClient,
+  wsId: string,
+  type: string,
+  payload: unknown,
+): boolean {
+  switch (type) {
+    case "inbox:read":
+    case "inbox:unread":
+    case "inbox:batch-read":
+      return false;
+    case "inbox:archived":
+    case "inbox:unarchived":
+    case "inbox:deleted":
+    case "inbox:batch-archived": {
+      const issueId = (payload as { issue_id?: unknown } | null)?.issue_id;
+      return snoozedListMayHold(qc, wsId, typeof issueId === "string" && issueId ? issueId : null);
+    }
+    default:
+      return true;
+  }
 }
 
 // THE entry point for refreshing the cross-workspace unread summary — the
