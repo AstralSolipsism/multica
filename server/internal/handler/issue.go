@@ -5367,9 +5367,6 @@ func (h *Handler) deleteIssuesAndCollectAttachmentURLs(ctx context.Context, issu
 		} else if !errors.Is(contextErr, pgx.ErrNoRows) {
 			return issueDeleteResult{}, fmt.Errorf("load issue source context for delete: %w", contextErr)
 		}
-		if err := qtx.LabrastroYSKDeleteIssue(ctx, db.LabrastroYSKDeleteIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
-			return issueDeleteResult{}, fmt.Errorf("delete issue tips: %w", err)
-		}
 		if err := deleteIssueRows(ctx, qtx, issue); err != nil {
 			return issueDeleteResult{}, err
 		}
@@ -5400,6 +5397,16 @@ func deleteIssueRows(ctx context.Context, qtx *db.Queries, issue db.Issue) error
 	}
 	if err := service.DeleteOwnerTasks(ctx, qtx, service.IssueTasks, issue.ID); err != nil {
 		return fmt.Errorf("delete issue tasks: %w", err)
+	}
+	if err := qtx.LabrastroYSKDeleteIssue(ctx, db.LabrastroYSKDeleteIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
+		return fmt.Errorf("delete issue tips: %w", err)
+	}
+	if issue.ProjectID.Valid {
+		if err := qtx.LabrastroDeleteEngineeringIssueMilestones(ctx, db.LabrastroDeleteEngineeringIssueMilestonesParams{
+			WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueIds: []pgtype.UUID{issue.ID},
+		}); err != nil {
+			return fmt.Errorf("delete issue milestone: %w", err)
+		}
 	}
 	if err := qtx.DeleteIssueDependents(ctx, db.DeleteIssueDependentsParams{ID: issue.ID, WorkspaceID: issue.WorkspaceID}); err != nil {
 		return fmt.Errorf("delete issue dependents: %w", err)

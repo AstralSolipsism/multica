@@ -995,6 +995,9 @@ func deleteSkillRows(ctx context.Context, qtx *db.Queries, skillID, workspaceID 
 	if err := qtx.DeleteSkill(ctx, db.DeleteSkillParams{ID: skillID, WorkspaceID: workspaceID}); err != nil {
 		return err
 	}
+	if err := qtx.LabrastroRemoveSkillPlacement(ctx, db.LabrastroRemoveSkillPlacementParams{WorkspaceID: workspaceID, SkillID: skillID}); err != nil {
+		return err
+	}
 	return qtx.DeleteSkillDependents(ctx, []pgtype.UUID{skillID})
 }
 

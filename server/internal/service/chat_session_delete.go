@@ -202,6 +202,9 @@ func deleteChatSession(ctx context.Context, qtx *db.Queries, session db.ChatSess
 		return out, ChatDeleteStepError{"failed to delete chat session binding", err}
 	}
 
+	if err := qtx.LabrastroDeleteTipChatSession(ctx, session.ID); err != nil {
+		return out, ChatDeleteStepError{"failed to delete chat source", err}
+	}
 	if err := qtx.DeleteChatSession(ctx, db.DeleteChatSessionParams{
 		ID:          session.ID,
 		WorkspaceID: session.WorkspaceID,
