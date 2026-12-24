@@ -2578,7 +2578,7 @@ func (q *Queries) ListChatInputMessages(ctx context.Context, taskID pgtype.UUID)
 const listChatMessages = `-- name: ListChatMessages :many
 SELECT message.id, message.chat_session_id, message.role, message.content, message.task_id, message.created_at, message.failure_reason, message.elapsed_ms, message.message_kind, message.channel_media_pending_until, message.channel_ingested, message.quick_actions, message.channel_context_revision, message.channel_outbound_type, message.channel_outbound_installation_id, message.channel_outbound_chat_id, message.channel_outbound_message_ids, message.channel_typing_settled, message.wakeup_id FROM chat_message AS message
 WHERE message.chat_session_id = $1
-  AND message.message_kind NOT IN ('channel_command', 'onboarding_kickoff', 'hidden_context')
+  AND message.message_kind NOT IN ('channel_command', 'onboarding_kickoff', 'project_kickoff', 'hidden_context')
   AND NOT (
     message.role = 'user'
     AND EXISTS (
@@ -2971,7 +2971,7 @@ SELECT message.id, message.chat_session_id, message.role, message.content, messa
 WHERE message.chat_session_id = $1
   AND message.message_kind != 'channel_command'
   AND (COALESCE($3::boolean, false)
-       OR message.message_kind NOT IN ('onboarding_kickoff', 'hidden_context'))
+       OR message.message_kind NOT IN ('onboarding_kickoff', 'project_kickoff', 'hidden_context'))
   AND NOT (
     message.role = 'user'
     AND EXISTS (

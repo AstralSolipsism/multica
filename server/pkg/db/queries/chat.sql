@@ -1239,7 +1239,7 @@ WHERE task_id = $1
 -- claimed during the backoff and then becomes the visible claimed head.
 SELECT message.* FROM chat_message AS message
 WHERE message.chat_session_id = $1
-  AND message.message_kind NOT IN ('channel_command', 'onboarding_kickoff', 'hidden_context')
+  AND message.message_kind NOT IN ('channel_command', 'onboarding_kickoff', 'project_kickoff', 'hidden_context')
   AND NOT (
     message.role = 'user'
     AND EXISTS (
@@ -1494,7 +1494,7 @@ SELECT message.* FROM chat_message AS message
 WHERE message.chat_session_id = $1
   AND message.message_kind != 'channel_command'
   AND (COALESCE(sqlc.narg(include_hidden)::boolean, false)
-       OR message.message_kind NOT IN ('onboarding_kickoff', 'hidden_context'))
+       OR message.message_kind NOT IN ('onboarding_kickoff', 'project_kickoff', 'hidden_context'))
   AND NOT (
     message.role = 'user'
     AND EXISTS (
