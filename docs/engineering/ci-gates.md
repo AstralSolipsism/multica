@@ -56,6 +56,33 @@ nested tests and paths with spaces. The regression uses the same no-argument
 command as CI from a disposable root with no Git history. Run both commands
 locally with Git and the CI Go 1.26 toolchain on `PATH`.
 
+## Upstream sync gate
+
+The `upstream-sync` job feeds `backend` and is selected on every run through
+the `always` scope, so a skipped or failed result fails `CI required`. Its
+first step, `scripts/upstream-sync/ci-detect.sh`, decides in seconds whether
+the change is an upstream sync — the branch is under `sync/`, the head merges
+upstream ancestry the base lacks, the change touches the gate's own files
+(`gatePaths` in `scripts/upstream-sync/ledger.json`), or the run is a
+scheduled or manual full run — and only then runs
+`node scripts/upstream-sync/gate.mjs check`. The script prints the one
+`run=true|false` line the second step reads and fails the step when the
+detection itself fails (a base that does not resolve is a broken run, never an
+ordinary change), so a review that could not run never reads as a skip. Every
+other pull request pays one blobless checkout and that detection step.
+
+The review is ledger-driven and records no commit: it takes the previous
+upstream baseline from `git merge-base`. A head that merged upstream names the
+tip in its own merge commit, so a manual sync is reviewed against what it
+merged. A head that has not taken the `upstream` branch's newest history yet
+(the rehearsal moved the branch first, a draft PR is still open) is reviewed in
+its steady state against the merge base, so the branch moving never turns a
+full run or an ordinary pull request red; only a `sync/*` branch is held to the
+tip. The job installs nothing; the gates the
+[rehearsal](upstream-sync-checklist.md) chains (`scripts/brand/sync.mjs`,
+`check-branding.mjs`, `check-gofmt.sh`, `check-migration-numbers.mjs` and the
+wakeup-capture Go test) already run in their own jobs on the same pull request.
+
 ## Retained product E2E
 
 `retained-e2e-tests` feeds `frontend`, including when only backend/migrations or

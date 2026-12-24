@@ -6,29 +6,114 @@ remain acceptance criteria. A clean merge is insufficient. The external
 conversation boundary was retired by OL-1274; Feishu ingress, task tokens and
 wakeups follow upstream.
 
-Current upstream baseline: **v0.17.2**, commit
-`a1b38eb190cb0c5f07378279d05f3f5960c37cc8`. Each sync's
-merge lineage, migration evidence and measurements are recorded in its sync PR
-and upgrade issue, not in per-sync ledger files under `docs/engineering/`
-(OL-1539).
+The mechanical checks live in `scripts/upstream-sync` and are driven by
+[`ledger.json`](../../scripts/upstream-sync/ledger.json), the single source of
+truth for thin-plug anchors and residual line budgets, the one migration the
+fork rewrites, the brand overlays and the risk signals. Nothing in it records
+a commit: the previous upstream baseline is the `git merge-base` of `main` and
+`upstream` at run time, so the same gate serves every sync.
+
+- `.github/workflows/upstream-sync-rehearse.yml` (scheduled, or manual with a
+  tag, SHA or branch) fetches `multica-ai/multica` read-only, fast-forwards
+  the `upstream` branch, trial-merges with the brand driver, runs every check
+  below plus the existing gates, and writes a report with a light/heavy
+  channel decision. The `upstream` branch moves forward whenever the release
+  descends from it, heavy sync included. A draft `sync/upstream-<ref>` PR opens
+  or updates only when nothing outside generated files conflicts; a heavy sync
+  without one turns the run red once the branch has moved. Generated means
+  `pnpm-lock.yaml` or a Go file that both sides open with the Go convention's
+  `// Code generated … DO NOT EDIT.` line (sqlc's output); a hand-written file
+  inside a generator's directory (`server/pkg/db/generated/comment_row.go` and
+  its likes) conflicts for a person, and so does a file either side stopped
+  marking or a Go file upstream deleted while the fork changed it. The
+  workflow never pushes to the official repository and never merges into
+  `main`.
+- The `CI` job `upstream-sync` runs the ledger review on every `sync/*`
+  branch (the workflow's `sync/upstream-<ref>` or a manual `sync/OL-…`), on
+  changes that merge upstream ancestry the base lacks, on changes to the
+  gate's own files and on full runs; every other PR pays only the detection
+  step (`scripts/upstream-sync/ci-detect.sh`, which fails the step when the
+  detection itself fails rather than skipping the review). The upstream
+  baseline is the tip the head merged; for a head that merely contains the
+  `upstream` branch it is the newest official release the head contains
+  (`git ls-remote --tags`, read-only) when that is newer than the branch, with
+  a hint to fast-forward the branch; an official repository that cannot be
+  asked fails the review as "could not run" (exit 2, nothing attributed to
+  the head) rather than measure it against a branch that may be behind. A
+  sync merged by hand leaves the branch behind otherwise: after merging such
+  a sync, run `git push origin <upstream commit>:refs/heads/upstream` (a
+  credential with the Workflows permission when the release changed workflow
+  files).
+- The workflow runs on the default branch only. Its credential is the
+  repository secret `UPSTREAM_SYNC_TOKEN` when it exists (a fine-grained
+  token or GitHub App token on this repository alone with Contents,
+  Workflows and Pull requests read and write) and the built-in `GITHUB_TOKEN`
+  otherwise. What each one cannot do, and what it triggers:
+  - The built-in token never has the Workflows permission. A release that
+    changes files under `.github/workflows` (upstream's `ci.yml` changes ride
+    along) is refused at the push, and `publish` fails naming the secret,
+    before anything is written. Configure `UPSTREAM_SYNC_TOKEN` (Settings →
+    Secrets and variables → Actions) to let those releases through.
+  - Opening the draft PR with the built-in token needs the repository setting
+    "Allow GitHub Actions to create and approve pull requests" (Settings →
+    Actions → General → Workflow permissions); until an owner enables it,
+    `publish` fails naming the sync branch it pushed, and the draft PR is
+    opened from the branch by hand. A token in `UPSTREAM_SYNC_TOKEN` with
+    Pull requests write opens it regardless of that setting.
+  - Pushes with either credential start no workflow: this repository's `push`
+    triggers are `main` only, and events caused by the built-in
+    `GITHUB_TOKEN` create no run at all. The draft PR's `pull_request` runs
+    (`CI`, `migration-numbers`, `mobile-verify` and `release.yml`'s
+    validation, each by path) wait for approval when the PR was opened with
+    the built-in token (**Approve workflows to run** on the PR) and start at
+    once when it was opened with `UPSTREAM_SYNC_TOKEN`. No release or
+    deployment workflow is triggered either way.
+- A `--ref` that is a full 40-character SHA is official only when an official
+  tag, `main` or branch contains it; a commit only an official branch reaches
+  costs one fetch of every official branch (about two minutes and 400 MB on a
+  runner). A commit of this fork is refused even though GitHub serves it from
+  the official URL.
+- `--publish --report <report.json>` trusts nothing the checkout remembers:
+  the private refs it holds from the official repository are dropped and
+  fetched again, and the report's ref must resolve to the commit the report
+  reviewed. A tag revoked or a branch moved since the rehearsal is refused
+  before any write, with a message to run the rehearsal again. `--no-fetch`
+  reads the refs as they stand and is for offline use only.
+- Locally, from a checkout whose `origin` is the fork:
+
+  ```sh
+  node scripts/upstream-sync/rehearse.mjs --ref v0.17.2 --out /tmp/upstream-sync
+  node scripts/upstream-sync/gate.mjs check --base origin/main --head <sync head>
+  ```
+
+Each sync's merge lineage, migration evidence and measurements are recorded in
+its sync PR and upgrade issue, not in per-sync ledger files under
+`docs/engineering/` (OL-1539).
 
 ## Migration identity and execution order
 
-- [ ] Compare **all** incoming migration files with their upstream originals and
-  the fork ledger. Record every upstream migration previously rewritten by the
-  fork, including unchanged exceptions carried forward. Record filename/full
-  identity, upstream SHA, fork SHA, before/after behavior, rationale, affected
-  existing installations and new-install/upgrade evidence in the sync PR.
-- [ ] Carry forward at least the known override
-  `467_autopilot_trigger_creator_from_autopilot.up.sql`: the fork does not infer
-  a legacy trigger's principal from its autopilot creator. Its no-backfill
-  behavior and unresolved-trigger denial must survive. Reconcile the historical
-  record with OL-110 T14; do not silently restore upstream DML or rewrite a
-  migration already recorded on an installed database.
-- [ ] Inventory upstream functions redefined by fork migrations, including
-  `capture_issue_wakeup` (fork 9009/9028, restored to upstream 579 by 9066).
-  Run from `server/`:
-  `go test ./internal/migrations -run '^TestLabrastroWakeupCapture' -count=1`.
+- [ ] The review's `migrations` check requires every upstream migration to be
+  byte-identical in the fork. The only exception is
+  `467_autopilot_trigger_creator_from_autopilot` (`migrationExceptions` in the
+  ledger): the fork version changes column comments only and never infers a
+  legacy trigger's principal from its autopilot creator; its no-backfill
+  behavior and unresolved-trigger denial must survive. The exception is
+  policed file by file: each of its up and down SQL must equal the fork's
+  version before the sync (`main`), so adopting upstream's up or down SQL
+  alone is an error, never a pass. A rewritten, removed or adopted-override
+  migration is an error; an upstream change to the exception is a risk to
+  re-review. For every exception carried forward, record
+  filename, upstream SHA, fork SHA, before/after behavior, rationale, affected
+  existing installations and new-install/upgrade evidence in the sync PR
+  (reconcile the historical record with OL-110 T14; never rewrite a migration
+  already recorded on an installed database).
+- [ ] `incoming-migrations` flags an upstream migration that redefines
+  `capture_issue_wakeup` (fork 9009/9028, restored to upstream 579 by 9066) or
+  carries a foreign-key or permission statement; it reads the incoming SQL
+  from git, so a conflicted rehearsal reports it too. For the wakeup capture
+  run from `server/`: `go test ./internal/migrations -run TestLabrastroWakeupCapture -count=1`
+  (the rehearsal and `backend-tests` run it as well; the rehearsal's Go gates
+  wait for a merge without conflict markers).
 - [ ] If that inventory fails after an upstream replacement, add a **new fork
   migration** after every existing 9xxx one that re-applies the newest
   upstream definition verbatim; a fresh install runs 9009/9028/9066 after any
@@ -45,22 +130,19 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
 
 ## Go formatting scope
 
-- [ ] Reconcile `scripts/gofmt-upstream-exceptions.txt` against the explicit
-  upstream commit being merged. List only unformatted upstream originals whose
-  resulting fork files are byte-identical. Record that full source commit and
-  obtain each blob ID with `git rev-parse "<upstream-sha>:<path>"`; compare it
-  with `git hash-object --no-filters -- "<path>"` before adding an exception.
-  Do not generate exemptions from the fork's current files or exempt an entire
-  directory. CI needs neither the upstream ref nor its history.
-- [ ] Remove exceptions for deleted files, upstream files that are now
-  formatted, or files the fork modifies. If upstream supplies new unformatted
-  originals, update the list using their upstream bytes and IDs instead of
-  reformatting them. A changed or renamed path is checked automatically until
-  its new upstream identity is reviewed; fork edits must always pass gofmt.
-- [ ] Run `bash scripts/check-gofmt.test.sh` and
-  `bash scripts/check-gofmt.sh`. Confirm the listed originals remain identical
-  to upstream after the check. Record list changes and the upstream commit in
-  the sync PR; manifest-only changes must still run `backend-format`.
+- [ ] The review's `gofmt-exceptions` check requires every entry of
+  `scripts/gofmt-upstream-exceptions.txt` to still name the unformatted
+  upstream original at its exact blob. `gofmt-exception-drifted` means upstream
+  changed the file: when it is still unformatted, record the blob ID of the
+  reviewed upstream commit (`git rev-parse "<upstream-sha>:<path>"`, compared
+  with `git hash-object --no-filters -- "<path>"`); when upstream is formatted
+  now, drop the entry. `gofmt-exception-stale` (upstream deleted the file) and
+  `gofmt-exception-inert` (the fork edited it, so it no longer applies) are
+  cleanup hints: remove the entry. Never refresh a hash from fork content or
+  exempt an entire directory; CI needs neither the upstream ref nor its history.
+- [ ] Run `bash scripts/check-gofmt.test.sh` and `bash scripts/check-gofmt.sh`.
+  Record list changes and the upstream commit in the sync PR; manifest-only
+  changes must still run `backend-format`.
 
 ## Product and delivery gates
 
@@ -68,15 +150,20 @@ and upgrade issue, not in per-sync ledger files under `docs/engineering/`
   the reviewed brand assets keep the fork copy instead of conflicting. After
   it, `node scripts/brand/sync.mjs --check` must pass; restore any reported
   asset from the fork parent (see [scripts/brand/README.md](../../scripts/brand/README.md)).
-- [ ] The manifest only covers known assets. On every sync, mechanically
-  inventory added or modified binaries and images (`.svg`, `.png`, `.ico`,
-  `.icns`, `.webp`, `.gif`) in `<prev-upstream-sha>..<new-upstream-sha>`.
-  Scan changed lines for Electron `nativeImage` and tray icons, favicons,
-  Apple touch icons, Open Graph images, inline `<svg` and `data:image`.
-  Inspect new standalone page headers in a browser and verify the merged
-  tree against the inventory. Redraw product branding with the Labrastro
-  paw or wordmark and register the assets in `scripts/brand/labrastro-assets.json`
-  and `.gitattributes`. Record the inventory in the sync PR.
+- [ ] The review's `brand-assets` check covers every image (`.svg`, `.png`,
+  `.ico`, `.icns`, `.webp`, `.gif`, …) that upstream added or changed in
+  `<upstream-base>..<upstream-ref>`: each must be a retained asset in
+  `scripts/brand/labrastro-assets.json` (the merge driver keeps the fork copy)
+  or be recorded under `brand.nonBrandAssets` in the ledger with the reason it
+  carries no product mark. Redraw product branding with the Labrastro paw or
+  wordmark when upstream's change matters, registering the asset in the
+  manifest and `.gitattributes`. `brand-overlays` lists overrides in
+  `packages/views/locales/brand/*.json` and `apps/mobile/locales/brand/*.json`
+  whose upstream key was deleted; drop them.
+- [ ] The machine scan covers image files only. Scan the upstream diff for
+  Electron `nativeImage` and tray icons, favicons, Apple touch icons, Open
+  Graph images, inline `<svg` and `data:image`, and inspect new standalone
+  page headers in a browser.
 - [ ] Preserve the [branding overlay and guard contract](branding.md). Do not
   relax source/resource guards or expand exceptions to accept restored upstream
   product branding. Run `pnpm test:brand` and, from `server/`,
@@ -198,106 +285,84 @@ flows or replace their absence tests with upstream expectations.
   as part of the authorized release. Record what actually ran; test totals
   alone are not acceptance evidence.
 
-## Engineering module upstream insertion ledger
+## Thin-plug ledger
 
 The engineering module (project engineering overview / baseline wiki,
-[labrastro-engineering-api.md](labrastro-engineering-api.md))
-lives in fork-owned files. Upstream files may only carry thin registration or
-call plugs. Before and after every upstream sync, walk this table and confirm
-each plug survived the merge: the import/registration line exists, the called
-fork symbol exists, and the residual footprint is within the expected range.
+[labrastro-engineering-api.md](labrastro-engineering-api.md)) lives in
+fork-owned files; so do the CLI search, daemon, YSK, media and quota
+features. Upstream files may only carry thin registration or call plugs.
+`thinPlugs` in `scripts/upstream-sync/ledger.json` is the ledger: for each
+upstream file it names the anchors (exact fork symbols or fragments that must
+still be present), any symbol that must stay retired, and the residual line
+budget (`git diff --numstat <upstream> <fork> -- <file>`). Before and after
+every sync, `node scripts/upstream-sync/gate.mjs check` walks it: a missing
+anchor, a restored symbol or a residual over budget is an error, and an
+upstream change to a file marked as a permissions boundary is a risk.
 
-New engineering features default to fork-owned files only. Adding or widening
-an upstream insertion requires updating this ledger in the same PR.
+New fork features default to fork-owned files only. Adding or widening an
+upstream insertion, or changing what a plug calls, updates the ledger entry in
+the same PR with the reason; the budget is the reviewed residual, never a
+round number above it. When a residual exceeds its budget after a sync,
+restore the thin plug before merging rather than raising the budget.
 
-| Upstream file | Purpose | Fork symbols used | Expected lines |
-| --- | --- | --- | --- |
-| `packages/views/whats-new/releases.ts` | 0.16.0 Labrastro highlight registration | `withLabrastroWhatsNewReleases` (`labrastro-releases.ts`) | 3 |
-| `packages/views/whats-new/heroes.test.tsx` | self-hosted exclusion of `workspace-plans` hero assertion | — | 1 |
-| `packages/views/projects/components/project-detail.tsx` | project shell wiring (tabs, sidebar collapse, overview/wiki slots) | `useProjectEngineeringShell`, `cleanProjectTabParams` (`project-engineering-entry.tsx`), `EngineeringIssuesContext` | 21 |
-| `packages/core/command-bar/context-store.ts` | Wiki page-local navigation context | `kind: "wiki"` | 1 |
-| `packages/views/search/use-root-model.ts` | baseline Wiki search model plug | `useWikiSearch`, `WikiSearchModel` (`labrastro-wiki-search.tsx`) | 6 |
-| `packages/views/search/root-view.tsx` | baseline Wiki ranked and page-prioritized group slot | `WikiSearchGroup` (`labrastro-wiki-search.tsx`) | 12 |
-| `packages/core/types/api.ts` | project table and pending issue filters | `IssueTableFilters.milestone`, `ListIssuesParams.engineering_pending` | 2 |
-| `packages/core/api/client.ts` | serialize pending filter | `engineering_pending` | 1 |
-| `server/internal/handler/issue.go` | pending list and milestone cleanup | `engineeringPendingPredicate`, `LabrastroDeleteEngineeringIssueMilestones` | 4 |
-| `packages/core/issues/stores/view-store.ts` | view-local filter and resets | `engineeringMilestone` | 4 |
-| `packages/views/issues/surface/use-issue-surface-controller.ts` | table spec, active filters and selection scope | `useEngineeringMilestone` | 7 |
-| `packages/views/issues/surface/use-issue-surface-data.ts` | client-side Gantt membership | `useEngineeringGanttIssues` | 2 |
-| `packages/views/issues/components/issues-header.tsx` | native filter menu | `EngineeringMilestoneFilter` | 6 |
-| `packages/views/issues/components/filter-chips-bar.tsx` | removable filter chip | `useEngineeringChip` | 4 |
-| `packages/views/issue-views/view-header.tsx` | show native chips for transient project filters | `milestoneActive` | 5 |
-| `packages/views/issues/components/batch-action-toolbar.tsx` | shared project selection action | `LabrastroBatchMilestoneAction` | 2 |
-| `server/internal/handler/issue_table_query.go` | project filter and SQL predicate | `engineeringStageID`, `Milestone.appendPredicate` | 2 |
-| `packages/views/projects/components/project-overview.tsx` | `wikiTab` slot in `ProjectTabs` and engineering overview slot | `wikiTab` | 3 |
-| `packages/core/realtime/use-realtime-sync.ts` | WS subscriptions + workspace-wide invalidation | `subscribeLabrastroEngineeringEvents` (`labrastro-engineering-realtime.ts`), `invalidateLabrastroEngineeringQueries` | 5 |
-| `packages/core/types/events.ts` | event names + payload-map re-export (carries engineering events via `labrastro-events.ts`) | `LabrastroWSEventType`, `LabrastroWSEventPayloadMap` (`labrastro-events.ts`) | 4 |
-| `packages/core/projects/queries.ts` | engineering keys merged into `projectKeys` + option re-exports | `engineeringProjectKeys` (`engineering-query-keys.ts`), `engineering-queries.ts` | 4 |
-| `packages/core/projects/mutations.ts` | delete-project cleanup + hook re-exports | `projectKeys.engineeringAll`, `export * from "./engineering-mutations"` | 2 |
-| `packages/core/api/index.ts` | schema/type re-exports | `export * from "./labrastro-engineering-exports"` | 1 |
-| `apps/desktop/src/renderer/src/App.tsx` | re-auth destination restore, logout clear, expiry preserve | `engineeringReauthDestination` etc. (`platform/engineering-deep-links.ts`) | 5 |
-| `apps/desktop/src/renderer/src/stores/tab-store.ts` | `?page=&section=&thread=` landing on a matched tab | `applyEngineeringWikiLanding` (`platform/engineering-deep-links.ts`) | 4 |
-| `apps/desktop/src/renderer/src/routes.tsx` | desktop route entry | `ProjectEngineeringPage` | 3 |
-| `packages/core/paths/paths.ts` | project and Wiki deep links | `projectEngineering`, `ProjectDetailTarget.milestone` | 6 |
-| `packages/core/paths/tab-presentation.ts` | desktop tab title for engineering subpage | `subject.section === "engineering"` | 2 |
-| `packages/core/paths/tab-subject.ts` | desktop tab subject parse/key for engineering subpage | `section?: "engineering"` | 4 |
-| `packages/views/projects/components/index.ts` | barrel export | `EngineeringOverview` | 1 |
-| `packages/views/i18n/resources-types.ts` | locale resource typing | `engineering.json` | 2 |
-| `packages/core/diagnostics/diagnostic-context.ts` | redacted path pattern | — | 1 |
-| `packages/core/package.json` | engineering subpath exports | `./projects/baseline-wiki-diff`, `./projects/wiki-markdown`, `./projects/wikilink-resolution`, `./projects/wiki-frontmatter` | 4 |
-| `packages/views/package.json` | Quartz graph runtime and TypeScript declarations | `pixi.js`, `@tweenjs/tween.js`, `d3-drag`/`d3-force`/`d3-selection`/`d3-zoom`, four `@types/d3-*` packages | 10 |
-| `packages/views/issues/components/issue-detail.tsx` | issue sidebar/peek baseline backlinks | `IssueBaselineRefsSection` (`labrastro-issue-baseline-refs.tsx`) | 3 |
-| `packages/views/rich-content/rich-content.tsx` | `mention://wiki/...` & bare Wiki URL unfurl chips | `tryRenderWikiMention`, `renderWikiMentionChip` (`engineering-baseline-mention-card.tsx`) | 7 |
-| `packages/views/editor/attachment-preview-modal.tsx` | lazy GLB preview branch and icon | `LabrastroGlbPreview` | 5 |
-| `packages/views/editor/hooks/use-inline-media-url.ts` | share preview retry and recovery with the lazy viewer | `retryAttachmentPreview`, `recoverFailedPreview` | 2 |
-| `packages/views/editor/utils/preview.ts` | GLB type, detection and preview eligibility | `glb` | 3 |
-| `packages/views/editor/utils/file-icon.ts` | GLB file icon | `glb` | 1 |
-| `packages/views/editor/utils/link-handler.ts` | extend `parseWorkspaceEntityLink` for `?tab=wiki&page=...` project links | `parseWikiProjectQuery`, `WikiMentionRef` (`labrastro-wiki-link.ts`) | 8 |
-| `packages/views/editor/schema/mention.ts` | omit `@` prefix for `wiki` mentions in text/markdown codec | — (`type === "wiki"`) | 2 |
-| `packages/views/editor/extensions/mention-view.tsx` | inline TipTap NodeView chip for `type === "wiki"` | `WikiMentionCardById` (`engineering-baseline-mention-card.tsx`) | 3 |
-| `packages/views/editor/extensions/mention-suggestion.tsx` | Flat Wiki rows, relevance merge, reserved slots, project prefetch and cache subscription | `WikiMentionRow`, `buildWikiMentionItems`, `withCachedWikiMentions`, `isWikiMentionCacheEvent`, `RESERVED_WIKI_SLOTS` | 24 |
-| `packages/views/editor/extensions/index.ts` | forward `getWikiActiveProjectId` to `createMentionSuggestion` | `getWikiActiveProjectId` | 2 |
-| `packages/views/editor/content-editor.tsx` | optional `mentionProjectId` prop + active project context resolver for Wiki `@` prefetch | `resolveActiveWikiProjectId` (`labrastro-wiki-mention-suggestion.ts`) | 4 |
-| `packages/views/editor/link-hover-card.tsx` | suppress redundant raw URL hover card on `.wiki-mention` chips | — (`wiki-mention`) | 1 |
-| `packages/views/editor/styles/prose.css` | strip generic link underline on `a.wiki-mention` and clamp `span.wiki-chip` in table cells | — (`wiki-mention`, `wiki-chip`) | 3 |
-| `packages/views/chat/components/use-chat-context-items.ts` | current-page `wiki` (`?tab=wiki`) & `doc` context route resolution | `parseLabrastroContextRoute`, `useLabrastroChatPageContext` (`labrastro-chat-page-context.ts`) | 2 |
-| `packages/views/chat/components/chat-input.tsx` | truncate wiki context preview chip, show project subtitle, forward `mentionProjectId` | `mentionProjectId` | 1 |
-| `apps/mobile/lib/markdown/markdown.tsx` | open `mention://wiki/...` deep link on web | `buildMobileWikiMentionUrl` (`labrastro-wiki-mention.ts`) | 4 |
-| `server/internal/integrations/channel/workspace_reference_links.go` | rewrite outbound `mention://wiki/...` links to web URLs | `resolveLabrastroWikiReference` (`labrastro_wiki_reference.go`) | 2 |
-| `server/internal/service/builtin_skills/multica-platform/SKILL.md` | route baseline Wiki tool contracts & docs/baseline boundary | `references/project-baseline.md` | 2 |
-| `server/internal/service/builtin_skills/multica-platform/references/mentions.md` | document render-only `mention://wiki/...` protocol & CLI read command | — (`mention://wiki/`) | 4 |
-| `server/cmd/server/router.go` | route registration | `RegisterLabrastroEngineeringRoutes` | 1 |
-| `server/cmd/multica/main.go` | baseline CLI exit code hook | `labrastroBaselineExitCode` | 1 |
-| `server/cmd/multica/cmd_project.go` | CLI subcommand registration | `newLabrastroProjectBaselineCmd`, `newLabrastroProjectEngineeringCmd` | 2 |
-| `server/internal/handler/project_resource.go` | claim-time engineering context injection | `appendEngineeringProjectDescription` | 1 |
-| `server/internal/handler/project.go` | delete-project cascade | `deleteProjectEngineering` (`labrastro_engineering.go`), baseline attachment cleanup | 4 |
-| `server/internal/service/issue.go` | lazy comment carrier: option, preparation, transactional binding | `BaselineThreadID`, `prepareBaselineThread`, `bindBaselineThread` | 3 |
-| `server/internal/handler/workspace.go` | delete-workspace cascade | `deleteWorkspaceEngineeringAndProjects`, baseline attachment cleanup | 5 |
-| `server/internal/handler/file.go` | baseline wiki page attachment resolve/validate/persist/publish | `resolveBaselineAttachment`, `validateBaselineAttachmentOwner`, `persistBaselineAttachment`, `publishBaselineAttachment` | 5 |
-| `server/internal/handler/project_access.go` | page-bound attachment visibility: the page's project decides and an orphan page fails closed, also for a caller whose empty hidden set skips the owner lookups; `requireAttachmentVisible` keeps such rows out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject` ×2 (`labrastro_baseline_attachment.go`), `att.BaselinePageID` | 4 |
+The two high-churn hosts deserve the discipline most: upstream rewrites
+`server/cmd/multica/cmd_issue.go` and `server/internal/daemon/daemon.go`
+often. Fork implementation code stays in separate fork-owned files
+(`cmd_labrastro_issue_search.go` holds the search page helpers that
+`runIssueSearch` calls; `labrastro_daemon_hooks.go`, `planquota_cache.go`,
+`hostmetrics.go`, `media.go` and `thinking_tag.go` hold the daemon plugs)
+and the hosts carry only the anchors the ledger names. In particular:
 
-"Expected lines" uses one mechanical metric: added lines vs the recorded
-upstream base `a1b38eb190cb0c5f07378279d05f3f5960c37cc8` (v0.17.2). Count matching added lines, including comments, with this command
-for each file except `packages/views/package.json` and the two What's New files.
-For `whats-new/releases.ts`, verify the wrapper import, invocation and closing
-`]);` against the diff. For `whats-new/heroes.test.tsx`, verify the single
-removed `workspace-plans` fixture and the Labrastro label in `pinned-comments`.
-Neither registration uses engineering names.
-
-```sh
-git diff -U0 a1b38eb190cb0c5f07378279d05f3f5960c37cc8 HEAD -- "$file" |
-  grep '^+' | grep -Eiv '^\+\+\+|YSK|tabStorage[?]\.setBaseline' |
-  grep -Eic 'engineering|milestone|baseline|wiki|LabrastroWSEvent|glb|retryAttachmentPreview|recoverFailedPreview'
-```
-
-When a file's residual exceeds its expected value after a sync, restore the thin
-plug before merging. For `packages/core/package.json`, also verify the Wiki
-parser's catalog entries for `mdast-util-gfm-table`, `micromark-extension-gfm-table`
-and the dev dependency `micromark-util-types`.
-
-For `packages/views/package.json`, check the ten graph dependency entries
-and their lockfile resolutions directly, then run `pnpm check:deps-catalog` and
-`pnpm --filter @multica/views exec vitest run projects/components/engineering-baseline-graph.test.ts`.
+- The CLI attachment rewrite uses upstream `applyAttachmentLinks`; it carries
+  no fork plug. Blockers use upstream's native flags (`--blocked-by`,
+  `--remove-blocked-by`, `--blocked`) read by fork-owned `issue_graph.{go,sql}`
+  ([the graph API](../issue-graph-api.md)); no `issue_dependency` plug exists.
+- OL-1753 registers `agent folder` in the fork-owned `cmd_agent_folder.go` via
+  `agentCmd.AddCommand(newAgentFolderCmd())`. Verify the single
+  `references/agent-folders.md` routing row in the built-in
+  `multica-platform/SKILL.md` separately from the ledger.
+- `runIssueCommentList` validates flag combinations locally before it looks up
+  credentials or calls the client. The ledger's `cmd_issue.go` entry carries
+  no anchor for that order; the fork-owned Go test
+  `TestRunIssueCommentListFlagGuardsBeforeCredentials` (`cmd_issue_labrastro_test.go`)
+  holds it, and the rehearsal runs it (`goTests` in the ledger).
+- Keep `startLabrastroLoops` limited to host metrics, Kimi, OMP and media. Do
+  not restore `antigravityPlanQuotaLoop` (the ledger rejects it). Antigravity
+  uses upstream `agy usage --output-format json` and `rate_limits` for both
+  the status bar and Runtimes; only OMP and Kimi use the daemon's `plan_quota`
+  cache. Keep the task completion path free of quota writes. Verify the media
+  router and all three Runtimes views prefer the latest observation (official
+  on ties).
+- `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
+  (`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
+  it up" while reshuffling any daemon code.
+- `server/pkg/agent` quota boundaries: `agent.go` keeps OMP options, tips,
+  reply expectations and message metadata, with quota delivery on upstream
+  rate-limit hooks; `claude.go` keeps branding, tips and stream message
+  attribution and uses upstream `parseClaudeRateLimitEvent` for the entire
+  quota path; `codex.go` keeps the Labrastro Agent SDK title. Pool safety
+  checks for open commands, collaboration calls and active agents, their
+  resets in `codex_process.go`, `codexResultUsageMap` and JSONL parsing
+  follow upstream; fork media jobs use the shared owned-process wait path.
+- Auth and account deletion: `server/internal/middleware/auth.go` retains
+  `auth.WithIdentity(...)` injection across the `task` and unified `pat`
+  authentication branches (cached and DB via `resolvePAT`, forwarding
+  `PATAuth.expiresAt`) alongside upstream `NewTaskRun` and
+  `withPersonalAccessToken`, and rejects JWTs issued for `media-job`; the
+  identity is required by `labrastro_engineering.go`.
+  `server/internal/handler/account_deletion_cleanup.go` calls
+  `LabrastroDeletePersonalDataByUser` right after upstream
+  `DeletePersonalDataByUser` in `accountDeletionPersonalData`, deleting
+  per-user `quota_source`, `labrastro_issue_tip_state` and
+  `labrastro_known_topic` rows; it pairs with
+  `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and
+  `LabrastroDeleteTipChatSession` (`handler/chat.go`).
+- `packages/core/package.json` also carries the Wiki parser's catalog entries
+  (`mdast-util-gfm-table`, `micromark-extension-gfm-table` and the dev
+  dependency `micromark-util-types`); `packages/views/package.json` carries the
+  ten Quartz graph dependency entries. Check their lockfile resolutions
+  directly, then run `pnpm check:deps-catalog` and
+  `pnpm --filter @multica/views exec vitest run projects/components/engineering-baseline-graph.test.ts`.
 
 Key-generation guard: `engineeringProjectKeys.wikiRoot` keeps wiki reads under
 `project-engineering/{wsId}/{projectId}/wiki`, outside the `projects/{wsId}`
@@ -305,104 +370,49 @@ prefix that issue and project events invalidate;
 `packages/core/projects/queries.test.ts` pins the key shapes so an upstream
 key reshape fails tests instead of silently missing cache invalidation.
 
+Six hosts once carried whole upstream functions cut out into fork files, so
+every sync met a delete/modify conflict on them: `cmd_issue.go`,
+`server/internal/integrations/lark/outbound.go`,
+`server/internal/handler/project_access.go`, `agent.go` and `daemon.go` under
+that directory, and `server/internal/daemon/dsh_profile_test.go`. Since
+OL-1850 those functions are back at their upstream positions and each host
+carries only its plug; the implementation stays in the fork-owned file the
+ledger entry's purpose names. After every sync, confirm each plug still
+points at the fork symbol and that no whole-function copy has reappeared in a
+fork file. What the anchors and the budgets cannot express:
 
-## High-churn file thin-plug ledger (cmd_issue.go / daemon.go)
-
-`server/cmd/multica/cmd_issue.go` and `server/internal/daemon/daemon.go` are
-the two files upstream rewrites most often. Fork implementation code lives in
-separate fork-owned files; these two carry only minimal call sites ("thin
-plugs"). After every upstream sync, walk this table and confirm each anchor
-still compiles and still points at the fork symbol.
-
-The CLI attachment rewrite now uses upstream `applyAttachmentLinks`; its
-three fork plugs and dedicated implementation have been retired.
-
-`server/cmd/multica/cmd_issue.go` carries no `issue_dependency` plug since the
-v0.13.0 upgrade (OL-1517): all six historical dependency plugs were removed
-with the fork's `issue_dependency` backend, and blockers use upstream's native
-flags (`--blocked-by`, `--remove-blocked-by`, `--blocked`). During OL-1537,
-`runIssueSearch` moved into fork-owned `cmd_labrastro_issue_search.go`. The
-file keeps exactly three non-dependency differences from upstream
-`a1b38eb190cb0c5f07378279d05f3f5960c37cc8`; after every sync,
-`git diff <upstream-sha> -- server/cmd/multica/cmd_issue.go` must show these
-and nothing else:
-
-| # | Where | Difference |
-| --- | --- | --- |
-| 1 | `runIssuePullRequestsLink` | One brand string in the unsynced-PR error. |
-| 2 | `runIssueCommentList` | Local flag-combination validation runs before the client, issue resolution and request (`c30be728e`); one copy of the rules. |
-| 3 | `issueSearchCmd`, `issueSearchMaxLimit`, `runIssueSearch` | OL-458 `--scope`/`--offset` flags and the 50-row page clamp (`issueSearchMaxLimit`) declared in place. `runIssueSearch` stays at its upstream position (OL-1850) and makes three calls into fork-owned `cmd_labrastro_issue_search.go`: `applyIssueSearchPage` (workspace/`--scope`/`--offset` preflight and the effective `--limit`/`--offset`/`--scope`), `issueSearchJSONPage` (the `limit`/`offset`/`has_more` envelope) and `printIssueSearchHasMore` (the table `--offset` hint). |
-
-OL-1753 registers `agent folder` in the fork-owned `cmd_agent_folder.go`
-via `agentCmd.AddCommand(newAgentFolderCmd())`. No insertion in `cmd_agent.go`
-is needed. Verify the single `references/agent-folders.md` routing row in the
-built-in `multica-platform/SKILL.md` separately from the engineering count.
-
-Blockers are read from upstream `effective_issue_blocker` by the fork-owned
-`issue_graph.{go,sql}`; see [the graph API](../issue-graph-api.md).
-
-### `server/internal/daemon/daemon.go`
-
-| Anchor (function / symbol) | Fork file providing the implementation |
-| --- | --- |
-| `Daemon` embedded `daemonLabrastroState` (~line 572), `d.initLabrastro()` (~line 1019), `d.startLabrastroLoops()` (~line 2440) — fork state and lifecycle live in fork files | `labrastro_daemon_hooks.go`, `planquota_cache.go`, `hostmetrics.go`, `media.go` |
-| `SendHeartbeatBatch` (~5224) uses `heartbeatBatchExtras(batch)` keyed by runtime ID. Single heartbeats (~5285, ~5447) use the same `heartbeatExtrasFor` directly. | `labrastro_client.go`, `planquota_cache.go` |
-| Terminal usage conversion (~line 10820): `reportedTaskUsageEntries(provider, result.Usage)` | `labrastro_task_usage.go` |
-| Task launch (~line 10406): `ctx = withThinkingLevel(ctx, thinkingLevel)` after `resolveTaskModelSelection`; drain loop (~line 11682): `msg = tagThinkingMessage(ctx, msg)` — the fixed-level transcript tag behind the thinking badge. Adaptive thinking was retired (OL-1846): no Jev, sample or step-effort plug remains | `thinking_tag.go` |
-| `removeStaleRuntime` / `applyRegisterResponseInPlace` (~lines 1696, 1766, 1776): `d.planQuotaCache.Delete(...)` — one-line cache eviction next to upstream runtime-row deletion | `planquota_cache.go` (field on `daemonLabrastroState`) |
-| DSH reason consts `dshMissingProfileReason` (~line 2712) etc. — in-place rebrand + rewording of upstream consts; not movable | `dsh_profile.go` (shared) |
-
-Keep `startLabrastroLoops` limited to host metrics, Kimi, OMP and media.
-Do not restore `antigravityPlanQuotaLoop`. Antigravity uses upstream
-`agy usage --output-format json` and `rate_limits` for both the status bar
-and Runtimes. Only OMP and Kimi use the daemon's `plan_quota` cache.
-Keep the task completion path free of quota writes. Verify the media router
-and all three Runtimes views prefer the latest observation (official on ties).
-
-`planquota_kimi.go`'s loopback same-UID peer-proof security boundary
-(`/proc/net/tcp` + `lsof`) is a hard red line: never move, weaken, or "clean
-it up" while reshuffling any daemon code.
-
-### `server/pkg/agent` quota boundaries
-
-- `agent.go` keeps OMP options, tips, reply expectations and message
-  metadata. Keep quota delivery on upstream rate-limit hooks.
-- `claude.go` keeps branding, tips and stream message attribution.
-  Use upstream `parseClaudeRateLimitEvent` for the entire quota path.
-- `codex.go` keeps the Labrastro Agent SDK title. Pool safety checks for open
-  commands, collaboration calls and active agents, their resets in
-  `codex_process.go`, `codexResultUsageMap` and JSONL parsing follow upstream.
-  Fork media jobs use the shared owned-process wait path.
-
-## Restored host-file thin plugs (OL-1850)
-
-Six upstream files once carried whole upstream functions cut out into fork
-files, so every sync met a delete/modify conflict on them. Those functions
-are back at their upstream positions; the fork difference is the plug below.
-After every sync, confirm each plug still compiles, still points at the fork
-symbol, and that no whole-function copy has reappeared in a fork file.
-
-| Upstream file | Anchor (function / block) | Plug | Fork symbol / file |
-| --- | --- | --- | --- |
-| `server/internal/integrations/lark/outbound.go` | `processEvent` → `sendChatReply`; `sendChatReply` body | The call passes `inst.BotOpenID` instead of `mentionOpenID(binding)`. `literal := strings.ContainsAny(content, "<&")` and `mentions := p.replyMentionIDs(...)` open the body; a literal body skips `linkReplyReferences` and the card decision and `deliver` routes it to `sendLiteralReply`; both mention prefixes and the media card body use the plural helpers. The media lease, card-refused downgrade and attachment hand-off are upstream's | `replyMentionIDs`, `sendLiteralReply`, `prependTextMentions`, `prependMarkdownMentions` (`reply_mentions.go`) |
-| `server/internal/handler/project_access.go` | `attachmentInHiddenProject`, `requireAttachmentVisible` | Every owner (`IssueID`, `CommentID`, baseline page) is checked in turn through `ownerInHiddenProject`; never collapse this back to upstream's single-branch `switch`, which lets a mixed row through its more permissive owner. The page owner is one tail call. Upstream's `hidden.Empty()` early return is the same call: a caller who sees every project skips the owner lookups, never the orphan-page check (a row without a page still answers without a query). `requireAttachmentVisible` reads its 404 wording once (`attachmentNotFoundText`) and keeps `BaselinePageID` out of the "outside any issue" guest branch | `baselineAttachmentInHiddenProject`, `attachmentNotFoundText`, `requireAttachmentVisibleWithNotFound` (`labrastro_baseline_attachment.go`) |
-| `server/internal/handler/agent.go` | `UpdateAgent`, before the runtime-loading condition | `levelInRequest := req.ThinkingLevel != nil` and `clearLegacyThinkingLevel(&req, existing)`; the condition tests `levelInRequest`. The MUL-2339 `thinking_level` block itself is upstream's | `clearLegacyThinkingLevel` (`labrastro_agent_thinking.go`) |
-| `server/internal/handler/daemon.go` | `buildClaimedTaskResponse`, `!forceFresh` chat block | Two lines: `latest := h.applyChatSessionCandidateGap(r.Context(), task, cs.ID, contextRevision, &resp)` after `contextRevision`, and `latest.discloseFallbackGap(err, prior.SessionID, &resp)` after `GetLastChatTaskSession`. The fallback `switch` and the MUL-5305 rollout query are upstream's, agent-scoped since v0.17.2 like the candidate lookup in the plug. `pkg/agent` is imported under upstream's name; the import order and struct alignment differ only because upstream's file is not gofmt-clean and the fork's must be | `chatSessionCandidate`, `applyChatSessionCandidateGap`, `discloseFallbackGap` (`labrastro_daemon_claim.go`) |
-| `server/internal/daemon/dsh_profile_test.go` | `TestDshProfileWithExplicitHomeOnly`, `TestDshMulticaProfilePresent` | Upstream tests in place, adapted to the launcher-level `dshMulticaProfileState` through the `dshLauncherForHome` fixture; the fork-only multibyte-tail and migration-refusal cases stay in `dsh_profile_labrastro_test.go` | `dshLauncherForHome` (same file), `dsh_profile_labrastro_test.go` |
-
-`server/cmd/multica/cmd_issue.go` completes the six; its plug is row 3 of
-[the high-churn ledger](#high-churn-file-thin-plug-ledger-cmd_issuego--daemongo).
-
-### Auth and account-deletion thin-plug anchors
-
-| Upstream file | Plug & invariant | Fork symbol / file |
-| --- | --- | --- |
-| `server/internal/middleware/auth.go` | Retains `auth.WithIdentity(...)` injection across `task` and unified `pat` (cached + DB via `resolvePAT`, forwarding `PATAuth.expiresAt`) authentication branches alongside upstream `NewTaskRun` and `withPersonalAccessToken` (after upstream `MUL-10482` retired `mcn_`). Rejects JWTs issued for `media-job`. Identity is required by `labrastro_engineering.go` (`auth.IdentityFromContext`). | `auth.WithIdentity` (`internal/auth/`) |
-| `server/internal/handler/account_deletion_cleanup.go` | Calls `LabrastroDeletePersonalDataByUser` right after upstream `DeletePersonalDataByUser` in `accountDeletionPersonalData` to delete per-user `quota_source`, `labrastro_issue_tip_state` and `labrastro_known_topic` rows; pairs with `deleteWorkspaceEngineeringAndProjects` (`handler/workspace.go`) and `LabrastroDeleteTipChatSession` (`handler/chat.go`). | `LabrastroDeletePersonalDataByUser` (`pkg/db/queries/labrastro_ysk.sql`) |
-
-Line numbers drift with every sync — the symbol names are the stable anchors.
-When a file's plug grows beyond the shapes above, move the growth into the
-fork file before merging.
+- `cmd_issue.go`: `runIssueSearch` keeps its upstream position and makes
+  three calls into `cmd_labrastro_issue_search.go`: `applyIssueSearchPage`
+  (workspace, `--scope` and `--offset` preflight and the effective page),
+  `issueSearchJSONPage` (the `limit`/`offset`/`has_more` envelope) and
+  `printIssueSearchHasMore` (the table `--offset` hint).
+- `lark/outbound.go`: `processEvent` passes the bot's `inst.BotOpenID`; the
+  trigger's verified recipients come from `replyMentionIDs`
+  (`reply_mentions.go`). A body carrying `<` or `&` goes out as a literal
+  post (`sendLiteralReply`) and skips `linkReplyReferences` and the card
+  decision. The media lease, card-refused downgrade and attachment hand-off
+  are upstream's.
+- `handler/project_access.go`: every owner (`IssueID`, `CommentID`, baseline
+  page) is checked in turn through `ownerInHiddenProject`; never collapse
+  this back to upstream's single-branch `switch`, which lets a mixed row
+  through its more permissive owner. The page owner is one tail call.
+  Upstream's `hidden.Empty()` early return is the same call: a caller who
+  sees every project skips the owner lookups, never the orphan-page check (a
+  row without a page still answers without a query).
+  `requireAttachmentVisible` keeps `BaselinePageID` out of the "outside any
+  issue" guest branch.
+- `handler/daemon.go`: the import order and struct alignment differ from
+  upstream only because upstream's file is not gofmt-clean and the fork's
+  must be. The fallback `switch` and the prior-session query are upstream's;
+  the fork adds the candidate lookup ahead of that query and the fallback
+  gap between it and the `switch`. `gateTipChatClaim` is the chat claim's
+  access check (403 `chat source access revoked`): an upstream change to the
+  chat block of `buildClaimedTaskResponse` needs a review of that gate.
+- `server/internal/daemon/dsh_profile_test.go`: the upstream tests run
+  against the launcher-level `dshMulticaProfileState` (`dsh_profile_home.go`),
+  which reads `DSH_HOME` from the launcher and never from its own
+  environment; the fork-only multibyte-tail and migration-refusal cases stay
+  in `dsh_profile_labrastro_test.go`.
 
 ## Plugin-route re-evaluation triggers
 

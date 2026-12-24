@@ -1,0 +1,177 @@
+name: Upstream sync rehearsal
+
+# Rehearses the next multica-ai/multica release without touching either side's
+# default branch: fetches the official repository read-only, trial-merges the
+# release into main with the brand merge driver, reviews the result
+# (scripts/upstream-sync) and reports with a light/heavy channel decision.
+# `publish` then moves this repository's `upstream` branch forward whenever the
+# release descends from it, and opens or updates a draft `sync/upstream-<label>`
+# PR when nothing outside generated files conflicts. Nothing is ever pushed to
+# multica-ai/multica and nothing merges into main.
+#
+# `rehearse` executes the merged tree (the existing gates, Go tests) and gets a
+# read-only token. `publish` holds the write credential and runs git and gh
+# only, so unreviewed upstream code never meets it.
+#
+# The credential is the repository secret UPSTREAM_SYNC_TOKEN when it exists
+# (a fine-grained token or GitHub App token on this repository alone, with
+# Contents, Workflows and Pull requests read and write) and the built-in
+# GITHUB_TOKEN otherwise. The built-in token never has the Workflows
+# permission, so a release that changes files under .github/workflows is
+# refused at the push: the job then fails naming the secret, and nothing is
+# pushed. Workflow runs triggered by the two differ; the sync checklist
+# (docs/engineering/upstream-sync-checklist.md) says how.
+#
+# Both jobs run the default branch's scripts only: a dispatch from another
+# branch does nothing, so nothing unreviewed decides what the write job does.
+on:
+  schedule:
+    - cron: "41 5 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream tag, commit SHA or branch; empty means the latest release tag
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Two runs would race on the `upstream` branch and the draft PR; let each finish.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5.6.0
+        with:
+          go-version: "~1.27.4"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+
+      - name: Install dependencies
+        # scripts/check-branding.mjs parses the merged tree with TypeScript.
+        run: pnpm install --frozen-lockfile
+
+      - name: Rehearse the upstream merge
+        id: rehearse
+        env:
+          REF: ${{ inputs.ref || '' }}
+        run: |
+          node scripts/upstream-sync/rehearse.mjs \
+            --ref "$REF" \
+            --out "$RUNNER_TEMP/upstream-sync" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Job summary
+        if: steps.rehearse.outputs.status != ''
+        run: cat "$RUNNER_TEMP/upstream-sync/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        # The publish job builds the draft PR's body from report.json.
+        if: always() && steps.rehearse.outputs.status != ''
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: upstream-sync-report
+          path: ${{ runner.temp }}/upstream-sync
+          retention-days: 14
+
+    outputs:
+      status: ${{ steps.rehearse.outputs.status }}
+      channel: ${{ steps.rehearse.outputs.channel }}
+      publish: ${{ steps.rehearse.outputs.publish }}
+      upstream: ${{ steps.rehearse.outputs.upstream }}
+      label: ${{ steps.rehearse.outputs.label }}
+
+  # `publish` is whether a draft PR is warranted (no conflicts outside generated
+  # files); `upstream` is whether the release descends from the `upstream` branch.
+  # A heavy sync still moves the branch and gets no draft PR.
+  #
+  # Opening the draft PR with the built-in token needs the repository setting
+  # "Allow GitHub Actions to create and approve pull requests"; until an owner
+  # enables it, this job fails with a message that names the pushed branch, and
+  # the draft PR is opened from it by hand. Pushing changes under
+  # .github/workflows needs UPSTREAM_SYNC_TOKEN; without it such a release is
+  # refused at the push, before anything is written.
+  publish:
+    needs: rehearse
+    if: ${{ needs.rehearse.outputs.publish == 'true' || needs.rehearse.outputs.upstream == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+        with:
+          # The default branch's workflow and scripts, never a dispatched branch.
+          # The scoped secret when it exists, the built-in token otherwise; either
+          # pushes `upstream` and the sync branch to this repository only.
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Download the report
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: upstream-sync-report
+          path: ${{ runner.temp }}/upstream-sync
+
+      - name: Note the credential in use
+        env:
+          SCOPED: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+        run: |
+          if [ "$SCOPED" = "true" ]; then
+            echo "::notice title=UPSTREAM_SYNC_TOKEN::Pushing with the scoped secret: workflow file changes and the draft PR go through, and the draft PR's workflow runs start at once."
+          else
+            echo "::notice title=GITHUB_TOKEN::UPSTREAM_SYNC_TOKEN is not configured: a release that changes files under .github/workflows is refused at the push, and the draft PR's workflow runs wait for approval. See the sync checklist."
+          fi
+
+      - name: Move the upstream branch and open the draft PR
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          node scripts/upstream-sync/rehearse.mjs --publish \
+            --report "$RUNNER_TEMP/upstream-sync/report.json" >> "$GITHUB_STEP_SUMMARY"
+
+  # A heavy sync without a draft PR has no other surface. Runs after `publish`
+  # so the `upstream` branch has moved before the run turns red and the failure
+  # notification points at the report.
+  flag:
+    name: Flag a sync that needs manual work
+    needs: [rehearse, publish]
+    if: ${{ always() && needs.rehearse.outputs.channel == 'heavy' && needs.rehearse.outputs.publish != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail the run so the notification points at the report
+        env:
+          LABEL: ${{ needs.rehearse.outputs.label }}
+        run: |
+          echo "::error::Upstream $LABEL needs a manual sync; see the rehearsal job summary and the upstream-sync-report artifact."
+          exit 1

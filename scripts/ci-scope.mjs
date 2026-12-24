@@ -47,6 +47,9 @@ export function decideScopes(event, filtered, changedFiles = null) {
   // Product builds already install dependencies and run the shared checks.
   // Only allocate a separate runner when quality is the sole frontend work.
   outputs.quality_only = String(outputs.quality === "true" && outputs.frontend === "false");
+  // Jobs that decide their own depth (the upstream-sync gate short-circuits
+  // for ordinary changes) are selected on every run and must always succeed.
+  outputs.always = "true";
   return outputs;
 }
 

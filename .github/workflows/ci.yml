@@ -48,6 +48,7 @@ jobs:
       images: ${{ steps.decide.outputs.images }}
       e2e: ${{ steps.decide.outputs.e2e }}
       full: ${{ steps.decide.outputs.full }}
+      always: ${{ steps.decide.outputs.always }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.1.0
@@ -980,10 +981,60 @@ jobs:
           GOARCH: arm64
         run: go vet ./...
 
+  # Ledger review of an upstream sync (scripts/upstream-sync/ledger.json).
+  # Every run pays one detection step; only a sync branch, a change that merges
+  # upstream ancestry the base lacks, a change to the gate's own files, or a
+  # full run executes the review. A head that has not taken the `upstream`
+  # branch's newest history is reviewed in its steady state, so a fast-forwarded
+  # branch never turns ordinary runs red. The other jobs already run the gates
+  # the rehearsal chains, so this job installs nothing.
+  upstream-sync:
+    needs: changes
+    if: ${{ needs.changes.outputs.always == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One definition of the comparison for both steps. A pull request compares
+    # its head with the base branch as fetched (`github.base_ref` is the
+    # context's name; the event payload has no `base_ref`); a push with its
+    # previous tip; a scheduled or manual run with its own commit.
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || github.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 22
+
+      - name: Fetch the pull request head
+        if: github.event_name == 'pull_request'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags --filter=blob:none origin "+refs/pull/$NUMBER/head:refs/remotes/pull/$NUMBER/head"
+
+      # The script prints `run=true|false` and fails the step when detection
+      # itself fails; wrapping the command in an echo would swallow that exit.
+      - name: Detect an upstream sync
+        id: sync
+        run: bash scripts/upstream-sync/ci-detect.sh >> "$GITHUB_OUTPUT"
+
+      - name: Review the upstream sync
+        if: steps.sync.outputs.run == 'true'
+        run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD" --branch "$BRANCH"
+
   # Preserve the existing required-check name while allowing tests, generated
   # SQL verification, and the vulnerability scan to run independently.
   backend:
-    needs: [changes, backend-format, backend-tests, backend-agent-tests, backend-handler-tests, backend-migrate-tests, backend-darwin-vet, sqlc-check, go-vulnerability-scan, macos-runtime, macos-processtree, windows-execenv, script-checks, candidate-checks, installer]
+    needs: [changes, backend-format, backend-tests, backend-agent-tests, backend-handler-tests, backend-migrate-tests, backend-darwin-vet, sqlc-check, go-vulnerability-scan, macos-runtime, macos-processtree, windows-execenv, script-checks, candidate-checks, installer, upstream-sync]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -993,7 +1044,7 @@ jobs:
       - name: Check backend job results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          JOB_SCOPES: '{"backend-format":"backend","backend-tests":"backend","backend-agent-tests":"backend","backend-handler-tests":"backend","backend-migrate-tests":"backend","backend-darwin-vet":"backend","sqlc-check":"sqlc","go-vulnerability-scan":"backend","macos-runtime":"full","macos-processtree":"processtree","windows-execenv":"runtime","script-checks":"scripts","candidate-checks":"candidate","installer":"installer"}'
+          JOB_SCOPES: '{"backend-format":"backend","backend-tests":"backend","backend-agent-tests":"backend","backend-handler-tests":"backend","backend-migrate-tests":"backend","backend-darwin-vet":"backend","sqlc-check":"sqlc","go-vulnerability-scan":"backend","macos-runtime":"full","macos-processtree":"processtree","windows-execenv":"runtime","script-checks":"scripts","candidate-checks":"candidate","installer":"installer","upstream-sync":"always"}'
         run: node scripts/ci-scope.mjs gate
 
   # release.yml also has a job named backend. Use a unique required context so

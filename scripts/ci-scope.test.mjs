@@ -83,6 +83,8 @@ for (const [name, files, selected] of [
   ["mobile brand copy", ["apps/mobile/components/brand/multica-logo.tsx"], ["quality"]],
   ["README logo", ["docs/assets/logo-dark.svg"], ["quality"]],
   ["brand generator", ["scripts/brand/sync.mjs"], ["quality"]],
+  ["upstream sync gate", ["scripts/upstream-sync/gate.mjs"], ["quality"]],
+  ["upstream sync ledger", ["scripts/upstream-sync/ledger.json"], ["quality"]],
   ["retained brand manifest", ["scripts/brand/labrastro-assets.json"], ["quality"]],
   ["motion checks", ["scripts/motion/checks.test.mjs"], ["quality"]],
   ["PR evidence uploader", ["scripts/pr-shots"], ["quality"]],
@@ -118,6 +120,7 @@ for (const [name, files, selected] of [
       assert.deepEqual(Object.keys(filters).filter((scope) => outputs[scope] === "true").sort(),
         [...selected].sort());
       assert.equal(outputs.quality_only, String(selected.includes("quality") && !selected.includes("frontend")));
+      assert.equal(outputs.always, "true");
     }
   });
 }
@@ -273,6 +276,33 @@ for (const gate of ["frontend", "backend"]) {
     assert.throws(() => checkGate(extra, mapping), /Unchecked dependency/);
   });
 }
+
+// The upstream-sync gate decides its own depth, so it is selected on every
+// event and must succeed on every event; its short circuit lives in the job.
+// The detection step is scripts/upstream-sync/ci-detect.sh, exercised for real
+// (error exit, ordinary skip, enforced review) in scripts/upstream-sync/ci-detect.test.mjs;
+// here only its wiring in the job.
+test("the upstream-sync gate is always selected and always required", () => {
+  assert.equal(productionMapping("backend")["upstream-sync"], "always");
+  const job = jobs["upstream-sync"];
+  const linesOf = job.split("\n").map((line) => line.trim());
+  for (const line of [
+    "if: ${{ needs.changes.outputs.always == 'true' }}", "filter: blob:none", "persist-credentials: false",
+    // `github.base_ref` is the context's name; the event payload has no `base_ref`.
+    "BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || github.sha }}",
+    'run: bash scripts/upstream-sync/ci-detect.sh >> "$GITHUB_OUTPUT"',
+    "if: steps.sync.outputs.run == 'true'",
+    'run: node scripts/upstream-sync/gate.mjs check --base "$BASE" --head "$HEAD" --branch "$BRANCH"',
+  ]) {
+    assert.ok(linesOf.includes(line), line);
+  }
+  // The other jobs already run the gates it chains; the review itself needs no toolchain.
+  for (const tooling of ["pnpm/action-setup", "actions/setup-go", "pnpm install"]) assert.equal(job.includes(tooling), false, tooling);
+  for (const event of ["pull_request", "push", "schedule", "workflow_dispatch"]) {
+    const outputs = decideScopes(event, event === "pull_request" || event === "push" ? filterFiles(["README.md"]) : {});
+    assert.equal(productionNeeds("backend", outputs)["upstream-sync"].result, "success", event);
+  }
+});
 
 // The gates trust job results, and continue-on-error reports a failed step as
 // a success, so a gate cannot see a failure behind it.
