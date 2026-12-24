@@ -10,15 +10,6 @@ import {
 import { renderWithI18n } from "../../test/i18n";
 import { BuilderConversation } from "./builder-conversation";
 
-// OL-420: the studio's preview conversation shares ChatMessageList with the
-// chat surfaces, whose follow now releases after one line of upward scrolling
-// (OL-272). The builder's send path must bump `resumeFollowNonce` so an
-// accepted send re-engages the live-end follow — otherwise a reader who
-// peeked up one notch would have their own message and the streaming reply
-// growing silently below the fold. The nonce-to-pin behavior itself is
-// canonical in chat-message-list.autoscroll.test.tsx; this suite covers the
-// builder wiring: detach follow → send → land back at the live end.
-
 vi.mock("react-virtuoso", async () => {
   const { ChatListVirtuosoMock } = await import(
     "../../test/chat-list-scroll-harness"

@@ -75,7 +75,6 @@ export interface ChatBottomFollow {
   isPointerOrTouchHeld(): boolean;
   disengage(): void;
   reset(): void;
-  reengage(): void;
   /** User scroll input in px; positive = UP (away from bottom), negative = DOWN. */
   input(delta: number): void;
   /** Discards unconsumed input after the current rendering frame. */
@@ -146,7 +145,6 @@ export function createChatBottomFollow(
       motionDirection = 0;
       setFollowing(false);
     },
-    reengage: resumeFollowing,
     reset() {
       awayTaken = 0;
       stagedDelta = 0;
@@ -416,13 +414,6 @@ export interface StickToBottom {
   following: boolean;
   /** Wire to Virtuoso's `totalListHeightChanged`: the content resized. */
   onContentHeightChanged(): void;
-  /**
-   * Re-engage the follow and jump to the live end. Used when the reader
-   * SENDS a message: their own bubble and the streaming reply must not land
-   * silently below the fold just because they had scrolled up a notch
-   * (OL-272 review). Not a reader-action override — nothing else calls it.
-   */
-  resumeLiveEnd(): void;
   /** Release the follow before scrolling to an older row on the reader's behalf. */
   disengage(): void;
   /** Re-engage live-end following (e.g. when a user sends a new turn or clicks jump). */
@@ -816,17 +807,6 @@ export function useStickToBottom(
     [follow],
   );
 
-  const resumeLiveEnd = useCallback(() => {
-    // reengage, not reset: the pin below goes to the end unconditionally (an
-    // accepted send always lands there — even for a reader mid-selection or
-    // mid-touch), but their held-input state must SURVIVE it, so the growth
-    // that follows the send cannot fight a selection autoscroll or an active
-    // touch (OL-272 review).
-    clearExplicitScroll();
-    follow.reengage();
-    pin();
-  }, [clearExplicitScroll, follow, pin]);
-
   return useMemo(
     () => ({
       isFollowing,
@@ -834,7 +814,6 @@ export function useStickToBottom(
       following: active && !suppressed && followingState,
       onContentHeightChanged,
       disengage,
-      resumeLiveEnd,
       engage,
       runExplicitScroll,
       hasReachedLiveEnd,
@@ -842,7 +821,6 @@ export function useStickToBottom(
     [
       active,
       disengage,
-      resumeLiveEnd,
       engage,
       followingState,
       hasReachedLiveEnd,

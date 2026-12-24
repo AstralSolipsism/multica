@@ -401,7 +401,6 @@ export function ChatConversationBody({
                 freshContextMode={freshContextMode}
                 onRetryWakeup={sessionId ? handleRetryWakeup : undefined}
                 onRetryProjectCheckin={onRetryProjectCheckin}
-                resumeFollowNonce={"resumeFollowNonce" in conversation ? conversation.resumeFollowNonce as number : undefined}
                 sendScrollNonce={conversation.sendScrollNonce}
                 scrollHandleRef={scrollHandleRef}
                 showMinimap={showMinimap}
@@ -442,8 +441,7 @@ export function ChatConversationBody({
             freshContextMode={freshContextMode}
             onRetryWakeup={sessionId ? handleRetryWakeup : undefined}
             onRetryProjectCheckin={onRetryProjectCheckin}
-            resumeFollowNonce={"resumeFollowNonce" in conversation ? conversation.resumeFollowNonce as number : undefined}
-                sendScrollNonce={conversation.sendScrollNonce}
+            sendScrollNonce={conversation.sendScrollNonce}
             scrollHandleRef={scrollHandleRef}
             showMinimap={showMinimap}
           />

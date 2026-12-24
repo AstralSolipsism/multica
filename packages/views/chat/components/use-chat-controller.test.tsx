@@ -1385,6 +1385,27 @@ describe("useChatController.handleSend — compose target tracking", () => {
     };
   }
 
+  it("retries a lost first send with the same session and submission id", async () => {
+    h.store.activeSessionId = null;
+    h.store.selectedAgentId = "agent-a";
+    h.sessions = [];
+    h.agents = [agentA];
+    h.pendingTask = null;
+    const { result } = renderHook(() => useChatController());
+    const attempt = { submissionId: "stable-submission-id" };
+    const send = () => result.current.handleSend("hello", undefined, undefined, [], { attempt });
+    vi.mocked(api.sendChatMessage).mockRejectedValueOnce(new Error("response lost"));
+
+    await act(async () => { expect(await send()).toBe(false); });
+    await act(async () => { expect(await send()).toBe(true); });
+
+    expect(h.createSessionMutate).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.sendChatMessage).mock.calls.map(([session, , , id]) => [session, id])).toEqual([
+      ["new-session", attempt.submissionId],
+      ["new-session", attempt.submissionId],
+    ]);
+  });
+
   it("keeps the active retry and stores guidance under its root input owner", async () => {
     h.pendingTask = { task_id: "running-task", status: "running", supports_queue: true };
     vi.mocked(api.sendChatMessage).mockResolvedValue({

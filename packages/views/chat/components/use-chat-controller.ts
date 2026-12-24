@@ -39,7 +39,6 @@ import { useAppShell } from "../../layout/app-shell-context";
 import { createLogger } from "@multica/core/logger";
 import type { AgentPresenceDetail } from "@multica/core/agents";
 import type { Agent, ChatPendingTask, Squad } from "@multica/core/types";
-import { useChatResumeFollow } from "./labrastro-chat-resume-follow";
 
 const uiLogger = createLogger("chat.ui");
 const EMPTY_SQUADS: Squad[] = [];
@@ -166,7 +165,6 @@ export function useChatWorkspaceController(opts?: {
   const { data: projects = [], isSuccess: projectsLoaded } = useQuery(
     projectListOptions(wsId),
   );
-  const { resumeFollowNonce, resumeFollow } = useChatResumeFollow();
 
   // Labrastro (OL-362): a YSK side chat is left out of the list until its
   // first message; the lookup resolves it from its own record.
@@ -331,7 +329,6 @@ export function useChatWorkspaceController(opts?: {
           live.activeSessionId,
           sentFromSessionId,
         );
-        resumeFollow(stillOnSourceSession);
         if (stillOnSourceSession) {
           setActiveSession(sessionId);
         }
@@ -341,7 +338,6 @@ export function useChatWorkspaceController(opts?: {
     [
       agents,
       memberRole,
-      resumeFollow,
       qc,
       sessions,
       setActiveSession,
@@ -523,7 +519,7 @@ export function useChatWorkspaceController(opts?: {
 
   return {
     // Shared single-session conversation engine
-    conversation: { ...conversation, resumeFollowNonce },
+    conversation,
     // identity / lists
     wsId,
     user,

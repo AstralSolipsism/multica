@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactElement, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +31,7 @@ import { ProjectWorkbenchChat } from "../../projects/components/project-workbenc
 
 const mocks = vi.hoisted(() => ({
   sendChatMessage: vi.fn(),
+  scrollToIndex: vi.fn(),
   cancelTaskById: vi.fn(),
   listChatDraftRestores: vi.fn(),
   consumeChatDraftRestore: vi.fn(),
@@ -113,21 +114,26 @@ vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsCompact: () => false,
 }));
 vi.mock("react-virtuoso", () => ({
-  Virtuoso: ({
+  Virtuoso: function Virtuoso({
+    ref,
     data,
     itemContent,
     computeItemKey,
   }: {
+    ref: Ref<{ scrollToIndex: typeof mocks.scrollToIndex }>;
     data: unknown[];
     itemContent: (i: number, item: unknown) => ReactElement;
     computeItemKey: (i: number, item: unknown) => string;
-  }) => (
-    <div data-testid="virtuoso-list">
-      {data.map((item, i) => (
-        <div key={computeItemKey(i, item)}>{itemContent(i, item)}</div>
-      ))}
-    </div>
-  ),
+  }) {
+    useImperativeHandle(ref, () => ({ scrollToIndex: mocks.scrollToIndex }), []);
+    return (
+      <div data-testid="virtuoso-list">
+        {data.map((item, i) => (
+          <div key={computeItemKey(i, item)}>{itemContent(i, item)}</div>
+        ))}
+      </div>
+    );
+  },
 }));
 vi.mock("../../editor", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../editor")>()),
@@ -417,6 +423,32 @@ describe("Shared conversation integration (in-flight Stop & messagesPage observe
     mocks.listPendingChatTasks.mockResolvedValue({ tasks: [] });
     mocks.markChatSessionRead.mockResolvedValue(undefined);
     mocks.listTaskMessages.mockResolvedValue([]);
+  });
+
+  it.each([false, true])("pins only immediate sends, never the acknowledgement (queued: %s)", async (queued) => {
+    const qc = makeQueryClient();
+    if (queued) {
+      qc.setQueryData(chatKeys.pendingTask(SESSION_A), {
+        task_id: TASK_B, status: "running", supports_queue: true, can_supplement: false,
+      });
+    }
+    useChatStore.setState({ activeSessionId: SESSION_A });
+    let accept!: (value: unknown) => void;
+    mocks.sendChatMessage.mockReturnValueOnce(new Promise((resolve) => { accept = resolve; }));
+    renderWithProviders(qc, <ChatPage />);
+    const composer = screen.getByTestId("chat-composer");
+    fireEvent.change(composer, { target: { value: "follow up" } });
+    mocks.scrollToIndex.mockClear();
+    fireEvent.click(screen.getByRole("button", {
+      name: queued ? chat.input.queue_send_tooltip : chat.input.send_tooltip,
+    }));
+    await waitFor(() => expect(mocks.sendChatMessage).toHaveBeenCalledOnce());
+    expect(mocks.scrollToIndex).toHaveBeenCalledTimes(queued ? 0 : 1);
+
+    await act(async () => {
+      accept({ message_id: "accepted", task_id: TASK_2, created_at: "2026-12-20T00:03:00Z", queued });
+    });
+    expect(mocks.scrollToIndex).toHaveBeenCalledTimes(queued ? 0 : 1);
   });
 
   describe("Must-fix #3: single messagesPage observer per surface and 0 when ChatWindow closes", () => {

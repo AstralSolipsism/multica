@@ -32,7 +32,6 @@ export function ChatWindowMessages({
   onEditQuickAction,
   quickActionsDisabled,
   quickActionsPendingMessageId,
-  resumeFollowNonce,
   onRegenerateQuickActions,
   wakeups: wakeupsProp,
   onReady,
@@ -68,7 +67,6 @@ export function ChatWindowMessages({
   onEditQuickAction?: (action: ChatQuickAction) => void;
   quickActionsDisabled: boolean;
   quickActionsPendingMessageId: string | null;
-  resumeFollowNonce?: number;
   onRegenerateQuickActions?: (message: ChatMessage) => Promise<unknown> | void;
   wakeups?: ChatWakeup[];
   /** This area has something to show — the window can fade in around it. */
@@ -210,7 +208,6 @@ export function ChatWindowMessages({
           messages={messages}
           pendingTask={pendingTask}
           availability={availability}
-          resumeFollowNonce={resumeFollowNonce}
           hasOlderMessages={!!hasNextPage}
           isFetchingOlderMessages={isFetchingNextPage}
           onLoadOlderMessages={() => void fetchNextPage()}

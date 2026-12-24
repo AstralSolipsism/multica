@@ -201,8 +201,6 @@ interface ChatMessageListProps {
    * that reply until chat:quick_actions resolves it.
    */
   quickActionsPendingMessageId?: string | null;
-  /** Bump-on-send nonce: re-engages live-end follow after 1-line release (OL-272). */
-  resumeFollowNonce?: number;
   /** Lets the reader annotate settled assistant replies into the next message. */
   annotations?: Pick<ChatAnnotations, "cardRef" | "captureProps" | "popup" | "revealSourceRef"> &
     Partial<Pick<ChatAnnotations, "isQuoting">>;
@@ -351,7 +349,6 @@ export function ChatMessageList({
   messages,
   pendingTask,
   availability,
-  resumeFollowNonce = 0,
   firstItemIndex,
   hasOlderMessages = false,
   isFetchingOlderMessages = false,
@@ -420,7 +417,6 @@ export function ChatMessageList({
   }, []);
   const isQuoting = Boolean(annotations?.isQuoting);
   const {
-    resumeLiveEnd,
     isFollowing,
     isLatched,
     following,
@@ -446,10 +442,6 @@ export function ChatMessageList({
     (top) => virtuosoRef.current?.scrollBy({ top, behavior: "auto" }),
     active,
   );
-  const mountNonceRef = useRef(resumeFollowNonce);
-  useEffect(() => {
-    if (resumeFollowNonce !== mountNonceRef.current) resumeLiveEnd();
-  }, [resumeFollowNonce, resumeLiveEnd]);
   useEffect(() => {
     if (active && hasReachedLiveEnd) onRevealed?.();
   }, [active, hasReachedLiveEnd, onRevealed]);
