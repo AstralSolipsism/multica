@@ -14,6 +14,7 @@ import {
   hasHighlightedComment,
   resetIssueDetailTestState,
 } from "../../test/issue-detail-harness";
+import { toast } from "sonner";
 import { IssueDetail } from "./issue-detail";
 import { COMMENT_HIGHLIGHT_DURATION_MS } from "./comment-highlight";
 import { ScrollRestorationProvider, type ScrollRestorationAdapter } from "../../platform";
@@ -36,6 +37,38 @@ describe("IssueDetail (comment navigation)", () => {
   });
 
   describe("highlightCommentId scroll-to-comment", () => {
+    it("loads the linked thread outside a truncated window", async () => {
+      mockApiObj.listTimeline.mockImplementation(async (_, options) => {
+        options.onTruncated(["comment"]);
+        return mockTimeline;
+      });
+      mockApiObj.listComments.mockResolvedValue([{
+        ...mockTimeline[0], id: "old", author_type: "member", author_id: "user-1",
+        type: "comment", content: "Historical comment",
+      }]);
+      renderIssueDetailWithHighlight("old");
+      await waitFor(() => expect(hasHighlightedComment(document.getElementById("comment-old"))).toBe(true));
+      expect(mockApiObj.listComments).toHaveBeenCalledWith("issue-1", { thread: "old" });
+    });
+
+    it("consumes an inaccessible link once even with an empty timeline", async () => {
+      mockApiObj.listTimeline.mockImplementation(async (_, options) => {
+        options.onTruncated(["comment"]);
+        return [];
+      });
+      mockApiObj.listComments.mockRejectedValue(new Error("gone"));
+      const onHighlightLanded = vi.fn();
+      render(
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <QueryClientProvider client={createTestQueryClient()}>
+            <IssueDetail issueId="issue-1" highlightCommentId="gone" onHighlightLanded={onHighlightLanded} />
+          </QueryClientProvider>
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(onHighlightLanded).toHaveBeenCalledTimes(1));
+      expect(toast.error).toHaveBeenCalledWith("This comment was deleted or is unavailable.");
+    });
+
     it.each([
       { kind: "root", delayedViewport: false, lateScrollReset: false },
       { kind: "reply", delayedViewport: false, lateScrollReset: false },
@@ -541,6 +574,35 @@ describe("IssueDetail (comment navigation)", () => {
       const rootBlock = soloWrap.querySelector<HTMLElement>("[data-comment-block]")!;
       expect(card).toHaveAttribute(COMMENT_HIGHLIGHTED_ATTR, "true");
       expect(rootBlock).not.toHaveAttribute(COMMENT_HIGHLIGHTED_ATTR, "true");
+    });
+
+    it.each([
+      ["Comments", "completed"],
+      ["Activity", "failed"],
+    ])("lands on a filtered run from %s without reporting a missing comment", async (filter, status) => {
+      mockApiObj.listTimeline.mockResolvedValue([...mockTimeline, {
+        type: "activity", id: "activity", actor_type: "member", actor_id: "user-1",
+        action: "priority_changed", details: { from: "low", to: "high" }, created_at: "2026-01-17T00:30:00Z",
+      }]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([{
+        id: "run", agent_id: "agent-1", issue_id: "issue-1", status, delivered_comment_ids: [],
+        created_at: "2026-01-18T00:00:00Z", completed_at: "2026-01-18T00:05:00Z",
+      }]);
+      const client = createTestQueryClient();
+      const page = (highlightCommentId?: string) => (
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <QueryClientProvider client={client}>
+            <IssueDetail issueId="issue-1" highlightCommentId={highlightCommentId} />
+          </QueryClientProvider>
+        </I18nProvider>
+      );
+      const { rerender } = render(page());
+      const tab = await screen.findByRole("tab", { name: (label) => label.startsWith(filter) });
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute("aria-selected", "true");
+      rerender(page("run"));
+      await waitFor(() => expect(hasHighlightedComment(document.getElementById("comment-run"))).toBe(true));
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
     it("lands on a run that left no comment by its task id", async () => {

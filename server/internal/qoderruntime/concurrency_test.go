@@ -716,6 +716,28 @@ func TestRunningSessionRefreshesRotatingCredential(t *testing.T) {
 	if len(h.tokenLog) != 1 || h.tokenLog[0].session != "sess_new_1" || h.tokenLog[0].resourceID != "sesr_1" || h.tokenLog[0].token != "ghs_second" {
 		t.Fatalf("live session not refreshed: %+v", h.tokenLog)
 	}
+	h.b.cfg.GitHubTokens = map[string]string{"https://github.com/acme/app": "pat"}
+	run.CredentialIssuedAt = time.Now().Add(-credentialRefreshInterval)
+	if err := h.b.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !run.CredentialIssuedAt.IsZero() || len(h.tokenLog) != 2 || h.tokenLog[1].token != "pat" {
+		t.Fatalf("manual credential not installed: %+v", h.tokenLog)
+	}
+}
+
+func TestTransientTokenFailureDefersPreparedRun(t *testing.T) {
+	task := newTask("task-1", "")
+	task.Agent.RuntimeConfig = json.RawMessage(`{"qoder_agent_id":"agent_1","repository":{"url":"https://github.com/acme/app","ref":"main"}}`)
+	h := setupMulti(t, 1, task)
+	h.b.cfg.GitHubAppToken = func(context.Context, string, string) (string, int64, error) { return "", 0, ErrGitHubAppTransient }
+	if err := h.b.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.b.state.first()
+	if r == nil || r.Phase != "prepared" || !r.RetryAt.After(time.Now()) || h.creates != 0 {
+		t.Fatal("expected deferred run before session creation")
+	}
 }
 
 // When a deferred credential refresh outlives the prior session (it stopped

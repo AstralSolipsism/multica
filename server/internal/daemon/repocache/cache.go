@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1236,9 +1237,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			return nil, fmt.Errorf("create isolated checkout: %w", err)
 		}
 
-		for _, pattern := range agentGitExcludePatterns {
-			_ = excludeFromGitContext(ctx, worktreePath, pattern)
-		}
+		_ = excludeFromGitContext(ctx, worktreePath)
 		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
@@ -1265,9 +1264,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			return nil, fmt.Errorf("update existing worktree: %w", err)
 		}
 
-		for _, pattern := range agentGitExcludePatterns {
-			_ = excludeFromGitContext(ctx, worktreePath, pattern)
-		}
+		_ = excludeFromGitContext(ctx, worktreePath)
 
 		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
@@ -1297,9 +1294,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	}
 
 	// Exclude agent context files from git tracking.
-	for _, pattern := range agentGitExcludePatterns {
-		_ = excludeFromGitContext(ctx, worktreePath, pattern)
-	}
+	_ = excludeFromGitContext(ctx, worktreePath)
 
 	if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
 		return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
@@ -2930,8 +2925,9 @@ func removeCoAuthoredByHookContext(ctx context.Context, worktreePath string) err
 	return nil
 }
 
-func excludeFromGitContext(ctx context.Context, worktreePath, pattern string) error {
-	out, err := runGitOutputContext(ctx, "-C", worktreePath, "rev-parse", "--git-dir")
+// CreateWorktreeContext holds the repository lock across this shared read and append.
+func excludeFromGitContext(ctx context.Context, worktreePath string) error {
+	out, err := runGitOutputContext(ctx, "-C", worktreePath, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return fmt.Errorf("resolve git dir: %w", err)
 	}
@@ -2947,8 +2943,18 @@ func excludeFromGitContext(ctx context.Context, worktreePath, pattern string) er
 		return fmt.Errorf("create info dir: %w", err)
 	}
 
-	existing, _ := os.ReadFile(excludePath)
-	if strings.Contains(string(existing), pattern) {
+	existing, err := os.ReadFile(excludePath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	lines := strings.Split(strings.ReplaceAll(string(existing), "\r\n", "\n"), "\n")
+	var missing []string
+	for _, pattern := range agentGitExcludePatterns {
+		if !slices.Contains(lines, pattern) {
+			missing = append(missing, pattern)
+		}
+	}
+	if len(missing) == 0 {
 		return nil
 	}
 
@@ -2958,7 +2964,7 @@ func excludeFromGitContext(ctx context.Context, worktreePath, pattern string) er
 	}
 	defer f.Close()
 
-	if _, err := fmt.Fprintf(f, "\n%s\n", pattern); err != nil {
+	if _, err := fmt.Fprintf(f, "\n%s\n", strings.Join(missing, "\n")); err != nil {
 		return fmt.Errorf("write exclude pattern: %w", err)
 	}
 	return nil

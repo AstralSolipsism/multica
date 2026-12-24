@@ -35,12 +35,12 @@ describe("sidebar project prefs", () => {
   let getIssueViewPreference: ReturnType<typeof vi.fn>;
   let putIssueViewPreference: ReturnType<typeof vi.fn>;
 
-  function setup(get: () => Promise<IssueViewPreference>, put = async (body: PutBody) => doc(body.prefs)) {
+  function setup(get: () => Promise<IssueViewPreference>, put = async (body: PutBody) => doc(body.prefs), enabled = true) {
     getIssueViewPreference = vi.fn(get);
     putIssueViewPreference = vi.fn(put);
     setApiInstance({ getIssueViewPreference, putIssueViewPreference } as unknown as ApiClient);
     return renderHook(
-      () => ({ prefs: useSidebarProjectPrefs("ws-1"), update: useUpdateSidebarProjectPrefs("ws-1") }),
+      () => ({ prefs: useSidebarProjectPrefs("ws-1", enabled), update: useUpdateSidebarProjectPrefs("ws-1", enabled) }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
           <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -89,6 +89,15 @@ describe("sidebar project prefs", () => {
     await waitFor(() => expect(result.current.prefs.projectOrder).toEqual(["p1"]));
     expect(result.current.prefs.projectSettings).toEqual({ ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, ordering: "name" });
     expect(result.current.prefs.issueSettings).toEqual(DEFAULT_SIDEBAR_ISSUE_SETTINGS);
+  });
+
+  it("applies a cold update over the saved order", async () => {
+    const { result } = setup(async () => doc({ order: ["p1"] }), undefined, false);
+    act(() => result.current.update({ projectSettings: { showCount: false } }));
+    await waitFor(() => expect(putIssueViewPreference).toHaveBeenCalledTimes(1));
+    expect(putIssueViewPreference.mock.calls[0]![0].prefs).toMatchObject({
+      order: ["p1"], projects: { showCount: false },
+    });
   });
 
   it("does not write before the saved copy has loaded", async () => {

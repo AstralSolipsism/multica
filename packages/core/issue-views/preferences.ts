@@ -40,7 +40,11 @@ export function issueViewPreferenceOptions(wsId: string, scope: IssueViewPrefere
   });
 }
 
+type PreferenceUpdate = (saved: IssueViewPreference["prefs"] | undefined) => IssueViewPreferenceDoc;
+
 interface PreferenceWrite {
+  update?: PreferenceUpdate;
+  loadDefault?: () => Promise<IssueViewPreference["prefs"]>;
   prefs: IssueViewPreferenceDoc;
   workspaceId: string;
   workspaceSlug?: string;
@@ -65,16 +69,25 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
     // write names its own workspace rather than inherit the current one.
     mutationFn: ({ prefs, workspaceSlug }: PreferenceWrite) =>
       api.putIssueViewPreference({ ...scope, prefs }, workspaceSlug),
-    onMutate: async ({ prefs, workspaceId }) => {
+    onMutate: async (write) => {
+      const { workspaceId, update, loadDefault } = write;
+      if (update) await queryClient.ensureQueryData(issueViewPreferenceOptions(workspaceId, scope));
       const key = issueViewPrefKeys.scope(workspaceId, scope);
       await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<IssueViewPreference>(key);
+      let previous = queryClient.getQueryData<IssueViewPreference>(key);
+      let fallback;
+      if (loadDefault && !previous?.updated_at) {
+        fallback = await loadDefault();
+        // Other actions may have applied or rolled back while the defaults loaded.
+        previous = queryClient.getQueryData<IssueViewPreference>(key);
+      }
+      if (update) write.prefs = update(previous?.updated_at ? previous.prefs : fallback);
       const optimistic: IssueViewPreference = {
         scope_type: scope.scope_type,
         scope_id: scope.scope_id ?? null,
         // Non-empty: an empty updated_at means "never saved" to readers.
         updated_at: previous?.updated_at || new Date().toISOString(),
-        prefs: { ...EMPTY_VIEW_BAR_PREFS, ...prefs },
+        prefs: { ...EMPTY_VIEW_BAR_PREFS, ...write.prefs },
       };
       queryClient.setQueryData<IssueViewPreference>(key, optimistic);
       return { previous };
@@ -94,8 +107,12 @@ export function useUpdateIssueViewPreference(wsId: string, scope: IssueViewPrefe
     },
   });
   return useCallback(
-    (prefs: IssueViewPreferenceDoc) =>
-      mutate({ prefs, workspaceId: wsId, workspaceSlug: routeSlug ?? getCurrentSlug() ?? undefined }),
+    (change: IssueViewPreferenceDoc | PreferenceUpdate, loadDefault?: PreferenceWrite["loadDefault"]) =>
+      mutate({
+        ...(typeof change === "function" ? { prefs: {}, update: change, loadDefault } : { prefs: change }),
+        workspaceId: wsId,
+        workspaceSlug: routeSlug ?? getCurrentSlug() ?? undefined,
+      }),
     [mutate, wsId, routeSlug],
   );
 }

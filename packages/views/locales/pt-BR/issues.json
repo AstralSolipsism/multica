@@ -886,6 +886,7 @@
     "delete_desc": "Este comentário será excluído permanentemente. Esta ação não pode ser desfeita.",
     "delete_desc_with_replies": "Este comentário e todas as suas respostas serão excluídos permanentemente. Esta ação não pode ser desfeita.",
     "delete_desc_replies_kept": "Este comentário será excluído permanentemente. As respostas permanecem na thread. Esta ação não pode ser desfeita.",
+    "link_unavailable": "Este comentário foi excluído ou está indisponível.",
     "deleted_placeholder": "Este comentário foi excluído",
     "delete_action": "Excluir",
     "cancel_action": "Cancelar",

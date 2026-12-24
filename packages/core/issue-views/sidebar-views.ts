@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IssueView } from "../api/schemas";
 import { pinListOptions } from "../pins/queries";
 import type { PinnedItem } from "../types";
@@ -138,16 +138,22 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
   );
   const items = useMemo(() => resolveSidebarViewItems(order, views), [order, views]);
 
-  // A write replaces the whole stored order, so it waits until that order is
-  // known: the saved one, or the default derived from views and pins.
-  const ready =
-    preferenceQuery.isSuccess &&
-    (savedOrder !== null || (viewsQuery.isSuccess && (!userId || pinsQuery.isSuccess)));
+  const qc = useQueryClient();
   const write = useCallback(
-    (next: string[]) => {
-      if (ready) save({ hidden: [], order: next });
+    (update: (order: string[]) => string[]) => {
+      save(
+        (saved) => ({ hidden: [], order: update(migrateSidebarViewOrder(saved!.order)) }),
+        async () => {
+          const [allViews, allPins] = await Promise.all([
+            qc.ensureQueryData(issueViewEverywhereOptions(wsId)),
+            userId ? qc.ensureQueryData(pinListOptions(wsId, userId)) : EMPTY_PINS,
+          ]);
+          const pinned = allPins.filter((pin) => pin.item_type === "view").map((pin) => pin.item_id);
+          return { hidden: [], order: defaultSidebarViewOrder(allViews, userId, pinned) };
+        },
+      );
     },
-    [ready, save],
+    [qc, wsId, userId, save],
   );
 
   return {
@@ -156,10 +162,10 @@ export function useSidebarViews(wsId: string, userId: string | undefined, enable
     viewsPending: viewsQuery.isPending,
     isStarred: useCallback((id: string) => order.includes(id), [order]),
     star: useCallback((id: string) => {
-      if (!order.includes(id)) write([...order, id]);
-    }, [order, write]),
-    unstar: useCallback((id: string) => write(order.filter((other) => other !== id)), [order, write]),
+      write((current) => current.includes(id) ? current : [...current, id]);
+    }, [write]),
+    unstar: useCallback((id: string) => write((current) => current.filter((other) => other !== id)), [write]),
     /** Takes the visible items' ids in their new order. */
-    reorder: useCallback((visibleIds: string[]) => write(reorderSidebarViewOrder(order, visibleIds)), [order, write]),
+    reorder: useCallback((visibleIds: string[]) => write((current) => reorderSidebarViewOrder(current, visibleIds)), [write]),
   };
 }
