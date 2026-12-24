@@ -1401,6 +1401,8 @@ WITH retired_sessions AS (
         $2::bigint IS NULL
         OR COALESCE(r.channel_context_revision, 1) = $2::bigint
       )
+      AND ($3::uuid IS NULL OR r.agent_id = $3::uuid)
+      AND NOT COALESCE((r.context->>'isolated_session')::boolean, FALSE)
       AND r.retired_session_id IS NOT NULL
 ), resume_overflow_at AS (
     -- completed_at alone, where the issue-side twin coalesces four columns:
@@ -1414,6 +1416,8 @@ WITH retired_sessions AS (
         $2::bigint IS NULL
         OR COALESCE(t.channel_context_revision, 1) = $2::bigint
       )
+      AND ($3::uuid IS NULL OR t.agent_id = $3::uuid)
+      AND NOT COALESCE((t.context->>'isolated_session')::boolean, FALSE)
       AND t.status = 'failed'
       AND (
         COALESCE(t.failure_reason, '') = 'codex_resume_oversized'

@@ -227,6 +227,79 @@ func TestClaimChatExcludedSessionContinuity(t *testing.T) {
 	}
 }
 
+func TestClaimChatSessionHistoryScope(t *testing.T) {
+	if testPool == nil {
+		t.Skip("database not available")
+	}
+	for _, scope := range []string{"previous lead", "isolated check-in", "before rollover"} {
+		t.Run(scope, func(t *testing.T) {
+			agentID, runtimeID, daemonID := createRuntimeGuardAgent(t, t.Context())
+			chatID := dbfx.ChatSession(t, agentID, testutil.Cols{"runtime_id": runtimeID})
+			turn := testutil.Cols{
+				"runtime_id": runtimeID, "chat_session_id": chatID,
+				"started_at":   testutil.Raw("now() - interval '2 minutes'"),
+				"completed_at": testutil.Raw("now() - interval '1 minute'"),
+			}
+			switch scope {
+			case "previous lead":
+				oldLead := dbfx.Agent(t, "Previous lead", runtimeID)
+				dbfx.Task(t, oldLead, turn, testutil.Cols{
+					"status": "completed", "session_id": "previous", "work_dir": "/previous",
+				})
+				dbfx.Task(t, oldLead, turn, testutil.Cols{
+					"status": "completed", "session_rollout_missing": true, "completed_at": testutil.Raw("now()"),
+				})
+			case "isolated check-in":
+				dbfx.Task(t, agentID, turn, testutil.Cols{
+					"status": "failed", "session_id": "isolated", "failure_reason": "iteration_limit",
+					"context": `{"isolated_session":true}`,
+				})
+				dbfx.Task(t, agentID, turn, testutil.Cols{
+					"status": "failed", "session_rollout_missing": true, "completed_at": testutil.Raw("now()"),
+					"context": `{"isolated_session":true}`,
+				})
+			case "before rollover":
+				dbfx.Task(t, agentID, turn, testutil.Cols{"status": "completed", "session_id": "expired"})
+				dbfx.Exec(t, "UPDATE chat_session SET session_rollover_at = now() WHERE id = $1", chatID)
+			}
+			dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": chatID, "role": "user", "content": "continue"})
+			dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "chat_session_id": chatID})
+			got := claimTaskForRuntimeGuard(t, runtimeID, daemonID)
+			if got.PriorSessionID != "" || got.PriorWorkDir != "" || got.PriorSessionResumeUnavailable {
+				t.Fatalf("inherited session %q, workdir %q, gap %v", got.PriorSessionID, got.PriorWorkDir, got.PriorSessionResumeUnavailable)
+			}
+		})
+	}
+}
+
+func TestClaimChatFallbackIgnoresUnrelatedFailures(t *testing.T) {
+	if testPool == nil {
+		t.Skip("database not available")
+	}
+	agentID, runtimeID, daemonID := createRuntimeGuardAgent(t, t.Context())
+	oldLead := dbfx.Agent(t, "Previous lead", runtimeID)
+	chatID := dbfx.ChatSession(t, agentID, testutil.Cols{"runtime_id": runtimeID})
+	turn := testutil.Cols{"chat_session_id": chatID, "runtime_id": runtimeID}
+	dbfx.Task(t, agentID, turn, testutil.Cols{
+		"status": "completed", "session_id": "mine", "work_dir": "/mine",
+		"completed_at": testutil.Raw("now() - interval '2 minutes'"),
+	})
+	dbfx.Task(t, oldLead, turn, testutil.Cols{
+		"status": "failed", "failure_reason": "codex_resume_oversized",
+		"completed_at": testutil.Raw("now() - interval '1 minute'"),
+	})
+	dbfx.Task(t, agentID, turn, testutil.Cols{
+		"status": "failed", "retired_session_id": "mine", "context": `{"isolated_session":true}`,
+		"completed_at": testutil.Raw("now()"),
+	})
+	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": chatID, "role": "user", "content": "continue"})
+	dbfx.Task(t, agentID, turn)
+	got := claimTaskForRuntimeGuard(t, runtimeID, daemonID)
+	if got.PriorSessionID != "mine" || got.PriorWorkDir != "/mine" || got.PriorSessionResumeUnavailable {
+		t.Fatalf("fallback session %q, workdir %q, gap %v", got.PriorSessionID, got.PriorWorkDir, got.PriorSessionResumeUnavailable)
+	}
+}
+
 func TestClaimChatExcludedSessionHistoryCases(t *testing.T) {
 	if testPool == nil {
 		t.Skip("database not available")

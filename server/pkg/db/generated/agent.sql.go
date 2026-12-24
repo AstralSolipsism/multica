@@ -5690,6 +5690,12 @@ WHERE chat_session_id = $1
     $3::bigint IS NULL
     OR COALESCE(channel_context_revision, 1) = $3::bigint
   )
+  AND NOT COALESCE((context->>'isolated_session')::boolean, FALSE)
+  AND NOT EXISTS (
+    SELECT 1 FROM chat_session cs
+    WHERE cs.id = $1
+      AND cs.session_rollover_at >= COALESCE(agent_task_queue.completed_at, agent_task_queue.started_at)
+  )
   AND status IN ('completed', 'failed')
   AND started_at IS NOT NULL
 ORDER BY COALESCE(completed_at, started_at, dispatched_at, created_at) DESC
