@@ -1,21 +1,14 @@
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
-import type { GitHubAppInstallation, ListGitHubAppInstallationsResponse } from "@multica/core/types";
 import enCommon from "../../locales/en/common.json";
-import enForkUi from "../../locales/en/fork-ui.json";
 import enSettings from "../../locales/en/settings.json";
 
 const mockUpdateWorkspace = vi.hoisted(() => vi.fn());
-const mockGetGitHubConnectURL = vi.hoisted(() => vi.fn());
-const platformMocks = vi.hoisted(() => ({ openExternal: vi.fn(), desktop: false }));
-const mockConnectInstallation = vi.hoisted(() => vi.fn());
-const mockInvalidateQueries = vi.hoisted(() => vi.fn());
-const mockFetchQuery = vi.hoisted(() => vi.fn());
+const mockConnectGitHub = vi.hoisted(() => vi.fn());
 const mockNavReplace = vi.hoisted(() => vi.fn());
-const mockToastSuccess = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 const workspaceRef = vi.hoisted(() => ({
   current: {
@@ -30,7 +23,7 @@ const roleRef = vi.hoisted(() => ({
 }));
 const githubRef = vi.hoisted(() => ({
   current: {
-    installations: [] as { id: string; installation_id?: number; account_login: string }[],
+    installations: [] as { id: string; account_login: string }[],
     configured: true,
     repository_browse_configured: true,
     can_manage: true,
@@ -38,18 +31,6 @@ const githubRef = vi.hoisted(() => ({
 }));
 const githubQueryStateRef = vi.hoisted(() => ({
   current: { isPending: false, isFetching: false },
-}));
-// The reusable-installation query as useQuery reports it to the shared
-// connect decision. code-github.test.tsx covers the same rules against a real
-// QueryClient.
-const appInstallationsRef = vi.hoisted(() => ({
-  current: {
-    status: "success" as "pending" | "error" | "success",
-    data: { configured: true, installations: [] } as
-      | ListGitHubAppInstallationsResponse
-      | undefined,
-    isFetching: false,
-  },
 }));
 const githubRepositoriesRef = vi.hoisted(() => ({
   current: [] as {
@@ -69,11 +50,7 @@ const searchParamsRef = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey: unknown[] }) => {
-    const key = JSON.stringify(options.queryKey);
-    if (key.includes("app-installations")) return appInstallationsRef.current;
-    return { data: githubRef.current, ...githubQueryStateRef.current };
-  },
+  useQuery: () => ({ data: githubRef.current, ...githubQueryStateRef.current }),
   useInfiniteQuery: () => ({
     data: {
       pages: [
@@ -91,11 +68,7 @@ vi.mock("@tanstack/react-query", () => ({
     isFetchingNextPage: false,
     fetchNextPage: vi.fn(),
   }),
-  useQueryClient: () => ({
-    setQueryData: vi.fn(),
-    invalidateQueries: mockInvalidateQueries,
-    fetchQuery: mockFetchQuery,
-  }),
+  useQueryClient: () => ({ setQueryData: vi.fn() }),
   queryOptions: <T,>(options: T) => options,
   infiniteQueryOptions: <T,>(options: T) => options,
 }));
@@ -110,20 +83,12 @@ vi.mock("@multica/core/paths", () => ({
 vi.mock("@multica/core/workspace/queries", () => ({
   workspaceKeys: { list: () => ["workspaces"] },
 }));
-vi.mock("@multica/core/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@multica/core/api")>()),
+vi.mock("@multica/core/api", () => ({
   api: {
     updateWorkspace: mockUpdateWorkspace,
-    getGitHubConnectURL: mockGetGitHubConnectURL,
-    connectGitHubInstallation: mockConnectInstallation,
   },
 }));
-vi.mock("sonner", () => ({ toast: { success: mockToastSuccess, error: mockToastError } }));
-vi.mock("../../platform", async (importOriginal) => ({
-  ...await importOriginal(),
-  isDesktopShell: () => platformMocks.desktop,
-  openExternal: platformMocks.openExternal,
-}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mockToastError } }));
 vi.mock("../../navigation", () => ({
   useNavigation: () => ({
     push: vi.fn(),
@@ -133,21 +98,18 @@ vi.mock("../../navigation", () => ({
   }),
 }));
 
-const mockConnectGitHub = vi.hoisted(() => vi.fn());
+import { RepositoriesSection, repositoryIdentity } from "./repositories-section";
+
 const connection = {
   connecting: false,
   connect: mockConnectGitHub,
+  connectExisting: vi.fn(),
+  connectNewInstall: vi.fn(),
   connectedInstallationID: "",
   reset: vi.fn(),
 };
 
-import { useGitHubConnectionStore } from "@multica/core/github";
-import { RepositoriesSection, repositoryIdentity } from "./repositories-section";
-
-const TEST_RESOURCES = {
-  en: { common: enCommon, settings: enSettings, "fork-ui": enForkUi },
-};
-const INSTALL_URL = "https://github.com/apps/multica/installations/new";
+const TEST_RESOURCES = { en: { common: enCommon, settings: enSettings } };
 
 function Wrapper({ children }: { children: ReactNode }) {
   return (
@@ -157,17 +119,8 @@ function Wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-function offerForReuse(...installations: GitHubAppInstallation[]) {
-  appInstallationsRef.current = {
-    status: "success",
-    data: { configured: true, installations },
-    isFetching: false,
-  };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
-  connection.connectedInstallationID = "";
   workspaceRef.current = {
     id: "workspace-1",
     name: "Test Workspace",
@@ -182,16 +135,14 @@ beforeEach(() => {
     can_manage: true,
   };
   githubQueryStateRef.current = { isPending: false, isFetching: false };
-  offerForReuse();
   githubRepositoriesRef.current = [];
   repositorySelectionRef.current = "unknown";
   searchParamsRef.current = new URLSearchParams("tab=code");
+  connection.connectedInstallationID = "";
   mockUpdateWorkspace.mockImplementation(async (_id: string, payload: object) => ({
     ...workspaceRef.current,
     ...payload,
   }));
-  mockGetGitHubConnectURL.mockResolvedValue({ configured: true, url: INSTALL_URL });
-  mockInvalidateQueries.mockResolvedValue(undefined);
 });
 
 async function openAddMenu(user: ReturnType<typeof userEvent.setup>) {
@@ -367,106 +318,34 @@ describe("RepositoriesSection", () => {
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
   });
 
-  it("keeps the desktop connection handoff when starting from the repositories entry", async () => {
-    mockGetGitHubConnectURL.mockResolvedValueOnce({
-      configured: true,
-      url: "https://github.com/apps/multica/installations/new",
-      connection_id: "desktop-nonce",
-    });
-    platformMocks.desktop = true;
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+  it("starts GitHub connection through the shared handler", async () => {
     const user = userEvent.setup();
     render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
     await openAddMenu(user);
     await user.click(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", {
-        desktop: true,
-        returnTo: "repositories",
-      });
-      expect(platformMocks.openExternal).toHaveBeenCalledWith(
-        "https://github.com/apps/multica/installations/new",
-        { webTarget: "same-tab" },
-      );
-    });
-    expect(open).not.toHaveBeenCalled();
-    expect(useGitHubConnectionStore.getState().connection).toEqual({
-      workspaceID: "workspace-1",
-      connectionID: "desktop-nonce",
-      installationID: "",
-    });
-    act(() =>
-      useGitHubConnectionStore.getState().complete({
-        installation: { id: "install-1", workspace_id: "workspace-1" },
-        connection_id: "desktop-nonce",
-      }),
-    );
-    expect(useGitHubConnectionStore.getState().connection?.installationID).toBe("install-1");
-    open.mockRestore();
-    platformMocks.desktop = false;
-  });
-
-  it("starts GitHub connection with the signed repository return target", async () => {
-    mockGetGitHubConnectURL.mockResolvedValue({
-      configured: true,
-      url: "https://github.com/apps/multica/installations/new",
-    });
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    const user = userEvent.setup();
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await openAddMenu(user);
-    await user.click(await screen.findByRole("menuitem", { name: /Connect GitHub/ }));
-
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-      expect(open).toHaveBeenCalledWith(
-        "https://github.com/apps/multica/installations/new",
-        "_blank",
-        "noopener",
-      );
-    });
-    open.mockRestore();
+    expect(mockConnectGitHub).toHaveBeenCalledOnce();
   });
 
   it("keeps both browsing and adding an account available after connecting", async () => {
-    githubRef.current.installations = [{ id: "existing", installation_id: 101, account_login: "alice" }];
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    githubRef.current.installations = [{ id: "existing", account_login: "alice" }];
     const user = userEvent.setup();
     render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
     await openAddMenu(user);
     expect(await screen.findByRole("menuitem", { name: "Choose from GitHub" })).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Add account or organization" }));
-    await waitFor(() => {
-      expect(mockGetGitHubConnectURL).toHaveBeenCalledWith("workspace-1", "repositories");
-    });
-    expect(open).toHaveBeenCalledWith(INSTALL_URL, "_blank", "noopener");
-    expect(mockConnectGitHub).not.toHaveBeenCalled();
+    expect(mockConnectGitHub).toHaveBeenCalledOnce();
     expect(mockUpdateWorkspace).not.toHaveBeenCalled();
-    open.mockRestore();
   });
 
-  it.each([
-    ["an existing installation", () => {
-      githubRef.current.installations = [{ id: "existing", account_login: "alice" }];
-    }],
-    ["no installation yet", () => {
-      githubRef.current.installations = [];
-    }],
-  ])(
-    "honors can_manage for GitHub even when workspace editing is available (%s)",
-    async (_case, arrange) => {
-      githubRef.current.can_manage = false;
-      arrange();
-      const user = userEvent.setup();
-      render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-      await openAddMenu(user);
-      expect(await screen.findByRole("menuitem", { name: "Enter a URL..." })).toBeInTheDocument();
-      expect(screen.queryByRole("menuitem", { name: /GitHub|Add account/ })).toBeNull();
-    },
-  );
+  it("honors can_manage for GitHub even when workspace editing is available", async () => {
+    githubRef.current.can_manage = false;
+    githubRef.current.installations = [{ id: "existing", account_login: "alice" }];
+    const user = userEvent.setup();
+    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
+    await openAddMenu(user);
+    expect(await screen.findByRole("menuitem", { name: "Enter a URL..." })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /GitHub|Add account/ })).toBeNull();
+  });
 
   it.each([
     ["missing_authorization", /GitHub did not return user authorization/],
@@ -600,17 +479,13 @@ describe("RepositoriesSection", () => {
     expect(mockNavReplace).toHaveBeenCalledWith("/acme/settings?tab=code");
   });
 
-  it("uses the generic install callback failure", async () => {
-    // persist_failed has its own message; an unknown code is what falls back.
-    searchParamsRef.current = new URLSearchParams("tab=github&github_error=unexpected_code");
-
+  it("opens the picker for the installation completed in the desktop window", async () => {
+    githubRef.current.installations = [{ id: "new-install", account_login: "new-org" }];
+    connection.connectedInstallationID = "new-install";
     render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-
-    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith("Could not connect GitHub. Try again.");
-    expect(mockNavReplace).toHaveBeenCalledWith("/acme/settings?tab=github");
-    expect(screen.queryByRole("heading", { name: "Choose GitHub repositories" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Choose GitHub repositories" })).toBeInTheDocument();
+    expect(connection.reset).toHaveBeenCalled();
+    expect(mockUpdateWorkspace).not.toHaveBeenCalled();
   });
 
   it("clears the GitHub callback query after an empty installation result", async () => {
@@ -622,20 +497,6 @@ describe("RepositoriesSection", () => {
       expect(mockNavReplace).toHaveBeenCalledWith("/acme/settings?tab=repositories");
     });
     expect(screen.queryByRole("heading", { name: "Choose GitHub repositories" })).toBeNull();
-  });
-
-  it("opens the picker for the installation completed in the desktop window", async () => {
-    githubRef.current = {
-      ...githubRef.current,
-      installations: [{ id: "new-install", account_login: "new-org" }],
-    };
-    connection.connectedInstallationID = "new-install";
-    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
-    expect(
-      await screen.findByRole("heading", { name: "Choose GitHub repositories" }),
-    ).toBeTruthy();
-    expect(connection.reset).toHaveBeenCalled();
-    expect(mockUpdateWorkspace).not.toHaveBeenCalled();
   });
 });
 

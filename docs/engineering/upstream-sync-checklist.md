@@ -79,6 +79,13 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   update the expected filenames. Point `TestLabrastroWakeupCaptureMatchesUpstream`
   at the new pair and verify both fresh-install and upgrade order.
 
+- [ ] Run `TestLegacyForeignKeysMatchList` and check the application cascades for
+  tables without foreign keys. `DeleteChatSessionRows` must delete the tip source
+  (9025) for both session and account deletion. Issue deletion must clear tips
+  and milestone assignments (9083), and skill deletion must clear placements
+  (9001). Exercise `TestLabrastroTipChatLifecycle`, `TestLabrastroDeleteIssueMilestone`
+  and `TestLabrastroDeleteSkillPlacement` against migrated PostgreSQL.
+
 ## Go formatting scope
 
 - [ ] The review's `gofmt-exceptions` check requires every entry of
@@ -148,6 +155,22 @@ its sync PR and upgrade issue, not in per-sync ledger files under
   Follow the workspace review rule, including two sequential expert approvals
   for CI/release changes. Leave merge to the reviewer; migration/deployment,
   release publication and live feed activation remain separately authorized.
+
+## Upstream ownership since v0.17.2
+
+- Use the upstream GitHub App connection, installation reuse and permission
+  checks. Keep migrations 079 and 133. Do not restore the OL-928 installation
+  listing, binding routes or client overrides. Before deployment verify
+  `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_SLUG`,
+  `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_BOT_USER_ID`.
+- Use upstream Antigravity MCP handling (#13126), terminal tool steps and
+  billing (#13130), Codex pool safety (#13132), skill Markdown links (#13506),
+  table behavior (#13539) and Composio fixtures (#13540). Do not replay these
+  patches. Keep the independent branding, stdin and supplemental prompt
+  behavior, explicit-zero usage accounting, Wiki links and math coverage.
+- Leave `FF_MULTICA_V1` off by default. Keep the flat mention picker with
+  cached Wiki suggestions and reserved search slots. Check localized release
+  copy for 0.17.0–0.17.2 and the self-hosted exclusion of `workspace-plans`.
 
 ## Retained fork product constraints
 
@@ -275,10 +298,10 @@ particular:
   reply expectations and message metadata, with quota delivery on upstream
   rate-limit hooks; `claude.go` keeps branding, tips and stream message
   attribution and uses upstream `parseClaudeRateLimitEvent` for the entire
-  quota path; `codex.go` keeps the Labrastro Agent SDK title and the pool
-  safety checks for open commands, collaboration calls and active agents
-  (reset those sets in `codex_process.go`), with `codexResultUsageMap` and
-  JSONL parsing upstream.
+  quota path; `codex.go` keeps the Labrastro Agent SDK title. Pool safety
+  checks for open commands, collaboration calls and active agents, their
+  resets in `codex_process.go`, `codexResultUsageMap` and JSONL parsing
+  follow upstream; fork media jobs use the shared owned-process wait path.
 - Auth and account deletion: `server/internal/middleware/auth.go` retains
   `auth.WithIdentity(...)` injection across the `task` and unified `pat`
   authentication branches (cached and DB via `resolvePAT`, forwarding

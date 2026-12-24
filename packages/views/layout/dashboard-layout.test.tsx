@@ -3,6 +3,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => null }));
 vi.mock("./dashboard-guard", () => ({
   DashboardGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -13,6 +14,7 @@ vi.mock("@multica/ui/components/ui/sidebar", () => ({
 }));
 vi.mock("./app-rail", () => ({ AppRail: () => null }));
 vi.mock("./app-shell-context", () => ({
+  useV1DocsTreeVisible: () => false,
   AppShellProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock("./compact-nav-sheet", () => ({ CompactNavSheet: () => null }));

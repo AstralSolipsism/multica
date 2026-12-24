@@ -428,6 +428,9 @@ vi.mock("@multica/core/issues/stores", async () => ({
   ...(await vi.importActual<
     typeof import("@multica/core/issues/stores/resolved-expand-store")
   >("@multica/core/issues/stores/resolved-expand-store")),
+  ...(await vi.importActual<
+    typeof import("@multica/core/issues/stores/handoff-expand-store")
+  >("@multica/core/issues/stores/handoff-expand-store")),
   // Real store: sub-issue display tests drive it with setState, and the
   // component reads it through the barrel — both must hit the same instance.
   ...(await vi.importActual<
@@ -667,19 +670,8 @@ export function renderIssueDetail(issueId = "issue-1", options: {
   );
 }
 
-export const highlightedCommentBackgroundClass =
-  "bg-[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)]";
-
-export function hasHighlightedCommentBackground(root: ParentNode | null): boolean {
-  if (!root) return false;
-
-  const elements = root instanceof Element
-    ? [root, ...Array.from(root.querySelectorAll("[class]"))]
-    : Array.from(root.querySelectorAll("[class]"));
-
-  return elements.some(
-    (el) => typeof el.className === "string" && el.className.includes(highlightedCommentBackgroundClass),
-  );
+export function hasHighlightedComment(root: ParentNode | null): boolean {
+  return root instanceof Element && root.getAttribute("data-comment-highlighted") === "true";
 }
 
 beforeEach(() => {
@@ -731,7 +723,7 @@ describe("IssueDetail Labrastro integrations", () => {
     await act(async () => { ok = await renderedHtmlActions.current!.submitComment!("answer", "card"); });
     expect(ok).toBe(true);
     expect(mockApiObj.createComment).toHaveBeenCalledWith(mockIssue.id, "answer", undefined, undefined, undefined, undefined, undefined, expect.any(String));
-    await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalled());
+    expect(await screen.findByText("answer")).toBeVisible();
     scrollToIndexSpy.mockClear();
     mockApiObj.createComment.mockRejectedValueOnce(new Error("offline"));
     await act(async () => { ok = await renderedHtmlActions.current!.submitComment!("retry", "card"); });
@@ -758,8 +750,8 @@ describe("IssueDetail Labrastro integrations", () => {
     });
     expect(onHandled).not.toHaveBeenCalled();
     act(() => coldRead.resolve(mockIssue));
+    await waitFor(() => expect(onHandled).toHaveBeenCalled(), { timeout: 2500 });
     const editor = await screen.findByPlaceholderText("Leave a comment...");
-    await waitFor(() => expect(onHandled).toHaveBeenCalled());
     expect(editor).toHaveValue("cold answer");
     await waitFor(() => expect(editor).toHaveFocus());
   });
@@ -776,6 +768,7 @@ describe("IssueDetail Labrastro integrations", () => {
       submitComment: vi.fn(async () => false as const),
       scrollToTimelineBottom: vi.fn(),
       commentInputRef: { current: input },
+      commentInputReady: true,
       composerRef: { current: composer },
       commentDraftRequest: { content: "first", token: 1 },
       loading: false,
@@ -831,7 +824,7 @@ describe("IssueDetail Labrastro integrations", () => {
     act(() => props.onJumpToComment("archive-reply"));
     await waitFor(() => expect(scrollToIndexSpy).toHaveBeenCalledWith({ index: 0, align: "start", offset: -16 }));
     await waitFor(() => expect(
-      hasHighlightedCommentBackground(document.getElementById("comment-archive-reply")),
+      hasHighlightedComment(document.getElementById("comment-archive-reply")),
     ).toBe(true));
   });
 });

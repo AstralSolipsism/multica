@@ -29,9 +29,6 @@
       "glb_paused": "En pausa",
       "glb_preview_failed": "No se pudo cargar este modelo 3D. Descárgalo para examinarlo en otro visor.",
       "glb_webgl_unavailable": "WebGL no está disponible, por lo que no se puede previsualizar este modelo 3D. Descárgalo para examinarlo en otro visor."
-    },
-    "mention": {
-      "group_wiki": "Wiki base"
     }
   },
   "runtimes": {

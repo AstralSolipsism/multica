@@ -64,7 +64,7 @@ const BRIDGE_SCRIPT = [
   "function shimHistory(n){var o=window.history&&window.history[n];if(typeof o!=='function')return;var w=function(s,t,u){try{return o.call(window.history,s,t,u)}catch(_){var i=typeof u==='string'?u.indexOf('#'):-1;if(i>=0){try{location.hash=u.slice(i)}catch(__){}}}};try{window.history[n]=w}catch(_){}}",
   "shimHistory('replaceState');shimHistory('pushState');",
   "function px(v){return parseFloat(v)||0}",
-  "var last=-1,lastBody=-1,hover=false,held=-1,input=false,inputUntil=0,width=window.innerWidth;",
+  "var last=-1,lastBody=-1,hover=false,held=-1,input=false,inputUntil=0,width=window.innerWidth,viewport=window.innerHeight;",
   "function inAction(){return performance.now()<inputUntil}",
   // A :hover rule can move the frame out from under the pointer, which
   // cancels the rule and puts it right back. Keep the last stable measurement
@@ -119,17 +119,36 @@ const BRIDGE_SCRIPT = [
   "var extra=px(bs.paddingBottom)+px(bs.borderBottomWidth)+px(bs.marginBottom);",
   "var bodyH=bottom?Math.ceil(bottom+extra):0,total=Math.max(bottom,overlayBottom);",
   "var h=total?Math.ceil(total+extra):0;",
+  // Only count growth that coincides with a change in frame height. A
+  // resize that leaves the content unchanged still acknowledges the new
+  // viewport, so the next independent batch starts a fresh sequence.
+  "var follows=viewport!==window.innerHeight&&width===window.innerWidth;",
+  "viewport=window.innerHeight;",
   "if(width!==window.innerWidth){width=window.innerWidth;hover=false;held=-1}",
   "var settled=finalFrame===true&&h!==window.innerHeight;",
   "if(h===last&&bodyH===lastBody&&!settled){held=-1;return}",
   "if(h===held)return;",
   "if(last>=0&&hover){held=h;arm();return}",
-  "var m={type:'height',height:h,bodyHeight:bodyH};if(settled||(input&&inAction()))m.interaction=true;",
+  "var m={type:'height',height:h,bodyHeight:bodyH};if(last<0||!follows||settled||(input&&inAction()))m.reset=true;",
   "input=false;held=-1;last=h;lastBody=bodyH;post(m)}",
+  "window.addEventListener('resize',measure);",
   "window.addEventListener('message',function(e){var m=e.data;",
-  "if(e.source!==parent||!m||m[K]!==1||m.type!=='measure')return;held=last=lastBody=-1;measure()});",
+  "if(e.source!==parent||!m||m[K]!==1)return;",
+  "if(m.type==='measure'){held=last=lastBody=-1;measure()}",
+  // Reposition the focused control or fragment after the host lifts its
+  // clip. Keep DOM access inside the sandbox, including for named anchors.
+  "if(m.type==='reveal'){var t=document.activeElement;",
+  "var hash=window.location.hash;",
+  "if(hash&&(!t||t===document.body||t.tagName==='A'&&t.hash===hash)){",
+  "t=document.querySelector(':target');",
+  "if(!t)try{var name=decodeURIComponent(hash.slice(1));",
+  "t=Array.from(document.getElementsByName(name)).find(function(a){return a.tagName==='A'})}catch(_){}}",
+  "if(t&&t!==document.body)t.scrollIntoView({block:'nearest',behavior:'instant'})}});",
   "var failed=false;",
   "window.addEventListener('error',function(e){if(failed)return;var t=e.target;",
+  // During reflow the browser can defer observer notifications to its next
+  // frame. Don't replace a working preview or consume its first script error.
+  "if(t===window&&!e.error&&e.message&&e.message.startsWith('ResizeObserver loop'))return;",
   "if(t&&t!==window&&t.tagName){if(t.tagName!=='SCRIPT')return;failed=true;",
   "post({type:'error',message:'Failed to load '+(t.getAttribute('src')||'a script'),line:0});return}",
   "failed=true;post({type:'error',message:String(e.message||'Script error'),line:e.lineno||0})},true);",
@@ -209,7 +228,7 @@ export function buildHtmlBlockDocument(html: string, theme: HtmlBlockTheme): str
 
 export type HtmlBlockMessage =
   | { type: "navigate" }
-  | { type: "height"; height: number; bodyHeight?: number; interaction?: boolean }
+  | { type: "height"; height: number; bodyHeight?: number; reset?: boolean }
   | { type: "error"; message: string; line: number };
 
 /** Upper bound on any reported height; a runaway document stops here. */
@@ -236,7 +255,7 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
       ...(typeof bodyHeight === "number" && Number.isFinite(bodyHeight)
         ? { bodyHeight: clamp(bodyHeight) }
         : {}),
-      ...(record.interaction === true && { interaction: true }),
+      ...(record.reset === true && { reset: true }),
     };
   }
   if (record.type === "error") {
@@ -254,8 +273,8 @@ export function readHtmlBlockMessage(data: unknown): HtmlBlockMessage | null {
 /**
  * Height tracking with a guard against documents whose height follows the
  * frame (a child sized in `vh`, say): each resize makes such a document grow by
- * the same step, forever. Three growths in a row by the same step read as that
- * loop, and the height stops there.
+ * the same step, forever. Three equal steps driven by viewport changes stop the loop.
+ * Independent content changes reset the baseline, even after a freeze.
  */
 export interface HtmlBlockHeight {
   height: number | null;

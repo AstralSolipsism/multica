@@ -17,12 +17,14 @@ export interface HistoryProcess {
 /** Historical transcripts stay out of the request path until their fold is opened. */
 export function useHistoryProcess(taskId: string | null, message: ChatMessage | undefined) {
   const canFetchTaskMessages = isTaskMessageTaskId(taskId);
+  // A live turn keeps its mounted stream and fold state when the answer persists.
+  const [historical] = useState(Boolean(message));
   const [processOpen, setProcessOpen] = useState(false);
   const taskQuery = useQuery({
     ...taskMessagesOptions(taskId ?? ""),
     enabled: canFetchTaskMessages && (!message || processOpen),
   });
-  const historyProcess: HistoryProcess | undefined = message && canFetchTaskMessages
+  const historyProcess: HistoryProcess | undefined = historical && message && canFetchTaskMessages
     ? {
         onOpenChange: setProcessOpen,
         loading: taskQuery.isPending,

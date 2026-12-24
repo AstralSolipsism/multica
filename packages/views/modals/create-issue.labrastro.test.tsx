@@ -17,8 +17,8 @@ const copy = vi.hoisted(() => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-test" }));
 vi.mock("@multica/core/issues/stores/draft-store", () => ({
   useIssueDraftStore: (selector: (state: unknown) => unknown) => selector({
-    draft: { manual: { blocked_by: draft.blockedBy } },
-    setManual,
+    draft: { blocked_by: draft.blockedBy },
+    setDraft: setManual,
   }),
 }));
 vi.mock("@multica/core/issues/queries", () => ({

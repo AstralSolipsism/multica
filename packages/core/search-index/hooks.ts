@@ -31,13 +31,16 @@ export function useLocalSearchIndexSync(
   workspaceId: string | null,
   workspaceSlug: string | null,
 ): void {
+  const { data: workspaces } = useQuery({ ...workspaceListOptions(), enabled: !!userId });
+  const issuePrefix = workspaces?.find((workspace) => workspace.id === workspaceId)?.issue_prefix;
+
   useEffect(() => {
     if (!userId || !workspaceId || !workspaceSlug) return;
     const index = getLocalSearchIndex();
     const idleTimeoutMs = 3_000;
     let attached = false;
     const attach = () => {
-      index.attach({ userId, workspaceId, workspaceSlug });
+      index.attach({ userId, workspaceId, workspaceSlug, issuePrefix });
       attached = true;
     };
     const idleId = typeof window.requestIdleCallback === "function"
@@ -50,13 +53,12 @@ export function useLocalSearchIndexSync(
       if (fallbackId !== null) clearTimeout(fallbackId);
       if (attached) index.detach();
     };
-  }, [userId, workspaceId, workspaceSlug]);
+  }, [userId, workspaceId, workspaceSlug, issuePrefix]);
 
   // Membership is the only access boundary, so the workspace list says which
   // copies may stay on this device. This catches every way access can end,
   // including ones this client never saw an event for (removed while offline,
   // deleted from another device).
-  const { data: workspaces } = useQuery({ ...workspaceListOptions(), enabled: !!userId });
   useEffect(() => {
     if (!userId || !workspaces) return;
     void getLocalSearchIndex().prune(

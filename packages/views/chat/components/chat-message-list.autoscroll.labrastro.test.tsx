@@ -29,14 +29,14 @@ function taskMsg(seq: number, content: string): TaskMessagePayload {
 function renderStreamingChat() {
   const qc = new QueryClient();
   qc.setQueryData(chatKeys.taskMessages(TASK_ID), [taskMsg(0, "Looking into it. ")]);
-  const tree = (resumeFollowNonce = 0) => (
+  const tree = (sendScrollNonce = 0) => (
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
       <QueryClientProvider client={qc}>
         <ChatMessageList
           messages={[]}
           pendingTask={{ task_id: TASK_ID, status: "running" }}
           availability={undefined}
-          resumeFollowNonce={resumeFollowNonce}
+          sendScrollNonce={sendScrollNonce}
         />
       </QueryClientProvider>
     </I18nProvider>
@@ -48,7 +48,7 @@ function renderStreamingChat() {
     scroll: chatListScroller(el),
     followsAtBottom: () =>
       view.container.querySelector("[data-follow-at-bottom]")?.getAttribute("data-follow-at-bottom"),
-    sendOwnMessage: () => act(() => view.rerender(tree(1))),
+    renderSend: (nonce: number) => act(() => view.rerender(tree(nonce))),
     streamChunk: (seq: number) => {
       act(() => {
         qc.setQueryData<TaskMessagePayload[]>(
@@ -103,15 +103,21 @@ describe("ChatMessageList Labrastro auto-scroll (OL-272)", () => {
   });
 
   it("resumes following when the reader sends from a scrolled-up position", () => {
-    const { scroll, streamChunk, sendOwnMessage, followsAtBottom } = renderStreamingChat();
+    const { scroll, streamChunk, renderSend, followsAtBottom } = renderStreamingChat();
     scroll.readerScrollsUp(100);
     expect(followsAtBottom()).toBe("false");
-    sendOwnMessage();
+    renderSend(1);
     expect(scroll.pinCalls()).toEqual([{ index: "LAST", align: "end" }]);
     expect(scroll.distanceFromBottom()).toBe(0);
     streamChunk(9);
     scroll.grow(180);
     expect(scroll.pinCalls()).toHaveLength(2);
     expect(scroll.distanceFromBottom()).toBe(0);
+
+    // Acknowledgement of the same send must respect a new reading position.
+    scroll.readerScrollsUp(100);
+    renderSend(1);
+    expect(scroll.distanceFromBottom()).toBe(100);
+    expect(followsAtBottom()).toBe("false");
   });
 });

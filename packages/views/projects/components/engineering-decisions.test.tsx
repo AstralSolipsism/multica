@@ -8,7 +8,11 @@ import { EngineeringDecisions } from "./engineering-decisions";
 
 const mutateAsync = vi.fn().mockResolvedValue({ agent_started: true });
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
-vi.mock("@multica/core/issues/mutations", () => ({ useAnswerCommentQuestion: () => ({ mutateAsync }) }));
+vi.mock("@multica/core/issues/mutations", () => ({
+  useAnswerCommentQuestion: () => ({ mutateAsync }),
+  useDismissCommentQuestion: () => ({ mutateAsync: vi.fn() }),
+  usePendingQuestionRequest: () => null,
+}));
 vi.mock("@multica/core/workspace/hooks", () => ({ useActorName: () => ({ getActorName: () => "Agent" }) }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../editor", () => ({ ReadonlyContent: ({ content }: { content: string }) => <p>{content}</p> }));

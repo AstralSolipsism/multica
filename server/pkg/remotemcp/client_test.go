@@ -68,7 +68,8 @@ func TestIsPublicAddressRefusesRangesEmbeddingIPv4(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// The fake-ip allowance widens only 198.18.0.0/15, never these.
 			for _, allowProxyFakeIP := range []bool{false, true} {
-				if got := isPublicAddress(netip.MustParseAddr(tt.address), allowProxyFakeIP); got != tt.public {
+				_, err := validatePublicHTTPSEndpoint(t.Context(), "https://mcp.example.com", nil, staticResolver{"mcp.example.com": {netip.MustParseAddr(tt.address)}}, allowProxyFakeIP)
+				if got := err == nil; got != tt.public {
 					t.Errorf("isPublicAddress(%s, allowProxyFakeIP=%v) = %v, want %v", tt.address, allowProxyFakeIP, got, tt.public)
 				}
 			}
@@ -343,5 +344,48 @@ func TestReadSSEResponseRejectsInvalidJSONRPCData(t *testing.T) {
 				t.Fatalf("readSSEResponse = %q, %v; want invalid JSON-RPC data error", raw, err)
 			}
 		})
+	}
+}
+
+func TestPublicEndpointDNSAnswers(t *testing.T) {
+	t.Setenv(DevOriginsEnv, "")
+	const host = "mcp.example.com"
+	const raw = "https://" + host + "/mcp"
+	for _, addr := range []string{
+		"0.0.0.1",
+		"64:ff9b::10.0.0.1",
+		"2606:4700:4700::1111%eth0",
+		"::ffff:8.8.8.8%eth0",
+	} {
+		resolver := staticResolver{host: {netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr(addr)}}
+		if _, err := ValidatePublicHTTPSEndpoint(t.Context(), raw, nil, resolver); err == nil || !strings.Contains(err.Error(), "non-public") {
+			t.Errorf("mixed answers including %s: got %v, want non-public error", addr, err)
+		}
+	}
+	resolver := staticResolver{host: {netip.MustParseAddr("64:ff9b::8.8.8.8")}}
+	if _, err := ValidatePublicHTTPSEndpoint(t.Context(), raw, nil, resolver); err != nil {
+		t.Fatalf("public NAT64 endpoint: %v", err)
+	}
+}
+
+func TestPublicEndpointLiteralsAtValidationAndDial(t *testing.T) {
+	t.Setenv(DevOriginsEnv, "")
+	for _, host := range []string{"[2606:4700:4700::1111%25eth0]", "[::ffff:8.8.8.8%25eth0]", "[64:ff9b::10.0.0.1]"} {
+		raw := "https://" + host + "/mcp"
+		if _, err := ValidatePublicHTTPSEndpoint(t.Context(), raw, nil, nil); err == nil || !strings.Contains(err.Error(), "non-public") {
+			t.Errorf("validate %s: got %v, want non-public error", host, err)
+		}
+		endpoint, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport := NewSecureHTTPClient(endpoint).Transport.(*http.Transport)
+		// Cancel before dialing so a regression cannot make a live connection.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = transport.DialContext(ctx, "tcp", endpoint.Host+":443")
+		if err == nil || !strings.Contains(err.Error(), "non-public") {
+			t.Errorf("dial %s: got %v, want non-public error", host, err)
+		}
 	}
 }

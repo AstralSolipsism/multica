@@ -219,27 +219,30 @@ vi.mock("@multica/core/agents", () => ({
   useCustomizeConversationStartersHref: () => null,
   useWorkspaceAgentAvailability: () => "available",
 }));
-vi.mock("@multica/core/chat/queries", () => ({
-  chatKeys: {
-    sessions: (id: string) => ["chat", "sessions", id],
-    messages: (id: string) => ["chat", "messages", id],
-    messagesPage: (id: string) => ["chat", "messages-page", id],
-    pendingTask: (id: string) => ["chat", "pending-task", id],
-    quickActionsPending: (id: string) => ["chat", "quick-actions-pending", id],
-    quickActionsFailure: (id: string) => ["chat", "quick-actions-failure", id],
-  },
-  isTaskMessageTaskId: (taskId: string) => !taskId.startsWith("local:"),
-  sortChatSessions: (sessions: ChatSession[]) => [...sessions],
-  chatQuickActionsFailureOptions: () => ({ queryKey: ["chat", "quick-actions-failure"] }),
-  chatSessionsOptions: () => ({ queryKey: ["chat", "sessions"] }),
-  chatMessagesPageOptions: () => ({ queryKey: ["chat", "messages-page"] }),
-  pendingChatTaskOptions: () => ({ queryKey: ["chat", "pending-task"] }),
-  pendingChatTasksOptions: () => ({ queryKey: ["chat", "pending-tasks"] }),
-  usePendingChatTurnPolling: vi.fn(),
-  taskMessagesOptions: () => ({ queryKey: ["chat", "task-messages"] }),
-  chatQuickActionsPendingOptions: () => ({ queryKey: ["chat", "quick-actions-pending"] }),
-  chatWakeupsOptions: (sessionId: string) => ({ queryKey: ["chat", "wakeups", sessionId], queryFn: async () => [] }),
-}));
+vi.mock("@multica/core/chat/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/chat/queries")>();
+  return {
+    chatKeys: {
+      sessions: (id: string) => ["chat", "sessions", id],
+      messages: (id: string) => ["chat", "messages", id],
+      messagesPage: (id: string) => ["chat", "messages-page", id],
+      pendingTask: (id: string) => ["chat", "pending-task", id],
+      quickActionsPending: (id: string) => ["chat", "quick-actions-pending", id],
+      quickActionsFailure: (id: string) => ["chat", "quick-actions-failure", id],
+    },
+    isTaskMessageTaskId: actual.isTaskMessageTaskId,
+    sortChatSessions: (sessions: ChatSession[]) => [...sessions],
+    chatQuickActionsFailureOptions: () => ({ queryKey: ["chat", "quick-actions-failure"] }),
+    chatSessionsOptions: () => ({ queryKey: ["chat", "sessions"] }),
+    chatMessagesPageOptions: () => ({ queryKey: ["chat", "messages-page"] }),
+    pendingChatTaskOptions: () => ({ queryKey: ["chat", "pending-task"] }),
+    pendingChatTasksOptions: () => ({ queryKey: ["chat", "pending-tasks"] }),
+    usePendingChatTurnPolling: vi.fn(),
+    taskMessagesOptions: () => ({ queryKey: ["chat", "task-messages"] }),
+    chatQuickActionsPendingOptions: () => ({ queryKey: ["chat", "quick-actions-pending"] }),
+    chatWakeupsOptions: (sessionId: string) => ({ queryKey: ["chat", "wakeups", sessionId], queryFn: async () => [] }),
+  };
+});
 vi.mock("@multica/core/chat/mutations", () => ({
   useCreateChatSession: () => ({ mutateAsync: vi.fn(async () => ({ id: "new-session" })) }),
   useMarkChatSessionRead: () => ({ mutate: vi.fn() }),
@@ -249,6 +252,7 @@ vi.mock("@multica/core/chat/mutations", () => ({
   useConsumeChatDraftRestore: () => ({ mutate: vi.fn() }),
   useRegenerateChatQuickActions: () => ({ mutateAsync: vi.fn() }),
   useCancelChatWakeup: () => ({ mutate: vi.fn(), isPending: false }),
+  useRetryChatWakeup: () => ({ mutateAsync: vi.fn() }),
 }));
 vi.mock("@multica/core/realtime", () => ({
   removeChatMessageFromCaches: vi.fn(),

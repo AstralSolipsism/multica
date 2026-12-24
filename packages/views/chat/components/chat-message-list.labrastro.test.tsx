@@ -247,7 +247,7 @@ describe("ChatMessageList Skill/MCP badges", () => {
     }),
   ];
 
-  it("aligns the streaming preview, icon dots, and expanded steps", async () => {
+  it("labels Skill and MCP steps in the live thinking stream", async () => {
     const qc = new QueryClient();
     qc.setQueryData(chatKeys.taskMessages(TASK_ID), badgeMessages);
     renderWithI18n(
@@ -256,16 +256,11 @@ describe("ChatMessageList Skill/MCP badges", () => {
       </QueryClientProvider>,
     );
 
-    const trigger = (await screen.findByText("3 steps")).closest("button")!;
-    expect(trigger.querySelector("[data-slot='process-badges'] .icon-book-open")).not.toBeNull();
-    expect(trigger.querySelector("[data-slot='process-badges'] .icon-plug")).not.toBeNull();
-    expect(trigger).toHaveTextContent("Skill · reviewer");
-
-    fireEvent.click(trigger);
-    expect(screen.getByText("Skill · ponytail")).toBeInTheDocument();
-    expect(screen.getByText("MCP · docs / search")).toBeInTheDocument();
-    expect(screen.getAllByText("Skill · reviewer")).toHaveLength(2);
-    expect(screen.getByText("call_mcp_tool")).toHaveClass("sr-only");
+    const skill = await screen.findByText("Skill · ponytail");
+    const mcp = screen.getByText("MCP · docs / search");
+    expect(skill.closest("li")?.querySelector(".icon-book-open")).not.toBeNull();
+    expect(mcp.closest("li")?.querySelector(".icon-plug")).not.toBeNull();
+    expect(screen.getByText("Skill · reviewer")).toBeInTheDocument();
   });
 
   it("renders badges when a persisted history fold is opened", async () => {

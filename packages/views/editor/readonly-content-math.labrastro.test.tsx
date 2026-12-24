@@ -1,8 +1,22 @@
-import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { renderWithI18n } from "../test/i18n";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { ReadonlyContent } from "./readonly-content";
 import { RichContent } from "../rich-content";
 import { mathParagraphs } from "./math-fixtures";
+
+const copyText = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@multica/ui/lib/clipboard", () => ({ copyText }));
+
+it("renders single-dollar formulas in cells and copies their original source", () => {
+  const source = "| Formula | Price |\n| --- | --- |\n| $x_i^2$ | $5 |";
+  const { container } = renderWithI18n(<RichContent content={source} />);
+  expect(container.querySelector("td .katex")).not.toBeNull();
+  expect(container.querySelectorAll(".katex")).toHaveLength(1);
+  expect(screen.getByText("$5")).toBeInTheDocument();
+  fireEvent.click(container.querySelector('button[aria-label="Copy as Markdown"]')!);
+  expect(copyText).toHaveBeenCalledWith(source);
+});
 
 const renderers = {
   ReadonlyContent: (content: string) => <ReadonlyContent content={content} />,
@@ -82,7 +96,11 @@ for (const [name, renderContent] of Object.entries(renderers)) {
     it.each(["\n", "\r\n", "\r", "\n\n"])("does not cross a %j line break", (newline) => {
       const { container } = render(renderContent(`$x${newline}y$`));
       expect(container.querySelector(".katex, .katex-error")).toBeNull();
-      expect(container.textContent).toBe("$x\ny$");
+      if (newline === "\n\n" && name === "RichContent") {
+        expect(Array.from(container.querySelectorAll("p"), (node) => node.textContent)).toEqual(["$x", "y$"]);
+      } else {
+        expect(container.textContent).toBe("$x\ny$");
+      }
     });
 
     it.each([

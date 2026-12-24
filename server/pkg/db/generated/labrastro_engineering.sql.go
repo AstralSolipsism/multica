@@ -689,7 +689,7 @@ WITH RECURSIVE scoped AS (
     WHERE s.priority = 0 OR (s.priority IS NOT NULL AND r.id IS NULL)
     ORDER BY s.issue_id, s.priority, s.created_at DESC, s.id DESC
 )
-SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, picked.priority::int AS priority
+SELECT c.id, c.issue_id, c.author_type, c.author_id, c.content, c.type, c.created_at, c.updated_at, c.parent_id, c.workspace_id, c.resolved_at, c.resolved_by_type, c.resolved_by_id, c.source_task_id, c.quick_action_id, c.via_plugin_id, c.revision, c.recovery_settled_at, c.deleted_at, c.suppressed_agent_ids, c.pinned_at, c.pinned_by_type, c.pinned_by_id, c.actor_source, c.actor_source_label, c.question, c.question_answer, c.question_answered_at, c.question_answer_comment_id, c.reply_actions, picked.priority::int AS priority
 FROM picked JOIN comment c ON c.id = picked.id
 `
 
@@ -750,6 +750,7 @@ func (q *Queries) LabrastroEngineeringPendingComments(ctx context.Context, arg L
 			&i.Comment.QuestionAnswer,
 			&i.Comment.QuestionAnsweredAt,
 			&i.Comment.QuestionAnswerCommentID,
+			&i.Comment.ReplyActions,
 			&i.Priority,
 		); err != nil {
 			return nil, err
@@ -1484,7 +1485,7 @@ func (q *Queries) LabrastroLockEngineeringMember(ctx context.Context, arg Labras
 }
 
 const labrastroLockEngineeringProject = `-- name: LabrastroLockEngineeringProject :one
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id FROM project WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours FROM project WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LabrastroLockEngineeringProjectParams struct {
@@ -1518,6 +1519,24 @@ func (q *Queries) LabrastroLockEngineeringProject(ctx context.Context, arg Labra
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.LeadAgentID,
+		&i.ChatSessionID,
+		&i.DescriptionRevision,
+		&i.OverviewUpdatedAt,
+		&i.ResourcesUpdatedAt,
+		&i.CheckinEnabled,
+		&i.CheckinIntervalSeconds,
+		&i.CheckinPausedReason,
+		&i.CheckinLastCheckedAt,
+		&i.CheckinLastOutcome,
+		&i.CheckinLastNote,
+		&i.CheckinLastTaskID,
+		&i.CheckinLastSilentTaskID,
+		&i.CheckinNextAt,
+		&i.CheckinLastActivityAt,
+		&i.CheckinLastOverviewHash,
+		&i.CheckinLastResourcesHash,
+		&i.CheckinQuietHours,
 	)
 	return i, err
 }
@@ -1594,7 +1613,7 @@ func (q *Queries) LabrastroPutEngineering(ctx context.Context, arg LabrastroPutE
 }
 
 const labrastroReadEngineeringProject = `-- name: LabrastroReadEngineeringProject :one
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id FROM project WHERE workspace_id = $1 AND id = $2 FOR SHARE
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours FROM project WHERE workspace_id = $1 AND id = $2 FOR SHARE
 `
 
 type LabrastroReadEngineeringProjectParams struct {
@@ -1627,6 +1646,24 @@ func (q *Queries) LabrastroReadEngineeringProject(ctx context.Context, arg Labra
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.LeadAgentID,
+		&i.ChatSessionID,
+		&i.DescriptionRevision,
+		&i.OverviewUpdatedAt,
+		&i.ResourcesUpdatedAt,
+		&i.CheckinEnabled,
+		&i.CheckinIntervalSeconds,
+		&i.CheckinPausedReason,
+		&i.CheckinLastCheckedAt,
+		&i.CheckinLastOutcome,
+		&i.CheckinLastNote,
+		&i.CheckinLastTaskID,
+		&i.CheckinLastSilentTaskID,
+		&i.CheckinNextAt,
+		&i.CheckinLastActivityAt,
+		&i.CheckinLastOverviewHash,
+		&i.CheckinLastResourcesHash,
+		&i.CheckinQuietHours,
 	)
 	return i, err
 }

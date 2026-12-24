@@ -225,15 +225,19 @@ describe("YouShouldKnowArchiveSection — grouping and order", () => {
   it("labels groups with the viewer's local day, not the UTC day slice", () => {
     // 22:30 UTC on Oct 11 is already Oct 12 east of UTC+1:30. The label
     // must agree with the comment card's local timestamp.
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(new Date("2026-10-12T06:30:00Z"));
+    // vmThreads isolates Date from process.env.TZ, so emulate the browser's
+    // local formatter explicitly instead of testing the worker's UTC zone.
+    const localFormat = Date.prototype.toLocaleString;
+    const format = vi.spyOn(Date.prototype, "toLocaleString").mockImplementation(
+      function (this: Date, locale, options) {
+        return localFormat.call(this, locale, { ...options, timeZone: "Asia/Shanghai" });
+      },
+    );
     try {
-      vi.stubEnv("TZ", "Asia/Shanghai");
       renderSection([tip({ anchor_comment_id: "c-1", created_at: "2026-10-11T22:30:00Z" })]);
       expect(screen.getByText(/^Comment ·/).textContent).toBe("Comment · Oct 12, 6:30 AM");
     } finally {
-      vi.unstubAllEnvs();
-      vi.useRealTimers();
+      format.mockRestore();
     }
   });
 

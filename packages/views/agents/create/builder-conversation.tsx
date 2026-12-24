@@ -47,20 +47,11 @@ export function BuilderConversation({
   const { t: tModals } = useT("modals");
   const pending = !!pendingTask?.task_id;
   const draftKey = `agent-builder:${sessionId}`;
-  // Bump-on-send nonce handed to ChatMessageList: an accepted send re-engages
-  // the live-end follow and jumps to the reader's own bubble — the follow now
-  // releases after one line of upward scrolling (OL-272), so a reader who
-  // peeked up before sending would otherwise watch their message and the
-  // streaming reply grow silently below the fold. Unlike the chat surfaces
-  // (use-chat-controller.ts), no stillOnSourceSession guard is needed here:
-  // the page remounts this whole subtree per conversation (`key={sessionId}`
-  // in ai-builder-session-page.tsx), so a mid-send navigation drops this state
-  // with the unmounted instance, and the conversation opened instead mounts
-  // its own list at the live end.
-  const [resumeFollowNonce, setResumeFollowNonce] = useState(0);
+  // The builder remounts per session and only shows a send once it is accepted.
+  const [sendScrollNonce, setSendScrollNonce] = useState(0);
   const handleSend = async (content: string, commitInput?: () => void) => {
     const sent = await onSend(content, commitInput);
-    if (sent) setResumeFollowNonce((n) => n + 1);
+    if (sent) setSendScrollNonce((n) => n + 1);
     return sent;
   };
   const prompts = [
@@ -100,10 +91,13 @@ export function BuilderConversation({
           messages={messages}
           pendingTask={pendingTask}
           availability={runtimeOnline ? "online" : "offline"}
+          quickActionsDisabled={pending || !runtimeOnline}
+          onResendMessage={(content) => onSend(content)}
+          freshContextMode="in_place"
           // Applies to the live stream as well as history, which is what keeps
           // the half-written JSON block off the screen mid-reply.
           transformContent={stripBuilderDraft}
-          resumeFollowNonce={resumeFollowNonce}
+          sendScrollNonce={sendScrollNonce}
         />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-8">

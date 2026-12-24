@@ -25,15 +25,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// Another manager connecting or disconnecting an account in this workspace
-// also changes which installations are still offered for reuse here.
 it.each<WSEventType>(["github_installation:created", "github_installation:deleted"])(
-  "%s refreshes both the connected and the reusable installation lists",
+  "%s refreshes the connected installations",
   async (type) => {
     vi.useFakeTimers();
     const qc = createQueryClient();
     qc.setQueryData(githubKeys.installations("ws-1"), { installations: [] });
-    qc.setQueryData(githubKeys.appInstallations("ws-1"), { installations: [] });
     let dispatch: ((msg: WSMessage) => void) | undefined;
     const ws = {
       on: () => () => {},
@@ -59,6 +56,5 @@ it.each<WSEventType>(["github_installation:created", "github_installation:delete
     });
 
     expect(qc.getQueryState(githubKeys.installations("ws-1"))?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(githubKeys.appInstallations("ws-1"))?.isInvalidated).toBe(true);
   },
 );

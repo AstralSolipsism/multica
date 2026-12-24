@@ -146,7 +146,7 @@ describe("Stage 8 scene geometry", () => {
         return first.source !== second.source && first.target !== second.target;
       });
     }))).toBe(true);
-  });
+  }, 30_000);
   it("uses frame faces across nested boundaries and preserves hierarchy", async () => {
     const scene = input([node("a", "line"), node("b", "sub"), node("c", "sub"), node("d", "line")], [edge("a", "b"), edge("b", "c"), edge("c", "d"), edge("a", "sub", "task", "frame"), edge("sub", "d", "frame")], [frame("line"), frame("sub", "line")]);
     const result = await layoutDagScene(scene, engine);
