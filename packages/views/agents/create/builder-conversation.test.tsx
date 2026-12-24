@@ -81,20 +81,20 @@ function renderBuilder(overrides: Partial<Parameters<typeof BuilderConversation>
 describe("BuilderConversation failure recovery (MUL-11898)", () => {
   it("retries a failed turn via onSend when runtime is online and idle", () => {
     const { onSend } = renderBuilder();
-    const retryBtn = screen.getByRole("button", { name: enChat.message_list.retry_action });
+    const retryBtn = screen.getByRole("button", { name: enChat.message_list.resend_action });
     fireEvent.click(retryBtn);
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledWith("Build a release triage agent");
   });
 
-  it("hides Retry while runtime is offline or another turn is pending", () => {
+  it("hides Resend while runtime is offline or another turn is pending", () => {
     renderBuilder({ runtimeOnline: false });
-    expect(screen.queryByRole("button", { name: enChat.message_list.retry_action })).toBeNull();
+    expect(screen.queryByRole("button", { name: enChat.message_list.resend_action })).toBeNull();
 
     renderBuilder({
       runtimeOnline: true,
       pendingTask: { task_id: "t-running", status: "running" },
     });
-    expect(screen.queryByRole("button", { name: enChat.message_list.retry_action })).toBeNull();
+    expect(screen.queryByRole("button", { name: enChat.message_list.resend_action })).toBeNull();
   });
 });

@@ -170,7 +170,7 @@ describe("fence attachment sources", () => {
 
   it("extracts title and open state for still-streaming fences via computeFences", () => {
     const src = '```html title="Weekly p95"\n<div>loading';
-    expect(computeFences(src).get(0)).toEqual({ closed: false, title: "Weekly p95" });
+    expect(computeFences(src).get(0)).toEqual({ closed: false, title: "Weekly p95", src: null });
     expect(computeClosedFences(src).size).toBe(0);
   });
 });

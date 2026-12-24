@@ -1,7 +1,8 @@
+"use client";
+
 import { ChatReplyActionsProvider } from "./chat-reply-actions-context";
 import { TipSideChatBanner } from "./../you-should-know/side-chat/tip-side-chat-banner";
 import { TipSideChatStarters } from "./../you-should-know/side-chat/tip-side-chat-starters";
-"use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bot, History, MessageSquare, Plus } from "@multica/ui/icons";

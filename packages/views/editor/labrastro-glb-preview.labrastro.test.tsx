@@ -398,7 +398,6 @@ describe("GLB engine", () => {
     const path = "/_next/static/media/basis_transcoder.abc.wasm";
     expect(manager.resolveURL("https://assets.example.test" + path)).toBe(window.location.origin + path);
     const file = "file:///opt/Labrastro/renderer/assets/basis_transcoder-abc.js";
-    vi.stubGlobal("window", { location: new URL("file:///opt/Labrastro/renderer/index.html") });
     expect(manager.resolveURL(file)).toBe(file);
   });
 

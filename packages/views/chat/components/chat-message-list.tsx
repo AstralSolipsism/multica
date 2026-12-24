@@ -950,6 +950,7 @@ export function ChatMessageList({
                 prevIsUser ? "pt-0.5" : "pt-[var(--chat-message-padding-y,0.5rem)]",
                 nextIsUser ? "pb-0.5" : "pb-[var(--chat-message-padding-y,0.5rem)]",
               )}
+              data-chat-message-row=""
               data-mc="chat-message"
               data-role={item.kind === "live" ? "assistant" : item.message.role}
               data-turn-anchor={isUserRow && item.kind === "message" ? item.message.id : undefined}
@@ -1669,6 +1670,14 @@ function AssistantMessage({
     () => transformTimeline(buildTimeline(taskMessages ?? []), transformContent),
     [taskMessages, transformContent],
   );
+  // Settled-answer recovery and Copy need the cached transcript even while the
+  // closed history fold keeps its visible timeline lazy.
+  const transcriptTimeline: ChatTimelineItem[] = useMemo(
+    () => taskMessages === cachedMessages
+      ? timeline
+      : transformTimeline(buildTimeline(cachedMessages ?? []), transformContent),
+    [cachedMessages, taskMessages, timeline, transformContent],
+  );
   // Avoid showing duplicate elapsed time when the ThinkingStream header above
   // the reply already renders "Worked for Xs".
   const hasProcessTimeline = useMemo(
@@ -1749,6 +1758,7 @@ function AssistantMessage({
           sessionId={sessionId}
           foldKey={foldKey}
           items={timeline}
+          transcriptTimeline={transcriptTimeline}
           rawTaskMessages={taskMessages}
           pendingTask={pendingTask}
           availability={availability}
@@ -1791,7 +1801,7 @@ function AssistantMessage({
           )}
           <MessageFooter
             message={message}
-            timeline={timeline}
+            timeline={transcriptTimeline}
             isPending={isPending}
             hideElapsed={thinkingHeaderOwnsElapsed}
             transformContent={transformContent}
@@ -2526,6 +2536,7 @@ function TimelineView({
   sessionId,
   foldKey,
   items,
+  transcriptTimeline = items,
   rawTaskMessages,
   pendingTask,
   availability,
@@ -2545,6 +2556,7 @@ function TimelineView({
   sessionId?: string | null;
   foldKey: string;
   items: ChatTimelineItem[];
+  transcriptTimeline?: ChatTimelineItem[];
   rawTaskMessages?: readonly TaskMessagePayload[];
   pendingTask?: ChatPendingTask | null;
   availability?: AgentAvailability | undefined;
@@ -2563,7 +2575,7 @@ function TimelineView({
 }) {
   if (phase === "settled" && settledContent !== undefined) {
     const { preface, middle } = splitTimeline(items);
-    const { answer, stoppedNotice } = resolveSettledAnswer(settledContent, items, {
+    const { answer, stoppedNotice } = resolveSettledAnswer(settledContent, transcriptTimeline, {
       hasQuickActions,
     });
     // Preserve preface prose outside the ThinkingStream when it is distinct

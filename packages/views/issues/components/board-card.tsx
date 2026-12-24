@@ -441,15 +441,14 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
           aria-label={`${issue.identifier} ${issue.title}`}
           className={`absolute inset-0 rounded-board-card ${isDragging ? "pointer-events-none" : ""}`}
           {...peekLinkProps}
-        >
-          <BoardCardContent
-            issue={issue}
-            editable
-            childProgress={childProgress}
-            project={project}
-            tipAnchor
-          />
-        </AppLink>
+        />
+        <BoardCardContent
+          issue={issue}
+          editable
+          childProgress={childProgress}
+          project={project}
+          tipAnchor
+        />
       </div>
     </IssueActionsContextMenu>
   );

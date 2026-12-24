@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "@multica/core/api/client";
 import { createAuthStore, registerAuthStore, useAuthStore } from "@multica/core/auth";
@@ -147,11 +148,13 @@ describe("DashboardLayout v1 <-> classic toggle preserves page mount and unsaved
   it("keeps the page mounted and preserves unsaved drafts on /docs across bidirectional and cross-tab layout switches", () => {
     const onMount = vi.fn();
     render(
-      <WindowTitleBarProvider value={{ leadingInset: 72 }}>
-        <DashboardLayout>
-          <DraftProbe onMount={onMount} />
-        </DashboardLayout>
-      </WindowTitleBarProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <WindowTitleBarProvider value={{ leadingInset: 72 }}>
+          <DashboardLayout>
+            <DraftProbe onMount={onMount} />
+          </DashboardLayout>
+        </WindowTitleBarProvider>
+      </QueryClientProvider>,
     );
 
     // Starts in V1 layout with the docked V1 Docs tree visible and leadingInset cleared.

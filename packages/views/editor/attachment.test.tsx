@@ -896,9 +896,9 @@ describe("Attachment — lazy images and reserved box (MUL-8182)", () => {
     );
     const img = document.querySelector("img")!;
     const figure = img.closest(".image-figure") as HTMLElement;
-    expect(figure.hasAttribute("data-pending")).toBe(true);
+    expect(figure.hasAttribute("data-loading")).toBe(true);
     fireEvent.load(img);
-    expect(figure.hasAttribute("data-pending")).toBe(false);
+    expect(figure.hasAttribute("data-loading")).toBe(false);
   });
 
   it("restores the placeholder when a reused image changes source", () => {

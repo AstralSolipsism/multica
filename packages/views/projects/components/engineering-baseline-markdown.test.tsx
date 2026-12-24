@@ -5,9 +5,20 @@ import { WikiMarkdown } from "./engineering-baseline-markdown";
 import type { WikiLink, WikiTreeSection } from "@multica/core/api";
 
 vi.mock("../../rich-content/rich-code-block", () => ({
+  extractFenceLanguage: (className: string | undefined) =>
+    /(?:^|\s)language-([^\s]+)/.exec(className ?? "")?.[1],
   isRichFenceLanguage: (language: string) => language === "mermaid" || language === "html",
   shouldUpgradeFence: (language: string | undefined, isFenceClosed: boolean) =>
     (language === "mermaid" || language === "html") && isFenceClosed,
+  resolveRichFenceMode: (
+    language: string | undefined,
+    fence: { closed: boolean } | undefined,
+    phase: "streaming" | "settled",
+  ) => {
+    if ((language !== "mermaid" && language !== "html") || !fence) return "code";
+    if (fence.closed) return "preview";
+    return phase === "streaming" ? "generating" : "code";
+  },
   RichFenceBlock: ({ body }: { body: string }) => <div data-testid="rich-fence">{body}</div>,
   CodeBlockShell: ({ code, children }: { code: string; children?: React.ReactNode }) => <pre data-testid="code-shell">{code}{children}</pre>,
   StaticCodeBody: ({ body }: { body: string }) => <code>{body}</code>,

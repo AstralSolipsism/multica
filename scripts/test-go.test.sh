@@ -190,8 +190,8 @@ printf 'ALL\n' >"$TEST_DIR/all.txt"
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular --packages-file "$TEST_DIR/all.txt"
 expect_calls "--packages-file ALL" "$regular_only_call"
 
-# --packages-file with a subset narrows regular/agent, skips unaffected migrate,
-# and keeps the repo-wide SQL fence guard on handler.
+# --packages-file with a subset narrows regular/agent, skips unaffected cmd/migrate,
+# keeps the repo-wide SQL fence guard on handler, and isolates message delivery.
 printf '%s\n' \
   github.com/multica-ai/multica/server/internal/daemon \
   github.com/multica-ai/multica/server/pkg/agent \
@@ -207,6 +207,6 @@ PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only handler --pack
 expect_calls "--packages-file subset unaffected handler" "test -race -run ^TestWorkspaceScopedTablesHaveNoRawInserts$ ./internal/handler"
 
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only migrate --packages-file "$TEST_DIR/subset.txt"
-expect_calls "--packages-file subset unaffected migrate" ""
+expect_calls "--packages-file subset unaffected migrate" "$delivery_call"
 
 echo "test-go.test.sh: PASS"

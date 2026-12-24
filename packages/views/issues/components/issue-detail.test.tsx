@@ -495,7 +495,7 @@ describe("IssueDetail (shared)", () => {
     // once they are invalidated, never just because a component mounted.
     const queryClient = new QueryClient({
       defaultOptions: {
-        queries: { retry: false, gcTime: 0, staleTime: Infinity },
+        queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
         mutations: { retry: false },
       },
     });

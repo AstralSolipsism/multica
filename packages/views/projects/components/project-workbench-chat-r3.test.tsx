@@ -338,7 +338,7 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
     mocks.listChatMessagesPage.mockResolvedValue({ messages: [], limit: 50, has_more: false });
     mocks.getPendingChatTask.mockResolvedValue(null);
     mocks.sendChatMessage.mockImplementation(
-      async (_sid: string, _content: string, _atts: unknown, opts?: { queue?: boolean }) => ({
+      async (_sid: string, _content: string, _atts: unknown, _clientId: string, opts?: { queue?: boolean }) => ({
         message_id: `msg-${Date.now()}`,
         task_id: "task-next",
         created_at: new Date().toISOString(),
@@ -384,6 +384,7 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
       SESSION_ID,
       "Steer now",
       undefined,
+      expect.any(String),
       { queue: false, preserveOrder: true, workspace: { workspaceId: "ws-1" } },
     );
 
@@ -397,6 +398,7 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
       SESSION_ID,
       "Queue via Alt+Enter",
       undefined,
+      expect.any(String),
       { queue: true, preserveOrder: false, workspace: { workspaceId: "ws-1" } },
     );
 
@@ -411,6 +413,7 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
       SESSION_ID,
       "Queue via button",
       undefined,
+      expect.any(String),
       { queue: true, preserveOrder: false, workspace: { workspaceId: "ws-1" } },
     );
 
@@ -424,6 +427,7 @@ describe("ProjectWorkbenchChat Round 3 regressions", () => {
       SESSION_ID,
       "Queue via Enter",
       undefined,
+      expect.any(String),
       { queue: true, preserveOrder: false, workspace: { workspaceId: "ws-1" } },
     );
   });

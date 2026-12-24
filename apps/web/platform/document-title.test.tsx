@@ -146,13 +146,13 @@ describe("WorkspaceDocumentTitle", () => {
     render(<WorkspaceDocumentTitle />);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(document.title).toBe("Example Agent | Multica");
+    expect(document.title).toBe("Example Agent | Labrastro");
     expect(chromium.writes).toBe(1);
 
     // An external write is still undone, once.
     document.title = SITE_TITLE;
     await waitFor(() => {
-      expect(document.title).toBe("Example Agent | Multica");
+      expect(document.title).toBe("Example Agent | Labrastro");
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(chromium.writes).toBe(3);

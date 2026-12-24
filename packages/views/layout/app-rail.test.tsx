@@ -127,10 +127,6 @@ vi.mock("./panels/team-status", () => ({
 }));
 vi.mock("./rail-workspaces", () => ({ RailWorkspaces: () => null }));
 vi.mock("./help-launcher", () => ({ HelpLauncher: () => null }));
-vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
-  TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-vi.mock("./account-menu", () => ({ AccountMenu: () => null }));
 vi.mock("../runtimes/components/runtime-quota-popover", () => ({
   RuntimeQuotaStatus: ({ wsId }: { wsId: string }) => (
     <button type="button" data-testid="rail-runtime-quota" data-ws-id={wsId}>

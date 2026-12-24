@@ -8,6 +8,7 @@ export function useLabrastroHtmlCommentActions({
   submitComment,
   scrollToTimelineBottom,
   commentInputRef,
+  commentInputReady,
   composerRef,
   commentDraftRequest,
   loading,
@@ -18,6 +19,7 @@ export function useLabrastroHtmlCommentActions({
   submitComment: (content: string) => Promise<string | false | null | undefined>;
   scrollToTimelineBottom: (commentId: string) => void;
   commentInputRef: RefObject<CommentInputRef | null>;
+  commentInputReady: boolean;
   composerRef: RefObject<HTMLDivElement | null>;
   commentDraftRequest?: { content: string; token: number } | null;
   loading: boolean;
@@ -40,12 +42,12 @@ export function useLabrastroHtmlCommentActions({
 
   const handledCommentDraftToken = useRef(0);
   useEffect(() => {
-    if (!commentDraftRequest || loading || landingChromeHeld || !commentInputRef.current
+    if (!commentDraftRequest || loading || landingChromeHeld || !commentInputReady || !commentInputRef.current
       || handledCommentDraftToken.current === commentDraftRequest.token) return;
     handledCommentDraftToken.current = commentDraftRequest.token;
     fillHtmlCommentDraft(commentDraftRequest.content);
     onCommentDraftRequestHandled?.();
-  }, [commentDraftRequest, loading, landingChromeHeld, commentInputRef, fillHtmlCommentDraft, onCommentDraftRequestHandled]);
+  }, [commentDraftRequest, loading, landingChromeHeld, commentInputReady, commentInputRef, fillHtmlCommentDraft, onCommentDraftRequestHandled]);
 
   return useMemo(() => ({
     submitComment: submitHtmlComment,

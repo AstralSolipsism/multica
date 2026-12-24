@@ -210,8 +210,8 @@ describe("HtmlBlockPreview — comment actions", () => {
     });
     const { frame, reply } = mount(undefined, fill);
     const srcDoc = frame.getAttribute("srcdoc");
-    const sourceTab = screen.getByRole("tab", { name: "Source" });
-    fireEvent.click(sourceTab);
+    const sourceToggle = screen.getByRole("button", { name: "Source" });
+    fireEvent.click(sourceToggle);
     const fullscreenButton = screen.getByRole("button", { name: "Fullscreen" });
     act(() => fullscreenButton.focus());
     fireEvent.click(fullscreenButton);
@@ -224,7 +224,7 @@ describe("HtmlBlockPreview — comment actions", () => {
     await waitFor(() => expect(reply).toHaveBeenCalledWith(result("fill-comment", true), "*"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(editor);
-    expect(sourceTab).toHaveAttribute("aria-selected", "true");
+    expect(sourceToggle).toHaveAccessibleName("Preview");
     fireEvent.click(fullscreenButton);
     expect(screen.getByRole("dialog").querySelector("iframe")).toBe(frame);
     expect(frame.getAttribute("srcdoc")).toBe(srcDoc);
@@ -409,7 +409,7 @@ describe("HtmlBlockPreview — height", () => {
     post(frame, { type: "height", height: initial, bodyHeight: initial });
     post(frame, { type: "height", height: 740, bodyHeight: 740 });
     expect(body(frame).style.height).toBe("740px");
-    expect(frame.closest<HTMLElement>("[data-collapsed]")?.style.maxHeight).toBe("480px");
+    expect(frame.closest<HTMLElement>("[data-collapsed]")?.style.maxHeight).toBe("672px");
     expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
   });
 

@@ -550,7 +550,7 @@ describe("SearchCommand", () => {
         fireEvent.change(input(), { target: { value: "a" } });
 
       // Past the doc search debounce, so a request would have gone out.
-      await act(() => new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 100)));
+      await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS + 100));
       expect(api("searchDocs")).not.toHaveBeenCalled();
       expect(api("searchChatSessions")).not.toHaveBeenCalled();
 

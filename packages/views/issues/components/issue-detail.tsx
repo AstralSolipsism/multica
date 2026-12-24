@@ -1641,6 +1641,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // into view so its bottom lands above the composer rather than behind it.
   const composerRef = useRef<HTMLDivElement | null>(null);
   const commentInputRef = useRef<CommentInputRef>(null);
+  const [commentInputReady, setCommentInputReady] = useState(false);
+  const attachCommentInput = useCallback((input: CommentInputRef | null) => {
+    commentInputRef.current = input;
+    setCommentInputReady(input !== null);
+  }, []);
   const [composerEl, setComposerEl] = useState<HTMLDivElement | null>(null);
   const attachComposer = useCallback((el: HTMLDivElement | null) => {
     composerRef.current = el;
@@ -4130,6 +4135,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     submitComment,
     scrollToTimelineBottom,
     commentInputRef,
+    commentInputReady,
     composerRef,
     commentDraftRequest,
     loading,
@@ -5993,7 +5999,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
               <ReplyComposer reply={isPeek ? null : imageReply}>
                 <CommentInput
                   key={id}
-                  ref={commentInputRef}
+                  ref={attachCommentInput}
                   issueId={id}
                   onSubmit={handleSubmitComment}
                   optimistic
