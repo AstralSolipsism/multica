@@ -50,6 +50,7 @@ import { docsLocalePrefix } from "../common/docs-locale";
 import { useLanguageSwitch } from "../common/use-language-switch";
 import { useT } from "../i18n";
 import { AppLink } from "../navigation";
+import { SHOW_MULTICA_HELP_LINKS } from "../onboarding/labrastro-marketing";
 import { isDesktopShell } from "../platform/local-directory";
 import { ThemeSwatch, useAppliedMode, useColorThemes, useThemeLabel } from "../settings/components/theme-swatch";
 import { useAppShell } from "./app-shell-context";
@@ -69,7 +70,7 @@ function SubmenuLabel({ label, value }: { label: string; value?: React.ReactNode
     <>
       <span className="shrink-0">{label}</span>
       {value && (
-        <span className="ml-auto flex min-w-0 justify-end text-caption text-muted-foreground">
+        <span className="trip-link ml-auto flex min-w-0 justify-end text-caption text-muted-foreground">
           {typeof value === "string" ? <span className="truncate">{value}</span> : value}
         </span>
       )}
@@ -118,6 +119,7 @@ export function AccountMenu({
   const [languageOpen, setLanguageOpen] = useState(false);
   const [destination, setDestination] = useState<SupportedLocale | null>(null);
   const languageTrigger = useRef<HTMLDivElement>(null);
+  const showDownload = !isDesktopShell();
   const arriving = !reducedMotion && destination === language.currentLocale;
 
   function selectLanguage(next: SupportedLocale) {
@@ -204,7 +206,14 @@ export function AccountMenu({
           </div>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
+        <DropdownMenuGroup className="relative">
+          {arriving && (
+            <LanguageScene
+              key={destination}
+              locale={language.currentLocale}
+              onFinish={() => setDestination(null)}
+            />
+          )}
           <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=profile`} />}>
             <User />
             <span>{t(($) => $.account.profile)}</span>
@@ -292,7 +301,7 @@ export function AccountMenu({
           </DropdownMenuSub>
           <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=shortcuts`} />}>
             <Keyboard />
-            <span>{t(($) => $.account.shortcuts)}</span>
+            <span className="trip-link">{t(($) => $.account.shortcuts)}</span>
           </DropdownMenuItem>
           {canToggleLayout && userId ? (
             <DropdownMenuItem
@@ -302,7 +311,7 @@ export function AccountMenu({
               }}
             >
               <LayoutTemplate />
-              <span>
+              <span className="trip-link">
                 {v1Enabled
                   ? t(($) => $.account.switch_to_classic_layout)
                   : t(($) => $.account.switch_to_new_layout)}
@@ -310,30 +319,31 @@ export function AccountMenu({
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup className="relative">
-          {arriving && (
-            <LanguageScene
-              key={destination}
-              locale={language.currentLocale}
-              onFinish={() => setDestination(null)}
-            />
-          )}
-          <ExternalItem
-            href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
-            icon={<BookOpen />}
-            label={t(($) => $.help.docs)}
-          />
-          <ExternalItem href={CHANGELOG_URL} icon={<History />} label={t(($) => $.help.changelog)} />
-          <ExternalItem href={DISCORD_URL} icon={<DiscordIcon />} label={t(($) => $.help.discord)} />
-          {!isDesktopShell() && (
-            <ExternalItem
-              href={DOWNLOAD_URL}
-              icon={<Download />}
-              label={t(($) => $.help.download_desktop)}
-            />
-          )}
-        </DropdownMenuGroup>
+        {(SHOW_MULTICA_HELP_LINKS || showDownload) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              {SHOW_MULTICA_HELP_LINKS && (
+                <>
+                  <ExternalItem
+                    href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
+                    icon={<BookOpen />}
+                    label={t(($) => $.help.docs)}
+                  />
+                  <ExternalItem href={CHANGELOG_URL} icon={<History />} label={t(($) => $.help.changelog)} />
+                  <ExternalItem href={DISCORD_URL} icon={<DiscordIcon />} label={t(($) => $.help.discord)} />
+                </>
+              )}
+              {showDownload && (
+                <ExternalItem
+                  href={DOWNLOAD_URL}
+                  icon={<Download />}
+                  label={t(($) => $.help.download_desktop)}
+                />
+              )}
+            </DropdownMenuGroup>
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem variant="destructive" onClick={logout}>
