@@ -28,7 +28,7 @@ import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { migrationNumber } from "../check-migration-numbers.mjs";
 import {
-  blobs, branchChangedPaths, changedPaths, commitCount, commitSha, fileStem, filesAt, git,
+  blobs, branchChangedPaths, changedPaths, commitCount, commitSha, extension, fileStem, filesAt, git,
   isAncestor, lines, mergeBase, numstat, objectSha, prefetch, treeBlobs,
 } from "./git.mjs";
 import ledger from "./ledger.json" with { type: "json" };
@@ -64,13 +64,39 @@ function migrationStem(path) {
   return name.endsWith(".up.sql") ? name.slice(0, -".up.sql".length) : name.slice(0, -".down.sql".length);
 }
 
-/** Upstream migrations must arrive byte-identical; only listed exceptions may differ. */
-function migrations({ cwd, head, upstreamRef, delta, ledger: rules }) {
+/**
+ * Whether SQL `body` (squeezed, lower case, comments removed) defines
+ * `CREATE [OR REPLACE] FUNCTION [public.]<name> (`: the rule of the Go
+ * inventory (TestLabrastroWakeupCaptureMigrationInventory), token by token, so
+ * whitespace between the function name and the parenthesis never hides it.
+ */
+function definesFunction(body, name) {
+  const tokens = body.split(" ").filter(Boolean);
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    if (tokens[i] !== "create") continue;
+    let j = i + 1;
+    if (tokens[j] === "or" && tokens[j + 1] === "replace") j += 2;
+    if (tokens[j] !== "function") continue;
+    let target = tokens[j + 1];
+    if (target.startsWith("public.")) target = target.slice("public.".length);
+    if (!target.startsWith(name)) continue;
+    const rest = target.slice(name.length);
+    if (rest.startsWith("(") || (rest === "" && tokens[j + 2]?.startsWith("("))) return true;
+  }
+  return false;
+}
+
+/**
+ * Upstream migrations must arrive byte-identical. The only exceptions are the
+ * migrations the fork deliberately keeps its own version of, file by file: each
+ * of their up and down SQL must still be the version the fork had before the
+ * sync (`before`), never upstream's and never something else.
+ */
+function migrations({ cwd, head, base, upstreamRef, delta, ledger: rules }) {
   const findings = [];
   const upstream = new Map(treeBlobs(upstreamRef, cwd, [`${MIGRATIONS}/`]).map((entry) => [entry.path, entry.oid]));
   const fork = new Map(treeBlobs(head, cwd, [`${MIGRATIONS}/`]).map((entry) => [entry.path, entry.oid]));
-  const exceptions = new Set(rules.migrationExceptions);
-  const overridden = new Set();
+  const exceptionFiles = new Set(rules.migrationExceptions.flatMap((stem) => ["up", "down"].map((direction) => `${MIGRATIONS}/${stem}.${direction}.sql`)));
   for (const [path, oid] of upstream) {
     const stem = migrationStem(path);
     if ((migrationNumber(stem) ?? 0) >= rules.forkMigrationRange) {
@@ -80,23 +106,29 @@ function migrations({ cwd, head, upstreamRef, delta, ledger: rules }) {
     const ours = fork.get(path);
     if (ours === undefined) {
       findings.push(finding("error", "upstream-migration-removed", path, "exists upstream but not in the fork; upstream migrations are never deleted"));
-    } else if (ours !== oid && !exceptions.has(stem)) {
+    } else if (ours !== oid && !exceptionFiles.has(path)) {
       findings.push(finding("error", "upstream-migration-rewritten", path,
         "differs from upstream; a migration already recorded on installed databases stays byte-identical unless it is listed in migrationExceptions"));
-    } else if (ours !== oid) {
-      overridden.add(stem);
-      if (delta.changed.has(path)) {
-        findings.push(finding("risk", "migration-exception-upstream-changed", path,
-          "upstream changed the migration the fork keeps an exception for; re-apply the fork version deliberately"));
-      }
     }
   }
-  // An exception is only meaningful while the fork still overrides some file of it.
-  for (const stem of exceptions) {
-    const path = `${MIGRATIONS}/${stem}.up.sql`;
-    if (upstream.has(path) && !overridden.has(stem)) {
-      findings.push(finding("error", "migration-exception-dropped", path,
-        "now equals upstream; the fork deliberately keeps its own version of this migration"));
+  const controlled = new Map(treeBlobs(base, cwd, exceptionFiles).map((entry) => [entry.path, entry.oid]));
+  for (const path of exceptionFiles) {
+    // A fork file upstream never had is a fork migration, not an exception.
+    if (!upstream.has(path) && !fork.has(path)) continue;
+    const ours = fork.get(path) ?? null;
+    const before = controlled.get(path);
+    const theirs = upstream.get(path) ?? null;
+    if (before === null && ours !== null && theirs === null) {
+      findings.push(finding("error", "migration-exception-unknown-upstream", path, "is listed in migrationExceptions but upstream has no such file"));
+    } else if (ours !== before) {
+      findings.push(finding("error", ours === theirs ? "migration-exception-adopted" : "migration-exception-rewritten", path,
+        ours === theirs
+          ? `now carries upstream's SQL; the fork keeps its own ${path.slice(MIGRATIONS.length + 1)} (restore it from ${base.slice(0, 12)})`
+          : `differs from the fork version before the sync (${base.slice(0, 12)}); restore it, or change it in a PR of its own`));
+    }
+    if (delta.changed.has(path)) {
+      findings.push(finding("risk", "migration-exception-upstream-changed", path,
+        "upstream changed a file of the migration the fork keeps an exception for; re-apply the fork version deliberately"));
     }
   }
   return finish("migrations", "Upstream migrations stay byte-identical", findings);
@@ -111,10 +143,9 @@ function incomingMigrations({ cwd, upstreamRef, delta, ledger: rules }) {
   for (const [path, bytes] of filesAt(upstreamRef, paths, cwd)) {
     // Comment lines describe intent; only statements count as a signal.
     const body = squeeze(bytes.toString("utf8").split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n")).toLowerCase();
-    const definition = squeeze(rules.wakeupCapture.definition).toLowerCase();
-    if (` ${body} `.includes(` function ${definition}`) || ` ${body} `.includes(` function public.${definition}`)) {
+    if (definesFunction(body, rules.wakeupCapture.function.toLowerCase())) {
       findings.push(finding("risk", "wakeup-capture-redefined-upstream", path,
-        `redefines ${rules.wakeupCapture.definition.slice(0, -1)}; add a fork migration after every 9xxx one that re-applies the newest upstream definition verbatim, then update the ${rules.wakeupCapture.test} inventory`));
+        `redefines ${rules.wakeupCapture.function}; add a fork migration after every 9xxx one that re-applies the newest upstream definition verbatim, then update the wakeup-capture inventory`));
     }
     for (const [signal, keywords] of Object.entries(rules.riskSignals)) {
       if (keywords.some((keyword) => ` ${body} `.includes(` ${squeeze(keyword).toLowerCase()} `))) {
@@ -176,9 +207,15 @@ function brandAssets({ cwd, head, delta, ledger: rules }) {
   const manifest = filesAt(head, [manifestPath], cwd).get(manifestPath);
   if (!manifest) return finish("brand-assets", "New upstream image assets", [finding("error", "brand-manifest-missing", manifestPath, "is not in the reviewed tree")]);
   const suffixes = rules.brand.assetSuffixes;
-  for (const { status, path } of delta.files) {
+  // A dynamic metadata image (Next.js `opengraph-image.tsx` and friends) draws
+  // the product mark in code; it is a brand asset like any shipped picture.
+  const isAsset = (path) => {
     const lower = path.toLowerCase();
-    if (!suffixes.some((suffix) => lower.endsWith(suffix))) continue;
+    return suffixes.some((suffix) => lower.endsWith(suffix))
+      || (rules.brand.metadataFiles.includes(fileStem(lower)) && rules.brand.metadataCode.includes(extension(lower)));
+  };
+  for (const { status, path } of delta.files) {
+    if (!isAsset(path)) continue;
     const retained = Object.hasOwn(JSON.parse(manifest.toString("utf8")).assets, path);
     if (status === "D") {
       findings.push(finding(retained ? "error" : "hint", "brand-asset-removed-upstream", path,
@@ -299,13 +336,15 @@ export function checkSync({ cwd, head, base, upstreamRef, conflicts = [], branch
   const upstreamBase = mergeBase(base, upstreamRef, cwd);
   const files = changedPaths(upstreamBase, upstreamRef, cwd);
   // Every file the checks read, fetched up front for a blobless checkout.
+  const controlled = rules.migrationExceptions.flatMap((stem) => ["up", "down"].map((direction) => `${MIGRATIONS}/${stem}.${direction}.sql`));
   const read = [...new Set([
-    ...rules.thinPlugs.map((plug) => plug.path), rules.brand.manifest, rules.gofmtExceptions,
+    ...rules.thinPlugs.map((plug) => plug.path), rules.brand.manifest, rules.gofmtExceptions, ...controlled,
     ...rules.brand.overlays.flatMap(({ overlay, source }) => [overlay, source]),
   ])];
   const incoming = files.filter(({ status, path }) => status !== "D" && path.startsWith(`${MIGRATIONS}/`) && path.endsWith(".up.sql")).map(({ path }) => path);
   prefetch(cwd, head, read);
   prefetch(cwd, upstreamRef, [...read, ...incoming]);
+  prefetch(cwd, base, controlled);
   prefetch(cwd, upstreamBase, rules.brand.overlays.map(({ source }) => source));
   const migrationDelta = Object.fromEntries(["A", "M", "D"].map((status) => [
     status === "A" ? "added" : status === "M" ? "modified" : "removed",
@@ -349,6 +388,8 @@ export function describe(report) {
 
 /** Whether the change under review is an upstream sync that needs the full review. */
 export function detectSync({ cwd, base, head, branch, upstreamRef, event, ledger: rules = ledger }) {
+  // A ref that does not resolve is a broken run, never an ordinary change.
+  if (!commitSha(head, cwd) || !commitSha(base, cwd)) throw new Error(`base or head does not resolve: base=${base}, head=${head}`);
   if (event === "schedule" || event === "workflow_dispatch") return { sync: true, reason: "scheduled or manual full run" };
   if (branch?.startsWith(rules.syncBranchPrefix)) return { sync: true, reason: `branch ${branch}` };
   const upstream = commitSha(upstreamRef, cwd);
@@ -365,16 +406,22 @@ export function detectSync({ cwd, base, head, branch, upstreamRef, event, ledger
 const USAGE = "Usage: node scripts/upstream-sync/gate.mjs detect|check [--base <ref>] [--head <ref>] [--upstream-ref <ref>] [--branch <name>] [--event <name>] [--json <file>] [--ledger <file>]";
 
 function main(argv) {
-  const flag = (name) => {
-    const at = argv.indexOf(name);
-    return at !== -1 && argv[at + 1] ? argv[at + 1] : undefined;
-  };
-  const head = flag("--head") ?? "HEAD";
-  let base = flag("--base") ?? "origin/main";
-  // A push that creates a branch has no parent to compare with.
-  if (base.length === 40 && [...base].every((ch) => ch === "0")) base = head;
-  const options = { cwd: process.cwd(), base, head, upstreamRef: flag("--upstream-ref") ?? "origin/upstream" };
   try {
+    // A flag without a value, or followed by another flag, is a usage error, not an empty string.
+    const flag = (name) => {
+      const at = argv.indexOf(name);
+      const value = at === -1 ? undefined : argv[at + 1];
+      if (value === undefined || value.startsWith("--")) {
+        if (at !== -1) throw new Error(`${name} needs a value\n${USAGE}`);
+        return undefined;
+      }
+      return value;
+    };
+    const head = flag("--head") ?? "HEAD";
+    let base = flag("--base") ?? "origin/main";
+    // A push that creates a branch has no parent to compare with.
+    if (base.length === 40 && [...base].every((ch) => ch === "0")) base = head;
+    const options = { cwd: process.cwd(), base, head, upstreamRef: flag("--upstream-ref") ?? "origin/upstream" };
     options.ledger = flag("--ledger") ? JSON.parse(readFileSync(flag("--ledger"), "utf8")) : ledger;
     const command = argv.find((arg) => arg === "detect" || arg === "check");
     if (command === "detect") {

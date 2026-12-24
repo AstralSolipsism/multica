@@ -60,6 +60,7 @@ export const UPSTREAM_BASE = {
   "host.go": "package host\n\nfunc Upstream() {}\n",
   "assets/logo.svg": "<svg>upstream</svg>\n",
   "docs/old.png": "png",
+  "server/pkg/db/generated/chat.sql.go": "// upstream 1\n",
   "packages/views/locales/en/common.json": json({ brand: { name: "Multica" }, stale: { key: "x" } }),
 };
 
@@ -75,6 +76,7 @@ export const forkChanges = (dir) => ({
   "README.md": "upstream\nfork notes\n",
   "host.go": "package host\n\nfunc Upstream() {}\n\nfunc forkPlug() {}\n",
   "server/migrations/467_override.up.sql": "-- fork: comments only, never the upstream DML\n",
+  "server/migrations/467_override.down.sql": "-- fork: the down migration is a no-op\nSELECT 1;\n",
   "assets/logo.svg": "<svg>labrastro</svg>\n",
   "scripts/brand/labrastro-assets.json": json({ assets: { "assets/logo.svg": sha256("<svg>labrastro</svg>\n") } }),
   "scripts/gofmt-upstream-exceptions.txt": gofmtExceptions(dir),
@@ -83,6 +85,7 @@ export const forkChanges = (dir) => ({
 
 /** A ledger scaled down to the fixture files. */
 export const RULES = {
+  fork: "fork/multica",
   syncBranchPrefix: "sync/",
   draftBranchPrefix: "sync/upstream-",
   gatePaths: ["scripts/upstream-sync/", "scripts/brand/"],
@@ -92,10 +95,13 @@ export const RULES = {
   ],
   migrationExceptions: ["467_override"],
   forkMigrationRange: 9001,
-  wakeupCapture: { package: "./internal/migrations", test: "TestWakeup", definition: "capture_issue_wakeup(" },
+  wakeupCapture: { function: "capture_issue_wakeup" },
+  goTests: [{ id: "wakeup-capture", package: "./internal/migrations", test: "TestWakeup" }],
   brand: {
     manifest: "scripts/brand/labrastro-assets.json",
     assetSuffixes: [".svg", ".png"],
+    metadataFiles: ["opengraph-image"],
+    metadataCode: [".ts", ".tsx"],
     nonBrandAssets: { "docs/shot.png": "documentation screenshot", "screens/": "reviewed directory" },
     overlays: [{ overlay: "packages/views/locales/brand", source: "packages/views/locales" }],
   },
@@ -128,10 +134,14 @@ export function scenario(t, { upstreamNext = {}, merged = {} } = {}) {
   return { cwd: dir, head: "sync", base: "main", upstreamRef: "upstream", ledger: RULES };
 }
 
+/** The fork as the tests name it on GitHub; `url.insteadOf` routes it to the local bare repository. */
+export const FORK_URL = "https://github.com/fork/multica.git";
+
 /**
  * The rehearsal's three repositories: an `official` working repository with
  * the release tags, a bare `origin` holding the fork (`main` and `upstream`,
- * both at the fork point) and a `clone` of it.
+ * both at the fork point) and a `clone` of it whose `origin` carries the
+ * fork's GitHub URL, as a real checkout does.
  */
 export function remotes(t, { next = {}, fork = {} } = {}) {
   const dir = tempDir(t);
@@ -158,7 +168,8 @@ export function remotes(t, { next = {}, fork = {} } = {}) {
   commit(clone, "fork", { ...forkChanges(clone), ...fork });
   git(clone, "branch", "upstream", "v0.1.0");
   git(clone, "remote", "remove", "origin");
-  git(clone, "remote", "add", "origin", origin);
+  git(clone, "remote", "add", "origin", FORK_URL);
+  git(clone, "config", `url.${origin}.insteadOf`, FORK_URL);
   push(clone, "main", "upstream");
   git(clone, "fetch", "--quiet", "origin");
   git(clone, "branch", "--set-upstream-to=origin/main", "main");

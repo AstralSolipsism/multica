@@ -1,6 +1,7 @@
 {
   "_comment": "Single source of truth for the upstream-sync machine review (scripts/upstream-sync/). Baselines are resolved at run time with git merge-base; never record a commit SHA here. Change an entry only with the fork change that needs it and say why in the PR.",
 
+  "fork": "astralsolipsism/multica",
   "syncBranchPrefix": "sync/",
   "draftBranchPrefix": "sync/upstream-",
   "gatePaths": [
@@ -85,11 +86,17 @@
 
   "migrationExceptions": ["467_autopilot_trigger_creator_from_autopilot"],
   "forkMigrationRange": 9001,
-  "wakeupCapture": { "package": "./internal/migrations", "test": "TestLabrastroWakeupCapture", "definition": "capture_issue_wakeup(" },
+  "wakeupCapture": { "function": "capture_issue_wakeup" },
+  "goTests": [
+    { "id": "wakeup-capture", "package": "./internal/migrations", "test": "TestLabrastroWakeupCapture" },
+    { "id": "issue-comment-list-guards", "package": "./cmd/multica", "test": "TestRunIssueCommentListFlagGuardsBeforeCredentials" }
+  ],
 
   "brand": {
     "manifest": "scripts/brand/labrastro-assets.json",
     "assetSuffixes": [".svg", ".png", ".ico", ".icns", ".webp", ".gif", ".jpg", ".jpeg", ".avif"],
+    "metadataFiles": ["favicon", "icon", "apple-icon", "opengraph-image", "twitter-image"],
+    "metadataCode": [".js", ".jsx", ".ts", ".tsx"],
     "nonBrandAssets": {},
     "overlays": [
       { "overlay": "packages/views/locales/brand", "source": "packages/views/locales" },
@@ -98,7 +105,7 @@
   },
 
   "gofmtExceptions": "scripts/gofmt-upstream-exceptions.txt",
-  "generatedPaths": ["pnpm-lock.yaml", "server/pkg/db/generated/", "server/ee/"],
+  "generatedPaths": ["pnpm-lock.yaml", "server/pkg/db/generated/", "server/ee/projectfolder/folderdb/"],
   "riskSignals": {
     "foreignKey": ["FOREIGN KEY", " REFERENCES "],
     "permissions": ["GRANT ", "REVOKE ", "CREATE POLICY", "ROW LEVEL SECURITY", "CREATE ROLE", "ALTER ROLE", "ALTER DEFAULT PRIVILEGES"]

@@ -52,15 +52,28 @@ test("migrations: a rewritten, removed or colliding upstream migration fails; th
   assert.deepEqual(codes(report, "migrations"), [
     "upstream-migration-removed",
     "upstream-migration-rewritten",
-    "migration-exception-upstream-changed",
     "upstream-migration-in-fork-range",
+    "migration-exception-upstream-changed",
   ]);
   assert.deepEqual(report.delta.migrations.added, ["002_new", "9500_upstream"]);
   assert.deepEqual(report.delta.migrations.modified, ["467_override"]);
 
-  const dropped = review(scenario(t, { upstreamNext }));
-  assert.deepEqual(codes(dropped, "migrations"), ["upstream-migration-in-fork-range", "migration-exception-dropped"]);
-  assert.equal(dropped.ok, false);
+  // The sync adopted upstream's 467 up SQL: an error on its own, whatever the down file says.
+  const adopted = review(scenario(t, { upstreamNext }));
+  assert.deepEqual(codes(adopted, "migrations"), ["upstream-migration-in-fork-range", "migration-exception-adopted", "migration-exception-upstream-changed"]);
+  assert.ok(adopted.checks[0].findings.find((entry) => entry.code === "migration-exception-adopted").message.includes("now carries upstream's SQL"));
+  assert.equal(adopted.ok, false);
+});
+
+test("migrations: each file of the exception is held to the fork's version, up and down separately", (t) => {
+  const upstreamSql = { [`${GO}467_override.up.sql`]: "UPDATE t SET x = 1;\n", [`${GO}467_override.down.sql`]: "SELECT 1;\n" };
+  const forkSql = { [`${GO}467_override.up.sql`]: "-- fork: comments only, never the upstream DML\n", [`${GO}467_override.down.sql`]: "-- fork: the down migration is a no-op\nSELECT 1;\n" };
+  const codesOf = (merged) => codes(review(scenario(t, { merged })), "migrations");
+  assert.deepEqual(codesOf(forkSql), [], "the fork's own version of both files is the steady state");
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: upstreamSql[`${GO}467_override.up.sql`] }), ["migration-exception-adopted"]);
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.down.sql`]: upstreamSql[`${GO}467_override.down.sql`] }), ["migration-exception-adopted"]);
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: "UPDATE t SET x = 3;\n" }), ["migration-exception-rewritten"]);
+  assert.deepEqual(codesOf({ ...forkSql, [`${GO}467_override.up.sql`]: null }), ["upstream-migration-removed", "migration-exception-rewritten"]);
 });
 
 test("incoming migrations: foreign keys, grants and a wakeup capture redefinition are risks; comments are not", (t) => {
@@ -71,11 +84,14 @@ test("incoming migrations: foreign keys, grants and a wakeup capture redefinitio
       [`${GO}004_grant.up.sql`]: "-- GRANT wishes are comments\nREVOKE ALL ON t FROM PUBLIC;\nGRANT SELECT ON t TO app;\n",
       [`${GO}005_wakeup.up.sql`]: "CREATE OR REPLACE FUNCTION public.capture_issue_wakeup(\n  p_issue uuid\n) RETURNS void AS $$ BEGIN END $$;\n",
       [`${GO}006_plain.up.sql`]: "-- references and GRANT only in comments\nSELECT 1;\n",
+      // Whitespace between the name and the parenthesis, tabs and newlines: the Go inventory's rule, token by token.
+      [`${GO}007_space.up.sql`]: "create\tfunction\n  capture_issue_wakeup  (p uuid)\nRETURNS void AS $$ BEGIN END $$;\n",
+      [`${GO}008_other.up.sql`]: "DROP FUNCTION capture_issue_wakeup (p uuid);\nCREATE FUNCTION capture_issue_wakeup_v2(p uuid) RETURNS void AS $$ BEGIN END $$;\n-- CREATE FUNCTION capture_issue_wakeup(p uuid)\n",
     },
   }));
-  assert.deepEqual(codes(report, "incoming-migrations"), ["migration-foreignKey", "migration-permissions", "wakeup-capture-redefined-upstream"]);
+  assert.deepEqual(codes(report, "incoming-migrations"), ["migration-foreignKey", "migration-permissions", "wakeup-capture-redefined-upstream", "wakeup-capture-redefined-upstream"]);
   assert.deepEqual(report.checks.find((check) => check.id === "incoming-migrations").findings.map((entry) => entry.path.split("/").pop()),
-    ["003_fk.up.sql", "004_grant.up.sql", "005_wakeup.up.sql"]);
+    ["003_fk.up.sql", "004_grant.up.sql", "005_wakeup.up.sql", "007_space.up.sql"]);
   assert.equal(report.ok, true, "risks do not fail the review; they move the sync to the heavy channel");
 });
 
@@ -117,14 +133,20 @@ test("brand assets: unregistered upstream images fail; reviewed ones, manifest a
       "screens/welcome.png": "png",
       "assets/logo.svg": "<svg>upstream redraw</svg>\n",
       "docs/old.png": null,
+      // Git quotes a path like this unless asked for raw bytes; a dynamic metadata image draws the mark in code.
+      "apps/web/public/icons/标志.svg": "<svg>mark</svg>\n",
+      "apps/web/app/opengraph-image.tsx": "export default function Image() {}\n",
+      "apps/web/app/opengraph-image.alt.txt": "Multica\n",
     },
   }));
   assert.deepEqual(codes(report, "brand-assets"), [
-    "brand-asset-unregistered", "brand-asset-changed-upstream", "brand-asset-removed-upstream", "brand-asset-reviewed", "brand-asset-reviewed",
+    "brand-asset-unregistered", "brand-asset-unregistered", "brand-asset-unregistered", "brand-asset-changed-upstream", "brand-asset-removed-upstream",
+    "brand-asset-reviewed", "brand-asset-reviewed",
   ]);
   const findings = report.checks.find((check) => check.id === "brand-assets").findings;
   assert.deepEqual(findings.map((entry) => [entry.path, entry.severity]), [
-    ["apps/web/public/icons/new.svg", "error"], ["assets/logo.svg", "risk"], ["docs/old.png", "hint"], ["docs/shot.png", "info"], ["screens/welcome.png", "info"],
+    ["apps/web/app/opengraph-image.tsx", "error"], ["apps/web/public/icons/new.svg", "error"], ["apps/web/public/icons/标志.svg", "error"],
+    ["assets/logo.svg", "risk"], ["docs/old.png", "hint"], ["docs/shot.png", "info"], ["screens/welcome.png", "info"],
   ]);
   assert.equal(report.ok, false);
 
@@ -233,6 +255,9 @@ test("detect: sync branches, merged upstream ancestry and gate changes need the 
   assert.equal(detect({ head: "gate" }).reason, "changes the sync gate: scripts/upstream-sync/ledger.json");
 
   assert.throws(() => detectSync({ cwd: s.cwd, base: "main", head: "main", upstreamRef: "missing-ref" }), says("does not resolve"));
+  // A base that does not resolve is a broken run on any branch, a sync branch included: never "ordinary change", never a silent skip.
+  assert.throws(() => detect({ base: "origin/", branch: "sync/upstream-v9" }), says("base or head does not resolve: base=origin/"));
+  assert.throws(() => detect({ head: "nope" }), says("does not resolve"));
 });
 
 test("the CLI answers detect in one line and writes the review as JSON", (t) => {
@@ -264,4 +289,10 @@ test("the CLI answers detect in one line and writes the review as JSON", (t) => 
 
   assert.equal(run("check", "--base", "missing", "--head", "sync", "--upstream-ref", "upstream").status, 2);
   assert.equal(run("bogus").status, 2);
+  // A broken base fails detection loudly and prints no answer; a flag without a value is a usage error.
+  const broken = run("detect", "--base", "origin/", "--head", "sync", "--branch", "sync/upstream-v9");
+  assert.deepEqual([broken.status, broken.stdout], [2, ""]);
+  assert.ok(broken.stderr.includes("does not resolve"));
+  assert.deepEqual([run("check", "--base").status, run("check", "--base", "--head", "sync").status], [2, 2]);
+  assert.ok(run("check", "--base", "--head", "sync").stderr.includes("--base needs a value"));
 });
