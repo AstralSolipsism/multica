@@ -6,18 +6,15 @@ import { installLabrastroMessageDeliveryApi, type LabrastroMessageDeliveryApi } 
 import { installLabrastroLarkApi, type LabrastroLarkApi } from "./labrastro-lark-api";
 import { installLabrastroQuotaApi, type LabrastroQuotaApi } from "./labrastro-quota-api";
 import { installLabrastroYskApi, type LabrastroYskApi } from "./labrastro-ysk-api";
-import { installLabrastroGitHubApi, type LabrastroGitHubApi } from "./labrastro-github-api";
 import { installLabrastroInspirationApi, type LabrastroInspirationApi } from "./labrastro-inspiration-api";
 import { clientFetch, installLabrastroApiError, installLabrastroApiMethods, installLabrastroApiOverrides } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import { z } from "zod";
 import {
   EMPTY_CHAT_SESSION,
-  EMPTY_GITHUB_CONNECT_RESPONSE,
   EMPTY_INBOX_ITEMS,
   EMPTY_SEARCH_ISSUES_RESPONSE,
   ChatSessionSchema,
-  GitHubConnectResponseSchema,
   InboxItemListSchema,
   SearchIssuesResponseSchema,
   SendChatMessageResponseSchema,
@@ -26,7 +23,6 @@ import { EMPTY_RUNTIME_LIST, RuntimeListSchema } from "./labrastro-quota-schemas
 import type {
   AgentRuntime,
   ChatSession,
-  GitHubConnectResponse,
   InboxItem,
   IssueUsageRow,
   SearchIssuesResponse,
@@ -192,27 +188,6 @@ const labrastroCoreApi = {
     if (!response) throw new Error("invalid send chat message response");
     return response;
   },
-
-  async getGitHubConnectURL(
-    this: ApiClient,
-    workspaceId: string,
-    options?: { desktop?: boolean; returnTo?: "github" | "repositories" } | "github" | "repositories",
-  ): Promise<GitHubConnectResponse> {
-    const search = new URLSearchParams();
-    if (typeof options === "string") search.set("return_to", options);
-    else {
-      if (options?.desktop) search.set("desktop", "1");
-      if (options?.returnTo) search.set("return_to", options.returnTo);
-    }
-    const suffix = search.size > 0 ? `?${search.toString()}` : "";
-    const raw = await clientFetch<unknown>(
-      this,
-      `/api/workspaces/${workspaceId}/github/connect${suffix}`,
-    );
-    return parseWithFallback(raw, GitHubConnectResponseSchema, EMPTY_GITHUB_CONNECT_RESPONSE, {
-      endpoint: "GET /api/workspaces/:id/github/connect",
-    });
-  },
 };
 
 // Infer every public method from its implementation; interface merging keeps
@@ -228,7 +203,6 @@ declare module "./client" {
     LabrastroLarkApi,
     LabrastroQuotaApi,
     LabrastroYskApi,
-    LabrastroGitHubApi,
     LabrastroInspirationApi {
     searchIssues(params: {
       q: string;
@@ -248,10 +222,6 @@ declare module "./client" {
       submissionIdOrOptions?: string | { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
       options?: { queue?: boolean; preserveOrder?: boolean; workspace?: LabrastroWorkspaceScope },
     ): Promise<SendChatMessageResponse>;
-    getGitHubConnectURL(
-      workspaceId: string,
-      options?: { desktop?: boolean; returnTo?: "github" | "repositories" } | "github" | "repositories",
-    ): Promise<GitHubConnectResponse>;
   }
 }
 
@@ -267,7 +237,6 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroLarkApi(target);
   installLabrastroQuotaApi(target);
   installLabrastroYskApi(target);
-  installLabrastroGitHubApi(target);
   installLabrastroInspirationApi(target);
 }
 

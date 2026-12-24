@@ -52,20 +52,6 @@
         "workspaces_root_updated": "タスクワークスペースのルートを更新しました",
         "workspaces_root_update_failed": "タスクワークスペースのルートを更新できませんでした"
       }
-    },
-    "github": {
-      "add_account": "アカウントを追加",
-      "connecting": "接続中…",
-      "reuse_label": "管理している他のワークスペースから",
-      "install_on_another_account": "別の GitHub アカウントにインストール",
-      "account_type_user": "個人アカウント",
-      "account_type_organization": "組織",
-      "account_actions": "{{login}} の操作",
-      "disconnect_account_confirm_title": "{{login}} の接続を解除しますか？",
-      "toast_account_connected": "{{login}} を接続しました",
-      "toast_account_not_reusable": "{{login}} はもう再利用できません。別の場所で接続が解除されたか、GitHub でアンインストールされた可能性があります。",
-      "toast_account_suspended": "{{login}} のインストールは GitHub で一時停止されています。GitHub で再開してから、もう一度お試しください。",
-      "toast_account_connect_failed": "{{login}} を接続できませんでした。もう一度お試しください。"
     }
   },
   "skills": {

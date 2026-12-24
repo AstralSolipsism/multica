@@ -54,20 +54,6 @@
         "workspaces_root_updated": "Workspaces root updated",
         "workspaces_root_update_failed": "Failed to update workspaces root"
       }
-    },
-    "github": {
-      "add_account": "Add account",
-      "connecting": "Connecting...",
-      "reuse_label": "From other workspaces you manage",
-      "install_on_another_account": "Install on another GitHub account",
-      "account_type_user": "Personal account",
-      "account_type_organization": "Organization",
-      "account_actions": "Actions for {{login}}",
-      "disconnect_account_confirm_title": "Disconnect {{login}}?",
-      "toast_account_connected": "{{login}} connected",
-      "toast_account_not_reusable": "{{login}} is no longer available to reuse. It may have just been disconnected elsewhere or uninstalled on GitHub.",
-      "toast_account_suspended": "The installation on {{login}} is suspended on GitHub. Unsuspend it there, then try again.",
-      "toast_account_connect_failed": "Could not connect {{login}}. Try again."
     }
   },
   "skills": {

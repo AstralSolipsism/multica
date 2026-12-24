@@ -54,20 +54,6 @@
         "workspaces_root_updated": "Racine des espaces de travail mise à jour",
         "workspaces_root_update_failed": "Échec de la mise à jour de la racine des espaces de travail"
       }
-    },
-    "github": {
-      "add_account": "Ajouter un compte",
-      "connecting": "Connexion…",
-      "reuse_label": "Depuis d'autres espaces de travail que vous gérez",
-      "install_on_another_account": "Installer sur un autre compte GitHub",
-      "account_type_user": "Compte personnel",
-      "account_type_organization": "Organisation",
-      "account_actions": "Actions pour {{login}}",
-      "disconnect_account_confirm_title": "Déconnecter {{login}} ?",
-      "toast_account_connected": "Compte {{login}} connecté",
-      "toast_account_not_reusable": "Le compte {{login}} n'est plus réutilisable. Il vient peut-être d'être déconnecté ailleurs ou a été désinstallé sur GitHub.",
-      "toast_account_suspended": "L'installation sur {{login}} est suspendue sur GitHub. Réactivez-la sur GitHub, puis réessayez.",
-      "toast_account_connect_failed": "Impossible de connecter {{login}}. Réessayez."
     }
   },
   "skills": {

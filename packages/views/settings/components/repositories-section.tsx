@@ -74,10 +74,6 @@ import { useT } from "../../i18n";
 import { SettingsCard, SettingsSection } from "./settings-layout";
 import type { useConnectGitHub } from "./use-connect-github";
 import { GitHubMark } from "./github-mark";
-import {
-  GitHubRepositoryConnectItems,
-  useGitHubReuseConnect,
-} from "./github-connect-reuse";
 
 const EMPTY_REPOSITORIES: WorkspaceRepo[] = [];
 
@@ -152,8 +148,9 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
   const [draft, setDraft] = useState<RepositoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingRemovalURL, setPendingRemovalURL] = useState<string | null>(null);
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const {
+    connecting: connectingGitHub,
+    connect: connectGitHub,
     connectedInstallationID,
     reset: resetConnection,
   } = connection;
@@ -179,6 +176,7 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     () => githubData?.installations ?? [],
     [githubData?.installations],
   );
+  const githubConnectConfigured = githubData?.configured === true;
   const canManageGitHub = canManageWorkspace && githubData?.can_manage === true;
   const githubBrowseConfigured =
     githubData?.repository_browse_configured === true;
@@ -197,16 +195,6 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
       ) ?? [],
     [githubRepositoriesQuery.data?.pages],
   );
-
-  const gitHubReuseConnect = useGitHubReuseConnect({
-    installationData: githubData,
-    returnTo: "repositories",
-    onBound: (installation) => {
-      setSelectedInstallationID(installation.id);
-      setGitHubPickerOpen(true);
-    },
-  });
-  const gitHubConnectBusy = gitHubReuseConnect.busy;
   const existingRepositoryIdentities = useMemo(
     () =>
       new Set(
@@ -462,7 +450,6 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
     if (await persist([...repositories, ...additions])) closeGitHubPicker();
   };
 
-  // The hook lives above the menu so an in-flight connection survives closing it.
   if (!workspace) return null;
 
   return (
@@ -471,29 +458,38 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
       anchor="repositories"
       action={
         canManageWorkspace ? (
-          <DropdownMenu
-            open={addMenuOpen}
-            onOpenChange={(open) => {
-              setAddMenuOpen(open);
-              if (!open) gitHubReuseConnect.setMenuOpen(false);
-            }}
-          >
-            <DropdownMenuTrigger
-              render={<Button size="sm" aria-busy={gitHubConnectBusy || undefined} />}
-            >
-              {gitHubConnectBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Plus />}
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button size="sm" />}>
+              <Plus />
               {t(($) => $.repositories.add)}
               <ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-56">
-              {canManageGitHub && githubData ? (
-                <GitHubRepositoryConnectItems
-                  installationData={githubData}
-                  controller={gitHubReuseConnect}
-                  open={addMenuOpen}
-                  onClose={() => setAddMenuOpen(false)}
-                  onBrowse={openGitHubPicker}
-                />
+              {canManageGitHub ? (
+                <>
+                  {githubInstallations.length > 0 ? (
+                    <DropdownMenuItem disabled={!githubBrowseConfigured} onClick={openGitHubPicker}>
+                      <GitHubMark className="size-4" />
+                      <span className="flex flex-col">
+                        <span>{t(($) => $.repositories.choose_from_github)}</span>
+                        {!githubBrowseConfigured ? (
+                          <span className="text-caption text-muted-foreground">
+                            {t(($) => $.repositories.github_browse_not_configured)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    disabled={connectingGitHub || !githubConnectConfigured}
+                    onClick={() => void connectGitHub()}
+                  >
+                    {connectingGitHub ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitHubMark className="size-4" />}
+                    {githubInstallations.length > 0
+                      ? t(($) => $.github.add_account)
+                      : t(($) => $.repositories.connect_github)}
+                  </DropdownMenuItem>
+                </>
               ) : null}
               <DropdownMenuItem
                 onClick={() => setDraft({ editingURL: null, url: "", description: "" })}

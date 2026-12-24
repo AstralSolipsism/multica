@@ -19,18 +19,6 @@ const upstreamAddAccount: Record<SupportedLocale, string> = {
   "pt-BR": "Adicionar conta ou organização",
 };
 
-const forkAddAccount: Record<SupportedLocale, string> = {
-  en: "Add account",
-  es: "Add account",
-  fr: "Ajouter un compte",
-  ja: "アカウントを追加",
-  ko: "계정 추가",
-  ru: "Добавить аккаунт",
-  "zh-Hans": "添加账号",
-  "zh-Hant": "添加账号",
-  "pt-BR": "Add account",
-};
-
 const materializedKeys = [
   ["runtimes.quota_sources.action", "quota.runtimes.quota_sources.action"],
   ["agents.omp.panel.inherit", "agent-config.agents.omp.panel.inherit"],
@@ -48,14 +36,12 @@ function get(resources: LocaleResources, path: string): unknown {
 
 describe("fork resource materialization", () => {
   for (const locale of SUPPORTED_LOCALES) {
-    it(`${locale}: keeps upstream copy on collisions and materializes every fork-owned key family`, () => {
+    it(`${locale}: uses the upstream GitHub copy and materializes every fork-owned key family`, () => {
       const resources = RESOURCES[locale];
       expect(get(resources, "settings.github.add_account")).toBe(
         upstreamAddAccount[locale],
       );
-      expect(get(resources, "fork-ui.settings.github.add_account")).toBe(
-        forkAddAccount[locale],
-      );
+      expect(get(resources, "fork-ui.settings.github")).toBeUndefined();
       for (const [materialized, source] of materializedKeys) {
         expect(get(resources, materialized)).toBeTypeOf("string");
         expect(get(resources, materialized)).toBe(get(resources, source));

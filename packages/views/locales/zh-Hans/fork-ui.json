@@ -52,20 +52,6 @@
         "workspaces_root_updated": "任务工作区路径已更新",
         "workspaces_root_update_failed": "更新任务工作区路径失败"
       }
-    },
-    "github": {
-      "add_account": "添加账号",
-      "connecting": "连接中...",
-      "reuse_label": "来自你管理的其他工作区",
-      "install_on_another_account": "在 GitHub 上安装到其他账号",
-      "account_type_user": "个人账号",
-      "account_type_organization": "组织",
-      "account_actions": "{{login}} 的操作",
-      "disconnect_account_confirm_title": "断开 {{login}}？",
-      "toast_account_connected": "已连接 {{login}}",
-      "toast_account_not_reusable": "{{login}} 已不在你可复用的范围内，可能刚在别处被断开，或已在 GitHub 上卸载。",
-      "toast_account_suspended": "{{login}} 的安装已在 GitHub 上被暂停，请在 GitHub 恢复后重试。",
-      "toast_account_connect_failed": "无法连接 {{login}}，请重试。"
     }
   },
   "skills": {
