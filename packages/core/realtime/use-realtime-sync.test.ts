@@ -847,11 +847,10 @@ describe("handleInboxNew", () => {
 
     await handleInboxNew(qc, inboxItem());
 
-    // The workspace prefix, which covers both the main list and the archived
-    // one: a new notification on an archived issue revives it into the main
-    // inbox, so the archived list has to drop it in the same pass (MUL-3736).
+    // The new item invalidates its source workspace's main list; archive
+    // projections are refreshed separately by onArchivedInboxInvalidate.
     expect(invalidate).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: inboxKeys.all("ws-a") }),
+      expect.objectContaining({ queryKey: inboxKeys.list("ws-a") }),
     );
     expect(showNotification).toHaveBeenCalledWith(
       expect.objectContaining({ slug: "workspace-a" }),

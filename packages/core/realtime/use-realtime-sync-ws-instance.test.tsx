@@ -8,6 +8,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { WSClient } from "../api/ws-client";
 import { replayRealtimeEvent } from "../api/realtime-observer";
 import { projectResourceKeys, projectResourcesOptions } from "../projects/resource-queries";
+import { projectKeys } from "../projects/queries";
+import { agentFolderKeys } from "../agents/folder-queries";
 import type { ProjectResource } from "../types/project";
 import { COALESCED_REFRESH_WINDOW_MS } from "./coalesced-refresh";
 import { EMPTY_ISSUE_VIEW_PREFERENCE } from "../api/schemas";
@@ -162,13 +164,16 @@ describe("useRealtimeSync — ws instance change", () => {
     // workspaceWorkingAgents + chat sessions + the rest of chatKeys.all + 5
     // per-issue prefixes + 6 per-chat prefixes + 1 workspaceKeys.list() + 1
     // cross-workspace inbox unread summary + 1 issue unread marks + 1
-    // subscribed issue ids + 1 account invitation list = 22 calls). Workspace catalog, list, and aggregate queries go
+    // subscribed issue ids + 1 account invitation list + 1 agent folder tree +
+    // 1 engineering project root = 24 calls). Workspace catalog, list, and aggregate queries go
     // through the coalesced refresh instead.
     //
     // Awaited rather than counted synchronously: the inbox unread summary
     // refresh cancels any in-flight request before invalidating (see
     // onInboxSummaryInvalidate), so that one lands after the synchronous ones.
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(22));
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(24));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: agentFolderKeys.tree("ws-1") });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: projectKeys.engineeringRoot("ws-1") });
   });
 
   it("does not re-invalidate when rerendered with the same ws instance", () => {

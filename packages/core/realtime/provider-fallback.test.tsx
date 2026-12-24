@@ -72,6 +72,11 @@ describe("WSProvider disconnected workspace fallback polling", () => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];
     vi.stubGlobal("WebSocket", FakeWebSocket);
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      callback();
+      return 1;
+    });
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       value: "visible",
@@ -86,6 +91,7 @@ describe("WSProvider disconnected workspace fallback polling", () => {
     cleanup();
     setCurrentWorkspace(null, null);
     vi.stubGlobal("WebSocket", OriginalWebSocket);
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 

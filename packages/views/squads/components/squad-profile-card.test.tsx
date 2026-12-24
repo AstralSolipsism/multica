@@ -16,6 +16,9 @@ const mockMembers = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
 }));
+vi.mock("@multica/core/api", () => ({
+  api: { getBaseUrl: () => "https://api.test" },
+}));
 
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({

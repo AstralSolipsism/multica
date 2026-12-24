@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Workspace } from "../types";
 import { workspaceKeys } from "../workspace/queries";
 import { useLocalSearchIndexSync } from "./hooks";
@@ -12,7 +12,17 @@ vi.mock("./instance", () => ({ getLocalSearchIndex: () => index }));
 
 const workspace = (issue_prefix: string) => [{ id: "ws", slug: "acme", issue_prefix } as Workspace];
 
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
 it("reattaches with the new issue prefix when the workspace list changes it", async () => {
+  vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+    callback();
+    return 1;
+  });
+  vi.stubGlobal("cancelIdleCallback", vi.fn());
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   qc.setQueryData(workspaceKeys.list(), workspace("LRO"));
   renderHook(() => useLocalSearchIndexSync(null, "user", "ws", "acme"), {
