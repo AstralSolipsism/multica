@@ -127,6 +127,7 @@
     "scripts/*.mjs",
     "scripts/branding-policy.json",
     "scripts/brand/**",
+    "scripts/upstream-sync/**",
     "scripts/check-ui-wildcard-exports.test.sh",
     "scripts/motion/*.mjs",
     "scripts/pr-shots",

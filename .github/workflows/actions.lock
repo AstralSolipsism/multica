@@ -43,6 +43,12 @@ workflows:
         - 'actions/setup-node@v4.4.0'
         - 'actions/upload-artifact@v4.6.2'
         - 'pnpm/action-setup@v4.3.0'
+    '.github/workflows/upstream-sync-rehearse.yml':
+        - 'actions/checkout@v6.1.0'
+        - 'actions/setup-go@v5.6.0'
+        - 'actions/setup-node@v6.5.0'
+        - 'actions/upload-artifact@v4.6.2'
+        - 'pnpm/action-setup@v4.3.0'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'

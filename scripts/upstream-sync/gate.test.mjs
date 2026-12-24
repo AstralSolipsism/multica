@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { checkSync, detectSync, mergedUpstream } from "./gate.mjs";
+import { ENV, RULES, commit, git, scenario, tempDir, write } from "./fixture.mjs";
+
+const script = fileURLToPath(new URL("./gate.mjs", import.meta.url));
+const CHECKS = ["migrations", "incoming-migrations", "thin-plugs", "brand-assets", "gofmt-exceptions", "brand-overlays"];
+const review = (s, conflicts = []) => checkSync({ cwd: s.cwd, head: s.head, base: s.base, upstreamRef: s.upstreamRef, ledger: s.ledger, conflicts });
+// Error-message matchers; the upstream-sync scripts and tests use no regular expressions.
+const says = (text) => (error) => error.message.includes(text);
+const codes = (report, id) => report.checks.find((check) => check.id === id).findings.map((entry) => entry.code);
+const plugFindings = (report) => report.checks.find((check) => check.id === "thin-plugs").findings.map((entry) => [entry.code, entry.path]);
+const statuses = (report) => report.checks.map((check) => [check.id, check.status]);
+const GO = "server/migrations/";
+
+const cli = (args, cwd, ledgerFile) => spawnSync(process.execPath, [script, "--ledger", ledgerFile, ...args], { cwd, env: ENV, encoding: "utf8" });
+
+test("a fork already level with upstream reviews clean", (t) => {
+  const s = scenario(t);
+  const report = checkSync({ cwd: s.cwd, head: "main", base: "main", upstreamRef: "upstream~1", ledger: s.ledger });
+  assert.equal(report.ok, true);
+  assert.deepEqual(statuses(report), CHECKS.map((id) => [id, "info"]));
+  assert.deepEqual(report.delta, { commits: 0, files: 0, migrations: { added: [], modified: [], removed: [] } });
+});
+
+test("a clean sync lists the migration delta and stays clean", (t) => {
+  const report = review(scenario(t));
+  assert.equal(report.ok, true);
+  assert.deepEqual(statuses(report), CHECKS.map((id) => [id, "info"]));
+  assert.deepEqual(report.delta, { commits: 1, files: 3, migrations: { added: ["002_new"], modified: [], removed: [] } });
+});
+
+test("migrations: a rewritten, removed or colliding upstream migration fails; the one exception is policed", (t) => {
+  const upstreamNext = {
+    [`${GO}9500_upstream.up.sql`]: "SELECT 1;\n",
+    [`${GO}467_override.up.sql`]: "UPDATE t SET x = 2;\n",
+  };
+  const report = review(scenario(t, {
+    upstreamNext,
+    merged: {
+      [`${GO}001_init.up.sql`]: "CREATE TABLE a (id bigint);\n",
+      [`${GO}001_init.down.sql`]: null,
+      // The merge kept the fork's 467 even though upstream changed it.
+      [`${GO}467_override.up.sql`]: "-- fork: comments only, never the upstream DML\n",
+    },
+  }));
+  assert.equal(report.ok, false);
+  assert.deepEqual(codes(report, "migrations"), [
+    "upstream-migration-removed",
+    "upstream-migration-rewritten",
+    "migration-exception-upstream-changed",
+    "upstream-migration-in-fork-range",
+  ]);
+  assert.deepEqual(report.delta.migrations.added, ["002_new", "9500_upstream"]);
+  assert.deepEqual(report.delta.migrations.modified, ["467_override"]);
+
+  const dropped = review(scenario(t, { upstreamNext }));
+  assert.deepEqual(codes(dropped, "migrations"), ["upstream-migration-in-fork-range", "migration-exception-dropped"]);
+  assert.equal(dropped.ok, false);
+});
+
+test("incoming migrations: foreign keys, grants and a wakeup capture redefinition are risks; comments are not", (t) => {
+  const report = review(scenario(t, {
+    upstreamNext: {
+      [`${GO}003_fk.up.sql`]: "ALTER TABLE b ADD CONSTRAINT b_a FOREIGN KEY (a) REFERENCES a (id);\n",
+      [`${GO}003_fk.down.sql`]: "ALTER TABLE b DROP CONSTRAINT b_a;\n",
+      [`${GO}004_grant.up.sql`]: "-- GRANT wishes are comments\nREVOKE ALL ON t FROM PUBLIC;\nGRANT SELECT ON t TO app;\n",
+      [`${GO}005_wakeup.up.sql`]: "CREATE OR REPLACE FUNCTION public.capture_issue_wakeup(\n  p_issue uuid\n) RETURNS void AS $$ BEGIN END $$;\n",
+      [`${GO}006_plain.up.sql`]: "-- references and GRANT only in comments\nSELECT 1;\n",
+    },
+  }));
+  assert.deepEqual(codes(report, "incoming-migrations"), ["migration-foreignKey", "migration-permissions", "wakeup-capture-redefined-upstream"]);
+  assert.deepEqual(report.checks.find((check) => check.id === "incoming-migrations").findings.map((entry) => entry.path.split("/").pop()),
+    ["003_fk.up.sql", "004_grant.up.sql", "005_wakeup.up.sql"]);
+  assert.equal(report.ok, true, "risks do not fail the review; they move the sync to the heavy channel");
+});
+
+test("thin plugs: lost anchors, restored symbols and residual over budget fail; conflicts defer the measurement", (t) => {
+  const anchor = review(scenario(t, { merged: { "host.go": "package host\n\nfunc Upstream() {}\n\nfunc retiredPlug() {}\n" } }));
+  assert.deepEqual(plugFindings(anchor), [["plug-anchor-missing", "host.go"], ["plug-retired-symbol-restored", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
+  assert.equal(anchor.ok, false);
+
+  const budget = review(scenario(t, { merged: { "host.go": "package host\n\nfunc Upstream() {}\n\nfunc forkPlug() {}\nfunc extra() {}\n" } }));
+  assert.deepEqual(plugFindings(budget), [["plug-budget-exceeded", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
+  assert.ok(budget.checks[2].findings[0].message.includes("+3/-0 exceeds the budget +2/-0"), budget.checks[2].findings[0].message);
+
+  const removed = review(scenario(t, { merged: { "host.go": "package host\n\nfunc forkPlug() {}\n" } }));
+  assert.deepEqual(plugFindings(removed), [["plug-budget-exceeded", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
+
+  const conflicted = review(scenario(t, { merged: { "host.go": "package host\n<<<<<<< ours\nfunc forkPlug() {}\n=======\n>>>>>>> theirs\n" } }), ["host.go"]);
+  assert.deepEqual(plugFindings(conflicted), [["plug-conflicted", "host.go"], ["plug-host-changed-upstream", "README.md"]]);
+
+  const identical = review(scenario(t, { merged: { "README.md": "upstream 2\n" } }));
+  assert.deepEqual(plugFindings(identical), [["plug-anchor-missing", "README.md"], ["plug-host-identical", "README.md"]]);
+  assert.equal(identical.ok, false, "a plug that vanished is an error, not only a hint");
+});
+
+test("thin plugs: upstream editing a permission boundary is a risk and an upstream change is reported", (t) => {
+  const report = review(scenario(t, {
+    upstreamNext: { "host.go": "package host\n\nfunc Upstream() {}\nfunc UpstreamNew() {}\n" },
+    merged: { "host.go": "package host\n\nfunc Upstream() {}\nfunc UpstreamNew() {}\n\nfunc forkPlug() {}\n" },
+  }));
+  const findings = report.checks.find((check) => check.id === "thin-plugs").findings.filter((entry) => entry.path === "host.go");
+  assert.deepEqual(findings.map((entry) => [entry.code, entry.severity]), [["boundary-changed-upstream", "risk"], ["plug-host-changed-upstream", "info"]]);
+  assert.equal(report.ok, true);
+});
+
+test("brand assets: unregistered upstream images fail; reviewed ones, manifest assets and removals are classified", (t) => {
+  const report = review(scenario(t, {
+    upstreamNext: {
+      "apps/web/public/icons/new.svg": "<svg>star</svg>\n",
+      "docs/shot.png": "png",
+      "screens/welcome.png": "png",
+      "assets/logo.svg": "<svg>upstream redraw</svg>\n",
+      "docs/old.png": null,
+    },
+  }));
+  assert.deepEqual(codes(report, "brand-assets"), [
+    "brand-asset-unregistered", "brand-asset-changed-upstream", "brand-asset-removed-upstream", "brand-asset-reviewed", "brand-asset-reviewed",
+  ]);
+  const findings = report.checks.find((check) => check.id === "brand-assets").findings;
+  assert.deepEqual(findings.map((entry) => [entry.path, entry.severity]), [
+    ["apps/web/public/icons/new.svg", "error"], ["assets/logo.svg", "risk"], ["docs/old.png", "hint"], ["docs/shot.png", "info"], ["screens/welcome.png", "info"],
+  ]);
+  assert.equal(report.ok, false);
+
+  const removed = review(scenario(t, { upstreamNext: { "assets/logo.svg": null }, merged: { "assets/logo.svg": null } }));
+  assert.deepEqual(codes(removed, "brand-assets"), ["brand-asset-removed-upstream"]);
+  assert.equal(removed.checks.find((check) => check.id === "brand-assets").findings[0].severity, "error");
+
+  const missing = review(scenario(t, { merged: { "scripts/brand/labrastro-assets.json": null } }));
+  assert.deepEqual(codes(missing, "brand-assets"), ["brand-manifest-missing"]);
+  assert.equal(missing.ok, false);
+});
+
+test("gofmt exceptions: drift fails; a file upstream dropped or the fork edited is a cleanup hint", (t) => {
+  const drift = review(scenario(t, { upstreamNext: { "server/example_test.go": "package x\nfunc broken( {\n" } }));
+  assert.deepEqual(codes(drift, "gofmt-exceptions"), ["gofmt-exception-drifted"]);
+  assert.equal(drift.ok, false);
+
+  const stale = review(scenario(t, { upstreamNext: { "server/example_test.go": null } }));
+  assert.deepEqual(codes(stale, "gofmt-exceptions"), ["gofmt-exception-stale"]);
+  assert.equal(stale.ok, true);
+
+  const inert = review(scenario(t, { merged: { "server/example_test.go": "package x\n\nfunc broken() {}\n" } }));
+  assert.deepEqual(codes(inert, "gofmt-exceptions"), ["gofmt-exception-inert"]);
+  assert.equal(inert.ok, true);
+});
+
+test("brand overlays: an override whose upstream key disappeared is a hint; fork-only namespaces are ignored", (t) => {
+  const report = review(scenario(t, {
+    upstreamNext: { "packages/views/locales/en/common.json": `${JSON.stringify({ brand: { name: "Multica" } })}\n` },
+    merged: { "packages/views/locales/brand/en.json": `${JSON.stringify({ common: { brand: { name: "Labrastro" }, stale: { key: "z" } }, "fork-ui": { only: "fork" } })}\n` },
+  }));
+  assert.deepEqual(report.checks.find((check) => check.id === "brand-overlays").findings.map((entry) => [entry.code, entry.message]),
+    [["brand-overlay-key-removed-upstream", "common.stale.key no longer exists upstream; drop the override"]]);
+  assert.equal(report.ok, true);
+});
+
+test("a manual sync PR names its upstream tip in its merge commit, whatever the upstream branch says", (t) => {
+  const s = scenario(t);
+  // Follow-up commits on top of the merge, and an `upstream` branch still at the old baseline.
+  commit(s.cwd, "lockfile", { "pnpm-lock.yaml": "regenerated\n" });
+  const tip = git(s.cwd, "rev-parse", "upstream").trim();
+  assert.equal(mergedUpstream("main", "sync", "upstream~1", s.cwd), tip);
+  assert.equal(mergedUpstream("main", "main", "upstream~1", s.cwd), null);
+  const stale = checkSync({ cwd: s.cwd, head: "sync", base: "main", upstreamRef: "upstream~1", ledger: s.ledger });
+  assert.equal(stale.upstreamRef, tip, "the merged tip wins over the stale ref");
+  assert.deepEqual(stale.delta.migrations.added, ["002_new"]);
+  assert.equal(detectSync({ cwd: s.cwd, base: "main", head: "sync", upstreamRef: "upstream~1" }).reason, `sync merges ${tip.slice(0, 12)}`);
+  // Fork history merged in, either direction, is not a sync: that parent shares fork commits with the base.
+  git(s.cwd, "checkout", "--quiet", "-b", "feature", "main");
+  commit(s.cwd, "work", { "work.txt": "x\n" });
+  git(s.cwd, "merge", "--quiet", "--no-edit", "main");
+  assert.equal(mergedUpstream("main", "feature", "upstream", s.cwd), null);
+  git(s.cwd, "checkout", "--quiet", "-b", "integration", "main");
+  git(s.cwd, "merge", "--quiet", "--no-edit", "feature");
+  assert.equal(mergedUpstream("main", "integration", "upstream", s.cwd), null, "a pull-request merge commit");
+  assert.equal(detectSync({ cwd: s.cwd, base: "main", head: "integration", upstreamRef: "upstream" }).sync, false);
+});
+
+test("detect: sync branches, merged upstream ancestry and gate changes need the review; ordinary changes do not", (t) => {
+  const s = scenario(t);
+  const detect = (options) => detectSync({ cwd: s.cwd, base: "main", head: "main", upstreamRef: "upstream", ledger: RULES, ...options });
+  assert.equal(detect({}).sync, false);
+  assert.equal(detect({ event: "schedule" }).sync, true);
+  assert.equal(detect({ branch: "sync/upstream-v9" }).sync, true, "a branch the workflow opened");
+  assert.equal(detect({ branch: "sync/OL-1860-v0.17.2" }).sync, true, "a manual sync branch");
+  assert.equal(detect({ branch: "feature/sync" }).sync, false);
+  assert.equal(detect({ head: "sync" }).sync, true, "sync merges the new upstream commit");
+  assert.equal(detect({ head: "main", upstreamRef: "upstream~1" }).sync, false, "that ancestry is already in main");
+
+  git(s.cwd, "checkout", "--quiet", "-b", "feature", "main");
+  commit(s.cwd, "ordinary", { "feature.txt": "x\n" });
+  assert.equal(detect({ head: "feature" }).sync, false);
+  git(s.cwd, "checkout", "--quiet", "-b", "gate", "main");
+  commit(s.cwd, "gate change", { "scripts/upstream-sync/ledger.json": "{}\n" });
+  assert.equal(detect({ head: "gate" }).reason, "changes the sync gate: scripts/upstream-sync/ledger.json");
+
+  assert.throws(() => detectSync({ cwd: s.cwd, base: "main", head: "main", upstreamRef: "missing-ref" }), says("does not resolve"));
+});
+
+test("the CLI answers detect in one line and writes the review as JSON", (t) => {
+  const s = scenario(t);
+  const ledgerFile = join(s.cwd, "ledger.json");
+  writeFileSync(ledgerFile, JSON.stringify(RULES));
+  const run = (...args) => cli(args, s.cwd, ledgerFile);
+  const detect = run("detect", "--base", "main", "--head", "sync", "--upstream-ref", "upstream");
+  assert.equal(detect.status, 0, detect.stderr);
+  assert.equal(detect.stdout, "true\n");
+  assert.equal(run("detect", "--base", "main", "--head", "main", "--upstream-ref", "upstream").stdout, "false\n");
+  // A push that creates a branch reports a zero parent SHA; there is nothing to compare then.
+  assert.equal(run("detect", "--base", "0".repeat(40), "--head", "main", "--upstream-ref", "upstream").stdout, "false\n");
+
+  const out = join(tempDir(t), "report.json");
+  const clean = run("check", "--base", "main", "--head", "sync", "--upstream-ref", "upstream", "--json", out);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.ok(clean.stdout.includes("1 upstream commit(s), 3 changed path(s), migrations +1/~0/-0"));
+  const report = JSON.parse(readFileSync(out, "utf8"));
+  assert.equal(report.ok, true);
+  assert.equal(report.delta.migrations.added[0], "002_new");
+
+  write(s.cwd, { [`${GO}001_init.up.sql`]: "CREATE TABLE a (id bigint);\n" });
+  git(s.cwd, "add", "-A");
+  git(s.cwd, "commit", "--quiet", "-m", "rewritten");
+  const failed = run("check", "--base", "main", "--head", "sync", "--upstream-ref", "upstream");
+  assert.equal(failed.status, 1);
+  assert.ok(failed.stdout.includes("error server/migrations/001_init.up.sql: differs from upstream"), failed.stdout);
+
+  assert.equal(run("check", "--base", "missing", "--head", "sync", "--upstream-ref", "upstream").status, 2);
+  assert.equal(run("bogus").status, 2);
+});

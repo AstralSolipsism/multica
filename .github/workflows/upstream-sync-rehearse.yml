@@ -1,0 +1,133 @@
+name: Upstream sync rehearsal
+
+# Rehearses the next multica-ai/multica release without touching either side's
+# default branch: fetches the official repository read-only, trial-merges the
+# release into main with the brand merge driver, reviews the result
+# (scripts/upstream-sync) and, when nothing outside generated files conflicts,
+# fast-forwards this repository's `upstream` branch and opens or updates a
+# draft `sync/upstream-<ref>` PR. Nothing is ever pushed to multica-ai/multica
+# and nothing merges into main.
+#
+# `rehearse` executes the merged tree (the existing gates, Go tests) and gets a
+# read-only token. `publish` holds the write token and runs git and gh only, so
+# unreviewed upstream code never meets it.
+on:
+  schedule:
+    - cron: "41 5 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream tag, commit SHA or branch; empty means the latest release tag
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Two runs would race on the `upstream` branch and the draft PR; let each finish.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5.6.0
+        with:
+          go-version: "~1.27.4"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+
+      - name: Install dependencies
+        # scripts/check-branding.mjs parses the merged tree with TypeScript.
+        run: pnpm install --frozen-lockfile
+
+      - name: Rehearse the upstream merge
+        id: rehearse
+        env:
+          REF: ${{ inputs.ref || '' }}
+        run: |
+          node scripts/upstream-sync/rehearse.mjs \
+            --ref "$REF" \
+            --out "$RUNNER_TEMP/upstream-sync" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Job summary
+        if: steps.rehearse.outputs.status != ''
+        run: cat "$RUNNER_TEMP/upstream-sync/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: always() && steps.rehearse.outputs.status != ''
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: upstream-sync-report
+          path: ${{ runner.temp }}/upstream-sync
+          retention-days: 14
+
+      # A heavy rehearsal without a draft PR has no other surface: fail the run
+      # so the failure notification points at the report.
+      - name: Flag a sync that needs manual work
+        if: steps.rehearse.outputs.channel == 'heavy' && steps.rehearse.outputs.publish != 'true'
+        env:
+          LABEL: ${{ steps.rehearse.outputs.label }}
+        run: |
+          echo "::error::Upstream $LABEL needs a manual sync; see the job summary and the upstream-sync-report artifact."
+          exit 1
+
+    outputs:
+      status: ${{ steps.rehearse.outputs.status }}
+      channel: ${{ steps.rehearse.outputs.channel }}
+      publish: ${{ steps.rehearse.outputs.publish }}
+      sha: ${{ steps.rehearse.outputs.sha }}
+      label: ${{ steps.rehearse.outputs.label }}
+      summary: ${{ steps.rehearse.outputs.summary }}
+
+  publish:
+    needs: rehearse
+    if: ${{ needs.rehearse.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+        with:
+          # The default branch's workflow and scripts. Its stored token pushes
+          # `upstream` and the sync branch to this repository only.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Write the rehearsal summary
+        env:
+          SUMMARY: ${{ needs.rehearse.outputs.summary }}
+        run: printf '%s\n' "$SUMMARY" > "$RUNNER_TEMP/upstream-sync-summary.md"
+
+      - name: Fast-forward upstream and open the draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.rehearse.outputs.sha }}
+          LABEL: ${{ needs.rehearse.outputs.label }}
+        run: |
+          node scripts/upstream-sync/rehearse.mjs --publish \
+            --ref "$SHA" --label "$LABEL" \
+            --body "$RUNNER_TEMP/upstream-sync-summary.md"
