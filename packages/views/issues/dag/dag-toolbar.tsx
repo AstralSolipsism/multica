@@ -126,7 +126,7 @@ export function DagToolbar({
   return (
     <>
     <div
-      className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1 text-caption text-muted-foreground"
+      className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b px-2 py-0.5 text-caption text-muted-foreground"
       data-dag-toolbar
     >
       {level.kind === "line" && (
