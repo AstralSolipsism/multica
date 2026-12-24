@@ -23,7 +23,7 @@ import type { InboxItem, IssueAssigneeType, IssuePriority, IssueStatus, SnoozedI
 // `staleTime: Infinity` and no refetch on focus, nothing asks again. Cancelling
 // first makes a refresh behave the same whether or not the query has loaded.
 //
-// Every inbox cache refresh goes through here — both lists and the unread
+// Every inbox cache is refreshed through here — both lists and the unread
 // summary. They are rendered side by side (the badge next to the rows it
 // counts), so a hole in either one shows up as the two disagreeing (MUL-6967).
 async function refreshInboxQuery(qc: QueryClient, queryKey: QueryKey) {
@@ -54,20 +54,19 @@ export async function onInboxNew(qc: QueryClient, wsId: string, item: InboxItem)
   // Older servers omit issue projections from events. Keep their list fetch
   // fallback so an incremental insert cannot lose the priority filter field.
   const complete = !item.issue_id || item.issue_priority !== undefined;
-  if (complete && canPatchInboxList(qc, wsId)) {
+  const patch = complete && canPatchInboxList(qc, wsId);
+  if (patch) {
     // Keep real anchor rows: folding their comment_id into the newest row here
     // loses the anchor's timestamp when events arrive out of order.
     qc.setQueryData<InboxItem[]>(inboxKeys.list(wsId), (old) =>
       old && (old.some((row) => row.id === item.id) ? old : [item, ...old]),
     );
-  } else {
-    await refreshInboxQuery(qc, inboxKeys.list(wsId));
   }
   // A new active row hides the entire issue from every archive projection.
   // A row that joins a snooze arrives as `inbox:snoozed`, never as this event.
   // So the snoozed list changes only when the row ended a snooze on its issue,
   // which takes that issue off the list.
-  const refreshes = [onArchivedInboxInvalidate(qc, wsId)];
+  const refreshes = [patch ? onArchivedInboxInvalidate(qc, wsId) : onInboxListsInvalidate(qc, wsId)];
   if (item.issue_id && snoozedListMayHold(qc, wsId, item.issue_id)) {
     refreshes.push(onInboxSnoozedInvalidate(qc, wsId));
   }

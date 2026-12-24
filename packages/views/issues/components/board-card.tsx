@@ -219,15 +219,15 @@ export const BoardCardContent = memo(function BoardCardContent({
       className="rounded-board-card border-[0.5px] border-board-card-border bg-board-card py-[var(--board-card-padding-y,var(--space-sm,0.75rem))] px-[var(--board-card-padding-x,0.625rem)] shadow-board-card transition-colors group-hover/card:border-foreground/15 group-hover/card:bg-board-card-hover group-data-[popup-open]/card:border-foreground/15 group-data-[popup-open]/card:bg-board-card-hover group-data-[peeked]/card:ring-2 group-data-[peeked]/card:ring-brand/50 group-data-[cursor]/card:border-foreground/15 group-data-[cursor]/card:bg-board-card-hover group-data-[cursor]/card:ring-1 group-data-[cursor]/card:ring-ring/60">
       {/* Row 1: priority + identifier (left), agent activity + assignee (right) */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           {priorityIconNode}
-          <p className="shrink-0 text-caption text-muted-foreground tabular-nums">{issue.identifier}</p>
+          <p className="text-caption tabular-nums text-muted-foreground truncate">{issue.identifier}</p>
           <IssueCostBadge issueIds={issue.id} />
-          <IssueBlockedMarker issue={issue} />
-          <IssueParkedMarker issue={issue} />
-          <IssueDuplicateOfMarker issue={issue} insideLink />
+          <IssueBlockedMarker className="relative z-10" issue={issue} />
+          <IssueParkedMarker className="relative z-10" issue={issue} />
+          <IssueDuplicateOfMarker issue={issue} className="relative z-10" />
         </div>
-        <IssueAgentActivityIndicator issueId={issue.id} tipAnchor={tipAnchor} className="min-w-0 shrink overflow-hidden" />
+        <IssueAgentActivityIndicator className="relative z-10" issueId={issue.id} tipAnchor={tipAnchor} />
       </div>
 
       {/* Row 2: Title */}

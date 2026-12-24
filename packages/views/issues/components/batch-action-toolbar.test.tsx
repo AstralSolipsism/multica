@@ -110,8 +110,6 @@ vi.mock("../actions/use-issue-actions", () => ({
 const ACTIVE_STATUSES = ["todo", "in_progress", "in_review", "blocked"] as const;
 const TERMINAL_STATUSES = ["done", "cancelled"] as const;
 
-// Render each picker as a probe that surfaces the value the toolbar passed in,
-// so the test asserts the wiring (real `commonIssueFields` runs underneath).
 vi.mock("./engineering-milestone-picker", () => ({ LabrastroBatchMilestoneAction: () => null }));
 // Render each picker as both a value probe (real `commonIssueFields` runs underneath)
 // and an interactive trigger that fires `onUpdate` so status/assignee routing is covered.

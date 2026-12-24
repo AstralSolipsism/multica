@@ -851,7 +851,7 @@ function ImageAttachmentView({
   const activeWidth = failed ? undefined : (dragState?.width ?? displayWidth);
   const clickable = !editable && !uploading && !failed;
   const sized = !!width && !!height && !failed;
-  const pending = !loaded && !failed && !sized && !uploading && !activeWidth;
+  const pending = !loaded && !failed && !sized && !activeWidth;
   const sizeStyle: CSSProperties | undefined = (() => {
     const vars: Record<string, string> = {};
     if (sized) {

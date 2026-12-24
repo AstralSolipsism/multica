@@ -3336,10 +3336,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const parentListRow = parentIssueId ? allIssues.find((i) => i.id === parentIssueId) : undefined;
   const { data: parentDetail } = useQuery({
     ...issueDetailOptions(wsId, parentIssueId ?? ""),
-    // A detail entry that already exists is preferred below, so it has to stay
-    // observed: an invalidation only refetches a query that has an enabled
-    // observer, and a disabled one would keep showing the entry's old title.
-    enabled: (query) => !!parentIssueId && (!parentListRow || query.state.data !== undefined),
+    // The list is cache-only here. Refetch the parent on invalidation even
+    // if its detail was evicted before the child finished loading.
+    enabled: (query) => !!parentIssueId &&
+      (!parentListRow || query.state.data !== undefined || query.state.isInvalidated),
   });
   const parentIssue = parentDetail ?? parentListRow ?? null;
 
