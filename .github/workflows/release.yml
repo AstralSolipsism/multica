@@ -152,8 +152,7 @@ jobs:
 
   qa-web:
     needs: prepare
-    # qemu-user-static has no installation candidate on ubuntu-26.04 (current ubuntu-latest); keep ubuntu-24.04.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
@@ -168,7 +167,7 @@ jobs:
       # Keep tsc and separate Vitest pools from competing on this runner.
       - run: pnpm exec turbo typecheck test --filter='!@multica/docs' --filter='!@multica/mobile' --force --concurrency=1
       - run: node --test scripts/check-release.test.mjs scripts/build-candidate-web.test.mjs scripts/local-images.test.mjs scripts/verify-web-asset-prefix.test.mjs
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user-static
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
       - run: python3 scripts/build-backend.test.py
       - uses: goreleaser/goreleaser-action@v6
         with:
@@ -211,8 +210,7 @@ jobs:
 
   backend:
     needs: prepare
-    # qemu-user-static has no installation candidate on ubuntu-26.04 (current ubuntu-latest); keep ubuntu-24.04.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
@@ -222,7 +220,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-candidate
       - run: python scripts/candidate.py start backend
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user-static
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
       - run: make candidate-backend
       - run: python3 scripts/build-backend.py --verify
       - run: python scripts/candidate.py seal backend
@@ -376,8 +374,7 @@ jobs:
     # always() prevents a skipped dependency from silently skipping the gate.
     if: always() && github.event_name == 'workflow_dispatch'
     needs: [prepare, qa-go, qa-web, cli, backend, web, desktop, images]
-    # qemu-user-static has no installation candidate on ubuntu-26.04 (current ubuntu-latest); keep ubuntu-24.04.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       CANDIDATE_NEEDS: ${{ toJSON(needs) }}
     steps:
@@ -393,7 +390,7 @@ jobs:
       - uses: ./.github/actions/setup-candidate
         with:
           frontend: 'true'
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user-static
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
       - uses: actions/download-artifact@v5
         with:
           pattern: candidate-${{ github.run_id }}-${{ github.run_attempt }}-*

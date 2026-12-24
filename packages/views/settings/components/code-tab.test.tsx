@@ -236,10 +236,11 @@ describe("CodeTab — GitHub", () => {
 
   it("disables the PR switches while GitHub is paused", () => {
     connect();
-    workspaceRef.current.settings = { github_enabled: false };
+    workspaceRef.current.settings = { github_enabled: false, co_authored_by_enabled: true };
     render(<CodeTab />, { wrapper: Wrapper });
 
     expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Co-authored-by trailer" })).not.toBeChecked();
     for (const name of ["Pull Request sidebar", "Auto-link issues and PRs", "Co-authored-by trailer"]) {
       expect(screen.getByRole("switch", { name })).toHaveAttribute("aria-disabled", "true");
     }
@@ -323,16 +324,23 @@ describe("CodeTab — GitHub", () => {
 });
 
 describe("CodeTab — pull requests", () => {
-  it("saves a PR switch into the workspace settings", async () => {
+  it.each([
+    { stored: undefined, checked: false },
+    { stored: true, checked: true },
+    { stored: false, checked: false },
+  ])("shows and toggles Co-authored-by with stored value $stored", async ({ stored, checked }) => {
     connect();
+    if (stored !== undefined) workspaceRef.current.settings.co_authored_by_enabled = stored;
     const user = userEvent.setup();
     render(<CodeTab />, { wrapper: Wrapper });
 
-    await user.click(screen.getByRole("switch", { name: "Co-authored-by trailer" }));
+    const toggle = screen.getByRole("switch", { name: "Co-authored-by trailer" });
+    expect(toggle).toHaveAttribute("aria-checked", String(checked));
+    await user.click(toggle);
 
     await waitFor(() => {
       expect(mockUpdateWorkspace).toHaveBeenCalledWith("workspace-1", {
-        settings: { pr_merge_status: "done", co_authored_by_enabled: false },
+        settings: { pr_merge_status: "done", co_authored_by_enabled: !checked },
       });
     });
   });
