@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve, join } from "node:path";
 import { test } from "node:test";
 import { checkImageInfo, archiveName, backendArchiveDockerfile, webArchiveDockerfile, runtimePins, BACKEND_COMMANDS, SOURCE_BINARIES } from "./local-images.mjs";
+import { PRODUCTION_ASSET_PREFIX } from "./check-release.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const identity = { version: "1.2.3-labrastro.1", tag: "v1.2.3-labrastro.1", commit: "a".repeat(40), date: "2026-09-15T00:00:00Z" };
@@ -27,8 +28,12 @@ test("independent image inspection requires full ID, architecture and candidate 
 test("Compose builds share version/SHA/date; custom override preserves operator configuration", t => {
   const dir = mkdtempSync(join(tmpdir(), "local-compose-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const config = files => JSON.parse(execFileSync("docker", ["compose", "--env-file", ".env.example",
-    ...files.flatMap(f => ["-f", f]), "config", "--format", "json"], { cwd: root, env, encoding: "utf8" }));
+  // Compose interpolates NEXT_ASSET_PREFIX from the environment, and the cases
+  // below set it explicitly: the ambient value (CI exports one) must not leak in.
+  const composeEnv = { ...env };
+  delete composeEnv.NEXT_ASSET_PREFIX;
+  const config = (files, extra = {}) => JSON.parse(execFileSync("docker", ["compose", "--env-file", ".env.example",
+    ...files.flatMap(f => ["-f", f]), "config", "--format", "json"], { cwd: root, env: { ...composeEnv, ...extra }, encoding: "utf8" }));
   const base = config(["docker-compose.selfhost.yml"]);
   const build = config(["docker-compose.selfhost.yml", "docker-compose.selfhost.build.yml"]);
   for (const [service, component] of [["backend", "backend"], ["frontend", "web"]]) {
@@ -40,6 +45,12 @@ test("Compose builds share version/SHA/date; custom override preserves operator 
     assert.equal(build.services[service].build.args.DATE, identity.date);
   }
   assert.equal(build.services.frontend.build.args.NEXT_PUBLIC_APP_VERSION, identity.version);
+  // The CDN origin reaches Dockerfile.web's build arg: an exported one as-is,
+  // otherwise an empty string that keeps development assets same-origin.
+  assert.equal(build.services.frontend.build.args.NEXT_ASSET_PREFIX, "");
+  assert.equal(config(["docker-compose.selfhost.yml", "docker-compose.selfhost.build.yml"],
+    { NEXT_ASSET_PREFIX: "https://static.example.com" }).services.frontend.build.args.NEXT_ASSET_PREFIX, "https://static.example.com");
+  assert.equal(build.services.backend.build.args.NEXT_ASSET_PREFIX, undefined);
   const custom = join(dir, "custom.yml");
   writeFileSync(custom, `name: operator-fixture
 services:
@@ -69,7 +80,7 @@ volumes:
   }
   assert.deepEqual(after, before);
   const missing = spawnSync("docker", ["compose", "--env-file", ".env.example", "-f", "docker-compose.selfhost.yml", "config"],
-    { cwd: root, env: { ...env, MULTICA_IMAGE_TAG: "" }, encoding: "utf8" });
+    { cwd: root, env: { ...composeEnv, MULTICA_IMAGE_TAG: "" }, encoding: "utf8" });
   assert.notEqual(missing.status, 0);
 });
 
@@ -114,7 +125,9 @@ test("new image labels cannot conceal a stale CLI or backfill identity; no succe
       assert(args.includes('VERSION=${identity.version}'));
       if(args.includes('labrastro-web:${identity.tag}')) {
         assert(args.includes('NEXT_PUBLIC_APP_VERSION=${identity.version}'));
-        assert.equal(args.includes('NEXT_ASSET_PREFIX=https://static.example.com'), process.env.NEXT_ASSET_PREFIX==='https://static.example.com');
+        // The web source build always receives the candidate CDN origin: an
+        // exported one, else the production default.
+        assert(args.includes('NEXT_ASSET_PREFIX='+(process.env.NEXT_ASSET_PREFIX||'${PRODUCTION_ASSET_PREFIX}')));
       }
       assert(args.includes('COMMIT=${sha}'));
       assert(args.includes('--no-cache'));
@@ -137,13 +150,17 @@ test("new image labels cannot conceal a stale CLI or backfill identity; no succe
     for (const [command, field] of [["multica", "version"], ...["backfill_task_usage_hourly", "backfill_codex_usage_cache"]
       .flatMap(command => ["version", "commit"].map(field => [command, field]))]) {
       rmSync(join(dir, "dist/built"), { force: true });
+      const spawnEnv = { ...env, PATH: join(dir, "dist/bin") + ":" + process.env.PATH,
+        LABRASTRO_RELEASE_REPOSITORY: "AstralSolipsism/multica", LABRASTRO_RELEASE_TAG: identity.tag,
+        LABRASTRO_RELEASE_SHA: sha, LABRASTRO_RELEASE_MODE: "candidate", GITHUB_REPOSITORY: "AstralSolipsism/multica",
+        TEST_BUILD: build ? "1" : "0", TEST_STALE: command, TEST_FIELD: field };
+      // Alternate an explicit CDN origin so the source builds run with the
+      // exported value and with the production default; CI exports an empty
+      // NEXT_ASSET_PREFIX on pull requests, which must not leak in.
+      delete spawnEnv.NEXT_ASSET_PREFIX;
+      if (field === "commit") spawnEnv.NEXT_ASSET_PREFIX = "https://static.example.com";
       const result = spawnSync(process.execPath, [join(root, "scripts/local-images.mjs"), build ? "--no-cache" : "--verify", "--arch", "amd64"], {
-        cwd: dir, encoding: "utf8", env: { ...env, PATH: join(dir, "dist/bin") + ":" + process.env.PATH,
-          LABRASTRO_RELEASE_REPOSITORY: "AstralSolipsism/multica", LABRASTRO_RELEASE_TAG: identity.tag,
-          LABRASTRO_RELEASE_SHA: sha, LABRASTRO_RELEASE_MODE: "candidate", GITHUB_REPOSITORY: "AstralSolipsism/multica",
-          TEST_BUILD: build ? "1" : "0", TEST_STALE: command, TEST_FIELD: field,
-          // Alternate the optional CDN prefix so the source builds run with and without it.
-          NEXT_ASSET_PREFIX: field === "commit" ? "https://static.example.com" : "" },
+        cwd: dir, encoding: "utf8", env: spawnEnv,
       });
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, command === "multica" ? /old CLI/ : new RegExp(`image ${command} identity differs`));
@@ -160,7 +177,7 @@ test("new image labels cannot conceal a stale CLI or backfill identity; no succe
 const EE_LICENSE = "fixture ee license";
 const ARCHIVE_TEST_COMMANDS = ["server", "multica", "migrate", "maintenance", "backfill_task_usage_hourly", "backfill_codex_usage_cache"];
 
-function archiveFixture(t) {
+function archiveFixture(t, { assetPrefix = PRODUCTION_ASSET_PREFIX } = {}) {
   // Build a git fixture plus candidate component archives whose member sets
   // match the REAL builder contracts: backend archive members are exactly
   // build-backend.py COMMANDS + migrations + notices (LICENSE, NOTICE and the
@@ -227,12 +244,14 @@ function archiveFixture(t) {
   const webRoot = join(dir, "dist/scratch", webTree);
   mkdirSync(join(webRoot, "apps/web/.next/static"), { recursive: true });
   writeFileSync(join(webRoot, "apps/web/server.js"), "console.log('server')\n");
+  // Next's serialized build config: the compiled assetPrefix every image check reads back.
+  writeFileSync(join(webRoot, "apps/web/.next/required-server-files.json"), `${JSON.stringify({ config: { assetPrefix } })}\n`);
   writeFileSync(join(webRoot, "apps/web/.next/static/main.js"), `console.log(${JSON.stringify(identity.version)})\n`);
   writeFileSync(join(webRoot, "LICENSE"), "fixture license");
   writeFileSync(join(webRoot, "NOTICE"), "fixture notice");
   mkdirSync(join(webRoot, "packages/ee"), { recursive: true });
   writeFileSync(join(webRoot, "packages/ee/LICENSE"), EE_LICENSE);
-  writeFileSync(join(webRoot, "web-build.json"), JSON.stringify({ ...commitIdentity }) + "\n");
+  writeFileSync(join(webRoot, "web-build.json"), JSON.stringify({ ...commitIdentity, asset_prefix: PRODUCTION_ASSET_PREFIX }) + "\n");
   // pnpm-shaped native module tree: sharp only as next's optionalDependency
   // sibling under .pnpm, exporting sharp's real factory API shape.
   const pnpmNext = join(webRoot, "node_modules/.pnpm/next@16.3.8/node_modules");
@@ -278,7 +297,8 @@ function writeDockerStub(t, fixture, variant = {}) {
   const webBuildOverride = variant.tamperedWebBuild
     ? JSON.stringify({ ...commitIdentity, built_at: "tampered" }) + "\n" : null;
   const entrypoint = "#!/bin/sh\nexit 0\n";
-  const imageBuildInfo = JSON.stringify({ version: commitIdentity.version, commit: commitIdentity.commit, date: commitIdentity.date }) + "\n";
+  const imageBuildInfo = JSON.stringify({ version: commitIdentity.version, commit: commitIdentity.commit, date: commitIdentity.date,
+    asset_prefix: PRODUCTION_ASSET_PREFIX }) + "\n";
   // The backend image keeps the archive's own build-info.json (full evidence),
   // so the stub reports it for /app/build-info.json in the backend path.
   const archiveBuildInfo = backendFiles["build-info.json"];
@@ -308,7 +328,7 @@ function writeDockerStub(t, fixture, variant = {}) {
   } } };
   mkdirSync(join(dir, "dist/bin"), { recursive: true });
   writeFileSync(join(dir, "dist", "stub-web-build.json"),
-    webBuildOverride ?? (JSON.stringify({ ...commitIdentity }) + "\n"));
+    webBuildOverride ?? (JSON.stringify({ ...commitIdentity, asset_prefix: PRODUCTION_ASSET_PREFIX }) + "\n"));
   writeFileSync(join(dir, "dist/bin/docker"), `#!/usr/bin/env node
     const fs=require('fs'), path=require('path'), assert=require('assert/strict');
     const args=process.argv.slice(2);
@@ -356,13 +376,16 @@ function writeDockerStub(t, fixture, variant = {}) {
       } else {
         assert(fs.existsSync(path.join(context,'app','apps','web','server.js')));
         assert(fs.existsSync(path.join(context,'build-info.json')));
-        assert(JSON.parse(fs.readFileSync(path.join(context,'build-info.json'),'utf8')).version===identity.version);
+        const buildInfo=JSON.parse(fs.readFileSync(path.join(context,'build-info.json'),'utf8'));
+        assert(buildInfo.version===identity.version && buildInfo.asset_prefix===${JSON.stringify(PRODUCTION_ASSET_PREFIX)});
       }
       fs.appendFileSync(state,'built');
     } else if(args[0]==='run') {
       for(const flag of ['--read-only','--network=none','--pull=never',info.Id]) assert(args.includes(flag));
       const command=args[args.indexOf('--entrypoint')+1], arg=args.at(-1);
       if(command==='cat') {
+        // A source-built image carries no archive marker to anchor against.
+        if(arg==='/app/web-build.json' && process.env.STUB_SOURCE_ASSET_PREFIX!==undefined) throw Error('no archive marker');
         const catMap={'/app/checksums.txt':imageChecksums,'/app/archive-checksums.txt':archiveChecksums,
           '/app/build-info.json':archiveBuildInfoBody,'/app/web-build.json':webBuild,
           '/app/go-build-info.txt':goBuildInfoBody};
@@ -374,6 +397,25 @@ function writeDockerStub(t, fixture, variant = {}) {
       else if(command==='node') {
         if(arg.startsWith('require(')||arg==='-p') console.log(imageBuildInfo);
         else if(arg.includes('.next/static')) { /* compiled version check passes */ }
+        else if(arg.includes('required-server-files.json')) {
+          // Compiled assetPrefix check: EXECUTE it against a real tree,
+          // re-extracted fresh like the sharp probe below.
+          const cp=require('child_process');
+          const tmp=fs.mkdtempSync(path.join(process.cwd(),'dist','prefix-'));
+          if(process.env.STUB_SOURCE_ASSET_PREFIX===undefined) {
+            const assets=path.join(process.cwd(),'dist','candidate',identity.tag,'assets');
+            const archive=assets+'/labrastro-web-'+identity.version+'-linux-amd64-node-standalone.tar.gz';
+            cp.spawnSync('tar',['-xzf',archive,'-C',tmp,'--strip-components=1'],{stdio:'ignore'});
+          } else {
+            // A source-built image carries its own build config, not the archive's.
+            fs.mkdirSync(path.join(tmp,'apps/web/.next'),{recursive:true});
+            fs.writeFileSync(path.join(tmp,'apps/web/.next/required-server-files.json'),
+              JSON.stringify({config:{assetPrefix:process.env.STUB_SOURCE_ASSET_PREFIX}}));
+          }
+          const script=arg.split("'/app/").join("'"+tmp+"/");
+          const result=cp.spawnSync(process.execPath,['-e',script],{encoding:'utf8'});
+          if(result.status!==0) { console.error(result.stderr); process.exit(result.status ?? 1); }
+        }
         else if(arg.includes("require.resolve('sharp'")) {
           // Native probe: EXECUTE it for real against the extracted archive
           // tree (pure-JS sharp-shaped fixture) instead of faking success.
@@ -427,11 +469,15 @@ function writeDockerStub(t, fixture, variant = {}) {
 
 function runLocalImages(fixture, args, extraEnv = {}) {
   const { dir } = fixture;
+  // The tools resolve NEXT_ASSET_PREFIX from the environment; an ambient value
+  // (CI exports an empty one on pull requests) must not leak into the fixture.
+  const base = { ...process.env, PATH: join(dir, "dist/bin") + ":" + process.env.PATH,
+    LABRASTRO_RELEASE_REPOSITORY: "AstralSolipsism/multica", LABRASTRO_RELEASE_TAG: identity.tag,
+    LABRASTRO_RELEASE_SHA: fixture.sha, LABRASTRO_RELEASE_MODE: "candidate",
+    GITHUB_REPOSITORY: "AstralSolipsism/multica" };
+  delete base.NEXT_ASSET_PREFIX;
   return spawnSync(process.execPath, [join(root, "scripts/local-images.mjs"), ...args], {
-    cwd: dir, encoding: "utf8", env: { ...process.env, PATH: join(dir, "dist/bin") + ":" + process.env.PATH,
-      LABRASTRO_RELEASE_REPOSITORY: "AstralSolipsism/multica", LABRASTRO_RELEASE_TAG: identity.tag,
-      LABRASTRO_RELEASE_SHA: fixture.sha, LABRASTRO_RELEASE_MODE: "candidate",
-      GITHUB_REPOSITORY: "AstralSolipsism/multica", ...extraEnv } });
+    cwd: dir, encoding: "utf8", env: { ...base, ...extraEnv } });
 }
 
 test("--from-archives packages verified archives without recompiling; wrong archive bytes fail closed", t => {
@@ -485,6 +531,8 @@ test("--from-archives packages verified archives without recompiling; wrong arch
   assert.equal(byComponent.backend.archive.name, archiveName("backend", identity.version, "amd64"));
   assert.equal(byComponent.backend.evidence.archive_anchor, "passed");
   assert.equal(byComponent.backend.evidence.go_build_info, "go1.27.3");
+  assert.equal(byComponent.web.evidence.compiled_asset_prefix, "passed");
+  assert.equal(byComponent.web.evidence.asset_prefix, PRODUCTION_ASSET_PREFIX);
   // Corrupt the archive after evidence was recorded: the SHA-256 preflight
   // must fail the run before any image is built (fresh context: no images).
   rmSync(join(fixture.dir, "dist/built"), { force: true });
@@ -619,4 +667,39 @@ test("#19: healthy sharp load is recorded in evidence", t => {
   assert.equal(result.status, 0, result.stderr);
   const evidenceFile = JSON.parse(readFileSync(imagesJson, "utf8"));
   assert.equal(evidenceFile.images.find(item => item.component === "web").evidence.native_modules, "sharp:loaded");
+});
+
+test("OL-1864: a web image whose compiled assetPrefix fell back to same-origin fails verification", t => {
+  // The archive was packaged from a build that silently dropped the CDN origin
+  // while its evidence still names the production one.
+  const fixture = archiveFixture(t, { assetPrefix: "" });
+  writeDockerStub(t, fixture);
+  const result = runLocalImages(fixture, ["--arch", "amd64", "--from-archives", "backend,web"]);
+  assert.notEqual(result.status, 0, "a same-origin web image must not be verified");
+  assert.ok(result.stderr.includes(`image assetPrefix "" differs from the candidate NEXT_ASSET_PREFIX "${PRODUCTION_ASSET_PREFIX}"`), result.stderr);
+  assert.equal(existsSync(join(fixture.dir, `dist/candidate/${identity.tag}/local-images/linux-amd64/images.json`)), false);
+  // --verify of an existing image applies the same read-back.
+  const foreign = archiveFixture(t, { assetPrefix: "https://static.example.com" });
+  writeDockerStub(t, foreign);
+  writeFileSync(join(foreign.dir, "dist/built"), "built");
+  const verified = runLocalImages(foreign, ["--arch", "amd64", "--verify"]);
+  assert.notEqual(verified.status, 0);
+  assert.ok(verified.stderr.includes('image assetPrefix "https://static.example.com" differs'), verified.stderr);
+  // The same read-back covers a source-built image, which has no archive
+  // marker: its own build config is what gets checked.
+  const source = archiveFixture(t);
+  writeDockerStub(t, source);
+  writeFileSync(join(source.dir, "dist/built"), "built");
+  const imagesJson = join(source.dir, `dist/candidate/${identity.tag}/local-images/linux-amd64/images.json`);
+  const sourceForeign = runLocalImages(source, ["--arch", "amd64", "--verify"], { STUB_SOURCE_ASSET_PREFIX: "https://static.example.com" });
+  assert.notEqual(sourceForeign.status, 0, "a source-built image with another assetPrefix must not be verified");
+  assert.ok(sourceForeign.stderr.includes('image assetPrefix "https://static.example.com" differs'), sourceForeign.stderr);
+  assert.equal(existsSync(imagesJson), false);
+  const sourceVerified = runLocalImages(source, ["--arch", "amd64", "--verify"], { STUB_SOURCE_ASSET_PREFIX: PRODUCTION_ASSET_PREFIX });
+  assert.equal(sourceVerified.status, 0, sourceVerified.stderr);
+  assert.equal(JSON.parse(readFileSync(imagesJson, "utf8")).images.find(item => item.component === "web").build_method, "local_from_source");
+  // An explicit empty prefix is a rejected candidate input, never a same-origin build.
+  const empty = runLocalImages(archiveFixture(t), ["--arch", "amd64", "--from-archives", "backend,web"], { NEXT_ASSET_PREFIX: "" });
+  assert.notEqual(empty.status, 0);
+  assert.ok(empty.stderr.includes("NEXT_ASSET_PREFIX must be an https:// origin"), empty.stderr);
 });

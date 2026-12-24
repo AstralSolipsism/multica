@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkRelease } from "./check-release.mjs";
+import { checkRelease, resolveCandidateAssetPrefix } from "./check-release.mjs";
 import { assembleWebCandidate } from "./build-candidate-web.mjs";
 import { DESKTOP_TARGETS, INTERNAL_FEED_URL, loadDesktopModules, resolveAppBuilderBin,
   stageDesktopCandidate,
@@ -13,13 +13,16 @@ import { DESKTOP_TARGETS, INTERNAL_FEED_URL, loadDesktopModules, resolveAppBuild
 const root = process.cwd();
 const metadata = checkRelease({ repository: process.env.LABRASTRO_RELEASE_REPOSITORY,
   tag: process.env.LABRASTRO_RELEASE_TAG, sha: process.env.LABRASTRO_RELEASE_SHA, requireTag: true });
+const assetPrefix = resolveCandidateAssetPrefix(process.env);
 const artifactDir = join(root, metadata.artifact_dir);
 const webRoot = join(root, "apps/web");
 const write = (path, body) => { mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, body); };
 write(join(webRoot, ".next/BUILD_ID"), "fixture-build");
 write(join(webRoot, ".next/standalone/apps/web/server.js"), "// synthetic standalone entry");
+write(join(webRoot, ".next/standalone/apps/web/.next/required-server-files.json"),
+  JSON.stringify({ version: 1, config: { assetPrefix } }));
 write(join(webRoot, ".next/static/version.js"), `const version=${JSON.stringify(metadata.version)};`);
-assembleWebCandidate({ metadata, artifactDir, webRoot, repoRoot: root,
+assembleWebCandidate({ metadata, artifactDir, webRoot, repoRoot: root, assetPrefix,
   evidence: { build_started_at: "2026-01-01T00:00:00Z", build_finished_at: "2026-01-01T00:00:01Z", node: process.version } });
 
 const modules = loadDesktopModules();

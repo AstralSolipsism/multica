@@ -65,12 +65,22 @@ ENV NEXT_PUBLIC_APP_VERSION=$NEXT_PUBLIC_APP_VERSION
 ENV NEXT_ASSET_PREFIX=$NEXT_ASSET_PREFIX
 ENV STANDALONE=true
 
-# Build the web app (standalone output for minimal runtime)
+# Build the web app (standalone output for minimal runtime), then prove the
+# CDN origin was baked in: Next's own serialized config must carry exactly
+# NEXT_ASSET_PREFIX ("" = same-origin), else the image is not shippable. The
+# two-line normalization mirrors normalizeAssetPrefix in scripts/check-release.mjs;
+# /scripts is outside this build context (.dockerignore).
 # Raise the V8 heap limit to 6 GB for `next build` only; scoped to this RUN so
 # it never reaches the runtime image.
 RUN NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @multica/web build && \
     VERSION="$VERSION" COMMIT="$COMMIT" DATE="$DATE" node -e \
-      'require("fs").writeFileSync("build-info.json", JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, date: process.env.DATE, node: process.version, pnpm: require("./package.json").packageManager}) + "\n")'
+      'const fs = require("fs"); \
+       let prefix = process.env.NEXT_ASSET_PREFIX.trim(); \
+       while (prefix.endsWith("/")) prefix = prefix.slice(0, -1); \
+       const { config } = JSON.parse(fs.readFileSync("apps/web/.next/standalone/apps/web/.next/required-server-files.json", "utf8")); \
+       const assetPrefix = config.assetPrefix ?? ""; \
+       if (assetPrefix !== prefix) throw new Error(`built assetPrefix ${JSON.stringify(assetPrefix)} differs from NEXT_ASSET_PREFIX ${JSON.stringify(prefix)}`); \
+       fs.writeFileSync("build-info.json", JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, date: process.env.DATE, asset_prefix: assetPrefix, node: process.version, pnpm: require("./package.json").packageManager}) + "\n")'
 
 # --- Runtime ---
 FROM node:22.23.4-bookworm-slim AS runner
