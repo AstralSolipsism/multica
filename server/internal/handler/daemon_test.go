@@ -3029,7 +3029,7 @@ func claimTaskForRuntimeGuardWithCapabilities(t *testing.T, runtimeID, daemonID,
 	return resp.Task
 }
 
-func createRuntimeGuardAgent(t *testing.T, ctx context.Context) (agentID, runtimeID, daemonID string) {
+func createRuntimeGuardAgent(t *testing.T, _ context.Context) (agentID, runtimeID, daemonID string) {
 	t.Helper()
 
 	daemonID = "runtime-guard-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
@@ -3049,7 +3049,9 @@ func createRuntimeGuardAgent(t *testing.T, ctx context.Context) (agentID, runtim
 		t.Fatalf("setup: expected registered runtime, got %v", resp)
 	}
 	runtimeID = runtimes[0].(map[string]any)["id"].(string)
-	t.Cleanup(func() { testPool.Exec(ctx, `DELETE FROM agent_runtime WHERE id = $1`, runtimeID) })
+	// Cleanups run after the test, when a caller's t.Context() is already
+	// cancelled; a cancelled DELETE would silently leave the guard rows behind.
+	dbfx.Cleanup(t, `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
 	dbfx.Exec(t, `UPDATE agent_runtime SET owner_id = $1 WHERE id = $2`, testUserID, runtimeID)
 
 	dbfx.QueryRow(t, `
@@ -3060,7 +3062,7 @@ func createRuntimeGuardAgent(t *testing.T, ctx context.Context) (agentID, runtim
 		VALUES ($1, $2, 'local', '{}'::jsonb, $3, 'workspace', 3, $4)
 		RETURNING id
 	`, testWorkspaceID, "Runtime Guard Agent "+t.Name(), runtimeID, testUserID).Scan(&agentID)
-	t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteAgentByID, agentID) })
+	dbfx.Cleanup(t, testutil.DeleteAgentByID, agentID)
 
 	return agentID, runtimeID, daemonID
 }

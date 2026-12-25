@@ -362,6 +362,9 @@ func TestClaim_LeaderSwappedAfterEnqueue_NoBriefingAndNoLeaderRole(t *testing.T)
 	if _, err := testPool.Exec(ctx, `UPDATE squad SET leader_id = $2 WHERE id = $1`, fx.SquadID, otherAgentID); err != nil {
 		t.Fatalf("swap squad leader: %v", err)
 	}
+	// squad.leader_id is RESTRICT and teardown is LIFO: the new leader is
+	// deleted before the squad, so hand the squad back first or it leaks.
+	t.Cleanup(func() { dbfx.Exec(t, `UPDATE squad SET leader_id = $1 WHERE id = $2`, fx.AgentID, fx.SquadID) })
 
 	got, instr, isLeader, raw := claimAgentInstructionsForTest(t, fx.RuntimeID)
 	if got != want {
