@@ -17,6 +17,9 @@
   ],
 
   "thinPlugs": [
+    { "path": "apps/web/app/text-contrast.test.ts", "purpose": "allow the full product source scan to run under CI contention", "anchors": ["}, 15_000);"], "maxAdded": 1, "maxRemoved": 1 },
+    { "path": "server/internal/handler/daemon_start_claim_test.go", "purpose": "bind the claim fixture agent to the dispatched runtime", "anchors": ["dbfx.Agent(t, \"start claim\", testRuntimeID)"], "maxAdded": 1, "maxRemoved": 2 },
+    { "path": "server/internal/integrations/telegram/markdown_test.go", "purpose": "bound runaway rendering with race instrumentation", "anchors": ["const maxRenderTime = time.Second"], "maxAdded": 2, "maxRemoved": 1 },
     { "path": "packages/views/whats-new/releases.ts", "purpose": "Labrastro What's New highlight registration; the fork brands every release note upstream rewords", "anchors": ["withLabrastroWhatsNewReleases"], "maxAdded": 53, "maxRemoved": 52 },
     { "path": "packages/views/whats-new/heroes.test.tsx", "purpose": "self-hosted exclusion of the workspace-plans hero", "anchors": ["\"Labrastro\", \"Pin to top\""], "absent": ["\"workspace-plans\""], "maxAdded": 1, "maxRemoved": 2 },
     { "path": "packages/views/projects/components/project-detail.tsx", "purpose": "project shell wiring (tabs, sidebar collapse, overview/wiki slots)", "anchors": ["useProjectEngineeringShell", "cleanProjectTabParams", "EngineeringIssuesContext"], "maxAdded": 77, "maxRemoved": 56 },

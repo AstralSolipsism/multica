@@ -165,9 +165,8 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
       await page.keyboard.press("Escape");
     }
     // The toolbar is one row and the breadcrumb roots at the overview.
-    const toolbarHeight = async () =>
-      (await page.locator("[data-dag-toolbar]").boundingBox())!.height;
-    expect(await toolbarHeight()).toBe(40);
+    const toolbar = page.locator("[data-dag-toolbar]");
+    await expect(toolbar).toHaveCSS("height", "40px");
     await expect(page.getByRole("navigation", { name: "Task line path" })).toContainText(
       "All task lines",
     );
@@ -246,7 +245,7 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
     expect(
       await taskB.locator("[data-dag-task]").evaluate((el) => getComputedStyle(el).opacity),
     ).toBe("1");
-    expect(await toolbarHeight()).toBe(40);
+    await expect(toolbar).toHaveCSS("height", "40px");
     await testInfo.attach("dag-line", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -269,7 +268,7 @@ test("DAG levels: overview cards, line and focus navigation, bundles and persist
     await taskC.click();
     const selection = page.getByRole("region", { name: "Selection" });
     await selectionAction(page, selection, "Open detail");
-    expect(await toolbarHeight()).toBe(40);
+    await expect(toolbar).toHaveCSS("height", "40px");
     // Highlight prerequisites (via More if the width collapsed it): only the
     // chain keeps full strength.
     await selectionAction(page, selection, "Highlight prerequisites", {
