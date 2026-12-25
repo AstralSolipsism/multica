@@ -127,6 +127,21 @@ const labrastroInspirationApi = {
     return parseRequiredResponse<InspirationItemDetail>(raw, InspirationItemDetailSchema, "GET /api/inspiration/items/:platform/:id");
   },
 
+  async updateInspirationItemCategories(
+    this: ApiClient,
+    wsId: string,
+    platform: string,
+    platformItemId: string,
+    categories: string[],
+  ): Promise<InspirationOperation> {
+    const raw = await clientFetch<unknown>(this, `${itemPath(platform, platformItemId)}/categories`, {
+      method: "PUT",
+      headers: workspaceHeaders(wsId),
+      body: JSON.stringify({ categories }),
+    });
+    return parseRequiredResponse(raw, InspirationOperationSchema, "PUT /api/inspiration/items/:platform/:id/categories");
+  },
+
   async getInspirationManagementAgent(this: ApiClient, wsId: string): Promise<InspirationManagementAgent> {
     const raw = await clientFetch<unknown>(this, "/api/inspiration/management-agent", { headers: workspaceHeaders(wsId) });
     return parseRequiredResponse(raw, InspirationManagementAgentSchema, "GET /api/inspiration/management-agent");

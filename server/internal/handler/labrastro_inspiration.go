@@ -367,12 +367,16 @@ func inspirationWriteMethod(method string) bool {
 }
 
 // inspirationAdminOnly reports whether a canonical subpath is an admin-only
-// route: the review queue and its decisions, creating a category, and removing
-// a sample from a concept. Editing a page is not among them: kb lets any member
-// edit a live page and refuses the rest itself, in its own words.
+// route: the review queue and its decisions, category administration, and
+// removing a sample from a concept. Editing a page is not among them: kb lets
+// any member edit a live page and refuses the rest itself, in its own words.
 func inspirationAdminOnly(subpath string) bool {
 	if subpath == "categories" || subpath == "review" || strings.HasPrefix(subpath, "review/") {
 		return true
+	}
+	if item, ok := strings.CutPrefix(subpath, "items/"); ok && strings.HasSuffix(item, "/categories") {
+		platform, id, found := strings.Cut(strings.TrimSuffix(item, "/categories"), "/")
+		return found && platform != "" && id != "" && !strings.Contains(id, "/")
 	}
 	concept, ok := strings.CutPrefix(subpath, "concepts/")
 	return ok && strings.HasSuffix(concept, "/unmount")

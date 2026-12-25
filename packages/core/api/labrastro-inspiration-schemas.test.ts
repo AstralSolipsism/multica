@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  InspirationCategorySchema,
   InspirationIngestJobsSchema,
+  InspirationItemListSchema,
   InspirationReviewItemSchema,
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at e57dd3e011ad6755d6abb9094f72046e893b0d43.
+// Byte-identical to kb/tests/fixtures at cf185230760a9f60f9f4e841761c96054525c99a.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {
@@ -26,6 +28,25 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("parses category counts and remains compatible with older kb responses", () => {
+    const category = contract.status_ok.categories[0]!;
+    expect(InspirationCategorySchema.parse(category).item_count).toBe(category.item_count);
+    expect(InspirationItemListSchema.parse(contract.items)).toMatchObject({
+      all_total: contract.items.all_total,
+      category_counts: contract.items.category_counts,
+    });
+
+    const legacyCategory: Record<string, unknown> = { ...category };
+    delete legacyCategory.item_count;
+    const legacyItems: Record<string, unknown> = { ...contract.items };
+    delete legacyItems.all_total;
+    delete legacyItems.category_counts;
+    expect(InspirationCategorySchema.parse(legacyCategory).item_count).toBeUndefined();
+    expect(InspirationItemListSchema.parse(legacyItems)).toMatchObject({ total: contract.items.total });
+    expect(InspirationItemListSchema.parse(legacyItems).all_total).toBeUndefined();
+    expect(InspirationItemListSchema.parse(legacyItems).category_counts).toBeUndefined();
+  });
+
   it("accepts Unix-second job timestamps alongside the kb ISO timestamp", () => {
     const job = contract.jobs.jobs[0]!;
     expect(InspirationIngestJobsSchema.parse({

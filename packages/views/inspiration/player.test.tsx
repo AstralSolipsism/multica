@@ -11,6 +11,7 @@ import {
   InspirationItemDetailSchema,
   inspirationKeys,
   type InspirationCard,
+  type InspirationCategory,
   type InspirationItemDetail,
   type InspirationManagementAgent,
 } from "@multica/core/api";
@@ -29,9 +30,16 @@ vi.mock("../chat/components/chat-window-messages", () => ({
   }) => <div>{renderContent?.("```kb-card\n{\"item_key\":\"douyin:one\"}\n```", (value) => value)}</div>,
 }));
 
+const { toast } = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
-  api: { getBaseUrl: vi.fn(() => "https://api.example.test"), getInspirationItem: vi.fn() },
+  api: {
+    getBaseUrl: vi.fn(() => "https://api.example.test"),
+    getInspirationItem: vi.fn(),
+    updateInspirationItemCategories: vi.fn(),
+    undoInspirationOperation: vi.fn(),
+  },
 }));
 
 const card: InspirationCard = InspirationCardSchema.parse({
@@ -61,6 +69,17 @@ const detail: InspirationItemDetail = InspirationItemDetailSchema.parse({
   timeline: [],
 });
 
+const categoryOptions: InspirationCategory[] = [
+  { id: "design", path: "设计", parent: null, hue: 330 },
+  { id: "layout", path: "设计/构图", parent: "design", hue: 257 },
+  { id: "travel", path: "旅行", parent: null, hue: 200 },
+];
+const categorizedDetail: InspirationItemDetail = {
+  ...detail,
+  category: "设计/构图",
+  categories: ["设计/构图"],
+};
+
 function Opener({ item, autoplay = false }: { item: InspirationCard; autoplay?: boolean }) {
   const { openItem, play } = useInspirationPlayer();
   return (
@@ -77,13 +96,14 @@ function playerTree(
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   workspaceId = "ws-1",
   autoplay = false,
+  { categories = [], isAdmin = false }: { categories?: InspirationCategory[]; isAdmin?: boolean } = {},
 ) {
   return (
     <I18nProvider locale="zh-Hans" resources={{ "zh-Hans": { inspiration: zhHansInspiration } }}>
       <QueryClientProvider client={queryClient}>
         <InspirationPlayerProvider key={workspaceId} workspaceId={workspaceId}>
           <Opener item={item} autoplay={autoplay} />
-          <InspirationPlayerSurface />
+          <InspirationPlayerSurface categories={categories} isAdmin={isAdmin} />
         </InspirationPlayerProvider>
       </QueryClientProvider>
     </I18nProvider>
@@ -96,6 +116,8 @@ function renderPlayer(item: InspirationCard) {
 
 beforeEach(() => {
   vi.mocked(api.getInspirationItem).mockResolvedValue(detail);
+  vi.mocked(api.updateInspirationItemCategories).mockResolvedValue({ operation_id: "op-categories" });
+  vi.mocked(api.undoInspirationOperation).mockResolvedValue({ operation_id: "op-categories", undone: true });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
@@ -108,6 +130,122 @@ afterEach(() => {
 });
 
 describe("InspirationPlayerSurface", () => {
+  it("keeps category tags read-only for ordinary members", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue(categorizedDetail);
+    const user = userEvent.setup();
+    render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: categoryOptions }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByTitle("设计/构图")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "修改" })).not.toBeInTheDocument();
+  });
+
+  it("updates categories inline, refreshes the drawer and offers working undo", async () => {
+    let currentDetail = categorizedDetail;
+    vi.mocked(api.getInspirationItem).mockImplementation(async () => currentDetail);
+    vi.mocked(api.updateInspirationItemCategories).mockImplementation(async (_ws, _platform, _id, paths) => {
+      currentDetail = { ...currentDetail, category: paths[0] ?? null, categories: paths };
+      return { operation_id: "op-categories" };
+    });
+    const user = userEvent.setup();
+    render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(screen.getByRole("checkbox", { name: "旅行" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await screen.findByRole("button", { name: "修改" });
+    expect(api.updateInspirationItemCategories).toHaveBeenCalledWith("ws-1", "douyin", "one", ["设计/构图", "旅行"]);
+    expect(screen.getByTitle("设计/构图")).toBeInTheDocument();
+    expect(screen.getByTitle("旅行")).toBeInTheDocument();
+    const success = toast.success.mock.calls.find(([message]) => String(message).startsWith("已更新分类："));
+    expect(success).toBeDefined();
+    const options = success?.[1] as { action: { label: string; onClick: () => void } };
+    expect(options.action.label).toBe("撤销");
+    await options.action.onClick();
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-categories"));
+  });
+
+  it("retains failed edits, enforces a non-empty selection and restores focus on Escape", async () => {
+    const manyCategories = [
+      ...categoryOptions,
+      ...Array.from({ length: 6 }, (_, index): InspirationCategory => ({
+        id: `extra-${index}`, path: `额外${index}`, parent: null, hue: index * 40,
+      })),
+    ];
+    vi.mocked(api.getInspirationItem).mockResolvedValue(categorizedDetail);
+    vi.mocked(api.updateInspirationItemCategories).mockRejectedValue(new TypeError("offline"));
+    const user = userEvent.setup();
+    render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: manyCategories, isAdmin: true }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "修改" }));
+    const search = screen.getByRole("textbox", { name: "搜索分类" });
+    await user.type(search, "旅行");
+    expect(screen.getByRole("checkbox", { name: "旅行" })).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "移除分类 设计/构图" }));
+    expect(screen.getByText("至少选择一个分类")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "旅行" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("保存失败，分类未改变。请重试。");
+    expect(screen.getByRole("checkbox", { name: "旅行" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "修改" })).toHaveFocus());
+  });
+
+  it("labels all timeline sources and filters only the selected source", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({
+      ...detail,
+      timeline: [
+        { start_seconds: 0, attribute: null, text: "语音内容" },
+        { start_seconds: 3, attribute: "字幕", text: "字幕内容" },
+        { start_seconds: 5, attribute: "新增画面类型", text: "画面内容" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPlayer(detail);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("语音文字稿")).toBeInTheDocument();
+    expect(screen.getByText("画面字幕")).toBeInTheDocument();
+    expect(screen.getByText("画面描述")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "按内容来源筛选" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "字幕1" }));
+    expect(screen.getByText("字幕内容")).toBeInTheDocument();
+    expect(screen.queryByText("语音内容")).not.toBeInTheDocument();
+    expect(screen.queryByText("画面内容")).not.toBeInTheDocument();
+  });
+
+  it("explains missing speech without showing a redundant single-source filter", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({
+      ...detail,
+      timeline: [{ start_seconds: 0, attribute: "字幕", text: "只有字幕" }],
+    });
+    const user = userEvent.setup();
+    renderPlayer(detail);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("未检测到语音文字稿")).toBeInTheDocument();
+    expect(screen.getByText("只有字幕")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "按内容来源筛选" })).not.toBeInTheDocument();
+  });
+
+  it("replaces blank timeline and summary regions with explicit empty states", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({
+      ...detail,
+      summary: "  ",
+      timeline: [{ start_seconds: 0, attribute: null, text: "  " }],
+    });
+    const user = userEvent.setup();
+    renderPlayer(detail);
+    await user.click(screen.getByRole("button", { name: "open" }));
+
+    expect(await screen.findByText("暂无时间轴内容")).toBeInTheDocument();
+    expect(screen.getByText("暂无摘要")).toBeInTheDocument();
+  });
   it("keeps a concept preview bounded at its 45-second end", async () => {
     const user = userEvent.setup();
     const preview = { ...card, slice: { start_seconds: 0, end_seconds: 45, preferred_media: "video" as const } };
@@ -185,7 +323,7 @@ describe("InspirationPlayerSurface", () => {
               onOpenConcept={vi.fn()}
               onRequestAgentPicker={vi.fn()}
             />
-            <InspirationPlayerSurface />
+            <InspirationPlayerSurface categories={[]} isAdmin={false} />
           </InspirationPlayerProvider>
         </QueryClientProvider>
       </I18nProvider>,
