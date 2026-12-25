@@ -145,6 +145,7 @@
     "categories_saving": "Guardando",
     "categories_failed": "No se pudo guardar. Las categorías no cambiaron. Inténtalo de nuevo.",
     "categories_updated": "Categorías actualizadas: {{names}}",
+    "categories_refresh_failed": "Guardado, pero los detalles aún no se han actualizado.",
     "categories_search": "Buscar categorías",
     "categories_no_matches": "No hay categorías coincidentes",
     "categories_tree_label": "Seleccionar categorías",

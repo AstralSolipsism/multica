@@ -145,6 +145,7 @@
     "categories_saving": "保存中",
     "categories_failed": "保存に失敗しました。カテゴリは変更されていません。もう一度お試しください。",
     "categories_updated": "カテゴリを更新しました：{{names}}",
+    "categories_refresh_failed": "保存しましたが、詳細はまだ更新されていません。",
     "categories_search": "カテゴリを検索",
     "categories_no_matches": "一致するカテゴリがありません",
     "categories_tree_label": "カテゴリを選択",

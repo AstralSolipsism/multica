@@ -145,6 +145,7 @@
     "categories_saving": "Сохранение",
     "categories_failed": "Не удалось сохранить. Категории не изменились. Повторите попытку.",
     "categories_updated": "Категории обновлены: {{names}}",
+    "categories_refresh_failed": "Сохранено, но детали ещё не обновились.",
     "categories_search": "Поиск категорий",
     "categories_no_matches": "Нет подходящих категорий",
     "categories_tree_label": "Выбор категорий",

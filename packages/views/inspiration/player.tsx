@@ -783,34 +783,32 @@ function CategorySection({
     )),
   });
   const update = useMutation({
-    mutationFn: async (paths: string[]) => {
-      const operation = await api.updateInspirationItemCategories(
-        workspaceId,
-        detail.platform,
-        detail.platform_item_id,
-        paths,
-      );
-      const savedDetail = await api.getInspirationItem(
-        workspaceId,
-        detail.platform,
-        detail.platform_item_id,
-      );
-      return { operation, savedDetail };
-    },
-    onSuccess: async ({ operation, savedDetail }) => {
-      const paths = savedDetail.categories;
-      queryClient.setQueryData(
-        inspirationKeys.item(workspaceId, detail.platform, detail.platform_item_id),
-        savedDetail,
-      );
+    mutationFn: (paths: string[]) => api.updateInspirationItemCategories(
+      workspaceId,
+      detail.platform,
+      detail.platform_item_id,
+      paths,
+    ),
+    onSuccess: async (operation) => {
       setEditing(false);
       requestAnimationFrame(() => editButtonRef.current?.focus());
-      toast.success(t(($) => $.player.categories_updated, {
-        names: new Intl.ListFormat(i18n.language).format(paths),
-      }), {
-        duration: 8000,
-        action: { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) },
-      });
+      const action = { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) };
+      try {
+        const savedDetail = await api.getInspirationItem(
+          workspaceId,
+          detail.platform,
+          detail.platform_item_id,
+        );
+        queryClient.setQueryData(
+          inspirationKeys.item(workspaceId, detail.platform, detail.platform_item_id),
+          savedDetail,
+        );
+        toast.success(t(($) => $.player.categories_updated, {
+          names: new Intl.ListFormat(i18n.language).format(savedDetail.categories),
+        }), { duration: 8000, action });
+      } catch {
+        toast.warning(t(($) => $.player.categories_refresh_failed), { duration: 8000, action });
+      }
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
   });

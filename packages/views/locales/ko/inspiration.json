@@ -145,6 +145,7 @@
     "categories_saving": "저장 중",
     "categories_failed": "저장에 실패했습니다. 카테고리는 변경되지 않았습니다. 다시 시도해 주세요.",
     "categories_updated": "카테고리가 업데이트되었습니다: {{names}}",
+    "categories_refresh_failed": "저장했지만 세부 정보는 아직 새로고침되지 않았습니다.",
     "categories_search": "카테고리 검색",
     "categories_no_matches": "일치하는 카테고리가 없습니다",
     "categories_tree_label": "카테고리 선택",

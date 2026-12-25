@@ -145,6 +145,7 @@
     "categories_saving": "Salvando",
     "categories_failed": "Falha ao salvar. As categorias não foram alteradas. Tente novamente.",
     "categories_updated": "Categorias atualizadas: {{names}}",
+    "categories_refresh_failed": "Salvo, mas os detalhes ainda não foram atualizados.",
     "categories_search": "Pesquisar categorias",
     "categories_no_matches": "Nenhuma categoria correspondente",
     "categories_tree_label": "Selecionar categorias",

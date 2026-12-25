@@ -30,7 +30,7 @@ vi.mock("../chat/components/chat-window-messages", () => ({
   }) => <div>{renderContent?.("```kb-card\n{\"item_key\":\"douyin:one\"}\n```", (value) => value)}</div>,
 }));
 
-const { toast } = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const { toast } = vi.hoisted(() => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreApi>()),
@@ -189,6 +189,33 @@ describe("InspirationPlayerSurface", () => {
     const success = toast.success.mock.calls.find(([message]) => String(message).startsWith("已更新分类："));
     expect(success?.[0]).toBe("已更新分类：设计/构图");
     const options = success?.[1] as { action: { label: string; onClick: () => void } };
+    await options.action.onClick();
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-categories"));
+  });
+
+  it("keeps the committed operation undoable when the saved detail cannot be reloaded", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
+    vi.mocked(api.getInspirationItem)
+      .mockResolvedValueOnce(categorizedDetail)
+      .mockRejectedValue(new Error("503"));
+    vi.mocked(api.updateInspirationItemCategories).mockResolvedValue({ operation_id: "op-categories" });
+    const user = userEvent.setup();
+    render(playerTree(categorizedDetail, queryClient, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(screen.getByRole("checkbox", { name: "旅行" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await screen.findByRole("button", { name: "修改" });
+    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: inspirationKeys.all("ws-1") }));
+    expect(screen.queryByText("保存失败，分类未改变。请重试。")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("旅行")).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    const warning = toast.warning.mock.calls.find(([message]) => message === "已保存，详情暂未刷新");
+    expect(warning).toBeDefined();
+    const options = warning?.[1] as { action: { label: string; onClick: () => void } };
+    expect(options.action.label).toBe("撤销");
     await options.action.onClick();
     await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-categories"));
   });

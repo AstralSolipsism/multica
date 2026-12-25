@@ -145,6 +145,7 @@
     "categories_saving": "儲存中",
     "categories_failed": "儲存失敗，分類未改變。請重試。",
     "categories_updated": "已更新分類：{{names}}",
+    "categories_refresh_failed": "已儲存，詳情暫未更新",
     "categories_search": "搜尋分類",
     "categories_no_matches": "沒有符合的分類",
     "categories_tree_label": "選擇分類",

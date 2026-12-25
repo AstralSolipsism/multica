@@ -145,6 +145,7 @@
     "categories_saving": "Enregistrement",
     "categories_failed": "Échec de l'enregistrement. Les catégories n'ont pas été modifiées. Veuillez réessayer.",
     "categories_updated": "Catégories mises à jour : {{names}}",
+    "categories_refresh_failed": "Enregistré, mais les détails n'ont pas encore été actualisés.",
     "categories_search": "Rechercher des catégories",
     "categories_no_matches": "Aucune catégorie correspondante",
     "categories_tree_label": "Sélectionner les catégories",

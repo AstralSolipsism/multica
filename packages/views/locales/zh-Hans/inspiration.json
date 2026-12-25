@@ -145,6 +145,7 @@
     "categories_saving": "保存中",
     "categories_failed": "保存失败，分类未改变。请重试。",
     "categories_updated": "已更新分类：{{names}}",
+    "categories_refresh_failed": "已保存，详情暂未刷新",
     "categories_search": "搜索分类",
     "categories_no_matches": "没有匹配的分类",
     "categories_tree_label": "选择分类",
