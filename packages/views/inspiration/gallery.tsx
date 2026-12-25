@@ -53,7 +53,7 @@ function TreeCount({
     <span className={cn(
       "ml-auto min-w-7 shrink-0 text-right text-caption tabular-nums text-muted-foreground",
       selected && "text-foreground",
-      value === 0 && !selected && "opacity-45",
+      value === 0 && !selected && "text-faint-foreground",
     )}>
       {value.toLocaleString(locale)}
     </span>

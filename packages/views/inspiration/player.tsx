@@ -23,6 +23,7 @@ import {
   type InspirationItemDetail,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   AlertCircle,
@@ -933,12 +934,10 @@ function CategorySection({
                   )}
                   style={{ paddingLeft: `${8 + depth * 18}px` }}
                 >
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 accent-foreground"
+                  <Checkbox
                     checked={draft.includes(category.path)}
                     disabled={update.isPending}
-                    onChange={() => toggleCategory(category.path)}
+                    onCheckedChange={() => toggleCategory(category.path)}
                   />
                   {depth === 0 ? (
                     <span
@@ -1054,7 +1053,7 @@ function TimelineSection({
                 type="button"
                 size="xs"
                 variant={activeFilter === "all" ? "secondary" : "ghost"}
-                className="rounded-full"
+                className="rounded-md"
                 aria-pressed={activeFilter === "all"}
                 onClick={() => setFilter("all")}
               >
@@ -1070,7 +1069,7 @@ function TimelineSection({
                     type="button"
                     size="xs"
                     variant={activeFilter === source ? "secondary" : "ghost"}
-                    className="rounded-full"
+                    className="rounded-md"
                     aria-pressed={activeFilter === source}
                     onClick={() => setFilter(source)}
                   >
