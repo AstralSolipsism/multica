@@ -66,13 +66,12 @@ test("Wiki selection comments, realtime replies, lifecycle and narrow deep links
     await page.setViewportSize({ width: 860, height: 800 });
     await page.goto(`${url}&section=Rules&thread=${thread.id}`);
     await expect(comment).toBeVisible();
-    const drawer = await page.locator("[data-wiki-outline-column]").boundingBox();
-    expect(drawer?.x).toBeGreaterThanOrEqual(0);
-    expect((drawer?.x ?? 0) + (drawer?.width ?? 0)).toBeLessThanOrEqual(860);
+    const drawer = page.locator('[data-wiki-outline-column][role="dialog"]');
+    await expect(drawer).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath("wiki-comments-narrow.png") });
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    await expect(page.locator('[data-wiki-outline-column][role="dialog"]')).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
     await watcher.close();
   } finally {
     await api.cleanup();

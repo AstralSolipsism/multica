@@ -17,6 +17,9 @@
   ],
 
   "thinPlugs": [
+    { "path": "apps/web/app/text-contrast.test.ts", "purpose": "allow the full product source scan to run under CI contention", "anchors": ["}, 15_000);"], "maxAdded": 1, "maxRemoved": 1 },
+    { "path": "server/internal/handler/daemon_start_claim_test.go", "purpose": "bind the claim fixture agent to the dispatched runtime", "anchors": ["dbfx.Agent(t, \"start claim\", testRuntimeID)"], "maxAdded": 1, "maxRemoved": 2 },
+    { "path": "server/internal/integrations/telegram/markdown_test.go", "purpose": "bound runaway rendering with race instrumentation", "anchors": ["const maxRenderTime = time.Second"], "maxAdded": 2, "maxRemoved": 1 },
     { "path": "packages/views/whats-new/releases.ts", "purpose": "Labrastro What's New highlight registration; the fork brands every release note upstream rewords", "anchors": ["withLabrastroWhatsNewReleases"], "maxAdded": 53, "maxRemoved": 52 },
     { "path": "packages/views/whats-new/heroes.test.tsx", "purpose": "self-hosted exclusion of the workspace-plans hero", "anchors": ["\"Labrastro\", \"Pin to top\""], "absent": ["\"workspace-plans\""], "maxAdded": 1, "maxRemoved": 2 },
     { "path": "packages/views/projects/components/project-detail.tsx", "purpose": "project shell wiring (tabs, sidebar collapse, overview/wiki slots)", "anchors": ["useProjectEngineeringShell", "cleanProjectTabParams", "EngineeringIssuesContext"], "maxAdded": 77, "maxRemoved": 56 },
@@ -24,7 +27,7 @@
     { "path": "packages/views/search/use-root-model.ts", "purpose": "baseline Wiki search model plug", "anchors": ["useWikiSearch", "WikiSearchModel"], "maxAdded": 40, "maxRemoved": 5 },
     { "path": "packages/views/search/root-view.tsx", "purpose": "baseline Wiki ranked and page-prioritized group slot", "anchors": ["WikiSearchGroup"], "maxAdded": 20, "maxRemoved": 3 },
     { "path": "packages/core/types/api.ts", "purpose": "project table and pending issue filters", "anchors": ["engineering_pending?: boolean", "milestone?: number | \"none\""], "maxAdded": 3, "maxRemoved": 0 },
-    { "path": "packages/core/api/client.ts", "purpose": "serialize the pending filter", "anchors": ["engineering_pending"], "maxAdded": 31, "maxRemoved": 4 },
+    { "path": "packages/core/api/client.ts", "purpose": "serialize the pending filter and report timeline truncation", "anchors": ["engineering_pending", "X-Timeline-Truncated"], "maxAdded": 38, "maxRemoved": 9 },
     { "path": "server/internal/handler/issue.go", "purpose": "pending list and milestone cleanup; issue deletion clears tips and milestone assignments", "anchors": ["engineeringPendingPredicate", "LabrastroDeleteEngineeringIssueMilestones", "LabrastroYSKDeleteIssue"], "maxAdded": 67, "maxRemoved": 33 },
     { "path": "packages/core/issues/stores/view-store.ts", "purpose": "view-local milestone filter and resets", "anchors": ["engineeringMilestone"], "maxAdded": 36, "maxRemoved": 15 },
     { "path": "packages/views/issues/surface/use-issue-surface-controller.ts", "purpose": "table spec, active filters and selection scope", "anchors": ["useEngineeringMilestone"], "maxAdded": 22, "maxRemoved": 1 },
@@ -51,7 +54,7 @@
     { "path": "packages/core/diagnostics/diagnostic-context.ts", "purpose": "redacted engineering path pattern", "anchors": ["[\"projects\", \":id\", \"engineering\"]"], "maxAdded": 2, "maxRemoved": 0 },
     { "path": "packages/core/package.json", "purpose": "engineering subpath exports and Wiki parser catalog entries", "anchors": ["./projects/baseline-wiki-diff", "./projects/wiki-markdown", "./projects/wikilink-resolution", "./projects/wiki-frontmatter", "mdast-util-gfm-table", "micromark-extension-gfm-table", "micromark-util-types"], "maxAdded": 21, "maxRemoved": 0 },
     { "path": "packages/views/package.json", "purpose": "Quartz graph runtime and TypeScript declarations", "anchors": ["pixi.js", "@tweenjs/tween.js", "d3-drag", "d3-force", "d3-selection", "d3-zoom", "@types/d3-drag", "@types/d3-force", "@types/d3-selection", "@types/d3-zoom"], "maxAdded": 36, "maxRemoved": 4 },
-    { "path": "packages/views/issues/components/issue-detail.tsx", "purpose": "issue sidebar and peek baseline backlinks; comment composer readiness and parent-list refetch", "anchors": ["IssueBaselineRefsSection"], "maxAdded": 69, "maxRemoved": 31 },
+    { "path": "packages/views/issues/components/issue-detail.tsx", "purpose": "issue sidebar and peek baseline backlinks; comment composer readiness, parent-list refetch and unavailable comment links", "anchors": ["IssueBaselineRefsSection", "isCommentUnavailable("], "maxAdded": 83, "maxRemoved": 36 },
     { "path": "packages/views/rich-content/rich-content.tsx", "purpose": "Wiki mention and bare Wiki URL unfurl chips", "anchors": ["tryRenderWikiMention", "renderWikiMentionChip"], "maxAdded": 78, "maxRemoved": 22 },
     { "path": "packages/views/editor/attachment-preview-modal.tsx", "purpose": "lazy GLB preview branch and icon", "anchors": ["LabrastroGlbPreview"], "maxAdded": 21, "maxRemoved": 3 },
     { "path": "packages/views/editor/hooks/use-inline-media-url.ts", "purpose": "share preview retry and recovery with the lazy viewer", "anchors": ["retryAttachmentPreview", "recoverFailedPreview"], "maxAdded": 3, "maxRemoved": 3 },

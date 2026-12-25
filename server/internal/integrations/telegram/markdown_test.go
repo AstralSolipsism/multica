@@ -333,7 +333,8 @@ func distinctBackticksLine(targetLen int) string {
 }
 
 func TestFormatHTMLUnfinishedMarkdown(t *testing.T) {
-	const maxRenderTime = 100 * time.Millisecond
+	// Guard against runaway parsing under -race. BenchmarkFormatHTMLUnfinishedMarkdown tracks latency.
+	const maxRenderTime = time.Second
 
 	cases := []struct {
 		name string
