@@ -3051,7 +3051,7 @@ func createRuntimeGuardAgent(t *testing.T, _ context.Context) (agentID, runtimeI
 	runtimeID = runtimes[0].(map[string]any)["id"].(string)
 	// Cleanups run after the test, when a caller's t.Context() is already
 	// cancelled; a cancelled DELETE would silently leave the guard rows behind.
-	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, runtimeID) })
+	dbfx.Cleanup(t, `DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
 	dbfx.Exec(t, `UPDATE agent_runtime SET owner_id = $1 WHERE id = $2`, testUserID, runtimeID)
 
 	dbfx.QueryRow(t, `
@@ -3062,7 +3062,7 @@ func createRuntimeGuardAgent(t *testing.T, _ context.Context) (agentID, runtimeI
 		VALUES ($1, $2, 'local', '{}'::jsonb, $3, 'workspace', 3, $4)
 		RETURNING id
 	`, testWorkspaceID, "Runtime Guard Agent "+t.Name(), runtimeID, testUserID).Scan(&agentID)
-	t.Cleanup(func() { testPool.Exec(context.Background(), testutil.DeleteAgentByID, agentID) })
+	dbfx.Cleanup(t, testutil.DeleteAgentByID, agentID)
 
 	return agentID, runtimeID, daemonID
 }
