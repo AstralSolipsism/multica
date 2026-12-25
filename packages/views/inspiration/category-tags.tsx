@@ -55,7 +55,7 @@ export function InspirationCategoryTag({
       }}
     >
       <span
-        className={cn("size-1.5 shrink-0 rounded-[2px]", hue === undefined && "bg-muted-foreground/60")}
+        className={cn("size-1.5 shrink-0 rounded-xs", hue === undefined && "bg-muted-foreground/60")}
         style={hue === undefined ? undefined : { backgroundColor: `hsl(${hue} 45% 52%)` }}
         aria-hidden="true"
       />
@@ -63,7 +63,7 @@ export function InspirationCategoryTag({
       {onRemove ? (
         <button
           type="button"
-          className="grid size-4 shrink-0 place-items-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          className="grid size-4 shrink-0 place-items-center rounded-xs text-muted-foreground hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           onClick={onRemove}
           disabled={disabled}
           aria-label={removeLabel}
@@ -90,7 +90,7 @@ export function InspirationCategoryTags({
   if (paths.length === 0) {
     return (
       <span className="inline-flex h-5 items-center gap-1.5 rounded-md border border-dashed border-muted-foreground/50 px-1.5 text-caption text-muted-foreground">
-        <span className="size-1.5 rounded-[2px] border border-muted-foreground" aria-hidden="true" />
+        <span className="size-1.5 rounded-xs border border-muted-foreground" aria-hidden="true" />
         {t(($) => $.gallery.uncategorized)}
       </span>
     );

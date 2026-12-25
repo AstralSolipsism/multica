@@ -166,6 +166,33 @@ describe("InspirationPlayerSurface", () => {
     await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-categories"));
   });
 
+  it("uses the canonical saved detail when parent and child categories are both selected", async () => {
+    let currentDetail = categorizedDetail;
+    vi.mocked(api.getInspirationItem).mockImplementation(async () => currentDetail);
+    vi.mocked(api.updateInspirationItemCategories).mockImplementation(async () => {
+      currentDetail = { ...currentDetail, category: "设计/构图", categories: ["设计/构图"] };
+      return { operation_id: "op-categories" };
+    });
+    const user = userEvent.setup();
+    render(playerTree(categorizedDetail, undefined, "ws-1", false, { categories: categoryOptions, isAdmin: true }));
+    await user.click(screen.getByRole("button", { name: "open" }));
+    await user.click(await screen.findByRole("button", { name: "修改" }));
+    await user.click(screen.getByRole("checkbox", { name: "设计" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await screen.findByRole("button", { name: "修改" });
+    expect(api.updateInspirationItemCategories).toHaveBeenCalledWith(
+      "ws-1", "douyin", "one", ["设计/构图", "设计"],
+    );
+    expect(screen.getByTitle("设计/构图")).toBeInTheDocument();
+    expect(screen.queryByTitle("设计")).not.toBeInTheDocument();
+    const success = toast.success.mock.calls.find(([message]) => String(message).startsWith("已更新分类："));
+    expect(success?.[0]).toBe("已更新分类：设计/构图");
+    const options = success?.[1] as { action: { label: string; onClick: () => void } };
+    await options.action.onClick();
+    await waitFor(() => expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-categories"));
+  });
+
   it("retains failed edits, enforces a non-empty selection and restores focus on Escape", async () => {
     const manyCategories = [
       ...categoryOptions,

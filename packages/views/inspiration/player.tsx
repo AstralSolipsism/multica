@@ -742,7 +742,7 @@ function EmptyNotice({
     <div
       role="note"
       className={cn(
-        "flex gap-2.5 rounded-[10px] bg-muted p-3 text-body text-muted-foreground",
+        "flex gap-2.5 rounded-lg bg-muted p-3 text-body text-muted-foreground",
         compact && "items-center px-3 py-2",
         className,
       )}
@@ -783,16 +783,25 @@ function CategorySection({
     )),
   });
   const update = useMutation({
-    mutationFn: (paths: string[]) => api.updateInspirationItemCategories(
-      workspaceId,
-      detail.platform,
-      detail.platform_item_id,
-      paths,
-    ),
-    onSuccess: async (operation, paths) => {
-      queryClient.setQueryData<InspirationItemDetail>(
+    mutationFn: async (paths: string[]) => {
+      const operation = await api.updateInspirationItemCategories(
+        workspaceId,
+        detail.platform,
+        detail.platform_item_id,
+        paths,
+      );
+      const savedDetail = await api.getInspirationItem(
+        workspaceId,
+        detail.platform,
+        detail.platform_item_id,
+      );
+      return { operation, savedDetail };
+    },
+    onSuccess: async ({ operation, savedDetail }) => {
+      const paths = savedDetail.categories;
+      queryClient.setQueryData(
         inspirationKeys.item(workspaceId, detail.platform, detail.platform_item_id),
-        (current) => current ? { ...current, category: paths[0] ?? null, categories: paths } : current,
+        savedDetail,
       );
       setEditing(false);
       requestAnimationFrame(() => editButtonRef.current?.focus());
@@ -880,7 +889,7 @@ function CategorySection({
         <div
           ref={panelRef}
           aria-busy={update.isPending}
-          className="rounded-[10px] border border-border bg-background p-2"
+          className="rounded-lg border border-border bg-background p-2"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
@@ -941,7 +950,7 @@ function CategorySection({
                   />
                   {depth === 0 ? (
                     <span
-                      className="size-2 shrink-0 rounded-[2px]"
+                      className="size-2 shrink-0 rounded-xs"
                       style={{ backgroundColor: hue === undefined ? undefined : `hsl(${hue} 45% 52%)` }}
                       aria-hidden="true"
                     />
@@ -958,7 +967,7 @@ function CategorySection({
           <div className="mt-1.5 flex items-center gap-2 border-t border-border pt-2">
             <span className={cn(
               "min-w-0 flex-1 text-caption text-muted-foreground",
-              draft.length === 0 && "text-amber-700 dark:text-amber-400",
+              draft.length === 0 && "text-warning",
             )}>
               {draft.length === 0
                 ? t(($) => $.player.categories_min)
@@ -1091,7 +1100,7 @@ function TimelineSection({
                     className={cn(
                       "grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-start gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       line.source === "caption" && "border-l-2 border-brand",
-                      line.source === "visual" && "border-l-2 border-amber-600 bg-amber-500/[0.06] dark:border-amber-400",
+                      line.source === "visual" && "border-l-2 border-warning bg-warning/5",
                     )}
                     onClick={() => onSeek(line.start_seconds)}
                   >
@@ -1101,7 +1110,7 @@ function TimelineSection({
                         "mb-0.5 flex items-center gap-1 text-caption font-medium",
                         line.source === "speech" && "text-muted-foreground",
                         line.source === "caption" && "text-brand",
-                        line.source === "visual" && "text-amber-700 dark:text-amber-400",
+                        line.source === "visual" && "text-warning",
                       )}>
                         <Icon className="size-3" aria-hidden="true" />
                         {label}
