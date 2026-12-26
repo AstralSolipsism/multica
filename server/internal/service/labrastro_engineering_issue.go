@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -47,9 +50,14 @@ func (s *IssueService) prepareWikiCarrier(ctx context.Context, q *db.Queries, p 
 		}
 		return &issue, nil
 	}
+	p.AllowDuplicate = true
+	return nil, s.prepareUnassignedBaselineIssue(ctx, q, p)
+}
+
+func (s *IssueService) prepareUnassignedBaselineIssue(ctx context.Context, q *db.Queries, p *IssueCreateParams) error {
 	def, err := s.createWorkflow(ctx, q, *p)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	steps := issueworkflow.Arrange(nil)
 	if def != nil {
@@ -64,11 +72,31 @@ func (s *IssueService) prepareWikiCarrier(ctx context.Context, q *db.Queries, p 
 		}
 	}
 	if p.Status == "" {
-		return nil, errors.New("baseline carrier requires an unstarted workflow step without a handler")
+		return errors.New("baseline issue requires an unstarted workflow step without a handler")
 	}
 	p.AssigneeID, p.AssigneeType = pgtype.UUID{}, pgtype.Text{}
-	p.AllowDuplicate = true
-	return nil, nil
+	return nil
+}
+
+// InsertBaselineGap keeps issue creation and its changes binding in the
+// caller's transaction. Publish only after the entire plan commits.
+func (s *IssueService) InsertBaselineGap(ctx context.Context, tx pgx.Tx, p IssueCreateParams) (db.Issue, func(), error) {
+	q := s.Queries.WithTx(tx)
+	if err := s.prepareUnassignedBaselineIssue(ctx, q, &p); err != nil {
+		return db.Issue{}, nil, err
+	}
+	if err := fieldlimit.CheckIssueDescription(p.Description.String, ""); err != nil {
+		return db.Issue{}, nil, err
+	}
+	res, err := s.insertIssue(ctx, tx, q, p)
+	if err != nil {
+		return db.Issue{}, nil, err
+	}
+	return res.Issue, func() {
+		actor := util.UUIDToString(p.CreatorID)
+		s.publishIssueCreated(res.Issue, nil, res.Labels, p.CreatorType, actor, IssueCreateOpts{})
+		s.captureCreatedAnalytics(res.Issue, p.CreatorType, actor, IssueCreateOpts{})
+	}, nil
 }
 
 func bindBaselineThread(ctx context.Context, q *db.Queries, issue db.Issue, opts IssueCreateOpts) error {

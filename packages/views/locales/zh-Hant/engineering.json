@@ -478,6 +478,27 @@
     "deferred": "將在目前執行後處理",
     "steered": "已傳送至目前執行"
   },
+  "impactApply": {
+    "review": "確認承接",
+    "selection": "已選 {{selected}} / {{total}} 項",
+    "rebind_unstarted": "更新目標版本",
+    "notify_in_flight": "在原討論串提醒",
+    "create_gap_issue": "新增改造任務",
+    "unknown": "處理變更",
+    "once": "同一修訂對同一對象只執行一次。新任務暫不指派，自動關聯原版和目標版。",
+    "title": "改造任務標題",
+    "defaultTitle": "將 {{component}} 更新至 {{ref}} v{{version}}",
+    "confirm": "確認並執行",
+    "pending": "正在執行...",
+    "results": "承接結果",
+    "applied": "已執行",
+    "replayed": "已處理，未重複執行",
+    "skipped": "適用範圍或狀態已變更，略過 {{total}} 項。",
+    "noThread": "沒有可回覆的討論，略過 {{total}} 項。",
+    "conflict": "請檢查專案設定或更換任務標題。",
+    "error": "暫時無法確認結果。重試可取回已儲存的記錄。",
+    "close": "關閉"
+  },
   "impactPreview": {
     "title": "變更影響預覽",
     "affected": "發現關聯",

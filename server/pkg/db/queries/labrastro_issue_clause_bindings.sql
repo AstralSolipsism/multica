@@ -21,6 +21,7 @@ SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_i
        b.created_at, b.updated_at, b.historical, b.engineering_enabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN sqlc.narg('page_id')::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
+       bv.semantic_version_id AS basis_semantic_id, tv.semantic_version_id AS target_semantic_id,
        tv.content_sha256 AS target_hash, (tr.id <> p.current_revision_id) AS pinned_revision,
        tv.applies_to_scope, tv.approved_at, b.issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        b.issue_number, b.issue_title, b.issue_status,

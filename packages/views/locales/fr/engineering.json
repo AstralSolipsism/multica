@@ -478,6 +478,27 @@
     "deferred": "Sera traité après l’exécution en cours",
     "steered": "Envoyé à l’exécution en cours"
   },
+  "impactApply": {
+    "review": "Vérifier les actions",
+    "selection": "Sélection de {{selected}} sur {{total}}",
+    "rebind_unstarted": "Mettre à jour la version cible",
+    "notify_in_flight": "Répondre dans le fil",
+    "create_gap_issue": "Créer une tâche de mise à niveau",
+    "unknown": "Action",
+    "once": "Chaque action est exécutée une seule fois par cible et par révision. Les nouvelles tâches sont liées aux deux versions et restent non attribuées.",
+    "title": "Titre de la tâche",
+    "defaultTitle": "Adapter {{component}} à {{ref}} v{{version}}",
+    "confirm": "Confirmer et appliquer",
+    "pending": "Application...",
+    "results": "Résultats",
+    "applied": "Appliquée",
+    "replayed": "Déjà appliquée",
+    "skipped": "Actions ignorées après un changement de périmètre ou de statut ({{total}}).",
+    "noThread": "Actions ignorées faute de fil ouvert ({{total}}).",
+    "conflict": "Vérifiez les paramètres du projet ou changez le titre de la tâche.",
+    "error": "Impossible de confirmer le résultat. Réessayez pour récupérer les actions enregistrées.",
+    "close": "Fermer"
+  },
   "impactPreview": {
     "title": "Aperçu de l’impact",
     "affected": "Éléments concernés",

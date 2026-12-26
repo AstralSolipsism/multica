@@ -527,9 +527,52 @@ describe("EngineeringBaselineWiki", () => {
     }
   });
 
+  it("requires a second confirmation and submits only the selected gap with its edited title", async () => {
+    searchParams = new URLSearchParams("tab=wiki&page=overview&history=1&rev=6");
+    const applyWikiImpact = vi.fn(async () => ({
+      results: [{ key: "one", identifier: "APP-8", issueId: CHILD_ID, kind: "create_gap_issue", replayed: true }],
+      skipped: 0, noThread: 0,
+    }));
+    applyWikiImpact.mockRejectedValueOnce(new ApiError("conflict", 409, "Conflict"));
+    previewWikiImpact.mockResolvedValue({
+      page_slug: "overview", from_revision: 5, to_revision: 6, outcome: "affected",
+      source_revision_id: "next", basis_revision_id: "prev",
+      semantic_changes: [], in_flight_issues: [], historical_issues: [], verification_entries: [], paths: [],
+      existing_implementations: [{ page_slug: "map", fqn: "billing", title: "Billing", revision_number: 1, paths: ["billing"], path: [] }],
+      actions: ["one", "two"].map(key => ({ key, kind: "create_gap_issue", ref: key, component: "map#billing" })),
+      uncertainties: { restricted_cross_project_count: 0, pagination_truncated: false, unmapped_paths: [], unregistered: [] },
+    });
+    setApiInstance({
+      getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, previewWikiImpact, applyWikiImpact,
+      getProjectWikiPageRevision: async (_ws: string, _project: string, _page: string, revision: number) => ({
+        page: pageRead().page, revision: { ...pageRead().revision, revisionNumber: revision },
+      }),
+      getProjectWikiPageHistory: async () => ({ revisions: [pageRead().revision], hasMore: false, nextBefore: null }),
+    } as unknown as ApiClient);
+    renderWiki();
+    fireEvent.click(await screen.findByRole("button", { name: "变更影响预览" }));
+    const choices = await screen.findAllByRole("checkbox");
+    expect(screen.getByRole("button", { name: "确认承接" })).toBeDisabled();
+    fireEvent.click(choices[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "确认承接" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "改造任务标题" }), { target: { value: "Update billing" } });
+    expect(applyWikiImpact).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "确认并执行" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请检查项目设置或更换任务标题");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认承接" }));
+    expect(await screen.findByRole("textbox", { name: "改造任务标题" })).toHaveValue("Update billing");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "确认并执行" }));
+    expect(await screen.findByText("已处理，未重复执行")).toBeVisible();
+    expect(applyWikiImpact).toHaveBeenCalledWith(WS, PROJECT, {
+      sourceRevisionId: "next", basisRevisionId: "prev", actions: [expect.objectContaining({ key: "one", title: "Update billing" })],
+    });
+  });
+
   it("previews the current unsaved draft on demand and keeps missing evidence explicit", async () => {
     previewWikiImpact.mockResolvedValue({
-      page_slug: "overview", from_revision: 6, to_revision: 0, outcome: "no_links_found",
+      page_slug: "overview", from_revision: 6, to_revision: 0, outcome: "no_links_found", actions: [],
       semantic_changes: [{ ref: "BR-4", operation: "added", edit_kind: "contract_change", lineage: [] }],
       in_flight_issues: [], historical_issues: [], existing_implementations: [], verification_entries: [], paths: [],
       uncertainties: { restricted_cross_project_count: 0, pagination_truncated: false, unmapped_paths: [], unregistered: ["overview#BR-4"] },
