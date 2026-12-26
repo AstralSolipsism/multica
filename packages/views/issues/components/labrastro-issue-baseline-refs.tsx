@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { IssueClauseBinding, IssueClauseBindingVersion, WikiClause, WikiIssueRef } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -9,7 +9,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { isImeComposing } from "@multica/core/utils";
 import { useDeleteIssueClauseBinding, useSaveIssueClauseBinding, useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
-import { clauseOptions, issueClauseBindingsOptions, projectEngineeringConfigOptions, projectListOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { clauseOptions, issueClauseBindingsOptions, projectEngineeringConfigOptions, projectKeys, projectListOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { ArrowRight, BookOpen, Lock, Plus, X } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -300,6 +300,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
   const wsId = useWorkspaceId();
   const id = useId();
   const save = useSaveIssueClauseBinding();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [projectId, setProjectId] = useState(initialProjectId);
   const [clauseId, setClauseId] = useState("");
@@ -309,24 +310,59 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
   const [search, setSearch] = useState("");
   const projects = useQuery({ ...projectListOptions(wsId), enabled: open });
   const clauses = useQuery({ ...clauseOptions(wsId, projectId, ""), enabled: open && !!projectId });
-  const selectedClause = clauses.data?.find((clause) => clause.id === clauseId);
+  const refetchClauses = clauses.refetch;
+  const clausesVerified = clauses.isSuccess && !clauses.isFetching && !clauses.isError;
+  const projectsVerified = projects.isSuccess && !projects.isFetching && !projects.isError;
+  const availableClauses = clausesVerified ? clauses.data : [];
+  const selectedClause = availableClauses.find((clause) => clause.id === clauseId);
   const versionOptions = collectVersionOptions(selectedClause, binding);
-  const filteredClauses = (clauses.data ?? []).filter((clause) => `${clause.clause_key} ${clause.title}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  const projectChoices = projects.data ?? [];
+  const filteredClauses = availableClauses.filter((clause) => `${clause.clause_key} ${clause.title}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const projectChoices = projectsVerified ? projects.data : [];
+  const accessRevalidating = projects.isFetching || projects.isError || clauses.isFetching || clauses.isError;
   const versionsConflict = relation === "changes" && !!basisVersion && basisVersion === targetVersion;
-  const missingVersion = relation === "verifies" ? !targetVersion : !basisVersion || (relation === "changes" && !targetVersion);
+  const missingVersion = !targetVersion || (relation === "changes" && !basisVersion);
+
+  useEffect(() => {
+    if (binding || !open || !projectId) return;
+    const accessKey = projectKeys.list(wsId);
+    // Clause reads live under engineeringRoot; bridge the separate project
+    // access invalidation while this permission-sensitive picker is open.
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "invalidate") return;
+      const key = event.query.queryKey;
+      if (key.length !== accessKey.length || key[0] !== accessKey[0] || key[1] !== accessKey[1] || key[2] !== accessKey[2]) return;
+      void refetchClauses();
+    });
+  }, [binding, open, projectId, queryClient, refetchClauses, wsId]);
+
+  useEffect(() => {
+    if (binding || !open || !accessRevalidating) return;
+    setClauseId("");
+    setBasisVersion("");
+    setTargetVersion("");
+  }, [accessRevalidating, binding, open]);
+
+  useEffect(() => {
+    if (binding || !open || !projectsVerified || projects.data.some((project) => project.id === projectId)) return;
+    setProjectId(initialProjectId);
+    setClauseId("");
+    setBasisVersion("");
+    setTargetVersion("");
+  }, [binding, initialProjectId, open, projectId, projects.data, projectsVerified]);
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       save.reset();
       setProjectId(binding?.targetProjectId ?? initialProjectId);
+      const initialBasis = binding?.basisVersionId ?? binding?.basis?.id ?? "";
+      const initialTarget = binding?.targetVersionId ?? binding?.target?.id ?? "";
       setClauseId(binding?.clauseId ?? "");
       setRelation(binding?.relationKind ?? "follows");
-      setBasisVersion(binding?.basisVersionId ?? binding?.basis?.id ?? "");
-      setTargetVersion(binding?.targetVersionId ?? binding?.target?.id ?? "");
+      setBasisVersion(initialBasis);
+      setTargetVersion(initialTarget);
       if (preferLatest && binding?.latestEffective) {
         setTargetVersion(binding.latestEffective.id);
-        if (binding.relationKind !== "changes") setBasisVersion(binding.latestEffective.id);
+        if (binding.relationKind === "changes" || initialBasis) setBasisVersion(binding.latestEffective.id);
       }
       setSearch("");
     }
@@ -338,13 +374,13 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
     const basis = options.find((version) => version.versionState === "effective") ?? options[0];
     const target = relation === "changes" ? options.find((version) => version.versionState === "approved_pending") ?? options[0] : basis;
     setClauseId(clause.id);
-    setBasisVersion(basis?.id ?? "");
+    setBasisVersion(relation === "verifies" ? "" : basis?.id ?? "");
     setTargetVersion(target?.id ?? "");
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!clauseId || missingVersion || versionsConflict) return;
+    if (!clauseId || (!binding && (!selectedClause || !projectsVerified)) || missingVersion || versionsConflict) return;
     try {
       await save.mutateAsync({
         issueId,
@@ -353,7 +389,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
           projectId,
           clauseId,
           relationKind: relation,
-          basisVersionId: relation === "verifies" ? null : basisVersion || null,
+          basisVersionId: basisVersion || null,
           targetVersionId: targetVersion || basisVersion || null,
         },
       });
@@ -428,7 +464,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
                 }}
               />
               <div className="max-h-36 overflow-y-auto rounded-md border p-1" role="listbox" aria-label={t(($) => $.clauseBindings.clause)}>
-                {filteredClauses.map((clause) => <button key={clause.id} type="button" role="option" aria-selected={clause.id === clauseId} className="flex w-full items-start justify-between gap-2 rounded-sm p-1.5 text-left text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted" onClick={() => selectClause(clause)}>
+                {filteredClauses.map((clause) => <button key={clause.id} type="button" role="option" data-clause-id={clause.id} aria-selected={clause.id === clauseId} className="flex w-full items-start justify-between gap-2 rounded-sm p-1.5 text-left text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted" onClick={() => selectClause(clause)}>
                   <span className="min-w-0"><span className="block break-words">{clause.title || clause.clause_key}</span><span className="text-micro text-muted-foreground">{clause.clause_key}</span></span>
                   <span className="flex shrink-0 gap-1 text-micro text-muted-foreground">
                     {clause.effective ? <span>{t(($) => $.wiki.versionPill, { number: clause.effective.revision_number })}</span> : null}
@@ -444,22 +480,27 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
             <div className="flex gap-1">
               {(["follows", "changes", "verifies"] as const).map((kind) => <Button key={kind} type="button" size="xs" variant={relation === kind ? "default" : "outline"} aria-pressed={relation === kind} onClick={() => {
                 setRelation(kind);
-                if (kind === "verifies" && !targetVersion) setTargetVersion(basisVersion);
-                if (kind === "follows" && !basisVersion) setBasisVersion(targetVersion);
-                if (kind === "changes" && (!targetVersion || targetVersion === basisVersion)) setTargetVersion((versionOptions.find((version) => version.versionState === "approved_pending") ?? versionOptions[0])?.id ?? "");
+                if (kind === "verifies") {
+                  if (!targetVersion) setTargetVersion(basisVersion);
+                  if (!binding) setBasisVersion("");
+                }
+                if (kind === "changes") {
+                  if (!basisVersion) setBasisVersion(targetVersion);
+                  if (!targetVersion || targetVersion === basisVersion) setTargetVersion((versionOptions.find((version) => version.versionState === "approved_pending") ?? versionOptions[0])?.id ?? "");
+                }
               }}>{t(($) => $.clauseBindings[kind])}</Button>)}
             </div>
           </fieldset>
           <div className="flex items-end gap-2">
-            {relation !== "verifies" ? versionSelect("basis") : null}
-            {relation === "changes" ? <><ArrowRight className="mb-2 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{versionSelect("target")}</> : null}
-            {relation === "verifies" ? versionSelect("target") : null}
+            {relation !== "verifies" || basisVersion ? versionSelect("basis") : null}
+            {relation === "changes" ? <ArrowRight className="mb-2 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
+            {versionSelect("target")}
           </div>
           {versionsConflict ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.versionDistinct)}</p> : null}
           {save.isError ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.saveFailed)}</p> : null}
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="xs" disabled={save.isPending} onClick={() => setOpen(false)}>{t(($) => $.actions.cancel)}</Button>
-            <Button type="submit" size="xs" disabled={save.isPending || !clauseId || missingVersion || versionsConflict}>{t(($) => $.actions.save)}</Button>
+            <Button type="submit" size="xs" disabled={save.isPending || !clauseId || (!binding && (!selectedClause || !projectsVerified)) || missingVersion || versionsConflict}>{t(($) => $.actions.save)}</Button>
           </div>
         </form>
       </PopoverContent>
