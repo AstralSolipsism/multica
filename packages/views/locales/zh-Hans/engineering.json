@@ -478,6 +478,28 @@
     "deferred": "将在当前执行后处理",
     "steered": "已发送到当前执行"
   },
+  "impactPreview": {
+    "title": "变更影响预览",
+    "affected": "发现关联",
+    "confirmed_no_impact": "已确认无影响",
+    "no_links_found": "未发现关联",
+    "insufficient_coverage": "覆盖不足",
+    "unstarted": "未开工任务",
+    "started": "在途任务",
+    "historical": "历史线索 · 只读",
+    "implementations": "现存实现",
+    "paths": "关联路径",
+    "uncertainties": "不确定项",
+    "truncated": "关联结果已截断，仍有未显示的记录。",
+    "unmapped": "未映射路径",
+    "unregistered": "历史未登记",
+    "investigate": "复制 Wiki Agent 调查与补录请求",
+    "prompt": "请调查 {{refs}} 的现存实现和测试，列明出处并提出补录建议。",
+    "copied": "已复制调查请求",
+    "copyFailed": "复制调查请求失败",
+    "error": "无法预览影响，请检查修订与 C4 模型。",
+    "readOnly": "预览不会保存、通知或创建任务。"
+  },
   "traceability": {
     "title": "追溯矩阵",
     "implementation": "实现 PR",

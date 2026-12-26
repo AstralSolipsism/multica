@@ -478,6 +478,28 @@
     "deferred": "Sera traité après l’exécution en cours",
     "steered": "Envoyé à l’exécution en cours"
   },
+  "impactPreview": {
+    "title": "Aperçu de l’impact",
+    "affected": "Éléments concernés",
+    "confirmed_no_impact": "Absence d’impact confirmée",
+    "no_links_found": "Aucun lien trouvé",
+    "insufficient_coverage": "Couverture incomplète",
+    "unstarted": "Tâches non commencées",
+    "started": "En cours",
+    "historical": "Historique · lecture seule",
+    "implementations": "Implémentations existantes",
+    "paths": "Chemins d’impact",
+    "uncertainties": "Incertitudes",
+    "truncated": "Certains liens ne sont pas affichés.",
+    "unmapped": "Chemins non associés",
+    "unregistered": "Aucun historique enregistré",
+    "investigate": "Copier la demande d’analyse pour Wiki Agent",
+    "prompt": "Examine l’implémentation et les tests de {{refs}}. Cite tes sources et propose les éléments à ajouter.",
+    "copied": "Demande copiée",
+    "copyFailed": "Impossible de copier la demande",
+    "error": "Aperçu indisponible. Vérifiez les révisions et le modèle C4.",
+    "readOnly": "Cet aperçu ne sauvegarde rien, n’envoie aucune notification et ne crée aucune tâche."
+  },
   "traceability": {
     "title": "Traçabilité",
     "implementation": "PR de mise en œuvre",

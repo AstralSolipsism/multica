@@ -1,12 +1,32 @@
 package traceability
 
 import (
+	"strconv"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 )
 
 func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
+	t.Run("Wiki-only traversal", func(t *testing.T) {
+		pages := []engineering.WikiPageContent{{Slug: "rules", Content: "## [BR-4] Terms"}}
+		for i := range 100 {
+			pages = append(pages, engineering.WikiPageContent{Slug: "caller-" + strconv.Itoa(i), Content: "[[rules#BR-4]]"})
+		}
+		preview := NewImpactPreview("rules", 1, 2, "saved")
+		preview.Callers(engineering.NewWikiIndex(pages), "rules", "BR-4", nil)
+		if len(preview.Paths) != 100 || preview.Uncertainties.Truncated {
+			t.Fatal(preview.Uncertainties)
+		}
+		before := c4.C4CanvasModel{Elements: []c4.Element{{ID: "orders", Metadata: map[string]any{"test": "old.go"}}}}
+		after := c4.C4CanvasModel{Elements: []c4.Element{{ID: "orders", Metadata: map[string]any{"test": "new.go"}}}}
+		preview.CompareModel(before, after, ImpactSelection{}, false)
+		preview.Classify()
+		if preview.Outcome != "affected" || len(preview.Changes) != 1 || preview.Changes[0].Element.Before.Metadata["test"] != "old.go" {
+			t.Fatal(preview.Changes)
+		}
+	})
 	m := Matrix{}
 	m.Classify(nil)
 	if m.Current != Unregistered {

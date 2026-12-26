@@ -2,6 +2,7 @@
 
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { ClauseVersions } from "./engineering-baseline-clause-panel";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
 // Left: page tree (engineering-baseline-tree). Center: reader with breadcrumb,
@@ -335,6 +336,8 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
           className="absolute -right-1 top-1.5 z-10 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100"
         >
           {!archived ? <WikiIssueButtons compact onOpen={onOpenIssue} target={issueTarget} /> : null}
+          {embedContext && <ImpactPreviewDrawer compact projectId={embedContext.projectId}
+            request={{ page_slug: embedContext.pageSlug, section: anchor, to_revision: revisionNumber }} />}
           <button
             type="button"
             className="px-1 py-0.5 text-micro hover:text-foreground"
@@ -1143,6 +1146,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                       <WikiEditor
                         projectId={props.projectId}
                         scope="section"
+                        sectionAnchor={editor.anchor}
                         pageMarkdown={read?.revision.revisionNumber === sectionQuery.data.revision.revisionNumber ? read.contentMarkdown : undefined}
                         sectionTitle={editor.title ?? sectionQuery.data.sections[0]!.title}
                         baseRevisionNumber={sectionQuery.data.revision.revisionNumber}

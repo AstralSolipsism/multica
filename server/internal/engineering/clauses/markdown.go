@@ -23,6 +23,41 @@ func (s Section) HashWithTitle(title string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(title+"\n"+s.BodyHash)))
 }
 
+// EditKind is shared by unsaved previews and the clause ledger. A title-only
+// rename keeps the previous semantic version unless the editor says otherwise.
+func (s Section) EditKind(previousHash, previousTitle, hint string) string {
+	if previousHash == "" {
+		return "contract_change"
+	}
+	if hint != "" {
+		return hint
+	}
+	if previousHash == s.HashWithTitle(previousTitle) {
+		return "editorial"
+	}
+	return "contract_change"
+}
+
+// Renames identifies implicit headings that keep their position and body.
+func Renames(previous, next []Section) map[string]string {
+	slots := map[[2]int]Section{}
+	for _, p := range previous {
+		slots[[2]int{p.Level, p.Position}] = p
+	}
+	keys := map[string]bool{}
+	for _, n := range next {
+		keys[n.Key] = true
+	}
+	renames := map[string]string{}
+	for _, n := range next {
+		p := slots[[2]int{n.Level, n.Position}]
+		if !n.Explicit && !p.Explicit && p.BodyHash == n.BodyHash && !keys[p.Key] {
+			renames[n.Key] = p.Key
+		}
+	}
+	return renames
+}
+
 func explicit(title string) (string, string, bool) {
 	if !strings.HasPrefix(title, "[") {
 		return "", title, false

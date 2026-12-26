@@ -1,0 +1,525 @@
+package handler
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/engineering/c4"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+func (h *Handler) RegisterLabrastroImpactPreviewRoutes(r chi.Router) {
+	r.Post("/api/projects/{id}/baseline/impact-preview", h.impactPreview)
+}
+
+type impactRequest struct {
+	traceability.ImpactSelection
+	Page  string  `json:"page_slug"`
+	Issue string  `json:"issue_id"`
+	Base  int32   `json:"base_revision_number"`
+	Draft *string `json:"draft_markdown"`
+	Edit  string  `json:"edit_kind_hint"`
+	From  int32   `json:"from_revision"`
+	To    int32   `json:"to_revision"`
+	// Accept the editor's write shape as well as the preview protocol.
+	Content      *string `json:"content_markdown"`
+	BaseRevision int32   `json:"base_revision"`
+}
+
+func (q *impactRequest) validate() error {
+	if q.BaseRevision != 0 && q.Base != 0 || q.Content != nil && q.Draft != nil {
+		return baselineError(400, "invalid_request")
+	}
+	if q.Content != nil {
+		q.Draft = q.Content
+	}
+	if q.BaseRevision != 0 {
+		q.Base = q.BaseRevision
+	}
+	if q.Page == "" || q.From < 0 || q.To < 0 || q.Base < 0 || (q.Draft != nil) != (q.Base > 0) ||
+		(q.From > 0 && q.To == 0) || (q.Source == "") != (q.Target == "") ||
+		q.Draft != nil && (q.From != 0 || q.To != 0 || q.Issue != "") ||
+		q.Issue != "" && (q.From != 0 || q.To != 0 || q.Section != "" || q.Component != "" || q.Source != "") ||
+		q.Edit != "" && q.Draft == nil {
+		return baselineError(400, "invalid_request")
+	}
+	n := 0
+	for _, v := range []string{q.Clause, q.Section, q.Component, q.Source} {
+		if v != "" {
+			n++
+		}
+	}
+	if n > 1 || n == 0 && q.To > 0 && q.From == 0 {
+		return baselineError(400, "invalid_request")
+	}
+	if q.Draft != nil {
+		if err := validateClauseEdit(q.Edit); err != nil {
+			return err
+		}
+		return engineering.ValidateContent(*q.Draft)
+	}
+	return nil
+}
+
+func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
+	s := h.c4Reader(w, r)
+	if s == nil {
+		return
+	}
+	hidden, err := s.traceAccess(r)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	var q impactRequest
+	if !decodeEngineering(w, r, &q) {
+		return
+	}
+	if err = q.validate(); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	var issue pgtype.UUID
+	if q.Issue != "" {
+		var ok bool
+		issue, ok = parseUUIDOrBadRequest(w, q.Issue, "issue_id")
+		if !ok {
+			return
+		}
+	}
+	ctx := r.Context()
+	catalog, err := s.c4Catalog(ctx)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	i := wikiPageRef(catalog.pages, q.Page)
+	if i < 0 {
+		writeEngineeringError(w, pgx.ErrNoRows)
+		return
+	}
+	page := catalog.pages[i]
+	var before, after db.ProjectBaselineRevision
+	lookup := q.Draft == nil && q.From == 0 && !issue.Valid && q.ImpactSelection != (traceability.ImpactSelection{})
+	switch {
+	case q.Draft != nil:
+		target, ok := s.wikiWriteTarget(ctx, w, q.Page, q.Base, true)
+		if !ok {
+			return
+		}
+		kind := "content"
+		if q.Section != "" {
+			kind = "section"
+		}
+		if !s.wikiCheckConflict(w, target, kind, q.Section) {
+			return
+		}
+		before = target.current
+		after.PageID = page.ID
+		after.ContentMarkdown = *q.Draft
+		if q.Section != "" {
+			after.ContentMarkdown, err = engineering.MergeSection(before.ContentMarkdown, q.Section, *q.Draft, false)
+			// The merge has already isolated the subtree, including its children.
+			q.Section = ""
+		}
+	case issue.Valid:
+		before, after, err = s.changeIssueRevisions(ctx, hidden, issue, page, &q)
+	default:
+		if q.To == 0 {
+			q.To = page.LastRevisionNumber
+			if !lookup {
+				q.From = q.To - 1
+			}
+		}
+		after, err = s.wikiRevisionByNumber(ctx, page.ID, q.To)
+		if err == nil && q.From > 0 {
+			before, err = s.wikiRevisionByNumber(ctx, page.ID, q.From)
+		}
+	}
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	p := impactComparison{
+		ImpactPreviewResult: traceability.NewImpactPreview(page.Slug, before.RevisionNumber, after.RevisionNumber, uuidToString(after.ID)),
+		page:                page, catalog: catalog, before: before, after: after, routes: map[string][]string{}, components: map[string][]string{},
+	}
+	if err = p.compare(ctx, h, q, lookup); err == nil && slices.ContainsFunc(p.Changes, traceability.SemanticChange.Propagates) {
+		err = p.trace(ctx, h, s, hidden)
+	}
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	p.Classify()
+	writeJSON(w, http.StatusOK, p.ImpactPreviewResult)
+}
+
+// Resolve the pinned revisions on the binding, including the original page
+// of a moved clause. Never trust revision numbers supplied by an issue view.
+func (s *engineeringState) changeIssueRevisions(ctx context.Context, hidden projectaccess.Hidden, issue pgtype.UUID, page db.ProjectBaselinePage, q *impactRequest) (before, after db.ProjectBaselineRevision, err error) {
+	rows, err := s.traceBindings(ctx, pgtype.UUID{}, issue, pgtype.UUID{})
+	if err != nil {
+		return before, after, err
+	}
+	var match *db.ListIssueBaselineClauseBindingsRow
+	for i, b := range rows {
+		if b.RelationKind != "changes" || b.PageID != page.ID || !bindingVisible(hidden, b) ||
+			q.Clause != "" && q.Clause != b.ClauseID.String() && q.Clause != b.ClauseKey {
+			continue
+		}
+		if match != nil {
+			return before, after, baselineError(400, "clause_required")
+		}
+		match = &rows[i]
+	}
+	if match == nil {
+		return before, after, pgx.ErrNoRows
+	}
+	q.Clause = match.ClauseID.String()
+	basis, err := s.q.GetIssueBaselineBindingClauseVersion(ctx, db.GetIssueBaselineBindingClauseVersionParams{
+		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ClauseID: match.ClauseID, ID: match.BasisID})
+	if err != nil {
+		return before, after, err
+	}
+	before, err = s.q.LabrastroGetBaselineRevision(ctx, db.LabrastroGetBaselineRevisionParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: basis.RevisionID})
+	if err == nil {
+		after, err = s.wikiRevisionByNumber(ctx, page.ID, match.TargetRevisionNumber)
+	}
+	return before, after, err
+}
+
+type impactComparison struct {
+	*traceability.ImpactPreviewResult
+	page               db.ProjectBaselinePage
+	catalog            c4Catalog
+	before, after      db.ProjectBaselineRevision
+	models             [2]c4.C4CanvasModel
+	routes, components map[string][]string
+}
+
+// Unchanged clauses have no version row on a page save. Take the last
+// snapshot at each endpoint, never the current effective or pending head.
+func (p *impactComparison) impactSections(ctx context.Context, h *Handler) ([2][]traceability.ClauseSnapshot, error) {
+	before, after := p.before, p.after
+	var pair [2][]traceability.ClauseSnapshot
+	var docs [2]contractRevision
+	for i, r := range []db.ProjectBaselineRevision{before, after} {
+		if !r.ArchivedAt.Valid {
+			docs[i].sections = clauses.Sections(r.PageID.String(), r.ContentMarkdown)
+		}
+	}
+	type version struct {
+		id, semantic, edit string
+		lineage            []string
+	}
+	versions := [2]map[string]version{{}, {}}
+	rows, err := h.DB.Query(ctx, `WITH endpoints AS (
+ SELECT id,workspace_id,project_id,page_id,revision_number FROM project_baseline_revision
+ WHERE workspace_id=$1 AND project_id=$2 AND id IN ($3,$4)
+), snapshots AS (
+ SELECT DISTINCT ON (e.id,v.clause_id) e.id, v.clause_id,c.clause_key,v.content_sha256,v.semantic_version_id,v.edit_kind
+ FROM endpoints e JOIN project_baseline_revision r ON r.workspace_id=e.workspace_id AND r.project_id=e.project_id AND r.page_id=e.page_id AND r.revision_number<=e.revision_number
+ JOIN project_baseline_clause_version v ON v.workspace_id=r.workspace_id AND v.project_id=r.project_id AND v.revision_id=r.id
+ JOIN project_baseline_clause c ON c.workspace_id=v.workspace_id AND c.project_id=v.project_id AND c.id=v.clause_id
+ ORDER BY e.id,v.clause_id,r.revision_number DESC
+)
+SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_id::text,s.edit_kind,
+ ARRAY(SELECT l.relation_kind || coalesce(' '||t.clause_key,'') FROM project_baseline_clause_lineage l
+ JOIN project_baseline_revision r ON r.workspace_id=l.workspace_id AND r.project_id=l.project_id AND r.id=l.revision_id
+ LEFT JOIN project_baseline_clause t ON t.workspace_id=l.workspace_id AND t.project_id=l.project_id AND t.id=l.to_clause_id AND t.id<>l.from_clause_id
+ WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.from_clause_id=s.clause_id AND r.page_id=$5 AND $3 IS NOT NULL AND $4 IS NOT NULL
+ AND r.revision_number>LEAST($6::int,$7::int) AND r.revision_number<=GREATEST($6,$7) ORDER BY l.created_at)
+FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, before.RevisionNumber, after.RevisionNumber)
+	if err != nil {
+		return pair, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id pgtype.UUID
+		var key, hash string
+		var v version
+		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.lineage); err != nil {
+			return pair, err
+		}
+		i := 0
+		if id == after.ID {
+			i = 1
+		}
+		if section, err := docs[i].section(key, hash); err == nil && (!section.Explicit || section.Key == key) {
+			versions[i][section.Key] = v
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return pair, err
+	}
+	if before.ID == after.ID {
+		versions[0] = versions[1]
+	}
+	renames := clauses.Renames(docs[0].sections, docs[1].sections)
+	for i, doc := range docs {
+		for _, section := range doc.sections {
+			v := versions[i][section.Key]
+			if v.id == "" {
+				ref := p.catalog.refs[section.Key]
+				if !ref.ID.Valid && i == 1 {
+					ref = p.catalog.refs[renames[section.Key]]
+				}
+				v.id = uuidToString(ref.ID)
+			}
+			pair[i] = append(pair[i], traceability.ClauseSnapshot{Section: section, ID: v.id, Semantic: v.semantic, Edit: v.edit, Lineage: v.lineage})
+		}
+	}
+	return pair, nil
+}
+
+func (p *impactComparison) compare(ctx context.Context, h *Handler, q impactRequest, lookup bool) error {
+	for i, rev := range []*db.ProjectBaselineRevision{&p.before, &p.after} {
+		if rev.ArchivedAt.Valid {
+			rev.ContentMarkdown = ""
+		}
+		model, err := wikiC4Model(ctx, p.page, *rev)
+		if err != nil {
+			return err
+		}
+		if len(model.Diagnostics) > 0 {
+			return baselineError(422, "c4_invalid_revision")
+		}
+		p.models[i] = model
+	}
+	found := p.CompareModel(p.models[0], p.models[1], q.ImpactSelection, lookup)
+	if q.Component == "" && q.Source == "" {
+		pair, err := p.impactSections(ctx, h)
+		if err != nil {
+			return err
+		}
+		if p.CompareSections(pair[0], pair[1], q.ImpactSelection, q.Edit, lookup) {
+			found = true
+		}
+	}
+	if q.ImpactSelection != (traceability.ImpactSelection{}) && !found {
+		return pgx.ErrNoRows
+	}
+	if !lookup && q.ImpactSelection == (traceability.ImpactSelection{}) && len(p.Changes) == 0 && p.models[0].SHA == "" && p.models[1].SHA == "" {
+		diff, err := engineering.Compute(p.before.ContentMarkdown, p.after.ContentMarkdown, p.From)
+		if err != nil {
+			return err
+		}
+		if len(diff.Added)+len(diff.Removed)+len(diff.Modified) > 0 {
+			p.Changes = append(p.Changes, traceability.SemanticChange{Kind: "page", Ref: p.Page, Operation: "modified", Edit: cmp.Or(q.Edit, "contract_change")})
+		}
+	}
+	return nil
+}
+
+func (p *impactComparison) collectPaths(ctx context.Context, s *engineeringState) error {
+	page, catalog := p.page, p.catalog
+	routes, components := p.routes, p.components
+	// Resolve new draft anchors and removals against the endpoint where
+	// they exist. Other pages always use the current project snapshot.
+	idx, err := s.cachedWikiIndex(ctx, catalog.pages)
+	if err != nil {
+		return err
+	}
+	indexes := map[pgtype.UUID]*engineering.WikiIndex{page.CurrentRevisionID: idx}
+	for _, c := range p.Changes {
+		if !c.Propagates() {
+			continue
+		}
+		switch c.Kind {
+		case "section", "page":
+			anchor := c.Ref
+			if c.Kind == "page" {
+				anchor = ""
+			}
+			ref := traceability.WikiRef(page.Slug, anchor)
+			if c.ClauseID != "" {
+				routes[c.ClauseID] = []string{ref}
+			} else {
+				p.Uncertainties.Unregistered = append(p.Uncertainties.Unregistered, ref)
+			}
+			rev := p.after
+			if c.Operation == "removed" {
+				rev = p.before
+			}
+			if indexes[rev.ID] == nil {
+				contents, _, err := s.wikiContents(ctx)
+				if err != nil {
+					return err
+				}
+				contents = slices.DeleteFunc(contents, func(v engineering.WikiPageContent) bool { return v.Slug == page.Slug })
+				indexes[rev.ID] = engineering.NewWikiIndex(append(contents, engineering.WikiPageContent{
+					Slug: page.Slug, Title: cmp.Or(rev.Title, page.Title), Content: rev.ContentMarkdown,
+				}))
+			}
+			p.Callers(indexes[rev.ID], p.Page, anchor, nil)
+		case "component":
+			components[c.Ref] = []string{page.Slug + "#" + c.Ref}
+		case "edge":
+			e := c.Edge.After
+			if e == nil {
+				e = c.Edge.Before
+			}
+			for _, id := range []string{e.Source, e.Target} {
+				components[id] = []string{c.Ref, page.Slug + "#" + id}
+			}
+		}
+	}
+	p.componentPaths(idx)
+	for _, path := range p.Paths {
+		ref := catalog.refs[path[len(path)-1]]
+		if ref.ID.Valid && routes[ref.ID.String()] == nil {
+			routes[ref.ID.String()] = path
+		}
+	}
+	return nil
+}
+
+// Both endpoints supply clause links, including removed mappings. Follow
+// each linked Wiki section once, even if both models refer to it.
+func (p *impactComparison) componentPaths(idx *engineering.WikiIndex) {
+	if len(p.components) == 0 {
+		return
+	}
+	for i, model := range p.models {
+		owners, err := c4.NewOwnership(model)
+		if err != nil {
+			p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, model.PageSlug)
+			continue
+		}
+		for _, c := range owners.Components {
+			path := p.components[c.FQN]
+			if path == nil {
+				continue
+			}
+			refs := componentItem(c, p.catalog.refs).Clauses
+			if i == 1 {
+				key := c.PageSlug + "#" + c.FQN
+				if len(c.Paths) == 0 {
+					p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, key)
+				}
+				if len(refs) == 0 {
+					p.Uncertainties.Unregistered = append(p.Uncertainties.Unregistered, key)
+				}
+			}
+			for _, ref := range refs {
+				if !ref.ID.Valid {
+					p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, ref.Key)
+					continue
+				}
+				if p.routes[ref.ID.String()] == nil {
+					p.routes[ref.ID.String()] = append(path, ref.Page+"#"+ref.Anchor)
+					p.Callers(idx, ref.Page, ref.Anchor, path)
+				}
+			}
+		}
+	}
+}
+
+func (p *impactComparison) trace(ctx context.Context, h *Handler, s *engineeringState, hidden projectaccess.Hidden) error {
+	if err := p.collectPaths(ctx, s); err != nil {
+		return err
+	}
+	items, err := s.findC4Components(ctx, p.catalog, "", 0, c4Lookup{})
+	if err != nil {
+		var e *engineeringError
+		if !errors.As(err, &e) || e.status != 422 && e.status != 503 {
+			return err
+		}
+		p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, e.code)
+	}
+	byClause := map[string][]c4.Reference{}
+	for _, item := range items {
+		var path []string
+		if item.PageSlug == p.Page {
+			path = p.components[item.FQN]
+		}
+		for _, ref := range item.Clauses {
+			id := uuidToString(ref.ID)
+			if via := p.routes[id]; via != nil {
+				if path == nil {
+					path = append(slices.Clip(via), item.PageSlug+"#"+item.FQN)
+				}
+				byClause[id] = append(byClause[id], item.Reference)
+			}
+		}
+		if path != nil {
+			p.AddImplementation(item.Component, path)
+		}
+	}
+	var rows []*traceRow
+	for _, c := range p.catalog.clauses {
+		id := c.ID.String()
+		if p.routes[id] != nil {
+			rows = append(rows, &traceRow{ClauseID: id, Key: c.ClauseKey, Matrix: traceability.Matrix{Components: byClause[id]}})
+		}
+	}
+	if len(rows) == 0 {
+		if len(p.Uncertainties.Unregistered) == 0 {
+			p.Uncertainties.Unregistered = append(p.Uncertainties.Unregistered, p.Page)
+		}
+		return nil
+	}
+	if err := h.loadTraces(ctx, s, rows, pgtype.UUID{}, hidden); err != nil {
+		return err
+	}
+	return p.impactIssues(ctx, h, s, rows)
+}
+
+func (p *impactComparison) impactIssues(ctx context.Context, h *Handler, s *engineeringState, rows []*traceRow) error {
+	active, err := issuestatus.ExpandCategories(ctx, h.issueStatusCatalog(), s.project.WorkspaceID, []string{issuestatus.CategoryUnstarted, issuestatus.CategoryStarted})
+	if err != nil {
+		return err
+	}
+	statuses := issuestatus.NewResolver(s.project.WorkspaceID)
+	type issueKey struct {
+		id      string
+		history bool
+	}
+	positions := map[issueKey]int{}
+	add := func(id, identifier, title, status string, historical bool, link traceability.ImpactLink) {
+		group := &p.InFlight
+		if historical || !slices.Contains(active, status) {
+			group = &p.Historical
+		}
+		key := issueKey{id, group == &p.Historical}
+		i, ok := positions[key]
+		if !ok {
+			i = len(*group)
+			positions[key] = i
+			*group = append(*group, traceability.ImpactIssue{ID: id, Identifier: identifier, Title: title, Status: status, Category: statuses.Category(ctx, h.issueStatusCatalog(), status)})
+		}
+		item := &(*group)[i]
+		item.Links = append(item.Links, link)
+	}
+	for _, row := range rows {
+		p.Uncertainties.Restricted += row.Restricted
+		path := p.routes[row.ClauseID]
+		if row.Current == traceability.Unregistered {
+			p.Uncertainties.Unregistered = append(p.Uncertainties.Unregistered, path[len(path)-1])
+		}
+		for _, b := range row.Bindings {
+			link := traceability.ImpactLink{Path: path, ClauseID: row.ClauseID, BindingID: b.ID, Relation: b.RelationKind, Origin: b.Origin,
+				Target: b.Target.RevisionNumber, TargetID: b.Target.ID, Applicability: b.Current, Patches: b.Patches}
+			if b.Basis != nil {
+				link.Basis = b.Basis.RevisionNumber
+			}
+			add(b.IssueID, b.IssueIdentifier, b.IssueTitle, b.IssueStatus, b.Historical, link)
+		}
+		for _, v := range row.Sources {
+			add(v.IssueID, v.IssueIdentifier, v.IssueTitle, v.IssueStatus, false, traceability.ImpactLink{Path: path, ClauseID: row.ClauseID, Origin: v.Origin, Target: v.RevisionNumber})
+		}
+	}
+	return nil
+}

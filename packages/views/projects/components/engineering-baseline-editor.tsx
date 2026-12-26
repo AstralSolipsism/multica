@@ -1,6 +1,7 @@
 "use client";
 
 import { ClauseSelection, draftClauseKeys } from "./engineering-baseline-clause-panel";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 // Wiki page/section editor (OL-1329 §6). One editor at a time; markdown source
 // + toolbar + 编辑/预览 tabs + optional change summary and related issue. All
@@ -44,6 +45,7 @@ export type WikiSaveOutcome =
 export interface WikiEditorProps {
   scope: "page" | "section";
   sectionTitle?: string;
+  sectionAnchor?: string;
   baseRevisionNumber: number;
   /** Latest published revision number, for the non-blocking "behind" notice. */
   latestRevisionNumber?: number;
@@ -583,6 +585,10 @@ export function WikiEditor(props: WikiEditorProps) {
               size="sm"
               onClick={() => (dirty ? setConfirmDiscard(true) : props.onCancel())}
             >{t(($) => $.wiki.editorCancel)}</Button>
+            {props.projectId && <ImpactPreviewDrawer projectId={props.projectId} request={{
+              page_slug: props.pageSlug, section: props.sectionAnchor, base_revision_number: base,
+              draft_markdown: value, edit_kind_hint: editKind || undefined,
+            }} />}
             <Button type="button" size="sm" disabled={props.saving || uploading} onClick={() => void save(base)} data-testid="wiki-editor-save">
               {t(($) => $.wiki.editorSave)}
             </Button>

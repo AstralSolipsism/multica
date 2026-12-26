@@ -478,6 +478,28 @@
     "deferred": "현재 실행 후 처리됨",
     "steered": "현재 실행으로 전송됨"
   },
+  "impactPreview": {
+    "title": "영향 미리 보기",
+    "affected": "관련 항목 있음",
+    "confirmed_no_impact": "영향 없음 확인됨",
+    "no_links_found": "관련 항목을 찾지 못함",
+    "insufficient_coverage": "확인 범위 부족",
+    "unstarted": "시작 전 태스크",
+    "started": "진행 중인 태스크",
+    "historical": "기록 · 읽기 전용",
+    "implementations": "현재 구현",
+    "paths": "연결 경로",
+    "uncertainties": "불확실한 항목",
+    "truncated": "표시 한도를 초과해 일부 연결이 생략되었습니다.",
+    "unmapped": "매핑되지 않은 경로",
+    "unregistered": "등록된 기록 없음",
+    "investigate": "Wiki Agent 조사 및 기록 보완 요청 복사",
+    "prompt": "{{refs}}의 구현과 테스트를 조사하고 출처와 추가할 기록을 제안해 주세요.",
+    "copied": "요청 복사됨",
+    "copyFailed": "요청을 복사하지 못했습니다",
+    "error": "미리 볼 수 없습니다. 버전과 C4 모델을 확인하세요.",
+    "readOnly": "미리 보기에서는 저장, 알림 전송 또는 태스크 생성을 하지 않습니다."
+  },
   "traceability": {
     "title": "추적 매트릭스",
     "implementation": "구현 PR",

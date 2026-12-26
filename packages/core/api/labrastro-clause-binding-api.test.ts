@@ -86,3 +86,22 @@ it("keeps traceability scoped to the selected clause and rejects incomplete rows
   expect(result.items[0]?.bindings[0]).toMatchObject({ issueId: "issue-1", target: { revisionNumber: 2 }, cells: { qa: "unknown" } });
   await expect(api.getTraceability("ws", "project-2", "BR-1")).rejects.toThrow("Unreadable response");
 });
+
+it("posts drafts only to the preview endpoint and requires coverage information", async () => {
+  const result = {
+    page_slug: "rules", from_revision: 2, to_revision: 0, outcome: "insufficient_coverage",
+    semantic_changes: [], in_flight_issues: [], historical_issues: [], existing_implementations: [], verification_entries: [],
+  };
+  const uncertainties = { restricted_cross_project_count: 1, pagination_truncated: false, unmapped_paths: [] };
+  const fetchMock = vi.fn().mockReturnValueOnce(response({ ...result, uncertainties })).mockReturnValueOnce(response(result));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  const request = { page_slug: "rules", base_revision_number: 2, draft_markdown: "## [BR-1] Rule" };
+  const preview = () => api.previewWikiImpact("ws", "project-2", request, new AbortController().signal);
+  await expect(preview()).resolves.toMatchObject({ uncertainties });
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(url).toContain("/api/projects/project-2/baseline/impact-preview");
+  expect(init.method).toBe("POST");
+  expect(JSON.parse(init.body)).toEqual(request);
+  await expect(preview()).rejects.toThrow("Unreadable response");
+});

@@ -247,6 +247,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	h.RegisterLabrastroC4CanvasRoutes(r)
 	h.RegisterLabrastroC4ComponentRoutes(r)
 	h.RegisterLabrastroTraceabilityRoutes(r)
+	h.RegisterLabrastroImpactPreviewRoutes(r)
 	if h.Bus != nil {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
 	}
