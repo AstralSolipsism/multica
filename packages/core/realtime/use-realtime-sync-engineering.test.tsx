@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { replayRealtimeEvent } from "../api/realtime-observer";
 import { issueKeys } from "../issues/queries";
 import type { WSClient } from "../api/ws-client";
-import { projectKeys } from "../projects/queries";
+import { clauseBindingKeys, clauseOptions, projectKeys } from "../projects/queries";
 import type { WSEventType } from "../types/events";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
@@ -44,6 +44,11 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
     authStore: { getState: () => ({ user: { id: "user-1" } }) },
   } as unknown as RealtimeSyncStores;
   const configKey = projectKeys.engineeringConfig("ws-1", "project-1");
+  const bindingsKey = clauseBindingKeys.issue("ws-1", "issue");
+  const pickerKey = clauseOptions("ws-1", "project-1", "").queryKey;
+  const otherBindingsKey = clauseBindingKeys.issue("ws-1", "other");
+  qc.setQueryData(bindingsKey, { items: [{ issueProjectId: "project-2", targetProjectId: "project-1" }] });
+  qc.setQueryData(otherBindingsKey, { items: [{ issueProjectId: "project-2", targetProjectId: "project-3" }] });
   const pendingKey = projectKeys.engineeringDecisionIssues("ws-1", "project-1");
   const wikiKey = projectKeys.wikiTree("ws-1", "project-1", false);
   const otherProjectConfigKey = projectKeys.engineeringConfig("ws-1", "project-2");
@@ -52,6 +57,7 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   const otherWorkspaceWikiKey = projectKeys.wikiTree("ws-2", "project-1", false);
   for (const key of [
     configKey,
+    pickerKey,
     pendingKey,
     wikiKey,
     otherProjectConfigKey,
@@ -81,6 +87,9 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   // Baseline changes leave the configuration-only read alone.
   expect(qc.getQueryState(pendingKey)?.isInvalidated).toBe(!invalidatesWiki);
   expect(qc.getQueryState(configKey)?.isInvalidated).toBe(!invalidatesWiki);
+  expect(qc.getQueryState(bindingsKey)?.isInvalidated).toBe(!invalidatesWiki);
+  expect(qc.getQueryState(otherBindingsKey)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(pickerKey)?.isInvalidated).toBe(true);
   // Page writes refresh the whole wiki subtree for the affected project only.
   expect(qc.getQueryState(wikiKey)?.isInvalidated).toBe(invalidatesWiki);
   expect(qc.getQueryState(otherProjectConfigKey)?.isInvalidated).toBe(false);

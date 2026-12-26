@@ -73,18 +73,22 @@ func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UU
 		return nil, nil
 	}
 	source := response.contractProjectID
-	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{
+	// Discover the lock set first. A concurrent disable can commit while
+	// delivery waits for a project lock, so resolve the clauses afterwards.
+	projects, err := q.ListIssueContractProjects(ctx, db.ListIssueContractProjectsParams{
 		WorkspaceID: ws, IssueProjectID: source, IssueID: issueID,
 	})
-	if err != nil || len(rows) == 0 {
+	if err != nil || len(projects) == 0 {
 		return nil, err
-	}
-	var projects []pgtype.UUID
-	for _, row := range rows {
-		projects = append(projects, row.TargetProjectID)
 	}
 	issue, err := lockIssueBaselineScope(ctx, q, db.Issue{WorkspaceID: ws, ProjectID: source, ID: issueID}, projects)
 	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{
+		WorkspaceID: ws, IssueProjectID: source, IssueID: issueID, LockedProjects: projects,
+	})
+	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	return &lockedIssueContract{issue: issue, targets: rows}, nil

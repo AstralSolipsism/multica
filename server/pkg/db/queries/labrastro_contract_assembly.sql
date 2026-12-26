@@ -1,3 +1,7 @@
+-- name: ListIssueContractProjects :many
+SELECT DISTINCT target_project_id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3;
+
 -- name: ListIssueContractTargets :many
 -- The binding pins the target. The live heads only supply a drift notice.
 SELECT b.target_project_id, b.clause_id, b.relation_kind,
@@ -21,6 +25,7 @@ LEFT JOIN project_baseline_clause_version newer ON newer.workspace_id = c.worksp
     AND newer.created_at > v.created_at
 LEFT JOIN project_baseline_revision nr ON nr.workspace_id = newer.workspace_id AND nr.project_id = newer.project_id AND nr.id = newer.revision_id
 WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.issue_project_id = $3
+  AND (sqlc.narg('locked_projects')::uuid[] IS NULL OR b.target_project_id = ANY(sqlc.narg('locked_projects')::uuid[]))
   AND i.status NOT IN ('done', 'cancelled')
   AND NOT EXISTS (SELECT 1 FROM issue_status s
                   WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category IN ('done', 'closed'))

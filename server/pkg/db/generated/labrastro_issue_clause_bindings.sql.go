@@ -46,31 +46,36 @@ func (q *Queries) DeleteIssueBaselineClauseBindingsForIssueProject(ctx context.C
 }
 
 const getIssueBaselineBindingClause = `-- name: GetIssueBaselineBindingClause :one
-SELECT workspace_id, project_id, id, clause_kind, clause_key, page_id, title, effective_version_id, approved_pending_version_id, retired FROM project_baseline_clause
-WHERE workspace_id = $1 AND project_id = $2 AND id = $3 AND NOT retired
+SELECT c.effective_version_id,
+       (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
+FROM project_baseline_clause c
+LEFT JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = $4::uuid AND e.enabled
+LEFT JOIN project_engineering te ON te.workspace_id = c.workspace_id AND te.project_id = c.project_id AND te.enabled
+WHERE c.workspace_id = $1 AND c.project_id = $2 AND c.id = $3 AND NOT c.retired
 `
 
 type GetIssueBaselineBindingClauseParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	ID          pgtype.UUID `json:"id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	ID             pgtype.UUID `json:"id"`
+	IssueProjectID pgtype.UUID `json:"issue_project_id"`
 }
 
-func (q *Queries) GetIssueBaselineBindingClause(ctx context.Context, arg GetIssueBaselineBindingClauseParams) (ProjectBaselineClause, error) {
-	row := q.db.QueryRow(ctx, getIssueBaselineBindingClause, arg.WorkspaceID, arg.ProjectID, arg.ID)
-	var i ProjectBaselineClause
-	err := row.Scan(
-		&i.WorkspaceID,
-		&i.ProjectID,
-		&i.ID,
-		&i.ClauseKind,
-		&i.ClauseKey,
-		&i.PageID,
-		&i.Title,
-		&i.EffectiveVersionID,
-		&i.ApprovedPendingVersionID,
-		&i.Retired,
+type GetIssueBaselineBindingClauseRow struct {
+	EffectiveVersionID pgtype.UUID `json:"effective_version_id"`
+	EngineeringEnabled bool        `json:"engineering_enabled"`
+}
+
+// Both projects are locked by the caller before this read.
+func (q *Queries) GetIssueBaselineBindingClause(ctx context.Context, arg GetIssueBaselineBindingClauseParams) (GetIssueBaselineBindingClauseRow, error) {
+	row := q.db.QueryRow(ctx, getIssueBaselineBindingClause,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.ID,
+		arg.IssueProjectID,
 	)
+	var i GetIssueBaselineBindingClauseRow
+	err := row.Scan(&i.EffectiveVersionID, &i.EngineeringEnabled)
 	return i, err
 }
 
@@ -216,9 +221,14 @@ const listIssueBaselineClauseBindings = `-- name: ListIssueBaselineClauseBinding
 WITH bindings AS (
     SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status,
-           (i.project_id IS DISTINCT FROM b.issue_project_id OR i.status = ANY($3::text[]))::boolean AS historical
+           (i.project_id IS DISTINCT FROM b.issue_project_id
+            OR i.status = ANY($3::text[])
+            OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
     FROM issue_baseline_clause_binding b
     JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
+    -- Keep the bindings excluded by ListIssueContractTargets as pinned history.
+    LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
+    LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
     WHERE b.workspace_id = $1
       AND ($4::uuid IS NULL OR b.issue_id = $4::uuid)
       AND ($5::uuid IS NULL OR (b.target_project_id = $5::uuid AND b.clause_id = $6::uuid))
