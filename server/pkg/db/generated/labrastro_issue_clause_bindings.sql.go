@@ -58,6 +58,35 @@ func (q *Queries) GetIssueBaselineBindingClause(ctx context.Context, arg GetIssu
 	return i, err
 }
 
+const getIssueBaselineBindingClauseIncludingRetired = `-- name: GetIssueBaselineBindingClauseIncludingRetired :one
+SELECT workspace_id, project_id, id, clause_kind, clause_key, page_id, title, effective_version_id, approved_pending_version_id, retired FROM project_baseline_clause
+WHERE workspace_id = $1 AND project_id = $2 AND id = $3
+`
+
+type GetIssueBaselineBindingClauseIncludingRetiredParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetIssueBaselineBindingClauseIncludingRetired(ctx context.Context, arg GetIssueBaselineBindingClauseIncludingRetiredParams) (ProjectBaselineClause, error) {
+	row := q.db.QueryRow(ctx, getIssueBaselineBindingClauseIncludingRetired, arg.WorkspaceID, arg.ProjectID, arg.ID)
+	var i ProjectBaselineClause
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.ID,
+		&i.ClauseKind,
+		&i.ClauseKey,
+		&i.PageID,
+		&i.Title,
+		&i.EffectiveVersionID,
+		&i.ApprovedPendingVersionID,
+		&i.Retired,
+	)
+	return i, err
+}
+
 const getIssueBaselineBindingClauseVersion = `-- name: GetIssueBaselineBindingClauseVersion :one
 SELECT v.workspace_id, v.project_id, v.id, v.clause_id, v.revision_id, v.content_sha256, v.semantic_version_id, v.edit_kind, v.version_state, v.applies_to_scope, v.activation_rule, v.approved_by, v.approved_at, v.effective_at, v.created_at, r.revision_number FROM project_baseline_clause_version v
 JOIN project_baseline_revision r ON r.workspace_id = v.workspace_id AND r.project_id = v.project_id AND r.id = v.revision_id
@@ -117,6 +146,30 @@ func (q *Queries) GetIssueBaselineBindingClauseVersion(ctx context.Context, arg 
 		&i.RevisionNumber,
 	)
 	return i, err
+}
+
+const getIssueBaselineClauseBindingID = `-- name: GetIssueBaselineClauseBindingID :one
+SELECT id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4
+`
+
+type GetIssueBaselineClauseBindingIDParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	IssueID      pgtype.UUID `json:"issue_id"`
+	ClauseID     pgtype.UUID `json:"clause_id"`
+	RelationKind string      `json:"relation_kind"`
+}
+
+func (q *Queries) GetIssueBaselineClauseBindingID(ctx context.Context, arg GetIssueBaselineClauseBindingIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getIssueBaselineClauseBindingID,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.ClauseID,
+		arg.RelationKind,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getIssueBaselineClauseBindingTarget = `-- name: GetIssueBaselineClauseBindingTarget :one
@@ -349,7 +402,7 @@ func (q *Queries) ListIssueBaselineRevisionSources(ctx context.Context, arg List
 }
 
 const lockIssueBaselineBindingIssue = `-- name: LockIssueBaselineBindingIssue :one
-SELECT id, project_id FROM issue
+SELECT id, project_id, status FROM issue
 WHERE workspace_id = $1 AND id = $2
 FOR KEY SHARE
 `
@@ -362,13 +415,57 @@ type LockIssueBaselineBindingIssueParams struct {
 type LockIssueBaselineBindingIssueRow struct {
 	ID        pgtype.UUID `json:"id"`
 	ProjectID pgtype.UUID `json:"project_id"`
+	Status    string      `json:"status"`
 }
 
 func (q *Queries) LockIssueBaselineBindingIssue(ctx context.Context, arg LockIssueBaselineBindingIssueParams) (LockIssueBaselineBindingIssueRow, error) {
 	row := q.db.QueryRow(ctx, lockIssueBaselineBindingIssue, arg.WorkspaceID, arg.ID)
 	var i LockIssueBaselineBindingIssueRow
-	err := row.Scan(&i.ID, &i.ProjectID)
+	err := row.Scan(&i.ID, &i.ProjectID, &i.Status)
 	return i, err
+}
+
+const lockIssueBaselineBindingProjects = `-- name: LockIssueBaselineBindingProjects :many
+SELECT id FROM project
+WHERE workspace_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id
+FOR KEY SHARE
+`
+
+type LockIssueBaselineBindingProjectsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
+}
+
+func (q *Queries) LockIssueBaselineBindingProjects(ctx context.Context, arg LockIssueBaselineBindingProjectsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockIssueBaselineBindingProjects, arg.WorkspaceID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockIssueBaselineBindingWorkspace = `-- name: LockIssueBaselineBindingWorkspace :one
+SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE
+`
+
+func (q *Queries) LockIssueBaselineBindingWorkspace(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockIssueBaselineBindingWorkspace, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const updateIssueBaselineClauseBinding = `-- name: UpdateIssueBaselineClauseBinding :one
@@ -407,6 +504,22 @@ func (q *Queries) UpdateIssueBaselineClauseBinding(ctx context.Context, arg Upda
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const updateIssueBaselineClauseBindingIssueProject = `-- name: UpdateIssueBaselineClauseBindingIssueProject :exec
+UPDATE issue_baseline_clause_binding SET issue_project_id = $3
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id IS DISTINCT FROM $3
+`
+
+type UpdateIssueBaselineClauseBindingIssueProjectParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	IssueProjectID pgtype.UUID `json:"issue_project_id"`
+}
+
+func (q *Queries) UpdateIssueBaselineClauseBindingIssueProject(ctx context.Context, arg UpdateIssueBaselineClauseBindingIssueProjectParams) error {
+	_, err := q.db.Exec(ctx, updateIssueBaselineClauseBindingIssueProject, arg.WorkspaceID, arg.IssueID, arg.IssueProjectID)
+	return err
 }
 
 const upsertIssueBaselineClauseBinding = `-- name: UpsertIssueBaselineClauseBinding :one

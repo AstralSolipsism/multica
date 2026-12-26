@@ -312,7 +312,7 @@ func (h *Handler) updateIssueWithStatusGuard(ctx context.Context, workspaceID pg
 		if innerErr != nil {
 			return innerErr
 		}
-		issue, cancelledWakeups, innerErr = updateIssueStoppingWakeups(ctx, q, params)
+		issue, cancelledWakeups, innerErr = updateIssueStoppingWakeups(ctx, q, params, current.ProjectID)
 		return innerErr
 	})
 	if err != nil {
@@ -337,11 +337,11 @@ func lockIssueForFieldUpdate(ctx context.Context, q *db.Queries, workspaceID pgt
 	return current, nil
 }
 
-// updateIssueStoppingWakeups writes params and, when the write moves the issue
-// into a done/closed status, ends its wakeups with the same queries. Callers
-// run it inside the status write's transaction and broadcast the returned runs
-// after commit.
-func updateIssueStoppingWakeups(ctx context.Context, q *db.Queries, params db.UpdateIssueParams) (db.Issue, []db.AgentTaskQueue, error) {
+// updateIssueStoppingWakeups writes params, keeps explicit baseline binding
+// ownership with the issue, and ends wakeups when it enters a terminal status.
+// Callers run it inside the status write's transaction and broadcast the
+// returned runs after commit.
+func updateIssueStoppingWakeups(ctx context.Context, q *db.Queries, params db.UpdateIssueParams, previousProjectID pgtype.UUID) (db.Issue, []db.AgentTaskQueue, error) {
 	issue, err := q.UpdateIssue(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) && params.ParentIssueID.Valid {
 		// UpdateIssue writes nothing when the new parent was deleted after the
@@ -350,8 +350,18 @@ func updateIssueStoppingWakeups(ctx context.Context, q *db.Queries, params db.Up
 			return db.Issue{}, nil, errIssueParentGone
 		}
 	}
-	if err != nil || !params.Status.Valid {
+	if err != nil {
 		return issue, nil, err
+	}
+	if issue.ProjectID != previousProjectID {
+		if err := q.UpdateIssueBaselineClauseBindingIssueProject(ctx, db.UpdateIssueBaselineClauseBindingIssueProjectParams{
+			WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID,
+		}); err != nil {
+			return db.Issue{}, nil, fmt.Errorf("move issue baseline bindings: %w", err)
+		}
+	}
+	if !params.Status.Valid {
+		return issue, nil, nil
 	}
 	cancelled, err := service.StopClosedIssueWakeups(ctx, q, issue)
 	if err != nil {
@@ -4375,7 +4385,7 @@ func (h *Handler) updateIssueAtomically(ctx context.Context, workspaceID pgtype.
 	}
 	refreshUntouchedNullableIssueParams(&params, current, rawFields, workflowAssignee)
 
-	issue, cancelledWakeups, err := updateIssueStoppingWakeups(ctx, qtx, params)
+	issue, cancelledWakeups, err := updateIssueStoppingWakeups(ctx, qtx, params, current.ProjectID)
 	if err != nil {
 		return db.Issue{}, current, false, fmt.Errorf("update locked issue: %w", err)
 	}

@@ -26,21 +26,23 @@ type issueBaselineCLIClause struct {
 }
 
 type issueBaselineCLIItem struct {
-	Origin                string `json:"origin"`
-	ID                    string `json:"id"`
-	IssueID               string `json:"issue_id"`
-	IssueProjectID        string `json:"issue_project_id"`
-	TargetProjectID       string `json:"target_project_id"`
-	ClauseID              string `json:"clause_id"`
-	ClauseKey             string `json:"clause_key"`
-	Title                 string `json:"title"`
-	PageSlug              string `json:"page_slug"`
-	PageTitle             string `json:"page_title"`
-	RelationKind          string `json:"relation_kind"`
-	BasisClauseVersionID  string `json:"basis_clause_version_id"`
-	TargetClauseVersionID string `json:"target_clause_version_id"`
-	RevisionNumber        int32  `json:"revision_number"`
-	QuoteExact            string `json:"quote_exact"`
+	Origin                string                   `json:"origin"`
+	ID                    string                   `json:"id"`
+	IssueID               string                   `json:"issue_id"`
+	IssueProjectID        string                   `json:"issue_project_id"`
+	TargetProjectID       string                   `json:"target_project_id"`
+	ClauseID              string                   `json:"clause_id"`
+	ClauseKey             string                   `json:"clause_key"`
+	Title                 string                   `json:"title"`
+	PageSlug              string                   `json:"page_slug"`
+	PageTitle             string                   `json:"page_title"`
+	RelationKind          string                   `json:"relation_kind"`
+	BasisClauseVersionID  string                   `json:"basis_clause_version_id"`
+	TargetClauseVersionID string                   `json:"target_clause_version_id"`
+	RevisionNumber        int32                    `json:"revision_number"`
+	QuoteExact            string                   `json:"quote_exact"`
+	Basis                 *issueBaselineCLIVersion `json:"basis"`
+	Target                *issueBaselineCLIVersion `json:"target"`
 }
 
 func newIssueBaselineCmd() *cobra.Command {
@@ -81,28 +83,36 @@ func issueBaselineVersionID(value string, clause issueBaselineCLIClause) (string
 	return "", fmt.Errorf("revision v%d was not found for clause %s", n, clause.ClauseKey)
 }
 
-func loadIssueBaselineCLIClause(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, issueID string) (string, issueBaselineCLIClause, error) {
+func loadIssueBaselineCLIProject(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, issueID string) (string, error) {
 	projectID := mustString(cmd, "project")
 	if projectID == "" {
 		var issue struct {
 			ProjectID string `json:"project_id"`
 		}
 		if err := client.GetJSON(ctx, "/api/issues/"+url.PathEscape(issueID), &issue); err != nil {
-			return "", issueBaselineCLIClause{}, err
+			return "", err
 		}
 		if issue.ProjectID == "" {
-			return "", issueBaselineCLIClause{}, fmt.Errorf("issue has no project; pass --project explicitly")
+			return "", fmt.Errorf("issue has no project; pass --project explicitly")
 		}
 		projectID = issue.ProjectID
 	} else {
 		project, err := resolveIDByPrefix(ctx, client, "project", projectID, fetchProjectCandidates)
 		if err != nil {
-			return "", issueBaselineCLIClause{}, err
+			return "", err
 		}
 		projectID = project.ID
 	}
+	return projectID, nil
+}
+
+func loadIssueBaselineCLIClause(ctx context.Context, cmd *cobra.Command, client *cli.APIClient, issueID string) (string, issueBaselineCLIClause, error) {
+	projectID, err := loadIssueBaselineCLIProject(ctx, cmd, client, issueID)
+	if err != nil {
+		return "", issueBaselineCLIClause{}, err
+	}
 	var clauses []issueBaselineCLIClause
-	if err := client.GetJSON(ctx, "/api/projects/"+url.PathEscape(projectID)+"/baseline/clauses", &clauses); err != nil {
+	if err := client.GetJSON(ctx, "/api/projects/"+url.PathEscape(projectID)+"/baseline/clauses?include_history=true", &clauses); err != nil {
 		return "", issueBaselineCLIClause{}, err
 	}
 	ref := mustString(cmd, "clause")
@@ -120,6 +130,20 @@ func loadIssueBaselineCLIClause(ctx context.Context, cmd *cobra.Command, client 
 		return "", issueBaselineCLIClause{}, fmt.Errorf("clause %q was not found in project %s", ref, projectID)
 	}
 	return projectID, *match, nil
+}
+
+func issueBaselineCLIItemVersionMatches(value, id string, version *issueBaselineCLIVersion) (bool, error) {
+	if value == "" {
+		return true, nil
+	}
+	if !strings.HasPrefix(value, "v") {
+		return value == id, nil
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(value, "v"))
+	if err != nil || n < 1 {
+		return false, fmt.Errorf("version %q must be vN or a UUID", value)
+	}
+	return version != nil && version.RevisionNumber == int32(n), nil
 }
 
 func runIssueBaseline(cmd *cobra.Command, args []string) error {
@@ -161,19 +185,19 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	}
-	projectID, clause, err := loadIssueBaselineCLIClause(ctx, cmd, client, issue.ID)
-	if err != nil {
-		return baselineRequestError(err, cmd.Name() == "bind")
-	}
-	basis, err := issueBaselineVersionID(mustString(cmd, "basis-version"), clause)
-	if err != nil {
-		return err
-	}
-	target, err := issueBaselineVersionID(mustString(cmd, "target-version"), clause)
-	if err != nil {
-		return err
-	}
 	if cmd.Name() == "bind" {
+		projectID, clause, err := loadIssueBaselineCLIClause(ctx, cmd, client, issue.ID)
+		if err != nil {
+			return baselineRequestError(err, true)
+		}
+		basis, err := issueBaselineVersionID(mustString(cmd, "basis-version"), clause)
+		if err != nil {
+			return err
+		}
+		target, err := issueBaselineVersionID(mustString(cmd, "target-version"), clause)
+		if err != nil {
+			return err
+		}
 		body := map[string]any{"project_id": projectID, "clause_id": clause.ID, "relation_kind": mustString(cmd, "relation")}
 		if basis != "" {
 			body["basis_clause_version_id"] = basis
@@ -197,33 +221,49 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "Bound %s %s %s\n", result.ID, mustString(cmd, "relation"), clause.ClauseKey)
 		return nil
 	}
+	projectID, err := loadIssueBaselineCLIProject(ctx, cmd, client, issue.ID)
+	if err != nil {
+		return baselineRequestError(err, false)
+	}
 	var result struct {
 		Items []issueBaselineCLIItem `json:"items"`
 	}
 	if err = client.GetJSON(ctx, path, &result); err != nil {
 		return baselineRequestError(err, false)
 	}
-	var bindingID string
-	for _, item := range result.Items {
-		if item.Origin != "clause_binding" || item.TargetProjectID != projectID || item.ClauseID != clause.ID || item.RelationKind != mustString(cmd, "relation") {
+	var match *issueBaselineCLIItem
+	clauseRef := mustString(cmd, "clause")
+	for i := range result.Items {
+		item := &result.Items[i]
+		if item.Origin != "clause_binding" || item.TargetProjectID != projectID || item.RelationKind != mustString(cmd, "relation") || item.ClauseID != clauseRef && item.ClauseKey != clauseRef {
 			continue
 		}
-		if basis != "" && item.BasisClauseVersionID != basis || target != "" && item.TargetClauseVersionID != target {
+		basisMatches, matchErr := issueBaselineCLIItemVersionMatches(mustString(cmd, "basis-version"), item.BasisClauseVersionID, item.Basis)
+		if matchErr != nil {
+			return matchErr
+		}
+		targetMatches, matchErr := issueBaselineCLIItemVersionMatches(mustString(cmd, "target-version"), item.TargetClauseVersionID, item.Target)
+		if matchErr != nil {
+			return matchErr
+		}
+		if !basisMatches || !targetMatches {
 			continue
 		}
-		bindingID = item.ID
-		break
+		if match != nil {
+			return fmt.Errorf("clause %q is ambiguous; use its UUID", clauseRef)
+		}
+		match = item
 	}
-	if bindingID == "" {
+	if match == nil {
 		return fmt.Errorf("matching baseline binding was not found or is restricted")
 	}
-	if err = client.DeleteJSON(ctx, path+"/"+url.PathEscape(bindingID)); err != nil {
+	if err = client.DeleteJSON(ctx, path+"/"+url.PathEscape(match.ID)); err != nil {
 		return baselineRequestError(err, true)
 	}
 	if mustString(cmd, "output") == "json" {
-		return cli.PrintJSON(cmd.OutOrStdout(), map[string]any{"deleted": true, "id": bindingID})
+		return cli.PrintJSON(cmd.OutOrStdout(), map[string]any{"deleted": true, "id": match.ID})
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Unbound %s %s %s\n", bindingID, mustString(cmd, "relation"), clause.ClauseKey)
+	fmt.Fprintf(cmd.OutOrStdout(), "Unbound %s %s %s\n", match.ID, mustString(cmd, "relation"), match.ClauseKey)
 	return nil
 }
 

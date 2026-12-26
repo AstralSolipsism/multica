@@ -47,8 +47,17 @@ WHERE r.workspace_id = $1 AND r.source_issue_id IS NOT NULL AND p.archived_at IS
 GROUP BY i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
 ORDER BY max(r.created_at) DESC, p.id;
 
+-- name: LockIssueBaselineBindingWorkspace :one
+SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE;
+
+-- name: LockIssueBaselineBindingProjects :many
+SELECT id FROM project
+WHERE workspace_id = $1 AND id = ANY(sqlc.arg('project_ids')::uuid[])
+ORDER BY id
+FOR KEY SHARE;
+
 -- name: LockIssueBaselineBindingIssue :one
-SELECT id, project_id FROM issue
+SELECT id, project_id, status FROM issue
 WHERE workspace_id = $1 AND id = $2
 FOR KEY SHARE;
 
@@ -56,9 +65,21 @@ FOR KEY SHARE;
 SELECT target_project_id FROM issue_baseline_clause_binding
 WHERE workspace_id = $1 AND issue_id = $2 AND id = $3;
 
+-- name: GetIssueBaselineClauseBindingID :one
+SELECT id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4;
+
 -- name: GetIssueBaselineBindingClause :one
 SELECT * FROM project_baseline_clause
 WHERE workspace_id = $1 AND project_id = $2 AND id = $3 AND NOT retired;
+
+-- name: GetIssueBaselineBindingClauseIncludingRetired :one
+SELECT * FROM project_baseline_clause
+WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
+
+-- name: UpdateIssueBaselineClauseBindingIssueProject :exec
+UPDATE issue_baseline_clause_binding SET issue_project_id = $3
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id IS DISTINCT FROM $3;
 
 -- name: GetIssueBaselineBindingClauseVersion :one
 SELECT v.*, r.revision_number FROM project_baseline_clause_version v

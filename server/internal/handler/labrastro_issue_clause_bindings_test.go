@@ -17,6 +17,7 @@ type issueBaselineTestItem struct {
 	ClauseID              string                       `json:"clause_id"`
 	ClauseKey             string                       `json:"clause_key"`
 	Title                 string                       `json:"title"`
+	SectionAnchor         string                       `json:"section_anchor"`
 	TargetProjectID       string                       `json:"target_project_id"`
 	RelationKind          string                       `json:"relation_kind"`
 	BasisClauseVersionID  string                       `json:"basis_clause_version_id"`
@@ -116,6 +117,9 @@ func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) 
 	read, _ := issueBaselineTestRead(t, env, "member", issue)
 	if len(read.Items) != 1 || read.Items[0].Origin != "clause_binding" || read.Items[0].Basis == nil || read.Items[0].Target == nil || read.Items[0].BasisSuperseded == nil || !*read.Items[0].BasisSuperseded {
 		t.Fatalf("bad changes binding: %+v", read.Items)
+	}
+	if read.Items[0].SectionAnchor != "BR-1" {
+		t.Fatalf("binding section anchor = %q, want the clause identity", read.Items[0].SectionAnchor)
 	}
 	update := issueBaselineTestBody(env, "follows", "", env.target)
 	update["id"] = created.ID
@@ -232,6 +236,259 @@ func TestIssueBaselineBindingAgentUsesOriginatorAndOwner(t *testing.T) {
 	read, _ = issueBaselineTestRead(t, source, "task", issue)
 	if len(read.Items) != 0 || read.RestrictedCount != 1 {
 		t.Fatalf("agent owner revocation was ignored: %+v", read)
+	}
+}
+
+func TestIssueBaselineBindingTerminalSnapshotsAreImmutable(t *testing.T) {
+	for _, status := range []string{"done", "cancelled"} {
+		t.Run(status, func(t *testing.T) {
+			env := newIssueBaselineTestEnv(t, false)
+			issue := dbfx.Issue(t, "Terminal binding "+status, testutil.Cols{"project_id": env.f.project})
+			var created struct {
+				ID string `json:"id"`
+			}
+			issueBaselineTestRequest(env, "member", http.MethodPost, issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(http.StatusOK).JSON(&created)
+			testutil.Call(t, testHandler.UpdateIssue, env.f.request("member", http.MethodPut, "/api/issues/"+issue, map[string]any{"status": status}, map[string]string{"id": issue})).Want(http.StatusOK)
+
+			issueBaselineTestRequest(env, "member", http.MethodPost, issue, issueBaselineTestBody(env, "follows", "", env.target)).Want(http.StatusConflict)
+			update := issueBaselineTestBody(env, "verifies", "", env.target)
+			update["id"] = created.ID
+			issueBaselineTestRequest(env, "member", http.MethodPut, issue, update).Want(http.StatusConflict)
+			req := env.f.request("member", http.MethodDelete, "/baseline-bindings/"+created.ID, nil, map[string]string{"id": issue, "bindingId": created.ID})
+			testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req).Want(http.StatusConflict)
+
+			var id, relation, target string
+			if err := testPool.QueryRow(t.Context(), "SELECT id,relation_kind,target_clause_version_id FROM issue_baseline_clause_binding WHERE id=$1", created.ID).Scan(&id, &relation, &target); err != nil {
+				t.Fatal(err)
+			}
+			if id != created.ID || relation != "follows" || target != env.basis {
+				t.Fatalf("terminal mutation changed snapshot: id=%s relation=%s target=%s", id, relation, target)
+			}
+			read, _ := issueBaselineTestRead(t, env, "member", issue)
+			if len(read.Items) != 1 || read.Items[0].ID != created.ID || read.Items[0].TargetClauseVersionID != env.basis {
+				t.Fatalf("terminal forward read lost snapshot: %+v", read)
+			}
+			reverse, _ := issueBaselineTestReverse(t, env, "member", "")
+			if len(reverse.Items) != 1 || reverse.Items[0].ID != created.ID {
+				t.Fatalf("terminal reverse read lost snapshot: %+v", reverse)
+			}
+			reverse, _ = issueBaselineTestReverse(t, env, "member", "?include_completed=false")
+			if len(reverse.Items) != 0 {
+				t.Fatalf("terminal issue survived include_completed=false: %+v", reverse)
+			}
+		})
+	}
+}
+
+func TestIssueBaselineBindingWritesWaitForTerminalStatus(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			env := newIssueBaselineTestEnv(t, false)
+			issue := dbfx.Issue(t, "Concurrent terminal binding "+method, testutil.Cols{"project_id": env.f.project})
+			var created struct {
+				ID string `json:"id"`
+			}
+			issueBaselineTestRequest(env, "member", http.MethodPost, issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(http.StatusOK).JSON(&created)
+			tx, err := testPool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(t.Context())
+			if _, err = tx.Exec(t.Context(), "SELECT 1 FROM issue WHERE id=$1 FOR UPDATE", issue); err != nil {
+				t.Fatal(err)
+			}
+			var req = env.f.request("member", method, "/baseline-bindings", issueBaselineTestBody(env, "follows", "", env.target), map[string]string{"id": issue})
+			switch method {
+			case http.MethodPut:
+				body := issueBaselineTestBody(env, "verifies", "", env.target)
+				body["id"] = created.ID
+				req = env.f.request("member", method, "/baseline-bindings", body, map[string]string{"id": issue})
+			case http.MethodDelete:
+				req = env.f.request("member", method, "/baseline-bindings/"+created.ID, nil, map[string]string{"id": issue, "bindingId": created.ID})
+			}
+			type writeResult struct {
+				status int
+				body   string
+			}
+			result := make(chan writeResult, 1)
+			go func() {
+				response := testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req)
+				result <- writeResult{status: response.Code, body: response.Text()}
+			}()
+			waitForLockWaiters(t, tx.Conn().PgConn().PID(), 1)
+			if _, err = tx.Exec(t.Context(), "UPDATE issue SET status='done' WHERE id=$1", issue); err != nil {
+				t.Fatal(err)
+			}
+			if err = tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			write := <-result
+			if write.status != http.StatusConflict {
+				t.Fatalf("concurrent terminal binding status=%d body=%s", write.status, write.body)
+			}
+			var relation, target string
+			if err = testPool.QueryRow(t.Context(), "SELECT relation_kind,target_clause_version_id FROM issue_baseline_clause_binding WHERE id=$1", created.ID).Scan(&relation, &target); err != nil {
+				t.Fatal(err)
+			}
+			if relation != "follows" || target != env.basis {
+				t.Fatalf("concurrent terminal write changed snapshot: relation=%s target=%s", relation, target)
+			}
+		})
+	}
+}
+
+func TestIssueBaselineBindingMoveAndSourceProjectCleanup(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, false)
+	moved := dbfx.Issue(t, "Moved binding issue", testutil.Cols{"project_id": source.f.project})
+	staying := dbfx.Issue(t, "Source binding issue", testutil.Cols{"project_id": source.f.project})
+	var movedBinding struct {
+		ID string `json:"id"`
+	}
+	issueBaselineTestRequest(source, "member", http.MethodPost, moved, issueBaselineTestBody(target, "changes", target.basis, target.target)).Want(http.StatusOK).JSON(&movedBinding)
+	issueBaselineTestRequest(source, "member", http.MethodPost, staying, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	testutil.Call(t, testHandler.UpdateIssue, source.f.request("member", http.MethodPut, "/api/issues/"+moved, map[string]any{"project_id": target.f.project}, map[string]string{"id": moved})).Want(http.StatusOK)
+
+	var issueProject, relation, basis, targetVersion string
+	if err := testPool.QueryRow(t.Context(), "SELECT issue_project_id,relation_kind,basis_clause_version_id,target_clause_version_id FROM issue_baseline_clause_binding WHERE id=$1", movedBinding.ID).Scan(&issueProject, &relation, &basis, &targetVersion); err != nil {
+		t.Fatal(err)
+	}
+	if issueProject != target.f.project || relation != "changes" || basis != target.basis || targetVersion != target.target {
+		t.Fatalf("move changed more than ownership: project=%s relation=%s basis=%s target=%s", issueProject, relation, basis, targetVersion)
+	}
+	if err := testHandler.Queries.LabrastroDeleteProjectEngineering(t.Context(), db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(source.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	var movedCount, stayingCount int
+	if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE id=$1", movedBinding.ID).Scan(&movedCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", staying).Scan(&stayingCount); err != nil {
+		t.Fatal(err)
+	}
+	if movedCount != 1 || stayingCount != 0 {
+		t.Fatalf("source cleanup kept stale row or deleted moved row: moved=%d staying=%d", movedCount, stayingCount)
+	}
+	reverse, _ := issueBaselineTestReverse(t, target, "member", "")
+	if len(reverse.Items) != 1 || reverse.Items[0].ID != movedBinding.ID {
+		t.Fatalf("reverse read after source cleanup = %+v", reverse)
+	}
+}
+
+func TestIssueBaselineBindingMovedRevisionSourceUsesBothProjectPermissions(t *testing.T) {
+	target := newIssueBaselineTestEnv(t, true)
+	destination := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Moved revision and binding", testutil.Cols{"project_id": target.f.project})
+	issueBaselineTestRequest(target, "member", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	target.f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nrevision secret", "source_issue_id": issue, "change_summary": "revision source secret"}).Want(http.StatusOK)
+	testutil.Call(t, testHandler.UpdateIssue, target.f.request("member", http.MethodPut, "/api/issues/"+issue, map[string]any{"project_id": destination.f.project}, map[string]string{"id": issue})).Want(http.StatusOK)
+	removeProjectMemberRow(t, target.f.project, target.f.memberUser)
+
+	read, body := issueBaselineTestRead(t, target, "member", issue)
+	if len(read.Items) != 0 || read.RestrictedCount != 2 {
+		t.Fatalf("single-side revocation leaked moved issue references: %+v", read)
+	}
+	for _, secret := range []string{"BR-1", "revision source secret", "revision secret"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("restricted moved response leaks %q: %s", secret, body)
+		}
+	}
+}
+
+func TestIssueBaselineBindingRevokedUpdateAndDeleteDoNotMutate(t *testing.T) {
+	target := newIssueBaselineTestEnv(t, true)
+	destination := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Revoked binding writes", testutil.Cols{"project_id": target.f.project})
+	var created struct {
+		ID string `json:"id"`
+	}
+	issueBaselineTestRequest(target, "member", http.MethodPost, issue, issueBaselineTestBody(target, "follows", "", target.basis)).Want(http.StatusOK).JSON(&created)
+	target.f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nsource", "source_issue_id": issue, "change_summary": "Keep source"}).Want(http.StatusOK)
+	testutil.Call(t, testHandler.UpdateIssue, target.f.request("member", http.MethodPut, "/api/issues/"+issue, map[string]any{"project_id": destination.f.project}, map[string]string{"id": issue})).Want(http.StatusOK)
+	removeProjectMemberRow(t, target.f.project, target.f.memberUser)
+
+	update := issueBaselineTestBody(target, "verifies", "", target.target)
+	update["id"] = created.ID
+	issueBaselineTestRequest(target, "member", http.MethodPut, issue, update).Want(http.StatusNotFound)
+	req := target.f.request("member", http.MethodDelete, "/baseline-bindings/"+created.ID, nil, map[string]string{"id": issue, "bindingId": created.ID})
+	testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req).Want(http.StatusNotFound)
+	var relation, version string
+	if err := testPool.QueryRow(t.Context(), "SELECT relation_kind,target_clause_version_id FROM issue_baseline_clause_binding WHERE id=$1", created.ID).Scan(&relation, &version); err != nil {
+		t.Fatal(err)
+	}
+	if relation != "follows" || version != target.basis {
+		t.Fatalf("revoked writes changed binding: relation=%s target=%s", relation, version)
+	}
+	read, _ := issueBaselineTestRead(t, target, "member", issue)
+	if len(read.Items) != 0 || read.RestrictedCount != 2 {
+		t.Fatalf("revoked binding and source were not both restricted: %+v", read)
+	}
+	reverse, _ := issueBaselineTestReverse(t, target, "session", "")
+	if len(reverse.Items) != 2 {
+		t.Fatalf("authorized reverse read lost binding or revision source: %+v", reverse)
+	}
+}
+
+func TestIssueBaselineBindingRetiredClauseRemainsReadable(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Retired clause binding", testutil.Cols{"project_id": env.f.project})
+	issueBaselineTestRequest(env, "member", http.MethodPost, issue, issueBaselineTestBody(env, "verifies", "", env.target)).Want(http.StatusOK)
+	env.f.fullWrite("session", "rules", 3, "## [BR-2] Replacement\nnew")
+	read, _ := issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || read.Items[0].ClauseKey != "BR-1" {
+		t.Fatalf("retired clause forward read = %+v", read)
+	}
+	reverse, _ := issueBaselineTestReverse(t, env, "member", "")
+	if len(reverse.Items) != 1 || reverse.Items[0].ClauseKey != "BR-1" {
+		t.Fatalf("retired clause reverse read = %+v", reverse)
+	}
+	other := dbfx.Issue(t, "New retired binding", testutil.Cols{"project_id": env.f.project})
+	issueBaselineTestRequest(env, "member", http.MethodPost, other, issueBaselineTestBody(env, "follows", "", env.target)).Want(http.StatusNotFound)
+}
+
+func TestIssueBaselineBindingProjectDeleteFirstLeavesNoOrphan(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Delete first binding race", testutil.Cols{"project_id": source.f.project})
+	tx, err := testPool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	q := db.New(tx)
+	if _, err = q.LockProjectForDelete(t.Context(), db.LockProjectForDeleteParams{ID: parseUUID(target.f.project), WorkspaceID: parseUUID(testWorkspaceID)}); err != nil {
+		t.Fatal(err)
+	}
+	type writeResult struct {
+		status int
+		body   string
+	}
+	result := make(chan writeResult, 1)
+	req := source.f.request("member", http.MethodPost, "/baseline-bindings", issueBaselineTestBody(target, "verifies", "", target.target), map[string]string{"id": issue})
+	go func() {
+		response := testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req)
+		result <- writeResult{status: response.Code, body: response.Text()}
+	}()
+	waitForLockWaiters(t, tx.Conn().PgConn().PID(), 1)
+	if err = q.LabrastroDeleteProjectEngineering(t.Context(), db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(target.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.DetachProjectReferences(t.Context(), db.DetachProjectReferencesParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(target.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.DeleteProject(t.Context(), db.DeleteProjectParams{WorkspaceID: parseUUID(testWorkspaceID), ID: parseUUID(target.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	write := <-result
+	if write.status != http.StatusNotFound {
+		t.Fatalf("binding after target deletion status=%d body=%s", write.status, write.body)
+	}
+	var count int
+	if err = testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", issue).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("delete-first race left orphan rows=%d err=%v", count, err)
 	}
 }
 
