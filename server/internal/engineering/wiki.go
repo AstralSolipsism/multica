@@ -637,3 +637,17 @@ func SearchSnippet(pageID, slug, title, content, query string) SearchHit {
 	}
 	return SearchHit{PageID: pageID, Slug: slug, Title: title, SectionAnchor: current.Anchor, SectionTitle: current.Title, Snippet: snippet, Match: match}
 }
+
+// WalkWikiCode visits fenced code in document order. Offsets refer to the
+// original Markdown, including frontmatter and nested Markdown prefixes.
+func WalkWikiCode(markdown string, visit func(language string, block *ast.FencedCodeBlock, offset int)) {
+	base := ParseFrontmatter(markdown).EndOffset
+	source := []byte(markdown[base:])
+	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if block, ok := n.(*ast.FencedCodeBlock); ok && entering {
+			visit(string(block.Language(source)), block, base)
+		}
+		return ast.WalkContinue, nil
+	})
+}

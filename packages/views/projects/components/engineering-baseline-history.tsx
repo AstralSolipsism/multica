@@ -28,7 +28,9 @@ import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { useT } from "../../i18n";
 import { wikiActivityKindKey } from "./engineering-utils";
 import { useFormatRelativeDate } from "./labels";
-import { WikiDiffLegend, WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
+import { WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
+import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
+import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 
 type CompareBase = "previous" | "current" | `since:${number}`;
@@ -219,7 +221,9 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
               <WikiSourceDiff before={before} after={after} />
             </>
           ) : (
-            <WikiMarkdown markdown={after} sections={props.page.sections} links={previewLinks} onNavigate={props.onNavigate} />
+            <C4WikiPage.Provider value={{ wsId: props.wsId, projectId: props.projectId, page: props.page.id, revision: selected }}>
+              <WikiMarkdown markdown={after} sections={props.page.sections} links={previewLinks} onNavigate={props.onNavigate} />
+            </C4WikiPage.Provider>
           )}
         </div>
       </div>

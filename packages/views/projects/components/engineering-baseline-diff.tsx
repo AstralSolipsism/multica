@@ -6,7 +6,7 @@
 // add/del/mod token palette; they are expressed as arbitrary values so the
 // wiki owns them without adding global UI tokens.
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@multica/ui/lib/utils";
 import {
   diffSequence,
@@ -19,10 +19,9 @@ import {
 } from "@multica/core/projects/baseline-wiki-diff";
 import type { WikiLink } from "@multica/core/api";
 import { useT } from "../../i18n";
+import { ADD_BG, DEL_BG } from "./engineering-baseline-diff-legend";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 
-const ADD_BG = "bg-[oklch(0.94_0.07_150)] dark:bg-[oklch(0.34_0.07_150/0.55)]";
-const DEL_BG = "bg-[oklch(0.945_0.05_22)] dark:bg-[oklch(0.36_0.09_22/0.5)]";
 const ADD_BAR = "border-l-2 border-[oklch(0.62_0.15_150)] dark:border-[oklch(0.65_0.15_150)]";
 const DEL_BAR = "border-l-2 border-[oklch(0.62_0.20_25)] dark:border-[oklch(0.65_0.18_25)]";
 const MOD_BAR = "border-l-2 border-[oklch(0.75_0.15_80)]";
@@ -551,17 +550,6 @@ export function WikiSourceDiff({ before, after }: { before: string; after: strin
           ))}
         </pre>
       ) : null}
-    </div>
-  );
-}
-
-export function WikiDiffLegend(): ReactNode {
-  const { t } = useT("engineering");
-  return (
-    <div className="flex items-center gap-3 text-micro text-muted-foreground" data-wiki-diff-legend>
-      <span className="inline-flex items-center gap-1"><span className={cn("inline-block size-2 rounded-xs", ADD_BG)} />{t(($) => $.wiki.diffAdded)}</span>
-      <span className="inline-flex items-center gap-1"><span className={cn("inline-block size-2 rounded-xs", DEL_BG)} />{t(($) => $.wiki.diffRemoved)}</span>
-      <span className="inline-flex items-center gap-1"><span className="inline-block size-2 rounded-xs border border-[oklch(0.75_0.15_80)] bg-[oklch(0.96_0.03_80)] dark:bg-[oklch(0.3_0.05_80/0.5)]" />{t(($) => $.wiki.diffModified)}</span>
     </div>
   );
 }

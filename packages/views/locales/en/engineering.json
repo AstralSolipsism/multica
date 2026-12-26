@@ -163,6 +163,19 @@
     "viewAll": "View all issues →"
   },
   "wiki": {
+    "c4": {
+      "revision": "Revision",
+      "view": "View",
+      "drill": "Drill down",
+      "diff": "Compare models",
+      "copy": "Copy reference",
+      "stale": "Old rendering · r{{number}} · Wiki is at r{{latest}}",
+      "refresh": "Show latest",
+      "snapshot": "This HTML snapshot is out of date. Open the latest Wiki canvas.",
+      "empty": "No LikeC4 model in this revision.",
+      "error": "Could not load the LikeC4 model. Check the revision and permissions.",
+      "insert": "Insert a LikeC4 model"
+    },
     "obsidian": {
       "title": "Obsidian import and export",
       "description": "Move this project’s Wiki between Labrastro and an Obsidian vault.",

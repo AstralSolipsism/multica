@@ -163,6 +163,19 @@
     "viewAll": "모든 태스크 보기 →"
   },
   "wiki": {
+    "c4": {
+      "revision": "버전",
+      "view": "보기",
+      "drill": "자세히 보기",
+      "diff": "모델 비교",
+      "copy": "참조 복사",
+      "stale": "이전 렌더링 · r{{number}} · Wiki 최신 버전 r{{latest}}",
+      "refresh": "최신 보기",
+      "snapshot": "오래된 HTML 스냅샷입니다. Wiki에서 최신 캔버스를 여세요.",
+      "empty": "이 버전에는 LikeC4 모델이 없습니다.",
+      "error": "LikeC4 모델을 불러올 수 없습니다. 버전과 권한을 확인하세요.",
+      "insert": "LikeC4 모델 삽입"
+    },
     "obsidian": {
       "title": "Obsidian 가져오기 및 내보내기",
       "description": "프로젝트 Wiki와 Obsidian 보관함 사이에서 문서를 옮깁니다.",

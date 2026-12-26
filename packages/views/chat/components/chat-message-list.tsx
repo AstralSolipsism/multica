@@ -51,6 +51,7 @@ import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
 import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
 import { RichContent as BaseRichContent } from "../../rich-content";
+import { C4Surface } from "../../projects/components/engineering-baseline-c4-host";
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { AttachmentList } from "../../issues/components/comment-card";
@@ -135,7 +136,7 @@ const ChatContentRendererContext = createContext<ChatContentRenderer | undefined
 
 function MessageRichContent({ content, ...props }: ComponentProps<typeof BaseRichContent>) {
   const renderContent = useContext(ChatContentRendererContext);
-  const renderDefault = (value: string) => <BaseRichContent {...props} content={value} />;
+  const renderDefault = (value: string) => <C4Surface.Provider value="chat"><BaseRichContent {...props} content={value} /></C4Surface.Provider>;
   return renderContent ? renderContent(content, renderDefault) : renderDefault(content);
 }
 

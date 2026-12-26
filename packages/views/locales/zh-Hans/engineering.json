@@ -163,6 +163,19 @@
     "viewAll": "查看全部任务 →"
   },
   "wiki": {
+    "c4": {
+      "revision": "修订",
+      "view": "视图",
+      "drill": "下钻",
+      "diff": "模型差异",
+      "copy": "复制引用",
+      "stale": "旧渲染 · r{{number}} · Wiki 已更新至 r{{latest}}",
+      "refresh": "更新渲染",
+      "snapshot": "这是旧版 HTML 快照，请查看 Wiki 最新画布。",
+      "empty": "此修订未托管 LikeC4 模型。",
+      "error": "无法加载 LikeC4 模型，请检查修订和访问权限。",
+      "insert": "插入 LikeC4 模型"
+    },
     "obsidian": {
       "title": "Obsidian 导入与导出",
       "description": "在项目基线 Wiki 和 Obsidian 库之间迁移文档。",

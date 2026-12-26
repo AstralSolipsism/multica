@@ -71,6 +71,7 @@ import {
   type WorkspaceEntityRef,
 } from "../editor/utils/link-handler";
 import { preprocessMarkdown } from "../editor/utils/preprocess";
+import { C4ReferenceBlock } from "../projects/components/engineering-baseline-c4-host";
 import { highlightToHtml } from "../editor/utils/highlight-markdown";
 import { rehypeMathSource } from "./math-source";
 import { RICH_LINK_TARGET_ATTRIBUTE, RichLinkContext } from "./link-context";
@@ -528,6 +529,8 @@ export function readFencedCodeChild(children: ReactNode): {
 export function RichPre({ children }: RichPreProps) {
   const { language, offset } = readFencedCodeChild(children);
   const { fence, phase } = useFenceGate(offset);
+
+  if (language === "c4-view" && fence?.closed) return <C4ReferenceBlock body={getTextContent(children).trim()} />;
 
   // Closed rich fences and still-streaming open rich fences both escape the
   // <pre><code> envelope to render inside the shared DynamicBlock frame.

@@ -163,16 +163,19 @@ import {
   summarizeTaskUsage,
 } from "../../runtimes/utils";
 import { formatBytes } from "../format-bytes";
+import {
+  resolveToolCallEvent,
+  toolCallBadge,
+  toolCallEventSummary,
+  toolCallLabel,
+  toolCallText,
+  type ToolCallLabels,
+  type ToolCallSemantics,
+} from "./tool-call-semantics";
+import { ToolCallIcon } from "./tool-call-icon";
+import { useToolCallLabels } from "./use-tool-call-labels";
 import "../../editor/styles/code.css";
 import "./task-transcript.css";
-import {
-  labrastroToolCallDetail,
-  resolveLabrastroToolCallEvent,
-} from "./labrastro-tool-call";
-import {
-  LabrastroToolCallBadge,
-  LabrastroToolCallIcon,
-} from "./labrastro-tool-call-badge";
 
 // Unified transcript waterfall surface:
 //   1. Compact header: agent identity, trigger ask, run status, diagnostics.
@@ -275,9 +278,14 @@ function timeMs(iso: string | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
+function resolveStepToolCall(step: TraceCallStep) {
+  return resolveToolCallEvent(step.tool, step.call, callDetailsHidden(step));
+}
+
 function stepFilterKey(step: TranscriptStep): TranscriptFilterKey {
-  if (step.kind !== "call") return step.kind;
-  return resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.identity ?? `tool:${step.tool}`;
+  return step.kind === "call"
+    ? resolveStepToolCall(step)?.identity ?? `tool:${step.tool}`
+    : step.kind;
 }
 
 /** Lowercased haystack for the in-run search. Outputs are clipped: a match
@@ -285,9 +293,11 @@ function stepFilterKey(step: TranscriptStep): TranscriptFilterKey {
 function stepHaystack(step: TranscriptStep): string {
   if (step.kind === "steer") return step.steer.content.toLowerCase();
   if (step.kind !== "call") return (step.item.content ?? "").toLowerCase();
+  const resolved = resolveStepToolCall(step);
+  const semanticLabel = resolved ? toolCallLabel(resolved) : "";
+  if (callDetailsHidden(step)) return `${step.tool} ${semanticLabel}`.toLowerCase();
   const input = step.call?.input ? JSON.stringify(step.call.input) : "";
-  const badge = resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.label ?? "";
-  return `${step.tool} ${badge} ${input} ${(step.result?.output ?? "").slice(0, 4000)}`.toLowerCase();
+  return `${step.tool} ${semanticLabel} ${input} ${(step.result?.output ?? "").slice(0, 4000)}`.toLowerCase();
 }
 
 function StepIcon({ step, className }: { step: TranscriptStep; className?: string }) {
@@ -298,8 +308,9 @@ function StepIcon({ step, className }: { step: TranscriptStep; className?: strin
     return <Bot className={className} />;
   }
 
-  const badge = resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step));
-  if (badge) return <LabrastroToolCallIcon call={badge} className={className} />;
+  const resolved = resolveStepToolCall(step);
+  if (resolved) return <ToolCallIcon call={resolved} className={className} />;
+  if (callDetailsHidden(step)) return <Wrench className={className} />;
 
   // Tool names differ per provider, so the input's shape picks the glyph.
   const input = step.call?.input;
@@ -607,27 +618,28 @@ export function AgentTranscriptDialog({
     return latest?.type === "text" ? latest.seq : null;
   }, [isLive, items]);
   const transcriptSteps = useMemo(() => interleaveTranscriptSteers(steps, steers), [steps, steers]);
+  const toolCallLabels = useToolCallLabels();
 
-  // A facet reads as what its rows look like: the glyph the rows carry, and the
-  // name the rows print. Generic tools retain their original `tool:` key;
-  // identified Skill/MCP calls use the target identity so facets cannot merge.
   const filterOptions = useMemo(() => {
     const options = new Map<string, { label: string; step: TranscriptStep }>();
     for (const step of transcriptSteps) {
       const key = stepFilterKey(step);
       if (options.has(key)) continue;
+      const resolved = step.kind === "call" ? resolveStepToolCall(step) : null;
       options.set(key, {
         label:
           step.kind === "steer"
             ? t(($) => $.transcript.kind_steer)
             : step.kind === "call"
-              ? resolveLabrastroToolCallEvent(step.tool, step.call, callDetailsHidden(step))?.label ?? (step.tool || t(($) => $.transcript.kind_tool))
+              ? resolved
+                ? toolCallLabel(resolved, toolCallLabels)
+                : step.tool || t(($) => $.transcript.kind_tool)
               : traceEventLabel({ type: step.item.type, tool: step.item.tool }),
         step,
       });
     }
     return Array.from(options.entries()).sort((a, b) => a[1].label.localeCompare(b[1].label));
-  }, [transcriptSteps, t]);
+  }, [transcriptSteps, t, toolCallLabels]);
 
   const filterOptionKeys = useMemo(
     () => new Set(filterOptions.map(([value]) => value)),
@@ -720,11 +732,14 @@ export function AgentTranscriptDialog({
   const slowestLabel = useMemo(() => {
     if (!slowestMatch) return "";
     const step = slowestMatch.step;
-    const toolName = step.tool || t(($) => $.transcript.kind_tool);
+    const resolved = resolveStepToolCall(step);
+    const toolName = resolved
+      ? toolCallLabel(resolved, toolCallLabels)
+      : step.tool || t(($) => $.transcript.kind_tool);
     if (callDetailsHidden(step)) return toolName;
-    const summary = callSummary(step, summaryLabels);
+    const summary = callSummary(step, summaryLabels, toolCallLabels, resolved);
     return summary ? `${toolName} · ${summary}` : toolName;
-  }, [slowestMatch, summaryLabels, t]);
+  }, [slowestMatch, summaryLabels, toolCallLabels, t]);
 
   const firstItemIndex =
     sortDirection === "newest_first" ? 1_000_000 - displayRows.length : 0;
@@ -2073,6 +2088,54 @@ function ProseRow({
   );
 }
 
+function StepName({
+  label,
+  resolved,
+  labels,
+  hasSummary,
+  destructive = false,
+}: {
+  label: string;
+  resolved: ToolCallSemantics | null;
+  labels: ToolCallLabels;
+  hasSummary: boolean;
+  destructive?: boolean;
+}) {
+  if (!resolved) {
+    return (
+      <span
+        className={cn(
+          "max-w-[60%] shrink-0 truncate text-caption font-medium",
+          destructive ? "text-destructive" : "text-foreground",
+        )}
+      >
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 overflow-hidden",
+        hasSummary ? "max-w-[75%] flex-[0_1_auto]" : "flex-1",
+      )}
+    >
+      <span
+        className={cn(
+          "inline-flex h-5 max-w-[55%] items-center whitespace-nowrap rounded-xs bg-muted/70 px-1.5 text-micro leading-none text-muted-foreground ring-[0.5px] ring-border",
+          resolved.kind === "skill" ? "shrink-0" : "min-w-12 flex-[0_999_auto]",
+        )}
+      >
+        <span className="min-w-0 truncate">{toolCallBadge(resolved, labels)}</span>
+      </span>
+      <span className="min-w-0 shrink truncate text-caption font-medium text-foreground">
+        {resolved.kind === "skill" ? resolved.name : resolved.tool}
+      </span>
+    </span>
+  );
+}
+
 /** One call, thinking block, or error row with its bar and inline accordion. */
 function StepRow({
   row,
@@ -2090,22 +2153,30 @@ function StepRow({
   registerRowTrigger,
 }: Omit<TranscriptRowProps, "row"> & { row: TraceStep; depth: number }) {
   const { t } = useT("agents");
+  const toolCallLabels = useToolCallLabels();
   const detailsId = useId();
   const call = isCallStep(row) ? row : null;
-  const detailsHidden = call !== null && callDetailsHidden(call);
-  const badge = call ? resolveLabrastroToolCallEvent(call.tool, call.call, detailsHidden) : null;
+  const resolved = call ? resolveStepToolCall(call) : null;
   const label = call
-    ? call.tool || t(($) => $.transcript.kind_tool)
+    ? resolved
+      ? toolCallLabel(resolved, toolCallLabels)
+      : call.tool || t(($) => $.transcript.kind_tool)
     : row.kind === "thinking"
       ? t(($) => $.transcript.kind_thinking)
       : t(($) => $.transcript.kind_error);
   const summary = call
-    ? callSummary(call, summaryLabels)
+    ? callSummary(call, summaryLabels, toolCallLabels, resolved)
     : firstLineOf((row as TraceMessageStep).item.content);
+  const hasSummary = Boolean(summary) || Boolean(call && callDetailsHidden(call));
   const pending = call !== null && isLive && !call.result;
   const selected = selectedSeq === row.seq;
   const isSlowest = slowestSeq !== null && slowestSeq === row.seq;
   const span = stepSpans.get(row.seq);
+  const title = call
+    ? [call.tool, resolved ? toolCallText(resolved, summary, toolCallLabels) : summary]
+      .filter(Boolean)
+      .join(" · ")
+    : undefined;
 
   return (
     <div data-step-row={row.seq}>
@@ -2113,10 +2184,11 @@ function StepRow({
         ref={(el) => registerRowTrigger(row.seq, el)}
         type="button"
         onClick={() => onToggleSelect(row.seq)}
-        title={call ? (detailsHidden ? call.tool : [call.tool, summary].filter(Boolean).join(" · ")) : undefined}
         aria-expanded={selected}
         aria-controls={selected ? detailsId : undefined}
         aria-current={selected ? "true" : undefined}
+        aria-label={resolved ? title : undefined}
+        title={title}
         data-no-track={waterfallWindow ? undefined : ""}
         className={cn(
           "transcript-wf-grid group/row relative h-[34px] w-full items-center text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -2145,23 +2217,24 @@ function StepRow({
             className="mr-1 inline-flex size-4 shrink-0 items-center justify-center text-faint-foreground"
           />
           <StepKindChip step={row} />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
-            <span
-              className={cn(
-                "max-w-[60%] shrink-0 truncate text-caption font-medium",
-                row.kind === "error" ? "text-destructive" : "text-foreground",
-              )}
-            >
-              {badge ? <LabrastroToolCallBadge call={badge} showIcon={false} /> : label}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-micro text-muted-foreground",
-                call && "font-mono",
-              )}
-            >
-              {call && callDetailsHidden(call) ? <HiddenDetails /> : badge ? labrastroToolCallDetail(badge, summary) : summary}
-            </span>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <StepName
+              label={label}
+              resolved={resolved}
+              labels={toolCallLabels}
+              hasSummary={hasSummary}
+              destructive={row.kind === "error"}
+            />
+            {hasSummary && (
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-micro text-muted-foreground",
+                  call && "font-mono",
+                )}
+              >
+                {call && callDetailsHidden(call) ? <HiddenDetails /> : summary}
+              </span>
+            )}
           </span>
           {isSlowest && (
             <span className="ml-1.5 inline-flex h-4 shrink-0 items-center rounded-xs bg-warning/18 px-1.5 text-[10px] font-medium text-foreground ring-1 ring-inset ring-warning/35 dark:bg-warning/20 dark:text-warning">
@@ -2218,11 +2291,16 @@ function GroupRow(props: TranscriptRowProps & { row: TraceGroupRow }) {
     onToggleGroup,
   } = props;
   const { t } = useT("agents");
+  const toolCallLabels = useToolCallLabels();
   const groupContentId = useId();
   const hasSelectedChild = selectedSeq !== null && row.steps.some((s) => s.seq === selectedSeq);
   const groupSpan = computeGroupSpan(row, waterfallWindow, isLive);
   const firstStep = row.steps[0]!;
-  const badge = resolveLabrastroToolCallEvent(firstStep.tool, firstStep.call, callDetailsHidden(firstStep));
+  const resolved = resolveStepToolCall(firstStep);
+  const summary = callSummary(firstStep, summaryLabels, toolCallLabels, resolved);
+  const hasSummary = Boolean(summary) || callDetailsHidden(firstStep);
+  const semanticText = resolved ? toolCallText(resolved, summary, toolCallLabels) : "";
+  const title = [row.tool, semanticText].filter(Boolean).join(" · ");
 
   return (
     <div data-group-row={row.seq} className={cn(hasSelectedChild && "bg-surface-selected/25")}>
@@ -2231,6 +2309,10 @@ function GroupRow(props: TranscriptRowProps & { row: TraceGroupRow }) {
         onClick={() => onToggleGroup(row.seq)}
         aria-expanded={expanded}
         aria-controls={expanded ? groupContentId : undefined}
+        aria-label={resolved
+          ? [title, t(($) => $.transcript.group_calls, { count: row.steps.length })].join(" · ")
+          : undefined}
+        title={title}
         data-no-track={waterfallWindow ? undefined : ""}
         className="transcript-wf-grid group/row relative h-[34px] w-full items-center text-left transition-colors outline-none hover:bg-surface-hover/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
@@ -2247,17 +2329,18 @@ function GroupRow(props: TranscriptRowProps & { row: TraceGroupRow }) {
             />
           </span>
           <StepKindChip step={firstStep} neutral />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
-            <span className="max-w-[60%] shrink-0 truncate text-caption font-medium text-foreground">
-              {badge ? <LabrastroToolCallBadge call={badge} showIcon={false} /> : row.tool}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
-              {callDetailsHidden(firstStep) ? (
-                <HiddenDetails />
-              ) : (
-                badge ? labrastroToolCallDetail(badge, callSummary(firstStep, summaryLabels)) : callSummary(firstStep, summaryLabels)
-              )}
-            </span>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <StepName
+              label={resolved ? toolCallLabel(resolved, toolCallLabels) : row.tool}
+              resolved={resolved}
+              labels={toolCallLabels}
+              hasSummary={hasSummary}
+            />
+            {hasSummary && (
+              <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
+                {callDetailsHidden(firstStep) ? <HiddenDetails /> : summary}
+              </span>
+            )}
           </span>
           <span className="ml-1.5 inline-flex h-[18px] shrink-0 items-center rounded-xs bg-muted px-1.5 text-[10px] font-medium tabular-nums text-muted-foreground">
             +{row.steps.length}
@@ -2291,7 +2374,22 @@ function GroupRow(props: TranscriptRowProps & { row: TraceGroupRow }) {
   );
 }
 
-function callSummary(step: TraceCallStep, labels: TraceSummaryLabels): string {
+function callSummary(
+  step: TraceCallStep,
+  labels: TraceSummaryLabels,
+  toolCallLabels: ToolCallLabels,
+  resolved = resolveStepToolCall(step),
+): string {
+  if (callDetailsHidden(step)) return "";
+  if (resolved) {
+    return toolCallEventSummary(
+      resolved,
+      step.call,
+      false,
+      (input) => traceToolArgSummary(input, labels),
+      toolCallLabels,
+    );
+  }
   if (step.call) {
     const summary = traceToolArgSummary(step.call.input, labels);
     if (summary) return summary;
@@ -2319,6 +2417,7 @@ function StepInlineDetails({
   onClose: () => void;
 }) {
   const { t } = useT("agents");
+  const toolCallLabels = useToolCallLabels();
   const [copied, showCopied] = useCopyFeedback();
 
   const at = timeMs(step.startedAt);
@@ -2327,7 +2426,7 @@ function StepInlineDetails({
   const call = isCallStep(step) ? step : null;
   const message = call ? null : (step as TraceMessageStep);
   const detailsHidden = call !== null && callDetailsHidden(call);
-  const badge = call ? resolveLabrastroToolCallEvent(call.tool, call.call, detailsHidden) : null;
+  const resolved = call ? resolveStepToolCall(call) : null;
 
   const handleCopy = useCallback(() => {
     const parts: string[] = [];
@@ -2344,7 +2443,9 @@ function StepInlineDetails({
   }, [call, message, showCopied]);
 
   const title = call
-    ? call.tool || t(($) => $.transcript.kind_tool)
+    ? resolved
+      ? toolCallLabel(resolved, toolCallLabels)
+      : call.tool || t(($) => $.transcript.kind_tool)
     : step.kind === "thinking"
       ? t(($) => $.transcript.kind_thinking)
       : step.kind === "text"
@@ -2371,8 +2472,14 @@ function StepInlineDetails({
       {/* Detail header strip */}
       <div className="mb-2 flex items-center gap-2">
         <StepIcon step={step} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        {badge && <LabrastroToolCallBadge call={badge} showIcon={false} />}
-        <h3 className="min-w-0 truncate text-caption font-semibold text-foreground">{title}</h3>
+        <div className="min-w-0">
+          <h3 className="truncate text-caption font-semibold text-foreground">{title}</h3>
+          {call && resolved && (
+            <span className="block truncate font-mono text-micro font-normal text-muted-foreground" title={call.tool}>
+              {call.tool}
+            </span>
+          )}
+        </div>
         <span className="flex flex-1 items-center gap-1.5 whitespace-nowrap text-micro text-muted-foreground">
           {offset && <span className="font-mono tabular-nums">{offset}</span>}
           {call?.durationMs !== undefined && (

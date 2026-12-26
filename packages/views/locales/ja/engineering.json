@@ -163,6 +163,19 @@
     "viewAll": "すべてのタスクを表示 →"
   },
   "wiki": {
+    "c4": {
+      "revision": "リビジョン",
+      "view": "ビュー",
+      "drill": "掘り下げる",
+      "diff": "モデルの差分",
+      "copy": "参照をコピー",
+      "stale": "古い表示 · r{{number}} · Wiki は r{{latest}}",
+      "refresh": "最新を表示",
+      "snapshot": "この HTML は古いスナップショットです。Wiki で最新のキャンバスを開いてください。",
+      "empty": "このリビジョンには LikeC4 モデルがありません。",
+      "error": "LikeC4 モデルを読み込めません。リビジョンと権限を確認してください。",
+      "insert": "LikeC4 モデルを挿入"
+    },
     "obsidian": {
       "title": "Obsidian のインポートとエクスポート",
       "description": "プロジェクトの Wiki と Obsidian 保管庫の間で文書を移行します。",

@@ -1,6 +1,9 @@
 name: Candidate toolchains
 description: Shared toolchains and tagged preflight after an explicit fork checkout
 inputs:
+  node-version:
+    description: Node runtime for this candidate job
+    default: '22'
   frontend:
     description: Install locked workspace dependencies
     default: 'false'
@@ -9,7 +12,7 @@ runs:
   steps:
     - uses: actions/setup-node@v6
       with:
-        node-version: 22
+        node-version: ${{ inputs.node-version }}
     - uses: actions/setup-python@v6
       with:
         python-version: '3.12'

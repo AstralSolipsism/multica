@@ -1,0 +1,10 @@
+{
+  "name": "labrastro-c4-compiler",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@likec4/language-services": "1.62.0",
+    "jiti": "2.7.0",
+    "langium": "4.4.0"
+  }
+}

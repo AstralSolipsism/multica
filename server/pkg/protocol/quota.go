@@ -177,6 +177,10 @@ type HostMetrics struct {
 	CapturedAt int64 `json:"captured_at"`
 }
 
+// EventQuotaSourceUpdated signals a new subscription snapshot. The payload
+// stays empty so clients read only the cards visible to them.
+const EventQuotaSourceUpdated = "quota_source:updated"
+
 // QuotaSourceBalance is one currency bucket of a user-registered pay-as-you-go
 // account (deepseek, opencode). Amounts are the provider's own numbers — NOT
 // percentages: quota_source rows are the account owner's explicit
