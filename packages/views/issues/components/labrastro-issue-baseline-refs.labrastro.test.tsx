@@ -148,9 +148,15 @@ it("binds a selection in one request and clears it after success", async () => {
   expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone: 1 });
 });
 
-it("clears a shared milestone through the compact overflow submenu", async () => {
+it.each([
+  { label: "No milestone", milestone: null },
+  { label: "M2 · Launch", milestone: 2 },
+])("sets $label through the compact overflow submenu", async ({ label, milestone }) => {
   config.mockResolvedValue({
-    engineering: { enabled: true, currentStage: 1, stages: [{ stage: 1, title: "Foundation", goal: "" }] },
+    engineering: { enabled: true, currentStage: 1, stages: [
+      { stage: 1, title: "Foundation", goal: "" },
+      { stage: 2, title: "Launch", goal: "" },
+    ] },
     issueMilestones: { a: 1, b: 1 },
   });
   const saved = vi.fn();
@@ -163,9 +169,9 @@ it("clears a shared milestone through the compact overflow submenu", async () =>
   </QueryClientProvider>);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Milestone" }));
   expect(await screen.findByRole("menuitemradio", { name: "M1 · Foundation" })).toHaveAttribute("aria-checked", "true");
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "No milestone" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone: null });
+  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone });
 });
 
 it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {

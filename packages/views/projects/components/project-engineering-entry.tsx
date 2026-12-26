@@ -380,18 +380,19 @@ export function useProjectEngineeringShell({
         </EngineeringWorkspaceView>
       );
     }
+    const boardCard = (
+      <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
+        {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{configError}</AlertDescription></Alert> : null}
+        {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
+        {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
+          <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
+        ) : null}
+        {body}
+      </section>
+    );
     overviewSection = (
       <Suspense fallback={<Skeleton className="h-56 w-full rounded-md" />}>
-        <IssuePeekHost>
-          <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
-            {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{configError}</AlertDescription></Alert> : null}
-            {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
-            {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
-              <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
-            ) : null}
-            {body}
-          </section>
-        </IssuePeekHost>
+        {workbenchOverview ? boardCard : <IssuePeekHost>{boardCard}</IssuePeekHost>}
       </Suspense>
     );
   }
