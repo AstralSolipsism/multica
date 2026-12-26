@@ -20,9 +20,11 @@ export function workspaceQuotaSourceListOptions(wsId: string) {
     queryKey: quotaSourceKeys.workspace(wsId),
     queryFn: () => api.listWorkspaceQuotaSources(wsId),
     staleTime: 30 * 1000,
-    // The Runtimes page's on-demand refresh only acts on a list fetched for
-    // the current visit: a stale cached list is refetched when the page
-    // comes back into view, as it would be on a fresh mount.
-    refetchOnWindowFocus: true,
+    // Always re-read on mount and on returning to the page: the Runtimes
+    // page's on-demand refresh only acts on a list fetched for the current
+    // visit, so a trip away shorter than the fresh window must still yield
+    // a new list rather than the one cached before it.
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 }

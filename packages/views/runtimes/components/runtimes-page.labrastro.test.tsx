@@ -284,6 +284,43 @@ describe("RuntimesPage on-demand quota refresh", () => {
     await waitFor(() => expect(listCalls(fetcher).length).toBeGreaterThanOrEqual(2));
     expect(refreshCalls(fetcher)).toHaveLength(0);
   });
+
+  it("gets this visit's list after a trip away shorter than the cache's fresh window", async () => {
+    const { fetcher } = stubApi(() => ({ sources: [quotaSource("own-d", 14.9)] }));
+
+    renderPage([makeRuntime()]);
+    await waitFor(() => expect(listCalls(fetcher).length).toBeGreaterThanOrEqual(1));
+    expect(refreshCalls(fetcher)).toHaveLength(0);
+
+    // Ten seconds away: the list read on mount is still inside its fresh
+    // window, yet coming back must read the list again instead of keeping
+    // it — the next tick finds the source past the staleness window.
+    showPage(false);
+    act(() => vi.advanceTimersByTime(10_000));
+    showPage(true);
+    await waitFor(() => expect(listCalls(fetcher).length).toBeGreaterThanOrEqual(2));
+    elapse(0.5);
+    await waitFor(() => expect(refreshCalls(fetcher)).toHaveLength(1));
+    expect(String(refreshCalls(fetcher)[0]?.[0])).toContain("/api/me/quota-sources/own-d/refresh");
+    // One attempt per window for the rest of the visit.
+    elapse(0.5);
+    elapse(0.5);
+    expect(refreshCalls(fetcher)).toHaveLength(1);
+  });
+
+  it("reads the list again on a remount inside the cache's fresh window", async () => {
+    const { fetcher } = stubApi(() => ({ sources: [quotaSource("own-e", 15.05)] }));
+
+    // The list was read ten seconds ago and already holds a source past the
+    // staleness window; the cached copy is not acted on, the fresh one is.
+    renderPage([makeRuntime()], [quotaSource("own-e", 15.05)], 10_000);
+    await waitFor(() => expect(refreshCalls(fetcher)).toHaveLength(1));
+    expect(String(refreshCalls(fetcher)[0]?.[0])).toContain("/api/me/quota-sources/own-e/refresh");
+    expect(listCalls(fetcher).length).toBeGreaterThanOrEqual(1);
+    elapse(1);
+    elapse(1);
+    expect(refreshCalls(fetcher)).toHaveLength(1);
+  });
 });
 
 describe("RuntimesPage host metrics", () => {

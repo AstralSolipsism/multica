@@ -185,15 +185,18 @@ server makes no external request. While the owner has the Runtimes page in
 view, it silently refreshes an own enabled source whose last observation —
 success or failed attempt — is older than the freshness threshold (15 minutes);
 the decision is taken on a list fetched for the current visit, never on a cached
-one, and the manual refresh route and its 30-second cooldown stay. The server
+one (the list is re-read whenever the page mounts or returns to view), and the
+manual refresh route and its 30-second cooldown stay. The server
 re-checks that a source is enabled before any outbound request. Non-owners
 viewing a shared card only read the stored snapshot. Rows of a retired kind or
 query mode (`jev_free`, the OpenCode pay-as-you-go console mode) stay readable
 and deletable for their owner, marked retired in the management dialog, and are
 never collected or rendered again: the retired mode is refused on create and
 edit before anything is sent out or stored, a retired row cannot be re-keyed,
-and without the encryption key an opencode row whose stored snapshot is the
-console balance is still recognizable as retired.
+and without the encryption key — or under a key that did not seal the row —
+an opencode row whose stored snapshot is the console balance is still
+recognizable as retired, while a Go row sealed by an earlier key stays live
+and recovers through a replacement key.
 
 There are two display contracts:
 
