@@ -220,7 +220,7 @@ func TestIssueBaselineBindingAgentUsesOriginatorAndOwner(t *testing.T) {
 	target := newIssueBaselineTestEnv(t, true)
 	issue := dbfx.Issue(t, "Agent binding", testutil.Cols{"project_id": source.f.project})
 	addProjectMemberRow(t, target.f.project, source.f.memberUser)
-	dbfx.Exec(t, "UPDATE agent_task_queue SET originator_user_id=$1 WHERE id=$2", source.f.memberUser, source.f.task)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET originator_user_id=$1,accountable_user_id=$1 WHERE id=$2", source.f.memberUser, source.f.task)
 	issueBaselineTestRequest(source, "task", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
 	removeProjectMemberRow(t, target.f.project, source.f.memberUser)
 	read, body := issueBaselineTestRead(t, source, "task", issue)

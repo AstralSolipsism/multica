@@ -1157,6 +1157,126 @@ func logMigrationNotice(_ *pgconn.PgConn, notice *pgconn.Notice) {
 	}
 }
 
+// concurrentIndexOnlyStatements splits a concurrent-index-only migration into
+// independent Query messages. PostgreSQL treats multiple statements in one
+// Query as an implicit transaction block, which CREATE/DROP INDEX CONCURRENTLY
+// forbids. Other multi-statement migrations retain their original execution.
+func concurrentIndexOnlyStatements(sql string) ([]string, bool) {
+	var statements []string
+	start := 0
+	inSingleQuote, inDoubleQuote, inLineComment, inBlockComment := false, false, false, false
+	dollarTag := ""
+	appendStatement := func(end int) {
+		if statement := strings.TrimSpace(sql[start:end]); statement != "" {
+			statements = append(statements, statement)
+		}
+	}
+	for i := 0; i < len(sql); i++ {
+		ch := sql[i]
+		if inLineComment {
+			if ch == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			if strings.HasPrefix(sql[i:], "*/") {
+				inBlockComment = false
+				i++
+			}
+			continue
+		}
+		if dollarTag != "" {
+			if strings.HasPrefix(sql[i:], dollarTag) {
+				i += len(dollarTag) - 1
+				dollarTag = ""
+			}
+			continue
+		}
+		if inSingleQuote {
+			if ch == '\'' {
+				if i+1 < len(sql) && sql[i+1] == '\'' {
+					i++
+				} else {
+					inSingleQuote = false
+				}
+			}
+			continue
+		}
+		if inDoubleQuote {
+			if ch == '"' {
+				if i+1 < len(sql) && sql[i+1] == '"' {
+					i++
+				} else {
+					inDoubleQuote = false
+				}
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(sql[i:], "--"):
+			inLineComment = true
+			i++
+		case strings.HasPrefix(sql[i:], "/*"):
+			inBlockComment = true
+			i++
+		case ch == '\'':
+			inSingleQuote = true
+		case ch == '"':
+			inDoubleQuote = true
+		case ch == '$':
+			end := i + 1
+			for end < len(sql) && (sql[end] == '_' || sql[end] >= 'a' && sql[end] <= 'z' || sql[end] >= 'A' && sql[end] <= 'Z' || sql[end] >= '0' && sql[end] <= '9') {
+				end++
+			}
+			if end < len(sql) && sql[end] == '$' {
+				dollarTag = sql[i : end+1]
+				i = end
+			}
+		case ch == ';':
+			appendStatement(i)
+			start = i + 1
+		}
+	}
+	appendStatement(len(sql))
+	if len(statements) < 2 {
+		return nil, false
+	}
+	for _, statement := range statements {
+		remaining := statement
+		for {
+			remaining = strings.TrimSpace(remaining)
+			switch {
+			case strings.HasPrefix(remaining, "--"):
+				if end := strings.IndexByte(remaining, '\n'); end >= 0 {
+					remaining = remaining[end+1:]
+					continue
+				}
+				remaining = ""
+			case strings.HasPrefix(remaining, "/*"):
+				if end := strings.Index(remaining[2:], "*/"); end >= 0 {
+					remaining = remaining[end+4:]
+					continue
+				}
+				remaining = ""
+			}
+			break
+		}
+		fields := strings.Fields(remaining)
+		for i := range fields {
+			fields[i] = strings.ToUpper(fields[i])
+		}
+		switch {
+		case len(fields) >= 4 && fields[0] == "CREATE" && fields[1] == "INDEX" && fields[2] == "CONCURRENTLY":
+		case len(fields) >= 5 && fields[0] == "CREATE" && fields[1] == "UNIQUE" && fields[2] == "INDEX" && fields[3] == "CONCURRENTLY":
+		case len(fields) >= 3 && fields[0] == "DROP" && fields[1] == "INDEX" && fields[2] == "CONCURRENTLY":
+		default:
+			return nil, false
+		}
+	}
+	return statements, true
+}
+
 // runMigrations applies (direction="up") or rolls back (direction="down")
 // the given file list against the supplied pool, serialized through a
 // Postgres session-level advisory lock so multiple concurrent runners
@@ -1283,8 +1403,14 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, opts runOptions) err
 		}
 
 		if applySQL {
-			if _, err := conn.Exec(ctx, string(sql)); err != nil {
-				return fmt.Errorf("apply migration %q: %w", file, err)
+			statements, split := concurrentIndexOnlyStatements(string(sql))
+			if !split {
+				statements = []string{string(sql)}
+			}
+			for _, statement := range statements {
+				if _, err := conn.Exec(ctx, statement); err != nil {
+					return fmt.Errorf("apply migration %q: %w", file, err)
+				}
 			}
 		}
 

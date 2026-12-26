@@ -142,6 +142,28 @@ func TestConcurrentIndexCleanupsMatchTheirMigrations(t *testing.T) {
 
 }
 
+func TestIssueBaselineBindingMigrationSplitsConcurrentStatements(t *testing.T) {
+	t.Parallel()
+	path := realMigrationFiles(t, []string{"9092_labrastro_issue_baseline_clause_binding_index"}, "up")[0]
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements, ok := concurrentIndexOnlyStatements(string(raw))
+	if !ok || len(statements) != 2 {
+		t.Fatalf("concurrent statements = %q, %v; want two independent statements", statements, ok)
+	}
+	for _, statement := range statements {
+		if !strings.Contains(strings.ToUpper(statement), "INDEX CONCURRENTLY") {
+			t.Fatalf("non-concurrent statement selected for independent execution: %q", statement)
+		}
+	}
+	mixed := "CREATE TABLE example (id int); CREATE INDEX CONCURRENTLY idx_example ON example(id);"
+	if _, ok := concurrentIndexOnlyStatements(mixed); ok {
+		t.Fatal("mixed DDL must retain the original migration execution path")
+	}
+}
+
 func TestIssueBaselineBindingConcurrentIndexCleanups(t *testing.T) {
 	t.Parallel()
 	const version = "9092_labrastro_issue_baseline_clause_binding_index"
