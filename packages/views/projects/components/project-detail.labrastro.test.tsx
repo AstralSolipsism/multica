@@ -287,6 +287,11 @@ describe("Lead project engineering", () => {
     fullStore.getState().clearFilters();
   });
 
+  async function renderWorkbench(search = "") {
+    renderProjectDetail(search);
+    await act(() => vi.dynamicImportSettled());
+  }
+
   it("holds a cold Wiki link, switches to Star Map and returns without carrying either view's state", async () => {
     saveWorkbenchExpanded(PROJECT.id, true);
     const config = Promise.withResolvers<typeof mocks.engineering>();
@@ -308,8 +313,8 @@ describe("Lead project engineering", () => {
 
   it("returns a disabled Wiki to the workbench with the enable action", async () => {
     mocks.engineering = engineeringResponse(false);
-    renderProjectDetail("tab=wiki&page=guide");
-    expect(await screen.findByTestId("project-workbench")).toBeInTheDocument();
+    await renderWorkbench("tab=wiki&page=guide");
+    expect(screen.getByTestId("project-workbench")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enable Engineering" })).toBeInTheDocument();
     expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview");
   });
@@ -317,7 +322,7 @@ describe("Lead project engineering", () => {
   it("uses the visible right tab and round-trips milestones, including zero and clear, across split and full issues", async () => {
     useProjectTabStore.getState().remember(PROJECT.id, "wiki");
     saveWorkbenchTab(PROJECT.id, "overview");
-    renderProjectDetail();
+    await renderWorkbench();
     fireEvent.click(await screen.findByRole("button", { name: "M1 tasks" }));
     expect(mocks.getProjectEngineeringPending).toHaveBeenCalledTimes(1);
     expect(mocks.dagGraphEnabledCalls.at(-1)).toBe(false);
@@ -340,8 +345,8 @@ describe("Lead project engineering", () => {
     const view = IssueViewSchema.parse({ id: "artwork" });
     qc.setQueryData(issueViewListOptions("workspace-1", scope).queryKey, [view]);
     const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
-    renderProjectDetail("tab=issues");
-    fireEvent.click(await screen.findByTestId("project-workbench-expand-btn"));
+    await renderWorkbench("tab=issues");
+    fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
     act(() => {
       saved.setState({ engineeringMilestone: 1 });
       useActiveIssueViewStore.getState().setActive(key, view.id);
