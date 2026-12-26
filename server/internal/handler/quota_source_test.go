@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -518,19 +519,42 @@ func TestPatchVisibilityOnlyDoesNotProbe(t *testing.T) {
 	}
 }
 
-func TestPatchOpenCodeReplacesUnreadableCredential(t *testing.T) {
+// The retired console mode never reaches the usage API: an older client
+// registering it with a session cookie is refused before any request goes
+// out. A broken Go credential still recovers through a valid replacement
+// key, which is validated by a probe.
+func TestOpenCodeRejectsPaygModeAndRecoversGoCredential(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
 	}
 	h := withQuotaSourceBox(t)
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		if r.URL.Path != "/zen/go/v1/usage" || r.Header.Get("Authorization") != "Bearer replacement" {
-			t.Error("expected a Go probe with the replacement key")
+			t.Errorf("unexpected outbound request %s with %q authorization", r.URL.Path, r.Header.Get("Authorization"))
 		}
 		_, _ = w.Write([]byte(`{"usage":{"rolling":{"status":"ok","percent":18}}}`))
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
+
+	// An old client's create: the retired mode and a cookie. Nothing is sent.
+	testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
+		"kind": "opencode", "opencode_mode": "payg", "credential": "__Host-console_session= simulated", "base_url": srv.URL,
+	})).Want(http.StatusBadRequest)
+	if hits.Load() != 0 {
+		t.Fatalf("the retired mode reached the provider %d times", hits.Load())
+	}
+	// The same envelope sealed by the previous build, pasted as a credential,
+	// is refused for the same reason.
+	testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
+		"kind": "opencode", "credential": `{"v":1,"mode":"payg","workspace_id":"wrk_abc","secret":"cookie-value"}`, "base_url": srv.URL,
+	})).Want(http.StatusBadRequest)
+	if hits.Load() != 0 {
+		t.Fatalf("a sealed cookie reached the provider %d times", hits.Load())
+	}
+
 	var id string
 	if err := testPool.QueryRow(t.Context(), `INSERT INTO quota_source
 		(owner_id, kind, name, base_url, credential_ciphertext, credential_hint)
@@ -539,15 +563,14 @@ func TestPatchOpenCodeReplacesUnreadableCredential(t *testing.T) {
 	}
 	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM quota_source WHERE id = $1", id) })
 	path := "/api/me/quota-sources/" + id
-	// The opencode_mode field no longer exists; an old client sending it gets
-	// a no-op patch (nothing changed, nothing probed), not an error.
+	// The same refusal on a patch, with or without a credential.
 	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
-		map[string]string{"opencode_mode": "payg"})).Want(http.StatusOK)
+		map[string]string{"opencode_mode": "payg", "credential": "another-cookie"})).Want(http.StatusBadRequest)
 	var updated QuotaSourceResponse
 	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
 		map[string]string{"credential": "replacement"})).Want(http.StatusOK).JSON(&updated)
-	if updated.Retired || updated.Quota == nil {
-		t.Fatalf("replacement: retired=%v quota=%+v", updated.Retired, updated.Quota)
+	if hits.Load() != 1 || updated.Retired || updated.Quota == nil {
+		t.Fatalf("replacement: hits=%d retired=%v quota=%+v, want one validating probe", hits.Load(), updated.Retired, updated.Quota)
 	}
 }
 
@@ -624,8 +647,104 @@ func TestQuotaSourceRetiredRows(t *testing.T) {
 		t.Fatalf("retired refresh: hits=%d retired=%v", hits, refreshed.Retired)
 	}
 
+	// A retired row never takes a new credential either: an old client
+	// re-keying it would store an unvalidated value and bring the row back
+	// as a live source.
+	dbfx.Exec(t, `UPDATE quota_source SET base_url = $2, last_polled_at = NULL WHERE id = $1`, opencodePayg, srv.URL)
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, "/api/me/quota-sources/"+opencodePayg, testUserID,
+		map[string]any{"opencode_mode": "payg", "credential": "a-new-cookie"})).Want(http.StatusBadRequest)
+	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+opencodePayg+"/refresh", testUserID, nil)).Want(http.StatusOK).JSON(&refreshed)
+	if hits != 0 || !refreshed.Retired {
+		t.Fatalf("retired re-key: hits=%d retired=%v, want the row untouched and still retired", hits, refreshed.Retired)
+	}
+
 	// Deleting a retired row still works.
 	testutil.Call(t, h.DeleteQuotaSource, quotaSourceRequest(http.MethodDelete, "/api/me/quota-sources/"+jevFree, testUserID, nil)).Want(http.StatusNoContent)
+}
+
+// Without the encryption key the sealed mode cannot be read; an opencode row
+// whose stored snapshot is the console balance is still recognizable as the
+// retired mode and stays off the workspace cards.
+func TestQuotaSourceRetiredBalanceRowWithoutKey(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	row := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "opencode", "name": "legacy payg balance",
+		"credential_ciphertext": []byte{0x01, 0x02}, "credential_hint": "1234", "enabled": true, "visibility": "shared",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","balances":[{"currency":"USD","total_balance":12.5}]}`,
+	})
+	goRow := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "opencode", "name": "go usage",
+		"credential_ciphertext": []byte{0x01, 0x02}, "credential_hint": "5678", "enabled": true, "visibility": "shared",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","windows":[{"name":"rolling"}]}`,
+	})
+	t.Cleanup(func() {
+		for _, id := range []string{row, goRow} {
+			testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, id)
+		}
+	})
+	if testHandler.QuotaSourceBox != nil {
+		t.Fatal("the shared test handler must not carry a box for this test")
+	}
+	list := struct {
+		Sources []QuotaSourceResponse `json:"sources"`
+	}{}
+	testutil.Call(t, testHandler.ListQuotaSources, quotaSourceRequest(http.MethodGet, "/api/me/quota-sources", testUserID, nil)).Want(http.StatusOK).JSON(&list)
+	retired := map[string]bool{}
+	for _, source := range list.Sources {
+		if source.ID == row || source.ID == goRow {
+			retired[source.ID] = source.Retired
+		}
+	}
+	if !retired[row] || retired[goRow] {
+		t.Fatalf("retired marks without a key: balance row=%v, go row=%v", retired[row], retired[goRow])
+	}
+
+	wsReq := httptest.NewRequest(http.MethodGet, "/api/runtimes/quota-sources", nil)
+	wsReq.Header.Set("X-User-ID", testUserID)
+	wsReq.Header.Set("X-Workspace-ID", testWorkspaceID)
+	cards := struct {
+		Sources []struct {
+			ID string `json:"id"`
+		} `json:"sources"`
+	}{}
+	testutil.Call(t, testHandler.ListWorkspaceQuotaSources, wsReq).Want(http.StatusOK).JSON(&cards)
+	var shown []string
+	for _, card := range cards.Sources {
+		shown = append(shown, card.ID)
+	}
+	if slices.Contains(shown, row) {
+		t.Fatalf("the balance row came back as a card without a key: %v", shown)
+	}
+}
+
+// A disabled source never dials out, however the refresh route is reached.
+func TestQuotaSourceRefreshRefusesDisabledSource(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h := withQuotaSourceBox(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"code":200,"success":true,"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":12,"nextResetTime":1790000000000}],"level":"max"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
+	sealed, err := h.QuotaSourceBox.Seal([]byte("sk-disabled-123456"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "glm", "name": "off", "base_url": srv.URL,
+		"credential_ciphertext": sealed, "credential_hint": "3456", "enabled": false,
+	})
+	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM quota_source WHERE id = $1", id) })
+	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+id+"/refresh", testUserID, nil)).Want(http.StatusConflict)
+	if hits.Load() != 0 {
+		t.Fatalf("a disabled source reached the provider %d times", hits.Load())
+	}
 }
 
 // Review #3: replacing the credential after a failed poll stores the fresh

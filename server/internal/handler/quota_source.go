@@ -84,13 +84,32 @@ func (h *Handler) quotaSourceRetired(row db.QuotaSource) bool {
 	if quotasource.DriverFor(row.Kind) == nil {
 		return true
 	}
-	// An opencode envelope naming the retired mode marks the row. Without the
-	// box the mode stays unknown and the row keeps its ordinary treatment.
-	if row.Kind != "opencode" || h.QuotaSourceBox == nil {
+	if row.Kind != "opencode" {
 		return false
+	}
+	if h.QuotaSourceBox == nil {
+		// Without the box the sealed mode stays unknown: an opencode row
+		// whose snapshot carries the console balance (the retired mode's
+		// payload; the Go usage API only ever answers windows) still reads
+		// as retired, so it never comes back as a card.
+		var snap protocol.QuotaSourceSnapshot
+		return json.Unmarshal(row.Snapshot, &snap) == nil && len(snap.Balances) > 0 && len(snap.Windows) == 0
 	}
 	plaintext, err := h.QuotaSourceBox.Open(row.CredentialCiphertext)
 	return err == nil && quotasource.ParseOpenCodeCredential(string(plaintext)).Mode == quotasource.OpenCodeModePayAsYouGo
+}
+
+// quotaSourcePaygMode reports whether an opencode request names the retired
+// pay-as-you-go console mode: an old client sends opencode_mode, and a
+// sealed envelope of that mode may be pasted as the credential itself. The
+// cookie inside was only ever meant for the console; it must never be sent
+// to the usage API as a bearer key.
+func quotaSourcePaygMode(kind string, mode *string, credential string) bool {
+	if kind != "opencode" {
+		return false
+	}
+	return (mode != nil && strings.TrimSpace(*mode) == quotasource.OpenCodeModePayAsYouGo) ||
+		quotasource.ParseOpenCodeCredential(credential).Mode == quotasource.OpenCodeModePayAsYouGo
 }
 
 func (h *Handler) quotaSourceToResponse(row db.QuotaSource) QuotaSourceResponse {
@@ -132,6 +151,9 @@ type quotaSourceCreateRequest struct {
 	Credential string  `json:"credential"`
 	BaseURL    *string `json:"base_url"`
 	Visibility string  `json:"visibility"`
+	// OpenCodeMode is the retired console-mode switch older clients still
+	// send; only its pay-as-you-go value is read, to refuse it.
+	OpenCodeMode *string `json:"opencode_mode"`
 }
 
 type quotaSourcePatchRequest struct {
@@ -140,6 +162,9 @@ type quotaSourcePatchRequest struct {
 	BaseURL    *string `json:"base_url"`
 	Enabled    *bool   `json:"enabled"`
 	Visibility *string `json:"visibility"`
+	// OpenCodeMode is the retired console-mode switch older clients still
+	// send; only its pay-as-you-go value is read, to refuse it.
+	OpenCodeMode *string `json:"opencode_mode"`
 }
 
 // requireQuotaSourceBox writes the 503 and returns nil when encryption is
@@ -219,6 +244,12 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unsupported kind (want glm, zenmux, deepseek or opencode)")
 		return
 	}
+	// Retired console mode (older clients still offer it): refused before
+	// anything is sent out — a session cookie is not a usage-API key.
+	if quotaSourcePaygMode(req.Kind, req.OpenCodeMode, req.Credential) {
+		writeError(w, http.StatusBadRequest, "opencode pay-as-you-go mode is retired; register a Zen API key instead")
+		return
+	}
 	if h.requireQuotaSourceBox(w) == nil {
 		return
 	}
@@ -286,7 +317,9 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 // UpdateQuotaSource serves PATCH /api/me/quota-sources/{id}. A changed
 // credential or base_url (re)probes before the update lands; flipping
 // enabled back to true also probes. A retired row takes field edits without
-// ever reaching the provider.
+// ever reaching the provider, but never a new credential: the row would
+// come back as a live source without ever being validated. Its owner
+// deletes it and registers a new one.
 func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requireUserID(w, r)
 	if !ok {
@@ -348,6 +381,14 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "credential must not be empty")
 			return
 		}
+	}
+	if quotaSourcePaygMode(row.Kind, req.OpenCodeMode, credential) {
+		writeError(w, http.StatusBadRequest, "opencode pay-as-you-go mode is retired; register a Zen API key instead")
+		return
+	}
+	if h.quotaSourceRetired(row) && credential != "" {
+		writeError(w, http.StatusBadRequest, "a retired quota source cannot change its credential; delete it and create a new source")
+		return
 	}
 
 	// Probe condition (final baseline): the credential changed, the base_url
@@ -461,6 +502,13 @@ func (h *Handler) RefreshQuotaSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.requireQuotaSourceBox(w) == nil {
+		return
+	}
+	// A disabled source makes no outbound request, however it is asked: the
+	// page's on-demand refresh targets enabled sources only, and a direct
+	// call must not turn a disabled row into provider traffic either.
+	if !row.Enabled {
+		writeErrorCode(w, http.StatusConflict, "source_disabled", "quota source is disabled")
 		return
 	}
 	if row.LastPolledAt.Valid && time.Since(row.LastPolledAt.Time) < quotaSourceRefreshCooldown {
