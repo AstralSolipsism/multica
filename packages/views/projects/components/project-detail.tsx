@@ -313,14 +313,24 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     setTitleDraft(undefined);
   }, [projectId, projectTitle]);
 
-  // Overview / Star Map / Issues / Wiki / Activity. An explicit ?tab= wins and
-  // is remembered; otherwise the project opens on the last selected tab.
+  const hasProjectChat =
+    Boolean(project?.lead_agent_id) && Boolean(project?.chat_session_id);
+  const isProjectChatOwner =
+    !project?.chat_session_owner_id ||
+    (Boolean(userId) && project.chat_session_owner_id === userId);
+  const canOpenWorkbench =
+    workbenchEnabled && !guest && breakpointReady && hasProjectChat && isProjectChatOwner;
+
+  // Only a direct link can override a workbench. Its split pane remembers
+  // its own selection independently of the full-page project tabs.
   const tabParam = router.searchParams.get("tab");
   const rememberedTab = useProjectTabStore((s) => s.lastTab[projectId]);
   const rememberTab = useProjectTabStore((s) => s.remember);
   const rawTab: ProjectTab = isProjectTab(tabParam)
     ? tabParam
-    : defaultProjectTab(rememberedTab, project?.issue_count ?? 0);
+    : canOpenWorkbench
+      ? "issues"
+      : defaultProjectTab(rememberedTab, project?.issue_count ?? 0);
   useEffect(() => {
     if (isProjectTab(tabParam)) rememberTab(projectId, tabParam);
   }, [projectId, tabParam, rememberTab]);
@@ -336,14 +346,15 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     },
     [projectId, rememberTab, router],
   );
-  const engineering = useProjectEngineeringShell({ project, projectId, rawTab, onTabChange: handleTabChange, readOnly: guest });
+  const engineering = useProjectEngineeringShell({ project, projectId, rawTab, onTabChange: handleTabChange, canOpenWorkbench });
   const tab = engineering.tab;
   const handleReturnToWorkbench = useCallback(() => {
-    const params = new URLSearchParams(router.searchParams);
+    saveWorkbenchExpanded(projectId, false);
+    const params = cleanProjectTabParams(router.searchParams, "chat");
     params.delete("tab");
     const qs = params.toString();
     router.replace(qs ? `${router.pathname}?${qs}` : router.pathname);
-  }, [router]);
+  }, [projectId, router]);
 
   // Sidebar panel
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
@@ -485,22 +496,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     </div>
   );
 
-  const hasProjectChat =
-    Boolean(project.lead_agent_id) && Boolean(project.chat_session_id);
-  const isProjectChatOwner =
-    !project.chat_session_owner_id ||
-    (Boolean(userId) && project.chat_session_owner_id === userId);
-  const canUseProjectChat = hasProjectChat && isProjectChatOwner;
-
-  const canOpenWorkbench =
-    workbenchEnabled &&
-    !guest &&
-    breakpointReady &&
-    canUseProjectChat;
-  // Preserve direct `?tab=activity` links and the workbench Activity menu item
-  // by rendering the full ProjectActivityPage with a one-click return to Chat.
-  const showActivityOverride = canOpenWorkbench && tabParam === "activity";
-  const showWorkbench = canOpenWorkbench && !showActivityOverride;
+  // The shell keeps Wiki active while loading and falls back when disabled.
+  const showFullPage = canOpenWorkbench && (
+    tabParam === "activity" || tabParam === "star_map" || (tabParam === "wiki" && tab === "wiki")
+  );
+  const showWorkbench = canOpenWorkbench && !showFullPage;
+  const initialRightTab = isProjectTab(tabParam) && (tab === "overview" || tab === "issues") ? tab : undefined;
 
   const projectMenu = (
     <>
@@ -598,9 +599,10 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     </>
   );
 
-  const sidebarToggle = (
+  const projectHeaderTrailing = (
     <div className="flex items-center gap-1.5">
-      {showActivityOverride && (
+      {engineering.headerTrailing}
+      {showFullPage && (
         <Button
           type="button"
           variant="outline"
@@ -614,7 +616,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           <span>{tChat(($) => $.page.title)}</span>
         </Button>
       )}
-      {workbenchEnabled && !guest && !archived && !hasProjectChat && isProjectChatOwner && (
+      {!engineering.hideSidebar && workbenchEnabled && !guest && !archived && !hasProjectChat && isProjectChatOwner && (
         <ProjectWorkbenchLeadPicker
           variant="activate"
           leadAgentId={project.lead_agent_id}
@@ -635,7 +637,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           }}
         />
       )}
-      <Tooltip>
+      {!engineering.hideSidebar && <Tooltip>
         <TooltipTrigger
           render={
             <Button
@@ -652,19 +654,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           }
         />
         <TooltipContent side="bottom">{t(($) => $.detail.sidebar_tooltip)}</TooltipContent>
-      </Tooltip>
+      </Tooltip>}
     </div>
   );
 
   const projectTabs = (
     <ProjectTabs tab={tab} onTabChange={handleTabChange} issueCount={project.issue_count} wikiTab={engineering.wikiTabTrigger} />
-  );
-
-  const projectHeaderTrailing = (
-    <>
-      {engineering.headerTrailing}
-      {!engineering.hideSidebar && sidebarToggle}
-    </>
   );
 
   const detailContent = (
@@ -748,10 +743,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     <Suspense fallback={<ProjectDetailSkeleton sidebar={false} />}>
       <ProjectWorkbench
         key={project.id}
+        engineering={engineering}
         adopted={adoptedId === project.id}
         isMobile={isMobile}
-        initialRightTab={tabParam === "overview" || tabParam === "issues" ? tabParam : undefined}
-        initialCompactRightOpen={tabParam === "overview" || tabParam === "issues"}
+        initialRightTab={initialRightTab}
+        initialCompactRightOpen={!!initialRightTab}
         project={project}
         onUpdate={handleUpdateField}
         onStatusChange={handleStatusChange}

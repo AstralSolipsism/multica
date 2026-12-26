@@ -143,6 +143,8 @@ func TestContractAssemblyProjectLeadLockOrder(t *testing.T) {
 	issue := dbfx.Issue(t, "Project lead claim", testutil.Cols{"project_id": env.f.project})
 	dbfx.Cleanup(t, "DELETE FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue)
 	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "follows", "", "")).Want(200)
+	target := newIssueBaselineTestEnv(t, false)
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(target, "verifies", "", "")).Want(200)
 	agent, runtime, _ := createRuntimeGuardAgent(t, ctx)
 	id := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
 	task, err := testHandler.TaskService.ClaimTaskForRuntime(ctx, parseUUID(runtime))
@@ -162,7 +164,7 @@ func TestContractAssemblyProjectLeadLockOrder(t *testing.T) {
 	}
 	defer tx.Rollback(context.Background())
 	q := testHandler.Queries.WithTx(tx)
-	if _, err := q.LockProjectForDelete(ctx, db.LockProjectForDeleteParams{WorkspaceID: rt.WorkspaceID, ID: parseUUID(env.f.project)}); err != nil {
+	if _, err := q.LabrastroLockEngineeringProject(ctx, db.LabrastroLockEngineeringProjectParams{WorkspaceID: rt.WorkspaceID, ID: parseUUID(target.f.project)}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -176,14 +178,19 @@ func TestContractAssemblyProjectLeadLockOrder(t *testing.T) {
 	}()
 	waiting := waitForWaiterBlockedBy(t, int(tx.Conn().PgConn().PID()), 5*time.Second)
 	_, lockErr := q.GetAgentForClaimUpdate(ctx, task.AgentID)
-	if err := tx.Rollback(ctx); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE project_engineering SET enabled=false WHERE project_id=$1", target.f.project); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; !waiting || lockErr != nil || err != nil {
 		t.Fatalf("waiting=%t, lead lock=%v, delivery=%v", waiting, lockErr, err)
 	}
-	if dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE task_id=$1", id) != 1 {
-		t.Fatal("delivery did not commit exactly one receipt")
+	delivered, _ := readContractContext(env.f, issue, "session")
+	if len(delivered.Receipts) != 1 || delivered.Receipts[0].TaskID != id || len(delivered.Receipts[0].AssembledClauses) != 1 ||
+		delivered.Receipts[0].AssembledClauses[0].ClauseID != env.clause {
+		t.Fatalf("expected one receipt with only the still enabled clause: %+v", delivered.Receipts)
 	}
 }
 
@@ -218,10 +225,9 @@ func TestContractAssemblyRenamedPage(t *testing.T) {
 }
 
 func TestContractAssemblyPrivateHistory(t *testing.T) {
-	source, target := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
+	source, target := issueBaselineTestEnv{f: newBaselineWikiFixture(t)}, newIssueBaselineTestEnv(t, true)
 	issue := dbfx.Issue(t, "Cross-project contract", testutil.Cols{"project_id": source.f.project})
 	dbfx.Cleanup(t, "DELETE FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue)
-	issueBaselineTestRequest(source, "session", "POST", issue, issueBaselineTestBody(target, "follows", "", target.basis)).Want(200)
 	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
 	originator := source.f.memberUser
 	addProjectMemberRow(t, target.f.project, originator)
@@ -231,12 +237,45 @@ func TestContractAssemblyPrivateHistory(t *testing.T) {
 		dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", id)
 		return got.ProjectDescription
 	}
-	if text := claim(); !strings.Contains(text, "已有新版 v3") || !strings.HasSuffix(text, "\nold") {
+	binding := issueBaselineTestBody(target, "follows", "", target.basis)
+	wantBaselineWikiCode(t, issueBaselineTestRequest(source, "session", "POST", issue, binding), 409, "engineering_disabled")
+	text := claim()
+	plain, _ := readContractContext(source.f, issue, "member")
+	if text != "" || plain.Preview.Text != "" || len(plain.Receipts) != 0 {
+		t.Fatal("unexpected engineering context on an unconfigured project")
+	}
+	source.f.enable()
+	issueBaselineTestRequest(source, "session", "POST", issue, binding).Want(200)
+	text = claim()
+	before, _ := readContractContext(source.f, issue, "member")
+	if !strings.Contains(text, "已有新版 v3") || !strings.HasSuffix(before.Preview.Text, "\nold") || !strings.HasSuffix(text, before.Preview.Text) {
 		t.Fatalf("historical target was replaced: %s", text)
 	}
-	before, _ := readContractContext(source.f, issue, "member")
 	if len(before.Receipts) != 1 {
 		t.Fatal("authorized member lost the original receipt")
+	}
+	for _, f := range []baselineWikiFixture{target.f, source.f} {
+		testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
+		forward, _ := issueBaselineTestRead(t, source, "member", issue)
+		reverse, _ := issueBaselineTestReverse(t, target, "session", "")
+		if len(forward.Items) != 1 || !forward.Items[0].Historical || forward.Items[0].TargetClauseVersionID != target.basis || !reflect.DeepEqual(forward, reverse) {
+			t.Fatalf("disabled project lost historical binding: %+v", forward)
+		}
+		text = claim()
+		disabled, _ := readContractContext(source.f, issue, "member")
+		if disabled.Preview.Text != "" || strings.Contains(text, "本单直接契约条款") || !reflect.DeepEqual(disabled.Receipts, before.Receipts) {
+			t.Fatal("disabled project delivered a contract or changed prior receipts")
+		}
+		f.enable()
+		current, _ := issueBaselineTestRead(t, source, "member", issue)
+		text = claim()
+		restored, _ := readContractContext(source.f, issue, "member")
+		if len(current.Items) != 1 || current.Items[0].Historical || current.Items[0].ID != forward.Items[0].ID ||
+			!strings.HasSuffix(text, before.Preview.Text) || !reflect.DeepEqual(restored.Preview, before.Preview) ||
+			len(restored.Receipts) != len(before.Receipts)+1 || !reflect.DeepEqual(restored.Receipts[0].ContractAssemblyReceipt, before.Preview.ContractAssemblyReceipt) {
+			t.Fatal("re-enabling did not restore the pinned contract and its receipt")
+		}
+		before = restored
 	}
 	removeProjectMemberRow(t, target.f.project, originator)
 	if strings.Contains(claim(), "本单直接契约条款") {

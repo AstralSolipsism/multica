@@ -2,11 +2,14 @@
 
 import { type EngineeringIssueConfig } from "../../issues/components/engineering-milestone-filter";
 import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
+import { issueViewListOptions } from "@multica/core/issue-views/queries";
+import { savedViewItemId } from "@multica/core/issue-views/sidebar-views";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Settings } from "@multica/ui/icons";
+import { AlertCircle, BookOpenText, Network, Settings } from "@multica/ui/icons";
+import { IconButton } from "@multica/ui/components/common/icon-button";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
 import { Button } from "@multica/ui/components/ui/button";
@@ -79,7 +82,7 @@ const WIKI_PARAMS = ["page", "section", "thread", "history", "rev", "view"] as c
 const STAR_MAP_PARAMS = ["focus", "intent"] as const;
 const RETIRED_PARAMS = ["stage", "group", "feed"] as const;
 
-export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab): URLSearchParams {
+export function cleanProjectTabParams(params: URLSearchParams, next: ProjectTab | "chat"): URLSearchParams {
   const cleaned = new URLSearchParams(params);
   if (next !== "overview") cleaned.delete("milestone");
   if (next !== "wiki") for (const key of WIKI_PARAMS) cleaned.delete(key);
@@ -93,7 +96,13 @@ export interface ProjectEngineeringShellInput {
   projectId: string;
   rawTab: ProjectTab;
   onTabChange: (next: ProjectTab) => void;
-  readOnly: boolean;
+  canOpenWorkbench: boolean;
+}
+
+interface WorkbenchOverview {
+  store: ReturnType<typeof getIssueSurfaceViewStore>;
+  selectTab: (tab: "issues") => void;
+  setSearch: (value: string) => void;
 }
 
 export interface ProjectEngineeringShell {
@@ -103,6 +112,10 @@ export interface ProjectEngineeringShell {
   wikiTabTrigger: ReactNode;
   menuItem: ReactNode;
   headerTrailing: ReactNode;
+  workbenchActions: ReactNode;
+  setWorkbenchOverview: (overview: WorkbenchOverview | null) => void;
+  expandedIssueKey: () => string | undefined;
+  prepareExpand: (milestone?: number) => void;
   overviewSection: ReactNode;
   customTabBody: ReactNode;
 }
@@ -120,8 +133,10 @@ export function useProjectEngineeringShell({
   projectId,
   rawTab,
   onTabChange,
+  canOpenWorkbench,
 }: ProjectEngineeringShellInput): ProjectEngineeringShell {
   const { t } = useT("engineering");
+  const { t: tProjects } = useT("projects");
   const queryClient = useQueryClient();
   const wsId = useWorkspaceId();
   const wsPaths = useWorkspacePaths();
@@ -162,6 +177,9 @@ export function useProjectEngineeringShell({
     && errorCode(fullTreeQuery.error) === "engineering_disabled";
   const wikiDisabled = disabled || treeEngineeringDisabled;
   const tab = wikiDisabled && rawTab === "wiki" ? "overview" : rawTab;
+  // The split pane selects tabs independently of the full-page URL.
+  const [workbenchOverview, setWorkbenchOverview] = useState<WorkbenchOverview | null>(null);
+  const overviewActive = canOpenWorkbench ? workbenchOverview !== null : tab === "overview";
   const permissions = useMemo(
     () => config ? engineeringPermissions(userId, membersQuery.data ?? [], project, config) : null,
     [config, userId, membersQuery.data, project],
@@ -170,7 +188,7 @@ export function useProjectEngineeringShell({
   const updateEngineering = useUpdateProjectEngineering();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [configError, setConfigError] = useState("");
-  const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (tab === "overview" || settingsOpen) });
+  const agentsQuery = useQuery({ ...agentListOptions(wsId), enabled: enabled && (overviewActive || settingsOpen) });
   const skillBindings = useMemo(() => strixnovaSkillBindings(agentsQuery.data ?? []), [agentsQuery.data]);
 
   useEffect(() => {
@@ -219,7 +237,7 @@ export function useProjectEngineeringShell({
 
   const decisionIssuesQuery = useQuery({
     ...projectEngineeringDecisionIssuesOptions(wsId, projectId),
-    enabled: enabled && tab === "overview",
+    enabled: enabled && overviewActive,
   });
   const decisionIssues = useMemo(() => decisionIssuesQuery.data ?? [], [decisionIssuesQuery.data]);
   const graphSpec = useMemo<IssueTableQuerySpec>(() => ({
@@ -227,7 +245,7 @@ export function useProjectEngineeringShell({
     filters: {},
     sort: { field: "position", direction: "asc" },
   }), [projectId]);
-  const graphQuery = useDagGraph(wsId, graphSpec, enabled && (tab === "overview" || settingsOpen));
+  const graphQuery = useDagGraph(wsId, graphSpec, enabled && (overviewActive || settingsOpen));
   const projectNodes = useMemo(
     () => graphQuery.data?.nodes.filter((node) => node.projectId === projectId) ?? [],
     [graphQuery.data, projectId],
@@ -268,14 +286,39 @@ export function useProjectEngineeringShell({
   const openWiki = useCallback(() => {
     navigation.push(wsPaths.projectDetail(projectId, { tab: "wiki" }));
   }, [navigation, projectId, wsPaths]);
-  const openIssues = useCallback((milestone?: number, statusFilters: string[] = []) => {
+  const selectProjectIssues = useCallback(() => {
     const key = issueViewContainerKey(wsId, { scope_type: "project", scope_id: projectId });
     useActiveIssueViewStore.getState().setActive(key, null);
-    const store = getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId }));
+  }, [projectId, wsId]);
+
+  // A saved view owns a separate store. Read its visible filters on restore.
+  const expandedIssueKey = useCallback(() => {
+    if (!enabled) return;
+    const scope = { scope_type: "project", scope_id: projectId } as const;
+    const id = useActiveIssueViewStore.getState().active[issueViewContainerKey(wsId, scope)];
+    if (!id) return;
+    const views = queryClient.getQueryData(issueViewListOptions(wsId, scope).queryKey);
+    return views?.some((view) => view.id === id) ? savedViewItemId(id) : undefined;
+  }, [enabled, projectId, queryClient, wsId]);
+
+  // Reopen the project list instead of overwriting a saved view's filters.
+  const prepareExpand = useCallback((milestone?: number) => {
+    const key = expandedIssueKey();
+    if (key && getIssueSurfaceViewStore(key).getState().engineeringMilestone !== milestone) selectProjectIssues();
+  }, [expandedIssueKey, selectProjectIssues]);
+
+  const openIssues = useCallback((milestone?: number, statusFilters: string[] = []) => {
+    selectProjectIssues();
+    const store = workbenchOverview?.store ?? getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId }));
     store.getState().clearFilters();
     store.setState({ engineeringMilestone: milestone, statusFilters });
-    onTabChange("issues");
-  }, [onTabChange, projectId, wsId]);
+    if (workbenchOverview) {
+      workbenchOverview.setSearch("");
+      workbenchOverview.selectTab("issues");
+    } else {
+      onTabChange("issues");
+    }
+  }, [onTabChange, projectId, selectProjectIssues, workbenchOverview]);
 
   const skillsMissing = agentsQuery.isSuccess && skillBindings.length === 0;
   const settingsTooltip = skillsMissing ? `${t(($) => $.settings.title)} · ${t(($) => $.skills.missingShort)}` : t(($) => $.settings.title);
@@ -301,7 +344,7 @@ export function useProjectEngineeringShell({
 
   const currentSummary = roadmap.stages.find((stage) => stage.stage === config?.currentStage);
   let overviewSection: ReactNode = null;
-  if (enabled && config && permissions && tab === "overview") {
+  if (enabled && config && permissions && overviewActive) {
     let body: ReactNode;
     if (graphQuery.isLoading) {
       body = <div className="space-y-3 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>;
@@ -337,18 +380,19 @@ export function useProjectEngineeringShell({
         </EngineeringWorkspaceView>
       );
     }
+    const boardCard = (
+      <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
+        {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{configError}</AlertDescription></Alert> : null}
+        {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
+        {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
+          <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
+        ) : null}
+        {body}
+      </section>
+    );
     overviewSection = (
       <Suspense fallback={<Skeleton className="h-56 w-full rounded-md" />}>
-        <IssuePeekHost>
-          <section className="flex flex-col rounded-md border @container" data-project-engineering-overview>
-            {configError ? <Alert variant="destructive" className="m-3 shrink-0"><AlertCircle /><AlertTitle>{t(($) => $.errors.configTitle)}</AlertTitle><AlertDescription>{configError}</AlertDescription></Alert> : null}
-            {wikiTreeError ? <Alert variant="destructive" className="m-3 flex shrink-0 items-center justify-between gap-3"><AlertCircle /><AlertDescription className="flex-1">{t(($) => $.wiki.treeLoadError)}</AlertDescription><Button type="button" variant="outline" size="sm" onClick={() => void wikiTreeQuery.refetch()}>{t(($) => $.actions.retry)}</Button></Alert> : null}
-            {!hasMilestones && wikiTreeQuery.isSuccess && !livePages.length && !graphQuery.isLoading && !graphQuery.isError ? (
-              <p className="border-b px-4 py-3 text-body text-muted-foreground md:px-5">{t(($) => $.board.setupHint)}</p>
-            ) : null}
-            {body}
-          </section>
-        </IssuePeekHost>
+        {workbenchOverview ? boardCard : <IssuePeekHost>{boardCard}</IssuePeekHost>}
       </Suspense>
     );
   }
@@ -368,6 +412,19 @@ export function useProjectEngineeringShell({
     issueConfig: enabled ? configQuery.data ?? null : null,
     tab,
     hideSidebar: tab === "wiki" || tab === "star_map",
+    setWorkbenchOverview,
+    expandedIssueKey,
+    prepareExpand,
+    workbenchActions: enabled ? (
+      <>
+        <IconButton label={tProjects(($) => $.detail.tab_star_map)} tooltipSide="bottom" onClick={() => onTabChange("star_map")}>
+          <Network />
+        </IconButton>
+        <IconButton label={t(($) => $.views.wiki)} tooltipSide="bottom" onClick={() => onTabChange("wiki")}>
+          <BookOpenText />
+        </IconButton>
+      </>
+    ) : null,
     wikiTabTrigger: enabled ? (
       <TabsTrigger value="wiki" className="h-full rounded-none px-2.5">
         {t(($) => $.views.wiki)}

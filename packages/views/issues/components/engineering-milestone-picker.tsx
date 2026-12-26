@@ -11,7 +11,7 @@ import { projectEngineeringConfigOptions } from "@multica/core/projects/queries"
 import { Flag } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
-import { useMilestoneOptions } from "./engineering-milestone-filter";
+import { MilestoneSubmenu, useMilestoneOptions } from "./engineering-milestone-filter";
 import { PickerItem, PropertyPicker } from "./pickers/property-picker";
 
 export function ProjectMilestonePicker({
@@ -33,7 +33,7 @@ export function ProjectMilestonePicker({
   pending: boolean;
   onSelect: (next: number | null) => void;
   trigger?: React.ReactNode;
-  triggerRender?: React.ReactElement;
+  triggerRender?: React.ReactElement | "submenu";
   tooltip?: React.ReactNode;
   align?: "start" | "center" | "end";
 }) {
@@ -41,6 +41,16 @@ export function ProjectMilestonePicker({
   const [open, setOpen] = useState(false);
 
   const options = useMilestoneOptions(configuredStages, issueMilestones, currentStage, true);
+  if (triggerRender === "submenu") {
+    return (
+      <MilestoneSubmenu
+        options={options}
+        value={milestone === null ? 0 : milestone}
+        disabled={pending}
+        onChange={(value) => onSelect(value || null)}
+      />
+    );
+  }
   const selected = options.find(({ value }) => value === (milestone ?? 0));
 
   return (
@@ -85,7 +95,7 @@ export function ProjectMilestonePicker({
 export function LabrastroBatchMilestoneAction({ projectId, issueIds, triggerRender, onSaved }: {
   projectId: string;
   issueIds: string[];
-  triggerRender: React.ReactElement;
+  triggerRender: React.ReactElement | "submenu";
   onSaved: () => void;
 }) {
   const { t } = useT("engineering");

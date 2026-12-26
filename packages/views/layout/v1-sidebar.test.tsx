@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { SidebarProvider, useSidebar } from "@multica/ui/components/ui/sidebar";
@@ -116,7 +116,8 @@ vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
 }));
 
-vi.mock("@multica/core/paths", () => ({
+vi.mock("@multica/core/paths", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/paths")>()),
   issueRouteRef: (issue: { identifier?: string; id: string }) => issue.identifier ?? issue.id,
   useCurrentWorkspace: () => ({
     id: "ws-1",
@@ -139,6 +140,7 @@ vi.mock("@multica/core/paths", () => ({
     myIssues: () => "/acme/my-issues",
     views: () => "/acme/views",
     docs: () => "/acme/docs",
+    inspiration: () => "/acme/inspiration",
     autopilots: () => "/acme/autopilots",
     settings: () => "/acme/settings",
     runtimes: () => "/acme/runtimes",
@@ -584,7 +586,11 @@ function renderV1Sidebar(defaultOpen = true) {
 }
 
 describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues section)", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   beforeEach(() => {
+    vi.stubEnv("VITE_ASSET_WORKSHOP_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_ASSET_WORKSHOP_URL", undefined);
     navState.pathname = "/acme/issues";
     navState.searchParams = new URLSearchParams();
     navState.push.mockReset();
@@ -699,11 +705,10 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     expect(screen.getByText("All views")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="v1-working-count"]')).toHaveTextContent("2");
 
-    // Top global utility block: Inbox -> Docs -> Automation at the top of nav
     const topNavLinks = Array.from(
-      container.querySelectorAll('[data-slot="v1-top-global-nav"] a'),
+      container.querySelectorAll('[data-slot="v1-top-global-nav"] [data-mc="nav-item"]'),
     ).map((el) => el.textContent?.trim());
-    expect(topNavLinks).toEqual(["Inbox", "Docs", "Automation"]);
+    expect(topNavLinks).toEqual(["Inbox", "Docs", "Automation", "Inspiration", "Asset Workshop"]);
 
     // Sections inside scroll nav: Agents, Projects, Issues — NO Workbench section anywhere
     const scrollSections = Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -737,7 +742,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox"]),
+      ).toEqual(["Inbox", "Inspiration"]),
     );
 
     // Hide Issues section via switch
@@ -782,7 +787,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox", "Docs", "Automation"]),
+      ).toEqual(["Inbox", "Docs", "Automation", "Inspiration"]),
     );
     expect(
       Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -940,6 +945,14 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     expect(screen.getByText("Browse all projects (1)")).toBeInTheDocument();
   });
 
+  it.each([true, false])("highlights the inspiration subtree and keeps the workshop external (open=%s)", (open) => {
+    navState.pathname = "/acme/inspiration/wiki";
+    const { container } = renderV1Sidebar(open);
+    const nav = within(container.querySelector<HTMLElement>('[data-slot="v1-sidebar"] > :not([inert])')!);
+    expect(nav.getByRole("link", { name: "Inspiration" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("button", { name: "Asset Workshop" })).not.toHaveAttribute("aria-current");
+  });
+
   it("mirrors 3 core issue icons in collapsed 52px rail when expanded, collapsing to 1 icon when Issues is collapsed", async () => {
     const first = renderV1Sidebar(false);
     await screen.findByLabelText("Working (2)");
@@ -1034,6 +1047,8 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     const projectLink = (await screen.findByText("Multica 1.0")).closest("a")!;
     expect(screen.queryByText("JSquad")).toBeNull();
     expect(screen.queryByText("Automation")).toBeNull();
+    expect(screen.queryByText("Inspiration")).toBeNull();
+    expect(screen.queryByText("Asset Workshop")).toBeNull();
     expect(screen.queryByText("Docs")).toBeNull();
     expect(screen.queryByText("Needs Review")).toBeNull();
     expect(screen.queryByText("All views")).toBeNull();
@@ -1086,9 +1101,11 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     );
 
     const { rerender } = render(tree());
-    drawer.open();
+    act(() => drawer.open());
     rerender(tree());
     expect(drawer.isOpen).toBe(true);
+    expect(screen.getByRole("link", { name: "Inspiration" })).toHaveAttribute("href", "/acme/inspiration");
+    expect(screen.getByRole("button", { name: "Asset Workshop" })).toBeInTheDocument();
 
     navState.searchParams = new URLSearchParams("session=s-2");
     rerender(tree());

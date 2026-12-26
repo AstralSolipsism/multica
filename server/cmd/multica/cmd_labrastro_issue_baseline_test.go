@@ -27,6 +27,11 @@ func TestIssueBaselineBindResolvesHistoricalClauseRevision(t *testing.T) {
 				},
 			}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/issues/"+testIssueUUID+"/baseline-bindings":
+			if posted != nil {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": "engineering_disabled"})
+				return
+			}
 			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
 				t.Error(err)
 			}
@@ -60,6 +65,9 @@ func TestIssueBaselineBindResolvesHistoricalClauseRevision(t *testing.T) {
 	var response map[string]any
 	if err = json.Unmarshal(out.Bytes(), &response); err != nil || response["id"] != "binding-1" {
 		t.Fatalf("wrong JSON output %q: %v", out.String(), err)
+	}
+	if err = runIssueBaseline(cmd, []string{testIssueUUID}); err == nil || !strings.Contains(err.Error(), "engineering_disabled") || !strings.Contains(err.Error(), "both") {
+		t.Fatalf("missing project enablement guidance: %v", err)
 	}
 }
 

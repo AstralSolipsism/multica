@@ -1,6 +1,14 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { issueKeys, issueListOptions } from "@multica/core/issues/queries";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { getIssueSurfaceViewStore, ViewStoreProvider } from "@multica/core/issues/stores";
+import { issueScopeKey } from "@multica/core/issues/surface/scope";
+import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
+import { issueViewListOptions } from "@multica/core/issue-views/queries";
+import { savedViewItemId } from "@multica/core/issue-views/sidebar-views";
+import { IssueViewSchema } from "@multica/core/api/schemas";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
@@ -8,13 +16,16 @@ import { projectKeys, projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@mu
 import { useModalStore } from "@multica/core/modals";
 import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
+import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
 import { ProjectDetail } from "./project-detail";
 import { waitForEngineeringPreloads } from "./project-engineering-entry";
+import { readSavedWorkbenchExpanded, saveWorkbenchExpanded, saveWorkbenchTab } from "./workbench-storage";
 
 const mocks = vi.hoisted(() => ({
   role: "admin",
+  boardContent: null as React.ReactNode,
   defaultLayout: undefined as Record<string, number> | undefined,
   onLayoutChanged: vi.fn(),
   engineering: null as null | { engineering?: {
@@ -53,13 +64,6 @@ vi.mock("@multica/core/auth", () => ({
 vi.mock("@multica/core/chat", () => ({
   useRecentContextStore: (selector: (state: { recordVisit: typeof mocks.recordVisit }) => unknown) => selector({ recordVisit: mocks.recordVisit }),
 }));
-vi.mock("@multica/core/paths", () => ({
-  useRequiredWorkspaceSlug: () => "test-workspace",
-  useWorkspacePaths: () => ({
-    projects: () => "/test-workspace/projects",
-    projectDetail: (id: string, target?: { tab?: string }) => `/test-workspace/projects/${id}${target?.tab ? `?tab=${target.tab}` : ""}`,
-  }),
-}));
 vi.mock("@multica/core/issues/dag/use-dag-data", () => ({
   useDagGraph: (_wsId: string, _spec: unknown, enabled: boolean) => {
     mocks.dagGraphEnabledCalls.push(enabled);
@@ -73,6 +77,7 @@ vi.mock("react-resizable-panels", () => ({
   usePanelRef: () => ({ current: { isCollapsed: () => false, expand: vi.fn(), collapse: vi.fn() } }),
 }));
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
+  useIsCompact: () => false,
   useIsMobile: () => false,
   useMobileBreakpoint: () => false,
 }));
@@ -103,7 +108,8 @@ vi.mock("@multica/ui/components/ui/resizable", () => ({
   ),
   ResizableHandle: () => null,
 }));
-vi.mock("@multica/ui/components/ui/dropdown-menu", () => ({
+vi.mock("@multica/ui/components/ui/dropdown-menu", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@multica/ui/components/ui/dropdown-menu")>(),
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -124,10 +130,26 @@ vi.mock("../../editor", () => ({
   TitleEditor: ({ defaultValue }: { defaultValue: string }) => <div>{defaultValue}</div>,
   ContentEditor: () => <div />, ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div>,
 }));
-vi.mock("../../issues/components/issue-peek", () => ({ IssuePeekHost: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
 vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
-vi.mock("./engineering-board", () => ({ EngineeringBoard: ({ wikiPageCount, latestWikiPage }: { wikiPageCount: number; latestWikiPage: { title: string } | null }) => <div data-testid="engineering-board">{wikiPageCount} {latestWikiPage?.title}</div> }));
+vi.mock("./engineering-board", () => ({
+  EngineeringBoard: ({ wikiPageCount, latestWikiPage, onOpenIssues }: React.ComponentProps<typeof import("./engineering-board").EngineeringBoard>) => (
+    <div data-testid="engineering-board">
+      {wikiPageCount} {latestWikiPage?.title}
+      {mocks.boardContent}
+      <button onClick={() => onOpenIssues(1, ["todo"])}>M1 tasks</button>
+    </div>
+  ),
+}));
+vi.mock("./project-workbench-chat", () => ({ ProjectWorkbenchChat: ({ menu }: { menu: React.ReactNode }) => menu }));
+vi.mock("../../issues/components/issue-detail", () => ({
+  IssueDetail: ({ leadingAction }: { leadingAction?: React.ReactNode }) => leadingAction,
+}));
+vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null }) }));
+vi.mock("../../issues/components/issues-header", () => ({
+  IssueFilterMenu: ({ trigger }: { trigger: React.ReactNode }) => trigger,
+  IssueDisplayControls: () => null,
+}));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
@@ -137,6 +159,10 @@ vi.mock("./project-activity", () => ({ ProjectActivityPage: () => <div data-test
 vi.mock("./project-start-date-picker", () => ({ ProjectStartDatePicker: () => null }));
 vi.mock("./project-due-date-picker", () => ({ ProjectDueDatePicker: () => null }));
 vi.mock("../../issues/surface/issue-surface", () => ({
+  IssueSurfaceWithStore: ({ store, renderHeader }: {
+    store: React.ComponentProps<typeof ViewStoreProvider>["store"];
+    renderHeader: (context: { issues: never[] }) => React.ReactNode;
+  }) => <ViewStoreProvider store={store}>{renderHeader({ issues: [] })}</ViewStoreProvider>,
   IssueSurface: ({
     modes,
     renderHeader,
@@ -193,17 +219,23 @@ function renderProjectDetail(search = "", options: { cacheEngineering?: boolean 
     qc.setQueryData(projectKeys.engineeringConfig("workspace-1", PROJECT.id), mocks.engineering);
   }
   qc.setQueryData(["members"], [{ user_id: "user-1", name: "User One", role: mocks.role }]);
-  const rendered = renderWithI18n(<QueryClientProvider client={qc}><NavigationProvider value={makeAdapter(search)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>);
+  const view = (query: string) => (
+    <QueryClientProvider client={qc}>
+      <WorkspaceSlugProvider slug="test-workspace">
+        <NavigationProvider value={makeAdapter(query)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider>
+      </WorkspaceSlugProvider>
+    </QueryClientProvider>
+  );
+  const rendered = renderWithI18n(view(search));
   return {
     ...rendered,
-    navigate: (nextSearch: string) => rendered.rerender(
-      <QueryClientProvider client={qc}><NavigationProvider value={makeAdapter(nextSearch)}><ProjectDetail projectId={PROJECT.id} /></NavigationProvider></QueryClientProvider>,
-    ),
+    navigate: (nextSearch: string) => rendered.rerender(view(nextSearch)),
   };
 }
 
 beforeEach(() => {
   mocks.role = "admin";
+  mocks.boardContent = null;
   mocks.defaultLayout = undefined;
   mocks.onLayoutChanged.mockReset();
   mocks.engineering = null;
@@ -244,6 +276,110 @@ afterEach(async () => {
   useModalStore.getState().close();
 });
 
+describe("Lead project engineering", () => {
+  const fullStore = getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId: PROJECT.id }));
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1120);
+    qc.setQueryData(["workspaces"], [{ id: "workspace-1", feature_flags: { multica_v1: true } }]);
+    qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), {
+      ...PROJECT, lead_agent_id: "lead", chat_session_id: "chat", chat_session_owner_id: "user-1",
+    });
+    qc.setQueryData(issueListOptions("workspace-1").queryKey, { byStatus: {} });
+    mocks.engineering = engineeringResponse(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    fullStore.getState().clearFilters();
+  });
+
+  async function renderWorkbench(search = "") {
+    renderProjectDetail(search);
+    await act(() => vi.dynamicImportSettled());
+  }
+
+  it("holds a cold Wiki link, switches to Star Map and returns without carrying either view's state", async () => {
+    saveWorkbenchExpanded(PROJECT.id, true);
+    const config = Promise.withResolvers<typeof mocks.engineering>();
+    mocks.getProjectEngineeringConfig.mockReturnValue(config.promise);
+    const view = renderProjectDetail("tab=wiki&page=guide&thread=t&section=intro&rev=1&view=diff&keep=1", { cacheEngineering: false });
+    const back = screen.getByTestId("project-activity-back-to-chat");
+    expect(screen.queryByTestId("project-workbench")).toBeNull();
+    config.resolve(mocks.engineering);
+    expect(await screen.findByTestId("engineering-baseline-wiki")).toBeInTheDocument();
+    fireEvent.click(back);
+    expect(readSavedWorkbenchExpanded(PROJECT.id)).toBe(false);
+    expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?keep=1");
+    view.navigate("tab=star_map&intent=chain&focus=i&milestone=1");
+    expect(await screen.findByTestId("project-star-map")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle right sidebar" })).toBeNull();
+    fireEvent.click(screen.getByTestId("project-activity-back-to-chat"));
+    expect(mocks.replace).toHaveBeenLastCalledWith("/test-workspace/projects/project-1");
+  });
+
+  it("returns a disabled Wiki to the workbench with the enable action", async () => {
+    mocks.engineering = engineeringResponse(false);
+    await renderWorkbench("tab=wiki&page=guide");
+    expect(screen.getByTestId("project-workbench")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enable Engineering" })).toBeInTheDocument();
+    expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=overview");
+  });
+
+  it("opens a board mention in the workbench detail and returns to Overview", async () => {
+    qc.setQueryData(issueKeys.detail("workspace-1", "issue-2"), { id: "issue-2", identifier: "DEV-2", status: "todo" });
+    mocks.boardContent = <IssueMentionCard issueId="issue-2" />;
+    await renderWorkbench("tab=overview");
+    const link = await screen.findByRole("link", { name: "DEV-2" });
+    expect(link.closest("[data-peek-layout]")).toBeNull();
+    fireEvent.click(link);
+    const back = screen.getByTestId("project-workbench-back-btn");
+    expect(back).toHaveTextContent("Overview");
+    fireEvent.click(back);
+    expect(screen.getByRole("link", { name: "DEV-2" })).toBe(link);
+  });
+
+  it("uses the visible right tab and round-trips milestones, including zero and clear, across split and full issues", async () => {
+    useProjectTabStore.getState().remember(PROJECT.id, "wiki");
+    saveWorkbenchTab(PROJECT.id, "overview");
+    await renderWorkbench();
+    fireEvent.click(await screen.findByRole("button", { name: "M1 tasks" }));
+    expect(mocks.getProjectEngineeringPending).toHaveBeenCalledTimes(1);
+    expect(mocks.dagGraphEnabledCalls.at(-1)).toBe(false);
+    expect(screen.getByTestId("project-workbench-issues-filter-btn")).toHaveTextContent("2");
+    expect(screen.getByText("M1 · Stage 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
+    expect(fullStore.getState()).toMatchObject({ engineeringMilestone: 1, statusFilters: ["todo"] });
+    act(() => fullStore.setState({ engineeringMilestone: 0 }));
+    fireEvent.click(screen.getByTestId("project-workbench-restore-split-btn"));
+    expect(screen.getByText("No milestone")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Milestone filter" }));
+    expect(screen.getByTestId("project-workbench-issues-filter-btn")).toHaveTextContent("1");
+    fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
+    expect(fullStore.getState().engineeringMilestone).toBeUndefined();
+  });
+
+  it("restores the visible saved view milestone and leaves that view intact when the split filter changes", async () => {
+    const scope = { scope_type: "project", scope_id: PROJECT.id } as const;
+    const key = issueViewContainerKey("workspace-1", scope);
+    const view = IssueViewSchema.parse({ id: "artwork" });
+    qc.setQueryData(issueViewListOptions("workspace-1", scope).queryKey, [view]);
+    const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
+    await renderWorkbench("tab=issues");
+    fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
+    act(() => {
+      saved.setState({ engineeringMilestone: 1 });
+      useActiveIssueViewStore.getState().setActive(key, view.id);
+    });
+    fireEvent.click(screen.getByTestId("project-workbench-restore-split-btn"));
+    expect(screen.getByText("M1 · Stage 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Milestone filter" }));
+    fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
+    expect(useActiveIssueViewStore.getState().active[key]).toBeUndefined();
+    expect(saved.getState().engineeringMilestone).toBe(1);
+    saved.getState().clearFilters();
+  });
+});
+
 describe("ProjectDetail engineering shell", () => {
   it("shows five project views and only the single header settings action when enabled", async () => {
     mocks.engineering = engineeringResponse(true);
@@ -254,7 +390,7 @@ describe("ProjectDetail engineering shell", () => {
     // Only the top-right settings button exists; left menu does not render an engineering item once enabled.
     expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();
-    expect(await screen.findByTestId("engineering-board")).toBeInTheDocument();
+    expect((await screen.findByTestId("engineering-board")).closest("[data-peek-layout]")).toBeInTheDocument();
   });
 
   it("keeps the five-view header and excludes dag mode on the Issues tab", () => {

@@ -504,13 +504,19 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	clause, err := q.GetIssueBaselineBindingClause(r.Context(), db.GetIssueBaselineBindingClauseParams{WorkspaceID: issue.WorkspaceID, ProjectID: targetProjectID, ID: clauseID})
+	clause, err := q.GetIssueBaselineBindingClause(r.Context(), db.GetIssueBaselineBindingClauseParams{
+		WorkspaceID: issue.WorkspaceID, IssueProjectID: locked.ProjectID, ProjectID: targetProjectID, ID: clauseID,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "clause_not_found"))
 		return
 	}
 	if err != nil {
 		writeEngineeringError(w, err)
+		return
+	}
+	if !clause.EngineeringEnabled {
+		writeErrorCode(w, http.StatusConflict, "engineering_disabled", "Enable Engineering in both the issue project and the clause project before binding.")
 		return
 	}
 	basisID, err := issueBaselineOptionalVersion(input.BasisClauseVersionID)

@@ -2,9 +2,14 @@
 WITH bindings AS (
     SELECT b.*, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status,
-           (i.project_id IS DISTINCT FROM b.issue_project_id OR i.status = ANY(sqlc.arg('completed_status_keys')::text[]))::boolean AS historical
+           (i.project_id IS DISTINCT FROM b.issue_project_id
+            OR i.status = ANY(sqlc.arg('completed_status_keys')::text[])
+            OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
     FROM issue_baseline_clause_binding b
     JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
+    -- Keep the bindings excluded by ListIssueContractTargets as pinned history.
+    LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
+    LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
     WHERE b.workspace_id = $1
       AND (sqlc.narg('issue_id')::uuid IS NULL OR b.issue_id = sqlc.narg('issue_id')::uuid)
       AND (sqlc.narg('target_project_id')::uuid IS NULL OR (b.target_project_id = sqlc.narg('target_project_id')::uuid AND b.clause_id = sqlc.narg('clause_id')::uuid))
@@ -82,8 +87,13 @@ SELECT id FROM issue_baseline_clause_binding
 WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4;
 
 -- name: GetIssueBaselineBindingClause :one
-SELECT * FROM project_baseline_clause
-WHERE workspace_id = $1 AND project_id = $2 AND id = $3 AND NOT retired;
+-- Both projects are locked by the caller before this read.
+SELECT c.effective_version_id,
+       (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
+FROM project_baseline_clause c
+LEFT JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = sqlc.arg('issue_project_id')::uuid AND e.enabled
+LEFT JOIN project_engineering te ON te.workspace_id = c.workspace_id AND te.project_id = c.project_id AND te.enabled
+WHERE c.workspace_id = $1 AND c.project_id = $2 AND c.id = $3 AND NOT c.retired;
 
 -- name: GetIssueBaselineBindingClauseIncludingRetired :one
 SELECT * FROM project_baseline_clause

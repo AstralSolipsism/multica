@@ -129,6 +129,7 @@ import { NewIssueButton, SearchButton } from "./global-actions";
 import { TrialStatus } from "../billing/trial-status";
 import { IssueContextMenuProvider } from "../issues/actions";
 import { PanelDisclosure, isPathWithin } from "./panel-nav";
+import { LabrastroNavigation } from "./labrastro-navigation";
 import { PanelResizeHandle } from "./panel-resize-handle";
 import { PinnedSection, usePanelPins } from "./panels/pinned-section";
 import {
@@ -1767,6 +1768,7 @@ function V1WorkspaceSidebarContent({
               </AppLink>
             </li>
           ) : null}
+          {wsId && !guest && <LabrastroNavigation />}
         </ul>
 
         {orderedSections.map(renderSection)}
@@ -2360,6 +2362,7 @@ function V1CollapsedRailContent({
           </TooltipHint>
         ) : null}
 
+        {wsId && !guest && <LabrastroNavigation railItemClass={railItemClass} />}
         {orderedRailSections.map(renderRailSection)}
       </nav>
 
