@@ -179,9 +179,8 @@ func TestQuotaSourceCreateProbeFailureNoRow(t *testing.T) {
 	_ = count
 }
 
-// Without the encryption key, credentialed write paths refuse with 503 —
-// while the credential-free jev_free kind still works end to end (empty
-// ciphertext, no hint, probe snapshot stored).
+// Without the encryption key every write path refuses with 503: no
+// credential may ever be stored in plaintext.
 func TestQuotaSourceEncryptionGate(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
@@ -191,87 +190,12 @@ func TestQuotaSourceEncryptionGate(t *testing.T) {
 	testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
 		"kind": "glm", "name": "x", "credential": "sk-123456789012",
 	})).Want(http.StatusServiceUnavailable)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"answers":{"effort":{"choice":"low"}}}`))
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
-
-	var created struct {
-		ID             string `json:"id"`
-		Kind           string `json:"kind"`
-		CredentialHint string `json:"credential_hint"`
-	}
-	resp := testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
-		"kind": "jev_free", "name": "free channel", "base_url": srv.URL,
-		// A stray credential must NOT be stored nor echoed as a hint.
-		"credential": "sk-stray-key-123456",
-	})).Want(http.StatusCreated)
-	if err := json.Unmarshal([]byte(resp.Text()), &created); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if created.Kind != "jev_free" || created.CredentialHint != "" {
-		t.Fatalf("created = %+v", created)
-	}
-	if !strings.Contains(resp.Text(), `"probe"`) {
-		t.Fatalf("jev_free snapshot missing probe: %s", resp.Text())
-	}
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, created.ID)
-	})
-
-	// The scheduler path also gates only credentialed kinds on the box
-	// (disabled rows return before any fetch, so no network here).
-	if err := h.PollDueSource(context.Background(), db.QuotaSource{Kind: "jev_free"}); err != nil {
-		t.Fatalf("jev_free poll gate without box: %v", err)
-	}
-	if err := h.PollDueSource(context.Background(), db.QuotaSource{Kind: "glm"}); err == nil {
-		t.Fatal("glm poll without box must be skipped with an error")
-	}
 }
 
-// A credential-free monitor whose probe hits a transient upstream failure
-// (429/5xx/network) still lands as an enabled row carrying the initial
-// error state — a throttled free channel must not lock the user out.
-func TestQuotaSourceJevFreeTransientCreateLandsErrorState(t *testing.T) {
-	if testHandler == nil {
-		t.Skip("database not available")
-	}
-	h := withQuotaSourceBox(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
-
-	var created struct {
-		ID        string                        `json:"id"`
-		Kind      string                        `json:"kind"`
-		Enabled   bool                          `json:"enabled"`
-		Quota     *protocol.QuotaSourceSnapshot `json:"quota"`
-		LastError *QuotaSourceError             `json:"last_error"`
-	}
-	resp := testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
-		"kind": "jev_free", "name": "throttled free channel", "base_url": srv.URL,
-	})).Want(http.StatusCreated)
-	if err := json.Unmarshal([]byte(resp.Text()), &created); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, created.ID)
-	})
-	if !created.Enabled || created.Quota != nil {
-		t.Fatalf("transient create = enabled=%v quota=%+v, want enabled with no snapshot", created.Enabled, created.Quota)
-	}
-	if created.LastError == nil || created.LastError.Code != "rate_limited" {
-		t.Fatalf("last_error = %+v, want rate_limited", created.LastError)
-	}
-}
-
-// The scheduler polls an enabled jev_free row end to end: one fetch against
-// the registered endpoint, snapshot stored, error cleared.
-func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
+// A refresh collects end to end: one more fetch against the registered
+// endpoint, snapshot stored, error cleared, invalidation event published to
+// the owner only while the source is private.
+func TestQuotaSourceRefreshPublishesUpdate(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
 	}
@@ -279,7 +203,7 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
-		_, _ = w.Write([]byte(`{"answers":{"effort":{"choice":"low"}}}`))
+		_, _ = w.Write([]byte(`{"code":200,"success":true,"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":9,"nextResetTime":1790000000000}],"level":"max"}}`))
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
@@ -288,7 +212,7 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 		ID string `json:"id"`
 	}
 	resp := testutil.Call(t, h.CreateQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources", testUserID, map[string]any{
-		"kind": "jev_free", "name": "polled free channel", "base_url": srv.URL,
+		"kind": "glm", "name": "refreshed channel", "credential": "sk-refresh-123456", "base_url": srv.URL,
 	})).Want(http.StatusCreated)
 	if err := json.Unmarshal([]byte(resp.Text()), &created); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -297,23 +221,14 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 		testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, created.ID)
 	})
 
-	// Force a failure state first so the poll's success path must clear it.
+	// Force a failure state first so the refresh's success path must clear it.
 	if _, err := testPool.Exec(context.Background(), `
 		UPDATE quota_source
 		SET snapshot = NULL, last_error_code = 'provider_error', last_error_message = 'stale',
-		    consecutive_failures = 1, next_poll_at = now()
+		    consecutive_failures = 1, last_polled_at = NULL
 		WHERE id = $1
 	`, created.ID); err != nil {
 		t.Fatal(err)
-	}
-	row, err := h.Queries.GetQuotaSourceForOwner(context.Background(), db.GetQuotaSourceForOwnerParams{
-		ID: mustUUID(t, created.ID), OwnerID: mustUUID(t, testUserID),
-	})
-	if err != nil {
-		t.Fatalf("reload row: %v", err)
-	}
-	if !row.Enabled {
-		t.Fatal("row must be enabled for a real poll")
 	}
 	h.Bus = events.New()
 	var updates []events.Event
@@ -332,30 +247,28 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 		}
 		updates = nil
 	}
-	if err := h.PollDueSource(context.Background(), row); err != nil {
-		t.Fatalf("poll: %v", err)
-	}
+	req := quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+created.ID+"/refresh", testUserID, nil)
+	testutil.Call(t, h.RefreshQuotaSource, req).Want(http.StatusOK)
 	assertUpdate(testUserID)
 	if got := atomic.LoadInt32(&hits); got != 2 {
-		t.Fatalf("endpoint hits = %d, want 2 (create probe + poll)", got)
+		t.Fatalf("endpoint hits = %d, want 2 (create probe + refresh)", got)
 	}
 	updated, err := h.Queries.GetQuotaSourceForOwner(context.Background(), db.GetQuotaSourceForOwnerParams{
-		ID: row.ID, OwnerID: row.OwnerID,
+		ID: mustUUID(t, created.ID), OwnerID: mustUUID(t, testUserID),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var snap protocol.QuotaSourceSnapshot
-	if err := json.Unmarshal(updated.Snapshot, &snap); err != nil || snap.Probe == nil || !snap.Probe.Available {
-		t.Fatalf("post-poll snapshot = %s (%v)", updated.Snapshot, err)
+	if err := json.Unmarshal(updated.Snapshot, &snap); err != nil || len(snap.Windows) != 1 {
+		t.Fatalf("post-refresh snapshot = %s (%v)", updated.Snapshot, err)
 	}
 	if code := textToPtr(updated.LastErrorCode); code != nil && *code != "" {
 		t.Fatalf("last_error_code = %q, want cleared", *code)
 	}
 
-	// A manual refresh of a shared source reaches the workspace.
+	// A refresh of a shared source reaches the workspace at large.
 	dbfx.Exec(t, `UPDATE quota_source SET visibility = 'shared', last_polled_at = NULL WHERE id = $1`, created.ID)
-	req := quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+created.ID+"/refresh", testUserID, nil)
 	testutil.Call(t, h.RefreshQuotaSource, req).Want(http.StatusOK)
 	assertUpdate("")
 }
@@ -626,14 +539,93 @@ func TestPatchOpenCodeReplacesUnreadableCredential(t *testing.T) {
 	}
 	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM quota_source WHERE id = $1", id) })
 	path := "/api/me/quota-sources/" + id
+	// The opencode_mode field no longer exists; an old client sending it gets
+	// a no-op patch (nothing changed, nothing probed), not an error.
 	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
-		map[string]string{"opencode_mode": "payg"})).Want(http.StatusInternalServerError)
+		map[string]string{"opencode_mode": "payg"})).Want(http.StatusOK)
 	var updated QuotaSourceResponse
 	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, path, testUserID,
 		map[string]string{"credential": "replacement"})).Want(http.StatusOK).JSON(&updated)
-	if updated.OpenCodeMode != "go" || updated.Quota == nil {
-		t.Fatalf("replacement mode = %q, quota = %+v", updated.OpenCodeMode, updated.Quota)
+	if updated.Retired || updated.Quota == nil {
+		t.Fatalf("replacement: retired=%v quota=%+v", updated.Retired, updated.Quota)
 	}
+}
+
+// Rows of a retired kind (jev_free) or query mode (opencode pay-as-you-go)
+// stay readable and deletable for their owner, are marked retired, and never
+// reach the provider again — the workspace cards skip them entirely.
+func TestQuotaSourceRetiredRows(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h := withQuotaSourceBox(t)
+	jevFree := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "jev_free", "name": "legacy free channel",
+		"credential_ciphertext": []byte{}, "credential_hint": "",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","probe":{"available":true,"latency_ms":42}}`,
+	})
+	paygEnvelope, err := h.QuotaSourceBox.Seal([]byte(`{"v":1,"mode":"payg","workspace_id":"wrk_abc","secret":"cookie-value"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opencodePayg := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "opencode", "name": "legacy payg balance",
+		"credential_ciphertext": paygEnvelope, "credential_hint": "1234",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","balances":[{"currency":"USD","total_balance":12.5}]}`,
+	})
+	t.Cleanup(func() {
+		for _, id := range []string{jevFree, opencodePayg} {
+			testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, id)
+		}
+	})
+
+	// The owner list keeps both rows and marks them retired.
+	list := struct {
+		Sources []QuotaSourceResponse `json:"sources"`
+	}{}
+	testutil.Call(t, h.ListQuotaSources, quotaSourceRequest(http.MethodGet, "/api/me/quota-sources", testUserID, nil)).Want(http.StatusOK).JSON(&list)
+	retired := map[string]bool{}
+	for _, source := range list.Sources {
+		if source.Retired {
+			retired[source.Kind] = true
+		}
+	}
+	if !retired["jev_free"] || !retired["opencode"] {
+		t.Fatalf("retired marks = %v (list: %+v)", retired, list.Sources)
+	}
+
+	// The workspace cards skip retired rows entirely.
+	wsReq := httptest.NewRequest(http.MethodGet, "/api/runtimes/quota-sources", nil)
+	wsReq.Header.Set("X-User-ID", testUserID)
+	wsReq.Header.Set("X-Workspace-ID", testWorkspaceID)
+	cards := struct {
+		Sources []struct {
+			ID string `json:"id"`
+		} `json:"sources"`
+	}{}
+	testutil.Call(t, h.ListWorkspaceQuotaSources, wsReq).Want(http.StatusOK).JSON(&cards)
+	for _, card := range cards.Sources {
+		if card.ID == jevFree || card.ID == opencodePayg {
+			t.Fatalf("retired row rendered as a card: %+v", cards.Sources)
+		}
+	}
+
+	// A retired row's refresh never dials out: it answers the row unchanged.
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	dbfx.Exec(t, `UPDATE quota_source SET base_url = $2, last_polled_at = NULL WHERE id = $1`, jevFree, srv.URL)
+	var refreshed QuotaSourceResponse
+	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+jevFree+"/refresh", testUserID, nil)).Want(http.StatusOK).JSON(&refreshed)
+	if hits != 0 || !refreshed.Retired {
+		t.Fatalf("retired refresh: hits=%d retired=%v", hits, refreshed.Retired)
+	}
+
+	// Deleting a retired row still works.
+	testutil.Call(t, h.DeleteQuotaSource, quotaSourceRequest(http.MethodDelete, "/api/me/quota-sources/"+jevFree, testUserID, nil)).Want(http.StatusNoContent)
 }
 
 // Review #3: replacing the credential after a failed poll stores the fresh
