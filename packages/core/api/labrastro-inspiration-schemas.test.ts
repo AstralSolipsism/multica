@@ -9,7 +9,7 @@ import {
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at ca9a97d93d7ca42912ed43550493b6cbbb20b2d0.
+// Byte-identical to kb/tests/fixtures at 55776f2a2e2497456993eb4bfe8a5badeb1aebb0.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {

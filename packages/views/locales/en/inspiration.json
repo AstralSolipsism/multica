@@ -259,6 +259,8 @@
     "move_to_new_category": "Approving will move these {{count}} items into the new category",
     "new_concept_mount": "Create concept and mount “{{title}}”",
     "proposed_by": "Proposed by {{name}}",
+    "full_video": "Full video · {{duration}}",
+    "full_video_audio": "Full audio track · {{duration}}",
     "requested_segment": "Requested segment {{start}}–{{end}} seconds · {{media}}",
     "mount_to_concept": "Mount to concept “{{title}}”",
     "no_mount_note": "No mount note provided",

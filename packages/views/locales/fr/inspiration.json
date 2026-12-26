@@ -259,6 +259,8 @@
     "move_to_new_category": "L'approbation déplacera ces {{count}} éléments dans la nouvelle catégorie",
     "new_concept_mount": "Créer un concept et y associer « {{title}} »",
     "proposed_by": "Proposé par {{name}}",
+    "full_video": "Vidéo complète · {{duration}}",
+    "full_video_audio": "Piste audio complète · {{duration}}",
     "requested_segment": "Segment demandé {{start}}–{{end}} secondes · {{media}}",
     "mount_to_concept": "Associer au concept « {{title}} »",
     "no_mount_note": "Aucune note d'association",

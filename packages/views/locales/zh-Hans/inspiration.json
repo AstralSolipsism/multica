@@ -259,6 +259,8 @@
     "move_to_new_category": "同意后将这 {{count}} 条移入新分类",
     "new_concept_mount": "新建概念并挂载\"{{title}}\"",
     "proposed_by": "提案人 {{name}}",
+    "full_video": "整条视频 · {{duration}}",
+    "full_video_audio": "整条视频的音频 · {{duration}}",
     "requested_segment": "申请片段 {{start}}–{{end}} 秒 · {{media}}",
     "mount_to_concept": "挂载到概念\"{{title}}\"",
     "no_mount_note": "未填写挂载说明",

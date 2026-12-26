@@ -259,6 +259,8 @@
     "move_to_new_category": "После одобрения эти {{count}} элементов будут перемещены в новую категорию",
     "new_concept_mount": "Создать концепцию и привязать «{{title}}»",
     "proposed_by": "Предложил(а): {{name}}",
+    "full_video": "Всё видео · {{duration}}",
+    "full_video_audio": "Вся аудиодорожка · {{duration}}",
     "requested_segment": "Запрошенный фрагмент {{start}}–{{end}} с · {{media}}",
     "mount_to_concept": "Привязать к концепции «{{title}}»",
     "no_mount_note": "Примечание к привязке не указано",

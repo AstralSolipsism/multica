@@ -129,7 +129,7 @@
           "title": "镜头构图"
         },
         "item_key": "douyin:7690497342344039707",
-        "note": "",
+        "note": "片头大面积留白",
         "reject_reason": "",
         "requested_at": "2026-01-01T08:00:00+08:00",
         "state": "pending"
@@ -154,7 +154,59 @@
     },
     "reject_reason": null,
     "related_concepts": [],
-    "samples": [],
+    "samples": [
+      {
+        "added_by_id": "ai",
+        "added_by_name": "AI",
+        "added_by_type": "ai",
+        "decided_at": "2026-01-01T08:00:00+08:00",
+        "decided_by_id": "a",
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [
+            {
+              "concept_id": "framing",
+              "title": "构图"
+            },
+            {
+              "concept_id": "negative-space",
+              "title": "负空间"
+            }
+          ],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "purposes": [
+            "reference"
+          ],
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "item_key": "douyin:7690497342344039707",
+        "note": "片头大面积留白",
+        "reject_reason": "",
+        "requested_at": "2026-01-01T08:00:00+08:00",
+        "state": "ok"
+      }
+    ],
     "scenarios": [
       "片头",
       "海报"
@@ -438,6 +490,10 @@
           {
             "concept_id": "framing",
             "title": "构图"
+          },
+          {
+            "concept_id": "negative-space",
+            "title": "负空间"
           }
         ],
         "content_type": "video",
@@ -1210,129 +1266,9 @@
           "requested_at": "2026-01-01T08:00:00+08:00",
           "state": "pending"
         }
-      },
-      {
-        "concept": {
-          "category": "设计/构图",
-          "concept_id": "negative-space",
-          "definition": "用大面积留白衬托主体",
-          "format_version": 1,
-          "proposed_by": {
-            "name": "AI",
-            "reason": "两处留白手法可复用",
-            "type": "ai"
-          },
-          "reject_reason": null,
-          "related_concepts": [],
-          "scenarios": [
-            "片头",
-            "海报"
-          ],
-          "status": "proposed",
-          "title": "负空间"
-        },
-        "item": {
-          "categories": [
-            "设计/构图"
-          ],
-          "category": "设计/构图",
-          "concepts": [],
-          "content_type": "video",
-          "duration_seconds": 20.432,
-          "has_cover": true,
-          "highlight": "画面留白",
-          "item_key": "douyin:7690497342344039707",
-          "platform": "douyin",
-          "platform_item_id": "7690497342344039707",
-          "post": null,
-          "purposes": [
-            "reference"
-          ],
-          "slice": {
-            "end_seconds": 8,
-            "preferred_media": "video",
-            "start_seconds": 1
-          },
-          "submitted_by": {
-            "name": "张",
-            "note": null,
-            "user_id": "u",
-            "via": "chat"
-          },
-          "title": "镜头构图"
-        },
-        "kind": "mount",
-        "review_id": "mount:negative-space:douyin:7690497342344039707",
-        "sample": {
-          "added_by_id": "ai",
-          "added_by_name": "AI",
-          "added_by_type": "ai",
-          "item_key": "douyin:7690497342344039707",
-          "note": "",
-          "reject_reason": "",
-          "requested_at": "2026-01-01T08:00:00+08:00",
-          "state": "pending"
-        }
-      },
-      {
-        "concept": {
-          "category": "设计/构图",
-          "concept_id": "light-shadow",
-          "definition": "明暗对比",
-          "format_version": 1,
-          "proposed_by": {
-            "name": "AI",
-            "reason": "泛泛的领域大词",
-            "type": "ai"
-          },
-          "reject_reason": null,
-          "related_concepts": [],
-          "scenarios": [],
-          "status": "proposed",
-          "title": "光影"
-        },
-        "item": {
-          "categories": [
-            "设计/构图"
-          ],
-          "category": "设计/构图",
-          "concepts": [],
-          "content_type": "post",
-          "duration_seconds": 0,
-          "has_cover": true,
-          "highlight": "",
-          "item_key": "douyin:9000000000000000001",
-          "platform": "douyin",
-          "platform_item_id": "9000000000000000001",
-          "post": {
-            "aspect_ratio": "3:4",
-            "cover_text": null,
-            "highlight_paragraph": 1,
-            "page_count": 1,
-            "tagline": null
-          },
-          "purposes": [
-            "reference"
-          ],
-          "slice": null,
-          "submitted_by": null,
-          "title": "光影笔记"
-        },
-        "kind": "mount",
-        "review_id": "mount:light-shadow:douyin:9000000000000000001",
-        "sample": {
-          "added_by_id": "ai",
-          "added_by_name": "AI",
-          "added_by_type": "ai",
-          "item_key": "douyin:9000000000000000001",
-          "note": "",
-          "reject_reason": "",
-          "requested_at": "2026-01-01T08:00:00+08:00",
-          "state": "pending"
-        }
       }
     ],
-    "total": 4
+    "total": 2
   },
   "review_newcat": {
     "items": [
@@ -1491,6 +1427,68 @@
       "technique": 0
     },
     "total": 1
+  },
+  "status_ai": {
+    "caller": {
+      "name": "张",
+      "role": "admin",
+      "user_id": "a"
+    },
+    "categories": [
+      {
+        "hue": 330,
+        "id": "c1",
+        "item_count": 2,
+        "parent": "",
+        "path": "设计"
+      },
+      {
+        "hue": 257,
+        "id": "c2",
+        "item_count": 2,
+        "parent": "设计",
+        "path": "设计/构图"
+      }
+    ],
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "framing",
+        "status": "active",
+        "title": "构图"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "light-shadow",
+        "status": "proposed",
+        "title": "光影"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "negative-space",
+        "status": "proposed",
+        "title": "负空间"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ],
+    "gallery_total": 2,
+    "health": {
+      "derived_missing_count": 0,
+      "derived_unsynced_count": 0,
+      "gpu_deferred": null,
+      "model_circuits": [],
+      "original_error_count": 0,
+      "source_circuits": [],
+      "status": "ok"
+    },
+    "ingest_running_total": 1,
+    "my_pending_total": 0,
+    "review_pending_total": 7
   },
   "status_degraded": {
     "caller": {

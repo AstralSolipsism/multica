@@ -672,6 +672,26 @@ describe("InspirationReview", () => {
     expect(api.batchApproveInspirationReview).not.toHaveBeenCalledWith("ws-1", ["item:v"]);
   });
 
+  it.each([
+    { sample: {}, slice: null, label: "整条视频 · 0:20" },
+    { sample: { start_seconds: null, end_seconds: null, preferred_media: "audio" }, slice: null, label: "整条视频的音频 · 0:20" },
+    { sample: { start_seconds: 0 }, slice: null, label: "申请片段 0–20.4 秒 · 视频切片" },
+    {
+      sample: {},
+      slice: { start_seconds: 1.234, end_seconds: 8.765, preferred_media: "audio" },
+      label: "申请片段 1.2–8.8 秒 · 音频切片",
+    },
+  ])("displays the requested video range as $label", async ({ sample, slice, label }) => {
+    const mount = contract.review_mount_ai.items.find((row) => row.sample.added_by_type === "ai")!;
+    vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
+      total: 1,
+      items: [{ ...mount, sample: { ...mount.sample, ...sample }, item: { ...mount.item, slice } }],
+    }));
+    renderWithQuery(<InspirationReview workspaceId="ws-1" />);
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
   it("renders null scores and heterogeneous records, and approves a corrected category", async () => {
     const user = userEvent.setup();
     const reviewItem: InspirationReviewItem = InspirationReviewItemSchema.parse({
