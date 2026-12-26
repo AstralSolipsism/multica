@@ -142,41 +142,6 @@ func TestConcurrentIndexCleanupsMatchTheirMigrations(t *testing.T) {
 
 }
 
-func TestIssueBaselineBindingMigrationSplitsConcurrentStatements(t *testing.T) {
-	t.Parallel()
-	path := realMigrationFiles(t, []string{"9092_labrastro_issue_baseline_clause_binding_index"}, "up")[0]
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	statements, ok := concurrentIndexOnlyStatements(string(raw))
-	if !ok || len(statements) != 2 {
-		t.Fatalf("concurrent statements = %q, %v; want two independent statements", statements, ok)
-	}
-	for _, statement := range statements {
-		if !strings.Contains(strings.ToUpper(statement), "INDEX CONCURRENTLY") {
-			t.Fatalf("non-concurrent statement selected for independent execution: %q", statement)
-		}
-	}
-	mixed := "CREATE TABLE example (id int); CREATE INDEX CONCURRENTLY idx_example ON example(id);"
-	if _, ok := concurrentIndexOnlyStatements(mixed); ok {
-		t.Fatal("mixed DDL must retain the original migration execution path")
-	}
-}
-
-func TestIssueBaselineBindingConcurrentIndexCleanups(t *testing.T) {
-	t.Parallel()
-	const version = "9092_labrastro_issue_baseline_clause_binding_index"
-	got := append([]string{concurrentIndexCleanups[version]}, additionalConcurrentIndexCleanups[version]...)
-	want := []string{"idx_issue_baseline_clause_binding", "idx_issue_baseline_clause_binding_reverse"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("cleanup indexes = %v, want %v", got, want)
-	}
-	if preMigrationHooks[version] == nil {
-		t.Fatalf("no combined cleanup hook for %s", version)
-	}
-}
-
 // TestEveryConcurrentDownBuildHasCleanup works in the opposite direction from
 // TestConcurrentIndexCleanupsMatchTheirMigrations: every rollback migration
 // that builds an index concurrently must be registered. This prevents a new or
@@ -229,24 +194,18 @@ func assertEveryConcurrentBuildHasCleanup(t *testing.T, direction string, cleanu
 			continue
 		}
 		version := strings.TrimSuffix(name, suffix)
+		if len(builds) != 1 {
+			t.Errorf("%s: has %d concurrent index builds; cleanup registration supports exactly one", version, len(builds))
+			continue
+		}
+		indexName := builds[0]
 		registered, ok := cleanups[version]
 		if !ok {
-			t.Errorf("%s: builds %q concurrently on %s but has no %s cleanup", version, builds, direction, direction)
+			t.Errorf("%s: builds %q concurrently on %s but has no %s cleanup", version, indexName, direction, direction)
 			continue
 		}
-		registeredBuilds := []string{registered}
-		if direction == "up" {
-			registeredBuilds = append(registeredBuilds, additionalConcurrentIndexCleanups[version]...)
-		}
-		if len(registeredBuilds) != len(builds) {
-			t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registeredBuilds, builds)
-			continue
-		}
-		for i := range builds {
-			if registeredBuilds[i] != builds[i] {
-				t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registeredBuilds, builds)
-				break
-			}
+		if registered != indexName {
+			t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registered, indexName)
 		}
 	}
 }

@@ -10,5 +10,6 @@ CREATE TABLE issue_baseline_clause_binding (
  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- CHECK(relation_kind <> 'changes' OR (basis_clause_version_id IS NOT NULL AND target_clause_version_id IS NOT NULL))
+ CHECK(relation_kind <> 'changes' OR (basis_clause_version_id IS NOT NULL AND target_clause_version_id IS NOT NULL)),
+ UNIQUE (workspace_id, issue_id, clause_id, relation_kind)
 );

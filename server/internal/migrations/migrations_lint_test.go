@@ -178,19 +178,19 @@ func checkMigrationIndexesUseConcurrently(sqlText string) string {
 	clean := stripSQLComments(sqlText)
 	for _, match := range createIndexRe.FindAllStringSubmatch(clean, -1) {
 		if strings.TrimSpace(match[1]) == "" {
-			return fmt.Sprintf("uses %q without CONCURRENTLY; build every migration index with CREATE [UNIQUE] INDEX CONCURRENTLY in a concurrent-index-only file", strings.TrimSpace(match[0]))
+			return fmt.Sprintf("uses %q without CONCURRENTLY; build every migration index with CREATE [UNIQUE] INDEX CONCURRENTLY in its own single-statement file", strings.TrimSpace(match[0]))
 		}
 	}
 	return ""
 }
 
-func checkConcurrentIndexStatements(sqlText string) string {
+func checkConcurrentIndexSingleStatement(sqlText string) string {
 	clean := stripSQLComments(sqlText)
 	if !concurrentIndexOpRe.MatchString(clean) {
 		return ""
 	}
-	if n := countSQLStatements(clean); n != len(concurrentIndexOpRe.FindAllString(clean, -1)) {
-		return fmt.Sprintf("combines CONCURRENTLY index DDL with other statements; use only concurrent index operations in this migration file")
+	if n := countSQLStatements(clean); n > 1 {
+		return fmt.Sprintf("combines CONCURRENTLY index DDL with %d statements; each concurrent index operation must live in its own single-statement migration file", n)
 	}
 	return ""
 }
@@ -233,14 +233,14 @@ func TestMigrationsIndexesUseConcurrently(t *testing.T) {
 	}
 }
 
-func TestConcurrentIndexMigrationsContainOnlyConcurrentIndexes(t *testing.T) {
+func TestConcurrentIndexMigrationsAreSingleStatement(t *testing.T) {
 	for _, file := range migrationFilesForLint(t, "*.sql") {
 		base := filepath.Base(file)
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatalf("read %s: %v", base, err)
 		}
-		if reason := checkConcurrentIndexStatements(string(raw)); reason != "" {
+		if reason := checkConcurrentIndexSingleStatement(string(raw)); reason != "" {
 			t.Errorf("%s: %s", base, reason)
 		}
 	}
@@ -296,24 +296,22 @@ func TestMigrationSQLLintHelpers(t *testing.T) {
 		}
 	})
 
-	t.Run("CONCURRENTLY statement detection", func(t *testing.T) {
+	t.Run("single-statement CONCURRENTLY detection", func(t *testing.T) {
 		bad := []string{
 			"CREATE TABLE foo (id UUID PRIMARY KEY);\nCREATE INDEX CONCURRENTLY idx_foo ON foo (id);",
-			"CREATE INDEX CONCURRENTLY idx_a ON foo (id);\nCREATE TABLE bar (id UUID PRIMARY KEY);",
+			"DROP INDEX CONCURRENTLY IF EXISTS idx_a;\nDROP INDEX CONCURRENTLY IF EXISTS idx_b;",
 		}
 		for _, sql := range bad {
-			if checkConcurrentIndexStatements(sql) == "" {
+			if checkConcurrentIndexSingleStatement(sql) == "" {
 				t.Errorf("expected violation for %q", sql)
 			}
 		}
 		good := []string{
 			"-- Leading comment;\nCREATE INDEX CONCURRENTLY IF NOT EXISTS idx_foo ON foo (id) WHERE note <> 'a;b';",
-			"DROP INDEX CONCURRENTLY IF EXISTS idx_a;\nDROP INDEX CONCURRENTLY IF EXISTS idx_b;",
-			"CREATE INDEX CONCURRENTLY idx_a ON foo (id);\nCREATE INDEX CONCURRENTLY idx_b ON foo (id);",
 			"DO $$ BEGIN PERFORM 1; PERFORM 2; END $$;",
 		}
 		for _, sql := range good {
-			if reason := checkConcurrentIndexStatements(sql); reason != "" {
+			if reason := checkConcurrentIndexSingleStatement(sql); reason != "" {
 				t.Errorf("unexpected violation for %q: %s", sql, reason)
 			}
 		}

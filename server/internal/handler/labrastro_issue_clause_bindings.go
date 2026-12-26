@@ -481,6 +481,13 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) RegisterLabrastroIssueClauseBindingRoutes(r chi.Router) {
+	r.Get("/baseline-bindings", h.LabrastroIssueBaselineBindings)
+	r.Post("/baseline-bindings", h.LabrastroIssueBaselineBindings)
+	r.Put("/baseline-bindings", h.LabrastroIssueBaselineBindings)
+	r.Delete("/baseline-bindings/{bindingId}", h.LabrastroIssueBaselineBindings)
+}
+
 func (h *Handler) LabrastroIssueBaselineBindings(w http.ResponseWriter, r *http.Request) {
 	if chi.URLParam(r, "clauseId") != "" {
 		h.getClauseBaselineIssues(w, r)

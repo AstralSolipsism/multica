@@ -2549,10 +2549,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetIssue)
 					r.Put("/", h.UpdateIssue)
-					r.Get("/baseline-bindings", h.LabrastroIssueBaselineBindings)
-					r.Post("/baseline-bindings", h.LabrastroIssueBaselineBindings)
-					r.Put("/baseline-bindings", h.LabrastroIssueBaselineBindings)
-					r.Delete("/baseline-bindings/{bindingId}", h.LabrastroIssueBaselineBindings)
+					h.RegisterLabrastroIssueClauseBindingRoutes(r)
 					r.Post("/description/edits", h.EditIssueDescription)
 					r.Post("/collab-ticket", h.CreateIssueCollabTicket)
 					r.Post("/move", h.MoveIssue)
