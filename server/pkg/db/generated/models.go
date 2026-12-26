@@ -1307,6 +1307,23 @@ type IssueChildEvent struct {
 	ProcessedAt  pgtype.Timestamptz `json:"processed_at"`
 }
 
+type IssueContractAssemblyReceipt struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	IssueProjectID   pgtype.UUID        `json:"issue_project_id"`
+	IssueID          pgtype.UUID        `json:"issue_id"`
+	TaskID           pgtype.UUID        `json:"task_id"`
+	TriggerPhase     string             `json:"trigger_phase"`
+	WorkflowStep     string             `json:"workflow_step"`
+	TargetProjectIds []pgtype.UUID      `json:"target_project_ids"`
+	SnapshotSha256   string             `json:"snapshot_sha256"`
+	AssembledClauses []byte             `json:"assembled_clauses"`
+	OmittedClauses   []byte             `json:"omitted_clauses"`
+	BudgetRunes      int32              `json:"budget_runes"`
+	UsedRunes        int32              `json:"used_runes"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type IssueDependency struct {
 	ID               pgtype.UUID `json:"id"`
 	IssueID          pgtype.UUID `json:"issue_id"`

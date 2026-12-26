@@ -8,6 +8,7 @@ package main
 // the catalog against every concurrent CREATE INDEX statement.
 func init() {
 	for version, index := range map[string]string{
+		"9094_labrastro_contract_assembly_receipt_index":      "idx_issue_contract_assembly_receipt",
 		"9092_labrastro_issue_baseline_clause_binding_index":  "idx_issue_baseline_clause_binding_reverse",
 		"9088_labrastro_baseline_clause_lineage_index":        "idx_baseline_clause_lineage",
 		"9087_labrastro_baseline_clause_version_index":        "idx_baseline_clause_version",

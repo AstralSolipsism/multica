@@ -14,6 +14,7 @@ import (
 
 type Section struct {
 	Key, Title, Hash, BodyHash string
+	Anchor, Body               string
 	Level, Position            int
 	Explicit                   bool
 }
@@ -54,8 +55,8 @@ func Sections(page, content string) []Section {
 			return
 		}
 		s := &out[len(out)-1]
-		body := strings.TrimSpace(content[start:end])
-		s.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		s.Body = strings.TrimSpace(content[start:end])
+		s.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Body)))
 		s.Hash = s.HashWithTitle(s.Title)
 	}
 	seen := map[string]int{}
@@ -97,7 +98,7 @@ func Sections(page, content string) []Section {
 			key = fmt.Sprintf("%s (%d)", key, seen[key])
 		}
 		positions[h.Level]++
-		out = append(out, Section{Key: key, Title: title, Level: h.Level, Position: positions[h.Level], Explicit: hasKey})
+		out = append(out, Section{Key: key, Anchor: strings.TrimPrefix(key, page+"#"), Title: title, Level: h.Level, Position: positions[h.Level], Explicit: hasKey})
 	}
 	finish(len(content))
 	return out

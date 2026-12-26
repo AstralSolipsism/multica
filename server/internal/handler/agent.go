@@ -403,6 +403,8 @@ type TaskCancellationActor struct {
 
 type AgentTaskResponse struct {
 	YouShouldKnow *protocol.YouShouldKnowContext `json:"you_should_know,omitempty"`
+	// Engineering scope for the claim delivery transaction. Never sent on the wire.
+	contractProjectID pgtype.UUID
 	// Internal receipt data from the same comment rows used to build the payload.
 	deliveredCommentRevisions map[string]int64
 	// Restricted marks a run on an issue in a private project the caller

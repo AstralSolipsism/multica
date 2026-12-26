@@ -57,6 +57,21 @@ func wikiOpenThreads(ctx context.Context, s *engineeringState, page db.ProjectBa
 	}
 	return len(ids), wikiShort(comments[0].BodyMarkdown, 160), nil
 }
+
+func wikiLinkSummary(m engineering.PageMap, anchor string) (summary, hash string) {
+	if anchor != "" {
+		for _, section := range m.Sections {
+			if section.Anchor == anchor {
+				return section.Summary, section.SHA
+			}
+		}
+	}
+	if m.AdoptsFirstSummary() {
+		hash = m.Sections[0].SHA
+	}
+	return m.Summary, hash
+}
+
 func (h *Handler) buildWikiContext(ctx context.Context, s *engineeringState, pages []db.ProjectBaselinePage, page db.ProjectBaselinePage, body string, sections []engineering.SectionSlice, idx *engineering.WikiIndex) (wikiReadContext, error) {
 	result := wikiReadContext{Breadcrumbs: []string{}, Outlinks: []wikiContextLink{}, Backlinks: []engineering.Backlink{}, Sources: []wikiContextSource{}}
 	tree := engineering.WikiTree(pages)
@@ -93,17 +108,7 @@ func (h *Handler) buildWikiContext(ctx context.Context, s *engineeringState, pag
 			if tree.Resolve(link.TargetSlug) < 0 {
 				continue
 			}
-			m := idx.Map(link.TargetSlug)
-			summary, hash := m.Summary, ""
-			if m.AdoptsFirstSummary() {
-				hash = m.Sections[0].SHA
-			}
-			for _, section := range m.Sections {
-				if link.SectionAnchor != "" && section.Anchor == link.SectionAnchor {
-					summary, hash = section.Summary, section.SHA
-					break
-				}
-			}
+			summary, hash := wikiLinkSummary(idx.Map(link.TargetSlug), link.SectionAnchor)
 			targets = append(targets, target{wikiContextLink{link.TargetSlug, link.SectionAnchor, summary}, hash})
 		}
 	}
