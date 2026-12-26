@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { issueStatusKeys } from "@multica/core/issue-statuses/queries";
@@ -536,6 +536,18 @@ describe("ListView live motion integration", () => {
     expect(screen.getByText("Issue 3")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="issue-row-arrival-highlight"]')).toBeNull();
     expect(animateSpy).not.toHaveBeenCalled();
+  });
+
+  it("removes rows excluded by a milestone filter without waiting for an exit animation", async () => {
+    const first = makeIssue("1", "todo", 1);
+    const second = makeIssue("2", "todo", 2);
+    const { rerenderList } = renderList([first, second], ["todo"], {
+      todo: makePage({ total: 2, loaded: 2 }),
+    } as IssueStatusPagination);
+    expect(screen.getByText("Issue 2")).toBeInTheDocument();
+    rerenderList([first], ["todo"], { todo: makePage({ total: 1, loaded: 1 }) } as IssueStatusPagination, "milestone:1");
+    await waitFor(() => expect(screen.queryByText("Issue 2")).not.toBeInTheDocument());
+    expect(screen.getByText("Issue 1")).toBeInTheDocument();
   });
 
   it("does not flash the empty-status placeholder while a nonzero group is fetching its rows", () => {
