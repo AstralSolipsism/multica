@@ -15,6 +15,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 export function C4Lookup({ value, onSearch }: { value?: string; onSearch: (value: string) => void }) {
   const { t } = useT("engineering");
@@ -52,6 +53,7 @@ function ComponentDetails({ item, projectId, prefix, locate }: {
     <div className="break-all font-mono text-micro">{item.fqn}{item.status === "renamed" && <> → {item.current_fqn}</>}</div>
     <div className="text-micro text-muted-foreground">{item.kind} · {t(($) => $.wiki.c4.verified, { number: item.last_verified_revision_number })}</div>
     {locate && <Button type="button" variant="outline" size="xs" onClick={locate}>{t(($) => $.wiki.c4.locate)}</Button>}
+    <ImpactPreviewDrawer projectId={projectId} request={{ page_slug: item.page_slug, component_fqn: item.fqn, to_revision: item.revision_number }} />
     <div className={row}>
       <div className="text-muted-foreground">{t(($) => $.wiki.c4.owner)} · {`r${item.latest_revision_number}`}</div>
       <div className="break-all font-mono">{item.current_paths.join(", ") || "—"}</div>
@@ -125,6 +127,9 @@ export function C4ComponentPanel({ wsId, projectId, model, revision, query, elem
         </div>)}
       {links.map((e, i) =>
         <div key={i} className="border-t pt-1 text-muted-foreground">
+          <ImpactPreviewDrawer compact projectId={projectId} request={{
+            page_slug: model.page_slug, edge_source: e.source, edge_target: e.target, to_revision: revision,
+          }} />
           <span className="break-all font-mono text-micro">{e.source === element.id ? "→ " + e.target : "← " + e.source}</span>
           {(e.relations ?? [e.label]).map((label, j) => <div key={j}>{label}</div>)}
         </div>)}

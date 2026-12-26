@@ -20,6 +20,7 @@ import { PropRow } from "../../common/prop-row";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { wikiAnchorHref } from "../../projects/components/engineering-baseline-issue-links";
+import { ImpactPreviewDrawer } from "../../projects/components/engineering-impact-preview-drawer";
 import {
   IssueSidebarCollapsible,
   IssueSidebarPropertyGrid,
@@ -294,6 +295,8 @@ function ClauseBindingRow({ binding, issueId }: { binding: IssueClauseBinding; i
           {tags}
         </button>}
       />}
+      {binding.relationKind === "changes" && <ImpactPreviewDrawer projectId={binding.targetProjectId}
+        request={{ page_slug: binding.pageSlug, issue_id: issueId, clause_id: binding.clauseId }} />}
       {!binding.historical && binding.basisSuperseded ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">
           <span className="min-w-0 flex-1">{t(($) => $.clauseBindings.staleHint, { number: binding.latestEffective?.revisionNumber ?? "?" })}</span>

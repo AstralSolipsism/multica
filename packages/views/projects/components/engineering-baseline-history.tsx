@@ -30,6 +30,7 @@ import { wikiActivityKindKey } from "./engineering-utils";
 import { useFormatRelativeDate } from "./labels";
 import { WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
 import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 
@@ -205,6 +206,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
             <Switch checked={changesOnly} onCheckedChange={setChangesOnly} aria-label={t(($) => $.wiki.historyChangesOnly)} />
             {t(($) => $.wiki.historyChangesOnly)}
           </label>
+          <ImpactPreviewDrawer projectId={props.projectId} request={{ page_slug: props.page.slug, from_revision: baseNumber, to_revision: selected }} />
           <div className="ml-auto flex items-center gap-2">
             <WikiDiffLegend />
             <WikiDiffSummary before={before} after={after} entries={entries} />

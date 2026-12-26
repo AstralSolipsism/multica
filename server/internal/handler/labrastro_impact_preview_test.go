@@ -1,0 +1,204 @@
+package handler
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+func (f baselineWikiFixture) preview(body map[string]any) *testutil.Response {
+	f.t.Helper()
+	return testutil.Call(f.t, testHandler.impactPreview, f.request("member", "POST", "/baseline/impact-preview", body, nil))
+}
+
+func TestImpactPreviewFromDraftToHistory(t *testing.T) {
+	env, private := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
+	f := env.f
+	addProjectMemberRow(t, private.f.project, f.memberUser)
+	bind := func(project, status, title string) string {
+		id := dbfx.Issue(t, title, testutil.Cols{"project_id": project, "status": status})
+		issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+		return id
+	}
+	started := createTestCustomStatus(t, "discuss_"+uuid.NewString()[:6], issuestatus.CategoryStarted)
+	waiting := createTestCustomStatus(t, "queue_"+uuid.NewString()[:6], issuestatus.CategoryUnstarted)
+	id := bind(private.f.project, started.Key, "Private discussion")
+	bind(f.project, waiting.Key, "Queued")
+	bind(f.project, "blocked", "Blocked")
+	bind(f.project, "done", "Delivered")
+	bind(f.project, "cancelled", "Closed")
+	f.create("session", "Caller", "caller", nil, nil, "## Use\n[[rules#BR-1]]")
+	f.create("session", "Indirect", "indirect", nil, nil, "## Client\n[[caller#Use]]")
+	const model = "```c4\nspecification { element system tag contract }\n" + `model {
+		payments = system 'Payments' {
+			#contract
+			metadata { path 'api/payments' test 'payments_test.go' clause 'rules#BR-1' }
+		}
+		ledger = system 'Ledger' { metadata { path 'api/ledger' } }
+		payments -> ledger 'Writes'
+	}` + "\n```"
+	f.create("session", "Map", "map", nil, nil, model)
+	read := func(body map[string]any) traceability.ImpactPreviewResult {
+		t.Helper()
+		var result traceability.ImpactPreviewResult
+		f.preview(body).Want(200).JSON(&result)
+		return result
+	}
+	const draft = "## [BR-1] One\nNew rule"
+	req := map[string]any{"page_slug": "rules", "base_revision_number": 3, "draft_markdown": draft}
+	got := read(req)
+	if got.Outcome != "affected" || len(got.InFlight) != 3 || len(got.Historical) != 2 || len(got.Implementations) != 1 || len(got.Tests) != 1 ||
+		len(got.Paths) != 2 || got.Paths[1][1] != "caller#Use" || got.SourceRevisionID != "" {
+		t.Fatalf("%+v", got)
+	}
+	if got = read(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}); got.Outcome != "confirmed_no_impact" || len(got.InFlight) != 0 || got.Changes[0].Edit != "editorial" {
+		t.Fatal(got)
+	}
+	if got = read(map[string]any{"page_slug": "rules", "content_markdown": "## [BR-1] Renamed\nnew", "base_revision": 3}); got.Outcome != "confirmed_no_impact" {
+		t.Fatal(got)
+	}
+	f.fullWrite("session", "rules", 3, draft)
+	f.preview(req).Want(409)
+	if got = read(map[string]any{"page_slug": "rules", "from_revision": 3, "to_revision": 4}); got.SourceRevisionID == "" || len(got.InFlight) != 3 || len(got.Paths) != 2 {
+		t.Fatal(got)
+	}
+	fromIssue := map[string]any{"page_slug": "rules", "issue_id": id}
+	if got = read(fromIssue); got.From != 1 || got.To != 3 || got.Changes[0].ClauseID != env.clause {
+		t.Fatal(got)
+	}
+	edge := map[string]any{"page_slug": "map", "edge_source": "payments", "edge_target": "ledger"}
+	if got = read(edge); len(got.Implementations) != 2 || len(got.InFlight) != 3 || got.Changes[0].Kind != "edge" ||
+		len(got.Paths) != 2 || strings.Join(got.Paths[1], "/") != "payments → ledger/map#payments/rules#BR-1/caller#Use/indirect#Client" {
+		t.Fatal(got)
+	}
+	f.preview(map[string]any{"page_slug": "map", "from_revision": 1, "to_revision": 1, "component_fqn": "missing"}).Want(404)
+	if got = read(map[string]any{"page_slug": "map", "from_revision": 1, "to_revision": 1, "component_fqn": "ledger"}); got.Outcome != "confirmed_no_impact" {
+		t.Fatal(got)
+	}
+	unmapped := strings.Replace(model, "path 'api/ledger'", "test 'ledger_test.go'", 1)
+	if got = read(map[string]any{"page_slug": "map", "base_revision_number": 1, "draft_markdown": unmapped}); got.Outcome != "insufficient_coverage" || len(got.Uncertainties.Unmapped) != 1 || got.Uncertainties.Unmapped[0] != "map#ledger" {
+		t.Fatal(got)
+	}
+	changed := strings.NewReplacer("api/payments", "api/updated", "payments_test.go", "new_test.go", "Writes", "Reads").Replace(model)
+	got = read(map[string]any{"page_slug": "map", "draft_markdown": changed, "base_revision_number": 1})
+	if len(got.Changes) != 3 || len(got.InFlight) != 3 || got.Tests[0].Entry != "payments_test.go" || got.Changes[0].Element.After.Metadata["path"] != "api/updated" ||
+		!slices.Equal(got.Tests[0].Path, []string{"map#payments"}) {
+		t.Fatal(got)
+	}
+	removeProjectMemberRow(t, private.f.project, f.memberUser)
+	f.preview(fromIssue).Want(404)
+	var limited traceability.ImpactPreviewResult
+	text := f.preview(map[string]any{"page_slug": "rules", "section": "BR-1"}).Want(200).JSON(&limited).Text()
+	if limited.Uncertainties.Restricted != 1 || limited.Outcome != "insufficient_coverage" || strings.Contains(text, id) || strings.Contains(text, "Private discussion") || strings.Contains(text, private.f.project) {
+		t.Fatal(text)
+	}
+}
+
+func TestImpactPreviewAggregatedEdge(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	id := dbfx.Issue(t, "API change", testutil.Cols{"project_id": f.project, "status": "todo"})
+	issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+	const model = "```c4\nspecification { element system element container }\n" + `model {
+		web = system 'Web' { metadata { path 'web' } }
+		app = system 'App' {
+			api = container 'API' { metadata { path 'api' test 'api_test.go' clause 'rules#BR-1' } }
+			jobs = container 'Jobs' { metadata { path 'jobs' clause 'missing' } }
+		}
+		web -> app.api 'Calls'
+		web -> app.jobs 'Schedules'
+	}
+	views { view index { include * } view inside of app { include * } }` + "\n```"
+	f.create("session", "Map", "map", nil, nil, model)
+	q := map[string]any{"page_slug": "map", "edge_source": "web", "edge_target": "app", "to_revision": 1}
+	var got traceability.ImpactPreviewResult
+	f.preview(q).Want(200).JSON(&got)
+	if len(got.Changes) != 2 || len(got.Implementations) != 3 || len(got.Tests) != 1 ||
+		got.Tests[0].FQN != "app.api" || got.Tests[0].Entry != "api_test.go" || len(got.InFlight) != 1 || got.InFlight[0].ID != id {
+		t.Fatal(got)
+	}
+	q["from_revision"] = 1
+	f.preview(q).Want(200).JSON(&got)
+	if got.Outcome != "confirmed_no_impact" {
+		t.Fatal(got)
+	}
+	f.fullWrite("session", "map", 1, strings.Replace(model, "Schedules", "Queues", 1))
+	q["to_revision"] = 2
+	f.preview(q).Want(200).JSON(&got)
+	if len(got.Changes) != 2 || !slices.Equal(got.Uncertainties.Unmapped, []string{"missing"}) || len(got.InFlight) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestImpactPreviewMovedClause(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	f.fullWrite("session", "rules", 3, "Moved")
+	f.create("session", "Destination", "destination", nil, nil, "## [BR-1] One\nChanged")
+	var target string
+	if err := testPool.QueryRow(t.Context(), "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	id := dbfx.Issue(t, "Move", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "changes", env.target, target)).Want(200)
+	f.fullWrite("session", "destination", 1, "## [BR-1] Later rename\nChanged")
+	var got traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "destination", "issue_id": id}).Want(200).JSON(&got)
+	if got.From != 3 || got.To != 1 || len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Lineage, []string{"moved"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestImpactPreviewSectionAndLineage(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	const first = "## [BR-4] Rule\nOld\n## [BR-5] Other\nOld"
+	f.create("session", "Rules", "rules", nil, nil, first)
+	f.create("session", "Caller", "caller", nil, nil, "## Use\n[[rules#BR-4]]\n## Future\n[[rules#BR-6]]")
+	var got traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "rules", "base_revision_number": 1, "draft_markdown": first + "\n## [BR-6] Future rule\nNew"}).Want(200).JSON(&got)
+	if len(got.Paths) != 1 || got.Paths[0][1] != "caller#Future" {
+		t.Fatal(got)
+	}
+	f.preview(map[string]any{"page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "draft_markdown": "Revised", "edit_kind_hint": "fact_sync"}).Want(200).JSON(&got)
+	if len(got.Changes) != 1 || got.Changes[0].Ref != "BR-4" || got.Changes[0].Edit != "fact_sync" || len(got.Paths) != 0 {
+		t.Fatal(got)
+	}
+	f.tryWrite("session", "rules", map[string]any{
+		"base_revision_number": 1, "content_markdown": "## [BR-6] First\nOne\n## [BR-7] Second\nTwo\n## [BR-5] Other\nOld",
+		"lineage_hints": map[string][]string{"BR-4": {"BR-6", "BR-7"}},
+	}).Want(200)
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2, "clause_id": "BR-4"}).Want(200).JSON(&got)
+	if len(got.Changes) != 1 || got.Changes[0].Operation != "removed" || len(got.Changes[0].Lineage) != 2 || len(got.Paths) != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestImpactPreviewEmptyAndTruncated(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	q := map[string]any{"page_slug": "rules", "section": "BR-4"}
+	f.preview(q).Want(409)
+	f.enable()
+	f.create("member", "Rules", "rules", nil, nil, "## [BR-4] Rule\nOld")
+	var got traceability.ImpactPreviewResult
+	f.preview(q).Want(200).JSON(&got)
+	if got.Outcome != "no_links_found" || len(got.Uncertainties.Unregistered) != 1 {
+		t.Fatal(got)
+	}
+	f.preview(map[string]any{"page_slug": "rules", "base_revision_number": 1, "draft_markdown": "## [BR-4] Rule\nOld"}).Want(200).JSON(&got)
+	if got.Outcome != "confirmed_no_impact" {
+		t.Fatal(got)
+	}
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 1}).Want(400)
+	f.preview(map[string]any{"page_slug": "rules", "section": "missing"}).Want(404)
+	f.create("member", "Callers", "callers", nil, nil, strings.Repeat("## Ref\n[[rules#BR-4]]\n", 101))
+	f.preview(q).Want(200).JSON(&got)
+	if got.Outcome != "insufficient_coverage" || !got.Uncertainties.Truncated || len(got.Paths) != 100 {
+		t.Fatal(got)
+	}
+}

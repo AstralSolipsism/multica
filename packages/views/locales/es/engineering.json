@@ -478,6 +478,28 @@
     "deferred": "Se procesará tras la ejecución actual",
     "steered": "Enviado a la ejecución actual"
   },
+  "impactPreview": {
+    "title": "Vista previa del impacto",
+    "affected": "Elementos afectados",
+    "confirmed_no_impact": "Ausencia de impacto confirmada",
+    "no_links_found": "No se encontraron vínculos",
+    "insufficient_coverage": "Cobertura incompleta",
+    "unstarted": "Tareas sin iniciar",
+    "started": "En curso",
+    "historical": "Historial · solo lectura",
+    "implementations": "Implementaciones actuales",
+    "paths": "Rutas de impacto",
+    "uncertainties": "Incertidumbres",
+    "truncated": "Hay más vínculos de los que se muestran aquí.",
+    "unmapped": "Rutas sin asignar",
+    "unregistered": "Sin historial registrado",
+    "investigate": "Copiar solicitud de investigación para Wiki Agent",
+    "prompt": "Investiga la implementación y las pruebas de {{refs}}. Cita las fuentes y sugiere qué registros añadir.",
+    "copied": "Solicitud copiada",
+    "copyFailed": "No se pudo copiar la solicitud",
+    "error": "No se pudo mostrar el impacto. Revisa las versiones y el modelo C4.",
+    "readOnly": "La vista previa no guarda cambios, envía avisos ni crea tareas."
+  },
   "traceability": {
     "title": "Trazabilidad",
     "implementation": "PR de implementación",
