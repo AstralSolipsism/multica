@@ -258,6 +258,8 @@
     "move_to_new_category": "승인하면 이 {{count}}개 항목이 새 카테고리로 이동합니다",
     "new_concept_mount": "개념을 만들고 '{{title}}'에 연결",
     "proposed_by": "제안자: {{name}}",
+    "full_video": "전체 동영상 · {{duration}}",
+    "full_video_audio": "동영상 전체 오디오 · {{duration}}",
     "requested_segment": "신청 구간 {{start}}–{{end}}초 · {{media}}",
     "mount_to_concept": "개념 '{{title}}'에 연결",
     "no_mount_note": "연결 설명이 없습니다",

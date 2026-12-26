@@ -258,6 +258,8 @@
     "move_to_new_category": "承認すると、この {{count}} 件が新しいカテゴリに移動します",
     "new_concept_mount": "概念を作成して「{{title}}」に関連付け",
     "proposed_by": "提案者：{{name}}",
+    "full_video": "動画全体 · {{duration}}",
+    "full_video_audio": "動画全体の音声 · {{duration}}",
     "requested_segment": "申請区間 {{start}}–{{end}} 秒 · {{media}}",
     "mount_to_concept": "概念「{{title}}」に関連付け",
     "no_mount_note": "関連付けの説明はありません",

@@ -258,6 +258,8 @@
     "move_to_new_category": "Al aprobar, estos {{count}} elementos se moverán a la nueva categoría",
     "new_concept_mount": "Crear concepto y vincular «{{title}}»",
     "proposed_by": "Propuesto por {{name}}",
+    "full_video": "Vídeo completo · {{duration}}",
+    "full_video_audio": "Pista de audio completa · {{duration}}",
     "requested_segment": "Segmento solicitado {{start}}–{{end}} segundos · {{media}}",
     "mount_to_concept": "Vincular al concepto «{{title}}»",
     "no_mount_note": "No se proporcionó una nota de vinculación",
