@@ -34,11 +34,34 @@ const changes = <T extends z.ZodType>(item: T) => z.array(z.object({ before: ite
 const diff = z.object({
   from: revision, to: revision, elements: changes(element), edges: changes(edge), views: changes(view),
 });
+const component = revision.extend({
+  fqn: z.string(), title: z.string(), kind: z.string(), contract: z.boolean(),
+  paths: z.array(z.string()), tests: z.array(z.string()),
+  status: z.enum(["active", "renamed", "deleted", "unknown"]).catch("unknown"),
+  last_verified_revision_number: z.number(),
+  current_fqn: z.string().optional(), current_paths: z.array(z.string()),
+  clauses: z.array(z.object({
+    clause_id: z.string().nullable(), clause_key: z.string(), title: z.string().optional(),
+    page_slug: z.string().optional(), section_anchor: z.string().optional(), retired: z.boolean().default(false),
+  })),
+  historical_prs: z.array(z.object({
+    id: z.string(), clause_id: z.string(), issue_id: z.string(), issue_number: z.number(), repo_owner: z.string(), repo_name: z.string(),
+    pr_number: z.number(), title: z.string(), html_url: z.string(),
+  })),
+});
+const components = z.object({ items: z.array(component), issue_prefix: z.string() });
 
 export type C4CanvasModel = z.infer<typeof model>;
 export type C4ModelDiff = z.infer<typeof diff>;
+export type C4Component = z.infer<typeof component>;
 
 export const labrastroC4Api = {
+  async getWikiC4Components(this: ApiClient, wsId: string, project: string, page: string, number: number, query: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ page, revision: String(number), query });
+    const endpoint = `${baseline(project)}/c4/components?${params}`;
+    const raw = await clientFetch(this, endpoint, { headers: headers(wsId), signal });
+    return parseRequiredResponse<z.infer<typeof components>>(raw, components, endpoint);
+  },
   async getWikiC4(this: ApiClient, wsId: string, project: string, page: string, number?: number) {
     const endpoint = canvas(project, page) + (number ? `?revision=${number}` : "");
     return parseRequiredResponse<C4CanvasModel>(await clientFetch(this, endpoint, { headers: headers(wsId) }), model, endpoint);

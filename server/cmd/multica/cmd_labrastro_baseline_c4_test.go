@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestBaselineC4Components(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		fmt.Fprint(w, `{"items":[]}`)
+	})
+	for flag, value := range map[string]string{"--clause": "rules#BR-4", "--component": "shop.api", "--path": "api/a+b/file.go"} {
+		if _, err, code := executeBaseline(t, "c4", "components", baselineTestProject, flag, value, "--revision", "3"); code != 0 {
+			t.Fatal(err)
+		}
+		got := calls()
+		last := got[len(got)-1]
+		if last.Path != "/api/projects/"+baselineTestProject+"/baseline/c4/components" || last.Query.Get("query") != value || last.Query.Get("revision") != "3" {
+			t.Fatal(last)
+		}
+	}
+	if _, _, code := executeBaseline(t, "c4", "components", baselineTestProject, "--component", "app", "--path", "api"); code == 0 {
+		t.Fatal("ambiguous component lookup")
+	}
+}
+
 func TestBaselineC4ReadOnly(t *testing.T) {
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
 		if r.Method == "POST" {

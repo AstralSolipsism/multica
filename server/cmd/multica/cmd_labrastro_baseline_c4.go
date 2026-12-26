@@ -12,11 +12,13 @@ func init() { baselineSubcommands = append(baselineSubcommands, newC4Cmd) }
 
 func newC4Cmd() *cobra.Command {
 	root := &cobra.Command{Use: "c4", Short: "Inspect LikeC4 views derived from Wiki revisions"}
-	for _, action := range []string{"validate", "inspect", "diff", "export"} {
+	for _, action := range []string{"validate", "inspect", "diff", "export", "components"} {
 		cmd := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runC4}
 		flags := cmd.Flags()
 		flags.String("page", "", "Wiki page slug or UUID")
-		_ = cmd.MarkFlagRequired("page")
+		if action != "components" {
+			_ = cmd.MarkFlagRequired("page")
+		}
 		if action != "export" {
 			flags.String("output", "json", "Output format (json)")
 		}
@@ -28,6 +30,12 @@ func newC4Cmd() *cobra.Command {
 			flags.String("revision", "", "Wiki revision (default latest)")
 		}
 		switch action {
+		case "components":
+			cmd.Short = "Look up Wiki component ownership, tests and merged pull requests"
+			flags.String("component", "", "Component FQN")
+			flags.String("path", "", "Repository-relative file, directory or test entry")
+			flags.String("clause", "", "Clause key or UUID")
+			cmd.MarkFlagsMutuallyExclusive("component", "path", "clause")
 		case "validate":
 			flags.String("content-file", "", "Validate a draft Wiki Markdown file instead of a stored revision")
 			cmd.MarkFlagsMutuallyExclusive("content-file", "revision")
@@ -80,7 +88,18 @@ func runC4(cmd *cobra.Command, args []string) error {
 		}
 		err = client.PostJSON(ctx, base+"/c4/validate", map[string]string{"page_slug": page, "content_markdown": content}, &raw)
 	} else {
-		if cmd.Name() == "diff" {
+		switch cmd.Name() {
+		case "components":
+			path = base + "/c4/components"
+			if page != "" {
+				q.Set("page", page)
+			}
+			for _, flag := range []string{"component", "path", "clause"} {
+				if value := mustString(cmd, flag); value != "" {
+					q.Set("query", value)
+				}
+			}
+		case "diff":
 			path += "/diff"
 		}
 		err = client.GetJSON(ctx, path+"?"+q.Encode(), &raw)

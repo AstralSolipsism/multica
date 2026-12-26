@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func (h *Handler) RegisterLabrastroC4CanvasRoutes(r chi.Router) {
@@ -55,6 +57,18 @@ func (h *Handler) validateC4(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, model)
 }
 
+func wikiC4Model(ctx context.Context, page db.ProjectBaselinePage, rev db.ProjectBaselineRevision) (c4.C4CanvasModel, error) {
+	// Keep historical references navigable after the page is renamed.
+	model, err := c4.Parse(ctx, c4.Revision{
+		PageSlug: page.Slug, PageID: uuidToString(page.ID), RevisionID: uuidToString(rev.ID),
+		Number: rev.RevisionNumber, Latest: page.LastRevisionNumber,
+	}, rev.ContentMarkdown)
+	if err != nil {
+		return model, baselineError(503, "c4_compiler_unavailable")
+	}
+	return model, nil
+}
+
 func (h *Handler) readC4(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s := h.c4Reader(w, r)
@@ -80,13 +94,9 @@ func (h *Handler) readC4(action string) http.HandlerFunc {
 			if err != nil {
 				return c4.C4CanvasModel{}, err
 			}
-			// Keep historical references navigable after the page is renamed.
-			model, err := c4.Parse(ctx, c4.Revision{
-				PageSlug: page.Slug, PageID: uuidToString(page.ID), RevisionID: uuidToString(rev.ID),
-				Number: n, Latest: page.LastRevisionNumber,
-			}, rev.ContentMarkdown)
+			model, err := wikiC4Model(ctx, page, rev)
 			if err != nil {
-				return model, baselineError(503, "c4_compiler_unavailable")
+				return model, err
 			}
 			if action == "diff" && len(model.Diagnostics) > 0 {
 				return model, baselineError(422, "c4_invalid_revision")
