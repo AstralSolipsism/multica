@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/agent"
@@ -110,14 +112,21 @@ func TestRunPlanQuotaCollector_ServesRequestsOnce(t *testing.T) {
 	d.planQuotaRequests.notify(kimiQuotaProvider)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go d.runPlanQuotaCollector(ctx, kimiQuotaProvider, requests,
-		func() []string { return d.runtimeIDsForProvider(kimiQuotaProvider) }, collect)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.runPlanQuotaCollector(ctx, kimiQuotaProvider, requests,
+			func() []string { return d.runtimeIDsForProvider(kimiQuotaProvider) }, collect)
+	}()
 
 	waitForQuotaCondition(t, "snapshot cached", func() bool {
 		_, ok := cachedQuotaObservedAt(d, "rt-kimi")
 		return ok
 	})
 	cancel()
+	// The collector must be gone before the test ends: the cadence cleanup
+	// restores globals it still reads.
+	<-done
 	if calls.Load() != 1 {
 		t.Fatalf("collect called %d times, want one observation", calls.Load())
 	}
@@ -236,44 +245,115 @@ func TestRecordRuntimePlanQuota_UnchangedContentKeepsTimestamp(t *testing.T) {
 	}
 }
 
-// A runtime that joins the local set gets its baseline without any task: the
-// runtime-set subscriber asks for it, and a later join does the same.
-func TestPlanQuotaRuntimeSetLoop_BaselinesJoinedRuntimes(t *testing.T) {
-	shortenPlanQuotaCadence(t)
+// startSynctestQuotaLoops runs the kimi collector and the runtime-set loop
+// on a fresh daemon inside a testing/synctest bubble; settle lets every
+// pending observation (debounce and cooldown included) run to completion.
+// The returned stop must be called before the bubble ends.
+func startSynctestQuotaLoops(t *testing.T, collect planQuotaCollectFunc) (*Daemon, func(), func()) {
+	t.Helper()
 	d := newQuotaLoopTestDaemon()
 	d.runtimeSet = newRuntimeSetWatcher()
-	var calls atomic.Int64
-	stopKimi, collectorDone := startKimiCollector(t, d, func(context.Context) (*protocol.RuntimePlanQuota, error) {
-		calls.Add(1)
-		return kimiTestQuota(time.Now().Unix()), nil
-	})
+	requests, _ := d.planQuotaRequests.subscribe(kimiQuotaProvider)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go d.planQuotaRuntimeSetLoop(ctx)
-
-	waitForQuotaCondition(t, "startup baseline", func() bool {
-		_, ok := cachedQuotaObservedAt(d, "rt-kimi")
-		return ok
-	})
-	before := calls.Load()
-	if before != 1 {
-		t.Fatalf("startup baseline took %d observations, want 1", before)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		d.runPlanQuotaCollector(ctx, kimiQuotaProvider, requests, func() []string { return d.runtimeIDsForProvider(kimiQuotaProvider) }, collect)
+	}()
+	go func() { defer wg.Done(); d.planQuotaRuntimeSetLoop(ctx) }()
+	return d, func() { cancel(); wg.Wait() }, func() {
+		time.Sleep(planQuotaCooldown + planQuotaDebounce)
+		synctest.Wait()
 	}
+}
 
-	// A second kimi runtime registers: it has no snapshot yet, so the
-	// provider is observed once more and the newcomer is covered.
-	d.mu.Lock()
-	d.workspaces["ws-1"].runtimeIDs = append(d.workspaces["ws-1"].runtimeIDs, "rt-kimi-2")
-	d.runtimeIndex["rt-kimi-2"] = Runtime{ID: "rt-kimi-2", Provider: "kimi"}
-	d.mu.Unlock()
-	d.notifyRuntimeSetChanged()
-	waitForQuotaCondition(t, "joined runtime baselined", func() bool {
-		_, ok := cachedQuotaObservedAt(d, "rt-kimi-2")
-		return ok
+// The runtime-set loop baselines a provider when its membership grows — at
+// daemon start, on a registration, and on a re-join after a leave — and only
+// then: a failed baseline is not retried because some other provider's
+// runtime registered.
+func TestPlanQuotaRuntimeSetLoop_BaselinesMembershipGrowth(t *testing.T) {
+	joinKimi := func(d *Daemon, id string) {
+		d.mu.Lock()
+		d.workspaces["ws-1"].runtimeIDs = append(d.workspaces["ws-1"].runtimeIDs, id)
+		d.runtimeIndex[id] = Runtime{ID: id, Provider: "kimi"}
+		d.mu.Unlock()
+		d.notifyRuntimeSetChanged()
+	}
+	t.Run("startup and a later join", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int64
+			d, stop, settle := startSynctestQuotaLoops(t, func(context.Context) (*protocol.RuntimePlanQuota, error) {
+				calls.Add(1)
+				return kimiTestQuota(time.Now().Unix()), nil
+			})
+			defer stop()
+			settle()
+			if calls.Load() != 1 {
+				t.Fatalf("startup took %d observations, want 1", calls.Load())
+			}
+			joinKimi(d, "rt-kimi-2")
+			settle()
+			if _, ok := cachedQuotaObservedAt(d, "rt-kimi-2"); !ok || calls.Load() != 2 {
+				t.Fatalf("join: observed %d times, newcomer cached=%v, want one more observation", calls.Load(), ok)
+			}
+		})
 	})
-	cancel()
-	stopKimi()
-	<-collectorDone
+	t.Run("a failed baseline waits for real growth", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int64
+			d, stop, settle := startSynctestQuotaLoops(t, func(context.Context) (*protocol.RuntimePlanQuota, error) {
+				if calls.Add(1) == 1 {
+					return nil, errors.New("source down")
+				}
+				return kimiTestQuota(time.Now().Unix()), nil
+			})
+			defer stop()
+			settle()
+			// Only a codex runtime registers: kimi's membership did not grow.
+			d.mu.Lock()
+			d.workspaces["ws-1"].runtimeIDs = append(d.workspaces["ws-1"].runtimeIDs, "rt-codex-2")
+			d.runtimeIndex["rt-codex-2"] = Runtime{ID: "rt-codex-2", Provider: "codex"}
+			d.mu.Unlock()
+			d.notifyRuntimeSetChanged()
+			settle()
+			if calls.Load() != 1 {
+				t.Fatalf("unrelated registration re-observed kimi: %d observations, want 1", calls.Load())
+			}
+			joinKimi(d, "rt-kimi-2")
+			settle()
+			if calls.Load() != 2 {
+				t.Fatalf("kimi registration took %d observations, want the retry", calls.Load())
+			}
+		})
+	})
+	t.Run("a re-joined id is observed again", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int64
+			d, stop, settle := startSynctestQuotaLoops(t, func(context.Context) (*protocol.RuntimePlanQuota, error) {
+				calls.Add(1)
+				return kimiTestQuota(time.Now().Unix()), nil
+			})
+			defer stop()
+			settle()
+			// The workspace leaves (daemon.go drops the runtime index but not
+			// the plan-quota cache), then returns with the same runtime id.
+			d.mu.Lock()
+			delete(d.runtimeIndex, "rt-kimi")
+			d.workspaces["ws-1"].runtimeIDs = []string{"rt-codex"}
+			d.mu.Unlock()
+			d.notifyRuntimeSetChanged()
+			settle()
+			if calls.Load() != 1 {
+				t.Fatalf("a leave took %d observations, want none", calls.Load())
+			}
+			joinKimi(d, "rt-kimi")
+			settle()
+			if calls.Load() != 2 {
+				t.Fatalf("re-join took %d observations, want the baseline again", calls.Load())
+			}
+		})
+	})
 }
 
 // A task exit on an omp/kimi runtime requests one observation; other

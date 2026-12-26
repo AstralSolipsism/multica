@@ -276,9 +276,14 @@ func TestOmpPlanQuotaLoop_RecordsAllOmpRuntimes(t *testing.T) {
 	d.planQuotaRequests.notify(ompQuotaProvider)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go d.ompPlanQuotaLoopWithCommand(ctx, requests, func(context.Context) ([]byte, error) {
-		return raw, nil
-	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.ompPlanQuotaLoopWithCommand(ctx, requests, func(context.Context) ([]byte, error) {
+			return raw, nil
+		})
+	}()
+	defer func() { cancel(); <-done }() // gone before the cadence cleanup restores its globals
 	waitForQuotaCondition(t, "omp snapshots recorded", func() bool {
 		for _, id := range []string{"rt-omp-1", "rt-omp-2"} {
 			v, ok := d.planQuotaCache.Load(id)

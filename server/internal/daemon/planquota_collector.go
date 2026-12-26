@@ -117,32 +117,37 @@ func (d *Daemon) observePlanQuota(ctx context.Context, name string, targetsOf pl
 		"collector", name, "runtimes", len(targets), "windows", len(quota.Windows))
 }
 
-// planQuotaRuntimeSetLoop takes the baseline observation of a provider whose
-// runtime has no cached snapshot yet: at daemon start, when an omp/kimi
-// runtime registers, and after a re-registration replaced its ids. Runtimes
-// that leave the set drop their cache entry, so "no entry" is the single
-// signal for all three.
+// planQuotaRuntimeSetLoop takes a baseline observation of a provider whose
+// membership grew: at daemon start, when an omp/kimi runtime registers, and
+// when a runtime re-joins after leaving. The loop keeps its own record of
+// each provider's members — a failed baseline is not retried because an
+// unrelated runtime registered, and a re-joined id is observed again even
+// when its old cache entry survived the leave.
 func (d *Daemon) planQuotaRuntimeSetLoop(ctx context.Context) {
 	runtimeSetCh, unsub := d.runtimeSet.Subscribe()
 	defer unsub()
-	d.requestPlanQuotaBaselines()
+	members := map[string]map[string]bool{}
 	for {
+		for _, provider := range planQuotaProviders {
+			ids := d.runtimeIDsForProvider(provider)
+			previous := members[provider]
+			current := make(map[string]bool, len(ids))
+			grew := false
+			for _, id := range ids {
+				current[id] = true
+				if !previous[id] {
+					grew = true
+				}
+			}
+			members[provider] = current
+			if grew {
+				d.planQuotaRequests.notify(provider)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-runtimeSetCh:
-			d.requestPlanQuotaBaselines()
-		}
-	}
-}
-
-func (d *Daemon) requestPlanQuotaBaselines() {
-	for _, provider := range planQuotaProviders {
-		for _, runtimeID := range d.runtimeIDsForProvider(provider) {
-			if _, ok := d.planQuotaCache.Load(runtimeID); !ok {
-				d.planQuotaRequests.notify(provider)
-				break
-			}
 		}
 	}
 }
