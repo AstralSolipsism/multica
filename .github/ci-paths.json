@@ -61,6 +61,7 @@
     "scripts/gofmt-upstream-exceptions.txt",
     "scripts/branding-policy.json",
     "packages/core/agents/mcp-support.ts",
+    "packages/core/api/__fixtures__/inspiration-contract.v1.json",
     "packages/core/runtimes/cli-version.ts",
     "packages/core/types/inbox.ts",
     ".multica/environments.toml",
