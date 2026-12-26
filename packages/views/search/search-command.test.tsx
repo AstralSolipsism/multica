@@ -1495,7 +1495,7 @@ describe("SearchCommand", () => {
         {
           issue_id: issue.id,
           item_id: "inbox-1",
-          snoozed_until: "2026-12-25T09:00:00Z",
+          snoozed_until: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
           standalone: true,
         },
       ]);
