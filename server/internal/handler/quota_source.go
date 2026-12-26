@@ -696,7 +696,7 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 	}
 	for _, ws := range workspaces {
 		event := events.Event{
-			Type:        protocol.EventRuntimeTelemetryUpdated,
+			Type:        protocol.EventQuotaSourceUpdated,
 			WorkspaceID: uuidToString(ws.ID),
 			ActorType:   "system",
 			Payload:     map[string]any{},
