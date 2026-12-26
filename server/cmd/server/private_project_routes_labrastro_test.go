@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,9 +10,11 @@ import (
 	"github.com/google/uuid"
 
 	dbfx "github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func init() {
+	projectScopedRouteParams["baseline-bindings/{bindingId}"] = func(f *privateRouteFixture, _ string) string { return f.baselineBinding() }
 	projectScopedRouteParams["environment-proxy/{environmentId}"] = func(f *privateRouteFixture, _ string) string { return f.environment() }
 	projectScopedRouteParams["tips/{tipId}"] = func(f *privateRouteFixture, _ string) string { return f.tip() }
 	// A team notification rule, its records and its approvals are scoped to a
@@ -58,6 +61,33 @@ func init() {
 			return `{"issue_ids":["` + f.issue() + `"],"milestone":1}`
 		},
 	}
+}
+
+func (f *privateRouteFixture) baselineBinding() string {
+	return f.once("baselineBinding", func() string {
+		ws := f.fx.WorkspaceID
+		project := "/api/projects/" + f.projectID
+		f.t.Cleanup(func() {
+			_ = db.New(f.fx.Pool).LabrastroDeleteProjectEngineering(context.Background(), db.LabrastroDeleteProjectEngineeringParams{
+				WorkspaceID: ppUUID(ws), ProjectID: ppUUID(f.projectID),
+			})
+		})
+		if res := privateRouteCall(testServer.Config.Handler, ws, testToken, http.MethodPatch, project+"/engineering", `{"enabled":true}`); res.status != http.StatusOK {
+			f.t.Fatalf("enable private project engineering: %v", res)
+		}
+		page := privateRouteCall(testServer.Config.Handler, ws, testToken, http.MethodPost, project+"/baseline/pages",
+			`{"title":"Rules","slug":"rules","content_markdown":"## [BR-1] Release rule"}`)
+		if page.status != http.StatusCreated {
+			f.t.Fatalf("create private baseline page: %v", page)
+		}
+		var clause, version string
+		f.fx.QueryRow(f.t, `SELECT id, effective_version_id FROM project_baseline_clause
+			WHERE workspace_id = $1 AND project_id = $2 AND clause_key = 'BR-1'`, ws, f.projectID).Scan(&clause, &version)
+		return f.fx.Insert(f.t, "issue_baseline_clause_binding", dbfx.Cols{
+			"workspace_id": ws, "issue_id": f.issue(), "issue_project_id": f.projectID, "target_project_id": f.projectID,
+			"clause_id": clause, "relation_kind": "follows", "target_clause_version_id": version,
+		})
+	})
 }
 
 func (f *privateRouteFixture) tip() string {

@@ -1,4 +1,5 @@
 import { installLabrastroEngineeringApi, type LabrastroEngineeringApi } from "./labrastro-engineering-api";
+import { installLabrastroClauseBindingApi, type LabrastroClauseBindingApi } from "./labrastro-clause-binding-api";
 import { installLabrastroAgentFolderApi, type LabrastroAgentFolderApi } from "./labrastro-agent-folder-api";
 import type { ApiClient, ApiError } from "./client";
 import { installLabrastroSkillApi, type LabrastroSkillApi } from "./labrastro-skill-api";
@@ -198,6 +199,7 @@ declare module "./client" {
     LabrastroChatSessionApi,
     LabrastroAgentFolderApi,
     LabrastroEngineeringApi,
+    LabrastroClauseBindingApi,
     LabrastroSkillApi,
     LabrastroMessageDeliveryApi,
     LabrastroLarkApi,
@@ -232,6 +234,7 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroApiMethods(target, labrastroChatSessionApi);
   installLabrastroAgentFolderApi(target);
   installLabrastroEngineeringApi(target);
+  installLabrastroClauseBindingApi(target);
   installLabrastroSkillApi(target);
   installLabrastroMessageDeliveryApi(target);
   installLabrastroLarkApi(target);
