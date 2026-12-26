@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { downloadBlob } from "../../editor/utils/mermaid-export";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
-import { WikiDiffLegend } from "./engineering-baseline-diff";
+import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 
 const Graph = lazy(() => import("./engineering-baseline-c4-graph"));

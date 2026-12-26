@@ -73,24 +73,27 @@ model {
   view components of app.api { include * }
 }
 ` + "```"
-	parse := func(markdown string) C4CanvasModel {
+	parse := func(number int32, markdown string) C4CanvasModel {
 		t.Helper()
-		m, err := Parse(t.Context(), Revision{Number: 2, Latest: 3, PageSlug: "architecture"}, markdown)
+		m, err := Parse(t.Context(), Revision{Number: number, Latest: 3, PageSlug: "architecture"}, markdown)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return m
 	}
-	a := parse(page)
+	a := parse(2, page)
 	if len(a.Diagnostics) > 0 || !a.Stale || len(a.Elements) != 4 || len(a.Views) != 3 || len(a.Edges) != 1 || a.Edges[0].Target != "app.api" || a.Views[0].Edges[0].Target != "app" {
 		t.Fatalf("%+v", a)
 	}
-	b := parse(strings.ReplaceAll(strings.Replace(page, "specification", "\ufeffspecification", 1), "\n", "\r\n"))
-	if b.SHA != a.SHA || len(Diff(a, b).Elements) > 0 {
+	draft := parse(0, strings.ReplaceAll(strings.Replace(page, "specification", "\ufeffspecification", 1), "\n", "\r\n"))
+	if draft.SHA != a.SHA || len(Diff(a, draft).Elements) > 0 {
 		t.Fatal("normalization changed identity")
 	}
-	c := parse(strings.NewReplacer("path 'api'", "path 'pkg'", "'calls'", "'reads'").Replace(page))
-	diff := Diff(a, c)
+	latest := parse(3, strings.NewReplacer("path 'api'", "path 'pkg'", "'calls'", "'reads'").Replace(page))
+	if draft.Stale || latest.Stale {
+		t.Fatalf("draft stale=%t, latest stale=%t", draft.Stale, latest.Stale)
+	}
+	diff := Diff(a, latest)
 	if len(diff.Elements) != 1 || diff.Elements[0].After.ID != "app.api.service" || diff.Elements[0].Before.Metadata["clause"] != "BR-4" || diff.Elements[0].After.Metadata["path"] != "pkg" || len(diff.Edges) != 2 || diff.Edges[0].After.Label != "reads" || diff.Edges[1].Before.Label != "calls" {
 		t.Fatal(diff)
 	}
@@ -101,7 +104,7 @@ model {
 		{"element system", "element bad element system", "project.kind"},
 		{"include *", "include missing", "likec4."},
 	} {
-		invalid := parse(strings.Replace(page, tc.before, tc.after, 1))
+		invalid := parse(0, strings.Replace(page, tc.before, tc.after, 1))
 		if len(invalid.Diagnostics) == 0 {
 			t.Fatalf("%s accepted", tc.after)
 		}

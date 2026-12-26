@@ -205,11 +205,9 @@ function archiveFixture(t, { assetPrefix = PRODUCTION_ASSET_PREFIX } = {}) {
   writeFileSync(join(dir, "apps/web/package.json"), '{"version":"1.2.3"}');
   // Source Dockerfiles at the fixture commit: runtime stages the generated
   // archive Dockerfiles must mirror (pins are READ from these at run time).
-  writeFileSync(join(dir, "Dockerfile"), [
-    "FROM golang:1.27.3-bookworm AS builder", "WORKDIR /src",
-    "FROM debian:bookworm-slim AS runner",
-    "RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*",
-    "WORKDIR /app", "COPY server .", 'ENTRYPOINT ["./entrypoint.sh"]', ""].join("\n"));
+  for (const file of ["Dockerfile", "server/package.json", "server/package-lock.json"]) {
+    writeFileSync(join(dir, file), readFileSync(join(root, file)));
+  }
   writeFileSync(join(dir, "Dockerfile.web"), [
     "# comment", "FROM node:22.23.4-bookworm-slim AS deps", "RUN pnpm install",
     "FROM node:22.23.4-bookworm-slim AS builder", "RUN pnpm --filter @multica/web build",
@@ -370,6 +368,10 @@ function writeDockerStub(t, fixture, variant = {}) {
         assert(!fs.existsSync(path.join(context,'app','go-build-info.txt')), 'backend archive has no go-build-info.txt');
         assert(fs.existsSync(path.join(context,'app','build-info.json')));
         assert(fs.readFileSync(path.join(context,'entrypoint.sh'),'utf8').startsWith('#!/bin/sh'));
+        for (const file of ['server/package.json', 'server/package-lock.json']) {
+          const committed = require('child_process').execFileSync('git', ['show', identity.commit+':'+file]);
+          assert(fs.readFileSync(path.join(context,file)).equals(committed));
+        }
         // Record the generated Dockerfile so the outer test can execute its
         // RUN fragment against the real archive layout.
         fs.copyFileSync(args[args.indexOf('--file')+1], path.join(process.cwd(),'dist','generated-'+(fs.existsSync(path.join(context,'app','checksums.txt'))?'backend':'web')+'.Dockerfile'));
@@ -394,6 +396,11 @@ function writeDockerStub(t, fixture, variant = {}) {
       }
       else if(command==='/app/multica')
         console.log(JSON.stringify({...identity,os:'linux',arch:'amd64'}));
+      else if(command==='/usr/local/bin/node') {
+        assert(args.includes('--input-type=module') && arg.includes('@likec4/language-services'));
+        if (process.env.STUB_MISSING_COMPILER) throw Error('missing LikeC4 compiler');
+        console.log('v24.0.0');
+      }
       else if(command==='node') {
         if(arg.startsWith('require(')||arg==='-p') console.log(imageBuildInfo);
         else if(arg.includes('.next/static')) { /* compiled version check passes */ }
@@ -531,6 +538,7 @@ test("--from-archives packages verified archives without recompiling; wrong arch
   assert.equal(byComponent.backend.archive.name, archiveName("backend", identity.version, "amd64"));
   assert.equal(byComponent.backend.evidence.archive_anchor, "passed");
   assert.equal(byComponent.backend.evidence.go_build_info, "go1.27.3");
+  assert.equal(byComponent.backend.evidence.likec4_node, "v24.0.0");
   assert.equal(byComponent.web.evidence.compiled_asset_prefix, "passed");
   assert.equal(byComponent.web.evidence.asset_prefix, PRODUCTION_ASSET_PREFIX);
   // Corrupt the archive after evidence was recorded: the SHA-256 preflight
@@ -544,6 +552,16 @@ test("--from-archives packages verified archives without recompiling; wrong arch
   const wrongArch = runLocalImages(fixture, ["--arch", "arm64", "--from-archives", "web"]);
   assert.notEqual(wrongArch.status, 0);
   assert.match(wrongArch.stderr, /linux\/amd64 only/);
+});
+
+test("a backend image without the LikeC4 runtime fails offline verification", t => {
+  const fixture = archiveFixture(t);
+  writeDockerStub(t, fixture);
+  writeFileSync(join(fixture.dir, "dist/built"), "built");
+  const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"], { STUB_MISSING_COMPILER: "1" });
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes("missing LikeC4 compiler"), result.stderr);
+  assert.equal(existsSync(join(fixture.dir, `dist/candidate/${identity.tag}/local-images/linux-amd64/images.json`)), false);
 });
 
 test("A1: a self-consistent stale image fails the host-archive byte anchor", t => {
@@ -585,6 +603,14 @@ test("generated archive Dockerfiles mirror the source runtime stages", () => {
   assert.match(backend, new RegExp(`FROM ${runtimePins(source).base.replace(/\./g, "\\.")}`));
   assert.ok(backend.includes("maintenance"), "archive image checksums cover maintenance");
   assert.ok(backend.includes("ee/LICENSE"), "archive image checksums cover the ee license");
+  const c4Image = runtimePins(source).c4Base;
+  const c4Stage = source.slice(source.indexOf(`FROM ${c4Image} AS c4`)).split("\n\n", 1)[0];
+  assert.ok(backend.includes(c4Stage), "compiler install must mirror the source stage");
+  for (const line of source.split("\n").filter(line => line.startsWith("COPY --from=c4 "))) {
+    assert.ok(backend.includes(line), line);
+  }
+  const updated = source.replace(c4Image, "node:24.1.0-bookworm-slim");
+  assert.ok(backendArchiveDockerfile(identity, runtimePins(updated)).includes("FROM node:24.1.0-bookworm-slim AS c4"));
   assert.match(web, new RegExp(`FROM ${runtimePins(sourceWeb).base.replace(/\./g, "\\.")}`));
   assert.match(web, /CMD \["node", "apps\/web\/server\.js"\]/);
   // A bumped source pin must change the generated Dockerfile (drift guard).

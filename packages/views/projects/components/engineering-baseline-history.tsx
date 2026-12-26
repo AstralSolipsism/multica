@@ -28,7 +28,8 @@ import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { useT } from "../../i18n";
 import { wikiActivityKindKey } from "./engineering-utils";
 import { useFormatRelativeDate } from "./labels";
-import { WikiDiffLegend, WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
+import { WikiDiffSummary, WikiDiffView, WikiSourceDiff, WikiStructureBar } from "./engineering-baseline-diff";
+import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 

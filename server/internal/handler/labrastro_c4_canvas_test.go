@@ -24,6 +24,11 @@ func TestC4WikiRevisionOnly(t *testing.T) {
 	if !model.Stale || model.Latest != 2 || model.RevisionID == "" || model.Elements[0].Title != "Orders" {
 		t.Fatal(model)
 	}
+	var latest c4.C4CanvasModel
+	read("inspect", "").Want(200).JSON(&latest)
+	if latest.Stale || latest.Number != 2 || latest.Latest != latest.Number {
+		t.Fatal(latest.Revision)
+	}
 	read("inspect", "?revision=0").Want(400)
 	read("inspect", "?view=missing").Want(404)
 	var diff c4.C4ModelDiff
@@ -38,7 +43,7 @@ func TestC4WikiRevisionOnly(t *testing.T) {
 	req := f.request("task", "POST", "/baseline/c4/validate", map[string]string{"page_slug": "map", "content_markdown": strings.Replace(md, "api = system", "api = missing", 1)}, nil)
 	var draft c4.C4CanvasModel
 	testutil.Call(t, testHandler.validateC4, req).Want(200).JSON(&draft)
-	if draft.Diagnostics[0].Line != 3 || f.currentPage("map").CurrentRevisionNumber != 2 {
+	if draft.Stale || draft.Number != 0 || draft.Diagnostics[0].Line != 3 || f.currentPage("map").CurrentRevisionNumber != 2 {
 		t.Fatal(draft)
 	}
 	f.tryPatch("admin", "map", map[string]any{"base_revision_number": 2, "slug": "new-map"}).Want(200)
