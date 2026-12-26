@@ -161,6 +161,7 @@ export const WikiBacklinkSchema = z.object({
 export type WikiBacklink = z.infer<typeof WikiBacklinkSchema>;
 
 export const WikiRelatedIssueSchema = z.object({
+  origins: z.array(z.enum(["revision_source", "discussion", "clause_binding", "unknown"]).catch("unknown")).optional(),
   id,
   identifier: z.string(),
   title: z.string().default(""),
@@ -172,6 +173,7 @@ export const WikiRelatedIssueSchema = z.object({
   title: v.title,
   status: v.status,
   statusCategory: v.status_category,
+  ...(v.origins && { origins: v.origins }),
 }));
 export type WikiRelatedIssue = z.infer<typeof WikiRelatedIssueSchema>;
 
@@ -220,6 +222,7 @@ export const WikiPageReadSchema = z.object({
   links: z.array(WikiLinkSchema).default([]),
   backlinks: z.array(WikiBacklinkSchema).default([]),
   related_issues: z.array(WikiRelatedIssueSchema).default([]),
+  restricted_cross_project_count: z.number().optional(),
   mentioned_issues: z.array(WikiRelatedIssueSchema).default([]),
   attachments: z.array(WikiAttachmentSchema).default([]),
 }).transform((v) => ({
@@ -228,6 +231,7 @@ export const WikiPageReadSchema = z.object({
   sections: v.sections ?? [], referencedSections: v.referenced_sections ?? [],
   links: v.links, backlinks: v.backlinks, relatedIssues: v.related_issues,
   mentionedIssues: v.mentioned_issues,
+  ...(v.restricted_cross_project_count && { restrictedCount: v.restricted_cross_project_count }),
   attachments: v.attachments,
 }));
 export type WikiPageRead = z.infer<typeof WikiPageReadSchema>;

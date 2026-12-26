@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ type issueBaselineCLIClause struct {
 }
 
 type issueBaselineCLIItem struct {
+	IssueIdentifier       string                   `json:"issue_identifier"`
+	IssueTitle            string                   `json:"issue_title"`
+	SectionAnchor         string                   `json:"section_anchor"`
 	Origin                string                   `json:"origin"`
 	ID                    string                   `json:"id"`
 	IssueID               string                   `json:"issue_id"`
@@ -188,15 +192,7 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "%s %s %s %s %s", item.ID, item.RelationKind, item.ClauseKey, item.Title, item.TargetClauseVersionID)
-			if item.Historical {
-				fmt.Fprint(out, " [historical]")
-				if item.Basis != nil {
-					fmt.Fprintf(out, " basis=v%d", item.Basis.RevisionNumber)
-				}
-				if item.Target != nil {
-					fmt.Fprintf(out, " target=v%d", item.Target.RevisionNumber)
-				}
-			}
+			item.printVersions(out)
 			fmt.Fprintln(out)
 		}
 		if result.RestrictedCount > 0 {
@@ -290,4 +286,16 @@ var issueBaselineCmd = newIssueBaselineCmd()
 
 func init() {
 	issueCmd.AddCommand(issueBaselineCmd)
+}
+
+func (item issueBaselineCLIItem) printVersions(out io.Writer) {
+	if item.Historical {
+		fmt.Fprint(out, " [historical]")
+	}
+	if item.Basis != nil {
+		fmt.Fprintf(out, " basis=v%d", item.Basis.RevisionNumber)
+	}
+	if item.Target != nil {
+		fmt.Fprintf(out, " target=v%d", item.Target.RevisionNumber)
+	}
 }

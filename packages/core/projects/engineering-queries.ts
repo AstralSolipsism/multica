@@ -135,3 +135,4 @@ export { clauseOptions } from "./clause-queries";
 export { issueVerdictsOptions } from "./verdict-queries";
 export { issueBoundaryCheckOptions } from "./boundary-check-queries";
 export { clauseBindingKeys, issueClauseBindingsOptions } from "./clause-binding-queries";
+export { traceabilityOptions, type TraceBinding, type TraceRow } from "./traceability-queries";

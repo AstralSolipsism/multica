@@ -126,20 +126,25 @@ func (q *Queries) DeleteReviewVerdictsForWorkspace(ctx context.Context, workspac
 }
 
 const listReviewPatches = `-- name: ListReviewPatches :many
-WITH linked AS (
-    SELECT 'github'::text AS kind, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
+WITH requested AS (
+    SELECT unnest($2::uuid[]) AS issue_id,
+           unnest($3::uuid[]) AS project_id
+), linked AS (
+    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
-    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+    WHERE pr.workspace_id = $1 AND link.issue_id = ANY($2::uuid[])
     UNION ALL
-    SELECT 'vcs'::text, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
+    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
-    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+    WHERE pr.workspace_id = $1 AND link.issue_id = ANY($2::uuid[])
 )
-SELECT p.kind, p.id, p.pr_number, p.head_sha, p.base_sha,
+SELECT p.kind, p.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha, p.html_url, p.state, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
+       b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings
-FROM linked p LEFT JOIN LATERAL (
-    SELECT c.findings FROM issue_pr_boundary_check c
-    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.project_id = $3
+FROM linked p JOIN requested i ON i.issue_id = p.issue_id
+LEFT JOIN LATERAL (
+    SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
+    WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
       AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
     ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) b ON true
@@ -147,23 +152,31 @@ ORDER BY p.pr_number, p.id
 `
 
 type ListReviewPatchesParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	IssueID     pgtype.UUID `json:"issue_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
 }
 
 type ListReviewPatchesRow struct {
-	Kind     string      `json:"kind"`
-	ID       pgtype.UUID `json:"id"`
-	PrNumber int32       `json:"pr_number"`
-	HeadSha  string      `json:"head_sha"`
-	BaseSha  string      `json:"base_sha"`
-	Findings []byte      `json:"findings"`
+	Kind             string      `json:"kind"`
+	IssueID          pgtype.UUID `json:"issue_id"`
+	ID               pgtype.UUID `json:"id"`
+	PrNumber         int32       `json:"pr_number"`
+	HeadSha          string      `json:"head_sha"`
+	BaseSha          string      `json:"base_sha"`
+	HtmlUrl          string      `json:"html_url"`
+	State            string      `json:"state"`
+	CheckID          pgtype.UUID `json:"check_id"`
+	BoundaryStatus   string      `json:"boundary_status"`
+	C4RevisionID     pgtype.UUID `json:"c4_revision_id"`
+	C4RevisionNumber int32       `json:"c4_revision_number"`
+	Findings         []byte      `json:"findings"`
 }
 
 // Only findings from the current comparison may supplement a partial delta.
+// The matrix supplies the delivery project even after an issue moves.
 func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesParams) ([]ListReviewPatchesRow, error) {
-	rows, err := q.db.Query(ctx, listReviewPatches, arg.WorkspaceID, arg.IssueID, arg.ProjectID)
+	rows, err := q.db.Query(ctx, listReviewPatches, arg.WorkspaceID, arg.IssueIds, arg.ProjectIds)
 	if err != nil {
 		return nil, err
 	}
@@ -173,10 +186,17 @@ func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesPa
 		var i ListReviewPatchesRow
 		if err := rows.Scan(
 			&i.Kind,
+			&i.IssueID,
 			&i.ID,
 			&i.PrNumber,
 			&i.HeadSha,
 			&i.BaseSha,
+			&i.HtmlUrl,
+			&i.State,
+			&i.CheckID,
+			&i.BoundaryStatus,
+			&i.C4RevisionID,
+			&i.C4RevisionNumber,
 			&i.Findings,
 		); err != nil {
 			return nil, err
@@ -191,17 +211,17 @@ func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesPa
 
 const listReviewVerdicts = `-- name: ListReviewVerdicts :many
 SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids, clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, created_at FROM issue_review_verdict
-WHERE workspace_id = $1 AND issue_id = $2
+WHERE workspace_id = $1 AND issue_id = ANY($2::uuid[])
 ORDER BY created_at DESC, id DESC
 `
 
 type ListReviewVerdictsParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	IssueID     pgtype.UUID `json:"issue_id"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
 }
 
 func (q *Queries) ListReviewVerdicts(ctx context.Context, arg ListReviewVerdictsParams) ([]IssueReviewVerdict, error) {
-	rows, err := q.db.Query(ctx, listReviewVerdicts, arg.WorkspaceID, arg.IssueID)
+	rows, err := q.db.Query(ctx, listReviewVerdicts, arg.WorkspaceID, arg.IssueIds)
 	if err != nil {
 		return nil, err
 	}

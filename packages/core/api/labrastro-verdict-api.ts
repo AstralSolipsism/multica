@@ -7,31 +7,35 @@ const clause = z.object({
   revision_number: z.number(),
 });
 
+export const reviewVerdictSchema = z.object({
+  id: z.string(),
+  pull_request_id: z.string(),
+  stage_kind: z.enum(["admission", "primary_review", "re_review", "qa", "unknown"]).catch("unknown"),
+  verdict: z.enum(["approved", "changes_requested", "exempted", "blocked", "unknown"]).catch("unknown"),
+  validity: z.enum(["valid", "stale_patch", "stale_contract", "missing", "unknown"]).catch("unknown"),
+  latest: z.boolean(),
+  historical: z.boolean().default(false),
+  head_sha: z.string(),
+  base_sha: z.string(),
+  created_at: z.string(),
+  summary: z.string().default(""),
+  evidence_refs: z.array(z.object({
+    id: z.string(),
+    kind: z.enum(["comment", "attachment", "unknown"]).catch("unknown"),
+    revision: z.number().nullish(),
+    unavailable: z.boolean().optional(),
+  })).default([]),
+});
+
 const verdicts = z.object({
   patches: z.array(z.object({ pull_request_id: z.string(), number: z.number() })),
   restricted_cross_project_count: z.number().default(0),
-  items: z.array(z.object({
-    id: z.string(),
-    pull_request_id: z.string(),
-    stage_kind: z.enum(["admission", "primary_review", "re_review", "qa", "unknown"]).catch("unknown"),
-    verdict: z.enum(["approved", "changes_requested", "exempted", "blocked", "unknown"]).catch("unknown"),
-    validity: z.enum(["valid", "stale_patch", "stale_contract", "missing", "unknown"]).catch("unknown"),
-    latest: z.boolean(),
-    historical: z.boolean().default(false),
-    head_sha: z.string(),
-    base_sha: z.string(),
-    created_at: z.string(),
-    summary: z.string().default(""),
+  items: z.array(reviewVerdictSchema.extend({
     clause_versions: z.array(clause),
     affected_clauses: z.array(clause),
     affected_components: z.array(z.string()).default([]),
     incremental_recheck_paths: z.array(z.string()),
     scope_incomplete: z.boolean().default(false),
-    evidence_refs: z.array(z.object({
-      id: z.string(),
-      kind: z.enum(["comment", "attachment", "unknown"]).catch("unknown"),
-      revision: z.number().nullish(),
-    })).default([]),
   })),
 });
 

@@ -1202,9 +1202,19 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
               {!editing && read ? (
                 <footer className="mt-8 border-t pt-3 text-caption" data-wiki-page-footer>
-                  {!read.backlinks.length && !read.relatedIssues.length ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
+                  {!read.backlinks.length && !read.relatedIssues.length && !read.restrictedCount ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
                   {backlinkGroups.length ? <WikiFooterSection key={`backlinks-${selected.id}`} title={t(($) => $.wiki.backlinksTitle)} count={backlinkGroups.length} className="mb-4"><div className="grid gap-2">{backlinkGroups.map((group) => <button key={group.slug} type="button" data-wiki-backlink={group.slug} className="rounded-md border p-2 text-left hover:bg-muted/50" onClick={() => navigateToPage(group.slug, group.sourceAnchor || undefined)}><span className="flex items-center gap-1.5 font-medium"><span>{group.title || group.slug}</span>{group.count > 1 ? <span className="text-micro font-normal text-muted-foreground tabular-nums">×{group.count}</span> : null}</span>{group.snippet ? <span className="mt-0.5 block truncate text-muted-foreground">{plainWikiExcerpt(group.snippet)}</span> : null}</button>)}</div></WikiFooterSection> : null}
-                  {read.relatedIssues.length ? <WikiFooterSection key={`issues-${selected.id}`} title={t(($) => $.wiki.relatedIssuesTitle)} count={read.relatedIssues.length}><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <WikiIssueChip key={issue.id} issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />)}</div></WikiFooterSection> : null}
+                  {!pageQuery.isFetching && !pageQuery.isError && read.relatedIssues.length > 0 && (
+                    <WikiFooterSection key={`issues-${selected.id}`} title={t(($) => $.wiki.relatedIssuesTitle)} count={read.relatedIssues.length}>
+                      <div className="flex flex-wrap gap-2">{read.relatedIssues.map((issue) => (
+                        <span key={issue.id} className="inline-flex flex-wrap items-center gap-1">
+                          <WikiIssueChip issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />
+                          {issue.origins?.map(origin => <span key={origin} className="text-micro text-muted-foreground">{t(($) => $.traceability[origin])}</span>)}
+                        </span>
+                      ))}</div>
+                    </WikiFooterSection>
+                  )}
+                  {read.restrictedCount ? <span className="text-muted-foreground">{t(($) => $.reviews.hidden, { count: read.restrictedCount })}</span> : null}
                 </footer>
               ) : null}
             </article>

@@ -5,7 +5,7 @@ import { setApiInstance, ApiError } from "@multica/core/api";
 import { useSearchStore } from "@multica/core/command-bar";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
-import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
+import { projectWikiPageOptions, traceabilityOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
@@ -143,6 +143,8 @@ function renderWiki(
   );
 }
 
+let getTraceability: Mock;
+let listWikiClauses: Mock;
 let moveProjectWikiPage: Mock;
 let renameProjectWikiPage: Mock;
 let listMembers: Mock;
@@ -154,6 +156,8 @@ beforeEach(() => {
   useSearchStore.setState({ open: false });
   replace = vi.fn();
   searchParams = new URLSearchParams();
+  listWikiClauses = vi.fn(async () => []);
+  getTraceability = vi.fn();
   getProjectWikiTree = vi.fn(async () => tree());
   getProjectWikiPage = vi.fn(async () => pageRead());
   getProjectWikiGraph = vi.fn(async () => ({ nodes: [], edges: [] }));
@@ -167,12 +171,53 @@ beforeEach(() => {
   listSquads = vi.fn(async () => []);
   setApiInstance({
     getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
-    listMembers, listAgents, getAgent, listSquads,
+    listMembers, listAgents, getAgent, listSquads, listWikiClauses, getTraceability,
     listWorkspaces: async () => [{ id: WS, slug: "acme", name: "Acme", issue_prefix: "OL" }],
   } as unknown as ApiClient);
 });
 
 describe("EngineeringBaselineWiki", () => {
+  it("keeps notes separate from verification and preserves the draft during a refresh", async () => {
+    listWikiClauses.mockResolvedValue([{ id: "clause", clause_key: "BR-4", versions: [] }]);
+    const result = { items: [{
+      current_applicability: "unverified", historical_verifications: [], revision_sources: [], components: [],
+      bindings: [{
+        id: "b", issueId: "task", issue_identifier: "APP-4", issue_title: "Refunds", issue_status: "todo",
+        targetProjectId: PROJECT, pageSlug: "overview", relationKind: "verifies", historical: false, targetVersionId: "v1",
+        target: { revisionNumber: 1 }, patches: [], verdicts: [], receipts: [],
+        cells: { implementation: "unregistered", tests: "unverified", review: "unverified", qa: "unverified" },
+        notes: [{ comment_id: "note", column: "tests", reason: "Reviewed manually" }],
+      }],
+    }], restricted_cross_project_count: 0 };
+    getTraceability.mockResolvedValue(result);
+    const qc = new QueryClient();
+    renderWiki(qc);
+    fireEvent.click(await screen.findByText("追溯矩阵"));
+    expect(getTraceability).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText("BR-4"));
+    const table = within(await screen.findByRole("table", { name: "追溯矩阵" }));
+    expect(getTraceability).toHaveBeenCalledWith(WS, PROJECT, "clause", expect.anything());
+    expect(table.getAllByRole("columnheader").map(col => col.textContent)).toEqual(["实现 PR", "测试", "审阅", "QA"]);
+    expect(table.getByText("目标 v1").closest("a")?.getAttribute("href")).toContain("history=1&rev=1");
+    const tests = table.getByRole("button", { name: "APP-4 · 测试 · 不适用" });
+    fireEvent.click(tests);
+    expect(tests).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(table.getByText("Reviewed manually", { exact: false })).toBeVisible());
+    expect(table.getByRole("link", { name: "不适用" }).getAttribute("href")).toContain("#comment-note");
+    expect(table.queryByText("已验证")).toBeNull();
+    fireEvent.click(table.getByRole("button", { name: "不适用" }));
+    const editor = await table.findByRole("textbox");
+    fireEvent.change(editor, { target: { value: "No UI changes" } });
+    let finish!: () => void;
+    getTraceability.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(result); }));
+    const refresh = qc.refetchQueries({ queryKey: traceabilityOptions(WS, PROJECT, "clause").queryKey });
+    await waitFor(() => expect(getTraceability).toHaveBeenCalledTimes(2));
+    expect(editor).toBeVisible();
+    await act(async () => { finish(); await refresh; });
+    expect(tests).toHaveAttribute("aria-expanded", "true");
+    expect(table.getByRole("textbox")).toHaveValue("No UI changes");
+  });
+
   it("flashes a section on arrival and explicit revisits, but not on data refresh", async () => {
     searchParams.set("page", "overview");
     searchParams.set("section", "rules");

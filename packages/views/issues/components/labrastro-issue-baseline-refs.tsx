@@ -259,7 +259,7 @@ function ClauseBindingRow({ binding, issueId }: { binding: IssueClauseBinding; i
   const paths = useWorkspacePaths();
   const remove = useDeleteIssueClauseBinding();
   const title = [binding.pageTitle, binding.title || binding.clauseKey].filter(Boolean).join(" § ");
-  const href = binding.historical && binding.target
+  const href = (binding.historical || binding.pinnedRevision) && binding.target
     ? paths.projectDetail(binding.targetProjectId, { tab: "wiki", page: binding.pageSlug, history: true, rev: binding.target.revisionNumber })
     : wikiAnchorHref(paths.projectDetail(binding.targetProjectId), binding.pageSlug, binding.sectionAnchor || undefined);
   const tags = <>
