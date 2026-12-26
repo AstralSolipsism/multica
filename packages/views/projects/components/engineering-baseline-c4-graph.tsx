@@ -3,6 +3,7 @@ import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow, useRea
 import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { C4CanvasModel, C4ModelDiff } from "@multica/core/projects/c4-queries";
+import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
 
@@ -93,11 +94,14 @@ export async function layout(scene: ReturnType<typeof overlay>, compact: boolean
   return { nodes, edges };
 }
 
+// Keep a row clear for the zoom controls even when the inspector narrows the graph.
+const fitOptions = { padding: { x: 0.08, top: "16px", bottom: "48px" }, maxZoom: 1.15 } as const;
+
 // React Flow's initial fit does not rerun when opening the inspector.
 function FitOnResize() {
   const width = useStore(state => state.width);
   const { fitView } = useReactFlow();
-  useEffect(() => { if (width) void fitView({ padding: 0.08, maxZoom: 1.15 }); }, [width, fitView]);
+  useEffect(() => { if (width) void fitView(fitOptions); }, [width, fitView]);
   return null;
 }
 
@@ -106,6 +110,7 @@ export default function C4Graph({ view, diff, compact, selected, select, drill }
   select: (id?: string) => void; drill: (view: string) => void;
 }) {
   const { t } = useT("engineering");
+  const { resolvedTheme } = useTheme();
   const scene = useMemo(() => overlay(view, diff), [view, diff]);
   const [graph, setGraph] = useState<Awaited<ReturnType<typeof layout>> | null>();
   useEffect(() => {
@@ -118,7 +123,8 @@ export default function C4Graph({ view, diff, compact, selected, select, drill }
   if (!graph) return <div aria-busy="true" />;
   return <ReactFlow nodes={graph.nodes.map(n => ({ ...n, selected: n.id === selected }))} edges={graph.edges.map(e => selected && e.source !== selected && e.target !== selected
       ? { ...e, style: { ...e.style, opacity: 0.25 } } : e)}
-    edgeTypes={edgeTypes} fitView fitViewOptions={{ padding: 0.08, maxZoom: 1.15 }} minZoom={0.05}
+    colorMode={resolvedTheme === "dark" ? "dark" : "light"}
+    edgeTypes={edgeTypes} fitView fitViewOptions={fitOptions} minZoom={0.05}
     nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false}
     onPaneClick={() => select()} onNodeClick={(_, node) => select(node.id)}
     onNodeDoubleClick={(_, node) => {
@@ -127,6 +133,6 @@ export default function C4Graph({ view, diff, compact, selected, select, drill }
     }}>
     <FitOnResize />
     <Background gap={18} color="var(--border)" />
-    <Controls showInteractive={false} orientation={compact ? "vertical" : "horizontal"} />
+    <Controls showInteractive={false} orientation="horizontal" fitViewOptions={fitOptions} />
   </ReactFlow>;
 }

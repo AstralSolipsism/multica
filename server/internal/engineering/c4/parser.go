@@ -114,14 +114,27 @@ func extract(markdown string) (string, []origin) {
 	return strings.TrimRight(source.String(), "\n") + "\n", origins
 }
 
+func sourceSHA(source string) string {
+	if source == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
+}
+
+// SameSource compares normalized fences without occupying the compiler.
+func (r Revision) SameSource(markdown string) bool {
+	source, _ := extract(markdown)
+	return r.SHA == sourceSHA(source)
+}
+
 func Parse(ctx context.Context, revision Revision, markdown string) (C4CanvasModel, error) {
 	source, origins := extract(markdown)
 	revision.Stale = revision.Number > 0 && revision.Number < revision.Latest
+	revision.SHA = sourceSHA(source)
 	m := C4CanvasModel{Revision: revision, Source: source, Elements: []Element{}, Edges: []Edge{}, Views: []View{}, Diagnostics: []Diagnostic{}}
 	if source == "" {
 		return m, nil
 	}
-	m.SHA = fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
 	if err := worker.compile(ctx, source, &m); err != nil {
 		return m, err
 	}
