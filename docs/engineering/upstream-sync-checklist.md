@@ -328,9 +328,16 @@ and the hosts carry only the anchors the ledger names. In particular:
   holds it, and the rehearsal runs it (`goTests` in the ledger).
 - Keep `startLabrastroLoops` limited to host metrics, Kimi, OMP and media. Do
   not restore `antigravityPlanQuotaLoop` (the ledger rejects it). Antigravity
-  uses upstream `agy usage --output-format json` and `rate_limits` for both
-  the status bar and Runtimes; only OMP and Kimi use the daemon's `plan_quota`
-  cache. Keep the task completion path free of quota writes. Verify the media
+  uses upstream `agy usage --output-format json` and `rate_limits` for both the
+  status bar and Runtimes; only OMP and Kimi use the daemon's `plan_quota`
+  cache. Since OL-1922 the Kimi and OMP collectors are event-driven: they
+  observe when one of their runtimes registers and after a task on that
+  provider exits (`prepareTaskLabrastroHooks` only signals the collector — the
+  task path itself stays free of quota writes), and nothing polls on a timer.
+  The quota_source job is retired with them: the owner's Runtimes page
+  refreshes stale own sources on demand. Media workers claim on the server's
+  `daemon:media_available` hint (hub methods in
+  `daemonws/labrastro_media.go`) and back off while idle. Verify the media
   router and all three Runtimes views prefer the latest observation (official
   on ties).
 - `planquota_kimi.go`'s loopback same-UID peer-proof security boundary
