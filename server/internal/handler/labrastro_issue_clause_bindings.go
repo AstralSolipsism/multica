@@ -304,9 +304,10 @@ func issueBaselineOptionalVersion(value *string) (pgtype.UUID, error) {
 
 var errIssueBaselineBindingWriteChanged = errors.New("issue baseline binding write scope changed")
 
-func (h *Handler) lockIssueBaselineBindingWrite(ctx context.Context, r *http.Request, q *db.Queries, issue db.Issue, projectIDs ...pgtype.UUID) (db.LockIssueBaselineBindingIssueRow, projectaccess.Hidden, error) {
+// Binding writes and delivery receipts share the same teardown fences.
+func lockIssueBaselineScope(ctx context.Context, q *db.Queries, issue db.Issue, projectIDs []pgtype.UUID) (db.LockIssueBaselineBindingIssueRow, error) {
 	if _, err := q.LockIssueBaselineBindingWorkspace(ctx, issue.WorkspaceID); err != nil {
-		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, err
+		return db.LockIssueBaselineBindingIssueRow{}, err
 	}
 	ids := make([]pgtype.UUID, 0, len(projectIDs)+1)
 	if issue.ProjectID.Valid {
@@ -321,19 +322,27 @@ func (h *Handler) lockIssueBaselineBindingWrite(ctx context.Context, r *http.Req
 	ids = slices.Compact(ids)
 	lockedProjects, err := q.LockIssueBaselineBindingProjects(ctx, db.LockIssueBaselineBindingProjectsParams{WorkspaceID: issue.WorkspaceID, ProjectIds: ids})
 	if err != nil {
-		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, err
+		return db.LockIssueBaselineBindingIssueRow{}, err
 	}
 	if len(lockedProjects) != len(ids) {
-		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, pgx.ErrNoRows
+		return db.LockIssueBaselineBindingIssueRow{}, pgx.ErrNoRows
 	}
 	locked, err := q.LockIssueBaselineBindingIssue(ctx, db.LockIssueBaselineBindingIssueParams{WorkspaceID: issue.WorkspaceID, ID: issue.ID})
 	if err != nil {
-		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, err
+		return db.LockIssueBaselineBindingIssueRow{}, err
 	}
 	// The lock set was derived from the pre-transaction issue. A concurrent
 	// transfer needs a new attempt so its new source project is locked too.
 	if locked.ProjectID != issue.ProjectID {
-		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, errIssueBaselineBindingWriteChanged
+		return db.LockIssueBaselineBindingIssueRow{}, errIssueBaselineBindingWriteChanged
+	}
+	return locked, nil
+}
+
+func (h *Handler) lockIssueBaselineBindingWrite(ctx context.Context, r *http.Request, q *db.Queries, issue db.Issue, projectIDs ...pgtype.UUID) (db.LockIssueBaselineBindingIssueRow, projectaccess.Hidden, error) {
+	locked, err := lockIssueBaselineScope(ctx, q, issue, projectIDs)
+	if err != nil {
+		return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, err
 	}
 	hidden, err := issueBaselineHiddenProjects(ctx, r, q, issue.WorkspaceID)
 	if err != nil {

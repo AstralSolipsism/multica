@@ -27,31 +27,34 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-// Engineering context is optional: any failed read leaves the original project
-// description intact, without blocking task claims or writing derived text back.
-func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, workspaceID, projectID, issueID pgtype.UUID, baseDescription string) string {
+// The directory is optional. Bound clauses are delivered separately after
+// the run's principals and resume source are known.
+func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, workspaceID, projectID, issueID pgtype.UUID, out *claimProjectContext) {
 	config, err := h.Queries.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
 	if err != nil || !config.Enabled {
-		return baseDescription
+		return
+	}
+	if issueID.Valid {
+		out.contractProjectID = projectID
 	}
 	var stages []engineeringStage
 	if err := json.Unmarshal(config.Stages, &stages); err != nil {
-		return baseDescription
+		return
 	}
 	pages, err := h.Queries.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: workspaceID, ProjectID: projectID})
 	if err != nil {
-		return baseDescription
+		return
 	}
 	state := engineeringState{q: h.Queries, project: db.Project{ID: projectID, WorkspaceID: workspaceID}}
 	idx, err := state.cachedWikiIndex(ctx, pages)
 	if err != nil {
-		return baseDescription
+		return
 	}
 	pid := uuidToString(projectID)
 
 	bindings, err := h.Queries.LabrastroEngineeringMilestoneContext(ctx, db.LabrastroEngineeringMilestoneContextParams{WorkspaceID: workspaceID, ProjectID: projectID, IssueID: issueID})
 	if err != nil {
-		return baseDescription
+		return
 	}
 	maxM := int64(bindings.MaxMilestone)
 	var current, assigned engineeringStage
@@ -185,11 +188,10 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		lines = append(lines, directory...)
 	}
 	lines = append(lines, tail...)
-	summary := strings.Join(lines, "\n")
-	if baseDescription == "" {
-		return summary
+	if out.Description != "" {
+		out.Description += "\n\n"
 	}
-	return baseDescription + "\n\n" + summary
+	out.Description += strings.Join(lines, "\n")
 }
 
 // engineeringContextBudget bounds the claim summary in runes.
@@ -810,6 +812,9 @@ func (h *Handler) wikiChanged(s *engineeringState, a baselineActor, page db.Proj
 }
 
 func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, workspace pgtype.UUID) error {
+	if err := q.DeleteContractAssembliesForWorkspace(ctx, workspace); err != nil {
+		return err
+	}
 	if err := q.LabrastroDeleteWorkspaceEngineering(ctx, workspace); err != nil {
 		return err
 	}
@@ -817,6 +822,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 }
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
+	if err := q.DeleteContractAssembliesForProject(ctx, db.DeleteContractAssembliesForProjectParams{WorkspaceID: workspaceID, IssueProjectID: projectID}); err != nil {
+		return err
+	}
 	return q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
 }
 

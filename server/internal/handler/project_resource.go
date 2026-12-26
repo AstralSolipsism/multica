@@ -1009,12 +1009,15 @@ type claimProjectContext struct {
 	Archived    bool
 	Resources   []ProjectResourceData
 	Repos       []RepoData
+
+	contractProjectID pgtype.UUID
 }
 
 // applyTo copies the resolved context onto a claim response. Callers assign the
 // whole context or none of it, so a claim can never carry a project's title
 // without its resources.
 func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
+	resp.contractProjectID = c.contractProjectID
 	resp.ProjectID = c.ProjectID
 	resp.ProjectTitle = c.Title
 	resp.ProjectDescription = c.Description
@@ -1100,7 +1103,8 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 		case err == nil:
 			out.ProjectID = uuidToString(project.ID)
 			out.Title = project.Title
-			out.Description = h.appendEngineeringProjectDescription(ctx, workspaceID, project.ID, issueID, project.Description.String)
+			out.Description = project.Description.String
+			h.appendEngineeringProjectDescription(ctx, workspaceID, project.ID, issueID, &out)
 			out.Archived = project.ArchivedAt.Valid
 
 			rows, resErr := h.Queries.ListProjectResourcesInWorkspace(ctx, db.ListProjectResourcesInWorkspaceParams{

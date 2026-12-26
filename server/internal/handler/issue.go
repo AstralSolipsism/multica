@@ -5417,6 +5417,9 @@ func deleteIssueRows(ctx context.Context, qtx *db.Queries, issue db.Issue) error
 	if err := qtx.LabrastroYSKDeleteIssue(ctx, db.LabrastroYSKDeleteIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
 		return fmt.Errorf("delete issue tips: %w", err)
 	}
+	if err := qtx.DeleteContractAssembliesForIssue(ctx, db.DeleteContractAssembliesForIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
+		return fmt.Errorf("delete contract assemblies: %w", err)
+	}
 	if issue.ProjectID.Valid {
 		if err := qtx.LabrastroDeleteEngineeringIssueMilestones(ctx, db.LabrastroDeleteEngineeringIssueMilestonesParams{
 			WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueIds: []pgtype.UUID{issue.ID},

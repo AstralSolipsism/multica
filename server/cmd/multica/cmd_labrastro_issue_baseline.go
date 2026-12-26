@@ -267,6 +267,8 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+var issueBaselineCmd = newIssueBaselineCmd()
+
 func init() {
-	issueCmd.AddCommand(newIssueBaselineCmd())
+	issueCmd.AddCommand(issueBaselineCmd)
 }

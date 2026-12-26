@@ -1,0 +1,1 @@
+DROP TABLE issue_contract_assembly_receipt;

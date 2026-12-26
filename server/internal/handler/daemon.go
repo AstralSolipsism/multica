@@ -3073,6 +3073,9 @@ func (h *Handler) finalizeClaimDelivery(
 		// its current owner as the task-token identity rather than the stale
 		// claim-time snapshot captured by the caller.
 		tokenParams.UserID = locked.OwnerID
+		if response != nil && response.contractProjectID.Valid {
+			return deliverIssueContract(ctx, qtx, agent, task, response)
+		}
 		return nil
 	}
 

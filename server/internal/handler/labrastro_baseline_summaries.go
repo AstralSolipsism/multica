@@ -26,11 +26,15 @@ type wikiSummaryTask struct {
 }
 
 func (h *Handler) summaryValues(ctx context.Context, workspace, project pgtype.UUID, hashes []string) (map[string]string, error) {
+	return wikiSummaryValues(ctx, h.Queries, workspace, project, hashes)
+}
+
+func wikiSummaryValues(ctx context.Context, q *db.Queries, workspace, project pgtype.UUID, hashes []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(hashes) == 0 {
 		return out, nil
 	}
-	rows, err := h.Queries.LabrastroBaselineSectionSummaries(ctx, db.LabrastroBaselineSectionSummariesParams{WorkspaceID: workspace, ProjectID: project, Hashes: hashes})
+	rows, err := q.LabrastroBaselineSectionSummaries(ctx, db.LabrastroBaselineSectionSummariesParams{WorkspaceID: workspace, ProjectID: project, Hashes: hashes})
 	if err != nil {
 		return out, err
 	}
