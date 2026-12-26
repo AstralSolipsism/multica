@@ -17,6 +17,7 @@ const verdicts = z.object({
     verdict: z.enum(["approved", "changes_requested", "exempted", "blocked", "unknown"]).catch("unknown"),
     validity: z.enum(["valid", "stale_patch", "stale_contract", "missing", "unknown"]).catch("unknown"),
     latest: z.boolean(),
+    historical: z.boolean().default(false),
     head_sha: z.string(),
     base_sha: z.string(),
     created_at: z.string(),

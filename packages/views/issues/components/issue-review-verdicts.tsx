@@ -65,7 +65,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
       <ol className="max-h-96 divide-y overflow-y-auto empty:hidden">
         {data.items.map((v) => {
           const pr = data.patches.find(p => p.pull_request_id === v.pull_request_id);
-          const state = !v.latest && v.validity === "valid" ? "superseded" : v.validity;
+          const state = v.historical ? "unknown" : !v.latest && v.validity === "valid" ? "superseded" : v.validity;
           const stale = state === "stale_patch" || state === "stale_contract";
           const scope = [versions(v.affected_clauses), ...v.affected_components, ...v.incremental_recheck_paths].filter(Boolean);
           return <li key={v.id} className="space-y-1 py-2 break-words last:pb-1">

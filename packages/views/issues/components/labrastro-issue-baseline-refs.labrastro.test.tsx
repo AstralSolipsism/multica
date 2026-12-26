@@ -86,15 +86,19 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek", closed 
   </QueryClientProvider>);
 }
 
+const approval = {
+  id: "review", pull_request_id: "pr", stage_kind: "primary_review", verdict: "approved",
+  head_sha: "cafebabe", base_sha: "11223344", created_at: "2026-10-01T12:00:00Z",
+  clause_versions: [{ clause_key: "BR-4", revision_number: 2 }], affected_clauses: [],
+  evidence_refs: [{ kind: "comment", id: "abc123", revision: 2 }],
+};
+
 it("shows the old approval alongside the current patch warning and evidence", async () => {
   verdicts.mockResolvedValue({
     patches: [{ pull_request_id: "pr", number: 42 }], restricted_cross_project_count: 0,
     items: [{
-      id: "review", pull_request_id: "pr", latest: true, stage_kind: "primary_review", verdict: "approved",
-      validity: "stale_patch", head_sha: "cafebabe", base_sha: "11223344", created_at: "2026-10-01T12:00:00Z",
-      clause_versions: [{ clause_key: "BR-4", revision_number: 2 }], affected_clauses: [],
+      ...approval, latest: true, validity: "stale_patch",
       affected_components: ["app.api"], incremental_recheck_paths: ["server/main.go"], scope_incomplete: true,
-      evidence_refs: [{ kind: "comment", id: "abc123", revision: 2 }],
     }],
   });
   renderRefs("project", "peek");
@@ -105,6 +109,24 @@ it("shows the old approval alongside the current patch warning and evidence", as
   expect(card.getByText("server/main.go")).toBeVisible();
   expect(card.getByText("Partial list. Check the full diff.")).toBeVisible();
   expect(card.getByRole("link", { name: "Comment abc123 · v2" }).getAttribute("href")).toContain("#comment-abc123");
+});
+
+it.each([
+  { projectId: null, closed: false },
+  { projectId: "project", closed: true },
+  { projectId: "disabled", closed: false },
+])("keeps evidence with unknown applicability for $projectId with closed=$closed", async ({ projectId, closed }) => {
+  if (projectId === "disabled") config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
+  verdicts.mockResolvedValue({
+    patches: [], restricted_cross_project_count: 0,
+    items: [{ ...approval, latest: false, historical: true, validity: "missing", affected_components: [], incremental_recheck_paths: [] }],
+  });
+  renderRefs(projectId, "page", closed);
+  const card = within(await screen.findByRole("region", { name: "Review and QA" }));
+  expect(card.getByText("Approved")).toBeVisible();
+  expect(card.getByText("Unknown")).toBeVisible();
+  expect(card.getByRole("link", { name: "Comment abc123 · v2" })).toBeVisible();
+  expect(card.queryByText("Current")).toBeNull();
 });
 
 it("keeps boundary evidence visible when the patch and model have changed", async () => {
@@ -133,7 +155,7 @@ it.each([null, "project"])("skips engineering section when engineering is unavai
   if (projectId) await waitFor(() => expect(config).toHaveBeenCalledWith("ws", projectId));
   else expect(config).not.toHaveBeenCalled();
   expect(refs).not.toHaveBeenCalled();
-  expect(verdicts).not.toHaveBeenCalled();
+  if (projectId) expect(verdicts).not.toHaveBeenCalled();
   expect(bindings).not.toHaveBeenCalled();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
@@ -171,6 +193,7 @@ it("skips requests and hides the section for guest users", () => {
   isGuest.mockReturnValue(true);
   renderRefs("project");
   expect(config).not.toHaveBeenCalled();
+  expect(verdicts).not.toHaveBeenCalled();
   expect(refs).not.toHaveBeenCalled();
   expect(bindings).not.toHaveBeenCalled();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();

@@ -90,6 +90,9 @@ describe("useRealtimeSync — pull_request events", () => {
     seed();
     const verdicts = issueVerdictsOptions("ws-1", "project", "issue-2").queryKey;
     qc.setQueryData(verdicts, { patches: [{ pull_request_id: "pr-1", number: 1 }], items: [], restricted_cross_project_count: 0 });
+    const named = issueVerdictsOptions("ws-1", "", "issue-1").queryKey;
+    const unrelated = issueVerdictsOptions("ws-1", "project", "issue-3").queryKey;
+    for (const key of [named, unrelated]) qc.setQueryData(key, { patches: [], items: [], restricted_cross_project_count: 0 });
 
     // issue-2 still shows pr-1 but is not named: a manual link, or a link the
     // PR's new title just dropped.
@@ -102,6 +105,8 @@ describe("useRealtimeSync — pull_request events", () => {
 
     await waitFor(() => expect(invalidated(summaries)).toBe(true));
     expect(invalidated(verdicts)).toBe(true);
+    expect(invalidated(named)).toBe(true);
+    expect(invalidated(unrelated)).toBe(false);
     expect(invalidated(issue1)).toBe(true);
     expect(invalidated(issue2)).toBe(true);
     expect(invalidated(issue3)).toBe(false);

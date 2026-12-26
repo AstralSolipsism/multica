@@ -75,12 +75,15 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     ...wikiIssueRefsOptions(wsId, project, issueId),
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
+  const verdicts = <IssueReviewVerdicts wsId={wsId} projectId={project} issueId={issueId} />;
   if (!enabled) {
+    if (guest || (projectId && !config.isSuccess)) return null;
     // Open issues can retain bindings when Engineering is disabled.
     const showHistory = closed || config.data?.engineering.enabled === false;
-    return showHistory && !guest && (!projectId || config.isSuccess)
-      ? <IssueClauseBindings projectId={null} issueId={issueId} />
-      : null;
+    return <>
+      {showHistory && <IssueClauseBindings projectId={null} issueId={issueId} />}
+      {(showHistory || !projectId) && verdicts}
+    </>;
   }
 
   const engineering = config.data?.engineering;
@@ -117,7 +120,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
 
   const reviews = <>
     <IssueBoundaryCheckCard wsId={wsId} projectId={project} issueId={issueId} />
-    <IssueReviewVerdicts wsId={wsId} projectId={project} issueId={issueId} />
+    {verdicts}
   </>;
   if (variant === "peek") {
     return (

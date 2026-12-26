@@ -15,11 +15,13 @@ export function issueVerdictsOptions(wsId: string, projectId: string, issueId: s
 export function refreshIssueVerdicts(qc: QueryClient, wsId: string, changes: {
   all: boolean; issueIds: Set<string>; prIds: Set<string>;
 }) {
+  const issues = clauseBindingKeys.issues(wsId);
   void qc.invalidateQueries({
-    queryKey: clauseBindingKeys.all(wsId),
+    queryKey: issues,
     predicate: ({ queryKey, state }) => {
-      if (queryKey[4] !== "verdicts") return false;
-      if (changes.all || changes.issueIds.has(String(queryKey[3]))) return true;
+      const [issueId, kind] = queryKey.slice(issues.length);
+      if (kind !== "verdicts") return false;
+      if (changes.all || changes.issueIds.has(String(issueId))) return true;
       const data = state.data as Awaited<ReturnType<typeof api.getIssueReviewVerdicts>> | undefined;
       return !!data?.patches.some(p => changes.prIds.has(p.pull_request_id));
     },

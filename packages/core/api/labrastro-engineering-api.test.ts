@@ -21,12 +21,13 @@ describe("wiki api methods", () => {
       latest: true, head_sha: "abc", base_sha: "def", created_at: "2026-10-01T12:00:00Z",
       clause_versions: [], affected_clauses: [], incremental_recheck_paths: [],
     };
-    const fetchMock = vi.fn().mockReturnValueOnce(stub({ patches: [], items: [item] }))
+    const historical = { ...item, historical: true, latest: false, validity: "missing" };
+    const fetchMock = vi.fn().mockReturnValueOnce(stub({ patches: [], items: [item, historical] }))
       .mockReturnValueOnce(stub({ patches: [], items: [{}] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient("https://example.test");
     await expect(api.getIssueReviewVerdicts("ws-1", "i")).resolves.toMatchObject({
-      items: [{ verdict: "approved", validity: "unknown" }],
+      items: [{ verdict: "approved", validity: "unknown", historical: false }, historical],
     });
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/issues/i/verdicts");
     await expect(api.getIssueReviewVerdicts("ws-1", "i")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
