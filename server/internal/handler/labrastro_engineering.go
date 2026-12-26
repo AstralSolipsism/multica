@@ -241,6 +241,7 @@ func (h *Handler) pruneMovedIssueMilestones(event events.Event) {
 }
 
 func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
+	h.RegisterLabrastroBaselineClauseRoutes(r)
 	if h.Bus != nil {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
 	}
@@ -374,6 +375,7 @@ func engineeringActor(r *http.Request) (baselineActor, error) {
 // member locks until its commit; a read takes no locks and runs on h.Queries,
 // so a slow reader never holds up a wiki write or a project edit.
 type engineeringState struct {
+	clauseWrite clauseWriteOptions
 	tx          pgx.Tx
 	q           *db.Queries
 	project     db.Project

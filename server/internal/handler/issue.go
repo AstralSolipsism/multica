@@ -4869,6 +4869,11 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	assigneeChanged := (touchedType || touchedID || handoff != nil) &&
 		(prevIssue.AssigneeType.String != issue.AssigneeType.String || uuidToString(prevIssue.AssigneeID) != uuidToString(issue.AssigneeID))
 	statusChanged := (req.Status != nil || params.Status.Valid) && prevIssue.Status != issue.Status
+	if statusChanged && resp.StatusCategory == issuestatus.CategoryDone {
+		if err := h.activateCompletedClauses(r.Context(), issue); err != nil {
+			slog.Warn("clause activation failed", "issue_id", issue.ID, "error", err)
+		}
+	}
 	priorityChanged := req.Priority != nil && prevIssue.Priority != issue.Priority
 	// project_changed gates the client's per-project issue-list refetch the way
 	// status/assignee flags gate theirs. Without it the client must diff
@@ -5908,6 +5913,11 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			assigneeChanged := (req.Updates.AssigneeType != nil || req.Updates.AssigneeID != nil || handoff != nil) &&
 				(prevIssue.AssigneeType.String != issue.AssigneeType.String || uuidToString(prevIssue.AssigneeID) != uuidToString(issue.AssigneeID))
 			statusChanged := (req.Updates.Status != nil || params.Status.Valid) && prevIssue.Status != issue.Status
+			if statusChanged && resp.StatusCategory == issuestatus.CategoryDone {
+				if err := h.activateCompletedClauses(r.Context(), issue); err != nil {
+					slog.Warn("clause activation failed", "issue_id", issue.ID, "error", err)
+				}
+			}
 			priorityChanged := req.Updates.Priority != nil && prevIssue.Priority != issue.Priority
 			_, batchProjectFieldTouched := rawUpdates["project_id"]
 			projectChanged := batchProjectFieldTouched && uuidToString(prevIssue.ProjectID) != uuidToString(issue.ProjectID)

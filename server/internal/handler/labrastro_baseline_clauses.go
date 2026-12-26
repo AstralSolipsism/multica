@@ -1,0 +1,450 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type clauseWriteOptions struct {
+	DraftKeys []string            `json:"draft_clause_keys"`
+	Edit      string              `json:"edit_kind_hint"`
+	Hints     map[string][]string `json:"lineage_hints"`
+}
+
+func (s *engineeringState) clauseRows(ctx context.Context) ([]db.ProjectBaselineClause, error) {
+	return s.q.ListBaselineClauses(ctx, db.ListBaselineClausesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+}
+
+func (s *engineeringState) syncClauses(ctx context.Context, page db.ProjectBaselinePage, r db.ProjectBaselineRevision) error {
+	var previous []clauses.Section
+	if page.LastRevisionNumber > 0 {
+		old, err := s.wikiRevisionByNumber(ctx, page.ID, page.LastRevisionNumber)
+		if err != nil {
+			return err
+		}
+		previous = clauses.Sections(page.ID.String(), old.ContentMarkdown)
+		// Seed pages that predate the clause ledger before applying their first diff.
+		var exists bool
+		if err = s.tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_baseline_clause WHERE workspace_id=$1 AND project_id=$2 AND page_id=$3)", r.WorkspaceID, r.ProjectID, page.ID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists && old.RevisionKind != "archive" {
+			if err = s.recordSections(ctx, old, nil, previous, clauseWriteOptions{}); err != nil {
+				return err
+			}
+		}
+	}
+	var next []clauses.Section
+	if r.RevisionKind != "archive" {
+		next = clauses.Sections(page.ID.String(), r.ContentMarkdown)
+	}
+	return s.recordSections(ctx, r, previous, next, s.clauseWrite)
+}
+
+func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBaselineRevision, previous, next []clauses.Section, opt clauseWriteOptions) error {
+	if opt.Edit != "" && opt.Edit != "editorial" && opt.Edit != "fact_sync" && opt.Edit != "contract_change" {
+		return baselineError(422, "invalid_edit_kind")
+	}
+	rows, err := s.clauseRows(ctx)
+	if err != nil {
+		return err
+	}
+	byKey := map[string]db.ProjectBaselineClause{}
+	for _, c := range rows {
+		if c.ClauseKind == "markdown_section" {
+			byKey[c.ClauseKey] = c
+		}
+	}
+	prior := map[string]string{}
+	slots := map[[2]int]clauses.Section{}
+	for _, p := range previous {
+		slots[[2]int{p.Level, p.Position}] = p
+		prior[p.Key] = p.Hash
+	}
+	drafts := map[string]bool{}
+	for _, key := range opt.DraftKeys {
+		drafts[key] = true
+	}
+	keys := map[string]bool{}
+	for _, n := range next {
+		keys[n.Key] = true
+	}
+	used := map[pgtype.UUID]bool{}
+	for _, n := range next {
+		c := byKey[n.Key]
+		if !c.ID.Valid && !n.Explicit {
+			p := slots[[2]int{n.Level, n.Position}]
+			if !p.Explicit && p.BodyHash == n.BodyHash && !keys[p.Key] {
+				c = byKey[p.Key]
+			}
+		}
+		if !c.ID.Valid {
+			err = s.tx.QueryRow(ctx, `INSERT INTO project_baseline_clause(workspace_id,project_id,page_id,clause_key,title,clause_kind) VALUES($1,$2,$3,$4,$5,'markdown_section') RETURNING id`, r.WorkspaceID, r.ProjectID, r.PageID, n.Key, n.Title).Scan(&c.ID)
+			if err != nil {
+				return err
+			}
+		} else {
+			if c.PageID != r.PageID && !c.Retired {
+				return baselineError(409, "clause_key_in_use")
+			}
+			if err = s.lineage(ctx, r, c, c.PageID != r.PageID, c.Title != n.Title, []string{c.ID.String()}); err != nil {
+				return err
+			}
+		}
+		used[c.ID] = true
+		byKey[n.Key] = c
+		draft := drafts[n.Key]
+		delete(drafts, n.Key)
+
+		if !c.Retired && c.PageID == r.PageID && prior[n.Key] == n.Hash {
+			continue
+		}
+
+		if err = s.appendClause(ctx, r, c, n, opt.Edit, draft); err != nil {
+			return err
+		}
+	}
+	if len(drafts) > 0 {
+		return baselineError(422, "unknown_draft_clause")
+	}
+	for _, c := range rows {
+		if c.PageID != r.PageID || c.Retired || used[c.ID] || c.ClauseKind != "markdown_section" {
+			continue
+		}
+		var ids []string
+		for _, key := range opt.Hints[c.ClauseKey] {
+			if !keys[key] {
+				return baselineError(422, "invalid_clause_successor")
+			}
+			ids = append(ids, byKey[key].ID.String())
+		}
+		delete(opt.Hints, c.ClauseKey)
+		if err = s.lineage(ctx, r, c, false, false, ids); err != nil {
+			return err
+		}
+		if _, err = s.tx.Exec(ctx, `WITH retired AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$1 AND version_state IN ('draft','effective','approved_pending'))
+ UPDATE project_baseline_clause SET retired=true,effective_version_id=null,approved_pending_version_id=null WHERE id=$1`, c.ID); err != nil {
+			return err
+		}
+	}
+	if len(opt.Hints) > 0 {
+		return baselineError(422, "unknown_lineage_source")
+	}
+	return nil
+}
+
+func (s *engineeringState) lineage(ctx context.Context, r db.ProjectBaselineRevision, c db.ProjectBaselineClause, moved, renamed bool, ids []string) error {
+	edges, err := clauses.Lineage(c.ID.String(), moved, renamed, ids)
+	if err != nil {
+		return baselineError(422, err.Error())
+	}
+	for _, e := range edges {
+		_, err = s.tx.Exec(ctx, `INSERT INTO project_baseline_clause_lineage(workspace_id,project_id,revision_id,from_clause_id,to_clause_id,relation_kind) VALUES($1,$2,$3,$4,NULLIF($5::text,'')::uuid,$6)`, r.WorkspaceID, r.ProjectID, r.ID, c.ID, e.To, e.Relation)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselineRevision, c db.ProjectBaselineClause, n clauses.Section, edit string, draft bool) error {
+	var hash, state string
+	var previouslyEffective bool
+	var semantic pgtype.UUID
+	var err error
+	if c.PageID.Valid {
+		err = s.tx.QueryRow(ctx, `SELECT content_sha256,version_state,semantic_version_id,effective_at IS NOT NULL FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 ORDER BY created_at DESC LIMIT 1`, r.WorkspaceID, r.ProjectID, c.ID).Scan(&hash, &state, &semantic, &previouslyEffective)
+		if err != nil {
+			return err
+		}
+	}
+	if state == "draft" && (hash != n.Hash || c.ClauseKey != n.Key) {
+		if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$1 AND version_state='draft'", c.ID); err != nil {
+			return err
+		}
+	}
+	if !c.Retired && hash == n.Hash && c.PageID == r.PageID && c.ClauseKey == n.Key {
+		return nil
+	}
+	id := uuid.NewString()
+	if edit == "" {
+		edit = "contract_change"
+		if hash == n.HashWithTitle(c.Title) {
+			edit = "editorial"
+		}
+	}
+	if !semantic.Valid || edit == "contract_change" || (draft && hash != n.Hash) {
+		semantic = parseUUID(id)
+		edit = "contract_change"
+	}
+	// A subsequent page save must never publish text from the draft lane.
+	draft = draft || state == "draft" || c.ApprovedPendingVersionID.Valid || (c.Retired && !previouslyEffective)
+	target := "effective"
+	if draft {
+		target = "draft"
+	} else {
+		if c.EffectiveVersionID.Valid {
+			if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='superseded' WHERE id=$1", c.EffectiveVersionID); err != nil {
+				return err
+			}
+		}
+		c.EffectiveVersionID = parseUUID(id)
+	}
+	_, err = s.tx.Exec(ctx, `WITH added AS (INSERT INTO project_baseline_clause_version(workspace_id,project_id,id,clause_id,revision_id,content_sha256,semantic_version_id,edit_kind,version_state,effective_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='effective' THEN now() END))
+ UPDATE project_baseline_clause SET title=$10,page_id=$11,clause_key=$12,effective_version_id=$13,retired=false WHERE id=$4`, r.WorkspaceID, r.ProjectID, parseUUID(id), c.ID, r.ID, n.Hash, semantic, edit, target, n.Title, r.PageID, n.Key, c.EffectiveVersionID)
+	return err
+}
+
+func (h *Handler) RegisterLabrastroBaselineClauseRoutes(r chi.Router) {
+	const base = "/api/projects/{id}/baseline/clauses"
+	r.Get(base, h.baselineClauses)
+	r.Get(base+"/{clauseId}", h.baselineClauses)
+	r.Post(base+"/{clauseId}/pending-versions", h.baselineClauses)
+	r.Post(base+"/{clauseId}/activate", h.baselineClauses)
+}
+
+func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s, ok := h.engineeringState(w, r, true)
+	if !ok {
+		return
+	}
+	defer s.tx.Rollback(ctx)
+	if err := s.wikiRequireEnabled(); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	id := chi.URLParam(r, "clauseId")
+	if r.Method == "POST" {
+		actor, err := engineeringActor(r)
+		if err != nil || actor.kind == "agent" || !s.isDecider() {
+			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
+			return
+		}
+		var req clauseApproval
+		if !decodeEngineering(w, r, &req) {
+			return
+		}
+		if err = s.transitionClause(ctx, id, req, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	} else if err := s.seedClauses(ctx); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	q := r.URL.Query()
+	var out json.RawMessage
+	err := s.tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(c) || jsonb_build_object('page',p.slug,
+ 'effective',v.effective,'approved_pending',v.pending,'versions',v.versions,'lineage',coalesce(l.edges,'[]')) ORDER BY c.clause_key),'[]')
+ FROM project_baseline_clause c JOIN project_baseline_page p ON p.id=c.page_id
+ CROSS JOIN LATERAL (
+ SELECT jsonb_agg(snapshot ORDER BY created_at DESC) versions,
+ (jsonb_agg(snapshot) FILTER(WHERE version_state='effective'))->0 effective,
+ (jsonb_agg(snapshot) FILTER(WHERE version_state='approved_pending'))->0 pending,
+ bool_or(version_state=$6) matches
+ FROM (SELECT x.created_at,x.version_state,to_jsonb(x)||jsonb_build_object('revision_number',r.revision_number,'page_id',r.page_id) snapshot
+ FROM project_baseline_clause_version x JOIN project_baseline_revision r ON r.id=x.revision_id
+ WHERE x.workspace_id=c.workspace_id AND x.project_id=c.project_id AND x.clause_id=c.id
+ AND ($7 OR x.version_state IN ('effective','approved_pending','draft') OR x.version_state=$6)) versions
+ ) v CROSS JOIN LATERAL (SELECT jsonb_agg(e ORDER BY e.created_at) edges FROM project_baseline_clause_lineage e
+ WHERE e.workspace_id=c.workspace_id AND e.project_id=c.project_id AND (e.from_clause_id=c.id OR e.to_clause_id=c.id)) l
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND ($3='' OR c.id::text=$3) AND ($4='' OR p.slug=$4)
+ AND ($5='' OR c.clause_kind=$5) AND ($6='' OR v.matches) AND ($7 OR NOT c.retired OR $6='retired')`, s.project.WorkspaceID, s.project.ID, id, q.Get("page"), q.Get("kind"), q.Get("state"), id != "" || q.Get("include_history") == "true").Scan(&out)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if id != "" {
+		var items []json.RawMessage
+		if err = json.Unmarshal(out, &items); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if len(items) == 0 {
+			writeEngineeringError(w, baselineError(404, "clause_not_found"))
+			return
+		}
+		out = items[0]
+	}
+	if err = s.tx.Commit(ctx); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *engineeringState) seedClauses(ctx context.Context) error {
+	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		return err
+	}
+	rows, err := s.clauseRows(ctx)
+	if err != nil {
+		return err
+	}
+	known := map[pgtype.UUID]bool{}
+	for _, c := range rows {
+		known[c.PageID] = true
+	}
+	var missing []db.ProjectBaselinePage
+	for _, p := range pages {
+		if !known[p.ID] && !p.ArchivedAt.Valid {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	revs, err := s.wikiCurrentRevisions(ctx, missing)
+	if err != nil {
+		return err
+	}
+	for _, r := range revs {
+		if err = s.recordSections(ctx, r, nil, clauses.Sections(r.PageID.String(), r.ContentMarkdown), clauseWriteOptions{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type clauseApproval struct {
+	Version pgtype.UUID   `json:"clause_version_id"`
+	Rule    string        `json:"activation_rule"`
+	Scope   clauses.Scope `json:"applies_to_scope"`
+}
+
+func (s *engineeringState) transitionClause(ctx context.Context, id string, req clauseApproval, activate bool) error {
+	var c db.ProjectBaselineClause
+	err := s.tx.QueryRow(ctx, `SELECT id,effective_version_id,approved_pending_version_id FROM project_baseline_clause WHERE workspace_id=$1 AND project_id=$2 AND id::text=$3 AND NOT retired`, s.project.WorkspaceID, s.project.ID, id).Scan(&c.ID, &c.EffectiveVersionID, &c.ApprovedPendingVersionID)
+	if err != nil {
+		return err
+	}
+	if activate {
+		if !c.ApprovedPendingVersionID.Valid || req.Version != c.ApprovedPendingVersionID {
+			return baselineError(409, "clause_pending_changed")
+		}
+		var rule string
+		if err = s.tx.QueryRow(ctx, "SELECT activation_rule FROM project_baseline_clause_version WHERE clause_id=$1 AND id=$2", c.ID, c.ApprovedPendingVersionID).Scan(&rule); err != nil {
+			return err
+		}
+		return s.activateClause(ctx, c, rule, true)
+	}
+	switch req.Scope.Kind {
+	case "bound_issues":
+		if len(req.Scope.IssueIDs) == 0 || req.Scope.Milestone != "" {
+			return baselineError(422, "missing_bound_issues")
+		}
+	case "milestone":
+		if req.Scope.Milestone == "" || len(req.Scope.IssueIDs) > 0 {
+			return baselineError(422, "missing_milestone")
+		}
+	case "new_issues":
+		if req.Scope.Milestone != "" || len(req.Scope.IssueIDs) > 0 {
+			return baselineError(422, "invalid_clause_scope")
+		}
+	default:
+		return baselineError(422, "invalid_clause_scope")
+	}
+	if req.Rule != "manual_decider" && req.Rule != "on_bound_issues_done" {
+		return baselineError(422, "invalid_activation_rule")
+	}
+	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=now() WHERE clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return baselineError(409, "clause_draft_required")
+	}
+	_, err = s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE id=$1)
+ UPDATE project_baseline_clause SET approved_pending_version_id=$2 WHERE id=$3`, c.ApprovedPendingVersionID, req.Version, c.ID)
+	return err
+}
+
+func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, rule string, manual bool) error {
+	var changes, done int
+	if rule == "on_bound_issues_done" {
+		var available bool
+		if err := s.tx.QueryRow(ctx, "SELECT to_regclass('issue_baseline_clause_binding') IS NOT NULL").Scan(&available); err != nil {
+			return err
+		}
+		if available {
+			err := s.tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE st.category='done') FROM issue_baseline_clause_binding b
+ LEFT JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
+ LEFT JOIN issue_status st ON st.workspace_id=i.workspace_id AND st.key=i.status
+ WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`, s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID).Scan(&changes, &done)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	heads := clauses.Heads{Effective: c.EffectiveVersionID.String(), Pending: c.ApprovedPendingVersionID.String()}
+	if _, err := heads.Activate(rule, manual, changes, done); err != nil {
+		if !manual {
+			return nil
+		}
+		return baselineError(409, err.Error())
+	}
+	_, err := s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='superseded' WHERE id=$1),
+ activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=now() WHERE id=$2)
+ UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID)
+	return err
+}
+
+// Run after the issue commits so accepting a pending version never depends
+// on its activation. Lock affected projects in stable order and recheck all
+// changes bindings under the same project lock used for manual activation.
+func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) error {
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var installed bool
+	if err = tx.QueryRow(ctx, "SELECT to_regclass('issue_baseline_clause_binding') IS NOT NULL").Scan(&installed); err != nil || !installed {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT target_project_id FROM issue_baseline_clause_binding WHERE workspace_id=$1 AND issue_id=$2 AND relation_kind='changes' ORDER BY target_project_id`, issue.WorkspaceID, issue.ID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[pgtype.UUID])
+	if err != nil {
+		return err
+	}
+	s := engineeringState{tx: tx, q: h.Queries.WithTx(tx)}
+	for _, id := range ids {
+		s.project, err = s.q.LabrastroLockEngineeringProject(ctx, db.LabrastroLockEngineeringProjectParams{WorkspaceID: issue.WorkspaceID, ID: id})
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT c.id,c.effective_version_id,c.approved_pending_version_id FROM project_baseline_clause c
+ JOIN project_baseline_clause_version v ON v.id=c.approved_pending_version_id
+ JOIN issue_baseline_clause_binding b ON b.target_clause_version_id=v.id AND b.clause_id=c.id
+ JOIN project_engineering e ON e.workspace_id=c.workspace_id AND e.project_id=c.project_id AND e.enabled
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND b.issue_id=$3 AND b.relation_kind='changes' AND v.activation_rule='on_bound_issues_done'`, issue.WorkspaceID, id, issue.ID)
+		if err != nil {
+			return err
+		}
+		targets, err := pgx.CollectRows(rows, pgx.RowToStructByNameLax[db.ProjectBaselineClause])
+		if err != nil {
+			return err
+		}
+		for _, c := range targets {
+			if err = s.activateClause(ctx, c, "on_bound_issues_done", false); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit(ctx)
+}

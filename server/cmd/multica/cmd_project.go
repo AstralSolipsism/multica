@@ -231,7 +231,7 @@ func init() {
 	projectCmd.AddCommand(projectArchiveCmd)
 	projectCmd.AddCommand(projectRestoreCmd)
 	projectCmd.AddCommand(projectResourceCmd)
-	projectCmd.AddCommand(newLabrastroProjectBaselineCmd())
+	projectCmd.AddCommand(baselineCmd)
 	projectCmd.AddCommand(newLabrastroProjectEngineeringCmd())
 
 	projectResourceCmd.AddCommand(projectResourceListCmd)

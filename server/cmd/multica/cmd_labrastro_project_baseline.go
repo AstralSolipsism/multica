@@ -62,6 +62,9 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("summary", "", "Change summary")
 			sub.Flags().String("source-issue", "", "Source issue identifier or UUID")
 		case "write":
+			sub.Flags().StringArray("draft-clause", nil, "Clause key to save for approval (repeatable)")
+			sub.Flags().String("edit-kind", "", "editorial, fact_sync or contract_change")
+			sub.Flags().String("lineage", "", "JSON mapping from removed keys to successor key arrays")
 			sub.Short = "Overwrite a page or one section (human and agent parity, requires --base)"
 			sub.Flags().String("page", "", "Page slug or UUID (required)")
 			sub.Flags().String("base", "", "Revision number the write is based on (required)")
