@@ -45,6 +45,15 @@
     "all": "すべてのインスピレーション",
     "domain_gallery": "分野別ギャラリー",
     "content_type_label": "コンテンツタイプ",
+    "purpose_label": "コンテンツの用途",
+    "purpose": {
+      "reference": "参考資料",
+      "technique": "テクニック"
+    },
+    "purpose_hint": {
+      "reference": "美しさや質感の参考になる素材",
+      "technique": "作業手順やルール、意思決定に活かせる手法"
+    },
     "filter_all": "すべて",
     "filter_video": "動画クリップ",
     "filter_post": "画像付き投稿",
@@ -55,7 +64,7 @@
     "empty_category_title": "このカテゴリにはまだインスピレーションがありません",
     "empty_title": "条件に一致するインスピレーションがありません",
     "empty_all_description": "取り込まれて公開されたインスピレーションがここに表示されます。",
-    "empty_filtered_description": "別のコンテンツタイプを選ぶか、すべてのインスピレーションに戻ってください。",
+    "empty_filtered_description": "用途やコンテンツタイプを変更するか、すべてのインスピレーションに戻ってください。",
     "clear_filter": "フィルターをクリア",
     "clear_search": "検索をクリア",
     "open_item": "{{action}}：{{title}}",
@@ -137,6 +146,13 @@
     "resize_window": "会話ウィンドウのサイズを変更（矢印キーを使用）"
   },
   "player": {
+    "purposes": "用途",
+    "purposes_updated": "用途を更新しました：{{names}}",
+    "purposes_failed": "保存できませんでした。用途は変更されていません。もう一度お試しください。",
+    "purposes_none": "未設定",
+    "purposes_min": "用途を1つ以上選択してください。切り替えるには先にもう一方を選択します。",
+    "purposes_pinned": "手動で確認済み",
+    "purposes_pinned_hint": "再分類しても上書きされません",
     "categories": "カテゴリ",
     "edit_categories": "編集",
     "categories_selected": "{{count}} 件選択済み",

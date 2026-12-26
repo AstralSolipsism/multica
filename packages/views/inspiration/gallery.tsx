@@ -7,13 +7,13 @@ import {
   inspirationKeys,
   type InspirationCard,
   type InspirationCategory,
+  type InspirationPurpose,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   AlertCircle,
   ChevronRight,
-  Clock3,
   ImageIcon,
   ListChecks,
   Play,
@@ -30,6 +30,7 @@ import { useInspirationPlayer } from "./player";
 import { formatInspirationDuration, inspirationItemAtAnchor } from "./format";
 import { inspirationErrorMessage } from "./errors";
 import { InspirationCategoryTags, inspirationCategoryName } from "./category-tags";
+import { InspirationPurposeFilter, InspirationPurposeMarks } from "./purpose-tags";
 
 type ContentFilter = "all" | "video" | "post";
 
@@ -76,15 +77,22 @@ export function InspirationGallery({
   const { t, i18n } = useT("inspiration");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>("all");
+  const [purpose, setPurpose] = useState<InspirationPurpose>();
+  const hasFilters = contentType !== "all" || purpose !== undefined;
+  const clearFilters = () => {
+    setContentType("all");
+    setPurpose(undefined);
+  };
   const [search, setSearch] = useState("");
   const debouncedQuery = useDebouncedValue(search, 300).trim();
   const query = search.trim();
   const { openItem } = useInspirationPlayer();
   const itemsQuery = useInfiniteQuery({
-    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, query],
+    queryKey: [...inspirationKeys.items(workspaceId), "gallery", selectedCategory, contentType, purpose, query],
     queryFn: ({ signal, pageParam }) => api.listInspirationItems(workspaceId, {
       category: selectedCategory ?? undefined,
       content_type: contentType === "all" ? undefined : contentType,
+      purpose,
       q: query || undefined,
       limit: 40,
       offset: pageParam,
@@ -190,7 +198,7 @@ export function InspirationGallery({
       </aside>
 
       <section className="min-w-0 p-4 sm:p-6" aria-labelledby="inspiration-gallery-title">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="mb-1 flex items-center gap-1 text-caption text-muted-foreground">
               <span>{t(($) => $.gallery.domain_gallery)}</span>
@@ -200,7 +208,7 @@ export function InspirationGallery({
               {currentCategory ? inspirationCategoryName(currentCategory.path) : t(($) => $.gallery.all)}
             </h2>
           </div>
-          <div className="relative min-w-48 flex-1 sm:max-w-xs" role="search">
+          <div className="relative min-w-48 flex-1 max-sm:basis-full sm:max-w-xs" role="search">
             <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" aria-hidden="true" />
             <Input
               value={search}
@@ -223,7 +231,9 @@ export function InspirationGallery({
               </Button>
             ) : null}
           </div>
-          <div className="flex gap-1.5" role="group" aria-label={t(($) => $.gallery.content_type_label)}>
+        </div>
+        <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex shrink-0 gap-2 max-sm:w-full" role="group" aria-label={t(($) => $.gallery.content_type_label)}>
             {([
               ["all", t(($) => $.gallery.filter_all)],
               ["video", t(($) => $.gallery.filter_video)],
@@ -234,6 +244,7 @@ export function InspirationGallery({
                 type="button"
                 size="sm"
                 variant={contentType === value ? "brand" : "outline"}
+                className="min-h-8 max-sm:h-auto max-sm:flex-1 max-sm:whitespace-normal max-sm:px-1.5 max-sm:py-1"
                 aria-pressed={contentType === value}
                 onClick={() => setContentType(value)}
               >
@@ -241,6 +252,18 @@ export function InspirationGallery({
               </Button>
             ))}
           </div>
+          <span aria-hidden className="h-5 w-px bg-border max-sm:hidden" />
+          <InspirationPurposeFilter
+            value={purpose}
+            onChange={setPurpose}
+            counts={countPage?.purpose_counts}
+            loading={itemsQuery.isPending}
+          />
+          {hasFilters && (
+            <Button type="button" size="xs" variant="ghost" className="text-muted-foreground sm:ml-auto" onClick={clearFilters}>
+              <X aria-hidden />{t(($) => $.gallery.clear_filter)}
+            </Button>
+          )}
         </div>
 
         {isAdmin && (statusQuery.data?.review_pending_total ?? 0) > 0 ? (
@@ -263,12 +286,12 @@ export function InspirationGallery({
         {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 ? (
           <GalleryMessage
             icon={Sparkles}
-            title={selectedCategory && !search ? t(($) => $.gallery.empty_category_title) : t(($) => $.gallery.empty_title)}
+            title={selectedCategory && !search && !hasFilters ? t(($) => $.gallery.empty_category_title) : t(($) => $.gallery.empty_title)}
             description={search
               ? t(($) => $.wiki.no_matching_items)
-              : contentType === "all" ? t(($) => $.gallery.empty_all_description) : t(($) => $.gallery.empty_filtered_description)}
-            action={contentType !== "all" || search ? (
-              <Button type="button" variant="outline" onClick={() => { setContentType("all"); setSearch(""); }}>
+              : hasFilters ? t(($) => $.gallery.empty_filtered_description) : t(($) => $.gallery.empty_all_description)}
+            action={search && !hasFilters ? (
+              <Button type="button" variant="outline" onClick={() => setSearch("")}>
                 {t(($) => $.gallery.clear_filter)}
               </Button>
             ) : undefined}
@@ -281,6 +304,7 @@ export function InspirationGallery({
                 key={item.item_key}
                 item={item}
                 categories={categories}
+                purpose={purpose}
                 coverRetryKey={itemsQuery.dataUpdatedAt}
                 onOpen={() => {
                   onFocusChange({ view: "gallery", item: item.item_key });
@@ -308,9 +332,10 @@ export function InspirationGallery({
   );
 }
 
-function GalleryCard({ item, categories, coverRetryKey, onOpen }: {
+function GalleryCard({ item, categories, purpose, coverRetryKey, onOpen }: {
   item: InspirationCard;
   categories: InspirationCategory[];
+  purpose: InspirationPurpose | undefined;
   coverRetryKey: number;
   onOpen: () => void;
 }) {
@@ -351,7 +376,7 @@ function GalleryCard({ item, categories, coverRetryKey, onOpen }: {
               {item.concepts.map((concept) => <span key={concept.concept_id} className="rounded-full border border-border bg-background px-2 py-0.5 text-caption text-muted-foreground">{concept.title}</span>)}
             </div>
           ) : null}
-          {item.content_type === "video" && !item.slice ? <span className="mt-2 flex items-center gap-1 text-caption text-muted-foreground"><Clock3 className="size-3" aria-hidden="true" />{formatInspirationDuration(item.duration_seconds)}</span> : null}
+          <InspirationPurposeMarks item={item} active={purpose} />
         </div>
       </button>
     </article>

@@ -281,7 +281,9 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                       {(item.kind === "newcat" || item.kind === "concept" || item.kind === "mount") && <Sparkles aria-hidden />}
                       {filters.find((entry) => entry.value === item.kind)?.label}
                     </Badge>
-                    {item.kind !== "newcat" && item.kind !== "concept" && item.item.submitted_by?.name && (
+                    {item.kind === "mount" ? (
+                      <span className="text-caption text-muted-foreground">{t(($) => $.review.proposed_by, { name: item.sample.added_by_name })}</span>
+                    ) : item.kind !== "newcat" && item.kind !== "concept" && item.item.submitted_by?.name && (
                       <span className="text-caption text-muted-foreground">{t(($) => $.review.submitted_by, { name: item.item.submitted_by.name })}</span>
                     )}
                   </div>
