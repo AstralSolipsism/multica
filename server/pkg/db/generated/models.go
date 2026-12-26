@@ -1517,6 +1517,29 @@ type IssueReaction struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type IssueReviewVerdict struct {
+	ID                     pgtype.UUID        `json:"id"`
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	ProjectID              pgtype.UUID        `json:"project_id"`
+	IssueID                pgtype.UUID        `json:"issue_id"`
+	PullRequestKind        string             `json:"pull_request_kind"`
+	PullRequestID          pgtype.UUID        `json:"pull_request_id"`
+	HeadSha                string             `json:"head_sha"`
+	BaseSha                string             `json:"base_sha"`
+	StageKind              string             `json:"stage_kind"`
+	Verdict                string             `json:"verdict"`
+	ReviewedPaths          []byte             `json:"reviewed_paths"`
+	ContractSnapshotSha256 string             `json:"contract_snapshot_sha256"`
+	TargetProjectIds       []pgtype.UUID      `json:"target_project_ids"`
+	ClauseVersions         []byte             `json:"clause_versions"`
+	Summary                string             `json:"summary"`
+	EvidenceRefs           []byte             `json:"evidence_refs"`
+	ActorType              string             `json:"actor_type"`
+	ActorID                pgtype.UUID        `json:"actor_id"`
+	TaskID                 pgtype.UUID        `json:"task_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+}
+
 type IssueSourceContext struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

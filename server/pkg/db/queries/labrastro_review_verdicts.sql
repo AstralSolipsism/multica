@@ -1,0 +1,67 @@
+-- name: CreateReviewVerdict :one
+INSERT INTO issue_review_verdict (
+    workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
+    stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids,
+    clause_versions, summary, evidence_refs, actor_type, actor_id, task_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+RETURNING *;
+
+-- name: ListReviewVerdicts :many
+SELECT * FROM issue_review_verdict
+WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3
+ORDER BY created_at DESC, id DESC;
+
+-- name: ListReviewPatches :many
+-- Both PR mirrors store the head only. The linked boundary report records
+-- the comparison base, including for projects without a C4 model.
+WITH linked AS (
+    SELECT 'github'::text AS kind, pr.id, pr.pr_number, pr.head_sha
+    FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
+    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+    UNION ALL
+    SELECT 'vcs'::text, pr.id, pr.pr_number, pr.head_sha
+    FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
+    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+)
+SELECT p.kind, p.id, p.pr_number, p.head_sha, COALESCE(b.base_sha, '')::text AS base_sha,
+       COALESCE(b.findings, '[]')::jsonb AS findings
+FROM linked p LEFT JOIN LATERAL (
+    SELECT c.base_sha, c.findings FROM issue_pr_boundary_check c
+    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.project_id = $3
+      AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha
+    ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+) b ON true
+ORDER BY p.pr_number, p.id;
+
+-- name: ReviewBindingProjects :many
+SELECT target_project_id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3
+ORDER BY target_project_id;
+
+-- name: ReviewTaskContract :one
+SELECT COALESCE((
+    SELECT snapshot_sha256 FROM issue_contract_assembly_receipt r
+    WHERE r.workspace_id = $1 AND r.issue_id = $2 AND r.issue_project_id = $3 AND r.task_id = $4
+    ORDER BY created_at DESC, id DESC LIMIT 1
+), '')::text AS snapshot
+FROM agent_task_queue t WHERE t.id = $4 AND t.issue_id = $2 AND t.agent_id = $5;
+
+-- name: ReviewEvidence :one
+SELECT COALESCE(jsonb_agg(e ORDER BY e.id), '[]')::jsonb
+FROM (
+    SELECT c.id, 'comment'::text AS kind, c.revision FROM comment c
+    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.deleted_at IS NULL AND c.id = ANY(sqlc.arg('ids')::uuid[])
+    UNION ALL
+    SELECT a.id, 'attachment'::text, NULL FROM attachment a
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.id = ANY(sqlc.arg('ids')::uuid[])
+) e
+HAVING count(*) = COALESCE(cardinality(sqlc.arg('ids')::uuid[]), 0);
+
+-- name: DeleteReviewVerdictsForIssue :exec
+DELETE FROM issue_review_verdict WHERE workspace_id = $1 AND issue_id = $2;
+
+-- name: DeleteReviewVerdictsForProject :exec
+DELETE FROM issue_review_verdict WHERE workspace_id = $1 AND (project_id = $2 OR $2 = ANY(target_project_ids));
+
+-- name: DeleteReviewVerdictsForWorkspace :exec
+DELETE FROM issue_review_verdict WHERE workspace_id = $1;
