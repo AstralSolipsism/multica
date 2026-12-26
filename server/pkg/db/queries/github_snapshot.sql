@@ -73,9 +73,10 @@ FROM github_pull_request_check_run
 WHERE pr_id = $1;
 
 -- name: TouchGitHubPRSnapshot :execrows
--- The fetch matched the stored snapshot: only record when it was fetched.
+-- Even identical content can supersede an older in-flight retarget.
 UPDATE github_pull_request
-SET snapshot_fetched_at = sqlc.arg('fetched_at')
+SET snapshot_fetched_at = sqlc.arg('fetched_at'),
+    pr_updated_at       = GREATEST(pr_updated_at, sqlc.arg('pr_updated_at')::timestamptz)
 WHERE id = sqlc.arg('pr_id')
   AND head_sha = sqlc.arg('head_sha')
   AND snapshot_head_sha = sqlc.arg('head_sha');
@@ -92,6 +93,7 @@ SET api_mergeable          = sqlc.narg('api_mergeable'),
     checks_rollup_state    = sqlc.narg('checks_rollup_state'),
     snapshot_head_sha      = sqlc.arg('head_sha'),
     base_sha               = sqlc.arg('base_sha'),
+    pr_updated_at          = GREATEST(pr_updated_at, sqlc.arg('pr_updated_at')::timestamptz),
     snapshot_fetched_at    = sqlc.arg('fetched_at'),
     updated_at             = now()
 WHERE id = sqlc.arg('pr_id') AND head_sha = sqlc.arg('head_sha');

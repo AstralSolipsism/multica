@@ -772,21 +772,28 @@ func (q *Queries) ListStaleUndecidedGitHubPRs(ctx context.Context, arg ListStale
 
 const touchGitHubPRSnapshot = `-- name: TouchGitHubPRSnapshot :execrows
 UPDATE github_pull_request
-SET snapshot_fetched_at = $1
-WHERE id = $2
-  AND head_sha = $3
-  AND snapshot_head_sha = $3
+SET snapshot_fetched_at = $1,
+    pr_updated_at       = GREATEST(pr_updated_at, $2::timestamptz)
+WHERE id = $3
+  AND head_sha = $4
+  AND snapshot_head_sha = $4
 `
 
 type TouchGitHubPRSnapshotParams struct {
-	FetchedAt pgtype.Timestamptz `json:"fetched_at"`
-	PrID      pgtype.UUID        `json:"pr_id"`
-	HeadSha   string             `json:"head_sha"`
+	FetchedAt   pgtype.Timestamptz `json:"fetched_at"`
+	PrUpdatedAt pgtype.Timestamptz `json:"pr_updated_at"`
+	PrID        pgtype.UUID        `json:"pr_id"`
+	HeadSha     string             `json:"head_sha"`
 }
 
-// The fetch matched the stored snapshot: only record when it was fetched.
+// Even identical content can supersede an older in-flight retarget.
 func (q *Queries) TouchGitHubPRSnapshot(ctx context.Context, arg TouchGitHubPRSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, touchGitHubPRSnapshot, arg.FetchedAt, arg.PrID, arg.HeadSha)
+	result, err := q.db.Exec(ctx, touchGitHubPRSnapshot,
+		arg.FetchedAt,
+		arg.PrUpdatedAt,
+		arg.PrID,
+		arg.HeadSha,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -800,9 +807,10 @@ SET api_mergeable          = $1,
     checks_rollup_state    = $3,
     snapshot_head_sha      = $4,
     base_sha               = $5,
-    snapshot_fetched_at    = $6,
+    pr_updated_at          = GREATEST(pr_updated_at, $6::timestamptz),
+    snapshot_fetched_at    = $7,
     updated_at             = now()
-WHERE id = $7 AND head_sha = $4
+WHERE id = $8 AND head_sha = $4
 `
 
 type UpdateGitHubPRSnapshotParams struct {
@@ -811,6 +819,7 @@ type UpdateGitHubPRSnapshotParams struct {
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	HeadSha             string             `json:"head_sha"`
 	BaseSha             string             `json:"base_sha"`
+	PrUpdatedAt         pgtype.Timestamptz `json:"pr_updated_at"`
 	FetchedAt           pgtype.Timestamptz `json:"fetched_at"`
 	PrID                pgtype.UUID        `json:"pr_id"`
 }
@@ -827,6 +836,7 @@ func (q *Queries) UpdateGitHubPRSnapshot(ctx context.Context, arg UpdateGitHubPR
 		arg.ChecksRollupState,
 		arg.HeadSha,
 		arg.BaseSha,
+		arg.PrUpdatedAt,
 		arg.FetchedAt,
 		arg.PrID,
 	)
