@@ -15,6 +15,7 @@ type issueBaselineTestItem struct {
 	Origin                string                       `json:"origin"`
 	ID                    string                       `json:"id"`
 	IssueID               string                       `json:"issue_id"`
+	IssueProjectID        string                       `json:"issue_project_id"`
 	Historical            bool                         `json:"historical"`
 	PageSlug              string                       `json:"page_slug"`
 	SourceIssueID         string                       `json:"source_issue_id"`
@@ -503,8 +504,8 @@ func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
 		t.Fatal("expected a delivery receipt for BR-4")
 	}
 	delivered := before.Receipts[0].AssembledClauses[0]
-	update := func(fields map[string]any) {
-		testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, fields, map[string]string{"id": issue})).Want(200)
+	update := func(fields map[string]any) *testutil.Response {
+		return testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, fields, map[string]string{"id": issue})).Want(200)
 	}
 	update(map[string]any{"status": "done"})
 	f.fullWrite("session", "delivery", 2, "Moved")
@@ -519,7 +520,8 @@ func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
 		}
 		item := forward.Items[0]
 		if !item.Historical || item.ID != active.Items[0].ID || item.PageSlug != delivered.PageSlug ||
-			item.Title != delivered.Title || item.SectionAnchor != delivered.SectionAnchor || item.RelationKind != "changes" ||
+			item.IssueProjectID != source.f.project || item.RelationKind != "changes" ||
+			item.Title != delivered.Title || item.SectionAnchor != delivered.SectionAnchor ||
 			item.BasisClauseVersionID != delivered.BasisClauseVersionID || item.TargetClauseVersionID != delivered.TargetClauseVersionID ||
 			!slices.ContainsFunc(reverse.Items, func(r issueBaselineTestItem) bool { return reflect.DeepEqual(item, r) }) {
 			t.Fatalf("%s: binding differs from delivery: %+v", step, item)
@@ -557,6 +559,18 @@ func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
 	destination := dbfx.Project(t, "Destination", testutil.Cols{"visibility": "private"})
 	addProjectMemberRow(t, destination, testUserID)
 	addProjectMemberRow(t, destination, f.memberUser)
+	checkReopen := func(step string, project *string) {
+		t.Helper()
+		var moved IssueResponse
+		update(map[string]any{"status": "in_progress", "project_id": project}).JSON(&moved)
+		if moved.Status != "in_progress" || !reflect.DeepEqual(moved.ProjectID, project) {
+			t.Fatalf("%s: got status=%s project=%s, want in_progress project=%s", step, moved.Status, derefStr(moved.ProjectID), derefStr(project))
+		}
+		check(step)
+		update(map[string]any{"status": "done", "project_id": source.f.project})
+	}
+	checkReopen("reopened and detached", nil)
+	checkReopen("reopened and transferred", &destination)
 	update(map[string]any{"project_id": destination})
 	check("transferred")
 	update(map[string]any{"status": "in_progress"})
