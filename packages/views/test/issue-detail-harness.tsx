@@ -330,6 +330,7 @@ vi.mock("../projects/components/project-picker", () => ({
 export interface IssueDetailMockApi {
   getBaseUrl: () => string;
   getIssue: Mock;
+  getIssueReviewVerdicts: Mock;
   listTimeline: Mock;
   listComments: Mock;
   createComment: Mock;
@@ -374,6 +375,7 @@ export interface IssueDetailMockApi {
 const mockApiObj: IssueDetailMockApi = vi.hoisted(() => ({
   getBaseUrl: () => "",
   getIssue: vi.fn(),
+  getIssueReviewVerdicts: vi.fn(),
   listTimeline: vi.fn().mockResolvedValue([]),
   listComments: vi.fn().mockResolvedValue([]),
   createComment: vi.fn(),
@@ -416,7 +418,8 @@ const mockApiObj: IssueDetailMockApi = vi.hoisted(() => ({
   createIssueCollabTicket: vi.fn().mockResolvedValue({ enabled: false }),
 }));
 
-vi.mock("@multica/core/api", () => ({
+vi.mock("@multica/core/api", async () => ({
+  ApiError: (await import("@multica/core/api/errors")).ApiError,
   api: mockApiObj,
   getApi: () => mockApiObj,
   setApiInstance: vi.fn(),
@@ -907,6 +910,7 @@ export function resetIssueDetailTestState(): void {
   mockViewport.isMobile = false;
   // Default: issue loads successfully
   mockApiObj.getIssue.mockResolvedValue(mockIssue);
+  mockApiObj.getIssueReviewVerdicts.mockResolvedValue({ patches: [], items: [], restricted_cross_project_count: 0 });
   mockApiObj.listPins.mockResolvedValue([]);
   // /timeline returns the entries flat in chronological order (oldest first).
   mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
