@@ -1,0 +1,104 @@
+package clauses
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+)
+
+type Section struct {
+	Key, Title, Hash, BodyHash string
+	Level, Position            int
+	Explicit                   bool
+}
+
+func (s Section) HashWithTitle(title string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(title+"\n"+s.BodyHash)))
+}
+
+func explicit(title string) (string, string, bool) {
+	if !strings.HasPrefix(title, "[") {
+		return "", title, false
+	}
+	key, name, ok := strings.Cut(title[1:], "]")
+	prefix, suffix, dash := strings.Cut(key, "-")
+	if !ok || !dash || prefix == "" || suffix == "" || len([]rune(suffix)) > 64 {
+		return "", title, false
+	}
+	for _, r := range prefix {
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '_' {
+			return "", title, false
+		}
+	}
+	return key, strings.TrimSpace(name), true
+}
+
+var markdown = goldmark.New()
+
+// Only root ATX headings own clauses. Stop before the next heading so a
+// child edit cannot silently change its parent's contract.
+func Sections(page, content string) []Section {
+	content = content[engineering.ParseFrontmatter(content).EndOffset:]
+	src := []byte(content)
+	root := markdown.Parser().Parse(text.NewReader(src))
+	var out []Section
+	var start int
+	finish := func(end int) {
+		if len(out) == 0 {
+			return
+		}
+		s := &out[len(out)-1]
+		body := strings.TrimSpace(content[start:end])
+		s.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		s.Hash = s.HashWithTitle(s.Title)
+	}
+	seen := map[string]int{}
+	var positions [4]int
+	parent := ""
+	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
+		h, ok := n.(*ast.Heading)
+		if !ok || h.Level > 3 || h.Lines().Len() == 0 {
+			continue
+		}
+		line := h.Lines().At(0)
+		offset := strings.LastIndexByte(content[:line.Start], '\n') + 1
+		if !strings.HasPrefix(strings.TrimSpace(content[offset:line.Start]), "#") {
+			continue
+		}
+		finish(offset)
+		start = line.Stop
+		if end := strings.IndexByte(content[start:], '\n'); end >= 0 {
+			start += end + 1
+		} else {
+			start = len(content)
+		}
+		title := strings.TrimSpace(string(line.Value(src)))
+		key, title, hasKey := explicit(title)
+		if !hasKey {
+			key = strings.Join(strings.Fields(title), " ")
+			if h.Level == 3 && parent != "" {
+				key = parent + " / " + key
+			}
+		}
+		if h.Level < 3 {
+			parent = key
+		}
+		if !hasKey {
+			key = page + "#" + key
+		}
+		seen[key]++
+		if seen[key] > 1 {
+			key = fmt.Sprintf("%s (%d)", key, seen[key])
+		}
+		positions[h.Level]++
+		out = append(out, Section{Key: key, Title: title, Level: h.Level, Position: positions[h.Level], Explicit: hasKey})
+	}
+	finish(len(content))
+	return out
+}

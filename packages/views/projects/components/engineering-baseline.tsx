@@ -1,5 +1,7 @@
 "use client";
 
+import { ClauseVersions } from "./engineering-baseline-clause-panel";
+
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
 // Left: page tree (engineering-baseline-tree). Center: reader with breadcrumb,
 // meta line, WikiMarkdown body, page/section editing, history view, and the
@@ -749,7 +751,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
     return issue?.id;
   };
 
-  const handleSave = async (input: { markdown: string; changeSummary: string; sourceIssue: WikiEditorSourceIssue; baseRevisionNumber: number }): Promise<WikiSaveOutcome> => {
+  const handleSave = async (input: { markdown: string; draftClauseKeys?: string[]; editKindHint?: string; changeSummary: string; sourceIssue: WikiEditorSourceIssue; baseRevisionNumber: number }): Promise<WikiSaveOutcome> => {
     if (!selected) return { status: "error" };
     try {
       // The server writes `source_issue_id` on EVERY save (absent → NULL), so
@@ -772,6 +774,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
         projectId: props.projectId,
         page: selected.slug,
         baseRevisionNumber: input.baseRevisionNumber,
+        draftClauseKeys: input.draftClauseKeys,
+        editKindHint: input.editKindHint,
         ...(editor?.scope === "section"
           ? { section: editor.anchor, contentMarkdown: input.markdown }
           : { contentMarkdown: input.markdown }),
@@ -1128,6 +1132,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                   </>
                 ) : null}
               </p>
+              {!editing && read ? <ClauseVersions wsId={wsId} projectId={props.projectId} page={selected.slug} /> : null}
               {!editing && read?.contentMarkdown ? <WikiProperties markdown={read.contentMarkdown} /> : null}
 
               {editing ? (

@@ -1,0 +1,1 @@
+DROP TABLE project_baseline_clause_lineage, project_baseline_clause_version, project_baseline_clause;

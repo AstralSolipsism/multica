@@ -72,6 +72,7 @@ func (s *engineeringState) wikiCheckConflict(w http.ResponseWriter, target *wiki
 }
 
 type writeWikiContentRequest struct {
+	clauseWriteOptions
 	wikiMutationRequest
 	BaseRevisionNumber *int32  `json:"base_revision_number"`
 	ContentMarkdown    *string `json:"content_markdown"`
@@ -151,6 +152,7 @@ func (h *Handler) LabrastroWriteWikiPageContent(w http.ResponseWriter, r *http.R
 			summary = wikiSummary(firstNonNil(req.ChangeSummary), "更新小节「"+query+"」")
 		}
 	}
+	s.clauseWrite = req.clauseWriteOptions
 	revision, err := s.wikiInsertRevision(r.Context(), &page, "content", content, summary, target.base.ID, pgtype.UUID{}, source, actor)
 	if err != nil {
 		writeEngineeringError(w, err)

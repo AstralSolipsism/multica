@@ -101,6 +101,9 @@ func (s *engineeringState) wikiAppendRevision(ctx context.Context, page *db.Proj
 	}); err != nil {
 		return db.ProjectBaselineRevision{}, err
 	}
+	if err = s.syncClauses(ctx, *page, revision); err != nil {
+		return db.ProjectBaselineRevision{}, err
+	}
 	page.LastRevisionNumber = number
 	page.CurrentRevisionID = revision.ID
 	return revision, nil

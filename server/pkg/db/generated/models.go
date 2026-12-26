@@ -2286,6 +2286,47 @@ type Project struct {
 	CheckinQuietHours        []byte             `json:"checkin_quiet_hours"`
 }
 
+type ProjectBaselineClause struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	ProjectID                pgtype.UUID `json:"project_id"`
+	ID                       pgtype.UUID `json:"id"`
+	ClauseKind               string      `json:"clause_kind"`
+	ClauseKey                string      `json:"clause_key"`
+	PageID                   pgtype.UUID `json:"page_id"`
+	Title                    string      `json:"title"`
+	EffectiveVersionID       pgtype.UUID `json:"effective_version_id"`
+	ApprovedPendingVersionID pgtype.UUID `json:"approved_pending_version_id"`
+	Retired                  bool        `json:"retired"`
+}
+
+type ProjectBaselineClauseLineage struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ProjectID    pgtype.UUID        `json:"project_id"`
+	FromClauseID pgtype.UUID        `json:"from_clause_id"`
+	ToClauseID   pgtype.UUID        `json:"to_clause_id"`
+	RevisionID   pgtype.UUID        `json:"revision_id"`
+	RelationKind string             `json:"relation_kind"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProjectBaselineClauseVersion struct {
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ProjectID         pgtype.UUID        `json:"project_id"`
+	ID                pgtype.UUID        `json:"id"`
+	ClauseID          pgtype.UUID        `json:"clause_id"`
+	RevisionID        pgtype.UUID        `json:"revision_id"`
+	ContentSha256     string             `json:"content_sha256"`
+	SemanticVersionID pgtype.UUID        `json:"semantic_version_id"`
+	EditKind          string             `json:"edit_kind"`
+	VersionState      string             `json:"version_state"`
+	AppliesToScope    []byte             `json:"applies_to_scope"`
+	ActivationRule    pgtype.Text        `json:"activation_rule"`
+	ApprovedBy        pgtype.UUID        `json:"approved_by"`
+	ApprovedAt        pgtype.Timestamptz `json:"approved_at"`
+	EffectiveAt       pgtype.Timestamptz `json:"effective_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
 type ProjectBaselineComment struct {
 	ID           pgtype.UUID        `json:"id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`

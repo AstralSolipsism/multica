@@ -47,6 +47,18 @@ func baselineWrite(ctx context.Context, cmd *cobra.Command, client *cli.APIClien
 		return err
 	}
 	body := map[string]any{"base_revision_number": baseNumber}
+	if keys, _ := cmd.Flags().GetStringArray("draft-clause"); len(keys) > 0 {
+		body["draft_clause_keys"] = keys
+	}
+	if kind := mustString(cmd, "edit-kind"); kind != "" {
+		body["edit_kind_hint"] = kind
+	}
+	if hints := mustString(cmd, "lineage"); hints != "" {
+		if !json.Valid([]byte(hints)) {
+			return baselineFailure(2, "invalid lineage JSON")
+		}
+		body["lineage_hints"] = json.RawMessage(hints)
+	}
 	section, deleting := mustString(cmd, "section"), mustString(cmd, "delete-section")
 	switch {
 	case deleting != "":

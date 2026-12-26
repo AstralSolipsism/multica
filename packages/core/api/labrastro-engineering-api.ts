@@ -4,7 +4,7 @@ import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
-  EngineeringPendingSchema, type EngineeringPendingIssue,
+  WikiClauseSchema, EngineeringPendingSchema, type EngineeringPendingIssue,
   EngineeringIssueMilestonesUpdatedSchema, EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
   WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, WikiVaultImportSchema, type WikiAttachment, type WikiVaultImport,
@@ -132,11 +132,17 @@ const labrastroEngineeringApi = {
     }) });
     return parseWithFallback<z.infer<typeof WikiWriteResultSchema> | null>(raw, WikiWriteResultSchema, null, { endpoint });
   },
+  async listWikiClauses(this: ApiClient, workspaceId: string, projectId: string, page: string) {
+    const endpoint = `${baselinePath(projectId)}/clauses?page=${encodeURIComponent(page)}`;
+    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
+    return parseWithFallback<z.infer<typeof WikiClauseSchema>[]>(raw, z.array(WikiClauseSchema), [], { endpoint });
+  },
   async writeProjectWikiPage(this: ApiClient, workspaceId: string, projectId: string, page: string, data: {
-    baseRevisionNumber: number; contentMarkdown?: string; section?: string; deleteSection?: string; changeSummary?: string; sourceIssueId?: string | null;
+    draftClauseKeys?: string[]; editKindHint?: string; baseRevisionNumber: number; contentMarkdown?: string; section?: string; deleteSection?: string; changeSummary?: string; sourceIssueId?: string | null;
   }) {
     const endpoint = `${baselinePath(projectId)}/pages/${encodeURIComponent(page)}/content`;
     const raw = await clientFetch<unknown>(this, endpoint, { method: "PUT", headers: headers(workspaceId), body: JSON.stringify({
+      draft_clause_keys: data.draftClauseKeys, edit_kind_hint: data.editKindHint,
       base_revision_number: data.baseRevisionNumber, content_markdown: data.contentMarkdown,
       section: data.section, delete_section: data.deleteSection, change_summary: data.changeSummary, source_issue_id: data.sourceIssueId,
     }) });

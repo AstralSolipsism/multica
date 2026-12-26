@@ -600,6 +600,9 @@ func (q *Queries) LabrastroDeleteEngineeringIssueMilestones(ctx context.Context,
 
 const labrastroDeleteProjectEngineering = `-- name: LabrastroDeleteProjectEngineering :exec
 WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1 AND project_id = $2),
+clause AS (DELETE FROM project_baseline_clause WHERE workspace_id = $1 AND project_id = $2),
+clause_version AS (DELETE FROM project_baseline_clause_version WHERE workspace_id = $1 AND project_id = $2),
+clause_lineage AS (DELETE FROM project_baseline_clause_lineage WHERE workspace_id = $1 AND project_id = $2),
 summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1 AND project_id = $2),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1 AND project_id = $2),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1 AND project_id = $2),
@@ -622,6 +625,9 @@ func (q *Queries) LabrastroDeleteProjectEngineering(ctx context.Context, arg Lab
 
 const labrastroDeleteWorkspaceEngineering = `-- name: LabrastroDeleteWorkspaceEngineering :exec
 WITH issue_milestones AS (DELETE FROM project_engineering_issue_milestone WHERE workspace_id = $1),
+clause AS (DELETE FROM project_baseline_clause WHERE workspace_id = $1),
+clause_version AS (DELETE FROM project_baseline_clause_version WHERE workspace_id = $1),
+clause_lineage AS (DELETE FROM project_baseline_clause_lineage WHERE workspace_id = $1),
 summaries AS (DELETE FROM project_baseline_section_summary WHERE workspace_id = $1),
 comments AS (DELETE FROM project_baseline_comment WHERE workspace_id = $1),
 threads AS (DELETE FROM project_baseline_thread WHERE workspace_id = $1),

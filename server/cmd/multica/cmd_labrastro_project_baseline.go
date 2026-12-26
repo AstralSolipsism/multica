@@ -6,9 +6,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var baselineSubcommands []func() *cobra.Command
+
 func newLabrastroProjectBaselineCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "baseline", Short: "Read and write the project baseline wiki tree"}
 	cmd.AddCommand(newLabrastroBaselineCommentCmd())
+	for _, build := range baselineSubcommands {
+		cmd.AddCommand(build())
+	}
 	actions := []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import", "lint"}
 	for _, action := range actions {
 		sub := &cobra.Command{Use: actionUsage(action), Args: func(cmd *cobra.Command, args []string) error {
@@ -62,6 +67,9 @@ func newLabrastroProjectBaselineCmd() *cobra.Command {
 			sub.Flags().String("summary", "", "Change summary")
 			sub.Flags().String("source-issue", "", "Source issue identifier or UUID")
 		case "write":
+			sub.Flags().StringArray("draft-clause", nil, "Clause key to save for approval (repeatable)")
+			sub.Flags().String("edit-kind", "", "editorial, fact_sync or contract_change")
+			sub.Flags().String("lineage", "", "JSON mapping from removed keys to successor key arrays")
 			sub.Short = "Overwrite a page or one section (human and agent parity, requires --base)"
 			sub.Flags().String("page", "", "Page slug or UUID (required)")
 			sub.Flags().String("base", "", "Revision number the write is based on (required)")

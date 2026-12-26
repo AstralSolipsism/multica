@@ -886,3 +886,29 @@ func TestLabrastroBaselineVaultTransport(t *testing.T) {
 		t.Fatalf("Vault 422 lost structured diagnostics: %d %q %q", code, stdout, stderr)
 	}
 }
+
+func TestBaselineClauseCommands(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		const row = `{"id":"c","clause_key":"BR-4","versions":[{"id":"v","revision_number":2,"version_state":"draft"}]}`
+		if strings.HasSuffix(r.URL.Path, "/clauses") {
+			fmt.Fprint(w, "["+row+"]")
+		} else {
+			fmt.Fprint(w, row)
+		}
+	})
+	for _, args := range [][]string{
+		{"list", baselineTestProject, "--include-history"},
+		{"get", baselineTestProject, "c"},
+		{"approve-pending", baselineTestProject, "c", "--version", "v", "--scope", `{"kind":"new_issues"}`},
+		{"activate", baselineTestProject, "c", "--version", "v", "--output", "json"},
+	} {
+		out, stderr, code := executeBaseline(t, append([]string{"clause"}, args...)...)
+		if code != 0 || !strings.Contains(out, "BR-4") {
+			t.Fatal(args, out, stderr, code)
+		}
+	}
+	got := calls()
+	if len(got) != 4 || got[0].Query.Get("include_history") != "true" || !strings.HasSuffix(got[1].Path, "/clauses/c") || !strings.HasSuffix(got[2].Path, "/pending-versions") || got[2].Body["activation_rule"] != "manual_decider" || !strings.HasSuffix(got[3].Path, "/activate") || got[3].Body["clause_version_id"] != "v" {
+		t.Fatal(got)
+	}
+}

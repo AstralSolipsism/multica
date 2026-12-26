@@ -362,3 +362,17 @@ export const WikiVaultImportSchema = z.object({
 });
 
 export type WikiVaultImport = z.infer<typeof WikiVaultImportSchema>;
+
+const WikiClauseVersionSchema = z.object({
+  revision_number: z.number(),
+  version_state: z.enum(["draft", "approved_pending", "effective", "superseded", "retired", "unknown"]).catch("unknown"),
+});
+
+export const WikiClauseSchema = z.object({
+  id: z.string(),
+  clause_key: z.string(),
+  title: z.string().default(""),
+  effective: WikiClauseVersionSchema.nullable().default(null),
+  approved_pending: WikiClauseVersionSchema.nullable().default(null),
+  versions: z.array(WikiClauseVersionSchema).catch([]),
+});
