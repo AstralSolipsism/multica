@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@multica/core/api";
@@ -8,6 +8,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { impactPreviewOptions, type ImpactPreview, type ImpactRequest } from "@multica/core/projects/queries";
 import { Badge } from "@multica/ui/components/ui/badge";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Button } from "@multica/ui/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@multica/ui/components/ui/sheet";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -15,6 +16,7 @@ import { Copy, Network } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../../issues/utils/status-label";
+import { ImpactApplyConfirm } from "./engineering-impact-apply-confirm";
 import { AppLink } from "../../navigation";
 
 type Props = { projectId: string; request: ImpactRequest };
@@ -47,8 +49,8 @@ function Preview({ projectId, request }: Props) {
       <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>{t(($) => $.actions.retry)}</Button>
     </div>;
   }
-  if (!query.data || query.isFetching) return <Skeleton aria-busy="true" className="m-4 h-32" />;
-  return <Report wsId={wsId} projectId={projectId} data={query.data} />;
+  if (!query.data || !query.isFetchedAfterMount && query.isFetching) return <Skeleton aria-busy="true" className="m-4 h-32" />;
+  return <Report key={query.data.source_revision_id} wsId={wsId} projectId={projectId} data={query.data} />;
 }
 
 function Group({ title, children }: { title: string; children: ReactNode[] }) {
@@ -95,6 +97,30 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
   const label = useStatusLabel(wsId);
+  const [picked, setPicked] = useState(new Set<string>());
+  const selected = data.actions.filter(a => picked.has(a.key));
+  const byTarget = new Map<string, ImpactPreview["actions"]>();
+  for (const a of data.actions) {
+    const key = a.bindingId ?? a.component;
+    if (key) {
+      const group = byTarget.get(key) ?? [];
+      group.push(a);
+      byTarget.set(key, group);
+    }
+  }
+  const options = (key: string, name: string) => byTarget.get(key)?.map(action => (
+    <label key={action.key} className="flex w-fit cursor-pointer items-center gap-2 py-1 text-caption text-foreground">
+      <Checkbox checked={picked.has(action.key)} onCheckedChange={checked => {
+        const next = new Set(picked);
+        if (checked) next.add(action.key);
+        else next.delete(action.key);
+        setPicked(next);
+      }} />
+      {t(($) => $.impactApply[action.kind])}
+      <span className="text-micro text-muted-foreground">{action.ref}</span>
+      <span className="sr-only">{name}</span>
+    </label>
+  ));
   const u = data.uncertainties;
   const version = (n: number) => t(($) => $.wiki.versionPill, { number: n });
   const range = [data.from_revision ? version(data.from_revision) : "", data.to_revision ? version(data.to_revision) : t(($) => $.wiki.clauseDraft)].filter(Boolean).join(" → ");
@@ -115,9 +141,10 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
       {link.path.join(" → ")} · {link.relation_kind ? t(($) => $.clauseBindings[link.relation_kind!]) : t(($) => $.traceability.revision_source)}
       {link.basis_revision && ` ${version(link.basis_revision)} →`}{link.target_revision && ` ${version(link.target_revision)}`}
       {link.patches.map(pr => <a key={pr.pull_request_id} className="ml-2 text-info hover:underline" href={pr.html_url} target="_blank" rel="noopener noreferrer">#{pr.number} ↗</a>)}
+      {link.binding_id && options(link.binding_id, issue.identifier)}
     </div>)}
   </li>;
-  return <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-caption wrap-anywhere">
+  const report = <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-caption wrap-anywhere">
     <section className="rounded-lg border">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <span className="font-medium">{data.page_slug}</span><span className={detail}>{range}</span>
@@ -145,6 +172,7 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
         </AppLink>
         <p className={detail}>{item.path.join(" → ")} · {version(item.revision_number)}</p>
         {item.paths.map(path => <code className="block text-micro" key={path}>{path}</code>)}
+        {options(item.page_slug + "#" + item.fqn, item.title)}
       </li>)}</Group>
     <Group title={t(($) => $.wiki.c4.tests)}>{data.verification_entries.map((v, i) =>
       <li key={i} className={row}><code>{v.entry}</code><p className={detail}>{v.path.join(" → ")}</p></li>)}</Group>
@@ -152,4 +180,8 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
     <Group title={t(($) => $.impactPreview.paths)}>{data.paths.map((path, i) =>
       <li className={row} key={i}>{path.join(" → ")}</li>)}</Group>
   </div>;
+  return <>
+    {report}
+    <ImpactApplyConfirm range={range} projectId={projectId} data={data} selected={selected} onComplete={() => setPicked(new Set())} />
+  </>;
 }

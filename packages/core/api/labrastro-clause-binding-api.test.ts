@@ -105,3 +105,23 @@ it("posts drafts only to the preview endpoint and requires coverage information"
   expect(JSON.parse(init.body)).toEqual(request);
   await expect(preview()).rejects.toThrow("Unreadable response");
 });
+
+it("submits only confirmed impact keys and rejects incomplete receipts", async () => {
+  const item = { idempotency_key: "one", target_issue_id: "issue", action_kind: "create_gap_issue", identifier: "APP-8", replayed: true };
+  const fetchMock = vi.fn().mockReturnValueOnce(response({ results: [item], skipped: 0 }))
+    .mockReturnValueOnce(response({ results: [], skipped: 0 }))
+    .mockReturnValueOnce(response({ results: [{ ...item, idempotency_key: "other" }], skipped: 0 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  const apply = () => api.applyWikiImpact("ws", "project", {
+    basisRevisionId: "old", sourceRevisionId: "saved", actions: [{ key: "one", title: "Fix billing" }],
+  });
+  await expect(apply()).resolves.toMatchObject({ results: [{ issueId: "issue", replayed: true }] });
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(url).toContain("/projects/project/baseline/impact-apply");
+  expect(JSON.parse(init.body)).toEqual({
+    basis_revision_id: "old", source_revision_id: "saved", actions: [{ idempotency_key: "one", title: "Fix billing" }],
+  });
+  await expect(apply()).rejects.toThrow("Unconfirmed response");
+  await expect(apply()).rejects.toThrow("Unconfirmed response");
+});

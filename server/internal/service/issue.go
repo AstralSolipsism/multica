@@ -221,6 +221,12 @@ type IssueCreateResult struct {
 	DuplicateIssue *db.Issue
 }
 
+// HealIssueCounterAfterCollision lets callers that own a larger transaction
+// use the same single retry as Create after rolling back all staged writes.
+func (s *IssueService) HealIssueCounterAfterCollision(ctx context.Context, workspaceID pgtype.UUID, cause error) bool {
+	return healIssueCounterAfterCollision(ctx, s.Queries, workspaceID, cause)
+}
+
 // Create is the entry point every creator shares. It runs the pipeline below and
 // reacts to exactly one failure: a collision on uq_issue_workspace_number, which
 // proves workspace.issue_counter trails MAX(issue.number). On that collision it
@@ -250,7 +256,7 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 	if err == nil {
 		return res, nil
 	}
-	if !healIssueCounterAfterCollision(ctx, s.Queries, p.WorkspaceID, err) {
+	if !s.HealIssueCounterAfterCollision(ctx, p.WorkspaceID, err) {
 		// Pass the result through: callers read fields alongside some of these
 		// errors, e.g. DuplicateIssue with ErrActiveDuplicate.
 		return res, err
@@ -309,6 +315,15 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		return reused, err
 	}
 
+	result, err := s.insertIssue(ctx, tx, qtx, p)
+	if err != nil {
+		return result, err
+	}
+	return s.finishCreate(ctx, tx, qtx, p, opts, result)
+}
+
+// insertIssue leaves commit, publication and task scheduling to the caller.
+func (s *IssueService) insertIssue(ctx context.Context, tx pgx.Tx, qtx *db.Queries, p IssueCreateParams) (IssueCreateResult, error) {
 	properties, err := validateIssueCreateProperties(ctx, tx, qtx, p.WorkspaceID, p.Properties)
 	if err != nil {
 		return IssueCreateResult{}, err
@@ -450,7 +465,6 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	}
 
 	var issue db.Issue
-	var assignedTask db.AgentTaskQueue
 	if p.OriginType.Valid {
 		var requester pgtype.UUID
 		if p.CreatorType == "agent" && p.OriginID.Valid && (p.OriginType.String == "quick_create" || p.OriginType.String == "agent_create") {
@@ -619,6 +633,13 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		}
 	}
 
+	return IssueCreateResult{Issue: issue, Labels: labels}, nil
+}
+
+func (s *IssueService) finishCreate(ctx context.Context, tx pgx.Tx, qtx *db.Queries, p IssueCreateParams, opts IssueCreateOpts, result IssueCreateResult) (IssueCreateResult, error) {
+	var err error
+	issue, labels := result.Issue, result.Labels
+	var assignedTask db.AgentTaskQueue
 	if !opts.SuppressRun && !opts.AssignedAgentRunFireAt.IsZero() && s.shouldEnqueueAgentTaskWithQueries(ctx, qtx, issue) {
 		// The issue must never become visible without its media-gated assigned
 		// task. Inserting both rows through qtx makes the unique-index winner

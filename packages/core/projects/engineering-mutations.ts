@@ -177,3 +177,4 @@ export function useImportWikiObsidianVault() {
     },
   });
 }
+export { useApplyWikiImpact } from "./impact-apply-queries";

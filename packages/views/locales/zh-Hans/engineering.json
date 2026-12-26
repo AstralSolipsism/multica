@@ -478,6 +478,27 @@
     "deferred": "将在当前执行后处理",
     "steered": "已发送到当前执行"
   },
+  "impactApply": {
+    "review": "确认承接",
+    "selection": "已选 {{selected}} / {{total}} 项",
+    "rebind_unstarted": "更新目标版本",
+    "notify_in_flight": "原线程提醒",
+    "create_gap_issue": "新建改造任务",
+    "unknown": "处理变更",
+    "once": "同一修订对同一对象只执行一次。新任务暂不指派，自动关联原版和目标版。",
+    "title": "改造任务标题",
+    "defaultTitle": "将 {{component}} 对齐到 {{ref}} v{{version}}",
+    "confirm": "确认并执行",
+    "pending": "正在执行...",
+    "results": "承接结果",
+    "applied": "已执行",
+    "replayed": "已处理，未重复执行",
+    "skipped": "适用范围或状态已变化，跳过 {{total}} 项。",
+    "noThread": "没有可回复的讨论，跳过 {{total}} 项。",
+    "conflict": "请检查项目设置或更换任务标题。",
+    "error": "暂时无法确认结果。重试可取回已保存的记录。",
+    "close": "关闭"
+  },
   "impactPreview": {
     "title": "变更影响预览",
     "affected": "发现关联",
