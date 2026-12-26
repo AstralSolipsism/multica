@@ -18,6 +18,10 @@ func TestVerdictPatchDelta(t *testing.T) {
 		if got.Validity != "stale_patch" || got.ScopeIncomplete || !slices.Equal(got.IncrementalRecheckPaths, []string{"b", "new"}) {
 			t.Fatal(got)
 		}
+		got = Assess(r, patch, Contract{}, nil, true)
+		if got.Validity != "stale_patch" || got.ScopeIncomplete || got.IncrementalRecheckPaths == nil || len(got.IncrementalRecheckPaths) != 0 {
+			t.Fatal(got)
+		}
 		got = Assess(r, patch, Contract{}, []string{"new", "b"}, false)
 		if !got.ScopeIncomplete || !slices.Equal(got.IncrementalRecheckPaths, []string{"a", "b", "new"}) {
 			t.Fatal(got)

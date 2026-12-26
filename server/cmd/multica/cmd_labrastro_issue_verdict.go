@@ -23,7 +23,7 @@ func newIssueVerdictCmd() *cobra.Command {
 		f := c.Flags()
 		f.String("output", "text", "Output format: text or json")
 		f.String("head-sha", "", "Expected linked PR head")
-		f.String("base-sha", "", "Expected comparison base of the linked boundary check")
+		f.String("base-sha", "", "Expected linked PR base")
 		if action == "record" {
 			f.String("stage", "", "admission, primary_review, re_review or qa")
 			f.String("verdict", "", "approved, changes_requested, exempted or blocked")
@@ -58,12 +58,15 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		files, err := boundaries.PatchFiles(patch)
-		if err != nil {
-			return err
-		}
-		for _, file := range files {
-			paths = append(paths, file.Path)
+		// An empty diff can be a complete comparison after a rebase.
+		if patch != "" || cmd.Name() == "record" {
+			files, err := boundaries.PatchFiles(patch)
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				paths = append(paths, file.Path)
+			}
 		}
 	}
 	issue, err := resolveIssueRef(ctx, client, args[0])
@@ -72,7 +75,7 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 	}
 	endpoint := "/api/issues/" + url.PathEscape(issue.ID) + "/verdicts"
 	head, base := mustString(cmd, "head-sha"), mustString(cmd, "base-sha")
-	if cmd.Name() == "list" && len(paths) > 0 {
+	if cmd.Name() == "list" && mustString(cmd, "patch-file") != "" {
 		q := url.Values{"since": {mustString(cmd, "since")}, "head_sha": {head}, "base_sha": {base}, "changed_path": paths}
 		endpoint += "?" + q.Encode()
 	}
@@ -107,7 +110,7 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 		}
 		pr := byID[id]
 		if strVal(pr, "base_sha") == "" {
-			return fmt.Errorf("run issue boundary-check run with --pr and --base-sha for the current head first")
+			return fmt.Errorf("the linked PR base is unknown; refresh the pull request before recording a verdict")
 		}
 		if head != "" && head != strVal(pr, "head_sha") || base != "" && base != strVal(pr, "base_sha") {
 			return fmt.Errorf("stale_patch: the linked patch has changed")
@@ -143,6 +146,7 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 		Verdict    string
 		Summary    string
 		Latest     bool
+		Historical bool
 		Components []string `json:"affected_components"`
 	}
 	var list struct {
@@ -166,6 +170,9 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 		fmt.Fprintln(out, "No review verdicts recorded.")
 	}
 	for _, v := range list.Items {
+		if v.Historical {
+			v.Validity = "unknown"
+		}
 		fmt.Fprintf(out, "%s  %s  %s  %s  base=%s head=%s", v.ID, v.Stage, v.Verdict, v.Validity, v.Base, v.Head)
 		if !v.Latest {
 			fmt.Fprint(out, "  historical")

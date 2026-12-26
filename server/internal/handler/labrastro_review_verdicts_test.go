@@ -37,8 +37,10 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1 WHERE id=$2", head, pr)
 	initial := map[string]any{"stage_kind": "admission", "verdict": "exempted", "pull_request_id": pr,
 		"head_sha": head, "base_sha": base, "reviewed_paths": []string{"api/a.go"}}
-	wantBaselineWikiCode(t, call("POST", "", initial), 409, "stale_patch")
 	check()
+	// An old report alone cannot establish the PR's current base.
+	wantBaselineWikiCode(t, call("POST", "", initial), 409, "stale_patch")
+	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha=$1 WHERE id=$2", base, pr)
 	if got := list(""); len(got.Items) != 0 || got.Patches[0].Validity["primary_review"] != "missing" {
 		t.Fatal(got)
 	}
@@ -46,6 +48,9 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	call("POST", "", initial).Want(201).JSON(&admission)
 	if admission.ClauseVersions == nil || string(admission.EvidenceRefs) != "[]" || admission.Verdict != "exempted" {
 		t.Fatal(admission)
+	}
+	if v := list("?since=" + admission.ID.String() + "&head_sha=" + head + "&base_sha=" + base).Items[0]; v.Validity != "valid" || v.ScopeIncomplete {
+		t.Fatal(v)
 	}
 	bind := func(v string) {
 		t.Helper()
@@ -79,12 +84,21 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	actor = "member"
 	input["stage_kind"], input["summary"] = "re_review", "Updated"
 	call("POST", "", input).Want(201)
+	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha='' WHERE id=$1", pr)
+	if list("").Items[0].Validity != "stale_patch" {
+		t.Fatal("unknown PR base reused the last boundary report")
+	}
 	base = strings.Repeat("c", 40)
-	check()
+	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha=$1 WHERE id=$2", base, pr)
 	wantBaselineWikiCode(t, call("POST", "", input), 409, "stale_patch")
 	if got = list(""); got.Items[0].Validity != "stale_patch" || !got.Items[0].ScopeIncomplete {
 		t.Fatal(got)
 	}
+	empty := list("?since=" + got.Items[0].ID.String() + "&head_sha=" + head + "&base_sha=" + base).Items[0]
+	if empty.Validity != "stale_patch" || empty.ScopeIncomplete || empty.IncrementalRecheckPaths == nil || len(empty.IncrementalRecheckPaths) != 0 {
+		t.Fatal(empty)
+	}
+	wantBaselineWikiCode(t, call("GET", "?changed_path=api/a.go", nil), 400, "invalid_review_delta")
 	input["base_sha"] = base
 	input["stage_kind"] = "qa"
 	call("POST", "", input).Want(201)
@@ -121,8 +135,8 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	}
 }
 
-func TestReviewVerdictsRevocation(t *testing.T) {
-	source, target := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
+func TestReviewVerdictsHistoryAndRevocation(t *testing.T) {
+	source, target := newIssueBaselineTestEnv(t, true), newIssueBaselineTestEnv(t, true)
 	f := source.f
 	issue := dbfx.Issue(t, "Cross-project review", testutil.Cols{"project_id": f.project})
 	dbfx.Cleanup(t, "DELETE FROM issue_review_verdict WHERE issue_id=$1", issue)
@@ -133,25 +147,73 @@ func TestReviewVerdictsRevocation(t *testing.T) {
 	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(200)
 	current, _ := readContractContext(f, issue, "member")
 	head, base := strings.Repeat("1", 40), strings.Repeat("2", 40)
-	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1 WHERE id=$2", head, pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1, base_sha=$2 WHERE id=$3", head, base, pr)
 	args := map[string]string{"id": issue}
 	req := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base}
 	testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", req, args)).Want(200)
 	req["stage_kind"], req["verdict"], req["reviewed_paths"] = "admission", "approved", []string{"a.go"}
 	req["contract_snapshot_sha256"] = current.Preview.SnapshotSHA256
+	comment := dbfx.Comment(t, issue, "Review evidence")
+	req["summary"], req["evidence_refs"] = "Approved export", []string{comment}
 	call := func(method string) *testutil.Response {
 		return testutil.Call(t, testHandler.reviewVerdicts, f.request("member", method, "/verdicts", req, args))
 	}
-	call("POST").Want(201)
+	var recorded verdictItem
+	call("POST").Want(201).JSON(&recorded)
+	check := func(historical bool) {
+		t.Helper()
+		var response verdictList
+		call("GET").Want(200).JSON(&response)
+		if len(response.Items) != 1 {
+			t.Fatal(response)
+		}
+		v := response.Items[0]
+		if v.ID != recorded.ID || v.Summary != "Approved export" || !strings.Contains(string(v.EvidenceRefs), comment) ||
+			v.ClauseVersions[0].TargetClauseVersionID != target.target || v.Historical != historical || v.Latest == historical ||
+			(historical && v.Validity != "missing") || (!historical && v.Validity != "valid") {
+			t.Fatal(v)
+		}
+	}
+	restricted := func() {
+		t.Helper()
+		var history verdictList
+		body := call("GET").Want(200).JSON(&history).Text()
+		if history.Restricted != 1 || len(history.Items) != 0 || strings.Contains(body, target.clause) || strings.Contains(body, current.Preview.SnapshotSHA256) || strings.Contains(body, comment) {
+			t.Fatal(body)
+		}
+	}
+	for _, project := range []baselineWikiFixture{f, target.f} {
+		testutil.Call(t, testHandler.LabrastroPatchEngineering, project.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
+		check(true)
+		call("POST").Want(409)
+		project.enable()
+		check(false)
+	}
+	update := func(fields map[string]any) {
+		t.Helper()
+		testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, fields, args)).Want(200)
+	}
+	update(map[string]any{"status": "done"})
+	check(true)
+	call("POST").Want(409)
+	update(map[string]any{"project_id": nil})
+	check(true)
+	call("POST").Want(422)
+	removeProjectMemberRow(t, f.project, f.memberUser)
+	restricted()
+	addProjectMemberRow(t, f.project, f.memberUser)
+	destination := newIssueBaselineTestEnv(t, false)
+	update(map[string]any{"project_id": destination.f.project, "status": "in_progress"})
+	check(true)
+	update(map[string]any{"project_id": f.project, "status": "done"})
+	check(true)
+	update(map[string]any{"status": "in_progress"})
+	check(false)
 	removeProjectMemberRow(t, target.f.project, f.memberUser)
-	call("GET").Want(403)
+	restricted()
 	call("POST").Want(403)
 	dbfx.Exec(t, "DELETE FROM issue_baseline_clause_binding WHERE issue_id=$1", issue)
-	var history verdictList
-	body := call("GET").Want(200).JSON(&history).Text()
-	if history.Restricted != 1 || len(history.Items) != 0 || strings.Contains(body, target.clause) || strings.Contains(body, current.Preview.SnapshotSHA256) {
-		t.Fatal(body)
-	}
+	restricted()
 	if err := deleteProjectEngineering(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(target.f.project)); err != nil {
 		t.Fatal(err)
 	}

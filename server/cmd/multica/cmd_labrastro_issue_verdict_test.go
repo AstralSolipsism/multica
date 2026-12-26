@@ -50,11 +50,22 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 	if _, err := run(append(record, "--head-sha", "old")...); err == nil || !strings.Contains(err.Error(), "stale_patch") || len(calls()) != 3 {
 		t.Fatalf("stale write: %v %v", err, calls())
 	}
-	if _, err := run("list", baselineTestIssueID, "--since", baselineTestRevisionID, "--head-sha", "head", "--base-sha", "base", "--patch-file", "delta.diff"); err != nil {
+	list := []string{"list", baselineTestIssueID, "--since", baselineTestRevisionID, "--head-sha", "head", "--base-sha", "base", "--patch-file", "delta.diff"}
+	if _, err := run(list...); err != nil {
 		t.Fatal(err)
 	}
 	q := calls()[3].Query
 	if q.Get("since") != baselineTestRevisionID || q.Get("changed_path") != "api.go" || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 4 {
+		t.Fatal(q)
+	}
+	if err := os.WriteFile("delta.diff", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(list...); err != nil {
+		t.Fatal(err)
+	}
+	q = calls()[4].Query
+	if q.Get("since") != baselineTestRevisionID || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 3 {
 		t.Fatal(q)
 	}
 }

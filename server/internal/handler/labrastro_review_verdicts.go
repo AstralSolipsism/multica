@@ -43,6 +43,7 @@ type verdictItem struct {
 	EvidenceRefs   json.RawMessage       `json:"evidence_refs"`
 	releasegate.Assessment
 	Latest     bool     `json:"latest"`
+	Historical bool     `json:"historical,omitempty"`
 	Components []string `json:"affected_components,omitempty"`
 }
 
@@ -69,11 +70,11 @@ func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !issue.ProjectID.Valid {
-		writeEngineeringError(w, baselineError(422, "issue_project_required"))
-		return
-	}
 	if r.Method == http.MethodPost {
+		if !issue.ProjectID.Valid {
+			writeEngineeringError(w, baselineError(422, "issue_project_required"))
+			return
+		}
 		var req verdictRequest
 		if !decodeEngineering(w, r, &req) {
 			return
@@ -97,8 +98,12 @@ func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
 // The binding, not the newest Wiki draft or an unrelated run's receipt,
 // selects the applicable contract. Never sign a visible subset as the whole.
 func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, projects []pgtype.UUID) (releasegate.Contract, error) {
-	if !hidden.CanSeeProject(issue.ProjectID) {
-		return releasegate.Contract{}, pgx.ErrNoRows
+	terminal, err := issueBaselineBindingTerminal(ctx, q, issue.WorkspaceID, issue.Status)
+	if err != nil {
+		return releasegate.Contract{}, err
+	}
+	if terminal {
+		return releasegate.Contract{}, baselineError(409, "issue_terminal")
 	}
 	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !config.Enabled {
@@ -168,10 +173,14 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	_, hidden, err := h.lockIssueBaselineBindingWrite(ctx, r, q, issue, projects...)
+	locked, hidden, err := h.lockIssueBaselineBindingWrite(ctx, r, q, issue, projects...)
 	if err != nil {
 		return item, err
 	}
+	if !hidden.CanSeeProject(locked.ProjectID) {
+		return item, pgx.ErrNoRows
+	}
+	issue.Status = locked.Status
 	contract, err := reviewContract(ctx, q, issue, hidden, projects)
 	if err != nil {
 		return item, err
@@ -195,15 +204,11 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	pr, err := q.BoundaryLinkedPR(ctx, db.BoundaryLinkedPRParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: req.PR})
+	pr, err := q.LockReviewPatch(ctx, db.LockReviewPatchParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: req.PR})
 	if err != nil {
 		return item, err
 	}
-	check, err := q.LatestPRBoundaryCheck(ctx, db.LatestPRBoundaryCheckParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID, Pr: req.PR, Head: pr.HeadSha})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return item, err
-	}
-	if req.Head != pr.HeadSha || check.PullRequestKind != pr.Kind || req.Base != check.BaseSha {
+	if req.Head != pr.HeadSha || req.Base != pr.BaseSha {
 		return item, baselineError(409, "stale_patch")
 	}
 	versions, err := json.Marshal(contract.Clauses)
@@ -216,7 +221,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	}
 	row, err := q.CreateReviewVerdict(ctx, db.CreateReviewVerdictParams{
 		WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID, PullRequestKind: pr.Kind, PullRequestID: req.PR,
-		HeadSha: pr.HeadSha, BaseSha: check.BaseSha, StageKind: req.Stage, Verdict: req.Verdict, ReviewedPaths: files,
+		HeadSha: pr.HeadSha, BaseSha: pr.BaseSha, StageKind: req.Stage, Verdict: req.Verdict, ReviewedPaths: files,
 		ContractSnapshotSha256: contract.Digest, TargetProjectIds: slices.Compact(projects), ClauseVersions: versions,
 		Summary: req.Summary, EvidenceRefs: evidence, ActorType: actor.kind, ActorID: actor.id, TaskID: actor.task,
 	})
@@ -235,15 +240,38 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if err != nil {
 		return result, err
 	}
-	projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID})
+	if !hidden.CanSeeProject(issue.ProjectID) {
+		return result, pgx.ErrNoRows
+	}
+	query := r.URL.Query()
+	delta, err := util.NormalizeSparsePaths(query["changed_path"])
+	if err != nil || (query.Has("changed_path") && !query.Has("since")) {
+		return result, baselineError(400, "invalid_review_delta")
+	}
+	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
 	if err != nil {
 		return result, err
 	}
-	contract, err := reviewContract(ctx, q, issue, hidden, projects)
-	if err != nil {
-		return result, err
+	// Readable evidence outlives its active contract. A disabled or restricted
+	// contract is not equivalent to an active contract with zero obligations.
+	var contract releasegate.Contract
+	active := false
+	if issue.ProjectID.Valid {
+		projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID})
+		if err != nil {
+			return result, err
+		}
+		contract, err = reviewContract(ctx, q, issue, hidden, projects)
+		var unavailable *engineeringError
+		if err != nil && !errors.As(err, &unavailable) && !errors.Is(err, errIssueBaselineBindingWriteChanged) {
+			return result, err
+		}
+		active = err == nil
+		result.Digest = contract.Digest
 	}
-	result.Digest = contract.Digest
+	if !active && len(rows) == 0 && !query.Has("since") {
+		return result, nil
+	}
 	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID})
 	if err != nil {
 		return result, err
@@ -266,15 +294,6 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 		byPR[row.ID] = &p
 		result.Patches = append(result.Patches, &p)
 	}
-	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID})
-	if err != nil {
-		return result, err
-	}
-	query := r.URL.Query()
-	delta, err := util.NormalizeSparsePaths(query["changed_path"])
-	if err != nil || (len(delta) > 0) != query.Has("since") {
-		return result, baselineError(400, "invalid_review_delta")
-	}
 	type decision struct {
 		pr    pgtype.UUID
 		stage string
@@ -284,14 +303,17 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	for _, row := range rows {
 		pr := row.PullRequestID
 		key := decision{pr, row.StageKind}
-		latest := !seen[key]
-		seen[key] = true
+		historical := !active || row.ProjectID != issue.ProjectID
+		latest := !historical && !seen[key]
+		if latest {
+			seen[key] = true
+		}
 		// A hidden later decision must never revive an older approval.
-		if slices.ContainsFunc(row.TargetProjectIds, func(id pgtype.UUID) bool { return !hidden.CanSeeProject(id) }) {
+		if !hidden.CanSeeProject(row.ProjectID) || !hidden.CanSeeProjects(row.TargetProjectIds) {
 			result.Restricted++
 			continue
 		}
-		item := verdictItem{IssueReviewVerdict: row, EvidenceRefs: row.EvidenceRefs, Latest: latest}
+		item := verdictItem{IssueReviewVerdict: row, EvidenceRefs: row.EvidenceRefs, Latest: latest, Historical: historical}
 		if err = json.Unmarshal(row.ClauseVersions, &item.ClauseVersions); err != nil {
 			return result, err
 		}
@@ -315,7 +337,11 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 			}
 			matched, paths = true, delta
 		}
-		item.Assessment = releasegate.Assess(&review, patch, contract, paths, complete)
+		if historical {
+			item.Assessment = releasegate.Assess(nil, patch, contract, nil, false)
+		} else {
+			item.Assessment = releasegate.Assess(&review, patch, contract, paths, complete)
+		}
 		if current != nil && latest {
 			current.Validity[row.StageKind] = item.Validity
 		}

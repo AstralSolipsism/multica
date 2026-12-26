@@ -81,7 +81,7 @@ func Assess(review *Review, patch Patch, current Contract, paths []string, compl
 		if !complete {
 			paths = slices.Concat(review.ReviewedPaths, paths)
 		} else {
-			paths = slices.Clone(paths)
+			paths = append(a.IncrementalRecheckPaths, paths...)
 		}
 		slices.Sort(paths)
 		a.IncrementalRecheckPaths = slices.Compact(paths)

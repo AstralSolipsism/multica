@@ -1,3 +1,18 @@
+-- name: LockReviewPatch :one
+-- Pin the PR and link through the append, including a same-head retarget.
+WITH gh AS (
+    SELECT pr.head_sha, pr.base_sha
+    FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
+    WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
+), vcs AS (
+    SELECT pr.head_sha, pr.base_sha
+    FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
+    WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
+)
+SELECT 'github'::text AS kind, gh.* FROM gh
+UNION ALL
+SELECT 'vcs'::text, vcs.* FROM vcs;
+
 -- name: CreateReviewVerdict :one
 INSERT INTO issue_review_verdict (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
@@ -8,27 +23,26 @@ RETURNING *;
 
 -- name: ListReviewVerdicts :many
 SELECT * FROM issue_review_verdict
-WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3
+WHERE workspace_id = $1 AND issue_id = $2
 ORDER BY created_at DESC, id DESC;
 
 -- name: ListReviewPatches :many
--- Both PR mirrors store the head only. The linked boundary report records
--- the comparison base, including for projects without a C4 model.
+-- Only findings from the current comparison may supplement a partial delta.
 WITH linked AS (
-    SELECT 'github'::text AS kind, pr.id, pr.pr_number, pr.head_sha
+    SELECT 'github'::text AS kind, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = $2
     UNION ALL
-    SELECT 'vcs'::text, pr.id, pr.pr_number, pr.head_sha
+    SELECT 'vcs'::text, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = $2
 )
-SELECT p.kind, p.id, p.pr_number, p.head_sha, COALESCE(b.base_sha, '')::text AS base_sha,
+SELECT p.kind, p.id, p.pr_number, p.head_sha, p.base_sha,
        COALESCE(b.findings, '[]')::jsonb AS findings
 FROM linked p LEFT JOIN LATERAL (
-    SELECT c.base_sha, c.findings FROM issue_pr_boundary_check c
+    SELECT c.findings FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.project_id = $3
-      AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha
+      AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
     ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) b ON true
 ORDER BY p.pr_number, p.id;
