@@ -2,7 +2,8 @@
 SELECT b.id, b.workspace_id, b.issue_id, i.project_id AS issue_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
        b.created_at, b.updated_at,
-       c.clause_key, c.title AS clause_title, p.slug AS page_slug, p.title AS page_title,
+       c.clause_key, c.title AS clause_title, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
+       pr.content_markdown,
        i.number AS issue_number, i.title AS issue_title, i.status AS issue_status,
        bv.id AS basis_id, br.revision_number AS basis_revision_number, bv.version_state AS basis_version_state,
        tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
@@ -13,6 +14,7 @@ FROM issue_baseline_clause_binding b
 JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = c.page_id
+JOIN project_baseline_revision pr ON pr.workspace_id = p.workspace_id AND pr.project_id = p.project_id AND pr.id = p.current_revision_id
 LEFT JOIN project_baseline_clause_version bv ON bv.workspace_id = b.workspace_id AND bv.project_id = b.target_project_id AND bv.clause_id = b.clause_id AND bv.id = b.basis_clause_version_id
 LEFT JOIN project_baseline_revision br ON br.workspace_id = bv.workspace_id AND br.project_id = bv.project_id AND br.id = bv.revision_id
 LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
@@ -81,6 +83,10 @@ WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
 UPDATE issue_baseline_clause_binding SET issue_project_id = $3
 WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id IS DISTINCT FROM $3;
 
+-- name: DeleteIssueBaselineClauseBindingsForIssueProject :exec
+DELETE FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3;
+
 -- name: GetIssueBaselineBindingClauseVersion :one
 SELECT v.*, r.revision_number FROM project_baseline_clause_version v
 JOIN project_baseline_revision r ON r.workspace_id = v.workspace_id AND r.project_id = v.project_id AND r.id = v.revision_id
@@ -97,6 +103,7 @@ ON CONFLICT (workspace_id, issue_id, clause_id, relation_kind) DO UPDATE SET
     basis_clause_version_id = EXCLUDED.basis_clause_version_id,
     target_clause_version_id = EXCLUDED.target_clause_version_id,
     updated_at = clock_timestamp()
+WHERE sqlc.arg('allow_update')::boolean
 RETURNING id;
 
 -- name: UpdateIssueBaselineClauseBinding :one

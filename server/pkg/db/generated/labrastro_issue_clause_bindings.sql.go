@@ -29,6 +29,22 @@ func (q *Queries) DeleteIssueBaselineClauseBinding(ctx context.Context, arg Dele
 	return result.RowsAffected(), nil
 }
 
+const deleteIssueBaselineClauseBindingsForIssueProject = `-- name: DeleteIssueBaselineClauseBindingsForIssueProject :exec
+DELETE FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3
+`
+
+type DeleteIssueBaselineClauseBindingsForIssueProjectParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	IssueProjectID pgtype.UUID `json:"issue_project_id"`
+}
+
+func (q *Queries) DeleteIssueBaselineClauseBindingsForIssueProject(ctx context.Context, arg DeleteIssueBaselineClauseBindingsForIssueProjectParams) error {
+	_, err := q.db.Exec(ctx, deleteIssueBaselineClauseBindingsForIssueProject, arg.WorkspaceID, arg.IssueID, arg.IssueProjectID)
+	return err
+}
+
 const getIssueBaselineBindingClause = `-- name: GetIssueBaselineBindingClause :one
 SELECT workspace_id, project_id, id, clause_kind, clause_key, page_id, title, effective_version_id, approved_pending_version_id, retired FROM project_baseline_clause
 WHERE workspace_id = $1 AND project_id = $2 AND id = $3 AND NOT retired
@@ -194,7 +210,8 @@ const listIssueBaselineClauseBindings = `-- name: ListIssueBaselineClauseBinding
 SELECT b.id, b.workspace_id, b.issue_id, i.project_id AS issue_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
        b.created_at, b.updated_at,
-       c.clause_key, c.title AS clause_title, p.slug AS page_slug, p.title AS page_title,
+       c.clause_key, c.title AS clause_title, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
+       pr.content_markdown,
        i.number AS issue_number, i.title AS issue_title, i.status AS issue_status,
        bv.id AS basis_id, br.revision_number AS basis_revision_number, bv.version_state AS basis_version_state,
        tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
@@ -205,6 +222,7 @@ FROM issue_baseline_clause_binding b
 JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = c.page_id
+JOIN project_baseline_revision pr ON pr.workspace_id = p.workspace_id AND pr.project_id = p.project_id AND pr.id = p.current_revision_id
 LEFT JOIN project_baseline_clause_version bv ON bv.workspace_id = b.workspace_id AND bv.project_id = b.target_project_id AND bv.clause_id = b.clause_id AND bv.id = b.basis_clause_version_id
 LEFT JOIN project_baseline_revision br ON br.workspace_id = bv.workspace_id AND br.project_id = bv.project_id AND br.id = bv.revision_id
 LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
@@ -241,8 +259,10 @@ type ListIssueBaselineClauseBindingsRow struct {
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	ClauseKey                     string             `json:"clause_key"`
 	ClauseTitle                   string             `json:"clause_title"`
+	PageID                        pgtype.UUID        `json:"page_id"`
 	PageSlug                      string             `json:"page_slug"`
 	PageTitle                     string             `json:"page_title"`
+	ContentMarkdown               string             `json:"content_markdown"`
 	IssueNumber                   int32              `json:"issue_number"`
 	IssueTitle                    string             `json:"issue_title"`
 	IssueStatus                   string             `json:"issue_status"`
@@ -288,8 +308,10 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 			&i.UpdatedAt,
 			&i.ClauseKey,
 			&i.ClauseTitle,
+			&i.PageID,
 			&i.PageSlug,
 			&i.PageTitle,
+			&i.ContentMarkdown,
 			&i.IssueNumber,
 			&i.IssueTitle,
 			&i.IssueStatus,
@@ -533,6 +555,7 @@ ON CONFLICT (workspace_id, issue_id, clause_id, relation_kind) DO UPDATE SET
     basis_clause_version_id = EXCLUDED.basis_clause_version_id,
     target_clause_version_id = EXCLUDED.target_clause_version_id,
     updated_at = clock_timestamp()
+WHERE $9::boolean
 RETURNING id
 `
 
@@ -545,6 +568,7 @@ type UpsertIssueBaselineClauseBindingParams struct {
 	RelationKind          string      `json:"relation_kind"`
 	BasisClauseVersionID  pgtype.UUID `json:"basis_clause_version_id"`
 	TargetClauseVersionID pgtype.UUID `json:"target_clause_version_id"`
+	AllowUpdate           bool        `json:"allow_update"`
 }
 
 func (q *Queries) UpsertIssueBaselineClauseBinding(ctx context.Context, arg UpsertIssueBaselineClauseBindingParams) (pgtype.UUID, error) {
@@ -557,6 +581,7 @@ func (q *Queries) UpsertIssueBaselineClauseBinding(ctx context.Context, arg Upse
 		arg.RelationKind,
 		arg.BasisClauseVersionID,
 		arg.TargetClauseVersionID,
+		arg.AllowUpdate,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)

@@ -155,6 +155,41 @@ func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) 
 	}
 }
 
+func TestIssueBaselineBindingSectionAnchorsMatchWikiTree(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Rules", "rules", nil, nil, "## [BR-1] Explicit\nold\n## Plain title\nplain")
+	var explicitClause, implicitClause string
+	if err := testPool.QueryRow(t.Context(), "SELECT id FROM project_baseline_clause WHERE project_id=$1 AND clause_key='BR-1'", f.project).Scan(&explicitClause); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(t.Context(), "SELECT id FROM project_baseline_clause WHERE project_id=$1 AND title='Plain title'", f.project).Scan(&implicitClause); err != nil {
+		t.Fatal(err)
+	}
+	issue := dbfx.Issue(t, "Section anchors", testutil.Cols{"project_id": f.project})
+	for _, clauseID := range []string{explicitClause, implicitClause} {
+		body := map[string]any{"project_id": f.project, "clause_id": clauseID, "relation_kind": "follows"}
+		testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, f.request("member", http.MethodPost, "/baseline-bindings", body, map[string]string{"id": issue})).Want(http.StatusOK)
+	}
+	env := issueBaselineTestEnv{f: f, clause: explicitClause}
+	read, _ := issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 2 {
+		t.Fatalf("anchor bindings = %+v, want two", read.Items)
+	}
+	treeAnchors := map[string]string{}
+	for _, section := range f.currentPage("rules").Sections {
+		treeAnchors[section.Title] = section.Anchor
+	}
+	for _, item := range read.Items {
+		if item.SectionAnchor != treeAnchors[item.Title] {
+			t.Errorf("clause %q anchor = %q, Wiki tree = %q", item.ClauseKey, item.SectionAnchor, treeAnchors[item.Title])
+		}
+	}
+	if treeAnchors["Explicit"] != "BR-1" || treeAnchors["Plain title"] != "Plain title" {
+		t.Fatalf("unexpected Wiki tree anchors: %+v", treeAnchors)
+	}
+}
+
 func TestIssueBaselineBindingTargetRevocationAndCompletedReverse(t *testing.T) {
 	source := newIssueBaselineTestEnv(t, false)
 	target := newIssueBaselineTestEnv(t, true)
@@ -275,6 +310,78 @@ func TestIssueBaselineBindingTerminalSnapshotsAreImmutable(t *testing.T) {
 			reverse, _ = issueBaselineTestReverse(t, env, "member", "?include_completed=false")
 			if len(reverse.Items) != 0 {
 				t.Fatalf("terminal issue survived include_completed=false: %+v", reverse)
+			}
+		})
+	}
+}
+
+func TestIssueBaselineBindingConcurrentTerminalBackfillConflict(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		name := "basis then target"
+		if reverse {
+			name = "target then basis"
+		}
+		t.Run(name, func(t *testing.T) {
+			env := newIssueBaselineTestEnv(t, false)
+			issue := dbfx.Issue(t, "Concurrent terminal backfill "+name, testutil.Cols{"project_id": env.f.project, "status": "done"})
+			tx, err := testPool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(t.Context())
+			if _, err = tx.Exec(t.Context(), "LOCK TABLE issue_baseline_clause_binding IN SHARE MODE"); err != nil {
+				t.Fatal(err)
+			}
+			versions := []string{env.basis, env.target}
+			if reverse {
+				versions[0], versions[1] = versions[1], versions[0]
+			}
+			type writeResult struct {
+				version  string
+				response *testutil.Response
+			}
+			results := make(chan writeResult, len(versions))
+			for _, version := range versions {
+				req := env.f.request("member", http.MethodPost, "/baseline-bindings", issueBaselineTestBody(env, "follows", "", version), map[string]string{"id": issue})
+				go func() {
+					results <- writeResult{version: version, response: testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req)}
+				}()
+			}
+			waitForLockWaiters(t, tx.Conn().PgConn().PID(), 2)
+			if err = tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var winnerID, winnerVersion string
+			for range versions {
+				result := <-results
+				switch result.response.Code {
+				case http.StatusOK:
+					if winnerID != "" {
+						t.Fatalf("both terminal backfills succeeded: %s and %s", winnerVersion, result.version)
+					}
+					var created struct {
+						ID string `json:"id"`
+					}
+					result.response.JSON(&created)
+					winnerID, winnerVersion = created.ID, result.version
+				case http.StatusConflict:
+				default:
+					t.Fatalf("terminal backfill status=%d body=%s", result.response.Code, result.response.Text())
+				}
+			}
+			if winnerID == "" {
+				t.Fatal("neither terminal backfill succeeded")
+			}
+			var storedID, storedVersion string
+			if err = testPool.QueryRow(t.Context(), "SELECT id,target_clause_version_id FROM issue_baseline_clause_binding WHERE issue_id=$1", issue).Scan(&storedID, &storedVersion); err != nil {
+				t.Fatal(err)
+			}
+			if storedID != winnerID || storedVersion != winnerVersion {
+				t.Fatalf("stored binding id=%s version=%s, successful response id=%s version=%s", storedID, storedVersion, winnerID, winnerVersion)
+			}
+			read, _ := issueBaselineTestRead(t, env, "member", issue)
+			if len(read.Items) != 1 || read.Items[0].ID != winnerID || read.Items[0].TargetClauseVersionID != winnerVersion {
+				t.Fatalf("terminal read does not match winner: %+v", read.Items)
 			}
 		})
 	}

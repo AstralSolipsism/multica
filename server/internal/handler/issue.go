@@ -337,8 +337,8 @@ func lockIssueForFieldUpdate(ctx context.Context, q *db.Queries, workspaceID pgt
 	return current, nil
 }
 
-// updateIssueStoppingWakeups writes params, keeps explicit baseline binding
-// ownership with the issue, and ends wakeups when it enters a terminal status.
+// updateIssueStoppingWakeups writes params, moves or removes explicit baseline
+// binding ownership with the issue's project, and ends wakeups on terminal status.
 // Callers run it inside the status write's transaction and broadcast the
 // returned runs after commit.
 func updateIssueStoppingWakeups(ctx context.Context, q *db.Queries, params db.UpdateIssueParams, previousProjectID pgtype.UUID) (db.Issue, []db.AgentTaskQueue, error) {
@@ -354,7 +354,13 @@ func updateIssueStoppingWakeups(ctx context.Context, q *db.Queries, params db.Up
 		return issue, nil, err
 	}
 	if issue.ProjectID != previousProjectID {
-		if err := q.UpdateIssueBaselineClauseBindingIssueProject(ctx, db.UpdateIssueBaselineClauseBindingIssueProjectParams{
+		if !issue.ProjectID.Valid {
+			if err := q.DeleteIssueBaselineClauseBindingsForIssueProject(ctx, db.DeleteIssueBaselineClauseBindingsForIssueProjectParams{
+				WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: previousProjectID,
+			}); err != nil {
+				return db.Issue{}, nil, fmt.Errorf("detach issue baseline bindings: %w", err)
+			}
+		} else if err := q.UpdateIssueBaselineClauseBindingIssueProject(ctx, db.UpdateIssueBaselineClauseBindingIssueProjectParams{
 			WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID,
 		}); err != nil {
 			return db.Issue{}, nil, fmt.Errorf("move issue baseline bindings: %w", err)

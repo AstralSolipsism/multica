@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -122,12 +124,35 @@ func issueBaselineBindingSnapshot(id pgtype.UUID, revision pgtype.Int4, state pg
 	return &issueBaselineBindingVersion{ID: uuidToString(id), RevisionNumber: revision.Int32, VersionState: state.String}
 }
 
+func issueBaselineBindingSectionAnchor(row db.ListIssueBaselineClauseBindingsRow) string {
+	var clauseSection clauses.Section
+	found := false
+	for _, section := range clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown) {
+		if section.Key == row.ClauseKey {
+			clauseSection, found = section, true
+			break
+		}
+	}
+	if !found {
+		return row.ClauseKey
+	}
+	idx := engineering.NewWikiIndex([]engineering.WikiPageContent{{Slug: row.PageSlug, Content: row.ContentMarkdown}})
+	positions := [4]int{}
+	for _, heading := range idx.SectionsForSlug(row.PageSlug) {
+		positions[heading.Level]++
+		if heading.Level == clauseSection.Level && positions[heading.Level] == clauseSection.Position {
+			return heading.Anchor
+		}
+	}
+	return row.ClauseKey
+}
+
 func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, prefix, category string) issueBaselineBindingItem {
 	item := issueBaselineBindingItem{
 		Origin: "clause_binding", ID: uuidToString(row.ID), IssueID: uuidToString(row.IssueID),
 		IssueProjectID: uuidToString(row.IssueProjectID), TargetProjectID: uuidToString(row.TargetProjectID),
 		ClauseID: uuidToString(row.ClauseID), ClauseKey: row.ClauseKey, Title: row.ClauseTitle,
-		PageSlug: row.PageSlug, PageTitle: row.PageTitle, SectionAnchor: row.ClauseKey, RelationKind: row.RelationKind,
+		PageSlug: row.PageSlug, PageTitle: row.PageTitle, SectionAnchor: issueBaselineBindingSectionAnchor(row), RelationKind: row.RelationKind,
 		BasisClauseVersionID: uuidToPtr(row.BasisClauseVersionID), TargetClauseVersionID: uuidToPtr(row.TargetClauseVersionID),
 		Basis:           issueBaselineBindingSnapshot(row.BasisID, row.BasisRevisionNumber, row.BasisVersionState),
 		Target:          issueBaselineBindingSnapshot(row.TargetID, row.TargetRevisionNumber, row.TargetVersionState),
@@ -493,7 +518,7 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 	upsert := db.UpsertIssueBaselineClauseBindingParams{
 		WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: locked.ProjectID,
 		TargetProjectID: targetProjectID, ClauseID: clauseID, RelationKind: input.RelationKind,
-		BasisClauseVersionID: basisID, TargetClauseVersionID: targetID,
+		BasisClauseVersionID: basisID, TargetClauseVersionID: targetID, AllowUpdate: !terminal,
 	}
 	if bindingID.Valid {
 		_, err = q.UpdateIssueBaselineClauseBinding(r.Context(), db.UpdateIssueBaselineClauseBindingParams{
@@ -504,6 +529,10 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		})
 	} else {
 		bindingID, err = q.UpsertIssueBaselineClauseBinding(r.Context(), upsert)
+	}
+	if terminal && errors.Is(err, pgx.ErrNoRows) {
+		writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
+		return
 	}
 	if isUniqueViolation(err) {
 		writeEngineeringError(w, baselineError(http.StatusConflict, "baseline_binding_exists"))
