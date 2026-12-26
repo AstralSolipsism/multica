@@ -86,28 +86,35 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	if !decodeEngineering(w, r, &q) {
 		return
 	}
+	if preview := h.buildImpactPreview(w, r, s, hidden, q); preview != nil {
+		writeJSON(w, http.StatusOK, preview)
+	}
+}
+
+func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *engineeringState, hidden projectaccess.Hidden, q impactRequest) *traceability.ImpactPreviewResult {
+	var err error
 	if err = q.validate(); err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	var issue pgtype.UUID
 	if q.Issue != "" {
 		var ok bool
 		issue, ok = parseUUIDOrBadRequest(w, q.Issue, "issue_id")
 		if !ok {
-			return
+			return nil
 		}
 	}
 	ctx := r.Context()
 	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	i := wikiPageRef(catalog.pages, q.Page)
 	if i < 0 {
 		writeEngineeringError(w, pgx.ErrNoRows)
-		return
+		return nil
 	}
 	page := catalog.pages[i]
 	var before, after db.ProjectBaselineRevision
@@ -116,14 +123,14 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	case q.Draft != nil:
 		target, ok := s.wikiWriteTarget(ctx, w, q.Page, q.Base, true)
 		if !ok {
-			return
+			return nil
 		}
 		kind := "content"
 		if q.Section != "" {
 			kind = "section"
 		}
 		if !s.wikiCheckConflict(w, target, kind, q.Section) {
-			return
+			return nil
 		}
 		before = target.current
 		after.PageID = page.ID
@@ -149,7 +156,7 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	p := impactComparison{
 		ImpactPreviewResult: traceability.NewImpactPreview(page.Slug, before.RevisionNumber, after.RevisionNumber, uuidToString(after.ID)),
@@ -160,12 +167,12 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	p.Uncertainties.Unmapped = uniqueStrings(p.Uncertainties.Unmapped)
 	p.Uncertainties.Unregistered = uniqueStrings(p.Uncertainties.Unregistered)
 	p.Classify()
-	writeJSON(w, http.StatusOK, p.ImpactPreviewResult)
+	return p.ImpactPreviewResult
 }
 
 // Resolve the pinned revisions on the binding, including the original page

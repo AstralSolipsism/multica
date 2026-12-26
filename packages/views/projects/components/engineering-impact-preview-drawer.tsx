@@ -16,6 +16,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { AppLink } from "../../navigation";
+import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
 type Props = { projectId: string; request: ImpactRequest };
 
@@ -48,7 +49,7 @@ function Preview({ projectId, request }: Props) {
     </div>;
   }
   if (!query.data || query.isFetching) return <Skeleton aria-busy="true" className="m-4 h-32" />;
-  return <Report wsId={wsId} projectId={projectId} data={query.data} />;
+  return <Report request={request} wsId={wsId} projectId={projectId} data={query.data} />;
 }
 
 function Group({ title, children }: { title: string; children: ReactNode[] }) {
@@ -91,7 +92,7 @@ function Change({ change }: { change: ImpactPreview["semantic_changes"][number] 
   </div>;
 }
 
-function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; projectId: string }) {
+function Report({ data, wsId, projectId, request }: Props & { data: ImpactPreview; wsId: string }) {
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
   const label = useStatusLabel(wsId);
@@ -99,9 +100,10 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
   const version = (n: number) => t(($) => $.wiki.versionPill, { number: n });
   const range = [data.from_revision ? version(data.from_revision) : "", data.to_revision ? version(data.to_revision) : t(($) => $.wiki.clauseDraft)].filter(Boolean).join(" → ");
   const tone = { affected: "info", insufficient_coverage: "warning", confirmed_no_impact: "success", no_links_found: "neutral" } as const;
+  const refs = [projectId, data.page_slug, range, ...u.unregistered].join(" · ");
+  const prompt = t(($) => $.impactPreview.prompt, { refs });
   async function investigate() {
-    const refs = [projectId, data.page_slug, range, ...u.unregistered].join(" · ");
-    if (await copyText(t(($) => $.impactPreview.prompt, { refs }))) toast.success(t(($) => $.impactPreview.copied));
+    if (await copyText(prompt)) toast.success(t(($) => $.impactPreview.copied));
     else toast.error(t(($) => $.impactPreview.copyFailed));
   }
   const issueRow = (issue: ImpactPreview["in_flight_issues"][number]) => <li key={issue.issue_id} className={row}>
@@ -135,6 +137,7 @@ function Report({ data, wsId, projectId }: { data: ImpactPreview; wsId: string; 
         <p>{t(($) => $.impactPreview.unregistered)} · {u.unregistered.join(", ")}</p>
         <Button type="button" variant="outline" size="xs" onClick={() => void investigate()}><Copy />{t(($) => $.impactPreview.investigate)}</Button>
       </>}
+      <WikiAgentPanel projectId={projectId} request={request} initialQuestion={prompt} />
     </section>}
     <Group title={t(($) => $.impactPreview.unstarted)}>{data.in_flight_issues.filter(v => v.status_category === "unstarted").map(issueRow)}</Group>
     <Group title={t(($) => $.impactPreview.started)}>{data.in_flight_issues.filter(v => v.status_category !== "unstarted").map(issueRow)}</Group>

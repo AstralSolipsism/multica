@@ -1,0 +1,293 @@
+package handler
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type wikiAgentFixture struct {
+	baselineWikiFixture
+	route          http.Handler
+	session, token string
+}
+
+func newWikiAgentFixture(t *testing.T) *wikiAgentFixture {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Rules", "rules", nil, nil, "## [BR-4] Delivery\nOriginal\n### [BR-5] Child\nKeep")
+	return bindWikiAgent(t, f)
+}
+
+func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
+	t.Helper()
+	router := chi.NewRouter()
+	testHandler.RegisterLabrastroWikiAgentRoutes(router)
+	a := &wikiAgentFixture{baselineWikiFixture: f, route: router}
+	var got struct {
+		Session string `json:"chat_session_id"`
+	}
+	a.call("member", "PATCH", "", map[string]any{"wiki_agent_id": f.agent}).Want(403)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": f.agent, "fact_sync_scope": []string{"rules#BR-4"}}).Want(200).JSON(&got)
+	a.session = got.Session
+	dbfx.Cleanup(t, "DELETE FROM project_wiki_change_proposal WHERE project_id=$1", f.project)
+	dbfx.Cleanup(t, "DELETE FROM project_wiki_agent_config WHERE project_id=$1", f.project)
+	dbfx.Cleanup(t, "DELETE FROM chat_session WHERE id=$1", a.session)
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE chat_session_id=$1", a.session)
+	dbfx.Cleanup(t, "DELETE FROM chat_message WHERE chat_session_id=$1", a.session)
+	return a
+}
+
+func (a *wikiAgentFixture) call(user, method, path string, body any) *testutil.Response {
+	a.t.Helper()
+	req := newRequest(method, "/api/projects/"+a.project+"/wiki-agent"+path, body)
+	handler := a.route
+	switch user {
+	case "member":
+		req.Header.Set("X-User-ID", a.memberUser)
+	case "agent":
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		handler = middleware.Auth(testHandler.Queries, nil, nil)(middleware.RequireWorkspaceMember(testHandler.Queries)(handler))
+	}
+	return testutil.Call(a.t, handler.ServeHTTP, req)
+}
+
+func (a *wikiAgentFixture) ask() string {
+	a.t.Helper()
+	var result struct {
+		ID      string `json:"task_id"`
+		Sources []string
+	}
+	a.call("session", "POST", "/sessions", map[string]any{"page_slug": "rules", "section": "BR-4", "to_revision": 1, "question": "What changed?"}).Want(202).JSON(&result)
+	if len(result.Sources) == 0 || result.Sources[0] != "rules#BR-4@v1" {
+		a.t.Fatal(result)
+	}
+	return result.ID
+}
+
+func (a *wikiAgentFixture) start() {
+	a.t.Helper()
+	task := a.ask()
+	dbfx.Exec(a.t, "UPDATE agent_task_queue SET status='running' WHERE id=$1", task)
+	a.token = inboxTaskCredential(a.t, task, a.agent, testWorkspaceID, testUserID)
+}
+
+func TestWikiAgentPrivateAnswer(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	task := a.ask()
+	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": a.session, "task_id": task, "role": "assistant", "content": "Private answer"})
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+	var result struct {
+		Turns []struct {
+			Answer  string
+			Sources []string
+		}
+	}
+	a.call("session", "GET", "", nil).Want(200).JSON(&result)
+	if len(result.Turns) != 1 || result.Turns[0].Answer != "Private answer" || result.Turns[0].Sources[0] != "rules#BR-4@v1" {
+		t.Fatal(result)
+	}
+	a.call("member", "GET", "", nil).Want(200).JSON(&result)
+	if len(result.Turns) != 0 {
+		t.Fatal("another member could read the conversation")
+	}
+}
+
+func TestWikiAgentEpoch(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.start()
+	queued := a.ask()
+	a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(403)
+	req := newRequest("GET", "/api/chat/history", nil)
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	testutil.Call(t, middleware.Auth(testHandler.Queries, nil, nil)(a.route).ServeHTTP, req).Want(403)
+	next := dbfx.Agent(t, "Wiki successor "+uuid.NewString(), testRuntimeID)
+	for i, id := range []any{next, nil, a.agent} {
+		var config struct {
+			Epoch int `json:"binding_epoch"`
+		}
+		a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": id}).Want(200).JSON(&config)
+		if config.Epoch != i+2 {
+			t.Fatal(config)
+		}
+		wantBaselineWikiCode(t, a.call("agent", "POST", "/proposals", nil), 403, "wiki_agent_epoch_stale")
+		// Ordinary issue and Wiki mutations must be fenced before dispatch too.
+		serve := middleware.Auth(testHandler.Queries, nil, nil)(a.route)
+		req := newRequest("PUT", "/api/projects/"+a.project+"/baseline/pages/rules/content", nil)
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		wantBaselineWikiCode(t, testutil.Call(t, serve.ServeHTTP, req), 403, "wiki_agent_epoch_stale")
+	}
+	var status string
+	dbfx.QueryRow(t, "SELECT status FROM agent_task_queue WHERE id=$1", queued).Scan(&status)
+	if status != "cancelled" {
+		t.Fatal(status)
+	}
+}
+
+func TestWikiAgentChange(t *testing.T) {
+	for _, decision := range []string{"effective", "approved_pending", "rejected"} {
+		t.Run(decision, func(t *testing.T) {
+			a := newWikiAgentFixture(t)
+			a.start()
+			var p struct{ ID string }
+			a.call("agent", "POST", "/proposals", map[string]any{"edit_kind": "contract_change", "page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "reason": "New policy", "content_markdown": "Updated"}).Want(201).JSON(&p)
+			path := "/proposals/" + p.ID + "/decide"
+			body := map[string]any{"decision": decision}
+			a.call("member", "POST", path, body).Want(403)
+			a.call("agent", "POST", path, body).Want(403)
+			a.call("session", "POST", path, body).Want(200)
+			var current string
+			dbfx.QueryRow(t, "SELECT r.content_markdown FROM project_baseline_page p JOIN project_baseline_revision r ON r.id=p.current_revision_id WHERE p.project_id=$1", a.project).Scan(&current)
+			if !strings.Contains(current, "Keep") || strings.Contains(current, "Updated") != (decision != "rejected") {
+				t.Fatal(current)
+			}
+			if decision != "rejected" {
+				var state string
+				dbfx.QueryRow(t, "SELECT version_state FROM project_baseline_clause_version WHERE project_id=$1 ORDER BY created_at DESC LIMIT 1", a.project).Scan(&state)
+				if state != decision {
+					t.Fatal(state)
+				}
+			}
+		})
+	}
+}
+
+func TestWikiAgentFactSync(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.start()
+	issue := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": a.project, "status": "done"})
+	linkMergedGitHubPRForTest(t, issue, "wiki-fact")
+	pr := githubPRIDForTest(t, "wiki-fact", 1)
+	fact := map[string]any{"edit_kind": "fact_sync", "page_slug": "rules", "section": "BR-5", "base_revision_number": 1, "issue_id": issue, "pull_request_id": pr}
+	send := func(code int) { t.Helper(); a.call("agent", "POST", "/proposals", fact).Want(code) }
+	send(403)
+	fact["section"] = "BR-4"
+	fact["content_markdown"] = "Overwrite"
+	send(403)
+	delete(fact, "content_markdown")
+	fact["pull_request_id"] = uuid.NewString()
+	send(422)
+	fact["pull_request_id"] = pr
+	send(200)
+	send(409)
+	fact["base_revision_number"] = 2
+	send(200)
+	var markdown, kind string
+	dbfx.QueryRow(t, "SELECT r.content_markdown,v.edit_kind FROM project_baseline_revision r JOIN project_baseline_clause_version v ON v.revision_id=r.id WHERE r.project_id=$1 AND r.source_issue_id=$2 AND r.revision_number=2", a.project, issue).Scan(&markdown, &kind)
+	if kind != "fact_sync" || !strings.Contains(markdown, pr) || !strings.Contains(markdown, "Original") {
+		t.Fatal(kind, markdown)
+	}
+	if a.scan() != "" {
+		t.Fatal("self-triggered on own fact")
+	}
+}
+
+func (a *wikiAgentFixture) scan() string {
+	a.t.Helper()
+	dbfx.Exec(a.t, "UPDATE project_wiki_agent_config SET next_scan_at=now() WHERE project_id=$1", a.project)
+	if err := testHandler.checkWikiAgent(a.t.Context(), db.DueWikiAgentsRow{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(a.project)}); err != nil {
+		a.t.Fatal(err)
+	}
+	var id string
+	dbfx.QueryRow(a.t, "SELECT coalesce(check_task_id::text,'') FROM project_wiki_agent_config WHERE project_id=$1", a.project).Scan(&id)
+	return id
+}
+
+func TestWikiAgentComponentAndDelivery(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	a := bindWikiAgent(t, env.f)
+	a.create("session", "Map", "map", nil, nil, "```c4\nspecification { element system tag contract }\nmodel { ledger = system 'Ledger' { #contract\n metadata { path 'ledger' clause 'rules#BR-1' } } }\n```")
+	issue := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": a.project, "status": "done"})
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+	linkMergedGitHubPRForTest(t, issue, "wiki-component")
+	pr := githubPRIDForTest(t, "wiki-component", 1)
+	res := a.call("session", "POST", "/sessions", map[string]any{"page_slug": "map", "component_fqn": "ledger", "to_revision": 1, "question": "What shipped?"}).Want(202)
+	for _, ref := range []string{"map@v1", "ledger", issue, pr} {
+		if !strings.Contains(res.Body.String(), ref) {
+			t.Fatal(res.Body.String())
+		}
+	}
+	task := a.scan()
+	var context string
+	dbfx.QueryRow(t, "SELECT context::text FROM agent_task_queue WHERE id=$1", task).Scan(&context)
+	if !strings.Contains(context, "map@v1 · ledger") || !strings.Contains(context, issue) || !strings.Contains(context, pr) {
+		t.Fatal(context)
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+	if a.scan() != "" {
+		t.Fatal("duplicate delivery investigation")
+	}
+}
+
+func TestWikiAgentHandoverAndCleanup(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.fullWrite("session", "rules", 1, "## [BR-4] Delivery\nRevised\n### [BR-5] Child\nKeep")
+	original := a.scan()
+	next := dbfx.Agent(t, "Wiki successor "+uuid.NewString(), testRuntimeID)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": next}).Want(200)
+	if replacement := a.scan(); replacement == "" || replacement == original {
+		t.Fatal("handover lost pending investigation")
+	}
+	if err := deleteProjectEngineering(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(a.project)); err != nil {
+		t.Fatal(err)
+	}
+	var remains bool
+	dbfx.QueryRow(t, "SELECT EXISTS(SELECT FROM chat_session WHERE id=$1) OR EXISTS(SELECT FROM project_wiki_agent_config WHERE project_id=$2)", a.session, a.project).Scan(&remains)
+	if remains {
+		t.Fatal("orphaned Wiki session")
+	}
+}
+
+func TestWikiAgentReconcile(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-4] Edited\nOriginal\n### [BR-5] Child\nKeep", "edit_kind_hint": "editorial"}).Want(200)
+	if a.scan() != "" {
+		t.Fatal("editorial save started work")
+	}
+	a.fullWrite("session", "rules", 2, "## [BR-4] Edited\nUpdated [[unknown]]\n### [BR-5] Child\nKeep")
+	id := a.scan()
+	if id == "" || a.scan() != id {
+		t.Fatal("expected one investigation")
+	}
+	var payload string
+	dbfx.QueryRow(t, "SELECT context::text FROM agent_task_queue WHERE id=$1", id).Scan(&payload)
+	if !strings.Contains(payload, "unknown") || !strings.Contains(payload, "BR-4@v3") {
+		t.Fatal(payload)
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", id)
+	if a.scan() != "" {
+		t.Fatal("replayed the same revision")
+	}
+	issue := dbfx.Issue(t, "Old delivery", testutil.Cols{"project_id": a.project, "status": "done"})
+	linkMergedGitHubPRForTest(t, issue, "wiki-history")
+	if a.scan() != "" {
+		t.Fatal("periodic check disabled")
+	}
+	a.call("session", "PATCH", "", map[string]any{"checkin_enabled": true}).Want(200)
+	dbfx.Exec(t, "UPDATE project_wiki_agent_config SET checkin_due_at=now() WHERE project_id=$1", a.project)
+	id = a.scan()
+	if id == "" {
+		t.Fatal("legacy delivery not detected")
+	}
+	for i := 1; i <= 3; i++ {
+		dbfx.Exec(t, "UPDATE agent_task_queue SET status='failed' WHERE id=$1", id)
+		next := a.scan()
+		if (next != id) != (i < 3) {
+			t.Fatal(i, next, id)
+		}
+		id = next
+	}
+	var cfg struct {
+		Attention bool `json:"needs_attention"`
+	}
+	a.call("session", "GET", "", nil).Want(200).JSON(&cfg)
+	if !cfg.Attention {
+		t.Fatal("failed checks did not escalate")
+	}
+}

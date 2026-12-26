@@ -248,6 +248,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	h.RegisterLabrastroC4ComponentRoutes(r)
 	h.RegisterLabrastroTraceabilityRoutes(r)
 	h.RegisterLabrastroImpactPreviewRoutes(r)
+	h.RegisterLabrastroWikiAgentRoutes(r)
 	if h.Bus != nil {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
 	}
@@ -818,6 +819,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 	if err := q.DeleteReviewVerdictsForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
+	if err := q.DeleteWikiAgents(ctx, db.DeleteWikiAgentsParams{WorkspaceID: workspace}); err != nil {
+		return err
+	}
 	if err := q.DeleteContractAssembliesForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
@@ -832,6 +836,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
 	if err := q.DeleteReviewVerdictsForProject(ctx, db.DeleteReviewVerdictsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
+	if err := deleteProjectWikiAgent(ctx, q, workspaceID, projectID); err != nil {
 		return err
 	}
 	if err := q.DeleteContractAssembliesForProject(ctx, db.DeleteContractAssembliesForProjectParams{WorkspaceID: workspaceID, IssueProjectID: projectID}); err != nil {

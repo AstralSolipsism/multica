@@ -290,7 +290,8 @@ WHERE id = $1;
 
 -- name: GetChatSessionInWorkspace :one
 SELECT * FROM chat_session
-WHERE id = $1 AND workspace_id = $2;
+WHERE id = $1 AND chat_session.workspace_id = $2
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = chat_session.id);
 
 -- name: ListChatSessionGCStatuses :many
 -- Daemon GC batch lookup. Scoped to the workspace so IDs owned by another
@@ -355,6 +356,7 @@ LEFT JOIN LATERAL (
 ) lm ON true
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2 AND cs.status = 'active'
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -393,6 +395,7 @@ LEFT JOIN LATERAL (
 ) lm ON true
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -2257,6 +2260,7 @@ WHERE atq.chat_session_id IS NOT NULL
   -- turn and must not surface as "running" chat work (MUL-5149 refresh follow-up).
   AND atq.regenerate_quick_actions_for IS NULL
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND cs.workspace_id = $1
   AND cs.creator_id = $2
 ORDER BY atq.created_at DESC;
@@ -2281,6 +2285,7 @@ SELECT EXISTS (
     -- never light the FAB "running" indicator (MUL-5149 refresh follow-up).
     AND atq.regenerate_quick_actions_for IS NULL
     AND cs.is_project_main = FALSE
+    AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
     AND cs.workspace_id = sqlc.arg(workspace_id)
     AND cs.creator_id = sqlc.arg(creator_id)
     AND cs.agent_id = ANY(sqlc.arg(agent_ids)::uuid[])
@@ -2518,11 +2523,12 @@ RETURNING *;
 -- language-dependent. Oldest wins so the answer stays stable once a member
 -- has opened more than one session with the same agent.
 SELECT * FROM chat_session
-WHERE workspace_id = $1
+WHERE chat_session.workspace_id = $1
   AND creator_id = $2
   AND agent_id = $3
   AND status = 'active'
   AND is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = chat_session.id)
 ORDER BY created_at ASC
 LIMIT 1;
 

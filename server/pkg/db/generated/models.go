@@ -2610,6 +2610,41 @@ type ProjectSubscriber struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type ProjectWikiAgentConfig struct {
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	ProjectID              pgtype.UUID        `json:"project_id"`
+	WikiAgentID            pgtype.UUID        `json:"wiki_agent_id"`
+	ChatSessionID          pgtype.UUID        `json:"chat_session_id"`
+	BindingEpoch           int64              `json:"binding_epoch"`
+	FactSyncScope          []byte             `json:"fact_sync_scope"`
+	CheckinEnabled         bool               `json:"checkin_enabled"`
+	CheckinIntervalSeconds int32              `json:"checkin_interval_seconds"`
+	CheckinDueAt           pgtype.Timestamptz `json:"checkin_due_at"`
+	NextScanAt             pgtype.Timestamptz `json:"next_scan_at"`
+	LastCheckedAt          pgtype.Timestamptz `json:"last_checked_at"`
+	CheckedEvents          []byte             `json:"checked_events"`
+	CheckTaskID            pgtype.UUID        `json:"check_task_id"`
+	Failures               int32              `json:"failures"`
+}
+
+type ProjectWikiChangeProposal struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ProjectID          pgtype.UUID        `json:"project_id"`
+	PageID             pgtype.UUID        `json:"page_id"`
+	BaseRevisionNumber int32              `json:"base_revision_number"`
+	Section            string             `json:"section"`
+	ContentMarkdown    string             `json:"content_markdown"`
+	Reason             string             `json:"reason"`
+	AgentID            pgtype.UUID        `json:"agent_id"`
+	TaskID             pgtype.UUID        `json:"task_id"`
+	Status             string             `json:"status"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	DecidedBy          pgtype.UUID        `json:"decided_by"`
+	DecidedAt          pgtype.Timestamptz `json:"decided_at"`
+	RevisionID         pgtype.UUID        `json:"revision_id"`
+}
+
 type QoderSessionCleanup struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
