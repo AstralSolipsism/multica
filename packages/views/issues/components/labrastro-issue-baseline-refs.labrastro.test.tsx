@@ -180,6 +180,13 @@ it.each([
   if (!projectId || !closed) expect(screen.queryByRole("button", { name: "Bind clause" })).toBeNull();
 });
 
+it("opens the delivered revision while a newer draft is being edited", async () => {
+  bindings.mockResolvedValue({ items: [{ ...clauseBinding, pinnedRevision: true }], restrictedCount: 0 });
+  renderRefs("project");
+  expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&history=1&rev=2");
+  expect(screen.queryByText("Historical binding")).toBeNull();
+});
+
 it("explains why a disabled project offers no clauses", async () => {
   client.setDefaultOptions({ queries: { retry: false } });
   clauses.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/engineering"
+
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -50,6 +50,7 @@ type issueBaselineBindingItem struct {
 	IssueStatus           string                       `json:"issue_status,omitempty"`
 	IssueStatusCategory   string                       `json:"issue_status_category,omitempty"`
 	Historical            bool                         `json:"historical"`
+	PinnedRevision        bool                         `json:"pinned_revision,omitempty"`
 
 	// Compare contract semantics, including across editorial revisions.
 	BasisSuperseded        *bool `json:"basis_superseded,omitempty"`
@@ -128,29 +129,6 @@ func issueBaselineBindingSnapshot(id pgtype.UUID, revision pgtype.Int4, state pg
 	return &issueBaselineBindingVersion{ID: uuidToString(id), RevisionNumber: revision.Int32, VersionState: state.String}
 }
 
-func issueBaselineBindingSectionAnchor(row db.ListIssueBaselineClauseBindingsRow) string {
-	var clauseSection clauses.Section
-	found := false
-	for _, section := range clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown) {
-		if section.Key == row.ClauseKey {
-			clauseSection, found = section, true
-			break
-		}
-	}
-	if !found {
-		return row.ClauseKey
-	}
-	idx := engineering.NewWikiIndex([]engineering.WikiPageContent{{Slug: row.PageSlug, Content: row.ContentMarkdown}})
-	positions := [4]int{}
-	for _, heading := range idx.SectionsForSlug(row.PageSlug) {
-		positions[heading.Level]++
-		if heading.Level == clauseSection.Level && positions[heading.Level] == clauseSection.Position {
-			return heading.Anchor
-		}
-	}
-	return row.ClauseKey
-}
-
 func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, prefix, category string) issueBaselineBindingItem {
 	item := issueBaselineBindingItem{
 		Origin: "clause_binding", ID: uuidToString(row.ID), IssueID: uuidToString(row.IssueID),
@@ -159,22 +137,18 @@ func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, pre
 		PageSlug: row.PageSlug, PageTitle: row.PageTitle, RelationKind: row.RelationKind,
 		BasisClauseVersionID: uuidToPtr(row.BasisClauseVersionID), TargetClauseVersionID: uuidToPtr(row.TargetClauseVersionID),
 		Basis:           issueBaselineBindingSnapshot(row.BasisID, row.BasisRevisionNumber, row.BasisVersionState),
-		Target:          issueBaselineBindingSnapshot(row.TargetID, row.TargetRevisionNumber, row.TargetVersionState),
+		Target:          &issueBaselineBindingVersion{ID: row.TargetID.String(), RevisionNumber: row.TargetRevisionNumber, VersionState: row.TargetVersionState},
 		LatestEffective: issueBaselineBindingSnapshot(row.LatestEffectiveID, row.LatestEffectiveRevisionNumber, row.LatestEffectiveVersionState),
 		IssueIdentifier: prefix + "-" + strconv.FormatInt(int64(row.IssueNumber), 10),
 		IssueTitle:      row.IssueTitle, IssueStatus: row.IssueStatus, IssueStatusCategory: category,
 		Historical:             row.Historical,
 		TargetMatchesEffective: row.TargetMatchesEffective,
 	}
-	if row.Historical {
-		// Use the same pinned heading as the receipt, even after a move or rename.
-		revision := contractRevision{sections: clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown)}
-		section, err := revision.section(row.ClauseKey, row.TargetHash.String)
-		if err == nil {
-			item.ClauseKey, item.Title, item.SectionAnchor = section.Key, section.Title, section.Anchor
-		}
-	} else {
-		item.Title, item.SectionAnchor = row.ClauseTitle, issueBaselineBindingSectionAnchor(row)
+	// Active bindings can also predate a draft, page move or renamed heading.
+	item.PinnedRevision = row.PinnedRevision
+	revision := contractRevision{sections: clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown)}
+	if section, err := revision.section(row.ClauseKey, row.TargetHash); err == nil {
+		item.ClauseKey, item.Title, item.SectionAnchor = section.Key, section.Title, section.Anchor
 	}
 	if row.BasisClauseVersionID.Valid && row.BasisSuperseded.Valid {
 		item.BasisSuperseded = &row.BasisSuperseded.Bool
@@ -210,6 +184,10 @@ func issueBaselineIncludeCompleted(w http.ResponseWriter, r *http.Request) (bool
 	return include, true
 }
 
+func bindingVisible(hidden projectaccess.Hidden, row db.ListIssueBaselineClauseBindingsRow) bool {
+	return hidden.CanSeeProject(row.IssueProjectID) && hidden.CanSeeProject(row.CurrentProjectID) && hidden.CanSeeProject(row.TargetProjectID)
+}
+
 func (h *Handler) listIssueBaselineBindingItems(w http.ResponseWriter, r *http.Request, params db.ListIssueBaselineClauseBindingsParams, hidden projectaccess.Hidden) {
 	workspaceID := params.WorkspaceID
 	completed, err := issuestatus.ExpandCategories(r.Context(), h.Queries, workspaceID, []string{issuestatus.CategoryDone, issuestatus.CategoryClosed})
@@ -236,7 +214,7 @@ func (h *Handler) listIssueBaselineBindingItems(w http.ResponseWriter, r *http.R
 	prefix := h.getIssuePrefix(r.Context(), workspaceID)
 	statuses := issuestatus.NewResolver(workspaceID)
 	for _, row := range rows {
-		if !hidden.CanSeeProject(row.IssueProjectID) || !hidden.CanSeeProject(row.CurrentProjectID) || !hidden.CanSeeProject(row.TargetProjectID) {
+		if !bindingVisible(hidden, row) {
 			restricted++
 			continue
 		}

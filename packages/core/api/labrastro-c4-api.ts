@@ -34,12 +34,14 @@ const changes = <T extends z.ZodType>(item: T) => z.array(z.object({ before: ite
 const diff = z.object({
   from: revision, to: revision, elements: changes(element), edges: changes(edge), views: changes(view),
 });
-const component = revision.extend({
+export const c4ReferenceSchema = revision.extend({
   fqn: z.string(), title: z.string(), kind: z.string(), contract: z.boolean(),
   paths: z.array(z.string()), tests: z.array(z.string()),
   status: z.enum(["active", "renamed", "deleted", "unknown"]).catch("unknown"),
   last_verified_revision_number: z.number(),
   current_fqn: z.string().optional(), current_paths: z.array(z.string()),
+});
+const component = c4ReferenceSchema.extend({
   clauses: z.array(z.object({
     clause_id: z.string().nullable(), clause_key: z.string(), title: z.string().optional(),
     page_slug: z.string().optional(), section_anchor: z.string().optional(), retired: z.boolean().default(false),

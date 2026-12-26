@@ -69,3 +69,20 @@ it("serializes create, update and unbind requests", async () => {
   expect(JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string)).toEqual({ id: "binding-1", ...expectedBody });
   expect(fetchMock.mock.calls[2]?.[0]).toContain("/api/issues/issue-1/baseline-bindings/binding-1");
 });
+
+it("keeps traceability scoped to the selected clause and rejects incomplete rows", async () => {
+  const current = "needs_confirmation";
+  const fetchMock = vi.fn().mockReturnValueOnce(response({
+    items: [{ clause_key: "BR-1", current_applicability: current, bindings: [{
+      ...binding, issue_identifier: "APP-1", issue_title: "Checkout", issue_status: "todo", current_applicability: current,
+      cells: { implementation: current, tests: "unverified", review: current, qa: "future" },
+    }] }], restricted_cross_project_count: 1,
+  })).mockReturnValueOnce(response({ items: [{ clause_key: "BR-1" }] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  const result = await api.getTraceability("ws", "project-2", "rules#BR-1");
+  expect(fetchMock.mock.calls[0]?.[0]).toContain("/baseline/traceability?clause=rules%23BR-1");
+  expect(result.restricted_cross_project_count).toBe(1);
+  expect(result.items[0]?.bindings[0]).toMatchObject({ issueId: "issue-1", target: { revisionNumber: 2 }, cells: { qa: "unknown" } });
+  await expect(api.getTraceability("ws", "project-2", "BR-1")).rejects.toThrow("Unreadable response");
+});

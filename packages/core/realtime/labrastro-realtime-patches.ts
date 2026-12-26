@@ -19,6 +19,7 @@ import { chatKeys } from "../chat/queries";
 import { inspirationKeys } from "../api/labrastro-inspiration-api";
 import type { WSEventPayload, WSMessage } from "../types/events";
 import { markForCoalescedRefresh } from "./coalesced-refresh";
+import { refreshClauseReferences } from "../projects/traceability-queries";
 import { refreshEngineeringQuestions } from "./labrastro-engineering-realtime";
 import type {
   Agent,
@@ -281,14 +282,20 @@ export function createLabrastroRealtimeMessageHandler(
       case "project:updated": {
         const wsId = getCurrentWsId();
         const id = (msg.payload as WSEventPayload<typeof msg.type>).project?.id;
-        if (wsId && id) qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionIssues(wsId, id) });
+        if (wsId && id) {
+          refreshClauseReferences(qc, wsId, "access");
+          qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionIssues(wsId, id) });
+        }
         return false;
       }
       case "member:added":
       case "member:updated":
       case "member:removed": {
         const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionRoot(wsId) });
+        if (wsId) {
+          refreshClauseReferences(qc, wsId, "access");
+          qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionRoot(wsId) });
+        }
         return false;
       }
       case "comment:created":

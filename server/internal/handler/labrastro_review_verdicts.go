@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -243,12 +244,12 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if !hidden.CanSeeProject(issue.ProjectID) {
 		return result, pgx.ErrNoRows
 	}
-	query := r.URL.Query()
-	delta, err := util.NormalizeSparsePaths(query["changed_path"])
-	if err != nil || (query.Has("changed_path") && !query.Has("since")) {
-		return result, baselineError(400, "invalid_review_delta")
+	ids := []pgtype.UUID{issue.ID}
+	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
+	if err != nil {
+		return result, err
 	}
-	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
+	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids, ProjectIds: []pgtype.UUID{issue.ProjectID}})
 	if err != nil {
 		return result, err
 	}
@@ -267,14 +268,26 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 			return result, err
 		}
 		active = err == nil
-		result.Digest = contract.Digest
 	}
-	if !active && len(rows) == 0 && !query.Has("since") {
+	view := verdictContext{issue: issue, contract: contract, active: active}
+	return view.assessVerdicts(ctx, q, hidden, rows, patches, r.URL.Query())
+}
+
+type verdictContext struct {
+	issue    db.Issue
+	contract releasegate.Contract
+	active   bool
+}
+
+// The matrix batches the same timelines without requesting a path delta.
+func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hidden projectaccess.Hidden, rows []db.IssueReviewVerdict, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
+	result := verdictList{Digest: view.contract.Digest, Items: []verdictItem{}, Patches: []*reviewPatch{}}
+	delta, err := util.NormalizeSparsePaths(query["changed_path"])
+	if err != nil || (query.Has("changed_path") && !query.Has("since")) {
+		return result, baselineError(400, "invalid_review_delta")
+	}
+	if !view.active && len(rows) == 0 && !query.Has("since") {
 		return result, nil
-	}
-	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID})
-	if err != nil {
-		return result, err
 	}
 	byPR := make(map[pgtype.UUID]*reviewPatch, len(patches))
 	for _, row := range patches {
@@ -303,7 +316,7 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	for _, row := range rows {
 		pr := row.PullRequestID
 		key := decision{pr, row.StageKind}
-		historical := !active || row.ProjectID != issue.ProjectID
+		historical := !view.active || row.ProjectID != view.issue.ProjectID
 		latest := !historical && !seen[key]
 		if latest {
 			seen[key] = true
@@ -338,9 +351,9 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 			matched, paths = true, delta
 		}
 		if historical {
-			item.Assessment = releasegate.Assess(nil, patch, contract, nil, false)
+			item.Assessment = releasegate.Assess(nil, patch, view.contract, nil, false)
 		} else {
-			item.Assessment = releasegate.Assess(&review, patch, contract, paths, complete)
+			item.Assessment = releasegate.Assess(&review, patch, view.contract, paths, complete)
 		}
 		if current != nil && latest {
 			current.Validity[row.StageKind] = item.Validity
@@ -350,8 +363,8 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if query.Has("since") && !matched {
 		return result, pgx.ErrNoRows
 	}
-	if slices.ContainsFunc(result.Items, func(v verdictItem) bool { return len(v.IncrementalRecheckPaths) > 0 }) {
-		err = reviewComponents(ctx, q, issue, contract, result.Items)
+	if query != nil && slices.ContainsFunc(result.Items, func(v verdictItem) bool { return len(v.IncrementalRecheckPaths) > 0 }) {
+		err = reviewComponents(ctx, q, view.issue, view.contract, result.Items)
 	}
 	return result, err
 }
@@ -382,11 +395,7 @@ func reviewComponents(ctx context.Context, q *db.Queries, issue db.Issue, contra
 		return nil
 	}
 	s := engineeringState{q: q, project: db.Project{ID: issue.ProjectID, WorkspaceID: issue.WorkspaceID}}
-	pages, err := q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
-	if err != nil {
-		return err
-	}
-	refs, err := s.c4Clauses(ctx, pages)
+	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
 		return err
 	}
@@ -402,7 +411,7 @@ func reviewComponents(ctx context.Context, q *db.Queries, issue db.Issue, contra
 				continue
 			}
 			item.Components = append(item.Components, owner.FQN)
-			for _, ref := range componentItem(*owner, refs).Clauses {
+			for _, ref := range componentItem(*owner, catalog.refs).Clauses {
 				for _, c := range bound[ref.ID.String()] {
 					if !slices.Contains(item.AffectedClauses, c) {
 						item.AffectedClauses = append(item.AffectedClauses, c)

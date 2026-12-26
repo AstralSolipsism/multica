@@ -23,25 +23,31 @@ RETURNING *;
 
 -- name: ListReviewVerdicts :many
 SELECT * FROM issue_review_verdict
-WHERE workspace_id = $1 AND issue_id = $2
+WHERE workspace_id = $1 AND issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
 ORDER BY created_at DESC, id DESC;
 
 -- name: ListReviewPatches :many
 -- Only findings from the current comparison may supplement a partial delta.
-WITH linked AS (
-    SELECT 'github'::text AS kind, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
+-- The matrix supplies the delivery project even after an issue moves.
+WITH requested AS (
+    SELECT unnest(sqlc.arg(issue_ids)::uuid[]) AS issue_id,
+           unnest(sqlc.arg(project_ids)::uuid[]) AS project_id
+), linked AS (
+    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
-    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+    WHERE pr.workspace_id = $1 AND link.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
     UNION ALL
-    SELECT 'vcs'::text, pr.id, pr.pr_number, pr.head_sha, pr.base_sha
+    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
-    WHERE pr.workspace_id = $1 AND link.issue_id = $2
+    WHERE pr.workspace_id = $1 AND link.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
 )
-SELECT p.kind, p.id, p.pr_number, p.head_sha, p.base_sha,
+SELECT p.*, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
+       b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings
-FROM linked p LEFT JOIN LATERAL (
-    SELECT c.findings FROM issue_pr_boundary_check c
-    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.project_id = $3
+FROM linked p JOIN requested i ON i.issue_id = p.issue_id
+LEFT JOIN LATERAL (
+    SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
+    WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
       AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
     ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) b ON true

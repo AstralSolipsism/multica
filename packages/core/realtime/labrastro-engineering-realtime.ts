@@ -4,6 +4,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { EngineeringPendingIssue, IssueClauseBindingList } from "../api";
 import type { WSClient } from "../api/ws-client";
+import { traceabilityKey } from "../projects/traceability-queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { clauseBindingKeys, clauseOptions, engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
 import type {
@@ -24,6 +25,7 @@ export function subscribeLabrastroEngineeringEvents(
     const { project_id } = p as ProjectEngineeringUpdatedPayload;
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
+      qc.invalidateQueries({ queryKey: traceabilityKey(wsId) });
       refreshEngineeringIssueTables(qc, wsId, project_id);
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, project_id) });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
@@ -41,6 +43,7 @@ export function subscribeLabrastroEngineeringEvents(
     const { project_id } = p as ProjectBaselineChangedPayload;
     const wsId = getCurrentWsId();
     if (wsId && project_id) {
+      qc.invalidateQueries({ queryKey: [...traceabilityKey(wsId), project_id] });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiRoot(wsId, project_id) });
     }
   });

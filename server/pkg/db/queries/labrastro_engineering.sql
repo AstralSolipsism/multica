@@ -244,9 +244,10 @@ WITH sources AS (
     WHERE t.workspace_id = $1 AND t.project_id = $2 AND t.page_id = $3 AND t.issue_id IS NOT NULL
     GROUP BY t.issue_id ORDER BY at DESC, id LIMIT 20
 ), related AS (
-    SELECT id, max(at) AS at FROM (SELECT * FROM sources UNION ALL SELECT * FROM carriers) refs GROUP BY id
+    SELECT id, max(at) AS at, bool_or(source) AS revision_source, bool_or(NOT source) AS discussion
+    FROM (SELECT *, true AS source FROM sources UNION ALL SELECT *, false AS source FROM carriers) refs GROUP BY id
 )
-SELECT i.id, i.number, i.title, i.status FROM related r JOIN issue i ON i.id = r.id
+SELECT i.id, i.number, i.title, i.status, r.revision_source::boolean AS revision_source, r.discussion::boolean AS discussion FROM related r JOIN issue i ON i.id = r.id
 WHERE i.workspace_id = $1 AND i.project_id = $2 ORDER BY r.at DESC, i.id;
 
 -- name: LabrastroListBaselineIssueSummariesByNumbers :many
