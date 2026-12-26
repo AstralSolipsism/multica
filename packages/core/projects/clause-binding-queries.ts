@@ -5,7 +5,8 @@ export const clauseBindingKeys = {
   // Project access events invalidate this prefix; binding visibility is a
   // permission decision, not immutable issue content.
   all: (wsId: string) => ["projects", wsId, "issue-clause-bindings"] as const,
-  issue: (wsId: string, issueId: string) => [...clauseBindingKeys.all(wsId), issueId] as const,
+  issues: (wsId: string) => [...clauseBindingKeys.all(wsId), "issues"] as const,
+  issue: (wsId: string, issueId: string) => [...clauseBindingKeys.issues(wsId), issueId] as const,
 };
 
 export function issueClauseBindingsOptions(wsId: string, issueId: string) {
