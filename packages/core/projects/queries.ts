@@ -101,4 +101,3 @@ export function projectSubscriptionOptions(wsId: string, id: string) {
 }
 
 export * from "./engineering-queries";
-export { clauseOptions } from "./clause-queries";

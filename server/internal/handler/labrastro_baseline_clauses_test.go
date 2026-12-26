@@ -5,8 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func TestClauseMixedSave(t *testing.T) {
@@ -132,12 +135,11 @@ func TestClauseActivationWithLaterDraft(t *testing.T) {
 	for _, id := range []string{a, b} {
 		exec("INSERT INTO issue_baseline_clause_binding VALUES($1,$2,$3,$4,$5,'changes')", testWorkspaceID, f.project, id, cid, target)
 	}
-	h := Handler{TxStarter: tx, Queries: db.New(tx)}
+	h := Handler{TxStarter: tx, Queries: db.New(tx), Bus: events.New()}
+	h.RegisterLabrastroBaselineClauseRoutes(chi.NewRouter())
 	check := func(id string, want bool) {
 		t.Helper()
-		if err := h.activateCompletedClauses(ctx, db.Issue{ID: parseUUID(id), WorkspaceID: parseUUID(testWorkspaceID)}); err != nil {
-			t.Fatal(err)
-		}
+		h.Bus.Publish(events.Event{Type: protocol.EventIssueUpdated, WorkspaceID: testWorkspaceID, Payload: map[string]any{"status_changed": true, "issue": IssueResponse{ID: id, StatusCategory: "done"}}})
 		var active bool
 		if err := tx.QueryRow(ctx, "SELECT effective_version_id=$1 FROM project_baseline_clause WHERE id=$2", target, cid).Scan(&active); err != nil || active != want {
 			t.Fatal(active, err)
@@ -174,4 +176,24 @@ func TestClauseReadWithoutProjectLock(t *testing.T) {
 	limited, cancel := context.WithTimeout(req.Context(), time.Second)
 	defer cancel()
 	testutil.Call(t, testHandler.baselineClauses, req.WithContext(limited)).Want(200)
+}
+
+func TestClauseActiveIdentitySurvivesHistoricalNamesake(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("admin", "Rules", "rules", nil, nil, "## [BR-1] One")
+	ctx := t.Context()
+	var active string
+	if err := testPool.QueryRow(ctx, "SELECT id FROM project_baseline_clause WHERE project_id=$1", f.project).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, `INSERT INTO project_baseline_clause(workspace_id,project_id,page_id,clause_kind,clause_key,title,retired)
+ SELECT workspace_id,project_id,page_id,clause_kind,clause_key,title,true FROM project_baseline_clause WHERE id=$1`, active); err != nil {
+		t.Fatal(err)
+	}
+	f.fullWrite("admin", "rules", 1, "## [BR-1] Updated")
+	var title string
+	if err := testPool.QueryRow(ctx, "SELECT title FROM project_baseline_clause WHERE id=$1 AND NOT retired", active).Scan(&title); err != nil || title != "Updated" {
+		t.Fatal(title, err)
+	}
 }

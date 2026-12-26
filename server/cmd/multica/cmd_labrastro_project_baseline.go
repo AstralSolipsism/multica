@@ -6,9 +6,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var baselineSubcommands []func() *cobra.Command
+
 func newLabrastroProjectBaselineCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "baseline", Short: "Read and write the project baseline wiki tree"}
 	cmd.AddCommand(newLabrastroBaselineCommentCmd())
+	for _, build := range baselineSubcommands {
+		cmd.AddCommand(build())
+	}
 	actions := []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import", "lint"}
 	for _, action := range actions {
 		sub := &cobra.Command{Use: actionUsage(action), Args: func(cmd *cobra.Command, args []string) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -12,8 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type clauseWriteOptions struct {
@@ -27,29 +31,33 @@ func (s *engineeringState) clauseRows(ctx context.Context) ([]db.ProjectBaseline
 }
 
 func (s *engineeringState) syncClauses(ctx context.Context, page db.ProjectBaselinePage, r db.ProjectBaselineRevision) error {
+	opt := s.clauseWrite
+	s.clauseWrite = clauseWriteOptions{}
 	var previous []clauses.Section
 	if page.LastRevisionNumber > 0 {
 		old, err := s.wikiRevisionByNumber(ctx, page.ID, page.LastRevisionNumber)
 		if err != nil {
 			return err
 		}
-		previous = clauses.Sections(page.ID.String(), old.ContentMarkdown)
-		// Seed pages that predate the clause ledger before applying their first diff.
-		var exists bool
-		if err = s.tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_baseline_clause WHERE workspace_id=$1 AND project_id=$2 AND page_id=$3)", r.WorkspaceID, r.ProjectID, page.ID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists && old.RevisionKind != "archive" {
-			if err = s.recordSections(ctx, old, nil, previous, clauseWriteOptions{}); err != nil {
+		if !old.ArchivedAt.Valid {
+			previous = clauses.Sections(page.ID.String(), old.ContentMarkdown)
+			// Seed pages that predate the clause ledger before applying their first diff.
+			var exists bool
+			if err = s.tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_baseline_clause WHERE workspace_id=$1 AND project_id=$2 AND page_id=$3)", r.WorkspaceID, r.ProjectID, page.ID).Scan(&exists); err != nil {
 				return err
+			}
+			if !exists {
+				if err = s.recordSections(ctx, old, nil, previous, clauseWriteOptions{}); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	var next []clauses.Section
-	if r.RevisionKind != "archive" {
+	if !r.ArchivedAt.Valid {
 		next = clauses.Sections(page.ID.String(), r.ContentMarkdown)
 	}
-	return s.recordSections(ctx, r, previous, next, s.clauseWrite)
+	return s.recordSections(ctx, r, previous, next, opt)
 }
 
 func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBaselineRevision, previous, next []clauses.Section, opt clauseWriteOptions) error {
@@ -62,7 +70,7 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 	}
 	byKey := map[string]db.ProjectBaselineClause{}
 	for _, c := range rows {
-		if c.ClauseKind == "markdown_section" {
+		if c.ClauseKind == "markdown_section" && (!c.Retired || !byKey[c.ClauseKey].ID.Valid) {
 			byKey[c.ClauseKey] = c
 		}
 	}
@@ -208,6 +216,9 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 }
 
 func (h *Handler) RegisterLabrastroBaselineClauseRoutes(r chi.Router) {
+	if h.Bus != nil {
+		h.Bus.Subscribe(protocol.EventIssueUpdated, h.onClauseIssueUpdated)
+	}
 	const base = "/api/projects/{id}/baseline/clauses"
 	r.Get(base, h.baselineClauses)
 	r.Get(base+"/{clauseId}", h.baselineClauses)
@@ -453,6 +464,25 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
  activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=now() WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
  UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID, s.project.WorkspaceID, s.project.ID)
 	return err
+}
+
+func (h *Handler) onClauseIssueUpdated(event events.Event) {
+	fields, _ := event.Payload.(map[string]any)
+	issue, ok := fields["issue"].(IssueResponse)
+	if !ok || fields["status_changed"] != true || issue.StatusCategory != issuestatus.CategoryDone {
+		return
+	}
+	workspaceID, err := util.ParseUUID(event.WorkspaceID)
+	if err != nil {
+		return
+	}
+	issueID, err := util.ParseUUID(issue.ID)
+	if err != nil {
+		return
+	}
+	if err = h.activateCompletedClauses(context.Background(), db.Issue{ID: issueID, WorkspaceID: workspaceID}); err != nil {
+		slog.Warn("clause activation failed", "issue_id", issue.ID, "error", err)
+	}
 }
 
 // Run after the issue commits so accepting a pending version never depends

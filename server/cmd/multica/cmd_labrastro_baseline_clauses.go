@@ -9,9 +9,7 @@ import (
 	"net/url"
 )
 
-var baselineCmd = newLabrastroProjectBaselineCmd()
-
-func init() { baselineCmd.AddCommand(newClauseCmd()) }
+func init() { baselineSubcommands = append(baselineSubcommands, newClauseCmd) }
 
 func newClauseCmd() *cobra.Command {
 	root := &cobra.Command{Use: "clause", Short: "Inspect and approve Wiki clause versions"}

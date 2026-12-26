@@ -81,9 +81,7 @@ func executeBaseline(t *testing.T, args ...string) (string, string, int) {
 	root.PersistentFlags().String("server-url", "", "")
 	root.PersistentFlags().String("workspace-id", "", "")
 	project := &cobra.Command{Use: "project"}
-	baseline := newLabrastroProjectBaselineCmd()
-	baseline.AddCommand(newClauseCmd())
-	project.AddCommand(baseline)
+	project.AddCommand(newLabrastroProjectBaselineCmd())
 	root.AddCommand(project)
 	var out, stderr bytes.Buffer
 	root.SetOut(&out)
@@ -717,9 +715,7 @@ func TestLabrastroBaselineRegistration(t *testing.T) {
 	for _, action := range []string{"tree", "map", "impact", "get", "create", "write", "rename", "move", "archive", "restore", "history", "diff", "rollback", "activity", "search", "export", "import"} {
 		root := &cobra.Command{Use: "multica"}
 		project := &cobra.Command{Use: "project"}
-		baseline := newLabrastroProjectBaselineCmd()
-		baseline.AddCommand(newClauseCmd())
-		project.AddCommand(baseline)
+		project.AddCommand(newLabrastroProjectBaselineCmd())
 		root.AddCommand(project)
 		cmd, _, err := root.Find([]string{"project", "baseline", action})
 		if err != nil || cmd.Name() != action || cmd.Short == "" {

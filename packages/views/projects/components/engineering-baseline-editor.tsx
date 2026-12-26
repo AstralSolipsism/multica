@@ -1,6 +1,6 @@
 "use client";
 
-import { ClauseSelection } from "./engineering-baseline-clause-panel";
+import { ClauseSelection, draftClauseKeys } from "./engineering-baseline-clause-panel";
 
 // Wiki page/section editor (OL-1329 §6). One editor at a time; markdown source
 // + toolbar + 编辑/预览 tabs + optional change summary and related issue. All
@@ -129,6 +129,7 @@ export function WikiEditor(props: WikiEditorProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const [value, setValue] = useState(props.initialMarkdown);
+  const clauseKeys = useMemo(() => draftClauseKeys(value), [value]);
   const [draftKeys, setDraftKeys] = useState<string[]>([]);
   const [editKind, setEditKind] = useState("");
   const [summary, setSummary] = useState("");
@@ -295,9 +296,10 @@ export function WikiEditor(props: WikiEditorProps) {
     const fallback = props.scope === "section" && props.sectionTitle
       ? t(($) => $.wiki.autoSummarySection, { title: props.sectionTitle })
       : t(($) => $.wiki.autoSummaryPage);
+    const selected = draftKeys.filter((key) => clauseKeys.has(key));
     const outcome = await props.onSave({
       markdown: value,
-      draftClauseKeys: draftKeys.length ? draftKeys : undefined,
+      draftClauseKeys: selected.length ? selected : undefined,
       editKindHint: editKind || undefined,
       changeSummary: summary.trim() || fallback,
       sourceIssue: sourceIssueChange,
@@ -518,7 +520,7 @@ export function WikiEditor(props: WikiEditorProps) {
         </div>
       ) : null}
       <div className="grid gap-2 border-t px-3 py-2 sm:grid-cols-2">
-        <ClauseSelection markdown={value} selected={draftKeys} onSelect={setDraftKeys} kind={editKind} onKind={setEditKind} />
+        <ClauseSelection keys={clauseKeys} selected={draftKeys} onSelect={setDraftKeys} kind={editKind} onKind={setEditKind} />
         <Input value={summary} onChange={(event) => setSummary(event.target.value)} placeholder={t(($) => $.wiki.editorSummaryPlaceholder)} aria-label={t(($) => $.wiki.editorSummaryLabel)} />
         <Input value={sourceIssueField} onChange={(event) => setSourceIssueInput(event.target.value)} placeholder={t(($) => $.wiki.editorIssuePlaceholder)} aria-label={t(($) => $.wiki.editorIssueLabel)} data-testid="wiki-editor-source-issue" />
       </div>

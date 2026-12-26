@@ -310,11 +310,6 @@ func (h *Handler) maybeAutoCompleteIssue(ctx context.Context, workspaceID, issue
 	prefix := h.getIssuePrefix(ctx, issue.WorkspaceID)
 	resp := issueToResponse(updated, prefix)
 	h.fillStatusCategory(ctx, updated.WorkspaceID, projectaccess.Hidden{}, &resp)
-	if resp.StatusCategory == issuestatus.CategoryDone {
-		if err := h.activateCompletedClauses(ctx, updated); err != nil {
-			slog.Warn("clause activation failed", "issue_id", issueID, "error", err)
-		}
-	}
 	h.publish(protocol.EventIssueUpdated, uuidToString(workspaceID), "system", "", map[string]any{
 		"issue":          resp,
 		"status_changed": true,
