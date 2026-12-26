@@ -17,6 +17,7 @@ import { youShouldKnowKeys } from "../you-should-know/queries";
 import { chatKeys } from "../chat/queries";
 import { inspirationKeys } from "../api/labrastro-inspiration-api";
 import type { WSEventPayload, WSMessage } from "../types/events";
+import { markForCoalescedRefresh } from "./coalesced-refresh";
 import { refreshEngineeringQuestions } from "./labrastro-engineering-realtime";
 import type {
   Agent,
@@ -59,11 +60,6 @@ const extraRefreshes: Record<string, (qc: QueryClient, wsId: string) => void> = 
   },
   issue_status: (qc, wsId) => {
     void invalidateIssueQueries(qc, wsId, "graph");
-  },
-  runtime: (qc, wsId) => {
-    // Telemetry updates refetch runtime state only; daemon heartbeat and
-    // registration semantics stay on the upstream daemon prefix.
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
   },
 };
 
@@ -263,6 +259,11 @@ export function createLabrastroRealtimeMessageHandler(
   );
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
+    if (msg.type === "runtime:telemetry_updated") {
+      const wsId = getCurrentWsId();
+      if (wsId) markForCoalescedRefresh(qc, wsId, [{ queryKey: runtimeKeys.list(wsId) }]);
+      return true;
+    }
     if (msg.type === "inspiration:updated") {
       const payload = msg.payload as { workspace_id?: string };
       const wsId = payload.workspace_id || getCurrentWsId();
