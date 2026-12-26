@@ -6,6 +6,7 @@ export type * from "./labrastro-engineering-events";
 
 export type LabrastroWSEventType =
   | "runtime:telemetry_updated"
+  | "quota_source:updated"
   | "project_engineering:updated"
   | "project_baseline:changed"
   | "project_baseline_comment:changed"
@@ -60,6 +61,7 @@ export interface LabrastroWSEventPayloadMap {
   "project_baseline:changed": Eng.ProjectBaselineChangedPayload;
   "project_baseline_comment:changed": Eng.ProjectBaselineCommentChangedPayload;
   "runtime:telemetry_updated": unknown;
+  "quota_source:updated": unknown;
   "issue_tip:created": IssueTipChangedPayload;
   "issue_tip:updated": IssueTipChangedPayload;
   "issue_tip_state:changed": IssueTipStateChangedPayload;

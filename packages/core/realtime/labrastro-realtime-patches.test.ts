@@ -37,27 +37,35 @@ it.each([
   expect(invalidate).toHaveBeenCalledWith({ queryKey: inspirationKeys.all(target) });
 });
 
-it("coalesces telemetry for both runtime lists without refreshing limits or quota sources", async () => {
+const lists = [runtimeKeys.list("ws-a"), runtimeKeys.listMine("ws-a")];
+const cards = quotaSourceKeys.workspace("ws-a");
+
+it.each([
+  { type: "runtime:telemetry_updated", payload: { daemon_id: "d1" }, affected: lists },
+  { type: "quota_source:updated", payload: {}, affected: [cards] },
+] as const)("coalesces $type only for its workspace queries", async ({ type, payload, affected }) => {
   vi.useFakeTimers();
   try {
     const { qc, invalidate, handle } = setup();
-    const lists = [runtimeKeys.list("ws-a"), runtimeKeys.listMine("ws-a")];
-    const untouched = [
+    const keys = [
+      ...lists,
+      cards,
       runtimeKeys.rateLimitsAll("ws-a"),
-      quotaSourceKeys.workspace("ws-a"),
+      quotaSourceKeys.all(),
       runtimeKeys.list("ws-b"),
+      quotaSourceKeys.workspace("ws-b"),
     ];
-    for (const key of [...lists, ...untouched]) qc.setQueryData(key, []);
+    for (const key of keys) qc.setQueryData(key, []);
 
-    expect(handle({ type: "runtime:telemetry_updated", payload: { daemon_id: "d1" } })).toBe(true);
+    expect(handle({ type, payload })).toBe(true);
     await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS - 1);
-    handle({ type: "runtime:telemetry_updated", payload: { runtime_id: "rt-1" } });
+    handle({ type, payload });
     expect(invalidate).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
+    expect(keys.filter((key) => qc.getQueryState(key)?.isInvalidated)).toEqual(affected);
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
     expect(invalidate).toHaveBeenCalledTimes(1);
-    for (const key of lists) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
-    for (const key of untouched) expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
   } finally {
     vi.useRealTimers();
   }

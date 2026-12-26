@@ -4,6 +4,7 @@ import { TaskMessagePayloadSchema } from "../api/schemas";
 import { invalidateAgentFolderQueries } from "../agents/folder-queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
+import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
 import { invalidateIssueQueries } from "../issues/invalidation";
@@ -259,9 +260,13 @@ export function createLabrastroRealtimeMessageHandler(
   );
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
-    if (msg.type === "runtime:telemetry_updated") {
+    if (msg.type === "runtime:telemetry_updated" || msg.type === "quota_source:updated") {
       const wsId = getCurrentWsId();
-      if (wsId) markForCoalescedRefresh(qc, wsId, [{ queryKey: runtimeKeys.list(wsId) }]);
+      if (!wsId) return true;
+      const queryKey = msg.type === "runtime:telemetry_updated"
+        ? runtimeKeys.list(wsId)
+        : quotaSourceKeys.workspace(wsId);
+      markForCoalescedRefresh(qc, wsId, [{ queryKey }]);
       return true;
     }
     if (msg.type === "inspiration:updated") {
