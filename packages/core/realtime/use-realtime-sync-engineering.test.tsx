@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { replayRealtimeEvent } from "../api/realtime-observer";
 import { issueKeys } from "../issues/queries";
 import type { WSClient } from "../api/ws-client";
-import { clauseBindingKeys, clauseOptions, projectKeys } from "../projects/queries";
+import { clauseBindingKeys, clauseOptions, projectKeys, traceabilityOptions } from "../projects/queries";
 import type { WSEventType } from "../types/events";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
@@ -219,12 +219,16 @@ it.each([
   const project = projectKeys.engineeringDecisionIssues("ws-1", "project");
   const sibling = projectKeys.engineeringDecisionIssues("ws-1", "sibling");
   const other = projectKeys.engineeringDecisionIssues("ws-2", "project");
-  for (const key of [project, sibling, other]) qc.setQueryData(key, { issues: [] });
+  const trace = traceabilityOptions("ws-1", "sibling", "BR-4").queryKey;
+  const footer = projectKeys.wikiPage("ws-1", "sibling", "rules", { with: ["related_issues"] });
+  for (const key of [project, sibling, other, trace, footer]) qc.setQueryData(key, { issues: [] });
   renderHook(() => useRealtimeSync(ws, stores), {
     wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
   });
   act(() => { replayRealtimeEvent({ type, payload }); });
   expect(qc.getQueryState(project)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(sibling)?.isInvalidated).toBe(type !== "project:updated");
+  expect(qc.getQueryState(trace)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(footer)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });

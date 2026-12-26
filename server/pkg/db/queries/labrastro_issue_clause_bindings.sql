@@ -1,7 +1,7 @@
 -- name: ListIssueBaselineClauseBindings :many
 WITH bindings AS (
     SELECT b.*, i.project_id AS current_project_id, i.number AS issue_number,
-           i.title AS issue_title, i.status AS issue_status,
+           i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
            (i.project_id IS DISTINCT FROM b.issue_project_id
             OR i.status = ANY(sqlc.arg('completed_status_keys')::text[])
             OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
@@ -12,13 +12,16 @@ WITH bindings AS (
     LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
     WHERE b.workspace_id = $1
       AND (sqlc.narg('issue_id')::uuid IS NULL OR b.issue_id = sqlc.narg('issue_id')::uuid)
-      AND (sqlc.narg('target_project_id')::uuid IS NULL OR (b.target_project_id = sqlc.narg('target_project_id')::uuid AND b.clause_id = sqlc.narg('clause_id')::uuid))
+      AND (sqlc.narg('target_project_id')::uuid IS NULL OR b.target_project_id = sqlc.narg('target_project_id')::uuid)
+      AND (sqlc.narg('clause_id')::uuid IS NULL OR b.clause_id = sqlc.narg('clause_id')::uuid)
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
        b.created_at, b.updated_at, b.historical,
-       c.clause_key, c.title AS clause_title, p.id AS page_id, p.slug AS page_slug, pr.title AS page_title,
-       pr.content_markdown, tv.content_sha256 AS target_hash,
+       c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
+       CASE WHEN sqlc.narg('page_id')::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
+       tv.content_sha256 AS target_hash, (tr.id <> p.current_revision_id) AS pinned_revision,
+       tv.applies_to_scope, tv.approved_at, b.issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        b.issue_number, b.issue_title, b.issue_status,
        bv.id AS basis_id, br.revision_number AS basis_revision_number, bv.version_state AS basis_version_state,
        tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
@@ -30,20 +33,19 @@ FROM bindings b
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 LEFT JOIN project_baseline_clause_version bv ON bv.workspace_id = b.workspace_id AND bv.project_id = b.target_project_id AND bv.clause_id = b.clause_id AND bv.id = b.basis_clause_version_id
 LEFT JOIN project_baseline_revision br ON br.workspace_id = bv.workspace_id AND br.project_id = bv.project_id AND br.id = bv.revision_id
-LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
-LEFT JOIN project_baseline_revision tr ON tr.workspace_id = tv.workspace_id AND tr.project_id = tv.project_id AND tr.id = tv.revision_id
+JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
+JOIN project_baseline_revision tr ON tr.workspace_id = tv.workspace_id AND tr.project_id = tv.project_id AND tr.id = tv.revision_id
 -- Revision numbers are local to a page. A clause can move after delivery.
-JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id
-    AND p.id = CASE WHEN b.historical THEN tr.page_id ELSE c.page_id END
-JOIN project_baseline_revision pr ON pr.workspace_id = p.workspace_id AND pr.project_id = p.project_id
-    AND pr.id = CASE WHEN b.historical THEN tr.id ELSE p.current_revision_id END
+JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = tr.page_id
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = b.workspace_id AND m.project_id = b.target_project_id AND m.issue_id = b.issue_id
 LEFT JOIN project_baseline_clause_version lv ON lv.workspace_id = c.workspace_id AND lv.project_id = c.project_id AND lv.clause_id = c.id AND lv.id = c.effective_version_id
 LEFT JOIN project_baseline_revision lr ON lr.workspace_id = lv.workspace_id AND lr.project_id = lv.project_id AND lr.id = lv.revision_id
-WHERE sqlc.arg('include_completed')::boolean OR NOT b.historical
+WHERE (sqlc.arg('include_completed')::boolean OR NOT b.historical)
+  AND (sqlc.narg('page_id')::uuid IS NULL OR c.page_id = sqlc.narg('page_id')::uuid)
 ORDER BY b.created_at DESC, b.id;
 
 -- name: ListIssueBaselineRevisionSources :many
-SELECT i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_number,
+SELECT v.clause_id, i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_number,
        i.title AS issue_title, i.status AS issue_status,
        p.project_id AS target_project_id, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
        (array_agg(r.revision_number ORDER BY r.created_at DESC, r.revision_number DESC))[1]::int AS revision_number,
@@ -53,6 +55,8 @@ SELECT i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_num
 FROM project_baseline_revision r
 JOIN issue i ON i.workspace_id = r.workspace_id AND i.id = r.source_issue_id
 JOIN project_baseline_page p ON p.workspace_id = r.workspace_id AND p.project_id = r.project_id AND p.id = r.page_id
+LEFT JOIN project_baseline_clause_version v ON sqlc.arg(group_by_clause)::boolean
+  AND v.workspace_id = r.workspace_id AND v.project_id = r.project_id AND v.revision_id = r.id
 WHERE r.workspace_id = $1 AND r.source_issue_id IS NOT NULL AND p.archived_at IS NULL
   AND (sqlc.narg('issue_id')::uuid IS NULL OR r.source_issue_id = sqlc.narg('issue_id')::uuid)
   AND (sqlc.narg('target_project_id')::uuid IS NULL OR r.project_id = sqlc.narg('target_project_id')::uuid)
@@ -61,7 +65,7 @@ WHERE r.workspace_id = $1 AND r.source_issue_id IS NOT NULL AND p.archived_at IS
       WHERE v.workspace_id = r.workspace_id AND v.project_id = r.project_id
         AND v.clause_id = sqlc.narg('clause_id')::uuid AND v.revision_id = r.id))
   AND (sqlc.arg('include_completed')::boolean OR NOT i.status = ANY(sqlc.arg('completed_status_keys')::text[]))
-GROUP BY i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
+GROUP BY v.clause_id, i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
 ORDER BY max(r.created_at) DESC, p.id;
 
 -- name: LockIssueBaselineBindingWorkspace :one

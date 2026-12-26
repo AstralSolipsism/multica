@@ -220,9 +220,9 @@ func (q *Queries) GetIssueBaselineClauseBindingTarget(ctx context.Context, arg G
 const listIssueBaselineClauseBindings = `-- name: ListIssueBaselineClauseBindings :many
 WITH bindings AS (
     SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, i.project_id AS current_project_id, i.number AS issue_number,
-           i.title AS issue_title, i.status AS issue_status,
+           i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
            (i.project_id IS DISTINCT FROM b.issue_project_id
-            OR i.status = ANY($3::text[])
+            OR i.status = ANY($4::text[])
             OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
     FROM issue_baseline_clause_binding b
     JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
@@ -230,14 +230,17 @@ WITH bindings AS (
     LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
     LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
     WHERE b.workspace_id = $1
-      AND ($4::uuid IS NULL OR b.issue_id = $4::uuid)
-      AND ($5::uuid IS NULL OR (b.target_project_id = $5::uuid AND b.clause_id = $6::uuid))
+      AND ($5::uuid IS NULL OR b.issue_id = $5::uuid)
+      AND ($6::uuid IS NULL OR b.target_project_id = $6::uuid)
+      AND ($7::uuid IS NULL OR b.clause_id = $7::uuid)
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
        b.created_at, b.updated_at, b.historical,
-       c.clause_key, c.title AS clause_title, p.id AS page_id, p.slug AS page_slug, pr.title AS page_title,
-       pr.content_markdown, tv.content_sha256 AS target_hash,
+       c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
+       CASE WHEN $2::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
+       tv.content_sha256 AS target_hash, (tr.id <> p.current_revision_id) AS pinned_revision,
+       tv.applies_to_scope, tv.approved_at, b.issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        b.issue_number, b.issue_title, b.issue_status,
        bv.id AS basis_id, br.revision_number AS basis_revision_number, bv.version_state AS basis_version_state,
        tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
@@ -249,20 +252,20 @@ FROM bindings b
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 LEFT JOIN project_baseline_clause_version bv ON bv.workspace_id = b.workspace_id AND bv.project_id = b.target_project_id AND bv.clause_id = b.clause_id AND bv.id = b.basis_clause_version_id
 LEFT JOIN project_baseline_revision br ON br.workspace_id = bv.workspace_id AND br.project_id = bv.project_id AND br.id = bv.revision_id
-LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
-LEFT JOIN project_baseline_revision tr ON tr.workspace_id = tv.workspace_id AND tr.project_id = tv.project_id AND tr.id = tv.revision_id
-JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id
-    AND p.id = CASE WHEN b.historical THEN tr.page_id ELSE c.page_id END
-JOIN project_baseline_revision pr ON pr.workspace_id = p.workspace_id AND pr.project_id = p.project_id
-    AND pr.id = CASE WHEN b.historical THEN tr.id ELSE p.current_revision_id END
+JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
+JOIN project_baseline_revision tr ON tr.workspace_id = tv.workspace_id AND tr.project_id = tv.project_id AND tr.id = tv.revision_id
+JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = tr.page_id
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = b.workspace_id AND m.project_id = b.target_project_id AND m.issue_id = b.issue_id
 LEFT JOIN project_baseline_clause_version lv ON lv.workspace_id = c.workspace_id AND lv.project_id = c.project_id AND lv.clause_id = c.id AND lv.id = c.effective_version_id
 LEFT JOIN project_baseline_revision lr ON lr.workspace_id = lv.workspace_id AND lr.project_id = lv.project_id AND lr.id = lv.revision_id
-WHERE $2::boolean OR NOT b.historical
+WHERE ($3::boolean OR NOT b.historical)
+  AND ($2::uuid IS NULL OR c.page_id = $2::uuid)
 ORDER BY b.created_at DESC, b.id
 `
 
 type ListIssueBaselineClauseBindingsParams struct {
 	WorkspaceID         pgtype.UUID `json:"workspace_id"`
+	PageID              pgtype.UUID `json:"page_id"`
 	IncludeCompleted    bool        `json:"include_completed"`
 	CompletedStatusKeys []string    `json:"completed_status_keys"`
 	IssueID             pgtype.UUID `json:"issue_id"`
@@ -285,12 +288,16 @@ type ListIssueBaselineClauseBindingsRow struct {
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	Historical                    bool               `json:"historical"`
 	ClauseKey                     string             `json:"clause_key"`
-	ClauseTitle                   string             `json:"clause_title"`
 	PageID                        pgtype.UUID        `json:"page_id"`
 	PageSlug                      string             `json:"page_slug"`
 	PageTitle                     string             `json:"page_title"`
 	ContentMarkdown               string             `json:"content_markdown"`
-	TargetHash                    pgtype.Text        `json:"target_hash"`
+	TargetHash                    string             `json:"target_hash"`
+	PinnedRevision                bool               `json:"pinned_revision"`
+	AppliesToScope                []byte             `json:"applies_to_scope"`
+	ApprovedAt                    pgtype.Timestamptz `json:"approved_at"`
+	IssueCreatedAt                pgtype.Timestamptz `json:"issue_created_at"`
+	Milestone                     string             `json:"milestone"`
 	IssueNumber                   int32              `json:"issue_number"`
 	IssueTitle                    string             `json:"issue_title"`
 	IssueStatus                   string             `json:"issue_status"`
@@ -298,8 +305,8 @@ type ListIssueBaselineClauseBindingsRow struct {
 	BasisRevisionNumber           pgtype.Int4        `json:"basis_revision_number"`
 	BasisVersionState             pgtype.Text        `json:"basis_version_state"`
 	TargetID                      pgtype.UUID        `json:"target_id"`
-	TargetRevisionNumber          pgtype.Int4        `json:"target_revision_number"`
-	TargetVersionState            pgtype.Text        `json:"target_version_state"`
+	TargetRevisionNumber          int32              `json:"target_revision_number"`
+	TargetVersionState            string             `json:"target_version_state"`
 	LatestEffectiveID             pgtype.UUID        `json:"latest_effective_id"`
 	LatestEffectiveRevisionNumber pgtype.Int4        `json:"latest_effective_revision_number"`
 	LatestEffectiveVersionState   pgtype.Text        `json:"latest_effective_version_state"`
@@ -311,6 +318,7 @@ type ListIssueBaselineClauseBindingsRow struct {
 func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListIssueBaselineClauseBindingsParams) ([]ListIssueBaselineClauseBindingsRow, error) {
 	rows, err := q.db.Query(ctx, listIssueBaselineClauseBindings,
 		arg.WorkspaceID,
+		arg.PageID,
 		arg.IncludeCompleted,
 		arg.CompletedStatusKeys,
 		arg.IssueID,
@@ -339,12 +347,16 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 			&i.UpdatedAt,
 			&i.Historical,
 			&i.ClauseKey,
-			&i.ClauseTitle,
 			&i.PageID,
 			&i.PageSlug,
 			&i.PageTitle,
 			&i.ContentMarkdown,
 			&i.TargetHash,
+			&i.PinnedRevision,
+			&i.AppliesToScope,
+			&i.ApprovedAt,
+			&i.IssueCreatedAt,
+			&i.Milestone,
 			&i.IssueNumber,
 			&i.IssueTitle,
 			&i.IssueStatus,
@@ -371,7 +383,7 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 }
 
 const listIssueBaselineRevisionSources = `-- name: ListIssueBaselineRevisionSources :many
-SELECT i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_number,
+SELECT v.clause_id, i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_number,
        i.title AS issue_title, i.status AS issue_status,
        p.project_id AS target_project_id, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
        (array_agg(r.revision_number ORDER BY r.created_at DESC, r.revision_number DESC))[1]::int AS revision_number,
@@ -381,20 +393,23 @@ SELECT i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_num
 FROM project_baseline_revision r
 JOIN issue i ON i.workspace_id = r.workspace_id AND i.id = r.source_issue_id
 JOIN project_baseline_page p ON p.workspace_id = r.workspace_id AND p.project_id = r.project_id AND p.id = r.page_id
+LEFT JOIN project_baseline_clause_version v ON $2::boolean
+  AND v.workspace_id = r.workspace_id AND v.project_id = r.project_id AND v.revision_id = r.id
 WHERE r.workspace_id = $1 AND r.source_issue_id IS NOT NULL AND p.archived_at IS NULL
-  AND ($2::uuid IS NULL OR r.source_issue_id = $2::uuid)
-  AND ($3::uuid IS NULL OR r.project_id = $3::uuid)
-  AND ($4::uuid IS NULL OR EXISTS (
+  AND ($3::uuid IS NULL OR r.source_issue_id = $3::uuid)
+  AND ($4::uuid IS NULL OR r.project_id = $4::uuid)
+  AND ($5::uuid IS NULL OR EXISTS (
       SELECT 1 FROM project_baseline_clause_version v
       WHERE v.workspace_id = r.workspace_id AND v.project_id = r.project_id
-        AND v.clause_id = $4::uuid AND v.revision_id = r.id))
-  AND ($5::boolean OR NOT i.status = ANY($6::text[]))
-GROUP BY i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
+        AND v.clause_id = $5::uuid AND v.revision_id = r.id))
+  AND ($6::boolean OR NOT i.status = ANY($7::text[]))
+GROUP BY v.clause_id, i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
 ORDER BY max(r.created_at) DESC, p.id
 `
 
 type ListIssueBaselineRevisionSourcesParams struct {
 	WorkspaceID         pgtype.UUID `json:"workspace_id"`
+	GroupByClause       bool        `json:"group_by_clause"`
 	IssueID             pgtype.UUID `json:"issue_id"`
 	TargetProjectID     pgtype.UUID `json:"target_project_id"`
 	ClauseID            pgtype.UUID `json:"clause_id"`
@@ -403,6 +418,7 @@ type ListIssueBaselineRevisionSourcesParams struct {
 }
 
 type ListIssueBaselineRevisionSourcesRow struct {
+	ClauseID        pgtype.UUID        `json:"clause_id"`
 	IssueID         pgtype.UUID        `json:"issue_id"`
 	IssueProjectID  pgtype.UUID        `json:"issue_project_id"`
 	IssueNumber     int32              `json:"issue_number"`
@@ -420,6 +436,7 @@ type ListIssueBaselineRevisionSourcesRow struct {
 func (q *Queries) ListIssueBaselineRevisionSources(ctx context.Context, arg ListIssueBaselineRevisionSourcesParams) ([]ListIssueBaselineRevisionSourcesRow, error) {
 	rows, err := q.db.Query(ctx, listIssueBaselineRevisionSources,
 		arg.WorkspaceID,
+		arg.GroupByClause,
 		arg.IssueID,
 		arg.TargetProjectID,
 		arg.ClauseID,
@@ -434,6 +451,7 @@ func (q *Queries) ListIssueBaselineRevisionSources(ctx context.Context, arg List
 	for rows.Next() {
 		var i ListIssueBaselineRevisionSourcesRow
 		if err := rows.Scan(
+			&i.ClauseID,
 			&i.IssueID,
 			&i.IssueProjectID,
 			&i.IssueNumber,

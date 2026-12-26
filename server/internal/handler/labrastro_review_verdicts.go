@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -243,14 +244,24 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if !hidden.CanSeeProject(issue.ProjectID) {
 		return result, pgx.ErrNoRows
 	}
-	query := r.URL.Query()
+	ids := []pgtype.UUID{issue.ID}
+	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
+	if err != nil {
+		return result, err
+	}
+	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
+	if err != nil {
+		return result, err
+	}
+	return assessVerdicts(ctx, q, issue, hidden, rows, patches, r.URL.Query())
+}
+
+// The matrix batches the same timelines without requesting a path delta.
+func assessVerdicts(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, rows []db.IssueReviewVerdict, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
+	result := verdictList{Items: []verdictItem{}, Patches: []*reviewPatch{}}
 	delta, err := util.NormalizeSparsePaths(query["changed_path"])
 	if err != nil || (query.Has("changed_path") && !query.Has("since")) {
 		return result, baselineError(400, "invalid_review_delta")
-	}
-	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID})
-	if err != nil {
-		return result, err
 	}
 	// Readable evidence outlives its active contract. A disabled or restricted
 	// contract is not equivalent to an active contract with zero obligations.
@@ -271,10 +282,6 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	}
 	if !active && len(rows) == 0 && !query.Has("since") {
 		return result, nil
-	}
-	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID})
-	if err != nil {
-		return result, err
 	}
 	byPR := make(map[pgtype.UUID]*reviewPatch, len(patches))
 	for _, row := range patches {
@@ -350,7 +357,7 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if query.Has("since") && !matched {
 		return result, pgx.ErrNoRows
 	}
-	if slices.ContainsFunc(result.Items, func(v verdictItem) bool { return len(v.IncrementalRecheckPaths) > 0 }) {
+	if query != nil && slices.ContainsFunc(result.Items, func(v verdictItem) bool { return len(v.IncrementalRecheckPaths) > 0 }) {
 		err = reviewComponents(ctx, q, issue, contract, result.Items)
 	}
 	return result, err
