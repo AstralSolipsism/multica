@@ -135,7 +135,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-candidate
+        with:
+          node-version: 24
       - run: python scripts/candidate.py start qa-go
+      - run: npm ci --prefix server --ignore-scripts
       - run: go run ./cmd/migrate up
         working-directory: server
       - run: bash scripts/test-go.sh --race

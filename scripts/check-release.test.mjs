@@ -387,6 +387,10 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   const paths = workflow.split("\n  pull_request:\n")[1].split("\npermissions:\n")[0];
   assert.equal(paths.split("'scripts/verify-web-asset-prefix*'").length, 3, "both path filters watch the verifier");
   assert.ok(jobBlock("prepare").includes("resolveCandidateAssetPrefix(process.env)"), "prepare must validate the asset prefix");
+  const qaGo = jobBlock("qa-go");
+  const install = qaGo.indexOf("npm ci --prefix server --ignore-scripts");
+  assert.ok(qaGo.includes("node-version: 24") && install >= 0 && install < qaGo.indexOf("bash scripts/test-go.sh --race"),
+    "Go release tests need Node 24 and the locked LikeC4 compiler");
   // Both `verify` (pull requests) and `qa-web` (dispatch) run the release
   // scripts' contract tests, the post-release verifier's included.
   assert.equal(workflow.split("node --test scripts/check-release.test.mjs scripts/build-candidate-web.test.mjs scripts/local-images.test.mjs scripts/verify-web-asset-prefix.test.mjs\n").length, 3);

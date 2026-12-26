@@ -130,6 +130,19 @@
     "viewAll": "Ver todas las tareas →"
   },
   "wiki": {
+    "c4": {
+      "revision": "Revisión",
+      "view": "Vista",
+      "drill": "Profundizar",
+      "diff": "Comparar modelos",
+      "copy": "Copiar referencia",
+      "stale": "Vista anterior · r{{number}} · Wiki en r{{latest}}",
+      "refresh": "Ver actual",
+      "snapshot": "Esta captura HTML es antigua. Abre el lienzo actual de la Wiki.",
+      "empty": "Esta revisión no contiene un modelo LikeC4.",
+      "error": "No se pudo cargar el modelo LikeC4. Comprueba la revisión y los permisos.",
+      "insert": "Insertar un modelo LikeC4"
+    },
     "obsidian": {
       "title": "Importar y exportar Obsidian",
       "description": "Transfiere la wiki del proyecto entre Labrastro y una bóveda de Obsidian.",

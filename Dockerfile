@@ -36,10 +36,16 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       ./cmd/agent_secrets ./cmd/rekey_secrets && \
     go version -m bin/* > bin/go-build-info.txt
 
+# Install only the locked, in-memory LikeC4 compiler for the API.
+FROM node:24-bookworm-slim AS c4
+WORKDIR /app
+COPY server/package*.json ./
+RUN npm ci --ignore-scripts --omit=dev
+
 # --- Runtime stage ---
 FROM debian:bookworm-slim AS runner
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 tzdata && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -51,6 +57,8 @@ LABEL org.opencontainers.image.source="https://github.com/AstralSolipsism/multic
       org.opencontainers.image.revision=$COMMIT \
       org.opencontainers.image.created=$DATE
 
+COPY --from=c4 /usr/local/bin/node /usr/local/bin/node
+COPY --from=c4 /app/node_modules ./node_modules
 COPY --from=builder /src/server/bin/server .
 COPY --from=builder /src/server/bin/multica .
 COPY --from=builder /src/server/bin/migrate .

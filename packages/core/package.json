@@ -129,6 +129,7 @@
     "./projects": "./projects/index.ts",
     "./projects/deletion-permissions": "./projects/deletion-permissions.ts",
     "./projects/queries": "./projects/queries.ts",
+    "./projects/c4-queries": "./projects/c4-queries.ts",
     "./projects/tab-store": "./projects/tab-store.ts",
     "./projects/mutations": "./projects/mutations.ts",
     "./projects/baseline-wiki-diff": "./projects/baseline-wiki-diff.ts",

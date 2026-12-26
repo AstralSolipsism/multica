@@ -75,6 +75,7 @@ import { AppLink, useOptionalNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { remarkCallout } from "../../rich-content/remark-callout";
 import { remarkWikiCallout, WikiCallout, WikiCalloutTitle } from "./engineering-baseline-callout";
+import { C4WikiPage, WikiC4 } from "./engineering-baseline-c4-host";
 import { WikiEmbed, WikiEmbedDepthContext, WikiEmbedRuntimeContext, type WikiEmbedRenderInput, type WikiEmbedRuntime } from "./engineering-baseline-embed";
 import { WikiMermaidBlock } from "./engineering-baseline-mermaid";
 
@@ -392,6 +393,17 @@ function WikiCode({ className, children, node, ...props }: ComponentPropsWithout
 function WikiPre({ children }: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
   const { language, offset } = readFencedCodeChild(children);
   const { fence } = useFenceGate(offset);
+  const page = useContext(C4WikiPage);
+  const depth = useContext(WikiEmbedDepthContext);
+  const { t } = useT("engineering");
+  if (page && depth === 0 && fence?.closed && (language === "c4" || language === "likec4")) {
+    return <div data-wiki-comment-source={getTextContent(children)}>
+      <WikiC4 page={page} />
+      <details><summary className="cursor-pointer text-caption">{t(($) => $.wiki.editorMarkdownLabel)}</summary>
+        <RichPre>{children}</RichPre>
+      </details>
+    </div>;
+  }
   if (shouldUpgradeFence(language, fence?.closed === true)) {
     return <div data-wiki-comment-source={getTextContent(children).replace(/\n$/, "")}><RichPre>{children}</RichPre></div>;
   }

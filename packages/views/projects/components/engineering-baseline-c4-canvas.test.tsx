@@ -1,0 +1,96 @@
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
+import { ApiClient, setApiInstance } from "@multica/core/api";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { workspaceKeys } from "@multica/core/workspace/queries";
+import { NavigationProvider } from "../../navigation";
+import { RichContent } from "../../rich-content";
+import { renderWithI18n } from "../../test/i18n";
+import { C4Surface, C4WikiPage } from "./engineering-baseline-c4-host";
+import { C4Draft } from "./engineering-baseline-c4-draft";
+import { WikiMarkdown } from "./engineering-baseline-markdown";
+import { layout, overlay } from "./engineering-baseline-c4-graph";
+
+const projectId = "6dcbfaf4-51da-4647-bd85-91fe73623161";
+const page = "d90d8701-7516-4b6c-91a6-f446430403e8";
+const ref = { projectId, page, revision: 2, view: "index" };
+const node = { id: "shop", element: "shop", title: "Shop", navigate_to: "inside" };
+const child = { id: "shop.api", element: "shop.api", title: "Orders" };
+const index = { id: "index", title: "Overview", nodes: [node], edges: [] };
+const inside = { id: "inside", title: "Inside", nodes: [child], edges: [] };
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("validates a section with the page specification and maps the Wiki line back into the editor", async () => {
+  const prefix = "```c4\nspecification { element system }\n```\n";
+  const initial = "## Model\n```c4\nmodel { api = system }\n```\n";
+  const markdown = initial.replace("system", "unknown");
+  const input = document.createElement("textarea");
+  input.value = markdown;
+  let sent: string | undefined;
+  vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+    sent = JSON.parse(String(init.body)).content_markdown;
+    return Response.json({
+      revision_number: 0, latest_revision_number: 0, is_stale_render: false, page_slug: "map",
+      elements: [], edges: [], views: [], source_sha256: "sha",
+      diagnostics: [{ page_slug: "map", line: 6, column: 15, code: "likec4.error", message: "Unknown element" }],
+    });
+  });
+  setApiInstance(new ApiClient("https://wiki.test"));
+  renderWithI18n(<C4Draft projectId={projectId} page="map" wsId="ws" markdown={markdown}
+    initial={initial} pageMarkdown={prefix + initial} editor={{ current: input }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "map 6:15" }));
+  expect(sent).toBe(prefix + markdown);
+  expect(input.selectionStart).toBe(markdown.indexOf("unknown"));
+});
+
+it("renders the same pinned revision offline from repositories, drills down and refreshes one card independently", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(workspaceKeys.list(), [{ slug: "acme", id: "ws" }]);
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    requests.push(path);
+    const revision = Number(new URL(path).searchParams.get("revision"));
+    return Response.json({
+      revision_number: revision, latest_revision_number: 3, is_stale_render: revision === 2,
+      page_id: page, page_slug: "map", source_sha256: "sha",
+      elements: [node, child].map(n => ({ ...n, tags: [], metadata: {}, kind: "system" })),
+      edges: [], views: [index, inside], diagnostics: [],
+    });
+  });
+  setApiInstance(new ApiClient("https://wiki.test"));
+  const content = "```c4-view\n" + JSON.stringify(ref) + "\n```";
+  const { container } = renderWithI18n(
+    <QueryClientProvider client={qc}>
+      <WorkspaceSlugProvider slug="acme">
+        <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/", hash: "", searchParams: new URLSearchParams(), getShareableUrl: path => path }}>
+          <C4WikiPage.Provider value={{ ...ref, wsId: "ws" }}><WikiMarkdown markdown={"```likec4\nmodel {}\n```"} /></C4WikiPage.Provider>
+          <RichContent content={content} />
+          <C4Surface.Provider value="chat"><RichContent content={content} /></C4Surface.Provider>
+        </NavigationProvider>
+      </WorkspaceSlugProvider>
+    </QueryClientProvider>,
+  );
+  const refresh = await screen.findAllByRole("button", { name: "Show latest" });
+  expect([...container.querySelectorAll("[data-c4]")].map(el => el.getAttribute("data-c4"))).toEqual(["wiki", "issue", "chat"]);
+  const boxes = await screen.findAllByText("Shop");
+  fireEvent.doubleClick(boxes[0]!);
+  expect(await screen.findByText("Orders")).toBeInTheDocument();
+  fireEvent.click(refresh[2]!);
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Show latest" })).toHaveLength(2));
+  expect(requests).toEqual([2, 3].map(n => `https://wiki.test/api/projects/${projectId}/baseline/pages/${page}/c4?revision=${n}`));
+  qc.clear();
+});
+
+it("keeps the removed node and directed relationship in the computed diff layer", async () => {
+  const edge = { source: node.id, target: child.id, label: "calls" };
+  const before = { ...index, nodes: [node, child], edges: [edge] };
+  const revision = { page_slug: "map", revision_number: 1, latest_revision_number: 1, source_sha256: "", is_stale_render: false };
+  const scene = overlay(index, { from: revision, to: revision, views: [{ before, after: index }], elements: [], edges: [{ before: edge }] });
+  expect(scene.marks.get(child.id)).toBe("−");
+  expect(scene.edges[0]?.mark).toBe("−");
+  const graph = await layout(scene, false);
+  expect(graph.edges[0]?.data?.path.startsWith("M")).toBe(true);
+  expect(graph.nodes[0]?.position).not.toEqual(graph.nodes[1]?.position);
+});
