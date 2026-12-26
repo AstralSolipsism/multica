@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,8 @@ func TestBaselineC4Components(t *testing.T) {
 		}
 		got := calls()
 		last := got[len(got)-1]
-		if last.Path != "/api/projects/"+baselineTestProject+"/baseline/c4/components" || last.Query.Get("query") != value || last.Query.Get("revision") != "3" {
+		if last.Path != "/api/projects/"+baselineTestProject+"/baseline/c4/components" || last.Query.Get("kind") != strings.TrimPrefix(flag, "--") ||
+			last.Query.Get("query") != value || last.Query.Get("revision") != "3" {
 			t.Fatal(last)
 		}
 	}

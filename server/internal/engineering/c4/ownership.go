@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrInvalidPath  = errors.New("c4_invalid_path")
-	ErrPathConflict = errors.New("c4_path_conflict")
+	ErrInvalidRevision = errors.New("c4_invalid_revision")
+	ErrInvalidPath     = errors.New("c4_invalid_path")
+	ErrPathConflict    = errors.New("c4_path_conflict")
 )
 
 // Component is the ownership declared in a specific Wiki revision. Containers
@@ -46,11 +47,20 @@ func metadataValues(e Element, keys ...string) []string {
 
 // Keep package prefixes in their own namespace. Use slash semantics even on
 // Windows, and never resolve a Wiki path against the server's filesystem.
-func normalizePath(raw string) (string, error) {
+func normalizePath(raw string, freeText bool) (string, error) {
 	value, pkg := strings.CutPrefix(strings.TrimSpace(raw), "pkg:")
 	value = strings.ReplaceAll(value, "\\", "/")
 	clean := path.Clean(value)
-	if value == "" || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsAny(value, ":\x00") {
+	if value == "" || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsRune(value, '\x00') ||
+		len(value) >= 3 && value[1:3] == ":/" {
+		return "", ErrInvalidPath
+	}
+	// A section anchor or a test location can be a valid query without
+	// denoting a directory. Never fall back to a parent for these values.
+	if freeText && !pkg && strings.ContainsAny(value, "#:") {
+		return "", nil
+	}
+	if strings.Contains(value, ":") {
 		return "", ErrInvalidPath
 	}
 	if pkg {
@@ -68,6 +78,9 @@ type Ownership struct {
 func NewOwnership(models ...C4CanvasModel) (Ownership, error) {
 	idx := Ownership{byPath: make(map[string]int), byName: make(map[[2]string]int)}
 	for _, model := range models {
+		if len(model.Diagnostics) != 0 {
+			return Ownership{}, ErrInvalidRevision
+		}
 		for _, e := range model.Elements {
 			c := Component{
 				Revision: model.Revision, FQN: e.ID, Kind: e.Kind, Title: e.Title,
@@ -75,7 +88,7 @@ func NewOwnership(models ...C4CanvasModel) (Ownership, error) {
 				Tests: metadataValues(e, "test"), ClauseRefs: metadataValues(e, "clause", "clauses"),
 			}
 			for _, raw := range metadataValues(e, "path") {
-				p, err := normalizePath(raw)
+				p, err := normalizePath(raw, false)
 				if err != nil {
 					return Ownership{}, err
 				}
@@ -97,19 +110,30 @@ func NewOwnership(models ...C4CanvasModel) (Ownership, error) {
 
 // OwnerOf looks up complete path segments, most specific first.
 func (idx Ownership) OwnerOf(raw string) (*Component, error) {
-	p, err := normalizePath(raw)
-	if err != nil {
+	return idx.lookupPath(raw, false)
+}
+
+// SearchPath is the path fallback for free text. Bare names must match an
+// actual declaration. Only an explicit path may inherit the root directory.
+func (idx Ownership) SearchPath(raw string) (*Component, error) {
+	return idx.lookupPath(raw, true)
+}
+
+func (idx Ownership) lookupPath(raw string, freeText bool) (*Component, error) {
+	p, err := normalizePath(raw, freeText)
+	if err != nil || p == "" {
 		return nil, err
 	}
 	prefix := ""
 	if strings.HasPrefix(p, "pkg:") {
 		prefix, p = "pkg:", strings.TrimPrefix(p, "pkg:")
 	}
+	bare := freeText && prefix == "" && !strings.ContainsAny(raw, "/\\")
 	for {
 		if i, ok := idx.byPath[prefix+p]; ok {
 			return &idx.Components[i], nil
 		}
-		if p == "." {
+		if p == "." || bare {
 			return nil, nil
 		}
 		p = path.Dir(p)
@@ -125,7 +149,10 @@ func (idx Ownership) Find(pageID, fqn string) *Component {
 
 // Only a new element of the same kind inheriting the entire path set in
 // one transition is a rename. A parent fallback or a split is not evidence.
-func (idx Ownership) successor(old Component, before Ownership) *Component {
+func (idx Ownership) successor(old *Component, before Ownership) *Component {
+	if old == nil {
+		return nil
+	}
 	if next := idx.Find(old.PageID, old.FQN); next != nil {
 		return next
 	}
@@ -167,7 +194,7 @@ func (ref *Reference) Advance(before, after Ownership) {
 	if ref.Status == "deleted" {
 		return
 	}
-	c := after.successor(*before.Find(ref.PageID, ref.CurrentFQN), before)
+	c := after.successor(before.Find(ref.PageID, ref.CurrentFQN), before)
 	if c == nil {
 		ref.Status, ref.CurrentFQN, ref.CurrentPaths = "deleted", "", []string{}
 		return

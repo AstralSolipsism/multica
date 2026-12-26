@@ -21,4 +21,4 @@ FROM bound b
 JOIN issue_vcs_pull_request link ON link.issue_id = b.issue_id
 JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
 WHERE pr.workspace_id = sqlc.arg('workspace_id') AND pr.state = 'merged'
-ORDER BY issue_number DESC, pr_number DESC, id;
+ORDER BY issue_number DESC, pr_number DESC, id, clause_id;

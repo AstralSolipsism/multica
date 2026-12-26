@@ -54,10 +54,12 @@ const components = z.object({ items: z.array(component), issue_prefix: z.string(
 export type C4CanvasModel = z.infer<typeof model>;
 export type C4ModelDiff = z.infer<typeof diff>;
 export type C4Component = z.infer<typeof component>;
+export type C4LookupKind = "component" | "path" | "clause";
 
 export const labrastroC4Api = {
-  async getWikiC4Components(this: ApiClient, wsId: string, project: string, page: string, number: number, query: string, signal: AbortSignal) {
+  async getWikiC4Components(this: ApiClient, wsId: string, project: string, page: string, number: number, query: string, signal: AbortSignal, kind?: C4LookupKind) {
     const params = new URLSearchParams({ page, revision: String(number), query });
+    if (kind) params.set("kind", kind);
     const endpoint = `${baseline(project)}/c4/components?${params}`;
     const raw = await clientFetch(this, endpoint, { headers: headers(wsId), signal });
     return parseRequiredResponse<z.infer<typeof components>>(raw, components, endpoint);

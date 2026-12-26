@@ -100,7 +100,8 @@ type Props = {
 
 export function C4ComponentPanel({ wsId, projectId, model, revision, query, element, links, drill, locate, close }: Props) {
   const { t } = useT("engineering");
-  const result = useQuery(c4ComponentOptions(wsId, projectId, model.page_id ?? model.page_slug, revision, model.latest_revision_number, query));
+  const result = useQuery(c4ComponentOptions(wsId, projectId, model.page_id ?? model.page_slug, revision,
+    model.latest_revision_number, query, element ? "component" : undefined));
   const denied = result.error instanceof ApiError && [403, 404].includes(result.error.status);
   return <aside aria-label={t(($) => $.wiki.c4.details)} className="max-h-96 min-w-0 space-y-2 overflow-y-auto break-words border-t p-3 @[760px]:w-72 @[760px]:border-t-0 @[760px]:border-l">
     <div className="flex items-center justify-between gap-1">

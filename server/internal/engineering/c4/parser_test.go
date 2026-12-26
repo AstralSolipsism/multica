@@ -89,6 +89,9 @@ model {
 	if draft.SHA != a.SHA || len(Diff(a, draft).Elements) > 0 {
 		t.Fatal("normalization changed identity")
 	}
+	if !a.SameSource("Updated notes\n"+strings.ReplaceAll(page, "\n", "\r\n")) || a.SameSource(strings.Replace(page, "path 'api'", "path 'pkg'", 1)) || a.SameSource("No model") {
+		t.Fatal("history reuse must follow the normalized C4 source")
+	}
 	latest := parse(3, strings.NewReplacer("path 'api'", "path 'pkg'", "'calls'", "'reads'").Replace(page))
 	if draft.Stale || latest.Stale {
 		t.Fatalf("draft stale=%t, latest stale=%t", draft.Stale, latest.Stale)

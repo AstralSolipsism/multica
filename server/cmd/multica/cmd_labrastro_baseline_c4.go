@@ -96,6 +96,7 @@ func runC4(cmd *cobra.Command, args []string) error {
 			}
 			for _, flag := range []string{"component", "path", "clause"} {
 				if value := mustString(cmd, flag); value != "" {
+					q.Set("kind", flag)
 					q.Set("query", value)
 				}
 			}

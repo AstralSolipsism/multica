@@ -112,21 +112,31 @@ multica project baseline c4 components <pid> --path api/orders/create.go
 multica project baseline c4 components <pid> --clause BR-4
 ```
 
-Choose one filter or omit all three to list the model. The same lookup is
-available on the canvas and through `GET /api/projects/{id}/baseline/c4/components`
-with `query`, optional `page` (slug or UUID) and `revision` (page-local number).
-Use a clause key or UUID, a fully qualified element name, an exact test entry
-or a repository-relative path. The longest matching directory wins.
+Choose one filter or omit all three to list the model. The canvas and
+`GET /api/projects/{id}/baseline/c4/components` also accept a free-text `query`.
+Use `page` (slug or UUID) and `revision` (page-local number) to pin the lookup.
+The optional `kind` parameter mirrors the CLI filter. `component` looks up a
+fully qualified name, `clause` a key or UUID, and `path` a repository-relative
+path or exact test entry. This distinguishes a directory from a component
+with the same name.
+
+Free text checks the current declarations and then former names before
+trying path ownership. A bare word must match a declared path exactly.
+Use `./README` or `--path README` to include a root mapping. The longest
+matching directory wins.
 `pkg:` prefixes use a separate package namespace. Duplicate owners and paths
 outside the repository are configuration errors.
 
 Each item separates the requested declaration (`paths`, `contract`, `tests`,
 `clauses`) from `current_fqn` and `current_paths`. A rename requires a new
 element of the same kind taking over the entire path set in one transition.
+History skips invalid intermediate models. An invalid requested or latest
+model still returns HTTP 422.
 The last revision containing the original name is
 `last_verified_revision_number`. Deleted references have no current paths.
-`historical_prs` lists visible, merged PRs linked through explicit issue
-bindings. Test entries come from `metadata.test` and can be copied without
+`historical_prs` lists each visible issue and merged PR pair once, even
+when the issue is bound to multiple clauses on the same component.
+Test entries come from `metadata.test` and can be copied without
 running tests or reading the repository.
 
 ## Typical loop

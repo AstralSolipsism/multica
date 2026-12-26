@@ -101,12 +101,12 @@ it("looks up a pinned owner by path, navigates to the node and hides prior PRs a
   qc.setQueryData(workspaceKeys.list(), [{ slug: "acme", id: "ws" }]);
   const revision = { page_id: page, page_slug: "map", revision_number: 2, latest_revision_number: 3,
     is_stale_render: true, source_sha256: "sha" };
-  const queries: string[] = [];
+  const queries: [string | null, string | null][] = [];
   vi.stubGlobal("fetch", async (path: string) => {
     const url = new URL(path);
     if (url.pathname.endsWith("/components")) {
-      queries.push(url.searchParams.get("query")!);
-      if (queries.length > 1) return Response.json({}, { status: 403 });
+      queries.push([url.searchParams.get("kind"), url.searchParams.get("query")]);
+      if (url.searchParams.get("kind") === "component") return Response.json({}, { status: 403 });
       return Response.json({ issue_prefix: "AC", items: [{
         ...revision, fqn: child.id, title: child.title, kind: "component", contract: true, paths: ["api/orders"],
         current_paths: [], tests: ["orders_test.go::TestOrder"], status: "deleted", last_verified_revision_number: 2,
@@ -126,15 +126,24 @@ it("looks up a pinned owner by path, navigates to the node and hides prior PRs a
       </NavigationProvider>
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
-  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "api/orders/form.ts" } });
+  const input = await screen.findByRole("searchbox");
+  input.focus();
+  fireEvent.change(input, { target: { value: "api/orders/form.ts" } });
   fireEvent.submit(screen.getByRole("search"));
   expect(await screen.findByText("Deleted")).toBeInTheDocument();
+  expect(input).toHaveFocus();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input).toHaveFocus();
+  expect(screen.queryByText("Deleted")).toBeNull();
+  fireEvent.change(input, { target: { value: "api/orders/form.ts" } });
+  fireEvent.submit(screen.getByRole("search"));
+  await screen.findByText("Deleted");
   expect(screen.getByText("orders_test.go::TestOrder")).toBeInTheDocument();
   expect(screen.getByText("BR-4 · Dispatch")).toHaveAttribute("href", expect.stringContaining("page=rules&section=BR-4"));
   expect(screen.getByText("AC-7")).toHaveAttribute("href", expect.stringContaining("/issues/AC-7"));
   fireEvent.click(screen.getByRole("button", { name: "Show in view" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
-  expect(queries).toEqual(["api/orders/form.ts", "shop.api"]);
+  expect(queries).toEqual([[null, "api/orders/form.ts"], [null, "api/orders/form.ts"], ["component", "shop.api"]]);
   expect(screen.queryByText("AC-7")).toBeNull();
   qc.clear();
 });

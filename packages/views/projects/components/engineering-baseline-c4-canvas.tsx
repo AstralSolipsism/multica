@@ -143,7 +143,7 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
           {trail.slice(0, -1).map((id, i) => <button type="button" key={i} className="hover:underline" onClick={() => go(trail.slice(0, i + 1))}>{id} ›</button>)}
           <span className="font-mono text-micro">{view.scope ?? view.id}</span>
           {diff && <WikiDiffLegend />}
-          <C4Lookup key={selected ?? selection.query ?? view.id} value={selection.query} onSearch={query => setSelection({ query })} />
+          <C4Lookup key={view.id} value={selection.query} onSearch={query => setSelection({ query })} />
         </div>
         <div className="@[760px]:flex">
           <div className={cn("min-w-0 flex-1", variant === "wiki" ? "h-96" : "h-80")}>
