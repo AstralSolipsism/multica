@@ -51,6 +51,11 @@ func TestC4ComponentOwnership(t *testing.T) {
 			t.Fatalf("%s: %+v", key, item)
 		}
 	}
+	testutil.Call(t, testHandler.UpdateIssue, source.f.request("session", "PUT", "/api/issues/"+issue,
+		map[string]any{"status": "done", "project_id": nil}, map[string]string{"id": issue})).Want(200)
+	if history := get("query=BR-1").History; len(history) != 1 {
+		t.Fatalf("detached delivery has %d linked PRs", len(history))
+	}
 	removeProjectMemberRow(t, source.f.project, f.memberUser)
 	if body := read("query=BR-1").Want(200).Text(); strings.Contains(body, "c4-orders") {
 		t.Fatal(body)

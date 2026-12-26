@@ -19,6 +19,7 @@ WITH bound AS (
     WHERE b.workspace_id = $1 AND b.target_project_id = $2
       AND b.clause_id = ANY($3::uuid[])
       AND ($4::uuid[] IS NULL OR NOT (
+          b.issue_project_id = ANY($4::uuid[]) OR
           COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($4::uuid[])))
 )
 SELECT b.clause_id, b.issue_id, b.issue_number, pr.id, pr.repo_owner, pr.repo_name, pr.pr_number, pr.title, pr.html_url
@@ -55,7 +56,7 @@ type ListC4ComponentPullRequestsRow struct {
 }
 
 // Only explicit bindings are implementation leads. A revision's source issue
-// can describe the documentation edit itself. Use the issue's live project.
+// can describe the documentation edit itself. Check both delivery and live projects.
 func (q *Queries) ListC4ComponentPullRequests(ctx context.Context, arg ListC4ComponentPullRequestsParams) ([]ListC4ComponentPullRequestsRow, error) {
 	rows, err := q.db.Query(ctx, listC4ComponentPullRequests,
 		arg.WorkspaceID,
