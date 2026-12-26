@@ -345,7 +345,7 @@ func (h *Handler) requireDaemonTaskMessageTarget(w http.ResponseWriter, r *http.
 		scope.WorkspaceID = uuidToString(row.IssueWorkspaceID)
 	case row.ChatSessionID.Valid && row.ChatSessionWorkspaceID.Valid:
 		scope.WorkspaceID = uuidToString(row.ChatSessionWorkspaceID)
-		scope.ChatSessionOwnerID = uuidToString(row.ChatSessionCreatorID)
+		scope.ChatSessionOwnerID = uuidToString(row.ChatSessionOwnerID)
 	default:
 		task, err := h.Queries.GetAgentTask(r.Context(), taskUUID)
 		if err != nil {
@@ -7861,8 +7861,7 @@ func (h *Handler) loadTaskForUser(w http.ResponseWriter, r *http.Request) (db.Ag
 		writeError(w, http.StatusNotFound, "task not found")
 		return db.AgentTaskQueue{}, false
 	}
-	// A chat task's transcript belongs to the chat session's creator alone;
-	// to anyone else it does not exist either.
+	// Only the owner of this turn may see its transcript.
 	if task.ChatSessionID.Valid && !h.requestIsUser(r, parseUUIDOrInvalid(scope.ChatSessionOwnerID)) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return db.AgentTaskQueue{}, false

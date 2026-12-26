@@ -384,12 +384,12 @@ func (q *Queries) LockWikiProposal(ctx context.Context, arg LockWikiProposalPara
 	return i, err
 }
 
-const recordWikiScan = `-- name: RecordWikiScan :exec
+const recordWikiScan = `-- name: RecordWikiScan :one
 UPDATE project_wiki_agent_config SET next_scan_at=now()+interval '1 minute',
     checked_events=$3, check_task_id=$4, failures=$5,
     last_checked_at=CASE WHEN $6::boolean THEN now() ELSE last_checked_at END,
     checkin_due_at=CASE WHEN $6::boolean AND checkin_due_at <= now() THEN now()+make_interval(secs => checkin_interval_seconds) ELSE checkin_due_at END
-WHERE workspace_id=$1 AND project_id=$2
+WHERE workspace_id=$1 AND project_id=$2 RETURNING last_checked_at
 `
 
 type RecordWikiScanParams struct {
@@ -401,8 +401,8 @@ type RecordWikiScanParams struct {
 	Scanned       bool        `json:"scanned"`
 }
 
-func (q *Queries) RecordWikiScan(ctx context.Context, arg RecordWikiScanParams) error {
-	_, err := q.db.Exec(ctx, recordWikiScan,
+func (q *Queries) RecordWikiScan(ctx context.Context, arg RecordWikiScanParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, recordWikiScan,
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.CheckedEvents,
@@ -410,7 +410,9 @@ func (q *Queries) RecordWikiScan(ctx context.Context, arg RecordWikiScanParams) 
 		arg.Failures,
 		arg.Scanned,
 	)
-	return err
+	var last_checked_at pgtype.Timestamptz
+	err := row.Scan(&last_checked_at)
+	return last_checked_at, err
 }
 
 const saveWikiAgent = `-- name: SaveWikiAgent :one

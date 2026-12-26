@@ -175,7 +175,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 					}
 					// The project session contains different members' turns. Its raw
 					// transcript must never be available to a single isolated run.
-					if strings.HasPrefix(r.URL.Path, "/api/chat/") {
+					if strings.HasPrefix(r.URL.Path, "/api/chat/") || strings.HasPrefix(r.URL.Path, "/api/tasks/") {
 						writeError(w, http.StatusForbidden, "wiki_agent_isolated_session")
 						return
 					}
@@ -212,6 +212,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				// client tried to send.
 				r.Header.Set("X-Actor-Source", "task_token")
 				run := NewTaskRun(tt.UserID, tt.AgentOwnerID, tt.OriginatorUserID, tt.AccountableUserID)
+				run.IsolatedWikiTurn = tt.WikiProjectID != ""
 				r = r.WithContext(auth.WithIdentity(r.Context(), auth.Identity{
 					UserID: userID, AgentID: uuidToString(tt.AgentID), TaskID: uuidToString(tt.TaskID),
 					WorkspaceID: uuidToString(tt.WorkspaceID), CredentialKind: "task", CredentialHash: hash, ExpiresAt: tt.ExpiresAt.Time,

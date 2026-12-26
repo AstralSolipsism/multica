@@ -4,10 +4,12 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// A chat session is creator-private, and so is everything its tasks produce:
+// A chat turn and everything it produces are private to the turn's owner:
 // the transcript, the reply in result, and the failure text in error. Task
 // lists stay workspace-wide because presence and workload views count every
 // run, so they keep a foreign chat task's row and drop only its content.
@@ -16,6 +18,9 @@ import (
 // that viewerID did not start. tasks[i] must be the row behind resp[i]. A chat
 // task whose session can no longer be resolved is treated as foreign.
 func (h *Handler) redactForeignChatTaskContent(ctx context.Context, viewerID string, tasks []db.AgentTaskQueue, resp []AgentTaskResponse) error {
+	if run, ok := middleware.TaskRunFromContext(ctx); ok && run.IsolatedWikiTurn {
+		viewerID = ""
+	}
 	seen := map[pgtype.UUID]bool{}
 	var sessionIDs []pgtype.UUID
 	for _, t := range tasks {
@@ -31,16 +36,18 @@ func (h *Handler) redactForeignChatTaskContent(ctx context.Context, viewerID str
 	if err != nil {
 		return err
 	}
-	owners := make(map[pgtype.UUID]string, len(rows))
+	creators := make(map[pgtype.UUID]pgtype.UUID, len(rows))
 	for _, row := range rows {
-		owners[row.ID] = uuidToString(row.CreatorID)
+		creators[row.ID] = row.CreatorID
 	}
 	for i, t := range tasks {
 		if !t.ChatSessionID.Valid {
 			continue
 		}
-		if owner, ok := owners[t.ChatSessionID]; ok && owner != "" && owner == viewerID {
-			continue
+		if creator, ok := creators[t.ChatSessionID]; ok && viewerID != "" {
+			if owner, _ := service.ChatTaskAudience(t, creator); owner == viewerID {
+				continue
+			}
 		}
 		resp[i].Result = nil
 		resp[i].Error = nil

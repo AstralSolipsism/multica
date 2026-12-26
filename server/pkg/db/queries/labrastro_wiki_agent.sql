@@ -72,12 +72,12 @@ WHERE e.enabled AND p.archived_at IS NULL AND c.wiki_agent_id IS NOT NULL
   AND c.next_scan_at <= now() AND c.failures < 3
 ORDER BY c.next_scan_at LIMIT 25;
 
--- name: RecordWikiScan :exec
+-- name: RecordWikiScan :one
 UPDATE project_wiki_agent_config SET next_scan_at=now()+interval '1 minute',
     checked_events=$3, check_task_id=$4, failures=$5,
     last_checked_at=CASE WHEN sqlc.arg(scanned)::boolean THEN now() ELSE last_checked_at END,
     checkin_due_at=CASE WHEN sqlc.arg(scanned)::boolean AND checkin_due_at <= now() THEN now()+make_interval(secs => checkin_interval_seconds) ELSE checkin_due_at END
-WHERE workspace_id=$1 AND project_id=$2;
+WHERE workspace_id=$1 AND project_id=$2 RETURNING last_checked_at;
 
 -- name: FailWikiScan :exec
 UPDATE project_wiki_agent_config SET failures=failures+1, next_scan_at=now()+interval '1 minute'

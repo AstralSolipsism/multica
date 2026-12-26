@@ -1261,7 +1261,7 @@ func (s *TaskService) taskAnalyticsContext(ctx context.Context, task db.AgentTas
 	if task.ChatSessionID.Valid {
 		if cs, err := s.Queries.GetChatSession(ctx, task.ChatSessionID); err == nil {
 			tc.WorkspaceID = util.UUIDToString(cs.WorkspaceID)
-			tc.UserID = util.UUIDToString(cs.CreatorID)
+			tc.UserID, _ = ChatTaskAudience(task, cs.CreatorID)
 		}
 	}
 	if task.AutopilotRunID.Valid {
@@ -9075,13 +9075,34 @@ type TaskScope struct {
 	IssueCreatorType string
 	IssueCreatorID   string
 	IssueRequesterID string
-	// ChatSessionOwnerID is the chat session creator when the workspace was
-	// resolved through the task's chat session, and "" otherwise.
+	// ChatSessionOwnerID is the member who owns this turn's transcript.
 	ChatSessionOwnerID string
+	wikiCheck          bool
 	// DocPrivate is true when the task belongs to a private (or deleted) doc,
 	// restricting transcript delivery and access strictly to DocOwnerID.
 	DocPrivate bool
 	DocOwnerID string
+}
+
+// ChatTaskAudience mirrors GetTaskMessageReportTarget. A Wiki session is
+// shared across members and can change hands, but each turn stays private
+// to its original requester. Automated checks have no chat notification.
+func ChatTaskAudience(task db.AgentTaskQueue, creator pgtype.UUID) (owner string, wikiCheck bool) {
+	if wiki, check := wikiChatTurn(task.Context); wiki {
+		return util.UUIDToString(task.OriginatorUserID), check
+	}
+	return util.UUIDToString(creator), false
+}
+
+func wikiChatTurn(raw []byte) (wiki, check bool) {
+	var turn struct {
+		Project string `json:"wiki_project_id"`
+		Check   bool   `json:"check"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &turn) != nil {
+		return false, false
+	}
+	return turn.Project != "", turn.Check
 }
 
 // ResolveTaskScope is ResolveTaskWorkspaceID plus the chat session owner, read
@@ -9122,9 +9143,11 @@ func (s *TaskService) ResolveTaskScopeChecked(ctx context.Context, task db.Agent
 	if task.ChatSessionID.Valid {
 		cs, err := s.Queries.GetChatSession(ctx, task.ChatSessionID)
 		if err == nil {
+			owner, check := ChatTaskAudience(task, cs.CreatorID)
 			return TaskScope{
 				WorkspaceID:        util.UUIDToString(cs.WorkspaceID),
-				ChatSessionOwnerID: util.UUIDToString(cs.CreatorID),
+				ChatSessionOwnerID: owner,
+				wikiCheck:          check,
 			}, nil
 		}
 		note(err)
@@ -9189,7 +9212,7 @@ func (s *TaskService) ResolveTaskScopeChecked(ctx context.Context, task db.Agent
 func (s *TaskService) broadcastChatDone(ctx context.Context, task db.AgentTaskQueue, msg *db.ChatMessage, quickActionsPending bool) {
 	scope := s.ResolveTaskScope(ctx, task)
 	workspaceID := scope.WorkspaceID
-	if workspaceID == "" {
+	if workspaceID == "" || scope.wikiCheck {
 		return
 	}
 	payload := protocol.ChatDonePayload{

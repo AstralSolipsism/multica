@@ -307,7 +307,9 @@ SELECT
     i.workspace_id AS issue_workspace_id,
     i.project_id AS issue_project_id,
     cs.workspace_id AS chat_session_workspace_id,
-    cs.creator_id AS chat_session_creator_id,
+    -- Match ChatTaskAudience without loading the full task context for every batch.
+    (CASE WHEN t.chat_session_id IS NOT NULL AND t.context->>'wiki_project_id' <> ''
+          THEN t.originator_user_id ELSE cs.creator_id END)::uuid AS chat_session_owner_id,
     rt.workspace_id AS runtime_workspace_id,
     rt.daemon_id AS runtime_daemon_id,
     rt.owner_id AS runtime_owner_id,
@@ -339,7 +341,7 @@ type GetTaskMessageReportTargetRow struct {
 	IssueWorkspaceID       pgtype.UUID        `json:"issue_workspace_id"`
 	IssueProjectID         pgtype.UUID        `json:"issue_project_id"`
 	ChatSessionWorkspaceID pgtype.UUID        `json:"chat_session_workspace_id"`
-	ChatSessionCreatorID   pgtype.UUID        `json:"chat_session_creator_id"`
+	ChatSessionOwnerID     pgtype.UUID        `json:"chat_session_owner_id"`
 	RuntimeWorkspaceID     pgtype.UUID        `json:"runtime_workspace_id"`
 	RuntimeDaemonID        pgtype.Text        `json:"runtime_daemon_id"`
 	RuntimeOwnerID         pgtype.UUID        `json:"runtime_owner_id"`
@@ -377,7 +379,7 @@ func (q *Queries) GetTaskMessageReportTarget(ctx context.Context, id pgtype.UUID
 		&i.IssueWorkspaceID,
 		&i.IssueProjectID,
 		&i.ChatSessionWorkspaceID,
-		&i.ChatSessionCreatorID,
+		&i.ChatSessionOwnerID,
 		&i.RuntimeWorkspaceID,
 		&i.RuntimeDaemonID,
 		&i.RuntimeOwnerID,

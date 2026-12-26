@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -128,7 +129,7 @@ func (h *Handler) checkWikiAgent(ctx context.Context, row db.DueWikiAgentsRow) (
 		}
 		progress.CheckTaskID = task.ID
 	}
-	if err = q.RecordWikiScan(ctx, progress); err != nil {
+	if _, err = q.RecordWikiScan(ctx, progress); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -145,19 +146,38 @@ func (s *engineeringState) wikiSemanticSignals(ctx context.Context, c db.Project
 	if err != nil {
 		return nil, err
 	}
+	// Standalone pages have no clause ledger. Compare against the last scan,
+	// since a formatting save can follow a real change between two scans.
+	scanned := make(map[string]int32)
+	for _, key := range previous {
+		if ref, ok := strings.CutPrefix(key, "page:"); ok {
+			id, number, _ := strings.Cut(ref, ":")
+			n, err := strconv.ParseInt(number, 10, 32)
+			if err != nil {
+				return nil, err
+			}
+			scanned[id] = int32(n)
+		}
+	}
 	var signals []followup.WikiSignal
 	for _, v := range revisions {
-		key := fmt.Sprintf("revision:%s:%t", v.ID.String(), v.Retired)
-		anchor := strings.TrimPrefix(v.ClauseKey, v.PageID.String()+"#")
+		pageID := v.PageID.String()
+		anchor := strings.TrimPrefix(v.ClauseKey, pageID+"#")
 		source := fmt.Sprintf("%s@v%d", traceability.WikiRef(v.Slug, anchor), v.RevisionNumber)
-		if anchor == "" && c.LastCheckedAt.Valid && !slices.Contains(previous, key) {
+		if anchor != "" {
+			key := fmt.Sprintf("revision:%s:%t", v.ID.String(), v.Retired)
+			signals = append(signals, followup.WikiSignal{Key: key, Source: source})
+			continue
+		}
+		key := fmt.Sprintf("page:%s:%d", pageID, v.RevisionNumber)
+		if last := scanned[pageID]; c.LastCheckedAt.Valid && last != v.RevisionNumber {
 			var before db.ProjectBaselineRevision
 			after, err := s.wikiRevisionByNumber(ctx, v.PageID, v.RevisionNumber)
 			if err != nil {
 				return nil, err
 			}
-			if v.RevisionNumber > 1 {
-				before, err = s.wikiRevisionByNumber(ctx, v.PageID, v.RevisionNumber-1)
+			if last > 0 {
+				before, err = s.wikiRevisionByNumber(ctx, v.PageID, last)
 				if err != nil {
 					return nil, err
 				}

@@ -206,7 +206,7 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			keys = append(keys, signal.Key)
 		}
 		snapshot, _ := json.Marshal(keys)
-		if err = a.q.RecordWikiScan(ctx, db.RecordWikiScanParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, CheckedEvents: snapshot, Scanned: true}); err != nil {
+		if saved.LastCheckedAt, err = a.q.RecordWikiScan(ctx, db.RecordWikiScanParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, CheckedEvents: snapshot, Scanned: true}); err != nil {
 			return err
 		}
 	}

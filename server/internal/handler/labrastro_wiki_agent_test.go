@@ -2,14 +2,18 @@ package handler
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type wikiAgentFixture struct {
@@ -32,9 +36,13 @@ func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
 	a := &wikiAgentFixture{baselineWikiFixture: f, route: router}
 	var got struct {
 		Session string `json:"chat_session_id"`
+		Checked string `json:"last_checked_at"`
 	}
 	a.call("member", "PATCH", "", map[string]any{"wiki_agent_id": f.agent}).Want(403)
 	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": f.agent, "fact_sync_scope": []string{"rules#BR-4"}}).Want(200).JSON(&got)
+	if got.Checked == "" {
+		t.Fatal("initial scan timestamp missing from binding response")
+	}
 	a.session = got.Session
 	dbfx.Cleanup(t, "DELETE FROM project_wiki_change_proposal WHERE project_id=$1", f.project)
 	dbfx.Cleanup(t, "DELETE FROM project_wiki_agent_config WHERE project_id=$1", f.project)
@@ -82,7 +90,7 @@ func TestWikiAgentPrivateAnswer(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	task := a.ask()
 	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": a.session, "task_id": task, "role": "assistant", "content": "Private answer"})
-	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed',result='{"output":"Private answer"}' WHERE id=$1`, task)
 	var result struct {
 		Turns []struct {
 			Answer  string
@@ -97,6 +105,64 @@ func TestWikiAgentPrivateAnswer(t *testing.T) {
 	if len(result.Turns) != 0 {
 		t.Fatal("another member could read the conversation")
 	}
+
+	// A subsequent isolated run by the same user cannot recover this reply
+	// from generic agent history either.
+	a.start()
+	req := withURLParam(newRequest("GET", "/api/agents/"+a.agent+"/tasks", nil), "id", a.agent)
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	list := middleware.Auth(testHandler.Queries, nil, nil)(http.HandlerFunc(testHandler.ListAgentTasks))
+	body := testutil.Call(t, list.ServeHTTP, req).Want(200).Body.String()
+	if !strings.Contains(body, task) || strings.Contains(body, "Private answer") {
+		t.Fatal("isolated history must show task presence without the result")
+	}
+}
+
+func TestWikiAgentTurnAudience(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	dbfx.Exec(t, "UPDATE agent SET visibility='workspace',permission_mode='public_to' WHERE id=$1", a.agent)
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": a.agent, "target_type": "workspace", "target_id": testWorkspaceID})
+	var turn struct {
+		ID string `json:"task_id"`
+	}
+	a.call("member", "POST", "/sessions", map[string]any{"page_slug": "rules", "section": "BR-4", "to_revision": 1, "question": "Private question"}).Want(202).JSON(&turn)
+	taskID := turn.ID
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='running', started_at=now() WHERE id=$1", taskID)
+	dbfx.Cleanup(t, "DELETE FROM task_message WHERE task_id=$1", taskID)
+	h := *testHandler
+	h.Bus = events.New()
+	h.TaskService = service.NewTaskService(h.Queries, testPool, h.Hub, h.Bus)
+	h.TaskService.QuickActions = stubChatQuickActionsLLM{}
+	var live, done events.Event
+	h.Bus.Subscribe(protocol.EventTaskMessage, func(e events.Event) { live = e })
+	h.Bus.Subscribe(protocol.EventChatDone, func(e events.Event) { done = e })
+	testutil.Call(t, h.ReportTaskMessages, batchMessagesRequest(t, taskID, []any{
+		map[string]any{"seq": 1, "type": "text", "content": "Private work"},
+	})).Want(200)
+	if _, err := h.TaskService.CompleteTask(t.Context(), parseUUID(taskID), []byte(`{"output":"Private answer"}`), "", "", "", false, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if reply, ok := done.Payload.(protocol.ChatDonePayload); !ok || reply.Content != "Private answer" || reply.QuickActionsPending {
+		t.Fatal("expected a private reply without suggestions from shared chat history")
+	}
+	if live.ChatSessionOwnerID != a.memberUser || done.ChatSessionOwnerID != a.memberUser {
+		t.Errorf("private turn went to message=%s done=%s, want %s", live.ChatSessionOwnerID, done.ChatSessionOwnerID, a.memberUser)
+	}
+	for user, status := range map[string]int{testUserID: 404, a.memberUser: 200} {
+		req := withURLParam(newRequestAs(user, "GET", "/api/tasks/"+taskID+"/messages", nil), "taskId", taskID)
+		req = req.WithContext(middleware.SetMemberContext(req.Context(), testWorkspaceID, db.Member{}))
+		testutil.Call(t, h.ListTaskMessagesByUser, req).Want(status)
+		getContextReceipt(t, taskID, user).Want(status)
+		getTaskUsageByUser(t, taskID, user, testWorkspaceID).Want(status)
+
+		var tasks []AgentTaskResponse
+		list := withURLParam(newRequestAs(user, "GET", "/api/agents/"+a.agent+"/tasks", nil), "id", a.agent)
+		testutil.Call(t, h.ListAgentTasks, list).Want(200).JSON(&tasks)
+		i := slices.IndexFunc(tasks, func(task AgentTaskResponse) bool { return task.ID == taskID })
+		if i < 0 || (tasks[i].Result != nil) != (user == a.memberUser) {
+			t.Fatal("agent history did not keep the result private to its requester")
+		}
+	}
 }
 
 func TestWikiAgentEpoch(t *testing.T) {
@@ -104,9 +170,11 @@ func TestWikiAgentEpoch(t *testing.T) {
 	a.start()
 	queued := a.ask()
 	a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(403)
-	req := newRequest("GET", "/api/chat/history", nil)
-	req.Header.Set("Authorization", "Bearer "+a.token)
-	testutil.Call(t, middleware.Auth(testHandler.Queries, nil, nil)(a.route).ServeHTTP, req).Want(403)
+	for _, path := range []string{"/api/chat/history", "/api/tasks/" + queued + "/messages", "/api/tasks/" + queued + "/context-receipt", "/api/tasks/" + queued + "/usage"} {
+		req := newRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		testutil.Call(t, middleware.Auth(testHandler.Queries, nil, nil)(a.route).ServeHTTP, req).Want(403)
+	}
 	next := dbfx.Agent(t, "Wiki successor "+uuid.NewString(), testRuntimeID)
 	for i, id := range []any{next, nil, a.agent} {
 		var config struct {
@@ -202,7 +270,8 @@ func (a *wikiAgentFixture) scan() string {
 func TestWikiAgentComponentAndDelivery(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	a := bindWikiAgent(t, env.f)
-	a.create("session", "Map", "map", nil, nil, "```c4\nspecification { element system tag contract }\nmodel { ledger = system 'Ledger' { #contract\n metadata { path 'ledger' clause 'rules#BR-1' } } }\n```")
+	model := "```c4\nspecification { element system tag contract }\nmodel { ledger = system 'Ledger' { #contract\n metadata { path 'ledger' clause 'rules#BR-1' } } }\n```"
+	a.create("session", "Map", "map", nil, nil, model)
 	issue := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": a.project, "status": "done"})
 	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
 	linkMergedGitHubPRForTest(t, issue, "wiki-component")
@@ -222,6 +291,18 @@ func TestWikiAgentComponentAndDelivery(t *testing.T) {
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
 	if a.scan() != "" {
 		t.Fatal("duplicate delivery investigation")
+	}
+	revised := strings.Replace(model, "Ledger", "Revised ledger", 1)
+	a.fullWrite("session", "map", 1, revised)
+	a.fullWrite("session", "map", 2, strings.Replace(revised, "model {", "model {  ", 1))
+	task = a.scan()
+	if task == "" {
+		t.Fatal("a formatting edit masked an unscanned model change")
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+	a.fullWrite("session", "map", 3, revised)
+	if a.scan() != "" {
+		t.Fatal("a formatting edit triggered another investigation")
 	}
 }
 

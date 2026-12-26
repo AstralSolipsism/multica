@@ -521,8 +521,8 @@
     "effective": "Approuver et activer",
     "check": "Vérification du wiki",
     "failed": "Aucune réponse",
-    "running": "Analyse en cours…",
-    "ask": "Posez une question sur cette révision ou sa mise en œuvre…",
+    "running": "Analyse en cours...",
+    "ask": "Posez une question sur cette révision ou sa mise en œuvre...",
     "hint": "Seules les conclusions sélectionnées seront publiées."
   },
   "traceability": {

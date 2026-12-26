@@ -335,13 +335,15 @@ func SectionSubtree(content, query string) (string, error) {
 	return content[h.start:h.end], nil
 }
 
-// ReplaceSectionBody leaves the heading, children and siblings intact.
-func ReplaceSectionBody(content, query, body string) (string, error) {
+// EditSectionBody gives the editor only the section's own text, leaving
+// the heading, children and siblings intact.
+func EditSectionBody(content, query string, edit func(body string) string) (string, error) {
 	h, err := sectionBounds(content, query)
 	if err != nil {
 		return "", err
 	}
-	merged := content[:h.bodyStart] + "\n" + strings.TrimSpace(body) + "\n\n" + content[h.ownEnd:]
+	body := edit(content[h.bodyStart:h.ownEnd])
+	merged := content[:h.bodyStart] + body + content[h.ownEnd:]
 	return merged, validate(merged)
 }
 

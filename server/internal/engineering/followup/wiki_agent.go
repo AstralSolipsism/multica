@@ -33,7 +33,9 @@ Sources: %s
 // Replace only the selected clause's own body. Neither a nested section nor
 // a heading in the proposed body can silently change a second contract.
 func ChangeBody(page, content, section, body string) (string, error) {
-	merged, err := engineering.ReplaceSectionBody(content, section, body)
+	merged, err := engineering.EditSectionBody(content, section, func(string) string {
+		return "\n" + strings.TrimSpace(body) + "\n\n"
+	})
 	if err != nil {
 		return "", err
 	}
@@ -57,16 +59,15 @@ func ChangeBody(page, content, section, body string) (string, error) {
 
 // A fact is a server-rendered receipt, never free-form text supplied by a model.
 func DeliveryReceipt(content, section, issue, pr string, number int32) (string, error) {
-	subtree, err := engineering.SectionSubtree(content, section)
-	if err != nil {
-		return "", err
-	}
 	receipt := fmt.Sprintf("> Delivery · Issue %s · merged PR #%d (%s)", issue, number, pr)
-	if strings.Contains(subtree, receipt) {
-		return content, nil
-	}
-	heading, body, _ := strings.Cut(subtree, "\n")
-	return engineering.MergeSection(content, section, heading+"\n\n"+receipt+"\n\n"+body, false)
+	return engineering.EditSectionBody(content, section, func(body string) string {
+		for line := range strings.SplitSeq(body, "\n") {
+			if strings.TrimSpace(line) == receipt {
+				return body
+			}
+		}
+		return "\n" + receipt + "\n\n" + body
+	})
 }
 
 type WikiSignal struct{ Key, Source string }

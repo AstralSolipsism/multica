@@ -521,8 +521,8 @@
     "effective": "Approve and activate",
     "check": "Wiki check",
     "failed": "No answer received",
-    "running": "Investigating…",
-    "ask": "Ask about this revision or its implementation…",
+    "running": "Investigating...",
+    "ask": "Ask about this revision or its implementation...",
     "hint": "Only conclusions you select are posted to issues."
   },
   "traceability": {
