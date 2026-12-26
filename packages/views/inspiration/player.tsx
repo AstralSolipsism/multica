@@ -12,22 +12,48 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   api,
   inspirationKeys,
   inspirationMediaUrl,
   type InspirationCard,
+  type InspirationCategory,
   type InspirationItemDetail,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
-import { ExternalLink, ImageIcon, Loader2, Pause, Play, RotateCcw, X } from "@multica/ui/icons";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
+import { Input } from "@multica/ui/components/ui/input";
+import {
+  AlertCircle,
+  ExternalLink,
+  Eye,
+  ImageIcon,
+  Info,
+  Loader2,
+  MessageSquareText,
+  Mic,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  Search,
+  X,
+} from "@multica/ui/icons";
+import { toast } from "sonner";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { InspirationCover, useInspirationImageSource } from "./item-cover";
 import { inspirationErrorMessage } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
+import {
+  InspirationCategoryTag,
+  InspirationCategoryTags,
+  inspirationCategoryName,
+  inspirationCategoryRootHue,
+} from "./category-tags";
+import { useInspirationUndo } from "./use-inspiration-undo";
 import type { InspirationPlayerContextValue } from "./types";
 
 interface InspirationSeekRequest {
@@ -216,7 +242,13 @@ function externalHttpUrl(raw: string | undefined): string | null {
   }
 }
 
-export function InspirationPlayerSurface() {
+export function InspirationPlayerSurface({
+  categories,
+  isAdmin,
+}: {
+  categories: InspirationCategory[];
+  isAdmin: boolean;
+}) {
   const { t } = useT("inspiration");
   const {
     workspaceId,
@@ -350,6 +382,8 @@ export function InspirationPlayerSurface() {
                   <DetailBody
                     workspaceId={workspaceId}
                     detail={detail}
+                    categories={categories}
+                    isAdmin={isAdmin}
                     highlightRef={highlightRef}
                     mediaVisible={drawerIsActive}
                     onPlay={() => play(detail)}
@@ -609,6 +643,8 @@ function PostImage({
 function DetailBody({
   workspaceId,
   detail,
+  categories,
+  isAdmin,
   highlightRef,
   mediaVisible,
   onPlay,
@@ -616,6 +652,8 @@ function DetailBody({
 }: {
   workspaceId: string;
   detail: InspirationItemDetail;
+  categories: InspirationCategory[];
+  isAdmin: boolean;
   highlightRef: RefObject<HTMLElement | null>;
   mediaVisible: boolean;
   onPlay: () => void;
@@ -633,26 +671,13 @@ function DetailBody({
             </Button>
           </div>
         ) : null}
-        <DetailText detail={detail} />
-        {detail.timeline?.length ? (
-          <section className="mt-5">
-            <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3>
-            <ol className="space-y-2">
-              {detail.timeline.map((line, index) => (
-                <li key={`${line.start_seconds}-${index}`}>
-                  <button
-                    type="button"
-                    className="grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-center gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => onSeek(line.start_seconds)}
-                  >
-                    <span className="tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
-                    <span>{line.text}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ) : null}
+        <DetailText
+          workspaceId={workspaceId}
+          detail={detail}
+          categories={categories}
+          isAdmin={isAdmin}
+        />
+        <TimelineSection key={detail.item_key} detail={detail} onSeek={onSeek} />
       </>
     );
   }
@@ -667,7 +692,12 @@ function DetailBody({
           ))}
         </div>
       ) : <InspirationCover item={detail} className="mb-4 rounded-lg" />}
-      <DetailText detail={detail} />
+      <DetailText
+        workspaceId={workspaceId}
+        detail={detail}
+        categories={categories}
+        isAdmin={isAdmin}
+      />
       <section className="mt-5">
         <div className="mb-2 flex items-center justify-between gap-3">
           <h3 className="text-label font-semibold text-muted-foreground">{t(($) => $.player.original_text)}</h3>
@@ -697,7 +727,416 @@ function DetailBody({
   );
 }
 
-function DetailText({ detail }: { detail: InspirationItemDetail }) {
+function EmptyNotice({
+  title,
+  description,
+  compact = false,
+  className,
+}: {
+  title: string;
+  description: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      role="note"
+      className={cn(
+        "flex gap-2.5 rounded-lg bg-muted p-3 text-body text-muted-foreground",
+        compact && "items-center px-3 py-2",
+        className,
+      )}
+    >
+      <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className={cn(compact && "flex flex-wrap items-baseline gap-x-1")}>
+        <strong className={cn("font-semibold text-foreground", !compact && "block")}>{title}</strong>
+        <span>{description}</span>
+      </div>
+    </div>
+  );
+}
+
+function CategorySection({
+  workspaceId,
+  detail,
+  categories,
+  isAdmin,
+}: {
+  workspaceId: string;
+  detail: InspirationItemDetail;
+  categories: InspirationCategory[];
+  isAdmin: boolean;
+}) {
+  const { t, i18n } = useT("inspiration");
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const editButtonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const undo = useInspirationUndo(workspaceId, {
+    onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
+    onError: (error) => toast.error(inspirationErrorMessage(
+      error,
+      t(($) => $.chat.undo_failed),
+      t(($) => $.common.admin_required),
+    )),
+  });
+  const update = useMutation({
+    mutationFn: (paths: string[]) => api.updateInspirationItemCategories(
+      workspaceId,
+      detail.platform,
+      detail.platform_item_id,
+      paths,
+    ),
+    onSuccess: async (operation) => {
+      setEditing(false);
+      requestAnimationFrame(() => editButtonRef.current?.focus());
+      const action = { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) };
+      try {
+        const savedDetail = await api.getInspirationItem(
+          workspaceId,
+          detail.platform,
+          detail.platform_item_id,
+        );
+        queryClient.setQueryData(
+          inspirationKeys.item(workspaceId, detail.platform, detail.platform_item_id),
+          savedDetail,
+        );
+        toast.success(t(($) => $.player.categories_updated, {
+          names: new Intl.ListFormat(i18n.language).format(savedDetail.categories),
+        }), { duration: 8000, action });
+      } catch {
+        toast.warning(t(($) => $.player.categories_refresh_failed), { duration: 8000, action });
+      }
+      await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
+    },
+  });
+
+  const categoryRows = useMemo(() => {
+    const rows: { category: InspirationCategory; depth: number }[] = [];
+    const visit = (parent: InspirationCategory | null, depth: number) => {
+      for (const category of categories) {
+        const isChild = parent
+          ? category.parent === parent.id || category.parent === parent.path
+          : !category.parent;
+        if (!isChild) continue;
+        rows.push({ category, depth });
+        visit(category, depth + 1);
+      }
+    };
+    visit(null, 0);
+    return rows;
+  }, [categories]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const frame = requestAnimationFrame(() => {
+      panelRef.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editing]);
+
+  const closeEditor = () => {
+    if (update.isPending) return;
+    setEditing(false);
+    setSearch("");
+    requestAnimationFrame(() => editButtonRef.current?.focus());
+  };
+  const toggleCategory = (path: string) => {
+    update.reset();
+    setDraft((current) => current.includes(path)
+      ? current.filter((category) => category !== path)
+      : [...current, path]);
+  };
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const visibleRows = normalizedSearch
+    ? categoryRows.filter(({ category }) => category.path.toLocaleLowerCase().includes(normalizedSearch))
+    : categoryRows;
+  const unchanged = draft.length === detail.categories.length
+    && draft.every((path) => detail.categories.includes(path));
+
+  return (
+    <section className="mt-4">
+      <div className="mb-2 flex min-h-7 items-center justify-between gap-3">
+        <h3 className="text-label font-semibold text-muted-foreground">{t(($) => $.player.categories)}</h3>
+        {isAdmin && !editing ? (
+          <Button
+            ref={editButtonRef}
+            type="button"
+            size="xs"
+            variant="ghost"
+            aria-expanded={editing}
+            onClick={() => {
+              update.reset();
+              setDraft(detail.categories);
+              setSearch("");
+              setEditing(true);
+            }}
+          >
+            <Pencil aria-hidden="true" />
+            {t(($) => $.player.edit_categories)}
+          </Button>
+        ) : null}
+      </div>
+      {!editing ? (
+        <div className="flex flex-wrap gap-1.5">
+          <InspirationCategoryTags paths={detail.categories} categories={categories} fullPath />
+        </div>
+      ) : (
+        <div
+          ref={panelRef}
+          aria-busy={update.isPending}
+          className="rounded-lg border border-border bg-background p-2"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            closeEditor();
+          }}
+        >
+          {draft.length > 0 ? (
+            <div className="mb-1.5 flex flex-wrap gap-1.5 border-b border-border px-0.5 pb-2">
+              {draft.map((path) => (
+                <InspirationCategoryTag
+                  key={path}
+                  path={path}
+                  categories={categories}
+                  disabled={update.isPending}
+                  onRemove={() => toggleCategory(path)}
+                  removeLabel={t(($) => $.player.remove_category, { name: path })}
+                />
+              ))}
+            </div>
+          ) : null}
+          {categories.length > 8 ? (
+            <div className="relative mb-1.5">
+              <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={search}
+                disabled={update.isPending}
+                onChange={(event) => setSearch(event.target.value)}
+                className="h-8 pl-8"
+                placeholder={t(($) => $.player.categories_search)}
+                aria-label={t(($) => $.player.categories_search)}
+              />
+            </div>
+          ) : null}
+          <div
+            role="group"
+            aria-label={t(($) => $.player.categories_tree_label)}
+            className="max-h-[196px] space-y-0.5 overflow-y-auto max-sm:max-h-[40vh]"
+          >
+            {visibleRows.map(({ category, depth }) => {
+              const hue = inspirationCategoryRootHue(category.path, categories);
+              const parent = categories.find(
+                (candidate) => candidate.id === category.parent || candidate.path === category.parent,
+              );
+              return (
+                <label
+                  key={category.id}
+                  className={cn(
+                    "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-body hover:bg-muted",
+                    draft.includes(category.path) && "bg-muted",
+                    update.isPending && "cursor-wait opacity-60",
+                  )}
+                  style={{ paddingLeft: `${8 + depth * 18}px` }}
+                >
+                  <Checkbox
+                    checked={draft.includes(category.path)}
+                    disabled={update.isPending}
+                    onCheckedChange={() => toggleCategory(category.path)}
+                  />
+                  {depth === 0 ? (
+                    <span
+                      className="size-2 shrink-0 rounded-xs"
+                      style={{ backgroundColor: hue === undefined ? undefined : `hsl(${hue} 45% 52%)` }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span className="min-w-0 truncate">{inspirationCategoryName(category.path)}</span>
+                  {depth > 0 && parent ? <span className="ml-auto shrink-0 text-caption text-muted-foreground">{parent.path}</span> : null}
+                </label>
+              );
+            })}
+            {visibleRows.length === 0 ? (
+              <p className="px-2 py-4 text-center text-caption text-muted-foreground">{t(($) => $.player.categories_no_matches)}</p>
+            ) : null}
+          </div>
+          <div className="mt-1.5 flex items-center gap-2 border-t border-border pt-2">
+            <span className={cn(
+              "min-w-0 flex-1 text-caption text-muted-foreground",
+              draft.length === 0 && "text-warning",
+            )}>
+              {draft.length === 0
+                ? t(($) => $.player.categories_min)
+                : t(($) => $.player.categories_selected, { count: draft.length })}
+            </span>
+            <Button type="button" size="xs" variant="ghost" disabled={update.isPending} onClick={closeEditor}>
+              {t(($) => $.common.cancel)}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              disabled={update.isPending || unchanged || draft.length === 0}
+              onClick={() => update.mutate(draft)}
+            >
+              {update.isPending
+                ? t(($) => $.player.categories_saving)
+                : update.isError ? t(($) => $.common.retry) : t(($) => $.player.categories_save)}
+            </Button>
+          </div>
+          {update.isError ? (
+            <p role="alert" className="mt-2 flex items-start gap-1.5 text-caption text-destructive">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {inspirationErrorMessage(update.error, t(($) => $.player.categories_failed), t(($) => $.common.admin_required))}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type TimelineSource = "speech" | "caption" | "visual";
+
+function timelineSource(attribute: string | null): TimelineSource {
+  switch (attribute) {
+    case null:
+    case "S1":
+    case "演唱":
+      return "speech";
+    case "字幕":
+      return "caption";
+    default:
+      return "visual";
+  }
+}
+
+function TimelineSection({
+  detail,
+  onSeek,
+}: {
+  detail: InspirationItemDetail;
+  onSeek: (seconds: number) => void;
+}) {
+  const { t } = useT("inspiration");
+  const [filter, setFilter] = useState<"all" | TimelineSource>("all");
+  const lines = useMemo(() => (detail.timeline ?? []).flatMap((line, index) => {
+    const text = line.text.trim();
+    return text ? [{ ...line, text, source: timelineSource(line.attribute), index }] : [];
+  }), [detail.timeline]);
+  const sourceDetails = {
+    speech: { icon: Mic, label: t(($) => $.player.source_speech), short: t(($) => $.player.source_speech_short) },
+    caption: { icon: MessageSquareText, label: t(($) => $.player.source_caption), short: t(($) => $.player.source_caption_short) },
+    visual: { icon: Eye, label: t(($) => $.player.source_visual), short: t(($) => $.player.source_visual_short) },
+  } as const;
+  const presentSources = (["speech", "caption", "visual"] as const).filter(
+    (source) => lines.some((line) => line.source === source),
+  );
+  const activeFilter = filter === "all" || presentSources.includes(filter) ? filter : "all";
+  const visibleLines = activeFilter === "all" ? lines : lines.filter((line) => line.source === activeFilter);
+
+  return (
+    <section className="mt-5">
+      <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.timeline)}</h3>
+      {lines.length === 0 ? (
+        <EmptyNotice
+          title={t(($) => $.player.no_timeline_title)}
+          description={t(($) => $.player.no_timeline_description)}
+        />
+      ) : (
+        <>
+          {!presentSources.includes("speech") ? (
+            <EmptyNotice
+              compact
+              className="mb-3"
+              title={t(($) => $.player.no_speech_title)}
+              description={t(($) => $.player.no_speech_description)}
+            />
+          ) : null}
+          {presentSources.length >= 2 ? (
+            <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label={t(($) => $.player.source_filter_label)}>
+              <Button
+                type="button"
+                size="xs"
+                variant={activeFilter === "all" ? "secondary" : "ghost"}
+                className="rounded-md"
+                aria-pressed={activeFilter === "all"}
+                onClick={() => setFilter("all")}
+              >
+                {t(($) => $.player.source_all)}
+                <span className="tabular-nums opacity-75">{lines.length}</span>
+              </Button>
+              {presentSources.map((source) => {
+                const { icon: Icon, short } = sourceDetails[source];
+                const count = lines.filter((line) => line.source === source).length;
+                return (
+                  <Button
+                    key={source}
+                    type="button"
+                    size="xs"
+                    variant={activeFilter === source ? "secondary" : "ghost"}
+                    className="rounded-md"
+                    aria-pressed={activeFilter === source}
+                    onClick={() => setFilter(source)}
+                  >
+                    <Icon aria-hidden="true" />
+                    {short}
+                    <span className="tabular-nums opacity-75">{count}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          ) : null}
+          <ol className="space-y-1">
+            {visibleLines.map((line) => {
+              const { icon: Icon, label } = sourceDetails[line.source];
+              return (
+                <li key={`${line.start_seconds}-${line.index}`}>
+                  <button
+                    type="button"
+                    className={cn(
+                      "grid min-h-11 w-full grid-cols-[3.5rem_1fr] items-start gap-3 rounded-md px-2 py-1.5 text-left text-body hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      line.source === "caption" && "border-l-2 border-brand",
+                      line.source === "visual" && "border-l-2 border-warning bg-warning/5",
+                    )}
+                    onClick={() => onSeek(line.start_seconds)}
+                  >
+                    <span className="pt-0.5 tabular-nums text-muted-foreground">{formatInspirationDuration(line.start_seconds)}</span>
+                    <span>
+                      <span className={cn(
+                        "mb-0.5 flex items-center gap-1 text-caption font-medium",
+                        line.source === "speech" && "text-muted-foreground",
+                        line.source === "caption" && "text-brand",
+                        line.source === "visual" && "text-warning",
+                      )}>
+                        <Icon className="size-3" aria-hidden="true" />
+                        {label}
+                      </span>
+                      <span className={cn("block", line.source === "visual" && "text-muted-foreground")}>{line.text}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+function DetailText({
+  workspaceId,
+  detail,
+  categories,
+  isAdmin,
+}: {
+  workspaceId: string;
+  detail: InspirationItemDetail;
+  categories: InspirationCategory[];
+  isAdmin: boolean;
+}) {
   const { t, i18n } = useT("inspiration");
   const highlight = detail.highlight.trim();
   const summary = detail.summary.trim();
@@ -712,13 +1151,29 @@ function DetailText({ detail }: { detail: InspirationItemDetail }) {
         ) : null}
       </div>
       {note ? <p className="mt-2 text-body text-muted-foreground">{note}</p> : null}
+      <CategorySection
+        key={detail.item_key}
+        workspaceId={workspaceId}
+        detail={detail}
+        categories={categories}
+        isAdmin={isAdmin}
+      />
       {highlight ? (
         <section className="mt-5">
           <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>
           <p className="rounded-lg bg-brand/10 p-3 text-body font-medium">{highlight}</p>
         </section>
       ) : null}
-      {summary ? <p className="mt-4 whitespace-pre-line text-body leading-6 text-muted-foreground">{summary}</p> : null}
+      {summary ? (
+        <p className="mt-4 whitespace-pre-line text-body leading-6 text-muted-foreground">{summary}</p>
+      ) : (
+        <EmptyNotice
+          compact
+          className="mt-4"
+          title={t(($) => $.player.no_summary_title)}
+          description={t(($) => $.player.no_summary_description)}
+        />
+      )}
     </>
   );
 }

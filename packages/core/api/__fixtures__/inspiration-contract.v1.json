@@ -2,6 +2,19 @@
   "approve": {
     "operation_id": "00000000-0000-4000-8000-000000000003"
   },
+  "categories_forbidden": {
+    "caller": {
+      "name": "张",
+      "role": "member",
+      "user_id": "u"
+    },
+    "code": "admin_required",
+    "message": "仅管理员可执行此操作",
+    "my_pending_count": 0
+  },
+  "categories_replace": {
+    "operation_id": "00000000-0000-4000-8000-00000000000d"
+  },
   "category_create": {
     "operation_id": "00000000-0000-4000-8000-000000000001"
   },
@@ -264,12 +277,54 @@
     "url": "https://www.douyin.com/video/7690497342344039707"
   },
   "items": {
+    "all_total": 1,
+    "category_counts": {
+      "设计": 1,
+      "设计/构图": 1
+    },
     "items": [
       {
         "categories": [
           "设计/构图"
         ],
         "category": "设计/构图",
+        "concepts": [],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      }
+    ],
+    "total": 1
+  },
+  "items_recategorized": {
+    "all_total": 1,
+    "category_counts": {
+      "设计": 1,
+      "设计/构图": 0
+    },
+    "items": [
+      {
+        "categories": [
+          "设计"
+        ],
+        "category": "设计",
         "concepts": [],
         "content_type": "video",
         "duration_seconds": 20.432,
@@ -776,6 +831,11 @@
     "total": 1
   },
   "search_fallback": {
+    "all_total": 1,
+    "category_counts": {
+      "设计": 1,
+      "设计/构图": 1
+    },
     "items": [
       {
         "anchor": "douyin:7690497342344039707@1000-20432",
@@ -818,12 +878,14 @@
       {
         "hue": 330,
         "id": "c1",
+        "item_count": 1,
         "parent": "",
         "path": "设计"
       },
       {
         "hue": 257,
         "id": "c2",
+        "item_count": 1,
         "parent": "设计",
         "path": "设计/构图"
       }
@@ -860,12 +922,14 @@
       {
         "hue": 330,
         "id": "c1",
+        "item_count": 1,
         "parent": "",
         "path": "设计"
       },
       {
         "hue": 257,
         "id": "c2",
+        "item_count": 1,
         "parent": "设计",
         "path": "设计/构图"
       }
@@ -892,12 +956,14 @@
       {
         "hue": 330,
         "id": "c1",
+        "item_count": 1,
         "parent": "",
         "path": "设计"
       },
       {
         "hue": 257,
         "id": "c2",
+        "item_count": 1,
         "parent": "设计",
         "path": "设计/构图"
       }
@@ -926,6 +992,10 @@
   },
   "undo": {
     "operation_id": "00000000-0000-4000-8000-000000000001",
+    "undone": true
+  },
+  "undo_categories": {
+    "operation_id": "00000000-0000-4000-8000-00000000000d",
     "undone": true
   }
 }

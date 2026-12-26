@@ -299,7 +299,7 @@ function InspirationPageContent({ workspaceId }: { workspaceId: string }) {
                 <InspirationSubmissions workspaceId={workspaceId} onOpenConcept={openConcept} />
               ) : null}
             </div>
-            <InspirationPlayerSurface />
+            <InspirationPlayerSurface categories={status.categories} isAdmin={isAdmin} />
             {managementAgent ? (
               <ChatWithPlayerFocus
                 workspaceId={workspaceId}

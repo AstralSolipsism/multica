@@ -411,8 +411,8 @@ func loadInspirationContract(t *testing.T) map[string]json.RawMessage {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatalf("parse shared inspiration contract: %v", err)
 	}
-	if len(fixture) != 33 {
-		t.Fatalf("shared inspiration contract has %d responses, want 33", len(fixture))
+	if len(fixture) != 37 {
+		t.Fatalf("shared inspiration contract has %d responses, want 37", len(fixture))
 	}
 	return fixture
 }
@@ -442,6 +442,8 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		status int
 	}{
 		{name: "approve", args: []string{"review", "decide", "--id", "item:x", "--action", "approve"}},
+		{name: "categories_forbidden", args: []string{"review", "list"}, status: http.StatusForbidden},
+		{name: "categories_replace"},
 		{name: "category_create", args: []string{"category", "create", "--path", "p"}},
 		{name: "category_recreate", args: []string{"category", "create", "--path", "p"}},
 		{name: "concept", args: []string{"concept", "get", "c"}},
@@ -459,6 +461,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "item_video", args: []string{"item", "p/i"}},
 		{name: "item_video_slice", args: []string{"item", "p/i"}},
 		{name: "items", args: []string{"list"}},
+		{name: "items_recategorized", args: []string{"list"}},
 		{name: "jobs", args: []string{"ingest", "jobs"}},
 		{name: "media_meta"},
 		{name: "mount", args: []string{"mount", "c", "--item", "p:i"}},
@@ -474,6 +477,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "status_member", args: []string{"status"}},
 		{name: "status_ok", args: []string{"status"}},
 		{name: "undo", args: []string{"undo", "op"}},
+		{name: "undo_categories", args: []string{"undo", "op"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -494,10 +498,10 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 			}
 
 			var out string
-			if tc.name == "media_meta" {
+			if tc.name == "media_meta" || tc.name == "categories_replace" {
 				var rendered strings.Builder
 				if err := printInspiration(&rendered, raw, "table"); err != nil {
-					t.Fatalf("render media metadata: %v", err)
+					t.Fatalf("render shared response without a CLI command: %v", err)
 				}
 				out = rendered.String()
 			} else {
@@ -546,7 +550,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 			}
 
 			switch tc.name {
-			case "items", "search_fallback":
+			case "items", "items_recategorized", "search_fallback":
 				for _, row := range rows("items") {
 					wantText(row["item_key"])
 					wantText(row["title"])
@@ -620,7 +624,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 					wantText(row["status"])
 					wantText(row["code"])
 				}
-			case "approve", "category_create", "category_recreate", "concept_create", "mount", "undo":
+			case "approve", "categories_replace", "category_create", "category_recreate", "concept_create", "mount", "undo", "undo_categories":
 				var receipt map[string]any
 				if err := json.Unmarshal(raw, &receipt); err != nil {
 					t.Fatalf("golden receipt is unreadable: %v", err)

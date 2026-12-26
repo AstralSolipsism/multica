@@ -301,6 +301,8 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 		{http.MethodPost, "/api/inspiration/review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodPost, "/api/inspiration/review/batch-approve", "/v1/inspiration/review/batch-approve", ""},
 		{http.MethodPost, "/api/inspiration/categories", "/v1/inspiration/categories", ""},
+		{http.MethodPut, "/api/inspiration/items/douyin/1/categories", "/v1/inspiration/items/douyin/1/categories", ""},
+		{http.MethodPut, "/api/inspiration/items/douyin/1/categories/", "/v1/inspiration/items/douyin/1/categories", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount", "/v1/inspiration/concepts/fugue/unmount", ""},
 		{http.MethodPost, "/api/inspiration/x/../review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodGet, "/api/inspiration//review", "/v1/inspiration/review", ""},
@@ -337,9 +339,13 @@ func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
 	}{
 		{"review", true}, {"review/decide", true}, {"review/batch-approve", true}, {"review/x/y", true},
 		{"categories", true}, {"concepts/fugue/unmount", true},
+		{"items/douyin/1/categories", true},
 		{"concepts", false}, {"concepts/fugue", false}, {"concepts/fugue/mount", false}, {"concepts/unmount/x", false},
 		{"categories/x", false},
-		{"items", false}, {"items/douyin/1", false}, {"items/douyin/1/media/video", false}, {"ingest", false}, {"ingest/jobs", false},
+		{"items", false}, {"items/douyin/1", false}, {"items/douyin/1/media/video", false},
+		{"items/douyin/categories", false}, {"items//1/categories", false}, {"items/douyin//categories", false},
+		{"items/douyin/1/categories/extra", false}, {"items/douyin/1/sub/categories", false}, {"items/douyin/1/not-categories", false},
+		{"ingest", false}, {"ingest/jobs", false},
 		{"my-submissions", false}, {"operations/op/undo", false},
 	} {
 		if got := inspirationAdminOnly(tc.subpath); got != tc.want {

@@ -29,11 +29,35 @@ import { InspirationCover } from "./item-cover";
 import { useInspirationPlayer } from "./player";
 import { formatInspirationDuration, inspirationItemAtAnchor } from "./format";
 import { inspirationErrorMessage } from "./errors";
+import { InspirationCategoryTags, inspirationCategoryName } from "./category-tags";
 
 type ContentFilter = "all" | "video" | "post";
 
-function categoryName(category: InspirationCategory): string {
-  return category.path.split("/").at(-1) || category.path;
+function TreeCount({
+  value,
+  visible,
+  loading,
+  selected,
+  locale,
+}: {
+  value?: number;
+  visible: boolean;
+  loading: boolean;
+  selected: boolean;
+  locale: string;
+}) {
+  if (!visible) return null;
+  if (loading) return <span className="ml-auto block h-2.5 w-[18px] shrink-0 rounded-full bg-muted" aria-hidden="true" />;
+  if (value === undefined) return null;
+  return (
+    <span className={cn(
+      "ml-auto min-w-7 shrink-0 text-right text-caption tabular-nums text-muted-foreground",
+      selected && "text-foreground",
+      value === 0 && !selected && "text-faint-foreground",
+    )}>
+      {value.toLocaleString(locale)}
+    </span>
+  );
 }
 
 export function InspirationGallery({
@@ -49,7 +73,7 @@ export function InspirationGallery({
   onOpenReview: () => void;
   onFocusChange: (focus: Partial<InspirationFocus>) => void;
 }) {
-  const { t } = useT("inspiration");
+  const { t, i18n } = useT("inspiration");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [contentType, setContentType] = useState<ContentFilter>("all");
   const [search, setSearch] = useState("");
@@ -82,6 +106,11 @@ export function InspirationGallery({
     setSelectedCategory(category);
     onFocusChange({ view: "gallery", category: category ?? undefined, item: undefined });
   }, [onFocusChange]);
+  const countPage = itemsQuery.data?.pages[0];
+  const hasFallbackCounts = categories.every((category) => category.item_count !== undefined);
+  const countsLoaded = countPage?.all_total !== undefined
+    && (countPage.category_counts !== undefined || hasFallbackCounts);
+  const showCounts = !itemsQuery.isError && (itemsQuery.isPending || countsLoaded);
 
   const categoryTree = useMemo(() => {
     const children = (parent: InspirationCategory | null): InspirationCategory[] => categories.filter(
@@ -109,14 +138,21 @@ export function InspirationGallery({
                 aria-hidden="true"
               />
             ) : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
-            <span className="min-w-0 flex-1 truncate">{categoryName(category)}</span>
+            <span className="min-w-0 flex-1 truncate">{inspirationCategoryName(category.path)}</span>
+            <TreeCount
+              value={countPage?.category_counts?.[category.path] ?? category.item_count}
+              visible={showCounts}
+              loading={itemsQuery.isPending}
+              selected={selectedCategory === category.path}
+              locale={i18n.language}
+            />
           </button>
           {children(category).length > 0 ? <ul>{renderNodes(category, depth + 1)}</ul> : null}
         </li>
       ),
     );
     return renderNodes(null);
-  }, [categories, selectedCategory, selectCategory]);
+  }, [categories, countPage, i18n.language, itemsQuery.isPending, selectedCategory, selectCategory, showCounts]);
 
   const currentCategory = categories.find((category) => category.path === selectedCategory);
   const items = itemsQuery.data?.pages.flatMap((page) => page.items) ?? [];
@@ -137,9 +173,17 @@ export function InspirationGallery({
                   selectedCategory === null && "bg-card font-medium text-foreground shadow-surface",
                 )}
               >
-                {t(($) => $.gallery.all)}
+                <span className="min-w-0 flex-1 truncate">{t(($) => $.gallery.all)}</span>
+                <TreeCount
+                  value={countPage?.all_total}
+                  visible={showCounts}
+                  loading={itemsQuery.isPending}
+                  selected={selectedCategory === null}
+                  locale={i18n.language}
+                />
               </button>
             </li>
+            <li aria-hidden="true" className="mx-3 my-1.5 border-t border-border" />
             {categoryTree}
           </ul>
         </nav>
@@ -150,10 +194,10 @@ export function InspirationGallery({
           <div>
             <div className="mb-1 flex items-center gap-1 text-caption text-muted-foreground">
               <span>{t(($) => $.gallery.domain_gallery)}</span>
-              {currentCategory ? <><ChevronRight className="size-3" aria-hidden="true" /><span>{categoryName(currentCategory)}</span></> : null}
+              {currentCategory ? <><ChevronRight className="size-3" aria-hidden="true" /><span>{inspirationCategoryName(currentCategory.path)}</span></> : null}
             </div>
             <h2 id="inspiration-gallery-title" className="text-title font-semibold tracking-[-0.02em]">
-              {currentCategory ? categoryName(currentCategory) : t(($) => $.gallery.all)}
+              {currentCategory ? inspirationCategoryName(currentCategory.path) : t(($) => $.gallery.all)}
             </h2>
           </div>
           <div className="relative min-w-48 flex-1 sm:max-w-xs" role="search">
@@ -236,6 +280,7 @@ export function InspirationGallery({
               <GalleryCard
                 key={item.item_key}
                 item={item}
+                categories={categories}
                 coverRetryKey={itemsQuery.dataUpdatedAt}
                 onOpen={() => {
                   onFocusChange({ view: "gallery", item: item.item_key });
@@ -263,7 +308,12 @@ export function InspirationGallery({
   );
 }
 
-function GalleryCard({ item, coverRetryKey, onOpen }: { item: InspirationCard; coverRetryKey: number; onOpen: () => void }) {
+function GalleryCard({ item, categories, coverRetryKey, onOpen }: {
+  item: InspirationCard;
+  categories: InspirationCategory[];
+  coverRetryKey: number;
+  onOpen: () => void;
+}) {
   const { t } = useT("inspiration");
   return (
     <article className="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-border bg-card transition-[border-color,box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-menu motion-reduce:transform-none motion-reduce:transition-none">
@@ -291,6 +341,9 @@ function GalleryCard({ item, coverRetryKey, onOpen }: { item: InspirationCard; c
           )}
         </div>
         <div className="p-3">
+          <div className="mb-1.5 flex gap-1.5 overflow-hidden">
+            <InspirationCategoryTags paths={item.categories} categories={categories} max={2} />
+          </div>
           <h3 className="line-clamp-2 text-body font-semibold leading-snug">{item.title}</h3>
           <p className="mt-1 line-clamp-2 text-body text-muted-foreground">{item.highlight}</p>
           {item.concepts.length > 0 ? (

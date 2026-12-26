@@ -11,6 +11,7 @@ export const InspirationCategorySchema = z.object({
   path: z.string(),
   parent: z.string().nullable(),
   hue: z.number(),
+  item_count: z.number().int().nonnegative().optional(),
 }).loose();
 
 export const InspirationConceptSummarySchema = z.object({
@@ -84,6 +85,8 @@ export const InspirationCardSchema = z.object({
 export const InspirationItemListSchema = z.object({
   total: z.number().int().nonnegative(),
   items: z.array(InspirationCardSchema),
+  all_total: z.number().int().nonnegative().optional(),
+  category_counts: z.record(z.string(), z.number().int().nonnegative()).optional(),
 }).loose();
 
 export const InspirationTimelineLineSchema = z.object({

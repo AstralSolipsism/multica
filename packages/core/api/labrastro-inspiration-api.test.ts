@@ -17,7 +17,7 @@ import {
   InspirationSubmissionListSchema,
   InspirationUndoSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at e57dd3e011ad6755d6abb9094f72046e893b0d43.
+// Byte-identical to kb/tests/fixtures at cf185230760a9f60f9f4e841761c96054525c99a.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -66,6 +66,7 @@ function sample() {
 describe("inspiration transport contracts", () => {
   const responseSchemas = {
     approve: InspirationOperationSchema,
+    categories_replace: InspirationOperationSchema,
     category_create: InspirationOperationSchema,
     category_recreate: InspirationOperationSchema,
     concept: InspirationConceptDetailSchema,
@@ -79,6 +80,7 @@ describe("inspiration transport contracts", () => {
     item_video: InspirationItemDetailSchema,
     item_video_slice: InspirationItemDetailSchema,
     items: InspirationItemListSchema,
+    items_recategorized: InspirationItemListSchema,
     jobs: InspirationIngestJobsSchema,
     media_meta: InspirationMediaMetaSchema,
     mount: InspirationOperationSchema,
@@ -94,6 +96,7 @@ describe("inspiration transport contracts", () => {
     status_member: InspirationStatusSchema,
     status_ok: InspirationStatusSchema,
     undo: InspirationUndoSchema,
+    undo_categories: InspirationUndoSchema,
   };
 
   it.each(Object.entries(responseSchemas))("parses real kb response %s through the response policy", (name, schema) => {
@@ -102,6 +105,7 @@ describe("inspiration transport contracts", () => {
   });
 
   it.each([
+    ["categories_forbidden", 403],
     ["error_400", 400],
     ["error_403", 403],
     ["error_404", 404],
@@ -128,6 +132,21 @@ describe("inspiration transport contracts", () => {
     expect(error).toMatchObject({ message: "database stack trace", body: { code: "internal_error" } });
     expect(errorCode(error)).toBe("internal_error");
     expect(clientErrorMessage(error)).toBeUndefined();
+  });
+
+  it("replaces item categories through the encoded admin route", async () => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(contract.categories_replace));
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(client().updateInspirationItemCategories("ws/1", "bi/li", "video/1", ["设计", "设计/构图"]))
+      .resolves.toEqual(contract.categories_replace);
+    const [url, init] = fetcher.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://example.test/api/inspiration/items/bi%2Fli/video%2F1/categories");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe(JSON.stringify({ categories: ["设计", "设计/构图"] }));
+    const headers = new Headers(init.headers);
+    expect(headers.get("X-Workspace-ID")).toBe("ws/1");
+    expect(headers.get("X-Workspace-Slug")).toBe("");
   });
 
   it("encodes both item path segments and only adds fallback on demand", () => {

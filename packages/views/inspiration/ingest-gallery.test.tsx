@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -180,6 +180,100 @@ describe("InspirationIngestControl", () => {
 });
 
 describe("InspirationGallery and covers", () => {
+  const galleryCategories = [
+    { id: "design", path: "设计", parent: null, hue: 330, item_count: 5 },
+    { id: "layout", path: "设计/构图", parent: "design", hue: 257, item_count: 3 },
+    { id: "travel", path: "旅行", parent: null, hue: 200, item_count: 0 },
+    { id: "fashion", path: "穿搭", parent: null, hue: 330, item_count: 1 },
+  ];
+
+  it("shows root-hue category tags, overflow and an explicit uncategorized state", async () => {
+    const categorized = {
+      ...contract.items.items[0],
+      category: "设计/构图",
+      categories: ["设计/构图", "旅行", "穿搭"],
+    };
+    const uncategorized = {
+      ...contract.items.items[0],
+      item_key: "douyin:uncategorized",
+      platform_item_id: "uncategorized",
+      title: "未分类条目",
+      category: null,
+      categories: [],
+    };
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({
+      total: 2,
+      all_total: 2,
+      category_counts: { "设计": 1, "设计/构图": 1, "旅行": 1, "穿搭": 1 },
+      items: [categorized, uncategorized],
+    }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={galleryCategories} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+
+    expect(await screen.findByTitle("设计/构图")).toHaveAttribute(
+      "style",
+      "background-color: rgba(188, 78, 133, 0.13); border-color: rgba(188, 78, 133, 0.3);",
+    );
+    expect(screen.getByTitle("旅行")).toBeInTheDocument();
+    expect(screen.getByText("+1")).toHaveAttribute("title", "穿搭");
+    expect(screen.getByText("未分类")).toBeInTheDocument();
+  });
+
+  it("uses server counts across filters and category selection", async () => {
+    vi.mocked(api.listInspirationItems).mockImplementation(async (_ws, params) => InspirationItemListSchema.parse(
+      params?.content_type === "post"
+        ? { total: 0, all_total: 2, category_counts: { "设计": 2, "设计/构图": 1, "旅行": 0, "穿搭": 0 }, items: [] }
+        : { total: 1, all_total: 1200, category_counts: { "设计": 5, "设计/构图": 3, "旅行": 0, "穿搭": 1 }, items: [contract.items.items[0]] },
+    ));
+    const user = userEvent.setup();
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={galleryCategories} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    const sidebar = await screen.findByRole("complementary", { name: "灵感分类" });
+    const all = within(sidebar).getByRole("button", { name: /全部灵感/ });
+    await waitFor(() => expect(all).toHaveTextContent("1,200"));
+    expect(within(sidebar).getByRole("button", { name: /设计/ })).toHaveTextContent("5");
+    expect(within(sidebar).getByRole("button", { name: /构图/ })).toHaveTextContent("3");
+    expect(within(sidebar).getByRole("button", { name: /旅行/ })).toHaveTextContent("0");
+
+    await user.click(screen.getByRole("button", { name: "图文帖子" }));
+    await waitFor(() => expect(all).toHaveTextContent("2"));
+    expect(within(sidebar).getByRole("button", { name: /设计/ })).toHaveTextContent("2");
+    await user.click(screen.getByRole("button", { name: "全部" }));
+    await waitFor(() => expect(all).toHaveTextContent("1,200"));
+    await user.click(within(sidebar).getByRole("button", { name: /构图/ }));
+    await waitFor(() => expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ category: "设计/构图" })));
+    expect(all).toHaveTextContent("1,200");
+    expect(within(sidebar).getByRole("button", { name: /设计/ })).toHaveTextContent("5");
+  });
+
+  it("falls back to status category counts but hides the column for old list responses", async () => {
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({
+      total: 0,
+      all_total: 7,
+      items: [],
+    }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={galleryCategories} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    const sidebar = await screen.findByRole("complementary", { name: "灵感分类" });
+    await waitFor(() => expect(within(sidebar).getByRole("button", { name: /全部灵感/ })).toHaveTextContent("7"));
+    expect(within(sidebar).getByRole("button", { name: /设计/ })).toHaveTextContent("5");
+  });
+
+  it("does not turn missing count fields into misleading zeros", async () => {
+    const withoutCounts = galleryCategories.map(({ item_count: _count, ...category }) => category);
+    vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({ total: 0, items: [] }));
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={withoutCounts} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    const sidebar = await screen.findByRole("complementary", { name: "灵感分类" });
+    await screen.findByText("没有符合条件的灵感");
+    expect(within(sidebar).getByRole("button", { name: "全部灵感" })).toHaveTextContent("全部灵感");
+    expect(within(sidebar).getByRole("button", { name: "设计" })).toHaveTextContent("设计");
+    expect(within(sidebar).queryByText("0")).not.toBeInTheDocument();
+  });
   it("shows the real total duration for a video without an explicit slice", async () => {
     const result = InspirationItemListSchema.parse({
       total: 1,
