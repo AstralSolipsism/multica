@@ -163,6 +163,25 @@ func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) 
 	}
 }
 
+func TestIssueBaselineBindingRequiresEngineering(t *testing.T) {
+	source, target := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Cross-project binding", testutil.Cols{"project_id": source.f.project})
+	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(source, "follows", "", source.basis)).Want(200)
+	before, _ := issueBaselineTestRead(t, source, "member", issue)
+	for _, f := range []baselineWikiFixture{target.f, source.f} {
+		testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
+		body := issueBaselineTestBody(target, "verifies", "", target.target)
+		wantBaselineWikiCode(t, issueBaselineTestRequest(source, "member", "POST", issue, body), 409, "engineering_disabled")
+		body["id"] = before.Items[0].ID
+		wantBaselineWikiCode(t, issueBaselineTestRequest(source, "member", "PUT", issue, body), 409, "engineering_disabled")
+		f.enable()
+		after, _ := issueBaselineTestRead(t, source, "member", issue)
+		if !reflect.DeepEqual(after, before) {
+			t.Fatalf("failed writes changed the original binding: %+v", after)
+		}
+	}
+}
+
 func TestIssueBaselineBindingTargetMatchesEffectiveAcrossEditorialRevisions(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	issue := dbfx.Issue(t, "Review versions", testutil.Cols{"project_id": env.f.project})

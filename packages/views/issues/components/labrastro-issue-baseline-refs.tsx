@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { IssueClauseBinding, IssueClauseBindingVersion, WikiClause, WikiIssueRef } from "@multica/core/api";
+import { errorCode, type IssueClauseBinding, type IssueClauseBindingVersion, type WikiClause, type WikiIssueRef } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
@@ -75,7 +75,9 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
   if (!enabled) {
-    return closed && !guest && (!projectId || config.isSuccess)
+    // Open issues can retain bindings when Engineering is disabled.
+    const showHistory = closed || config.data?.engineering.enabled === false;
+    return showHistory && !guest && (!projectId || config.isSuccess)
       ? <IssueClauseBindings projectId={null} issueId={issueId} />
       : null;
   }
@@ -439,6 +441,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
           <label className="block space-y-1 text-caption text-muted-foreground" htmlFor={`${id}-project`}>
             {t(($) => $.clauseBindings.project)}
             <select id={`${id}-project`} className={formControlClass} value={projectId} disabled={!!binding || save.isPending} onChange={(event) => {
+              save.reset();
               setProjectId(event.target.value);
               setClauseId("");
               setBasisVersion("");
@@ -485,7 +488,11 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
                     {clause.approved_pending ? <span>{t(($) => $.wiki.versionPill, { number: clause.approved_pending.revision_number })}</span> : null}
                   </span>
                 </button>)}
-                {clauses.isError || (!clauses.isPending && !filteredClauses.length) ? <p className="p-2 text-caption text-muted-foreground">{clauses.isError ? t(($) => $.clauseBindings.loadFailed) : t(($) => $.clauseBindings.noMatches)}</p> : null}
+                {clauses.isError ? (
+                  <p className="p-2 text-caption text-muted-foreground">
+                    {errorCode(clauses.error) === "engineering_disabled" ? t(($) => $.disabled.title) : t(($) => $.clauseBindings.loadFailed)}
+                  </p>
+                ) : !clauses.isPending && !filteredClauses.length ? <p className="p-2 text-caption text-muted-foreground">{t(($) => $.clauseBindings.noMatches)}</p> : null}
               </div>
             </div>
           )}
@@ -511,7 +518,11 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
             {versionSelect("target")}
           </div>
           {versionsConflict ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.versionDistinct)}</p> : null}
-          {save.isError ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.saveFailed)}</p> : null}
+          {save.isError ? (
+            <p className="text-caption text-destructive" role="alert">
+              {errorCode(save.error) === "engineering_disabled" ? t(($) => $.disabled.title) : t(($) => $.clauseBindings.saveFailed)}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="xs" disabled={save.isPending} onClick={() => setOpen(false)}>{t(($) => $.actions.cancel)}</Button>
             <Button type="submit" size="xs" disabled={save.isPending || !clauseId || (!binding && (!selectedClause || !projectsVerified)) || missingVersion || versionsConflict}>{t(($) => $.actions.save)}</Button>
