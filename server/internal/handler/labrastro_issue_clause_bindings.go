@@ -49,6 +49,7 @@ type issueBaselineBindingItem struct {
 	IssueTitle            string                       `json:"issue_title,omitempty"`
 	IssueStatus           string                       `json:"issue_status,omitempty"`
 	IssueStatusCategory   string                       `json:"issue_status_category,omitempty"`
+	Historical            bool                         `json:"historical"`
 
 	// Compare contract semantics, including across editorial revisions.
 	BasisSuperseded        *bool `json:"basis_superseded,omitempty"`
@@ -154,16 +155,26 @@ func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, pre
 	item := issueBaselineBindingItem{
 		Origin: "clause_binding", ID: uuidToString(row.ID), IssueID: uuidToString(row.IssueID),
 		IssueProjectID: uuidToString(row.IssueProjectID), TargetProjectID: uuidToString(row.TargetProjectID),
-		ClauseID: uuidToString(row.ClauseID), ClauseKey: row.ClauseKey, Title: row.ClauseTitle,
-		PageSlug: row.PageSlug, PageTitle: row.PageTitle, SectionAnchor: issueBaselineBindingSectionAnchor(row), RelationKind: row.RelationKind,
+		ClauseID: uuidToString(row.ClauseID), ClauseKey: row.ClauseKey,
+		PageSlug: row.PageSlug, PageTitle: row.PageTitle, RelationKind: row.RelationKind,
 		BasisClauseVersionID: uuidToPtr(row.BasisClauseVersionID), TargetClauseVersionID: uuidToPtr(row.TargetClauseVersionID),
 		Basis:           issueBaselineBindingSnapshot(row.BasisID, row.BasisRevisionNumber, row.BasisVersionState),
 		Target:          issueBaselineBindingSnapshot(row.TargetID, row.TargetRevisionNumber, row.TargetVersionState),
 		LatestEffective: issueBaselineBindingSnapshot(row.LatestEffectiveID, row.LatestEffectiveRevisionNumber, row.LatestEffectiveVersionState),
 		IssueIdentifier: prefix + "-" + strconv.FormatInt(int64(row.IssueNumber), 10),
 		IssueTitle:      row.IssueTitle, IssueStatus: row.IssueStatus, IssueStatusCategory: category,
-
+		Historical:             row.Historical,
 		TargetMatchesEffective: row.TargetMatchesEffective,
+	}
+	if row.Historical {
+		// Use the same pinned heading as the receipt, even after a move or rename.
+		revision := contractRevision{sections: clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown)}
+		section, err := revision.section(row.ClauseKey, row.TargetHash.String)
+		if err == nil {
+			item.ClauseKey, item.Title, item.SectionAnchor = section.Key, section.Title, section.Anchor
+		}
+	} else {
+		item.Title, item.SectionAnchor = row.ClauseTitle, issueBaselineBindingSectionAnchor(row)
 	}
 	if row.BasisClauseVersionID.Valid && row.BasisSuperseded.Valid {
 		item.BasisSuperseded = &row.BasisSuperseded.Bool
@@ -199,30 +210,33 @@ func issueBaselineIncludeCompleted(w http.ResponseWriter, r *http.Request) (bool
 	return include, true
 }
 
-func (h *Handler) issueBaselineCompletedStatuses(r *http.Request, workspaceID pgtype.UUID, include bool) ([]string, error) {
-	if include {
-		return nil, nil
+func (h *Handler) listIssueBaselineBindingItems(w http.ResponseWriter, r *http.Request, params db.ListIssueBaselineClauseBindingsParams, hidden projectaccess.Hidden) {
+	workspaceID := params.WorkspaceID
+	completed, err := issuestatus.ExpandCategories(r.Context(), h.Queries, workspaceID, []string{issuestatus.CategoryDone, issuestatus.CategoryClosed})
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
 	}
-	return issuestatus.ExpandCategories(r.Context(), h.Queries, workspaceID, []string{issuestatus.CategoryDone, issuestatus.CategoryClosed})
-}
-
-func (h *Handler) listIssueBaselineBindingItems(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, params db.ListIssueBaselineClauseBindingsParams, sourceParams db.ListIssueBaselineRevisionSourcesParams, hidden projectaccess.Hidden) bool {
+	params.CompletedStatusKeys = completed
 	rows, err := h.Queries.ListIssueBaselineClauseBindings(r.Context(), params)
 	if err != nil {
 		writeEngineeringError(w, err)
-		return false
+		return
 	}
-	sources, err := h.Queries.ListIssueBaselineRevisionSources(r.Context(), sourceParams)
+	sources, err := h.Queries.ListIssueBaselineRevisionSources(r.Context(), db.ListIssueBaselineRevisionSourcesParams{
+		WorkspaceID: workspaceID, IssueID: params.IssueID, TargetProjectID: params.TargetProjectID,
+		ClauseID: params.ClauseID, IncludeCompleted: params.IncludeCompleted, CompletedStatusKeys: completed,
+	})
 	if err != nil {
 		writeEngineeringError(w, err)
-		return false
+		return
 	}
 	items := make([]any, 0, len(rows)+len(sources))
 	restricted := 0
 	prefix := h.getIssuePrefix(r.Context(), workspaceID)
 	statuses := issuestatus.NewResolver(workspaceID)
 	for _, row := range rows {
-		if !hidden.CanSeeProject(row.IssueProjectID) || !hidden.CanSeeProject(row.TargetProjectID) {
+		if !hidden.CanSeeProject(row.IssueProjectID) || !hidden.CanSeeProject(row.CurrentProjectID) || !hidden.CanSeeProject(row.TargetProjectID) {
 			restricted++
 			continue
 		}
@@ -236,7 +250,6 @@ func (h *Handler) listIssueBaselineBindingItems(w http.ResponseWriter, r *http.R
 		items = append(items, issueBaselineRevisionSourceResponse(row, prefix))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restricted_count": restricted})
-	return true
 }
 
 func (h *Handler) getIssueBaselineBindings(w http.ResponseWriter, r *http.Request) {
@@ -254,8 +267,7 @@ func (h *Handler) getIssueBaselineBindings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	params := db.ListIssueBaselineClauseBindingsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IncludeCompleted: true}
-	sources := db.ListIssueBaselineRevisionSourcesParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IncludeCompleted: true}
-	h.listIssueBaselineBindingItems(w, r, issue.WorkspaceID, params, sources, hidden)
+	h.listIssueBaselineBindingItems(w, r, params, hidden)
 }
 
 func (h *Handler) getClauseBaselineIssues(w http.ResponseWriter, r *http.Request) {
@@ -276,11 +288,6 @@ func (h *Handler) getClauseBaselineIssues(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	completed, err := h.issueBaselineCompletedStatuses(r, s.project.WorkspaceID, include)
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
 	hidden, err := issueBaselineHiddenProjects(r.Context(), r, h.Queries, s.project.WorkspaceID)
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -290,9 +297,8 @@ func (h *Handler) getClauseBaselineIssues(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "project not found")
 		return
 	}
-	params := db.ListIssueBaselineClauseBindingsParams{WorkspaceID: s.project.WorkspaceID, TargetProjectID: s.project.ID, ClauseID: clauseID, IncludeCompleted: include, CompletedStatusKeys: completed}
-	sources := db.ListIssueBaselineRevisionSourcesParams{WorkspaceID: s.project.WorkspaceID, TargetProjectID: s.project.ID, ClauseID: clauseID, IncludeCompleted: include, CompletedStatusKeys: completed}
-	h.listIssueBaselineBindingItems(w, r, s.project.WorkspaceID, params, sources, hidden)
+	params := db.ListIssueBaselineClauseBindingsParams{WorkspaceID: s.project.WorkspaceID, TargetProjectID: s.project.ID, ClauseID: clauseID, IncludeCompleted: include}
+	h.listIssueBaselineBindingItems(w, r, params, hidden)
 }
 
 func issueBaselineOptionalVersion(value *string) (pgtype.UUID, error) {
@@ -351,12 +357,34 @@ func (h *Handler) lockIssueBaselineBindingWrite(ctx context.Context, r *http.Req
 	return locked, hidden, nil
 }
 
-func issueBaselineBindingTerminal(ctx context.Context, q *db.Queries, workspaceID pgtype.UUID, status string) (bool, error) {
-	terminal, err := issuestatus.ExpandCategories(ctx, q, workspaceID, []string{issuestatus.CategoryDone, issuestatus.CategoryClosed})
-	if err != nil {
-		return false, err
+func issueBaselineBindingTerminal(ctx context.Context, q *db.Queries, workspaceID pgtype.UUID, statuses ...string) (bool, error) {
+	for _, status := range statuses {
+		category, err := issuestatus.CategoryWithError(ctx, q, workspaceID, status)
+		if err != nil {
+			return false, err
+		}
+		if category == issuestatus.CategoryDone || category == issuestatus.CategoryClosed {
+			return true, nil
+		}
 	}
-	return slices.Contains(terminal, status), nil
+	return false, nil
+}
+
+// The delivery project remains an access boundary, even when one update
+// changes both the issue's project and its terminal status.
+func moveIssueBaselineBindings(ctx context.Context, q *db.Queries, previous, issue db.Issue) error {
+	terminal, err := issueBaselineBindingTerminal(ctx, q, issue.WorkspaceID, previous.Status, issue.Status)
+	if err != nil || terminal {
+		return err
+	}
+	if !issue.ProjectID.Valid {
+		return q.DeleteIssueBaselineClauseBindingsForIssueProject(ctx, db.DeleteIssueBaselineClauseBindingsForIssueProjectParams{
+			WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: previous.ProjectID,
+		})
+	}
+	return q.UpdateIssueBaselineClauseBindingIssueProject(ctx, db.UpdateIssueBaselineClauseBindingIssueProjectParams{
+		WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID, PreviousProjectID: previous.ProjectID,
+	})
 }
 
 func writeIssueBaselineBindingLockError(w http.ResponseWriter, err error) {
@@ -393,13 +421,15 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var bindingID, oldTarget pgtype.UUID
+	lookup := db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID}
 	if r.Method == http.MethodPut && input.ID != "" {
 		bindingID, err = util.ParseUUID(input.ID)
 		if err != nil {
 			writeEngineeringError(w, baselineError(http.StatusBadRequest, "invalid_binding"))
 			return
 		}
-		oldTarget, err = h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: bindingID})
+		lookup.ID = bindingID
+		oldTarget, err = h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 			return
@@ -434,7 +464,7 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if bindingID.Valid {
-		currentTarget, lookupErr := q.GetIssueBaselineClauseBindingTarget(r.Context(), db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: bindingID})
+		currentTarget, lookupErr := q.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
 		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 			return
@@ -544,8 +574,12 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 	} else {
 		bindingID, err = q.UpsertIssueBaselineClauseBinding(r.Context(), upsert)
 	}
-	if terminal && errors.Is(err, pgx.ErrNoRows) {
-		writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		if terminal {
+			writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
+		} else {
+			writeIssueBaselineBindingLockError(w, errIssueBaselineBindingWriteChanged)
+		}
 		return
 	}
 	if isUniqueViolation(err) {
@@ -573,7 +607,8 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 		return
 	}
-	target, err := h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: bindingID})
+	lookup := db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID, ID: bindingID}
+	target, err := h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 		return
@@ -594,7 +629,7 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 		writeIssueBaselineBindingLockError(w, err)
 		return
 	}
-	currentTarget, err := q.GetIssueBaselineClauseBindingTarget(r.Context(), db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: bindingID})
+	currentTarget, err := q.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 		return

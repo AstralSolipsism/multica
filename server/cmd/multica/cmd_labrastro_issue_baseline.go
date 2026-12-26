@@ -37,6 +37,7 @@ type issueBaselineCLIItem struct {
 	PageSlug              string                   `json:"page_slug"`
 	PageTitle             string                   `json:"page_title"`
 	RelationKind          string                   `json:"relation_kind"`
+	Historical            bool                     `json:"historical"`
 	BasisClauseVersionID  string                   `json:"basis_clause_version_id"`
 	TargetClauseVersionID string                   `json:"target_clause_version_id"`
 	RevisionNumber        int32                    `json:"revision_number"`
@@ -178,7 +179,18 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 				fmt.Fprintf(cmd.OutOrStdout(), "revision_source %s v%d %s\n", item.PageSlug, item.RevisionNumber, item.QuoteExact)
 				continue
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s %s %s\n", item.ID, item.RelationKind, item.ClauseKey, item.Title, item.TargetClauseVersionID)
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "%s %s %s %s %s", item.ID, item.RelationKind, item.ClauseKey, item.Title, item.TargetClauseVersionID)
+			if item.Historical {
+				fmt.Fprint(out, " [historical]")
+				if item.Basis != nil {
+					fmt.Fprintf(out, " basis=v%d", item.Basis.RevisionNumber)
+				}
+				if item.Target != nil {
+					fmt.Fprintf(out, " target=v%d", item.Target.RevisionNumber)
+				}
+			}
+			fmt.Fprintln(out)
 		}
 		if result.RestrictedCount > 0 {
 			fmt.Fprintf(cmd.OutOrStdout(), "%d restricted reference(s)\n", result.RestrictedCount)

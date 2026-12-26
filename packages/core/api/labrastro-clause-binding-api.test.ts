@@ -29,7 +29,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("parses bindings and keeps restricted counts without parsing revision sources as bindings", async () => {
   const fetchMock = vi.fn().mockReturnValue(response({
-    items: [binding, { origin: "revision_source", issue_id: "issue-1", page_id: "page-1" }],
+    items: [binding, { ...binding, historical: "unknown" }, { origin: "revision_source", issue_id: "issue-1", page_id: "page-1" }],
     restricted_count: 2,
   }));
   vi.stubGlobal("fetch", fetchMock);
@@ -39,7 +39,7 @@ it("parses bindings and keeps restricted counts without parsing revision sources
     items: [expect.objectContaining({
       id: "binding-1", relationKind: "changes", basisVersionId: "version-1",
       basis: { id: "version-1", revisionNumber: 1, versionState: "effective" },
-      sectionAnchor: "BR-1",
+      sectionAnchor: "BR-1", historical: false,
     })],
     restrictedCount: 2,
   });

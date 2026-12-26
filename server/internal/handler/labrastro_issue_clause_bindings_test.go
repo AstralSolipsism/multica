@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,9 @@ import (
 type issueBaselineTestItem struct {
 	Origin                string                       `json:"origin"`
 	ID                    string                       `json:"id"`
+	IssueID               string                       `json:"issue_id"`
+	Historical            bool                         `json:"historical"`
+	PageSlug              string                       `json:"page_slug"`
 	SourceIssueID         string                       `json:"source_issue_id"`
 	RevisionNumber        int32                        `json:"revision_number"`
 	ClauseID              string                       `json:"clause_id"`
@@ -296,7 +301,8 @@ func TestIssueBaselineBindingAgentUsesOriginatorAndOwner(t *testing.T) {
 }
 
 func TestIssueBaselineBindingTerminalSnapshotsAreImmutable(t *testing.T) {
-	for _, status := range []string{"done", "cancelled"} {
+	archived := createTestCustomStatus(t, "archived_delivery", "closed")
+	for _, status := range []string{"done", "cancelled", archived.Key} {
 		t.Run(status, func(t *testing.T) {
 			env := newIssueBaselineTestEnv(t, false)
 			issue := dbfx.Issue(t, "Terminal binding "+status, testutil.Cols{"project_id": env.f.project})
@@ -320,8 +326,9 @@ func TestIssueBaselineBindingTerminalSnapshotsAreImmutable(t *testing.T) {
 			if id != created.ID || relation != "follows" || target != env.basis {
 				t.Fatalf("terminal mutation changed snapshot: id=%s relation=%s target=%s", id, relation, target)
 			}
+			testutil.Call(t, testHandler.UpdateIssue, env.f.request("member", http.MethodPut, "/api/issues/"+issue, map[string]any{"project_id": nil}, map[string]string{"id": issue})).Want(http.StatusOK)
 			read, _ := issueBaselineTestRead(t, env, "member", issue)
-			if len(read.Items) != 1 || read.Items[0].ID != created.ID || read.Items[0].TargetClauseVersionID != env.basis {
+			if len(read.Items) != 1 || !read.Items[0].Historical || read.Items[0].ID != created.ID || read.Items[0].TargetClauseVersionID != env.basis {
 				t.Fatalf("terminal forward read lost snapshot: %+v", read)
 			}
 			reverse, _ := issueBaselineTestReverse(t, env, "member", "")
@@ -463,6 +470,104 @@ func TestIssueBaselineBindingWritesWaitForTerminalStatus(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, true)
+	target := newIssueBaselineTestEnv(t, true)
+	f := target.f
+	addProjectMemberRow(t, source.f.project, f.memberUser)
+	f.create("session", "Delivery", "delivery", nil, nil, "## [BR-4] Rule\nOriginal")
+	dbfx.QueryRow(t, "SELECT id,effective_version_id FROM project_baseline_clause WHERE project_id=$1 AND clause_key='BR-4'", f.project).Scan(&target.clause, &target.basis)
+	f.fullWrite("session", "delivery", 1, "## [BR-4] Rule\nRevised")
+	dbfx.QueryRow(t, "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", target.clause).Scan(&target.target)
+	bind := func(title, project, relation, basis string) string {
+		id := dbfx.Issue(t, title, testutil.Cols{"project_id": project})
+		issueBaselineTestRequest(target, "session", "POST", id, issueBaselineTestBody(target, relation, basis, target.target)).Want(200)
+		return id
+	}
+	issue := bind("Delivery A", source.f.project, "changes", target.basis)
+	bind("Delivery B", f.project, "changes", target.basis)
+	bind("Verification", f.project, "verifies", "")
+	active, _ := issueBaselineTestRead(t, target, "member", issue)
+	if len(active.Items) != 1 || active.Items[0].Historical {
+		t.Fatalf("expected a current binding: %+v", active)
+	}
+	dbfx.Cleanup(t, "DELETE FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue)
+	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+	task := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
+	claimTaskForRuntimeGuard(t, runtime, daemon)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
+	before, _ := readContractContext(f, issue, "member")
+	if len(before.Receipts) != 1 || len(before.Receipts[0].AssembledClauses) != 1 {
+		t.Fatal("expected a delivery receipt for BR-4")
+	}
+	delivered := before.Receipts[0].AssembledClauses[0]
+	update := func(fields map[string]any) {
+		testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, fields, map[string]string{"id": issue})).Want(200)
+	}
+	update(map[string]any{"status": "done"})
+	f.fullWrite("session", "delivery", 2, "Moved")
+	f.create("session", "New rules", "new-rules", nil, nil, "## [BR-4] Renamed\nRevised")
+	check := func(step string) {
+		t.Helper()
+		reverse, _ := issueBaselineTestReverse(t, target, "member", "")
+		forward, _ := issueBaselineTestRead(t, target, "member", issue)
+		got, _ := readContractContext(f, issue, "member")
+		if len(reverse.Items) != 3 || len(forward.Items) != 1 || !reflect.DeepEqual(got.Receipts, before.Receipts) || got.Preview.Text != "" {
+			t.Fatalf("%s: reverse=%d forward=%d receipts=%d preview=%q", step, len(reverse.Items), len(forward.Items), len(got.Receipts), got.Preview.Text)
+		}
+		item := forward.Items[0]
+		if !item.Historical || item.ID != active.Items[0].ID || item.PageSlug != delivered.PageSlug ||
+			item.Title != delivered.Title || item.SectionAnchor != delivered.SectionAnchor || item.RelationKind != "changes" ||
+			item.BasisClauseVersionID != delivered.BasisClauseVersionID || item.TargetClauseVersionID != delivered.TargetClauseVersionID ||
+			!slices.ContainsFunc(reverse.Items, func(r issueBaselineTestItem) bool { return reflect.DeepEqual(item, r) }) {
+			t.Fatalf("%s: binding differs from delivery: %+v", step, item)
+		}
+		t.Logf("%s: BR-4 reverse=%d forward=%d binding=%s basis=v%d target=v%d receipt=%s",
+			step, len(reverse.Items), len(forward.Items), item.ID, item.Basis.RevisionNumber, item.Target.RevisionNumber, got.Receipts[0].SnapshotSHA256)
+	}
+	checkHiddenIssue := func() {
+		t.Helper()
+		reverse, body := issueBaselineTestReverse(t, target, "member", "")
+		if len(reverse.Items) != 2 || reverse.RestrictedCount != 1 || strings.Contains(body, issue) || strings.Contains(body, "Delivery A") {
+			t.Fatalf("restricted issue exposed in reverse: %s", body)
+		}
+		t.Logf("access revoked: reverse=%d restricted=%d", len(reverse.Items), reverse.RestrictedCount)
+	}
+	checkHiddenContract := func() {
+		t.Helper()
+		forward, refs := issueBaselineTestRead(t, target, "member", issue)
+		got, body := readContractContext(f, issue, "member")
+		if len(forward.Items) != 0 || forward.RestrictedCount != 1 || strings.Contains(refs, "BR-4") ||
+			len(got.Receipts) != 0 || strings.Contains(body, before.Receipts[0].SnapshotSHA256) {
+			t.Fatalf("restricted contract exposed: %s %s", refs, body)
+		}
+		t.Logf("access revoked: forward=%d restricted=%d receipts=%d", len(forward.Items), forward.RestrictedCount, len(got.Receipts))
+	}
+
+	update(map[string]any{"project_id": nil})
+	check("detached")
+	removeProjectMemberRow(t, source.f.project, f.memberUser)
+	checkHiddenIssue()
+	checkHiddenContract()
+	addProjectMemberRow(t, source.f.project, f.memberUser)
+	update(map[string]any{"project_id": source.f.project})
+	check("rejoined")
+	destination := dbfx.Project(t, "Destination", testutil.Cols{"visibility": "private"})
+	addProjectMemberRow(t, destination, testUserID)
+	addProjectMemberRow(t, destination, f.memberUser)
+	update(map[string]any{"project_id": destination})
+	check("transferred")
+	update(map[string]any{"status": "in_progress"})
+	issueBaselineTestRequest(target, "session", "POST", issue, issueBaselineTestBody(target, "changes", target.basis, target.target)).Want(409)
+	check("reopened in another project")
+	removeProjectMemberRow(t, destination, f.memberUser)
+	issueBaselineTestRequest(target, "member", "GET", issue, nil).Want(404)
+	checkHiddenIssue()
+	addProjectMemberRow(t, destination, f.memberUser)
+	removeProjectMemberRow(t, f.project, f.memberUser)
+	checkHiddenContract()
 }
 
 func TestIssueBaselineBindingMoveAndSourceProjectCleanup(t *testing.T) {
