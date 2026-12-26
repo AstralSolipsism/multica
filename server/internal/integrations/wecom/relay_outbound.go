@@ -1024,18 +1024,10 @@ func (r *RelayOutbound) confirmInbox(ctx context.Context, eventID string) relayP
 		if state != claimAbsent {
 			return relayAccepted
 		}
-		// Converge ON the deadline, never past it: a trailing wait of a
-		// full step (~window/8) would cross the deadline into the pollCtx
-		// backstop, whose only room beyond it is window/8 + 1ms.
-		rem := time.Until(deadline)
-		if rem <= 0 {
+		if !time.Now().Before(deadline) {
 			break
 		}
-		wait := step
-		if rem < wait {
-			wait = rem
-		}
-		timer := time.NewTimer(wait)
+		timer := time.NewTimer(step)
 		select {
 		case <-timer.C:
 		case <-pollCtx.Done():
