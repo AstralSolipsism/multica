@@ -283,7 +283,7 @@ export function createLabrastroRealtimeMessageHandler(
         const wsId = getCurrentWsId();
         const id = (msg.payload as WSEventPayload<typeof msg.type>).project?.id;
         if (wsId && id) {
-          refreshClauseReferences(qc, wsId);
+          refreshClauseReferences(qc, wsId, "access");
           qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionIssues(wsId, id) });
         }
         return false;
@@ -293,7 +293,7 @@ export function createLabrastroRealtimeMessageHandler(
       case "member:removed": {
         const wsId = getCurrentWsId();
         if (wsId) {
-          refreshClauseReferences(qc, wsId);
+          refreshClauseReferences(qc, wsId, "access");
           qc.invalidateQueries({ queryKey: projectKeys.engineeringDecisionRoot(wsId) });
         }
         return false;

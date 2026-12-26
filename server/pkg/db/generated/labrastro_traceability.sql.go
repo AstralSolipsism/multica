@@ -11,6 +11,67 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listTraceabilityContractTargets = `-- name: ListTraceabilityContractTargets :many
+SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind,
+       v.semantic_version_id, basis.semantic_version_id AS basis_semantic_id,
+       (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
+FROM issue_baseline_clause_binding b
+JOIN project_baseline_clause_version v ON v.workspace_id = b.workspace_id AND v.project_id = b.target_project_id
+    AND v.clause_id = b.clause_id AND v.id = b.target_clause_version_id
+LEFT JOIN project_baseline_clause_version basis ON basis.workspace_id = b.workspace_id AND basis.project_id = b.target_project_id
+    AND basis.clause_id = b.clause_id AND basis.id = b.basis_clause_version_id AND b.relation_kind = 'changes'
+LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
+LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
+WHERE b.workspace_id = $1 AND b.issue_id = ANY($2::uuid[])
+`
+
+type ListTraceabilityContractTargetsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+}
+
+type ListTraceabilityContractTargetsRow struct {
+	IssueID            pgtype.UUID `json:"issue_id"`
+	IssueProjectID     pgtype.UUID `json:"issue_project_id"`
+	TargetProjectID    pgtype.UUID `json:"target_project_id"`
+	ClauseID           pgtype.UUID `json:"clause_id"`
+	RelationKind       string      `json:"relation_kind"`
+	SemanticVersionID  pgtype.UUID `json:"semantic_version_id"`
+	BasisSemanticID    pgtype.UUID `json:"basis_semantic_id"`
+	EngineeringEnabled bool        `json:"engineering_enabled"`
+}
+
+// Digest the full set of pinned obligations, including other pages and
+// projects, without assembling a task prompt or reopening terminal issues.
+func (q *Queries) ListTraceabilityContractTargets(ctx context.Context, arg ListTraceabilityContractTargetsParams) ([]ListTraceabilityContractTargetsRow, error) {
+	rows, err := q.db.Query(ctx, listTraceabilityContractTargets, arg.WorkspaceID, arg.IssueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTraceabilityContractTargetsRow{}
+	for rows.Next() {
+		var i ListTraceabilityContractTargetsRow
+		if err := rows.Scan(
+			&i.IssueID,
+			&i.IssueProjectID,
+			&i.TargetProjectID,
+			&i.ClauseID,
+			&i.RelationKind,
+			&i.SemanticVersionID,
+			&i.BasisSemanticID,
+			&i.EngineeringEnabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTraceabilityEvidence = `-- name: ListTraceabilityEvidence :many
 SELECT c.issue_id, c.id, c.revision,
        CASE WHEN starts_with(c.content, '/note N/A ') THEN c.content ELSE '' END::text AS note

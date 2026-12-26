@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -95,11 +96,13 @@ func (s *engineeringState) wikiRelatedIssues(r *http.Request, page pgtype.UUID, 
 
 type traceRow struct {
 	traceability.Matrix
-	ClauseID string                            `json:"clause_id,omitempty"`
-	Key      string                            `json:"clause_key"`
-	Title    string                            `json:"title"`
-	Bindings []traceBinding                    `json:"bindings"`
-	Sources  []issueBaselineRevisionSourceItem `json:"revision_sources"`
+	modelUnavailable bool
+	states           []traceability.State
+	ClauseID         string                            `json:"clause_id,omitempty"`
+	Key              string                            `json:"clause_key"`
+	Title            string                            `json:"title"`
+	Bindings         []traceBinding                    `json:"bindings"`
+	Sources          []issueBaselineRevisionSourceItem `json:"revision_sources"`
 }
 
 type traceBinding struct {
@@ -141,14 +144,23 @@ func (h *Handler) traceability(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, baselineError(400, "invalid_request"))
 		return
 	}
+	ctx := r.Context()
 	var issue pgtype.UUID
 	if query.Has("issue") {
 		issue, ok = parseUUIDOrBadRequest(w, query.Get("issue"), "issue")
 		if !ok {
 			return
 		}
+		row, err := s.q.GetIssueInWorkspaceWithoutDescription(ctx, db.GetIssueInWorkspaceWithoutDescriptionParams{WorkspaceID: s.project.WorkspaceID, ID: issue})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !hidden.CanSeeProject(row.ProjectID) {
+			writeError(w, http.StatusNotFound, "issue not found")
+			return
+		}
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
 	}
-	ctx := r.Context()
 	key, component := query.Get("clause"), query.Get("component")
 	rows, err := s.traceRows(ctx, key, component)
 	if err != nil {
@@ -178,7 +190,7 @@ func (h *Handler) traceability(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *engineeringState) traceRows(ctx context.Context, key, component string) ([]*traceRow, error) {
-	clauses, err := s.clauseRows(ctx)
+	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +198,12 @@ func (s *engineeringState) traceRows(ctx context.Context, key, component string)
 	if component != "" {
 		lookup = c4Lookup{kind: "component", value: component}
 	}
-	components, err := s.findC4Components(ctx, "", 0, lookup)
-	if err != nil {
+	components, err := s.findC4Components(ctx, catalog, "", 0, lookup)
+	// An incomplete Wiki model cannot prove coverage, but the underlying
+	// clause and its delivery history remain readable.
+	var modelErr *engineeringError
+	unavailable := errors.As(err, &modelErr) && (modelErr.status == 422 || modelErr.status == 503)
+	if err != nil && (component != "" || !unavailable) {
 		return nil, err
 	}
 	byClause := map[pgtype.UUID][]c4.Reference{}
@@ -201,12 +217,13 @@ func (s *engineeringState) traceRows(ctx context.Context, key, component string)
 	rows := []*traceRow{}
 	add := func(id, key, title string, refs []c4.Reference) {
 		row := &traceRow{ClauseID: id, Key: key, Title: title, Bindings: []traceBinding{}, Sources: []issueBaselineRevisionSourceItem{}}
+		row.modelUnavailable = unavailable
 		row.Components = append([]c4.Reference{}, refs...)
 		row.History = []traceability.Verification{}
 		rows = append(rows, row)
 	}
-	for _, c := range clauses {
-		if key != "" && key != c.ClauseKey && key != c.ID.String() {
+	for _, c := range catalog.clauses {
+		if key != "" && key != c.ClauseKey && catalog.refs[key].ID != c.ID {
 			continue
 		}
 		if component != "" && len(byClause[c.ID]) == 0 {
@@ -255,6 +272,7 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 		row.Sources = append(row.Sources, issueBaselineRevisionSourceResponse(v, s.issuePrefix))
 	}
 	issues := map[pgtype.UUID]*traceIssue{}
+	statuses := issuestatus.NewResolver(s.project.WorkspaceID)
 	visible := bindings[:0]
 	for _, b := range bindings {
 		row := byID[b.ClauseID]
@@ -266,54 +284,69 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			continue
 		}
 		visible = append(visible, b)
-		issues[b.IssueID] = &traceIssue{issue: db.Issue{ID: b.IssueID, ProjectID: b.CurrentProjectID, WorkspaceID: b.WorkspaceID, Status: b.IssueStatus, CreatedAt: b.IssueCreatedAt}}
+		if issues[b.IssueID] == nil {
+			category := statuses.Category(ctx, h.issueStatusCatalog(), b.IssueStatus)
+			// A completed delivery stays read-only. Its original project still
+			// owns its reviews and boundary checks after the issue is moved.
+			issues[b.IssueID] = &traceIssue{category: category, verdictContext: verdictContext{
+				issue:  db.Issue{ID: b.IssueID, ProjectID: b.IssueProjectID, WorkspaceID: b.WorkspaceID, Status: b.IssueStatus, CreatedAt: b.IssueCreatedAt},
+				active: !b.Historical || category == issuestatus.CategoryDone,
+			}}
+		}
 	}
 	if len(issues) > 0 {
 		if err = s.loadTraceEvidence(ctx, hidden, issues); err != nil {
 			return err
 		}
 	}
-	statuses := issuestatus.NewResolver(s.project.WorkspaceID)
 	for _, b := range visible {
 		row, t := byID[b.ClauseID], issues[b.IssueID]
-		item := issueBaselineBindingResponse(b, s.issuePrefix, statuses.Category(ctx, h.issueStatusCatalog(), b.IssueStatus))
-		binding := t.binding(item)
-		applicable := b.TargetMatchesEffective
-		if b.TargetVersionState == "approved_pending" {
-			var scope clauses.Scope
-			if err = json.Unmarshal(b.AppliesToScope, &scope); err != nil {
-				return err
-			}
-			applicable = scope.Applies(b.IssueID, b.Milestone, b.IssueCreatedAt.Time, b.ApprovedAt.Time)
+		item := issueBaselineBindingResponse(b, s.issuePrefix, t.category)
+		if err := row.addBinding(b, t, item); err != nil {
+			return err
 		}
-		if !applicable {
-			for i, v := range binding.Verdicts {
-				if v.Validity == "valid" {
-					binding.Verdicts[i].Validity = "stale_contract"
-				}
-			}
-		}
-		row.Restricted += t.restricted
-		binding.Assessment = row.Assess(item.IssueID, applicable && !item.Historical && t.restricted == 0, binding.Patches, binding.Verdicts)
-		row.Bindings = append(row.Bindings, binding)
 	}
 	for _, row := range rows {
-		var states []traceability.State
-		for _, b := range row.Bindings {
-			if !b.Historical {
-				states = append(states, b.Current)
+		if len(row.states) == 0 && len(row.History) > 0 {
+			row.states = append(row.states, traceability.NeedsConfirmation)
+		}
+		row.Classify(row.states)
+	}
+	return nil
+}
+
+func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *traceIssue, item issueBaselineBindingItem) error {
+	binding := t.binding(item)
+	current := !b.Historical || t.category == issuestatus.CategoryDone && b.EngineeringEnabled && b.TargetMatchesEffective
+	applicable := b.TargetMatchesEffective
+	if !b.Historical && b.TargetVersionState == "approved_pending" {
+		var scope clauses.Scope
+		if err := json.Unmarshal(b.AppliesToScope, &scope); err != nil {
+			return err
+		}
+		applicable = scope.Applies(b.IssueID, b.Milestone, b.IssueCreatedAt.Time, b.ApprovedAt.Time)
+	}
+	if !applicable {
+		for i, v := range binding.Verdicts {
+			if v.Validity == "valid" {
+				binding.Verdicts[i].Validity = "stale_contract"
 			}
 		}
-		if len(states) == 0 && len(row.History) > 0 {
-			states = append(states, traceability.NeedsConfirmation)
-		}
-		row.Classify(states)
+	}
+	if t.restricted > 0 && !slices.ContainsFunc(row.Bindings, func(other traceBinding) bool { return other.IssueID == item.IssueID }) {
+		row.Restricted += t.restricted
+	}
+	binding.Assessment = row.Assess(item.IssueID, current && applicable && !row.modelUnavailable && t.restricted == 0, binding.Patches, binding.Verdicts)
+	row.Bindings = append(row.Bindings, binding)
+	if current {
+		row.states = append(row.states, binding.Current)
 	}
 	return nil
 }
 
 type traceIssue struct {
-	issue      db.Issue
+	verdictContext
+	category   string
 	patches    []traceability.Patch
 	restricted int
 	verdicts   []traceability.Verdict
@@ -326,10 +359,12 @@ type traceIssue struct {
 func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden projectaccess.Hidden, issues map[pgtype.UUID]*traceIssue) error {
 	ws := s.project.WorkspaceID
 	ids := make([]pgtype.UUID, 0, len(issues))
-	for id := range issues {
+	projects := make([]pgtype.UUID, 0, len(issues))
+	for id, t := range issues {
 		ids = append(ids, id)
+		projects = append(projects, t.issue.ProjectID)
 	}
-	patches, err := s.q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: ws, IssueIds: ids})
+	patches, err := s.q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: ws, IssueIds: ids, ProjectIds: projects})
 	if err != nil {
 		return err
 	}
@@ -345,6 +380,11 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	for _, v := range verdicts {
 		reviews[v.IssueID] = append(reviews[v.IssueID], v)
 	}
+	if len(reviews) > 0 {
+		if err := s.loadTraceContracts(ctx, hidden, issues, slices.Collect(maps.Keys(reviews))); err != nil {
+			return err
+		}
+	}
 	var refs []pgtype.UUID
 	for id, t := range issues {
 		if err = t.loadPatches(ctx, s.q, byIssue[id]); err != nil {
@@ -353,7 +393,8 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		if len(reviews[id]) == 0 {
 			continue
 		}
-		list, err := assessVerdicts(ctx, s.q, t.issue, hidden, reviews[id], byIssue[id], nil)
+		t.contract.Digest = traceability.SnapshotDigest(t.contract.Clauses)
+		list, err := t.assessVerdicts(ctx, s.q, hidden, reviews[id], byIssue[id], nil)
 		if err != nil {
 			return err
 		}
@@ -413,6 +454,25 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 				v.Evidence[i].Unavailable = !ok || revision != e.Revision
 			}
 		}
+	}
+	return nil
+}
+
+func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projectaccess.Hidden, issues map[pgtype.UUID]*traceIssue, ids []pgtype.UUID) error {
+	targets, err := s.q.ListTraceabilityContractTargets(ctx, db.ListTraceabilityContractTargetsParams{WorkspaceID: s.project.WorkspaceID, IssueIds: ids})
+	if err != nil {
+		return err
+	}
+	for _, b := range targets {
+		t := issues[b.IssueID]
+		if !b.EngineeringEnabled || !hidden.CanSeeProject(b.TargetProjectID) || b.IssueProjectID != t.issue.ProjectID {
+			t.active = false
+			continue
+		}
+		t.contract.Clauses = append(t.contract.Clauses, traceability.Clause{
+			TargetProjectID: b.TargetProjectID.String(), ClauseID: b.ClauseID.String(), RelationKind: b.RelationKind,
+			SemanticVersionID: b.SemanticVersionID.String(), BasisSemanticID: uuidToString(b.BasisSemanticID),
+		})
 	}
 	return nil
 }

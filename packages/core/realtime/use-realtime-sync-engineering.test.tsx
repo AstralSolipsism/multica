@@ -228,7 +228,7 @@ it.each([
   act(() => { replayRealtimeEvent({ type, payload }); });
   expect(qc.getQueryState(project)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(sibling)?.isInvalidated).toBe(type !== "project:updated");
-  expect(qc.getQueryState(trace)?.isInvalidated).toBe(true);
+  expect(qc.getQueryData(trace)).toBeUndefined();
   expect(qc.getQueryState(footer)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });

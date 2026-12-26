@@ -2,6 +2,7 @@
 WITH bindings AS (
     SELECT b.*, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
+           (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled,
            (i.project_id IS DISTINCT FROM b.issue_project_id
             OR i.status = ANY(sqlc.arg('completed_status_keys')::text[])
             OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
@@ -17,7 +18,7 @@ WITH bindings AS (
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
-       b.created_at, b.updated_at, b.historical,
+       b.created_at, b.updated_at, b.historical, b.engineering_enabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN sqlc.narg('page_id')::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
        tv.content_sha256 AS target_hash, (tr.id <> p.current_revision_id) AS pinned_revision,

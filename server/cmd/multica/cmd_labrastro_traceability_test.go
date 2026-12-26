@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,5 +27,10 @@ func TestBaselineTraceability(t *testing.T) {
 	got := calls()
 	if len(got) != 1 || !strings.HasSuffix(got[0].Path, "/baseline/traceability") || got[0].Query.Encode() != "clause=BR-4&component=app.orders&state=needs_confirmation" {
 		t.Fatal(got)
+	}
+	out, stderr, code = executeBaseline(t, "traceability", baselineTestProject, "--issue", baselineTestIssueID, "--output", "json")
+	got = calls()
+	if code != 0 || len(got) != 2 || got[1].Query.Get("issue") != baselineTestIssueID || !json.Valid([]byte(out)) || !strings.Contains(out, "historical_verifications") {
+		t.Fatal(got, out, stderr)
 	}
 }

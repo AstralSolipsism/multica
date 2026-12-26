@@ -28,7 +28,11 @@ ORDER BY created_at DESC, id DESC;
 
 -- name: ListReviewPatches :many
 -- Only findings from the current comparison may supplement a partial delta.
-WITH linked AS (
+-- The matrix supplies the delivery project even after an issue moves.
+WITH requested AS (
+    SELECT unnest(sqlc.arg(issue_ids)::uuid[]) AS issue_id,
+           unnest(sqlc.arg(project_ids)::uuid[]) AS project_id
+), linked AS (
     SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
@@ -40,7 +44,7 @@ WITH linked AS (
 SELECT p.*, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
        b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings
-FROM linked p JOIN issue i ON i.id = p.issue_id AND i.workspace_id = $1
+FROM linked p JOIN requested i ON i.issue_id = p.issue_id
 LEFT JOIN LATERAL (
     SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id

@@ -48,7 +48,7 @@ function TraceabilityMatrix({ wsId, projectId, clause }: Props) {
   const paths = useWorkspacePaths();
   const query = useQuery(traceabilityOptions(wsId, projectId, clause));
   const row = query.data?.items[0];
-  if (query.isFetching || query.isPending) return <Skeleton className="mb-2 h-16" aria-busy="true" />;
+  if (query.isPending) return <Skeleton className="mb-2 h-16" aria-busy="true" />;
   if (query.isError || !row) return <Button size="xs" variant="ghost" onClick={() => void query.refetch()}>{t(($) => $.clauseBindings.loadFailed)}</Button>;
   const restricted = query.data.restricted_cross_project_count;
   return <div className="space-y-2 px-2 pb-3 pt-1">
@@ -179,7 +179,7 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
     {b.notes.filter(n => n.column === column).map(n => <p key={n.comment_id}>
       <AppLink className={link} href={`${issue}#comment-${n.comment_id}`}>{t(($) => $.traceability.note)}</AppLink> · {n.reason}
     </p>)}
-    {!b.historical && b.cells[column] !== "verified" && b.target && <NoteEditor binding={b} column={column} refresh={refresh} />}
+    {!b.historical && b.cells[column] !== "verified" && b.target && <NoteEditor key={b.targetVersionId} binding={b} column={column} refresh={refresh} />}
   </div>;
 }
 
@@ -197,6 +197,7 @@ function NoteEditor({ binding, column, refresh }: Pick<BindingProps, "binding" |
         const content = `/note N/A ${column} ${binding.id} ${binding.targetVersionId}\n${reason.trim()}`;
         try {
           await save.mutateAsync({ content, optimistic: false });
+          setReason("");
           refresh();
         } catch { toast.error(t(($) => $.traceability.failed)); }
       }}>

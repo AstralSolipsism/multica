@@ -126,7 +126,10 @@ func (q *Queries) DeleteReviewVerdictsForWorkspace(ctx context.Context, workspac
 }
 
 const listReviewPatches = `-- name: ListReviewPatches :many
-WITH linked AS (
+WITH requested AS (
+    SELECT unnest($2::uuid[]) AS issue_id,
+           unnest($3::uuid[]) AS project_id
+), linked AS (
     SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY($2::uuid[])
@@ -138,7 +141,7 @@ WITH linked AS (
 SELECT p.kind, p.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha, p.html_url, p.state, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
        b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings
-FROM linked p JOIN issue i ON i.id = p.issue_id AND i.workspace_id = $1
+FROM linked p JOIN requested i ON i.issue_id = p.issue_id
 LEFT JOIN LATERAL (
     SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
@@ -151,6 +154,7 @@ ORDER BY p.pr_number, p.id
 type ListReviewPatchesParams struct {
 	WorkspaceID pgtype.UUID   `json:"workspace_id"`
 	IssueIds    []pgtype.UUID `json:"issue_ids"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
 }
 
 type ListReviewPatchesRow struct {
@@ -170,8 +174,9 @@ type ListReviewPatchesRow struct {
 }
 
 // Only findings from the current comparison may supplement a partial delta.
+// The matrix supplies the delivery project even after an issue moves.
 func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesParams) ([]ListReviewPatchesRow, error) {
-	rows, err := q.db.Query(ctx, listReviewPatches, arg.WorkspaceID, arg.IssueIds)
+	rows, err := q.db.Query(ctx, listReviewPatches, arg.WorkspaceID, arg.IssueIds, arg.ProjectIds)
 	if err != nil {
 		return nil, err
 	}

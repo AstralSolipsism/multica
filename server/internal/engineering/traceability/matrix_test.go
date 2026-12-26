@@ -36,10 +36,20 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	other := patch
 	other.ID = qa.PR
 	check(Unverified, patch, other)
-	if got := m.Assess("issue", true, []Patch{patch, other}, []Verdict{review, qa}); got.Cells.Review == Verified || got.Cells.QA == Verified || got.Cells.Tests == Verified {
+	if got := m.Assess("issue", true, []Patch{patch, other}, []Verdict{review, qa}); got.Cells.Implementation != Verified || got.Cells.Review == Verified || got.Cells.QA == Verified || got.Cells.Tests == Verified {
 		t.Fatal(got)
 	}
 	qa.PR = "one"
+	other.State = "closed"
+	check(Verified, patch, other)
+	block := Verdict{PR: "one", Stage: "re_review", Latest: true, Validity: "valid", Outcome: "changes_requested"}
+	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{block, review, qa}); got.Cells.Review == Verified || got.Current != Unverified {
+		t.Fatal(got)
+	}
+	block.Stage = "admission"
+	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{block, review, qa}); got.Cells.Implementation == Verified || got.Current != Unverified {
+		t.Fatal(got)
+	}
 	patch.Boundary = "violated"
 	check(Unverified, patch)
 	patch.Boundary = "passed"
