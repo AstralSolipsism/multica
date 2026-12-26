@@ -816,6 +816,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 	if err := q.DeleteContractAssembliesForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
+	if err := q.DeleteWorkspacePRBoundaryChecks(ctx, workspace); err != nil {
+		return err
+	}
 	if err := q.LabrastroDeleteWorkspaceEngineering(ctx, workspace); err != nil {
 		return err
 	}
@@ -824,6 +827,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
 	if err := q.DeleteContractAssembliesForProject(ctx, db.DeleteContractAssembliesForProjectParams{WorkspaceID: workspaceID, IssueProjectID: projectID}); err != nil {
+		return err
+	}
+	if err := q.DeleteProjectPRBoundaryChecks(ctx, db.DeleteProjectPRBoundaryChecksParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}
 	return q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})

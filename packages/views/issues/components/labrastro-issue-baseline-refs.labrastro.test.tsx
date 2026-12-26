@@ -35,6 +35,7 @@ const clauseBindingWire = {
 const clauseBinding = IssueClauseBindingSchema.parse(clauseBindingWire);
 const config = vi.fn(), refs = vi.fn(), setMilestones = vi.fn();
 const bindings = vi.fn(), projects = vi.fn(), clauses = vi.fn();
+const boundaryCheck = vi.fn();
 const createBinding = vi.fn(), updateBinding = vi.fn(), deleteBinding = vi.fn();
 let client: ReturnType<typeof createQueryClient>;
 
@@ -46,6 +47,7 @@ beforeEach(() => {
     issueMilestones: {},
   });
   refs.mockReset().mockResolvedValue({ items: [] });
+  boundaryCheck.mockReset().mockResolvedValue(null);
   bindings.mockReset().mockResolvedValue({ items: [], restrictedCount: 0 });
   projects.mockReset().mockResolvedValue({ projects: [] });
   clauses.mockReset().mockResolvedValue([]);
@@ -57,6 +59,7 @@ beforeEach(() => {
     getProjectEngineeringConfig: config,
     getProjectWikiIssueRefs: refs,
     getIssueClauseBindings: bindings,
+    getIssueBoundaryCheck: boundaryCheck,
     listProjects: projects,
     listWikiClauses: clauses,
     createIssueClauseBinding: createBinding,
@@ -78,6 +81,25 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek") {
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
 }
+
+it("keeps boundary evidence visible when the patch and model have changed", async () => {
+  boundaryCheck.mockResolvedValue({
+    status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true, stale_model: true,
+    c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 1, unknown_count: 0, uncovered_count: 1,
+    findings: [
+      { kind: "forbidden", rule: "missing_directed_relation", file: "api/main.go", line: 12, source: "api", target: "db" },
+      { kind: "uncovered", rule: "incomplete_analysis", file: "api/run.sh", line: 0 },
+    ],
+  });
+  renderRefs("project");
+  const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  expect(card.getByText("api/main.go:12")).toBeTruthy();
+  expect(card.getByText("api → db")).toBeTruthy();
+  expect(card.getByText("api/run.sh")).toBeTruthy();
+  expect(card.getByText("design · v3")).toBeTruthy();
+  expect(card.getByText("The PR head has changed. Recheck the patch.")).toBeTruthy();
+  expect(card.getByText("This model differs from the applicable revision.")).toBeTruthy();
+});
 
 it.each([null, "project"])("skips engineering section when engineering is unavailable for project %s", async (projectId) => {
   config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });

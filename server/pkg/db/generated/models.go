@@ -1454,6 +1454,27 @@ type IssuePrAutomation struct {
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 }
 
+type IssuePrBoundaryCheck struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	IssueID          pgtype.UUID        `json:"issue_id"`
+	PullRequestKind  string             `json:"pull_request_kind"`
+	PullRequestID    pgtype.UUID        `json:"pull_request_id"`
+	HeadSha          string             `json:"head_sha"`
+	BaseSha          string             `json:"base_sha"`
+	C4RevisionID     pgtype.UUID        `json:"c4_revision_id"`
+	C4RevisionNumber int32              `json:"c4_revision_number"`
+	C4PageSlug       string             `json:"c4_page_slug"`
+	Status           string             `json:"status"`
+	AllowedCount     int32              `json:"allowed_count"`
+	ForbiddenCount   int32              `json:"forbidden_count"`
+	UnknownCount     int32              `json:"unknown_count"`
+	UncoveredCount   int32              `json:"uncovered_count"`
+	Findings         []byte             `json:"findings"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type IssueProperty struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

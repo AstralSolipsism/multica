@@ -132,4 +132,5 @@ export function projectWikiSearchOptions(wsId: string, projectId: string, q: str
 export * from "./baseline-comment-queries";
 export * from "./baseline-comment-anchors";
 export { clauseOptions } from "./clause-queries";
+export { issueBoundaryCheckOptions } from "./boundary-check-queries";
 export { clauseBindingKeys, issueClauseBindingsOptions } from "./clause-binding-queries";

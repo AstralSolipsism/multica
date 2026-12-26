@@ -477,6 +477,38 @@
     "deferred": "В очереди после текущего запуска",
     "steered": "Отправлено в текущий запуск"
   },
+  "boundary": {
+    "title": "Проверка архитектуры",
+    "pr": "PR",
+    "worktree": "Рабочая копия",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "PR изменился. Проверьте патч ещё раз.",
+    "staleModel": "Модель отличается от применимой версии.",
+    "failed": "Не удалось загрузить результат проверки.",
+    "status": {
+      "passed": "Пройдено",
+      "passed_with_unknowns": "Нужна проверка",
+      "violated": "Нарушение",
+      "unknown": "Неизвестно"
+    },
+    "kind": {
+      "allowed": "Разрешено",
+      "forbidden": "Запрещено",
+      "unknown": "Неизвестно",
+      "uncovered": "Не проверено"
+    },
+    "rule": {
+      "missing_directed_relation": "Модель C4 не разрешает зависимость в этом направлении.",
+      "unresolved_dependency": "Не удалось определить зависимость.",
+      "missing_path": "Нет подходящего metadata.path.",
+      "missing_module": "Отсутствует корректный go.mod.",
+      "incomplete_analysis": "Нет полного результата нативного анализа.",
+      "missing_test_declaration": "Для #contract не указан metadata.test.",
+      "unverified_test": "Тест #contract отсутствует или не проверен.",
+      "no_changed_files": "Нет данных об изменённых файлах.",
+      "other": "Проверьте подробности."
+    }
+  },
   "wikiIssues": {
     "link": "Связать с существующей задачей",
     "sameProject": "Выберите задачу этого проекта.",

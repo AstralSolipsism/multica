@@ -477,6 +477,38 @@
     "deferred": "現在の実行後に処理します",
     "steered": "現在の実行に送信しました"
   },
+  "boundary": {
+    "title": "アーキテクチャの境界",
+    "pr": "PR",
+    "worktree": "作業ツリー",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "PR が更新されました。差分を再確認してください。",
+    "staleModel": "適用対象のモデルと異なる版です。",
+    "failed": "境界チェックを読み込めません。",
+    "status": {
+      "passed": "合格",
+      "passed_with_unknowns": "要確認",
+      "violated": "違反あり",
+      "unknown": "不明"
+    },
+    "kind": {
+      "allowed": "許可",
+      "forbidden": "禁止",
+      "unknown": "不明",
+      "uncovered": "対象外"
+    },
+    "rule": {
+      "missing_directed_relation": "C4 モデルにこの方向の依存関係がありません。",
+      "unresolved_dependency": "依存先を特定できません。",
+      "missing_path": "一致する metadata.path がありません。",
+      "missing_module": "有効な go.mod がありません。",
+      "incomplete_analysis": "ネイティブ解析の結果が不完全です。",
+      "missing_test_declaration": "#contract に metadata.test がありません。",
+      "unverified_test": "#contract のテストが未登録または未確認です。",
+      "no_changed_files": "変更ファイルがありません。",
+      "other": "チェック結果を確認してください。"
+    }
+  },
   "wikiIssues": {
     "link": "既存のタスクを関連付ける",
     "sameProject": "このプロジェクト内のタスクを選択してください。",

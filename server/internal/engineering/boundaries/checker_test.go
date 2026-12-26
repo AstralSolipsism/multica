@@ -1,0 +1,130 @@
+package boundaries
+
+import (
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/engineering/c4"
+)
+
+func TestClassifyAllowedForbiddenUnknown(t *testing.T) {
+	model := &c4.C4CanvasModel{
+		Elements: []c4.Element{
+			{ID: "app.api", Metadata: map[string]any{"path": "api"}},
+			{ID: "app.api.orders", Tags: []string{"contract"}, Metadata: map[string]any{"path": "api/orders", "test": "api/orders/orders_test.go::TestBoundary"}},
+			{ID: "app.data", Metadata: map[string]any{"path": "data"}},
+			{ID: "app.data.sql", Metadata: map[string]any{"path": "data/sql"}},
+			{ID: "app.types", Metadata: map[string]any{"path": "pkg:shared"}},
+		},
+		Edges: []c4.Edge{{Source: "app.api", Target: "app.data"}, {Source: "app.api.orders", Target: "app.types"}},
+	}
+	files := []File{
+		{Path: "go.mod", Content: "module example.org/store\n", ContextOnly: true},
+		{Path: "api/orders/orders.go", AddedLines: []int{4, 5, 6}, Content: `package orders
+import (
+	"example.org/store/data"
+	_ "example.org/store/data/sql"
+	"shared/types"
+	"example.org/store/api/orders-extra"
+)
+// import "example.org/store/data/sql"`},
+		{Path: "api/orders/cart.ts", Imports: []Import{{Line: 7, Dynamic: true}, {Line: 10, Specifier: "../../data/sql/query"}}},
+		{Path: "api/orders/script.sh"},
+		{Path: "api/orders/orders_test.go", ContextOnly: true, Content: "package orders\n// func TestBoundary() {}"},
+	}
+	r, err := Check(model, "", files)
+	if err != nil || r.Status != "violated" || r.Allowed != 2 || r.Forbidden != 2 || r.Unknown != 1 || r.Uncovered != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	f := r.Findings[1]
+	if f.Kind != "forbidden" || f.File != "api/orders/orders.go" || f.Line != 4 || f.Column != 4 || f.Source != "app.api.orders" || f.Target != "app.data.sql" || f.Rule == "" {
+		t.Fatal(f)
+	}
+	files[4].Content = "package orders\nfunc TestBoundary(t *testing.T) {}"
+	files[1].AddedLines = []int{5}
+	r, err = Check(model, "", []File{files[0], files[1], files[4]})
+	if err != nil || r.Status != "passed" || r.Allowed != 1 {
+		t.Fatal(r, err)
+	}
+	if classify(Finding{Source: "app.api", Target: "app.types"}, model.Edges).Kind != "allowed" ||
+		classify(Finding{Source: "app.types", Target: "app.api"}, model.Edges).Kind != "forbidden" {
+		t.Fatal("child relations must project upwards in their declared direction")
+	}
+}
+
+func TestUnifiedPatchPositions(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "db", Metadata: map[string]any{"path": "db"}},
+	}}
+	const patch = `diff --git a/api/order.csproj b/api/order.csproj
+--- a/api/order.csproj
++++ b/api/order.csproj
+@@ -5,2 +5,2 @@
+ <ItemGroup>
+-  <ProjectReference Include="old.csproj"/>
++  <ProjectReference Include="..\db\db.csproj"/>
+@@ -40,0 +41 @@
++<ProjectReference Include="$(Project)"/>
+`
+	r, err := Check(model, patch, nil)
+	if err != nil || r.Status != "violated" || r.Forbidden != 1 || r.Unknown != 1 {
+		t.Fatal(r, err)
+	}
+	var lines []int
+	for _, f := range r.Findings {
+		if f.Kind != "uncovered" {
+			lines = append(lines, f.Line)
+		}
+	}
+	if len(lines) != 2 || lines[0] != 6 || lines[1] != 41 {
+		t.Fatal(r)
+	}
+	if _, err = Check(model, patch, []File{{Path: "api/order.csproj", Content: "different snapshot"}}); err != ErrInvalidPatch {
+		t.Fatal(err)
+	}
+	if _, err = Check(model, "--- a/file\n+++ b/file\n@@ -0,0 +1,2 @@\n+partial\n", nil); err != ErrInvalidPatch {
+		t.Fatal(err)
+	}
+}
+
+func TestPatchAndSnapshotCheckOnlyMatchingAddedLines(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "db", Metadata: map[string]any{"path": "db"}},
+	}}
+	const patch = `--- a/api/main.go
++++ b/api/main.go
+@@ -2 +2,2 @@
+ import "shop/old"
++import "shop/db"
+`
+	files := []File{
+		{Path: "api/main.go", Content: "package api\nimport \"shop/old\"\nimport \"shop/db\"\n", AddedLines: []int{2}},
+		{Path: "go.mod", Content: "module shop\n"},
+	}
+	r, err := Check(model, patch, files)
+	if err != nil || len(r.Findings) != 1 || r.Forbidden != 1 || r.Findings[0].Line != 3 || r.Findings[0].Target != "db" {
+		t.Fatal(r, err)
+	}
+	files[0].Content = "package api\nimport \"shop/old\"\nimport \"shop/other\"\n"
+	if _, err := Check(model, patch, files); err != ErrInvalidPatch {
+		t.Fatalf("mismatched snapshot accepted: %v", err)
+	}
+}
+
+func TestCoverageRequiresModelAndEvidence(t *testing.T) {
+	files := []File{{Path: "src/main.go", Content: "package main"}}
+	if r, err := Check(nil, "", files); err != nil || r.Status != "no_model" {
+		t.Fatal(r, err)
+	}
+	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "src"}}}
+	r, err := Check(model, "", []File{{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 2 || r.Findings[0].Rule != "missing_path" {
+		t.Fatal(r, err)
+	}
+	model.Elements[0].Metadata = map[string]any{"path": "src"}
+	r, err = Check(model, "", files)
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "missing_module" {
+		t.Fatal(r, err)
+	}
+}

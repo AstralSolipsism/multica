@@ -1,0 +1,301 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
+	"github.com/spf13/cobra"
+)
+
+func init() {
+	issueCmd.AddCommand(newBoundaryCheckCmd())
+}
+
+func newBoundaryCheckCmd() *cobra.Command {
+	root := &cobra.Command{Use: "boundary-check", Short: "Compare new dependencies with a Wiki C4 model"}
+	for _, action := range []string{"run", "get"} {
+		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runBoundaryCheck}
+		c.Flags().String("pr", "", "Linked pull request ID or number")
+		c.Flags().String("c4-revision", "", "Wiki revision number or UUID (default: bound target or effective model)")
+		c.Flags().String("head-sha", "", "Patch head commit")
+		c.Flags().String("worktree", "", "Repository root at or below the current directory (use its HEAD)")
+		c.Flags().String("output", "text", "Output format: text or json")
+		if action == "run" {
+			c.Flags().String("base-sha", "", "Comparison commit (required with --pr and --worktree)")
+			c.Flags().String("patch-file", "", "Unified diff file")
+			c.Flags().String("changed-files", "", "JSON array of changed files with source or native import results")
+			c.MarkFlagsMutuallyExclusive("worktree", "patch-file")
+			c.MarkFlagsMutuallyExclusive("worktree", "changed-files")
+			c.Long = `Check an existing patch, a local worktree, or a native analyzer's JSON.
+--worktree sends changed paths, Go and project sources, supporting go.mod files,
+and test entry points in affected Go packages.
+Use --base-sha to include committed changes. With --pr it compares the merge base
+to the committed HEAD and excludes local edits.
+--changed-files accepts [{ "path":"ui/cart.ts", "imports":[{"line":4,"specifier":"./api"},
+{"line":5,"dynamic":true}] }]. Supply repository-relative "resolved" paths or "pkg:" names
+when the analyzer resolves aliases. Omitted imports mean missing coverage, [] means none.
+Combine with --patch-file to filter imports by added lines. Mark supporting files with
+"context_only":true, and supply "tests" with test names for non-Go entry points.`
+		}
+		root.AddCommand(c)
+	}
+	return root
+}
+
+func runBoundaryCheck(cmd *cobra.Command, args []string) error {
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	head := mustString(cmd, "head-sha")
+	var worktree *os.Root
+	if dir := mustString(cmd, "worktree"); dir != "" {
+		worktree, err = openProjectInputDir(dir, "worktree")
+		if err != nil {
+			return err
+		}
+		defer worktree.Close()
+		actual, err := boundaryGit(ctx, worktree.Name(), "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return err
+		}
+		if head != "" && head != strings.TrimSpace(actual) {
+			return fmt.Errorf("--head-sha does not match worktree HEAD")
+		}
+		head = strings.TrimSpace(actual)
+	}
+	issue, err := resolveIssueRef(ctx, client, args[0])
+	if err != nil {
+		return err
+	}
+	endpoint := "/api/issues/" + url.PathEscape(issue.ID) + "/boundary-checks"
+	refs := url.Values{}
+	if ref := mustString(cmd, "pr"); ref != "" {
+		var listed struct {
+			PRs []map[string]any `json:"pull_requests"`
+		}
+		if err := client.GetJSON(ctx, issuePullRequestsPath(issue.ID), &listed); err != nil {
+			return err
+		}
+		id, err := matchLinkedPullRequest(listed.PRs, ref)
+		if err != nil {
+			return err
+		}
+		refs.Set("pull_request_id", id)
+	}
+	if rev := mustString(cmd, "c4-revision"); rev != "" {
+		refs.Set("c4_revision_id", rev)
+	}
+	if head != "" {
+		refs.Set("head_sha", head)
+	}
+	var raw json.RawMessage
+	if cmd.Name() == "get" {
+		err = client.GetJSON(ctx, endpoint+"?"+refs.Encode(), &raw)
+	} else {
+		if head == "" {
+			return fmt.Errorf("supply --head-sha or --worktree")
+		}
+		base := mustString(cmd, "base-sha")
+		body := map[string]any{"base_sha": base}
+		for key := range refs {
+			body[key] = refs.Get(key)
+		}
+		if worktree != nil {
+			files, base, err := boundaryWorktree(ctx, worktree, head, base, refs.Has("pull_request_id"))
+			if err != nil {
+				return err
+			}
+			body["base_sha"], body["changed_files"] = base, files
+		}
+		if file := mustString(cmd, "patch-file"); file != "" {
+			patch, err := readProjectTextFile(file, "patch-file", 4<<20)
+			if err != nil {
+				return err
+			}
+			body["patch_text"] = patch
+		}
+		if file := mustString(cmd, "changed-files"); file != "" {
+			input, err := readProjectTextFile(file, "changed-files", 4<<20)
+			if err != nil {
+				return err
+			}
+			body["changed_files"] = json.RawMessage(input)
+		}
+		err = client.PostJSON(ctx, endpoint, body, &raw)
+	}
+	if err != nil {
+		return err
+	}
+	return printBoundaryCheck(cmd, raw)
+}
+
+func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
+	if mustString(cmd, "output") == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
+	var report *struct {
+		Status     string
+		Head       string `json:"head_sha"`
+		Base       string `json:"base_sha"`
+		Page       string `json:"c4_page_slug"`
+		Revision   int    `json:"c4_revision_number"`
+		StalePatch bool   `json:"stale_patch"`
+		StaleModel bool   `json:"stale_model"`
+		Findings   []boundaries.Finding
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	if report == nil {
+		fmt.Fprintln(out, "No boundary check found.")
+		return nil
+	}
+	fmt.Fprintf(out, "%s  head=%s", report.Status, report.Head)
+	if report.Base != "" {
+		fmt.Fprintf(out, " base=%s", report.Base)
+	}
+	if report.Page != "" {
+		fmt.Fprintf(out, "  %s v%d", report.Page, report.Revision)
+	}
+	if report.StalePatch {
+		fmt.Fprint(out, "  stale_patch")
+	}
+	if report.StaleModel {
+		fmt.Fprint(out, "  stale_model")
+	}
+	fmt.Fprintln(out)
+	for _, f := range report.Findings {
+		location := f.File
+		if f.Line > 0 {
+			location = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		fmt.Fprintln(out, f.Kind, location, f.Source, f.Target, f.Dependency, f.Rule)
+	}
+	return nil
+}
+
+func boundaryGit(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s in --worktree: %w", args[0], err)
+	}
+	return string(out), nil
+}
+
+func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr bool) ([]boundaries.File, string, error) {
+	git := func(args ...string) (string, error) { return boundaryGit(ctx, root.Name(), args...) }
+	if base == "" {
+		if pr {
+			return nil, "", fmt.Errorf("--base-sha is required for a PR comparison")
+		}
+		base = head
+	} else {
+		ref, err := git("rev-parse", "--verify", "--end-of-options", base+"^{commit}")
+		if err != nil {
+			return nil, "", err
+		}
+		base = strings.TrimSpace(ref)
+	}
+	comparison := base
+	if pr {
+		// Preserve the requested base SHA in the report, but exclude
+		// changes made only on the target branch since the fork.
+		comparison += "..." + head
+	}
+	diff, err := git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", comparison, "--")
+	if err != nil {
+		return nil, "", err
+	}
+	var files []boundaries.File
+	if diff != "" {
+		files, err = boundaries.PatchFiles(diff)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	if !pr {
+		others, err := git("ls-files", "--others", "--exclude-standard", "-z")
+		if err != nil {
+			return nil, "", err
+		}
+		for name := range strings.SplitSeq(others, "\x00") {
+			if name != "" {
+				files = append(files, boundaries.File{Path: name})
+			}
+		}
+	}
+	// Never follow a symlink from a patch into the rest of the filesystem.
+	read := func(name string) (string, bool) {
+		if pr {
+			src, err := git("show", head+":"+name)
+			return src, err == nil
+		}
+		stat, err := root.Lstat(name)
+		if err != nil || !stat.Mode().IsRegular() {
+			return "", false
+		}
+		src, err := root.ReadFile(name)
+		return string(src), err == nil
+	}
+	seen := map[string]bool{}
+	for i, f := range files {
+		seen[f.Path] = true
+		if !f.Deleted && (path.Ext(f.Path) == ".go" || path.Ext(f.Path) == ".csproj" || path.Base(f.Path) == "go.mod") {
+			files[i].Content, _ = read(f.Path)
+		}
+	}
+	packages := map[string]bool{}
+	for _, f := range files {
+		if f.Deleted || path.Ext(f.Path) != ".go" {
+			continue
+		}
+		packages[path.Dir(f.Path)] = true
+		for folder := path.Dir(f.Path); ; folder = path.Dir(folder) {
+			name := path.Join(folder, "go.mod")
+			if seen[name] {
+				break
+			}
+			if src, ok := read(name); ok {
+				files = append(files, boundaries.File{Path: name, Content: src, ContextOnly: true})
+				seen[name] = true
+				break
+			}
+			if folder == "." {
+				break
+			}
+		}
+	}
+	if len(packages) > 0 {
+		args := []string{"--literal-pathspecs", "ls-tree", "-z", "--name-only", head, "--"}
+		for dir := range packages {
+			args = append(args, dir+"/")
+		}
+		entries, err := git(args...)
+		if err != nil {
+			return nil, "", err
+		}
+		for name := range strings.SplitSeq(entries, "\x00") {
+			if seen[name] || !strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			if src, ok := read(name); ok {
+				files = append(files, boundaries.File{Path: name, ContextOnly: true, Tests: boundaries.GoTestNames(name, src)})
+			}
+		}
+	}
+	return files, base, nil
+}

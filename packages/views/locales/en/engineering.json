@@ -477,6 +477,38 @@
     "deferred": "Queued after the current run",
     "steered": "Sent to the current run"
   },
+  "boundary": {
+    "title": "Architecture check",
+    "pr": "PR",
+    "worktree": "Worktree",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "The PR head has changed. Recheck the patch.",
+    "staleModel": "This model differs from the applicable revision.",
+    "failed": "Could not load the architecture check.",
+    "status": {
+      "passed": "Passed",
+      "passed_with_unknowns": "Needs review",
+      "violated": "Violation",
+      "unknown": "Unknown"
+    },
+    "kind": {
+      "allowed": "Allowed",
+      "forbidden": "Forbidden",
+      "unknown": "Unknown",
+      "uncovered": "Uncovered"
+    },
+    "rule": {
+      "missing_directed_relation": "No C4 relation permits this direction.",
+      "unresolved_dependency": "Could not resolve the dependency.",
+      "missing_path": "No metadata.path covers this file.",
+      "missing_module": "Missing or invalid go.mod.",
+      "incomplete_analysis": "Missing or incomplete native analysis.",
+      "missing_test_declaration": "The #contract component has no metadata.test.",
+      "unverified_test": "The #contract test is missing or unverified.",
+      "no_changed_files": "No changed files supplied.",
+      "other": "Review the check details."
+    }
+  },
   "wikiIssues": {
     "link": "Link existing issue",
     "sameProject": "Choose an issue in this project.",

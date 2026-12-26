@@ -477,6 +477,38 @@
     "deferred": "Se procesará tras la ejecución actual",
     "steered": "Enviado a la ejecución actual"
   },
+  "boundary": {
+    "title": "Límites de arquitectura",
+    "pr": "PR",
+    "worktree": "Árbol de trabajo",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "Cambió la PR. Vuelve a comprobar el parche.",
+    "staleModel": "La revisión del modelo ya no corresponde.",
+    "failed": "No se pudo cargar la comprobación.",
+    "status": {
+      "passed": "Correcto",
+      "passed_with_unknowns": "Por revisar",
+      "violated": "Infracción",
+      "unknown": "Desconocido"
+    },
+    "kind": {
+      "allowed": "Permitidas",
+      "forbidden": "Prohibidas",
+      "unknown": "Desconocidas",
+      "uncovered": "Sin cubrir"
+    },
+    "rule": {
+      "missing_directed_relation": "El modelo C4 no permite esta dirección.",
+      "unresolved_dependency": "No se pudo resolver la dependencia.",
+      "missing_path": "Ningún metadata.path cubre el archivo.",
+      "missing_module": "Falta un go.mod válido.",
+      "incomplete_analysis": "El análisis nativo falta o está incompleto.",
+      "missing_test_declaration": "Falta metadata.test en #contract.",
+      "unverified_test": "Falta la prueba de #contract o no se ha verificado.",
+      "no_changed_files": "No se indicaron archivos modificados.",
+      "other": "Revisa los detalles."
+    }
+  },
   "wikiIssues": {
     "link": "Vincular tarea existente",
     "sameProject": "Selecciona una tarea de este proyecto.",
