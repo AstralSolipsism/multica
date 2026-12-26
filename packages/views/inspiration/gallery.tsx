@@ -10,6 +10,7 @@ import {
   type InspirationPurpose,
 } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
+import { EmptyContent } from "@multica/ui/components/ui/empty";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   AlertCircle,
@@ -84,6 +85,7 @@ export function InspirationGallery({
     setPurpose(undefined);
   };
   const [search, setSearch] = useState("");
+  const clearSearch = () => setSearch("");
   const debouncedQuery = useDebouncedValue(search, 300).trim();
   const query = search.trim();
   const { openItem } = useInspirationPlayer();
@@ -224,7 +226,7 @@ export function InspirationGallery({
                 size="icon-xs"
                 variant="ghost"
                 className="absolute right-1 top-1/2 -translate-y-1/2"
-                onClick={() => setSearch("")}
+                onClick={clearSearch}
                 aria-label={t(($) => $.gallery.clear_search)}
               >
                 <X aria-hidden="true" />
@@ -290,10 +292,19 @@ export function InspirationGallery({
             description={search
               ? t(($) => $.wiki.no_matching_items)
               : hasFilters ? t(($) => $.gallery.empty_filtered_description) : t(($) => $.gallery.empty_all_description)}
-            action={search && !hasFilters ? (
-              <Button type="button" variant="outline" onClick={() => setSearch("")}>
-                {t(($) => $.gallery.clear_filter)}
-              </Button>
+            action={hasFilters || search ? (
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                {hasFilters && (
+                  <Button type="button" variant="outline" onClick={clearFilters}>
+                    {t(($) => $.gallery.clear_filter)}
+                  </Button>
+                )}
+                {search && (
+                  <Button type="button" variant="outline" onClick={clearSearch}>
+                    {t(($) => $.gallery.clear_search)}
+                  </Button>
+                )}
+              </EmptyContent>
             ) : undefined}
           />
         ) : null}
@@ -401,7 +412,7 @@ function GalleryMessage({ icon: Icon, title, description, action }: {
   action?: React.ReactNode;
 }) {
   return (
-    <div className="grid justify-items-center gap-3 px-5 py-16 text-center" role={Icon === AlertCircle ? "alert" : undefined}>
+    <div className="grid justify-items-center gap-3 px-5 py-16 text-center" role={Icon === AlertCircle ? "alert" : "status"}>
       <Icon className="size-10 stroke-[1.3] text-muted-foreground" aria-hidden="true" />
       <h3 className="text-body font-semibold">{title}</h3>
       <p className="max-w-sm text-body text-muted-foreground">{description}</p>
