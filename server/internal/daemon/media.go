@@ -367,15 +367,26 @@ func (d *Daemon) mediaLoop(ctx context.Context) {
 }
 
 // The worker's claim cadence. A claim that returns work or a transport error
-// retries after the base interval; only an EMPTY answer is idling, and idle
-// claims back off exponentially. An empty answer that a wake-up hint caused
-// re-checks just past SelectMediaClaim's best-runtime priority window before
-// backing off, so a busy best runtime hands the job over on time.
-// Variables so tests can shorten them.
-var (
+// retries after the base interval. Only an EMPTY answer is idling, and what
+// idling costs depends on whether daemon:media_available hints reach this
+// daemon (wsRPC.supportsMediaAvailableHints):
+//   - with hints, idle claims back off exponentially: a claimable job wakes
+//     the worker, and a lost hint costs at most one backoff step;
+//   - without them (no connection, or a server older than the hint) the
+//     worker keeps its historical fixed pace, because a poll is then the
+//     only way a job ever reaches it.
+//
+// An empty answer right after a hint is retried through SelectMediaClaim's
+// best-runtime priority window at the retry pace: inside the window only the
+// best runtime may claim, and a lower-ranked claimant holding the row lock
+// (the rows are read FOR UPDATE SKIP LOCKED) makes every concurrent claim
+// come back empty. Retrying hands the job to the best runtime as soon as
+// the lock frees, and lets any idle runtime take over once the window ends.
+const (
 	mediaClaimMinInterval = 3 * time.Second
 	mediaClaimMaxInterval = time.Minute
-	mediaTakeoverRecheck  = 11 * time.Second
+	mediaPriorityRetry    = time.Second
+	mediaPriorityWindow   = 10 * time.Second
 )
 
 func (d *Daemon) mediaRPC(ctx context.Context, method string, request, response any) error {
@@ -398,12 +409,13 @@ func (d *Daemon) mediaWorker(ctx context.Context, rt Runtime, workspaceID string
 	// never landed).
 	wake, unsubscribe := d.mediaAvailable.subscribe(workspaceID)
 	defer unsubscribe()
-	idle := mediaClaimMinInterval
-	delay := time.Duration(0) // claim once right away on start
+	idle := time.Duration(0)     // current backoff step; zero until the first empty claim
+	next := time.Duration(0)     // claim once right away on start
+	priorityUntil := time.Time{} // end of the post-hint retry window; zero when none
 	for {
 		var woken bool
-		if delay > 0 {
-			timer := time.NewTimer(delay)
+		if next > 0 {
+			timer := time.NewTimer(next)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -436,25 +448,39 @@ func (d *Daemon) mediaWorker(ctx context.Context, rt Runtime, workspaceID string
 				}
 			}
 			cancel()
-			idle = mediaClaimMinInterval
-			delay = mediaClaimMinInterval
+			idle, next, priorityUntil = 0, mediaClaimMinInterval, time.Time{}
 			continue
 		}
-		switch {
-		case err != nil:
-			// Keep the historical retry pace for transport errors; only an
-			// EMPTY answer is idling.
-			delay = mediaClaimMinInterval
-		case woken:
-			// Empty on a hint: the best runtime may be holding the job inside
-			// its SelectMediaClaim priority window, so look again once that
-			// can have passed before backing off.
-			delay = mediaTakeoverRecheck
+		if err != nil {
+			// Transport error: the historical retry pace; only an EMPTY
+			// answer is idling.
+			next, priorityUntil = mediaClaimMinInterval, time.Time{}
+			continue
+		}
+		now := time.Now()
+		if woken {
+			// Only a hint on a connection whose server sends them announces a
+			// job; the reconnect and detach nudges do not open a retry window.
+			priorityUntil = time.Time{}
+			if d.wsRPC.supportsMediaAvailableHints() {
+				priorityUntil = now.Add(mediaPriorityWindow)
+			}
+		}
+		if now.Before(priorityUntil) {
+			next = mediaPriorityRetry
+			continue
+		}
+		priorityUntil = time.Time{}
+		if !d.wsRPC.supportsMediaAvailableHints() {
+			next = mediaClaimMinInterval
+			continue
+		}
+		if idle == 0 {
 			idle = mediaClaimMinInterval
-		default:
-			delay = idle
+		} else {
 			idle = min(idle*2, mediaClaimMaxInterval)
 		}
+		next = idle
 	}
 }
 

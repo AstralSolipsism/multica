@@ -125,6 +125,13 @@ type MediaResult struct {
 	RetryAfter  int64  `json:"retry_after,omitempty"` // seconds
 }
 
+// DaemonCapabilityMediaAvailableHintV1 is a server capability, sent in the
+// WebSocket heartbeat ack: the server pushes EventDaemonMediaAvailable when a
+// media job becomes claimable. Only then may a daemon on that connection
+// idle its media claims with a long backoff; against an older server, or
+// with no connection, it keeps its historical fixed poll.
+const DaemonCapabilityMediaAvailableHintV1 = "media-available-hint-v1"
+
 // EventDaemonMediaAvailable is sent from server to daemon as a wakeup hint
 // when a media job becomes claimable in a workspace (created, or requeued
 // after a rate-limited attempt): the media workers of that workspace claim
