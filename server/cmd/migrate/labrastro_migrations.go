@@ -8,6 +8,7 @@ package main
 // the catalog against every concurrent CREATE INDEX statement.
 func init() {
 	for version, index := range map[string]string{
+		"9092_labrastro_issue_baseline_clause_binding_index":  "idx_issue_baseline_clause_binding",
 		"9088_labrastro_baseline_clause_lineage_index":        "idx_baseline_clause_lineage",
 		"9087_labrastro_baseline_clause_version_index":        "idx_baseline_clause_version",
 		"9086_labrastro_baseline_clause_index":                "idx_baseline_clause",
@@ -97,7 +98,8 @@ func init() {
 		"9014_labrastro_message_comment_scan_index":                 "idx_labrastro_message_comment_scan",
 	} {
 		concurrentIndexCleanups[version] = index
-		preMigrationHooks[version] = cleanupInvalidConcurrentIndexHook(index)
+		indexes := append([]string{index}, additionalConcurrentIndexCleanups[version]...)
+		preMigrationHooks[version] = cleanupInvalidConcurrentIndexesHook(indexes...)
 	}
 	for version, index := range map[string]string{
 		"472_labrastro_message_drop_preview_approval_index": "uq_labrastro_message_approved_target_source_active",

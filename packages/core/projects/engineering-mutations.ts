@@ -163,6 +163,8 @@ export function useRollbackWikiPage() {
   });
 }
 
+export { useSaveIssueClauseBinding, useDeleteIssueClauseBinding } from "./clause-binding-mutations";
+
 export function useImportWikiObsidianVault() {
   const wsId = useWorkspaceId();
   const invalidate = useInvalidateWiki();

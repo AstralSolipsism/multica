@@ -1,0 +1,1 @@
+DROP TABLE issue_baseline_clause_binding;

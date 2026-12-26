@@ -1,0 +1,257 @@
+package handler
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type issueBaselineTestItem struct {
+	Origin                string                       `json:"origin"`
+	ID                    string                       `json:"id"`
+	SourceIssueID         string                       `json:"source_issue_id"`
+	RevisionNumber        int32                        `json:"revision_number"`
+	ClauseID              string                       `json:"clause_id"`
+	ClauseKey             string                       `json:"clause_key"`
+	Title                 string                       `json:"title"`
+	TargetProjectID       string                       `json:"target_project_id"`
+	RelationKind          string                       `json:"relation_kind"`
+	BasisClauseVersionID  string                       `json:"basis_clause_version_id"`
+	TargetClauseVersionID string                       `json:"target_clause_version_id"`
+	Basis                 *issueBaselineBindingVersion `json:"basis"`
+	Target                *issueBaselineBindingVersion `json:"target"`
+	BasisSuperseded       *bool                        `json:"basis_superseded"`
+}
+
+type issueBaselineTestResponse struct {
+	Items           []issueBaselineTestItem `json:"items"`
+	RestrictedCount int                     `json:"restricted_count"`
+}
+
+type issueBaselineTestEnv struct {
+	f                 baselineWikiFixture
+	clause            string
+	basis             string
+	target            string
+	basisSemanticSame string
+}
+
+func newIssueBaselineTestEnv(t *testing.T, private bool) issueBaselineTestEnv {
+	t.Helper()
+	f := newBaselineWikiFixture(t)
+	if private {
+		dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", f.project)
+		addProjectMemberRow(t, f.project, testUserID)
+		addProjectMemberRow(t, f.project, f.memberUser)
+	}
+	f.enable()
+	f.create("session", "Rules", "rules", nil, nil, "## [BR-1] One\nold")
+	env := issueBaselineTestEnv{f: f}
+	if err := testPool.QueryRow(t.Context(), "SELECT id,effective_version_id FROM project_baseline_clause WHERE project_id=$1", f.project).Scan(&env.clause, &env.basis); err != nil {
+		t.Fatal(err)
+	}
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\ncopy", "edit_kind_hint": "editorial"}).Want(http.StatusOK)
+	if err := testPool.QueryRow(t.Context(), "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&env.basisSemanticSame); err != nil {
+		t.Fatal(err)
+	}
+	f.fullWrite("session", "rules", 2, "## [BR-1] One\nnew")
+	if err := testPool.QueryRow(t.Context(), "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&env.target); err != nil {
+		t.Fatal(err)
+	}
+	dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE workspace_id=$1 AND target_project_id=$2", testWorkspaceID, f.project)
+	return env
+}
+
+func issueBaselineTestRequest(env issueBaselineTestEnv, actor, method, issueID string, body any) *testutil.Response {
+	return testutil.Call(env.f.t, testHandler.LabrastroIssueBaselineBindings, env.f.request(actor, method, "/baseline-bindings", body, map[string]string{"id": issueID}))
+}
+
+func issueBaselineTestRead(t *testing.T, env issueBaselineTestEnv, actor, issueID string) (issueBaselineTestResponse, string) {
+	t.Helper()
+	var out issueBaselineTestResponse
+	response := issueBaselineTestRequest(env, actor, http.MethodGet, issueID, nil).Want(http.StatusOK).JSON(&out)
+	return out, response.Text()
+}
+
+func issueBaselineTestReverse(t *testing.T, env issueBaselineTestEnv, actor, query string) (issueBaselineTestResponse, string) {
+	t.Helper()
+	var out issueBaselineTestResponse
+	response := testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, env.f.request(actor, http.MethodGet, "/baseline/clauses/"+env.clause+"/issues"+query, nil, map[string]string{"clauseId": env.clause})).Want(http.StatusOK).JSON(&out)
+	return out, response.Text()
+}
+
+func issueBaselineTestBody(env issueBaselineTestEnv, relation, basis, target string) map[string]any {
+	body := map[string]any{"project_id": env.f.project, "clause_id": env.clause, "relation_kind": relation}
+	if basis != "" {
+		body["basis_clause_version_id"] = basis
+	}
+	if target != "" {
+		body["target_clause_version_id"] = target
+	}
+	return body
+}
+
+func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Binding validation", testutil.Cols{"project_id": env.f.project})
+	post := func(body map[string]any) *testutil.Response {
+		return issueBaselineTestRequest(env, "member", http.MethodPost, issue, body)
+	}
+	post(issueBaselineTestBody(env, "changes", "", env.target)).Want(http.StatusUnprocessableEntity)
+	post(issueBaselineTestBody(env, "changes", env.basis, "")).Want(http.StatusUnprocessableEntity)
+	post(issueBaselineTestBody(env, "changes", env.basisSemanticSame, env.basis)).Want(http.StatusUnprocessableEntity)
+	post(issueBaselineTestBody(env, "invalid", "", env.target)).Want(http.StatusUnprocessableEntity)
+	mismatched := newIssueBaselineTestEnv(t, false)
+	post(issueBaselineTestBody(env, "changes", mismatched.basis, env.target)).Want(http.StatusUnprocessableEntity)
+	var created struct {
+		ID string `json:"id"`
+	}
+	post(issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(http.StatusOK).JSON(&created)
+	if created.ID == "" {
+		t.Fatal("missing binding id")
+	}
+	read, _ := issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || read.Items[0].Origin != "clause_binding" || read.Items[0].Basis == nil || read.Items[0].Target == nil || read.Items[0].BasisSuperseded == nil || !*read.Items[0].BasisSuperseded {
+		t.Fatalf("bad changes binding: %+v", read.Items)
+	}
+	update := issueBaselineTestBody(env, "follows", "", env.target)
+	update["id"] = created.ID
+	issueBaselineTestRequest(env, "member", http.MethodPut, issue, update).Want(http.StatusOK)
+	read, _ = issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || read.Items[0].ID != created.ID || read.Items[0].RelationKind != "follows" || read.Items[0].BasisClauseVersionID != "" {
+		t.Fatalf("PUT did not update the logical binding: %+v", read.Items)
+	}
+	env.f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nsource", "source_issue_id": issue, "change_summary": "Retain revision source"}).Want(http.StatusOK)
+	read, _ = issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 2 {
+		t.Fatalf("binding replaced revision source: %+v", read.Items)
+	}
+	var source *issueBaselineTestItem
+	for i := range read.Items {
+		if read.Items[i].Origin == "revision_source" {
+			source = &read.Items[i]
+		}
+	}
+	if source == nil || source.SourceIssueID != issue || source.RevisionNumber != 4 || source.ClauseID != "" {
+		t.Fatalf("bad revision_source entry: %+v", source)
+	}
+	issueBaselineTestRequest(env, "member", http.MethodDelete, issue, nil).Want(http.StatusNotFound)
+	req := env.f.request("member", http.MethodDelete, "/baseline-bindings/"+created.ID, nil, map[string]string{"id": issue, "bindingId": created.ID})
+	testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req).Want(http.StatusNoContent)
+	read, _ = issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || read.Items[0].Origin != "revision_source" {
+		t.Fatalf("DELETE removed revision source: %+v", read.Items)
+	}
+	reverse, _ := issueBaselineTestReverse(t, env, "member", "")
+	if len(reverse.Items) != 1 || reverse.Items[0].Origin != "revision_source" || reverse.Items[0].SourceIssueID != issue {
+		t.Fatalf("reverse lookup lost revision source: %+v", reverse.Items)
+	}
+}
+
+func TestIssueBaselineBindingTargetRevocationAndCompletedReverse(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, true)
+	done := dbfx.Issue(t, "Completed public issue", testutil.Cols{"project_id": source.f.project, "status": "done"})
+	open := dbfx.Issue(t, "Open public issue", testutil.Cols{"project_id": source.f.project})
+	addProjectMemberRow(t, target.f.project, source.f.memberUser)
+	for _, issue := range []string{done, open} {
+		issueBaselineTestRequest(source, "member", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	}
+	reverse, _ := issueBaselineTestReverse(t, target, "session", "")
+	if len(reverse.Items) != 2 || reverse.RestrictedCount != 0 {
+		t.Fatalf("completed issues are not included by default: %+v", reverse)
+	}
+	reverse, _ = issueBaselineTestReverse(t, target, "session", "?include_completed=false")
+	if len(reverse.Items) != 1 || reverse.Items[0].RelationKind != "verifies" {
+		t.Fatalf("completed filter failed: %+v", reverse)
+	}
+	removeProjectMemberRow(t, target.f.project, source.f.memberUser)
+	read, body := issueBaselineTestRead(t, source, "member", done)
+	if len(read.Items) != 0 || read.RestrictedCount != 1 {
+		t.Fatalf("revoked target was not redacted: %+v", read)
+	}
+	for _, secret := range []string{target.f.project, target.clause, "BR-1", "Rules"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("restricted response leaks %q: %s", secret, body)
+		}
+	}
+	issueBaselineTestRequest(source, "member", http.MethodPost, open, issueBaselineTestBody(target, "follows", "", target.target)).Want(http.StatusNotFound)
+	testutil.Call(t, testHandler.baselineClauses, target.f.request("member", http.MethodGet, "/baseline/clauses", nil, nil)).Want(http.StatusOK)
+	// The source member's own fixture credentials do not gain access to the target.
+	testutil.Call(t, testHandler.baselineClauses, source.f.request("member", http.MethodGet, "/baseline/clauses", nil, map[string]string{"id": target.f.project})).Want(http.StatusNotFound)
+	reverse, _ = issueBaselineTestReverse(t, target, "session", "")
+	if len(reverse.Items) != 2 {
+		t.Fatalf("target-side reader lost visible public issues: %+v", reverse)
+	}
+}
+
+func TestIssueBaselineBindingIssueRevocationIsRestrictedInReverse(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, true)
+	target := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Private source issue", testutil.Cols{"project_id": source.f.project})
+	issueBaselineTestRequest(source, "member", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	read, _ := issueBaselineTestRead(t, source, "member", issue)
+	if len(read.Items) != 1 || read.RestrictedCount != 0 {
+		t.Fatalf("private issue member lost binding: %+v", read)
+	}
+	issueBaselineTestRequest(target, "member", http.MethodGet, issue, nil).Want(http.StatusNotFound)
+	reverse, body := issueBaselineTestReverse(t, target, "member", "")
+	if len(reverse.Items) != 0 || reverse.RestrictedCount != 1 {
+		t.Fatalf("private source issue leaked into reverse lookup: %+v", reverse)
+	}
+	for _, secret := range []string{issue, source.f.project, "Private source issue"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("reverse response leaks %q: %s", secret, body)
+		}
+	}
+	removeProjectMemberRow(t, source.f.project, source.f.memberUser)
+	issueBaselineTestRequest(source, "member", http.MethodGet, issue, nil).Want(http.StatusNotFound)
+	reverse, _ = issueBaselineTestReverse(t, target, "member", "")
+	if reverse.RestrictedCount != 1 || len(reverse.Items) != 0 {
+		t.Fatalf("revocation did not remain dynamically restricted: %+v", reverse)
+	}
+}
+
+func TestIssueBaselineBindingAgentUsesOriginatorAndOwner(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, true)
+	issue := dbfx.Issue(t, "Agent binding", testutil.Cols{"project_id": source.f.project})
+	addProjectMemberRow(t, target.f.project, source.f.memberUser)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET originator_user_id=$1 WHERE id=$2", source.f.memberUser, source.f.task)
+	issueBaselineTestRequest(source, "task", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	removeProjectMemberRow(t, target.f.project, source.f.memberUser)
+	read, body := issueBaselineTestRead(t, source, "task", issue)
+	if len(read.Items) != 0 || read.RestrictedCount != 1 || strings.Contains(body, target.clause) {
+		t.Fatalf("agent originator revocation was ignored: %+v %s", read, body)
+	}
+	addProjectMemberRow(t, target.f.project, source.f.memberUser)
+	removeProjectMemberRow(t, target.f.project, testUserID)
+	read, _ = issueBaselineTestRead(t, source, "task", issue)
+	if len(read.Items) != 0 || read.RestrictedCount != 1 {
+		t.Fatalf("agent owner revocation was ignored: %+v", read)
+	}
+}
+
+func TestIssueBaselineBindingProjectAndIssueCleanup(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Binding cleanup", testutil.Cols{"project_id": source.f.project})
+	issueBaselineTestRequest(source, "member", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	if err := testHandler.Queries.DeleteIssueDependents(t.Context(), db.DeleteIssueDependentsParams{ID: parseUUID(issue), WorkspaceID: parseUUID(testWorkspaceID)}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", issue).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("issue dependents retained binding: count=%d err=%v", count, err)
+	}
+	issueBaselineTestRequest(source, "member", http.MethodPost, issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(http.StatusOK)
+	if err := testHandler.Queries.LabrastroDeleteProjectEngineering(t.Context(), db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(target.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", issue).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("target project cleanup retained binding: count=%d err=%v", count, err)
+	}
+}

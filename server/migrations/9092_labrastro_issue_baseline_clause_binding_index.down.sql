@@ -1,0 +1,2 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_issue_baseline_clause_binding_reverse;
+DROP INDEX CONCURRENTLY IF EXISTS idx_issue_baseline_clause_binding;

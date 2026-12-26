@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { WikiIssueRef } from "@multica/core/api";
+import type { IssueClauseBinding, IssueClauseBindingVersion, WikiClause, WikiIssueRef } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
-import { useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
-import { projectEngineeringConfigOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
-import { BookOpen } from "@multica/ui/icons";
+import { isImeComposing } from "@multica/core/utils";
+import { useDeleteIssueClauseBinding, useSaveIssueClauseBinding, useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
+import { clauseOptions, issueClauseBindingsOptions, projectEngineeringConfigOptions, projectListOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { ArrowRight, BookOpen, Lock, Plus, X } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { cn } from "@multica/ui/lib/utils";
 import { PillButton } from "../../common/pill-button";
 import { PropRow } from "../../common/prop-row";
@@ -41,6 +45,7 @@ export function BaselineRefs({ projectId, items, className }: {
         <span className="min-w-0">
           <span className="line-clamp-2 break-words">{[ref.pageTitle, ref.sectionTitle].filter(Boolean).join(" § ")}</span>
           {ref.quoteExact ? <span className="line-clamp-2 break-words text-muted-foreground">{ref.quoteExact}</span> : null}
+          {!ref.threadId ? <span className="mt-0.5 block text-micro text-muted-foreground">{t(($) => $.clauseBindings.revisionSource)}</span> : null}
         </span>
       </AppLink>
     ))}
@@ -106,6 +111,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
     return (
       <div className="mt-2 space-y-2" data-issue-engineering-section>
         <div className="flex flex-wrap items-center gap-1.5">{picker}</div>
+        <IssueClauseBindings projectId={project} issueId={issueId} />
         {items?.length ? <BaselineRefs projectId={project} items={items} /> : null}
       </div>
     );
@@ -124,8 +130,329 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
             {picker}
           </PropRow>
         </IssueSidebarPropertyGrid>
+        <IssueClauseBindings projectId={project} issueId={issueId} />
         {items?.length ? <BaselineRefs projectId={project} items={items} className="mt-1" /> : null}
       </IssueSidebarCollapsible>
     </div>
+  );
+}
+
+const relationVariants = { follows: "info", changes: "warning", verifies: "success" } as const;
+type RelationKind = keyof typeof relationVariants;
+type VersionOption = { id: string; revisionNumber: number; versionState: string };
+type WikiClauseVersion = NonNullable<WikiClause["effective"]>;
+
+function collectVersionOptions(clause: WikiClause | undefined, binding?: IssueClauseBinding): VersionOption[] {
+  const versions = new Map<string, VersionOption>();
+  const addClauseVersion = (version: WikiClauseVersion | null | undefined) => {
+    if (!version?.id) return;
+    versions.set(version.id, { id: version.id, revisionNumber: version.revision_number, versionState: version.version_state });
+  };
+  for (const version of clause?.versions ?? []) addClauseVersion(version);
+  addClauseVersion(clause?.effective);
+  addClauseVersion(clause?.approved_pending);
+  const addBindingVersion = (version: IssueClauseBindingVersion | null) => {
+    if (!version) return;
+    versions.set(version.id, { id: version.id, revisionNumber: version.revisionNumber, versionState: version.versionState });
+  };
+  addBindingVersion(binding?.basis ?? null);
+  addBindingVersion(binding?.target ?? null);
+  addBindingVersion(binding?.latestEffective ?? null);
+  return [...versions.values()].sort((a, b) => b.revisionNumber - a.revisionNumber);
+}
+
+
+function VersionTags({ binding }: { binding: IssueClauseBinding }) {
+  const { t } = useT("engineering");
+  const stateLabel = (version: IssueClauseBindingVersion) => {
+    if (version.versionState === "effective") return t(($) => $.clauseBindings.stateEffective);
+    if (version.versionState === "approved_pending") return t(($) => $.clauseBindings.statePending);
+    return t(($) => $.clauseBindings.stateHistory);
+  };
+  const stale = binding.basisSuperseded || binding.basis?.versionState === "superseded" || binding.basis?.versionState === "retired";
+  const same = binding.basis && binding.target && binding.basis.id === binding.target.id;
+  if (!binding.basis && !binding.target) return null;
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+      {same && binding.basis ? (
+        <Badge size="sm" variant={stale ? "destructive" : binding.basis.versionState === "approved_pending" ? "warning" : "neutral"}>
+          {stale ? `${t(($) => $.clauseBindings.superseded)} ` : ""}{t(($) => $.wiki.versionPill, { number: binding.basis.revisionNumber })} {stateLabel(binding.basis)}
+        </Badge>
+      ) : (
+        <>
+          {binding.basis ? <Badge size="sm" variant={stale ? "destructive" : "info"}>
+            {stale ? t(($) => $.clauseBindings.superseded) : t(($) => $.clauseBindings.basis)} {t(($) => $.wiki.versionPill, { number: binding.basis.revisionNumber })} {stateLabel(binding.basis)}
+          </Badge> : null}
+          {binding.basis && binding.target ? <ArrowRight className="size-3 text-muted-foreground" aria-hidden="true" /> : null}
+          {binding.target ? <Badge size="sm" variant={binding.target.versionState === "approved_pending" ? "warning" : "outline"}>
+            {t(($) => $.clauseBindings.target)} {t(($) => $.wiki.versionPill, { number: binding.target.revisionNumber })} {stateLabel(binding.target)}
+          </Badge> : null}
+        </>
+      )}
+    </span>
+  );
+}
+
+function IssueClauseBindings({ projectId, issueId }: { projectId: string; issueId: string }) {
+  const { t } = useT("engineering");
+  const wsId = useWorkspaceId();
+  const query = useQuery(issueClauseBindingsOptions(wsId, issueId));
+  const bindings = query.data?.items ?? [];
+  const restrictedCount = query.data?.restrictedCount ?? 0;
+  return (
+    <section className="space-y-1.5 p-2" aria-label={t(($) => $.clauseBindings.title)} data-issue-clause-bindings>
+      <div className="flex items-center gap-1.5 px-1">
+        <h3 className="text-caption font-medium">{t(($) => $.clauseBindings.title)}</h3>
+        {bindings.length ? <Badge size="sm" variant="neutral" count={bindings.length} /> : null}
+        <span className="flex-1" />
+        <ClauseBindingEditor
+          issueId={issueId}
+          initialProjectId={projectId}
+          trigger={<Button type="button" variant="ghost" size="xs"><Plus aria-hidden="true" />{t(($) => $.clauseBindings.add)}</Button>}
+        />
+      </div>
+      {query.isPending ? <div className="h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-busy="true" aria-label={t(($) => $.clauseBindings.loading)} /> : null}
+      {query.isError ? (
+        <div className="space-y-1 rounded-md border border-dashed p-2 text-caption text-muted-foreground" role="alert">
+          <p>{t(($) => $.clauseBindings.loadFailed)}</p>
+          <Button type="button" variant="ghost" size="xs" onClick={() => void query.refetch()}>{t(($) => $.actions.retry)}</Button>
+        </div>
+      ) : null}
+      {!query.isPending && !query.isError && !bindings.length && !restrictedCount ? (
+        <p className="rounded-md border border-dashed p-2 text-caption text-muted-foreground">{t(($) => $.clauseBindings.empty)}</p>
+      ) : null}
+      <div className="space-y-1.5">
+        {bindings.map((binding) => <ClauseBindingRow key={binding.id} binding={binding} issueId={issueId} />)}
+      </div>
+      {restrictedCount ? (
+        <div className="flex items-center gap-2 rounded-md border border-dashed p-2 text-caption text-muted-foreground">
+          <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{t(($) => $.clauseBindings.restricted, { count: restrictedCount })}</span>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ClauseBindingRow({ binding, issueId }: { binding: IssueClauseBinding; issueId: string }) {
+  const { t } = useT("engineering");
+  const paths = useWorkspacePaths();
+  const remove = useDeleteIssueClauseBinding();
+  const title = [binding.pageTitle, binding.title || binding.clauseKey].filter(Boolean).join(" § ");
+  const stale = binding.basisSuperseded || binding.basis?.versionState === "superseded" || binding.basis?.versionState === "retired";
+  return (
+    <article className="rounded-md border p-2 text-caption transition-colors hover:bg-muted/40">
+      <div className="flex items-start gap-1">
+        <span className="min-w-0 flex-1">
+          {binding.pageSlug ? (
+            <AppLink className="line-clamp-2 break-words hover:underline focus-visible:outline-ring" href={wikiAnchorHref(paths.projectDetail(binding.targetProjectId), binding.pageSlug, binding.sectionAnchor || undefined)}>
+              {title}
+            </AppLink>
+          ) : <span className="line-clamp-2 break-words">{title}</span>}
+          <span className="block text-micro text-muted-foreground">{binding.clauseKey}</span>
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`${t(($) => $.clauseBindings.unbind)} ${binding.clauseKey}`}
+          disabled={remove.isPending}
+          onClick={() => void remove.mutateAsync({ issueId, bindingId: binding.id }).catch(() => toast.error(t(($) => $.clauseBindings.unbindFailed)))}
+        ><X aria-hidden="true" /></Button>
+      </div>
+      <ClauseBindingEditor
+        issueId={issueId}
+        initialProjectId={binding.issueProjectId}
+        binding={binding}
+        trigger={<button type="button" className="mt-1.5 flex max-w-full flex-wrap items-center gap-1 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${t(($) => $.clauseBindings.editTitle)}: ${binding.clauseKey}`}>
+          <Badge size="sm" variant={relationVariants[binding.relationKind]}>{t(($) => $.clauseBindings[binding.relationKind])}</Badge>
+          <VersionTags binding={binding} />
+        </button>}
+      />
+      {stale ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">
+          <span className="min-w-0 flex-1">{t(($) => $.clauseBindings.staleHint, { number: binding.latestEffective?.revisionNumber ?? "?" })}</span>
+          <ClauseBindingEditor
+            issueId={issueId}
+            initialProjectId={binding.issueProjectId}
+            binding={binding}
+            preferLatest
+            trigger={<Button type="button" variant="ghost" size="xs">{t(($) => $.clauseBindings.adjust)}</Button>}
+          />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+const formControlClass = "h-7 w-full rounded-md border border-input bg-background px-2 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+
+function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, preferLatest = false }: {
+  issueId: string;
+  initialProjectId: string;
+  binding?: IssueClauseBinding;
+  trigger: React.ReactElement;
+  preferLatest?: boolean;
+}) {
+  const { t } = useT("engineering");
+  const wsId = useWorkspaceId();
+  const id = useId();
+  const save = useSaveIssueClauseBinding();
+  const [open, setOpen] = useState(false);
+  const [projectId, setProjectId] = useState(initialProjectId);
+  const [clauseId, setClauseId] = useState("");
+  const [relation, setRelation] = useState<RelationKind>("follows");
+  const [basisVersion, setBasisVersion] = useState("");
+  const [targetVersion, setTargetVersion] = useState("");
+  const [search, setSearch] = useState("");
+  const projects = useQuery({ ...projectListOptions(wsId), enabled: open });
+  const clauses = useQuery({ ...clauseOptions(wsId, projectId, ""), enabled: open && !!projectId });
+  const selectedClause = clauses.data?.find((clause) => clause.id === clauseId);
+  const versionOptions = collectVersionOptions(selectedClause, binding);
+  const filteredClauses = (clauses.data ?? []).filter((clause) => `${clause.clause_key} ${clause.title}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const projectChoices = projects.data ?? [];
+  const versionsConflict = relation === "changes" && !!basisVersion && basisVersion === targetVersion;
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      save.reset();
+      setProjectId(binding?.targetProjectId ?? initialProjectId);
+      setClauseId(binding?.clauseId ?? "");
+      setRelation(binding?.relationKind ?? "follows");
+      setBasisVersion(binding?.basisVersionId ?? binding?.basis?.id ?? "");
+      setTargetVersion(binding?.targetVersionId ?? binding?.target?.id ?? "");
+      if (preferLatest && binding?.latestEffective) {
+        setTargetVersion(binding.latestEffective.id);
+        if (binding.relationKind !== "changes") setBasisVersion(binding.latestEffective.id);
+      }
+      setSearch("");
+    }
+    setOpen(next);
+  };
+
+  const selectClause = (clause: WikiClause) => {
+    const options = collectVersionOptions(clause);
+    const basis = options.find((version) => version.versionState === "effective") ?? options[0];
+    const target = relation === "changes" ? options.find((version) => version.versionState === "approved_pending") ?? options[0] : basis;
+    setClauseId(clause.id);
+    setBasisVersion(basis?.id ?? "");
+    setTargetVersion(target?.id ?? "");
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!clauseId || !basisVersion || (relation === "changes" && !targetVersion) || versionsConflict) return;
+    try {
+      await save.mutateAsync({
+        issueId,
+        bindingId: binding?.id,
+        data: {
+          projectId,
+          clauseId,
+          relationKind: relation,
+          basisVersionId: basisVersion,
+          targetVersionId: relation === "changes" ? targetVersion : basisVersion,
+        },
+      });
+      setOpen(false);
+    } catch {
+      // The mutation state keeps the recovery message beside the form.
+    }
+  };
+
+  const versionSelect = (kind: "basis" | "target") => {
+    const value = kind === "basis" ? basisVersion : targetVersion;
+    const setValue = kind === "basis" ? setBasisVersion : setTargetVersion;
+    const label = kind === "basis" ? t(($) => $.clauseBindings.basis) : t(($) => $.clauseBindings.target);
+    return (
+      <label className="block min-w-0 flex-1 space-y-1 text-caption text-muted-foreground" htmlFor={`${id}-${kind}`}>
+        {label}
+        <select id={`${id}-${kind}`} className={formControlClass} value={value} disabled={!versionOptions.length || save.isPending} onChange={(event) => setValue(event.target.value)}>
+          <option value="">{t(($) => $.clauseBindings.versionRequired)}</option>
+          {versionOptions.map((version) => <option key={version.id} value={version.id}>
+            {t(($) => $.wiki.versionPill, { number: version.revisionNumber })} {version.versionState === "effective" ? t(($) => $.clauseBindings.stateEffective) : version.versionState === "approved_pending" ? t(($) => $.clauseBindings.statePending) : t(($) => $.clauseBindings.stateHistory)}
+          </option>)}
+        </select>
+      </label>
+    );
+  };
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger render={trigger} />
+      <PopoverContent align="start" className="max-h-(--available-height) w-84 gap-3 overflow-y-auto p-3" aria-label={binding ? t(($) => $.clauseBindings.editTitle) : t(($) => $.clauseBindings.dialogTitle)}>
+        <PopoverTitle className="text-caption">{binding ? t(($) => $.clauseBindings.editTitle) : t(($) => $.clauseBindings.dialogTitle)}</PopoverTitle>
+        <form className="space-y-3" onSubmit={submit}>
+          <label className="block space-y-1 text-caption text-muted-foreground" htmlFor={`${id}-project`}>
+            {t(($) => $.clauseBindings.project)}
+            <select id={`${id}-project`} className={formControlClass} value={projectId} disabled={!!binding || save.isPending} onChange={(event) => {
+              setProjectId(event.target.value);
+              setClauseId("");
+              setBasisVersion("");
+              setTargetVersion("");
+            }}>
+              {!projectChoices.some((project) => project.id === projectId) ? <option value={projectId}>{projectId}</option> : null}
+              {projectChoices.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          {binding ? (
+            <div className="space-y-1 text-caption">
+              <span className="text-muted-foreground">{t(($) => $.clauseBindings.clause)}</span>
+              <p className="rounded-md bg-muted p-2">{binding.clauseKey} · {binding.title}</p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <label className="block text-caption text-muted-foreground" htmlFor={`${id}-search`}>{t(($) => $.clauseBindings.clause)}</label>
+              <input
+                id={`${id}-search`}
+                className={formControlClass}
+                value={search}
+                placeholder={t(($) => $.clauseBindings.search)}
+                autoFocus
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (isImeComposing(event)) return;
+                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
+                  if (!filteredClauses.length) return;
+                  event.preventDefault();
+                  const index = filteredClauses.findIndex((clause) => clause.id === clauseId);
+                  const next = event.key === "ArrowUp" ? Math.max(0, index < 0 ? 0 : index - 1) : Math.min(filteredClauses.length - 1, index + 1);
+                  selectClause(filteredClauses[next]!);
+                }}
+              />
+              <div className="max-h-36 overflow-y-auto rounded-md border p-1" role="listbox" aria-label={t(($) => $.clauseBindings.clause)}>
+                {filteredClauses.map((clause) => <button key={clause.id} type="button" role="option" aria-selected={clause.id === clauseId} className="flex w-full items-start justify-between gap-2 rounded-sm p-1.5 text-left text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted" onClick={() => selectClause(clause)}>
+                  <span className="min-w-0"><span className="block break-words">{clause.title || clause.clause_key}</span><span className="text-micro text-muted-foreground">{clause.clause_key}</span></span>
+                  <span className="flex shrink-0 gap-1 text-micro text-muted-foreground">
+                    {clause.effective ? <span>{t(($) => $.wiki.versionPill, { number: clause.effective.revision_number })}</span> : null}
+                    {clause.approved_pending ? <span>{t(($) => $.wiki.versionPill, { number: clause.approved_pending.revision_number })}</span> : null}
+                  </span>
+                </button>)}
+                {clauses.isError || (!clauses.isPending && !filteredClauses.length) ? <p className="p-2 text-caption text-muted-foreground">{clauses.isError ? t(($) => $.clauseBindings.loadFailed) : t(($) => $.clauseBindings.noMatches)}</p> : null}
+              </div>
+            </div>
+          )}
+          <fieldset className="space-y-1">
+            <legend className="text-caption text-muted-foreground">{t(($) => $.clauseBindings.relation)}</legend>
+            <div className="flex gap-1">
+              {(["follows", "changes", "verifies"] as const).map((kind) => <Button key={kind} type="button" size="xs" variant={relation === kind ? "default" : "outline"} aria-pressed={relation === kind} onClick={() => {
+                setRelation(kind);
+                if (kind === "changes" && (!targetVersion || targetVersion === basisVersion)) setTargetVersion((versionOptions.find((version) => version.versionState === "approved_pending") ?? versionOptions[0])?.id ?? "");
+              }}>{t(($) => $.clauseBindings[kind])}</Button>)}
+            </div>
+          </fieldset>
+          <div className="flex items-end gap-2">
+            {versionSelect("basis")}
+            {relation === "changes" ? <><ArrowRight className="mb-2 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{versionSelect("target")}</> : null}
+          </div>
+          {versionsConflict ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.versionDistinct)}</p> : null}
+          {save.isError ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.saveFailed)}</p> : null}
+          <div className="flex justify-end gap-1.5">
+            <Button type="button" variant="ghost" size="xs" disabled={save.isPending} onClick={() => setOpen(false)}>{t(($) => $.actions.cancel)}</Button>
+            <Button type="submit" size="xs" disabled={save.isPending || !clauseId || !basisVersion || (relation === "changes" && !targetVersion) || versionsConflict}>{t(($) => $.actions.save)}</Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -607,6 +607,12 @@ var concurrentDownIndexCleanups = map[string]string{
 	"869_drop_attachment_issue_index":                       "idx_attachment_issue",
 }
 
+// additionalConcurrentIndexCleanups names second and later indexes in the
+// uncommon migrations that build more than one index concurrently.
+var additionalConcurrentIndexCleanups = map[string][]string{
+	"9092_labrastro_issue_baseline_clause_binding_index": {"idx_issue_baseline_clause_binding_reverse"},
+}
+
 var preMigrationHooks = func() map[string]preMigrationHook {
 	hooks := map[string]preMigrationHook{
 		"103_drop_legacy_daily_rollups":                         runTaskUsageHourlyHook,
@@ -614,7 +620,8 @@ var preMigrationHooks = func() map[string]preMigrationHook {
 		"431_chat_explicit_origin_backfill":                     runChatOriginBackfillHook,
 	}
 	for version, index := range concurrentIndexCleanups {
-		hooks[version] = cleanupInvalidConcurrentIndexHook(index)
+		indexes := append([]string{index}, additionalConcurrentIndexCleanups[version]...)
+		hooks[version] = cleanupInvalidConcurrentIndexesHook(indexes...)
 	}
 	return hooks
 }()
@@ -890,6 +897,17 @@ func indexIsUsable(ctx context.Context, conn *pgxpool.Conn, requirement usableIn
 		return false, fmt.Errorf("inspect preferred index %q: %w", requirement.IndexRegclass, err)
 	}
 	return usable, nil
+}
+
+func cleanupInvalidConcurrentIndexesHook(indexRegclasses ...string) preMigrationHook {
+	return func(ctx context.Context, pool *pgxpool.Pool) error {
+		for _, indexRegclass := range indexRegclasses {
+			if err := cleanupInvalidConcurrentIndexHook(indexRegclass)(ctx, pool); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 // cleanupInvalidConcurrentIndexHook removes an INVALID index left by an

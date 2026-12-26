@@ -142,6 +142,19 @@ func TestConcurrentIndexCleanupsMatchTheirMigrations(t *testing.T) {
 
 }
 
+func TestIssueBaselineBindingConcurrentIndexCleanups(t *testing.T) {
+	t.Parallel()
+	const version = "9092_labrastro_issue_baseline_clause_binding_index"
+	got := append([]string{concurrentIndexCleanups[version]}, additionalConcurrentIndexCleanups[version]...)
+	want := []string{"idx_issue_baseline_clause_binding", "idx_issue_baseline_clause_binding_reverse"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("cleanup indexes = %v, want %v", got, want)
+	}
+	if preMigrationHooks[version] == nil {
+		t.Fatalf("no combined cleanup hook for %s", version)
+	}
+}
+
 // TestEveryConcurrentDownBuildHasCleanup works in the opposite direction from
 // TestConcurrentIndexCleanupsMatchTheirMigrations: every rollback migration
 // that builds an index concurrently must be registered. This prevents a new or
@@ -194,18 +207,24 @@ func assertEveryConcurrentBuildHasCleanup(t *testing.T, direction string, cleanu
 			continue
 		}
 		version := strings.TrimSuffix(name, suffix)
-		if len(builds) != 1 {
-			t.Errorf("%s: has %d concurrent index builds; cleanup registration supports exactly one", version, len(builds))
-			continue
-		}
-		indexName := builds[0]
 		registered, ok := cleanups[version]
 		if !ok {
-			t.Errorf("%s: builds %q concurrently on %s but has no %s cleanup", version, indexName, direction, direction)
+			t.Errorf("%s: builds %q concurrently on %s but has no %s cleanup", version, builds, direction, direction)
 			continue
 		}
-		if registered != indexName {
-			t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registered, indexName)
+		registeredBuilds := []string{registered}
+		if direction == "up" {
+			registeredBuilds = append(registeredBuilds, additionalConcurrentIndexCleanups[version]...)
+		}
+		if len(registeredBuilds) != len(builds) {
+			t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registeredBuilds, builds)
+			continue
+		}
+		for i := range builds {
+			if registeredBuilds[i] != builds[i] {
+				t.Errorf("%s: %s cleanup registers %q, migration builds %q", version, direction, registeredBuilds, builds)
+				break
+			}
 		}
 	}
 }
