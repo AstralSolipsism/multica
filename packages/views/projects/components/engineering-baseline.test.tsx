@@ -418,6 +418,17 @@ describe("EngineeringBaselineWiki", () => {
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth" });
   });
 
+  it.each([false, true])("offers section impact preview only on active pages (archived=%s)", async (archived) => {
+    const result = tree();
+    if (archived) result.pages[0]!.archivedAt = "2026-11-24T00:00:00Z";
+    getProjectWikiTree.mockResolvedValue(result);
+    searchParams.set("page", "overview");
+    renderWiki();
+    const heading = await screen.findByRole("heading", { name: "Rules" });
+    const section = within(heading.closest<HTMLElement>("[data-wiki-comment-section]")!);
+    expect(section.queryByRole("button", { name: "变更影响预览" }) !== null).toBe(!archived);
+  });
+
   it("keeps an archived page's history and rollback bound to the requested slug", async () => {
     const archivedTree = tree();
     archivedTree.pages[1]!.archivedAt = "2026-11-24T00:00:00Z";
@@ -438,6 +449,7 @@ describe("EngineeringBaselineWiki", () => {
     renderWiki();
 
     await waitFor(() => expect(document.querySelector('[data-wiki-history-item="2"]')).not.toBeNull());
+    expect(screen.getByRole("button", { name: "变更影响预览" })).toBeInTheDocument();
     expect(getProjectWikiPageRevision).toHaveBeenCalledWith(WS, PROJECT, "architecture", 2);
     fireEvent.click(document.querySelector("[data-wiki-rollback]")!);
     fireEvent.click(screen.getByRole("button", { name: /^回滚$/ }));

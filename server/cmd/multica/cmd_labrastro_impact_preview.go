@@ -27,7 +27,7 @@ func newImpactPreviewCmd() *cobra.Command {
 	f.String("edit-kind", "", "Draft edit hint: editorial, fact_sync or contract_change")
 	f.Int("base", 0, "Base revision of the draft")
 	f.Int("from", 0, "First saved revision")
-	f.Int("to", 0, "Second saved revision")
+	f.Int("to", 0, "Saved revision to compare or inspect with a section, clause, component or edge")
 	f.String("output", "text", "Output format: text or json")
 	return cmd
 }
@@ -37,15 +37,22 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 	from, _ := cmd.Flags().GetInt("from")
 	to, _ := cmd.Flags().GetInt("to")
 	base, _ := cmd.Flags().GetInt("base")
-	if page == "" || format != "text" && format != "json" || (file != "") != (base > 0) || (from > 0) != (to > 0) ||
-		from < 0 || to < 0 || base < 0 || file != "" && from != 0 {
-		return baselineFailure(2, "use --page with optional --content-file and --base or --from and --to, and --output text or json")
+	if page == "" || format != "text" && format != "json" || (file != "") != (base > 0) ||
+		from < 0 || to < 0 || base < 0 || from > 0 && to == 0 || file != "" && to != 0 {
+		return baselineFailure(2, "use --page with optional --content-file and --base, --from and --to, or a selection and --to, and --output text or json")
 	}
-	body := map[string]any{"page_slug": page}
-	for flag, key := range map[string]string{"section": "section", "clause": "clause_id", "component": "component_fqn", "edge-source": "edge_source", "edge-target": "edge_target", "edit-kind": "edit_kind_hint"} {
+	body := map[string]any{}
+	for flag, key := range map[string]string{"section": "section", "clause": "clause_id", "component": "component_fqn", "edge-source": "edge_source", "edge-target": "edge_target"} {
 		if v := mustString(cmd, flag); v != "" {
 			body[key] = v
 		}
+	}
+	if to > 0 && from == 0 && len(body) == 0 {
+		return baselineFailure(2, "--to without --from requires a section, clause, component or edge")
+	}
+	body["page_slug"] = page
+	if kind := mustString(cmd, "edit-kind"); kind != "" {
+		body["edit_kind_hint"] = kind
 	}
 	if file != "" {
 		draft, err := baselineReadContent(file)
@@ -53,8 +60,11 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		body["base_revision_number"], body["draft_markdown"] = base, draft
-	} else if from > 0 {
-		body["from_revision"], body["to_revision"] = from, to
+	} else if to > 0 {
+		if from > 0 {
+			body["from_revision"] = from
+		}
+		body["to_revision"] = to
 	}
 	client, err := newAPIClient(cmd)
 	if err != nil {

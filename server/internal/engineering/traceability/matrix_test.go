@@ -1,6 +1,7 @@
 package traceability
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -11,13 +12,22 @@ import (
 func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	t.Run("Wiki-only traversal", func(t *testing.T) {
 		pages := []engineering.WikiPageContent{{Slug: "rules", Content: "## [BR-4] Terms"}}
-		for i := range 100 {
-			pages = append(pages, engineering.WikiPageContent{Slug: "caller-" + strconv.Itoa(i), Content: "[[rules#BR-4]]"})
+		for i := range 99 {
+			pages = append(pages, engineering.WikiPageContent{Slug: "caller-" + strconv.Itoa(i), Content: "## Use\n[[rules#BR-4]]"})
 		}
+		pages = append(pages, engineering.WikiPageContent{Slug: "client", Content: "## Client\n[[caller-0#Use]]"})
 		preview := NewImpactPreview("rules", 1, 2, "saved")
 		preview.Callers(engineering.NewWikiIndex(pages), "rules", "BR-4", nil)
-		if len(preview.Paths) != 100 || preview.Uncertainties.Truncated {
-			t.Fatal(preview.Uncertainties)
+		if len(preview.Paths) != 100 || preview.Uncertainties.Truncated ||
+			!slices.Equal(preview.Paths[99], []string{"rules#BR-4", "caller-0#Use", "client#Client"}) {
+			t.Fatal(preview.Paths, preview.Uncertainties)
+		}
+		pages = append(pages, engineering.WikiPageContent{Slug: "extra", Content: "[[rules#BR-4]]"})
+		limited := NewImpactPreview("rules", 1, 2, "saved")
+		limited.Callers(engineering.NewWikiIndex(pages), "rules", "BR-4", nil)
+		limited.Classify()
+		if len(limited.Paths) != 100 || !limited.Uncertainties.Truncated || limited.Outcome != "insufficient_coverage" {
+			t.Fatal(limited.Uncertainties, limited.Outcome)
 		}
 		before := c4.C4CanvasModel{Elements: []c4.Element{{ID: "orders", Metadata: map[string]any{"test": "old.go"}}}}
 		after := c4.C4CanvasModel{Elements: []c4.Element{{ID: "orders", Metadata: map[string]any{"test": "new.go"}}}}
@@ -25,6 +35,23 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 		preview.Classify()
 		if preview.Outcome != "affected" || len(preview.Changes) != 1 || preview.Changes[0].Element.Before.Metadata["test"] != "old.go" {
 			t.Fatal(preview.Changes)
+		}
+	})
+	t.Run("directed C4 projection", func(t *testing.T) {
+		model := c4.C4CanvasModel{Edges: []c4.Edge{
+			{Source: "web.ui", Target: "app.api"},
+			{Source: "web.ui", Target: "apple.api"},
+			{Source: "app.api", Target: "web.ui"},
+			{Source: "app.jobs", Target: "app.api"},
+		}}
+		scope := ImpactSelection{Source: "web", Target: "app"}
+		preview := NewImpactPreview("map", 0, 1, "saved")
+		preview.CompareModel(c4.C4CanvasModel{}, model, scope, true)
+		if len(preview.Changes) != 1 || preview.Changes[0].Ref != "web.ui → app.api" {
+			t.Fatal(preview.Changes)
+		}
+		if preview.CompareModel(model, model, ImpactSelection{Source: "app", Target: "app.api"}, false) {
+			t.Fatal("a sibling dependency cannot stand in for a parent-child relation")
 		}
 	})
 	m := Matrix{}

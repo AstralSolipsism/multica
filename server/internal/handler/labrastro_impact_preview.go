@@ -162,6 +162,8 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
+	p.Uncertainties.Unmapped = uniqueStrings(p.Uncertainties.Unmapped)
+	p.Uncertainties.Unregistered = uniqueStrings(p.Uncertainties.Unregistered)
 	p.Classify()
 	writeJSON(w, http.StatusOK, p.ImpactPreviewResult)
 }
@@ -225,6 +227,12 @@ func (p *impactComparison) impactSections(ctx context.Context, h *Handler) ([2][
 		lineage            []string
 	}
 	versions := [2]map[string]version{{}, {}}
+	// Revision numbers are page-local. A move starts the comparison on
+	// the destination page at its first revision, through the pinned target.
+	lineageStart := before.RevisionNumber
+	if before.PageID != after.PageID {
+		lineageStart = 0
+	}
 	rows, err := h.DB.Query(ctx, `WITH endpoints AS (
  SELECT id,workspace_id,project_id,page_id,revision_number FROM project_baseline_revision
  WHERE workspace_id=$1 AND project_id=$2 AND id IN ($3,$4)
@@ -241,7 +249,7 @@ SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_i
  LEFT JOIN project_baseline_clause t ON t.workspace_id=l.workspace_id AND t.project_id=l.project_id AND t.id=l.to_clause_id AND t.id<>l.from_clause_id
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.from_clause_id=s.clause_id AND r.page_id=$5 AND $3 IS NOT NULL AND $4 IS NOT NULL
  AND r.revision_number>LEAST($6::int,$7::int) AND r.revision_number<=GREATEST($6,$7) ORDER BY l.created_at)
-FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, before.RevisionNumber, after.RevisionNumber)
+FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
 	if err != nil {
 		return pair, err
 	}
@@ -372,7 +380,9 @@ func (p *impactComparison) collectPaths(ctx context.Context, s *engineeringState
 				e = c.Edge.Before
 			}
 			for _, id := range []string{e.Source, e.Target} {
-				components[id] = []string{c.Ref, page.Slug + "#" + id}
+				if components[id] == nil {
+					components[id] = []string{c.Ref, page.Slug + "#" + id}
+				}
 			}
 		}
 	}

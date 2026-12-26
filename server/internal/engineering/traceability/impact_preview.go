@@ -229,7 +229,7 @@ func (p *ImpactPreviewResult) CompareModel(before, after c4.C4CanvasModel, scope
 		if e == nil {
 			e = change.Before
 		}
-		if scope.Source != "" && (e.Source != scope.Source || e.Target != scope.Target) ||
+		if scope.Source != "" && !e.ProjectsTo(scope.Source, scope.Target) ||
 			scope.Component != "" && (lookup || e.Source != scope.Component && e.Target != scope.Component) {
 			continue
 		}
@@ -244,7 +244,7 @@ func (p *ImpactPreviewResult) CompareModel(before, after c4.C4CanvasModel, scope
 			return slices.ContainsFunc(after.Elements, func(e c4.Element) bool { return e.ID == scope.Component })
 		}
 		if scope.Source != "" {
-			return slices.ContainsFunc(after.Edges, func(e c4.Edge) bool { return e.Source == scope.Source && e.Target == scope.Target })
+			return slices.ContainsFunc(after.Edges, func(e c4.Edge) bool { return e.ProjectsTo(scope.Source, scope.Target) })
 		}
 	}
 	return found
@@ -274,8 +274,8 @@ func (p *ImpactPreviewResult) Callers(idx *engineering.WikiIndex, page, section 
 
 func (p *ImpactPreviewResult) AddImplementation(c c4.Component, path []string) {
 	p.Implementations = append(p.Implementations, Implementation{c, path})
-	if ref := c.PageSlug + "#" + c.FQN; len(c.Paths) == 0 && !slices.Contains(p.Uncertainties.Unmapped, ref) {
-		p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, ref)
+	if len(c.Paths) == 0 {
+		p.Uncertainties.Unmapped = append(p.Uncertainties.Unmapped, c.PageSlug+"#"+c.FQN)
 	}
 	for _, entry := range c.Tests {
 		p.Tests = append(p.Tests, VerificationEntry{c.FQN, entry, path})

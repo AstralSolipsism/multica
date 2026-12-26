@@ -20,8 +20,16 @@ func TestBaselineImpactPreview(t *testing.T) {
 	if code != 0 || baselineJSON(t, out)["outcome"] != "insufficient_coverage" {
 		t.Fatal(out, stderr)
 	}
+	_, stderr, code = executeBaseline(t, "impact-preview", baselineTestProject, "--page", "map", "--to", "2", "--edge-source", "web", "--edge-target", "app")
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+	if _, _, code = executeBaseline(t, "impact-preview", baselineTestProject, "--page", "map", "--to", "2"); code != 2 {
+		t.Fatal("unscoped --to must require --from")
+	}
 	got := calls()
-	if len(got) != 2 || got[0].Method != "POST" || got[0].Path != "/api/projects/"+baselineTestProject+"/baseline/impact-preview" ||
+	if len(got) != 3 || got[0].Method != "POST" || got[0].Path != "/api/projects/"+baselineTestProject+"/baseline/impact-preview" ||
+		got[2].Body["to_revision"] != 2.0 || got[2].Body["from_revision"] != nil || got[2].Body["edge_target"] != "app" ||
 		got[0].Body["draft_markdown"] != "## [BR-4] Draft" || got[1].Body["clause_id"] != "BR-4" || got[1].Body["from_revision"] != 1.0 {
 		t.Fatal(got)
 	}

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +86,8 @@ func TestImpactPreviewFromDraftToHistory(t *testing.T) {
 	}
 	changed := strings.NewReplacer("api/payments", "api/updated", "payments_test.go", "new_test.go", "Writes", "Reads").Replace(model)
 	got = read(map[string]any{"page_slug": "map", "draft_markdown": changed, "base_revision_number": 1})
-	if len(got.Changes) != 3 || len(got.InFlight) != 3 || got.Tests[0].Entry != "payments_test.go" || got.Changes[0].Element.After.Metadata["path"] != "api/updated" {
+	if len(got.Changes) != 3 || len(got.InFlight) != 3 || got.Tests[0].Entry != "payments_test.go" || got.Changes[0].Element.After.Metadata["path"] != "api/updated" ||
+		!slices.Equal(got.Tests[0].Path, []string{"map#payments"}) {
 		t.Fatal(got)
 	}
 	removeProjectMemberRow(t, private.f.project, f.memberUser)
@@ -94,6 +96,61 @@ func TestImpactPreviewFromDraftToHistory(t *testing.T) {
 	text := f.preview(map[string]any{"page_slug": "rules", "section": "BR-1"}).Want(200).JSON(&limited).Text()
 	if limited.Uncertainties.Restricted != 1 || limited.Outcome != "insufficient_coverage" || strings.Contains(text, id) || strings.Contains(text, "Private discussion") || strings.Contains(text, private.f.project) {
 		t.Fatal(text)
+	}
+}
+
+func TestImpactPreviewAggregatedEdge(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	id := dbfx.Issue(t, "API change", testutil.Cols{"project_id": f.project, "status": "todo"})
+	issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+	const model = "```c4\nspecification { element system element container }\n" + `model {
+		web = system 'Web' { metadata { path 'web' } }
+		app = system 'App' {
+			api = container 'API' { metadata { path 'api' test 'api_test.go' clause 'rules#BR-1' } }
+			jobs = container 'Jobs' { metadata { path 'jobs' clause 'missing' } }
+		}
+		web -> app.api 'Calls'
+		web -> app.jobs 'Schedules'
+	}
+	views { view index { include * } view inside of app { include * } }` + "\n```"
+	f.create("session", "Map", "map", nil, nil, model)
+	q := map[string]any{"page_slug": "map", "edge_source": "web", "edge_target": "app", "to_revision": 1}
+	var got traceability.ImpactPreviewResult
+	f.preview(q).Want(200).JSON(&got)
+	if len(got.Changes) != 2 || len(got.Implementations) != 3 || len(got.Tests) != 1 ||
+		got.Tests[0].FQN != "app.api" || got.Tests[0].Entry != "api_test.go" || len(got.InFlight) != 1 || got.InFlight[0].ID != id {
+		t.Fatal(got)
+	}
+	q["from_revision"] = 1
+	f.preview(q).Want(200).JSON(&got)
+	if got.Outcome != "confirmed_no_impact" {
+		t.Fatal(got)
+	}
+	f.fullWrite("session", "map", 1, strings.Replace(model, "Schedules", "Queues", 1))
+	q["to_revision"] = 2
+	f.preview(q).Want(200).JSON(&got)
+	if len(got.Changes) != 2 || !slices.Equal(got.Uncertainties.Unmapped, []string{"missing"}) || len(got.InFlight) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestImpactPreviewMovedClause(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	f.fullWrite("session", "rules", 3, "Moved")
+	f.create("session", "Destination", "destination", nil, nil, "## [BR-1] One\nChanged")
+	var target string
+	if err := testPool.QueryRow(t.Context(), "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	id := dbfx.Issue(t, "Move", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "changes", env.target, target)).Want(200)
+	f.fullWrite("session", "destination", 1, "## [BR-1] Later rename\nChanged")
+	var got traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "destination", "issue_id": id}).Want(200).JSON(&got)
+	if got.From != 3 || got.To != 1 || len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Lineage, []string{"moved"}) {
+		t.Fatal(got)
 	}
 }
 

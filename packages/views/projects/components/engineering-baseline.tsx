@@ -336,7 +336,7 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
           className="absolute -right-1 top-1.5 z-10 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100"
         >
           {!archived ? <WikiIssueButtons compact onOpen={onOpenIssue} target={issueTarget} /> : null}
-          {embedContext && <ImpactPreviewDrawer compact projectId={embedContext.projectId}
+          {!archived && embedContext && <ImpactPreviewDrawer compact projectId={embedContext.projectId}
             request={{ page_slug: embedContext.pageSlug, section: anchor, to_revision: revisionNumber }} />}
           <button
             type="button"
