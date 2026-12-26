@@ -82,13 +82,13 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek") {
   </QueryClientProvider>);
 }
 
-it("keeps the boundary evidence visible when its patch has changed", async () => {
+it("keeps boundary evidence visible when the patch and model have changed", async () => {
   boundaryCheck.mockResolvedValue({
-    status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true,
+    status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true, stale_model: true,
     c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 1, unknown_count: 0, uncovered_count: 1,
     findings: [
       { kind: "forbidden", rule: "missing_directed_relation", file: "api/main.go", line: 12, source: "api", target: "db" },
-      { kind: "uncovered", rule: "incomplete_analysis", file: "api/run.sh" },
+      { kind: "uncovered", rule: "incomplete_analysis", file: "api/run.sh", line: 0 },
     ],
   });
   renderRefs("project");
@@ -98,6 +98,7 @@ it("keeps the boundary evidence visible when its patch has changed", async () =>
   expect(card.getByText("api/run.sh")).toBeTruthy();
   expect(card.getByText("design · v3")).toBeTruthy();
   expect(card.getByText("The PR head has changed. Recheck the patch.")).toBeTruthy();
+  expect(card.getByText("This model differs from the applicable revision.")).toBeTruthy();
 });
 
 it.each([null, "project"])("skips engineering section when engineering is unavailable for project %s", async (projectId) => {

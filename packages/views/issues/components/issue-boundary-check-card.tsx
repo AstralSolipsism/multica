@@ -46,7 +46,7 @@ export function IssueBoundaryCheckCard({ wsId, projectId, issueId }: {
           <li key={`${kind}-${i}`} className="space-y-1 py-2 break-words last:pb-0">
             <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
               <Badge size="sm" variant={kind === "forbidden" ? "destructive" : "warning"}>{t(($) => $.boundary.kind[kind])}</Badge>
-              <code className="break-all">{f.file}{f.line && `:${f.line}`}</code>
+              <code className="break-all">{f.file}{f.line ? `:${f.line}` : ""}</code>
             </div>
             {(f.source || f.target || f.dependency) && (
               <code className="block break-all">{[f.source, f.target ?? f.dependency].filter(Boolean).join(" → ")}</code>

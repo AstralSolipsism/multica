@@ -87,6 +87,31 @@ func TestUnifiedPatchPositions(t *testing.T) {
 	}
 }
 
+func TestPatchAndSnapshotCheckOnlyMatchingAddedLines(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "db", Metadata: map[string]any{"path": "db"}},
+	}}
+	const patch = `--- a/api/main.go
++++ b/api/main.go
+@@ -2 +2,2 @@
+ import "shop/old"
++import "shop/db"
+`
+	files := []File{
+		{Path: "api/main.go", Content: "package api\nimport \"shop/old\"\nimport \"shop/db\"\n", AddedLines: []int{2}},
+		{Path: "go.mod", Content: "module shop\n"},
+	}
+	r, err := Check(model, patch, files)
+	if err != nil || len(r.Findings) != 1 || r.Forbidden != 1 || r.Findings[0].Line != 3 || r.Findings[0].Target != "db" {
+		t.Fatal(r, err)
+	}
+	files[0].Content = "package api\nimport \"shop/old\"\nimport \"shop/other\"\n"
+	if _, err := Check(model, patch, files); err != ErrInvalidPatch {
+		t.Fatalf("mismatched snapshot accepted: %v", err)
+	}
+}
+
 func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 	files := []File{{Path: "src/main.go", Content: "package main"}}
 	if r, err := Check(nil, "", files); err != nil || r.Status != "no_model" {

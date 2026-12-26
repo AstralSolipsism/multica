@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"path"
 	"strings"
@@ -25,7 +26,7 @@ func newBoundaryCheckCmd() *cobra.Command {
 		c.Flags().String("pr", "", "Linked pull request ID or number")
 		c.Flags().String("c4-revision", "", "Wiki revision number or UUID (default: bound target or effective model)")
 		c.Flags().String("head-sha", "", "Patch head commit")
-		c.Flags().String("worktree", "", "Local repository root (use its HEAD)")
+		c.Flags().String("worktree", "", "Repository root at or below the current directory (use its HEAD)")
 		c.Flags().String("output", "text", "Output format: text or json")
 		if action == "run" {
 			c.Flags().String("base-sha", "", "Comparison commit (required with --pr and --worktree)")
@@ -36,7 +37,8 @@ func newBoundaryCheckCmd() *cobra.Command {
 			c.Long = `Check an existing patch, a local worktree, or a native analyzer's JSON.
 --worktree sends changed paths, Go and project sources, supporting go.mod files,
 and test entry points in affected Go packages.
-Use --base-sha to include committed changes. With --pr it compares committed snapshots.
+Use --base-sha to include committed changes. With --pr it compares the merge base
+to the committed HEAD and excludes local edits.
 --changed-files accepts [{ "path":"ui/cart.ts", "imports":[{"line":4,"specifier":"./api"},
 {"line":5,"dynamic":true}] }]. Supply repository-relative "resolved" paths or "pkg:" names
 when the analyzer resolves aliases. Omitted imports mean missing coverage, [] means none.
@@ -55,6 +57,23 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 	}
 	ctx, cancel := cli.APIContext(cmd.Context())
 	defer cancel()
+	head := mustString(cmd, "head-sha")
+	var worktree *os.Root
+	if dir := mustString(cmd, "worktree"); dir != "" {
+		worktree, err = openProjectInputDir(dir, "worktree")
+		if err != nil {
+			return err
+		}
+		defer worktree.Close()
+		actual, err := boundaryGit(ctx, worktree.Name(), "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return err
+		}
+		if head != "" && head != strings.TrimSpace(actual) {
+			return fmt.Errorf("--head-sha does not match worktree HEAD")
+		}
+		head = strings.TrimSpace(actual)
+	}
 	issue, err := resolveIssueRef(ctx, client, args[0])
 	if err != nil {
 		return err
@@ -77,17 +96,6 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 	if rev := mustString(cmd, "c4-revision"); rev != "" {
 		refs.Set("c4_revision_id", rev)
 	}
-	head, dir := mustString(cmd, "head-sha"), mustString(cmd, "worktree")
-	if dir != "" {
-		actual, err := boundaryGit(ctx, dir, "rev-parse", "--verify", "HEAD")
-		if err != nil {
-			return err
-		}
-		if head != "" && head != strings.TrimSpace(actual) {
-			return fmt.Errorf("--head-sha does not match worktree HEAD")
-		}
-		head = strings.TrimSpace(actual)
-	}
 	if head != "" {
 		refs.Set("head_sha", head)
 	}
@@ -103,8 +111,8 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 		for key := range refs {
 			body[key] = refs.Get(key)
 		}
-		if dir != "" {
-			files, base, err := boundaryWorktree(ctx, dir, head, base, refs.Has("pull_request_id"))
+		if worktree != nil {
+			files, base, err := boundaryWorktree(ctx, worktree, head, base, refs.Has("pull_request_id"))
 			if err != nil {
 				return err
 			}
@@ -129,6 +137,10 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	return printBoundaryCheck(cmd, raw)
+}
+
+func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 	if mustString(cmd, "output") == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
 	}
@@ -184,13 +196,8 @@ func boundaryGit(ctx context.Context, dir string, args ...string) (string, error
 	return string(out), nil
 }
 
-func boundaryWorktree(ctx context.Context, dir, head, base string, pr bool) ([]boundaries.File, string, error) {
-	root, err := baselineOpenDir(dir)
-	if err != nil {
-		return nil, "", err
-	}
-	defer root.Close()
-	git := func(args ...string) (string, error) { return boundaryGit(ctx, dir, args...) }
+func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr bool) ([]boundaries.File, string, error) {
+	git := func(args ...string) (string, error) { return boundaryGit(ctx, root.Name(), args...) }
 	if base == "" {
 		if pr {
 			return nil, "", fmt.Errorf("--base-sha is required for a PR comparison")
@@ -203,11 +210,13 @@ func boundaryWorktree(ctx context.Context, dir, head, base string, pr bool) ([]b
 		}
 		base = strings.TrimSpace(ref)
 	}
-	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", base}
+	comparison := base
 	if pr {
-		args = append(args, head)
+		// Preserve the requested base SHA in the report, but exclude
+		// changes made only on the target branch since the fork.
+		comparison += "..." + head
 	}
-	diff, err := git(append(args, "--")...)
+	diff, err := git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", comparison, "--")
 	if err != nil {
 		return nil, "", err
 	}

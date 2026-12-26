@@ -235,14 +235,18 @@ func projectInputRoot(path, flag string) (*os.Root, string, error) {
 }
 
 func baselineOpenDir(dir string) (*os.Root, error) {
-	root, rel, err := projectInputRoot(dir, "dir")
+	return openProjectInputDir(dir, "dir")
+}
+
+func openProjectInputDir(dir, flag string) (*os.Root, error) {
+	root, rel, err := projectInputRoot(dir, flag)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
 	folder, err := root.OpenRoot(rel)
 	if err != nil {
-		return nil, baselineFailure(2, "cannot open --dir inside the current directory")
+		return nil, baselineFailure(2, "cannot open --%s inside the current directory", flag)
 	}
 	return folder, nil
 }

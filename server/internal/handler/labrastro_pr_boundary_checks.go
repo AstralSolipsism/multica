@@ -39,17 +39,85 @@ type boundaryResponse struct {
 	StaleModel bool            `json:"stale_model"`
 }
 
+type boundaryVersion struct {
+	revision pgtype.UUID
+	hash     string
+	bound    bool
+}
+
+type boundaryVersions map[string]boundaryVersion
+
+func loadBoundaryVersions(ctx context.Context, q *db.Queries, issue db.Issue) (boundaryVersions, error) {
+	versions := boundaryVersions{}
+	rows, err := q.BoundaryClauseVersions(ctx, db.BoundaryClauseVersionsParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range rows {
+		if v.Target.Valid && v.Target != v.Effective {
+			var scope clauses.Scope
+			if err := json.Unmarshal(v.AppliesToScope, &scope); err != nil {
+				return nil, err
+			}
+			if !scope.Applies(issue.ID, v.Milestone, issue.CreatedAt.Time, v.ApprovedAt.Time) {
+				v.Target = pgtype.UUID{}
+			}
+		}
+		// Several relations can bind the same clause. An applicable
+		// pending target takes precedence over an effective binding.
+		if v.Target.Valid && (v.Target != v.Effective || !versions[v.ClauseKey].bound) {
+			versions[v.ClauseKey] = boundaryVersion{v.Target, v.TargetHash.String, true}
+		} else if !versions[v.ClauseKey].bound {
+			versions[v.ClauseKey] = boundaryVersion{v.Effective, v.EffectiveHash.String, false}
+		}
+	}
+	return versions, nil
+}
+
+// A draft rename changes the live key of an implicit heading. Match its
+// original content only within the same page, preserving explicit identities.
+func (versions boundaryVersions) lookup(page string, part clauses.Section) (boundaryVersion, bool) {
+	if v, ok := versions[part.Key]; ok || part.Explicit {
+		return v, ok
+	}
+	for key, v := range versions {
+		if v.hash == part.Hash && strings.HasPrefix(key, page+"#") {
+			return v, true
+		}
+	}
+	return boundaryVersion{}, false
+}
+
+// Multiple fences share one model. A snapshot must match every model
+// section and belong to at least one of their selected versions.
+func (versions boundaryVersions) match(p db.ProjectBaselinePage, rev db.ProjectBaselineRevision) (eligible, pinned bool) {
+	var tracked, ownsRevision bool
+	var empty c4.Revision
+	page := p.ID.String()
+	for _, part := range clauses.Sections(page, rev.ContentMarkdown) {
+		if empty.SameSource(part.Body) {
+			continue
+		}
+		v, ok := versions.lookup(page, part)
+		if !ok {
+			continue
+		}
+		if v.hash != part.Hash {
+			return false, false
+		}
+		tracked = true
+		ownsRevision = ownsRevision || rev.ID == v.revision
+		pinned = pinned || v.bound
+	}
+	return ownsRevision || !tracked && rev.ID == p.CurrentRevisionID, pinned
+}
+
 // Only the section containing a fence can select the model. An unrelated
 // clause on the same page may already be effective at a newer draft revision.
 func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref string) (db.BoundaryWikiRevisionsRow, error) {
 	var selected db.BoundaryWikiRevisionsRow
 	params := db.BoundaryWikiRevisionsParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID}
-	type modelVersion struct {
-		revision pgtype.UUID
-		hash     string
-		bound    bool
-	}
-	versions := map[string]modelVersion{}
+	var versions boundaryVersions
 	if ref != "" {
 		if n, err := strconv.ParseInt(ref, 10, 32); err == nil && n > 0 {
 			params.Number = int32(n)
@@ -61,27 +129,10 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 			params.Revision = id
 		}
 	} else {
-		rows, err := q.BoundaryClauseVersions(ctx, db.BoundaryClauseVersionsParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID})
+		var err error
+		versions, err = loadBoundaryVersions(ctx, q, issue)
 		if err != nil {
 			return selected, err
-		}
-		for _, v := range rows {
-			if v.Target.Valid && v.Target != v.Effective {
-				var scope clauses.Scope
-				if err := json.Unmarshal(v.AppliesToScope, &scope); err != nil {
-					return selected, err
-				}
-				if !scope.Applies(issue.ID, v.Milestone, issue.CreatedAt.Time, v.ApprovedAt.Time) {
-					v.Target = pgtype.UUID{}
-				}
-			}
-			// Several relations can bind the same clause. An applicable
-			// pending target takes precedence over an effective binding.
-			if v.Target.Valid && (v.Target != v.Effective || !versions[v.ClauseKey].bound) {
-				versions[v.ClauseKey] = modelVersion{v.Target, v.TargetHash.String, true}
-			} else if !versions[v.ClauseKey].bound {
-				versions[v.ClauseKey] = modelVersion{v.Effective, v.EffectiveHash.String, false}
-			}
 		}
 		for _, v := range versions {
 			if v.revision.Valid {
@@ -106,26 +157,7 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 		found = true
 		eligible, pinned := true, false
 		if ref == "" {
-			// Multiple fences share a single model. Require a snapshot
-			// containing the selected content of every model section.
-			var tracked, ownsRevision bool
-			for _, part := range clauses.Sections(p.ID.String(), rev.ContentMarkdown) {
-				if empty.SameSource(part.Body) {
-					continue
-				}
-				v, ok := versions[part.Key]
-				if !ok {
-					continue
-				}
-				tracked = true
-				if v.hash != part.Hash {
-					eligible = false
-					break
-				}
-				ownsRevision = ownsRevision || rev.ID == v.revision
-				pinned = pinned || v.bound
-			}
-			eligible = eligible && (ownsRevision || !tracked && rev.ID == p.CurrentRevisionID)
+			eligible, pinned = versions.match(p, rev)
 		}
 		if !eligible || boundModel && !pinned {
 			continue

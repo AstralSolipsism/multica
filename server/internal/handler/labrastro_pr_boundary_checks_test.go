@@ -8,6 +8,25 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
+func TestPRBoundaryCheckImplicitHeadingRenamedInDraft(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	issue := dbfx.Issue(t, "Review effective model", testutil.Cols{"project_id": f.project})
+	dbfx.Cleanup(t, "DELETE FROM issue_pr_boundary_check WHERE issue_id=$1", issue)
+	const model = "\n```c4\nspecification { element system }\nmodel { api = system 'API' }\n```\n"
+	page := f.create("admin", "Design", "design", nil, nil, "## Original"+model)
+	f.tryWrite("admin", "design", map[string]any{
+		"base_revision_number": 1, "content_markdown": "## Renamed" + model,
+		"draft_clause_keys": []string{page.Page.ID + "#Renamed"},
+	}).Want(200)
+	var result boundaryResponse
+	req := f.request("member", "POST", "/boundary-checks", map[string]any{"head_sha": "worktree"}, map[string]string{"id": issue})
+	testutil.Call(t, testHandler.prBoundaryChecks, req).Want(200).JSON(&result)
+	if result.C4RevisionNumber != 1 {
+		t.Fatal(result)
+	}
+}
+
 func TestPRBoundaryCheckRevisionAndLinkedHead(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()

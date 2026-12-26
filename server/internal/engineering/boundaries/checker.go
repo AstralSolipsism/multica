@@ -101,6 +101,46 @@ func staticResource(file string) bool {
 	return false
 }
 
+func (r *Report) checkContract(owner *c4.Component, filename string, byPath map[string]File) {
+	if len(owner.Tests) == 0 {
+		r.add(Finding{Kind: "uncovered", Source: owner.FQN, File: filename, Rule: "missing_test_declaration"})
+	}
+	for _, test := range owner.Tests {
+		name, fn, _ := strings.Cut(test, "::")
+		if !byPath[name].hasTest(fn) {
+			r.add(Finding{Kind: "uncovered", Source: owner.FQN, File: name, Dependency: fn, Rule: "unverified_test"})
+		}
+	}
+}
+
+func (r *Report) checkImports(file File, source, root, module string, idx c4.Ownership, edges []c4.Edge) error {
+	imports, complete := file.imports()
+	if !complete {
+		r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis"})
+	}
+	if len(imports) == 0 {
+		return nil
+	}
+	added := make(map[int]bool, len(file.AddedLines))
+	for _, line := range file.AddedLines {
+		added[line] = true
+	}
+	for _, dep := range imports {
+		if dep.Line < 1 || dep.Column < 0 {
+			return ErrInvalidPatch
+		}
+		if file.AddedLines != nil && !added[dep.Line] {
+			continue
+		}
+		f := Finding{Source: source, File: file.Path, Line: dep.Line, Column: dep.Column, Dependency: dep.Specifier}
+		if to := destination(idx, file.Path, dep, root, module); to != nil {
+			f.Target = to.FQN
+		}
+		r.add(classify(f, edges))
+	}
+	return nil
+}
+
 func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, error) {
 	r := Report{Status: "passed", Findings: []Finding{}}
 	if model == nil {
@@ -152,15 +192,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			source = owner.FQN
 			if owner.Contract && !checked[source] {
 				checked[source] = true
-				if len(owner.Tests) == 0 {
-					r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "missing_test_declaration"})
-				}
-				for _, test := range owner.Tests {
-					name, fn, _ := strings.Cut(test, "::")
-					if !byPath[name].hasTest(fn) {
-						r.add(Finding{Kind: "uncovered", Source: source, File: name, Dependency: fn, Rule: "unverified_test"})
-					}
-				}
+				r.checkContract(owner, file.Path, byPath)
 			}
 		}
 		if file.Deleted {
@@ -174,29 +206,8 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 				continue
 			}
 		}
-		imports, complete := file.imports()
-		if !complete {
-			r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis"})
-		}
-		if len(imports) == 0 {
-			continue
-		}
-		added := make(map[int]bool, len(file.AddedLines))
-		for _, line := range file.AddedLines {
-			added[line] = true
-		}
-		for _, dep := range imports {
-			if dep.Line < 1 || dep.Column < 0 {
-				return r, ErrInvalidPatch
-			}
-			if file.AddedLines != nil && !added[dep.Line] {
-				continue
-			}
-			f := Finding{Source: source, File: file.Path, Line: dep.Line, Column: dep.Column, Dependency: dep.Specifier}
-			if to := destination(idx, file.Path, dep, root, module); to != nil {
-				f.Target = to.FQN
-			}
-			r.add(classify(f, model.Edges))
+		if err := r.checkImports(file, source, root, module, idx, model.Edges); err != nil {
+			return r, err
 		}
 	}
 	if !changed {
