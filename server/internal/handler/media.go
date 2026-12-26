@@ -26,6 +26,17 @@ func decodeMediaJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
+// notifyMediaAvailable wakes the media workers of one workspace on every
+// API node holding their WebSocket; without a relay notifier the local hub
+// covers the single-node deployment.
+func (h *Handler) notifyMediaAvailable(workspaceID string) {
+	if h.DaemonMediaAvailable != nil {
+		h.DaemonMediaAvailable.NotifyMediaAvailable(workspaceID)
+	} else if h.DaemonHub != nil {
+		h.DaemonHub.NotifyMediaAvailable(workspaceID)
+	}
+}
+
 func (h *Handler) mediaCaller(w http.ResponseWriter, r *http.Request) (pgtype.UUID, pgtype.UUID, bool) {
 	user, ok := requireUserID(w, r)
 	if !ok {
@@ -124,6 +135,9 @@ func (h *Handler) CreateMediaJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "create media job failed")
 		return
 	}
+	// The job is claimable now: wake the workspace's media workers instead
+	// of letting the claim wait out their idle backoff.
+	h.notifyMediaAvailable(uuidToString(ws))
 	writeJSON(w, 202, h.mediaJobResponse(r, job))
 }
 
@@ -381,6 +395,11 @@ func (h *Handler) ReportMediaJob(w http.ResponseWriter, r *http.Request) {
 	if err != nil || tx.Commit(r.Context()) != nil {
 		writeError(w, 500, "report failed")
 		return
+	}
+	if state == "queued" {
+		// The rate-limited attempt requeued the job for another runtime:
+		// wake the workers so the takeover does not wait out a backoff.
+		h.notifyMediaAvailable(uuidToString(rt.WorkspaceID))
 	}
 	writeJSON(w, 200, h.mediaJobResponse(r, job))
 }

@@ -54,8 +54,7 @@
         "zenmux": "ZenMux",
         "unknown": "Subscription",
         "deepseek": "DeepSeek API balance",
-        "opencode": "OpenCode account",
-        "jev_free": "OpenCode Jev free channel"
+        "opencode": "OpenCode account"
       },
       "cards": {
         "region": "Quota & service status",
@@ -69,14 +68,9 @@
         "balance_exhausted": "Balance exhausted / unavailable",
         "topped_up": "Topped-up balance {{amount}}",
         "granted": "Granted balance {{amount}}",
-        "probe_abnormal": "Abnormal",
-        "probe_rate_limited": "Rate limited",
         "window_chip": "{{label}} {{percent}}",
         "balance_chip_exhausted": "{{amount}} · Balance exhausted",
         "available_balance": "Available balance {{amount}}",
-        "spend_30d": "Spent in the last 30 days {{amount}}",
-        "probe_latency": "{{latency}}ms",
-        "probe_status_ok": "Healthy",
         "error_short": "Error"
       },
       "visibility": {
@@ -87,25 +81,25 @@
       },
       "dialog": {
         "title": "Quota & service status",
-        "description": "Manage your subscription windows, pay-as-you-go API balances and free-channel health monitors.",
+        "description": "Manage your subscription windows and pay-as-you-go API balances.",
         "loading": "Loading subscriptions",
         "load_failed": "Couldn't load quota sources.",
         "retry": "Retry",
         "empty_title": "No quota sources yet",
         "add": "Add source",
-        "auto_refresh": "Enabled sources are polled every 5 minutes",
+        "auto_refresh": "Enabled sources refresh silently while this page is open",
         "toggle": "Toggle {{name}}",
         "refresh": "Refresh {{name}}",
         "refresh_now": "Refresh now",
         "refresh_in": "Refresh available in {{seconds}}s",
         "edit": "Edit {{name}}",
-        "delete": "Delete {{name}}",
-        "no_credential": "No credential needed"
+        "delete": "Delete {{name}}"
       },
       "status": {
         "ok": "Healthy",
         "probing": "Checking",
-        "disabled": "Disabled"
+        "disabled": "Disabled",
+        "retired": "No longer supported"
       },
       "form": {
         "back": "Back to the list",
@@ -129,22 +123,10 @@
         "save": "Save and verify",
         "saving": "Verifying and saving...",
         "zen_api_key": "Zen API Key",
-        "credential_free": "This free decision channel needs no API key; the server periodically probes availability and latency.",
-        "opencode_mode_label": "OpenCode query type",
-        "opencode_mode_payg": "Pay-as-you-go balance",
-        "opencode_mode_payg_hint": "Prepaid USD balance and last-30-day spend",
-        "opencode_mode_go": "Go subscription quota",
-        "opencode_mode_go_hint": "5-hour / 7-day / 30-day Go windows",
-        "session_cookie": "Session Cookie",
-        "cookie_placeholder": "Paste the __Host-console_session value or the whole Cookie header",
-        "workspace_id": "Workspace ID (optional)",
-        "workspace_placeholder": "Auto-detected; or a wrk_ / org_ id or console URL",
         "help_aria": "How to get {{field}}",
         "help_glm_key": "Create a Coding Plan API key in the Zhipu open platform console (open.bigmodel.cn), then paste it here. The key is encrypted at rest; only its last four characters are shown after saving.",
         "help_zenmux_key": "Create a Management API key in the ZenMux console — an inference key cannot read subscription windows. The key is encrypted at rest; only its last four characters are shown after saving.",
         "help_deepseek_key": "Create an API key at platform.deepseek.com, then paste it here. The key is encrypted at rest; only its last four characters are shown after saving.",
-        "help_opencode_cookie": "1. Sign in at https://opencode.ai and open the console.\n2. Press F12 (or right-click → Inspect) and open the Application panel.\n3. Expand Cookies → https://opencode.ai and copy the Value of __Host-console_session (older workspaces: auth), or paste the whole Cookie header from a Network request.\n\nCredentials are encrypted server-side with AES-GCM; only the last four characters are shown after saving.",
-        "help_opencode_workspace": "Leave blank to use the account's default workspace.\nIf the account has several workspaces, copy the wrk_ / org_ id from the console URL (e.g. opencode.ai/workspace/wrk_xxx/billing) or paste the whole URL.",
         "help_opencode_zen_key": "Sign in at https://opencode.ai, open the console's API Keys section and create a key. It reads the Go subscription's 5-hour / 7-day / 30-day windows."
       },
       "errors": {

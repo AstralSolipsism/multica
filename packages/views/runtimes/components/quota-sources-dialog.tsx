@@ -33,7 +33,6 @@ import {
 import type { QuotaSource } from "@multica/core/api";
 import {
   formatCompactDuration,
-  isCollectorObservationInterrupted,
   quotaSourceListOptions,
   useDeleteQuotaSource,
   useRefreshQuotaSource,
@@ -166,15 +165,14 @@ export function QuotaSourcesDialog({
                       const refreshing = refreshSource.isPending && refreshSource.variables === source.id;
                       const cooldown = quotaSourceRefreshCooldownSeconds(source, now);
                       const observedAt = source.quota?.observed_at ?? 0;
-                      const interrupted = observedAt > 0 && isCollectorObservationInterrupted(observedAt, now);
                       const status = !source.enabled
                         ? t(($) => $.quota_sources.status.disabled)
                         : updating || refreshing
                           ? t(($) => $.quota_sources.status.probing)
-                          : source.last_error
-                            ? quotaSourceErrorLabel(source.last_error.code, t)
-                            : interrupted
-                              ? tQuota(($) => $.collection_interrupted)
+                          : source.retired
+                            ? t(($) => $.quota_sources.status.retired)
+                            : source.last_error
+                              ? quotaSourceErrorLabel(source.last_error.code, t)
                               : t(($) => $.quota_sources.status.ok);
                       return (
                         <article
@@ -202,11 +200,9 @@ export function QuotaSourcesDialog({
                                 </span>
                                 <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
                                   <span className="font-mono">
-                                    {source.kind === "jev_free"
-                                      ? t(($) => $.quota_sources.dialog.no_credential)
-                                      : source.credential_hint
-                                        ? `•••• ${source.credential_hint}`
-                                        : "••••••••"}
+                                    {source.credential_hint
+                                      ? `•••• ${source.credential_hint}`
+                                      : "••••••••"}
                                   </span>
                                   <span>{t(($) => $.quota_sources.visibility[source.visibility === "shared" ? "shared" : "private"])}</span>
                                   {observedAt > 0 && (
@@ -225,7 +221,7 @@ export function QuotaSourcesDialog({
                                 size="sm"
                                 checked={source.enabled}
                                 aria-label={t(($) => $.quota_sources.dialog.toggle, { name: source.name })}
-                                disabled={listBusy}
+                                disabled={listBusy || source.retired}
                                 onCheckedChange={async (enabled) => {
                                   setActionError(null);
                                   try {
@@ -242,7 +238,7 @@ export function QuotaSourcesDialog({
                                 title={cooldown > 0
                                   ? t(($) => $.quota_sources.dialog.refresh_in, { seconds: cooldown })
                                   : t(($) => $.quota_sources.dialog.refresh_now)}
-                                disabled={listBusy || cooldown > 0 || !source.enabled}
+                                disabled={listBusy || source.retired || cooldown > 0 || !source.enabled}
                                 onClick={async () => {
                                   setActionError(null);
                                   try {
@@ -263,7 +259,7 @@ export function QuotaSourcesDialog({
                                 variant="ghost"
                                 size="icon-sm"
                                 aria-label={t(($) => $.quota_sources.dialog.edit, { name: source.name })}
-                                disabled={listBusy}
+                                disabled={listBusy || source.retired}
                                 onClick={() => showForm(source)}
                               >
                                 <Pencil aria-hidden="true" />

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setApiInstance, type QuotaSource } from "@multica/core/api";
 import { ApiClient } from "@multica/core/api/client";
@@ -24,6 +24,7 @@ const source: QuotaSource = {
   name: "Primary GLM",
   base_url: "https://open.bigmodel.cn",
   credential_hint: "a3f9",
+  retired: false,
   enabled: true,
   visibility: "private",
   quota: null,
@@ -88,11 +89,12 @@ describe("QuotaSourcesDialog", () => {
     const { user } = setup([], fetcher);
 
     await user.click(screen.getByRole("button", { name: "Add source" }));
-    expect(screen.getByRole("button", { name: /Zhipu GLM Coding Plan/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /ZenMux/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /DeepSeek API balance/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /OpenCode account/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /OpenCode Jev free channel/ })).toBeInTheDocument();
+    // Exactly the four live channels: the retired free-channel monitor is
+    // not offered anymore.
+    const channels = within(screen.getByRole("region", { name: "1. Channel" }))
+      .getAllByRole("button")
+      .map((button) => button.textContent?.trim());
+    expect(channels).toEqual(["Zhipu GLM Coding Plan", "ZenMux", "DeepSeek API balance", "OpenCode account"]);
     expect(screen.queryByText(/Generic HTTP/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Binding target|Mount target/)).not.toBeInTheDocument();
 
@@ -114,41 +116,6 @@ describe("QuotaSourcesDialog", () => {
     });
     expect(await screen.findByText("ZenMux Pro")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save and verify" })).not.toBeInTheDocument();
-  });
-
-  it("creates a jev_free monitor without any credential input", async () => {
-    const created = {
-      ...source,
-      id: "created-free",
-      kind: "jev_free",
-      name: "免费通道",
-      credential_hint: "",
-    };
-    const fetcher = vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "POST") return Promise.resolve(jsonResponse(created, 201));
-      return Promise.resolve(jsonResponse({ encryption_configured: true, sources: [created] }));
-    });
-    const { user } = setup([], fetcher);
-
-    await user.click(screen.getByRole("button", { name: "Add source" }));
-    await user.type(screen.getByLabelText(/^Name/), "免费通道");
-    await user.click(screen.getByRole("button", { name: /OpenCode Jev free channel/ }));
-    // Credential-free kind: no API key input at all.
-    expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
-    expect(screen.getByText(/needs no API key/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save and verify" }));
-
-    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
-      expect.stringContaining("/api/me/quota-sources"),
-      expect.objectContaining({ method: "POST" }),
-    ));
-    const post = fetcher.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "POST");
-    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
-      kind: "jev_free",
-      name: "免费通道",
-      credential: "",
-      visibility: "private",
-    });
   });
 
   it.each([
@@ -300,82 +267,22 @@ describe("QuotaSourcesDialog", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   });
 
-  it("defaults a new OpenCode source to pay-as-you-go and swaps the credential field with the query type", async () => {
-    const created = {
-      ...source,
-      id: "created-oc",
-      kind: "opencode",
-      name: "OpenCode",
-      opencode_mode: "payg" as const,
-      workspace_id: "wrk_abc",
-      credential_hint: "xyz9",
-    };
-    const fetcher = vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "POST") return Promise.resolve(jsonResponse(created, 201));
-      return Promise.resolve(jsonResponse({ encryption_configured: true, sources: [created] }));
-    });
-    const { user } = setup([], fetcher);
-
-    await user.click(screen.getByRole("button", { name: "Add source" }));
-    await user.click(screen.getByRole("button", { name: /OpenCode account/ }));
-
-    // Default mode: pay-as-you-go balance.
-    expect(screen.getByRole("radio", { name: /Pay-as-you-go balance/ })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /Go subscription quota/ })).not.toBeChecked();
-    expect(screen.getByLabelText("Session Cookie")).toBeInTheDocument();
-    expect(screen.getByLabelText("Workspace ID (optional)")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Zen API Key")).not.toBeInTheDocument();
-
-    // Switching to Go swaps Cookie/workspace for the Zen API key.
-    await user.click(screen.getByRole("radio", { name: /Go subscription quota/ }));
-    expect(screen.getByLabelText("Zen API Key")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Session Cookie")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Workspace ID (optional)")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("radio", { name: /Pay-as-you-go balance/ }));
-    await user.type(screen.getByLabelText("Session Cookie"), "__Host-console_session=cookie-xyz");
-    await user.type(screen.getByLabelText("Workspace ID (optional)"), "wrk_abc");
-    await user.click(screen.getByRole("button", { name: "Save and verify" }));
-
-    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
-      expect.stringContaining("/api/me/quota-sources"),
-      expect.objectContaining({ method: "POST" }),
-    ));
-    const post = fetcher.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "POST");
-    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
-      kind: "opencode",
-      name: "OpenCode",
-      credential: "__Host-console_session=cookie-xyz",
-      visibility: "private",
-      opencode_mode: "payg",
-      workspace_id: "wrk_abc",
-    });
-  });
-
-  it("reveals field guidance only when the OpenCode help icon is hovered", async () => {
+  it("reveals the OpenCode key guidance only when its help icon is hovered", async () => {
     const { user } = setup([], vi.fn());
     await user.click(screen.getByRole("button", { name: "Add source" }));
     await user.click(screen.getByRole("button", { name: /OpenCode account/ }));
 
     expect(screen.queryByText(/Sign in at https:\/\/opencode\.ai/)).not.toBeInTheDocument();
-    await user.hover(screen.getByRole("button", { name: "How to get Session Cookie" }));
-    expect(await screen.findByText(/Sign in at https:\/\/opencode\.ai/)).toBeInTheDocument();
-
-    await user.hover(screen.getByRole("button", { name: "How to get Workspace ID (optional)" }));
-    expect(await screen.findByText(/default workspace/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("radio", { name: /Go subscription quota/ }));
     await user.hover(screen.getByRole("button", { name: "How to get Zen API Key" }));
     expect(await screen.findByText(/API Keys section/)).toBeInTheDocument();
   });
 
-  it("creates an OpenCode Go source with the Zen API key and no workspace field", async () => {
+  it("creates an OpenCode source with the Zen API key", async () => {
     const created = {
       ...source,
-      id: "created-oc-go",
+      id: "created-oc",
       kind: "opencode",
       name: "OpenCode",
-      opencode_mode: "go" as const,
     };
     const fetcher = vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") return Promise.resolve(jsonResponse(created, 201));
@@ -385,7 +292,9 @@ describe("QuotaSourcesDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "Add source" }));
     await user.click(screen.getByRole("button", { name: /OpenCode account/ }));
-    await user.click(screen.getByRole("radio", { name: /Go subscription quota/ }));
+    expect(screen.getByLabelText("Zen API Key")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Session Cookie")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace ID (optional)")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Zen API Key"), "sk-zen-123456");
     await user.click(screen.getByRole("button", { name: "Save and verify" }));
 
@@ -399,7 +308,6 @@ describe("QuotaSourcesDialog", () => {
       name: "OpenCode",
       credential: "sk-zen-123456",
       visibility: "private",
-      opencode_mode: "go",
     });
   });
 
@@ -430,24 +338,32 @@ describe("QuotaSourcesDialog", () => {
     });
   });
 
-  it("edits a legacy OpenCode API-key source in Go mode and requires a Cookie after switching", async () => {
-    const legacy: QuotaSource = {
+  it("shows a retired row as unsupported, keeps only its delete action, and deletes it", async () => {
+    const retired: QuotaSource = {
       ...source,
-      id: "source-legacy-oc",
-      kind: "opencode",
-      name: "OpenCode",
-      credential_hint: "3f9a",
+      id: "source-jev",
+      kind: "jev_free",
+      name: "免费通道",
+      credential_hint: "",
+      retired: true,
     };
-    const { user } = setup([legacy]);
-    await user.click(screen.getByRole("button", { name: "Edit OpenCode" }));
+    const fetcher = vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
+      return Promise.resolve(jsonResponse({ encryption_configured: true, sources: [retired] }));
+    });
+    const { user } = setup([retired], fetcher);
 
-    // Legacy rows carry no mode; they stay in the historical Go mode.
-    expect(screen.getByRole("radio", { name: /Go subscription quota/ })).toBeChecked();
-    expect(screen.getByLabelText("Saved credential (masked)")).toHaveValue("•••• •••• •••• 3f9a");
+    expect(await screen.findByText("No longer supported")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Toggle 免费通道" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Refresh 免费通道" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit 免费通道" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete 免费通道" })).toBeEnabled();
 
-    await user.click(screen.getByRole("radio", { name: /Pay-as-you-go balance/ }));
-    // The two modes use different secrets: the Cookie input opens empty.
-    expect(screen.getByLabelText("Session Cookie")).toHaveAttribute("type", "password");
-    expect(screen.getByLabelText("Session Cookie")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Delete 免费通道" }));
+    await user.click(await screen.findByRole("button", { name: "Delete monitor" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      expect.stringContaining("/api/me/quota-sources/source-jev"),
+      expect.objectContaining({ method: "DELETE" }),
+    ));
   });
 });

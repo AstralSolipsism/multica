@@ -37,9 +37,11 @@ import { chatSessionsOptions } from "@multica/core/chat/queries";
 import {
   runtimeHostMetricsListOptions,
   runtimeProfileListOptions,
+  useRefreshQuotaSource,
   workspaceQuotaSourceListOptions,
   workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
+import type { WorkspaceQuotaSource } from "@multica/core/api";
 import {
   agentListOptions,
   memberListOptions,
@@ -163,6 +165,40 @@ function useNowTick(intervalMs = 30_000): number {
   return now;
 }
 
+// Quota sources refresh on demand (no background poller): while their owner
+// has this page visible, an own enabled source whose last observation —
+// success or failed attempt — is older than this window gets one silent
+// refresh.
+const QUOTA_SOURCE_STALE_MS = 15 * 60 * 1000;
+const quotaSourceRefreshAttempts = new Map<string, number>();
+
+// The moment the page last became visible, or null while it is hidden. Only
+// a list fetched after that moment may drive a refresh: a cached one may
+// still hold a source its owner has disabled or deleted since.
+function useVisibleSince(): number | null {
+  const [visibleSince, setVisibleSince] = useState<number | null>(() =>
+    typeof document === "undefined" || document.visibilityState === "visible"
+      ? Date.now()
+      : null,
+  );
+  useEffect(() => {
+    const update = () =>
+      setVisibleSince(document.visibilityState === "visible" ? Date.now() : null);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  return visibleSince;
+}
+
+function quotaSourceAgeMs(source: WorkspaceQuotaSource, now: number): number {
+  const stamps = [
+    source.quota?.observed_at ? source.quota.observed_at * 1000 : null,
+    source.last_polled_at ? Date.parse(source.last_polled_at) : null,
+  ].filter((stamp): stamp is number => stamp != null && Number.isFinite(stamp));
+  if (stamps.length === 0) return Number.POSITIVE_INFINITY;
+  return now - Math.max(...stamps);
+}
+
 function qoderIsOnline(connection: QoderConnection): boolean {
   return (
     connection.configured &&
@@ -216,9 +252,11 @@ export function RuntimesPage({
   const { data: agents = [], isLoading: agentsLoading } = useQuery(
     agentListOptions(wsId),
   );
-  const { data: workspaceQuotaSourceData } = useQuery(
-    workspaceQuotaSourceListOptions(wsId),
-  );
+  const quotaSourceList = useQuery(workspaceQuotaSourceListOptions(wsId));
+  const workspaceQuotaSourceData = quotaSourceList.data;
+  const visibleSince = useVisibleSince();
+  const refreshQuotaSource = useRefreshQuotaSource();
+  const quotaSources = workspaceQuotaSourceData?.sources ?? [];
   const { data: workspaceRateLimits } = useQuery(
     workspaceRuntimeRateLimitsOptions(wsId),
   );
@@ -244,6 +282,22 @@ export function RuntimesPage({
     return counts;
   }, [agents]);
   const now = useNowTick();
+  // On-demand refresh: decided on the visible page, from a list fetched for
+  // this visit. One silent attempt per stale own source per window, so a
+  // page view never turns into a provider storm and a failing source is
+  // retried no sooner than the next window. Shared cards of other owners
+  // only ever display the stored snapshot.
+  const { dataUpdatedAt: quotaSourceListUpdatedAt } = quotaSourceList;
+  useEffect(() => {
+    if (visibleSince === null || quotaSourceListUpdatedAt < visibleSince) return;
+    for (const source of quotaSources) {
+      if (!source.is_own) continue;
+      if (now - (quotaSourceRefreshAttempts.get(source.id) ?? 0) < QUOTA_SOURCE_STALE_MS) continue;
+      if (quotaSourceAgeMs(source, now) < QUOTA_SOURCE_STALE_MS) continue;
+      quotaSourceRefreshAttempts.set(source.id, now);
+      refreshQuotaSource.mutateAsync(source.id).catch(() => {});
+    }
+  }, [quotaSources, quotaSourceListUpdatedAt, visibleSince, now, refreshQuotaSource]);
   const rateLimits = workspaceRateLimits?.rate_limits;
   const telemetryColumns = useRuntimeTelemetryColumns(now, agents, rateLimits);
   const machines = useMemo(

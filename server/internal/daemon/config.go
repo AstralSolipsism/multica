@@ -217,14 +217,6 @@ type Config struct {
 	// prefers a matching, executable override over resolving the profile's
 	// command_name on PATH. nil/empty means "always resolve via PATH".
 	ProfileCommandOverrides map[string]string
-
-	// PlanQuotaKimiInterval paces the kimi collector
-	// (MULTICA_KIMI_QUOTA_POLL_INTERVAL, default 2m).
-	PlanQuotaKimiInterval time.Duration
-
-	// PlanQuotaOmpInterval paces the omp collector
-	// (MULTICA_OMP_QUOTA_POLL_INTERVAL, default 2m).
-	PlanQuotaOmpInterval time.Duration
 }
 
 // Overrides allows CLI flags to override environment variables and defaults.
@@ -723,11 +715,6 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		autoReloadEnabled = false
 	}
 
-	labrastro, err := loadLabrastroConfig()
-	if err != nil {
-		return Config{}, err
-	}
-
 	inheritHooks, hooksOverride := lookupBoolEnv("MULTICA_CODEX_INHERIT_USER_HOOKS")
 	if !hooksOverride {
 		inheritHooks = overrides.CodexInheritUserHooks
@@ -788,8 +775,6 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		AmpArgs:                         ampArgs,
 		QwenpawArgs:                     qwenpawArgs,
 		ProfileCommandOverrides:         profileCommandOverrides,
-		PlanQuotaKimiInterval:           labrastro.PlanQuotaKimiInterval,
-		PlanQuotaOmpInterval:            labrastro.PlanQuotaOmpInterval,
 	}, nil
 }
 

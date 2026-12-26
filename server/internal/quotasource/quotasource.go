@@ -21,20 +21,16 @@ import (
 )
 
 // Driver fetches one provider's subscription balance or account status.
-// Implementations must be safe for concurrent use.
+// Every kind is collected with a user-registered API key. Implementations
+// must be safe for concurrent use.
 type Driver interface {
 	Kind() string
 	DefaultBaseURL() string
 	// AllowedHosts is the base_url host allowlist; empty means "any host the
 	// SSRF validator accepts as a public HTTPS endpoint".
 	AllowedHosts() []string
-	// RequiresCredential reports whether the kind needs an API key. Kinds
-	// that answer false (jev_free) can be created, stored and polled with
-	// an empty credential and without the encryption box configured.
-	RequiresCredential() bool
 	// Fetch performs one collection round. baseURL is the validated
-	// endpoint; credential is the decrypted API key (empty for
-	// credential-free kinds).
+	// endpoint; credential is the decrypted API key.
 	Fetch(ctx context.Context, client *http.Client, baseURL, credential string, now time.Time) (*protocol.QuotaSourceSnapshot, error)
 }
 
@@ -57,9 +53,9 @@ func DriverFor(kind string) Driver {
 		return DeepSeekDriver{}
 	case "opencode":
 		return OpenCodeDriver{}
-	case "jev_free":
-		return JevFreeDriver{}
 	default:
+		// A kind this build no longer collects (rows may remain from before
+		// OL-1922 retired jev_free).
 		return nil
 	}
 }
@@ -77,8 +73,6 @@ func DefaultName(kind string) string {
 		return "DeepSeek"
 	case "opencode":
 		return "OpenCode"
-	case "jev_free":
-		return "Jev Free"
 	default:
 		return "Subscription"
 	}
@@ -151,9 +145,8 @@ func ClassifyError(err error) string {
 // Authorization (no Bearer prefix).
 type GLMDriver struct{}
 
-func (GLMDriver) Kind() string             { return "glm" }
-func (GLMDriver) DefaultBaseURL() string   { return "https://open.bigmodel.cn" }
-func (GLMDriver) RequiresCredential() bool { return true }
+func (GLMDriver) Kind() string           { return "glm" }
+func (GLMDriver) DefaultBaseURL() string { return "https://open.bigmodel.cn" }
 func (GLMDriver) AllowedHosts() []string {
 	return []string{"open.bigmodel.cn", "api.z.ai", "bigmodel.cn"}
 }
@@ -290,10 +283,9 @@ func usedPercent(percentage, usage, remaining *float64) *float64 {
 // Bearer Management API key.
 type ZenMuxDriver struct{}
 
-func (ZenMuxDriver) Kind() string             { return "zenmux" }
-func (ZenMuxDriver) DefaultBaseURL() string   { return "https://zenmux.ai" }
-func (ZenMuxDriver) RequiresCredential() bool { return true }
-func (ZenMuxDriver) AllowedHosts() []string   { return []string{"zenmux.ai", "www.zenmux.ai"} }
+func (ZenMuxDriver) Kind() string           { return "zenmux" }
+func (ZenMuxDriver) DefaultBaseURL() string { return "https://zenmux.ai" }
+func (ZenMuxDriver) AllowedHosts() []string { return []string{"zenmux.ai", "www.zenmux.ai"} }
 
 type zenmuxEnvelope struct {
 	Success bool `json:"success"`

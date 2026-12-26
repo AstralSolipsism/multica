@@ -308,6 +308,9 @@ func (d *Daemon) withMediaCapabilities(entries []map[string]string) []map[string
 
 // Each runtime has its own worker; generation and HTTP transfers never run on
 // the heartbeat/WS reader. Join workers on shutdown so temporary files are gone.
+// The 3-second reconcile only reads local state: it starts and stops workers
+// as media-capable runtimes come and go; the claim cadence lives in the
+// worker.
 func (d *Daemon) mediaLoop(ctx context.Context) {
 	workers := map[string]context.CancelFunc{}
 	var wg sync.WaitGroup
@@ -320,20 +323,34 @@ func (d *Daemon) mediaLoop(ctx context.Context) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
+		type mediaTarget struct {
+			runtime   Runtime
+			workspace string
+		}
+		var targets []mediaTarget
+		d.mu.Lock()
+		for workspaceID, ws := range d.workspaces {
+			for _, rid := range ws.runtimeIDs {
+				if rt, ok := d.runtimeIndex[rid]; ok {
+					targets = append(targets, mediaTarget{runtime: rt, workspace: workspaceID})
+				}
+			}
+		}
+		d.mu.Unlock()
 		live := map[string]bool{}
-		for _, id := range d.allRuntimeIDs() {
-			rt := d.findRuntime(id)
-			if rt == nil || d.mediaExecutor(rt.Provider, rt.ProfileID) == nil {
+		for _, target := range targets {
+			rt := target.runtime
+			if d.mediaExecutor(rt.Provider, rt.ProfileID) == nil {
 				continue
 			}
-			live[id] = true
-			if _, exists := workers[id]; exists {
+			live[rt.ID] = true
+			if _, exists := workers[rt.ID]; exists {
 				continue
 			}
 			workerCtx, cancel := context.WithCancel(ctx)
-			workers[id] = cancel
+			workers[rt.ID] = cancel
 			wg.Add(1)
-			go func(rt Runtime) { defer wg.Done(); d.mediaWorker(workerCtx, rt) }(*rt)
+			go func(t mediaTarget) { defer wg.Done(); d.mediaWorker(workerCtx, t.runtime, t.workspace) }(target)
 		}
 		for id, cancel := range workers {
 			if !live[id] {
@@ -349,6 +366,29 @@ func (d *Daemon) mediaLoop(ctx context.Context) {
 	}
 }
 
+// The worker's claim cadence. A claim that returns work or a transport error
+// retries after the base interval. Only an EMPTY answer is idling, and what
+// idling costs depends on whether daemon:media_available hints reach this
+// daemon (wsRPC.supportsMediaAvailableHints):
+//   - with hints, idle claims back off exponentially: a claimable job wakes
+//     the worker, and a lost hint costs at most one backoff step;
+//   - without them (no connection, or a server older than the hint) the
+//     worker keeps its historical fixed pace, because a poll is then the
+//     only way a job ever reaches it.
+//
+// An empty answer right after a hint is retried through SelectMediaClaim's
+// best-runtime priority window at the retry pace: inside the window only the
+// best runtime may claim, and a lower-ranked claimant holding the row lock
+// (the rows are read FOR UPDATE SKIP LOCKED) makes every concurrent claim
+// come back empty. Retrying hands the job to the best runtime as soon as
+// the lock frees, and lets any idle runtime take over once the window ends.
+const (
+	mediaClaimMinInterval = 3 * time.Second
+	mediaClaimMaxInterval = time.Minute
+	mediaPriorityRetry    = time.Second
+	mediaPriorityWindow   = 10 * time.Second
+)
+
 func (d *Daemon) mediaRPC(ctx context.Context, method string, request, response any) error {
 	status, err := d.wsRPC.CallIfRPCV1Supported(ctx, method, 10*time.Second, request, response)
 	if err == nil {
@@ -363,35 +403,89 @@ func (d *Daemon) mediaRPC(ctx context.Context, method string, request, response 
 	return d.client.postJSON(ctx, "/api/daemon/media/"+strings.TrimPrefix(method, "media."), request, response)
 }
 
-func (d *Daemon) mediaWorker(ctx context.Context, rt Runtime) {
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
+func (d *Daemon) mediaWorker(ctx context.Context, rt Runtime, workspaceID string) {
+	// daemon:media_available is the fast path to a claimable job; the backoff
+	// poll below only covers a lost hint (no WebSocket, or a publish that
+	// never landed).
+	wake, unsubscribe := d.mediaAvailable.subscribe(workspaceID)
+	defer unsubscribe()
+	idle := time.Duration(0)     // current backoff step; zero until the first empty claim
+	next := time.Duration(0)     // claim once right away on start
+	priorityUntil := time.Time{} // end of the post-hint retry window; zero when none
 	for {
+		var woken bool
+		if next > 0 {
+			timer := time.NewTimer(next)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-wake:
+				woken = true
+			case <-timer.C:
+			}
+			timer.Stop()
+			// A hint that arrived while the worker was busy in the last
+			// iteration claims now too; one hint, one claim.
+			select {
+			case <-wake:
+				woken = true
+			default:
+			}
+		}
 		var claim protocol.MediaClaimResponse
 		err := d.mediaRPC(ctx, "media.claim", protocol.MediaClaimRequest{RuntimeID: rt.ID}, &claim)
 		if err == nil && claim.Assignment != nil {
 			result := d.executeMedia(ctx, rt, *claim.Assignment)
 			// Shutdown cancels Submit/transfers, but must still send the receipt.
 			reportCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				if d.mediaRPC(reportCtx, "media.result", result, nil) == nil {
 					break
 				}
-				if i < 2 && !mediaWait(reportCtx, time.Duration(i+1)*time.Second) {
+				if i < 2 && !waitContext(reportCtx, time.Duration(i+1)*time.Second) {
 					break
 				}
 			}
 			cancel()
+			idle, next, priorityUntil = 0, mediaClaimMinInterval, time.Time{}
+			continue
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		if err != nil {
+			// Transport error: the historical retry pace; only an EMPTY
+			// answer is idling.
+			next, priorityUntil = mediaClaimMinInterval, time.Time{}
+			continue
 		}
+		now := time.Now()
+		if woken {
+			// Only a hint on a connection whose server sends them announces a
+			// job; the reconnect and detach nudges do not open a retry window.
+			priorityUntil = time.Time{}
+			if d.wsRPC.supportsMediaAvailableHints() {
+				priorityUntil = now.Add(mediaPriorityWindow)
+			}
+		}
+		if now.Before(priorityUntil) {
+			next = mediaPriorityRetry
+			continue
+		}
+		priorityUntil = time.Time{}
+		if !d.wsRPC.supportsMediaAvailableHints() {
+			next = mediaClaimMinInterval
+			continue
+		}
+		if idle == 0 {
+			idle = mediaClaimMinInterval
+		} else {
+			idle = min(idle*2, mediaClaimMaxInterval)
+		}
+		next = idle
 	}
 }
 
-func mediaWait(ctx context.Context, duration time.Duration) bool {
+// waitContext sleeps for duration or until ctx ends; false when ctx ended.
+func waitContext(ctx context.Context, duration time.Duration) bool {
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	select {
@@ -409,7 +503,7 @@ func (d *Daemon) executeMedia(parent context.Context, rt Runtime, assignment pro
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for mediaWait(ctx, 3*time.Second) {
+		for waitContext(ctx, 3*time.Second) {
 			req, err := d.mediaRequest(ctx, http.MethodGet, assignment, "/status", nil)
 			if err != nil {
 				return
@@ -482,7 +576,7 @@ func (d *Daemon) executeMedia(parent context.Context, rt Runtime, assignment pro
 		if errors.As(err, &reqErr) && reqErr.StatusCode < 500 && reqErr.StatusCode != 429 {
 			break
 		}
-		if !mediaWait(ctx, time.Duration(attempt+1)*time.Second) {
+		if !waitContext(ctx, time.Duration(attempt+1)*time.Second) {
 			break
 		}
 	}

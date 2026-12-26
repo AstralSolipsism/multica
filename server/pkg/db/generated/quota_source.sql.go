@@ -17,27 +17,19 @@ UPDATE quota_source SET
     last_error_code = $1,
     last_error_message = $2,
     consecutive_failures = consecutive_failures + 1,
-    next_poll_at = $3,
     updated_at = now()
-WHERE id = $4
+WHERE id = $3
 `
 
 type ApplyQuotaSourcePollFailureParams struct {
-	LastErrorCode    pgtype.Text        `json:"last_error_code"`
-	LastErrorMessage pgtype.Text        `json:"last_error_message"`
-	NextPollAt       pgtype.Timestamptz `json:"next_poll_at"`
-	ID               pgtype.UUID        `json:"id"`
+	LastErrorCode    pgtype.Text `json:"last_error_code"`
+	LastErrorMessage pgtype.Text `json:"last_error_message"`
+	ID               pgtype.UUID `json:"id"`
 }
 
-// Keep the previous snapshot; record the error and the caller-computed
-// backoff deadline (base << consecutive_failures, capped).
+// Keep the previous snapshot; record the error and the failed attempt.
 func (q *Queries) ApplyQuotaSourcePollFailure(ctx context.Context, arg ApplyQuotaSourcePollFailureParams) (int64, error) {
-	result, err := q.db.Exec(ctx, applyQuotaSourcePollFailure,
-		arg.LastErrorCode,
-		arg.LastErrorMessage,
-		arg.NextPollAt,
-		arg.ID,
-	)
+	result, err := q.db.Exec(ctx, applyQuotaSourcePollFailure, arg.LastErrorCode, arg.LastErrorMessage, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -51,23 +43,19 @@ UPDATE quota_source SET
     last_error_code = NULL,
     last_error_message = NULL,
     consecutive_failures = 0,
-    next_poll_at = now() + make_interval(secs => $2::double precision),
     updated_at = now()
-WHERE id = $3
+WHERE id = $2
 `
 
 type ApplyQuotaSourcePollSuccessParams struct {
-	Snapshot     []byte      `json:"snapshot"`
-	NextPollSecs float64     `json:"next_poll_secs"`
-	ID           pgtype.UUID `json:"id"`
+	Snapshot []byte      `json:"snapshot"`
+	ID       pgtype.UUID `json:"id"`
 }
 
-// Fail-soft poll outcome: store the snapshot, clear the failure counters,
-// schedule the next regular interval. now() (server clock) rather than a
-// passed timestamp: sqlc's named-param rewriter chokes on `secs => @param`
-// next to another @arg.
+// A collection that produced a snapshot: store it and clear the failure
+// counters. The last attempt is always recorded.
 func (q *Queries) ApplyQuotaSourcePollSuccess(ctx context.Context, arg ApplyQuotaSourcePollSuccessParams) (int64, error) {
-	result, err := q.db.Exec(ctx, applyQuotaSourcePollSuccess, arg.Snapshot, arg.NextPollSecs, arg.ID)
+	result, err := q.db.Exec(ctx, applyQuotaSourcePollSuccess, arg.Snapshot, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -89,10 +77,10 @@ const createQuotaSource = `-- name: CreateQuotaSource :one
 
 INSERT INTO quota_source (
     owner_id, kind, name, base_url, credential_ciphertext, credential_hint,
-    enabled, visibility, snapshot, last_polled_at, next_poll_at
+    enabled, visibility, snapshot, last_polled_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11
+    $7, $8, $9, $10
 )
 RETURNING id, owner_id, kind, name, base_url, credential_ciphertext, credential_hint, enabled, visibility, snapshot, last_polled_at, last_error_code, last_error_message, consecutive_failures, next_poll_at, created_at, updated_at
 `
@@ -108,11 +96,11 @@ type CreateQuotaSourceParams struct {
 	Visibility           string             `json:"visibility"`
 	Snapshot             []byte             `json:"snapshot"`
 	LastPolledAt         pgtype.Timestamptz `json:"last_polled_at"`
-	NextPollAt           pgtype.Timestamptz `json:"next_poll_at"`
 }
 
 // User-scoped subscription quota sources (OL-1205 scenario 3). All access is
 // owner-scoped in application code (id AND owner_id); no FKs by house rule.
+// Collection is on-demand since OL-1922, so no query reads next_poll_at.
 func (q *Queries) CreateQuotaSource(ctx context.Context, arg CreateQuotaSourceParams) (QuotaSource, error) {
 	row := q.db.QueryRow(ctx, createQuotaSource,
 		arg.OwnerID,
@@ -125,7 +113,6 @@ func (q *Queries) CreateQuotaSource(ctx context.Context, arg CreateQuotaSourcePa
 		arg.Visibility,
 		arg.Snapshot,
 		arg.LastPolledAt,
-		arg.NextPollAt,
 	)
 	var i QuotaSource
 	err := row.Scan(
@@ -201,57 +188,6 @@ func (q *Queries) GetQuotaSourceForOwner(ctx context.Context, arg GetQuotaSource
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const listDueQuotaSources = `-- name: ListDueQuotaSources :many
-SELECT id, owner_id, kind, name, base_url, credential_ciphertext, credential_hint, enabled, visibility, snapshot, last_polled_at, last_error_code, last_error_message, consecutive_failures, next_poll_at, created_at, updated_at FROM quota_source
-WHERE enabled AND next_poll_at <= $1
-ORDER BY next_poll_at ASC
-LIMIT $2
-`
-
-type ListDueQuotaSourcesParams struct {
-	Now        pgtype.Timestamptz `json:"now"`
-	MaxSources int32              `json:"max_sources"`
-}
-
-// Poll targets: enabled sources whose backoff window has elapsed.
-func (q *Queries) ListDueQuotaSources(ctx context.Context, arg ListDueQuotaSourcesParams) ([]QuotaSource, error) {
-	rows, err := q.db.Query(ctx, listDueQuotaSources, arg.Now, arg.MaxSources)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []QuotaSource{}
-	for rows.Next() {
-		var i QuotaSource
-		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.Kind,
-			&i.Name,
-			&i.BaseUrl,
-			&i.CredentialCiphertext,
-			&i.CredentialHint,
-			&i.Enabled,
-			&i.Visibility,
-			&i.Snapshot,
-			&i.LastPolledAt,
-			&i.LastErrorCode,
-			&i.LastErrorMessage,
-			&i.ConsecutiveFailures,
-			&i.NextPollAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listQuotaSourcesByOwner = `-- name: ListQuotaSourcesByOwner :many
@@ -367,40 +303,6 @@ func (q *Queries) ListVisibleQuotaSourcesForWorkspace(ctx context.Context, arg L
 	return items, nil
 }
 
-const markQuotaSourcePolled = `-- name: MarkQuotaSourcePolled :execrows
-UPDATE quota_source SET last_polled_at = now(), updated_at = now()
-WHERE id = $1
-`
-
-// A manual refresh that produced no write still moves the poll clock so the
-// cooldown reflects reality.
-func (q *Queries) MarkQuotaSourcePolled(ctx context.Context, id pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, markQuotaSourcePolled, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const setQuotaSourceNextPollAt = `-- name: SetQuotaSourceNextPollAt :execrows
-UPDATE quota_source SET next_poll_at = $1, updated_at = now()
-WHERE id = $2
-`
-
-type SetQuotaSourceNextPollAtParams struct {
-	NextPollAt pgtype.Timestamptz `json:"next_poll_at"`
-	ID         pgtype.UUID        `json:"id"`
-}
-
-// Re-arm polling after a config edit (probe passed, enabled flipped, ...).
-func (q *Queries) SetQuotaSourceNextPollAt(ctx context.Context, arg SetQuotaSourceNextPollAtParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setQuotaSourceNextPollAt, arg.NextPollAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const updateQuotaSourceFields = `-- name: UpdateQuotaSourceFields :execrows
 UPDATE quota_source SET
     updated_at = now(),
@@ -427,7 +329,7 @@ type UpdateQuotaSourceFieldsParams struct {
 
 // Partial update. NULL fields leave the stored value — EXCEPT base_url when
 // @base_url_set: an explicit PATCH may clear the address back to the driver
-// default (NULL), which COALESCE alone cannot distinguish from "not sent".
+// default (NULL), which COALESCE cannot distinguish from "not sent".
 // Returns rows=0 when the id does not exist under this owner.
 func (q *Queries) UpdateQuotaSourceFields(ctx context.Context, arg UpdateQuotaSourceFieldsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateQuotaSourceFields,

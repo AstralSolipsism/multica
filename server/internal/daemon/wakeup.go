@@ -152,6 +152,9 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 	// stranded during an outage may now succeed. The buffered wakeup also
 	// preserves a connect that races replay-loop startup.
 	d.signalTerminalReportReplay()
+	// Media hints published during the outage are gone for good: every media
+	// worker claims once now instead of at the end of its idle backoff.
+	d.mediaAvailable.broadcast()
 	// signalTaskWakeup only wakes idle ClaimTask pollers. In-flight tasks and
 	// the workspace sync loop park on coarse tickers (5s and 30s) that do not
 	// observe the wakeup channel, so anything the server changed during the
@@ -244,6 +247,9 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 		// interval. Wake it as soon as the connection drops so it immediately
 		// observes the detach and resumes the configured HTTP cadence.
 		d.signalTaskWakeup(taskWakeups, "")
+		// Same for the media workers: with no hint path left they drop their
+		// idle backoff and return to the fixed poll.
+		d.mediaAvailable.broadcast()
 		sendMu.Lock()
 		sendClosed = true
 		sendMu.Unlock()
@@ -383,6 +389,8 @@ func (d *Daemon) handleWSHeartbeatAckForConnection(ctx context.Context, ack *Hea
 			d.wsRPC.markRPCV1Supported(wsRPCGeneration)
 		case protocol.DaemonCapabilityTaskTerminalHintV1:
 			d.wsRPC.markTaskTerminalHintsSupported(wsRPCGeneration)
+		case protocol.DaemonCapabilityMediaAvailableHintV1:
+			d.wsRPC.markMediaAvailableHintsSupported(wsRPCGeneration)
 		}
 	}
 	d.recordWSHeartbeatAck(ack.RuntimeID)
@@ -454,6 +462,13 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 				continue
 			}
 			go d.handleRuntimeProfilesChanged(payload)
+		case protocol.EventDaemonMediaAvailable:
+			var payload protocol.MediaAvailablePayload
+			if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.WorkspaceID == "" {
+				d.logger.Debug("media wakeup websocket invalid payload", "error", err)
+				continue
+			}
+			d.mediaAvailable.notify(payload.WorkspaceID)
 		case protocol.EventDaemonWorkspacesChanged:
 			if d.workspaceChanges != nil {
 				d.workspaceChanges.broadcast()

@@ -137,12 +137,12 @@ describe("SubscriptionQuotaCards", () => {
     expect(await screen.findByText(/The provider rejected this credential/)).toBeInTheDocument();
   });
 
-  it("keeps a stale snapshot visible but marks collection interrupted", () => {
+  it("keeps a stale snapshot visible and current: a quiet period is not an interruption", () => {
     const stale = source();
     if (stale.quota) stale.quota.observed_at = NOW_SEC - 3601;
     renderWithI18n(<SubscriptionQuotaCards sources={[stale]} now={NOW} />, { locale: "zh-Hans" });
 
-    expect(screen.getByText(/采集中断/)).toBeInTheDocument();
+    expect(screen.queryByText("采集中断")).not.toBeInTheDocument();
     expect(screen.getByText("7d 40%")).toBeInTheDocument();
   });
 
@@ -172,7 +172,6 @@ describe("SubscriptionQuotaCards", () => {
 
     await user.hover(card("DeepSeek 充值"));
     expect(await screen.findByText("Available balance ¥48.50")).toBeInTheDocument();
-    expect(screen.getByText("Spent in the last 30 days ¥14.20")).toBeInTheDocument();
     expect(screen.getByText("Topped-up balance ¥48.00")).toBeInTheDocument();
     expect(screen.getByText("Granted balance ¥0.50")).toBeInTheDocument();
     expect(screen.getByText("updated 2m ago")).toBeInTheDocument();
@@ -199,95 +198,25 @@ describe("SubscriptionQuotaCards", () => {
     expect(pill.className).toContain("text-destructive");
   });
 
-  it("renders the jev_free health probe as a latency pill", async () => {
-    const user = userEvent.setup();
-    const free = source({
-      id: "source-free",
-      kind: "jev_free",
-      name: "免费通道",
-      quota: {
-        provider: "opencode",
-        status: "ok",
-        source: "subscription",
-        observed_at: NOW_SEC - 30,
-        available: true,
-        windows: [],
-        probe: { available: true, latency_ms: 340, model: "jev-1.13-free" },
-      },
-    });
-    renderWithI18n(<SubscriptionQuotaCards sources={[free]} now={NOW} />);
-
-    const pill = screen.getByText("340ms");
-    expect(pill.className).toContain("text-success");
-    expect(screen.queryByText("Waiting for the first collection")).not.toBeInTheDocument();
-
-    await user.hover(card("免费通道"));
-    expect(await screen.findByText("Healthy · 340ms")).toBeInTheDocument();
-  });
-
-  it("never labels an unavailable probe as healthy (402 / Insufficient balance snapshot)", () => {
-    const unavailable = source({
-      id: "source-free3",
-      kind: "jev_free",
-      name: "免费通道",
-      quota: {
-        provider: "opencode",
-        status: "limited",
-        source: "subscription",
-        observed_at: NOW_SEC - 30,
-        available: false,
-        windows: [],
-        probe: { available: false, latency_ms: 210, model: "jev-1.13-free" },
-      },
-    });
-    renderWithI18n(<SubscriptionQuotaCards sources={[unavailable]} now={NOW} />);
-
-    expect(screen.queryByText(/Healthy ·/)).not.toBeInTheDocument();
-    const pill = screen.getByText("Abnormal");
-    expect(pill.className).toContain("text-destructive");
-  });
-
-  it("labels an opencode pay-as-you-go probe exhaustion as balance exhausted", () => {
-    const drained = source({
-      id: "source-oc",
-      kind: "opencode",
-      name: "OpenCode",
-      quota: {
-        provider: "opencode",
-        status: "limited",
-        source: "subscription",
-        observed_at: NOW_SEC - 30,
-        available: false,
-        windows: [],
-        probe: { available: false, latency_ms: 180, model: "jev-1.13" },
-      },
-    });
-    renderWithI18n(<SubscriptionQuotaCards sources={[drained]} now={NOW} />);
-
-    const pill = screen.getByText("Balance exhausted / unavailable");
-    expect(pill.className).toContain("text-destructive");
-  });
-
-  it("renders a rate-limited jev_free monitor compactly and keeps its last check time", async () => {
+  it("renders a rate-limited source compactly and keeps its last check time", async () => {
     const user = userEvent.setup();
     const limited = source({
-      id: "source-free2",
-      kind: "jev_free",
-      name: "免费通道",
+      id: "source-rl",
+      kind: "glm",
+      name: "Primary GLM",
       quota: null,
       last_polled_at: new Date(NOW - 60_000).toISOString(),
       last_error: { code: "rate_limited", message: "rate_limited (http 429)" },
     });
     renderWithI18n(<SubscriptionQuotaCards sources={[limited]} now={NOW} />);
 
-    const pill = screen.getByText("Rate limited");
-    expect(pill.className).toContain("text-warning");
     // One compact hint is enough on the surface; the long reason is in the
     // tooltip only.
+    expect(screen.getByText("Error")).toBeInTheDocument();
     expect(screen.queryByText(/The provider is rate limiting requests/)).not.toBeInTheDocument();
 
-    // No successful snapshot yet: the tooltip still reports when the probe ran.
-    await user.hover(card("免费通道"));
+    // No successful snapshot yet: the tooltip still reports when the collection ran.
+    await user.hover(card("Primary GLM"));
     expect(await screen.findByText("updated 1m ago")).toBeInTheDocument();
     expect(screen.getByText(/The provider is rate limiting requests/)).toBeInTheDocument();
   });

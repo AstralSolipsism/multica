@@ -123,6 +123,46 @@ func TestMediaRoutingReceiptAndCancellation(t *testing.T) {
 	}
 }
 
+// mediaAvailableRecorder remembers the workspaces the handler asked it to wake.
+type mediaAvailableRecorder struct{ calls []string }
+
+func (r *mediaAvailableRecorder) NotifyMediaAvailable(workspaceID string) {
+	r.calls = append(r.calls, workspaceID)
+}
+
+// A job becomes claimable on creation and again on a rate-limited requeue:
+// each wakes the workspace's media workers once. Receipts that change
+// nothing — a re-delivered one, or one that ends the job — wake nobody.
+func TestMediaJobEnqueueNotifiesWorkspace(t *testing.T) {
+	h := *testHandler
+	var recorder mediaAvailableRecorder
+	h.DaemonMediaAvailable = &recorder
+	first := mediaTestRuntime(t, "codex", 5)
+	second := mediaTestRuntime(t, "antigravity", 25)
+	job := createTestMediaJob(t, &h, protocol.MediaRequest{Provider: "auto", Capability: "image-generate", Prompt: "image"})
+	if !slices.Equal(recorder.calls, []string{testWorkspaceID}) {
+		t.Fatalf("notified %v on creation, want the job's workspace once", recorder.calls)
+	}
+
+	a := claimTestMediaJob(t, &h, first)
+	rateLimited := protocol.MediaResult{RuntimeID: first, JobID: job.ID, Attempt: a.Attempt, RateLimited: true, RetryAfter: 60}
+	testutil.Call(t, h.ReportMediaJob, newRequest("POST", "/", rateLimited)).Want(200)
+	if !slices.Equal(recorder.calls, []string{testWorkspaceID, testWorkspaceID}) {
+		t.Fatalf("notified %v on requeue, want the workspace woken once more", recorder.calls)
+	}
+
+	// The same receipt again is idempotent: the attempt already ended.
+	testutil.Call(t, h.ReportMediaJob, newRequest("POST", "/", rateLimited)).Want(200)
+	b := claimTestMediaJob(t, &h, second)
+	if b == nil {
+		t.Fatal("the requeued job was not claimable by the next runtime")
+	}
+	testutil.Call(t, h.ReportMediaJob, newRequest("POST", "/", protocol.MediaResult{RuntimeID: second, JobID: job.ID, Attempt: b.Attempt})).Want(200)
+	if len(recorder.calls) != 2 {
+		t.Fatalf("notified %v by receipts that ended the job, want no wake", recorder.calls)
+	}
+}
+
 func TestMediaOutputBindingAndTokenScope(t *testing.T) {
 	h := *testHandler
 	t.Setenv("LOCAL_UPLOAD_DIR", t.TempDir())
