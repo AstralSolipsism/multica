@@ -477,6 +477,42 @@
     "deferred": "將在目前執行後處理",
     "steered": "已傳送至目前執行"
   },
+  "reviews": {
+    "title": "審閱與 QA",
+    "refresh": "重新整理結論",
+    "restricted": "無權檢視部分關聯條款。",
+    "failed": "無法載入審閱結論。",
+    "hidden": "受限記錄 · {{count}}",
+    "empty": "尚無審閱結論。",
+    "history": "歷史結論",
+    "current": "目前適用性",
+    "recheck": "待複核",
+    "partial": "範圍不完整，請核對完整差異。",
+    "comment": "留言",
+    "attachment": "附件",
+    "stage": {
+      "admission": "准入",
+      "primary_review": "主審",
+      "re_review": "複審",
+      "qa": "QA",
+      "unknown": "未知"
+    },
+    "outcome": {
+      "approved": "通過",
+      "changes_requested": "要求修改",
+      "exempted": "豁免",
+      "blocked": "阻塞",
+      "unknown": "未知"
+    },
+    "validity": {
+      "valid": "目前有效",
+      "stale_patch": "修補程式已變更",
+      "stale_contract": "條款已變更",
+      "missing": "缺失",
+      "unknown": "未知",
+      "superseded": "僅供追溯"
+    }
+  },
   "boundary": {
     "title": "架構邊界檢查",
     "pr": "PR",

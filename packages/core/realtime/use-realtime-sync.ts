@@ -59,6 +59,7 @@ import {
   taskUsageKeys,
 } from "../agents/queries";
 import { githubKeys } from "../github/queries";
+import { refreshIssueVerdicts } from "../projects/verdict-queries";
 import { useGitHubConnectionStore } from "../github/connection-store";
 import { larkKeys } from "../lark/queries";
 import { slackKeys } from "../slack/queries";
@@ -1827,6 +1828,8 @@ export function useRealtimeSync(
     // window refetch each list once.
     let pendingPullRequests = { all: false, issueIds: new Set<string>(), prIds: new Set<string>() };
     const refreshPullRequests = () => {
+      const wsId = getCurrentWsId();
+      if (wsId) refreshIssueVerdicts(qc, wsId, pendingPullRequests);
       const { all, issueIds, prIds } = pendingPullRequests;
       pendingPullRequests = { all: false, issueIds: new Set(), prIds: new Set() };
       if (all) {
@@ -1844,7 +1847,6 @@ export function useRealtimeSync(
           return Array.isArray(prs) && prs.some((pr) => prIds.has(pr.id));
         },
       });
-      const wsId = getCurrentWsId();
       if (wsId) qc.invalidateQueries({ queryKey: githubKeys.pullRequestSummaries(wsId) });
     };
     const onPullRequestEvent = (p: unknown) => {

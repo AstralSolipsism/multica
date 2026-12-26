@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WSClient } from "../api/ws-client";
 import { githubKeys } from "../github/queries";
+import { issueVerdictsOptions } from "../projects/verdict-queries";
 import type { GitHubPullRequest, IssuePullRequestsResponse } from "../types";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
@@ -87,6 +88,8 @@ describe("useRealtimeSync — pull_request events", () => {
   it("refreshes the named issues and the lists that show the PR, not other issues", async () => {
     const deliver = mount();
     seed();
+    const verdicts = issueVerdictsOptions("ws-1", "project", "issue-2").queryKey;
+    qc.setQueryData(verdicts, { patches: [{ pull_request_id: "pr-1", number: 1 }], items: [], restricted_cross_project_count: 0 });
 
     // issue-2 still shows pr-1 but is not named: a manual link, or a link the
     // PR's new title just dropped.
@@ -98,6 +101,7 @@ describe("useRealtimeSync — pull_request events", () => {
     );
 
     await waitFor(() => expect(invalidated(summaries)).toBe(true));
+    expect(invalidated(verdicts)).toBe(true);
     expect(invalidated(issue1)).toBe(true);
     expect(invalidated(issue2)).toBe(true);
     expect(invalidated(issue3)).toBe(false);

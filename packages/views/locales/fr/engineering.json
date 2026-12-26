@@ -477,6 +477,42 @@
     "deferred": "Sera traité après l’exécution en cours",
     "steered": "Envoyé à l’exécution en cours"
   },
+  "reviews": {
+    "title": "Revue et QA",
+    "refresh": "Actualiser les avis",
+    "restricted": "Certaines clauses liées sont inaccessibles.",
+    "failed": "Impossible de charger les avis.",
+    "hidden": "Avis à accès restreint · {{count}}",
+    "empty": "Aucun avis enregistré.",
+    "history": "Décision initiale",
+    "current": "Validité actuelle",
+    "recheck": "À vérifier",
+    "partial": "Liste partielle. Vérifiez toutes les modifications.",
+    "comment": "Commentaire",
+    "attachment": "Pièce jointe",
+    "stage": {
+      "admission": "Admission",
+      "primary_review": "Revue",
+      "re_review": "Contre-revue",
+      "qa": "QA",
+      "unknown": "Inconnu"
+    },
+    "outcome": {
+      "approved": "Approuvé",
+      "changes_requested": "À modifier",
+      "exempted": "Exempté",
+      "blocked": "Bloqué",
+      "unknown": "Inconnu"
+    },
+    "validity": {
+      "valid": "Valide",
+      "stale_patch": "Patch modifié",
+      "stale_contract": "Contrat modifié",
+      "missing": "Absent",
+      "unknown": "Inconnue",
+      "superseded": "Archivé"
+    }
+  },
   "boundary": {
     "title": "Limites de l’architecture",
     "pr": "PR",

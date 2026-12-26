@@ -477,6 +477,42 @@
     "deferred": "将在当前执行后处理",
     "steered": "已发送到当前执行"
   },
+  "reviews": {
+    "title": "审阅与 QA",
+    "refresh": "刷新结论",
+    "restricted": "无权查看部分关联条款。",
+    "failed": "无法加载审阅结论。",
+    "hidden": "受限记录 · {{count}}",
+    "empty": "尚无审阅结论。",
+    "history": "历史结论",
+    "current": "当前适用性",
+    "recheck": "待复核",
+    "partial": "范围不完整，请核对完整差异。",
+    "comment": "评论",
+    "attachment": "附件",
+    "stage": {
+      "admission": "准入",
+      "primary_review": "主审",
+      "re_review": "复审",
+      "qa": "QA",
+      "unknown": "未知"
+    },
+    "outcome": {
+      "approved": "通过",
+      "changes_requested": "要求修改",
+      "exempted": "豁免",
+      "blocked": "阻塞",
+      "unknown": "未知"
+    },
+    "validity": {
+      "valid": "当前有效",
+      "stale_patch": "补丁已变更",
+      "stale_contract": "条款已变更",
+      "missing": "缺失",
+      "unknown": "未知",
+      "superseded": "仅供追溯"
+    }
+  },
   "boundary": {
     "title": "架构边界检查",
     "pr": "PR",

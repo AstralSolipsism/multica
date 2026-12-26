@@ -36,6 +36,7 @@ const clauseBinding = IssueClauseBindingSchema.parse(clauseBindingWire);
 const config = vi.fn(), refs = vi.fn(), setMilestones = vi.fn();
 const bindings = vi.fn(), projects = vi.fn(), clauses = vi.fn();
 const boundaryCheck = vi.fn();
+const verdicts = vi.fn();
 const createBinding = vi.fn(), updateBinding = vi.fn(), deleteBinding = vi.fn();
 let client: ReturnType<typeof createQueryClient>;
 
@@ -48,6 +49,7 @@ beforeEach(() => {
   });
   refs.mockReset().mockResolvedValue({ items: [] });
   boundaryCheck.mockReset().mockResolvedValue(null);
+  verdicts.mockReset().mockResolvedValue({ patches: [], items: [], restricted_cross_project_count: 0 });
   bindings.mockReset().mockResolvedValue({ items: [], restrictedCount: 0 });
   projects.mockReset().mockResolvedValue({ projects: [] });
   clauses.mockReset().mockResolvedValue([]);
@@ -60,6 +62,7 @@ beforeEach(() => {
     getProjectWikiIssueRefs: refs,
     getIssueClauseBindings: bindings,
     getIssueBoundaryCheck: boundaryCheck,
+    getIssueReviewVerdicts: verdicts,
     listProjects: projects,
     listWikiClauses: clauses,
     createIssueClauseBinding: createBinding,
@@ -81,6 +84,27 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek") {
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
 }
+
+it("shows the old approval alongside the current patch warning and evidence", async () => {
+  verdicts.mockResolvedValue({
+    patches: [{ pull_request_id: "pr", number: 42 }], restricted_cross_project_count: 0,
+    items: [{
+      id: "review", pull_request_id: "pr", latest: true, stage_kind: "primary_review", verdict: "approved",
+      validity: "stale_patch", head_sha: "cafebabe", base_sha: "11223344", created_at: "2026-10-01T12:00:00Z",
+      clause_versions: [{ clause_key: "BR-4", revision_number: 2 }], affected_clauses: [],
+      affected_components: ["app.api"], incremental_recheck_paths: ["server/main.go"], scope_incomplete: true,
+      evidence_refs: [{ kind: "comment", id: "abc123", revision: 2 }],
+    }],
+  });
+  renderRefs("project", "peek");
+  const card = within(await screen.findByRole("region", { name: "Review and QA" }));
+  expect(card.getByText("Approved")).toBeVisible();
+  expect(card.getByText("Patch changed")).toBeVisible();
+  expect(card.getByText("BR-4 v2")).toBeVisible();
+  expect(card.getByText("server/main.go")).toBeVisible();
+  expect(card.getByText("Partial list. Check the full diff.")).toBeVisible();
+  expect(card.getByRole("link", { name: "Comment abc123 · v2" }).getAttribute("href")).toContain("#comment-abc123");
+});
 
 it("keeps boundary evidence visible when the patch and model have changed", async () => {
   boundaryCheck.mockResolvedValue({
@@ -108,6 +132,7 @@ it.each([null, "project"])("skips engineering section when engineering is unavai
   if (projectId) await waitFor(() => expect(config).toHaveBeenCalledWith("ws", projectId));
   else expect(config).not.toHaveBeenCalled();
   expect(refs).not.toHaveBeenCalled();
+  expect(verdicts).not.toHaveBeenCalled();
   expect(bindings).not.toHaveBeenCalled();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();

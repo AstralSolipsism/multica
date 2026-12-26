@@ -477,6 +477,42 @@
     "deferred": "Queued after the current run",
     "steered": "Sent to the current run"
   },
+  "reviews": {
+    "title": "Review and QA",
+    "refresh": "Refresh verdicts",
+    "restricted": "You don’t have access to all linked clauses.",
+    "failed": "Couldn’t load verdicts.",
+    "hidden": "Restricted records · {{count}}",
+    "empty": "No verdicts recorded yet.",
+    "history": "Original decision",
+    "current": "Applies now",
+    "recheck": "Recheck",
+    "partial": "Partial list. Check the full diff.",
+    "comment": "Comment",
+    "attachment": "Attachment",
+    "stage": {
+      "admission": "Admission",
+      "primary_review": "Review",
+      "re_review": "Re-review",
+      "qa": "QA",
+      "unknown": "Unknown"
+    },
+    "outcome": {
+      "approved": "Approved",
+      "changes_requested": "Changes requested",
+      "exempted": "Exempt",
+      "blocked": "Blocked",
+      "unknown": "Unknown"
+    },
+    "validity": {
+      "valid": "Current",
+      "stale_patch": "Patch changed",
+      "stale_contract": "Contract changed",
+      "missing": "Missing",
+      "unknown": "Unknown",
+      "superseded": "Historical only"
+    }
+  },
   "boundary": {
     "title": "Architecture check",
     "pr": "PR",
