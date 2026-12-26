@@ -485,6 +485,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "review_uncertain", args: []string{"review", "list", "--kind", "uncertain"}},
 		{name: "review_unsorted", args: []string{"review", "list", "--kind", "unsorted"}},
 		{name: "search_fallback", args: []string{"search", "q"}},
+		{name: "status_ai", args: []string{"status"}},
 		{name: "status_degraded", args: []string{"status"}},
 		{name: "status_member", args: []string{"status"}},
 		{name: "status_ok", args: []string{"status"}},
