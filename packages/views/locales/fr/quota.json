@@ -81,7 +81,7 @@
       },
       "dialog": {
         "title": "Quotas et état des services",
-        "description": "Gérez vos fenêtres dabonnement et soldes API prépayés.",
+        "description": "Gérez vos fenêtres d'abonnement et soldes API prépayés.",
         "loading": "Chargement des abonnements",
         "load_failed": "Impossible de charger les sources de quota.",
         "retry": "Réessayer",

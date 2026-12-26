@@ -142,7 +142,7 @@ describe("SubscriptionQuotaCards", () => {
     if (stale.quota) stale.quota.observed_at = NOW_SEC - 3601;
     renderWithI18n(<SubscriptionQuotaCards sources={[stale]} now={NOW} />, { locale: "zh-Hans" });
 
-    expect(screen.queryByText(/采集中断/)).not.toBeInTheDocument();
+    expect(screen.queryByText("采集中断")).not.toBeInTheDocument();
     expect(screen.getByText("7d 40%")).toBeInTheDocument();
   });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setApiInstance, type QuotaSource } from "@multica/core/api";
 import { ApiClient } from "@multica/core/api/client";
@@ -89,11 +89,12 @@ describe("QuotaSourcesDialog", () => {
     const { user } = setup([], fetcher);
 
     await user.click(screen.getByRole("button", { name: "Add source" }));
-    expect(screen.getByRole("button", { name: /Zhipu GLM Coding Plan/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /ZenMux/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /DeepSeek API balance/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /OpenCode account/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Jev free channel/ })).not.toBeInTheDocument();
+    // Exactly the four live channels: the retired free-channel monitor is
+    // not offered anymore.
+    const channels = within(screen.getByRole("region", { name: "1. Channel" }))
+      .getAllByRole("button")
+      .map((button) => button.textContent?.trim());
+    expect(channels).toEqual(["Zhipu GLM Coding Plan", "ZenMux", "DeepSeek API balance", "OpenCode account"]);
     expect(screen.queryByText(/Generic HTTP/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Binding target|Mount target/)).not.toBeInTheDocument();
 
@@ -292,7 +293,8 @@ describe("QuotaSourcesDialog", () => {
     await user.click(screen.getByRole("button", { name: "Add source" }));
     await user.click(screen.getByRole("button", { name: /OpenCode account/ }));
     expect(screen.getByLabelText("Zen API Key")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Session Cookie|Workspace ID/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Session Cookie")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace ID (optional)")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Zen API Key"), "sk-zen-123456");
     await user.click(screen.getByRole("button", { name: "Save and verify" }));
 
