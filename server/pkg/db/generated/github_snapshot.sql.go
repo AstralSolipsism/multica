@@ -75,7 +75,7 @@ func (q *Queries) GetGitHubPRForRefresh(ctx context.Context, arg GetGitHubPRForR
 }
 
 const getGitHubPRSnapshotForUpdate = `-- name: GetGitHubPRSnapshotForUpdate :one
-SELECT head_sha, snapshot_head_sha, snapshot_fetched_at,
+SELECT head_sha, base_sha, pr_updated_at, snapshot_head_sha, snapshot_fetched_at,
        api_mergeable, api_merge_state_status, checks_rollup_state
 FROM github_pull_request
 WHERE id = $1
@@ -84,6 +84,8 @@ FOR NO KEY UPDATE
 
 type GetGitHubPRSnapshotForUpdateRow struct {
 	HeadSha             string             `json:"head_sha"`
+	BaseSha             string             `json:"base_sha"`
+	PrUpdatedAt         pgtype.Timestamptz `json:"pr_updated_at"`
 	SnapshotHeadSha     string             `json:"snapshot_head_sha"`
 	SnapshotFetchedAt   pgtype.Timestamptz `json:"snapshot_fetched_at"`
 	ApiMergeable        pgtype.Text        `json:"api_mergeable"`
@@ -100,6 +102,8 @@ func (q *Queries) GetGitHubPRSnapshotForUpdate(ctx context.Context, id pgtype.UU
 	var i GetGitHubPRSnapshotForUpdateRow
 	err := row.Scan(
 		&i.HeadSha,
+		&i.BaseSha,
+		&i.PrUpdatedAt,
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
 		&i.ApiMergeable,
@@ -110,7 +114,7 @@ func (q *Queries) GetGitHubPRSnapshotForUpdate(ctx context.Context, id pgtype.UU
 }
 
 const getGitHubPullRequestByID = `-- name: GetGitHubPullRequestByID :one
-SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at FROM github_pull_request WHERE id = $1
+SELECT id, workspace_id, installation_id, repo_owner, repo_name, pr_number, title, state, html_url, branch, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, created_at, updated_at, head_sha, mergeable_state, additions, deletions, changed_files, api_mergeable, api_merge_state_status, checks_rollup_state, snapshot_head_sha, snapshot_fetched_at, base_sha FROM github_pull_request WHERE id = $1
 `
 
 func (q *Queries) GetGitHubPullRequestByID(ctx context.Context, id pgtype.UUID) (GithubPullRequest, error) {
@@ -145,6 +149,7 @@ func (q *Queries) GetGitHubPullRequestByID(ctx context.Context, id pgtype.UUID) 
 		&i.ChecksRollupState,
 		&i.SnapshotHeadSha,
 		&i.SnapshotFetchedAt,
+		&i.BaseSha,
 	)
 	return i, err
 }
@@ -794,9 +799,10 @@ SET api_mergeable          = $1,
     api_merge_state_status = $2,
     checks_rollup_state    = $3,
     snapshot_head_sha      = $4,
-    snapshot_fetched_at    = $5,
+    base_sha               = $5,
+    snapshot_fetched_at    = $6,
     updated_at             = now()
-WHERE id = $6 AND head_sha = $4
+WHERE id = $7 AND head_sha = $4
 `
 
 type UpdateGitHubPRSnapshotParams struct {
@@ -804,6 +810,7 @@ type UpdateGitHubPRSnapshotParams struct {
 	ApiMergeStateStatus pgtype.Text        `json:"api_merge_state_status"`
 	ChecksRollupState   pgtype.Text        `json:"checks_rollup_state"`
 	HeadSha             string             `json:"head_sha"`
+	BaseSha             string             `json:"base_sha"`
 	FetchedAt           pgtype.Timestamptz `json:"fetched_at"`
 	PrID                pgtype.UUID        `json:"pr_id"`
 }
@@ -819,6 +826,7 @@ func (q *Queries) UpdateGitHubPRSnapshot(ctx context.Context, arg UpdateGitHubPR
 		arg.ApiMergeStateStatus,
 		arg.ChecksRollupState,
 		arg.HeadSha,
+		arg.BaseSha,
 		arg.FetchedAt,
 		arg.PrID,
 	)

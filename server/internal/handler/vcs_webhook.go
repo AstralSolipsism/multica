@@ -223,6 +223,9 @@ func (h *Handler) fillVCSPullRequestStats(ctx context.Context, conn db.VcsConnec
 		slog.Warn("vcs: pull request stats lookup failed", "provider", conn.Provider, "err", err)
 		return ev
 	}
+	if stats.HeadSHA != "" && stats.HeadSHA == ev.HeadSHA {
+		ev.BaseSHA = stats.BaseSHA
+	}
 	ev.Additions, ev.Deletions, ev.ChangedFiles = stats.Additions, stats.Deletions, stats.ChangedFiles
 	return ev
 }
@@ -320,6 +323,7 @@ func (h *Handler) mirrorVCSPullRequest(ctx context.Context, conn db.VcsConnectio
 		Deletions:       ev.Deletions,
 		ChangedFiles:    ev.ChangedFiles,
 		HeadSha:         ev.HeadSHA,
+		BaseSha:         ev.BaseSHA,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return // Stale delivery rejected by the upsert.

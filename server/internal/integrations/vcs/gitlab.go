@@ -282,7 +282,7 @@ func (gitlabProvider) RepositoryReadable(ctx context.Context, instanceURL, owner
 }
 
 const gitlabMRStatsQuery = `query($path: ID!, $iid: String!) {
-  project(fullPath: $path) { mergeRequest(iid: $iid) { diffStatsSummary { additions deletions fileCount } } }
+  project(fullPath: $path) { mergeRequest(iid: $iid) { diffRefs { startSha headSha } diffStatsSummary { additions deletions fileCount } } }
 }`
 
 // gitlabStatsTimeout bounds the diff stats lookup. It runs inside webhook
@@ -330,6 +330,10 @@ func (gitlabProvider) PullRequestStats(ctx context.Context, instanceURL, owner, 
 		Data struct {
 			Project *struct {
 				MergeRequest *struct {
+					DiffRefs struct {
+						StartSHA string `json:"startSha"`
+						HeadSHA  string `json:"headSha"`
+					} `json:"diffRefs"`
 					DiffStatsSummary *struct {
 						Additions int32 `json:"additions"`
 						Deletions int32 `json:"deletions"`
@@ -353,7 +357,8 @@ func (gitlabProvider) PullRequestStats(ctx context.Context, instanceURL, owner, 
 		return PullRequestStats{}, errors.New("gitlab: merge request diff stats not available")
 	}
 	s := p.MergeRequest.DiffStatsSummary
-	return PullRequestStats{Additions: s.Additions, Deletions: s.Deletions, ChangedFiles: s.FileCount}, nil
+	refs := p.MergeRequest.DiffRefs
+	return PullRequestStats{HeadSHA: refs.HeadSHA, BaseSHA: refs.StartSHA, Additions: s.Additions, Deletions: s.Deletions, ChangedFiles: s.FileCount}, nil
 }
 
 // splitNamespace splits a GitLab path_with_namespace ("group/subgroup/repo")

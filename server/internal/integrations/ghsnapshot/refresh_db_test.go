@@ -1138,6 +1138,15 @@ func TestProcessNotifiesOnlyWhenTheCardChanges(t *testing.T) {
 	}
 	refresh("one row differs", []pgtype.UUID{other.ID}, RefreshUnchanged, RefreshChanged)
 
+	// A retarget changes review applicability even when head and CI are identical.
+	snap.BaseSHA, snap.UpdatedAt = "old", pr.PrUpdatedAt.Time.Add(-time.Minute)
+	refresh("older than webhook", nil, RefreshHeadMismatch, RefreshHeadMismatch)
+	snap.BaseSHA, snap.UpdatedAt = "target", now
+	refresh("base alone changed", []pgtype.UUID{pr.ID, other.ID}, RefreshChanged, RefreshChanged)
+	if row, err := q.GetGitHubPullRequestByID(ctx, pr.ID); err != nil || row.BaseSha != "target" {
+		t.Fatalf("base = %q, err = %v", row.BaseSha, err)
+	}
+
 	// Nothing changed, but the previous fetch is past the stale threshold, so a
 	// card may be greyed out as stale and must learn the data is current.
 	now = now.Add(StaleThreshold + time.Second)

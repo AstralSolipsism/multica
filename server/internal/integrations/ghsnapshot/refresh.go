@@ -70,8 +70,7 @@ const (
 	// RefreshUnchanged: the fetch matched a PR row's stored snapshot; only its
 	// fetch time advanced.
 	RefreshUnchanged = "unchanged"
-	// RefreshHeadMismatch: the PR row's head moved past the fetched head, so
-	// the response was discarded for that row.
+	// RefreshHeadMismatch includes outdated responses after a head change or retarget.
 	RefreshHeadMismatch = "head_mismatch"
 	// RefreshFailed: the fetch, the row lookup, or a row write failed.
 	RefreshFailed = "failed"
@@ -508,8 +507,7 @@ func (m *Manager) finish(addr address) {
 type applyOutcome int
 
 const (
-	// applyDiscarded: the row's head moved past the snapshot's head, or the
-	// row is gone. Nothing was written.
+	// applyDiscarded means the patch moved or the row is gone.
 	applyDiscarded applyOutcome = iota
 	// applyChanged: the row had no snapshot for this head, or a different one;
 	// the snapshot columns and the per-check rows were replaced.
@@ -560,9 +558,8 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	if err != nil {
 		return applyDiscarded, err
 	}
-	if stored.HeadSha != snap.HeadSHA {
-		// Head advanced — discard the entire response, including the per-check
-		// rows. Nothing is written.
+	// A newer webhook can retarget a PR without changing its head.
+	if stored.HeadSha != snap.HeadSHA || (stored.BaseSha != snap.BaseSHA && !snap.UpdatedAt.IsZero() && stored.PrUpdatedAt.Time.After(snap.UpdatedAt)) {
 		return applyDiscarded, nil
 	}
 
@@ -574,7 +571,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		rollup = textOrNull(snap.RollupState)
 	}
 
-	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA &&
+	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA && stored.BaseSha == snap.BaseSHA &&
 		stored.ApiMergeable == mergeable &&
 		stored.ApiMergeStateStatus == mergeState &&
 		stored.ChecksRollupState == rollup {
@@ -609,6 +606,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		ApiMergeStateStatus: mergeState,
 		ChecksRollupState:   rollup,
 		HeadSha:             snap.HeadSHA,
+		BaseSha:             snap.BaseSHA,
 		FetchedAt:           tsFromTime(now),
 		PrID:                prID,
 	})
