@@ -100,8 +100,8 @@ function claudeRuntime(): AgentRuntime {
   });
 }
 
-function kimiRuntime(): AgentRuntime {
-  return quotaRuntime("kimi", {
+function polledRuntime(): AgentRuntime {
+  return quotaRuntime("antigravity", {
     observed_at: NOW_SEC - 30 * HOUR,
     windows: [
       { name: "primary", used_percent: 0, window_minutes: 300, resets_at: NOW_SEC - 25 * HOUR },
@@ -400,12 +400,12 @@ describe("snapshot availability and interruption", () => {
   });
 
   it("keeps interrupted values muted and reports the last update", async () => {
-    const cell = renderWithI18n(<RuntimeQuotaCell runtime={kimiRuntime()} now={NOW} />);
+    const cell = renderWithI18n(<RuntimeQuotaCell runtime={polledRuntime()} now={NOW} />);
     expect(screen.getByText("80%")).toHaveClass("text-faint-foreground");
     expect(screen.getByText(`Collection interrupted · last updated ${at(NOW_SEC - 30 * HOUR)}`)).toBeInTheDocument();
     cell.unmount();
 
-    renderChips(kimiRuntime());
+    renderChips(polledRuntime());
     const trigger = chipTrigger(/: 80% left · Collection interrupted$/);
     expect(trigger).toHaveClass("bg-muted");
     await userEvent.hover(trigger);

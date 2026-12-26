@@ -240,10 +240,10 @@ func TestOmpPlanQuotaCollector_CommandFailures(t *testing.T) {
 	}
 }
 
-// The loop records one omp snapshot for every omp runtime across all
-// workspaces of this daemon (same-source broadcast), and skips collection
-// when no omp runtime is registered.
+// One request records one omp snapshot for every omp runtime across all
+// workspaces of this daemon (same-source broadcast).
 func TestOmpPlanQuotaLoop_RecordsAllOmpRuntimes(t *testing.T) {
+	shortenPlanQuotaCadence(t)
 	d := &Daemon{
 		cfg:    Config{},
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -272,11 +272,18 @@ func TestOmpPlanQuotaLoop_RecordsAllOmpRuntimes(t *testing.T) {
 			"metadata": map[string]any{"email": "19*"},
 		}},
 	})
+	requests, _ := d.planQuotaRequests.subscribe(ompQuotaProvider)
+	d.planQuotaRequests.notify(ompQuotaProvider)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go d.ompPlanQuotaLoopWithCommand(ctx, 5*time.Millisecond, func(context.Context) ([]byte, error) {
-		return raw, nil
-	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.ompPlanQuotaLoopWithCommand(ctx, requests, func(context.Context) ([]byte, error) {
+			return raw, nil
+		})
+	}()
+	defer func() { cancel(); <-done }() // gone before the cadence cleanup restores its globals
 	waitForQuotaCondition(t, "omp snapshots recorded", func() bool {
 		for _, id := range []string{"rt-omp-1", "rt-omp-2"} {
 			v, ok := d.planQuotaCache.Load(id)
@@ -298,9 +305,9 @@ func TestOmpPlanQuotaLoop_RecordsAllOmpRuntimes(t *testing.T) {
 
 // ompPlanQuotaLoopWithCommand is the loop with an injected command runner,
 // for tests.
-func (d *Daemon) ompPlanQuotaLoopWithCommand(ctx context.Context, interval time.Duration, run func(context.Context) ([]byte, error)) {
+func (d *Daemon) ompPlanQuotaLoopWithCommand(ctx context.Context, requests <-chan struct{}, run func(context.Context) ([]byte, error)) {
 	c := &ompPlanQuotaCollector{runCommand: run}
-	d.runPlanQuotaCollector(ctx, ompQuotaProvider, interval,
+	d.runPlanQuotaCollector(ctx, ompQuotaProvider, requests,
 		func() []string { return d.runtimeIDsForProvider(ompQuotaProvider) },
 		c.collect)
 }

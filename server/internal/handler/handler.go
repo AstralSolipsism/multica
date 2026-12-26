@@ -211,6 +211,14 @@ type DaemonPendingWorkNotifier interface {
 	NotifyPendingWork(runtimeID, kind string)
 }
 
+// DaemonMediaAvailableNotifier wakes the media workers of one workspace
+// after a job becomes claimable (created, or requeued after a rate-limited
+// attempt). Satisfied by both *daemonws.Hub (single-node) and
+// *daemonws.RelayNotifier (multi-node, fans out through Redis).
+type DaemonMediaAvailableNotifier interface {
+	NotifyMediaAvailable(workspaceID string)
+}
+
 // DaemonTaskSupplementNotifier sends a content-free wakeup for one exact run.
 // The daemon still pulls and authenticates the durable supplement over HTTP.
 type DaemonTaskSupplementNotifier interface {
@@ -306,6 +314,7 @@ type Handler struct {
 	// correct delivery scope for a single-node deployment.
 	DaemonPendingWork    DaemonPendingWorkNotifier
 	DaemonTaskSupplement DaemonTaskSupplementNotifier
+	DaemonMediaAvailable DaemonMediaAvailableNotifier
 	// TaskSupplementClaimGate answers idle supplement polls without a
 	// database read (MUL-10995). Nil (no Redis) sends every poll to the
 	// database.
@@ -533,7 +542,7 @@ type Handler struct {
 
 	// QuotaSourceBox encrypts user-registered subscription credentials at
 	// rest (OL-1205 scenario 3). Nil when MULTICA_QUOTA_SOURCE_SECRET_KEY is
-	// unset: write endpoints answer 503 and polling skips, existing rows
+	// unset: write endpoints answer 503 and refreshes skip, existing rows
 	// stay readable (snapshot and status only, never the credential).
 	QuotaSourceBox *secretbox.Box
 }
