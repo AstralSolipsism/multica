@@ -3012,6 +3012,11 @@ func (h *Handler) finalizeClaimDelivery(
 ) (receipt []pgtype.UUID, deliveryFailure *claimBuildFailure, err error) {
 	var agentOwnerID pgtype.UUID
 	authorize := func(qtx *db.Queries, tokenParams *db.CreateTaskTokenParams) error {
+		// Lead changes and project deletion lock projects before agents.
+		contract, err := lockIssueContract(ctx, qtx, runtime.WorkspaceID, task.IssueID, response)
+		if err != nil {
+			return fmt.Errorf("lock issue contract: %w", err)
+		}
 		// Any concurrent UpsertAgentRuntime/visibility flip that would change
 		// owner_id or visibility blocks until this transaction commits, so the
 		// values read here are the ones delivery is authorized against. The
@@ -3073,8 +3078,8 @@ func (h *Handler) finalizeClaimDelivery(
 		// its current owner as the task-token identity rather than the stale
 		// claim-time snapshot captured by the caller.
 		tokenParams.UserID = locked.OwnerID
-		if response != nil && response.contractProjectID.Valid {
-			return deliverIssueContract(ctx, qtx, agent, task, response)
+		if contract != nil {
+			return contract.deliver(ctx, qtx, agent, task, response)
 		}
 		return nil
 	}

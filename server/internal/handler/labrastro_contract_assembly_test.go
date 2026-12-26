@@ -1,14 +1,18 @@
 package handler
 
 import (
+	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 type contractContextResult struct {
@@ -129,6 +133,87 @@ func TestContractAssemblyClaimResumeAndHandoff(t *testing.T) {
 	if !strings.HasSuffix(after.Preview.Text, "\nnew") || !strings.Contains(after.Preview.Text, "已有新版 v4") ||
 		after.Preview.SnapshotSHA256 != current.Preview.SnapshotSHA256 || after.Receipts[0].AssembledClauses[0].ChangeHint != "" {
 		t.Fatal("pending approval should signal drift without rewriting the original contract or receipt")
+	}
+}
+
+func TestContractAssemblyProjectLeadLockOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	env := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Project lead claim", testutil.Cols{"project_id": env.f.project})
+	dbfx.Cleanup(t, "DELETE FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue)
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "follows", "", "")).Want(200)
+	agent, runtime, _ := createRuntimeGuardAgent(t, ctx)
+	id := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
+	task, err := testHandler.TaskService.ClaimTaskForRuntime(ctx, parseUUID(runtime))
+	if err != nil || task == nil || uuidToString(task.ID) != id {
+		t.Fatalf("claim task %s: %v", id, err)
+	}
+	rt, err := testHandler.Queries.GetAgentRuntime(ctx, task.RuntimeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Project deletion and lead changes lock the project before the agent.
+	// Park delivery on that same project, then take the second lock.
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	q := testHandler.Queries.WithTx(tx)
+	if _, err := q.LockProjectForDelete(ctx, db.LockProjectForDeleteParams{WorkspaceID: rt.WorkspaceID, ID: parseUUID(env.f.project)}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		req := newOwnerDaemonRequest("POST", "/api/daemon/runtimes/"+runtime+"/claim", nil)
+		_, _, _, _, failure, err := testHandler.finalizeClaimDeliveryForTestWithRuntime(req.WithContext(ctx), task, rt, runtime, testWorkspaceID)
+		if failure != nil {
+			err = fmt.Errorf("claim rejected: %+v", failure)
+		}
+		done <- err
+	}()
+	waiting := waitForWaiterBlockedBy(t, int(tx.Conn().PgConn().PID()), 5*time.Second)
+	_, lockErr := q.GetAgentForClaimUpdate(ctx, task.AgentID)
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !waiting || lockErr != nil || err != nil {
+		t.Fatalf("waiting=%t, lead lock=%v, delivery=%v", waiting, lockErr, err)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE task_id=$1", id) != 1 {
+		t.Fatal("delivery did not commit exactly one receipt")
+	}
+}
+
+func TestContractAssemblyRenamedPage(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	const content = "## [BR-1] One\nPinned rule [[#BG-1]]\n## [BG-1] Background\nPrivate paragraph"
+	f.fullWrite("session", "rules", 3, content)
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_section_summary WHERE project_id=$1", f.project)
+	dbfx.Exec(t, "INSERT INTO project_baseline_section_summary(workspace_id,project_id,content_sha256,summary,model) VALUES($1,$2,$3,'Local summary','test')",
+		testWorkspaceID, f.project, engineering.SectionOutline(content)[1].SHA)
+	var target string
+	dbfx.QueryRow(t, "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&target)
+	issue := dbfx.Issue(t, "Renamed page", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "changes", env.target, target)).Want(200)
+	before, _ := readContractContext(f, issue, "session")
+	f.tryPatch("session", "rules", map[string]any{"base_revision_number": 4, "slug": "rules-v2"}).Want(200)
+	after, _ := readContractContext(f, issue, "session")
+	p := after.Preview
+	if len(p.AssembledClauses) != 1 || p.SnapshotSHA256 != before.Preview.SnapshotSHA256 {
+		t.Fatal("page rename changed the contract")
+	}
+	c := p.AssembledClauses[0]
+	path := fmt.Sprintf("/baseline/pages/%s?section=%s&revision=%d", c.PageSlug, c.SectionAnchor, c.RevisionNumber)
+	var pinned engineering.Slice
+	testutil.Call(t, testHandler.LabrastroReadWikiPage, f.request("task", "GET", path, nil, map[string]string{"page": c.PageSlug})).Want(200).JSON(&pinned)
+	if len(pinned.Sections) != 1 || !strings.Contains(pinned.Sections[0].ContentMarkdown, "Pinned rule") ||
+		c.BasisAnchor != "rules-v2#BR-1@v3" || !strings.Contains(p.Text, "--page rules-v2 --section 'BR-1' --revision 4") ||
+		!strings.Contains(p.Text, "--page rules-v2 --section 'BG-1' --revision 5") || !strings.Contains(p.Text, "Local summary") || strings.Contains(p.Text, "Private paragraph") {
+		t.Fatalf("missing pinned entry or one-hop summary after rename: %s", p.Text)
 	}
 }
 

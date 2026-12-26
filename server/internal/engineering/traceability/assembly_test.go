@@ -42,4 +42,9 @@ func TestAssemblyExactFitAndOverflow(t *testing.T) {
 	if a := Assemble("issue", []Clause{c}); len(a.OmittedClauses) != 1 || strings.Contains(a.Text, "合") {
 		t.Fatal("overflow must omit the whole clause")
 	}
+	line := strings.Repeat("景", ContractBudget-empty.UsedRunes-utf8.RuneCountInString("\n\n关联背景（仅供参考）\n- "))
+	empty.AddBackground([]string{line + "界", line})
+	if empty.UsedRunes != ContractBudget || !strings.HasSuffix(empty.Text, line) {
+		t.Fatal("background must skip overflow and keep an exact fit")
+	}
 }

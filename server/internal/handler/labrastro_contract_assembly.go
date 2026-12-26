@@ -63,33 +63,46 @@ func (h *Handler) issueContractContext(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// The daemon resolves resumability after building the project directory.
-// Persist only in the final delivery transaction, together with the task token.
-func deliverIssueContract(ctx context.Context, q *db.Queries, agent db.Agent, task *db.AgentTaskQueue, response *AgentTaskResponse) error {
-	principals := projectaccess.RunPrincipals(*task, agent.OwnerID)
-	if !principals[0].Valid {
-		return nil
+type lockedIssueContract struct {
+	issue   db.LockIssueBaselineBindingIssueRow
+	targets []db.ListIssueContractTargetsRow
+}
+
+func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UUID, response *AgentTaskResponse) (*lockedIssueContract, error) {
+	if response == nil || !response.contractProjectID.Valid {
+		return nil, nil
 	}
-	ws, source := agent.WorkspaceID, response.contractProjectID
+	source := response.contractProjectID
 	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{
-		WorkspaceID: ws, IssueProjectID: source, IssueID: task.IssueID,
+		WorkspaceID: ws, IssueProjectID: source, IssueID: issueID,
 	})
 	if err != nil || len(rows) == 0 {
-		return err
+		return nil, err
 	}
 	var projects []pgtype.UUID
 	for _, row := range rows {
 		projects = append(projects, row.TargetProjectID)
 	}
-	issue, err := lockIssueBaselineScope(ctx, q, db.Issue{WorkspaceID: ws, ProjectID: source, ID: task.IssueID}, projects)
+	issue, err := lockIssueBaselineScope(ctx, q, db.Issue{WorkspaceID: ws, ProjectID: source, ID: issueID}, projects)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return &lockedIssueContract{issue: issue, targets: rows}, nil
+}
+
+// Authorize against the locked agent's current owner and persist the receipt
+// in the same transaction as the task token.
+func (c *lockedIssueContract) deliver(ctx context.Context, q *db.Queries, agent db.Agent, task *db.AgentTaskQueue, response *AgentTaskResponse) error {
+	principals := projectaccess.RunPrincipals(*task, agent.OwnerID)
+	if !principals[0].Valid {
+		return nil
+	}
+	ws, source := agent.WorkspaceID, c.issue.ProjectID
 	hidden, err := projectaccess.ForPrincipals(ctx, q, ws, principals...)
 	if err != nil || !hidden.CanSeeProject(source) {
 		return err
 	}
-	a, targets, err := assembleIssueContract(ctx, q, ws, task.IssueID, rows, hidden)
+	a, targets, err := assembleIssueContract(ctx, q, ws, task.IssueID, c.targets, hidden)
 	if err != nil || len(targets) == 0 {
 		return err
 	}
@@ -113,7 +126,7 @@ func deliverIssueContract(ctx context.Context, q *db.Queries, agent db.Agent, ta
 	response.ProjectDescription += "\n\n" + a.Text
 	return q.RecordContractAssembly(ctx, db.RecordContractAssemblyParams{
 		WorkspaceID: ws, IssueProjectID: source, IssueID: task.IssueID, TaskID: task.ID,
-		TriggerPhase: phase, WorkflowStep: cmp.Or(task.WorkflowStep.String, issue.Status),
+		TriggerPhase: phase, WorkflowStep: cmp.Or(task.WorkflowStep.String, c.issue.Status),
 		TargetProjectIds: targets, SnapshotSha256: a.SnapshotSHA256,
 		AssembledClauses: assembled, OmittedClauses: omitted, BudgetRunes: int32(a.BudgetRunes), UsedRunes: int32(a.UsedRunes),
 	})
@@ -187,7 +200,7 @@ func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgty
 			ids = append(ids, row.BasisRevisionID)
 		}
 	}
-	revisions, err := q.LabrastroListBaselineRevisionsByID(ctx, db.LabrastroListBaselineRevisionsByIDParams{
+	revisions, err := q.ListContractTargetRevisionsByID(ctx, db.ListContractTargetRevisionsByIDParams{
 		WorkspaceID: ws, ProjectID: project, Ids: ids,
 	})
 	if err != nil {
@@ -243,21 +256,26 @@ func (s *engineeringState) contractBackground(ctx context.Context, direct []trac
 		if c.TargetProjectID != pid {
 			continue
 		}
-		for _, raw := range engineering.ExtractWikiLinks(c.Body) {
-			if idx == nil {
-				pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
-				if err != nil {
-					return nil, err
-				}
-				idx, err = s.cachedWikiIndex(ctx, pages)
-				if err != nil {
-					return nil, err
-				}
-				for _, page := range pages {
-					revisions[page.Slug] = page.LastRevisionNumber
-				}
+		links := engineering.ExtractWikiLinks(c.Body)
+		if len(links) == 0 {
+			continue
+		}
+		if idx == nil {
+			pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ID})
+			if err != nil {
+				return nil, err
 			}
-			link := idx.ResolveWikiLink(idx.PageIndex(c.PageSlug), raw)
+			idx, err = s.cachedWikiIndex(ctx, pages)
+			if err != nil {
+				return nil, err
+			}
+			for _, page := range pages {
+				revisions[page.Slug] = page.LastRevisionNumber
+			}
+		}
+		from := idx.PageIndex(c.PageSlug)
+		for _, raw := range links {
+			link := idx.ResolveWikiLink(from, raw)
 			if link.Kind != "page" || link.State != "resolved" {
 				continue
 			}

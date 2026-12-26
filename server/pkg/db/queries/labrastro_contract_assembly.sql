@@ -23,6 +23,13 @@ LEFT JOIN project_baseline_revision nr ON nr.workspace_id = newer.workspace_id A
 WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.issue_project_id = $3
 ORDER BY b.target_project_id, b.clause_id, b.relation_kind;
 
+-- name: ListContractTargetRevisionsByID :many
+-- Historical reads resolve the page by its current slug, then pin the revision.
+SELECT r.id, r.page_id, p.slug, r.revision_number, r.content_markdown
+FROM project_baseline_revision r
+JOIN project_baseline_page p ON p.workspace_id = r.workspace_id AND p.project_id = r.project_id AND p.id = r.page_id
+WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.id = ANY(sqlc.arg('ids')::uuid[]);
+
 -- name: RecordContractAssembly :exec
 INSERT INTO issue_contract_assembly_receipt (
     workspace_id, issue_project_id, issue_id, task_id, trigger_phase, workflow_step,

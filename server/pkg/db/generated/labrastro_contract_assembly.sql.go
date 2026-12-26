@@ -80,6 +80,54 @@ func (q *Queries) ListContractAssemblyReceipts(ctx context.Context, arg ListCont
 	return column_1, err
 }
 
+const listContractTargetRevisionsByID = `-- name: ListContractTargetRevisionsByID :many
+SELECT r.id, r.page_id, p.slug, r.revision_number, r.content_markdown
+FROM project_baseline_revision r
+JOIN project_baseline_page p ON p.workspace_id = r.workspace_id AND p.project_id = r.project_id AND p.id = r.page_id
+WHERE r.workspace_id = $1 AND r.project_id = $2 AND r.id = ANY($3::uuid[])
+`
+
+type ListContractTargetRevisionsByIDParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+type ListContractTargetRevisionsByIDRow struct {
+	ID              pgtype.UUID `json:"id"`
+	PageID          pgtype.UUID `json:"page_id"`
+	Slug            string      `json:"slug"`
+	RevisionNumber  int32       `json:"revision_number"`
+	ContentMarkdown string      `json:"content_markdown"`
+}
+
+// Historical reads resolve the page by its current slug, then pin the revision.
+func (q *Queries) ListContractTargetRevisionsByID(ctx context.Context, arg ListContractTargetRevisionsByIDParams) ([]ListContractTargetRevisionsByIDRow, error) {
+	rows, err := q.db.Query(ctx, listContractTargetRevisionsByID, arg.WorkspaceID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListContractTargetRevisionsByIDRow{}
+	for rows.Next() {
+		var i ListContractTargetRevisionsByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PageID,
+			&i.Slug,
+			&i.RevisionNumber,
+			&i.ContentMarkdown,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssueContractTargets = `-- name: ListIssueContractTargets :many
 SELECT b.target_project_id, b.clause_id, b.relation_kind,
        c.clause_key, v.id AS target_version_id, v.revision_id, v.content_sha256,
