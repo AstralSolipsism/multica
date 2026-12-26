@@ -13,6 +13,7 @@ const binding = {
   title: "Release rule",
   page_slug: "rules",
   page_title: "Rules",
+  section_anchor: "BR-1",
   relation_kind: "changes",
   basis_clause_version_id: "version-1",
   target_clause_version_id: "version-2",
@@ -38,6 +39,7 @@ it("parses bindings and keeps restricted counts without parsing revision sources
     items: [expect.objectContaining({
       id: "binding-1", relationKind: "changes", basisVersionId: "version-1",
       basis: { id: "version-1", revisionNumber: 1, versionState: "effective" },
+      sectionAnchor: "BR-1",
     })],
     restrictedCount: 2,
   });

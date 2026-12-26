@@ -68,6 +68,7 @@
     "stateEffective": "적용 중",
     "statePending": "적용 대기",
     "stateHistory": "기록",
+    "stateRetired": "폐기됨",
     "superseded": "근거 버전이 대체됨",
     "staleHint": "새 적용 버전(v{{number}})이 있습니다. 바인딩을 변경하기 전에 버전을 확인하세요.",
     "adjust": "버전 검토",

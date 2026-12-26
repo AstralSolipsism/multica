@@ -68,6 +68,7 @@
     "stateEffective": "現行",
     "statePending": "待實施",
     "stateHistory": "歷史",
+    "stateRetired": "已退役",
     "superseded": "依據已被取代",
     "staleHint": "已有更新的現行版本（v{{number}}）。請核對版本後再調整綁定。",
     "adjust": "調整版本",

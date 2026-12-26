@@ -167,9 +167,10 @@ function VersionTags({ binding }: { binding: IssueClauseBinding }) {
   const stateLabel = (version: IssueClauseBindingVersion) => {
     if (version.versionState === "effective") return t(($) => $.clauseBindings.stateEffective);
     if (version.versionState === "approved_pending") return t(($) => $.clauseBindings.statePending);
+    if (version.versionState === "retired") return t(($) => $.clauseBindings.stateRetired);
     return t(($) => $.clauseBindings.stateHistory);
   };
-  const stale = binding.basisSuperseded || binding.basis?.versionState === "superseded" || binding.basis?.versionState === "retired";
+  const stale = binding.basisSuperseded;
   const same = binding.basis && binding.target && binding.basis.id === binding.target.id;
   if (!binding.basis && !binding.target) return null;
   return (
@@ -197,8 +198,9 @@ function IssueClauseBindings({ projectId, issueId }: { projectId: string; issueI
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const query = useQuery(issueClauseBindingsOptions(wsId, issueId));
-  const bindings = query.data?.items ?? [];
-  const restrictedCount = query.data?.restrictedCount ?? 0;
+  const verifying = query.isPending || query.isFetching;
+  const bindings = query.isSuccess && !verifying ? query.data.items : [];
+  const restrictedCount = query.isSuccess && !verifying ? query.data.restrictedCount : 0;
   return (
     <section className="space-y-1.5 p-2" aria-label={t(($) => $.clauseBindings.title)} data-issue-clause-bindings>
       <div className="flex items-center gap-1.5 px-1">
@@ -211,14 +213,14 @@ function IssueClauseBindings({ projectId, issueId }: { projectId: string; issueI
           trigger={<Button type="button" variant="ghost" size="xs"><Plus aria-hidden="true" />{t(($) => $.clauseBindings.add)}</Button>}
         />
       </div>
-      {query.isPending ? <div className="h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-busy="true" aria-label={t(($) => $.clauseBindings.loading)} /> : null}
-      {query.isError ? (
+      {verifying ? <div className="h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-busy="true" aria-label={t(($) => $.clauseBindings.loading)} /> : null}
+      {query.isError && !verifying ? (
         <div className="space-y-1 rounded-md border border-dashed p-2 text-caption text-muted-foreground" role="alert">
           <p>{t(($) => $.clauseBindings.loadFailed)}</p>
           <Button type="button" variant="ghost" size="xs" onClick={() => void query.refetch()}>{t(($) => $.actions.retry)}</Button>
         </div>
       ) : null}
-      {!query.isPending && !query.isError && !bindings.length && !restrictedCount ? (
+      {!verifying && !query.isError && !bindings.length && !restrictedCount ? (
         <p className="rounded-md border border-dashed p-2 text-caption text-muted-foreground">{t(($) => $.clauseBindings.empty)}</p>
       ) : null}
       <div className="space-y-1.5">
@@ -239,7 +241,7 @@ function ClauseBindingRow({ binding, issueId }: { binding: IssueClauseBinding; i
   const paths = useWorkspacePaths();
   const remove = useDeleteIssueClauseBinding();
   const title = [binding.pageTitle, binding.title || binding.clauseKey].filter(Boolean).join(" § ");
-  const stale = binding.basisSuperseded || binding.basis?.versionState === "superseded" || binding.basis?.versionState === "retired";
+  const stale = binding.basisSuperseded;
   return (
     <article className="rounded-md border p-2 text-caption transition-colors hover:bg-muted/40">
       <div className="flex items-start gap-1">
@@ -312,6 +314,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
   const filteredClauses = (clauses.data ?? []).filter((clause) => `${clause.clause_key} ${clause.title}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const projectChoices = projects.data ?? [];
   const versionsConflict = relation === "changes" && !!basisVersion && basisVersion === targetVersion;
+  const missingVersion = relation === "verifies" ? !targetVersion : !basisVersion || (relation === "changes" && !targetVersion);
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
@@ -341,7 +344,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!clauseId || !basisVersion || (relation === "changes" && !targetVersion) || versionsConflict) return;
+    if (!clauseId || missingVersion || versionsConflict) return;
     try {
       await save.mutateAsync({
         issueId,
@@ -350,8 +353,8 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
           projectId,
           clauseId,
           relationKind: relation,
-          basisVersionId: basisVersion,
-          targetVersionId: relation === "changes" ? targetVersion : basisVersion,
+          basisVersionId: relation === "verifies" ? null : basisVersion || null,
+          targetVersionId: targetVersion || basisVersion || null,
         },
       });
       setOpen(false);
@@ -416,6 +419,10 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
                   if (!filteredClauses.length) return;
                   event.preventDefault();
                   const index = filteredClauses.findIndex((clause) => clause.id === clauseId);
+                  if (event.key === "Enter") {
+                    if (index >= 0) selectClause(filteredClauses[index]!);
+                    return;
+                  }
                   const next = event.key === "ArrowUp" ? Math.max(0, index < 0 ? 0 : index - 1) : Math.min(filteredClauses.length - 1, index + 1);
                   selectClause(filteredClauses[next]!);
                 }}
@@ -437,19 +444,22 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
             <div className="flex gap-1">
               {(["follows", "changes", "verifies"] as const).map((kind) => <Button key={kind} type="button" size="xs" variant={relation === kind ? "default" : "outline"} aria-pressed={relation === kind} onClick={() => {
                 setRelation(kind);
+                if (kind === "verifies" && !targetVersion) setTargetVersion(basisVersion);
+                if (kind === "follows" && !basisVersion) setBasisVersion(targetVersion);
                 if (kind === "changes" && (!targetVersion || targetVersion === basisVersion)) setTargetVersion((versionOptions.find((version) => version.versionState === "approved_pending") ?? versionOptions[0])?.id ?? "");
               }}>{t(($) => $.clauseBindings[kind])}</Button>)}
             </div>
           </fieldset>
           <div className="flex items-end gap-2">
-            {versionSelect("basis")}
+            {relation !== "verifies" ? versionSelect("basis") : null}
             {relation === "changes" ? <><ArrowRight className="mb-2 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{versionSelect("target")}</> : null}
+            {relation === "verifies" ? versionSelect("target") : null}
           </div>
           {versionsConflict ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.versionDistinct)}</p> : null}
           {save.isError ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.saveFailed)}</p> : null}
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="xs" disabled={save.isPending} onClick={() => setOpen(false)}>{t(($) => $.actions.cancel)}</Button>
-            <Button type="submit" size="xs" disabled={save.isPending || !clauseId || !basisVersion || (relation === "changes" && !targetVersion) || versionsConflict}>{t(($) => $.actions.save)}</Button>
+            <Button type="submit" size="xs" disabled={save.isPending || !clauseId || missingVersion || versionsConflict}>{t(($) => $.actions.save)}</Button>
           </div>
         </form>
       </PopoverContent>

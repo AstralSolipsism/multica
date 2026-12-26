@@ -84,6 +84,7 @@ export function useProjectAccessMutation(wsId: string, projectId: string) {
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
       await qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+      await qc.invalidateQueries({ queryKey: projectKeys.engineeringRoot(wsId) });
     },
   });
 }

@@ -68,6 +68,7 @@
     "stateEffective": "vigente",
     "statePending": "pendiente",
     "stateHistory": "historial",
+    "stateRetired": "retirada",
     "superseded": "Base sustituida",
     "staleHint": "Hay una versión vigente más reciente (v{{number}}). Revisa las versiones antes de actualizar este vínculo.",
     "adjust": "Revisar versiones",

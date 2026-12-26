@@ -68,6 +68,7 @@
     "stateEffective": "有効",
     "statePending": "承認済み・未実施",
     "stateHistory": "履歴",
+    "stateRetired": "廃止済み",
     "superseded": "基準は置き換え済み",
     "staleHint": "新しい有効バージョン（v{{number}}）があります。バインドを更新する前にバージョンを確認してください。",
     "adjust": "バージョンを確認",

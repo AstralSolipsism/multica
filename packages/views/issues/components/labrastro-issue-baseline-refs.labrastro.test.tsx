@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setApiInstance, WikiIssueRefSchema, type ApiClient } from "@multica/core/api";
+import { IssueClauseBindingSchema, setApiInstance, WikiIssueRefSchema, type ApiClient } from "@multica/core/api";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
-import { wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
@@ -21,17 +21,17 @@ const ref = WikiIssueRefSchema.parse({
   resolved_at: null, updated_at: "now",
 });
 const sharedKey = wikiIssueRefsOptions("ws", "project").queryKey;
-const clauseBinding = {
-  origin: "clause_binding" as const,
-  id: "binding-1", issueId: "task", issueProjectId: "project", targetProjectId: "project",
-  clauseId: "clause-1", clauseKey: "BR-1", title: "Release rule",
-  pageSlug: "rules", pageTitle: "Rules", sectionAnchor: "BR-1", relationKind: "changes" as const,
-  basisVersionId: "version-1", targetVersionId: "version-2",
-  basis: { id: "version-1", revisionNumber: 1, versionState: "superseded" as const },
-  target: { id: "version-2", revisionNumber: 2, versionState: "approved_pending" as const },
-  latestEffective: { id: "version-3", revisionNumber: 3, versionState: "effective" as const },
-  basisSuperseded: true,
-};
+const clauseBinding = IssueClauseBindingSchema.parse({
+  origin: "clause_binding",
+  id: "binding-1", issue_id: "task", issue_project_id: "project", target_project_id: "project",
+  clause_id: "clause-1", clause_key: "BR-1", title: "Release rule",
+  page_slug: "rules", page_title: "Rules", section_anchor: "BR-1", relation_kind: "changes",
+  basis_clause_version_id: "version-1", target_clause_version_id: "version-2",
+  basis: { id: "version-1", revision_number: 1, version_state: "superseded" },
+  target: { id: "version-2", revision_number: 2, version_state: "approved_pending" },
+  latest_effective: { id: "version-3", revision_number: 3, version_state: "effective" },
+  basis_superseded: true,
+});
 const config = vi.fn(), refs = vi.fn(), setMilestones = vi.fn();
 const bindings = vi.fn(), projects = vi.fn(), clauses = vi.fn();
 const createBinding = vi.fn(), updateBinding = vi.fn(), deleteBinding = vi.fn();
@@ -68,7 +68,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); });
 
 function renderRefs(projectId: string | null, variant?: "page" | "peek") {
-  renderWithI18n(<QueryClientProvider client={client}>
+  return renderWithI18n(<QueryClientProvider client={client}>
     <WorkspaceSlugProvider slug="dev">
       <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
         pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
@@ -234,6 +234,105 @@ it("edits versions and unbinds through the existing binding routes", async () =>
 
   fireEvent.click(screen.getByRole("button", { name: "Unbind BR-1" }));
   await waitFor(() => expect(deleteBinding).toHaveBeenCalledExactlyOnceWith("ws", "task", "binding-1"));
+});
+
+it("revalidates on project access changes and hides stale titles until the response is verified", async () => {
+  client.setDefaultOptions({ queries: { retry: false } });
+  const refresh = Promise.withResolvers<{ items: []; restrictedCount: number }>();
+  bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
+  bindings.mockImplementationOnce(() => refresh.promise);
+  renderRefs("project");
+  expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
+
+  act(() => { void client.invalidateQueries({ queryKey: projectKeys.all("ws") }); });
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Rules § Release rule" })).not.toBeInTheDocument());
+  expect(screen.getByLabelText("Loading clause bindings...")).toBeInTheDocument();
+  await act(async () => { refresh.resolve({ items: [], restrictedCount: 1 }); });
+  expect(await screen.findByText("Restricted cross-project clauses: 1")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Rules § Release rule" })).not.toBeInTheDocument();
+  expect(bindings).toHaveBeenCalledTimes(2);
+});
+
+it("refetches on remount and never revives cached titles after a failed permission check", async () => {
+  client.setDefaultOptions({ queries: { retry: false } });
+  bindings.mockResolvedValueOnce({ items: [clauseBinding], restrictedCount: 0 });
+  const first = renderRefs("project");
+  expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
+  first.unmount();
+
+  bindings.mockRejectedValueOnce(new Error("revoked"));
+  renderRefs("project", "peek");
+  expect(await screen.findByText("Couldn't load clause bindings. Try again.")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Rules § Release rule" })).not.toBeInTheDocument();
+  expect(bindings).toHaveBeenCalledTimes(2);
+});
+
+it("preserves target-only verifies and unchanged follows versions", async () => {
+  const verifies = {
+    ...clauseBinding, relationKind: "verifies" as const,
+    basisVersionId: null, basis: null, targetVersionId: "version-2", basisSuperseded: false,
+  };
+  bindings.mockResolvedValueOnce({ items: [verifies], restrictedCount: 0 });
+  renderRefs("project");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
+  expect(screen.getByLabelText("Target")).toHaveValue("version-2");
+  expect(screen.queryByLabelText("Basis")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(updateBinding).toHaveBeenLastCalledWith("ws", "task", "binding-1", {
+    projectId: "project", clauseId: "clause-1", relationKind: "verifies",
+    basisVersionId: null, targetVersionId: "version-2",
+  }));
+
+  const follows = { ...clauseBinding, relationKind: "follows" as const, basisSuperseded: false };
+  bindings.mockResolvedValueOnce({ items: [follows], restrictedCount: 0 });
+  cleanup();
+  client.clear();
+  renderRefs("project");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit clause binding: BR-1" }));
+  expect(screen.getByLabelText("Basis")).toHaveValue("version-1");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(updateBinding).toHaveBeenLastCalledWith("ws", "task", "binding-1", {
+    projectId: "project", clauseId: "clause-1", relationKind: "follows",
+    basisVersionId: "version-1", targetVersionId: "version-2",
+  }));
+});
+
+it("uses semantic supersession and labels retired clauses without a stale warning", async () => {
+  bindings.mockResolvedValueOnce({ items: [{ ...clauseBinding, basisSuperseded: false }], restrictedCount: 0 });
+  renderRefs("project");
+  expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
+  expect(screen.queryByText("Basis superseded", { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+  bindings.mockResolvedValueOnce({ items: [{
+    ...clauseBinding, basisSuperseded: false, latestEffective: null,
+    basis: { id: "version-1", revisionNumber: 1, versionState: "retired" as const },
+  }], restrictedCount: 0 });
+  cleanup();
+  client.clear();
+  renderRefs("project");
+  expect(await screen.findByRole("link", { name: "Rules § Release rule" })).toBeInTheDocument();
+  expect(screen.getByText("retired", { exact: false })).toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+
+it("Enter confirms the highlighted clause and submits its id", async () => {
+  clauses.mockResolvedValue([
+    { id: "clause-1", clause_key: "BR-1", title: "First rule", effective: { id: "version-1", revision_number: 1, version_state: "effective" }, approved_pending: null, versions: [] },
+    { id: "clause-2", clause_key: "BR-2", title: "Second rule", effective: { id: "version-2", revision_number: 1, version_state: "effective" }, approved_pending: null, versions: [] },
+  ]);
+  renderRefs("project");
+  fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
+  const search = await screen.findByPlaceholderText("Search clauses");
+  await screen.findByRole("option", { name: /First rule/ });
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(screen.getByRole("option", { name: /First rule/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("option", { name: /Second rule/ })).toHaveAttribute("aria-selected", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(createBinding).toHaveBeenCalledExactlyOnceWith("ws", "task", expect.objectContaining({
+    clauseId: "clause-1", relationKind: "follows",
+  })));
 });
 
 it("offers retry after a binding read failure", async () => {

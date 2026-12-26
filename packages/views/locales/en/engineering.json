@@ -68,6 +68,7 @@
     "stateEffective": "effective",
     "statePending": "pending",
     "stateHistory": "history",
+    "stateRetired": "retired",
     "superseded": "Basis superseded",
     "staleHint": "A newer effective version (v{{number}}) is available. Review the versions before updating this binding.",
     "adjust": "Review versions",
