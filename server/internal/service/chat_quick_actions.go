@@ -254,7 +254,7 @@ func (s *TaskService) chatQuickActionsEligible(ctx context.Context, task db.Agen
 	}
 	// Suggestions read recent replies across the session. Wiki turns belong
 	// to different requesters and must never share that window.
-	if wiki, _ := wikiChatTurn(task.Context); wiki {
+	if wiki, _ := WikiChatTurn(&task); wiki {
 		return false
 	}
 	// Only an ordinary reply can seed suggestions: a no_response outcome has

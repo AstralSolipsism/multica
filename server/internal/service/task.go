@@ -9088,18 +9088,20 @@ type TaskScope struct {
 // shared across members and can change hands, but each turn stays private
 // to its original requester. Automated checks have no chat notification.
 func ChatTaskAudience(task db.AgentTaskQueue, creator pgtype.UUID) (owner string, wikiCheck bool) {
-	if wiki, check := wikiChatTurn(task.Context); wiki {
+	if wiki, check := WikiChatTurn(&task); wiki {
 		return util.UUIDToString(task.OriginatorUserID), check
 	}
 	return util.UUIDToString(creator), false
 }
 
-func wikiChatTurn(raw []byte) (wiki, check bool) {
+// WikiChatTurn reports whether a chat task is a Wiki turn and whether it is
+// an automated check. Retries inherit the same task context.
+func WikiChatTurn(task *db.AgentTaskQueue) (wiki, check bool) {
 	var turn struct {
 		Project string `json:"wiki_project_id"`
 		Check   bool   `json:"check"`
 	}
-	if len(raw) == 0 || json.Unmarshal(raw, &turn) != nil {
+	if !task.ChatSessionID.Valid || len(task.Context) == 0 || json.Unmarshal(task.Context, &turn) != nil {
 		return false, false
 	}
 	return turn.Project != "", turn.Check

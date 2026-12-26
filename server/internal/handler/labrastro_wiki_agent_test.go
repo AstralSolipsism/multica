@@ -5,9 +5,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -66,13 +68,13 @@ func (a *wikiAgentFixture) call(user, method, path string, body any) *testutil.R
 	return testutil.Call(a.t, handler.ServeHTTP, req)
 }
 
-func (a *wikiAgentFixture) ask() string {
+func (a *wikiAgentFixture) ask(user string) string {
 	a.t.Helper()
 	var result struct {
 		ID      string `json:"task_id"`
 		Sources []string
 	}
-	a.call("session", "POST", "/sessions", map[string]any{"page_slug": "rules", "section": "BR-4", "to_revision": 1, "question": "What changed?"}).Want(202).JSON(&result)
+	a.call(user, "POST", "/sessions", map[string]any{"page_slug": "rules", "section": "BR-4", "to_revision": 1, "question": "What changed?"}).Want(202).JSON(&result)
 	if len(result.Sources) == 0 || result.Sources[0] != "rules#BR-4@v1" {
 		a.t.Fatal(result)
 	}
@@ -81,14 +83,14 @@ func (a *wikiAgentFixture) ask() string {
 
 func (a *wikiAgentFixture) start() {
 	a.t.Helper()
-	task := a.ask()
+	task := a.ask("session")
 	dbfx.Exec(a.t, "UPDATE agent_task_queue SET status='running' WHERE id=$1", task)
 	a.token = inboxTaskCredential(a.t, task, a.agent, testWorkspaceID, testUserID)
 }
 
 func TestWikiAgentPrivateAnswer(t *testing.T) {
 	a := newWikiAgentFixture(t)
-	task := a.ask()
+	task := a.ask("session")
 	dbfx.Insert(t, "chat_message", testutil.Cols{"chat_session_id": a.session, "task_id": task, "role": "assistant", "content": "Private answer"})
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed',result='{"output":"Private answer"}' WHERE id=$1`, task)
 	var result struct {
@@ -122,11 +124,7 @@ func TestWikiAgentTurnAudience(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	dbfx.Exec(t, "UPDATE agent SET visibility='workspace',permission_mode='public_to' WHERE id=$1", a.agent)
 	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": a.agent, "target_type": "workspace", "target_id": testWorkspaceID})
-	var turn struct {
-		ID string `json:"task_id"`
-	}
-	a.call("member", "POST", "/sessions", map[string]any{"page_slug": "rules", "section": "BR-4", "to_revision": 1, "question": "Private question"}).Want(202).JSON(&turn)
-	taskID := turn.ID
+	taskID := a.ask("member")
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='running', started_at=now() WHERE id=$1", taskID)
 	dbfx.Cleanup(t, "DELETE FROM task_message WHERE task_id=$1", taskID)
 	h := *testHandler
@@ -165,10 +163,69 @@ func TestWikiAgentTurnAudience(t *testing.T) {
 	}
 }
 
+func TestWikiAgentConnectedAppIsolation(t *testing.T) {
+	f := newAutopilotAppsFixture(t)
+	f.seedTeamComposio(t, "gmail")
+	if w := f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "gmail", "account_scope": "team", "level": "confirm_writes"}}); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	a := newWikiAgentFixture(t)
+	router := chi.NewRouter()
+	f.h.RegisterLabrastroWikiAgentRoutes(router)
+	a.route = router
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": f.agentID}).Want(200)
+	taskID := a.ask("member")
+	claimed := f.claimNextTask(t)
+	if claimed.ID != taskID {
+		t.Fatalf("claimed %s, want Wiki task %s", claimed.ID, taskID)
+	}
+	if len(claimed.ConnectedApps) > 0 || claimed.AppsGatewayToken != "" || claimed.Agent.AppsOverlayMerged {
+		t.Error("Wiki claim must omit connected apps and their credentials")
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", taskID)
+
+	// A request may still be pending from an earlier deployment. Its decision
+	// must not enqueue a direct message in the shared Wiki session.
+	chat := dbfx.ChatSession(t, f.agentID, testutil.Cols{"creator_id": a.memberUser})
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE chat_session_id=$1", chat)
+	dbfx.Cleanup(t, "DELETE FROM chat_message WHERE chat_session_id=$1", chat)
+	ordinary := dbfx.Task(t, f.agentID, testutil.Cols{
+		"runtime_id": f.runtimeID, "chat_session_id": chat, "status": "completed",
+		"originator_user_id": a.memberUser, "accountable_user_id": a.memberUser, "originator_source": "direct_human",
+	})
+	for _, tc := range []struct{ session, task, decision string }{
+		{a.session, taskID, "approved"}, {a.session, taskID, "rejected"}, {chat, ordinary, "rejected"},
+	} {
+		req, err := f.h.Queries.CreateAppActionRequest(t.Context(), db.CreateAppActionRequestParams{
+			WorkspaceID: parseUUID(testWorkspaceID), Kind: "action", TaskID: parseUUID(tc.task),
+			ChatSessionID: parseUUID(tc.session), AgentID: parseUUID(f.agentID), ApproverUserID: parseUUID(a.memberUser),
+			AccountScope: "team", ToolkitSlug: "gmail", ToolSlug: "GMAIL_SEND_EMAIL", ActionClass: "send", Arguments: []byte(`{}`),
+			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decided db.AppActionRequest
+		if tc.decision == "approved" {
+			decided, err = f.h.ConnectedApps.Approve(t.Context(), req.WorkspaceID, req.ApproverUserID, req.ID, nil)
+		} else {
+			decided, err = f.h.ConnectedApps.Reject(t.Context(), req.WorkspaceID, req.ApproverUserID, req.ID, "Declined")
+		}
+		if err != nil || decided.Status != tc.decision {
+			t.Fatal(decided.Status, decided.Error, err)
+		}
+		var resumed bool
+		dbfx.QueryRow(t, "SELECT EXISTS(SELECT FROM agent_task_queue WHERE chat_session_id=$1 AND id<>$2)", tc.session, tc.task).Scan(&resumed)
+		if resumed != (tc.session == chat) {
+			t.Errorf("%s request resumed session %s = %t, only the ordinary chat should resume", tc.decision, tc.session, resumed)
+		}
+	}
+}
+
 func TestWikiAgentEpoch(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	a.start()
-	queued := a.ask()
+	queued := a.ask("session")
 	a.call("agent", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(403)
 	for _, path := range []string{"/api/chat/history", "/api/tasks/" + queued + "/messages", "/api/tasks/" + queued + "/context-receipt", "/api/tasks/" + queued + "/usage"} {
 		req := newRequest("GET", path, nil)

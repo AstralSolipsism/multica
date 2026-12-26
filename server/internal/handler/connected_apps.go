@@ -1614,7 +1614,14 @@ func (h *Handler) ResumeAfterDecision(ctx context.Context, req db.AppActionReque
 	if !req.ChatSessionID.Valid {
 		return nil
 	}
-	session, err := h.Queries.GetChatSession(ctx, req.ChatSessionID)
+	// Only member chats can receive a direct follow-up. A shared Wiki
+	// session requires a scoped turn even if the request predates a rebind.
+	session, err := h.Queries.GetChatSessionInWorkspace(ctx, db.GetChatSessionInWorkspaceParams{
+		ID: req.ChatSessionID, WorkspaceID: req.WorkspaceID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
