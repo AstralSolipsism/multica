@@ -737,9 +737,11 @@ describe("ChatMessageList tool rows (#8835 regression)", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Execution process" }));
 
-    expect(
-      screen.getByText("MCP · treg / call"),
-    ).toBeInTheDocument();
+    const callRow = screen.getByRole("button", {
+      name: "mcp__treg__call · MCP · treg / call · zerobounce.people.email.verify",
+    });
+    expect(callRow).toHaveTextContent("MCP · treg");
+    expect(callRow).toHaveTextContent("zerobounce.people.email.verify");
     expect(screen.getByText("Read")).toBeInTheDocument();
   });
 
@@ -794,7 +796,7 @@ describe("ChatMessageList command tool rows", () => {
     );
     const stepsContainer = document.querySelector<HTMLElement>("[data-slot='thinking-steps']")!;
     const trigger = within(stepsContainer).getByRole("button", {
-      name: `${tool} · release checklist`,
+      name: `${tool} · MCP · company-knowledge-base / search_documents_with_filters · release checklist`,
     });
 
     fireEvent.click(trigger);
