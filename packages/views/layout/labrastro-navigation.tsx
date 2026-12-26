@@ -19,9 +19,17 @@ declare global {
   }
 }
 
+function webAssetWorkshopUrl() {
+  // Keep the direct reference for Next.js inlining. Desktop can lack process.
+  try {
+    return process.env.NEXT_PUBLIC_ASSET_WORKSHOP_URL;
+  } catch {
+    return undefined;
+  }
+}
+
 function assetWorkshopUrl() {
-  const configured = import.meta.env?.VITE_ASSET_WORKSHOP_URL
-    ?? (typeof process !== "undefined" ? process.env.NEXT_PUBLIC_ASSET_WORKSHOP_URL : undefined);
+  const configured = import.meta.env?.VITE_ASSET_WORKSHOP_URL ?? webAssetWorkshopUrl();
   return externalHttpUrl(configured ?? "https://comfy.outlune.com/");
 }
 
