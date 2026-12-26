@@ -50,7 +50,8 @@ function Preview({ projectId, request }: Props) {
     </div>;
   }
   if (!query.data || !query.isFetchedAfterMount && query.isFetching) return <Skeleton aria-busy="true" className="m-4 h-32" />;
-  return <Report key={query.data.source_revision_id} wsId={wsId} projectId={projectId} data={query.data} />;
+  const { basis_revision_id, source_revision_id } = query.data;
+  return <Report key={`${basis_revision_id}:${source_revision_id}`} wsId={wsId} projectId={projectId} data={query.data} />;
 }
 
 function Group({ title, children }: { title: string; children: ReactNode[] }) {

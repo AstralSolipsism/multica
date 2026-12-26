@@ -264,12 +264,12 @@ func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) 
 		}
 	}
 	type version struct {
-		id, semantic, edit    string
-		versionID, revisionID pgtype.UUID
-		state                 string
-		scope                 []byte
-		approved, effective   pgtype.Timestamptz
-		lineage               []string
+		id, semantic, edit          string
+		versionID, sourceRevisionID pgtype.UUID
+		state                       string
+		scope                       []byte
+		approved, effective         pgtype.Timestamptz
+		lineage                     []string
 	}
 	versions := [2]map[string]version{{}, {}}
 	basisByClause := map[string]version{}
@@ -284,20 +284,23 @@ func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) 
  WHERE workspace_id=$1 AND project_id=$2 AND id IN ($3,$4)
 ), snapshots AS (
  SELECT DISTINCT ON (e.id,v.clause_id) e.id, v.clause_id,c.clause_key,v.content_sha256,v.semantic_version_id,v.edit_kind,
- v.id AS version_id, v.revision_id, v.version_state, v.applies_to_scope, v.approved_at, v.effective_at
+ v.id AS version_id, v.version_state, v.applies_to_scope, v.approved_at, v.effective_at
  FROM endpoints e JOIN project_baseline_revision r ON r.workspace_id=e.workspace_id AND r.project_id=e.project_id AND r.page_id=e.page_id AND r.revision_number<=e.revision_number
  JOIN project_baseline_clause_version v ON v.workspace_id=r.workspace_id AND v.project_id=r.project_id AND v.revision_id=r.id
  JOIN project_baseline_clause c ON c.workspace_id=v.workspace_id AND c.project_id=v.project_id AND c.id=v.clause_id
  ORDER BY e.id,v.clause_id,r.revision_number DESC
 )
 SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_id::text,s.edit_kind,
- s.version_id,s.revision_id,s.version_state,s.applies_to_scope,s.approved_at,s.effective_at,
+ s.version_id,origin.revision_id,s.version_state,s.applies_to_scope,s.approved_at,s.effective_at,
  ARRAY(SELECT l.relation_kind || coalesce(' '||t.clause_key,'') FROM project_baseline_clause_lineage l
  JOIN project_baseline_revision r ON r.workspace_id=l.workspace_id AND r.project_id=l.project_id AND r.id=l.revision_id
  LEFT JOIN project_baseline_clause t ON t.workspace_id=l.workspace_id AND t.project_id=l.project_id AND t.id=l.to_clause_id AND t.id<>l.from_clause_id
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.from_clause_id=s.clause_id AND r.page_id=$5 AND $3 IS NOT NULL AND $4 IS NOT NULL
  AND r.revision_number>LEAST($6::int,$7::int) AND r.revision_number<=GREATEST($6,$7) ORDER BY l.created_at)
-FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
+FROM snapshots s
+JOIN project_baseline_clause_version origin ON origin.workspace_id=$1 AND origin.project_id=$2
+ AND origin.clause_id=s.clause_id AND origin.id=s.semantic_version_id
+ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
 	if err != nil {
 		return pair, err
 	}
@@ -306,7 +309,7 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 		var id pgtype.UUID
 		var key, hash string
 		var v version
-		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.versionID, &v.revisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
+		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
 			return pair, err
 		}
 		i := 0
@@ -331,8 +334,7 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 	for _, to := range versions[1] {
 		id := to.id
 		from := basisByClause[id]
-		if !from.effective.Valid || to.revisionID != after.ID || to.edit != "contract_change" ||
-			(to.state != "effective" && to.state != "approved_pending") || from.semantic == to.semantic {
+		if !from.effective.Valid || from.semantic == to.semantic || (to.state != "effective" && to.state != "approved_pending") {
 			continue
 		}
 		v := impactVersions{
@@ -346,7 +348,7 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 			}
 		}
 		p.versions[id] = v
-		p.scopes[id] = &followup.Scope{Bindings: map[string]bool{}}
+		p.scopes[id] = &followup.Scope{SourceRevisionID: to.sourceRevisionID.String(), Bindings: map[string]bool{}}
 	}
 	renames := clauses.Renames(docs[0].sections, docs[1].sections)
 	for i, doc := range docs {

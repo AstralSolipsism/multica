@@ -78,15 +78,14 @@ func (q *Queries) ImpactDiscussion(ctx context.Context, arg ImpactDiscussionPara
 const listImpactActions = `-- name: ListImpactActions :many
 SELECT a.workspace_id, a.project_id, a.idempotency_key, a.source_revision_id, a.clause_id, a.action_kind, a.target_project_id, a.target_issue_id, a.comment_id, a.created_at, i.project_id AS current_project_id, i.number FROM project_baseline_impact_action a
 JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.target_issue_id
-WHERE a.workspace_id = $1 AND a.project_id = $2 AND a.source_revision_id = $3
-  AND a.idempotency_key = ANY($4::text[])
+WHERE a.workspace_id = $1 AND a.project_id = $2
+  AND a.idempotency_key = ANY($3::text[])
 `
 
 type ListImpactActionsParams struct {
-	WorkspaceID      pgtype.UUID `json:"workspace_id"`
-	ProjectID        pgtype.UUID `json:"project_id"`
-	SourceRevisionID pgtype.UUID `json:"source_revision_id"`
-	Keys             []string    `json:"keys"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	Keys        []string    `json:"keys"`
 }
 
 type ListImpactActionsRow struct {
@@ -105,12 +104,7 @@ type ListImpactActionsRow struct {
 }
 
 func (q *Queries) ListImpactActions(ctx context.Context, arg ListImpactActionsParams) ([]ListImpactActionsRow, error) {
-	rows, err := q.db.Query(ctx, listImpactActions,
-		arg.WorkspaceID,
-		arg.ProjectID,
-		arg.SourceRevisionID,
-		arg.Keys,
-	)
+	rows, err := q.db.Query(ctx, listImpactActions, arg.WorkspaceID, arg.ProjectID, arg.Keys)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,9 @@ package handler
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -99,12 +101,69 @@ func TestImpactApplyConcurrentRetry(t *testing.T) {
 	gap := ids[followup.Create]
 	t.Cleanup(func() { deleteTestIssue(t, gap) })
 	if replayed != 3 || ids[followup.Rebind] != queued || ids[followup.Notify] != review ||
-		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND parent_id=$2", review, root) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND parent_id=$2 AND content='Baseline changed · rules&#35;BR&#45;1 · v1 → v3'", review, root) != 1 ||
 		dbfx.Count(t, "SELECT count(*) FROM issue WHERE project_id=$1 AND title='Align billing with BR-1' AND assignee_id IS NULL AND description LIKE '%history=1&page=rules&rev=3&section=BR-1&tab=wiki%'", f.project) != 1 ||
 		dbfx.Count(t, "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1 AND relation_kind='changes' AND basis_clause_version_id=$2 AND target_clause_version_id=$3", gap, env.basis, env.target) != 1 ||
 		dbfx.Count(t, "SELECT count(*) FROM issue i JOIN issue_baseline_clause_binding b ON b.issue_id=i.id WHERE i.id=$1 AND i.priority='high' AND i.description LIKE 'Keep this%v1 → v3' AND b.target_clause_version_id=$2", queued, env.target) != 1 ||
 		dbfx.Count(t, "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id IN ($1,$2) AND target_clause_version_id=$3", review, done, env.basis) != 2 {
 		t.Fatal(ids, result)
+	}
+}
+
+func TestImpactApplyAdvisoryCheckin(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	issue := dbfx.Issue(t, "Keep this", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET chat_session_id=$2, originator_user_id=$3, accountable_user_id=$3,
+		context='{"project_checkin":true}' WHERE id=$1`, f.task, dbfx.ChatSession(t, f.agent), testUserID)
+	req := f.request("task", "POST", "/baseline/impact-apply", f.impactPlan(1, 3), nil)
+	req.Header.Set("X-Task-ID", f.task)
+	req.Header.Set("X-Agent-ID", f.agent)
+	if res := testutil.Call(t, testHandler.applyImpact, req).Want(403).Map(); res["code"] != "checkin_advisory_only" {
+		t.Fatal(res)
+	}
+}
+
+func TestImpactApplySemanticSource(t *testing.T) {
+	f := newIssueBaselineTestEnv(t, false).f
+	f.create("session", "Map", "map", nil, nil, "```c4\nspecification { element system }\nmodel { billing = system 'Billing' { metadata { path 'api/billing' clause 'rules#BR-1' } } }\n```")
+	original := f.impactPlan(1, 3)
+	if len(original.Actions) != 1 {
+		t.Fatal(original)
+	}
+	const corrected = "## [BR-1] One\nCorrected"
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": corrected, "edit_kind_hint": "editorial"}).Want(200)
+	afterCorrection := f.impactPlan(1, 4)
+	f.fullWrite("session", "rules", 4, corrected+"\n\n## [BR-2] Two\nText")
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 5, "content_markdown": corrected + "\n\n## [BR-2] Two\nCopy", "edit_kind_hint": "editorial"}).Want(200)
+	afterSibling := f.impactPlan(1, 6)
+	for _, plan := range []impactPlan{afterCorrection, afterSibling} {
+		if len(plan.Actions) != 1 || plan.Actions[0].Key != original.Actions[0].Key {
+			t.Fatalf("semantic change lost or re-keyed: %+v", plan)
+		}
+	}
+	if len(f.impactPlan(3, 4).Actions) != 0 || len(f.impactPlan(5, 6).Actions) != 0 {
+		t.Fatal("editorial comparison produced work")
+	}
+	dbfx.Exec(t, "UPDATE project SET archived_at=now() WHERE id=$1", f.project)
+	if res := f.apply(afterSibling).Want(409).Map(); res["code"] != projectArchivedCode {
+		t.Fatal(res)
+	}
+	dbfx.Exec(t, "UPDATE project SET archived_at=NULL WHERE id=$1", f.project)
+
+	var result impactResult
+	f.apply(afterSibling).Want(200).JSON(&result)
+	if len(result.Results) != 1 || result.Results[0].Replayed {
+		t.Fatal(result)
+	}
+	gap := result.Results[0].IssueID
+	t.Cleanup(func() { deleteTestIssue(t, gap) })
+	for _, plan := range []impactPlan{original, afterCorrection} {
+		f.apply(plan).Want(200).JSON(&result)
+		if len(result.Results) != 1 || !result.Results[0].Replayed || result.Results[0].IssueID != gap {
+			t.Fatal(result)
+		}
 	}
 }
 
@@ -117,9 +176,10 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 		issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
 		return id
 	}
-	visible, closed, noThread := bind(private.f.project), bind(f.project), bind(f.project)
+	visible, local, closed, noThread := bind(private.f.project), bind(f.project), bind(f.project), bind(f.project)
 	bind(f.project)
 	root := dbfx.Comment(t, visible, "Discuss")
+	localRoot := dbfx.Comment(t, local, "Discuss locally")
 	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nPending", "draft_clause_keys": []string{"BR-1"}}).Want(200)
 	if got := f.impactPlan(3, 4); len(got.Actions) != 0 {
 		t.Fatal(got)
@@ -128,23 +188,87 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	if err := testPool.QueryRow(t.Context(), "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, closed, noThread}}}
+	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, local, closed, noThread}}}
 	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+env.clause+"/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
 	plan := f.impactPlan(3, 4)
-	if len(plan.Actions) != 3 {
+	if len(plan.Actions) != 4 {
 		t.Fatal(plan)
 	}
-	dbfx.Exec(t, "UPDATE issue SET status='done' WHERE id=$1", closed)
 	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE project_id=$1", f.project)
-	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id=$1", root)
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id IN ($1,$2)", root, localRoot)
+	// The initial scan still sees a started issue. The lock must see it finished.
+	ctx := t.Context()
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "UPDATE issue SET status='done' WHERE id=$1", closed); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *testutil.Response, 1)
+	go func() { done <- f.apply(plan) }()
+	waitForBackendBlockedBy(t, ctx, int32(tx.Conn().PgConn().PID()))
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var result impactResult
-	f.apply(plan).Want(200).JSON(&result)
-	if len(result.Results) != 1 || result.Results[0].IssueID != visible || result.NoThread != 1 || result.Skipped != 2 ||
-		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id IN ($1,$2) OR (parent_id=$3 AND content LIKE '%BR-1%')", closed, noThread, root) != 0 {
+	(<-done).Want(200).JSON(&result)
+	if len(result.Results) != 2 || result.NoThread != 1 || result.Skipped != 2 ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id IN ($1,$2)", closed, noThread) != 0 ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1 AND content=$2", localRoot, "Baseline changed · rules&#35;BR&#45;1 · v3 → v4") != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1 AND content=$2", root, "Baseline changed · Review the updated contract in this issue’s baseline references.") != 1 {
 		t.Fatal(result)
 	}
 	removeProjectMemberRow(t, private.f.project, f.memberUser)
-	if text := f.apply(plan).Want(200).JSON(&result).Text(); len(result.Results) != 0 || strings.Contains(text, visible) {
+	// Move in both directions. Each receipt now has exactly one visible project.
+	dbfx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", local, private.f.project)
+	dbfx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", visible, f.project)
+	if text := f.apply(plan).Want(200).JSON(&result).Text(); len(result.Results) != 0 || strings.Contains(text, visible) || strings.Contains(text, local) {
 		t.Fatal(text)
+	}
+}
+
+func TestImpactApplyConcurrentProjectDeletion(t *testing.T) {
+	env, delivery := newIssueBaselineTestEnv(t, false), newBaselineWikiFixture(t)
+	delivery.enable()
+	issue := dbfx.Issue(t, "Review", testutil.Cols{"project_id": delivery.project, "status": "in_review"})
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	root := dbfx.Comment(t, issue, "Discuss")
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id=$1", root)
+	plan := env.f.impactPlan(1, 3)
+	ctx := t.Context()
+	hold, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(ctx)
+	// Pause the reminder after locking the binding and before inserting its receipt.
+	if _, err = hold.Exec(ctx, "SELECT id FROM comment WHERE id=$1 FOR UPDATE", root); err != nil {
+		t.Fatal(err)
+	}
+	applied := make(chan *testutil.Response, 1)
+	go func() { applied <- env.f.apply(plan) }()
+	writer := waitForWaiterPIDBlockedBy(t, int(hold.Conn().PgConn().PID()), 5*time.Second)
+	if writer == 0 {
+		t.Fatal("apply did not reach the discussion lock")
+	}
+	deleted := make(chan error, 1)
+	go func() {
+		deleted <- pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
+			return deleteProjectEngineering(ctx, testHandler.Queries.WithTx(tx), parseUUID(testWorkspaceID), parseUUID(delivery.project))
+		})
+	}()
+	waitForBackendBlockedBy(t, ctx, int32(writer))
+	if err = hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	var result impactResult
+	(<-applied).Want(200).JSON(&result)
+	if len(result.Results) != 1 || dbfx.Count(t, "SELECT count(*) FROM project_baseline_impact_action WHERE target_project_id=$1", delivery.project) != 0 {
+		t.Fatalf("missing reminder or orphaned receipt: %+v", result)
 	}
 }

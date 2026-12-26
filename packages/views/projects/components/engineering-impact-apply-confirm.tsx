@@ -33,8 +33,9 @@ export function ImpactApplyConfirm({ projectId, range, data, selected, onComplet
   const issues = new Map(data.in_flight_issues.map(issue => [issue.issue_id, issue]));
   const result = apply.data;
   return <Sheet onOpenChangeComplete={open => {
-    if (!open && apply.isSuccess) {
-      apply.reset();
+    if (open || apply.isPending) return;
+    apply.reset();
+    if (apply.isSuccess) {
       setTitles({});
       onComplete();
     }

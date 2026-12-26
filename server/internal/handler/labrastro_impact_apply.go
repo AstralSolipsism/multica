@@ -46,6 +46,9 @@ type impactResult struct {
 }
 
 func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
+	if !h.allowCheckinWrite(w, r) {
+		return
+	}
 	var plan impactPlan
 	if !decodeEngineering(w, r, &plan) {
 		return
@@ -91,6 +94,10 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
+			if errors.Is(err, service.ErrProjectArchived) {
+				writeProjectArchived(w)
+				return
+			}
 			if errors.Is(err, service.ErrActiveDuplicate) {
 				err = baselineError(409, "duplicate_issue_title")
 			}
@@ -124,7 +131,7 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		}
 	}
 	out.Skipped = len(selected)
-	prev, err := s.q.ListImpactActions(ctx, db.ListImpactActionsParams{WorkspaceID: ws, ProjectID: project, SourceRevisionID: source, Keys: keys})
+	prev, err := s.q.ListImpactActions(ctx, db.ListImpactActionsParams{WorkspaceID: ws, ProjectID: project, Keys: keys})
 	if err != nil {
 		return out, nil, err
 	}
@@ -173,7 +180,10 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		}
 		a.Title = title
 		v := p.versions[a.ClauseID]
-		record := db.RecordImpactActionParams{WorkspaceID: ws, ProjectID: project, SourceRevisionID: source, ClauseID: parseUUID(a.ClauseID), ActionKind: a.Kind, IdempotencyKey: a.Key}
+		record := db.RecordImpactActionParams{
+			WorkspaceID: ws, ProjectID: project, SourceRevisionID: parseUUID(p.scopes[a.ClauseID].SourceRevisionID),
+			ClauseID: parseUUID(a.ClauseID), ActionKind: a.Kind, IdempotencyKey: a.Key,
+		}
 		note := fmt.Sprintf("%s · v%d → v%d", engineering.AnnotationTicketText(p.Page+"#"+a.Ref), p.From, p.To)
 		var issue db.Issue
 		var send func()

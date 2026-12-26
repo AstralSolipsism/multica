@@ -533,6 +533,7 @@ describe("EngineeringBaselineWiki", () => {
       results: [{ key: "one", identifier: "APP-8", issueId: CHILD_ID, kind: "create_gap_issue", replayed: true }],
       skipped: 0, noThread: 0,
     }));
+    applyWikiImpact.mockRejectedValueOnce(new ApiError("conflict", 409, "Conflict"));
     previewWikiImpact.mockResolvedValue({
       page_slug: "overview", from_revision: 5, to_revision: 6, outcome: "affected",
       source_revision_id: "next", basis_revision_id: "prev",
@@ -556,6 +557,12 @@ describe("EngineeringBaselineWiki", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认承接" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "改造任务标题" }), { target: { value: "Update billing" } });
     expect(applyWikiImpact).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "确认并执行" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请检查项目设置或更换任务标题");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认承接" }));
+    expect(await screen.findByRole("textbox", { name: "改造任务标题" })).toHaveValue("Update billing");
+    expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "确认并执行" }));
     expect(await screen.findByText("已处理，未重复执行")).toBeVisible();
     expect(applyWikiImpact).toHaveBeenCalledWith(WS, PROJECT, {

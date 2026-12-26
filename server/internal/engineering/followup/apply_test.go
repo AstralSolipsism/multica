@@ -26,3 +26,16 @@ func TestIdempotentApplyAndAgentScope(t *testing.T) {
 		t.Fatal("editorial action")
 	}
 }
+
+func TestCandidatesOrderSharedIssuesBeforeGaps(t *testing.T) {
+	p := traceability.NewImpactPreview("rules", 1, 3, "next")
+	p.Changes = []traceability.SemanticChange{{ClauseID: "rule", Operation: "modified", Edit: "contract_change"}}
+	p.InFlight = []traceability.ImpactIssue{
+		{ID: "b", Category: "started", Links: []traceability.ImpactLink{{ClauseID: "rule", BindingID: "1"}}},
+		{ID: "a", Category: "unstarted", Links: []traceability.ImpactLink{{ClauseID: "rule", BindingID: "3"}, {ClauseID: "rule", BindingID: "2"}}},
+	}
+	actions := Candidates(p, map[string]*Scope{"rule": {Bindings: map[string]bool{"1": true, "2": true, "3": true}, Components: []string{"app"}}})
+	if len(actions) != 4 || actions[0].BindingID != "2" || actions[1].BindingID != "3" || actions[2].BindingID != "1" || actions[3].Kind != Create {
+		t.Fatal(actions)
+	}
+}

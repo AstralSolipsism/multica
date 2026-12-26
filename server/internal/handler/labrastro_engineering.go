@@ -837,9 +837,6 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 }
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
-	if err := q.DeleteImpactActionsForProject(ctx, db.DeleteImpactActionsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
-		return err
-	}
 	if err := q.DeleteReviewVerdictsForProject(ctx, db.DeleteReviewVerdictsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}
@@ -849,7 +846,12 @@ func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, p
 	if err := q.DeleteProjectPRBoundaryChecks(ctx, db.DeleteProjectPRBoundaryChecksParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}
-	return q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
+	// Deleting the bindings waits for any cross-project apply holding them.
+	// A separate statement then sees those transactions' committed receipts.
+	if err := q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
+	return q.DeleteImpactActionsForProject(ctx, db.DeleteImpactActionsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID})
 }
 
 func engineeringPendingPredicate(terminal string) string {

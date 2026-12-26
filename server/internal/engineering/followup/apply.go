@@ -2,8 +2,10 @@
 package followup
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 )
@@ -17,8 +19,11 @@ const (
 // An approval can cover a subset of existing bindings or new issues.
 // Components are direct clause references with a declared implementation.
 type Scope struct {
-	Bindings   map[string]bool
-	Components []string
+	// The revision that introduced this clause's target semantics can
+	// precede the comparison endpoint, even on a multi-clause page.
+	SourceRevisionID string
+	Bindings         map[string]bool
+	Components       []string
 }
 
 type Action struct {
@@ -42,7 +47,8 @@ func Candidates(p *traceability.ImpactPreviewResult, scopes map[string]*Scope) [
 	}
 	seen := map[string]bool{}
 	add := func(c traceability.SemanticChange, a Action, target string) {
-		a.Key = fmt.Sprintf("%x", sha256.Sum256([]byte(p.SourceRevisionID+":"+c.ClauseID+":"+a.Kind+":"+target)))
+		source := cmp.Or(scopes[c.ClauseID].SourceRevisionID, p.SourceRevisionID)
+		a.Key = fmt.Sprintf("%x", sha256.Sum256([]byte(source+":"+c.ClauseID+":"+a.Kind+":"+target)))
 		if !seen[a.Key] {
 			a.Ref, a.ClauseID = c.Ref, c.ClauseID
 			actions = append(actions, a)
@@ -72,6 +78,11 @@ func Candidates(p *traceability.ImpactPreviewResult, scopes map[string]*Scope) [
 			}
 		}
 	}
+	// Separate projects can share issues. Always take their locks in the
+	// same order, before allocating numbers for new issues.
+	slices.SortFunc(actions, func(a, b Action) int {
+		return cmp.Or(cmp.Compare(a.IssueID, b.IssueID), cmp.Compare(a.BindingID, b.BindingID))
+	})
 	for _, c := range p.Changes {
 		if _, ok := changes[c.ClauseID]; ok {
 			for _, component := range scopes[c.ClauseID].Components {

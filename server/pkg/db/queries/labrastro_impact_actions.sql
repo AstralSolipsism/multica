@@ -7,7 +7,7 @@ INSERT INTO project_baseline_impact_action (
 -- name: ListImpactActions :many
 SELECT a.*, i.project_id AS current_project_id, i.number FROM project_baseline_impact_action a
 JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.target_issue_id
-WHERE a.workspace_id = $1 AND a.project_id = $2 AND a.source_revision_id = $3
+WHERE a.workspace_id = $1 AND a.project_id = $2
   AND a.idempotency_key = ANY(sqlc.arg(keys)::text[]);
 
 -- name: LockImpactBinding :one
