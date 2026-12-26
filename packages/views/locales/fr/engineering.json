@@ -130,6 +130,19 @@
     "viewAll": "Voir toutes les tâches →"
   },
   "wiki": {
+    "c4": {
+      "revision": "Révision",
+      "view": "Vue",
+      "drill": "Explorer",
+      "diff": "Comparer les modèles",
+      "copy": "Copier la référence",
+      "stale": "Ancien rendu · r{{number}} · Wiki à r{{latest}}",
+      "refresh": "Actualiser",
+      "snapshot": "Cette capture HTML est obsolète. Consultez le dernier canevas du Wiki.",
+      "empty": "Cette révision ne contient aucun modèle LikeC4.",
+      "error": "Chargement du modèle LikeC4 impossible. Vérifiez la révision et les droits.",
+      "insert": "Insérer un modèle LikeC4"
+    },
     "obsidian": {
       "title": "Import et export Obsidian",
       "description": "Transférez le wiki du projet vers ou depuis un coffre Obsidian.",

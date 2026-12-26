@@ -1,5 +1,6 @@
 "use client";
 
+import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { ClauseVersions } from "./engineering-baseline-clause-panel";
 
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
@@ -1140,7 +1141,9 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                   {editor.scope === "section" ? (
                     sectionQuery.isLoading || !sectionQuery.data?.sections[0] ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
                       <WikiEditor
+                        projectId={props.projectId}
                         scope="section"
+                        pageMarkdown={read?.revision.revisionNumber === sectionQuery.data.revision.revisionNumber ? read.contentMarkdown : undefined}
                         sectionTitle={editor.title ?? sectionQuery.data.sections[0]!.title}
                         baseRevisionNumber={sectionQuery.data.revision.revisionNumber}
                         latestRevisionNumber={sectionQuery.data.revision.revisionNumber}
@@ -1165,6 +1168,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                     // mounts only once that read has resolved (never from "").
                     !read ? <div className="space-y-2"><Skeleton className="h-40 w-full" /></div> : (
                       <WikiEditor
+                        projectId={props.projectId}
                         scope="page"
                         baseRevisionNumber={read.revision.revisionNumber}
                         latestRevisionNumber={read.revision.revisionNumber}
@@ -1188,7 +1192,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                 </Suspense>
               ) : pageQuery.isLoading ? <div className="space-y-2"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-40 w-full" /></div>
                 : pageQuery.isError ? <p className="text-caption text-destructive">{t(($) => $.wiki.pageLoadError)}</p>
-                : readBody.trim() ? sectionReader
+                : readBody.trim() && read ? <C4WikiPage.Provider value={{ wsId, projectId: props.projectId, page: selected.id, revision: read.revision.revisionNumber }}>{sectionReader}</C4WikiPage.Provider>
                 : (
                   <div className="rounded-md border border-dashed p-8 text-center">
                     <p className="text-body text-muted-foreground">{t(($) => $.wiki.pageEmpty)}</p>

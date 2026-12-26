@@ -24,6 +24,7 @@ import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
 import { resolveWikiLinks, wikiAttachmentEmbedKind, type WikiLinkIndex } from "@multica/core/projects/wikilink-resolution";
 import { WikiDiffView } from "./engineering-baseline-diff";
+import { C4Draft } from "./engineering-baseline-c4-draft";
 import { WikiMarkdown, type WikiLinkTarget } from "./engineering-baseline-markdown";
 
 export interface WikiEditorConflictInfo {
@@ -65,6 +66,9 @@ export interface WikiEditorProps {
   suggestPages?: readonly { slug: string; title: string }[];
   /** Reports draft dirtiness so the host can guard navigation. */
   onDirtyChange?: (dirty: boolean) => void;
+  projectId?: string;
+  /** Full source at the section's base revision for page-wide model validation. */
+  pageMarkdown?: string | null;
   /** Enables page-bound image/HTML uploads in the lightweight source editor. */
   pageId?: string;
   onAttachmentUploaded?: () => void;
@@ -81,7 +85,7 @@ export type WikiEditorSourceIssue =
   | { action: "clear" }
   | { action: "set"; identifier: string };
 
-type ToolAction = "bold" | "code" | "h2" | "h3" | "ul" | "ol" | "codeblock" | "table" | "wikilink";
+type ToolAction = "bold" | "code" | "h2" | "h3" | "ul" | "ol" | "c4" | "codeblock" | "table" | "wikilink";
 
 const TOOLBAR: readonly { action: ToolAction; labelKey: "toolbarBold" | "toolbarCode" | "toolbarH2" | "toolbarH3" | "toolbarUl" | "toolbarOl" | "toolbarCodeBlock" | "toolbarTable" | "toolbarWikilink"; icon: typeof Bold }[] = [
   { action: "bold", labelKey: "toolbarBold", icon: Bold },
@@ -119,6 +123,7 @@ function applyTool(
     case "h3": return emit(selected || templates.h3, 0);
     case "ul": return emit(selected ? `- ${selected}` : "- ", 2);
     case "ol": return emit(selected ? `1. ${selected}` : "1. ", 3);
+    case "c4": return emit("\n\n```likec4\n" + (selected || "specification { element system }\nmodel { }\nviews { view index { include * } }") + "\n```\n", 12);
     case "codeblock": return emit(`\`\`\`\n${selected}\n\`\`\``, 4);
     case "table": return emit(templates.table, 0);
     case "wikilink": return emit(selected ? `[[${selected}]]` : "[[]]", 2);
@@ -128,7 +133,20 @@ function applyTool(
 export function WikiEditor(props: WikiEditorProps) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
+  const templates = { h2: t(($) => $.wiki.toolbarH2Template), h3: t(($) => $.wiki.toolbarH3Template), table: t(($) => $.wiki.toolbarTableTemplate) };
   const [value, setValue] = useState(props.initialMarkdown);
+  const hasModel = useMemo(() => {
+    if (!value.includes("c4")) return false;
+    let found = false;
+    visit(parseWikiMarkdown(value), "code", node => {
+      if (node.lang === "c4" || node.lang === "likec4") {
+        found = true;
+        return EXIT;
+      }
+      return CONTINUE;
+    });
+    return found;
+  }, [value]);
   const clauseKeys = useMemo(() => draftClauseKeys(value), [value]);
   const [draftKeys, setDraftKeys] = useState<string[]>([]);
   const [editKind, setEditKind] = useState("");
@@ -366,6 +384,11 @@ export function WikiEditor(props: WikiEditorProps) {
         </div>
         {tab === "edit" ? (
           <div className="ml-auto flex flex-wrap items-center gap-0.5" role="toolbar" aria-label={t(($) => $.wiki.toolbarLabel)}>
+            <button type="button" className="rounded-sm px-1.5 py-1 text-caption text-muted-foreground hover:bg-muted"
+              title={t(($) => $.wiki.c4.insert)}
+              onClick={() => applyTool("c4", textareaRef.current, setValue, templates)}>
+              {".c4"}
+            </button>
             {TOOLBAR.map(({ action, labelKey, icon: Icon }) => (
               <button
                 key={action}
@@ -373,11 +396,7 @@ export function WikiEditor(props: WikiEditorProps) {
                 className="rounded-sm p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label={t(($) => $.wiki[labelKey])}
                 title={t(($) => $.wiki[labelKey])}
-                onClick={() => applyTool(action, textareaRef.current, setValue, {
-                  h2: t(($) => $.wiki.toolbarH2Template),
-                  h3: t(($) => $.wiki.toolbarH3Template),
-                  table: t(($) => $.wiki.toolbarTableTemplate),
-                })}
+                onClick={() => applyTool(action, textareaRef.current, setValue, templates)}
               >
                 <Icon className="size-4" aria-hidden="true" />
               </button>
@@ -503,6 +522,10 @@ export function WikiEditor(props: WikiEditorProps) {
           {value.trim() ? <WikiMarkdown markdown={value} links={draftLinks} onNavigate={props.onNavigate} /> : <p className="text-caption text-muted-foreground">{t(($) => $.wiki.editorPreviewEmpty)}</p>}
         </div>
       )}
+      {props.projectId && hasModel ? (
+        <C4Draft wsId={wsId} projectId={props.projectId} page={props.pageSlug} markdown={value} editor={textareaRef}
+          pageMarkdown={props.pageMarkdown} initial={props.initialMarkdown} />
+      ) : null}
       {latestSnapshot ? (
         <div className="grid gap-3 border-t px-3 py-2 md:grid-cols-2" data-testid="wiki-editor-compare">
           <section className="min-w-0">

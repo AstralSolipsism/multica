@@ -78,6 +78,32 @@ Markdown stdout contains only the selected Markdown bytes (with the version
 header on stderr), and `export` keeps its existing format. The map uses cached
 model summaries where available and a deterministic structural outline otherwise.
 
+## LikeC4 views
+
+The Wiki revision owns the model. Its `likec4` and `c4` Markdown fences form
+one source in document order. Validate a full Markdown draft before publishing
+with the usual `write --base` command. Diagnostics use one-based page lines and
+columns. Validation exits 1 for missing or invalid models.
+
+```bash
+multica project baseline c4 validate <pid> --page architecture --content-file architecture.md
+multica project baseline c4 inspect <pid> --page architecture --revision 3 --view index
+multica project baseline c4 diff <pid> --page architecture --from 2 --to 3
+multica project baseline c4 export <pid> --page architecture --revision 3 > snapshot.c4
+```
+
+The export is a read-only snapshot with a revision and source hash header.
+Copy a view from the Wiki canvas into an issue or chat to pin its page UUID,
+revision and view in a `c4-view` fence. Viewing the latest revision leaves the
+original reference intact. Element metadata can link clauses with `clause`
+or `clauses` values such as `BR-4` or `domain-model#BR-4`.
+
+The API image includes Node 24 and the locked LikeC4 compiler. For a local
+server, run `npm ci --prefix server --ignore-scripts` at the repository root,
+then start the Go server from `server/`. The first compilation starts one
+worker per server process. It serves one isolated model at a time and exits
+after a minute of inactivity. Compilation requires no repository access.
+
 ## Typical loop
 
 ```bash

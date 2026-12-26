@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { PreviewTooLargeError, PreviewUnsupportedError } from "@multica/core/api";
+import { C4Snapshot } from "../projects/components/engineering-baseline-c4-host";
 import { useT } from "../i18n";
 import {
   resolveEntityHtmlAttachment,
@@ -104,7 +105,7 @@ export function AttachmentHtmlBlock({
     );
   }
 
-  return <HtmlBlockPreview html={query.data.text} title={title} />;
+  return <C4Snapshot html={query.data.text}><HtmlBlockPreview html={query.data.text} title={title} /></C4Snapshot>;
 }
 
 function AttachmentHtmlLoading({

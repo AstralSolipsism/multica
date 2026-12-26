@@ -587,6 +587,12 @@ jobs:
           check-latest: true
           cache: false
 
+      - uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 24
+      - name: Install LikeC4 compiler for Go tests
+        run: npm ci --prefix server --ignore-scripts
+
       - name: Restore Go module cache
         uses: actions/cache@v6.1.0
         with:
@@ -818,6 +824,12 @@ jobs:
 
       - name: Run migrations
         run: cd server && go run ./cmd/migrate up
+
+      - uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 24
+      - name: Install LikeC4 compiler for handler tests
+        run: npm ci --prefix server --ignore-scripts
 
       - name: Test handler package shard ${{ matrix.index }}/${{ matrix.total }}
         run: |
