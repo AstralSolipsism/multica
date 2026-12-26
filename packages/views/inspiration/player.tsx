@@ -53,7 +53,8 @@ import {
   inspirationCategoryName,
   inspirationCategoryRootHue,
 } from "./category-tags";
-import { useInspirationUndo } from "./use-inspiration-undo";
+import { PurposeSection } from "./purpose-tags";
+import { useItemUndoToastOptions } from "./use-inspiration-undo";
 import type { InspirationPlayerContextValue } from "./types";
 
 interface InspirationSeekRequest {
@@ -270,7 +271,6 @@ export function InspirationPlayerSurface({
     stop,
     togglePlayback,
   } = useInternalPlayer();
-  const highlightRef = useRef<HTMLElement | null>(null);
   const detailQuery = useQuery({
     queryKey: inspirationKeys.item(
       workspaceId,
@@ -295,22 +295,6 @@ export function InspirationPlayerSurface({
   }, [detailQuery.data, drawerItem]);
   const drawerIsActive = sameItemAnchor(activeItem, drawerItem);
   const originalUrl = externalHttpUrl(detail?.url);
-
-  useEffect(() => {
-    if (!detail || drawerItem?.content_type !== "post") return;
-    const frame = requestAnimationFrame(() => {
-      highlightRef.current?.scrollIntoView({ block: "center" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [
-    detail,
-    drawerItem?.content_type,
-    drawerItem?.item_key,
-    drawerItem?.slice?.start_seconds,
-    drawerItem?.slice?.end_seconds,
-    drawerItem?.slice?.preferred_media,
-    drawerItem?.post?.highlight_paragraph,
-  ]);
 
   if (!activeItem && !drawerItem) return null;
 
@@ -380,11 +364,11 @@ export function InspirationPlayerSurface({
                 {detailQuery.isError ? <DetailError error={detailQuery.error} retry={() => void detailQuery.refetch()} /> : null}
                 {detail ? (
                   <DetailBody
+                    key={detail.item_key}
                     workspaceId={workspaceId}
                     detail={detail}
                     categories={categories}
                     isAdmin={isAdmin}
-                    highlightRef={highlightRef}
                     mediaVisible={drawerIsActive}
                     onPlay={() => play(detail)}
                     onSeek={(seconds) => seek(detail, seconds)}
@@ -645,7 +629,6 @@ function DetailBody({
   detail,
   categories,
   isAdmin,
-  highlightRef,
   mediaVisible,
   onPlay,
   onSeek,
@@ -654,12 +637,21 @@ function DetailBody({
   detail: InspirationItemDetail;
   categories: InspirationCategory[];
   isAdmin: boolean;
-  highlightRef: RefObject<HTMLElement | null>;
   mediaVisible: boolean;
   onPlay: () => void;
   onSeek: (seconds: number) => void;
 }) {
   const { t } = useT("inspiration");
+  const highlightRef = useRef<HTMLElement | null>(null);
+  const highlightIndex = detail.post?.highlight_paragraph ?? detail.highlight_paragraph ?? 0;
+  useEffect(() => {
+    if (detail.content_type !== "post") return;
+    const frame = requestAnimationFrame(() => {
+      highlightRef.current?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [detail.content_type, highlightIndex]);
+
   if (detail.content_type === "video") {
     return (
       <>
@@ -677,12 +669,11 @@ function DetailBody({
           categories={categories}
           isAdmin={isAdmin}
         />
-        <TimelineSection key={detail.item_key} detail={detail} onSeek={onSeek} />
+        <TimelineSection detail={detail} onSeek={onSeek} />
       </>
     );
   }
 
-  const highlightIndex = detail.post?.highlight_paragraph ?? detail.highlight_paragraph ?? 0;
   return (
     <>
       {detail.images?.length ? (
@@ -774,14 +765,7 @@ function CategorySection({
   const [search, setSearch] = useState("");
   const editButtonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const undo = useInspirationUndo(workspaceId, {
-    onSuccess: () => toast.success(t(($) => $.chat.undone_toast)),
-    onError: (error) => toast.error(inspirationErrorMessage(
-      error,
-      t(($) => $.chat.undo_failed),
-      t(($) => $.common.admin_required),
-    )),
-  });
+  const undoOptions = useItemUndoToastOptions(workspaceId);
   const update = useMutation({
     mutationFn: (paths: string[]) => api.updateInspirationItemCategories(
       workspaceId,
@@ -792,7 +776,7 @@ function CategorySection({
     onSuccess: async (operation) => {
       setEditing(false);
       requestAnimationFrame(() => editButtonRef.current?.focus());
-      const action = { label: t(($) => $.common.undo), onClick: () => undo.mutate(operation.operation_id) };
+      const options = undoOptions(operation.operation_id);
       try {
         const savedDetail = await api.getInspirationItem(
           workspaceId,
@@ -805,9 +789,9 @@ function CategorySection({
         );
         toast.success(t(($) => $.player.categories_updated, {
           names: new Intl.ListFormat(i18n.language).format(savedDetail.categories),
-        }), { duration: 8000, action });
+        }), options);
       } catch {
-        toast.warning(t(($) => $.player.categories_refresh_failed), { duration: 8000, action });
+        toast.warning(t(($) => $.player.categories_refresh_failed), options);
       }
       await queryClient.invalidateQueries({ queryKey: inspirationKeys.all(workspaceId) });
     },
@@ -1152,12 +1136,12 @@ function DetailText({
       </div>
       {note ? <p className="mt-2 text-body text-muted-foreground">{note}</p> : null}
       <CategorySection
-        key={detail.item_key}
         workspaceId={workspaceId}
         detail={detail}
         categories={categories}
         isAdmin={isAdmin}
       />
+      <PurposeSection workspaceId={workspaceId} detail={detail} isAdmin={isAdmin} />
       {highlight ? (
         <section className="mt-5">
           <h3 className="mb-2 text-label font-semibold text-muted-foreground">{t(($) => $.player.highlight_title)}</h3>

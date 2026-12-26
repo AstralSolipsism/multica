@@ -411,14 +411,11 @@ func loadInspirationContract(t *testing.T) map[string]json.RawMessage {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatalf("parse shared inspiration contract: %v", err)
 	}
-	if len(fixture) != 37 {
-		t.Fatalf("shared inspiration contract has %d responses, want 37", len(fixture))
-	}
 	return fixture
 }
 
 // Every golden response goes through the real command (or the shared renderer
-// for media metadata, which has no CLI command). Expected cell values are read
+// for responses without a CLI command). Expected cell values are read
 // from that response, rather than copied into this test.
 func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 	fixture := loadInspirationContract(t)
@@ -447,8 +444,15 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "category_create", args: []string{"category", "create", "--path", "p"}},
 		{name: "category_recreate", args: []string{"category", "create", "--path", "p"}},
 		{name: "concept", args: []string{"concept", "get", "c"}},
+		{name: "concept_ai_admin", args: []string{"concept", "get", "negative-space"}},
+		{name: "concept_ai_approved", args: []string{"concept", "get", "negative-space"}},
+		{name: "concept_ai_hidden", args: []string{"concept", "get", "negative-space"}, status: http.StatusNotFound},
 		{name: "concept_create", args: []string{"concept", "create", "--id", "c", "--title", "t", "--category", "p", "--reason", "r", "--status", "proposed"}},
+		{name: "concept_for_mount", args: []string{"concept", "create", "--id", "framing", "--title", "t", "--category", "p"}},
 		{name: "concepts", args: []string{"concept", "list"}},
+		{name: "decide_concept_ai_approve", args: []string{"review", "decide", "--id", "concept:negative-space", "--action", "approve"}},
+		{name: "decide_concept_ai_reject", args: []string{"review", "decide", "--id", "concept:light-shadow", "--action", "reject"}},
+		{name: "decide_mount_ai", args: []string{"review", "decide", "--id", "mount:framing:p:i", "--action", "approve"}},
 		{name: "error_400", args: []string{"ingest", "--input", "x"}, status: http.StatusBadRequest},
 		{name: "error_403", args: []string{"review", "list"}, status: http.StatusForbidden},
 		{name: "error_404", args: []string{"concept", "get", "missing"}, status: http.StatusNotFound},
@@ -461,14 +465,22 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "item_video", args: []string{"item", "p/i"}},
 		{name: "item_video_slice", args: []string{"item", "p/i"}},
 		{name: "items", args: []string{"list"}},
+		{name: "items_concept_ai", args: []string{"list"}},
+		{name: "items_purpose", args: []string{"list"}},
+		{name: "items_purpose_ai", args: []string{"list"}},
+		{name: "items_purpose_invalid", args: []string{"list"}, status: http.StatusBadRequest},
 		{name: "items_recategorized", args: []string{"list"}},
 		{name: "jobs", args: []string{"ingest", "jobs"}},
 		{name: "media_meta"},
 		{name: "mount", args: []string{"mount", "c", "--item", "p:i"}},
 		{name: "my_submissions", args: []string{"my-submissions"}},
+		{name: "purposes_forbidden", args: []string{"review", "list"}, status: http.StatusForbidden},
+		{name: "purposes_replace"},
 		{name: "review_all", args: []string{"review", "list", "--kind", "all"}},
 		{name: "review_concept", args: []string{"review", "list", "--kind", "concept"}},
+		{name: "review_concept_ai", args: []string{"review", "list", "--kind", "concept"}},
 		{name: "review_mount", args: []string{"review", "list", "--kind", "mount"}},
+		{name: "review_mount_ai", args: []string{"review", "list", "--kind", "mount"}},
 		{name: "review_newcat", args: []string{"review", "list", "--kind", "newcat"}},
 		{name: "review_uncertain", args: []string{"review", "list", "--kind", "uncertain"}},
 		{name: "review_unsorted", args: []string{"review", "list", "--kind", "unsorted"}},
@@ -478,6 +490,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 		{name: "status_ok", args: []string{"status"}},
 		{name: "undo", args: []string{"undo", "op"}},
 		{name: "undo_categories", args: []string{"undo", "op"}},
+		{name: "undo_purposes", args: []string{"undo", "op"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -498,7 +511,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 			}
 
 			var out string
-			if tc.name == "media_meta" || tc.name == "categories_replace" {
+			if len(tc.args) == 0 {
 				var rendered strings.Builder
 				if err := printInspiration(&rendered, raw, "table"); err != nil {
 					t.Fatalf("render shared response without a CLI command: %v", err)
@@ -550,7 +563,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 			}
 
 			switch tc.name {
-			case "items", "items_recategorized", "search_fallback":
+			case "items", "items_recategorized", "items_concept_ai", "items_purpose", "items_purpose_ai", "search_fallback":
 				for _, row := range rows("items") {
 					wantText(row["item_key"])
 					wantText(row["title"])
@@ -589,7 +602,7 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 						}
 					}
 				}
-			case "review_all", "review_concept", "review_mount", "review_newcat", "review_uncertain", "review_unsorted":
+			case "review_all", "review_concept", "review_concept_ai", "review_mount", "review_mount_ai", "review_newcat", "review_uncertain", "review_unsorted":
 				for _, row := range rows("items") {
 					item, _ := row["item"].(map[string]any)
 					concept, _ := row["concept"].(map[string]any)
@@ -624,7 +637,9 @@ func TestInspirationCLI_ContractFixtureRendering(t *testing.T) {
 					wantText(row["status"])
 					wantText(row["code"])
 				}
-			case "approve", "categories_replace", "category_create", "category_recreate", "concept_create", "mount", "undo", "undo_categories":
+			case "approve", "categories_replace", "category_create", "category_recreate", "concept_create", "concept_for_mount",
+				"decide_concept_ai_approve", "decide_concept_ai_reject", "decide_mount_ai", "mount", "purposes_replace",
+				"undo", "undo_categories", "undo_purposes":
 				var receipt map[string]any
 				if err := json.Unmarshal(raw, &receipt); err != nil {
 					t.Fatalf("golden receipt is unreadable: %v", err)

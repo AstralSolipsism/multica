@@ -317,14 +317,33 @@ describe("InspirationGallery", () => {
     await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
     expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ q: "镜头节奏", offset: 0 }));
 
-    fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+    fireEvent.click(within(screen.getByRole("search")).getByRole("button", { name: "清空搜索" }));
     await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(2));
     expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ q: undefined, offset: 0 }));
     await vi.advanceTimersByTimeAsync(600);
     expect(api.listInspirationItems).toHaveBeenCalledTimes(2);
   });
 
-  it("clears a combined filter with one final-condition request", async () => {
+  it.each(["图文帖子", "技法经验"])("offers a reset in the toolbar and empty state for just %s", async (filter) => {
+    const user = userEvent.setup();
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    const button = screen.getByRole("button", { name: filter });
+    await user.click(button);
+    expect(await screen.findByText(zhHansInspiration.gallery.empty_filtered_description)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "清除筛选" })).toHaveLength(2);
+    const empty = within(screen.getByRole("status"));
+    expect(empty.queryByRole("button", { name: "清空搜索" })).not.toBeInTheDocument();
+    await user.click(empty.getByRole("button", { name: "清除筛选" }));
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "清除筛选" })).not.toBeInTheDocument();
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({
+      content_type: undefined, purpose: undefined, offset: 0,
+    }));
+  });
+
+  it("clears both filters in one request and lets the user clear the search separately", async () => {
     vi.useFakeTimers();
     renderWithQuery(
       <InspirationGallery workspaceId="ws-1" categories={[]} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
@@ -332,25 +351,31 @@ describe("InspirationGallery", () => {
     await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "图文帖子" }));
     await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ content_type: "post" })));
+    fireEvent.click(screen.getByRole("button", { name: "技法经验" }));
     fireEvent.change(screen.getByLabelText("检索已上架灵感"), { target: { value: "磁暴" } });
     await vi.advanceTimersByTimeAsync(300);
-    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ content_type: "post", q: "磁暴" })));
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ content_type: "post", purpose: "technique", q: "磁暴" })));
     vi.mocked(api.listInspirationItems).mockClear();
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "清除筛选" })).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    const empty = await vi.waitFor(() => within(screen.getByRole("status")));
+    expect(empty.getByRole("button", { name: "清空搜索" })).toBeInTheDocument();
+    fireEvent.click(empty.getByRole("button", { name: "清除筛选" }));
 
     await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenCalledTimes(1));
-    expect(api.listInspirationItems).toHaveBeenCalledWith("ws-1", expect.objectContaining({ content_type: undefined, q: undefined, offset: 0 }));
+    expect(api.listInspirationItems).toHaveBeenCalledWith("ws-1", expect.objectContaining({ content_type: undefined, purpose: undefined, q: "磁暴", offset: 0 }));
     await vi.advanceTimersByTimeAsync(600);
     expect(api.listInspirationItems).toHaveBeenCalledTimes(1);
+    const searchOnly = within(screen.getByRole("status"));
+    expect(screen.queryByRole("button", { name: "清除筛选" })).not.toBeInTheDocument();
+    fireEvent.click(searchOnly.getByRole("button", { name: "清空搜索" }));
+    expect(screen.getByLabelText("检索已上架灵感")).toHaveValue("");
+    await vi.waitFor(() => expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({ q: undefined })));
   });
 
   it("does not reselect a pending cached query after clearing and immediately retyping", async () => {
     const client = createQueryClient();
     const first = { ...card("video-1", "甲命中"), anchor: "video-1@2000-3000" };
     const second = { ...card("video-1", "乙方命中"), anchor: "video-1@12500-17500:L13-27" };
-    const firstKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", "甲"];
+    const firstKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", undefined, "甲"];
     client.setQueryData(firstKey, { pages: [InspirationItemListSchema.parse({ total: 1, items: [first] })], pageParams: [0] });
     await client.invalidateQueries({ queryKey: firstKey, refetchType: "none" });
     const firstResponse = Promise.withResolvers<{ total: number; items: InspirationCard[] }>();
@@ -379,7 +404,7 @@ describe("InspirationGallery", () => {
     expect(firstSignal?.aborted).toBe(false);
     expect(screen.getByRole("button", { name: "播放视频切片：甲命中" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+    fireEvent.click(within(screen.getByRole("search")).getByRole("button", { name: "清空搜索" }));
     await vi.waitFor(() => expect(firstSignal?.aborted).toBe(true));
     await vi.waitFor(() => expect(calls).toEqual(["甲", undefined]));
     expect(screen.queryByRole("button", { name: "播放视频切片：甲命中" })).not.toBeInTheDocument();
@@ -660,7 +685,7 @@ describe("InspirationReview", () => {
       pending_reason: "no_fit",
     });
     const evidence = card("video-2", "证据条目");
-    const mountItem = { ...card("video-3", "挂载视频"), slice: null };
+    const mountItem = { ...card("video-3", "挂载视频"), slice: null, submitted_by: { user_id: "u", name: "上传者", via: "web" } };
     vi.mocked(api.getInspirationReview).mockResolvedValue(InspirationReviewSchema.parse({
       total: 3,
       items: [
@@ -694,9 +719,9 @@ describe("InspirationReview", () => {
             start_seconds: 1,
             end_seconds: 20,
             highlight_paragraph: null,
-            added_by_type: "member",
-            added_by_id: "member-1",
-            added_by_name: "成员",
+            added_by_type: "ai",
+            added_by_id: "ai",
+            added_by_name: "AI",
             state: "pending",
             requested_at: "2026-12-21T08:00:00Z",
             decided_by_id: null,
@@ -713,6 +738,8 @@ describe("InspirationReview", () => {
     expect(nullScore).not.toHaveTextContent("NaN");
     expect(screen.getByText("新分类说明")).toBeInTheDocument();
     expect(screen.getByText("挂载说明")).toBeInTheDocument();
+    expect(screen.getByText("提案人 AI")).toBeInTheDocument();
+    expect(screen.queryByText("提交人 上传者")).not.toBeInTheDocument();
     expect(screen.getByText("现有分类都不合适，请确认或改选分类。")).toBeInTheDocument();
     expect(screen.getByText("美术 / 构图：主体居中且留白一致")).toBeInTheDocument();
     expect(screen.getByText("申请片段 1–20 秒 · 视频切片")).toBeInTheDocument();

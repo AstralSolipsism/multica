@@ -38,6 +38,7 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
     getBaseUrl: vi.fn(() => "https://api.example.test"),
     getInspirationItem: vi.fn(),
     updateInspirationItemCategories: vi.fn(),
+    updateInspirationItemPurposes: vi.fn(),
     undoInspirationOperation: vi.fn(),
   },
 }));
@@ -138,6 +139,70 @@ describe("InspirationPlayerSurface", () => {
 
     expect(await screen.findByTitle("设计/构图")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "修改" })).not.toBeInTheDocument();
+    expect(screen.getByText("未标注")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "参考素材" })).not.toBeInTheDocument();
+  });
+
+  it("shows members only the selected purposes and the confirmation status", async () => {
+    vi.mocked(api.getInspirationItem).mockResolvedValue({ ...detail, purposes: ["technique"], purposes_pinned: true });
+    renderPlayer(card);
+    fireEvent.click(screen.getByText("open"));
+    expect(await screen.findByText("技法经验")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "技法经验" })).not.toBeInTheDocument();
+    expect(screen.queryByText("参考素材")).not.toBeInTheDocument();
+    expect(screen.getByText("已人工确认")).toHaveAttribute("title", "重新归类不会覆盖");
+  });
+
+  it("protects the last purpose and refreshes on save and undo without scrolling the post again", async () => {
+    const initial: InspirationItemDetail = {
+      ...detail, content_type: "post", slice: null, paragraphs: ["Intro"], purposes: ["technique"],
+    };
+    const changed: InspirationItemDetail = { ...initial, purposes: ["reference", "technique"], purposes_pinned: true };
+    vi.mocked(api.getInspirationItem).mockResolvedValueOnce(initial).mockResolvedValueOnce(changed).mockResolvedValue(initial);
+    vi.mocked(api.updateInspirationItemPurposes).mockResolvedValue({ operation_id: "op-purpose" });
+    const user = userEvent.setup();
+    render(playerTree(initial, undefined, "ws-1", false, { isAdmin: true }));
+    await user.click(screen.getByText("open"));
+    const technique = await screen.findByRole("button", { name: "技法经验" });
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    const reference = screen.getByRole("button", { name: "参考素材" });
+    expect(technique).toHaveAttribute("aria-disabled", "true");
+    expect(technique).toHaveAccessibleDescription(zhHansInspiration.player.purposes_min);
+    await user.click(technique);
+    expect(api.updateInspirationItemPurposes).not.toHaveBeenCalled();
+    await user.click(reference);
+    expect(await screen.findByText("已人工确认")).toBeInTheDocument();
+    expect(api.updateInspirationItemPurposes).toHaveBeenCalledWith("ws-1", "douyin", "one", ["reference", "technique"]);
+    expect(reference).toHaveAttribute("aria-pressed", "true");
+    expect(technique).not.toHaveAttribute("aria-disabled", "true");
+    expect(toast.success).toHaveBeenCalledWith("已更新用途：参考素材和技法经验", expect.objectContaining({ duration: 8000 }));
+    toast.success.mock.calls[0]![1].action.onClick();
+    await waitFor(() => expect(reference).toHaveAttribute("aria-pressed", "false"));
+    expect(screen.queryByText("已人工确认")).not.toBeInTheDocument();
+    expect(api.undoInspirationOperation).toHaveBeenCalledWith("ws-1", "op-purpose");
+    await new Promise(requestAnimationFrame);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a first purpose, prevents duplicate writes and keeps the original on failure", async () => {
+    const write = Promise.withResolvers<{ operation_id: string }>();
+    vi.mocked(api.updateInspirationItemPurposes).mockReturnValue(write.promise);
+    render(playerTree(card, undefined, "ws-1", false, { isAdmin: true }));
+    fireEvent.click(screen.getByText("open"));
+    const reference = await screen.findByRole("button", { name: "参考素材" });
+    const technique = screen.getByRole("button", { name: "技法经验" });
+    fireEvent.click(reference);
+    await waitFor(() => expect(reference).toBeDisabled());
+    expect(technique).toBeDisabled();
+    expect(reference).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(technique);
+    expect(api.updateInspirationItemPurposes).toHaveBeenCalledTimes(1);
+    expect(api.updateInspirationItemPurposes).toHaveBeenCalledWith("ws-1", "douyin", "one", ["reference"]);
+    write.reject(new Error("offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(zhHansInspiration.player.purposes_failed);
+    expect(reference).toBeEnabled();
+    expect(reference).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("已人工确认")).not.toBeInTheDocument();
   });
 
   it("updates categories inline, refreshes the drawer and offers working undo", async () => {

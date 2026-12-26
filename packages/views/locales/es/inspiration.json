@@ -45,6 +45,15 @@
     "all": "Toda la inspiración",
     "domain_gallery": "Galería por ámbito",
     "content_type_label": "Tipo de contenido",
+    "purpose_label": "Uso del contenido",
+    "purpose": {
+      "reference": "Referencia",
+      "technique": "Técnica"
+    },
+    "purpose_hint": {
+      "reference": "Referencia estética y de texturas",
+      "technique": "Método aplicable a flujos de trabajo, normas o decisiones"
+    },
     "filter_all": "Todo",
     "filter_video": "Clips de vídeo",
     "filter_post": "Publicaciones con imágenes",
@@ -55,7 +64,7 @@
     "empty_category_title": "Todavía no hay inspiración en esta categoría",
     "empty_title": "Ninguna inspiración coincide con estos filtros",
     "empty_all_description": "La inspiración importada y publicada aparecerá aquí.",
-    "empty_filtered_description": "Prueba otro tipo de contenido o vuelve a toda la inspiración.",
+    "empty_filtered_description": "Prueba otro uso o tipo de contenido, o vuelve a toda la inspiración.",
     "clear_filter": "Borrar filtro",
     "clear_search": "Borrar búsqueda",
     "open_item": "{{action}}: {{title}}",
@@ -137,6 +146,13 @@
     "resize_window": "Cambiar el tamaño de la ventana de conversación con las teclas de flecha"
   },
   "player": {
+    "purposes": "Uso",
+    "purposes_updated": "Uso actualizado: {{names}}",
+    "purposes_failed": "No se pudo guardar. El uso no cambió. Inténtalo de nuevo.",
+    "purposes_none": "Sin asignar",
+    "purposes_min": "Mantén al menos un uso. Para cambiarlo, selecciona primero el otro.",
+    "purposes_pinned": "Confirmado manualmente",
+    "purposes_pinned_hint": "La reclasificación conservará esta selección",
     "categories": "Categorías",
     "edit_categories": "Modificar",
     "categories_selected": "{{count}} seleccionadas",

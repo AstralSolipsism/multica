@@ -64,6 +64,8 @@ export const InspirationPostSchema = z.object({
   tagline: z.string().nullish(),
 }).loose();
 
+export const InspirationPurposeSchema = z.enum(["reference", "technique"]);
+
 export const InspirationCardSchema = z.object({
   item_key: z.string(),
   title: z.string(),
@@ -76,6 +78,7 @@ export const InspirationCardSchema = z.object({
   highlight: z.string(),
   category: z.string().nullable(),
   categories: z.array(z.string()),
+  purposes: z.array(InspirationPurposeSchema).default([]),
   concepts: z.array(z.object({ concept_id: z.string(), title: z.string() }).loose()),
   slice: InspirationSliceSchema.nullable(),
   post: InspirationPostSchema.nullable(),
@@ -87,6 +90,7 @@ export const InspirationItemListSchema = z.object({
   items: z.array(InspirationCardSchema),
   all_total: z.number().int().nonnegative().optional(),
   category_counts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  purpose_counts: z.record(InspirationPurposeSchema, z.number().int().nonnegative()).optional(),
 }).loose();
 
 export const InspirationTimelineLineSchema = z.object({
@@ -103,6 +107,7 @@ export const InspirationMediaMetaSchema = z.object({
 }).loose();
 
 export const InspirationItemDetailSchema = InspirationCardSchema.extend({
+  purposes_pinned: z.boolean().optional(),
   url: z.string(),
   author: z.union([z.string(), z.object({ name: z.string() }).loose()]),
   published_at: z.string().nullable(),
@@ -263,6 +268,7 @@ export type InspirationCaller = z.infer<typeof InspirationCallerSchema>;
 export type InspirationCategory = z.infer<typeof InspirationCategorySchema>;
 export type InspirationConceptSummary = z.infer<typeof InspirationConceptSummarySchema>;
 export type InspirationStatus = z.infer<typeof InspirationStatusSchema>;
+export type InspirationPurpose = z.infer<typeof InspirationPurposeSchema>;
 export type InspirationCard = z.infer<typeof InspirationCardSchema>;
 export type InspirationItemList = z.infer<typeof InspirationItemListSchema>;
 export type InspirationItemDetail = z.infer<typeof InspirationItemDetailSchema>;

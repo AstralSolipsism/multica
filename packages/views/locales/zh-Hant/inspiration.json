@@ -45,6 +45,15 @@
     "all": "全部靈感",
     "domain_gallery": "領域畫廊",
     "content_type_label": "內容形式",
+    "purpose_label": "內容用途",
+    "purpose": {
+      "reference": "參考素材",
+      "technique": "技法經驗"
+    },
+    "purpose_hint": {
+      "reference": "美感與質感參考",
+      "technique": "可用於工作流程、規範或決策的做法"
+    },
     "filter_all": "全部",
     "filter_video": "影片切片",
     "filter_post": "圖文貼文",
@@ -55,7 +64,7 @@
     "empty_category_title": "此分類還沒有靈感",
     "empty_title": "沒有符合條件的靈感",
     "empty_all_description": "入庫並上架的靈感會顯示在這裡。",
-    "empty_filtered_description": "換一種內容形式，或返回全部靈感。",
+    "empty_filtered_description": "換一種用途或內容形式，或返回全部靈感。",
     "clear_filter": "清除篩選",
     "clear_search": "清空搜尋",
     "open_item": "{{action}}：{{title}}",
@@ -137,6 +146,13 @@
     "resize_window": "調整對話視窗大小，使用方向鍵"
   },
   "player": {
+    "purposes": "用途",
+    "purposes_updated": "已更新用途：{{names}}",
+    "purposes_failed": "儲存失敗，用途未變更。請重試。",
+    "purposes_none": "未標註",
+    "purposes_min": "至少保留一項用途，若要改選請先點選另一項。",
+    "purposes_pinned": "已人工確認",
+    "purposes_pinned_hint": "重新分類時不會覆寫",
     "categories": "分類",
     "edit_categories": "修改",
     "categories_selected": "已選 {{count}} 個",
