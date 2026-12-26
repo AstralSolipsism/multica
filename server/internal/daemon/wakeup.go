@@ -454,6 +454,13 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 				continue
 			}
 			go d.handleRuntimeProfilesChanged(payload)
+		case protocol.EventDaemonMediaAvailable:
+			var payload protocol.MediaAvailablePayload
+			if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.WorkspaceID == "" {
+				d.logger.Debug("media wakeup websocket invalid payload", "error", err)
+				continue
+			}
+			d.mediaAvailable.notify(payload.WorkspaceID)
 		case protocol.EventDaemonWorkspacesChanged:
 			if d.workspaceChanges != nil {
 				d.workspaceChanges.broadcast()

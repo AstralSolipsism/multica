@@ -124,3 +124,16 @@ type MediaResult struct {
 	RateLimited bool   `json:"rate_limited,omitempty"`
 	RetryAfter  int64  `json:"retry_after,omitempty"` // seconds
 }
+
+// EventDaemonMediaAvailable is sent from server to daemon as a wakeup hint
+// when a media job becomes claimable in a workspace (created, or requeued
+// after a rate-limited attempt): the media workers of that workspace claim
+// immediately instead of waiting out their idle backoff. Best-effort like
+// every daemon hint — the workers' backoff poll remains the correctness
+// path when a hint is lost.
+const EventDaemonMediaAvailable = "daemon:media_available"
+
+// MediaAvailablePayload scopes the hint to one workspace.
+type MediaAvailablePayload struct {
+	WorkspaceID string `json:"workspace_id"`
+}
