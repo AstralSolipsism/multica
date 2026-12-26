@@ -87,16 +87,19 @@ func (h *Handler) quotaSourceRetired(row db.QuotaSource) bool {
 	if row.Kind != "opencode" {
 		return false
 	}
-	if h.QuotaSourceBox == nil {
-		// Without the box the sealed mode stays unknown: an opencode row
-		// whose snapshot carries the console balance (the retired mode's
-		// payload; the Go usage API only ever answers windows) still reads
-		// as retired, so it never comes back as a card.
-		var snap protocol.QuotaSourceSnapshot
-		return json.Unmarshal(row.Snapshot, &snap) == nil && len(snap.Balances) > 0 && len(snap.Windows) == 0
+	if h.QuotaSourceBox != nil {
+		plaintext, err := h.QuotaSourceBox.Open(row.CredentialCiphertext)
+		if err == nil {
+			return quotasource.ParseOpenCodeCredential(string(plaintext)).Mode == quotasource.OpenCodeModePayAsYouGo
+		}
 	}
-	plaintext, err := h.QuotaSourceBox.Open(row.CredentialCiphertext)
-	return err == nil && quotasource.ParseOpenCodeCredential(string(plaintext)).Mode == quotasource.OpenCodeModePayAsYouGo
+	// The sealed mode stays unknown: there is no box, or the row was sealed
+	// under a key that is no longer configured. An opencode row whose
+	// snapshot carries the console balance (the retired mode's payload; the
+	// Go usage API only ever answers windows) still reads as retired, so it
+	// never comes back as a card.
+	var snap protocol.QuotaSourceSnapshot
+	return json.Unmarshal(row.Snapshot, &snap) == nil && len(snap.Balances) > 0 && len(snap.Windows) == 0
 }
 
 // quotaSourcePaygMode reports whether an opencode request names the retired

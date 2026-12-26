@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -653,6 +654,21 @@ func TestQuotaSourceRetiredRows(t *testing.T) {
 	dbfx.Exec(t, `UPDATE quota_source SET base_url = $2, last_polled_at = NULL WHERE id = $1`, opencodePayg, srv.URL)
 	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, "/api/me/quota-sources/"+opencodePayg, testUserID,
 		map[string]any{"opencode_mode": "payg", "credential": "a-new-cookie"})).Want(http.StatusBadRequest)
+	// The refusal does not lean on the request naming the mode: a bare
+	// replacement key on the retired row is refused on its own, nothing is
+	// sent out, and the stored credential stays as it was.
+	var before, after []byte
+	if err := testPool.QueryRow(t.Context(), `SELECT credential_ciphertext FROM quota_source WHERE id = $1`, opencodePayg).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, "/api/me/quota-sources/"+opencodePayg, testUserID,
+		map[string]any{"credential": "sk-zen-replacement-123456"})).Want(http.StatusBadRequest)
+	if err := testPool.QueryRow(t.Context(), `SELECT credential_ciphertext FROM quota_source WHERE id = $1`, opencodePayg).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 0 || !bytes.Equal(after, before) {
+		t.Fatalf("bare re-key of a retired row: hits=%d credential changed=%v, want the row untouched", hits, !bytes.Equal(after, before))
+	}
 	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+opencodePayg+"/refresh", testUserID, nil)).Want(http.StatusOK).JSON(&refreshed)
 	if hits != 0 || !refreshed.Retired {
 		t.Fatalf("retired re-key: hits=%d retired=%v, want the row untouched and still retired", hits, refreshed.Retired)
@@ -716,6 +732,110 @@ func TestQuotaSourceRetiredBalanceRowWithoutKey(t *testing.T) {
 	}
 	if slices.Contains(shown, row) {
 		t.Fatalf("the balance row came back as a card without a key: %v", shown)
+	}
+}
+
+// The key was replaced without keeping the previous one, so rows sealed
+// under it no longer open. The console balance snapshot still marks the
+// retired mode, while a Go row stays live: it recovers through a
+// replacement key validated by a probe, and opens under the current key
+// from then on.
+func TestQuotaSourceRetiredBalanceRowUnderAnotherKey(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h := withQuotaSourceBox(t)
+	previous, err := secretbox.New([]byte("abcdef0123456789abcdef0123456789"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paygEnvelope, err := previous.Seal([]byte(`{"v":1,"mode":"payg","workspace_id":"wrk_abc","secret":"cookie-value"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goKey, err := previous.Seal([]byte("sk-zen-sealed-by-the-previous-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path != "/zen/go/v1/usage" || r.Header.Get("Authorization") != "Bearer sk-zen-replacement-123456" {
+			t.Errorf("unexpected outbound request %s with %q authorization", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"usage":{"rolling":{"status":"ok","percent":18}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("MULTICA_PLUGIN_DEV_ORIGINS", srv.URL)
+	paygRow := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "opencode", "name": "legacy payg balance", "base_url": srv.URL,
+		"credential_ciphertext": paygEnvelope, "credential_hint": "1234", "enabled": true, "visibility": "shared",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","balances":[{"currency":"USD","total_balance":12.5}]}`,
+	})
+	goRow := dbfx.Insert(t, "quota_source", testutil.Cols{
+		"owner_id": testUserID, "kind": "opencode", "name": "go usage", "base_url": srv.URL,
+		"credential_ciphertext": goKey, "credential_hint": "5678", "enabled": true, "visibility": "shared",
+		"snapshot": `{"provider":"opencode","status":"ok","observed_at":1790000000,"source":"subscription","windows":[{"name":"rolling"}]}`,
+	})
+	t.Cleanup(func() {
+		for _, id := range []string{paygRow, goRow} {
+			testPool.Exec(context.Background(), `DELETE FROM quota_source WHERE id = $1`, id)
+		}
+	})
+
+	list := struct {
+		Sources []QuotaSourceResponse `json:"sources"`
+	}{}
+	testutil.Call(t, h.ListQuotaSources, quotaSourceRequest(http.MethodGet, "/api/me/quota-sources", testUserID, nil)).Want(http.StatusOK).JSON(&list)
+	retired := map[string]bool{}
+	for _, source := range list.Sources {
+		if source.ID == paygRow || source.ID == goRow {
+			retired[source.ID] = source.Retired
+		}
+	}
+	if !retired[paygRow] || retired[goRow] {
+		t.Fatalf("retired marks under another key: balance row=%v, go row=%v", retired[paygRow], retired[goRow])
+	}
+
+	wsReq := httptest.NewRequest(http.MethodGet, "/api/runtimes/quota-sources", nil)
+	wsReq.Header.Set("X-User-ID", testUserID)
+	wsReq.Header.Set("X-Workspace-ID", testWorkspaceID)
+	cards := struct {
+		Sources []struct {
+			ID string `json:"id"`
+		} `json:"sources"`
+	}{}
+	testutil.Call(t, h.ListWorkspaceQuotaSources, wsReq).Want(http.StatusOK).JSON(&cards)
+	var shown []string
+	for _, card := range cards.Sources {
+		shown = append(shown, card.ID)
+	}
+	if !slices.Contains(shown, goRow) || slices.Contains(shown, paygRow) {
+		t.Fatalf("cards under another key = %v, want only the go row %s", shown, goRow)
+	}
+
+	// The balance row is neither collected nor re-keyed.
+	var refreshed QuotaSourceResponse
+	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+paygRow+"/refresh", testUserID, nil)).Want(http.StatusOK).JSON(&refreshed)
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, "/api/me/quota-sources/"+paygRow, testUserID,
+		map[string]any{"credential": "sk-zen-replacement-123456"})).Want(http.StatusBadRequest)
+	if hits.Load() != 0 || !refreshed.Retired {
+		t.Fatalf("balance row under another key: hits=%d retired=%v, want untouched and retired", hits.Load(), refreshed.Retired)
+	}
+
+	// The go row takes a replacement key validated by a probe.
+	var updated QuotaSourceResponse
+	testutil.Call(t, h.UpdateQuotaSource, quotaSourceRequest(http.MethodPatch, "/api/me/quota-sources/"+goRow, testUserID,
+		map[string]string{"credential": "sk-zen-replacement-123456"})).Want(http.StatusOK).JSON(&updated)
+	if hits.Load() != 1 || updated.Retired || updated.Quota == nil {
+		t.Fatalf("go row recovery: hits=%d retired=%v quota=%+v, want one validating probe", hits.Load(), updated.Retired, updated.Quota)
+	}
+	// The probe just marked the row polled: lift the cooldown to prove the
+	// stored credential opens under the current key.
+	dbfx.Exec(t, `UPDATE quota_source SET last_polled_at = NULL WHERE id = $1`, goRow)
+	testutil.Call(t, h.RefreshQuotaSource, quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+goRow+"/refresh", testUserID, nil)).Want(http.StatusOK).JSON(&refreshed)
+	if hits.Load() != 2 || refreshed.Retired || refreshed.LastError != nil {
+		t.Fatalf("go row refresh after recovery: hits=%d retired=%v err=%+v", hits.Load(), refreshed.Retired, refreshed.LastError)
 	}
 }
 
