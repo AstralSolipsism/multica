@@ -404,9 +404,10 @@ func (c *kimiPlanQuotaCollector) getUsage(ctx context.Context, base, token strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusTooManyRequests {
-		// Rate-limited (e.g. the auth-failure ban on non-loopback binds):
-		// back off like any other rate-limited source.
-		return nil, &rateLimitError{err: errors.New("kimi usage: http 429")}
+		// Rate-limited (e.g. the auth-failure ban on non-loopback binds).
+		// Observations are event-driven, so the next request for this
+		// source is a later task exit or runtime registration.
+		return nil, errors.New("kimi usage: http 429")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("kimi usage: unexpected http %d", resp.StatusCode)
@@ -877,10 +878,14 @@ func unixSecondsPtr(v any) *int64 {
 	}
 }
 
-// kimiPlanQuotaLoop is the daemon-loop entry point for the Kimi collector.
-// Platforms that cannot prove the connection peer run no loop at all —
-// fail closed, with one startup log.
-func (d *Daemon) kimiPlanQuotaLoop(ctx context.Context) {
+// kimiQuotaProvider is the runtime provider whose plan quota this collector
+// observes; snapshots carry it as their provider id.
+const kimiQuotaProvider = "kimi"
+
+// kimiPlanQuotaLoop is the collector entry point for Kimi. Platforms that
+// cannot prove the connection peer run no collector at all — fail closed,
+// with one startup log.
+func (d *Daemon) kimiPlanQuotaLoop(ctx context.Context, requests <-chan struct{}) {
 	if !kimiIdentitySupported() {
 		d.logger.Warn("kimi plan quota collector disabled: this platform cannot prove connection peer ownership; runtimes stay not reported")
 		return
@@ -890,7 +895,9 @@ func (d *Daemon) kimiPlanQuotaLoop(ctx context.Context) {
 		d.logger.Debug("kimi plan quota collector disabled: no home directory", "error", err)
 		return
 	}
+	// One collector for the daemon's lifetime: it remembers the port that
+	// last answered, so later observations skip the port scan.
 	collector := newKimiPlanQuotaCollector(filepath.Join(homeDir, kimiServerHomeDir))
-	d.runPlanQuotaCollector(ctx, "kimi", d.cfg.PlanQuotaKimiInterval,
-		func() []string { return d.runtimeIDsForProvider("kimi") }, collector.collect)
+	d.runPlanQuotaCollector(ctx, kimiQuotaProvider, requests,
+		func() []string { return d.runtimeIDsForProvider(kimiQuotaProvider) }, collector.collect)
 }

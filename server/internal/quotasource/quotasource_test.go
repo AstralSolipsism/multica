@@ -311,12 +311,17 @@ func TestNewHTTPClientDialGateMatchesValidation(t *testing.T) {
 }
 
 func TestDriverFor(t *testing.T) {
-	for _, kind := range []string{"glm", "zenmux", "deepseek", "opencode", "jev_free"} {
+	for _, kind := range []string{"glm", "zenmux", "deepseek", "opencode"} {
 		if DriverFor(kind) == nil {
 			t.Fatalf("kind %s must resolve to a driver", kind)
 		}
 	}
 	if DriverFor("http") != nil {
 		t.Fatal("generic kind must not resolve")
+	}
+	// Kinds retired with OL-1922 no longer resolve; their rows stay readable
+	// for the owner but are never collected again.
+	if DriverFor("jev_free") != nil {
+		t.Fatal("retired kind must not resolve")
 	}
 }

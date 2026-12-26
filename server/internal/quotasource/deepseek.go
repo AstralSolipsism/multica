@@ -28,7 +28,6 @@ func (DeepSeekDriver) DefaultBaseURL() string { return "https://api.deepseek.com
 func (DeepSeekDriver) AllowedHosts() []string {
 	return []string{"api.deepseek.com"}
 }
-func (DeepSeekDriver) RequiresCredential() bool { return true }
 
 // The provider reports amounts as strings ("48.50"); numbers are tolerated.
 // json.RawMessage keeps both shapes parseable.

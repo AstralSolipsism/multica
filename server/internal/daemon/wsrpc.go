@@ -97,6 +97,10 @@ type wsRPCClient struct {
 	// daemon waits for the response, so a claim that committed just before the
 	// server deadline still reports back before the daemon gives up (MUL-4257).
 	grace time.Duration
+
+	// mediaAvailableHints records that the attached connection's server pushes
+	// daemon:media_available hints. Reset by attach, exactly like rpcV1Supported.
+	mediaAvailableHints bool
 }
 
 func newWSRPCClient(grace time.Duration) *wsRPCClient {
@@ -116,6 +120,7 @@ func (c *wsRPCClient) attach(sendFrame func([]byte) (*wsOutbound, error)) uint64
 	c.generation++
 	c.rpcV1Supported = false
 	c.taskTerminalHints = false
+	c.mediaAvailableHints = false
 	c.sendFrame = sendFrame
 	for id, ch := range c.pending {
 		close(ch)
@@ -163,6 +168,31 @@ func (c *wsRPCClient) supportsTaskTerminalHints() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.sendFrame != nil && c.taskTerminalHints
+}
+
+// markMediaAvailableHintsSupported records, for the connection identified by
+// generation, that its server advertised protocol.DaemonCapabilityMediaAvailableHintV1.
+func (c *wsRPCClient) markMediaAvailableHintsSupported(generation uint64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.sendFrame != nil && c.generation == generation {
+		c.mediaAvailableHints = true
+	}
+	c.mu.Unlock()
+}
+
+// supportsMediaAvailableHints reports whether a live connection is attached and
+// its server pushes daemon:media_available. Media workers use it to choose
+// between idle backoff and the fixed poll; it authorizes nothing else.
+func (c *wsRPCClient) supportsMediaAvailableHints() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sendFrame != nil && c.mediaAvailableHints
 }
 
 // connected reports whether a WebSocket connection is currently attached, so

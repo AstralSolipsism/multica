@@ -337,7 +337,7 @@ func TestKimiCollect_EnvelopeError(t *testing.T) {
 	}
 }
 
-// Rate limiting maps to the shared backoff signal.
+// A 429 from the local server fails the round with the status in the error.
 func TestKimiCollect_RateLimited(t *testing.T) {
 	var gotAuth string
 	srv := newKimiTestServer(t, `{"code":42901,"msg":"banned"}`, http.StatusTooManyRequests, &gotAuth)
@@ -346,9 +346,8 @@ func TestKimiCollect_RateLimited(t *testing.T) {
 
 	collector := newKimiTestCollector(kimiTestHome(t, port), port)
 	_, err := collector.collect(context.Background())
-	var rl *rateLimitError
-	if err == nil || !errors.As(err, &rl) {
-		t.Fatalf("err = %v, want *rateLimitError", err)
+	if err == nil || !strings.Contains(err.Error(), "http 429") {
+		t.Fatalf("err = %v, want an http 429 error", err)
 	}
 }
 
@@ -780,9 +779,9 @@ func TestKimiPlanQuotaLoop_SupportedPlatform(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	ctx := &kimiLoopTrackingContext{Context: cancelled}
-	d.kimiPlanQuotaLoop(ctx)
+	d.kimiPlanQuotaLoop(ctx, nil)
 	if ctx.doneCalls == 0 {
-		t.Fatal("supported platform did not enter the polling loop")
+		t.Fatal("supported platform did not enter the collector loop")
 	}
 	if logs.Len() != 0 {
 		t.Fatalf("unexpected startup diagnostic: %q", logs.String())

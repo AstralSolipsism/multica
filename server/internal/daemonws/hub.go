@@ -767,6 +767,8 @@ func (h *Hub) DeliverDaemonRuntime(scopeID string, frame []byte, eventID string)
 		} else if !deduped {
 			M.WakeupDeliveredMiss.Add(1)
 		}
+	case protocol.EventDaemonMediaAvailable:
+		h.deliverMediaAvailable(msg.Payload, frame, eventID)
 	case protocol.EventDaemonWorkspacesChanged:
 		delivered, deduped := h.notifyUserFrame(scopeID, frame, eventID)
 		if delivered {

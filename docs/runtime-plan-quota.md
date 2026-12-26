@@ -3,7 +3,7 @@
 Runtime subscription quota is the provider account's allowance, not task token
 usage. Runtimes sharing an account share its limits; the UI never sums their
 allowances. Global `quota_source` snapshots are separate: they can additionally
-represent real currency balances and free-channel health, as described below.
+represent real currency balances, as described below.
 
 ## Runtime sources
 
@@ -11,6 +11,10 @@ Antigravity, Codex, Claude Code and Grok use upstream `rate_limits`. The server
 stores the latest observation per runtime in `runtime_rate_limit`. The footer
 and Runtimes page share the workspace batch query. Only OMP and Kimi still
 collect `agent_runtime.plan_quota` on the daemon and send it by heartbeat.
+OMP and Kimi collect on events, never on a timer: a provider is observed when
+one of its runtimes first registers and again after a task on it exits
+(debounced and rate-limited per provider), so an idle daemon makes no provider
+request at all.
 
 The machine chip, runtime row and detail card compare usable snapshots by
 `observed_at` in Unix seconds. The official snapshot wins a tie. An older
@@ -118,11 +122,13 @@ subscription cards apply one set of rules (`evaluatePlanQuota` in
   Runtime capsule/card; it never creates another machine-level quota subject.
 - **Freshness.** Task-reported providers (Codex, Claude and others) never age
   out: no task means no usage, so the last balance holds until its reset.
-  Runtime collectors (Kimi and OMP) and the server's global
-  quota-source pollers show "Collection interrupted" after an hour without a
-  successful poll, longer than the collectors' 30-minute maximum backoff. The
-  last balance stays visible, uncolored, with the absolute time of the last
-  update.
+  Event-driven and on-demand sources behave the same way: Kimi and OMP observe
+  on events and the server's global quota sources refresh on demand, so a
+  quiet period means no usage, not a lost collector, and the surfaces never
+  flag "Collection interrupted" for them. Only the Antigravity `plan_quota`
+  that older daemons still poll shows "Collection interrupted" after an hour
+  without a successful poll; its last balance stays visible, uncolored, with
+  the absolute time of the last update.
 - Runtimes sharing one account are not detected and no account information is
   read; each runtime shows its own observations.
 
@@ -136,13 +142,15 @@ Sonnet. Neither adapter writes a second quota snapshot at task completion.
 
 ## Kimi Code
 
-The daemon polls the local `kimi web` Server API every two minutes. It requires
-a same-user connection peer before sending the local `server.token`; Linux
-ownership checks reject unaccepted sockets (`inode=0`), even though those rows
-report `uid=0`. Root daemons collect by default under the same rule: the accepted
-peer must also belong to root. This preserves the local user account boundary;
-another root process can already read the `0600` token file. Unsupported
-platforms still disable collection when peer ownership cannot be proven.
+The daemon observes the local `kimi web` Server API when a kimi runtime
+registers and after a kimi task exits; the collector remembers the port that
+last answered, and idle periods make no request. It requires a same-user
+connection peer before sending the local `server.token`; Linux ownership checks
+reject unaccepted sockets (`inode=0`), even though those rows report `uid=0`.
+Root daemons collect by default under the same rule: the accepted peer must
+also belong to root. This preserves the local user account boundary; another
+root process can already read the `0600` token file. Unsupported platforms
+still disable collection when peer ownership cannot be proven.
 
 Kimi 0.40 responses use the union of `data.summary` and
 `data.limits`; Kimi 2.1.1 responses use `data.quota.usages.limit5h` and
@@ -163,7 +171,7 @@ page and footer use the same `GET /api/runtimes/rate-limits` snapshots.
 The CLI handles authentication. Quota collection does not read OAuth files
 or call Google's internal endpoints.
 
-## Global quota and service-status sources
+## Global quota sources
 
 The cards above the machine list come only from workspace-visible `quota_source`
 records, not from a Runtime heartbeat. `QuotaSourceSnapshot` keeps these global
@@ -172,37 +180,52 @@ server's secretbox and API responses expose only their masked hint; snapshots
 contain measurements, never API keys. Private/shared visibility and the outbound
 host allow-list/SSRF checks apply to every source kind.
 
-There are three display contracts:
+Collection is on-demand: no background job polls anything, so an untouched
+server makes no external request. While the owner has the Runtimes page in
+view, it silently refreshes an own enabled source whose last observation —
+success or failed attempt — is older than the freshness threshold (15 minutes);
+the decision is taken on a list fetched for the current visit, never on a cached
+one (the list is re-read whenever the page mounts or returns to view), and the
+manual refresh route and its 30-second cooldown stay. The server
+re-checks that a source is enabled before any outbound request. Non-owners
+viewing a shared card only read the stored snapshot. Rows of a retired kind or
+query mode (`jev_free`, the OpenCode pay-as-you-go console mode) stay readable
+and deletable for their owner, marked retired in the management dialog, and are
+never collected or rendered again: the retired mode is refused on create and
+edit before anything is sent out or stored, a retired row cannot be re-keyed,
+and without the encryption key — or under a key that did not seal the row —
+an opencode row whose stored snapshot is the console balance is still
+recognizable as retired, while a Go row sealed by an earlier key stays live
+and recovers through a replacement key.
 
-1. **Subscription windows — `glm`, `zenmux`.** The snapshot uses the same
-  `windows` shape as Runtime plan quota. Cards show localized window labels and
-  remaining percentages; tooltips use the shared absolute reset formatter.
-  Unconfigured or never-successfully collected sources stay absent rather than
-  inventing a zero balance.
-2. **Account balances — `deepseek`, `opencode`.** `balances[]` contains independent
+There are two display contracts:
+
+1. **Subscription windows — `glm`, `zenmux`, `opencode`.** The snapshot uses
+  the same `windows` shape as Runtime plan quota. Cards show localized window
+  labels and remaining percentages; tooltips use the shared absolute reset
+  formatter. Unconfigured or never-successfully collected sources stay absent
+  rather than inventing a zero balance. OpenCode reads the Go subscription usage
+  windows of its configured base URL (`https://opencode.ai` by default) with
+  the Zen API key; a session cookie of the retired console mode is never sent
+  there.
+2. **Account balances — `deepseek`.** `balances[]` contains independent
   currency buckets with nullable `total_balance`, `topped_up_balance` and
-  `granted_balance`; null remains unknown and a numeric zero remains a real zero.
-  Cards render the currency amount, availability and a topped-up/granted
+  `granted_balance`; null remains unknown and a numeric zero remains a real
+  zero. Cards render the currency amount, availability and a topped-up/granted
   breakdown. DeepSeek defaults to `GET https://api.deepseek.com/user/balance`
-  with bearer authentication and `api.deepseek.com` as its allowed host. OpenCode
-  uses its configured OpenCode base URL (`https://opencode.ai` by default) and the
-  same balance/probe snapshot contract. Unavailable accounts and non-positive
-  total balances are destructive states.
-3. **Free-channel health — `jev_free`.** This source is credential-free. The
-  server probes the configured OpenCode endpoint (default
-  `https://opencode.ai/zen/v1/systemone`) with model `jev-1.13-free`, without
-  business content, and stores `probe.available`, `probe.latency_ms` and the
-  model. Cards show healthy/latency, abnormal or rate-limited state plus the last
-  poll time; provider errors never get a healthy green treatment.
+  with bearer authentication and `api.deepseek.com` as its allowed host.
+  Unavailable accounts and non-positive total balances are destructive states.
 
-Global subscription reset times, refilled windows and interruption wording follow
-the same display rules as Runtime quota. Balance and health observations use
+Global subscription reset times and refilled windows follow the same display
+rules as Runtime quota. The cards never show "Collection interrupted": a quiet
+period means nobody asked for a refresh, and the last balance stays visible with
+a compact age of the last observation in its tooltip. Balance observations use
 elapsed past durations only for freshness; they do not manufacture reset times.
 
 ## Focused verification
 
 - `go test ./pkg/agent -run 'Test.*(RateLimit|CodexResult)' -count=1`
-- `go test ./internal/daemon -run 'Test.*(PlanQuota|Quota|RuntimeIDsForProvider)' -count=1`
+- `go test ./internal/daemon -run 'Test.*(PlanQuota|Quota|Media|RuntimeIDsForProvider)' -count=1`
 - Shared runtime quota component tests and `packages/core/runtimes/plan-quota.test.ts`.
 - Check the actual runtime CLI, build seed, Web/Desktop and update-channel identities
   on deployment. Let a normal Claude task supply the first account observation.

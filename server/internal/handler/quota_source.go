@@ -23,20 +23,21 @@ import (
 
 // User-scoped subscription quota sources (OL-1205 scenario 3, final
 // baseline). A quota source is a user-registered third-party subscription
-// credential polled server-side; it is NOT bound to any machine or runtime
-// and renders as a standalone card above the runtimes list. All management
-// routes are account-scoped (/api/me/*) and owner-fenced: a row is only ever
-// addressed by id AND owner_id, so non-owners (admins included) get 404.
+// credential; it is NOT bound to any machine or runtime and renders as a
+// standalone card above the runtimes list. All management routes are
+// account-scoped (/api/me/*) and owner-fenced: a row is only ever addressed
+// by id AND owner_id, so non-owners (admins included) get 404.
+//
+// Collection is on-demand (OL-1922): the owner's Runtimes page silently
+// refreshes an own enabled source whose last observation has aged past the
+// freshness threshold, and the manual refresh route stays. No background job
+// polls anything, so an untouched server makes no external request.
 
 const (
 	// quotaSourceMaxPerUser caps source sprawl per account.
 	quotaSourceMaxPerUser = 20
 	// quotaSourceRefreshCooldown bounds manual refresh frequency.
 	quotaSourceRefreshCooldown = 30 * time.Second
-	// quotaSourcePollInterval is the scheduler's regular cadence.
-	quotaSourcePollInterval = 5 * time.Minute
-	// quotaSourceMaxBackoff caps the failure backoff.
-	quotaSourceMaxBackoff = 30 * time.Minute
 )
 
 // QuotaSourceResponse is the owner-facing view of one source. The credential
@@ -47,12 +48,11 @@ type QuotaSourceResponse struct {
 	Name           string  `json:"name"`
 	BaseURL        *string `json:"base_url"`
 	CredentialHint string  `json:"credential_hint"`
-	// OpenCodeMode and WorkspaceID describe how an opencode source queries
-	// the account: "payg" (console session Cookie) or "go" (Zen API key).
-	// They live inside the sealed credential envelope, so legacy rows report
-	// mode "go" and no workspace.
-	OpenCodeMode string                        `json:"opencode_mode,omitempty"`
-	WorkspaceID  string                        `json:"workspace_id,omitempty"`
+	// Retired marks a row this build no longer collects: a kind or opencode
+	// query mode that was retired (OL-1922) while the row already existed.
+	// The row stays readable and deletable; edits and refreshes no longer
+	// reach the provider.
+	Retired      bool                          `json:"retired"`
 	Enabled      bool                          `json:"enabled"`
 	Visibility   string                        `json:"visibility"`
 	Quota        *protocol.QuotaSourceSnapshot `json:"quota,omitempty"`
@@ -68,32 +68,64 @@ type QuotaSourceError struct {
 }
 
 // quotaSourceSnapshotHasPayload reports whether a stored snapshot carries
-// any renderable payload: windows (glm, zenmux, opencode Go), account pools,
-// balances (deepseek, opencode) or a probe result (jev_free, opencode
-// pay-as-you-go). The legacy filter only accepted windows, which would drop
-// every new kind's snapshot.
+// any renderable payload: windows (glm, zenmux, opencode) or balances
+// (deepseek). Snapshots older than the probes' retirement keep their stale
+// payload; a stored probe alone no longer counts as one.
 func quotaSourceSnapshotHasPayload(snap *protocol.QuotaSourceSnapshot) bool {
 	return len(snap.Windows) > 0 || len(snap.AccountPools) > 0 ||
-		len(snap.Balances) > 0 || snap.Probe != nil
+		len(snap.Balances) > 0
 }
 
-func (h *Handler) quotaSourceToResponse(ctx context.Context, row db.QuotaSource) QuotaSourceResponse {
+// quotaSourceRetired reports whether this build no longer collects the row's
+// kind or query mode (OL-1922 retired jev_free and the opencode
+// pay-as-you-go mode). Such a row stays readable and deletable for its owner
+// but is never probed again.
+func (h *Handler) quotaSourceRetired(row db.QuotaSource) bool {
+	if quotasource.DriverFor(row.Kind) == nil {
+		return true
+	}
+	if row.Kind != "opencode" {
+		return false
+	}
+	if h.QuotaSourceBox != nil {
+		plaintext, err := h.QuotaSourceBox.Open(row.CredentialCiphertext)
+		if err == nil {
+			return quotasource.ParseOpenCodeCredential(string(plaintext)).Mode == quotasource.OpenCodeModePayAsYouGo
+		}
+	}
+	// The sealed mode stays unknown: there is no box, or the row was sealed
+	// under a key that is no longer configured. An opencode row whose
+	// snapshot carries the console balance (the retired mode's payload; the
+	// Go usage API only ever answers windows) still reads as retired, so it
+	// never comes back as a card.
+	var snap protocol.QuotaSourceSnapshot
+	return json.Unmarshal(row.Snapshot, &snap) == nil && len(snap.Balances) > 0 && len(snap.Windows) == 0
+}
+
+// quotaSourcePaygMode reports whether an opencode request names the retired
+// pay-as-you-go console mode: an old client sends opencode_mode, and a
+// sealed envelope of that mode may be pasted as the credential itself. The
+// cookie inside was only ever meant for the console; it must never be sent
+// to the usage API as a bearer key.
+func quotaSourcePaygMode(kind string, mode *string, credential string) bool {
+	if kind != "opencode" {
+		return false
+	}
+	return (mode != nil && strings.TrimSpace(*mode) == quotasource.OpenCodeModePayAsYouGo) ||
+		quotasource.ParseOpenCodeCredential(credential).Mode == quotasource.OpenCodeModePayAsYouGo
+}
+
+func (h *Handler) quotaSourceToResponse(row db.QuotaSource) QuotaSourceResponse {
 	resp := QuotaSourceResponse{
 		ID:             uuidToString(row.ID),
 		Kind:           row.Kind,
 		Name:           row.Name,
 		CredentialHint: row.CredentialHint,
+		Retired:        h.quotaSourceRetired(row),
 		Enabled:        row.Enabled,
 		Visibility:     row.Visibility,
 		CreatedAt:      row.CreatedAt.Time,
 		UpdatedAt:      row.UpdatedAt.Time,
-	}
-	if row.Kind == "opencode" {
-		if plaintext, err := h.openQuotaSourceCredential(ctx, row); err == nil {
-			credential := quotasource.ParseOpenCodeCredential(string(plaintext))
-			resp.OpenCodeMode = credential.Mode
-			resp.WorkspaceID = credential.WorkspaceID
-		}
 	}
 	resp.BaseURL = textToPtr(row.BaseUrl)
 	if row.LastPolledAt.Valid {
@@ -122,10 +154,9 @@ type quotaSourceCreateRequest struct {
 	Credential string  `json:"credential"`
 	BaseURL    *string `json:"base_url"`
 	Visibility string  `json:"visibility"`
-	// opencode only: "payg" | "go" (empty = the legacy "go" default) and an
-	// optional workspace id or console URL.
-	OpenCodeMode string `json:"opencode_mode"`
-	WorkspaceID  string `json:"workspace_id"`
+	// OpenCodeMode is the retired console-mode switch older clients still
+	// send; only its pay-as-you-go value is read, to refuse it.
+	OpenCodeMode *string `json:"opencode_mode"`
 }
 
 type quotaSourcePatchRequest struct {
@@ -134,9 +165,9 @@ type quotaSourcePatchRequest struct {
 	BaseURL    *string `json:"base_url"`
 	Enabled    *bool   `json:"enabled"`
 	Visibility *string `json:"visibility"`
-	// opencode only. Nil leaves the stored mode/workspace untouched.
+	// OpenCodeMode is the retired console-mode switch older clients still
+	// send; only its pay-as-you-go value is read, to refuse it.
 	OpenCodeMode *string `json:"opencode_mode"`
-	WorkspaceID  *string `json:"workspace_id"`
 }
 
 // requireQuotaSourceBox writes the 503 and returns nil when encryption is
@@ -158,30 +189,6 @@ func credentialHint(credential string) string {
 		return ""
 	}
 	return credential[len(credential)-4:]
-}
-
-// quotaSourceCredentialHint masks the real secret for one source. An opencode
-// pay-as-you-go credential is a Cookie header, so the mask must come from the
-// session cookie value rather than the header's last characters.
-func quotaSourceCredentialHint(kind, opencodeMode, credential string) string {
-	if kind == "opencode" {
-		return credentialHint(quotasource.OpenCodeHintSecret(opencodeMode, credential))
-	}
-	return credentialHint(credential)
-}
-
-// normalizedOpenCodeWorkspace canonicalizes an optional workspace id or
-// console URL. Empty means the collector discovers the default workspace.
-func normalizedOpenCodeWorkspace(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	id, err := quotasource.ParseOpenCodeWorkspaceID(trimmed)
-	if err != nil {
-		return "", fmt.Errorf("workspace_id must be a wrk_/org_ id or a console URL")
-	}
-	return id, nil
 }
 
 // probeQuotaSource runs one synchronous collection with the candidate
@@ -208,7 +215,7 @@ func (h *Handler) ListQuotaSources(w http.ResponseWriter, r *http.Request) {
 	}
 	sources := make([]QuotaSourceResponse, len(rows))
 	for i := range rows {
-		sources[i] = h.quotaSourceToResponse(r.Context(), rows[i])
+		sources[i] = h.quotaSourceToResponse(rows[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"encryption_configured": h.QuotaSourceBox != nil,
@@ -217,11 +224,7 @@ func (h *Handler) ListQuotaSources(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateQuotaSource serves POST /api/me/quota-sources. The probe runs BEFORE
-// the row is written: a failed probe never lands in the database — except
-// for credential-free kinds (jev_free), where a transient upstream failure
-// (rate limit, 5xx, network) still lands the monitor row in its initial
-// error state, so a throttled free channel cannot lock the user out of
-// adding the monitor at all.
+// the row is written: a failed probe never lands in the database.
 func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requireUserID(w, r)
 	if !ok {
@@ -241,11 +244,16 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	}
 	driver := quotasource.DriverFor(req.Kind)
 	if driver == nil {
-		writeError(w, http.StatusBadRequest, "unsupported kind (want glm, zenmux, deepseek, opencode or jev_free)")
+		writeError(w, http.StatusBadRequest, "unsupported kind (want glm, zenmux, deepseek or opencode)")
 		return
 	}
-	requiresCredential := driver.RequiresCredential()
-	if requiresCredential && h.requireQuotaSourceBox(w) == nil {
+	// Retired console mode (older clients still offer it): refused before
+	// anything is sent out — a session cookie is not a usage-API key.
+	if quotaSourcePaygMode(req.Kind, req.OpenCodeMode, req.Credential) {
+		writeError(w, http.StatusBadRequest, "opencode pay-as-you-go mode is retired; register a Zen API key instead")
+		return
+	}
+	if h.requireQuotaSourceBox(w) == nil {
 		return
 	}
 	// The name is optional: blank falls back to the channel's short default
@@ -261,79 +269,33 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "visibility must be private or shared")
 		return
 	}
-	if requiresCredential && strings.TrimSpace(req.Credential) == "" {
+	if strings.TrimSpace(req.Credential) == "" {
 		writeError(w, http.StatusBadRequest, "credential is required")
 		return
-	}
-	opencodeMode := ""
-	opencodeWorkspace := ""
-	if req.Kind == "opencode" {
-		mode, ok := quotasource.NormalizeOpenCodeMode(req.OpenCodeMode)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "opencode_mode must be payg or go")
-			return
-		}
-		opencodeMode = mode
-		if mode == quotasource.OpenCodeModePayAsYouGo {
-			workspace, err := normalizedOpenCodeWorkspace(req.WorkspaceID)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			opencodeWorkspace = workspace
-		}
 	}
 	if count, err := h.Queries.CountQuotaSourcesByOwner(r.Context(), parseUUID(userID)); err == nil && count >= quotaSourceMaxPerUser {
 		writeError(w, http.StatusBadRequest, "quota source limit reached")
 		return
 	}
 
-	// Synchronous probe: only a passing credential is persisted. An opencode
-	// source probes the sealed envelope so the driver sees the chosen mode.
-	probeCredential := req.Credential
-	if req.Kind == "opencode" {
-		probeCredential = quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, req.Credential)
-	}
+	// Synchronous probe: only a passing credential is persisted.
 	baseURL := textFromPtr(req.BaseURL)
-	quota, probeErr := h.probeQuotaSource(r.Context(), driver, baseURL.String, probeCredential)
+	quota, probeErr := h.probeQuotaSource(r.Context(), driver, baseURL.String, req.Credential)
 	if probeErr != nil {
-		if requiresCredential || !quotaSourceProbeTransient(probeErr) {
-			writeProbeError(w, probeErr)
-			return
-		}
-		// Credential-free monitor + transient upstream error: create the
-		// row with the initial error state below instead of refusing.
-		quota = nil
-	}
-
-	// Credential-free kinds never store a ciphertext nor echo a hint —
-	// even when a stray credential rides along in the request; credentialed
-	// kinds keep the sealed box and the masked tail.
-	ciphertext := []byte{}
-	hint := ""
-	if requiresCredential {
-		storedCredential := req.Credential
-		if req.Kind == "opencode" {
-			storedCredential = quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, req.Credential)
-		}
-		sealed, err := h.QuotaSourceBox.Seal([]byte(storedCredential))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to encrypt credential")
-			return
-		}
-		ciphertext = sealed
-		// The hint is the real secret's tail, never the envelope's JSON tail
-		// and never an unrelated Cookie header field.
-		hint = quotaSourceCredentialHint(req.Kind, opencodeMode, req.Credential)
+		writeProbeError(w, probeErr)
+		return
 	}
 	var body []byte
-	if quota != nil {
-		if marshaled, err := json.Marshal(quota); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to marshal snapshot")
-			return
-		} else {
-			body = marshaled
-		}
+	if marshaled, err := json.Marshal(quota); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to marshal snapshot")
+		return
+	} else {
+		body = marshaled
+	}
+	sealed, err := h.QuotaSourceBox.Seal([]byte(req.Credential))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encrypt credential")
+		return
 	}
 	now := time.Now()
 	row, err := h.Queries.CreateQuotaSource(r.Context(), db.CreateQuotaSourceParams{
@@ -341,45 +303,26 @@ func (h *Handler) CreateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		Kind:                 req.Kind,
 		Name:                 req.Name,
 		BaseUrl:              baseURL,
-		CredentialCiphertext: ciphertext,
-		CredentialHint:       hint,
+		CredentialCiphertext: sealed,
+		CredentialHint:       credentialHint(req.Credential),
 		Enabled:              true,
 		Visibility:           req.Visibility,
 		Snapshot:             body,
 		LastPolledAt:         pgTimestamptz(now),
-		NextPollAt:           pgTimestamptz(now.Add(quotaSourcePollInterval)),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create quota source")
 		return
 	}
-	if probeErr != nil {
-		h.recordQuotaSourceFailure(row, quotasource.ClassifyError(probeErr), sanitizeProviderError(probeErr))
-		updated, err := h.Queries.GetQuotaSourceForOwner(r.Context(), db.GetQuotaSourceForOwnerParams{
-			ID: row.ID, OwnerID: row.OwnerID,
-		})
-		if err == nil {
-			row = updated
-		}
-	}
-	writeJSON(w, http.StatusCreated, h.quotaSourceToResponse(r.Context(), row))
-}
-
-// quotaSourceProbeTransient reports whether a probe failure is an upstream
-// hiccup rather than a user-input problem. Used only for credential-free
-// kinds, whose rows may land despite these errors.
-func quotaSourceProbeTransient(err error) bool {
-	switch quotasource.ClassifyError(err) {
-	case "rate_limited", "provider_error", "network_error", "unexpected_response":
-		return true
-	default:
-		return false
-	}
+	writeJSON(w, http.StatusCreated, h.quotaSourceToResponse(row))
 }
 
 // UpdateQuotaSource serves PATCH /api/me/quota-sources/{id}. A changed
 // credential or base_url (re)probes before the update lands; flipping
-// enabled back to true also probes.
+// enabled back to true also probes. A retired row takes field edits without
+// ever reaching the provider, but never a new credential: the row would
+// come back as a live source without ever being validated. Its owner
+// deletes it and registers a new one.
 func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requireUserID(w, r)
 	if !ok {
@@ -401,14 +344,7 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-
-	driver := quotasource.DriverFor(row.Kind)
-	if driver == nil {
-		writeError(w, http.StatusInternalServerError, "unknown quota source kind")
-		return
-	}
-	requiresCredential := driver.RequiresCredential()
-	if requiresCredential && h.requireQuotaSourceBox(w) == nil {
+	if h.requireQuotaSourceBox(w) == nil {
 		return
 	}
 
@@ -442,72 +378,35 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		baseURL = row.BaseUrl // not part of the patch: keep stored value
 	}
 	credential := ""
-	if req.Credential != nil && requiresCredential {
+	if req.Credential != nil {
 		credential = strings.TrimSpace(*req.Credential)
 		if credential == "" {
 			writeError(w, http.StatusBadRequest, "credential must not be empty")
 			return
 		}
 	}
-
-	// OpenCode mode and workspace live inside the sealed credential envelope:
-	// re-seal it when either changes so no schema migration is needed.
-	storedOpenCode := quotasource.OpenCodeCredential{}
-	opencodeMode := ""
-	opencodeWorkspace := ""
-	opencodeChanged := false
-	if row.Kind == "opencode" {
-		plaintext, err := h.openQuotaSourceCredential(r.Context(), row)
-		// A replacement can recover an unreadable envelope. Parsing the
-		// empty plaintext uses the same Go default as a legacy API key.
-		if err != nil && credential == "" {
-			writeError(w, http.StatusInternalServerError, "stored credential unreadable")
-			return
-		}
-		storedOpenCode = quotasource.ParseOpenCodeCredential(plaintext)
-		opencodeMode = storedOpenCode.Mode
-		opencodeWorkspace = storedOpenCode.WorkspaceID
-		if req.OpenCodeMode != nil {
-			mode, ok := quotasource.NormalizeOpenCodeMode(*req.OpenCodeMode)
-			if !ok {
-				writeError(w, http.StatusBadRequest, "opencode_mode must be payg or go")
-				return
-			}
-			opencodeMode = mode
-		}
-		if req.WorkspaceID != nil {
-			workspace, err := normalizedOpenCodeWorkspace(*req.WorkspaceID)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			opencodeWorkspace = workspace
-		}
-		if opencodeMode != quotasource.OpenCodeModePayAsYouGo {
-			opencodeWorkspace = ""
-		}
-		opencodeChanged = opencodeMode != storedOpenCode.Mode || opencodeWorkspace != storedOpenCode.WorkspaceID
+	if quotaSourcePaygMode(row.Kind, req.OpenCodeMode, credential) {
+		writeError(w, http.StatusBadRequest, "opencode pay-as-you-go mode is retired; register a Zen API key instead")
+		return
+	}
+	if h.quotaSourceRetired(row) && credential != "" {
+		writeError(w, http.StatusBadRequest, "a retired quota source cannot change its credential; delete it and create a new source")
+		return
 	}
 
 	// Probe condition (final baseline): the credential changed, the base_url
 	// changed by its NORMALIZED value (empty = driver default, so clearing a
 	// custom address back to default counts, and re-sending the current
-	// value does not), the OpenCode mode/workspace changed, or the source is
-	// being re-enabled.
+	// value does not), or the source is being re-enabled. A retired row is
+	// never probed — its kind or query mode no longer has a driver to probe
+	// with.
 	credentialChanged := credential != ""
 	baseURLChanged := !sameText(baseURL, row.BaseUrl)
 	reEnabling := !row.Enabled && enabled
 	var probeQuota *protocol.QuotaSourceSnapshot
-	var probeErr error
-	if credentialChanged || baseURLChanged || reEnabling || opencodeChanged {
+	if !h.quotaSourceRetired(row) && (credentialChanged || baseURLChanged || reEnabling) {
 		probeCred := credential
-		if row.Kind == "opencode" {
-			secret := credential
-			if secret == "" {
-				secret = storedOpenCode.Secret
-			}
-			probeCred = quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, secret)
-		} else if probeCred == "" {
+		if probeCred == "" {
 			plaintext, err := h.openQuotaSourceCredential(r.Context(), row)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "stored credential unreadable")
@@ -515,17 +414,12 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 			}
 			probeCred = plaintext
 		}
-		probeQuota, probeErr = h.probeQuotaSource(r.Context(), driver, baseURL.String, probeCred)
+		quota, probeErr := h.probeQuotaSource(r.Context(), quotasource.DriverFor(row.Kind), baseURL.String, probeCred)
 		if probeErr != nil {
-			// Credential-free kinds tolerate transient upstream errors on
-			// edit too: the field update lands and the failure is recorded
-			// as the poll error state instead of refusing the edit.
-			if requiresCredential || !quotaSourceProbeTransient(probeErr) {
-				writeProbeError(w, probeErr)
-				return
-			}
-			probeQuota = nil
+			writeProbeError(w, probeErr)
+			return
 		}
+		probeQuota = quota
 	}
 
 	params := db.UpdateQuotaSourceFieldsParams{
@@ -540,34 +434,14 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		Enabled:    pgtype.Bool{Bool: enabled, Valid: true},
 		Visibility: strToText(visibility),
 	}
-	if !requiresCredential {
-		// Credential-free kinds overwrite any stray stored credential and
-		// hint (the empty strings are valid COALESCE args, so they stick).
-		params.CredentialCiphertext = []byte{}
-		params.CredentialHint = pgtype.Text{Valid: true}
-	}
 	if credential != "" {
-		storedCredential := credential
-		if row.Kind == "opencode" {
-			storedCredential = quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, credential)
-		}
-		ciphertext, err := h.QuotaSourceBox.Seal([]byte(storedCredential))
+		ciphertext, err := h.QuotaSourceBox.Seal([]byte(credential))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to encrypt credential")
 			return
 		}
 		params.CredentialCiphertext = ciphertext
-		// The hint is the real secret's tail, never the envelope's JSON tail
-		// and never an unrelated Cookie header field.
-		params.CredentialHint = pgtype.Text{String: quotaSourceCredentialHint(row.Kind, opencodeMode, credential), Valid: true}
-	} else if row.Kind == "opencode" && opencodeChanged {
-		storedCredential := quotasource.EncodeOpenCodeCredential(opencodeMode, opencodeWorkspace, storedOpenCode.Secret)
-		ciphertext, err := h.QuotaSourceBox.Seal([]byte(storedCredential))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to encrypt credential")
-			return
-		}
-		params.CredentialCiphertext = ciphertext
+		params.CredentialHint = pgtype.Text{String: credentialHint(credential), Valid: true}
 	}
 	if n, err := h.Queries.UpdateQuotaSourceFields(r.Context(), params); err != nil || n == 0 {
 		writeError(w, http.StatusInternalServerError, "failed to update quota source")
@@ -575,16 +449,13 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 	}
 	// A passing probe already produced a fresh snapshot: store it (this
 	// also clears any stale last_error / failure counters from the previous
-	// credential and re-arms polling; the re-enable case's next_poll_at may
-	// otherwise sit far in the future).
+	// credential).
 	if probeQuota != nil {
 		if body, err := json.Marshal(probeQuota); err == nil {
 			_, _ = h.Queries.ApplyQuotaSourcePollSuccess(r.Context(), db.ApplyQuotaSourcePollSuccessParams{
-				ID: row.ID, Snapshot: body, NextPollSecs: quotaSourcePollInterval.Seconds(),
+				ID: row.ID, Snapshot: body,
 			})
 		}
-	} else if probeErr != nil {
-		h.recordQuotaSourceFailure(row, quotasource.ClassifyError(probeErr), sanitizeProviderError(probeErr))
 	}
 	updated, err := h.Queries.GetQuotaSourceForOwner(r.Context(), db.GetQuotaSourceForOwnerParams{
 		ID: row.ID, OwnerID: row.OwnerID,
@@ -593,7 +464,7 @@ func (h *Handler) UpdateQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to reload quota source")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.quotaSourceToResponse(r.Context(), updated))
+	writeJSON(w, http.StatusOK, h.quotaSourceToResponse(updated))
 }
 
 // DeleteQuotaSource serves DELETE /api/me/quota-sources/{id}.
@@ -633,10 +504,14 @@ func (h *Handler) RefreshQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "quota source not found")
 		return
 	}
-	// Encryption only matters for kinds that store a credential.
-	if driver := quotasource.DriverFor(row.Kind); driver != nil && driver.RequiresCredential() && h.QuotaSourceBox == nil {
-		writeErrorCode(w, http.StatusServiceUnavailable, "quota_source_encryption_unconfigured",
-			"quota source encryption key is not configured (MULTICA_QUOTA_SOURCE_SECRET_KEY)")
+	if h.requireQuotaSourceBox(w) == nil {
+		return
+	}
+	// A disabled source makes no outbound request, however it is asked: the
+	// page's on-demand refresh targets enabled sources only, and a direct
+	// call must not turn a disabled row into provider traffic either.
+	if !row.Enabled {
+		writeErrorCode(w, http.StatusConflict, "source_disabled", "quota source is disabled")
 		return
 	}
 	if row.LastPolledAt.Valid && time.Since(row.LastPolledAt.Time) < quotaSourceRefreshCooldown {
@@ -652,16 +527,14 @@ func (h *Handler) RefreshQuotaSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to reload quota source")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.quotaSourceToResponse(r.Context(), updated))
+	writeJSON(w, http.StatusOK, h.quotaSourceToResponse(updated))
 }
 
 // refreshQuotaSourceRow runs one collection against the stored credential
-// and writes the outcome (snapshot or error+backoff). Shared by the manual
-// refresh route and the scheduler job.
+// and writes the outcome (snapshot or error). Shared by the manual refresh
+// route and the Runtimes page's on-demand refresh.
 func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource) {
-	driver := quotasource.DriverFor(row.Kind)
-	if driver == nil {
-		slog.Error("quota source: no driver for kind", "kind", row.Kind)
+	if h.quotaSourceRetired(row) {
 		return
 	}
 	credential, err := h.openQuotaSourceCredential(ctx, row)
@@ -669,10 +542,9 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 		h.recordQuotaSourceFailure(row, "credential_unreadable", "stored credential could not be decrypted; re-enter it")
 		return
 	}
-	quota, err := h.probeQuotaSource(ctx, driver, row.BaseUrl.String, credential)
+	quota, err := h.probeQuotaSource(ctx, quotasource.DriverFor(row.Kind), row.BaseUrl.String, credential)
 	if err != nil {
-		code := quotasource.ClassifyError(err)
-		h.recordQuotaSourceFailure(row, code, sanitizeProviderError(err))
+		h.recordQuotaSourceFailure(row, quotasource.ClassifyError(err), sanitizeProviderError(err))
 		return
 	}
 	body, mErr := json.Marshal(quota)
@@ -681,7 +553,7 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 		return
 	}
 	if n, err := h.Queries.ApplyQuotaSourcePollSuccess(ctx, db.ApplyQuotaSourcePollSuccessParams{
-		ID: row.ID, Snapshot: body, NextPollSecs: quotaSourcePollInterval.Seconds(),
+		ID: row.ID, Snapshot: body,
 	}); err != nil || n == 0 {
 		slog.Warn("quota source: success write failed", "error", err)
 		return
@@ -709,21 +581,11 @@ func (h *Handler) refreshQuotaSourceRow(ctx context.Context, row db.QuotaSource)
 }
 
 func (h *Handler) recordQuotaSourceFailure(row db.QuotaSource, code, message string) {
-	// Exponential backoff: interval << failures, capped.
-	streak := int64(row.ConsecutiveFailures) // this failure is streak+1
-	if streak < 0 {
-		streak = 0
-	}
-	delay := quotaSourcePollInterval * time.Duration(1<<min(streak, 4))
-	if delay > quotaSourceMaxBackoff {
-		delay = quotaSourceMaxBackoff
-	}
 	if len(message) > 300 {
 		message = message[:300]
 	}
 	_, _ = h.Queries.ApplyQuotaSourcePollFailure(context.Background(), db.ApplyQuotaSourcePollFailureParams{
 		ID:               row.ID,
-		NextPollAt:       pgTimestamptz(time.Now().Add(delay)),
 		LastErrorCode:    strToText(code),
 		LastErrorMessage: pgtype.Text{String: message, Valid: true},
 	})
@@ -732,10 +594,6 @@ func (h *Handler) recordQuotaSourceFailure(row db.QuotaSource, code, message str
 // openQuotaSourceCredential decrypts the stored credential. The plaintext
 // never leaves this call graph: not logged, not returned to clients.
 func (h *Handler) openQuotaSourceCredential(ctx context.Context, row db.QuotaSource) (string, error) {
-	// Credential-free kinds never stored anything to decrypt.
-	if driver := quotasource.DriverFor(row.Kind); driver != nil && !driver.RequiresCredential() {
-		return "", nil
-	}
 	if h.QuotaSourceBox == nil {
 		return "", fmt.Errorf("encryption not configured")
 	}
@@ -773,7 +631,8 @@ func writeProbeError(w http.ResponseWriter, err error) {
 // (workspace-scoped, read-only): the subscription cards visible to the
 // current member. private sources appear only for their owner; shared
 // sources appear when the owner has at least one runtime visible to this
-// member in this workspace.
+// member in this workspace. Retired rows are skipped: they are a private
+// cleanup concern of the owner's list, not a card.
 func (h *Handler) ListWorkspaceQuotaSources(w http.ResponseWriter, r *http.Request) {
 	workspaceID := h.resolveWorkspaceID(r)
 	userID, ok := requireUserID(w, r)
@@ -804,7 +663,7 @@ func (h *Handler) ListWorkspaceQuotaSources(w http.ResponseWriter, r *http.Reque
 	}
 	cards := make([]cardView, 0, len(rows))
 	for _, row := range rows {
-		if !row.Enabled {
+		if !row.Enabled || h.quotaSourceRetired(row) {
 			continue
 		}
 		view := cardView{
@@ -858,21 +717,4 @@ func pgTimestamptz(t time.Time) pgtype.Timestamptz {
 // whitespace = NULL = driver default).
 func sameText(a, b pgtype.Text) bool {
 	return strings.TrimSpace(a.String) == strings.TrimSpace(b.String)
-}
-
-// PollDueSource implements scheduler.QuotaSourcePoller: one collection round
-// for an already-loaded row.
-func (h *Handler) PollDueSource(ctx context.Context, row db.QuotaSource) error {
-	// Encryption only gates kinds that store a credential; jev_free rows
-	// keep polling without MULTICA_QUOTA_SOURCE_SECRET_KEY.
-	if driver := quotasource.DriverFor(row.Kind); driver == nil {
-		return fmt.Errorf("no driver for kind %s; skipping source %s", row.Kind, uuidToString(row.ID))
-	} else if driver.RequiresCredential() && h.QuotaSourceBox == nil {
-		return fmt.Errorf("encryption key not configured; skipping source %s", uuidToString(row.ID))
-	}
-	if !row.Enabled {
-		return nil
-	}
-	h.refreshQuotaSourceRow(ctx, row)
-	return nil
 }

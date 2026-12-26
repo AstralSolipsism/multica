@@ -182,7 +182,7 @@ type HostMetrics struct {
 const EventQuotaSourceUpdated = "quota_source:updated"
 
 // QuotaSourceBalance is one currency bucket of a user-registered pay-as-you-go
-// account (deepseek, opencode). Amounts are the provider's own numbers — NOT
+// account (deepseek). Amounts are the provider's own numbers — NOT
 // percentages: quota_source rows are the account owner's explicit
 // registrations, so the RuntimePlanQuota percentage-only red line does not
 // apply, but these values must stay confined to the quota_source read paths
@@ -197,26 +197,12 @@ type QuotaSourceBalance struct {
 	GrantedBalance *float64 `json:"granted_balance,omitempty"`
 	// ToppedUpBalance is the paid/topped-up portion, when disclosed.
 	ToppedUpBalance *float64 `json:"topped_up_balance,omitempty"`
-	// Spend30d is the pay-as-you-go spend over the provider's last 30 days,
-	// when disclosed. Optional: a missing figure never fails the balance
-	// collection.
-	Spend30d *float64 `json:"spend_30d,omitempty"`
-}
-
-// QuotaSourceProbe is a free-tier health probe result (jev_free, and the
-// opencode pay-as-you-go availability fallback). LatencyMS is the measured
-// round trip of one business-content-free probe request.
-type QuotaSourceProbe struct {
-	Available bool  `json:"available"`
-	LatencyMS int64 `json:"latency_ms"`
-	// Model is the probe's model identifier ("jev-1.13-free").
-	Model string `json:"model,omitempty"`
 }
 
 // QuotaSourceSnapshot is what a quotasource.Driver collects and what the
 // quota_source.snapshot JSONB column stores. It embeds RuntimePlanQuota so
 // window-based subscriptions (glm, zenmux) keep their stored shape unchanged,
-// and adds the balance and probe payloads the global cards render. It is
+// and adds the balance payload the global cards render. It is
 // deliberately NOT part of the daemon heartbeat protocol.
 type QuotaSourceSnapshot struct {
 	RuntimePlanQuota
@@ -225,6 +211,4 @@ type QuotaSourceSnapshot struct {
 	Available *bool `json:"available,omitempty"`
 	// Balances carries per-currency account balances (credit/cash kinds).
 	Balances []QuotaSourceBalance `json:"balances,omitempty"`
-	// Probe carries the free-tier health probe outcome.
-	Probe *QuotaSourceProbe `json:"probe,omitempty"`
 }
