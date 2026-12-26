@@ -181,36 +181,43 @@ contain measurements, never API keys. Private/shared visibility and the outbound
 host allow-list/SSRF checks apply to every source kind.
 
 Collection is on-demand: no background job polls anything, so an untouched
-server makes no external request. The owner's Runtimes page silently refreshes
-an own enabled source whose last observation — success or failed attempt — is
-older than the freshness threshold (15 minutes); the manual refresh route and
-its 30-second cooldown stay. Non-owners viewing a shared card only read the
-stored snapshot. Rows of a retired kind or query mode (`jev_free`, the OpenCode
-pay-as-you-go console mode) stay readable and deletable for their owner, marked
-retired in the management dialog, and are never collected or rendered again.
+server makes no external request. While the owner has the Runtimes page in
+view, it silently refreshes an own enabled source whose last observation —
+success or failed attempt — is older than the freshness threshold (15 minutes);
+the decision is taken on a list fetched for the current visit, never on a cached
+one, and the manual refresh route and its 30-second cooldown stay. The server
+re-checks that a source is enabled before any outbound request. Non-owners
+viewing a shared card only read the stored snapshot. Rows of a retired kind or
+query mode (`jev_free`, the OpenCode pay-as-you-go console mode) stay readable
+and deletable for their owner, marked retired in the management dialog, and are
+never collected or rendered again: the retired mode is refused on create and
+edit before anything is sent out or stored, a retired row cannot be re-keyed,
+and without the encryption key an opencode row whose stored snapshot is the
+console balance is still recognizable as retired.
 
 There are two display contracts:
 
-1. **Subscription windows — `glm`, `zenmux`.** The snapshot uses the same
-  `windows` shape as Runtime plan quota. Cards show localized window labels and
-  remaining percentages; tooltips use the shared absolute reset formatter.
-  Unconfigured or never-successfully collected sources stay absent rather than
-  inventing a zero balance.
-2. **Account balances — `deepseek`, `opencode`.** `balances[]` contains independent
+1. **Subscription windows — `glm`, `zenmux`, `opencode`.** The snapshot uses
+  the same `windows` shape as Runtime plan quota. Cards show localized window
+  labels and remaining percentages; tooltips use the shared absolute reset
+  formatter. Unconfigured or never-successfully collected sources stay absent
+  rather than inventing a zero balance. OpenCode reads the Go subscription usage
+  windows of its configured base URL (`https://opencode.ai` by default) with
+  the Zen API key; a session cookie of the retired console mode is never sent
+  there.
+2. **Account balances — `deepseek`.** `balances[]` contains independent
   currency buckets with nullable `total_balance`, `topped_up_balance` and
-  `granted_balance`; null remains unknown and a numeric zero remains a real zero.
-  Cards render the currency amount, availability and a topped-up/granted
+  `granted_balance`; null remains unknown and a numeric zero remains a real
+  zero. Cards render the currency amount, availability and a topped-up/granted
   breakdown. DeepSeek defaults to `GET https://api.deepseek.com/user/balance`
   with bearer authentication and `api.deepseek.com` as its allowed host.
-  OpenCode reads the Go subscription usage windows of its configured base URL
-  (`https://opencode.ai` by default) with the Zen API key. Unavailable accounts
-  and non-positive total balances are destructive states.
+  Unavailable accounts and non-positive total balances are destructive states.
 
 Global subscription reset times and refilled windows follow the same display
 rules as Runtime quota. The cards never show "Collection interrupted": a quiet
 period means nobody asked for a refresh, and the last balance stays visible with
-the absolute time of the last update. Balance observations use elapsed past
-durations only for freshness; they do not manufacture reset times.
+a compact age of the last observation in its tooltip. Balance observations use
+elapsed past durations only for freshness; they do not manufacture reset times.
 
 ## Focused verification
 

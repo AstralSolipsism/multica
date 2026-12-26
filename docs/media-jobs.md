@@ -214,6 +214,20 @@ No model execution is replayed. If the runtime never returns, the job deadline
 still applies. This stage has no durable native execution recovery or resumable
 upload ledger.
 
+A job becomes claimable when it is created and again when a rate-limited attempt
+requeues it; both publish `daemon:media_available` to the daemons of the
+workspace. The daemon only relies on that hint on a connection whose server
+advertised `media-available-hint-v1` in the WebSocket heartbeat ack. There, an
+idle worker backs its claims off from three seconds to a minute — a hint claims
+at once, and a reconnect or a dropped connection nudges every worker to claim
+again. Without the capability (no WebSocket, or an older server) the worker
+keeps its historical three-second poll, since a poll is then the only way a job
+reaches it. A hint whose claim comes back empty is retried every second through
+the ten-second best-runtime priority window: a lower-ranked claimant may hold
+the queued row's lock while yielding the job, which leaves the best runtime's
+concurrent claim empty too, and the retries let it win the job as soon as the
+lock frees — or any idle runtime to take over once the window ends.
+
 ## HTTP and storage
 
 - User/task auth: `POST /api/media/jobs`, `GET /api/media/jobs/{id}`,
