@@ -45,6 +45,15 @@
     "all": "Toute l'inspiration",
     "domain_gallery": "Galerie par domaine",
     "content_type_label": "Type de contenu",
+    "purpose_label": "Usage du contenu",
+    "purpose": {
+      "reference": "Référence",
+      "technique": "Technique"
+    },
+    "purpose_hint": {
+      "reference": "Référence pour l’esthétique et les textures",
+      "technique": "Méthode applicable aux processus, aux normes ou aux décisions"
+    },
     "filter_all": "Tout",
     "filter_video": "Clips vidéo",
     "filter_post": "Publications illustrées",
@@ -55,7 +64,7 @@
     "empty_category_title": "Aucune inspiration dans cette catégorie pour le moment",
     "empty_title": "Aucune inspiration ne correspond à ces filtres",
     "empty_all_description": "Les inspirations importées et publiées apparaîtront ici.",
-    "empty_filtered_description": "Essayez un autre type de contenu ou revenez à toute l'inspiration.",
+    "empty_filtered_description": "Essayez un autre usage ou type de contenu, ou revenez à toute l’inspiration.",
     "clear_filter": "Effacer le filtre",
     "clear_search": "Effacer la recherche",
     "open_item": "{{action}} : {{title}}",
@@ -137,6 +146,13 @@
     "resize_window": "Redimensionner la fenêtre de conversation avec les touches fléchées"
   },
   "player": {
+    "purposes": "Usage",
+    "purposes_updated": "Usage mis à jour : {{names}}",
+    "purposes_failed": "Échec de l’enregistrement. L’usage reste inchangé. Réessayez.",
+    "purposes_none": "Non renseigné",
+    "purposes_min": "Gardez au moins un usage. Pour en changer, sélectionnez d’abord l’autre.",
+    "purposes_pinned": "Confirmé manuellement",
+    "purposes_pinned_hint": "Le reclassement conservera cette sélection",
     "categories": "Catégories",
     "edit_categories": "Modifier",
     "categories_selected": "{{count}} sélectionnée(s)",

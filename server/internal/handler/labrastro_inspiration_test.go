@@ -303,6 +303,8 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 		{http.MethodPost, "/api/inspiration/categories", "/v1/inspiration/categories", ""},
 		{http.MethodPut, "/api/inspiration/items/douyin/1/categories", "/v1/inspiration/items/douyin/1/categories", ""},
 		{http.MethodPut, "/api/inspiration/items/douyin/1/categories/", "/v1/inspiration/items/douyin/1/categories", ""},
+		{http.MethodPut, "/api/inspiration/items/douyin/1/purposes", "/v1/inspiration/items/douyin/1/purposes", ""},
+		{http.MethodPut, "/api/inspiration/items/douyin/1/purposes/", "/v1/inspiration/items/douyin/1/purposes", ""},
 		{http.MethodPost, "/api/inspiration/concepts/fugue/unmount", "/v1/inspiration/concepts/fugue/unmount", ""},
 		{http.MethodPost, "/api/inspiration/x/../review/decide", "/v1/inspiration/review/decide", ""},
 		{http.MethodGet, "/api/inspiration//review", "/v1/inspiration/review", ""},
@@ -322,7 +324,11 @@ func TestInspirationProxy_AdminOnlyRoutesRefuseMembers(t *testing.T) {
 				t.Fatalf("the member's request reached kb")
 			}
 			// The admin's own request goes through, query and all.
+			updates := len(f.updates)
 			f.human(t, f.admin, tc.method, tc.path, nil).Want(http.StatusOK)
+			if tc.method == http.MethodPut && len(f.updates) != updates+1 {
+				t.Fatalf("successful PUT published %d updates, want one", len(f.updates)-updates)
+			}
 			if calls := f.kb.recorded(); len(calls) != before+1 || calls[before].Method != tc.method || calls[before].Path != tc.kbPath || calls[before].Query != tc.kbQuery {
 				t.Fatalf("admin call reached kb as %+v, want %s %s?%s", calls, tc.method, tc.kbPath, tc.kbQuery)
 			}
@@ -339,7 +345,8 @@ func TestInspirationProxy_AdminOnlySubpaths(t *testing.T) {
 	}{
 		{"review", true}, {"review/decide", true}, {"review/batch-approve", true}, {"review/x/y", true},
 		{"categories", true}, {"concepts/fugue/unmount", true},
-		{"items/douyin/1/categories", true},
+		{"items/douyin/1/categories", true}, {"items/douyin/1/purposes", true},
+		{"items/douyin/purposes", false}, {"items/douyin/1/sub/purposes", false}, {"items/douyin/1/not-purposes", false},
 		{"concepts", false}, {"concepts/fugue", false}, {"concepts/fugue/mount", false}, {"concepts/unmount/x", false},
 		{"categories/x", false},
 		{"items", false}, {"items/douyin/1", false}, {"items/douyin/1/media/video", false},

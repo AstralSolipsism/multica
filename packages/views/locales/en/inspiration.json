@@ -45,6 +45,15 @@
     "all": "All inspiration",
     "domain_gallery": "Domain gallery",
     "content_type_label": "Content type",
+    "purpose_label": "Content purpose",
+    "purpose": {
+      "reference": "Reference",
+      "technique": "Technique"
+    },
+    "purpose_hint": {
+      "reference": "A reference for aesthetics and texture",
+      "technique": "A method you can apply to workflows, standards or decisions"
+    },
     "filter_all": "All",
     "filter_video": "Video clips",
     "filter_post": "Image posts",
@@ -55,7 +64,7 @@
     "empty_category_title": "No inspiration in this category yet",
     "empty_title": "No inspiration matches these filters",
     "empty_all_description": "Published inspiration will appear here.",
-    "empty_filtered_description": "Try another content type, or return to all inspiration.",
+    "empty_filtered_description": "Try another purpose or content type, or return to all inspiration.",
     "clear_filter": "Clear filter",
     "clear_search": "Clear search",
     "open_item": "{{action}}: {{title}}",
@@ -137,6 +146,13 @@
     "resize_window": "Resize conversation window; use arrow keys"
   },
   "player": {
+    "purposes": "Purpose",
+    "purposes_updated": "Purpose updated: {{names}}",
+    "purposes_failed": "Couldn’t save. The purpose is unchanged. Try again.",
+    "purposes_none": "Unmarked",
+    "purposes_min": "Keep at least one purpose. To switch, select the other one first.",
+    "purposes_pinned": "Manually confirmed",
+    "purposes_pinned_hint": "Reclassification will preserve this selection",
     "categories": "Categories",
     "edit_categories": "Edit",
     "categories_selected": "{{count}} selected",

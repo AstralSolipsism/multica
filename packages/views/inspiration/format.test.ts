@@ -15,6 +15,7 @@ const video: InspirationCard = {
   highlight: "重点",
   category: null,
   categories: [],
+  purposes: [],
   concepts: [],
   slice: { start_seconds: 0, end_seconds: 45, preferred_media: "video" },
   post: null,
