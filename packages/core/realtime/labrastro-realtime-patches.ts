@@ -4,6 +4,7 @@ import { TaskMessagePayloadSchema } from "../api/schemas";
 import { invalidateAgentFolderQueries } from "../agents/folder-queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { projectKeys } from "../projects/queries";
+import { quotaSourceKeys } from "../runtimes/labrastro-quota-queries";
 import { runtimeKeys } from "../runtimes/queries";
 import { skillPackageKeys } from "../skills/package-queries";
 import { invalidateIssueQueries } from "../issues/invalidation";
@@ -17,6 +18,7 @@ import { youShouldKnowKeys } from "../you-should-know/queries";
 import { chatKeys } from "../chat/queries";
 import { inspirationKeys } from "../api/labrastro-inspiration-api";
 import type { WSEventPayload, WSMessage } from "../types/events";
+import { markForCoalescedRefresh } from "./coalesced-refresh";
 import { refreshEngineeringQuestions } from "./labrastro-engineering-realtime";
 import type {
   Agent,
@@ -59,11 +61,6 @@ const extraRefreshes: Record<string, (qc: QueryClient, wsId: string) => void> = 
   },
   issue_status: (qc, wsId) => {
     void invalidateIssueQueries(qc, wsId, "graph");
-  },
-  runtime: (qc, wsId) => {
-    // Telemetry updates refetch runtime state only; daemon heartbeat and
-    // registration semantics stay on the upstream daemon prefix.
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
   },
 };
 
@@ -263,6 +260,15 @@ export function createLabrastroRealtimeMessageHandler(
   );
   return (msg: WSMessage): boolean => {
     if (ysk.handleEvent(msg)) return true;
+    if (msg.type === "runtime:telemetry_updated" || msg.type === "quota_source:updated") {
+      const wsId = getCurrentWsId();
+      if (!wsId) return true;
+      const queryKey = msg.type === "runtime:telemetry_updated"
+        ? runtimeKeys.list(wsId)
+        : quotaSourceKeys.workspace(wsId);
+      markForCoalescedRefresh(qc, wsId, [{ queryKey }]);
+      return true;
+    }
     if (msg.type === "inspiration:updated") {
       const payload = msg.payload as { workspace_id?: string };
       const wsId = payload.workspace_id || getCurrentWsId();

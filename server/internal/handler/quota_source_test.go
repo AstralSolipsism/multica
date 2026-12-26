@@ -322,12 +322,20 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 			updates = append(updates, e)
 		}
 	})
+	assertUpdate := func(wantPrivateUserID string) {
+		t.Helper()
+		if len(updates) != 1 || updates[0].Type != protocol.EventQuotaSourceUpdated || updates[0].MemberPrivateUserID != wantPrivateUserID {
+			t.Fatalf("quota source events = %+v, want one %s with private recipient %q", updates, protocol.EventQuotaSourceUpdated, wantPrivateUserID)
+		}
+		if payload, err := json.Marshal(updates[0].Payload); err != nil || string(payload) != "{}" {
+			t.Fatalf("quota source payload = %s (%v), want {}", payload, err)
+		}
+		updates = nil
+	}
 	if err := h.PollDueSource(context.Background(), row); err != nil {
 		t.Fatalf("poll: %v", err)
 	}
-	if len(updates) != 1 || updates[0].Type != protocol.EventRuntimeTelemetryUpdated || updates[0].MemberPrivateUserID != testUserID {
-		t.Fatalf("private poll events = %+v", updates)
-	}
+	assertUpdate(testUserID)
 	if got := atomic.LoadInt32(&hits); got != 2 {
 		t.Fatalf("endpoint hits = %d, want 2 (create probe + poll)", got)
 	}
@@ -344,6 +352,12 @@ func TestQuotaSourceJevFreeEnabledRowPoll(t *testing.T) {
 	if code := textToPtr(updated.LastErrorCode); code != nil && *code != "" {
 		t.Fatalf("last_error_code = %q, want cleared", *code)
 	}
+
+	// A manual refresh of a shared source reaches the workspace.
+	dbfx.Exec(t, `UPDATE quota_source SET visibility = 'shared', last_polled_at = NULL WHERE id = $1`, created.ID)
+	req := quotaSourceRequest(http.MethodPost, "/api/me/quota-sources/"+created.ID+"/refresh", testUserID, nil)
+	testutil.Call(t, h.RefreshQuotaSource, req).Want(http.StatusOK)
+	assertUpdate("")
 }
 
 func mustUUID(t *testing.T, raw string) pgtype.UUID {
