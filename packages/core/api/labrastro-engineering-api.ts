@@ -4,7 +4,7 @@ import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
-  EngineeringPendingSchema, type EngineeringPendingIssue,
+  WikiClauseSchema, EngineeringPendingSchema, type EngineeringPendingIssue,
   EngineeringIssueMilestonesUpdatedSchema, EngineeringUpdatedSchema, WikiArchiveResultSchema, WikiDiffSchema,
   WikiHistorySchema, WikiPageReadSchema, WikiSearchHitSchema, WikiTreeSchema, WikiWriteResultSchema,
   WikiBacklinkSchema, WikiAttachmentSchema, WikiGraphSchema, WikiVaultImportSchema, type WikiAttachment, type WikiVaultImport,
@@ -134,12 +134,8 @@ const labrastroEngineeringApi = {
   },
   async listWikiClauses(this: ApiClient, workspaceId: string, projectId: string, page: string) {
     const endpoint = `${baselinePath(projectId)}/clauses?page=${encodeURIComponent(page)}`;
-    const version = z.object({ revision_number: z.number(), version_state: z.string() });
-    const schema = z.array(z.object({
-      id: z.string(), clause_key: z.string(), title: z.string(),
-      effective: version.nullable(), approved_pending: version.nullable(), versions: z.array(version),
-    }));
-    return schema.parse(await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) }));
+    const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
+    return parseWithFallback<z.infer<typeof WikiClauseSchema>[]>(raw, z.array(WikiClauseSchema), [], { endpoint });
   },
   async writeProjectWikiPage(this: ApiClient, workspaceId: string, projectId: string, page: string, data: {
     draftClauseKeys?: string[]; editKindHint?: string; baseRevisionNumber: number; contentMarkdown?: string; section?: string; deleteSection?: string; changeSummary?: string; sourceIssueId?: string | null;

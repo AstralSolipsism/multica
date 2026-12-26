@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestClauseMixedSave(t *testing.T) {
@@ -32,6 +35,11 @@ func TestClauseMixedSave(t *testing.T) {
 	}
 	body := map[string]any{"clause_version_id": target, "activation_rule": "manual_decider", "applies_to_scope": map[string]string{"kind": "new_issues"}}
 	post("member", "pending-versions", body).Want(403)
+	post("task", "pending-versions", body).Want(403)
+	post("admin", "pending-versions", map[string]any{"clause_version_id": target, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []any{nil}}}).Want(422)
+	body["activation_rule"] = "invalid"
+	post("admin", "pending-versions", body).Want(422)
+	body["activation_rule"] = "manual_decider"
 	var got clause
 	post("admin", "pending-versions", body).Want(200).JSON(&got)
 	if got.Effective.Number != 1 || got.Pending.ID != target {
@@ -91,4 +99,79 @@ func TestClauseMoveAndSplit(t *testing.T) {
 	if len(got.Lineage) != 5 || got.Lineage[3].Relation != "split" || got.Lineage[3].To == got.Lineage[4].To {
 		t.Fatal(got)
 	}
+}
+
+func TestClauseActivationWithLaterDraft(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("admin", "Rules", "rules", nil, nil, "## [BR-1] One\nold")
+	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\nnew", "draft_clause_keys": []string{"BR-1"}, "edit_kind_hint": "fact_sync"}).Want(200)
+	ctx := t.Context()
+	var cid, target string
+	err := testPool.QueryRow(ctx, `SELECT c.id,d.id FROM project_baseline_clause c JOIN project_baseline_clause_version e ON e.id=c.effective_version_id JOIN project_baseline_clause_version d ON d.clause_id=c.id WHERE c.project_id=$1 AND d.version_state='draft' AND d.edit_kind='fact_sync' AND d.semantic_version_id=e.semantic_version_id`, f.project).Scan(&cid, &target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := dbfx.Issue(t, "First", testutil.Cols{"status": "done"})
+	b := dbfx.Issue(t, "Second")
+	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+cid+"/pending-versions", map[string]any{"clause_version_id": target, "activation_rule": "on_bound_issues_done", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{a, b}}}, map[string]string{"clauseId": cid})).Want(200)
+	f.fullWrite("admin", "rules", 2, "## [BR-1] One\nlater draft")
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Transaction-local binding table isolates this test from the next migration.
+	exec("CREATE TEMP TABLE issue_baseline_clause_binding(workspace_id uuid,target_project_id uuid,issue_id uuid,clause_id uuid,target_clause_version_id uuid,relation_kind text) ON COMMIT DROP")
+	for _, id := range []string{a, b} {
+		exec("INSERT INTO issue_baseline_clause_binding VALUES($1,$2,$3,$4,$5,'changes')", testWorkspaceID, f.project, id, cid, target)
+	}
+	h := Handler{TxStarter: tx, Queries: db.New(tx)}
+	check := func(id string, want bool) {
+		t.Helper()
+		if err := h.activateCompletedClauses(ctx, db.Issue{ID: parseUUID(id), WorkspaceID: parseUUID(testWorkspaceID)}); err != nil {
+			t.Fatal(err)
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, "SELECT effective_version_id=$1 FROM project_baseline_clause WHERE id=$2", target, cid).Scan(&active); err != nil || active != want {
+			t.Fatal(active, err)
+		}
+	}
+	check(a, false)
+	exec("UPDATE issue SET status='done' WHERE id=$1", b)
+	check(b, true)
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.fullWrite("admin", "rules", 3, "## [BR-1] One\ndirect")
+	var number int
+	if err = testPool.QueryRow(ctx, "SELECT r.revision_number FROM project_baseline_clause c JOIN project_baseline_clause_version v ON v.id=c.effective_version_id JOIN project_baseline_revision r ON r.id=v.revision_id WHERE c.id=$1", cid).Scan(&number); err != nil || number != 4 {
+		t.Fatal(number, err)
+	}
+}
+
+func TestClauseReadWithoutProjectLock(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("admin", "Plain", "plain", nil, nil, "no headings")
+	f.create("admin", "Rules", "rules", nil, nil, "## [BR-1] One")
+	ctx := t.Context()
+	tx, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT id FROM project WHERE id=$1 FOR UPDATE", f.project); err != nil {
+		t.Fatal(err)
+	}
+	req := f.request("admin", "GET", "/baseline/clauses", nil, nil)
+	limited, cancel := context.WithTimeout(req.Context(), time.Second)
+	defer cancel()
+	testutil.Call(t, testHandler.baselineClauses, req.WithContext(limited)).Want(200)
 }

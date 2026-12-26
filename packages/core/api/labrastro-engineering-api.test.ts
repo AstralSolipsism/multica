@@ -101,3 +101,19 @@ describe("wiki api methods", () => {
   });
 
 });
+
+it("keeps clause rows across server versions and falls back on malformed lists", async () => {
+  const row = { id: "c", clause_key: "BR-1" };
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify([
+      { ...row, versions: [{ revision_number: 2, version_state: "draft" }] },
+      { ...row, versions: null, effective: { revision_number: 1, version_state: "future" } },
+    ])))
+    .mockReturnValueOnce(stub({ invalid: true })));
+  const api = new ApiClient("https://example.test");
+  await expect(api.listWikiClauses("ws", "project", "rules")).resolves.toMatchObject([
+    { versions: [{ version_state: "draft" }], approved_pending: null },
+    { versions: [], effective: { version_state: "unknown" } },
+  ]);
+  await expect(api.listWikiClauses("ws", "project", "rules")).resolves.toEqual([]);
+});

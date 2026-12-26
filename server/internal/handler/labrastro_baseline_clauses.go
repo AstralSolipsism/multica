@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -131,8 +133,8 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 		if err = s.lineage(ctx, r, c, false, false, ids); err != nil {
 			return err
 		}
-		if _, err = s.tx.Exec(ctx, `WITH retired AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$1 AND version_state IN ('draft','effective','approved_pending'))
- UPDATE project_baseline_clause SET retired=true,effective_version_id=null,approved_pending_version_id=null WHERE id=$1`, c.ID); err != nil {
+		if _, err = s.tx.Exec(ctx, `WITH retired AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE workspace_id=$2 AND project_id=$3 AND clause_id=$1 AND version_state IN ('draft','effective','approved_pending'))
+ UPDATE project_baseline_clause SET retired=true,effective_version_id=null,approved_pending_version_id=null WHERE workspace_id=$2 AND project_id=$3 AND id=$1`, c.ID, r.WorkspaceID, r.ProjectID); err != nil {
 			return err
 		}
 	}
@@ -162,13 +164,13 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 	var semantic pgtype.UUID
 	var err error
 	if c.PageID.Valid {
-		err = s.tx.QueryRow(ctx, `SELECT content_sha256,version_state,semantic_version_id,effective_at IS NOT NULL FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 ORDER BY created_at DESC LIMIT 1`, r.WorkspaceID, r.ProjectID, c.ID).Scan(&hash, &state, &semantic, &previouslyEffective)
+		err = s.tx.QueryRow(ctx, `SELECT content_sha256,version_state,semantic_version_id,effective_at IS NOT NULL FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 AND (version_state != 'retired' OR $4) ORDER BY created_at DESC LIMIT 1`, r.WorkspaceID, r.ProjectID, c.ID, c.Retired).Scan(&hash, &state, &semantic, &previouslyEffective)
 		if err != nil {
 			return err
 		}
 	}
 	if state == "draft" && (hash != n.Hash || c.ClauseKey != n.Key) {
-		if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$1 AND version_state='draft'", c.ID); err != nil {
+		if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='retired' WHERE workspace_id=$2 AND project_id=$3 AND clause_id=$1 AND version_state='draft'", c.ID, r.WorkspaceID, r.ProjectID); err != nil {
 			return err
 		}
 	}
@@ -182,7 +184,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 			edit = "editorial"
 		}
 	}
-	if !semantic.Valid || edit == "contract_change" || (draft && hash != n.Hash) {
+	if !semantic.Valid || edit == "contract_change" {
 		semantic = parseUUID(id)
 		edit = "contract_change"
 	}
@@ -193,7 +195,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 		target = "draft"
 	} else {
 		if c.EffectiveVersionID.Valid {
-			if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='superseded' WHERE id=$1", c.EffectiveVersionID); err != nil {
+			if _, err = s.tx.Exec(ctx, "UPDATE project_baseline_clause_version SET version_state='superseded' WHERE workspace_id=$2 AND project_id=$3 AND id=$1", c.EffectiveVersionID, r.WorkspaceID, r.ProjectID); err != nil {
 				return err
 			}
 		}
@@ -201,7 +203,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 	}
 	_, err = s.tx.Exec(ctx, `WITH added AS (INSERT INTO project_baseline_clause_version(workspace_id,project_id,id,clause_id,revision_id,content_sha256,semantic_version_id,edit_kind,version_state,effective_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='effective' THEN now() END))
- UPDATE project_baseline_clause SET title=$10,page_id=$11,clause_key=$12,effective_version_id=$13,retired=false WHERE id=$4`, r.WorkspaceID, r.ProjectID, parseUUID(id), c.ID, r.ID, n.Hash, semantic, edit, target, n.Title, r.PageID, n.Key, c.EffectiveVersionID)
+ UPDATE project_baseline_clause SET title=$10,page_id=$11,clause_key=$12,effective_version_id=$13,retired=false WHERE workspace_id=$1 AND project_id=$2 AND id=$4`, r.WorkspaceID, r.ProjectID, parseUUID(id), c.ID, r.ID, n.Hash, semantic, edit, target, n.Title, r.PageID, n.Key, c.EffectiveVersionID)
 	return err
 }
 
@@ -215,11 +217,13 @@ func (h *Handler) RegisterLabrastroBaselineClauseRoutes(r chi.Router) {
 
 func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	s, ok := h.engineeringState(w, r, true)
+	s, ok := h.engineeringState(w, r, r.Method == http.MethodPost)
 	if !ok {
 		return
 	}
-	defer s.tx.Rollback(ctx)
+	if s.tx != nil {
+		defer s.tx.Rollback(ctx)
+	}
 	if err := s.wikiRequireEnabled(); err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -239,17 +243,38 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 			writeEngineeringError(w, err)
 			return
 		}
-	} else if err := s.seedClauses(ctx); err != nil {
+	} else if missing, err := s.missingClausePages(ctx); err != nil {
 		writeEngineeringError(w, err)
 		return
+	} else if len(missing) > 0 {
+		// Recheck the current revisions under the project lock only for legacy pages.
+		locked, ok := h.engineeringState(w, r, true)
+		if !ok {
+			return
+		}
+		defer locked.tx.Rollback(ctx)
+		if err = locked.wikiRequireEnabled(); err == nil {
+			err = locked.seedClauses(ctx)
+		}
+		if err == nil {
+			err = locked.tx.Commit(ctx)
+		}
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
+	executor := h.DB
+	if s.tx != nil {
+		executor = s.tx
 	}
 	q := r.URL.Query()
 	var out json.RawMessage
-	err := s.tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(c) || jsonb_build_object('page',p.slug,
+	err := executor.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(c) || jsonb_build_object('page',p.slug,
  'effective',v.effective,'approved_pending',v.pending,'versions',v.versions,'lineage',coalesce(l.edges,'[]')) ORDER BY c.clause_key),'[]')
  FROM project_baseline_clause c JOIN project_baseline_page p ON p.id=c.page_id
  CROSS JOIN LATERAL (
- SELECT jsonb_agg(snapshot ORDER BY created_at DESC) versions,
+ SELECT coalesce(jsonb_agg(snapshot ORDER BY created_at DESC),'[]') versions,
  (jsonb_agg(snapshot) FILTER(WHERE version_state='effective'))->0 effective,
  (jsonb_agg(snapshot) FILTER(WHERE version_state='approved_pending'))->0 pending,
  bool_or(version_state=$6) matches
@@ -277,21 +302,23 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		}
 		out = items[0]
 	}
-	if err = s.tx.Commit(ctx); err != nil {
-		writeEngineeringError(w, err)
-		return
+	if s.tx != nil {
+		if err = s.tx.Commit(ctx); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
 	}
 	writeJSON(w, 200, out)
 }
 
-func (s *engineeringState) seedClauses(ctx context.Context) error {
+func (s *engineeringState) missingClausePages(ctx context.Context) ([]db.ProjectBaselinePage, error) {
 	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	rows, err := s.clauseRows(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	known := map[pgtype.UUID]bool{}
 	for _, c := range rows {
@@ -304,7 +331,25 @@ func (s *engineeringState) seedClauses(ctx context.Context) error {
 		}
 	}
 	if len(missing) == 0 {
-		return nil
+		return nil, nil
+	}
+	idx, err := s.cachedWikiIndex(ctx, pages)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []db.ProjectBaselinePage
+	for _, p := range missing {
+		if len(idx.SectionsForSlug(p.Slug)) > 0 {
+			candidates = append(candidates, p)
+		}
+	}
+	return candidates, nil
+}
+
+func (s *engineeringState) seedClauses(ctx context.Context) error {
+	missing, err := s.missingClausePages(ctx)
+	if err != nil || len(missing) == 0 {
+		return err
 	}
 	revs, err := s.wikiCurrentRevisions(ctx, missing)
 	if err != nil {
@@ -335,13 +380,18 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 			return baselineError(409, "clause_pending_changed")
 		}
 		var rule string
-		if err = s.tx.QueryRow(ctx, "SELECT activation_rule FROM project_baseline_clause_version WHERE clause_id=$1 AND id=$2", c.ID, c.ApprovedPendingVersionID).Scan(&rule); err != nil {
+		if err = s.tx.QueryRow(ctx, "SELECT activation_rule FROM project_baseline_clause_version WHERE workspace_id=$3 AND project_id=$4 AND clause_id=$1 AND id=$2", c.ID, c.ApprovedPendingVersionID, s.project.WorkspaceID, s.project.ID).Scan(&rule); err != nil {
 			return err
 		}
 		return s.activateClause(ctx, c, rule, true)
 	}
 	switch req.Scope.Kind {
 	case "bound_issues":
+		for _, issueID := range req.Scope.IssueIDs {
+			if !issueID.Valid {
+				return baselineError(422, "invalid_bound_issue")
+			}
+		}
 		if len(req.Scope.IssueIDs) == 0 || req.Scope.Milestone != "" {
 			return baselineError(422, "missing_bound_issues")
 		}
@@ -359,15 +409,15 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 	if req.Rule != "manual_decider" && req.Rule != "on_bound_issues_done" {
 		return baselineError(422, "invalid_activation_rule")
 	}
-	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=now() WHERE clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID)
+	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=now() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID, s.project.WorkspaceID, s.project.ID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return baselineError(409, "clause_draft_required")
 	}
-	_, err = s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE id=$1)
- UPDATE project_baseline_clause SET approved_pending_version_id=$2 WHERE id=$3`, c.ApprovedPendingVersionID, req.Version, c.ID)
+	_, err = s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$1)
+ UPDATE project_baseline_clause SET approved_pending_version_id=$2 WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.ApprovedPendingVersionID, req.Version, c.ID, s.project.WorkspaceID, s.project.ID)
 	return err
 }
 
@@ -379,10 +429,13 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
 			return err
 		}
 		if available {
-			err := s.tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE st.category='done') FROM issue_baseline_clause_binding b
+			keys, err := issuestatus.ExpandCategories(ctx, s.q, s.project.WorkspaceID, []string{issuestatus.CategoryDone})
+			if err != nil {
+				return err
+			}
+			err = s.tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE i.status=ANY($5::text[])) FROM issue_baseline_clause_binding b
  LEFT JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
- LEFT JOIN issue_status st ON st.workspace_id=i.workspace_id AND st.key=i.status
- WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`, s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID).Scan(&changes, &done)
+ WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`, s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID, keys).Scan(&changes, &done)
 			if err != nil {
 				return err
 			}
@@ -395,9 +448,10 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
 		}
 		return baselineError(409, err.Error())
 	}
-	_, err := s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='superseded' WHERE id=$1),
- activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=now() WHERE id=$2)
- UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID)
+	_, err := s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='superseded' WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$1),
+ discarded AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$3 AND version_state='draft' AND workspace_id=$4 AND project_id=$5),
+ activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=now() WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
+ UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID, s.project.WorkspaceID, s.project.ID)
 	return err
 }
 
@@ -423,14 +477,20 @@ func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) 
 		return err
 	}
 	s := engineeringState{tx: tx, q: h.Queries.WithTx(tx)}
+	if _, err = s.q.LockWorkspaceForChatSessionCreate(ctx, issue.WorkspaceID); err != nil {
+		return err
+	}
 	for _, id := range ids {
 		s.project, err = s.q.LabrastroLockEngineeringProject(ctx, db.LabrastroLockEngineeringProjectParams{WorkspaceID: issue.WorkspaceID, ID: id})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		rows, err = tx.Query(ctx, `SELECT c.id,c.effective_version_id,c.approved_pending_version_id FROM project_baseline_clause c
  JOIN project_baseline_clause_version v ON v.id=c.approved_pending_version_id
- JOIN issue_baseline_clause_binding b ON b.target_clause_version_id=v.id AND b.clause_id=c.id
+ JOIN issue_baseline_clause_binding b ON b.workspace_id=c.workspace_id AND b.target_project_id=c.project_id AND b.target_clause_version_id=v.id AND b.clause_id=c.id
  JOIN project_engineering e ON e.workspace_id=c.workspace_id AND e.project_id=c.project_id AND e.enabled
  WHERE c.workspace_id=$1 AND c.project_id=$2 AND b.issue_id=$3 AND b.relation_kind='changes' AND v.activation_rule='on_bound_issues_done'`, issue.WorkspaceID, id, issue.ID)
 		if err != nil {

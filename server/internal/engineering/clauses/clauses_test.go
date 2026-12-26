@@ -3,6 +3,9 @@ package clauses
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestClauseLineageAndDualState(t *testing.T) {
@@ -43,5 +46,35 @@ func TestSectionIdentity(t *testing.T) {
 	b := Sections("two", "## [BR-4] First\nrule\n### Child\nnew\n~~~\n## fake\n~~~")
 	if len(a) != 2 || len(b) != 2 || a[0].Key != "BR-4" || b[0].Key != a[0].Key || a[0].Hash != b[0].Hash || a[1].Hash == b[1].Hash {
 		t.Fatal(a, b)
+	}
+}
+
+func TestScopeAndLineageBoundaries(t *testing.T) {
+	id := pgtype.UUID{Valid: true, Bytes: [16]byte{1}}
+	other := pgtype.UUID{Valid: true, Bytes: [16]byte{2}}
+	now := time.Now()
+	for _, tc := range []struct {
+		scope     Scope
+		issue     pgtype.UUID
+		milestone string
+		created   time.Time
+		want      bool
+	}{
+		{Scope{Kind: "bound_issues", IssueIDs: []pgtype.UUID{id}}, id, "", now, true},
+		{Scope{Kind: "bound_issues", IssueIDs: []pgtype.UUID{id}}, other, "", now, false},
+		{Scope{Kind: "milestone", Milestone: "M1"}, other, "M1", now, true},
+		{Scope{Kind: "milestone", Milestone: "M1"}, id, "M2", now, false},
+		{Scope{Kind: "new_issues"}, id, "", now, true},
+		{Scope{Kind: "new_issues"}, id, "", now.Add(-time.Second), false},
+		{Scope{}, id, "", now, false},
+	} {
+		if tc.scope.Applies(tc.issue, tc.milestone, tc.created, now) != tc.want {
+			t.Fatal(tc)
+		}
+	}
+	for _, ids := range [][]string{{"a", "b"}, {"b", "b"}} {
+		if _, err := Lineage("a", false, false, ids); err == nil {
+			t.Fatal(ids)
+		}
 	}
 }

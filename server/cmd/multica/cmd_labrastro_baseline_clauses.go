@@ -11,9 +11,10 @@ import (
 
 var baselineCmd = newLabrastroProjectBaselineCmd()
 
-func init() {
+func init() { baselineCmd.AddCommand(newClauseCmd()) }
+
+func newClauseCmd() *cobra.Command {
 	root := &cobra.Command{Use: "clause", Short: "Inspect and approve Wiki clause versions"}
-	baselineCmd.AddCommand(root)
 	for _, action := range []string{"list", "get", "approve-pending", "activate"} {
 		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runClause}
 		c.Flags().String("output", "text", "text or json")
@@ -36,6 +37,7 @@ func init() {
 		}
 		root.AddCommand(c)
 	}
+	return root
 }
 func runClause(cmd *cobra.Command, args []string) error {
 	client, err := newAPIClient(cmd)
