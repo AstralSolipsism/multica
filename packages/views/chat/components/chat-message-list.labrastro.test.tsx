@@ -232,49 +232,35 @@ describe("history transcript loading (OL-1166)", () => {
     expect(request).toHaveBeenCalledTimes(2);
     request.mockRestore();
   });
-});
 
-describe("ChatMessageList Skill/MCP badges", () => {
-  const badgeMessages = [
-    taskMsg(0, "tool_use", { tool: "Skill", input: { skill: "ponytail" } }),
-    taskMsg(1, "tool_use", {
-      tool: "call_mcp_tool",
-      input: { ServerName: "docs", ToolName: "search", Arguments: { query: "badges" } },
-    }),
-    taskMsg(2, "tool_use", {
-      tool: "Read",
-      input: { file_path: "/repo/.agents/skills/reviewer/SKILL.md" },
-    }),
-  ];
-
-  it("labels Skill and MCP steps in the live thinking stream", async () => {
-    const qc = new QueryClient();
-    qc.setQueryData(chatKeys.taskMessages(TASK_ID), badgeMessages);
-    renderWithI18n(
-      <QueryClientProvider client={qc}>
-        <ChatMessageList messages={[]} pendingTask={{ task_id: TASK_ID, status: "running" }} availability="online" />
-      </QueryClientProvider>,
-    );
-
-    const skill = await screen.findByText("Skill · ponytail");
-    const mcp = screen.getByText("MCP · docs / search");
-    expect(skill.closest("li")?.querySelector(".icon-book-open")).not.toBeNull();
-    expect(mcp.closest("li")?.querySelector(".icon-plug")).not.toBeNull();
-    expect(screen.getByText("Skill · reviewer")).toBeInTheDocument();
-  });
-
-  it("renders badges when a persisted history fold is opened", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(chatKeys.taskMessages(TASK_ID), badgeMessages);
+  it("shows separate Skill reads and the MCP query and source when history opens", async () => {
+    const qc = queryClient();
+    qc.setQueryData(chatKeys.taskMessages(TASK_ID), [
+      taskMsg(0, "tool_use", { tool: "Read", input: { file_path: "/repo/skills/reviewer/SKILL.md" } }),
+      taskMsg(1, "tool_use", { tool: "Read", input: { file_path: "/repo/skills/writer/SKILL.md" } }),
+      taskMsg(2, "tool_use", {
+        tool: "tavily-search",
+        input: { server: "tavily", arguments: { query: "release checklist" } },
+      }),
+      taskMsg(3, "tool_result", {
+        tool: "tavily-search",
+        output: JSON.stringify({ results: [{ url: "https://example.com/release" }] }),
+      }),
+    ]);
     renderWithI18n(
       <QueryClientProvider client={qc}>
         <ChatMessageList messages={[historyMessage()]} pendingTask={null} availability="online" />
       </QueryClientProvider>,
     );
 
-    fireEvent.click(await screen.findByText("Execution process"));
-    expect(await screen.findByText("Skill · ponytail")).toBeInTheDocument();
-    expect(screen.getByText("MCP · docs / search")).toBeInTheDocument();
-    expect(screen.getByText("Skill · reviewer")).toBeInTheDocument();
+    const fold = screen.getByRole("button", { name: "Execution process" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(fold);
+    expect(await screen.findByRole("button", { name: "Read · Skill · reviewer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read · Skill · writer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "tavily-search · MCP · tavily / tavily-search · release checklist",
+    })).toHaveTextContent("release checklist");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "https://example.com/release");
   });
 });

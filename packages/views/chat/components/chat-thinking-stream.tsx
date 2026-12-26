@@ -1,8 +1,5 @@
 "use client";
 
-import { resolveLabrastroToolCallEvent } from "../../common/task-transcript/labrastro-tool-call";
-import { LabrastroToolCallBadge, LabrastroToolCallIcon } from "../../common/task-transcript/labrastro-tool-call-badge";
-import { callDetailsHidden } from "../../common/task-transcript/tool-details-hidden";
 import { ThinkingLevelBadge } from "../../common/thinking-level-badge";
 import { HistoryProcessContent, HistoryProcessHeader, type HistoryProcess } from "./labrastro-history-process";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +56,9 @@ import {
 } from "./chat-stage";
 import { getSavedWorkLogOpen, saveWorkLogOpen } from "./chat-view-memory";
 import { useT } from "../../i18n";
+import { ToolCallIcon } from "../../common/task-transcript/tool-call-icon";
+import { toolCallBadge } from "../../common/task-transcript/tool-call-semantics";
+import { useToolCallLabels } from "../../common/task-transcript/use-tool-call-labels";
 import "./chat-thinking-stream.css";
 
 /** Twinkle order of the 3x3 pixel matrix — diagonal wave. */
@@ -136,11 +136,13 @@ export function ChatThinkingStream({
 }: ChatThinkingStreamProps) {
   const { t } = useT("chat");
   const { t: tAgents } = useT("agents");
+  const toolCallLabels = useToolCallLabels();
   const reduceMotion = useReducedMotion();
   const resolveStage = useResolveChatStage();
 
   const stepLabels = useMemo<ThinkingStepLabels>(
     () => ({
+      ...toolCallLabels,
       morePaths: (path: string, extraCount: number) =>
         tAgents(($) => $.transcript.patch_summary_more, {
           path,
@@ -162,7 +164,7 @@ export function ChatThinkingStream({
       editTarget: (target: string) =>
         t(($) => $.message_list.thinking.step_edit_target, { target }),
     }),
-    [t, tAgents],
+    [t, tAgents, toolCallLabels],
   );
 
   const { entries, stepCount } = useMemo(
@@ -636,6 +638,7 @@ function ThinkingStepRow({
   phase: "streaming" | "settled";
 }) {
   const { t } = useT("chat");
+  const toolCallLabels = useToolCallLabels();
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedCallSeq, setSelectedCallSeq] = useState<number | null>(null);
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
@@ -690,11 +693,9 @@ function ThinkingStepRow({
   const inspectable = entry.inspectable;
   const useShimmer = isActive && !reduceMotion;
 
-  const call = entry.kind === "step" ? entry.call : entry.calls.length === 1 ? entry.calls[0] : undefined;
-  const badge = call && resolveLabrastroToolCallEvent(call.tool, call.call, callDetailsHidden(call));
   const nodeIcon =
-    badge ? (
-      <LabrastroToolCallIcon call={badge} className="size-4 text-muted-foreground" />
+    entry.toolCall ? (
+      <ToolCallIcon call={entry.toolCall} className="size-4 text-muted-foreground" />
     ) : entry.kind === "search" ? (
       entry.icon === "globe" ? (
         <GlobeSearchGlyph />
@@ -712,10 +713,12 @@ function ThinkingStepRow({
 
   const isToolRow = entry.kind === "search" || Boolean(entry.call);
   const commandParts = entry.kind === "step" ? entry.commandParts : undefined;
+  const semanticCall = entry.kind === "search" ? entry.toolCall : undefined;
+  const semanticSummary = entry.kind === "search" ? entry.toolCallSummary : undefined;
+  const rawTool = entry.kind === "search" ? entry.calls[0]?.tool : entry.call?.tool;
+  const accessibleLabel = entry.toolCall && rawTool ? `${rawTool} · ${label}` : label;
 
-  const labelContent = badge ? (
-    <LabrastroToolCallBadge call={badge} showIcon={false} />
-  ) : commandParts ? (
+  const labelContent = commandParts ? (
     <span
       className={cn(
         "flex max-w-full min-w-0 items-baseline gap-1.5 leading-5",
@@ -755,6 +758,48 @@ function ThinkingStepRow({
           data-text={useShimmer ? commandParts.suffix : undefined}
         >
           {commandParts.suffix}
+        </span>
+      )}
+    </span>
+  ) : semanticCall ? (
+    <span
+      className={cn(
+        "flex max-w-full min-w-0 items-center gap-1.5 leading-5",
+        inspectable &&
+          "group/step-label transition-colors duration-150 hover:text-foreground",
+      )}
+      dir="auto"
+    >
+      <span
+        className={cn(
+          "inline-flex h-5 max-w-[55%] items-center whitespace-nowrap rounded-sm bg-muted/70 px-1.5 text-micro leading-none text-muted-foreground ring-[0.5px] ring-border",
+          semanticCall.kind === "skill" ? "shrink-0" : "min-w-12 flex-[0_999_auto]",
+        )}
+      >
+        <span className="min-w-0 truncate">
+          {toolCallBadge(semanticCall, toolCallLabels)}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "min-w-0 shrink truncate font-medium",
+          useShimmer ? "chat-think__shimmer" : "text-foreground",
+        )}
+        data-text={useShimmer
+          ? semanticCall.kind === "skill" ? semanticCall.name : semanticCall.tool
+          : undefined}
+      >
+        {semanticCall.kind === "skill" ? semanticCall.name : semanticCall.tool}
+      </span>
+      {semanticSummary && (
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            useShimmer ? "chat-think__shimmer" : "text-muted-foreground",
+          )}
+          data-text={useShimmer ? `· ${semanticSummary}` : undefined}
+        >
+          · {semanticSummary}
         </span>
       )}
     </span>
@@ -807,7 +852,7 @@ function ThinkingStepRow({
             }}
           >
             <CollapsibleTrigger
-              aria-label={label}
+              aria-label={accessibleLabel}
               onClick={() => setSelectedCallSeq(null)}
               className="block w-full max-w-full cursor-pointer rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
             >
@@ -933,7 +978,7 @@ function StepInspectSurface({
         <CallDetailBlock
           key={step.seq}
           step={step}
-          showHeader={calls.length > 1 || selectedCallSeq != null}
+          showHeader={calls.length > 1 || selectedCallSeq != null || Boolean(entry.toolCall)}
         />
       ))}
     </div>
