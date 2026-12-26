@@ -40,7 +40,15 @@ func TestPlanQuotaConcurrentObservationsKeepNewest(t *testing.T) {
 		wg.Add(1)
 		go func(at int64) {
 			defer wg.Done()
-			d.recordRuntimePlanQuota("rt-kimi", &protocol.RuntimePlanQuota{Provider: "kimi", ObservedAt: at, Status: "ok"})
+			// Differing content per observation: the newest observation wins
+			// the race (identical content is covered by the unchanged-
+			// timestamp test).
+			used := float64(at)
+			window := protocol.RuntimePlanQuotaWindow{Name: "primary", UsedPercent: &used}
+			d.recordRuntimePlanQuota("rt-kimi", &protocol.RuntimePlanQuota{
+				Provider: "kimi", ObservedAt: at, Status: "ok",
+				Windows: []protocol.RuntimePlanQuotaWindow{window},
+			})
 		}(i)
 	}
 	wg.Wait()

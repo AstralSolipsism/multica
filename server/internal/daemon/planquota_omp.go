@@ -575,12 +575,11 @@ func ompDisabledNote() string {
 	return "credential disabled; re-login required"
 }
 
-// ompPlanQuotaLoop is the daemon-loop entry point for the OMP collector.
-// It resolves the registered omp executable (tests inject a fake path) and
-// targets every local omp runtime; snapshots ride the shared heartbeat
-// channel like the other collectors.
-func (d *Daemon) ompPlanQuotaLoop(ctx context.Context) {
-	d.runPlanQuotaCollector(ctx, ompQuotaProvider, d.cfg.PlanQuotaOmpInterval,
+// ompPlanQuotaLoop is the collector entry point for OMP. It resolves the
+// registered omp executable and targets every local omp runtime; snapshots
+// ride the shared heartbeat channel like the other collectors.
+func (d *Daemon) ompPlanQuotaLoop(ctx context.Context, requests <-chan struct{}) {
+	d.runPlanQuotaCollector(ctx, ompQuotaProvider, requests,
 		func() []string { return d.runtimeIDsForProvider(ompQuotaProvider) },
 		func(ctx context.Context) (*protocol.RuntimePlanQuota, error) {
 			entry, ok := d.agents()[ompQuotaProvider]

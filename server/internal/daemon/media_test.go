@@ -8,12 +8,52 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
+
+// shortenMediaClaimCadence makes the worker's claim pacing test-fast.
+func shortenMediaClaimCadence(t *testing.T, min, max, takeover time.Duration) {
+	t.Helper()
+	oldMin, oldMax, oldTakeover := mediaClaimMinInterval, mediaClaimMaxInterval, mediaTakeoverRecheck
+	mediaClaimMinInterval, mediaClaimMaxInterval, mediaTakeoverRecheck = min, max, takeover
+	t.Cleanup(func() {
+		mediaClaimMinInterval, mediaClaimMaxInterval, mediaTakeoverRecheck = oldMin, oldMax, oldTakeover
+	})
+}
+
+// runIdleMediaWorker serves empty claims, counts them, and returns the
+// daemon:media_available notify function of the worker's daemon.
+func runIdleMediaWorker(t *testing.T, workspaceID string) (func(string), *atomic.Int64) {
+	t.Helper()
+	var claims atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/daemon/media/claim":
+			claims.Add(1)
+			w.Write([]byte(`{}`))
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(server.Close)
+	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor {
+		return artifactMediaExecutor{}
+	}}, client: NewClient(server.URL), wsRPC: newWSRPCClient(wsRPCResponseGrace)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.mediaWorker(ctx, Runtime{ID: "runtime", Provider: "antigravity"}, workspaceID)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return d.mediaAvailable.notify, &claims
+}
 
 // injectedMediaExecutor satisfies the discovery half of mediaExecutor, which
 // an executor injected through Config.MediaExecutor never goes through.
@@ -162,7 +202,7 @@ func TestMediaWorkerReportsDuringShutdown(t *testing.T) {
 	executor := artifactMediaExecutor{path: func(string) (string, error) { cancel(); return "", context.Canceled }}
 	d := &Daemon{cfg: Config{MediaExecutor: func(string, string) mediaExecutor { return executor }}, client: NewClient(server.URL), wsRPC: newWSRPCClient(wsRPCResponseGrace)}
 	done := make(chan struct{})
-	go func() { defer close(done); d.mediaWorker(ctx, Runtime{ID: "runtime", Provider: "antigravity"}) }()
+	go func() { defer close(done); d.mediaWorker(ctx, Runtime{ID: "runtime", Provider: "antigravity"}, "ws-1") }()
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
@@ -178,6 +218,51 @@ func TestMediaWorkerReportsDuringShutdown(t *testing.T) {
 	}
 	if claims.Load() != 1 {
 		t.Fatal("shutdown claimed another job")
+	}
+}
+
+// An empty claim is idling: claims back off instead of keeping the worker's
+// historical fixed pace, but never stop.
+func TestMediaWorkerIdlesBackoff(t *testing.T) {
+	shortenMediaClaimCadence(t, 20*time.Millisecond, 80*time.Millisecond, 30*time.Millisecond)
+	_, claims := runIdleMediaWorker(t, "ws-1")
+
+	waitForQuotaCondition(t, "first claim", func() bool { return claims.Load() >= 1 })
+	// With a fixed 20ms pace this window would see ~13 claims; the backing
+	// off worker manages well under that but stays alive.
+	time.Sleep(250 * time.Millisecond)
+	if got := claims.Load(); got < 3 || got > 7 {
+		t.Fatalf("idle claims in 250ms = %d, want between 3 and 7", got)
+	}
+}
+
+// A daemon:media_available hint claims immediately, not after the idle
+// backoff, and an empty hint-caused claim re-checks after the takeover
+// window rather than a full backoff step.
+func TestMediaWorkerWakesOnAvailableHint(t *testing.T) {
+	shortenMediaClaimCadence(t, 200*time.Millisecond, time.Second, 30*time.Millisecond)
+	notify, claims := runIdleMediaWorker(t, "ws-1")
+
+	// The worker claims once right away on start.
+	waitForQuotaCondition(t, "first claim", func() bool { return claims.Load() >= 1 })
+
+	// Idle: the next claim would wait the 200ms base interval; a hint claims
+	// right away.
+	before := claims.Load()
+	started := time.Now()
+	notify("ws-1")
+	waitForQuotaCondition(t, "woken claim", func() bool { return claims.Load() > before })
+	if elapsed := time.Since(started); elapsed > 150*time.Millisecond {
+		t.Fatalf("woken claim took %v, want it to beat the 200ms idle step", elapsed)
+	}
+
+	// The empty hint-caused claim re-checks after the ~30ms takeover window,
+	// not after another full idle step.
+	before = claims.Load()
+	started = time.Now()
+	waitForQuotaCondition(t, "takeover recheck", func() bool { return claims.Load() > before })
+	if elapsed := time.Since(started); elapsed > 150*time.Millisecond {
+		t.Fatalf("takeover recheck took %v, want the takeover window pace", elapsed)
 	}
 }
 

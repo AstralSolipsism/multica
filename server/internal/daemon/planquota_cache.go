@@ -18,10 +18,10 @@ type planQuotaCacheEntry struct {
 }
 
 // recordRuntimePlanQuota caches a runtime's latest plan/rate-limit snapshot
-// (reported by a periodic collector) so the next heartbeat
-// for that runtime carries it. The entry lives until the runtime leaves the
-// local set — a snapshot stays the "latest known" even across daemon-side
-// quiet periods, matching the server column's last-write-wins semantics.
+// (reported by the event-driven collectors) so the next heartbeat for that
+// runtime carries it. The entry lives until the runtime leaves the local set
+// — a snapshot stays the "latest known" even across daemon-side quiet
+// periods, matching the server column's last-write-wins semantics.
 func (d *Daemon) recordRuntimePlanQuota(runtimeID string, quota *protocol.RuntimePlanQuota) {
 	if runtimeID == "" || quota == nil {
 		return
@@ -45,6 +45,11 @@ func (d *Daemon) recordRuntimePlanQuota(runtimeID string, quota *protocol.Runtim
 		}
 		current := previous.(planQuotaCacheEntry)
 		if current.quota != nil && current.quota.ObservedAt > quota.ObservedAt {
+			return
+		}
+		if samePlanQuota(current.quota, quota) {
+			// Unchanged content: keep the cached timestamp, so the heartbeat
+			// neither rewrites the row nor re-broadcasts it.
 			return
 		}
 		if d.planQuotaCache.CompareAndSwap(runtimeID, previous, entry) {
