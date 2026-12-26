@@ -240,6 +240,7 @@ SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_i
        b.created_at, b.updated_at, b.historical, b.engineering_enabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN $2::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
+       bv.semantic_version_id AS basis_semantic_id, tv.semantic_version_id AS target_semantic_id,
        tv.content_sha256 AS target_hash, (tr.id <> p.current_revision_id) AS pinned_revision,
        tv.applies_to_scope, tv.approved_at, b.issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        b.issue_number, b.issue_title, b.issue_status,
@@ -294,6 +295,8 @@ type ListIssueBaselineClauseBindingsRow struct {
 	PageSlug                      string             `json:"page_slug"`
 	PageTitle                     string             `json:"page_title"`
 	ContentMarkdown               string             `json:"content_markdown"`
+	BasisSemanticID               pgtype.UUID        `json:"basis_semantic_id"`
+	TargetSemanticID              pgtype.UUID        `json:"target_semantic_id"`
 	TargetHash                    string             `json:"target_hash"`
 	PinnedRevision                bool               `json:"pinned_revision"`
 	AppliesToScope                []byte             `json:"applies_to_scope"`
@@ -354,6 +357,8 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 			&i.PageSlug,
 			&i.PageTitle,
 			&i.ContentMarkdown,
+			&i.BasisSemanticID,
+			&i.TargetSemanticID,
 			&i.TargetHash,
 			&i.PinnedRevision,
 			&i.AppliesToScope,

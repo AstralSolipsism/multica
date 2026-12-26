@@ -478,6 +478,27 @@
     "deferred": "Se procesará tras la ejecución actual",
     "steered": "Enviado a la ejecución actual"
   },
+  "impactApply": {
+    "review": "Revisar acciones",
+    "selection": "Selección de {{selected}} de {{total}}",
+    "rebind_unstarted": "Actualizar versión de destino",
+    "notify_in_flight": "Responder en el hilo",
+    "create_gap_issue": "Crear tarea de adaptación",
+    "unknown": "Acción",
+    "once": "Cada acción se ejecuta una vez por destino y revisión. Las tareas nuevas se vinculan a ambas versiones y quedan sin asignar.",
+    "title": "Título de la tarea",
+    "defaultTitle": "Adaptar {{component}} a {{ref}} v{{version}}",
+    "confirm": "Confirmar y aplicar",
+    "pending": "Aplicando...",
+    "results": "Resultados",
+    "applied": "Aplicada",
+    "replayed": "Ya aplicada",
+    "skipped": "Se omitieron {{total}} por cambios de alcance o estado.",
+    "noThread": "Se omitieron {{total}} sin un hilo abierto.",
+    "conflict": "Revisa la configuración del proyecto o cambia el título de la tarea.",
+    "error": "No se pudo confirmar el resultado. Vuelve a intentarlo para recuperar las acciones guardadas.",
+    "close": "Cerrar"
+  },
   "impactPreview": {
     "title": "Vista previa del impacto",
     "affected": "Elementos afectados",

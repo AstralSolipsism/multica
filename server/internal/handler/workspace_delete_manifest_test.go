@@ -128,6 +128,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"issue_pull_request":                 workspaceDelete,
 	"issue_pull_request_exclusion":       workspaceDelete,
 	"issue_reaction":                     workspaceDelete,
+	"project_baseline_impact_action":     workspaceDelete,
 	"issue_review_verdict":               workspaceDelete,
 	"issue_source_context":               workspaceDelete,
 	"issue_source_context_object_intent": workspaceDeleteSettle,

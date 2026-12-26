@@ -2,6 +2,7 @@ import { installLabrastroEngineeringApi, type LabrastroEngineeringApi } from "./
 import { installLabrastroTraceabilityApi, type LabrastroTraceabilityApi } from "./labrastro-traceability-api";
 import { installLabrastroWikiAgentApi, type LabrastroWikiAgentApi } from "./labrastro-wiki-agent-api";
 import { installLabrastroImpactPreviewApi, type LabrastroImpactPreviewApi } from "./labrastro-impact-preview-api";
+import { installLabrastroImpactApplyApi, type LabrastroImpactApplyApi } from "./labrastro-impact-apply-api";
 import { installLabrastroVerdictApi, type LabrastroVerdictApi } from "./labrastro-verdict-api";
 import { installLabrastroClauseBindingApi, type LabrastroClauseBindingApi } from "./labrastro-clause-binding-api";
 import { installLabrastroAgentFolderApi, type LabrastroAgentFolderApi } from "./labrastro-agent-folder-api";
@@ -208,6 +209,7 @@ declare module "./client" {
     LabrastroTraceabilityApi,
     LabrastroWikiAgentApi,
     LabrastroImpactPreviewApi,
+    LabrastroImpactApplyApi,
     LabrastroSkillApi,
     LabrastroMessageDeliveryApi,
     LabrastroLarkApi,
@@ -247,6 +249,7 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroTraceabilityApi(target);
   installLabrastroWikiAgentApi(target);
   installLabrastroImpactPreviewApi(target);
+  installLabrastroImpactApplyApi(target);
   installLabrastroSkillApi(target);
   installLabrastroMessageDeliveryApi(target);
   installLabrastroLarkApi(target);

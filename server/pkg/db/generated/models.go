@@ -2416,6 +2416,19 @@ type ProjectBaselineComment struct {
 	EditedAt     pgtype.Timestamptz `json:"edited_at"`
 }
 
+type ProjectBaselineImpactAction struct {
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	IdempotencyKey   string             `json:"idempotency_key"`
+	SourceRevisionID pgtype.UUID        `json:"source_revision_id"`
+	ClauseID         pgtype.UUID        `json:"clause_id"`
+	ActionKind       string             `json:"action_kind"`
+	TargetProjectID  pgtype.UUID        `json:"target_project_id"`
+	TargetIssueID    pgtype.UUID        `json:"target_issue_id"`
+	CommentID        pgtype.UUID        `json:"comment_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type ProjectBaselinePage struct {
 	ID                 pgtype.UUID        `json:"id"`
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`

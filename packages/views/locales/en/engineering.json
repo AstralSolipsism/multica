@@ -478,6 +478,27 @@
     "deferred": "Queued after the current run",
     "steered": "Sent to the current run"
   },
+  "impactApply": {
+    "review": "Review actions",
+    "selection": "{{selected}} of {{total}} selected",
+    "rebind_unstarted": "Update target version",
+    "notify_in_flight": "Reply in thread",
+    "create_gap_issue": "Create gap issue",
+    "unknown": "Action",
+    "once": "Each action runs once per target and revision. New issues link to both versions and remain unassigned.",
+    "title": "Gap issue title",
+    "defaultTitle": "Align {{component}} with {{ref}} v{{version}}",
+    "confirm": "Confirm and apply",
+    "pending": "Applying...",
+    "results": "Action results",
+    "applied": "Applied",
+    "replayed": "Already applied",
+    "skipped": "Skipped {{total}} because the scope or status changed.",
+    "noThread": "Skipped {{total}} without an open discussion.",
+    "conflict": "Check the project settings or choose a different issue title.",
+    "error": "Couldn’t confirm the result. Retry to retrieve any saved actions.",
+    "close": "Close"
+  },
   "impactPreview": {
     "title": "Preview impact",
     "affected": "Affected items",

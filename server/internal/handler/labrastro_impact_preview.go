@@ -3,6 +3,7 @@ package handler
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -86,14 +88,19 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	if !decodeEngineering(w, r, &q) {
 		return
 	}
-	if preview := h.buildImpactPreview(w, r, s, hidden, q); preview != nil {
-		writeJSON(w, http.StatusOK, preview)
+	p := h.buildImpactPreview(w, r, s, hidden, q)
+	if p == nil {
+		return
 	}
+	writeJSON(w, http.StatusOK, struct {
+		*traceability.ImpactPreviewResult
+		BasisRevisionID string            `json:"basis_revision_id,omitempty"`
+		Actions         []followup.Action `json:"actions,omitempty"`
+	}{p.ImpactPreviewResult, uuidToString(p.before.ID), followup.Candidates(p.ImpactPreviewResult, p.scopes)})
 }
 
-func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *engineeringState, hidden projectaccess.Hidden, q impactRequest) *traceability.ImpactPreviewResult {
-	var err error
-	if err = q.validate(); err != nil {
+func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *engineeringState, hidden projectaccess.Hidden, q impactRequest) *impactComparison {
+	if err := q.validate(); err != nil {
 		writeEngineeringError(w, err)
 		return nil
 	}
@@ -158,21 +165,36 @@ func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *
 		writeEngineeringError(w, err)
 		return nil
 	}
-	p := impactComparison{
-		ImpactPreviewResult: traceability.NewImpactPreview(page.Slug, before.RevisionNumber, after.RevisionNumber, uuidToString(after.ID)),
-		page:                page, catalog: catalog, before: before, after: after, routes: map[string][]string{}, components: map[string][]string{},
-	}
-	if err = p.compare(ctx, h, q, lookup); err == nil && slices.ContainsFunc(p.Changes, traceability.SemanticChange.Propagates) {
-		err = p.trace(ctx, h, s, hidden)
-	}
+	p, err := h.compareImpact(ctx, s, hidden, catalog, page, before, after, q, lookup)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return nil
 	}
+	return p
+}
+
+func (h *Handler) compareImpact(ctx context.Context, s *engineeringState, hidden projectaccess.Hidden, catalog c4Catalog, page db.ProjectBaselinePage, before, after db.ProjectBaselineRevision, q impactRequest, lookup bool) (*impactComparison, error) {
+	p := &impactComparison{
+		ImpactPreviewResult: traceability.NewImpactPreview(page.Slug, before.RevisionNumber, after.RevisionNumber, uuidToString(after.ID)),
+		page:                page, catalog: catalog, before: before, after: after, routes: map[string][]string{}, components: map[string][]string{},
+		versions: map[string]impactVersions{}, scopes: map[string]*followup.Scope{},
+	}
+	exec := h.DB
+	if s.tx != nil {
+		exec = s.tx
+	}
+	if err := p.compare(ctx, exec, q, lookup); err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(p.Changes, traceability.SemanticChange.Propagates) {
+		if err := p.trace(ctx, h, s, hidden); err != nil {
+			return nil, err
+		}
+	}
 	p.Uncertainties.Unmapped = uniqueStrings(p.Uncertainties.Unmapped)
 	p.Uncertainties.Unregistered = uniqueStrings(p.Uncertainties.Unregistered)
 	p.Classify()
-	return p.ImpactPreviewResult
+	return p, nil
 }
 
 // Resolve the pinned revisions on the binding, including the original page
@@ -209,7 +231,27 @@ func (s *engineeringState) changeIssueRevisions(ctx context.Context, hidden proj
 	return before, after, err
 }
 
+type impactVersions struct {
+	basis, target            pgtype.UUID
+	fromSemantic, toSemantic pgtype.UUID
+	pending                  bool
+	scope                    clauses.Scope
+	approved                 pgtype.Timestamptz
+}
+
+func (v impactVersions) applies(b traceBinding) bool {
+	if b.Historical || b.targetSemantic != v.fromSemantic {
+		return false
+	}
+	if b.IssueStatusCategory == issuestatus.CategoryUnstarted && b.RelationKind == "changes" && b.basisSemantic == v.toSemantic {
+		return false // A changes binding must retain two distinct semantic versions.
+	}
+	return !v.pending || v.scope.Applies(parseUUID(b.IssueID), b.milestone, b.created.Time, v.approved.Time)
+}
+
 type impactComparison struct {
+	versions map[string]impactVersions
+	scopes   map[string]*followup.Scope
 	*traceability.ImpactPreviewResult
 	page               db.ProjectBaselinePage
 	catalog            c4Catalog
@@ -220,7 +262,7 @@ type impactComparison struct {
 
 // Unchanged clauses have no version row on a page save. Take the last
 // snapshot at each endpoint, never the current effective or pending head.
-func (p *impactComparison) impactSections(ctx context.Context, h *Handler) ([2][]traceability.ClauseSnapshot, error) {
+func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) ([2][]traceability.ClauseSnapshot, error) {
 	before, after := p.before, p.after
 	var pair [2][]traceability.ClauseSnapshot
 	var docs [2]contractRevision
@@ -230,33 +272,43 @@ func (p *impactComparison) impactSections(ctx context.Context, h *Handler) ([2][
 		}
 	}
 	type version struct {
-		id, semantic, edit string
-		lineage            []string
+		id, semantic, edit          string
+		versionID, sourceRevisionID pgtype.UUID
+		state                       string
+		scope                       []byte
+		approved, effective         pgtype.Timestamptz
+		lineage                     []string
 	}
 	versions := [2]map[string]version{{}, {}}
+	basisByClause := map[string]version{}
 	// Revision numbers are page-local. A move starts the comparison on
 	// the destination page at its first revision, through the pinned target.
 	lineageStart := before.RevisionNumber
 	if before.PageID != after.PageID {
 		lineageStart = 0
 	}
-	rows, err := h.DB.Query(ctx, `WITH endpoints AS (
+	rows, err := exec.Query(ctx, `WITH endpoints AS (
  SELECT id,workspace_id,project_id,page_id,revision_number FROM project_baseline_revision
  WHERE workspace_id=$1 AND project_id=$2 AND id IN ($3,$4)
 ), snapshots AS (
- SELECT DISTINCT ON (e.id,v.clause_id) e.id, v.clause_id,c.clause_key,v.content_sha256,v.semantic_version_id,v.edit_kind
+ SELECT DISTINCT ON (e.id,v.clause_id) e.id, v.clause_id,c.clause_key,v.content_sha256,v.semantic_version_id,v.edit_kind,
+ v.id AS version_id, v.version_state, v.applies_to_scope, v.approved_at, v.effective_at
  FROM endpoints e JOIN project_baseline_revision r ON r.workspace_id=e.workspace_id AND r.project_id=e.project_id AND r.page_id=e.page_id AND r.revision_number<=e.revision_number
  JOIN project_baseline_clause_version v ON v.workspace_id=r.workspace_id AND v.project_id=r.project_id AND v.revision_id=r.id
  JOIN project_baseline_clause c ON c.workspace_id=v.workspace_id AND c.project_id=v.project_id AND c.id=v.clause_id
  ORDER BY e.id,v.clause_id,r.revision_number DESC
 )
 SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_id::text,s.edit_kind,
+ s.version_id,origin.revision_id,s.version_state,s.applies_to_scope,s.approved_at,s.effective_at,
  ARRAY(SELECT l.relation_kind || coalesce(' '||t.clause_key,'') FROM project_baseline_clause_lineage l
  JOIN project_baseline_revision r ON r.workspace_id=l.workspace_id AND r.project_id=l.project_id AND r.id=l.revision_id
  LEFT JOIN project_baseline_clause t ON t.workspace_id=l.workspace_id AND t.project_id=l.project_id AND t.id=l.to_clause_id AND t.id<>l.from_clause_id
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.from_clause_id=s.clause_id AND r.page_id=$5 AND $3 IS NOT NULL AND $4 IS NOT NULL
  AND r.revision_number>LEAST($6::int,$7::int) AND r.revision_number<=GREATEST($6,$7) ORDER BY l.created_at)
-FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
+FROM snapshots s
+JOIN project_baseline_clause_version origin ON origin.workspace_id=$1 AND origin.project_id=$2
+ AND origin.clause_id=s.clause_id AND origin.id=s.semantic_version_id
+ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
 	if err != nil {
 		return pair, err
 	}
@@ -265,7 +317,7 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 		var id pgtype.UUID
 		var key, hash string
 		var v version
-		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.lineage); err != nil {
+		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
 			return pair, err
 		}
 		i := 0
@@ -274,6 +326,9 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 		}
 		if section, err := docs[i].section(key, hash); err == nil && (!section.Explicit || section.Key == key) {
 			versions[i][section.Key] = v
+			if i == 0 {
+				basisByClause[v.id] = v
+			}
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -281,6 +336,27 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 	}
 	if before.ID == after.ID {
 		versions[0] = versions[1]
+	}
+	// Only a saved contract change from a previously effective basis to a
+	// live head can authorize work. A later editorial save is not a new event.
+	for _, to := range versions[1] {
+		id := to.id
+		from := basisByClause[id]
+		if !from.effective.Valid || from.semantic == to.semantic || (to.state != "effective" && to.state != "approved_pending") {
+			continue
+		}
+		v := impactVersions{
+			basis: from.versionID, target: to.versionID,
+			fromSemantic: parseUUID(from.semantic), toSemantic: parseUUID(to.semantic),
+			pending: to.state == "approved_pending", approved: to.approved,
+		}
+		if v.pending {
+			if err := json.Unmarshal(to.scope, &v.scope); err != nil {
+				return pair, err
+			}
+		}
+		p.versions[id] = v
+		p.scopes[id] = &followup.Scope{SourceRevisionID: to.sourceRevisionID.String(), Bindings: map[string]bool{}}
 	}
 	renames := clauses.Renames(docs[0].sections, docs[1].sections)
 	for i, doc := range docs {
@@ -299,7 +375,7 @@ FROM snapshots s ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, be
 	return pair, nil
 }
 
-func (p *impactComparison) compare(ctx context.Context, h *Handler, q impactRequest, lookup bool) error {
+func (p *impactComparison) compare(ctx context.Context, exec dbExecutor, q impactRequest, lookup bool) error {
 	for i, rev := range []*db.ProjectBaselineRevision{&p.before, &p.after} {
 		if rev.ArchivedAt.Valid {
 			rev.ContentMarkdown = ""
@@ -315,7 +391,7 @@ func (p *impactComparison) compare(ctx context.Context, h *Handler, q impactRequ
 	}
 	found := p.CompareModel(p.models[0], p.models[1], q.ImpactSelection, lookup)
 	if q.Component == "" && q.Source == "" {
-		pair, err := p.impactSections(ctx, h)
+		pair, err := p.impactSections(ctx, exec)
 		if err != nil {
 			return err
 		}
@@ -469,6 +545,12 @@ func (p *impactComparison) trace(ctx context.Context, h *Handler, s *engineering
 					path = append(slices.Clip(via), item.PageSlug+"#"+item.FQN)
 				}
 				byClause[id] = append(byClause[id], item.Reference)
+				if scope := p.scopes[id]; scope != nil && len(item.Paths) > 0 {
+					v := p.versions[id]
+					if !v.pending || v.scope.Kind == "new_issues" {
+						scope.Components = append(scope.Components, item.PageSlug+"#"+item.FQN)
+					}
+				}
 			}
 		}
 		if path != nil {
@@ -527,6 +609,9 @@ func (p *impactComparison) impactIssues(ctx context.Context, h *Handler, s *engi
 			p.Uncertainties.Unregistered = append(p.Uncertainties.Unregistered, path[len(path)-1])
 		}
 		for _, b := range row.Bindings {
+			if v, ok := p.versions[row.ClauseID]; ok && v.applies(b) {
+				p.scopes[row.ClauseID].Bindings[b.ID] = true
+			}
 			link := traceability.ImpactLink{Path: path, ClauseID: row.ClauseID, BindingID: b.ID, Relation: b.RelationKind, Origin: b.Origin,
 				Target: b.Target.RevisionNumber, TargetID: b.Target.ID, Applicability: b.Current, Patches: b.Patches}
 			if b.Basis != nil {

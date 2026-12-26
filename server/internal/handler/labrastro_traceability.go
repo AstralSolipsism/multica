@@ -106,6 +106,9 @@ type traceRow struct {
 }
 
 type traceBinding struct {
+	basisSemantic, targetSemantic pgtype.UUID
+	created                       pgtype.Timestamptz
+	milestone                     string
 	issueBaselineBindingItem
 	traceability.Assessment
 	Patches  []traceability.Patch   `json:"patches"`
@@ -317,6 +320,8 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 
 func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *traceIssue, item issueBaselineBindingItem) error {
 	binding := t.binding(item)
+	binding.basisSemantic, binding.targetSemantic = b.BasisSemanticID, b.TargetSemanticID
+	binding.created, binding.milestone = b.IssueCreatedAt, b.Milestone
 	current := !b.Historical || t.category == issuestatus.CategoryDone && b.EngineeringEnabled && b.TargetMatchesEffective
 	applicable := b.TargetMatchesEffective
 	if !b.Historical && b.TargetVersionState == "approved_pending" {

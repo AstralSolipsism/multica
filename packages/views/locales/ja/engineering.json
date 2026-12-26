@@ -478,6 +478,27 @@
     "deferred": "現在の実行後に処理します",
     "steered": "現在の実行に送信しました"
   },
+  "impactApply": {
+    "review": "操作を確認",
+    "selection": "{{total}} 件中 {{selected}} 件を選択",
+    "rebind_unstarted": "対象バージョンを更新",
+    "notify_in_flight": "元のスレッドで通知",
+    "create_gap_issue": "改修タスクを作成",
+    "unknown": "操作",
+    "once": "同じ改訂と対象には各操作を一度だけ実行します。新しいタスクは両バージョンにリンクされ、担当者は未割り当てです。",
+    "title": "改修タスクのタイトル",
+    "defaultTitle": "{{component}} を {{ref}} v{{version}} に合わせる",
+    "confirm": "確認して実行",
+    "pending": "実行中...",
+    "results": "実行結果",
+    "applied": "実行済み",
+    "replayed": "適用済みのため再実行なし",
+    "skipped": "適用範囲またはステータスの変更により {{total}} 件をスキップしました。",
+    "noThread": "返信できるスレッドがないため {{total}} 件をスキップしました。",
+    "conflict": "プロジェクト設定を確認するか、別のタイトルを指定してください。",
+    "error": "結果を確認できません。再試行すると保存済みの結果を取得できます。",
+    "close": "閉じる"
+  },
   "impactPreview": {
     "title": "影響をプレビュー",
     "affected": "関連項目あり",

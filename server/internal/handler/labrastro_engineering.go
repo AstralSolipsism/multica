@@ -247,6 +247,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	h.RegisterLabrastroC4CanvasRoutes(r)
 	h.RegisterLabrastroC4ComponentRoutes(r)
 	h.RegisterLabrastroTraceabilityRoutes(r)
+	h.RegisterLabrastroImpactApplyRoutes(r)
 	h.RegisterLabrastroImpactPreviewRoutes(r)
 	h.RegisterLabrastroWikiAgentRoutes(r)
 	if h.Bus != nil {
@@ -382,13 +383,14 @@ func engineeringActor(r *http.Request) (baselineActor, error) {
 // member locks until its commit; a read takes no locks and runs on h.Queries,
 // so a slow reader never holds up a wiki write or a project edit.
 type engineeringState struct {
-	clauseWrite clauseWriteOptions
-	tx          pgx.Tx
-	q           *db.Queries
-	project     db.Project
-	member      db.Member
-	config      db.ProjectEngineering
-	issuePrefix string
+	clauseWrite   clauseWriteOptions
+	tx            pgx.Tx
+	q             *db.Queries
+	project       db.Project
+	member        db.Member
+	config        db.ProjectEngineering
+	issuePrefix   string
+	workspaceSlug string
 }
 
 func (h *Handler) engineeringState(w http.ResponseWriter, r *http.Request, write bool) (*engineeringState, bool) {
@@ -436,6 +438,7 @@ func (h *Handler) engineeringStateWithAccess(w http.ResponseWriter, r *http.Requ
 		return s.fail(w, r, err)
 	}
 	s.issuePrefix = issuePrefixForWorkspace(workspace)
+	s.workspaceSlug = workspace.Slug
 	s.config, err = s.q.LabrastroGetEngineering(r.Context(), db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.config = db.ProjectEngineering{WorkspaceID: project.WorkspaceID, ProjectID: project.ID, CurrentStage: 1, Stages: []byte("[]"), DeciderMemberIds: []pgtype.UUID{}}
@@ -816,6 +819,9 @@ func (h *Handler) wikiChanged(s *engineeringState, a baselineActor, page db.Proj
 }
 
 func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, workspace pgtype.UUID) error {
+	if err := q.DeleteImpactActionsForWorkspace(ctx, workspace); err != nil {
+		return err
+	}
 	if err := q.DeleteReviewVerdictsForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
@@ -847,7 +853,12 @@ func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, p
 	if err := q.DeleteProjectPRBoundaryChecks(ctx, db.DeleteProjectPRBoundaryChecksParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}
-	return q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID})
+	// Deleting the bindings waits for any cross-project apply holding them.
+	// A separate statement then sees those transactions' committed receipts.
+	if err := q.LabrastroDeleteProjectEngineering(ctx, db.LabrastroDeleteProjectEngineeringParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
+	return q.DeleteImpactActionsForProject(ctx, db.DeleteImpactActionsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID})
 }
 
 func engineeringPendingPredicate(terminal string) string {
