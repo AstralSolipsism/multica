@@ -15,10 +15,12 @@ type Patch struct {
 type Contract struct {
 	Digest  string                `json:"contract_snapshot_sha256"`
 	Clauses []traceability.Clause `json:"clause_versions"`
+	// An inapplicable binding must not turn into a signable empty contract.
+	Incomplete bool `json:"-"`
 }
 
 func ReviewContract(receipt traceability.ContractAssemblyReceipt) Contract {
-	return Contract{receipt.SnapshotSHA256, append(slices.Clone(receipt.AssembledClauses), receipt.OmittedClauses...)}
+	return Contract{Digest: receipt.SnapshotSHA256, Clauses: append(slices.Clone(receipt.AssembledClauses), receipt.OmittedClauses...)}
 }
 
 type Review struct {
@@ -32,6 +34,12 @@ type Assessment struct {
 	IncrementalRecheckPaths []string              `json:"incremental_recheck_paths"`
 	ScopeIncomplete         bool                  `json:"scope_incomplete,omitempty"`
 	AffectedClauses         []traceability.Clause `json:"affected_clauses"`
+}
+
+// Older verdicts could include a draft. Approval can change the state
+// without changing the semantic digest, but cannot validate that review.
+func unapproved(c traceability.Clause) bool {
+	return c.VersionState == "draft" || c.VersionState == "retired"
 }
 
 // Compare the same identities as Assemble, independently of presentation,
@@ -49,7 +57,7 @@ func changedClauses(before, after []traceability.Clause) []traceability.Clause {
 	changed := []traceability.Clause{}
 	for _, c := range after {
 		k := identity(c)
-		if prev, ok := old[k]; !ok || prev.SemanticVersionID != c.SemanticVersionID || prev.BasisSemanticID != c.BasisSemanticID {
+		if prev, ok := old[k]; !ok || unapproved(prev) || prev.SemanticVersionID != c.SemanticVersionID || prev.BasisSemanticID != c.BasisSemanticID {
 			changed = append(changed, c)
 		}
 		delete(old, k)
@@ -71,7 +79,7 @@ func Assess(review *Review, patch Patch, current Contract, paths []string, compl
 		return a
 	}
 	a.Validity = "valid"
-	if review.Digest != current.Digest {
+	if current.Incomplete || review.Digest != current.Digest || slices.ContainsFunc(review.Clauses, unapproved) {
 		a.Validity = "stale_contract"
 		a.AffectedClauses = changedClauses(review.Clauses, current.Clauses)
 	}

@@ -167,6 +167,34 @@ func TestImpactApplySemanticSource(t *testing.T) {
 	}
 }
 
+func TestImpactApplyMilestoneScope(t *testing.T) {
+	env := newClauseDraft(t)
+	f := env.f
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE project_id=$1", f.project)
+	id := dbfx.Issue(t, "Implement", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "member", "POST", id, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	env.milestone(id, 1)
+	env.approve(map[string]any{"kind": "milestone", "milestone": "1"})
+	// Approvals saved before normalization can still carry the display label.
+	dbfx.Exec(t, `UPDATE project_baseline_clause_version SET applies_to_scope='{"kind":"milestone","milestone":"M1"}' WHERE id=$1`, env.target)
+	plan := f.impactPlan(3, 4)
+	if len(plan.Actions) != 1 || plan.Actions[0].IssueID != id {
+		t.Fatal(plan)
+	}
+	env.milestone(id, 2)
+	var result impactResult
+	f.apply(plan).Want(200).JSON(&result)
+	if result.Skipped != 1 || len(result.Results) != 0 {
+		t.Fatal("applied a stale milestone selection", result)
+	}
+	env.milestone(id, 1)
+	f.apply(plan).Want(200).JSON(&result)
+	view, _ := readContractContext(f, id, "member")
+	if len(result.Results) != 1 || len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
+		t.Fatal(result, view)
+	}
+}
+
 func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	env, private := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
 	f := env.f

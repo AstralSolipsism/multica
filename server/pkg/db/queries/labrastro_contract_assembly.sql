@@ -6,7 +6,8 @@ WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3;
 -- The binding pins the target. The live heads only supply a drift notice.
 SELECT b.target_project_id, b.clause_id, b.relation_kind,
        c.clause_key, v.id AS target_version_id, v.revision_id, v.content_sha256,
-       v.semantic_version_id, v.version_state,
+       v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,
+       i.created_at AS issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        basis.id AS basis_version_id, basis.semantic_version_id AS basis_semantic_id,
        basis.revision_id AS basis_revision_id, basis.content_sha256 AS basis_hash,
        newer.id AS newer_version_id, newer.version_state AS newer_state,
@@ -18,6 +19,7 @@ JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_i
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 JOIN project_baseline_clause_version v ON v.workspace_id = c.workspace_id AND v.project_id = c.project_id
     AND v.clause_id = c.id AND v.id = b.target_clause_version_id
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = b.workspace_id AND m.project_id = b.target_project_id AND m.issue_id = b.issue_id
 LEFT JOIN project_baseline_clause_version basis ON basis.workspace_id = c.workspace_id AND basis.project_id = c.project_id
     AND basis.clause_id = c.id AND basis.id = b.basis_clause_version_id AND b.relation_kind = 'changes'
 LEFT JOIN project_baseline_clause_version newer ON newer.workspace_id = c.workspace_id AND newer.project_id = c.project_id

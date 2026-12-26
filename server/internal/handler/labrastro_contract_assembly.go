@@ -162,11 +162,36 @@ func (r contractRevision) section(key, hash string) (clauses.Section, error) {
 }
 
 func assembleIssueContract(ctx context.Context, q *db.Queries, ws, issue pgtype.UUID, rows []db.ListIssueContractTargetsRow, hidden projectaccess.Hidden) (traceability.Assembly, []pgtype.UUID, error) {
+	a, projects, err := directIssueContract(ctx, q, ws, issue, rows, hidden)
+	if err != nil {
+		return traceability.Assembly{}, nil, err
+	}
+	var background []string
+	for _, p := range projects {
+		state := engineeringState{q: q, project: db.Project{WorkspaceID: ws, ID: p}}
+		lines, err := state.contractBackground(ctx, a.AssembledClauses)
+		if err != nil {
+			return traceability.Assembly{}, nil, err
+		}
+		background = append(background, lines...)
+	}
+	a.AddBackground(background)
+	return a, projects, nil
+}
+
+func directIssueContract(ctx context.Context, q *db.Queries, ws, issue pgtype.UUID, rows []db.ListIssueContractTargetsRow, hidden projectaccess.Hidden) (traceability.Assembly, []pgtype.UUID, error) {
 	var projects []pgtype.UUID
 	groups := make(map[pgtype.UUID][]db.ListIssueContractTargetsRow)
 	for _, row := range rows {
 		p := row.TargetProjectID
 		if !hidden.CanSeeProject(p) {
+			continue
+		}
+		applies, err := clauses.TargetApplies(row.VersionState, row.AppliesToScope, issue, row.Milestone, row.IssueCreatedAt.Time, row.ApprovedAt.Time)
+		if err != nil {
+			return traceability.Assembly{}, nil, err
+		}
+		if !applies {
 			continue
 		}
 		if len(groups[p]) == 0 {
@@ -182,18 +207,7 @@ func assembleIssueContract(ctx context.Context, q *db.Queries, ws, issue pgtype.
 		}
 		direct = append(direct, items...)
 	}
-	a := traceability.Assemble(uuidToString(issue), direct)
-	var background []string
-	for _, p := range projects {
-		state := engineeringState{q: q, project: db.Project{WorkspaceID: ws, ID: p}}
-		lines, err := state.contractBackground(ctx, a.AssembledClauses)
-		if err != nil {
-			return traceability.Assembly{}, nil, err
-		}
-		background = append(background, lines...)
-	}
-	a.AddBackground(background)
-	return a, projects, nil
+	return traceability.Assemble(uuidToString(issue), direct), projects, nil
 }
 
 func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgtype.UUID, rows []db.ListIssueContractTargetsRow) ([]traceability.Clause, error) {

@@ -7,7 +7,6 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func (f baselineWikiFixture) matrix(query string) *testutil.Response {
@@ -127,14 +126,13 @@ func TestTraceabilityWikiAndBindingHistory(t *testing.T) {
 	}
 }
 
-func traceDelivery(t *testing.T, env issueBaselineTestEnv) (string, string, func(string, ...string)) {
+func traceDelivery(t *testing.T, env issueBaselineTestEnv, issue string) (string, func(string, ...string)) {
 	t.Helper()
 	f := env.f
-	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
 	for _, table := range []string{"issue_contract_assembly_receipt", "issue_review_verdict", "issue_pr_boundary_check"} {
 		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE issue_id=$1", issue)
 	}
-	issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+	env.change(issue)
 	linkMergedGitHubPRForTest(t, issue, "payments")
 	pr := githubPRIDForTest(t, "payments", 1)
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -148,7 +146,7 @@ func traceDelivery(t *testing.T, env issueBaselineTestEnv) (string, string, func
 	dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
 	claimTaskForRuntimeGuard(t, runtime, daemon)
 	context, _ := readContractContext(f, issue, "member")
-	return issue, pr, func(stage string, refs ...string) {
+	return pr, func(stage string, refs ...string) {
 		t.Helper()
 		input := map[string]any{"stage_kind": stage, "verdict": "approved", "pull_request_id": pr, "head_sha": head, "base_sha": base,
 			"reviewed_paths": []string{"api/orders.go"}, "evidence_refs": refs, "contract_snapshot_sha256": context.Preview.SnapshotSHA256}
@@ -157,20 +155,16 @@ func traceDelivery(t *testing.T, env issueBaselineTestEnv) (string, string, func
 }
 
 func TestTraceabilityCompletedActivation(t *testing.T) {
-	env := newIssueBaselineTestEnv(t, false)
+	env := newClauseDraft(t)
 	f := env.f
 	f.create("admin", "Design", "design", nil, nil, "## [AR-1] Model\n```c4\nspecification { element system }\n"+`model {
   api = system 'API' { metadata { path 'api' } }
   data = system 'Data' { metadata { path 'db' } }
   api -> data 'reads'
 }`+"\n```")
-	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nUpdated", "draft_clause_keys": []string{"BR-1"}}).Want(200)
-	env.basis = env.target
-	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&env.target)
-	issue, _, post := traceDelivery(t, env)
-	scope := map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}}
-	pending := map[string]any{"clause_version_id": env.target, "activation_rule": "on_bound_issues_done", "applies_to_scope": scope}
-	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+env.clause+"/pending-versions", pending, map[string]string{"clauseId": env.clause})).Want(200)
+	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
+	_, post := traceDelivery(t, env, issue)
 	post("primary_review")
 	post("qa", dbfx.Comment(t, issue, "Refund test passed"))
 	read := func(want traceability.State) traceBinding {
@@ -183,10 +177,7 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 		return got.Items[0].Bindings[0]
 	}
 	checkID := read(traceability.Verified).Patches[0].CheckID
-	testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"status": "done"}, map[string]string{"id": issue})).Want(200)
-	if err := testHandler.activateCompletedClauses(t.Context(), db.Issue{ID: parseUUID(issue), WorkspaceID: parseUUID(testWorkspaceID)}); err != nil {
-		t.Fatal(err)
-	}
+	env.complete(env.target, issue)
 	testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"project_id": nil}, map[string]string{"id": issue})).Want(200)
 	if b := read(traceability.Verified); !b.Historical || b.Target.VersionState != "effective" || checkID == "" || b.Patches[0].CheckID != checkID {
 		t.Fatal(b)
@@ -200,7 +191,8 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 func TestTraceabilityVersionedEvidence(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f
-	issue, pr, post := traceDelivery(t, env)
+	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
+	pr, post := traceDelivery(t, env, issue)
 	comment := dbfx.Comment(t, issue, "Verified checkout")
 	file := unlinkedIssueAttachment(t, issue)
 	read := func(state traceability.State) traceBinding {

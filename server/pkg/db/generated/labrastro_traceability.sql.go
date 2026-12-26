@@ -13,11 +13,13 @@ import (
 
 const listTraceabilityContractTargets = `-- name: ListTraceabilityContractTargets :many
 SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind,
-       v.semantic_version_id, basis.semantic_version_id AS basis_semantic_id,
+       v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,
+       COALESCE(m.milestone::text, '')::text AS milestone, basis.semantic_version_id AS basis_semantic_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
 FROM issue_baseline_clause_binding b
 JOIN project_baseline_clause_version v ON v.workspace_id = b.workspace_id AND v.project_id = b.target_project_id
     AND v.clause_id = b.clause_id AND v.id = b.target_clause_version_id
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = b.workspace_id AND m.project_id = b.target_project_id AND m.issue_id = b.issue_id
 LEFT JOIN project_baseline_clause_version basis ON basis.workspace_id = b.workspace_id AND basis.project_id = b.target_project_id
     AND basis.clause_id = b.clause_id AND basis.id = b.basis_clause_version_id AND b.relation_kind = 'changes'
 LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
@@ -31,14 +33,18 @@ type ListTraceabilityContractTargetsParams struct {
 }
 
 type ListTraceabilityContractTargetsRow struct {
-	IssueID            pgtype.UUID `json:"issue_id"`
-	IssueProjectID     pgtype.UUID `json:"issue_project_id"`
-	TargetProjectID    pgtype.UUID `json:"target_project_id"`
-	ClauseID           pgtype.UUID `json:"clause_id"`
-	RelationKind       string      `json:"relation_kind"`
-	SemanticVersionID  pgtype.UUID `json:"semantic_version_id"`
-	BasisSemanticID    pgtype.UUID `json:"basis_semantic_id"`
-	EngineeringEnabled bool        `json:"engineering_enabled"`
+	IssueID            pgtype.UUID        `json:"issue_id"`
+	IssueProjectID     pgtype.UUID        `json:"issue_project_id"`
+	TargetProjectID    pgtype.UUID        `json:"target_project_id"`
+	ClauseID           pgtype.UUID        `json:"clause_id"`
+	RelationKind       string             `json:"relation_kind"`
+	SemanticVersionID  pgtype.UUID        `json:"semantic_version_id"`
+	VersionState       string             `json:"version_state"`
+	AppliesToScope     []byte             `json:"applies_to_scope"`
+	ApprovedAt         pgtype.Timestamptz `json:"approved_at"`
+	Milestone          string             `json:"milestone"`
+	BasisSemanticID    pgtype.UUID        `json:"basis_semantic_id"`
+	EngineeringEnabled bool               `json:"engineering_enabled"`
 }
 
 // Digest the full set of pinned obligations, including other pages and
@@ -59,6 +65,10 @@ func (q *Queries) ListTraceabilityContractTargets(ctx context.Context, arg ListT
 			&i.ClauseID,
 			&i.RelationKind,
 			&i.SemanticVersionID,
+			&i.VersionState,
+			&i.AppliesToScope,
+			&i.ApprovedAt,
+			&i.Milestone,
 			&i.BasisSemanticID,
 			&i.EngineeringEnabled,
 		); err != nil {
