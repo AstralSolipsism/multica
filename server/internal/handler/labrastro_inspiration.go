@@ -367,16 +367,21 @@ func inspirationWriteMethod(method string) bool {
 }
 
 // inspirationAdminOnly reports whether a canonical subpath is an admin-only
-// route: the review queue and its decisions, category administration, and
+// route: the review queue and its decisions, category and purpose edits, and
 // removing a sample from a concept. Editing a page is not among them: kb lets
 // any member edit a live page and refuses the rest itself, in its own words.
 func inspirationAdminOnly(subpath string) bool {
 	if subpath == "categories" || subpath == "review" || strings.HasPrefix(subpath, "review/") {
 		return true
 	}
-	if item, ok := strings.CutPrefix(subpath, "items/"); ok && strings.HasSuffix(item, "/categories") {
-		platform, id, found := strings.Cut(strings.TrimSuffix(item, "/categories"), "/")
-		return found && platform != "" && id != "" && !strings.Contains(id, "/")
+	if item, ok := strings.CutPrefix(subpath, "items/"); ok {
+		for _, suffix := range []string{"/categories", "/purposes"} {
+			if strings.HasSuffix(item, suffix) {
+				platform, id, found := strings.Cut(strings.TrimSuffix(item, suffix), "/")
+				return found && platform != "" && id != "" && !strings.Contains(id, "/")
+			}
+		}
+		return false
 	}
 	concept, ok := strings.CutPrefix(subpath, "concepts/")
 	return ok && strings.HasSuffix(concept, "/unmount")
@@ -477,7 +482,7 @@ func (h *Handler) LabrastroInspirationProxy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if inspirationAdminOnly(subpath) && caller.role != inspirationRoleAdmin {
-		writeInspirationRefusal(w, "admin_required", "the review queue, creating categories and removing samples are reserved for workspace admins", caller)
+		writeInspirationRefusal(w, "admin_required", "review, category and purpose changes, and sample removal are reserved for workspace admins", caller)
 		return
 	}
 	if !h.requireInspirationManagementAgent(w, r, caller) {

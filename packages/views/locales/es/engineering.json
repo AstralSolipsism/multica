@@ -54,6 +54,7 @@
     "updateFailed": "No se pudo actualizar el hito del proyecto. Inténtalo de nuevo."
   },
   "clauseBindings": {
+    "historical": "Vínculo histórico",
     "title": "Cláusulas base",
     "add": "Vincular cláusula",
     "empty": "No hay cláusulas vinculadas. Vincula una para fijar la versión usada en la ejecución y la revisión.",

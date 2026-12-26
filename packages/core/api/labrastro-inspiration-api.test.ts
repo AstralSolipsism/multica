@@ -17,7 +17,7 @@ import {
   InspirationSubmissionListSchema,
   InspirationUndoSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at cf185230760a9f60f9f4e841761c96054525c99a.
+// Byte-identical to kb/tests/fixtures at 55776f2a2e2497456993eb4bfe8a5badeb1aebb0.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -70,8 +70,14 @@ describe("inspiration transport contracts", () => {
     category_create: InspirationOperationSchema,
     category_recreate: InspirationOperationSchema,
     concept: InspirationConceptDetailSchema,
+    concept_ai_admin: InspirationConceptDetailSchema,
+    concept_ai_approved: InspirationConceptDetailSchema,
     concept_create: InspirationOperationSchema,
+    concept_for_mount: InspirationOperationSchema,
     concepts: InspirationConceptListSchema,
+    decide_concept_ai_approve: InspirationOperationSchema,
+    decide_concept_ai_reject: InspirationOperationSchema,
+    decide_mount_ai: InspirationOperationSchema,
     ingest_duplicate: InspirationIngestResultSchema,
     ingest_failed: InspirationIngestResultSchema,
     ingest_paused: InspirationIngestResultSchema,
@@ -80,23 +86,31 @@ describe("inspiration transport contracts", () => {
     item_video: InspirationItemDetailSchema,
     item_video_slice: InspirationItemDetailSchema,
     items: InspirationItemListSchema,
+    items_concept_ai: InspirationItemListSchema,
+    items_purpose: InspirationItemListSchema,
+    items_purpose_ai: InspirationItemListSchema,
     items_recategorized: InspirationItemListSchema,
     jobs: InspirationIngestJobsSchema,
     media_meta: InspirationMediaMetaSchema,
     mount: InspirationOperationSchema,
     my_submissions: InspirationSubmissionListSchema,
+    purposes_replace: InspirationOperationSchema,
     review_all: InspirationReviewSchema,
     review_concept: InspirationReviewSchema,
+    review_concept_ai: InspirationReviewSchema,
     review_mount: InspirationReviewSchema,
+    review_mount_ai: InspirationReviewSchema,
     review_newcat: InspirationReviewSchema,
     review_uncertain: InspirationReviewSchema,
     review_unsorted: InspirationReviewSchema,
     search_fallback: InspirationItemListSchema,
+    status_ai: InspirationStatusSchema,
     status_degraded: InspirationStatusSchema,
     status_member: InspirationStatusSchema,
     status_ok: InspirationStatusSchema,
     undo: InspirationUndoSchema,
     undo_categories: InspirationUndoSchema,
+    undo_purposes: InspirationUndoSchema,
   };
 
   it.each(Object.entries(responseSchemas))("parses real kb response %s through the response policy", (name, schema) => {
@@ -106,6 +120,9 @@ describe("inspiration transport contracts", () => {
 
   it.each([
     ["categories_forbidden", 403],
+    ["concept_ai_hidden", 404],
+    ["items_purpose_invalid", 400],
+    ["purposes_forbidden", 403],
     ["error_400", 400],
     ["error_403", 403],
     ["error_404", 404],
@@ -147,6 +164,28 @@ describe("inspiration transport contracts", () => {
     const headers = new Headers(init.headers);
     expect(headers.get("X-Workspace-ID")).toBe("ws/1");
     expect(headers.get("X-Workspace-Slug")).toBe("");
+  });
+
+  it("combines purpose with gallery filters and requires an undoable receipt on PUT", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(contract.items_purpose))
+      .mockResolvedValueOnce(jsonResponse(contract.purposes_replace))
+      .mockResolvedValueOnce(jsonResponse({}));
+    vi.stubGlobal("fetch", fetcher);
+    const api = client();
+    const list = await api.listInspirationItems("ws-1", { content_type: "video", purpose: "technique", q: "a b" });
+    expect(fetcher.mock.calls[0]![0]).toBe("https://example.test/api/inspiration/items?content_type=video&purpose=technique&q=a+b");
+    expect(list.purpose_counts).toEqual({ reference: 1, technique: 1 });
+    expect(list.items[0]?.purposes).toEqual(["reference", "technique"]);
+
+    await expect(api.updateInspirationItemPurposes("ws-1", "bi/li", "a b", ["reference", "technique"]))
+      .resolves.toEqual(contract.purposes_replace);
+    const [url, init] = fetcher.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("https://example.test/api/inspiration/items/bi%2Fli/a%20b/purposes");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe(JSON.stringify({ purposes: ["reference", "technique"] }));
+    expect(new Headers(init.headers).get("X-Workspace-ID")).toBe("ws-1");
+    await expect(api.updateInspirationItemPurposes("ws-1", "bili", "1", ["reference"])).rejects.toThrow();
   });
 
   it("encodes both item path segments and only adds fallback on demand", () => {

@@ -530,15 +530,9 @@ function useHeightPresenceMotion({
     }
     if (exitingAnimStartedRef.current) return;
     const outer = outerRef.current;
-    if (!allowExitRef.current || !outer || typeof outer.animate !== "function") {
-      safeToRemoveRef.current?.();
-      return;
-    }
+    if (!allowExitRef.current || !outer || typeof outer.animate !== "function") return;
     const startHeight = outer.getBoundingClientRect().height;
-    if (startHeight <= 0.5) {
-      safeToRemoveRef.current?.();
-      return;
-    }
+    if (startHeight <= 0.5) return;
     exitingAnimStartedRef.current = true;
     const computed = getComputedStyle(outer);
     const startMarginTop = Number.parseFloat(computed.marginTop) || 0;
@@ -587,6 +581,12 @@ function useHeightPresenceMotion({
       fadeAnim?.cancel();
     };
   }, [allowExitRef, durationMs, isPresent]);
+
+  // AnimatePresence registers exiting keys in its layout effect, after its
+  // children. A synchronous removal there would leave filtered rows mounted.
+  useEffect(() => {
+    if (!isPresent && !exitingAnimStartedRef.current) safeToRemoveRef.current?.();
+  }, [isPresent]);
 
   return { isPresent, outerRef, innerRef };
 }

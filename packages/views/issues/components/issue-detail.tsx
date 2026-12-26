@@ -4608,6 +4608,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
+  // Recheck access and close stale binding editors after a transfer or completion.
+  const baselineRefs = (
+    <IssueBaselineRefsSection
+      key={`${id}:${issue.project_id}:${issueClosed}`}
+      projectId={issue.project_id}
+      issueId={id}
+      variant={variant}
+      closed={issueClosed}
+    />
+  );
   const sidebarContent = landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
@@ -4623,7 +4633,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         addRow={<IssueSidebarAddRow items={sidebarAddables.filter((item) => item !== sidebarReveal)} onPick={setSidebarReveal} issue={issue} />}
         footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
       />
-      {!isPeek && <IssueBaselineRefsSection projectId={issue.project_id} issueId={id} variant={variant} />}
+      {!isPeek && baselineRefs}
       <YouShouldKnowArchiveSection
         issueId={id}
         identifier={issue.identifier}
@@ -5330,7 +5340,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             </div>
           )}
 
-          {isPeek && <IssueBaselineRefsSection projectId={issue.project_id} issueId={id} variant={variant} />}
+          {isPeek && baselineRefs}
           {issue.source_context && (
             <SourceContextBadge
               context={issue.source_context}

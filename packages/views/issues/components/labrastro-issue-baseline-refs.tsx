@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { IssueClauseBinding, IssueClauseBindingVersion, WikiClause, WikiIssueRef } from "@multica/core/api";
+import { errorCode, type IssueClauseBinding, type IssueClauseBindingVersion, type WikiClause, type WikiIssueRef } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
@@ -54,8 +54,8 @@ export function BaselineRefs({ projectId, items, className }: {
   </section>;
 }
 
-export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
-  projectId: string | null; issueId: string; variant?: "page" | "peek";
+export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }: {
+  projectId: string | null; issueId: string; variant?: "page" | "peek"; closed?: boolean;
 }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
@@ -75,7 +75,13 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
     ...wikiIssueRefsOptions(wsId, project, issueId),
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
-  if (!enabled) return null;
+  if (!enabled) {
+    // Open issues can retain bindings when Engineering is disabled.
+    const showHistory = closed || config.data?.engineering.enabled === false;
+    return showHistory && !guest && (!projectId || config.isSuccess)
+      ? <IssueClauseBindings projectId={null} issueId={issueId} />
+      : null;
+  }
 
   const engineering = config.data?.engineering;
   const issueMilestones = config.data?.issueMilestones ?? {};
@@ -178,7 +184,7 @@ function VersionTags({ binding }: { binding: IssueClauseBinding }) {
     if (version.versionState === "retired") return t(($) => $.clauseBindings.stateRetired);
     return t(($) => $.clauseBindings.stateHistory);
   };
-  const stale = binding.basisSuperseded;
+  const stale = !binding.historical && binding.basisSuperseded;
   const same = binding.basis && binding.target && binding.basis.id === binding.target.id;
   if (!binding.basis && !binding.target) return null;
   return (
@@ -202,24 +208,25 @@ function VersionTags({ binding }: { binding: IssueClauseBinding }) {
   );
 }
 
-function IssueClauseBindings({ projectId, issueId }: { projectId: string; issueId: string }) {
+function IssueClauseBindings({ projectId, issueId }: { projectId: string | null; issueId: string }) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const query = useQuery(issueClauseBindingsOptions(wsId, issueId));
   const verifying = query.isPending || query.isFetching;
   const bindings = query.isSuccess && !verifying ? query.data.items : [];
   const restrictedCount = query.isSuccess && !verifying ? query.data.restrictedCount : 0;
+  if (!projectId && !bindings.length && !restrictedCount && !query.isError) return null;
   return (
     <section className="space-y-1.5 p-2" aria-label={t(($) => $.clauseBindings.title)} data-issue-clause-bindings>
       <div className="flex items-center gap-1.5 px-1">
         <h3 className="text-caption font-medium">{t(($) => $.clauseBindings.title)}</h3>
         {bindings.length ? <Badge size="sm" variant="neutral" count={bindings.length} /> : null}
         <span className="flex-1" />
-        <ClauseBindingEditor
+        {projectId && <ClauseBindingEditor
           issueId={issueId}
           initialProjectId={projectId}
           trigger={<Button type="button" variant="ghost" size="xs"><Plus aria-hidden="true" />{t(($) => $.clauseBindings.add)}</Button>}
-        />
+        />}
       </div>
       {verifying ? <div className="h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-busy="true" aria-label={t(($) => $.clauseBindings.loading)} /> : null}
       {query.isError && !verifying ? (
@@ -249,37 +256,42 @@ function ClauseBindingRow({ binding, issueId }: { binding: IssueClauseBinding; i
   const paths = useWorkspacePaths();
   const remove = useDeleteIssueClauseBinding();
   const title = [binding.pageTitle, binding.title || binding.clauseKey].filter(Boolean).join(" § ");
-  const stale = binding.basisSuperseded;
+  const href = binding.historical && binding.target
+    ? paths.projectDetail(binding.targetProjectId, { tab: "wiki", page: binding.pageSlug, history: true, rev: binding.target.revisionNumber })
+    : wikiAnchorHref(paths.projectDetail(binding.targetProjectId), binding.pageSlug, binding.sectionAnchor || undefined);
+  const tags = <>
+    <Badge size="sm" variant={relationVariants[binding.relationKind]}>{t(($) => $.clauseBindings[binding.relationKind])}</Badge>
+    <VersionTags binding={binding} />
+  </>;
   return (
     <article className="rounded-md border p-2 text-caption transition-colors hover:bg-muted/40">
       <div className="flex items-start gap-1">
         <span className="min-w-0 flex-1">
           {binding.pageSlug ? (
-            <AppLink className="line-clamp-2 break-words hover:underline focus-visible:outline-ring" href={wikiAnchorHref(paths.projectDetail(binding.targetProjectId), binding.pageSlug, binding.sectionAnchor || undefined)}>
+            <AppLink className="line-clamp-2 break-words hover:underline focus-visible:outline-ring" href={href}>
               {title}
             </AppLink>
           ) : <span className="line-clamp-2 break-words">{title}</span>}
           <span className="block text-micro text-muted-foreground">{binding.clauseKey}</span>
         </span>
-        <Button
+        {binding.historical ? <Badge size="sm" variant="neutral">{t(($) => $.clauseBindings.historical)}</Badge> : <Button
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={`${t(($) => $.clauseBindings.unbind)} ${binding.clauseKey}`}
           disabled={remove.isPending}
           onClick={() => void remove.mutateAsync({ issueId, bindingId: binding.id }).catch(() => toast.error(t(($) => $.clauseBindings.unbindFailed)))}
-        ><X aria-hidden="true" /></Button>
+        ><X aria-hidden="true" /></Button>}
       </div>
-      <ClauseBindingEditor
+      {binding.historical ? <div className="mt-1.5 flex flex-wrap items-center gap-1">{tags}</div> : <ClauseBindingEditor
         issueId={issueId}
         initialProjectId={binding.issueProjectId}
         binding={binding}
         trigger={<button type="button" className="mt-1.5 flex max-w-full flex-wrap items-center gap-1 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${t(($) => $.clauseBindings.editTitle)}: ${binding.clauseKey}`}>
-          <Badge size="sm" variant={relationVariants[binding.relationKind]}>{t(($) => $.clauseBindings[binding.relationKind])}</Badge>
-          <VersionTags binding={binding} />
+          {tags}
         </button>}
-      />
-      {stale ? (
+      />}
+      {!binding.historical && binding.basisSuperseded ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">
           <span className="min-w-0 flex-1">{t(($) => $.clauseBindings.staleHint, { number: binding.latestEffective?.revisionNumber ?? "?" })}</span>
           <ClauseBindingEditor
@@ -433,6 +445,7 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
           <label className="block space-y-1 text-caption text-muted-foreground" htmlFor={`${id}-project`}>
             {t(($) => $.clauseBindings.project)}
             <select id={`${id}-project`} className={formControlClass} value={projectId} disabled={!!binding || save.isPending} onChange={(event) => {
+              save.reset();
               setProjectId(event.target.value);
               setClauseId("");
               setBasisVersion("");
@@ -479,7 +492,11 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
                     {clause.approved_pending ? <span>{t(($) => $.wiki.versionPill, { number: clause.approved_pending.revision_number })}</span> : null}
                   </span>
                 </button>)}
-                {clauses.isError || (!clauses.isPending && !filteredClauses.length) ? <p className="p-2 text-caption text-muted-foreground">{clauses.isError ? t(($) => $.clauseBindings.loadFailed) : t(($) => $.clauseBindings.noMatches)}</p> : null}
+                {clauses.isError ? (
+                  <p className="p-2 text-caption text-muted-foreground">
+                    {errorCode(clauses.error) === "engineering_disabled" ? t(($) => $.disabled.title) : t(($) => $.clauseBindings.loadFailed)}
+                  </p>
+                ) : !clauses.isPending && !filteredClauses.length ? <p className="p-2 text-caption text-muted-foreground">{t(($) => $.clauseBindings.noMatches)}</p> : null}
               </div>
             </div>
           )}
@@ -505,7 +522,11 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
             {versionSelect("target")}
           </div>
           {versionsConflict ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.versionDistinct)}</p> : null}
-          {save.isError ? <p className="text-caption text-destructive" role="alert">{t(($) => $.clauseBindings.saveFailed)}</p> : null}
+          {save.isError ? (
+            <p className="text-caption text-destructive" role="alert">
+              {errorCode(save.error) === "engineering_disabled" ? t(($) => $.disabled.title) : t(($) => $.clauseBindings.saveFailed)}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="xs" disabled={save.isPending} onClick={() => setOpen(false)}>{t(($) => $.actions.cancel)}</Button>
             <Button type="submit" size="xs" disabled={save.isPending || !clauseId || (!binding && (!selectedClause || !projectsVerified)) || missingVersion || versionsConflict}>{t(($) => $.actions.save)}</Button>

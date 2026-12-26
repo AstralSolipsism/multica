@@ -54,6 +54,7 @@
     "updateFailed": "Could not update the project milestone. Try again."
   },
   "clauseBindings": {
+    "historical": "Historical binding",
     "title": "Baseline clauses",
     "add": "Bind clause",
     "empty": "No clauses bound yet. Bind one to pin the runtime and review target version.",

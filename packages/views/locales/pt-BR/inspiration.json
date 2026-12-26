@@ -1,4 +1,5 @@
 {
+  "asset_workshop": "Oficina de recursos",
   "common": {
     "retry": "Tentar novamente",
     "reload": "Recarregar",
@@ -45,6 +46,15 @@
     "all": "Toda a inspiração",
     "domain_gallery": "Galeria por área",
     "content_type_label": "Tipo de conteúdo",
+    "purpose_label": "Finalidade do conteúdo",
+    "purpose": {
+      "reference": "Referência",
+      "technique": "Técnica"
+    },
+    "purpose_hint": {
+      "reference": "Referência de estética e textura",
+      "technique": "Método aplicável a fluxos de trabalho, normas ou decisões"
+    },
     "filter_all": "Tudo",
     "filter_video": "Clipes de vídeo",
     "filter_post": "Publicações com imagens",
@@ -55,7 +65,7 @@
     "empty_category_title": "Ainda não há inspiração nesta categoria",
     "empty_title": "Nenhuma inspiração corresponde a estes filtros",
     "empty_all_description": "A inspiração importada e publicada aparecerá aqui.",
-    "empty_filtered_description": "Tente outro tipo de conteúdo ou volte para toda a inspiração.",
+    "empty_filtered_description": "Tente outra finalidade ou outro tipo de conteúdo, ou volte para toda a inspiração.",
     "clear_filter": "Limpar filtro",
     "clear_search": "Limpar pesquisa",
     "open_item": "{{action}}: {{title}}",
@@ -137,6 +147,13 @@
     "resize_window": "Redimensionar a janela da conversa; use as teclas de seta"
   },
   "player": {
+    "purposes": "Finalidade",
+    "purposes_updated": "Finalidade atualizada: {{names}}",
+    "purposes_failed": "Não foi possível salvar. A finalidade continua a mesma. Tente novamente.",
+    "purposes_none": "Não definida",
+    "purposes_min": "Mantenha pelo menos uma finalidade. Para trocar, selecione a outra primeiro.",
+    "purposes_pinned": "Confirmada manualmente",
+    "purposes_pinned_hint": "A reclassificação preservará esta seleção",
     "categories": "Categorias",
     "edit_categories": "Editar",
     "categories_selected": "{{count}} selecionadas",
@@ -242,6 +259,8 @@
     "move_to_new_category": "A aprovação moverá estes {{count}} itens para a nova categoria",
     "new_concept_mount": "Criar conceito e vincular \"{{title}}\"",
     "proposed_by": "Proposto por {{name}}",
+    "full_video": "Vídeo completo · {{duration}}",
+    "full_video_audio": "Faixa de áudio completa · {{duration}}",
     "requested_segment": "Segmento solicitado {{start}}–{{end}} segundos · {{media}}",
     "mount_to_concept": "Vincular ao conceito \"{{title}}\"",
     "no_mount_note": "Nenhuma nota de vinculação fornecida",

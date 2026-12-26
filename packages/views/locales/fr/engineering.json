@@ -54,6 +54,7 @@
     "updateFailed": "Impossible de mettre à jour le jalon du projet. Réessayez."
   },
   "clauseBindings": {
+    "historical": "Liaison historique",
     "title": "Clauses de référence",
     "add": "Lier une clause",
     "empty": "Aucune clause liée. Liez-en une pour fixer la version utilisée par l’exécution et la revue.",

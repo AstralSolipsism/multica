@@ -248,6 +248,49 @@ describe("InspirationGallery and covers", () => {
     expect(within(sidebar).getByRole("button", { name: /设计/ })).toHaveTextContent("5");
   });
 
+  it("tracks purpose counts, toggles a single purpose and keeps the selected category", async () => {
+    const filtered = contract.items_purpose;
+    const all = {
+      ...contract.items_purpose_ai,
+      items: [...filtered.items, ...contract.items_purpose_ai.items.filter((item) => item.content_type === "post")],
+    };
+    vi.mocked(api.listInspirationItems).mockImplementation(async (_ws, params) =>
+      InspirationItemListSchema.parse({
+        ...(params?.purpose === "technique" ? filtered : all),
+        purpose_counts: { reference: 2, technique: 1 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(
+      <InspirationGallery workspaceId="ws-1" categories={galleryCategories} isAdmin={false} onOpenReview={vi.fn()} onFocusChange={vi.fn()} />,
+    );
+    const group = within(screen.getByRole("group", { name: "内容用途" }));
+    const sidebar = within(screen.getByRole("complementary"));
+    const category = sidebar.getByText("构图").closest("button")!;
+    await waitFor(() => expect(category).toHaveTextContent("2"));
+    await user.click(category);
+    const technique = group.getByText("技法经验").closest("button")!;
+    await waitFor(() => expect(technique).toHaveTextContent("1"));
+    await user.click(technique);
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({
+      category: "设计/构图", purpose: "technique", offset: 0,
+    }));
+    await waitFor(() => expect(category).toHaveTextContent("1"));
+    expect(sidebar.getByText("全部灵感").closest("button")).toHaveTextContent("1");
+    expect(category).toHaveAttribute("aria-current", "page");
+    expect(technique).toHaveAttribute("aria-pressed", "true");
+    const marks = within(screen.getByRole("article"));
+    expect(marks.getByText("技法经验")).toHaveClass("font-medium", "text-foreground");
+    expect(marks.getByText("参考素材")).not.toHaveClass("font-medium");
+    await user.click(technique);
+    await waitFor(() => expect(category).toHaveTextContent("2"));
+    expect(group.getByText("参考素材").closest("button")).toHaveTextContent("2");
+    expect(technique).toHaveAttribute("aria-pressed", "false");
+    expect(api.listInspirationItems).toHaveBeenLastCalledWith("ws-1", expect.objectContaining({
+      category: "设计/构图", purpose: undefined,
+    }));
+  });
+
   it("falls back to status category counts but hides the column for old list responses", async () => {
     vi.mocked(api.listInspirationItems).mockResolvedValue(InspirationItemListSchema.parse({
       total: 0,
@@ -403,8 +446,9 @@ describe("InspirationGallery and covers", () => {
     fireEvent.error(first);
     await waitFor(() => expect(document.querySelector("img")).toBeNull());
 
-    const queryKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", ""];
+    const queryKey = [...inspirationKeys.items("ws-1"), "gallery", null, "all", undefined, ""];
     const cached = client.getQueryData(queryKey);
+    expect(cached).toBeDefined();
     await client.refetchQueries({ queryKey: inspirationKeys.items("ws-1") });
     expect(client.getQueryData(queryKey)).toBe(cached);
     await waitFor(() => expect(document.querySelector("img")).not.toBeNull());

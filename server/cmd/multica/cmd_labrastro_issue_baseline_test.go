@@ -27,6 +27,11 @@ func TestIssueBaselineBindResolvesHistoricalClauseRevision(t *testing.T) {
 				},
 			}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/issues/"+testIssueUUID+"/baseline-bindings":
+			if posted != nil {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": "engineering_disabled"})
+				return
+			}
 			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
 				t.Error(err)
 			}
@@ -60,6 +65,38 @@ func TestIssueBaselineBindResolvesHistoricalClauseRevision(t *testing.T) {
 	var response map[string]any
 	if err = json.Unmarshal(out.Bytes(), &response); err != nil || response["id"] != "binding-1" {
 		t.Fatalf("wrong JSON output %q: %v", out.String(), err)
+	}
+	if err = runIssueBaseline(cmd, []string{testIssueUUID}); err == nil || !strings.Contains(err.Error(), "engineering_disabled") || !strings.Contains(err.Error(), "both") {
+		t.Fatalf("missing project enablement guidance: %v", err)
+	}
+}
+
+func TestIssueBaselineListSeparatesDeliveryHistory(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/issues/"+testIssueUUID+"/baseline-bindings" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"items":[
+			{"origin":"clause_binding","id":"a","historical":true,"relation_kind":"changes","clause_key":"BR-4","title":"Rule","target_clause_version_id":"target","basis":{"revision_number":1},"target":{"revision_number":2}},
+			{"origin":"clause_binding","id":"b","relation_kind":"verifies","clause_key":"BR-5","title":"Proof","target_clause_version_id":"proof"}
+		],"restricted_count":1}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("MULTICA_SERVER_URL", srv.URL)
+	t.Setenv("MULTICA_WORKSPACE_ID", "ws-1")
+	t.Setenv("MULTICA_TOKEN", "test-token")
+	cmd, _, err := newIssueBaselineCmd().Find([]string{"list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := runIssueBaseline(cmd, []string{testIssueUUID}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "a changes BR-4 Rule target [historical] basis=v1 target=v2\nb verifies BR-5 Proof proof\n1 restricted reference(s)\n" {
+		t.Fatalf("unexpected list output: %q", out.String())
 	}
 }
 

@@ -54,6 +54,7 @@
     "updateFailed": "無法更新專案里程碑，請重試。"
   },
   "clauseBindings": {
+    "historical": "歷史綁定",
     "title": "基線條款",
     "add": "綁定條款",
     "empty": "尚未綁定條款。綁定後，執行與審閱將依指定版本對齊。",

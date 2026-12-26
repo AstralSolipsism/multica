@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { IssueClauseBindingSchema, setApiInstance, WikiIssueRefSchema, type ApiClient, type WikiClause } from "@multica/core/api";
+import { ApiError, IssueClauseBindingSchema, setApiInstance, WikiIssueRefSchema, type ApiClient, type WikiClause } from "@multica/core/api";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
+import { DropdownMenu, DropdownMenuContent } from "@multica/ui/components/ui/dropdown-menu";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
@@ -74,12 +75,12 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); client.clear(); });
 
-function renderRefs(projectId: string | null, variant?: "page" | "peek") {
+function renderRefs(projectId: string | null, variant?: "page" | "peek", closed = false) {
   return renderWithI18n(<QueryClientProvider client={client}>
     <WorkspaceSlugProvider slug="dev">
       <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
         pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-        <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} />
+        <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} closed={closed} />
       </NavigationProvider>
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
@@ -126,7 +127,7 @@ it("keeps boundary evidence visible when the patch and model have changed", asyn
 });
 
 it.each([null, "project"])("skips engineering section when engineering is unavailable for project %s", async (projectId) => {
-  config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
+  config.mockResolvedValue(null);
   client.setQueryData(sharedKey, { items: [ref] });
   renderRefs(projectId);
   if (projectId) await waitFor(() => expect(config).toHaveBeenCalledWith("ws", projectId));
@@ -136,6 +137,34 @@ it.each([null, "project"])("skips engineering section when engineering is unavai
   expect(bindings).not.toHaveBeenCalled();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
+});
+
+it.each([
+  { projectId: null, closed: true },
+  { projectId: "project", closed: true },
+  { projectId: "project", closed: false },
+])("shows read-only delivery versions for $projectId with closed=$closed", async ({ projectId, closed }) => {
+  if (!closed) config.mockResolvedValue({ engineering: { enabled: false }, issueMilestones: {} });
+  const history = IssueClauseBindingSchema.parse({ ...clauseBindingWire, historical: true });
+  bindings.mockResolvedValue({ items: [history], restrictedCount: 0 });
+  renderRefs(projectId, "page", closed);
+  expect(await screen.findByText("Historical binding")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&history=1&rev=2");
+  expect(screen.getByText("Basis v1 history")).toBeInTheDocument();
+  expect(screen.getByText("Target v2 pending")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Unbind BR-1" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit clause binding: BR-1" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review versions" })).toBeNull();
+  if (!projectId || !closed) expect(screen.queryByRole("button", { name: "Bind clause" })).toBeNull();
+});
+
+it("explains why a disabled project offers no clauses", async () => {
+  client.setDefaultOptions({ queries: { retry: false } });
+  clauses.mockRejectedValue(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+  renderRefs("project");
+  fireEvent.click(await screen.findByRole("button", { name: "Bind clause" }));
+  expect(await screen.findByText("Engineering is not enabled")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 });
 
 it("skips requests and hides the section for guest users", () => {
@@ -156,6 +185,32 @@ it("binds a selection in one request and clears it after success", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "M1 · Foundation" }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone: 1 });
+});
+
+it.each([
+  { label: "No milestone", milestone: null },
+  { label: "M2 · Launch", milestone: 2 },
+])("sets $label through the compact overflow submenu", async ({ label, milestone }) => {
+  config.mockResolvedValue({
+    engineering: { enabled: true, currentStage: 1, stages: [
+      { stage: 1, title: "Foundation", goal: "" },
+      { stage: 2, title: "Launch", goal: "" },
+    ] },
+    issueMilestones: { a: 1, b: 1 },
+  });
+  const saved = vi.fn();
+  renderWithI18n(<QueryClientProvider client={client}>
+    <DropdownMenu open>
+      <DropdownMenuContent>
+        <LabrastroBatchMilestoneAction projectId="project" issueIds={["a", "b"]} triggerRender="submenu" onSaved={saved} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Milestone" }));
+  expect(await screen.findByRole("menuitemradio", { name: "M1 · Foundation" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone });
 });
 
 it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {

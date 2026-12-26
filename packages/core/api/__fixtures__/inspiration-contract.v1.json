@@ -54,6 +54,7 @@
           "platform": "douyin",
           "platform_item_id": "7690497342344039707",
           "post": null,
+          "purposes": [],
           "slice": {
             "end_seconds": 8,
             "preferred_media": "video",
@@ -80,8 +81,148 @@
     "status": "proposed",
     "title": "节奏"
   },
+  "concept_ai_admin": {
+    "category": "设计/构图",
+    "concept_id": "negative-space",
+    "definition": "用大面积留白衬托主体",
+    "format_version": 1,
+    "proposed_by": {
+      "name": "AI",
+      "reason": "两处留白手法可复用",
+      "type": "ai"
+    },
+    "reject_reason": null,
+    "related_concepts": [],
+    "samples": [
+      {
+        "added_by_id": "ai",
+        "added_by_name": "AI",
+        "added_by_type": "ai",
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "purposes": [
+            "reference"
+          ],
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "item_key": "douyin:7690497342344039707",
+        "note": "片头大面积留白",
+        "reject_reason": "",
+        "requested_at": "2026-01-01T08:00:00+08:00",
+        "state": "pending"
+      }
+    ],
+    "scenarios": [
+      "片头",
+      "海报"
+    ],
+    "status": "proposed",
+    "title": "负空间"
+  },
+  "concept_ai_approved": {
+    "category": "设计/构图",
+    "concept_id": "negative-space",
+    "definition": "用大面积留白衬托主体",
+    "format_version": 1,
+    "proposed_by": {
+      "name": "AI",
+      "reason": "两处留白手法可复用",
+      "type": "ai"
+    },
+    "reject_reason": null,
+    "related_concepts": [],
+    "samples": [
+      {
+        "added_by_id": "ai",
+        "added_by_name": "AI",
+        "added_by_type": "ai",
+        "decided_at": "2026-01-01T08:00:00+08:00",
+        "decided_by_id": "a",
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [
+            {
+              "concept_id": "framing",
+              "title": "构图"
+            },
+            {
+              "concept_id": "negative-space",
+              "title": "负空间"
+            }
+          ],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "purposes": [
+            "reference"
+          ],
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "item_key": "douyin:7690497342344039707",
+        "note": "片头大面积留白",
+        "reject_reason": "",
+        "requested_at": "2026-01-01T08:00:00+08:00",
+        "state": "ok"
+      }
+    ],
+    "scenarios": [
+      "片头",
+      "海报"
+    ],
+    "status": "active",
+    "title": "负空间"
+  },
+  "concept_ai_hidden": {
+    "code": "concept_not_found",
+    "message": "概念不存在或不可见"
+  },
   "concept_create": {
     "operation_id": "00000000-0000-4000-8000-000000000004"
+  },
+  "concept_for_mount": {
+    "operation_id": "00000000-0000-4000-8000-00000000000f"
   },
   "concepts": {
     "concepts": [
@@ -92,6 +233,15 @@
         "title": "节奏"
       }
     ]
+  },
+  "decide_concept_ai_approve": {
+    "operation_id": "00000000-0000-4000-8000-000000000011"
+  },
+  "decide_concept_ai_reject": {
+    "operation_id": "00000000-0000-4000-8000-000000000012"
+  },
+  "decide_mount_ai": {
+    "operation_id": "00000000-0000-4000-8000-000000000010"
   },
   "error_400": {
     "code": "invalid_input",
@@ -188,6 +338,8 @@
       "tagline": null
     },
     "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [],
+    "purposes_pinned": false,
     "slice": null,
     "submitted_by": null,
     "summary": "",
@@ -215,6 +367,8 @@
     "platform_item_id": "7690497342344039707",
     "post": null,
     "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [],
+    "purposes_pinned": false,
     "slice": null,
     "submitted_by": {
       "name": "张",
@@ -254,6 +408,8 @@
     "platform_item_id": "7690497342344039707",
     "post": null,
     "published_at": "2026-09-28T16:17:31+08:00",
+    "purposes": [],
+    "purposes_pinned": false,
     "slice": {
       "end_seconds": 8,
       "preferred_media": "video",
@@ -297,6 +453,7 @@
         "platform": "douyin",
         "platform_item_id": "7690497342344039707",
         "post": null,
+        "purposes": [],
         "slice": {
           "end_seconds": 8,
           "preferred_media": "video",
@@ -311,7 +468,184 @@
         "title": "镜头构图"
       }
     ],
+    "purpose_counts": {
+      "reference": 0,
+      "technique": 0
+    },
     "total": 1
+  },
+  "items_concept_ai": {
+    "all_total": 1,
+    "category_counts": {
+      "设计": 1,
+      "设计/构图": 1
+    },
+    "items": [
+      {
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [
+          {
+            "concept_id": "framing",
+            "title": "构图"
+          },
+          {
+            "concept_id": "negative-space",
+            "title": "负空间"
+          }
+        ],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "purposes": [
+          "reference"
+        ],
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      }
+    ],
+    "purpose_counts": {
+      "reference": 1,
+      "technique": 0
+    },
+    "total": 1
+  },
+  "items_purpose": {
+    "all_total": 1,
+    "category_counts": {
+      "设计": 1,
+      "设计/构图": 1
+    },
+    "items": [
+      {
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "purposes": [
+          "reference",
+          "technique"
+        ],
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      }
+    ],
+    "purpose_counts": {
+      "reference": 1,
+      "technique": 1
+    },
+    "total": 1
+  },
+  "items_purpose_ai": {
+    "all_total": 2,
+    "category_counts": {
+      "设计": 2,
+      "设计/构图": 2
+    },
+    "items": [
+      {
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [],
+        "content_type": "video",
+        "duration_seconds": 20.432,
+        "has_cover": true,
+        "highlight": "画面留白",
+        "item_key": "douyin:7690497342344039707",
+        "platform": "douyin",
+        "platform_item_id": "7690497342344039707",
+        "post": null,
+        "purposes": [
+          "reference"
+        ],
+        "slice": {
+          "end_seconds": 8,
+          "preferred_media": "video",
+          "start_seconds": 1
+        },
+        "submitted_by": {
+          "name": "张",
+          "note": null,
+          "user_id": "u",
+          "via": "chat"
+        },
+        "title": "镜头构图"
+      },
+      {
+        "categories": [
+          "设计/构图"
+        ],
+        "category": "设计/构图",
+        "concepts": [],
+        "content_type": "post",
+        "duration_seconds": 0,
+        "has_cover": true,
+        "highlight": "",
+        "item_key": "douyin:9000000000000000001",
+        "platform": "douyin",
+        "platform_item_id": "9000000000000000001",
+        "post": {
+          "aspect_ratio": "3:4",
+          "cover_text": null,
+          "highlight_paragraph": 1,
+          "page_count": 1,
+          "tagline": null
+        },
+        "purposes": [
+          "reference"
+        ],
+        "slice": null,
+        "submitted_by": null,
+        "title": "光影笔记"
+      }
+    ],
+    "purpose_counts": {
+      "reference": 2,
+      "technique": 0
+    },
+    "total": 2
+  },
+  "items_purpose_invalid": {
+    "code": "invalid_input",
+    "message": "输入有误，请检查填写的内容"
   },
   "items_recategorized": {
     "all_total": 1,
@@ -334,6 +668,7 @@
         "platform": "douyin",
         "platform_item_id": "7690497342344039707",
         "post": null,
+        "purposes": [],
         "slice": {
           "end_seconds": 8,
           "preferred_media": "video",
@@ -348,6 +683,10 @@
         "title": "镜头构图"
       }
     ],
+    "purpose_counts": {
+      "reference": 0,
+      "technique": 0
+    },
     "total": 1
   },
   "jobs": {
@@ -398,6 +737,7 @@
           "platform": "douyin",
           "platform_item_id": "7690497342344039707",
           "post": null,
+          "purposes": [],
           "slice": {
             "end_seconds": 8,
             "preferred_media": "video",
@@ -442,6 +782,19 @@
     ],
     "my_pending_count": 2
   },
+  "purposes_forbidden": {
+    "caller": {
+      "name": "张",
+      "role": "member",
+      "user_id": "u"
+    },
+    "code": "admin_required",
+    "message": "仅管理员可执行此操作",
+    "my_pending_count": 0
+  },
+  "purposes_replace": {
+    "operation_id": "00000000-0000-4000-8000-00000000000e"
+  },
   "review_all": {
     "items": [
       {
@@ -458,6 +811,7 @@
           "platform": "douyin",
           "platform_item_id": "9000000000000000000",
           "post": null,
+          "purposes": [],
           "slice": null,
           "submitted_by": null,
           "title": "镜头构图"
@@ -494,6 +848,7 @@
             "page_count": 1,
             "tagline": null
           },
+          "purposes": [],
           "slice": null,
           "submitted_by": null,
           "title": "光影笔记"
@@ -523,6 +878,7 @@
             "platform": "douyin",
             "platform_item_id": "7690497342344039707",
             "post": null,
+            "purposes": [],
             "slice": {
               "end_seconds": 8,
               "preferred_media": "video",
@@ -594,6 +950,7 @@
           "platform": "douyin",
           "platform_item_id": "7690497342344039707",
           "post": null,
+          "purposes": [],
           "slice": {
             "end_seconds": 8,
             "preferred_media": "video",
@@ -652,6 +1009,75 @@
     ],
     "total": 1
   },
+  "review_concept_ai": {
+    "items": [
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "negative-space",
+          "definition": "用大面积留白衬托主体",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "AI",
+            "reason": "两处留白手法可复用",
+            "type": "ai"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [
+            "片头",
+            "海报"
+          ],
+          "status": "proposed",
+          "title": "负空间"
+        },
+        "kind": "concept",
+        "review_id": "concept:negative-space"
+      },
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "light-shadow",
+          "definition": "明暗对比",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "AI",
+            "reason": "泛泛的领域大词",
+            "type": "ai"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "光影"
+        },
+        "kind": "concept",
+        "review_id": "concept:light-shadow"
+      },
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "kind": "concept",
+        "review_id": "concept:rhythm"
+      }
+    ],
+    "total": 3
+  },
   "review_mount": {
     "items": [
       {
@@ -686,6 +1112,7 @@
           "platform": "douyin",
           "platform_item_id": "7690497342344039707",
           "post": null,
+          "purposes": [],
           "slice": {
             "end_seconds": 8,
             "preferred_media": "video",
@@ -718,6 +1145,131 @@
     ],
     "total": 1
   },
+  "review_mount_ai": {
+    "items": [
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "rhythm",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": {
+            "name": "张",
+            "reason": "观察留白",
+            "role": "member",
+            "user_id": "u"
+          },
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "proposed",
+          "title": "节奏"
+        },
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "purposes": [
+            "reference"
+          ],
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "kind": "mount",
+        "review_id": "mount:rhythm:douyin:7690497342344039707",
+        "sample": {
+          "added_by_id": "u",
+          "added_by_name": "张",
+          "added_by_type": "member",
+          "end_seconds": 6.0,
+          "item_key": "douyin:7690497342344039707",
+          "note": "听节拍",
+          "preferred_media": "audio",
+          "reject_reason": "",
+          "requested_at": "2026-01-01T08:00:00+08:00",
+          "start_seconds": 2.0,
+          "state": "pending"
+        }
+      },
+      {
+        "concept": {
+          "category": "设计/构图",
+          "concept_id": "framing",
+          "definition": "",
+          "format_version": 1,
+          "proposed_by": null,
+          "reject_reason": null,
+          "related_concepts": [],
+          "scenarios": [],
+          "status": "active",
+          "title": "构图"
+        },
+        "item": {
+          "categories": [
+            "设计/构图"
+          ],
+          "category": "设计/构图",
+          "concepts": [],
+          "content_type": "video",
+          "duration_seconds": 20.432,
+          "has_cover": true,
+          "highlight": "画面留白",
+          "item_key": "douyin:7690497342344039707",
+          "platform": "douyin",
+          "platform_item_id": "7690497342344039707",
+          "post": null,
+          "purposes": [
+            "reference"
+          ],
+          "slice": {
+            "end_seconds": 8,
+            "preferred_media": "video",
+            "start_seconds": 1
+          },
+          "submitted_by": {
+            "name": "张",
+            "note": null,
+            "user_id": "u",
+            "via": "chat"
+          },
+          "title": "镜头构图"
+        },
+        "kind": "mount",
+        "review_id": "mount:framing:douyin:7690497342344039707",
+        "sample": {
+          "added_by_id": "ai",
+          "added_by_name": "AI",
+          "added_by_type": "ai",
+          "item_key": "douyin:7690497342344039707",
+          "note": "开场构图",
+          "reject_reason": "",
+          "requested_at": "2026-01-01T08:00:00+08:00",
+          "state": "pending"
+        }
+      }
+    ],
+    "total": 2
+  },
   "review_newcat": {
     "items": [
       {
@@ -741,6 +1293,7 @@
             "platform": "douyin",
             "platform_item_id": "7690497342344039707",
             "post": null,
+            "purposes": [],
             "slice": {
               "end_seconds": 8,
               "preferred_media": "video",
@@ -792,6 +1345,7 @@
             "page_count": 1,
             "tagline": null
           },
+          "purposes": [],
           "slice": null,
           "submitted_by": null,
           "title": "光影笔记"
@@ -819,6 +1373,7 @@
           "platform": "douyin",
           "platform_item_id": "9000000000000000000",
           "post": null,
+          "purposes": [],
           "slice": null,
           "submitted_by": null,
           "title": "镜头构图"
@@ -852,6 +1407,7 @@
         "platform": "douyin",
         "platform_item_id": "7690497342344039707",
         "post": null,
+        "purposes": [],
         "slice": {
           "end_seconds": 8,
           "preferred_media": "video",
@@ -866,7 +1422,73 @@
         "title": "镜头构图"
       }
     ],
+    "purpose_counts": {
+      "reference": 0,
+      "technique": 0
+    },
     "total": 1
+  },
+  "status_ai": {
+    "caller": {
+      "name": "张",
+      "role": "admin",
+      "user_id": "a"
+    },
+    "categories": [
+      {
+        "hue": 330,
+        "id": "c1",
+        "item_count": 2,
+        "parent": "",
+        "path": "设计"
+      },
+      {
+        "hue": 257,
+        "id": "c2",
+        "item_count": 2,
+        "parent": "设计",
+        "path": "设计/构图"
+      }
+    ],
+    "concepts": [
+      {
+        "category": "设计/构图",
+        "concept_id": "framing",
+        "status": "active",
+        "title": "构图"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "light-shadow",
+        "status": "proposed",
+        "title": "光影"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "negative-space",
+        "status": "proposed",
+        "title": "负空间"
+      },
+      {
+        "category": "设计/构图",
+        "concept_id": "rhythm",
+        "status": "proposed",
+        "title": "节奏"
+      }
+    ],
+    "gallery_total": 2,
+    "health": {
+      "derived_missing_count": 0,
+      "derived_unsynced_count": 0,
+      "gpu_deferred": null,
+      "model_circuits": [],
+      "original_error_count": 0,
+      "source_circuits": [],
+      "status": "ok"
+    },
+    "ingest_running_total": 1,
+    "my_pending_total": 0,
+    "review_pending_total": 7
   },
   "status_degraded": {
     "caller": {
@@ -996,6 +1618,10 @@
   },
   "undo_categories": {
     "operation_id": "00000000-0000-4000-8000-00000000000d",
+    "undone": true
+  },
+  "undo_purposes": {
+    "operation_id": "00000000-0000-4000-8000-00000000000e",
     "undone": true
   }
 }

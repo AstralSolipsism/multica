@@ -15,11 +15,12 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { CircleCheck, FolderPlus, ListChecks, Play, Sparkles, Undo2 } from "@multica/ui/icons";
 import { toast } from "sonner";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { useInspirationPlayer } from "./player";
 import { InspirationCover } from "./item-cover";
 import { useInspirationUndo } from "./use-inspiration-undo";
 import { inspirationErrorMessage } from "./errors";
+import { formatInspirationDuration } from "./format";
 import { anchoredSampleItem } from "./sample-anchor";
 
 function ItemPreview({ item, onOpen }: { item: InspirationCard; onOpen: (item: InspirationCard) => void }) {
@@ -47,6 +48,7 @@ function ItemPreview({ item, onOpen }: { item: InspirationCard; onOpen: (item: I
 
 export function InspirationReview({ workspaceId }: { workspaceId: string }) {
   const { t } = useT("inspiration");
+  const seconds = new Intl.NumberFormat(useLocale(), { maximumFractionDigits: 1, useGrouping: false });
   const queryClient = useQueryClient();
   const { openItem } = useInspirationPlayer();
   const undo = useInspirationUndo(workspaceId, {
@@ -137,6 +139,24 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
       case "emptied": return t(($) => $.review.pending_emptied);
       default: return item.kind === "unsorted" ? t(($) => $.review.unsorted_reason) : t(($) => $.review.uncertain_reason);
     }
+  };
+
+  const mountLabel = ({ item, sample }: Extract<InspirationReviewItem, { kind: "mount" }>) => {
+    if (item.content_type === "post") {
+      return t(($) => $.wiki.paragraph, { number: (sample.highlight_paragraph ?? item.post?.highlight_paragraph ?? 0) + 1 });
+    }
+    const start = sample.start_seconds ?? item.slice?.start_seconds;
+    const end = sample.end_seconds ?? item.slice?.end_seconds;
+    const audio = (sample.preferred_media ?? item.slice?.preferred_media) === "audio";
+    if (start == null && end == null) {
+      const duration = formatInspirationDuration(item.duration_seconds);
+      return audio ? t(($) => $.review.full_video_audio, { duration }) : t(($) => $.review.full_video, { duration });
+    }
+    return t(($) => $.review.requested_segment, {
+      start: seconds.format(start ?? 0),
+      end: seconds.format(end ?? item.duration_seconds),
+      media: audio ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip),
+    });
   };
 
   const approve = (item: InspirationReviewItem) => {
@@ -281,7 +301,9 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                       {(item.kind === "newcat" || item.kind === "concept" || item.kind === "mount") && <Sparkles aria-hidden />}
                       {filters.find((entry) => entry.value === item.kind)?.label}
                     </Badge>
-                    {item.kind !== "newcat" && item.kind !== "concept" && item.item.submitted_by?.name && (
+                    {item.kind === "mount" ? (
+                      <span className="text-caption text-muted-foreground">{t(($) => $.review.proposed_by, { name: item.sample.added_by_name })}</span>
+                    ) : item.kind !== "newcat" && item.kind !== "concept" && item.item.submitted_by?.name && (
                       <span className="text-caption text-muted-foreground">{t(($) => $.review.submitted_by, { name: item.item.submitted_by.name })}</span>
                     )}
                   </div>
@@ -419,14 +441,7 @@ export function InspirationReview({ workspaceId }: { workspaceId: string }) {
                       </h2>
                       <p className="mt-1 text-body text-muted-foreground">{item.item.title}</p>
                       <p className="mt-2 text-caption text-muted-foreground">
-                        {item.item.content_type === "video"
-                          ? t(($) => $.review.requested_segment, {
-                              start: item.sample.start_seconds ?? item.item.slice?.start_seconds ?? 0,
-                              end: item.sample.end_seconds ?? item.item.slice?.end_seconds ?? item.item.duration_seconds,
-                              media: (item.sample.preferred_media ?? item.item.slice?.preferred_media) === "audio"
-                                ? t(($) => $.player.audio_clip) : t(($) => $.common.video_clip),
-                            })
-                          : t(($) => $.wiki.paragraph, { number: (item.sample.highlight_paragraph ?? item.item.post?.highlight_paragraph ?? 0) + 1 })}
+                        {mountLabel(item)}
                       </p>
                       <blockquote className="mt-3 rounded-lg bg-muted px-3 py-2 text-body text-foreground">
                         {item.sample.note || t(($) => $.review.no_mount_note)}

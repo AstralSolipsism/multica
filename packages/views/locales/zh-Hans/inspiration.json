@@ -1,4 +1,5 @@
 {
+  "asset_workshop": "资产工坊",
   "common": {
     "retry": "重试",
     "reload": "重新加载",
@@ -45,6 +46,15 @@
     "all": "全部灵感",
     "domain_gallery": "领域画廊",
     "content_type_label": "内容形态",
+    "purpose_label": "内容用途",
+    "purpose": {
+      "reference": "参考素材",
+      "technique": "技法经验"
+    },
+    "purpose_hint": {
+      "reference": "审美与质感参考",
+      "technique": "可落到工作流、规范或决策的做法"
+    },
     "filter_all": "全部",
     "filter_video": "视频切片",
     "filter_post": "图文帖子",
@@ -55,7 +65,7 @@
     "empty_category_title": "这个分类还没有灵感",
     "empty_title": "没有符合条件的灵感",
     "empty_all_description": "入库并上架的灵感会显示在这里。",
-    "empty_filtered_description": "换一个内容形态，或回到全部灵感。",
+    "empty_filtered_description": "换一个用途或内容形态，或回到全部灵感。",
     "clear_filter": "清除筛选",
     "clear_search": "清空搜索",
     "open_item": "{{action}}：{{title}}",
@@ -137,6 +147,13 @@
     "resize_window": "调整对话窗口大小，使用方向键"
   },
   "player": {
+    "purposes": "用途",
+    "purposes_updated": "已更新用途：{{names}}",
+    "purposes_failed": "保存失败，用途未改变。请重试。",
+    "purposes_none": "未标注",
+    "purposes_min": "至少保留一项用途，改选请先点另一项。",
+    "purposes_pinned": "已人工确认",
+    "purposes_pinned_hint": "重新归类不会覆盖",
     "categories": "分类",
     "edit_categories": "修改",
     "categories_selected": "已选 {{count}} 个",
@@ -242,6 +259,8 @@
     "move_to_new_category": "同意后将这 {{count}} 条移入新分类",
     "new_concept_mount": "新建概念并挂载\"{{title}}\"",
     "proposed_by": "提案人 {{name}}",
+    "full_video": "整条视频 · {{duration}}",
+    "full_video_audio": "整条视频的音频 · {{duration}}",
     "requested_segment": "申请片段 {{start}}–{{end}} 秒 · {{media}}",
     "mount_to_concept": "挂载到概念\"{{title}}\"",
     "no_mount_note": "未填写挂载说明",

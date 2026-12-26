@@ -1,13 +1,15 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   InspirationCategorySchema,
   InspirationIngestJobsSchema,
+  InspirationItemDetailSchema,
   InspirationItemListSchema,
   InspirationReviewItemSchema,
   InspirationStatusSchema,
   InspirationSubmissionSchema,
 } from "./labrastro-inspiration-schemas";
-// Byte-identical to kb/tests/fixtures at cf185230760a9f60f9f4e841761c96054525c99a.
+// Byte-identical to kb/tests/fixtures at 55776f2a2e2497456993eb4bfe8a5badeb1aebb0.
 import contract from "./__fixtures__/inspiration-contract.v1.json";
 
 const item = {
@@ -28,6 +30,17 @@ const item = {
 };
 
 describe("inspiration row compatibility", () => {
+  it("defaults legacy purposes without inventing counts or manual confirmation", () => {
+    const legacy = InspirationItemListSchema.parse({ total: 1, items: [item] });
+    expect(legacy.items[0]?.purposes).toEqual([]);
+    expect(legacy.purpose_counts).toBeUndefined();
+    const detail = { ...contract.item_video, purposes_pinned: undefined };
+    expect(InspirationItemDetailSchema.parse(detail).purposes_pinned).toBeUndefined();
+    expect(InspirationItemDetailSchema.safeParse({ ...detail, purposes_pinned: "false" }).success).toBe(false);
+    expect(InspirationItemListSchema.safeParse({ total: 1, items: [{ ...item, purposes: ["other"] }] }).success).toBe(false);
+    expect(InspirationItemListSchema.safeParse({ ...legacy, purpose_counts: { reference: -1, technique: 0 } }).success).toBe(false);
+  });
+
   it("parses category counts and remains compatible with older kb responses", () => {
     const category = contract.status_ok.categories[0]!;
     expect(InspirationCategorySchema.parse(category).item_count).toBe(category.item_count);
