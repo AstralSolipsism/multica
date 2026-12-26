@@ -28,6 +28,7 @@ import {
   type InspirationManagementAgent,
   type InspirationMountInput,
   type InspirationOperation,
+  type InspirationPurpose,
   type InspirationReview,
   type InspirationReviewKind,
   type InspirationStatus,
@@ -96,6 +97,7 @@ const labrastroInspirationApi = {
       category?: string;
       concept_id?: string;
       content_type?: "video" | "post";
+      purpose?: InspirationPurpose;
       q?: string;
       offset?: number;
       limit?: number;
@@ -103,7 +105,7 @@ const labrastroInspirationApi = {
     } = {},
   ): Promise<InspirationItemList> {
     const search = new URLSearchParams();
-    for (const key of ["category", "concept_id", "content_type", "q"] as const) {
+    for (const key of ["category", "concept_id", "content_type", "purpose", "q"] as const) {
       const value = params[key];
       if (value) search.set(key, value);
     }
@@ -140,6 +142,21 @@ const labrastroInspirationApi = {
       body: JSON.stringify({ categories }),
     });
     return parseRequiredResponse(raw, InspirationOperationSchema, "PUT /api/inspiration/items/:platform/:id/categories");
+  },
+
+  async updateInspirationItemPurposes(
+    this: ApiClient,
+    wsId: string,
+    platform: string,
+    platformItemId: string,
+    purposes: InspirationPurpose[],
+  ): Promise<InspirationOperation> {
+    const raw = await clientFetch<unknown>(this, `${itemPath(platform, platformItemId)}/purposes`, {
+      method: "PUT",
+      headers: workspaceHeaders(wsId),
+      body: JSON.stringify({ purposes }),
+    });
+    return parseRequiredResponse(raw, InspirationOperationSchema, "PUT /api/inspiration/items/:platform/:id/purposes");
   },
 
   async getInspirationManagementAgent(this: ApiClient, wsId: string): Promise<InspirationManagementAgent> {
