@@ -1,8 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { api } from "../api";
+import type { C4LookupKind } from "../api/labrastro-c4-api";
+import { clauseBindingKeys } from "./clause-binding-queries";
 import { engineeringProjectKeys } from "./engineering-query-keys";
-export type { C4CanvasModel, C4ModelDiff } from "../api/labrastro-c4-api";
+export type { C4CanvasModel, C4Component, C4ModelDiff } from "../api/labrastro-c4-api";
 
 // References pin the page UUID (survives slug changes), never the model or a URL.
 const reference = z.object({
@@ -23,6 +25,19 @@ export function c4Options(wsId: string, projectId: string, page: string, revisio
     queryKey: [...engineeringProjectKeys.wikiPageAll(wsId, projectId, page), "c4", revision ?? "current"],
     queryFn: () => api.getWikiC4(wsId, projectId, page, revision),
     retry: false,
+  });
+}
+
+export function c4ComponentOptions(wsId: string, projectId: string, page: string, revision: number, latest: number, query: string, kind?: C4LookupKind) {
+  return queryOptions({
+    // A pinned model can have a new successor or lose access to a linked issue.
+    queryKey: [...clauseBindingKeys.all(wsId), "c4", projectId, page, revision, latest, kind, query],
+    queryFn: ({ signal }) => api.getWikiC4Components(wsId, projectId, page, revision, query, signal, kind),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 

@@ -9,6 +9,7 @@ import { RichContent } from "../../rich-content";
 import { renderWithI18n } from "../../test/i18n";
 import { C4Surface, C4WikiPage } from "./engineering-baseline-c4-host";
 import { C4Draft } from "./engineering-baseline-c4-draft";
+import { BaselineC4Canvas } from "./engineering-baseline-c4-canvas";
 import { WikiMarkdown } from "./engineering-baseline-markdown";
 import { layout, overlay } from "./engineering-baseline-c4-graph";
 
@@ -93,4 +94,56 @@ it("keeps the removed node and directed relationship in the computed diff layer"
   const graph = await layout(scene, false);
   expect(graph.edges[0]?.data?.path.startsWith("M")).toBe(true);
   expect(graph.nodes[0]?.position).not.toEqual(graph.nodes[1]?.position);
+});
+
+it("looks up a pinned owner by path, navigates to the node and hides prior PRs after access is lost", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(workspaceKeys.list(), [{ slug: "acme", id: "ws" }]);
+  const revision = { page_id: page, page_slug: "map", revision_number: 2, latest_revision_number: 3,
+    is_stale_render: true, source_sha256: "sha" };
+  const queries: [string | null, string | null][] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    const url = new URL(path);
+    if (url.pathname.endsWith("/components")) {
+      queries.push([url.searchParams.get("kind"), url.searchParams.get("query")]);
+      if (url.searchParams.get("kind") === "component") return Response.json({}, { status: 403 });
+      return Response.json({ issue_prefix: "AC", items: [{
+        ...revision, fqn: child.id, title: child.title, kind: "component", contract: true, paths: ["api/orders"],
+        current_paths: [], tests: ["orders_test.go::TestOrder"], status: "deleted", last_verified_revision_number: 2,
+        clauses: [{ clause_id: "c1", clause_key: "BR-4", page_slug: "rules", section_anchor: "BR-4", title: "Dispatch" }],
+        historical_prs: [{ id: "pr1", issue_id: "i1", issue_number: 7, clause_id: "c1", repo_owner: "acme",
+          repo_name: "store", pr_number: 12, title: "Order processing", html_url: "https://example.test/store/pull/12" }],
+      }] });
+    }
+    return Response.json({ ...revision, elements: [node, child].map(n => ({ ...n, tags: [], metadata: {}, kind: "system" })),
+      edges: [], views: [index, inside], diagnostics: [] });
+  });
+  setApiInstance(new ApiClient("https://wiki.test"));
+  renderWithI18n(<QueryClientProvider client={qc}>
+    <WorkspaceSlugProvider slug="acme">
+      <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(), pathname: "/", hash: "", searchParams: new URLSearchParams(), getShareableUrl: path => path }}>
+        <BaselineC4Canvas variant="wiki" {...ref} />
+      </NavigationProvider>
+    </WorkspaceSlugProvider>
+  </QueryClientProvider>);
+  const input = await screen.findByRole("searchbox");
+  input.focus();
+  fireEvent.change(input, { target: { value: "api/orders/form.ts" } });
+  fireEvent.submit(screen.getByRole("search"));
+  expect(await screen.findByText("Deleted")).toBeInTheDocument();
+  expect(input).toHaveFocus();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input).toHaveFocus();
+  expect(screen.queryByText("Deleted")).toBeNull();
+  fireEvent.change(input, { target: { value: "api/orders/form.ts" } });
+  fireEvent.submit(screen.getByRole("search"));
+  await screen.findByText("Deleted");
+  expect(screen.getByText("orders_test.go::TestOrder")).toBeInTheDocument();
+  expect(screen.getByText("BR-4 · Dispatch")).toHaveAttribute("href", expect.stringContaining("page=rules&section=BR-4"));
+  expect(screen.getByText("AC-7")).toHaveAttribute("href", expect.stringContaining("/issues/AC-7"));
+  fireEvent.click(screen.getByRole("button", { name: "Show in view" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+  expect(queries).toEqual([[null, "api/orders/form.ts"], [null, "api/orders/form.ts"], ["component", "shop.api"]]);
+  expect(screen.queryByText("AC-7")).toBeNull();
+  qc.clear();
 });

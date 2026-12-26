@@ -16,6 +16,7 @@ import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
+import { C4ComponentPanel, C4Lookup } from "./engineering-c4-component-panel";
 
 const Graph = lazy(() => import("./engineering-baseline-c4-graph"));
 type View = C4CanvasModel["views"][number];
@@ -63,41 +64,15 @@ function Changes({ diff }: { diff: C4ModelDiff }) {
   </details>;
 }
 
-function Inspector({ element, projectId, page, drill, links }: {
-  element: C4CanvasModel["elements"][number]; links: View["edges"]; projectId: string; page: string; drill?: () => void;
-}) {
-  const { t } = useT("engineering");
-  const paths = useWorkspacePaths();
-  const clauses = [element.metadata.clause ?? element.metadata.clauses ?? []].flat();
-  return <aside className="max-h-96 space-y-2 overflow-y-auto break-words border-t p-3 @[760px]:w-56 @[760px]:border-t-0 @[760px]:border-l">
-    <strong>{element.title}</strong>
-    <div className="break-all font-mono text-micro text-muted-foreground">{element.id}</div>
-    {element.summary?.txt}
-    <div>{element.kind} {element.tags.map(tag => "#" + tag).join(" ")}</div>
-    {Object.entries(element.metadata).filter(([key]) => key !== "clause" && key !== "clauses").map(([name, value]) =>
-      <div key={name}><span className="text-muted-foreground">{`metadata.${name}`}</span>
-        <div className="break-all font-mono text-micro">{[value].flat().join(", ")}</div>
-      </div>)}
-    {clauses.map(clause => {
-      const [slug, anchor] = clause.includes("#") ? clause.split("#") : [page, clause];
-      return <AppLink key={clause} href={wikiAnchorHref(paths.projectDetail(projectId), slug || page, anchor)} className="block underline">{clause}</AppLink>;
-    })}
-    {links.map((e, i) =>
-      <div key={i} className="border-t pt-1 text-muted-foreground">
-        <span className="break-all font-mono text-micro">{e.source === element.id ? "→ " + e.target : "← " + e.source}</span>
-        {(e.relations ?? [e.label]).map((label, j) => <div key={j}>{label}</div>)}
-      </div>)}
-    {drill && <Button type="button" size="sm" variant="outline" onClick={drill}>{t(($) => $.wiki.c4.drill)} ↘</Button>}
-  </aside>;
-}
-
 export function BaselineC4Canvas({ projectId, page, revision, view: initial, variant }: Props) {
   const { t } = useT("engineering");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const [number, setNumber] = useState(revision);
   const [trail, setTrail] = useState<string[]>(initial ? [initial] : []);
-  const [selected, select] = useState<string>();
+  const [selection, setSelection] = useState<{ node?: string; query?: string }>({});
+  const selected = selection.node;
+  function select(node?: string) { setSelection({ node }); }
   const [base, compare] = useState(0);
   const query = useQuery(c4Options(wsId, projectId, page, number));
   const comparison = useQuery(c4DiffOptions(wsId, projectId, page, base, number));
@@ -111,7 +86,15 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
   const view = views.find(v => v.id === trail.at(-1)) ?? views.find(v => v.id === "index") ?? views[0];
   const old = diff?.views.find(c => c.before?.id === view?.id)?.before;
   const node = view?.nodes.find(n => n.id === selected) ?? old?.nodes.find(n => n.id === selected);
-  const item = model.elements.find(e => e.id === node?.element) ?? diff?.elements.find(c => c.before?.id === node?.element)?.before;
+  const active = model.elements.find(e => e.id === node?.element);
+  const item = active ?? diff?.elements.find(c => c.before?.id === node?.element)?.before;
+  const lookup = item?.id ?? selection.query;
+  function locate(fqn: string) {
+    const target = [view, ...views].find(v => v?.nodes.some(n => n.element === fqn));
+    const match = target?.nodes.find(n => n.element === fqn);
+    if (!target || !match) return undefined;
+    return () => { if (target !== view) go([target.id]); select(match.id); };
+  }
   function go(ids: string[]) { select(undefined); setTrail(ids); }
   function drill(target: string) { if (view) go([...trail.slice(0, -1), view.id, target]); }
   function switchRevision(value: number) { setNumber(value); compare(0); go(view ? [view.id] : []); }
@@ -160,6 +143,7 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
           {trail.slice(0, -1).map((id, i) => <button type="button" key={i} className="hover:underline" onClick={() => go(trail.slice(0, i + 1))}>{id} ›</button>)}
           <span className="font-mono text-micro">{view.scope ?? view.id}</span>
           {diff && <WikiDiffLegend />}
+          <C4Lookup key={view.id} value={selection.query} onSearch={query => setSelection({ query })} />
         </div>
         <div className="@[760px]:flex">
           <div className={cn("min-w-0 flex-1", variant === "wiki" ? "h-96" : "h-80")}>
@@ -167,7 +151,8 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
               <Graph key={view.id} compact={variant !== "wiki"} view={view} diff={diff} selected={selected} select={select} drill={drill} />
             </Suspense>
           </div>
-          {item && <Inspector element={item} projectId={projectId} page={model.page_slug}
+          {lookup && <C4ComponentPanel key={lookup} element={item} projectId={projectId} wsId={wsId} model={model}
+            query={lookup} revision={item && !active ? base : number} locate={locate} close={() => select()}
             links={view.edges.filter(e => e.source === selected || e.target === selected)}
             drill={node?.navigate_to && views.some(v => v.id === node.navigate_to) ? () => drill(node.navigate_to!) : undefined} />}
         </div>

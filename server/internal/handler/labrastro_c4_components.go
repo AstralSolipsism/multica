@@ -1,0 +1,383 @@
+package handler
+
+import (
+	"context"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering/c4"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+func (h *Handler) RegisterLabrastroC4ComponentRoutes(r chi.Router) {
+	r.Get("/api/projects/{id}/baseline/c4/components", h.c4Components)
+}
+
+type c4Clause struct {
+	ID      pgtype.UUID `json:"clause_id"`
+	Key     string      `json:"clause_key"`
+	Page    string      `json:"page_slug,omitempty"`
+	Anchor  string      `json:"section_anchor,omitempty"`
+	Title   string      `json:"title,omitempty"`
+	Retired bool        `json:"retired,omitempty"`
+}
+
+type c4ComponentItem struct {
+	c4.Reference
+	Clauses []c4Clause                          `json:"clauses"`
+	History []db.ListC4ComponentPullRequestsRow `json:"historical_prs"`
+}
+
+func (h *Handler) c4Components(w http.ResponseWriter, r *http.Request) {
+	s := h.c4Reader(w, r)
+	if s == nil {
+		return
+	}
+	ctx, q := r.Context(), r.URL.Query()
+	hidden, err := issueBaselineHiddenProjects(ctx, r, s.q, s.project.WorkspaceID)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if !hidden.CanSeeProject(s.project.ID) {
+		writeEngineeringError(w, pgx.ErrNoRows)
+		return
+	}
+	var revision int32
+	if q.Has("revision") {
+		n, err := strconv.ParseInt(q.Get("revision"), 10, 32)
+		if err != nil || n <= 0 {
+			writeEngineeringError(w, baselineError(400, "invalid_request"))
+			return
+		}
+		revision = int32(n)
+	}
+	lookup := c4Lookup{kind: q.Get("kind"), value: strings.TrimSpace(q.Get("query"))}
+	if lookup.kind != "" && (lookup.value == "" || !slices.Contains([]string{"component", "path", "clause"}, lookup.kind)) {
+		writeEngineeringError(w, baselineError(400, "invalid_request"))
+		return
+	}
+	items, err := s.findC4Components(ctx, q.Get("page"), revision, lookup)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if err := s.loadC4History(ctx, items, hidden.Param()); err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "issue_prefix": s.issuePrefix})
+}
+
+func (s *engineeringState) loadC4History(ctx context.Context, items []c4ComponentItem, hidden []pgtype.UUID) error {
+	byClause := map[pgtype.UUID][]int{}
+	for i, item := range items {
+		for _, clause := range item.Clauses {
+			if clause.ID.Valid {
+				byClause[clause.ID] = append(byClause[clause.ID], i)
+			}
+		}
+	}
+	if len(byClause) == 0 {
+		return nil
+	}
+	prs, err := s.q.ListC4ComponentPullRequests(ctx, db.ListC4ComponentPullRequestsParams{
+		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID,
+		ClauseIds: slices.Collect(maps.Keys(byClause)), HiddenProjectIds: hidden,
+	})
+	if err != nil {
+		return err
+	}
+	// Several clauses may connect the same component to the same issue and PR.
+	type link struct {
+		item      int
+		issue, pr pgtype.UUID
+	}
+	seen := map[link]bool{}
+	for _, pr := range prs {
+		for _, i := range byClause[pr.ClauseID] {
+			key := link{i, pr.IssueID, pr.ID}
+			if !seen[key] {
+				seen[key] = true
+				items[i].History = append(items[i].History, pr)
+			}
+		}
+	}
+	return nil
+}
+
+// Resolve only explicit references, including page-qualified anchors. An
+// unregistered key stays visible but cannot pull in another page's evidence.
+func (s *engineeringState) c4Clauses(ctx context.Context, pages []db.ProjectBaselinePage) (map[string]c4Clause, error) {
+	rows, err := s.clauseRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slugs := map[pgtype.UUID]string{}
+	for _, p := range pages {
+		slugs[p.ID] = p.Slug
+	}
+	refs := map[string]c4Clause{}
+	for _, row := range rows {
+		page := slugs[row.PageID]
+		key := row.ClauseKey
+		anchor := strings.TrimPrefix(key, row.PageID.String()+"#")
+		c := c4Clause{ID: row.ID, Key: key, Page: page, Anchor: anchor, Title: row.Title, Retired: row.Retired}
+		refs[row.ID.String()] = c
+		var aliases []string
+		switch row.ClauseKind {
+		case "c4_element":
+			aliases = []string{"element:" + page + "#" + key}
+		case "markdown_section":
+			aliases = []string{key, page + "#" + anchor}
+		}
+		for _, alias := range aliases {
+			if !row.Retired || !refs[alias].ID.Valid {
+				refs[alias] = c
+			}
+		}
+	}
+	return refs, nil
+}
+
+func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
+	item := c4ComponentItem{Reference: c.Reference(), Clauses: []c4Clause{}, History: []db.ListC4ComponentPullRequestsRow{}}
+	if clause, ok := refs["element:"+c.PageSlug+"#"+c.FQN]; ok {
+		item.Clauses = append(item.Clauses, clause)
+	}
+	for _, ref := range c.ClauseRefs {
+		key := strings.TrimSpace(ref)
+		if strings.HasPrefix(key, "#") {
+			key = c.PageSlug + key
+		}
+		clause, ok := refs[key]
+		if !ok {
+			clause = c4Clause{Key: key}
+		}
+		if !slices.Contains(item.Clauses, clause) {
+			item.Clauses = append(item.Clauses, clause)
+		}
+	}
+	return item
+}
+
+type c4Lookup struct {
+	kind, value string
+}
+
+func (q c4Lookup) matches(item c4ComponentItem, refs map[string]c4Clause) bool {
+	if q.value == "" || (q.kind == "" || q.kind == "component") && q.value == item.FQN {
+		return true
+	}
+	if (q.kind == "" || q.kind == "path") && slices.Contains(item.Tests, q.value) {
+		return true
+	}
+	return (q.kind == "" || q.kind == "clause") && slices.ContainsFunc(item.Clauses, func(cl c4Clause) bool {
+		return q.value == cl.Key || cl.ID.Valid && cl.ID == refs[q.value].ID
+	})
+}
+
+func (q c4Lookup) canBeName() bool {
+	return q.kind == "component" || q.kind == "" && q.value != "" && q.value != "." && q.value != ".." && !strings.ContainsAny(q.value, "/\\#:")
+}
+
+func (q c4Lookup) pathOwner(idx c4.Ownership) (*c4.Component, error) {
+	switch q.kind {
+	case "path":
+		return idx.OwnerOf(q.value)
+	case "":
+		return idx.SearchPath(q.value)
+	default:
+		return nil, nil
+	}
+}
+
+func (s *engineeringState) findC4Components(ctx context.Context, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
+	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		return nil, err
+	}
+	refs, err := s.c4Clauses(ctx, pages)
+	if err != nil {
+		return nil, err
+	}
+	if page != "" {
+		i := wikiPageRef(pages, page)
+		if i < 0 {
+			return nil, pgx.ErrNoRows
+		}
+		pages = pages[i : i+1]
+	}
+	pages = slices.DeleteFunc(pages, func(p db.ProjectBaselinePage) bool {
+		return (p.ArchivedAt.Valid && page == "") || p.LastRevisionNumber < revision
+	})
+	if revision > 0 && len(pages) == 0 {
+		return nil, pgx.ErrNoRows
+	}
+	idx, err := s.c4Ownership(ctx, pages, revision)
+	if err != nil {
+		return nil, err
+	}
+	items := []c4ComponentItem{}
+	for _, c := range idx.Components {
+		item := componentItem(c, refs)
+		if q.matches(item, refs) {
+			items = append(items, item)
+		}
+	}
+	if len(items) == 0 && q.canBeName() {
+		// A former name takes precedence over a same-named directory.
+		items, err = s.formerC4Components(ctx, pages, revision, q.value, refs)
+		if err != nil || len(items) > 0 {
+			return items, err
+		}
+	}
+	if len(items) == 0 && q.value != "" {
+		owner, err := q.pathOwner(idx)
+		if err != nil {
+			return nil, baselineError(400, err.Error())
+		}
+		if owner != nil {
+			items = append(items, componentItem(*owner, refs))
+		}
+	}
+	stale := map[string][]*c4.Reference{}
+	for i := range items {
+		if items[i].Stale {
+			id := items[i].PageID
+			stale[id] = append(stale[id], &items[i].Reference)
+		}
+	}
+	for _, p := range pages {
+		if group := stale[p.ID.String()]; len(group) > 0 {
+			if err := s.advanceC4(ctx, p, idx, group); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return items, nil
+}
+
+func (s *engineeringState) formerC4Components(ctx context.Context, pages []db.ProjectBaselinePage, revision int32, fqn string, refs map[string]c4Clause) ([]c4ComponentItem, error) {
+	items := []c4ComponentItem{}
+	for _, p := range pages {
+		if revision != 0 && revision != p.LastRevisionNumber {
+			continue
+		}
+		prev, err := s.lastC4Declaration(ctx, p, fqn)
+		if err != nil {
+			return nil, err
+		}
+		if prev == nil {
+			continue
+		}
+		item := componentItem(*prev.Find(p.ID.String(), fqn), refs)
+		if err := s.advanceC4(ctx, p, *prev, []*c4.Reference{&item.Reference}); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (s *engineeringState) c4Ownership(ctx context.Context, pages []db.ProjectBaselinePage, revision int32) (c4.Ownership, error) {
+	var err error
+	var current map[pgtype.UUID]db.ProjectBaselineRevision
+	if revision == 0 {
+		current, err = s.wikiCurrentRevisions(ctx, pages)
+		if err != nil {
+			return c4.Ownership{}, err
+		}
+	}
+	var models []c4.C4CanvasModel
+	for _, p := range pages {
+		rev := current[p.CurrentRevisionID]
+		if revision > 0 {
+			rev, err = s.wikiRevisionByNumber(ctx, p.ID, revision)
+			if err != nil {
+				return c4.Ownership{}, err
+			}
+		}
+		model, err := wikiC4Model(ctx, p, rev)
+		if err != nil {
+			return c4.Ownership{}, err
+		}
+		models = append(models, model)
+	}
+	idx, err := c4.NewOwnership(models...)
+	if err != nil {
+		return idx, baselineError(422, err.Error())
+	}
+	return idx, nil
+}
+
+// Only an unresolved name needs to look backwards. Never restore a retired
+// directory mapping into the active path index.
+func (s *engineeringState) lastC4Declaration(ctx context.Context, p db.ProjectBaselinePage, fqn string) (*c4.Ownership, error) {
+	name := fqn[strings.LastIndexByte(fqn, '.')+1:]
+	var previous c4.Revision
+	for end := p.LastRevisionNumber - 1; end > 0; end -= 20 {
+		rows, err := s.wikiWindow(ctx, p.ID, max(0, end-20), end)
+		if err != nil {
+			return nil, err
+		}
+		for _, rev := range slices.Backward(rows) {
+			if !strings.Contains(rev.ContentMarkdown, name) || previous.SameSource(rev.ContentMarkdown) {
+				continue
+			}
+			model, err := wikiC4Model(ctx, p, rev)
+			if err != nil {
+				return nil, err
+			}
+			previous = model.Revision
+			idx, err := c4.NewOwnership(model)
+			if err == nil && idx.Find(p.ID.String(), fqn) != nil {
+				return &idx, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (s *engineeringState) advanceC4(ctx context.Context, page db.ProjectBaselinePage, before c4.Ownership, refs []*c4.Reference) error {
+	previous := refs[0].Revision
+	for start := refs[0].Number; start < page.LastRevisionNumber; start += 20 {
+		rows, err := s.wikiWindow(ctx, page.ID, start, min(start+20, page.LastRevisionNumber))
+		if err != nil {
+			return err
+		}
+		for _, rev := range rows {
+			if previous.SameSource(rev.ContentMarkdown) {
+				for _, ref := range refs {
+					if ref.Status == "active" {
+						ref.LastVerified = rev.RevisionNumber
+					}
+				}
+				continue
+			}
+			m, err := wikiC4Model(ctx, page, rev)
+			if err != nil {
+				return err
+			}
+			after, err := c4.NewOwnership(m)
+			if err != nil {
+				if m.Stale {
+					continue
+				}
+				return baselineError(422, err.Error())
+			}
+			for _, ref := range refs {
+				ref.Advance(before, after)
+			}
+			before = after
+			previous = m.Revision
+		}
+	}
+	return nil
+}
