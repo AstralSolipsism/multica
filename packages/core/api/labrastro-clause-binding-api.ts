@@ -35,6 +35,7 @@ export const IssueClauseBindingSchema = z.object({
   target: IssueClauseBindingVersionSchema.nullable().default(null),
   latest_effective: IssueClauseBindingVersionSchema.nullable().default(null),
   basis_superseded: z.boolean().default(false),
+  target_matches_effective: z.boolean().default(false),
 }).transform((binding) => ({
   origin: binding.origin,
   id: binding.id,
@@ -54,6 +55,7 @@ export const IssueClauseBindingSchema = z.object({
   target: binding.target,
   latestEffective: binding.latest_effective,
   basisSuperseded: binding.basis_superseded,
+  targetMatchesEffective: binding.target_matches_effective,
 }));
 export type IssueClauseBinding = z.infer<typeof IssueClauseBindingSchema>;
 

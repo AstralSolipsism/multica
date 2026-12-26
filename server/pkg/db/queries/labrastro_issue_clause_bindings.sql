@@ -9,7 +9,8 @@ SELECT b.id, b.workspace_id, b.issue_id, i.project_id AS issue_project_id, b.tar
        tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
        lv.id AS latest_effective_id, lr.revision_number AS latest_effective_revision_number,
        lv.version_state AS latest_effective_version_state,
-       (bv.id IS NOT NULL AND bv.semantic_version_id <> lv.semantic_version_id) AS basis_superseded
+       (bv.id IS NOT NULL AND bv.semantic_version_id <> lv.semantic_version_id) AS basis_superseded,
+       COALESCE(tv.semantic_version_id = lv.semantic_version_id, false)::boolean AS target_matches_effective
 FROM issue_baseline_clause_binding b
 JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id

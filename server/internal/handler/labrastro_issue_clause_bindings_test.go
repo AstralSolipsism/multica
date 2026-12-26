@@ -24,7 +24,9 @@ type issueBaselineTestItem struct {
 	TargetClauseVersionID string                       `json:"target_clause_version_id"`
 	Basis                 *issueBaselineBindingVersion `json:"basis"`
 	Target                *issueBaselineBindingVersion `json:"target"`
-	BasisSuperseded       *bool                        `json:"basis_superseded"`
+
+	BasisSuperseded        *bool `json:"basis_superseded"`
+	TargetMatchesEffective bool  `json:"target_matches_effective"`
 }
 
 type issueBaselineTestResponse struct {
@@ -152,6 +154,25 @@ func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) 
 	reverse, _ := issueBaselineTestReverse(t, env, "member", "")
 	if len(reverse.Items) != 1 || reverse.Items[0].Origin != "revision_source" || reverse.Items[0].SourceIssueID != issue {
 		t.Fatalf("reverse lookup lost revision source: %+v", reverse.Items)
+	}
+}
+
+func TestIssueBaselineBindingTargetMatchesEffectiveAcrossEditorialRevisions(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	issue := dbfx.Issue(t, "Review versions", testutil.Cols{"project_id": env.f.project})
+	body := issueBaselineTestBody(env, "changes", env.basis, env.target)
+	issueBaselineTestRequest(env, "member", http.MethodPost, issue, body).Want(http.StatusOK)
+	env.f.tryWrite("session", "rules", map[string]any{
+		"base_revision_number": 3, "content_markdown": "## [BR-1] One\nNew.", "edit_kind_hint": "editorial",
+	}).Want(http.StatusOK)
+	read, _ := issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || !read.Items[0].TargetMatchesEffective || read.Items[0].TargetClauseVersionID != env.target {
+		t.Fatalf("editorial revision lost the target's semantic match: %+v", read.Items)
+	}
+	env.f.fullWrite("session", "rules", 4, "## [BR-1] One\nChanged contract")
+	read, _ = issueBaselineTestRead(t, env, "member", issue)
+	if len(read.Items) != 1 || read.Items[0].TargetMatchesEffective {
+		t.Fatalf("changed contract still matches the target: %+v", read.Items)
 	}
 }
 

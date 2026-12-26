@@ -237,6 +237,29 @@ it("edits versions and unbinds through the existing binding routes", async () =>
   await waitFor(() => expect(deleteBinding).toHaveBeenCalledExactlyOnceWith("ws", "task", "binding-1"));
 });
 
+it.each([
+  { relation: "changes", target: clauseBindingWire.target, basisId: "version-3", targetId: "version-2" },
+  { relation: "changes", target: clauseBindingWire.latest_effective, basisId: "version-1", targetId: "version-3" },
+  { relation: "changes", target: { ...clauseBindingWire.target, version_state: "superseded" }, matches: true, basisId: "version-1", targetId: "version-2" },
+  { relation: "follows", target: clauseBindingWire.basis, basisId: "version-3", targetId: "version-3" },
+])("reviews $relation versions when the target is $target.version_state", async ({ relation, target, matches, basisId, targetId }) => {
+  const binding = IssueClauseBindingSchema.parse({
+    ...clauseBindingWire, relation_kind: relation, target, target_clause_version_id: target.id, target_matches_effective: matches,
+  });
+  bindings.mockResolvedValue({ items: [binding], restrictedCount: 0 });
+  renderRefs("project");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Review versions" }));
+  expect(screen.getByLabelText("Basis")).toHaveValue(basisId);
+  expect(screen.getByLabelText("Target")).toHaveValue(targetId);
+  expect(updateBinding).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(updateBinding).toHaveBeenCalledExactlyOnceWith("ws", "task", "binding-1", {
+    projectId: "project", clauseId: "clause-1", relationKind: relation,
+    basisVersionId: basisId, targetVersionId: targetId,
+  }));
+});
+
 it("revalidates on project access changes and hides stale titles until the response is verified", async () => {
   client.setDefaultOptions({ queries: { retry: false } });
   const refresh = Promise.withResolvers<{ items: []; restrictedCount: number }>();

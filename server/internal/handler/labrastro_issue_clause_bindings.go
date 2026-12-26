@@ -45,11 +45,14 @@ type issueBaselineBindingItem struct {
 	Basis                 *issueBaselineBindingVersion `json:"basis,omitempty"`
 	Target                *issueBaselineBindingVersion `json:"target,omitempty"`
 	LatestEffective       *issueBaselineBindingVersion `json:"latest_effective,omitempty"`
-	BasisSuperseded       *bool                        `json:"basis_superseded,omitempty"`
 	IssueIdentifier       string                       `json:"issue_identifier,omitempty"`
 	IssueTitle            string                       `json:"issue_title,omitempty"`
 	IssueStatus           string                       `json:"issue_status,omitempty"`
 	IssueStatusCategory   string                       `json:"issue_status_category,omitempty"`
+
+	// Compare contract semantics, including across editorial revisions.
+	BasisSuperseded        *bool `json:"basis_superseded,omitempty"`
+	TargetMatchesEffective bool  `json:"target_matches_effective,omitempty"`
 }
 
 type issueBaselineRevisionSourceItem struct {
@@ -159,6 +162,8 @@ func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, pre
 		LatestEffective: issueBaselineBindingSnapshot(row.LatestEffectiveID, row.LatestEffectiveRevisionNumber, row.LatestEffectiveVersionState),
 		IssueIdentifier: prefix + "-" + strconv.FormatInt(int64(row.IssueNumber), 10),
 		IssueTitle:      row.IssueTitle, IssueStatus: row.IssueStatus, IssueStatusCategory: category,
+
+		TargetMatchesEffective: row.TargetMatchesEffective,
 	}
 	if row.BasisClauseVersionID.Valid && row.BasisSuperseded.Valid {
 		item.BasisSuperseded = &row.BasisSuperseded.Bool

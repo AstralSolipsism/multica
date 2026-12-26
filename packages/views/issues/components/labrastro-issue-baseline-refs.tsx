@@ -356,14 +356,14 @@ function ClauseBindingEditor({ issueId, initialProjectId, binding, trigger, pref
       setProjectId(binding?.targetProjectId ?? initialProjectId);
       const initialBasis = binding?.basisVersionId ?? binding?.basis?.id ?? "";
       const initialTarget = binding?.targetVersionId ?? binding?.target?.id ?? "";
+      const latest = preferLatest ? binding?.latestEffective?.id : undefined;
+      const changes = binding?.relationKind === "changes";
+      // A change keeps its target. A revision with the same meaning cannot be its new basis.
+      const keepBasis = changes && (binding.targetMatchesEffective || initialTarget === latest);
       setClauseId(binding?.clauseId ?? "");
       setRelation(binding?.relationKind ?? "follows");
-      setBasisVersion(initialBasis);
-      setTargetVersion(initialTarget);
-      if (preferLatest && binding?.latestEffective) {
-        setTargetVersion(binding.latestEffective.id);
-        if (binding.relationKind === "changes" || initialBasis) setBasisVersion(binding.latestEffective.id);
-      }
+      setBasisVersion(latest && initialBasis && !keepBasis ? latest : initialBasis);
+      setTargetVersion(latest && !changes ? latest : initialTarget);
       setSearch("");
     }
     setOpen(next);
