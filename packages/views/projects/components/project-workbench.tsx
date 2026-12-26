@@ -53,6 +53,9 @@ import { projectKeys } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
 import type { Project, ProjectStatus, UpdateProjectRequest } from "@multica/core/types";
 import { IssueDetail } from "../../issues/components/issue-detail";
+import { EngineeringIssuesContext, useEngineeringChip } from "../../issues/components/engineering-milestone-filter";
+import { ChipSpan } from "../../issues/components/filter-chips-bar";
+import type { ProjectEngineeringShell } from "./project-engineering-entry";
 import { IssueDisplayControls, IssueFilterMenu } from "../../issues/components/issues-header";
 import {
   IssueSurface,
@@ -126,6 +129,7 @@ function createWorkbenchIssueStore(
 
 function extractFilterSnapshot(state: IssueViewState) {
   return {
+    engineeringMilestone: state.engineeringMilestone,
     assigneeTypeFilter: state.assigneeTypeFilter,
     statusFilters: [...state.statusFilters],
     priorityFilters: [...state.priorityFilters],
@@ -149,6 +153,7 @@ function extractFilterSnapshot(state: IssueViewState) {
 }
 
 interface ProjectWorkbenchProps {
+  engineering?: ProjectEngineeringShell;
   project: Project;
   onUpdate: (data: UpdateProjectRequest) => void;
   onStatusChange: (status: ProjectStatus) => void;
@@ -177,7 +182,8 @@ function WorkbenchIssuesToolbar({
   context: IssueSurfaceRenderContext;
 }) {
   const { t } = useT("projects");
-  const activeFilterCount = useViewStore((s) => {
+  const milestone = useEngineeringChip();
+  const activeFilterCount = (milestone ? 1 : 0) + useViewStore((s) => {
     let count = 0;
     if (s.statusFilters.length > 0) count++;
     if (s.priorityFilters.length > 0) count++;
@@ -206,9 +212,10 @@ function WorkbenchIssuesToolbar({
           type="text"
           value={search}
           data-testid="project-workbench-issues-search"
+          aria-label={t(($) => $.workbench.issues_search_placeholder)}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t(($) => $.workbench.issues_search_placeholder)}
-          className="h-7 w-full rounded-md border border-border bg-surface pr-7 pl-8 text-caption text-foreground placeholder:text-faint-foreground focus:border-foreground/25 focus:outline-none"
+          className="h-7 w-full rounded-md border border-border bg-surface pr-7 pl-8 text-caption text-foreground placeholder:text-faint-foreground focus:border-foreground/25 focus:outline-none @max-[360px]/workbench-right:placeholder:text-transparent"
         />
         {search && (
           <button
@@ -222,6 +229,7 @@ function WorkbenchIssuesToolbar({
         )}
       </div>
 
+      {milestone && <ChipSpan chip={milestone} compact className="max-w-[35%]" />}
       <IssueFilterMenu
         scopedIssues={context.issues}
         showAssigneeType
@@ -238,7 +246,7 @@ function WorkbenchIssuesToolbar({
             )}
           >
             <Filter className="size-3.5" />
-            <span>{t(($) => $.workbench.filter)}</span>
+            <span className={milestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
             {activeFilterCount > 0 && (
               <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
                 {activeFilterCount}
@@ -267,6 +275,7 @@ function WorkbenchIssuesToolbar({
  *   and offering Restore split in-place to return to dual-pane.
  */
 export function ProjectWorkbench({
+  engineering,
   project,
   onUpdate,
   onStatusChange,
@@ -288,7 +297,7 @@ export function ProjectWorkbench({
     () => initialRightTab ?? readSavedWorkbenchTab(project.id),
   );
   const [expanded, setExpanded] = useState<boolean>(() =>
-    readSavedWorkbenchExpanded(project.id),
+    initialRightTab !== "overview" && readSavedWorkbenchExpanded(project.id),
   );
   const [peek, setPeek] = useState<IssuePeekState | null>(null);
   const selectedIssueId = peek?.issueId ?? null;
@@ -357,6 +366,13 @@ export function ProjectWorkbench({
     [project.id],
   );
 
+  const setWorkbenchOverview = engineering?.setWorkbenchOverview;
+  useEffect(() => {
+    if (!setWorkbenchOverview || rightTab !== "overview" || expanded || !showRight) return;
+    setWorkbenchOverview({ store: workbenchIssueStore, selectTab: handleSelectTab, setSearch: setIssueSearch });
+    return () => setWorkbenchOverview(null);
+  }, [expanded, handleSelectTab, rightTab, setWorkbenchOverview, showRight, workbenchIssueStore]);
+
   const toggleNarrow = (open: boolean) => {
     setNarrowRight(open);
     requestAnimationFrame(() => {
@@ -364,12 +380,15 @@ export function ProjectWorkbench({
     });
   };
 
+  const expandedIssueKey = engineering?.expandedIssueKey;
+  const prepareExpand = engineering?.prepareExpand;
   const handleExpandIssues = useCallback(() => {
     const hasPersistedSurface = Boolean(
       getIssueSurfaceViewStateRegistrySnapshot()[fullScopeKey],
     );
     const fullStore = getIssueSurfaceViewStore(fullScopeKey);
     const wbState = workbenchIssueStore.getState();
+    prepareExpand?.(wbState.engineeringMilestone);
     const filters = extractFilterSnapshot(wbState);
     fullStore.setState(
       hasPersistedSurface
@@ -390,10 +409,10 @@ export function ProjectWorkbench({
     saveWorkbenchTab(project.id, "issues");
     setExpanded(true);
     saveWorkbenchExpanded(project.id, true);
-  }, [frame, fullScopeKey, project.id, workbenchIssueStore]);
+  }, [frame, fullScopeKey, prepareExpand, project.id, workbenchIssueStore]);
 
   const handleRestoreSplit = useCallback(() => {
-    const fullStore = getIssueSurfaceViewStore(fullScopeKey);
+    const fullStore = getIssueSurfaceViewStore(expandedIssueKey?.() ?? fullScopeKey);
     const fullState = fullStore.getState();
     setAnchor(fullState.viewMode === "list" ? captureListAnchor(frame.current) : null);
     // When adopting a legacy project from a non-list view, clicking "Open project chat"
@@ -409,7 +428,7 @@ export function ProjectWorkbench({
     setRightPanelOpen(true);
     setExpanded(false);
     saveWorkbenchExpanded(project.id, false);
-  }, [frame, fullScopeKey, openChatHint, project.id, workbenchIssueStore]);
+  }, [expandedIssueKey, frame, fullScopeKey, openChatHint, project.id, workbenchIssueStore]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: PROJECT_WORKBENCH_LAYOUT_ID,
@@ -659,8 +678,7 @@ export function ProjectWorkbench({
         inert={Boolean(selectedIssueId) || undefined}
         className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
       >
-        {/* 48px Header — Overview + Issues | + New issue (+ Expand on Issues tab only) */}
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 @max-[400px]/workbench-right:gap-1 @max-[400px]/workbench-right:px-1.5">
           {compact && (
             <Button
               variant="ghost"
@@ -684,7 +702,7 @@ export function ProjectWorkbench({
                 className="min-w-0 flex-initial px-2 text-label"
                 data-testid="project-workbench-tab-overview"
               >
-                <FileText className="hidden size-3.5 @min-[360px]/workbench-right:block" />
+                <FileText className="hidden size-3.5 @min-[420px]/workbench-right:block" />
                 <span className="truncate">{t(($) => $.workbench.tab_overview)}</span>
               </TabsTrigger>
               <TabsTrigger
@@ -692,16 +710,18 @@ export function ProjectWorkbench({
                 className="min-w-0 flex-initial px-2 text-label"
                 data-testid="project-workbench-tab-issues"
               >
-                <CheckCircle2 className="hidden size-3.5 @min-[360px]/workbench-right:block" />
+                <CheckCircle2 className="hidden size-3.5 @min-[420px]/workbench-right:block" />
                 <span className="truncate">{t(($) => $.workbench.tab_issues)}</span>
                 {totalIssueCount > 0 && (
-                  <span className="text-micro tabular-nums text-foreground">{totalIssueCount}</span>
+                  <span className="text-micro tabular-nums text-foreground @max-[360px]/workbench-right:hidden">{totalIssueCount}</span>
                 )}
               </TabsTrigger>
             </TabsList>
           </Tabs>
 
           <div className="flex shrink-0 items-center gap-1">
+            {engineering?.workbenchActions}
+            {engineering?.headerTrailing}
             {!isArchived && (
               <Tooltip>
                 <TooltipTrigger
@@ -762,7 +782,9 @@ export function ProjectWorkbench({
             onUpdate={onUpdate}
             onStatusChange={onStatusChange}
             onOpenWorkflow={onOpenWorkflow}
-          />
+          >
+            {engineering?.overviewSection}
+          </ProjectWorkbenchOverview>
         )}
 
         {/* TAB 2: ISSUES (Strictly List mode in dual-pane right column) */}
@@ -825,7 +847,7 @@ export function ProjectWorkbench({
     </div>
   );
 
-  return (
+  const workbench = (
     <div ref={frame} data-testid="project-workbench" className="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-page-canvas">
       <div
         aria-hidden={expanded || undefined}
@@ -881,5 +903,10 @@ export function ProjectWorkbench({
         )}
       </AnimatePresence>
     </div>
+  );
+  return (
+    <EngineeringIssuesContext.Provider value={engineering?.issueConfig ?? null}>
+      {workbench}
+    </EngineeringIssuesContext.Provider>
   );
 }

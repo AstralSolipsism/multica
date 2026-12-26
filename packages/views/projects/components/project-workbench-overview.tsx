@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { createOverviewDraft } from "@multica/core/projects";
 import { PanelDisclosure } from "../../layout/panel-nav";
@@ -54,6 +54,7 @@ const GRID_PROPERTY_TRIGGER =
   "-ml-1.5 inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 text-caption text-foreground outline-none transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer";
 
 interface ProjectWorkbenchOverviewProps {
+  children?: ReactNode;
   project: Project;
   overview: ReturnType<typeof createOverviewDraft>;
   onUpdate: (data: UpdateProjectRequest) => void;
@@ -70,6 +71,7 @@ interface ProjectWorkbenchOverviewProps {
  * - No persistent properties sidebar and no Recent activity block.
  */
 export function ProjectWorkbenchOverview({
+  children,
   project,
   overview,
   onUpdate,
@@ -314,6 +316,8 @@ export function ProjectWorkbenchOverview({
             </div>
           </PanelDisclosure>
         </div>
+
+        {children}
 
         {(conflict || draft.status === "error") && (
           <div

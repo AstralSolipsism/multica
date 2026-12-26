@@ -76,20 +76,34 @@ export function EngineeringMilestoneFilter({ children }: { children: React.React
 }
 
 function MilestoneMenu({ engineering, issueMilestones, children }: EngineeringIssueConfig & { children: React.ReactNode }) {
-  const { t } = useT("engineering");
   const store = useViewStoreApi();
   const value = useEngineeringMilestone();
   const options = useMilestoneOptions(engineering.stages, issueMilestones, engineering.currentStage);
   return (
+    <MilestoneSubmenu options={options} value={value} onChange={(engineeringMilestone) => store.setState({ engineeringMilestone })}>
+      {children}
+    </MilestoneSubmenu>
+  );
+}
+
+export function MilestoneSubmenu({ options, value, onChange, disabled, children }: {
+  options: ReturnType<typeof useMilestoneOptions>;
+  value: number | undefined;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+  children?: React.ReactNode;
+}) {
+  const { t } = useT("engineering");
+  return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger>
+      <DropdownMenuSubTrigger disabled={disabled}>
         <Flag className="size-3.5" />
         <span className="flex-1">{t(($) => $.milestone.label)}</span>
         {children}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-72 min-w-44 max-w-72 overflow-y-auto">
         <DropdownMenuRadioGroup value={value === undefined ? "" : String(value)}
-          onValueChange={(next) => store.setState({ engineeringMilestone: Number(next) })}>
+          onValueChange={(next) => onChange(Number(next))}>
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={String(option.value)}>
               <span className="truncate">{option.label}</span>

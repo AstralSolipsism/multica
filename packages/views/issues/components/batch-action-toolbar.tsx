@@ -367,6 +367,9 @@ export function BatchActionToolbar({
   ) : (
     <Button variant="ghost" size="sm" disabled={loading} />
   );
+  const milestoneAction = sharedProjectId && count <= 100 && (
+    <LabrastroBatchMilestoneAction projectId={sharedProjectId} issueIds={ids} triggerRender={compact ? "submenu" : barButton} onSaved={clear} />
+  );
   // Editors opened from a menu anchor on the "More" button.
   const editorAnchor = (
     <button
@@ -469,7 +472,7 @@ export function BatchActionToolbar({
               trigger={t(($) => $.batch.labels)}
             />
 
-        {sharedProjectId && count <= 100 && <LabrastroBatchMilestoneAction projectId={sharedProjectId} issueIds={ids} triggerRender={barButton} onSaved={clear} />}
+            {milestoneAction}
             {/* Project */}
             <ProjectPicker
               projectId={sharedProject}
@@ -512,6 +515,7 @@ export function BatchActionToolbar({
               <Ellipsis className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" className="w-auto min-w-52">
+              {compact && milestoneAction}
               <BatchMenuItems
                 primitives={dropdownPrimitives}
                 variant="more"

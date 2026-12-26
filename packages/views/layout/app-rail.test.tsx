@@ -171,6 +171,38 @@ const railOrder = () =>
   Array.from(document.querySelectorAll<HTMLElement>("[data-rail-item]"), (item) => item.dataset.railItem);
 
 describe("AppRail global actions", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_ASSET_WORKSHOP_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_ASSET_WORKSHOP_URL", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the default workshop in a new web tab", () => {
+    vi.stubGlobal("open", vi.fn());
+    renderRail();
+    fireEvent.click(screen.getByRole("button", { name: "Asset Workshop" }));
+    expect(window.open).toHaveBeenCalledWith("https://comfy.outlune.com/", "_blank", "noopener,noreferrer");
+  });
+
+  it("opens the configured workshop in the system browser from the labeled rail", () => {
+    const openExternal = vi.fn();
+    vi.stubGlobal("desktopAPI", { openExternal });
+    vi.stubEnv("VITE_ASSET_WORKSHOP_URL", "https://studio.example/create");
+    renderRail(null, <AppRail showLabels />);
+    fireEvent.click(screen.getByText("Asset Workshop"));
+    expect(openExternal).toHaveBeenCalledWith("https://studio.example/create");
+  });
+
+  it.each(["", "file:///example"])("hides the workshop for %j", (url) => {
+    vi.stubEnv("NEXT_PUBLIC_ASSET_WORKSHOP_URL", url);
+    renderRail();
+    expect(screen.queryByRole("button", { name: "Asset Workshop" })).toBeNull();
+  });
+
   it("carries New issue and search", () => {
     renderRail();
     expect(screen.getByRole("button", { name: /^new issue$/i })).toBeTruthy();
@@ -181,6 +213,8 @@ describe("AppRail global actions", () => {
     state.guest = true;
     renderRail();
     expect(screen.queryByRole("button", { name: /^new issue$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Asset Workshop" })).toBeNull();
+    expect(link("/acme/inspiration")).toBeNull();
     expect(screen.getByRole("button", { name: "Search..." })).toBeTruthy();
   });
 });

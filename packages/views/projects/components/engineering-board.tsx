@@ -174,11 +174,11 @@ export function EngineeringBoard({
     <div className="flex flex-col" data-engineering-board data-preview-stage={stageNumber}>
       <div className="relative h-[46px] shrink-0 border-b">
         <div className="flex h-full items-center justify-between gap-4 px-4 md:px-5">
-          <div className="flex min-w-0 items-center gap-3 text-caption">
+          <div className="flex min-w-0 items-center gap-2 text-caption @[420px]:gap-3">
             {!first ? <span className="truncate font-medium">{t(($) => $.board.maintenance)}</span> : showingAllComplete ? (
               <>
                 <span className="truncate font-medium text-success">{t(($) => $.hero.allComplete)}</span>
-                <span className="shrink-0 text-muted-foreground tabular-nums">
+                <span className="truncate text-muted-foreground tabular-nums">
                   M{first.stage}{first !== last && `–M${last.stage}`} · {t(($) => $.stage.completedCount, {
                     closed: roadmap.stages.reduce((sum, item) => sum + item.closed, 0),
                     total: roadmap.stages.reduce((sum, item) => sum + item.total, 0),
@@ -190,10 +190,10 @@ export function EngineeringBoard({
               <>
                 <span className="shrink-0 font-medium">{t(($) => $.stage.label, { number: stageNumber })}</span>
                 <span className="min-w-0 truncate text-muted-foreground">{selected?.title || t(($) => $.stage.default, { number: stageNumber })}</span>
-                <div className="h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
+                <div className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-muted @[420px]:block" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={closed}>
                   <div className="h-full bg-foreground" style={{ width: `${percent}%` }} />
                 </div>
-                <span className="shrink-0 text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
+                <span className="truncate text-muted-foreground tabular-nums">{t(($) => $.stage.completedCount, { closed, total })}</span>
                 <Badge variant="secondary" className={cn("hidden @[560px]:inline-flex", badgeTone)}>{badgeText}</Badge>
               </>
             )}
@@ -203,7 +203,7 @@ export function EngineeringBoard({
           </Button>
         </div>
         {strategyOpen ? (
-          <div className="absolute right-4 top-full z-30 w-[560px] max-w-[calc(100vw-2rem)] rounded-b-md border border-t-0 bg-surface-raised px-4 py-3 text-body text-muted-foreground shadow-menu" data-strategy-popover>
+          <div className="absolute right-4 top-full z-30 w-[560px] max-w-[calc(100%-2rem)] rounded-b-md border border-t-0 bg-surface-raised px-4 py-3 text-body text-muted-foreground shadow-menu" data-strategy-popover>
             {strategyEditing ? (
               <>
                 <Textarea aria-label={t(($) => $.stage.summaryLabel)} value={strategyDraft} onChange={(event) => setStrategyDraft(event.target.value)} maxLength={280} rows={3} disabled={saving} autoFocus />

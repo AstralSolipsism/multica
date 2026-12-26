@@ -44,6 +44,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
+import { externalHttpUrl } from "../platform/open-external";
 import { InspirationCover, useInspirationImageSource } from "./item-cover";
 import { inspirationErrorMessage } from "./errors";
 import { formatInspirationDuration, sameItemAnchor } from "./format";
@@ -231,16 +232,6 @@ function useInternalPlayer() {
   const internal = useContext(InternalPlayerContext);
   if (!internal) throw new Error("InspirationPlayerSurface must be used within InspirationPlayerProvider");
   return { ...player, ...internal };
-}
-
-function externalHttpUrl(raw: string | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
-  } catch {
-    return null;
-  }
 }
 
 export function InspirationPlayerSurface({
