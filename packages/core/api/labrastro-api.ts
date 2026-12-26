@@ -1,4 +1,7 @@
 import { installLabrastroEngineeringApi, type LabrastroEngineeringApi } from "./labrastro-engineering-api";
+import { installLabrastroTraceabilityApi, type LabrastroTraceabilityApi } from "./labrastro-traceability-api";
+import { installLabrastroImpactPreviewApi, type LabrastroImpactPreviewApi } from "./labrastro-impact-preview-api";
+import { installLabrastroVerdictApi, type LabrastroVerdictApi } from "./labrastro-verdict-api";
 import { installLabrastroClauseBindingApi, type LabrastroClauseBindingApi } from "./labrastro-clause-binding-api";
 import { installLabrastroAgentFolderApi, type LabrastroAgentFolderApi } from "./labrastro-agent-folder-api";
 import type { ApiClient, ApiError } from "./client";
@@ -200,6 +203,9 @@ declare module "./client" {
     LabrastroAgentFolderApi,
     LabrastroEngineeringApi,
     LabrastroClauseBindingApi,
+    LabrastroVerdictApi,
+    LabrastroTraceabilityApi,
+    LabrastroImpactPreviewApi,
     LabrastroSkillApi,
     LabrastroMessageDeliveryApi,
     LabrastroLarkApi,
@@ -235,6 +241,9 @@ export function installLabrastroApi(target: { prototype: ApiClient }, errorConst
   installLabrastroAgentFolderApi(target);
   installLabrastroEngineeringApi(target);
   installLabrastroClauseBindingApi(target);
+  installLabrastroVerdictApi(target);
+  installLabrastroTraceabilityApi(target);
+  installLabrastroImpactPreviewApi(target);
   installLabrastroSkillApi(target);
   installLabrastroMessageDeliveryApi(target);
   installLabrastroLarkApi(target);

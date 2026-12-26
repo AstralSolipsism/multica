@@ -63,7 +63,12 @@ func (h *Handler) c4Components(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, baselineError(400, "invalid_request"))
 		return
 	}
-	items, err := s.findC4Components(ctx, q.Get("page"), revision, lookup)
+	catalog, err := s.c4Catalog(ctx)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	items, err := s.findC4Components(ctx, catalog, q.Get("page"), revision, lookup)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -114,10 +119,20 @@ func (s *engineeringState) loadC4History(ctx context.Context, items []c4Componen
 
 // Resolve only explicit references, including page-qualified anchors. An
 // unregistered key stays visible but cannot pull in another page's evidence.
-func (s *engineeringState) c4Clauses(ctx context.Context, pages []db.ProjectBaselinePage) (map[string]c4Clause, error) {
+type c4Catalog struct {
+	pages   []db.ProjectBaselinePage
+	clauses []db.ProjectBaselineClause
+	refs    map[string]c4Clause
+}
+
+func (s *engineeringState) c4Catalog(ctx context.Context) (c4Catalog, error) {
+	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
+	if err != nil {
+		return c4Catalog{}, err
+	}
 	rows, err := s.clauseRows(ctx)
 	if err != nil {
-		return nil, err
+		return c4Catalog{}, err
 	}
 	slugs := map[pgtype.UUID]string{}
 	for _, p := range pages {
@@ -143,7 +158,7 @@ func (s *engineeringState) c4Clauses(ctx context.Context, pages []db.ProjectBase
 			}
 		}
 	}
-	return refs, nil
+	return c4Catalog{pages: pages, clauses: rows, refs: refs}, nil
 }
 
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
@@ -198,15 +213,8 @@ func (q c4Lookup) pathOwner(idx c4.Ownership) (*c4.Component, error) {
 	}
 }
 
-func (s *engineeringState) findC4Components(ctx context.Context, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
-	pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID})
-	if err != nil {
-		return nil, err
-	}
-	refs, err := s.c4Clauses(ctx, pages)
-	if err != nil {
-		return nil, err
-	}
+func (s *engineeringState) findC4Components(ctx context.Context, catalog c4Catalog, page string, revision int32, q c4Lookup) ([]c4ComponentItem, error) {
+	pages, refs := catalog.pages, catalog.refs
 	if page != "" {
 		i := wikiPageRef(pages, page)
 		if i < 0 {

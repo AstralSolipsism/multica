@@ -1624,6 +1624,7 @@ type SyncGitHubPRItem struct {
 	UpdatedAt         string                 `json:"updated_at,omitempty"`
 	MergedAt          string                 `json:"merged_at,omitempty"`
 	ClosedAt          string                 `json:"closed_at,omitempty"`
+	BaseSHA           string                 `json:"base_sha,omitempty"`
 	HeadSHA           string                 `json:"head_sha,omitempty"`
 	Additions         int32                  `json:"additions,omitempty"`
 	Deletions         int32                  `json:"deletions,omitempty"`

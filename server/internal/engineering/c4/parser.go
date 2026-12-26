@@ -44,6 +44,24 @@ type Edge struct {
 	Technology string         `json:"technology,omitempty"`
 }
 
+func contains(parent, child string) bool {
+	return parent == child || strings.HasPrefix(child, parent+".")
+}
+
+// SameBranch reports whether either FQN contains the other, including equality.
+func SameBranch(a, b string) bool {
+	return contains(a, b) || contains(b, a)
+}
+
+// ProjectsTo matches a concrete relationship to its directed view edge.
+// Overlapping subtrees cannot identify an aggregate unambiguously.
+func (e Edge) ProjectsTo(source, target string) bool {
+	if e.Source == source && e.Target == target {
+		return true
+	}
+	return contains(source, e.Source) && contains(target, e.Target) && !SameBranch(source, target)
+}
+
 type Node struct {
 	ID         string `json:"id"`
 	Element    string `json:"element"`

@@ -69,3 +69,39 @@ it("serializes create, update and unbind requests", async () => {
   expect(JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string)).toEqual({ id: "binding-1", ...expectedBody });
   expect(fetchMock.mock.calls[2]?.[0]).toContain("/api/issues/issue-1/baseline-bindings/binding-1");
 });
+
+it("keeps traceability scoped to the selected clause and rejects incomplete rows", async () => {
+  const current = "needs_confirmation";
+  const fetchMock = vi.fn().mockReturnValueOnce(response({
+    items: [{ clause_key: "BR-1", current_applicability: current, bindings: [{
+      ...binding, issue_identifier: "APP-1", issue_title: "Checkout", issue_status: "todo", current_applicability: current,
+      cells: { implementation: current, tests: "unverified", review: current, qa: "future" },
+    }] }], restricted_cross_project_count: 1,
+  })).mockReturnValueOnce(response({ items: [{ clause_key: "BR-1" }] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  const result = await api.getTraceability("ws", "project-2", "rules#BR-1");
+  expect(fetchMock.mock.calls[0]?.[0]).toContain("/baseline/traceability?clause=rules%23BR-1");
+  expect(result.restricted_cross_project_count).toBe(1);
+  expect(result.items[0]?.bindings[0]).toMatchObject({ issueId: "issue-1", target: { revisionNumber: 2 }, cells: { qa: "unknown" } });
+  await expect(api.getTraceability("ws", "project-2", "BR-1")).rejects.toThrow("Unreadable response");
+});
+
+it("posts drafts only to the preview endpoint and requires coverage information", async () => {
+  const result = {
+    page_slug: "rules", from_revision: 2, to_revision: 0, outcome: "insufficient_coverage",
+    semantic_changes: [], in_flight_issues: [], historical_issues: [], existing_implementations: [], verification_entries: [],
+  };
+  const uncertainties = { restricted_cross_project_count: 1, pagination_truncated: false, unmapped_paths: [] };
+  const fetchMock = vi.fn().mockReturnValueOnce(response({ ...result, uncertainties })).mockReturnValueOnce(response(result));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  const request = { page_slug: "rules", base_revision_number: 2, draft_markdown: "## [BR-1] Rule" };
+  const preview = () => api.previewWikiImpact("ws", "project-2", request, new AbortController().signal);
+  await expect(preview()).resolves.toMatchObject({ uncertainties });
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(url).toContain("/api/projects/project-2/baseline/impact-preview");
+  expect(init.method).toBe("POST");
+  expect(JSON.parse(init.body)).toEqual(request);
+  await expect(preview()).rejects.toThrow("Unreadable response");
+});

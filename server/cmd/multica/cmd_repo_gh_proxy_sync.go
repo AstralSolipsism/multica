@@ -14,8 +14,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon"
 )
 
-const ghProxyPRViewJSONFields = "number,title,body,state,isDraft,url,headRefName,headRefOid,author,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,mergeable,mergeStateStatus,statusCheckRollup"
-
 // preResolveCurrentBranchPR resolves the current branch's PR number and repo
 // BEFORE an implicit current-branch mutation (`gh pr ready`, `gh pr merge
 // --delete-branch`, `gh pr edit`, `gh pr close`, `gh pr reopen`) executes, so
@@ -74,7 +72,7 @@ func syncObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocat
 			viewArgs = append(viewArgs, "-R", owner+"/"+repo)
 		}
 	}
-	viewArgs = append(viewArgs, "--json", ghProxyPRViewJSONFields)
+	viewArgs = append(viewArgs, "--json", daemon.GHPRViewJSONFields)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

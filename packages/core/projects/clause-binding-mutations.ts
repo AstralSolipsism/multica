@@ -1,13 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, type IssueClauseBindingInput } from "../api";
 import { useWorkspaceId } from "../hooks";
 import { clauseBindingKeys } from "./clause-binding-queries";
+import { refreshClauseReferences } from "./traceability-queries";
 
 type SaveBindingInput = {
   issueId: string;
   bindingId?: string;
   data: IssueClauseBindingInput;
 };
+
+function refreshBindings(qc: QueryClient, wsId: string, issueId: string) {
+  void qc.invalidateQueries({ queryKey: clauseBindingKeys.issue(wsId, issueId) });
+  refreshClauseReferences(qc, wsId);
+}
 
 export function useSaveIssueClauseBinding() {
   const wsId = useWorkspaceId();
@@ -19,7 +25,7 @@ export function useSaveIssueClauseBinding() {
     networkMode: "always",
     retry: false,
     onSettled: (_result, _error, { issueId }) => {
-      void qc.invalidateQueries({ queryKey: clauseBindingKeys.issue(wsId, issueId) });
+      refreshBindings(qc, wsId, issueId);
     },
   });
 }
@@ -33,7 +39,7 @@ export function useDeleteIssueClauseBinding() {
     networkMode: "always",
     retry: false,
     onSettled: (_result, _error, { issueId }) => {
-      void qc.invalidateQueries({ queryKey: clauseBindingKeys.issue(wsId, issueId) });
+      refreshBindings(qc, wsId, issueId);
     },
   });
 }

@@ -1,0 +1,198 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
+	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
+	"github.com/spf13/cobra"
+)
+
+func init() {
+	issueCmd.AddCommand(newIssueVerdictCmd())
+}
+
+func newIssueVerdictCmd() *cobra.Command {
+	root := &cobra.Command{Use: "verdict", Short: "Record and inspect review and QA evidence for linked pull requests"}
+	for _, action := range []string{"record", "list"} {
+		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runIssueVerdict}
+		f := c.Flags()
+		f.String("output", "text", "Output format: text or json")
+		f.String("head-sha", "", "Expected linked PR head")
+		f.String("base-sha", "", "Expected linked PR base")
+		if action == "record" {
+			f.String("stage", "", "admission, primary_review, re_review or qa")
+			f.String("verdict", "", "approved, changes_requested, exempted or blocked")
+			f.String("pr", "", "Linked PR number or UUID (defaults to the only linked PR)")
+			f.StringArray("reviewed-path", nil, "Repository-relative file reviewed (repeatable)")
+			f.String("patch-file", "", "Read the reviewed paths from a unified diff")
+			f.String("summary-file", "", "UTF-8 review summary")
+			f.StringArray("evidence-ref", nil, "Issue comment or attachment UUID (repeatable)")
+			_ = c.MarkFlagRequired("stage")
+			_ = c.MarkFlagRequired("verdict")
+			c.MarkFlagsOneRequired("reviewed-path", "patch-file")
+		} else {
+			f.String("since", "", "Verdict UUID the supplied incremental diff starts from")
+			f.String("patch-file", "", "Unified diff between the reviewed and current patches (only paths are sent)")
+			c.MarkFlagsRequiredTogether("since", "patch-file", "head-sha", "base-sha")
+		}
+		root.AddCommand(c)
+	}
+	return root
+}
+
+func runIssueVerdict(cmd *cobra.Command, args []string) error {
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	paths, _ := cmd.Flags().GetStringArray("reviewed-path")
+	if name := mustString(cmd, "patch-file"); name != "" {
+		patch, err := readProjectTextFile(name, "patch-file", 4<<20)
+		if err != nil {
+			return err
+		}
+		// An empty diff can be a complete comparison after a rebase.
+		if patch != "" || cmd.Name() == "record" {
+			files, err := boundaries.PatchFiles(patch)
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				paths = append(paths, file.Path)
+			}
+		}
+	}
+	issue, err := resolveIssueRef(ctx, client, args[0])
+	if err != nil {
+		return err
+	}
+	endpoint := "/api/issues/" + url.PathEscape(issue.ID) + "/verdicts"
+	head, base := mustString(cmd, "head-sha"), mustString(cmd, "base-sha")
+	if cmd.Name() == "list" && mustString(cmd, "patch-file") != "" {
+		q := url.Values{"since": {mustString(cmd, "since")}, "head_sha": {head}, "base_sha": {base}, "changed_path": paths}
+		endpoint += "?" + q.Encode()
+	}
+	var raw json.RawMessage
+	if err := client.GetJSON(ctx, endpoint, &raw); err != nil {
+		return err
+	}
+	if cmd.Name() == "record" {
+		var current struct {
+			Patches []map[string]any `json:"patches"`
+			Digest  string           `json:"contract_snapshot_sha256"`
+		}
+		if err := json.Unmarshal(raw, &current); err != nil {
+			return err
+		}
+		ref := mustString(cmd, "pr")
+		if ref == "" && len(current.Patches) == 1 {
+			ref = strVal(current.Patches[0], "pull_request_id")
+		}
+		if ref == "" {
+			return fmt.Errorf("specify a linked pull request with --pr")
+		}
+		byID := map[string]map[string]any{}
+		for _, p := range current.Patches {
+			id := strVal(p, "pull_request_id")
+			p["id"] = id
+			byID[id] = p
+		}
+		id, err := matchLinkedPullRequest(current.Patches, ref)
+		if err != nil {
+			return err
+		}
+		pr := byID[id]
+		if strVal(pr, "base_sha") == "" {
+			return fmt.Errorf("the linked PR base is unknown; refresh the pull request before recording a verdict")
+		}
+		if head != "" && head != strVal(pr, "head_sha") || base != "" && base != strVal(pr, "base_sha") {
+			return fmt.Errorf("stale_patch: the linked patch has changed")
+		}
+		refs, _ := cmd.Flags().GetStringArray("evidence-ref")
+		body := map[string]any{
+			"pull_request_id": id, "head_sha": pr["head_sha"], "base_sha": pr["base_sha"], "contract_snapshot_sha256": current.Digest,
+			"stage_kind": mustString(cmd, "stage"), "verdict": mustString(cmd, "verdict"), "reviewed_paths": paths, "evidence_refs": refs,
+		}
+		if file := mustString(cmd, "summary-file"); file != "" {
+			summary, err := readProjectTextFile(file, "summary-file", 1<<20)
+			if err != nil {
+				return err
+			}
+			body["summary"] = summary
+		}
+		if err := client.PostJSON(ctx, endpoint, body, &raw); err != nil {
+			return err
+		}
+	}
+	if mustString(cmd, "output") == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
+	return printIssueVerdicts(cmd, raw)
+}
+
+func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
+	type item struct {
+		releasegate.Assessment
+		releasegate.Patch
+		ID         string
+		Stage      string `json:"stage_kind"`
+		Verdict    string
+		Summary    string
+		Latest     bool
+		Historical bool
+		Components []string `json:"affected_components"`
+	}
+	var list struct {
+		Items      []item
+		Restricted int `json:"restricted_cross_project_count"`
+	}
+	if cmd.Name() == "record" {
+		var v item
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		list.Items = []item{v}
+	} else if err := json.Unmarshal(raw, &list); err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	if list.Restricted > 0 {
+		fmt.Fprintf(out, "Restricted records: %d\n", list.Restricted)
+	}
+	if len(list.Items) == 0 && list.Restricted == 0 {
+		fmt.Fprintln(out, "No review verdicts recorded.")
+	}
+	for _, v := range list.Items {
+		if v.Historical {
+			v.Validity = "unknown"
+		}
+		fmt.Fprintf(out, "%s  %s  %s  %s  base=%s head=%s", v.ID, v.Stage, v.Verdict, v.Validity, v.Base, v.Head)
+		if !v.Latest {
+			fmt.Fprint(out, "  historical")
+		}
+		fmt.Fprintln(out)
+		if v.Summary != "" {
+			fmt.Fprintln(out, v.Summary)
+		}
+		if v.ScopeIncomplete {
+			fmt.Fprintln(out, "  Partial scope. Supply the patch delta with --since and --patch-file.")
+		}
+		for _, file := range v.IncrementalRecheckPaths {
+			fmt.Fprintln(out, "  recheck", file)
+		}
+		if len(v.Components) > 0 {
+			fmt.Fprintln(out, "  components", strings.Join(v.Components, ", "))
+		}
+		for _, c := range v.AffectedClauses {
+			fmt.Fprintln(out, "  clause", c.Label())
+		}
+	}
+	return nil
+}

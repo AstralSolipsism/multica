@@ -44,19 +44,14 @@ func (r *Report) add(f Finding) {
 	r.Findings = append(r.Findings, f)
 }
 
-func contains(parent, child string) bool {
-	return parent == child || strings.HasPrefix(child, parent+".")
-}
-
 func classify(f Finding, edges []c4.Edge) Finding {
 	switch {
 	case f.Source == "" || f.Target == "":
 		f.Kind, f.Rule = "unknown", "unresolved_dependency"
-	case contains(f.Source, f.Target) || contains(f.Target, f.Source):
+	case c4.SameBranch(f.Source, f.Target):
 		f.Kind, f.Rule = "allowed", "within_component"
 	case slices.ContainsFunc(edges, func(e c4.Edge) bool {
-		// A child's relation projects upwards, never down onto siblings.
-		return contains(f.Source, e.Source) && contains(f.Target, e.Target)
+		return e.ProjectsTo(f.Source, f.Target)
 	}):
 		f.Kind, f.Rule = "allowed", "declared_relation"
 	default:

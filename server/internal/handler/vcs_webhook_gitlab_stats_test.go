@@ -23,14 +23,23 @@ func TestVCSWebhook_GitlabMergeRequestDiffStats(t *testing.T) {
 		noToken   bool
 		wantCalls int32
 		want      [3]int32
+		wantBase  string
 	}{
 		{
 			name: "filled",
 			respond: func(w http.ResponseWriter, r *http.Request) {
-				_, _ = w.Write([]byte(`{"data":{"project":{"mergeRequest":{"diffStatsSummary":{"additions":26,"deletions":2,"fileCount":3}}}}}`))
+				_, _ = w.Write([]byte(`{"data":{"project":{"mergeRequest":{"diffRefs":{"headSha":"deadbeef","startSha":"target"},"diffStatsSummary":{"additions":26,"deletions":2,"fileCount":3}}}}}`))
 			},
 			wantCalls: 1,
 			want:      [3]int32{26, 2, 3},
+			wantBase:  "target",
+		},
+		{
+			name: "head_changed",
+			respond: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"project":{"mergeRequest":{"diffRefs":{"headSha":"other","startSha":"target"},"diffStatsSummary":{}}}}}`))
+			},
+			wantCalls: 1,
 		},
 		{
 			name:      "server_error",
@@ -115,10 +124,14 @@ func TestVCSWebhook_GitlabMergeRequestDiffStats(t *testing.T) {
 				t.Fatalf("lookups = %d, want %d", calls.Load(), tc.wantCalls)
 			}
 			var got [3]int32
+			var base string
 			if err := testPool.QueryRow(ctx,
-				`SELECT additions, deletions, changed_files FROM vcs_pull_request WHERE connection_id = $1 AND pr_number = 42`,
-				connID).Scan(&got[0], &got[1], &got[2]); err != nil {
+				`SELECT additions, deletions, changed_files, base_sha FROM vcs_pull_request WHERE connection_id = $1 AND pr_number = 42`,
+				connID).Scan(&got[0], &got[1], &got[2], &base); err != nil {
 				t.Fatalf("merge request was not mirrored: %v", err)
+			}
+			if base != tc.wantBase {
+				t.Fatalf("base = %q, want %q", base, tc.wantBase)
 			}
 			if got != tc.want {
 				t.Fatalf("stats = %v, want %v", got, tc.want)

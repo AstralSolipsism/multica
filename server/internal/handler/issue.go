@@ -5422,6 +5422,9 @@ func deleteIssueRows(ctx context.Context, qtx *db.Queries, issue db.Issue) error
 	if err := qtx.DeleteIssuePRBoundaryChecks(ctx, db.DeleteIssuePRBoundaryChecksParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
 		return fmt.Errorf("delete PR boundary checks: %w", err)
 	}
+	if err := qtx.DeleteReviewVerdictsForIssue(ctx, db.DeleteReviewVerdictsForIssueParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID}); err != nil {
+		return fmt.Errorf("delete review verdicts: %w", err)
+	}
 	if err := qtx.DeleteIssueDependents(ctx, db.DeleteIssueDependentsParams{ID: issue.ID, WorkspaceID: issue.WorkspaceID}); err != nil {
 		return fmt.Errorf("delete issue dependents: %w", err)
 	}

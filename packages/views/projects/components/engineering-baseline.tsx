@@ -2,6 +2,7 @@
 
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { ClauseVersions } from "./engineering-baseline-clause-panel";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
 // Left: page tree (engineering-baseline-tree). Center: reader with breadcrumb,
@@ -335,6 +336,8 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
           className="absolute -right-1 top-1.5 z-10 flex items-center gap-1 rounded-sm border bg-page-canvas px-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100 [@media(hover:none)]:opacity-100"
         >
           {!archived ? <WikiIssueButtons compact onOpen={onOpenIssue} target={issueTarget} /> : null}
+          {!archived && embedContext && <ImpactPreviewDrawer compact projectId={embedContext.projectId}
+            request={{ page_slug: embedContext.pageSlug, section: anchor, to_revision: revisionNumber }} />}
           <button
             type="button"
             className="px-1 py-0.5 text-micro hover:text-foreground"
@@ -1143,6 +1146,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                       <WikiEditor
                         projectId={props.projectId}
                         scope="section"
+                        sectionAnchor={editor.anchor}
                         pageMarkdown={read?.revision.revisionNumber === sectionQuery.data.revision.revisionNumber ? read.contentMarkdown : undefined}
                         sectionTitle={editor.title ?? sectionQuery.data.sections[0]!.title}
                         baseRevisionNumber={sectionQuery.data.revision.revisionNumber}
@@ -1202,9 +1206,19 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
 
               {!editing && read ? (
                 <footer className="mt-8 border-t pt-3 text-caption" data-wiki-page-footer>
-                  {!read.backlinks.length && !read.relatedIssues.length ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
+                  {!read.backlinks.length && !read.relatedIssues.length && !read.restrictedCount ? <p className="text-faint-foreground">{t(($) => $.wiki.footerEmpty)}</p> : null}
                   {backlinkGroups.length ? <WikiFooterSection key={`backlinks-${selected.id}`} title={t(($) => $.wiki.backlinksTitle)} count={backlinkGroups.length} className="mb-4"><div className="grid gap-2">{backlinkGroups.map((group) => <button key={group.slug} type="button" data-wiki-backlink={group.slug} className="rounded-md border p-2 text-left hover:bg-muted/50" onClick={() => navigateToPage(group.slug, group.sourceAnchor || undefined)}><span className="flex items-center gap-1.5 font-medium"><span>{group.title || group.slug}</span>{group.count > 1 ? <span className="text-micro font-normal text-muted-foreground tabular-nums">×{group.count}</span> : null}</span>{group.snippet ? <span className="mt-0.5 block truncate text-muted-foreground">{plainWikiExcerpt(group.snippet)}</span> : null}</button>)}</div></WikiFooterSection> : null}
-                  {read.relatedIssues.length ? <WikiFooterSection key={`issues-${selected.id}`} title={t(($) => $.wiki.relatedIssuesTitle)} count={read.relatedIssues.length}><div className="flex flex-wrap gap-1.5">{read.relatedIssues.map((issue) => <WikiIssueChip key={issue.id} issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />)}</div></WikiFooterSection> : null}
+                  {!pageQuery.isFetching && !pageQuery.isError && read.relatedIssues.length > 0 && (
+                    <WikiFooterSection key={`issues-${selected.id}`} title={t(($) => $.wiki.relatedIssuesTitle)} count={read.relatedIssues.length}>
+                      <div className="flex flex-wrap gap-2">{read.relatedIssues.map((issue) => (
+                        <span key={issue.id} className="inline-flex flex-wrap items-center gap-1">
+                          <WikiIssueChip issue={issue} workspaceSlug={props.workspaceSlug} statusColorOf={statusColorOf} statusIconOf={statusIconOf} />
+                          {issue.origins?.map(origin => <span key={origin} className="text-micro text-muted-foreground">{t(($) => $.traceability[origin])}</span>)}
+                        </span>
+                      ))}</div>
+                    </WikiFooterSection>
+                  )}
+                  {read.restrictedCount ? <span className="text-muted-foreground">{t(($) => $.reviews.hidden, { count: read.restrictedCount })}</span> : null}
                 </footer>
               ) : null}
             </article>

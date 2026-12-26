@@ -212,11 +212,13 @@ func (s *engineeringState) cachedWikiIndex(ctx context.Context, pages []db.Proje
 }
 
 type wikiRelatedIssue struct {
-	ID             string `json:"id"`
-	Identifier     string `json:"identifier"`
-	Title          string `json:"title"`
-	Status         string `json:"status"`
-	StatusCategory string `json:"status_category,omitempty"`
+	number         int32
+	ID             string   `json:"id"`
+	Identifier     string   `json:"identifier"`
+	Title          string   `json:"title"`
+	Status         string   `json:"status"`
+	StatusCategory string   `json:"status_category,omitempty"`
+	Origins        []string `json:"origins,omitempty"`
 }
 
 func (h *Handler) buildWikiPageReadPayload(
@@ -375,26 +377,16 @@ func (h *Handler) buildWikiPageReadPayload(
 		}
 		relatedByNumber := map[int32]wikiRelatedIssue{}
 		if wantsRelated {
-			issues, err := s.q.LabrastroBaselineRelatedIssues(r.Context(), db.LabrastroBaselineRelatedIssuesParams{
-				WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID,
-			})
+			related, restricted, err := s.wikiRelatedIssues(r, page.ID, statusCategory)
 			if err != nil {
 				writeEngineeringError(w, err)
 				return nil, false
 			}
-			related := make([]wikiRelatedIssue, 0, len(issues))
-			for _, issue := range issues {
-				item := wikiRelatedIssue{
-					ID:             uuidToString(issue.ID),
-					Identifier:     s.issuePrefix + "-" + strconv.FormatInt(int64(issue.Number), 10),
-					Title:          issue.Title,
-					Status:         issue.Status,
-					StatusCategory: statusCategory(issue.Status),
-				}
-				related = append(related, item)
-				relatedByNumber[issue.Number] = item
+			for _, item := range related {
+				relatedByNumber[item.number] = item
 			}
 			response["related_issues"] = related
+			response["restricted_cross_project_count"] = restricted
 		}
 		if wantsMentioned {
 			numbers := engineering.ExtractIssueNumbers(revision.ContentMarkdown, s.issuePrefix, wikiMentionedIssuesLimit)

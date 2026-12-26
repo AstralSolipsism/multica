@@ -42,6 +42,7 @@ func snapshotServerWithPermissions(t *testing.T, permissions map[string]string, 
 
 func writeTestPR(w http.ResponseWriter, sha string, mergeable any, state string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
+		"base":      map[string]any{"sha": "target"},
 		"head":      map[string]any{"sha": sha, "repo": map[string]any{"full_name": "external/fork"}},
 		"mergeable": mergeable, "mergeable_state": state,
 	})
@@ -92,7 +93,7 @@ func TestFetchPRSnapshotRESTPagination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.HeadSHA != "sha1" || snap.Mergeable != "MERGEABLE" || snap.MergeStateStatus != "CLEAN" || !snap.HasChecks || snap.RollupState != "FAILURE" {
+	if snap.HeadSHA != "sha1" || snap.BaseSHA != "target" || snap.Mergeable != "MERGEABLE" || snap.MergeStateStatus != "CLEAN" || !snap.HasChecks || snap.RollupState != "FAILURE" {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 	if len(snap.Contexts) != 203 || prCalls != 2 || runPages != 2 || statusPages != 2 {

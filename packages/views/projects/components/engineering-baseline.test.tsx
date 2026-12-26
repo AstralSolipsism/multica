@@ -5,7 +5,7 @@ import { setApiInstance, ApiError } from "@multica/core/api";
 import { useSearchStore } from "@multica/core/command-bar";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
-import { projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
+import { projectWikiPageOptions, traceabilityOptions, WIKI_PAGE_READ_OPTIONS } from "@multica/core/projects/queries";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { issueKeys } from "@multica/core/issues/queries";
 import { toast } from "sonner";
@@ -143,6 +143,9 @@ function renderWiki(
   );
 }
 
+let getTraceability: Mock;
+let previewWikiImpact: Mock;
+let listWikiClauses: Mock;
 let moveProjectWikiPage: Mock;
 let renameProjectWikiPage: Mock;
 let listMembers: Mock;
@@ -154,6 +157,9 @@ beforeEach(() => {
   useSearchStore.setState({ open: false });
   replace = vi.fn();
   searchParams = new URLSearchParams();
+  listWikiClauses = vi.fn(async () => []);
+  getTraceability = vi.fn();
+  previewWikiImpact = vi.fn();
   getProjectWikiTree = vi.fn(async () => tree());
   getProjectWikiPage = vi.fn(async () => pageRead());
   getProjectWikiGraph = vi.fn(async () => ({ nodes: [], edges: [] }));
@@ -167,12 +173,54 @@ beforeEach(() => {
   listSquads = vi.fn(async () => []);
   setApiInstance({
     getProjectWikiTree, getProjectWikiPage, getProjectWikiGraph, writeProjectWikiPage, createProjectWikiPage, moveProjectWikiPage, renameProjectWikiPage,
-    listMembers, listAgents, getAgent, listSquads,
+    listMembers, listAgents, getAgent, listSquads, listWikiClauses, getTraceability, previewWikiImpact,
+    listIssueStatuses: async () => [],
     listWorkspaces: async () => [{ id: WS, slug: "acme", name: "Acme", issue_prefix: "OL" }],
   } as unknown as ApiClient);
 });
 
 describe("EngineeringBaselineWiki", () => {
+  it("keeps notes separate from verification and preserves the draft during a refresh", async () => {
+    listWikiClauses.mockResolvedValue([{ id: "clause", clause_key: "BR-4", versions: [] }]);
+    const result = { items: [{
+      current_applicability: "unverified", historical_verifications: [], revision_sources: [], components: [],
+      bindings: [{
+        id: "b", issueId: "task", issue_identifier: "APP-4", issue_title: "Refunds", issue_status: "todo",
+        targetProjectId: PROJECT, pageSlug: "overview", relationKind: "verifies", historical: false, targetVersionId: "v1",
+        target: { revisionNumber: 1 }, patches: [], verdicts: [], receipts: [],
+        cells: { implementation: "unregistered", tests: "unverified", review: "unverified", qa: "unverified" },
+        notes: [{ comment_id: "note", column: "tests", reason: "Reviewed manually" }],
+      }],
+    }], restricted_cross_project_count: 0 };
+    getTraceability.mockResolvedValue(result);
+    const qc = new QueryClient();
+    renderWiki(qc);
+    fireEvent.click(await screen.findByText("追溯矩阵"));
+    expect(getTraceability).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText("BR-4"));
+    const table = within(await screen.findByRole("table", { name: "追溯矩阵" }));
+    expect(getTraceability).toHaveBeenCalledWith(WS, PROJECT, "clause", expect.anything());
+    expect(table.getAllByRole("columnheader").map(col => col.textContent)).toEqual(["实现 PR", "测试", "审阅", "QA"]);
+    expect(table.getByText("目标 v1").closest("a")?.getAttribute("href")).toContain("history=1&rev=1");
+    const tests = table.getByRole("button", { name: "APP-4 · 测试 · 不适用" });
+    fireEvent.click(tests);
+    expect(tests).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(table.getByText("Reviewed manually", { exact: false })).toBeVisible());
+    expect(table.getByRole("link", { name: "不适用" }).getAttribute("href")).toContain("#comment-note");
+    expect(table.queryByText("已验证")).toBeNull();
+    fireEvent.click(table.getByRole("button", { name: "不适用" }));
+    const editor = await table.findByRole("textbox");
+    fireEvent.change(editor, { target: { value: "No UI changes" } });
+    let finish!: () => void;
+    getTraceability.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(result); }));
+    const refresh = qc.refetchQueries({ queryKey: traceabilityOptions(WS, PROJECT, "clause").queryKey });
+    await waitFor(() => expect(getTraceability).toHaveBeenCalledTimes(2));
+    expect(editor).toBeVisible();
+    await act(async () => { finish(); await refresh; });
+    expect(tests).toHaveAttribute("aria-expanded", "true");
+    expect(table.getByRole("textbox")).toHaveValue("No UI changes");
+  });
+
   it("flashes a section on arrival and explicit revisits, but not on data refresh", async () => {
     searchParams.set("page", "overview");
     searchParams.set("section", "rules");
@@ -370,6 +418,17 @@ describe("EngineeringBaselineWiki", () => {
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth" });
   });
 
+  it.each([false, true])("offers section impact preview only on active pages (archived=%s)", async (archived) => {
+    const result = tree();
+    if (archived) result.pages[0]!.archivedAt = "2026-11-24T00:00:00Z";
+    getProjectWikiTree.mockResolvedValue(result);
+    searchParams.set("page", "overview");
+    renderWiki();
+    const heading = await screen.findByRole("heading", { name: "Rules" });
+    const section = within(heading.closest<HTMLElement>("[data-wiki-comment-section]")!);
+    expect(section.queryByRole("button", { name: "变更影响预览" }) !== null).toBe(!archived);
+  });
+
   it("keeps an archived page's history and rollback bound to the requested slug", async () => {
     const archivedTree = tree();
     archivedTree.pages[1]!.archivedAt = "2026-11-24T00:00:00Z";
@@ -390,6 +449,7 @@ describe("EngineeringBaselineWiki", () => {
     renderWiki();
 
     await waitFor(() => expect(document.querySelector('[data-wiki-history-item="2"]')).not.toBeNull());
+    expect(screen.getByRole("button", { name: "变更影响预览" })).toBeInTheDocument();
     expect(getProjectWikiPageRevision).toHaveBeenCalledWith(WS, PROJECT, "architecture", 2);
     fireEvent.click(document.querySelector("[data-wiki-rollback]")!);
     fireEvent.click(screen.getByRole("button", { name: /^回滚$/ }));
@@ -465,6 +525,30 @@ describe("EngineeringBaselineWiki", () => {
       expect(rich.querySelector("[data-wiki-diff-mod], [data-wiki-diff-add], [data-wiki-diff-del], [data-wiki-diff-mod-fallback]")).not.toBeNull();
       expect(document.querySelector("[data-wiki-diff-summary]")?.textContent).toMatch(/[1-9]\d*/);
     }
+  });
+
+  it("previews the current unsaved draft on demand and keeps missing evidence explicit", async () => {
+    previewWikiImpact.mockResolvedValue({
+      page_slug: "overview", from_revision: 6, to_revision: 0, outcome: "no_links_found",
+      semantic_changes: [{ ref: "BR-4", operation: "added", edit_kind: "contract_change", lineage: [] }],
+      in_flight_issues: [], historical_issues: [], existing_implementations: [], verification_entries: [], paths: [],
+      uncertainties: { restricted_cross_project_count: 0, pagination_truncated: false, unmapped_paths: [], unregistered: ["overview#BR-4"] },
+    });
+    renderWiki();
+    fireEvent.click(await screen.findByTestId("wiki-edit-page"));
+    const source = await screen.findByTestId("wiki-editor-source");
+    const draft = "## [BR-4] Release gate";
+    fireEvent.change(source, { target: { value: draft } });
+    expect(previewWikiImpact).not.toHaveBeenCalled();
+    const editor = source.closest<HTMLElement>("[data-wiki-editor]")!;
+    fireEvent.click(within(editor).getByRole("button", { name: "变更影响预览" }));
+    expect(await screen.findByText("未发现关联")).toBeVisible();
+    expect(previewWikiImpact).toHaveBeenCalledWith(WS, PROJECT, expect.objectContaining({
+      page_slug: "overview", base_revision_number: 6, draft_markdown: draft,
+    }), expect.anything());
+    expect(screen.getByRole("button", { name: "复制 Wiki Agent 调查与补录请求" })).toBeVisible();
+    expect(screen.queryByText("已确认无影响")).toBeNull();
+    expect(writeProjectWikiPage).not.toHaveBeenCalled();
   });
 
   it("resolves draft wikilinks from the page tree in the editor preview", async () => {

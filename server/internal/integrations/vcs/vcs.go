@@ -68,6 +68,7 @@ type PullRequestEvent struct {
 	HTMLURL         string
 	Branch          string
 	HeadSHA         string
+	BaseSHA         string
 	AuthorLogin     string
 	AuthorAvatarURL string
 	Additions       int32
@@ -148,9 +149,10 @@ type PullRequestStatsFetcher interface {
 
 // PullRequestStats is the diff summary returned by PullRequestStatsFetcher.
 type PullRequestStats struct {
-	Additions    int32
-	Deletions    int32
-	ChangedFiles int32
+	HeadSHA, BaseSHA string
+	Additions        int32
+	Deletions        int32
+	ChangedFiles     int32
 }
 
 // registry maps a Kind to its Provider. Populated by package init in the

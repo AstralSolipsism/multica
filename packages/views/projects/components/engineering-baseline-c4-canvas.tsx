@@ -17,6 +17,7 @@ import { AppLink } from "../../navigation";
 import { WikiDiffLegend } from "./engineering-baseline-diff-legend";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 import { C4ComponentPanel, C4Lookup } from "./engineering-c4-component-panel";
+import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 const Graph = lazy(() => import("./engineering-baseline-c4-graph"));
 type View = C4CanvasModel["views"][number];
@@ -88,6 +89,7 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
   const node = view?.nodes.find(n => n.id === selected) ?? old?.nodes.find(n => n.id === selected);
   const active = model.elements.find(e => e.id === node?.element);
   const item = active ?? diff?.elements.find(c => c.before?.id === node?.element)?.before;
+  const endpoint = (id: string) => view?.nodes.find(n => n.id === id)?.element ?? id;
   const lookup = item?.id ?? selection.query;
   function locate(fqn: string) {
     const target = [view, ...views].find(v => v?.nodes.some(n => n.element === fqn));
@@ -142,7 +144,10 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
         <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-muted-foreground">
           {trail.slice(0, -1).map((id, i) => <button type="button" key={i} className="hover:underline" onClick={() => go(trail.slice(0, i + 1))}>{id} ›</button>)}
           <span className="font-mono text-micro">{view.scope ?? view.id}</span>
-          {diff && <WikiDiffLegend />}
+          {diff && <>
+            <WikiDiffLegend />
+            <ImpactPreviewDrawer projectId={projectId} request={{ page_slug: model.page_slug, from_revision: base, to_revision: number }} />
+          </>}
           <C4Lookup key={view.id} value={selection.query} onSearch={query => setSelection({ query })} />
         </div>
         <div className="@[760px]:flex">
@@ -153,7 +158,9 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
           </div>
           {lookup && <C4ComponentPanel key={lookup} element={item} projectId={projectId} wsId={wsId} model={model}
             query={lookup} revision={item && !active ? base : number} locate={locate} close={() => select()}
-            links={view.edges.filter(e => e.source === selected || e.target === selected)}
+            links={view.edges.filter(e => e.source === selected || e.target === selected).map(e => ({
+              ...e, source: endpoint(e.source), target: endpoint(e.target),
+            }))}
             drill={node?.navigate_to && views.some(v => v.id === node.navigate_to) ? () => drill(node.navigate_to!) : undefined} />}
         </div>
       </>}

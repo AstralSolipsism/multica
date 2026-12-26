@@ -660,6 +660,7 @@ func TestParseGHPRViewJSON_RollupAndCheckRuns(t *testing.T) {
 		"url": "https://github.com/n8n-io/n8n/pull/42",
 		"headRefName": "mul-11659-fix",
 		"headRefOid": "abc1234",
+		"baseRefOid": "target",
 		"author": {"login": "forrestchang"},
 		"createdAt": "2026-12-20T10:00:00Z",
 		"updatedAt": "2026-12-20T11:00:00Z",
@@ -678,7 +679,7 @@ func TestParseGHPRViewJSON_RollupAndCheckRuns(t *testing.T) {
 	if !ok {
 		t.Fatal("expected ParseGHPRViewJSON to succeed")
 	}
-	if item.RepoOwner != "n8n-io" || item.RepoName != "n8n" || item.Number != 42 {
+	if item.RepoOwner != "n8n-io" || item.RepoName != "n8n" || item.Number != 42 || item.BaseSHA != "target" {
 		t.Fatalf("unexpected repo identity: %+v", item)
 	}
 	if item.State != "open" || item.ChecksRollupState != "FAILURE" || len(item.CheckRuns) != 3 {

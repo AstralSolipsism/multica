@@ -176,11 +176,17 @@ func (idx *WikiIndex) ImpactAnchors(slug, section string) map[string]bool {
 }
 
 func (idx *WikiIndex) Impact(slug, section string, depth int) []ImpactNode {
+	nodes, _ := idx.ImpactPage(slug, section, depth)
+	return nodes
+}
+
+// ImpactPage reports whether another distinct caller exists beyond the limit.
+func (idx *WikiIndex) ImpactPage(slug, section string, depth int) ([]ImpactNode, bool) {
 	out := []ImpactNode{}
 	anchors := idx.ImpactAnchors(slug, section)
 	queue := []ImpactNode{{Slug: slug, Section: section}}
 	seen := map[string]bool{slug + "\x00" + section: true}
-	for len(queue) > 0 && len(out) < 100 {
+	for len(queue) > 0 {
 		node := queue[0]
 		queue = queue[1:]
 		if node.Depth >= depth {
@@ -200,16 +206,16 @@ func (idx *WikiIndex) Impact(slug, section string, depth int) []ImpactNode {
 			if link.Slug == slug || seen[key] {
 				continue
 			}
+			if len(out) == 100 {
+				return out, true
+			}
 			seen[key] = true
 			next := ImpactNode{Slug: link.Slug, Section: link.SourceAnchor, Via: node.Slug, ViaSection: viaSection, Depth: node.Depth + 1, Snippet: link.Snippet}
 			out = append(out, next)
 			queue = append(queue, next)
-			if len(out) == 100 {
-				break
-			}
 		}
 	}
-	return out
+	return out, false
 }
 
 // SummarySamples returns one bounded sample per content-addressed section.

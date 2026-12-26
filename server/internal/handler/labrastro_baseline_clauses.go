@@ -60,9 +60,16 @@ func (s *engineeringState) syncClauses(ctx context.Context, page db.ProjectBasel
 	return s.recordSections(ctx, r, previous, next, opt)
 }
 
-func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBaselineRevision, previous, next []clauses.Section, opt clauseWriteOptions) error {
-	if opt.Edit != "" && opt.Edit != "editorial" && opt.Edit != "fact_sync" && opt.Edit != "contract_change" {
+func validateClauseEdit(edit string) error {
+	if edit != "" && edit != "editorial" && edit != "fact_sync" && edit != "contract_change" {
 		return baselineError(422, "invalid_edit_kind")
+	}
+	return nil
+}
+
+func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBaselineRevision, previous, next []clauses.Section, opt clauseWriteOptions) error {
+	if err := validateClauseEdit(opt.Edit); err != nil {
+		return err
 	}
 	rows, err := s.clauseRows(ctx)
 	if err != nil {
@@ -75,9 +82,8 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 		}
 	}
 	prior := map[string]string{}
-	slots := map[[2]int]clauses.Section{}
+	renames := clauses.Renames(previous, next)
 	for _, p := range previous {
-		slots[[2]int{p.Level, p.Position}] = p
 		prior[p.Key] = p.Hash
 	}
 	drafts := map[string]bool{}
@@ -91,11 +97,8 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 	used := map[pgtype.UUID]bool{}
 	for _, n := range next {
 		c := byKey[n.Key]
-		if !c.ID.Valid && !n.Explicit {
-			p := slots[[2]int{n.Level, n.Position}]
-			if !p.Explicit && p.BodyHash == n.BodyHash && !keys[p.Key] {
-				c = byKey[p.Key]
-			}
+		if !c.ID.Valid {
+			c = byKey[renames[n.Key]]
 		}
 		if !c.ID.Valid {
 			err = s.tx.QueryRow(ctx, `INSERT INTO project_baseline_clause(workspace_id,project_id,page_id,clause_key,title,clause_kind) VALUES($1,$2,$3,$4,$5,'markdown_section') RETURNING id`, r.WorkspaceID, r.ProjectID, r.PageID, n.Key, n.Title).Scan(&c.ID)
@@ -186,12 +189,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 		return nil
 	}
 	id := uuid.NewString()
-	if edit == "" {
-		edit = "contract_change"
-		if hash == n.HashWithTitle(c.Title) {
-			edit = "editorial"
-		}
-	}
+	edit = n.EditKind(hash, c.Title, edit)
 	if !semantic.Valid || edit == "contract_change" {
 		semantic = parseUUID(id)
 		edit = "contract_change"

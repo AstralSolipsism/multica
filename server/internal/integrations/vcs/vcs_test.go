@@ -119,7 +119,7 @@ func TestForgejoEventKindAndParse(t *testing.T) {
 	pr, err := p.ParsePullRequest([]byte(`{
 		"action":"closed",
 		"pull_request":{"number":7,"title":"Fix MUL-1","state":"closed","merged":true,
-			"html_url":"https://g/acme/widget/pulls/7","head":{"ref":"fix","sha":"abc"},
+			"html_url":"https://g/acme/widget/pulls/7","head":{"ref":"fix","sha":"abc"}, "base":{"sha":"target"},
 			"user":{"username":"octo"},"additions":3},
 		"repository":{"name":"widget","owner":{"username":"acme"}}}`))
 	if err != nil {
@@ -131,7 +131,7 @@ func TestForgejoEventKindAndParse(t *testing.T) {
 	if pr.State != "merged" {
 		t.Errorf("state = %q, want merged", pr.State)
 	}
-	if pr.AuthorLogin != "octo" || pr.HeadSHA != "abc" {
+	if pr.AuthorLogin != "octo" || pr.HeadSHA != "abc" || pr.BaseSHA != "target" {
 		t.Errorf("bad author/sha: %+v", pr)
 	}
 	if !pr.Terminal() {

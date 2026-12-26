@@ -15,6 +15,24 @@ const workspaceHeaders = { "X-Workspace-ID": "ws-1", "X-Workspace-Slug": "" };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("wiki api methods", () => {
+  it("keeps unfamiliar verdicts readable and never assumes current approval", async () => {
+    const item = {
+      id: "v", pull_request_id: "pr", stage_kind: "qa", verdict: "approved", validity: "future",
+      latest: true, head_sha: "abc", base_sha: "def", created_at: "2026-10-01T12:00:00Z",
+      clause_versions: [], affected_clauses: [], incremental_recheck_paths: [],
+    };
+    const historical = { ...item, historical: true, latest: false, validity: "missing" };
+    const fetchMock = vi.fn().mockReturnValueOnce(stub({ patches: [], items: [item, historical] }))
+      .mockReturnValueOnce(stub({ patches: [], items: [{}] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient("https://example.test");
+    await expect(api.getIssueReviewVerdicts("ws-1", "i")).resolves.toMatchObject({
+      items: [{ verdict: "approved", validity: "unknown", historical: false }, historical],
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/issues/i/verdicts");
+    await expect(api.getIssueReviewVerdicts("ws-1", "i")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
+  });
+
   it("keeps an absent boundary report distinct from a malformed one", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("null"))
       .mockReturnValueOnce(stub({ status: "passed", findings: [{}] }));

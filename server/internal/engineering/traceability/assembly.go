@@ -73,6 +73,22 @@ func (c Clause) bodyRunes() int {
 	return utf8.RuneCountInString("\n · \n") + utf8.RuneCountInString(c.Title) + utf8.RuneCountInString(c.Body)
 }
 
+// SnapshotDigest orders the obligations in place and identifies the whole
+// contract by its pinned semantics, independently of prompt rendering.
+func SnapshotDigest(targets []Clause) string {
+	if len(targets) == 0 {
+		return ""
+	}
+	slices.SortFunc(targets, func(x, y Clause) int {
+		return cmp.Or(cmp.Compare(x.TargetProjectID, y.TargetProjectID), cmp.Compare(x.ClauseID, y.ClauseID), cmp.Compare(x.RelationKind, y.RelationKind))
+	})
+	hash := sha256.New()
+	for _, c := range targets {
+		fmt.Fprintln(hash, c.TargetProjectID, c.ClauseID, c.RelationKind, c.BasisSemanticID, c.SemanticVersionID)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
 // Assemble hashes the entire applicable contract, including omitted obligations.
 // Workflows, editorial revisions, drift notices and background summaries do
 // not change the contract a review is about.
@@ -83,14 +99,7 @@ func Assemble(issueID string, targets []Clause) Assembly {
 	if len(targets) == 0 {
 		return a
 	}
-	slices.SortFunc(targets, func(x, y Clause) int {
-		return cmp.Or(cmp.Compare(x.TargetProjectID, y.TargetProjectID), cmp.Compare(x.ClauseID, y.ClauseID), cmp.Compare(x.RelationKind, y.RelationKind))
-	})
-	hash := sha256.New()
-	for _, c := range targets {
-		fmt.Fprintln(hash, c.TargetProjectID, c.ClauseID, c.RelationKind, c.BasisSemanticID, c.SemanticVersionID)
-	}
-	a.SnapshotSHA256 = fmt.Sprintf("%x", hash.Sum(nil))
+	a.SnapshotSHA256 = SnapshotDigest(targets)
 	a.Text = "### 本单直接契约条款\n契约快照 " + a.SnapshotSHA256
 	footer := func(count int) string {
 		return fmt.Sprintf("\n\n未装配条款清单（共 %d 条）· 超出预算，完整清单见 `multica issue baseline context %s --output json`", count, issueID)

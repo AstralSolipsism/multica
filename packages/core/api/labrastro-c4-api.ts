@@ -30,16 +30,20 @@ const model = revision.extend({
   elements: z.array(element), views: z.array(view), edges: z.array(edge),
   diagnostics: z.array(z.object({ page_slug: z.string(), line: z.number(), column: z.number(), code: z.string(), message: z.string() })),
 });
-const changes = <T extends z.ZodType>(item: T) => z.array(z.object({ before: item.optional(), after: item.optional() }));
+const change = <T extends z.ZodType>(item: T) => z.object({ before: item.optional(), after: item.optional() });
+export const elementChange = change(element);
+export const edgeChange = change(edge);
 const diff = z.object({
-  from: revision, to: revision, elements: changes(element), edges: changes(edge), views: changes(view),
+  from: revision, to: revision, elements: z.array(elementChange), edges: z.array(edgeChange), views: z.array(change(view)),
 });
-const component = revision.extend({
+export const c4ReferenceSchema = revision.extend({
   fqn: z.string(), title: z.string(), kind: z.string(), contract: z.boolean(),
   paths: z.array(z.string()), tests: z.array(z.string()),
   status: z.enum(["active", "renamed", "deleted", "unknown"]).catch("unknown"),
   last_verified_revision_number: z.number(),
   current_fqn: z.string().optional(), current_paths: z.array(z.string()),
+});
+const component = c4ReferenceSchema.extend({
   clauses: z.array(z.object({
     clause_id: z.string().nullable(), clause_key: z.string(), title: z.string().optional(),
     page_slug: z.string().optional(), section_anchor: z.string().optional(), retired: z.boolean().default(false),
