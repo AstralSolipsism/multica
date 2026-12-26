@@ -52,11 +52,14 @@ func (q *Queries) DeleteContractAssembliesForWorkspace(ctx context.Context, work
 const listContractAssemblyReceipts = `-- name: ListContractAssemblyReceipts :one
 SELECT COALESCE(jsonb_agg(r ORDER BY r.created_at DESC, r.id DESC), '[]')::jsonb
 FROM (
-    SELECT id, task_id, trigger_phase, workflow_step, snapshot_sha256,
-           assembled_clauses, omitted_clauses, budget_runes, used_runes, created_at
-    FROM issue_contract_assembly_receipt
-    WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3
-        AND NOT (target_project_ids && $4::uuid[])
+    SELECT a.id, a.task_id, a.trigger_phase, a.workflow_step, a.snapshot_sha256,
+           a.assembled_clauses, a.omitted_clauses, a.budget_runes, a.used_runes, a.created_at
+    FROM issue_contract_assembly_receipt a
+    JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.issue_id
+    WHERE a.workspace_id = $1 AND a.issue_id = $2
+        AND i.project_id IS NOT DISTINCT FROM $3::uuid
+        AND NOT (a.issue_project_id = ANY($4::uuid[]))
+        AND NOT (a.target_project_ids && $4::uuid[])
 ) r
 `
 
@@ -150,6 +153,9 @@ LEFT JOIN project_baseline_clause_version newer ON newer.workspace_id = c.worksp
     AND newer.created_at > v.created_at
 LEFT JOIN project_baseline_revision nr ON nr.workspace_id = newer.workspace_id AND nr.project_id = newer.project_id AND nr.id = newer.revision_id
 WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.issue_project_id = $3
+  AND i.status NOT IN ('done', 'cancelled')
+  AND NOT EXISTS (SELECT 1 FROM issue_status s
+                  WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category IN ('done', 'closed'))
 ORDER BY b.target_project_id, b.clause_id, b.relation_kind
 `
 

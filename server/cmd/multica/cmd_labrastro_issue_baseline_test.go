@@ -63,6 +63,35 @@ func TestIssueBaselineBindResolvesHistoricalClauseRevision(t *testing.T) {
 	}
 }
 
+func TestIssueBaselineListSeparatesDeliveryHistory(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/issues/"+testIssueUUID+"/baseline-bindings" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"items":[
+			{"origin":"clause_binding","id":"a","historical":true,"relation_kind":"changes","clause_key":"BR-4","title":"Rule","target_clause_version_id":"target","basis":{"revision_number":1},"target":{"revision_number":2}},
+			{"origin":"clause_binding","id":"b","relation_kind":"verifies","clause_key":"BR-5","title":"Proof","target_clause_version_id":"proof"}
+		],"restricted_count":1}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("MULTICA_SERVER_URL", srv.URL)
+	t.Setenv("MULTICA_WORKSPACE_ID", "ws-1")
+	t.Setenv("MULTICA_TOKEN", "test-token")
+	cmd, _, err := newIssueBaselineCmd().Find([]string{"list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := runIssueBaseline(cmd, []string{testIssueUUID}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "a changes BR-4 Rule target [historical] basis=v1 target=v2\nb verifies BR-5 Proof proof\n1 restricted reference(s)\n" {
+		t.Fatalf("unexpected list output: %q", out.String())
+	}
+}
+
 func TestIssueBaselineVersionIDAcceptsUUID(t *testing.T) {
 	const id = "01a2b039-64aa-7c6f-9cd2-d36854ab24b5"
 	got, err := issueBaselineVersionID(id, issueBaselineCLIClause{})

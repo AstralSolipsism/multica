@@ -71,12 +71,12 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); client.clear(); });
 
-function renderRefs(projectId: string | null, variant?: "page" | "peek") {
+function renderRefs(projectId: string | null, variant?: "page" | "peek", closed = false) {
   return renderWithI18n(<QueryClientProvider client={client}>
     <WorkspaceSlugProvider slug="dev">
       <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
         pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-        <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} />
+        <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} closed={closed} />
       </NavigationProvider>
     </WorkspaceSlugProvider>
   </QueryClientProvider>);
@@ -111,6 +111,20 @@ it.each([null, "project"])("skips engineering section when engineering is unavai
   expect(bindings).not.toHaveBeenCalled();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(document.querySelector("[data-issue-engineering-section]")).toBeNull();
+});
+
+it.each([null, "project"])("shows read-only delivery versions on a closed issue in %s", async (projectId) => {
+  const history = IssueClauseBindingSchema.parse({ ...clauseBindingWire, historical: true });
+  bindings.mockResolvedValue({ items: [history], restrictedCount: 0 });
+  renderRefs(projectId, "page", true);
+  expect(await screen.findByText("Historical binding")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Rules § Release rule" })).toHaveAttribute("href", "/dev/projects/project?tab=wiki&page=rules&history=1&rev=2");
+  expect(screen.getByText("Basis v1 history")).toBeInTheDocument();
+  expect(screen.getByText("Target v2 pending")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Unbind BR-1" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit clause binding: BR-1" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review versions" })).toBeNull();
+  if (!projectId) expect(screen.queryByRole("button", { name: "Bind clause" })).toBeNull();
 });
 
 it("skips requests and hides the section for guest users", () => {
