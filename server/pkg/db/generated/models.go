@@ -1272,6 +1272,20 @@ type Issue struct {
 	DescriptionRevision int64              `json:"description_revision"`
 }
 
+type IssueBaselineClauseBinding struct {
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	IssueID               pgtype.UUID        `json:"issue_id"`
+	IssueProjectID        pgtype.UUID        `json:"issue_project_id"`
+	TargetProjectID       pgtype.UUID        `json:"target_project_id"`
+	ClauseID              pgtype.UUID        `json:"clause_id"`
+	RelationKind          string             `json:"relation_kind"`
+	BasisClauseVersionID  pgtype.UUID        `json:"basis_clause_version_id"`
+	TargetClauseVersionID pgtype.UUID        `json:"target_clause_version_id"`
+	ID                    pgtype.UUID        `json:"id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
 type IssueBlocker struct {
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
 	IssueID        pgtype.UUID        `json:"issue_id"`

@@ -237,6 +237,82 @@ func TestBatchUpdateIssuesProjectStaysInWorkspace(t *testing.T) {
 	})
 }
 
+func TestUpdateIssueProjectDetach(t *testing.T) {
+	for _, withBinding := range []bool{false, true} {
+		name := "without bindings"
+		if withBinding {
+			name = "with cross-project binding"
+		}
+		t.Run(name, func(t *testing.T) {
+			source := newIssueBaselineTestEnv(t, false)
+			issueID := dbfx.Issue(t, "Detach project "+name, testutil.Cols{"project_id": source.f.project})
+			if withBinding {
+				target := newIssueBaselineTestEnv(t, false)
+				issueBaselineTestRequest(source, "member", http.MethodPost, issueID, issueBaselineTestBody(target, "changes", target.basis, target.target)).Want(http.StatusOK)
+			}
+
+			var updated IssueResponse
+			testutil.Call(t, testHandler.UpdateIssue, source.f.request("member", http.MethodPut, "/api/issues/"+issueID, map[string]any{"project_id": nil}, map[string]string{"id": issueID})).Want(http.StatusOK).JSON(&updated)
+			if updated.ProjectID != nil {
+				t.Fatalf("detached response project = %v, want null", *updated.ProjectID)
+			}
+			var storedProject *string
+			if err := testPool.QueryRow(t.Context(), "SELECT project_id FROM issue WHERE id=$1", issueID).Scan(&storedProject); err != nil {
+				t.Fatal(err)
+			}
+			if storedProject != nil {
+				t.Fatalf("detached stored project = %s, want null", *storedProject)
+			}
+			var bindingCount int
+			if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", issueID).Scan(&bindingCount); err != nil {
+				t.Fatal(err)
+			}
+			if bindingCount != 0 {
+				t.Fatalf("detach left %d source bindings", bindingCount)
+			}
+		})
+	}
+}
+
+func TestBatchUpdateIssuesProjectDetach(t *testing.T) {
+	source := newIssueBaselineTestEnv(t, false)
+	target := newIssueBaselineTestEnv(t, false)
+	bound := dbfx.Issue(t, "Batch detach bound", testutil.Cols{"project_id": source.f.project})
+	unbound := dbfx.Issue(t, "Batch detach unbound", testutil.Cols{"project_id": source.f.project})
+	issueBaselineTestRequest(source, "member", http.MethodPost, bound, issueBaselineTestBody(target, "verifies", target.basis, target.target)).Want(http.StatusOK)
+
+	var response struct {
+		Updated int                `json:"updated"`
+		Results []batchIssueResult `json:"results"`
+	}
+	testutil.Call(t, testHandler.BatchUpdateIssues, source.f.request("member", http.MethodPost, "/api/issues/batch-update", map[string]any{
+		"issue_ids": []string{bound, unbound},
+		"updates":   map[string]any{"project_id": nil},
+	}, nil)).Want(http.StatusOK).JSON(&response)
+	if response.Updated != 2 || len(response.Results) != 2 {
+		t.Fatalf("batch detach response = %+v, want two updated items", response)
+	}
+	for _, result := range response.Results {
+		if result.Outcome != batchOutcomeUpdated || result.Code != "" || result.Message != "" {
+			t.Errorf("batch detach item = %+v, want successful update", result)
+		}
+		var storedProject *string
+		if err := testPool.QueryRow(t.Context(), "SELECT project_id FROM issue WHERE id=$1", result.IssueID).Scan(&storedProject); err != nil {
+			t.Fatal(err)
+		}
+		if storedProject != nil {
+			t.Errorf("issue %s stored project = %s, want null", result.IssueID, *storedProject)
+		}
+		var bindingCount int
+		if err := testPool.QueryRow(t.Context(), "SELECT count(*) FROM issue_baseline_clause_binding WHERE issue_id=$1", result.IssueID).Scan(&bindingCount); err != nil {
+			t.Fatal(err)
+		}
+		if bindingCount != 0 {
+			t.Errorf("issue %s retained %d source bindings", result.IssueID, bindingCount)
+		}
+	}
+}
+
 // insertProjectScopeTestIssue writes the row directly, skipping the CreateIssue
 // side effects the boundary tests do not need.
 func insertProjectScopeTestIssue(t *testing.T, title string) string {

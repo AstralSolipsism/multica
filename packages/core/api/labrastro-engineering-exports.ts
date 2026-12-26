@@ -27,6 +27,7 @@ export {
   WikiSearchHitSchema,
   WikiConflictSchema,
   WikiAttachmentSchema,
+  WikiClauseSchema,
 } from "./labrastro-engineering-schemas";
 export type {
   EngineeringConfig,
@@ -54,8 +55,20 @@ export type {
   WikiSearchHit,
   WikiConflict,
   WikiAttachment,
+  WikiClause,
 } from "./labrastro-engineering-schemas";
 
 export * from "./labrastro-baseline-comment-schemas";
+export {
+  IssueClauseBindingSchema,
+  IssueClauseBindingVersionSchema,
+  IssueClauseBindingListSchema,
+} from "./labrastro-clause-binding-api";
+export type {
+  IssueClauseBinding,
+  IssueClauseBindingVersion,
+  IssueClauseBindingList,
+  IssueClauseBindingInput,
+} from "./labrastro-clause-binding-api";
 
 export type { WikiVaultImport } from "./labrastro-engineering-schemas";

@@ -603,6 +603,9 @@ deleted_subscribers AS (
 deleted_labels AS (
     DELETE FROM issue_to_label WHERE issue_id IN (SELECT target.id FROM target)
 ),
+deleted_baseline_bindings AS (
+    DELETE FROM issue_baseline_clause_binding WHERE workspace_id = $2 AND issue_id IN (SELECT target.id FROM target)
+),
 detached_autopilot_runs AS (
     UPDATE autopilot_run SET issue_id = NULL WHERE issue_id IN (SELECT target.id FROM target)
 )

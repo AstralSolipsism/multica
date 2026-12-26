@@ -224,6 +224,7 @@ func (h *Handler) RegisterLabrastroBaselineClauseRoutes(r chi.Router) {
 	r.Get(base+"/{clauseId}", h.baselineClauses)
 	r.Post(base+"/{clauseId}/pending-versions", h.baselineClauses)
 	r.Post(base+"/{clauseId}/activate", h.baselineClauses)
+	r.Get(base+"/{clauseId}/issues", h.LabrastroIssueBaselineBindings)
 }
 
 func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,119 @@
+-- name: ListIssueBaselineClauseBindings :many
+SELECT b.id, b.workspace_id, b.issue_id, i.project_id AS issue_project_id, b.target_project_id,
+       b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
+       b.created_at, b.updated_at,
+       c.clause_key, c.title AS clause_title, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
+       pr.content_markdown,
+       i.number AS issue_number, i.title AS issue_title, i.status AS issue_status,
+       bv.id AS basis_id, br.revision_number AS basis_revision_number, bv.version_state AS basis_version_state,
+       tv.id AS target_id, tr.revision_number AS target_revision_number, tv.version_state AS target_version_state,
+       lv.id AS latest_effective_id, lr.revision_number AS latest_effective_revision_number,
+       lv.version_state AS latest_effective_version_state,
+       (bv.id IS NOT NULL AND bv.semantic_version_id <> lv.semantic_version_id) AS basis_superseded,
+       COALESCE(tv.semantic_version_id = lv.semantic_version_id, false)::boolean AS target_matches_effective
+FROM issue_baseline_clause_binding b
+JOIN issue i ON i.workspace_id = b.workspace_id AND i.id = b.issue_id
+JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
+JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = c.page_id
+JOIN project_baseline_revision pr ON pr.workspace_id = p.workspace_id AND pr.project_id = p.project_id AND pr.id = p.current_revision_id
+LEFT JOIN project_baseline_clause_version bv ON bv.workspace_id = b.workspace_id AND bv.project_id = b.target_project_id AND bv.clause_id = b.clause_id AND bv.id = b.basis_clause_version_id
+LEFT JOIN project_baseline_revision br ON br.workspace_id = bv.workspace_id AND br.project_id = bv.project_id AND br.id = bv.revision_id
+LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = b.workspace_id AND tv.project_id = b.target_project_id AND tv.clause_id = b.clause_id AND tv.id = b.target_clause_version_id
+LEFT JOIN project_baseline_revision tr ON tr.workspace_id = tv.workspace_id AND tr.project_id = tv.project_id AND tr.id = tv.revision_id
+LEFT JOIN project_baseline_clause_version lv ON lv.workspace_id = c.workspace_id AND lv.project_id = c.project_id AND lv.clause_id = c.id AND lv.id = c.effective_version_id
+LEFT JOIN project_baseline_revision lr ON lr.workspace_id = lv.workspace_id AND lr.project_id = lv.project_id AND lr.id = lv.revision_id
+WHERE b.workspace_id = $1
+  AND (sqlc.narg('issue_id')::uuid IS NULL OR b.issue_id = sqlc.narg('issue_id')::uuid)
+  AND (sqlc.narg('target_project_id')::uuid IS NULL OR (b.target_project_id = sqlc.narg('target_project_id')::uuid AND b.clause_id = sqlc.narg('clause_id')::uuid))
+  AND (sqlc.arg('include_completed')::boolean OR NOT i.status = ANY(sqlc.arg('completed_status_keys')::text[]))
+ORDER BY b.created_at DESC, b.id;
+
+-- name: ListIssueBaselineRevisionSources :many
+SELECT i.id AS issue_id, i.project_id AS issue_project_id, i.number AS issue_number,
+       i.title AS issue_title, i.status AS issue_status,
+       p.project_id AS target_project_id, p.id AS page_id, p.slug AS page_slug, p.title AS page_title,
+       (array_agg(r.revision_number ORDER BY r.created_at DESC, r.revision_number DESC))[1]::int AS revision_number,
+       COALESCE((array_agg(r.change_summary ORDER BY r.created_at DESC, r.revision_number DESC)
+           FILTER (WHERE btrim(r.change_summary) <> ''))[1], '')::text AS change_summary,
+       max(r.created_at)::timestamptz AS updated_at
+FROM project_baseline_revision r
+JOIN issue i ON i.workspace_id = r.workspace_id AND i.id = r.source_issue_id
+JOIN project_baseline_page p ON p.workspace_id = r.workspace_id AND p.project_id = r.project_id AND p.id = r.page_id
+WHERE r.workspace_id = $1 AND r.source_issue_id IS NOT NULL AND p.archived_at IS NULL
+  AND (sqlc.narg('issue_id')::uuid IS NULL OR r.source_issue_id = sqlc.narg('issue_id')::uuid)
+  AND (sqlc.narg('target_project_id')::uuid IS NULL OR r.project_id = sqlc.narg('target_project_id')::uuid)
+  AND (sqlc.narg('clause_id')::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM project_baseline_clause_version v
+      WHERE v.workspace_id = r.workspace_id AND v.project_id = r.project_id
+        AND v.clause_id = sqlc.narg('clause_id')::uuid AND v.revision_id = r.id))
+  AND (sqlc.arg('include_completed')::boolean OR NOT i.status = ANY(sqlc.arg('completed_status_keys')::text[]))
+GROUP BY i.id, i.project_id, i.number, i.title, i.status, p.project_id, p.id, p.slug, p.title
+ORDER BY max(r.created_at) DESC, p.id;
+
+-- name: LockIssueBaselineBindingWorkspace :one
+SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE;
+
+-- name: LockIssueBaselineBindingProjects :many
+SELECT id FROM project
+WHERE workspace_id = $1 AND id = ANY(sqlc.arg('project_ids')::uuid[])
+ORDER BY id
+FOR KEY SHARE;
+
+-- name: LockIssueBaselineBindingIssue :one
+SELECT id, project_id, status FROM issue
+WHERE workspace_id = $1 AND id = $2
+FOR KEY SHARE;
+
+-- name: GetIssueBaselineClauseBindingTarget :one
+SELECT target_project_id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND id = $3;
+
+-- name: GetIssueBaselineClauseBindingID :one
+SELECT id FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4;
+
+-- name: GetIssueBaselineBindingClause :one
+SELECT * FROM project_baseline_clause
+WHERE workspace_id = $1 AND project_id = $2 AND id = $3 AND NOT retired;
+
+-- name: GetIssueBaselineBindingClauseIncludingRetired :one
+SELECT * FROM project_baseline_clause
+WHERE workspace_id = $1 AND project_id = $2 AND id = $3;
+
+-- name: UpdateIssueBaselineClauseBindingIssueProject :exec
+UPDATE issue_baseline_clause_binding SET issue_project_id = $3
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id IS DISTINCT FROM $3;
+
+-- name: DeleteIssueBaselineClauseBindingsForIssueProject :exec
+DELETE FROM issue_baseline_clause_binding
+WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3;
+
+-- name: GetIssueBaselineBindingClauseVersion :one
+SELECT v.*, r.revision_number FROM project_baseline_clause_version v
+JOIN project_baseline_revision r ON r.workspace_id = v.workspace_id AND r.project_id = v.project_id AND r.id = v.revision_id
+WHERE v.workspace_id = $1 AND v.project_id = $2 AND v.clause_id = $3 AND v.id = $4;
+
+-- name: UpsertIssueBaselineClauseBinding :one
+INSERT INTO issue_baseline_clause_binding (
+    workspace_id, issue_id, issue_project_id, target_project_id, clause_id,
+    relation_kind, basis_clause_version_id, target_clause_version_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (workspace_id, issue_id, clause_id, relation_kind) DO UPDATE SET
+    issue_project_id = EXCLUDED.issue_project_id,
+    target_project_id = EXCLUDED.target_project_id,
+    basis_clause_version_id = EXCLUDED.basis_clause_version_id,
+    target_clause_version_id = EXCLUDED.target_clause_version_id,
+    updated_at = clock_timestamp()
+WHERE sqlc.arg('allow_update')::boolean
+RETURNING id;
+
+-- name: UpdateIssueBaselineClauseBinding :one
+UPDATE issue_baseline_clause_binding SET
+    issue_project_id = $4, target_project_id = $5, clause_id = $6,
+    relation_kind = $7, basis_clause_version_id = $8, target_clause_version_id = $9,
+    updated_at = clock_timestamp()
+WHERE workspace_id = $1 AND issue_id = $2 AND id = $3
+RETURNING id;
+
+-- name: DeleteIssueBaselineClauseBinding :execrows
+DELETE FROM issue_baseline_clause_binding WHERE workspace_id = $1 AND issue_id = $2 AND id = $3;
