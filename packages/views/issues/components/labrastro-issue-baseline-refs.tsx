@@ -26,6 +26,7 @@ import {
   IssueSidebarSectionHeader,
 } from "./issue-sidebar-section";
 import { ProjectMilestonePicker } from "./engineering-milestone-picker";
+import { IssueBoundaryCheckCard } from "./issue-boundary-check-card";
 
 export function BaselineRefs({ projectId, items, className }: {
   projectId: string; items: WikiIssueRef[]; className?: string;
@@ -107,11 +108,13 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
     />
   );
 
+  const check = <IssueBoundaryCheckCard wsId={wsId} projectId={project} issueId={issueId} />;
   if (variant === "peek") {
     return (
       <div className="mt-2 space-y-2" data-issue-engineering-section>
         <div className="flex flex-wrap items-center gap-1.5">{picker}</div>
         <IssueClauseBindings projectId={project} issueId={issueId} />
+        {check}
         {items?.length ? <BaselineRefs projectId={project} items={items} /> : null}
       </div>
     );
@@ -131,6 +134,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant }: {
           </PropRow>
         </IssueSidebarPropertyGrid>
         <IssueClauseBindings projectId={project} issueId={issueId} />
+        {check}
         {items?.length ? <BaselineRefs projectId={project} items={items} className="mt-1" /> : null}
       </IssueSidebarCollapsible>
     </div>

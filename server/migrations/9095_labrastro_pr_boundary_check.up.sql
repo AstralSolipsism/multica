@@ -1,0 +1,20 @@
+CREATE TABLE issue_pr_boundary_check (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL,
+    project_id uuid,
+    issue_id uuid NOT NULL,
+    pull_request_kind text NOT NULL,
+    pull_request_id uuid,
+    head_sha text NOT NULL,
+    base_sha text NOT NULL,
+    c4_revision_id uuid,
+    c4_revision_number integer NOT NULL,
+    c4_page_slug text NOT NULL,
+    status text NOT NULL CHECK (status IN ('no_model', 'passed', 'passed_with_unknowns', 'violated')),
+    allowed_count integer NOT NULL,
+    forbidden_count integer NOT NULL,
+    unknown_count integer NOT NULL,
+    uncovered_count integer NOT NULL,
+    findings jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

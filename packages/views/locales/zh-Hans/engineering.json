@@ -477,6 +477,38 @@
     "deferred": "将在当前执行后处理",
     "steered": "已发送到当前执行"
   },
+  "boundary": {
+    "title": "架构边界检查",
+    "pr": "PR",
+    "worktree": "工作副本",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "PR 已更新，请重新检查补丁。",
+    "staleModel": "本次检查使用的模型与适用修订不同。",
+    "failed": "无法加载架构边界检查。",
+    "status": {
+      "passed": "通过",
+      "passed_with_unknowns": "待核实",
+      "violated": "存在违规",
+      "unknown": "未知"
+    },
+    "kind": {
+      "allowed": "允许",
+      "forbidden": "禁止",
+      "unknown": "未知",
+      "uncovered": "未覆盖"
+    },
+    "rule": {
+      "missing_directed_relation": "C4 模型未声明这个方向的依赖。",
+      "unresolved_dependency": "无法确定依赖目标。",
+      "missing_path": "没有匹配该文件的 metadata.path。",
+      "missing_module": "缺少有效的 go.mod。",
+      "incomplete_analysis": "缺少完整的原生解析结果。",
+      "missing_test_declaration": "#contract 组件未声明 metadata.test。",
+      "unverified_test": "#contract 测试缺失或尚未核实。",
+      "no_changed_files": "未提供变更文件。",
+      "other": "请核对检查详情。"
+    }
+  },
   "wikiIssues": {
     "link": "关联已有任务",
     "sameProject": "选择当前项目中的任务。",

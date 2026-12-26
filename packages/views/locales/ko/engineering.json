@@ -477,6 +477,38 @@
     "deferred": "현재 실행 후 처리됨",
     "steered": "현재 실행으로 전송됨"
   },
+  "boundary": {
+    "title": "아키텍처 경계 검사",
+    "pr": "PR",
+    "worktree": "작업 트리",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "PR이 변경되었습니다. 패치를 다시 검사하세요.",
+    "staleModel": "검사한 모델이 적용 대상 버전과 다릅니다.",
+    "failed": "경계 검사를 불러올 수 없습니다.",
+    "status": {
+      "passed": "통과",
+      "passed_with_unknowns": "확인 필요",
+      "violated": "위반",
+      "unknown": "알 수 없음"
+    },
+    "kind": {
+      "allowed": "허용",
+      "forbidden": "금지",
+      "unknown": "미확인",
+      "uncovered": "미검사"
+    },
+    "rule": {
+      "missing_directed_relation": "C4 모델에 이 방향의 의존 관계가 없습니다.",
+      "unresolved_dependency": "의존 대상을 확인할 수 없습니다.",
+      "missing_path": "파일에 해당하는 metadata.path가 없습니다.",
+      "missing_module": "유효한 go.mod가 없습니다.",
+      "incomplete_analysis": "네이티브 분석 결과가 불완전합니다.",
+      "missing_test_declaration": "#contract에 metadata.test가 없습니다.",
+      "unverified_test": "#contract 테스트가 없거나 확인되지 않았습니다.",
+      "no_changed_files": "변경된 파일이 없습니다.",
+      "other": "검사 결과를 확인하세요."
+    }
+  },
   "wikiIssues": {
     "link": "기존 작업 연결",
     "sameProject": "이 프로젝트의 작업을 선택하세요.",

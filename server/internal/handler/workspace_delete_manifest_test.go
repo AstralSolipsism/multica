@@ -124,6 +124,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"issue_notify_sweep_state":           workspaceDeleteKeep, // Global sweeper scan cursor, not workspace-owned.
 	"issue_property":                     workspaceDelete,
 	"issue_pr_automation":                workspaceDelete,
+	"issue_pr_boundary_check":            workspaceDelete,
 	"issue_pull_request":                 workspaceDelete,
 	"issue_pull_request_exclusion":       workspaceDelete,
 	"issue_reaction":                     workspaceDelete,

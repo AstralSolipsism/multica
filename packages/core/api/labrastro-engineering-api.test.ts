@@ -15,6 +15,16 @@ const workspaceHeaders = { "X-Workspace-ID": "ws-1", "X-Workspace-Slug": "" };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("wiki api methods", () => {
+  it("keeps an absent boundary report distinct from a malformed one", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("null"))
+      .mockReturnValueOnce(stub({ status: "passed", findings: [{}] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient("https://example.test");
+    await expect(api.getIssueBoundaryCheck("ws-1", "issue")).resolves.toBeNull();
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/issues/issue/boundary-checks");
+    await expect(api.getIssueBoundaryCheck("ws-1", "issue")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
+  });
+
   it("reads pending issues with their selected comments and rejects malformed comments", async () => {
     const issue = { id: "i", identifier: "OL-1", title: "Review", status: "blocked", parent_issue_id: null };
     const comment = { type: "comment", id: "c", actor_type: "member", actor_id: "m", created_at: "2026-10-01T00:00:00Z" };

@@ -477,6 +477,38 @@
     "deferred": "將在目前執行後處理",
     "steered": "已傳送至目前執行"
   },
+  "boundary": {
+    "title": "架構邊界檢查",
+    "pr": "PR",
+    "worktree": "工作副本",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "PR 已更新，請重新檢查修補程式。",
+    "staleModel": "本次檢查使用的模型與適用修訂不同。",
+    "failed": "無法載入架構邊界檢查。",
+    "status": {
+      "passed": "通過",
+      "passed_with_unknowns": "待確認",
+      "violated": "違規",
+      "unknown": "未知"
+    },
+    "kind": {
+      "allowed": "允許",
+      "forbidden": "禁止",
+      "unknown": "未知",
+      "uncovered": "未涵蓋"
+    },
+    "rule": {
+      "missing_directed_relation": "C4 模型未宣告此方向的相依關係。",
+      "unresolved_dependency": "無法判斷相依目標。",
+      "missing_path": "沒有符合此檔案的 metadata.path。",
+      "missing_module": "缺少有效的 go.mod。",
+      "incomplete_analysis": "缺少完整的原生解析結果。",
+      "missing_test_declaration": "#contract 元件未宣告 metadata.test。",
+      "unverified_test": "#contract 測試缺失或尚未確認。",
+      "no_changed_files": "未提供變更檔案。",
+      "other": "請核對檢查詳情。"
+    }
+  },
   "wikiIssues": {
     "link": "關聯現有任務",
     "sameProject": "選擇目前專案中的任務。",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { labrastroBaselineCommentApi } from "./labrastro-baseline-comment-api";
 import { labrastroC4Api } from "./labrastro-c4-api";
+import { labrastroBoundaryCheckApi } from "./labrastro-boundary-check-api";
 import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
@@ -18,6 +19,7 @@ const baselinePath = (projectId: string) => `${projectPath(projectId)}/baseline`
 const labrastroEngineeringApi = {
  ...labrastroBaselineCommentApi,
  ...labrastroC4Api,
+ ...labrastroBoundaryCheckApi,
   async uploadProjectWikiAttachment(
     this: ApiClient,
     workspaceId: string,

@@ -477,6 +477,38 @@
     "deferred": "Sera traité après l’exécution en cours",
     "steered": "Envoyé à l’exécution en cours"
   },
+  "boundary": {
+    "title": "Limites de l’architecture",
+    "pr": "PR",
+    "worktree": "Copie de travail",
+    "model": "{{page}} · v{{version}}",
+    "stalePatch": "La PR a changé. Vérifiez à nouveau le correctif.",
+    "staleModel": "Le modèle diffère de la révision applicable.",
+    "failed": "Impossible de charger la vérification.",
+    "status": {
+      "passed": "Validé",
+      "passed_with_unknowns": "À vérifier",
+      "violated": "Violation",
+      "unknown": "Inconnu"
+    },
+    "kind": {
+      "allowed": "Autorisées",
+      "forbidden": "Interdites",
+      "unknown": "Inconnues",
+      "uncovered": "Non couvertes"
+    },
+    "rule": {
+      "missing_directed_relation": "Le modèle C4 n’autorise pas ce sens de dépendance.",
+      "unresolved_dependency": "Impossible de résoudre la dépendance.",
+      "missing_path": "Aucun metadata.path ne couvre ce fichier.",
+      "missing_module": "Aucun go.mod valide.",
+      "incomplete_analysis": "Analyse native absente ou incomplète.",
+      "missing_test_declaration": "Le composant #contract ne déclare pas metadata.test.",
+      "unverified_test": "Test #contract manquant ou non vérifié.",
+      "no_changed_files": "Aucun fichier modifié fourni.",
+      "other": "Consultez les détails."
+    }
+  },
   "wikiIssues": {
     "link": "Associer une tâche existante",
     "sameProject": "Choisissez une tâche de ce projet.",
