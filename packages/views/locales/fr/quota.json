@@ -54,8 +54,7 @@
         "zenmux": "ZenMux",
         "unknown": "Abonnement",
         "deepseek": "Solde API DeepSeek",
-        "opencode": "Compte OpenCode",
-        "jev_free": "Canal gratuit Jev d'OpenCode"
+        "opencode": "Compte OpenCode"
       },
       "cards": {
         "region": "Quotas et état des services",
@@ -69,14 +68,9 @@
         "balance_exhausted": "Solde épuisé / indisponible",
         "topped_up": "Solde rechargé {{amount}}",
         "granted": "Solde offert {{amount}}",
-        "probe_abnormal": "Anomalie",
-        "probe_rate_limited": "Limité",
         "window_chip": "{{label}} {{percent}}",
         "balance_chip_exhausted": "{{amount}} · Solde épuisé",
         "available_balance": "Solde disponible {{amount}}",
-        "spend_30d": "Dépenses des 30 derniers jours {{amount}}",
-        "probe_latency": "{{latency}}ms",
-        "probe_status_ok": "Correct",
         "error_short": "Erreur"
       },
       "visibility": {
@@ -87,25 +81,25 @@
       },
       "dialog": {
         "title": "Quotas et état des services",
-        "description": "Gérez vos fenêtres d'abonnement, soldes API prépayés et moniteurs de canaux gratuits.",
+        "description": "Gérez vos fenêtres dabonnement et soldes API prépayés.",
         "loading": "Chargement des abonnements",
         "load_failed": "Impossible de charger les sources de quota.",
         "retry": "Réessayer",
         "empty_title": "Aucune source de quota pour l'instant",
         "add": "Ajouter une source",
-        "auto_refresh": "Le serveur collecte les sources actives toutes les 5 minutes",
+        "auto_refresh": "Les sources actives sont actualisées silencieusement pendant que cette page est ouverte",
         "toggle": "Activer ou désactiver {{name}}",
         "refresh": "Actualiser {{name}}",
         "refresh_now": "Actualiser maintenant",
         "refresh_in": "Actualisation possible dans {{seconds}} s",
         "edit": "Modifier {{name}}",
-        "delete": "Supprimer {{name}}",
-        "no_credential": "Sans identifiant"
+        "delete": "Supprimer {{name}}"
       },
       "status": {
         "ok": "Normal",
         "probing": "Vérification",
-        "disabled": "Désactivé"
+        "disabled": "Désactivé",
+        "retired": "Non pris en charge"
       },
       "form": {
         "back": "Retour à la liste",
@@ -129,22 +123,10 @@
         "save": "Enregistrer et vérifier",
         "saving": "Vérification et enregistrement...",
         "zen_api_key": "Zen API Key",
-        "credential_free": "Ce canal de décision gratuit n'exige aucune API Key ; le serveur sonde régulièrement disponibilité et latence.",
-        "opencode_mode_label": "Type de requête OpenCode",
-        "opencode_mode_payg": "Solde à l'usage",
-        "opencode_mode_payg_hint": "Solde prépayé en USD et dépenses des 30 derniers jours",
-        "opencode_mode_go": "Quota d'abonnement Go",
-        "opencode_mode_go_hint": "Fenêtres Go de 5 heures / 7 jours / 30 jours",
-        "session_cookie": "Cookie de session",
-        "cookie_placeholder": "Collez la valeur de __Host-console_session ou l'en-tête Cookie complet",
-        "workspace_id": "ID de l'espace de travail (facultatif)",
-        "workspace_placeholder": "Détecté automatiquement ; ou un ID wrk_ / org_ ou l'URL de la console",
         "help_aria": "Comment obtenir {{field}}",
         "help_glm_key": "Créez une clé API Coding Plan dans la console Zhipu (open.bigmodel.cn), puis collez-la ici. Elle est chiffrée côté serveur ; seuls les 4 derniers caractères sont affichés après l'enregistrement.",
         "help_zenmux_key": "Créez une Management API Key dans la console ZenMux — une clé d'inférence ne peut pas lire les fenêtres d'abonnement. Chiffrée côté serveur ; seuls les 4 derniers caractères sont affichés.",
         "help_deepseek_key": "Créez une clé API sur platform.deepseek.com, puis collez-la ici. Chiffrée côté serveur ; seuls les 4 derniers caractères sont affichés.",
-        "help_opencode_cookie": "1. Connectez-vous à https://opencode.ai et ouvrez la console.\n2. Appuyez sur F12 (ou clic droit → Inspecter) et ouvrez le panneau Application.\n3. Développez Cookies → https://opencode.ai et copiez la Value de __Host-console_session (anciens espaces : auth), ou collez l'en-tête Cookie complet depuis une requête Network.\n\nLes identifiants sont chiffrés côté serveur en AES-GCM ; seuls les 4 derniers caractères sont affichés après l'enregistrement.",
-        "help_opencode_workspace": "Laissez vide pour utiliser l'espace de travail par défaut du compte.\nSi le compte en a plusieurs, copiez l'ID wrk_ / org_ depuis l'URL de la console (ex. opencode.ai/workspace/wrk_xxx/billing) ou collez l'URL complète.",
         "help_opencode_zen_key": "Connectez-vous à https://opencode.ai, ouvrez la section API Keys de la console et créez une clé. Elle lit les fenêtres 5 heures / 7 jours / 30 jours de l'abonnement Go."
       },
       "errors": {

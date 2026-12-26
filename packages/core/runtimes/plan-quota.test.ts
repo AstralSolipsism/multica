@@ -9,7 +9,6 @@ import {
   evaluateRuntimeQuota,
   formatCompactDuration,
   groupQuotaWindows,
-  isCollectorObservationInterrupted,
   isQuotaCollectionInterrupted,
   parsePlanQuota,
   planQuotaState,
@@ -127,15 +126,22 @@ describe("windowRemainingPercent", () => {
 });
 
 describe("collection interruption", () => {
-  it.each(["kimi", "antigravity", "zenmux"])("flags %s after an hour without a poll", (provider) => {
-    const quota = parsePlanQuota(makeQuota({ provider, observed_at: NOW_SEC - 3600 }))!;
+  it("flags an antigravity snapshot after an hour without a poll", () => {
+    const quota = parsePlanQuota(makeQuota({ provider: "antigravity", observed_at: NOW_SEC - 3600 }))!;
     expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
-    expect(isQuotaCollectionInterrupted(quota, NOW_MS + 1)).toBe(true);
+    expect(isQuotaCollectionInterrupted(quota, NOW_SEC * 1000 + 3601 * 1000)).toBe(true);
   });
 
   it.each(["codex", "claude", "custom"])("never flags task-reported %s snapshots", (provider) => {
     // No task means no usage: the last observation stays valid until reset.
     const quota = parsePlanQuota(makeQuota({ provider, observed_at: NOW_SEC - 30 * 86400 }))!;
+    expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
+  });
+
+  // Event-driven or on-demand: a quiet period means no usage, not a lost
+  // collector, however old the observation is.
+  it.each(["kimi", "omp", "zenmux", "glm", "deepseek"])("never flags event-driven %s snapshots", (provider) => {
+    const quota = parsePlanQuota(makeQuota({ provider, observed_at: NOW_SEC - 7 * 86400 }))!;
     expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
   });
 
@@ -146,11 +152,6 @@ describe("collection interruption", () => {
       observed_at: NOW_SEC - 2 * 3600,
     }))!;
     expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
-  });
-
-  it("applies the same hour to any polled observation", () => {
-    expect(isCollectorObservationInterrupted(NOW_SEC - 3600, NOW_MS)).toBe(false);
-    expect(isCollectorObservationInterrupted(NOW_SEC - 3601, NOW_MS)).toBe(true);
   });
 });
 
@@ -408,8 +409,8 @@ describe("evaluatePlanQuota", () => {
   });
 
   it("reports collector interruption with the observation time", () => {
-    const kimi = evaluatePlanQuota(parsePlanQuota(makeQuota({ provider: "kimi", observed_at: NOW_SEC - 2 * HOUR }))!, NOW_MS);
-    expect(kimi).toMatchObject({ interrupted: true, observedAt: NOW_SEC - 2 * HOUR, provider: "kimi" });
+    const antigravity = evaluatePlanQuota(parsePlanQuota(makeQuota({ provider: "antigravity", observed_at: NOW_SEC - 2 * HOUR }))!, NOW_MS);
+    expect(antigravity).toMatchObject({ interrupted: true, observedAt: NOW_SEC - 2 * HOUR, provider: "antigravity" });
     const codex = evaluatePlanQuota(parsePlanQuota(makeQuota({ observed_at: NOW_SEC - 2 * DAY }))!, NOW_MS);
     expect(codex.interrupted).toBe(false);
   });
@@ -962,7 +963,7 @@ describe("multi-account provider pools (OMP)", () => {
     expect(evaluation?.accountPools?.pools[0]?.windows[0]?.remainingPercent).toBe(85);
   });
 
-  it("omp snapshots participate in interruption detection", () => {
+  it("omp snapshots no longer count as interrupted while the collector is idle", () => {
     const stale = gatewayQuota([
       {
         id: "kimi-code",
@@ -976,7 +977,7 @@ describe("multi-account provider pools (OMP)", () => {
     ]);
     stale.observed_at = NOW_SEC - 2 * 3600;
     const quota = parsePlanQuota(stale)!;
-    expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(true);
+    expect(isQuotaCollectionInterrupted(quota, NOW_MS)).toBe(false);
   });
 });
 
@@ -1023,6 +1024,31 @@ describe("multi-account provider pool edge cases", () => {
     expect(pools.pools[1]!.accounts[0]!.status).toBe("exhausted");
     expect(pools.pools[2]!.accounts[0]).toMatchObject({ status: "exhausted", usable: false });
     expect(pools.pools[2]!.exhausted).toBe(true);
+  });
+
+  it("recovers a reserve account once the binding window's reset has passed", () => {
+    const reserveAccount = (reset5h: number | null, reset7d: number | null) => ({
+      label: "19*",
+      status: "reserve",
+      windows: [
+        { name: "5h", used_percent: 30, window_minutes: 300, resets_at: reset5h },
+        // The tightest window at observation time (10% left): it decides.
+        { name: "7d", used_percent: 90, window_minutes: 10080, resets_at: reset7d },
+      ],
+      note: null,
+    });
+
+    // Both windows have reset: the account is usable again.
+    const recovered = evaluatePlanQuotaPools(quotaOf([pool([reserveAccount(NOW_SEC - 120, NOW_SEC - 60)])]), NOW_MS)!;
+    expect(recovered.pools[0]!.accounts[0]).toMatchObject({ status: "ok", usable: true });
+
+    // Only the looser 5h window reset: the binding 7d window still holds it.
+    const stillBound = evaluatePlanQuotaPools(quotaOf([pool([reserveAccount(NOW_SEC - 120, NOW_SEC + 3600)])]), NOW_MS)!;
+    expect(stillBound.pools[0]!.accounts[0]).toMatchObject({ status: "reserve", usable: false });
+
+    // No reset disclosed for the binding window: the snapshot stands.
+    const unknown = evaluatePlanQuotaPools(quotaOf([pool([reserveAccount(NOW_SEC - 120, null)])]), NOW_MS)!;
+    expect(unknown.pools[0]!.accounts[0]).toMatchObject({ status: "reserve", usable: false });
   });
 
   it("treats unknown accounts as missing evidence without masking known exhaustion", () => {

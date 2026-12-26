@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import type { QuotaSourceBalance, WorkspaceQuotaSource } from "@multica/core/api";
 import {
   formatCompactDuration,
-  isCollectorObservationInterrupted,
   planQuotaState,
   quotaTone,
   type QuotaTone,
@@ -21,7 +20,6 @@ import { useT } from "../../i18n";
 import { useQuotaTimeFormatter } from "./quota-time";
 import {
   formatQuotaWindowLabel,
-  quotaInterruptedText,
   quotaWindowResetText,
 } from "./runtime-quota-cell";
 import {
@@ -166,33 +164,26 @@ function SubscriptionQuotaCard({
   const windows = subscriptionQuotaWindows(source, now);
   const quota = source.quota ?? null;
   const balances = quota?.balances ?? [];
-  const probe = quota?.probe ?? null;
   const observedAt = quota?.observed_at ?? 0;
-  const interrupted = observedAt > 0 && isCollectorObservationInterrupted(observedAt, now);
-  const muted = interrupted || (!!source.last_error && balances.length === 0 && !probe);
+  const muted = !!source.last_error && balances.length === 0;
   const errorLabel = source.last_error ? quotaSourceErrorLabel(source.last_error.code, t) : null;
-  // A probe pill already states the failure; otherwise a compact "Error"
-  // marker hints at it and the full reason stays in the tooltip.
-  const errorConveyed = !!probe || (source.kind === "jev_free" && !!source.last_error);
-  const surfaceError = errorLabel && !errorConveyed ? errorLabel : null;
+  const surfaceError = errorLabel ?? null;
   // A successful snapshot carries observed_at; before the first snapshot the
-  // server still records when the probe ran, and "last checked" must not
-  // disappear from the tooltip on that failure path.
+  // server still records when the collection ran, and "last checked" must
+  // not disappear from the tooltip on that failure path.
   const lastPolledMs = source.last_polled_at ? Date.parse(source.last_polled_at) : NaN;
   const observedLabel = observedAt > 0
-    ? interrupted
-      ? quotaInterruptedText(observedAt, now, tQuota, formatTime)
-      : tQuota(($) => $.observed_ago, {
-          time: formatCompactDuration(now - observedAt * 1000),
-        })
+    ? tQuota(($) => $.observed_ago, {
+        time: formatCompactDuration(now - observedAt * 1000),
+      })
     : Number.isFinite(lastPolledMs)
       ? tQuota(($) => $.observed_ago, {
           time: formatCompactDuration(now - lastPolledMs),
         })
       : null;
 
-  // Surface value: money balance, subscription windows, or a probe latency.
-  // The last-updated time and the breakdown stay inside the tooltip.
+  // Surface value: money balance or subscription windows. The last-updated
+  // time and the breakdown stay inside the tooltip.
   const surface: ReactNode[] = [];
   if (balances.length > 0) {
     for (const [index, balance] of balances.entries()) {
@@ -239,45 +230,6 @@ function SubscriptionQuotaCard({
         })}
       </span>,
     );
-  } else if (probe) {
-    const tone = probe.available === false
-      ? "destructive"
-      : source.last_error
-        ? source.last_error.code === "rate_limited" ? "warning" : "destructive"
-        : interrupted
-          ? null
-          : "ok";
-    surface.push(
-      <span
-        key="probe"
-        className={cn(
-          "rounded-full px-1.5 py-0.5 text-micro tabular-nums",
-          tone ? CHIP_TONE_CLASS[tone] : "bg-muted text-muted-foreground",
-        )}
-      >
-        {probe.available === false
-          ? source.kind === "jev_free"
-            ? t(($) => $.quota_sources.cards.probe_abnormal)
-            : t(($) => $.quota_sources.cards.balance_exhausted)
-          : source.last_error
-            ? t(($) => $.quota_sources.cards[source.last_error?.code === "rate_limited" ? "probe_rate_limited" : "probe_abnormal"])
-            : t(($) => $.quota_sources.cards.probe_latency, { latency: probe.latency_ms })}
-      </span>,
-    );
-  } else if (source.kind === "jev_free" && source.last_error) {
-    surface.push(
-      <span
-        key="probe-error"
-        className={cn(
-          "rounded-full px-1.5 py-0.5 text-micro",
-          CHIP_TONE_CLASS[source.last_error.code === "rate_limited" ? "warning" : "destructive"],
-        )}
-      >
-        {source.last_error.code === "rate_limited"
-          ? t(($) => $.quota_sources.cards.probe_rate_limited)
-          : t(($) => $.quota_sources.cards.probe_abnormal)}
-      </span>,
-    );
   } else {
     surface.push(
       <span key="waiting" className="text-caption text-muted-foreground">
@@ -296,13 +248,6 @@ function SubscriptionQuotaCard({
             amount: formatRawBalanceAmount(balance),
           })}
         </div>
-        {balance.spend_30d != null && (
-          <div className="text-tooltip-foreground/80">
-            {t(($) => $.quota_sources.cards.spend_30d, {
-              amount: `${currencySymbol(balance.currency)}${balance.spend_30d.toFixed(2)}`,
-            })}
-          </div>
-        )}
         {balance.topped_up_balance != null && (
           <div className="text-tooltip-foreground/80">
             {t(($) => $.quota_sources.cards.topped_up, {
@@ -340,16 +285,6 @@ function SubscriptionQuotaCard({
       </div>,
     );
   }
-  if (probe) {
-    details.push(
-      <div key="probe-detail">
-        {probe.available === false
-          ? t(($) => $.quota_sources.cards.probe_abnormal)
-          : t(($) => $.quota_sources.cards.probe_status_ok)}
-        {` · ${t(($) => $.quota_sources.cards.probe_latency, { latency: probe.latency_ms })}`}
-      </div>,
-    );
-  }
   if (errorLabel) {
     details.push(
       <div key="error" className="text-destructive">
@@ -372,7 +307,6 @@ function SubscriptionQuotaCard({
       const percent = window.remainingPercent == null ? "—" : `${Math.max(0, Math.round(window.remainingPercent))}%`;
       return `${compactWindowLabel(window, tQuota, t)} ${percent}`;
     }),
-    probe ? `${probe.latency_ms}ms` : "",
     errorLabel ?? "",
   ].filter(Boolean).join(" · ");
 
@@ -395,11 +329,6 @@ function SubscriptionQuotaCard({
               <span className="flex items-center gap-0.5 text-micro text-destructive">
                 <AlertCircle aria-hidden="true" className="size-3" />
                 {t(($) => $.quota_sources.cards.error_short)}
-              </span>
-            )}
-            {interrupted && !surfaceError && (
-              <span className="text-micro text-warning">
-                {tQuota(($) => $.collection_interrupted)}
               </span>
             )}
             <span className="text-muted-foreground">·</span>

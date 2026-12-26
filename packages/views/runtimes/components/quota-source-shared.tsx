@@ -29,17 +29,9 @@ export function quotaSourceKindLabel(kind: string, t: RuntimesT): string {
       return t(($) => $.quota_sources.kinds.deepseek);
     case "opencode":
       return t(($) => $.quota_sources.kinds.opencode);
-    case "jev_free":
-      return t(($) => $.quota_sources.kinds.jev_free);
     default:
       return t(($) => $.quota_sources.kinds.unknown);
   }
-}
-
-// The kinds that need no API key (free-channel monitors). Drives the form's
-// hidden credential input and the dialog's "no credential" hint.
-export function quotaSourceRequiresCredential(kind: string): boolean {
-  return kind !== "jev_free";
 }
 
 // Short channel name used when the optional name field is left blank. Kept in
@@ -54,8 +46,6 @@ export function quotaSourceDefaultName(kind: string): string {
       return "DeepSeek";
     case "opencode":
       return "OpenCode";
-    case "jev_free":
-      return "Jev Free";
     default:
       return "Subscription";
   }

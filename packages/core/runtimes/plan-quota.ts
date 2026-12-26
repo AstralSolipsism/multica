@@ -22,11 +22,13 @@ import { parseOmpRuntimeConfig } from "../agents/omp-runtime-config";
 
 export type QuotaTone = "ok" | "warning" | "destructive";
 
-// Collectors poll every two minutes and can back off for up to 30 minutes.
+// An older daemon's polling collector stops reporting after this long.
 const COLLECTOR_QUOTA_INTERRUPTED_MS = 3600 * 1000;
-// Matches the daemon's Kimi and OMP quota collectors, Antigravity plan_quota
-// left by older daemons, and the server-side subscription quota-source poller.
-const COLLECTOR_QUOTA_PROVIDERS = ["kimi", "antigravity", "zenmux", "omp"];
+// Matches only Antigravity plan_quota sent by older daemons, which still
+// poll. OMP and Kimi observe on events, the global subscription sources
+// refresh on demand, and a quiet period there means no usage, not a lost
+// collector.
+const COLLECTOR_QUOTA_PROVIDERS = ["antigravity"];
 
 function modelProviderPrefix(model: string | null | undefined): string | null {
   const value = model?.trim() ?? "";
@@ -229,19 +231,13 @@ export function windowRemainingPercent(
   return 100 - window.used_percent;
 }
 
-/** A polled observation older than an hour means collection stopped. The
- *  last balance stays visible but is no longer current. */
-export function isCollectorObservationInterrupted(
-  observedAtSec: number,
-  nowMs: number,
-): boolean {
-  return nowMs - observedAtSec * 1000 > COLLECTOR_QUOTA_INTERRUPTED_MS;
-}
-
-/** Only polling collectors can be interrupted. Task-reported providers
- *  observe quota while a task runs, so no new observation means no usage:
- *  their last balance holds until its reset time. Official rate-limit
- *  snapshots retain their producer timestamp across unchanged heartbeats. */
+/** Only a provider whose quota still rides a polling collector can be
+ *  interrupted — an observation older than an hour means collection stopped,
+ *  and the last balance stays visible but is no longer current. Task-reported
+ *  providers observe quota while a task runs, so no new observation means no
+ *  usage: their last balance holds until its reset time. Event-driven and
+ *  on-demand sources behave the same way. Official rate-limit snapshots
+ *  retain their producer timestamp across unchanged heartbeats. */
 export function isQuotaCollectionInterrupted(
   quota: RuntimePlanQuota,
   nowMs: number,
@@ -249,7 +245,7 @@ export function isQuotaCollectionInterrupted(
   return (
     quota.source !== "rate_limits" &&
     COLLECTOR_QUOTA_PROVIDERS.includes(quota.provider) &&
-    isCollectorObservationInterrupted(quota.observed_at, nowMs)
+    nowMs - quota.observed_at * 1000 > COLLECTOR_QUOTA_INTERRUPTED_MS
   );
 }
 
@@ -713,6 +709,12 @@ function evaluateQuotaAccount(
     // accounts below 100% too (e.g. a reached spend cap), and only OMP
     // knows that.
     status = "ok";
+  } else if (status === "reserve" && !anyExhausted && reserveResetPassed(account, nowSec)) {
+    // A reserve account recovers when the window that put it there resets.
+    // The binding window AT OBSERVATION decides — the least remaining, the
+    // later reset winning a tie — so a low-usage short window resetting
+    // first must not unblock the account while the tight one still holds it.
+    status = "ok";
   }
   return {
     label: account.label,
@@ -721,6 +723,20 @@ function evaluateQuotaAccount(
     note: account.note,
     windows,
   };
+}
+
+// Whether the window that bound a reserve account at observation time has
+// since reset. Windows without a percentage cannot be ranked and never clear
+// the reserve on their own.
+function reserveResetPassed(
+  account: RuntimePlanQuotaAccount,
+  nowSec: number,
+): boolean {
+  const binding = tightest(account.windows.map((window) => ({
+    remainingPercent: windowRemainingPercent(window),
+    resetsAt: window.resets_at,
+  })));
+  return binding?.resetsAt != null && binding.resetsAt <= nowSec;
 }
 
 /** Aggregate matching account windows by duration. Disabled credentials carry

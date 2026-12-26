@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setApiInstance } from "@multica/core/api";
+import { ApiClient } from "@multica/core/api/client";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
@@ -21,7 +23,12 @@ import enLayout from "../../locales/en/layout.json";
 import enRuntimes from "../../locales/en/runtimes.json";
 import enQuota from "../../locales/en/quota.json";
 import enForkUi from "../../locales/en/fork-ui.json";
+import type { WorkspaceQuotaSource } from "@multica/core/api";
 import { RuntimesPage } from "./runtimes-page";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const TEST_RESOURCES = {
   en: { common: enCommon, layout: enLayout, runtimes: enRuntimes, quota: enQuota, "fork-ui": enForkUi },
@@ -120,6 +127,80 @@ function renderPage(runtimes: AgentRuntime[]) {
   );
   return { qc, view };
 }
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("RuntimesPage on-demand quota refresh", () => {
+  const staleOwn: WorkspaceQuotaSource = {
+    id: "own-stale-1",
+    kind: "glm",
+    name: "Stale GLM",
+    owner_id: "user-1",
+    visibility: "private",
+    is_own: true,
+    quota: {
+      provider: "glm",
+      status: "ok",
+      source: "subscription",
+      observed_at: Math.floor(NOW / 1000) - 20 * 60,
+      windows: [{ name: "tokens_300", group: "tokens", used_percent: 40, window_minutes: 300, resets_at: null }],
+    },
+    last_polled_at: new Date(NOW - 20 * 60_000).toISOString(),
+    last_error: null,
+  };
+  const freshOwn: WorkspaceQuotaSource = {
+    ...staleOwn,
+    id: "own-fresh-1",
+    name: "Fresh GLM",
+    quota: { ...staleOwn.quota!, observed_at: Math.floor(NOW / 1000) - 30 },
+    last_polled_at: new Date(NOW - 30_000).toISOString(),
+  };
+  const sharedStale: WorkspaceQuotaSource = {
+    ...staleOwn,
+    id: "shared-stale-1",
+    name: "Shared ZenMux",
+    owner_id: "owner-2",
+    visibility: "shared",
+    is_own: false,
+  };
+
+  it("refreshes only own stale sources, once per staleness window", async () => {
+    const fetcher = vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init as RequestInit | undefined)?.method === "POST") {
+        return Promise.resolve(jsonResponse({ id: "own-stale-1", kind: "glm", name: "Stale GLM" }));
+      }
+      return Promise.resolve(jsonResponse({ sources: [freshOwn, sharedStale, staleOwn] }));
+    });
+    vi.stubGlobal("fetch", fetcher);
+    setApiInstance(new ApiClient("https://example.test"));
+
+    const { qc } = renderPage([makeRuntime()]);
+    act(() => {
+      qc.setQueryData(workspaceQuotaSourceListOptions(WS).queryKey, {
+        sources: [staleOwn, freshOwn, sharedStale],
+      });
+    });
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
+      expect.stringContaining("/api/me/quota-sources/own-stale-1/refresh"),
+      expect.objectContaining({ method: "POST" }),
+    ));
+    // Fresh own sources and other owners' cards never trigger a call.
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining("own-fresh-1"),
+      expect.anything(),
+    );
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining("shared-stale-1"),
+      expect.anything(),
+    );
+  });
+});
 
 describe("RuntimesPage host metrics", () => {
   it("re-reads the runtime list for host metrics only while it is on screen", () => {
