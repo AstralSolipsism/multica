@@ -5,6 +5,7 @@ import { ApiError, IssueClauseBindingSchema, setApiInstance, WikiIssueRefSchema,
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
+import { DropdownMenu, DropdownMenuContent } from "@multica/ui/components/ui/dropdown-menu";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
@@ -159,6 +160,32 @@ it("binds a selection in one request and clears it after success", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "M1 · Foundation" }));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone: 1 });
+});
+
+it.each([
+  { label: "No milestone", milestone: null },
+  { label: "M2 · Launch", milestone: 2 },
+])("sets $label through the compact overflow submenu", async ({ label, milestone }) => {
+  config.mockResolvedValue({
+    engineering: { enabled: true, currentStage: 1, stages: [
+      { stage: 1, title: "Foundation", goal: "" },
+      { stage: 2, title: "Launch", goal: "" },
+    ] },
+    issueMilestones: { a: 1, b: 1 },
+  });
+  const saved = vi.fn();
+  renderWithI18n(<QueryClientProvider client={client}>
+    <DropdownMenu open>
+      <DropdownMenuContent>
+        <LabrastroBatchMilestoneAction projectId="project" issueIds={["a", "b"]} triggerRender="submenu" onSaved={saved} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Milestone" }));
+  expect(await screen.findByRole("menuitemradio", { name: "M1 · Foundation" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(setMilestones).toHaveBeenCalledExactlyOnceWith("ws", "project", { issueIds: ["a", "b"], milestone });
 });
 
 it("renders the milestone picker even without baseline refs and updates or clears the milestone", async () => {

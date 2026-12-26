@@ -64,6 +64,7 @@ import { RuntimeQuotaStatus } from "../runtimes/components/runtime-quota-popover
 import { isPathWithin } from "./panel-nav";
 import { useTeamAgentStatus } from "./panels/team-status";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
+import { AssetWorkshopButton } from "./labrastro-navigation";
 import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
@@ -552,6 +553,9 @@ export function AppRail({
                   />
                 </SortableRailItem>
               ))}
+              <li className="empty:hidden">
+                <AssetWorkshopButton railClass={RAIL_ICON_BUTTON_CLASS} showLabel={showLabels} />
+              </li>
             </ul>
           </SortableContext>
         </DndContext>
