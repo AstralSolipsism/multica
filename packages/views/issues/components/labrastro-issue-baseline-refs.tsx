@@ -26,6 +26,7 @@ import {
   IssueSidebarSectionHeader,
 } from "./issue-sidebar-section";
 import { ProjectMilestonePicker } from "./engineering-milestone-picker";
+import { IssueReviewVerdicts } from "./issue-review-verdicts";
 import { IssueBoundaryCheckCard } from "./issue-boundary-check-card";
 
 export function BaselineRefs({ projectId, items, className }: {
@@ -74,12 +75,15 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     ...wikiIssueRefsOptions(wsId, project, issueId),
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
+  const verdicts = <IssueReviewVerdicts wsId={wsId} projectId={project} issueId={issueId} />;
   if (!enabled) {
+    if (guest || (projectId && !config.isSuccess)) return null;
     // Open issues can retain bindings when Engineering is disabled.
     const showHistory = closed || config.data?.engineering.enabled === false;
-    return showHistory && !guest && (!projectId || config.isSuccess)
-      ? <IssueClauseBindings projectId={null} issueId={issueId} />
-      : null;
+    return <>
+      {showHistory && <IssueClauseBindings projectId={null} issueId={issueId} />}
+      {(showHistory || !projectId) && verdicts}
+    </>;
   }
 
   const engineering = config.data?.engineering;
@@ -114,13 +118,16 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     />
   );
 
-  const check = <IssueBoundaryCheckCard wsId={wsId} projectId={project} issueId={issueId} />;
+  const reviews = <>
+    <IssueBoundaryCheckCard wsId={wsId} projectId={project} issueId={issueId} />
+    {verdicts}
+  </>;
   if (variant === "peek") {
     return (
       <div className="mt-2 space-y-2" data-issue-engineering-section>
         <div className="flex flex-wrap items-center gap-1.5">{picker}</div>
         <IssueClauseBindings projectId={project} issueId={issueId} />
-        {check}
+        {reviews}
         {items?.length ? <BaselineRefs projectId={project} items={items} /> : null}
       </div>
     );
@@ -140,7 +147,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
           </PropRow>
         </IssueSidebarPropertyGrid>
         <IssueClauseBindings projectId={project} issueId={issueId} />
-        {check}
+        {reviews}
         {items?.length ? <BaselineRefs projectId={project} items={items} className="mt-1" /> : null}
       </IssueSidebarCollapsible>
     </div>

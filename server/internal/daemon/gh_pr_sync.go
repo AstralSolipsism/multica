@@ -20,7 +20,8 @@ const (
 	localGHPRIdleMaxTicks = 10
 	localGHPRPollPerTick  = 15
 	localGHPRViewTimeout  = 8 * time.Second
-	localGHPRJSONFields   = "number,title,body,state,isDraft,url,headRefName,headRefOid,author,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,mergeable,mergeStateStatus,statusCheckRollup"
+	// GHPRViewJSONFields keeps polling and proxy-triggered sync on the same patch.
+	GHPRViewJSONFields = "number,title,body,state,isDraft,url,headRefName,headRefOid,baseRefOid,author,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,mergeable,mergeStateStatus,statusCheckRollup"
 )
 
 type localPRCursor struct {
@@ -247,7 +248,7 @@ func fetchLocalGHPRSnapshot(ctx context.Context, realGH, owner, repo string, num
 		realGH,
 		"pr", "view", strconv.Itoa(int(number)),
 		"-R", owner+"/"+repo,
-		"--json", localGHPRJSONFields,
+		"--json", GHPRViewJSONFields,
 	)
 	out, err := cmd.Output()
 	if err != nil {
@@ -270,6 +271,7 @@ func ParseGHPRViewJSON(raw []byte, fallbackOwner, fallbackRepo string) (SyncGitH
 		URL              string `json:"url"`
 		HeadRefName      string `json:"headRefName"`
 		HeadRefOid       string `json:"headRefOid"`
+		BaseRefOid       string `json:"baseRefOid"`
 		CreatedAt        string `json:"createdAt"`
 		UpdatedAt        string `json:"updatedAt"`
 		MergedAt         string `json:"mergedAt"`
@@ -371,6 +373,7 @@ func ParseGHPRViewJSON(raw []byte, fallbackOwner, fallbackRepo string) (SyncGitH
 		MergedAt:          payload.MergedAt,
 		ClosedAt:          payload.ClosedAt,
 		HeadSHA:           payload.HeadRefOid,
+		BaseSHA:           payload.BaseRefOid,
 		Additions:         payload.Additions,
 		Deletions:         payload.Deletions,
 		ChangedFiles:      payload.ChangedFiles,

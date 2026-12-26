@@ -1704,6 +1704,9 @@ type ghPullRequestPayload struct {
 			Ref string `json:"ref"`
 			SHA string `json:"sha"`
 		} `json:"head"`
+		Base struct {
+			SHA string `json:"sha"`
+		} `json:"base"`
 		User struct {
 			Login     string `json:"login"`
 			AvatarURL string `json:"avatar_url"`
@@ -2050,6 +2053,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 		PrCreatedAt:         parseGHTimeRequired(p.PullRequest.CreatedAt),
 		PrUpdatedAt:         parseGHTimeRequired(p.PullRequest.UpdatedAt),
 		HeadSha:             p.PullRequest.Head.SHA,
+		BaseSha:             p.PullRequest.Base.SHA,
 		MergeableState:      mergeable,
 		ClearMergeableState: pgtype.Bool{Bool: clearMergeable, Valid: true},
 		Additions:           p.PullRequest.Additions,

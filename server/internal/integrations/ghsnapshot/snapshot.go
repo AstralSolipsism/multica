@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // CheckContext is one normalized check for a PR head. Both check runs and commit
@@ -29,6 +30,8 @@ type CheckContext struct {
 // API returned — no incremental inference from webhook events.
 type PRSnapshot struct {
 	HeadSHA          string
+	BaseSHA          string
+	UpdatedAt        time.Time
 	Mergeable        string // MERGEABLE / CONFLICTING / UNKNOWN (raw enum)
 	MergeStateStatus string // CLEAN / DIRTY / BLOCKED / BEHIND / UNSTABLE / ... (raw enum)
 	// RollupState aggregates the current head's check runs and commit statuses.
@@ -67,7 +70,11 @@ const (
 )
 
 type restPullRequest struct {
-	Head struct {
+	Base struct {
+		SHA string `json:"sha"`
+	} `json:"base"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Head      struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 	Mergeable      *bool  `json:"mergeable"`
@@ -180,6 +187,7 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	if latest.Head.SHA != snap.HeadSHA {
 		return nil, errors.New("ghsnapshot: pull request head changed during fetch")
 	}
+	snap.BaseSHA, snap.UpdatedAt = latest.Base.SHA, latest.UpdatedAt
 	snap.Mergeable = "UNKNOWN"
 	if latest.Mergeable != nil {
 		if *latest.Mergeable {

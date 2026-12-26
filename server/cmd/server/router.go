@@ -2552,6 +2552,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					h.RegisterLabrastroIssueClauseBindingRoutes(r)
 					h.RegisterLabrastroContractAssemblyRoutes(r)
 					h.RegisterLabrastroPRBoundaryCheckRoutes(r)
+					h.RegisterLabrastroReviewVerdictRoutes(r)
 					r.Post("/description/edits", h.EditIssueDescription)
 					r.Post("/collab-ticket", h.CreateIssueCollabTicket)
 					r.Post("/move", h.MoveIssue)

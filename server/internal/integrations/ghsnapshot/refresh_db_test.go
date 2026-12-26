@@ -1138,6 +1138,30 @@ func TestProcessNotifiesOnlyWhenTheCardChanges(t *testing.T) {
 	}
 	refresh("one row differs", []pgtype.UUID{other.ID}, RefreshUnchanged, RefreshChanged)
 
+	// A retarget changes review applicability even when head and CI are identical.
+	snap.BaseSHA, snap.UpdatedAt = "old", pr.PrUpdatedAt.Time.Add(-time.Minute)
+	refresh("older than webhook", nil, RefreshHeadMismatch, RefreshHeadMismatch)
+	snap.BaseSHA, snap.UpdatedAt = "target", now.Add(-time.Hour)
+	refresh("base alone changed", []pgtype.UUID{pr.ID, other.ID}, RefreshChanged, RefreshChanged)
+	rejectLateRetarget := func(step string) {
+		t.Helper()
+		current := snap
+		snap = &PRSnapshot{HeadSHA: "H", BaseSHA: "old", UpdatedAt: current.UpdatedAt.Add(-time.Second)}
+		refresh(step, nil, RefreshHeadMismatch, RefreshHeadMismatch)
+		snap = current
+		for _, id := range []pgtype.UUID{pr.ID, other.ID} {
+			row, err := q.GetGitHubPullRequestByID(ctx, id)
+			if err != nil || row.BaseSha != "target" || !row.PrUpdatedAt.Time.Equal(current.UpdatedAt) {
+				t.Fatalf("%s: base = %q, updated = %v, err = %v", step, row.BaseSha, row.PrUpdatedAt, err)
+			}
+		}
+	}
+	rejectLateRetarget("old response after update")
+	// The late response after the touch is newer than the last full write.
+	snap.UpdatedAt = snap.UpdatedAt.Add(time.Minute)
+	refresh("newer unchanged snapshot", nil, RefreshUnchanged, RefreshUnchanged)
+	rejectLateRetarget("old response after touch")
+
 	// Nothing changed, but the previous fetch is past the stale threshold, so a
 	// card may be greyed out as stale and must learn the data is current.
 	now = now.Add(StaleThreshold + time.Second)

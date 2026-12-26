@@ -61,6 +61,7 @@ type daemonSyncGitHubPRItem struct {
 	UpdatedAt         string                       `json:"updated_at,omitempty"`
 	MergedAt          string                       `json:"merged_at,omitempty"`
 	ClosedAt          string                       `json:"closed_at,omitempty"`
+	BaseSHA           string                       `json:"base_sha,omitempty"`
 	HeadSHA           string                       `json:"head_sha,omitempty"`
 	Additions         int32                        `json:"additions,omitempty"`
 	Deletions         int32                        `json:"deletions,omitempty"`
@@ -294,6 +295,7 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 		PrCreatedAt:     parseGHTimeRequired(item.CreatedAt),
 		PrUpdatedAt:     parseGHTimeRequired(item.UpdatedAt),
 		HeadSha:         strings.TrimSpace(item.HeadSHA),
+		BaseSha:         strings.TrimSpace(item.BaseSHA),
 		Additions:       item.Additions,
 		Deletions:       item.Deletions,
 		ChangedFiles:    item.ChangedFiles,
@@ -634,6 +636,7 @@ func (h *Handler) hydrateExternalGitHubPRForLink(ctx context.Context, workspaceI
 			AvatarURL string `json:"avatar_url"`
 		} `json:"user"`
 		Base struct {
+			SHA  string `json:"sha"`
 			Repo struct {
 				Name  string `json:"name"`
 				Owner struct {
@@ -669,6 +672,7 @@ func (h *Handler) hydrateExternalGitHubPRForLink(ctx context.Context, workspaceI
 			PrCreatedAt:         parseGHTimeRequired(payload.CreatedAt),
 			PrUpdatedAt:         parseGHTimeRequired(payload.UpdatedAt),
 			HeadSha:             payload.Head.SHA,
+			BaseSha:             payload.Base.SHA,
 			MergeableState:      pgtype.Text{},
 			ClearMergeableState: pgtype.Bool{Bool: false, Valid: true},
 			Additions:           payload.Additions,
@@ -692,6 +696,7 @@ func (h *Handler) hydrateExternalGitHubPRForLink(ctx context.Context, workspaceI
 			PrCreatedAt:     parseGHTimeRequired(payload.CreatedAt),
 			PrUpdatedAt:     parseGHTimeRequired(payload.UpdatedAt),
 			HeadSha:         payload.Head.SHA,
+			BaseSha:         payload.Base.SHA,
 			Additions:       payload.Additions,
 			Deletions:       payload.Deletions,
 			ChangedFiles:    payload.ChangedFiles,

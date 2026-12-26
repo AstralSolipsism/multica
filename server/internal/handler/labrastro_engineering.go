@@ -813,6 +813,9 @@ func (h *Handler) wikiChanged(s *engineeringState, a baselineActor, page db.Proj
 }
 
 func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, workspace pgtype.UUID) error {
+	if err := q.DeleteReviewVerdictsForWorkspace(ctx, workspace); err != nil {
+		return err
+	}
 	if err := q.DeleteContractAssembliesForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
@@ -826,6 +829,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 }
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
+	if err := q.DeleteReviewVerdictsForProject(ctx, db.DeleteReviewVerdictsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
 	if err := q.DeleteContractAssembliesForProject(ctx, db.DeleteContractAssembliesForProjectParams{WorkspaceID: workspaceID, IssueProjectID: projectID}); err != nil {
 		return err
 	}

@@ -478,6 +478,42 @@
     "deferred": "現在の実行後に処理します",
     "steered": "現在の実行に送信しました"
   },
+  "reviews": {
+    "title": "レビューと QA",
+    "refresh": "判定を更新",
+    "restricted": "一部の関連条項にアクセスできません。",
+    "failed": "判定を読み込めませんでした。",
+    "hidden": "閲覧制限あり · {{count}}",
+    "empty": "判定はまだありません。",
+    "history": "過去の判定",
+    "current": "現在の有効性",
+    "recheck": "再確認",
+    "partial": "一部のみ表示しています。差分全体を確認してください。",
+    "comment": "コメント",
+    "attachment": "添付",
+    "stage": {
+      "admission": "受け入れ",
+      "primary_review": "主審査",
+      "re_review": "再審査",
+      "qa": "QA",
+      "unknown": "不明"
+    },
+    "outcome": {
+      "approved": "承認",
+      "changes_requested": "要修正",
+      "exempted": "免除",
+      "blocked": "ブロック",
+      "unknown": "不明"
+    },
+    "validity": {
+      "valid": "有効",
+      "stale_patch": "パッチ変更あり",
+      "stale_contract": "条項変更あり",
+      "missing": "未記録",
+      "unknown": "不明",
+      "superseded": "履歴のみ"
+    }
+  },
   "boundary": {
     "title": "アーキテクチャの境界",
     "pr": "PR",

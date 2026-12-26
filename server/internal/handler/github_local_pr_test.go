@@ -89,6 +89,7 @@ func TestSyncAndListDaemonLocalGitHubPRs_EndToEnd(t *testing.T) {
 				"created_at":          openTime,
 				"updated_at":          openTime,
 				"head_sha":            "deadbeef01",
+				"base_sha":            "target",
 				"additions":           25,
 				"deletions":           4,
 				"changed_files":       2,
@@ -115,6 +116,9 @@ func TestSyncAndListDaemonLocalGitHubPRs_EndToEnd(t *testing.T) {
 		t.Fatalf("pull_requests count = %d, want 1", len(list.PullRequests))
 	}
 	pr := list.PullRequests[0]
+	if dbfx.Count(t, "SELECT count(*) FROM github_pull_request WHERE id=$1 AND base_sha='target'", pr.ID) != 1 {
+		t.Fatal("missing local gh base")
+	}
 	if pr.Number != 701 || pr.RepoOwner != "n8n-io" || pr.ChecksTotal != 1 || pr.ChecksPassed != 1 {
 		t.Fatalf("unexpected PR card payload: %+v", pr)
 	}

@@ -67,11 +67,9 @@ const StaleThreshold = 30 * time.Minute
 const (
 	// RefreshChanged: a PR row's stored snapshot was replaced with new content.
 	RefreshChanged = "changed"
-	// RefreshUnchanged: the fetch matched a PR row's stored snapshot; only its
-	// fetch time advanced.
+	// RefreshUnchanged: the fetch matched the stored content. Only timestamps advance.
 	RefreshUnchanged = "unchanged"
-	// RefreshHeadMismatch: the PR row's head moved past the fetched head, so
-	// the response was discarded for that row.
+	// RefreshHeadMismatch includes outdated responses after a head change or retarget.
 	RefreshHeadMismatch = "head_mismatch"
 	// RefreshFailed: the fetch, the row lookup, or a row write failed.
 	RefreshFailed = "failed"
@@ -508,14 +506,12 @@ func (m *Manager) finish(addr address) {
 type applyOutcome int
 
 const (
-	// applyDiscarded: the row's head moved past the snapshot's head, or the
-	// row is gone. Nothing was written.
+	// applyDiscarded means the patch moved or the row is gone.
 	applyDiscarded applyOutcome = iota
 	// applyChanged: the row had no snapshot for this head, or a different one;
 	// the snapshot columns and the per-check rows were replaced.
 	applyChanged
-	// applyUnchanged: the row already held this snapshot; only
-	// snapshot_fetched_at advanced.
+	// applyUnchanged: the row already held this snapshot.
 	applyUnchanged
 	// applyUnchangedWasStale: as applyUnchanged, but the previous fetch was
 	// older than StaleThreshold, so a card may be showing it as stale.
@@ -543,8 +539,7 @@ func (o applyOutcome) result() string {
 // row: guarded UPDATE of the snapshot columns, then a full DELETE + INSERT of
 // the per-check rows — all in one transaction. Nothing is written when the
 // row's head has advanced past the snapshot's head (acceptance criterion 1).
-// When the row already holds exactly this snapshot, only snapshot_fetched_at
-// advances and the per-check rows are left alone.
+// An identical snapshot advances timestamps without replacing per-check rows.
 func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRSnapshot) (applyOutcome, error) {
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
@@ -560,13 +555,13 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 	if err != nil {
 		return applyDiscarded, err
 	}
-	if stored.HeadSha != snap.HeadSHA {
-		// Head advanced — discard the entire response, including the per-check
-		// rows. Nothing is written.
+	// A newer webhook or snapshot can retarget a PR without changing its head.
+	if stored.HeadSha != snap.HeadSHA || (stored.BaseSha != snap.BaseSHA && !snap.UpdatedAt.IsZero() && stored.PrUpdatedAt.Time.After(snap.UpdatedAt)) {
 		return applyDiscarded, nil
 	}
 
 	now := m.now()
+	prUpdatedAt := tsFromTime(snap.UpdatedAt)
 	mergeable := textOrNull(snap.Mergeable)
 	mergeState := textOrNull(snap.MergeStateStatus)
 	rollup := pgtype.Text{}
@@ -574,7 +569,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		rollup = textOrNull(snap.RollupState)
 	}
 
-	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA &&
+	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA && stored.BaseSha == snap.BaseSHA &&
 		stored.ApiMergeable == mergeable &&
 		stored.ApiMergeStateStatus == mergeState &&
 		stored.ChecksRollupState == rollup {
@@ -584,9 +579,10 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		}
 		if sameCheckRuns(runs, snap) {
 			n, err := q.TouchGitHubPRSnapshot(ctx, db.TouchGitHubPRSnapshotParams{
-				FetchedAt: tsFromTime(now),
-				PrID:      prID,
-				HeadSha:   snap.HeadSHA,
+				FetchedAt:   tsFromTime(now),
+				PrUpdatedAt: prUpdatedAt,
+				PrID:        prID,
+				HeadSha:     snap.HeadSHA,
 			})
 			if err != nil {
 				return applyDiscarded, err
@@ -609,6 +605,8 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		ApiMergeStateStatus: mergeState,
 		ChecksRollupState:   rollup,
 		HeadSha:             snap.HeadSHA,
+		BaseSha:             snap.BaseSHA,
+		PrUpdatedAt:         prUpdatedAt,
 		FetchedAt:           tsFromTime(now),
 		PrID:                prID,
 	})

@@ -478,6 +478,42 @@
     "deferred": "Se procesará tras la ejecución actual",
     "steered": "Enviado a la ejecución actual"
   },
+  "reviews": {
+    "title": "Revisión y QA",
+    "refresh": "Actualizar dictámenes",
+    "restricted": "No tienes acceso a todas las cláusulas vinculadas.",
+    "failed": "No se pudieron cargar los dictámenes.",
+    "hidden": "Registros restringidos · {{count}}",
+    "empty": "Sin dictámenes.",
+    "history": "Decisión original",
+    "current": "Vigencia",
+    "recheck": "Revisar",
+    "partial": "Lista parcial. Revisa todos los cambios.",
+    "comment": "Comentario",
+    "attachment": "Adjunto",
+    "stage": {
+      "admission": "Admisión",
+      "primary_review": "Revisión",
+      "re_review": "Revisión posterior",
+      "qa": "QA",
+      "unknown": "Desconocida"
+    },
+    "outcome": {
+      "approved": "Aprobado",
+      "changes_requested": "Cambios solicitados",
+      "exempted": "Exento",
+      "blocked": "Bloqueado",
+      "unknown": "Desconocido"
+    },
+    "validity": {
+      "valid": "Vigente",
+      "stale_patch": "Parche modificado",
+      "stale_contract": "Contrato modificado",
+      "missing": "Ausente",
+      "unknown": "Desconocida",
+      "superseded": "Histórico"
+    }
+  },
   "boundary": {
     "title": "Límites de arquitectura",
     "pr": "PR",

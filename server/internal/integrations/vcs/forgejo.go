@@ -89,6 +89,9 @@ type fjPullRequestPayload struct {
 			Ref string `json:"ref"`
 			Sha string `json:"sha"`
 		} `json:"head"`
+		Base struct {
+			SHA string `json:"sha"`
+		} `json:"base"`
 	} `json:"pull_request"`
 	Repository struct {
 		Name     string `json:"name"`
@@ -122,6 +125,7 @@ func (p forgejoProvider) ParsePullRequest(body []byte) (PullRequestEvent, error)
 		HTMLURL:         d.PullRequest.HTMLURL,
 		Branch:          d.PullRequest.Head.Ref,
 		HeadSHA:         d.PullRequest.Head.Sha,
+		BaseSHA:         d.PullRequest.Base.SHA,
 		AuthorLogin:     coalesce(d.PullRequest.User.UserName, d.PullRequest.User.Login),
 		AuthorAvatarURL: d.PullRequest.User.AvatarURL,
 		Additions:       d.PullRequest.Additions,
