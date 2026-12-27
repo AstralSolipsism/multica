@@ -1,6 +1,5 @@
 "use client";
 
-import { type EngineeringIssueConfig } from "../../issues/components/engineering-milestone-filter";
 import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
 import { issueViewListOptions } from "@multica/core/issue-views/queries";
 import { savedViewItemId } from "@multica/core/issue-views/sidebar-views";
@@ -24,6 +23,7 @@ import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
   compareRfc3339Nano,
+  type EngineeringIssueConfig,
   engineeringProjectKeys,
   projectEngineeringConfigOptions,
   projectEngineeringDecisionIssuesOptions,

@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { EngineeringIssuesContext, useEngineeringGanttIssues } from "../components/engineering-milestone-filter";
+import { EngineeringIssuesContext } from "@multica/core/projects/queries";
+import { useEngineeringGanttIssues } from "../components/engineering-milestone-filter";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

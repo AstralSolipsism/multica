@@ -49,12 +49,10 @@ import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { baselineFromQuery } from "@multica/core/issue-views/baseline";
 import { chatKeys } from "@multica/core/chat/queries";
-import { projectKeys } from "@multica/core/projects/queries";
+import { EngineeringIssuesContext, projectKeys } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
 import type { Project, ProjectStatus, UpdateProjectRequest } from "@multica/core/types";
 import { IssueDetail } from "../../issues/components/issue-detail";
-import { EngineeringIssuesContext, useEngineeringChip } from "../../issues/components/engineering-milestone-filter";
-import { ChipSpan } from "../../issues/components/filter-chips-bar";
 import type { ProjectEngineeringShell } from "./project-engineering-entry";
 import { IssueDisplayControls, IssueFilterMenu } from "../../issues/components/issues-header";
 import {
@@ -182,8 +180,7 @@ function WorkbenchIssuesToolbar({
   context: IssueSurfaceRenderContext;
 }) {
   const { t } = useT("projects");
-  const milestone = useEngineeringChip();
-  const activeFilterCount = (milestone ? 1 : 0) + useViewStore((s) => {
+  const otherFilterCount = useViewStore((s) => {
     let count = 0;
     if (s.statusFilters.length > 0) count++;
     if (s.priorityFilters.length > 0) count++;
@@ -229,31 +226,34 @@ function WorkbenchIssuesToolbar({
         )}
       </div>
 
-      {milestone && <ChipSpan chip={milestone} compact className="max-w-[35%]" />}
       <IssueFilterMenu
         scopedIssues={context.issues}
         showAssigneeType
         hiddenFields={WORKBENCH_HIDDEN_FILTER_FIELDS}
-        trigger={
-          <button
-            type="button"
-            data-testid="project-workbench-issues-filter-btn"
-            className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
-              activeFilterCount > 0
-                ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
-                : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            <Filter className="size-3.5" />
-            <span className={milestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        }
+        compactChip={{ key: "milestone", className: "max-w-[35%]" }}
+        trigger={(hasMilestone) => {
+          const activeFilterCount = otherFilterCount + Number(hasMilestone);
+          return (
+            <button
+              type="button"
+              data-testid="project-workbench-issues-filter-btn"
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
+                activeFilterCount > 0
+                  ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Filter className="size-3.5" />
+              <span className={hasMilestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          );
+        }}
       />
 
       <IssueDisplayControls

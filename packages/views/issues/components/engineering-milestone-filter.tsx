@@ -1,8 +1,8 @@
 "use client";
 
-import { engineeringMilestoneOptions } from "@multica/core/projects/queries";
-import { createContext, useContext, useMemo } from "react";
-import type { EngineeringConfig, EngineeringStage } from "@multica/core/api";
+import { engineeringMilestoneOptions, EngineeringIssuesContext, type EngineeringIssueConfig } from "@multica/core/projects/queries";
+import { useContext, useMemo } from "react";
+import type { EngineeringStage } from "@multica/core/api";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
 import type { Issue } from "@multica/core/types";
 import { Flag } from "@multica/ui/icons";
@@ -12,13 +12,6 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useT } from "../../i18n";
 import type { FilterChip } from "./filter-chips-bar";
-
-export interface EngineeringIssueConfig {
-  engineering: EngineeringConfig;
-  issueMilestones: Readonly<Record<string, number>>;
-}
-
-export const EngineeringIssuesContext = createContext<EngineeringIssueConfig | null>(null);
 
 export function useMilestoneOptions(stages: readonly EngineeringStage[], bindings: Readonly<Record<string, number>>, current: number, allowNew = false) {
   const { t } = useT("engineering");

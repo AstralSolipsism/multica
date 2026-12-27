@@ -1,6 +1,6 @@
 "use client";
 
-import { EngineeringIssuesContext } from "../../issues/components/engineering-milestone-filter";
+import { EngineeringIssuesContext } from "@multica/core/projects/queries";
 import { lazy, Suspense, useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
