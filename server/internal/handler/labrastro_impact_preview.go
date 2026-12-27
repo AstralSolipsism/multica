@@ -316,16 +316,50 @@ type impactComparison struct {
 	routes, components map[string][]string
 }
 
-// Unchanged clauses have no version row on a page save. Take the last
-// snapshot at each endpoint, never the current effective or pending head.
+type impactRevision struct {
+	contractRevision
+	hashes map[string]string
+}
+
+func newImpactRevision(page, content string) impactRevision {
+	var r impactRevision
+	r.sections = clauses.Sections(page, content)
+	r.hashes = make(map[string]string, len(r.sections))
+	for _, section := range r.sections {
+		r.hashes[section.Key] = section.Hash
+	}
+	return r
+}
+
+func (r impactRevision) sectionKey(ref c4Clause, hash string) string {
+	key := ref.Key
+	// Only implicit headings can change keys on rename. Never match an
+	// explicit clause to a different heading just because the text agrees.
+	if _, exists := r.hashes[key]; !exists && key != ref.Anchor {
+		section, err := r.section(key, hash)
+		if err != nil || section.Explicit {
+			return ""
+		}
+		key = section.Key
+	}
+	if r.hashes[key] != hash {
+		return ""
+	}
+	return key
+}
+
+// A row written by the endpoint always wins. Otherwise the latest draft and
+// the last effective version can match the same text. Prefer the latter only
+// if activation displaced the draft by the time the endpoint was saved.
 func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) ([2][]traceability.ClauseSnapshot, error) {
 	before, after := p.before, p.after
 	var pair [2][]traceability.ClauseSnapshot
-	var docs [2]contractRevision
+	var docs [2]impactRevision
 	for i, r := range []db.ProjectBaselineRevision{before, after} {
-		if !r.ArchivedAt.Valid {
-			docs[i].sections = clauses.Sections(r.PageID.String(), r.ContentMarkdown)
+		if r.ArchivedAt.Valid {
+			continue
 		}
+		docs[i] = newImpactRevision(r.PageID.String(), r.ContentMarkdown)
 	}
 	type version struct {
 		id, semantic, edit          string
@@ -335,8 +369,8 @@ func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) 
 		approved, effective         pgtype.Timestamptz
 		lineage                     []string
 	}
-	versions := [2]map[string]version{{}, {}}
-	basisByClause := map[string]version{}
+	byKey := [2]map[string]string{{}, {}}
+	byClause := [2]map[string]version{{}, {}}
 	// Revision numbers are page-local. A move starts the comparison on
 	// the destination page at its first revision, through the pinned target.
 	lineageStart := before.RevisionNumber
@@ -344,17 +378,21 @@ func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) 
 		lineageStart = 0
 	}
 	rows, err := exec.Query(ctx, `WITH endpoints AS (
- SELECT id,workspace_id,project_id,page_id,revision_number FROM project_baseline_revision
+ SELECT id,workspace_id,project_id,page_id,revision_number,created_at FROM project_baseline_revision
  WHERE workspace_id=$1 AND project_id=$2 AND id IN ($3,$4)
 ), snapshots AS (
- SELECT DISTINCT ON (e.id,v.clause_id) e.id, v.clause_id,c.clause_key,v.content_sha256,v.semantic_version_id,v.edit_kind,
- v.id AS version_id, v.version_state, v.applies_to_scope, v.approved_at, v.effective_at
+ SELECT e.id, v.clause_id,v.content_sha256,v.semantic_version_id,v.edit_kind,
+ v.id AS version_id, v.version_state, v.applies_to_scope, v.approved_at, v.effective_at, r.revision_number,
+ CASE WHEN r.id=e.id THEN 0
+      WHEN v.effective_at BETWEEN max(r.created_at) OVER history AND e.created_at THEN 1
+      ELSE 2 END AS priority,
+ max(r.revision_number) OVER history AS latest,
+ max(r.revision_number) FILTER (WHERE v.effective_at IS NOT NULL) OVER history AS last_effective
  FROM endpoints e JOIN project_baseline_revision r ON r.workspace_id=e.workspace_id AND r.project_id=e.project_id AND r.page_id=e.page_id AND r.revision_number<=e.revision_number
  JOIN project_baseline_clause_version v ON v.workspace_id=r.workspace_id AND v.project_id=r.project_id AND v.revision_id=r.id
- JOIN project_baseline_clause c ON c.workspace_id=v.workspace_id AND c.project_id=v.project_id AND c.id=v.clause_id
- ORDER BY e.id,v.clause_id,r.revision_number DESC
+ WINDOW history AS (PARTITION BY e.id,v.clause_id)
 )
-SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_id::text,s.edit_kind,
+SELECT s.id,s.clause_id::text,s.content_sha256,s.semantic_version_id::text,s.edit_kind,
  s.version_id,origin.revision_id,s.version_state,s.applies_to_scope,s.approved_at,s.effective_at,
  ARRAY(SELECT l.relation_kind || coalesce(' '||t.clause_key,'') FROM project_baseline_clause_lineage l
  JOIN project_baseline_revision r ON r.workspace_id=l.workspace_id AND r.project_id=l.project_id AND r.id=l.revision_id
@@ -364,40 +402,43 @@ SELECT s.id,s.clause_id::text,s.clause_key,s.content_sha256,s.semantic_version_i
 FROM snapshots s
 JOIN project_baseline_clause_version origin ON origin.workspace_id=$1 AND origin.project_id=$2
  AND origin.clause_id=s.clause_id AND origin.id=s.semantic_version_id
-ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
+WHERE s.revision_number IN (s.latest,s.last_effective)
+ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID, after.PageID, lineageStart, after.RevisionNumber)
 	if err != nil {
 		return pair, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id pgtype.UUID
-		var key, hash string
+		var hash string
 		var v version
-		if err := rows.Scan(&id, &v.id, &key, &hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
+		if err := rows.Scan(&id, &v.id, &hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
 			return pair, err
 		}
 		i := 0
 		if id == after.ID {
 			i = 1
 		}
-		if section, err := docs[i].section(key, hash); err == nil && (!section.Explicit || section.Key == key) {
-			versions[i][section.Key] = v
-			if i == 0 {
-				basisByClause[v.id] = v
-			}
+		if _, matched := byClause[i][v.id]; matched {
+			continue
 		}
+		key := docs[i].sectionKey(p.catalog.refs[v.id], hash)
+		if key == "" {
+			continue
+		}
+		byKey[i][key] = v.id
+		byClause[i][v.id] = v
 	}
 	if err = rows.Err(); err != nil {
 		return pair, err
 	}
 	if before.ID == after.ID {
-		versions[0] = versions[1]
+		byKey[0], byClause[0] = byKey[1], byClause[1]
 	}
 	// Only a saved contract change from a previously effective basis to a
 	// live head can authorize work. A later editorial save is not a new event.
-	for _, to := range versions[1] {
-		id := to.id
-		from := basisByClause[id]
+	for _, id := range byKey[1] {
+		from, to := byClause[0][id], byClause[1][id]
 		if !from.effective.Valid || from.semantic == to.semantic || (to.state != "effective" && to.state != "approved_pending") {
 			continue
 		}
@@ -417,7 +458,7 @@ ORDER BY s.clause_id`, p.page.WorkspaceID, p.page.ProjectID, before.ID, after.ID
 	renames := clauses.Renames(docs[0].sections, docs[1].sections)
 	for i, doc := range docs {
 		for _, section := range doc.sections {
-			v := versions[i][section.Key]
+			v := byClause[i][byKey[i][section.Key]]
 			if v.id == "" {
 				ref := p.catalog.refs[section.Key]
 				if !ref.ID.Valid && i == 1 {
