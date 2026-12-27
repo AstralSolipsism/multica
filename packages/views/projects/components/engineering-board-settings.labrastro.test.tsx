@@ -12,17 +12,10 @@ import { EngineeringSettings } from "./engineering-settings";
 import { buildEngineeringRoadmap, resolveEngineeringIssueMilestones } from "./engineering-utils";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
-vi.mock("@multica/core/issue-statuses/hooks", () => ({
-  useIssueStatuses: () => ({ colorOf: () => null, iconOf: () => null }),
-}));
-vi.mock("../../issues/utils/status-label", () => ({
-  useStatusLabel: () => (status: string) => status,
-}));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Alice" }),
 }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => null }));
 vi.mock("@multica/ui/components/ui/tooltip", () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,

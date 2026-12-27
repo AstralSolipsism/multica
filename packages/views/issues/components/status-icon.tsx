@@ -1,3 +1,4 @@
+import { useStatusDisplay } from "../utils/status-label";
 import { useState } from "react";
 import { statusCategoryOfKey } from "@multica/core/issues";
 import { isBuiltInIssueStatus } from "@multica/core/issue-statuses";
@@ -276,4 +277,17 @@ export function StatusIcon({ animateChange = false, ...props }: StatusIconProps)
     return <AnimatedStatusIcon {...props} />;
   }
   return <StaticStatusIcon {...props} />;
+}
+
+export function IssueStatusText({ wsId, status, category }: {
+  wsId: string;
+  status: string;
+  category?: string;
+}) {
+  const { label, colorOf, iconOf } = useStatusDisplay(wsId);
+  return <>
+    {category !== undefined && <StatusIcon status={status} category={statusCategoryOfKey(category)}
+      color={colorOf(status)} icon={iconOf(status)} className="size-3.5 shrink-0" />}
+    {label(status)}
+  </>;
 }

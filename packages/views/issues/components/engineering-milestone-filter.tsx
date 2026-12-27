@@ -1,6 +1,6 @@
 "use client";
 
-import { engineeringStageNumbers } from "../../projects/components/engineering-utils";
+import { engineeringMilestoneOptions } from "@multica/core/projects/queries";
 import { createContext, useContext, useMemo } from "react";
 import type { EngineeringConfig, EngineeringStage } from "@multica/core/api";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
@@ -23,12 +23,9 @@ export const EngineeringIssuesContext = createContext<EngineeringIssueConfig | n
 export function useMilestoneOptions(stages: readonly EngineeringStage[], bindings: Readonly<Record<string, number>>, current: number, allowNew = false) {
   const { t } = useT("engineering");
   return useMemo(() => {
-    const titles = new Map(stages.map(({ stage, title }) => [stage, title.trim()]));
-    const numbers = engineeringStageNumbers(titles.keys(), Object.values(bindings), current);
-    if (allowNew) numbers.push((numbers.at(-1) ?? 0) + 1);
-    return [{ value: 0, label: t(($) => $.milestone.none) }, ...numbers.map((value) => {
+    const options = engineeringMilestoneOptions(stages, bindings, current, allowNew);
+    return [{ value: 0, label: t(($) => $.milestone.none) }, ...options.map(({ value, title }) => {
       const code = t(($) => $.stage.label, { number: value });
-      const title = titles.get(value);
       return { value, label: title ? `${code} · ${title}` : code };
     })];
   }, [stages, bindings, current, allowNew, t]);

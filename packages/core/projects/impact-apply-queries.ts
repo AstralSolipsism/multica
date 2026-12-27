@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { ImpactPlan } from "../api/labrastro-impact-apply-api";
+import type { ImpactPlan } from "../api/labrastro-impact-preview-api";
 import { useWorkspaceId } from "../hooks";
 import { issueKeys } from "../issues/queries";
 import { clauseBindingKeys } from "./clause-binding-queries";

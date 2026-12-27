@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorCode, type IssueClauseBinding, type IssueClauseBindingVersion, type WikiClause, type WikiIssueRef } from "@multica/core/api";
@@ -9,7 +9,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { isImeComposing } from "@multica/core/utils";
 import { useDeleteIssueClauseBinding, useSaveIssueClauseBinding, useSetProjectIssueMilestones } from "@multica/core/projects/mutations";
-import { clauseOptions, issueClauseBindingsOptions, issueContractReceiptsOptions, projectEngineeringConfigOptions, projectKeys, projectListOptions, wikiIssueRefsOptions } from "@multica/core/projects/queries";
+import { clauseOptions, issueClauseBindingsOptions, issueContractReceiptsOptions, projectEngineeringConfigOptions, projectKeys, projectListOptions, wikiAnchorTarget, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { ArrowRight, BookOpen, Lock, Plus, X } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -20,8 +20,7 @@ import { PillButton } from "../../common/pill-button";
 import { PropRow } from "../../common/prop-row";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
-import { wikiAnchorHref } from "../../projects/components/engineering-baseline-issue-links";
-import { ImpactPreviewDrawer } from "../../projects/components/engineering-impact-preview-drawer";
+import { IssueImpactPreview } from "./issue-impact-preview";
 import {
   IssueSidebarCollapsible,
   IssueSidebarPropertyGrid,
@@ -42,7 +41,7 @@ export function BaselineRefs({ projectId, items, className }: {
     <h3 className="px-1 text-caption font-medium">{t(($) => $.wikiIssues.references)}</h3>
     {items.map((ref) => (
       <AppLink key={ref.threadId || `revision:${ref.issueId}:${ref.pageId}`}
-        href={wikiAnchorHref(paths.projectDetail(projectId), ref.pageSlug, ref.sectionAnchor || undefined, ref.threadId || undefined)}
+        href={paths.projectDetail(projectId, wikiAnchorTarget(ref.pageSlug, ref.sectionAnchor, ref.threadId ?? undefined))}
         className="flex min-w-0 gap-2 rounded-md p-1 text-caption hover:bg-muted focus-visible:outline-ring"
       >
         <BookOpen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -298,10 +297,11 @@ function ClauseBindingRow({ binding, issueId, disabled }: { binding: IssueClause
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
   const remove = useDeleteIssueClauseBinding();
+  const ImpactPreviewDrawer = useContext(IssueImpactPreview);
   const title = [binding.pageTitle, binding.title || binding.clauseKey].filter(Boolean).join(" § ");
   const href = (binding.historical || binding.pinnedRevision) && binding.target
     ? paths.projectDetail(binding.targetProjectId, { tab: "wiki", page: binding.pageSlug, section: binding.sectionAnchor || undefined, history: true, rev: binding.target.revisionNumber })
-    : wikiAnchorHref(paths.projectDetail(binding.targetProjectId), binding.pageSlug, binding.sectionAnchor || undefined);
+    : paths.projectDetail(binding.targetProjectId, wikiAnchorTarget(binding.pageSlug, binding.sectionAnchor));
   const tags = <>
     <Badge size="sm" variant={relationVariants[binding.relationKind]}>{t(($) => $.clauseBindings[binding.relationKind])}</Badge>
     <VersionTags binding={binding} />
@@ -337,7 +337,7 @@ function ClauseBindingRow({ binding, issueId, disabled }: { binding: IssueClause
         </button>}
       />}
       {(disabled || binding.targetDisabled) && <p className="mt-1 text-micro text-muted-foreground">{t(($) => $.clauseBindings.disabled)}</p>}
-      {!binding.historical && binding.relationKind === "changes" && <ImpactPreviewDrawer projectId={binding.targetProjectId}
+      {!binding.historical && binding.relationKind === "changes" && ImpactPreviewDrawer && <ImpactPreviewDrawer projectId={binding.targetProjectId}
         request={{ page_slug: binding.pageSlug, issue_id: issueId, clause_id: binding.clauseId }} />}
       {!binding.historical && binding.basisSuperseded ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-destructive-soft p-1.5 text-micro text-destructive" role="status">

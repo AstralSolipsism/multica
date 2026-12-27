@@ -8,7 +8,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateComment } from "@multica/core/issues/mutations";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
+  engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
   type ImpactRequest, type WikiAgent, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import type { Issue } from "@multica/core/types";
@@ -20,7 +20,6 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ChevronRight, MessageSquare, Send, Settings2, X } from "@multica/ui/icons";
 import { useT, useTimeAgo } from "../../i18n";
-import { ProjectMilestonePicker } from "../../issues/components/engineering-milestone-picker";
 import { PanelDisclosure } from "../../layout/panel-nav";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "./lead-agent-selector-list";
@@ -212,10 +211,13 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
           <PanelDisclosure open={kind === "milestone"}>
             {config.isPending ? <Skeleton aria-busy="true" className="h-7" /> : !config.data ?
               <Button size="xs" variant="outline" onClick={() => void config.refetch()}>{t(($) => $.actions.retry)}</Button> :
-              <ProjectMilestonePicker milestone={milestone} onSelect={setMilestone} pending={decide.isPending}
-                triggerRender={<Button size="xs" variant="outline" />}
-                configuredStages={config.data.engineering.stages} currentStage={config.data.engineering.currentStage}
-                issueMilestones={config.data.issueMilestones} />}
+              <select aria-label={t(($) => $.milestone.label)} className={select} value={milestone ?? ""}
+                onChange={e => setMilestone(Number(e.target.value) || null)}>
+                <option value="">{t(($) => $.milestone.none)}</option>
+                {engineeringMilestoneOptions(config.data.engineering.stages, config.data.issueMilestones,
+                  config.data.engineering.currentStage, true).map(({ value, title }) =>
+                  <option key={value} value={value}>{t(($) => $.stage.label, { number: value })}{title && ` · ${title}`}</option>)}
+              </select>}
           </PanelDisclosure>
           <label className="block space-y-1">
             <span className="text-muted-foreground">{t(($) => $.approval.rule)}</span>

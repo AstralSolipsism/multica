@@ -1,3 +1,4 @@
+import { engineeringStageNumbers } from "@multica/core/projects/queries";
 import type { EngineeringConfig, EngineeringStage, IssueGraphNode } from "@multica/core/api";
 import { normalizeIssueStatusCategory } from "@multica/core/issue-statuses/queries";
 import type { Agent, Member, Project } from "@multica/core/types";
@@ -58,12 +59,6 @@ export function engineeringTaskGroup(node: IssueGraphNode): EngineeringTaskGroup
   if (isClosedEngineeringNode(node)) return "completed";
   if (node.status === "blocked" || node.status === "in_review") return node.status;
   return normalizeIssueStatusCategory(node.statusCategory) === "started" ? "in_progress" : "todo";
-}
-
-export function engineeringStageNumbers(configured: Iterable<number>, bound: Iterable<number>, current: number) {
-  const numbers = new Set([...configured, ...bound]);
-  if (current <= Math.max(0, ...numbers)) numbers.add(current);
-  return [...numbers].sort((a, b) => a - b);
 }
 
 export function resolveEngineeringIssueMilestones(

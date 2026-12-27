@@ -14,7 +14,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ChevronRight } from "@multica/ui/icons";
 import { useDownloadAttachment } from "../../editor/use-download-attachment";
 import { useT, useTimeAgo } from "../../i18n";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { EngineeringIssueStatus } from "./engineering-issue-status";
 import { PanelDisclosure } from "../../layout/panel-nav";
 import { AppLink } from "../../navigation";
 
@@ -90,7 +90,6 @@ type BindingProps = { wsId: string; binding: TraceBinding; refresh: () => void }
 function BindingRows({ wsId, binding: b, history, refresh }: BindingProps & { history: TraceRow["historical_verifications"] }) {
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
-  const label = useStatusLabel(wsId);
   const [selected, select] = useState<Column>();
   const id = useId();
   const issue = paths.issueDetail(issueRouteRef({ id: b.issueId, identifier: b.issue_identifier }));
@@ -99,7 +98,7 @@ function BindingRows({ wsId, binding: b, history, refresh }: BindingProps & { hi
     <tr><th colSpan={4} scope="rowgroup" className="px-2 pt-2 font-normal">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <AppLink href={issue} className="break-words font-medium hover:underline"><span className="text-muted-foreground">{b.issue_identifier}</span> {b.issue_title}</AppLink>
-        <span className="text-micro text-muted-foreground">{label(b.issue_status)}</span>
+        <span className="text-micro text-muted-foreground"><EngineeringIssueStatus wsId={wsId} status={b.issue_status} /></span>
         <span className="ml-auto text-micro">{t(($) => $.clauseBindings[b.relationKind])}</span>
         <AppLink className={link} href={target}>
           {b.basis && <>{t(($) => $.clauseBindings.basis)} {t(($) => $.wiki.versionPill, { number: b.basis.revisionNumber })} → </>}

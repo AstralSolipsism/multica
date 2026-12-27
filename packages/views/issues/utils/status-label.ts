@@ -23,10 +23,14 @@ import { useT } from "../../i18n";
  * fetch still in flight) falls back to the raw key rather than rendering blank.
  */
 export function useStatusLabel(wsId: string, enabled = true) {
-  const { t } = useT("issues");
-  const { entryOf } = useIssueStatuses(wsId, enabled);
+  return useStatusDisplay(wsId, enabled).label;
+}
 
-  return useCallback(
+export function useStatusDisplay(wsId: string, enabled = true) {
+  const { t } = useT("issues");
+  const { entryOf, colorOf, iconOf } = useIssueStatuses(wsId, enabled);
+
+  const label = useCallback(
     (statusKey: string): string => {
       if (isBuiltInIssueStatus(statusKey)) {
         return t(($) => $.status[statusKey as BuiltInIssueStatus]);
@@ -40,4 +44,5 @@ export function useStatusLabel(wsId: string, enabled = true) {
     },
     [t, entryOf],
   );
+  return { label, colorOf, iconOf };
 }
