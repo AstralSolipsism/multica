@@ -11,6 +11,155 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listTraceabilityBoundaryClauseVersions = `-- name: ListTraceabilityBoundaryClauseVersions :many
+SELECT c.project_id, c.clause_key, ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
+       b.issue_id, tv.revision_id AS target, tv.content_sha256 AS target_hash,
+       tv.applies_to_scope, tv.approved_at, COALESCE(m.milestone::text, '')::text AS milestone
+FROM project_baseline_clause c
+LEFT JOIN project_baseline_clause_version ev ON ev.workspace_id = c.workspace_id
+  AND ev.project_id = c.project_id AND ev.clause_id = c.id AND ev.id = c.effective_version_id
+LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id
+  AND b.issue_project_id = c.project_id AND b.target_project_id = c.project_id AND b.clause_id = c.id
+  AND (b.issue_id, b.issue_project_id) IN (
+      SELECT unnest($2::uuid[]), unnest($3::uuid[]))
+LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = c.workspace_id
+  AND tv.project_id = c.project_id AND tv.clause_id = c.id AND tv.id = b.target_clause_version_id
+  AND tv.version_state IN ('effective', 'approved_pending')
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = c.workspace_id
+  AND m.project_id = c.project_id AND m.issue_id = b.issue_id
+WHERE c.workspace_id = $1 AND c.project_id = ANY($3::uuid[]) AND NOT c.retired
+`
+
+type ListTraceabilityBoundaryClauseVersionsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueIds    []pgtype.UUID `json:"issue_ids"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
+}
+
+type ListTraceabilityBoundaryClauseVersionsRow struct {
+	ProjectID      pgtype.UUID        `json:"project_id"`
+	ClauseKey      string             `json:"clause_key"`
+	Effective      pgtype.UUID        `json:"effective"`
+	EffectiveHash  pgtype.Text        `json:"effective_hash"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	Target         pgtype.UUID        `json:"target"`
+	TargetHash     pgtype.Text        `json:"target_hash"`
+	AppliesToScope []byte             `json:"applies_to_scope"`
+	ApprovedAt     pgtype.Timestamptz `json:"approved_at"`
+	Milestone      string             `json:"milestone"`
+}
+
+// Share unbound clauses across the project. Only matching delivery bindings
+// add rows, even when many issues use the same effective versions.
+func (q *Queries) ListTraceabilityBoundaryClauseVersions(ctx context.Context, arg ListTraceabilityBoundaryClauseVersionsParams) ([]ListTraceabilityBoundaryClauseVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listTraceabilityBoundaryClauseVersions, arg.WorkspaceID, arg.IssueIds, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTraceabilityBoundaryClauseVersionsRow{}
+	for rows.Next() {
+		var i ListTraceabilityBoundaryClauseVersionsRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ClauseKey,
+			&i.Effective,
+			&i.EffectiveHash,
+			&i.IssueID,
+			&i.Target,
+			&i.TargetHash,
+			&i.AppliesToScope,
+			&i.ApprovedAt,
+			&i.Milestone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTraceabilityBoundaryWikiRevisions = `-- name: ListTraceabilityBoundaryWikiRevisions :many
+SELECT p.id, p.workspace_id, p.project_id, p.current_revision_id, p.created_at, p.updated_at, p.title, p.position, p.parent_id, p.slug, p.last_revision_number, p.archived_at, r.id, r.workspace_id, r.project_id, r.revision_number, r.content_markdown, r.change_summary, r.base_revision_id, r.source_issue_id, r.created_by_type, r.created_by_id, r.created_by_task_id, r.created_at, r.page_id, r.revision_kind, r.title, r.slug, r.parent_id, r.position, r.archived_at, r.restored_from_revision_id, COALESCE(e.enabled, false)::boolean AS enabled
+FROM project_baseline_page p
+LEFT JOIN project_engineering e ON e.workspace_id = p.workspace_id AND e.project_id = p.project_id
+JOIN project_baseline_revision r ON r.workspace_id = p.workspace_id AND r.project_id = p.project_id AND r.page_id = p.id
+WHERE p.workspace_id = $1 AND p.project_id = ANY($2::uuid[]) AND p.archived_at IS NULL
+  AND (r.id = p.current_revision_id OR r.id = ANY($3::uuid[]))
+  AND strpos(lower(r.content_markdown), 'c4') > 0
+ORDER BY r.revision_number DESC
+`
+
+type ListTraceabilityBoundaryWikiRevisionsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
+	Versions    []pgtype.UUID `json:"versions"`
+}
+
+type ListTraceabilityBoundaryWikiRevisionsRow struct {
+	ProjectBaselinePage     ProjectBaselinePage     `json:"project_baseline_page"`
+	ProjectBaselineRevision ProjectBaselineRevision `json:"project_baseline_revision"`
+	Enabled                 bool                    `json:"enabled"`
+}
+
+// Each candidate revision is returned once, independently of the issue count.
+func (q *Queries) ListTraceabilityBoundaryWikiRevisions(ctx context.Context, arg ListTraceabilityBoundaryWikiRevisionsParams) ([]ListTraceabilityBoundaryWikiRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, listTraceabilityBoundaryWikiRevisions, arg.WorkspaceID, arg.ProjectIds, arg.Versions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTraceabilityBoundaryWikiRevisionsRow{}
+	for rows.Next() {
+		var i ListTraceabilityBoundaryWikiRevisionsRow
+		if err := rows.Scan(
+			&i.ProjectBaselinePage.ID,
+			&i.ProjectBaselinePage.WorkspaceID,
+			&i.ProjectBaselinePage.ProjectID,
+			&i.ProjectBaselinePage.CurrentRevisionID,
+			&i.ProjectBaselinePage.CreatedAt,
+			&i.ProjectBaselinePage.UpdatedAt,
+			&i.ProjectBaselinePage.Title,
+			&i.ProjectBaselinePage.Position,
+			&i.ProjectBaselinePage.ParentID,
+			&i.ProjectBaselinePage.Slug,
+			&i.ProjectBaselinePage.LastRevisionNumber,
+			&i.ProjectBaselinePage.ArchivedAt,
+			&i.ProjectBaselineRevision.ID,
+			&i.ProjectBaselineRevision.WorkspaceID,
+			&i.ProjectBaselineRevision.ProjectID,
+			&i.ProjectBaselineRevision.RevisionNumber,
+			&i.ProjectBaselineRevision.ContentMarkdown,
+			&i.ProjectBaselineRevision.ChangeSummary,
+			&i.ProjectBaselineRevision.BaseRevisionID,
+			&i.ProjectBaselineRevision.SourceIssueID,
+			&i.ProjectBaselineRevision.CreatedByType,
+			&i.ProjectBaselineRevision.CreatedByID,
+			&i.ProjectBaselineRevision.CreatedByTaskID,
+			&i.ProjectBaselineRevision.CreatedAt,
+			&i.ProjectBaselineRevision.PageID,
+			&i.ProjectBaselineRevision.RevisionKind,
+			&i.ProjectBaselineRevision.Title,
+			&i.ProjectBaselineRevision.Slug,
+			&i.ProjectBaselineRevision.ParentID,
+			&i.ProjectBaselineRevision.Position,
+			&i.ProjectBaselineRevision.ArchivedAt,
+			&i.ProjectBaselineRevision.RestoredFromRevisionID,
+			&i.Enabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTraceabilityContractTargets = `-- name: ListTraceabilityContractTargets :many
 SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind,
        v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,

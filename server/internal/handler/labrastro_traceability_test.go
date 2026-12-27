@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -131,8 +132,8 @@ func traceDelivery(t *testing.T, f *baselineWikiFixture, issue string) (string, 
 	for _, table := range []string{"issue_contract_assembly_receipt", "issue_review_verdict", "issue_pr_boundary_check"} {
 		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE issue_id=$1", issue)
 	}
-	linkMergedGitHubPRForTest(t, issue, "payments")
-	pr := githubPRIDForTest(t, "payments", 1)
+	linkMergedGitHubPRForTest(t, issue, issue)
+	pr := githubPRIDForTest(t, issue, 1)
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2 WHERE id=$3", head, base, pr)
 	input := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base, "changed_files": []any{
@@ -278,14 +279,151 @@ func TestTraceabilityUnboundReviewStep(t *testing.T) {
 	}
 }
 
-func TestTraceabilityCompletedActivation(t *testing.T) {
-	env := newClauseDraft(t)
-	f := env.f
-	f.create("admin", "Design", "design", nil, nil, "## [AR-1] Model\n```c4\nspecification { element system }\n"+`model {
+const traceModel = "## [AR-1] Model\n```c4\nspecification { element system }\n" + `model {
   api = system 'API' { metadata { path 'api' } }
   data = system 'Data' { metadata { path 'db' } }
   api -> data 'reads'
-}`+"\n```")
+}` + "\n```"
+
+func TestTraceabilityBoundaryQueryCount(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	f.create("admin", "Design", "design", nil, nil, traceModel)
+	h, recorder := newRecordingSearchHandler(t)
+	old := http.DefaultTransport
+	http.DefaultTransport = migrationNoNetwork{t}
+	t.Cleanup(func() { http.DefaultTransport = old })
+	prs := map[string]string{}
+	measure := func(n int) int {
+		t.Helper()
+		for len(prs) < n {
+			issue := dbfx.Issue(t, "Update orders", testutil.Cols{"project_id": f.project})
+			env.change(issue)
+			pr, post := traceDelivery(t, &f, issue)
+			prs[issue] = pr
+			post("member", "primary_review", "").Want(201)
+			post("admin", "qa", dbfx.Comment(t, issue, "Orders passed")).Want(201)
+		}
+		recorder.reset()
+		var result struct{ Items []traceRow }
+		testutil.Call(t, h.traceability, f.request("member", "GET", "/baseline/traceability", nil, nil)).Want(200).JSON(&result)
+		i := slices.IndexFunc(result.Items, func(row traceRow) bool { return row.Key == "BR-1" })
+		if i < 0 || result.Items[i].Current != traceability.Verified || len(result.Items[i].Bindings) != n {
+			t.Fatal(result)
+		}
+		for _, b := range result.Items[i].Bindings {
+			if b.Current != traceability.Verified || len(b.Patches) != 1 || b.Patches[0].ID != prs[b.IssueID] ||
+				b.Patches[0].StaleModel || b.Patches[0].ModelRevision != 1 || b.Patches[0].Boundary != "passed" {
+				t.Fatal(b)
+			}
+		}
+		total := recorder.count("")
+		versions, revisions := recorder.count("BoundaryClauseVersions"), recorder.count("BoundaryWikiRevisions")
+		t.Logf("verified deliveries = %d, queries = %d (clause versions %d, Wiki revisions %d)", n, total, versions, revisions)
+		if versions != 1 || revisions != 1 {
+			t.Errorf("expected one query per boundary data set, got %d and %d", versions, revisions)
+		}
+		return total
+	}
+	if one, many := measure(1), measure(16); one != many {
+		t.Fatalf("matrix queries grew from %d to %d", one, many)
+	}
+}
+
+func TestTraceabilityBoundaryDeliveryScopes(t *testing.T) {
+	target, source := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
+	f := source.f
+	addProjectMemberRow(t, f.project, target.f.memberUser)
+	addProjectMemberRow(t, f.project, f.adminUser)
+	local := dbfx.Issue(t, "Local delivery", testutil.Cols{"project_id": target.f.project})
+	target.change(local)
+	linkMergedGitHubPRForTest(t, local, local)
+
+	f.create("session", "Design", "design", nil, nil, traceModel)
+	f.tryWrite("session", "design", map[string]any{"base_revision_number": 1,
+		"content_markdown": strings.Replace(traceModel, "reads", "queries", 1), "draft_clause_keys": []string{"AR-1"}}).Want(200)
+	model := issueBaselineTestEnv{f: f}
+	dbfx.QueryRow(t, "SELECT clause_id,id FROM project_baseline_clause_version WHERE project_id=$1 AND version_state='draft'", f.project).Scan(&model.clause, &model.target)
+	model.approve(map[string]any{"kind": "milestone", "milestone": "M1"})
+	deliver := func(milestone int) string {
+		id := dbfx.Issue(t, "Private delivery", testutil.Cols{"project_id": f.project})
+		target.change(id)
+		model.milestone(id, milestone)
+		issueBaselineTestRequest(model, "member", "POST", id, issueBaselineTestBody(model, "verifies", "", model.target)).Want(200)
+		traceDelivery(t, &f, id)
+		return id
+	}
+	pending, effective := deliver(1), deliver(2)
+	check := func(stalePending, staleEffective bool) {
+		t.Helper()
+		var result struct{ Items []traceRow }
+		target.f.matrix("clause=BR-1").Want(200).JSON(&result)
+		patches := map[string]traceability.Patch{}
+		for _, b := range result.Items[0].Bindings {
+			patches[b.IssueID] = b.Patches[0]
+		}
+		if len(patches) != 3 || patches[local].Boundary != "no_model" ||
+			patches[pending].ModelRevision != 2 || patches[pending].StaleModel != stalePending ||
+			patches[effective].ModelRevision != 1 || patches[effective].StaleModel != staleEffective {
+			t.Fatal(patches)
+		}
+	}
+	check(false, false)
+	// In M1, verifying pending AR-1 takes precedence over following its effective version.
+	issueBaselineTestRequest(model, "member", "POST", pending, issueBaselineTestBody(model, "follows", "", "")).Want(200)
+	check(false, false)
+	model.milestone(pending, 2)
+	check(true, false)
+	model.milestone(pending, 1)
+	// Two eligible pages are ambiguous unless an applicable binding pins one.
+	f.create("session", "Other", "other", nil, nil, strings.Replace(traceModel, "AR-1", "AR-2", 1))
+	check(false, true)
+	testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
+	check(true, true)
+
+	removeProjectMemberRow(t, f.project, target.f.memberUser)
+	var result struct{ Items []traceRow }
+	body := target.f.matrix("clause=BR-1").Want(200).JSON(&result).Text()
+	if row := result.Items[0]; row.Restricted != 2 || len(row.Bindings) != 1 || row.Bindings[0].IssueID != local ||
+		strings.Contains(body, pending) || strings.Contains(body, effective) || strings.Contains(body, f.project) {
+		t.Fatal(body)
+	}
+}
+
+func TestTraceabilityBoundaryHistoricalCandidate(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	cols := testutil.Cols{"project_id": f.project}
+	pinned, other := dbfx.Issue(t, "Pinned", cols), dbfx.Issue(t, "Outside scope", cols)
+	// Only the pending revision has fences. It is neither effective nor the
+	// latest draft, so only the named issue should see a model.
+	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3,
+		"content_markdown": strings.Replace(traceModel, "AR-1", "BR-1", 1), "draft_clause_keys": []string{"BR-1"}}).Want(200)
+	env.basis = env.target
+	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&env.target)
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{pinned}})
+	env.change(pinned)
+	env.change(other)
+	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nLater draft")
+	traceDelivery(t, &f, pinned)
+	linkMergedGitHubPRForTest(t, other, other)
+	var result struct{ Items []traceRow }
+	f.matrix("clause=BR-1").Want(200).JSON(&result)
+	if len(result.Items) != 1 || len(result.Items[0].Bindings) != 2 {
+		t.Fatal(result)
+	}
+	for _, b := range result.Items[0].Bindings {
+		p := b.Patches[0]
+		if p.StaleModel || b.IssueID == pinned && p.ModelRevision != 4 || b.IssueID == other && p.Boundary != "no_model" {
+			t.Fatal(b)
+		}
+	}
+}
+
+func TestTraceabilityCompletedActivation(t *testing.T) {
+	env := newClauseDraft(t)
+	f := env.f
+	f.create("admin", "Design", "design", nil, nil, traceModel)
 	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
 	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
 	// Only BR-1 activates on completion. BR-2 stays pending for milestone 1.
