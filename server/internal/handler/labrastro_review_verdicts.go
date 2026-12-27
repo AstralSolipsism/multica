@@ -62,11 +62,12 @@ type reviewPatch struct {
 }
 
 type verdictList struct {
-	incomplete bool
-	Digest     string         `json:"contract_snapshot_sha256"`
-	Patches    []*reviewPatch `json:"patches"`
-	Items      []verdictItem  `json:"items"`
-	Restricted int            `json:"restricted_cross_project_count"`
+	incomplete   bool
+	boundaryGaps map[string]boundaries.Finding
+	Digest       string         `json:"contract_snapshot_sha256"`
+	Patches      []*reviewPatch `json:"patches"`
+	Items        []verdictItem  `json:"items"`
+	Restricted   int            `json:"restricted_cross_project_count"`
 }
 
 var reviewStages = []string{"admission", "primary_review", "re_review", "qa"}
@@ -463,6 +464,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 	if !view.active && len(rows) == 0 && !query.Has("since") {
 		return result, nil
 	}
+	result.boundaryGaps = map[string]boundaries.Finding{}
 	byPR := make(map[pgtype.UUID]*reviewPatch, len(patches))
 	for _, row := range patches {
 		p := reviewPatch{Patch: releasegate.Patch{Head: row.HeadSha, Base: row.BaseSha}, ID: row.ID, Kind: row.Kind, Number: row.PrNumber, Validity: map[string]string{}}
@@ -472,6 +474,13 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		var findings []boundaries.Finding
 		if err = json.Unmarshal(row.Findings, &findings); err != nil {
 			return result, err
+		}
+		// Carry one actionable example per report into the release audit.
+		// The full set stays on the original boundary check.
+		if row.BoundaryStatus == "passed_with_unknowns" {
+			if i := slices.IndexFunc(findings, func(f boundaries.Finding) bool { return f.MissingBasis != "" }); i >= 0 {
+				result.boundaryGaps[row.CheckID.String()] = findings[i]
+			}
 		}
 		for _, f := range findings {
 			if f.File != "" && f.Rule != "unverified_test" {

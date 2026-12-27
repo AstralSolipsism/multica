@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"golang.org/x/mod/modfile"
 )
 
 // Imports is supplied by a native analyzer for languages without a built-in
@@ -24,6 +22,7 @@ type File struct {
 	Tests       []string `json:"tests,omitempty"`
 	ContextOnly bool     `json:"context_only,omitempty"`
 	Deleted     bool     `json:"deleted,omitempty"`
+	created     bool
 	hunks       []hunk
 }
 
@@ -140,23 +139,4 @@ func GoTestNames(filename, content string) []string {
 		}
 	}
 	return names
-}
-
-type modules map[string]string
-
-func (m modules) add(f File) {
-	mod, err := modfile.Parse(f.Path, []byte(f.source()), nil)
-	root := path.Dir(f.Path)
-	m[root] = ""
-	if err == nil && mod.Module != nil {
-		m[root] = mod.Module.Mod.Path
-	}
-}
-
-func (m modules) nearest(file string) (root, module string) {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if name, found := m[dir]; found || dir == "." {
-			return dir, name
-		}
-	}
 }

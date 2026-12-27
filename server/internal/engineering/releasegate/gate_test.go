@@ -1,8 +1,10 @@
 package releasegate
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
@@ -20,6 +22,25 @@ func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
 		p.RequireTests, p.RequireBoundary = false, false
 		if r := p.Evaluate(in); !r.Allowed {
 			t.Errorf("optional evidence blocked delivery: %+v", r)
+		}
+	}
+}
+
+func TestUncertainBoundaryRecovery(t *testing.T) {
+	p := Policy{ReleaseGateMode: "enforce", RequireBoundary: true}
+	patch := clauses.Patch{Number: 42, Head: "head", Base: "base", CheckID: "report-id", Boundary: "passed_with_unknowns"}
+	for _, tc := range []struct {
+		gap              boundaries.Finding
+		detail, recovery string
+	}{
+		{boundaries.Finding{File: "api.go", Line: 3, Dependency: "shop/db", MissingBasis: "go.mod", RecoveryAction: "Include go.mod."},
+			"api.go:3 (shop/db) · Missing go.mod.", "Include go.mod. Run multica issue boundary-check run <issue-id> --pr 42"},
+		{boundaries.Finding{File: "api.go", MissingBasis: "source ownership"}, "api.go · Missing source ownership.", "--changed-files"},
+		{boundaries.Finding{}, "report-id has incomplete coverage.", "--worktree"},
+	} {
+		r := p.Evaluate(Input{Target: "done", Patches: []clauses.Patch{patch}, BoundaryGaps: map[string]boundaries.Finding{patch.CheckID: tc.gap}})
+		if len(r.Missing) != 1 || !strings.Contains(r.Missing[0].Detail, tc.detail) || !strings.Contains(r.Missing[0].Recovery, tc.recovery) {
+			t.Errorf("gap %+v: %+v", tc.gap, r)
 		}
 	}
 }

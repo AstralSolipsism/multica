@@ -63,6 +63,11 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 		return git("rev-parse", "HEAD")
 	}
 	write("go.mod", "module shop\n")
+	if err := os.Mkdir("shared", 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("go.work", "use .\nuse ./shared\n")
+	write("shared/go.mod", "module shared\n")
 	write("api_test.go", "package api\nfunc TestBoundary(t *testing.T) {}\n")
 	const original = "package api\nimport \"shop/old\"\n"
 	write("api.go", original)
@@ -86,7 +91,10 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 		case endpoint + "/inputs":
 			io.WriteString(w, `{"added_lines":{"api.go":[3]},"test_files":["api_test.go","other/private_test.go"]}`)
 		case endpoint:
-			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[{"kind":"forbidden","file":"api.go","line":3}]}`)
+			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[
+				{"kind":"forbidden","file":"api.go","line":3},
+				{"kind":"uncovered","file":"api.go","missing_basis":"go.mod","recovery_action":"Include the module manifest."}
+			]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -125,11 +133,18 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 			files = append(files[:1], files[2:]...)
 		}
 		changed := files[0].(map[string]any)
-		if len(files) != 3 || changed["path"] != "api.go" || changed["content"] != original+"import \""+want+"\"\n" ||
+		if len(files) != 5 || changed["path"] != "api.go" || changed["content"] != original+"import \""+want+"\"\n" ||
 			changed["added_lines"].([]any)[0] != 3.0 {
 			t.Fatal(files)
 		}
-		mod, test := files[1].(map[string]any), files[2].(map[string]any)
+		mod, work := files[1].(map[string]any), files[2].(map[string]any)
+		if work["context_only"] != true || work["path"] != "go.work" {
+			t.Fatal(work)
+		}
+		sibling, test := files[3].(map[string]any), files[4].(map[string]any)
+		if sibling["context_only"] != true || sibling["path"] != "shared/go.mod" || sibling["content"] != "module shared\n" {
+			t.Fatal(sibling)
+		}
 		if mod["context_only"] != true || mod["content"] != "module shop\n" || test["context_only"] != true ||
 			test["path"] != "api_test.go" || !strings.Contains(test["content"].(string), "TestBoundary") {
 			t.Fatal(mod, test)
@@ -141,6 +156,9 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 	if err != nil || get.Method != "GET" || get.Query.Get("head_sha") != head || get.Query.Get("pull_request_id") != "pr-id" ||
 		get.Query.Get("c4_revision_id") != "2" || !strings.Contains(out, "stale_patch") || !strings.Contains(out, "stale_model") || !strings.Contains(out, "api.go:3") {
 		t.Fatal(get, out, err)
+	}
+	if !strings.Contains(out, "Missing go.mod. Include the module manifest.") {
+		t.Fatal(out)
 	}
 }
 

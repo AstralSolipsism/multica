@@ -130,6 +130,8 @@ Lorsque la gestion technique est active, le projet journalise les contrôles en 
 
 Dans la tâche, choisissez **Vérifier la livraison** ou lancez `multica issue release-check <issue-id> --pr <number>` pour voir les éléments manquants et les corrections. Après un changement du correctif ou de la base de comparaison, relancez `multica issue boundary-check run` sur la PR et renouvelez les approbations. Les fusions directes sur GitHub sont auditées après détection. Les règles de clôture restent applicables.
 
+Le contrôle des dépendances ignore les bibliothèques standard, les paquets tiers ordinaires et les ressources statiques. Les imports internes et les paquets explicitement associés dans le Wiki restent soumis au sens des relations du modèle. En cas de `boundary_uncertain`, exécutez `multica issue boundary-check get <issue-id> --pr <number>` pour voir les fichiers concernés et les corrections à apporter. Ajoutez le manifeste de module manquant ou les chemins d’import résolus, puis relancez le contrôle.
+
 ## Plusieurs espaces de travail
 
 Une même installation de la GitHub App peut être connectée à plusieurs espaces de travail Multica. Les événements GitHub parviennent à chaque espace de travail séparément et sont comparés au préfixe de tâche propre à chacun.
