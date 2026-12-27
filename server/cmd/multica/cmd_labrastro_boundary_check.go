@@ -198,10 +198,37 @@ func boundaryGit(ctx context.Context, dir string, args ...string) (string, error
 	return string(out), nil
 }
 
+// Git defaults to -p1 even for --no-prefix diffs. Select the strip level
+// from the first header and leave path decoding and hunk parsing to Git.
+func verdictStripLevel(patch string) string {
+	var old string
+	for line := range strings.SplitSeq(patch, "\n") {
+		if names, ok := strings.CutPrefix(line, "diff --git "); ok {
+			if strings.HasPrefix(strings.TrimPrefix(names, `"`), "a/") &&
+				(strings.Contains(names, " b/") || strings.Contains(names, ` "b/`)) {
+				return "-p1"
+			}
+			return "-p0"
+		}
+		// Plain unified diffs can omit the diff --git header.
+		if name, ok := strings.CutPrefix(line, "--- "); ok {
+			old = strings.TrimPrefix(name, `"`)
+		}
+		if name, ok := strings.CutPrefix(line, "+++ "); ok {
+			if (strings.HasPrefix(old, "a/") || strings.HasPrefix(old, "/dev/null")) &&
+				(strings.HasPrefix(strings.TrimPrefix(name, `"`), "b/") || strings.HasPrefix(name, "/dev/null")) {
+				return "-p1"
+			}
+			break
+		}
+	}
+	return "-p0"
+}
+
 // Use Git's read-only statistics mode for verdicts. Only paths go on the wire.
 // Run outside the checkout so Git won't prefix paths with a subdirectory.
 func reviewedPaths(ctx context.Context, patch string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "git", "apply", "--numstat", "-z")
+	cmd := exec.CommandContext(ctx, "git", "apply", "--numstat", "-z", verdictStripLevel(patch))
 	cmd.Dir = os.TempDir()
 	cmd.Stdin = strings.NewReader(patch)
 	output, err := cmd.Output()
