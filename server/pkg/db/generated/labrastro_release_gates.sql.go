@@ -19,7 +19,7 @@ WITH confirmed AS (
       AND (a.pull_request_id = $4 OR (a.pull_request_id IS NULL AND a.pull_request_url = $6))
       AND a.head_sha = $2 AND a.base_sha = $3
       AND a.operation = 'gh_preflight' AND a.allowed
-    RETURNING a.id, a.workspace_id, a.project_id, a.issue_id, a.operation, a.release_gate_mode, a.pull_request_id, a.pull_request_url, a.head_sha, a.base_sha, a.allowed, a.missing_items, a.created_at
+    RETURNING a.id, a.workspace_id, a.project_id, a.issue_id, a.operation, a.release_gate_mode, a.pull_request_id, a.pull_request_url, a.head_sha, a.base_sha, a.allowed, a.missing_items, a.created_at, a.test_evidence
 )
 UPDATE project_engineering_release_audit a SET operation = 'managed_merge_observed'
 FROM confirmed c
@@ -153,7 +153,7 @@ func (q *Queries) HasUnresolvedReleaseQuestion(ctx context.Context, arg HasUnres
 
 const listReleaseAudits = `-- name: ListReleaseAudits :many
 SELECT operation, release_gate_mode, pull_request_id, head_sha, base_sha,
-       allowed, missing_items, created_at FROM project_engineering_release_audit
+       allowed, missing_items, test_evidence AS patches, created_at FROM project_engineering_release_audit
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3
 ORDER BY created_at DESC, id DESC LIMIT 30
 `
@@ -172,6 +172,7 @@ type ListReleaseAuditsRow struct {
 	BaseSha         string             `json:"base_sha"`
 	Allowed         bool               `json:"allowed"`
 	MissingItems    []byte             `json:"missing_items"`
+	Patches         []byte             `json:"patches"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -193,6 +194,7 @@ func (q *Queries) ListReleaseAudits(ctx context.Context, arg ListReleaseAuditsPa
 			&i.BaseSha,
 			&i.Allowed,
 			&i.MissingItems,
+			&i.Patches,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -312,12 +314,12 @@ func (q *Queries) ReconcileObservedMerge(ctx context.Context, arg ReconcileObser
 
 const recordReleaseAudit = `-- name: RecordReleaseAudit :one
 INSERT INTO project_engineering_release_audit
-    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items)
+    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items, test_evidence)
 SELECT i.workspace_id, p.id, i.id, $1::text, $2::text,
        $3::uuid, $4::text, $5::text, $6::text,
-       $7::boolean, $8::jsonb
+       $7::boolean, $8::jsonb, $9::jsonb
 FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
-WHERE i.workspace_id = $9 AND p.id = $10 AND i.id = $11
+WHERE i.workspace_id = $10 AND p.id = $11 AND i.id = $12
 FOR KEY SHARE OF i, p
 RETURNING id
 `
@@ -331,6 +333,7 @@ type RecordReleaseAuditParams struct {
 	BaseSha         string      `json:"base_sha"`
 	Allowed         bool        `json:"allowed"`
 	MissingItems    []byte      `json:"missing_items"`
+	TestEvidence    []byte      `json:"test_evidence"`
 	WorkspaceID     pgtype.UUID `json:"workspace_id"`
 	ProjectID       pgtype.UUID `json:"project_id"`
 	IssueID         pgtype.UUID `json:"issue_id"`
@@ -348,6 +351,7 @@ func (q *Queries) RecordReleaseAudit(ctx context.Context, arg RecordReleaseAudit
 		arg.BaseSha,
 		arg.Allowed,
 		arg.MissingItems,
+		arg.TestEvidence,
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.IssueID,

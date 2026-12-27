@@ -227,14 +227,15 @@ func githubPullRequestToResponse(p db.GithubPullRequest, snapshotEnabled bool) G
 	}
 }
 
+func staleGitHubSnapshot(state string, age time.Duration) bool {
+	return (state == "open" || state == "draft") && age > ghsnapshot.StaleThreshold
+}
+
 func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnabled bool) GitHubPullRequestResponse {
 	snapshotAvailable := currentGitHubSnapshotAvailable(
 		snapshotEnabled, p.HeadSha, p.SnapshotHeadSha, p.SnapshotFetchedAt,
 	)
-	stale := false
-	if snapshotAvailable && (p.State == "open" || p.State == "draft") {
-		stale = time.Since(p.SnapshotFetchedAt.Time) > ghsnapshot.StaleThreshold
-	}
+	stale := snapshotAvailable && staleGitHubSnapshot(p.State, time.Since(p.SnapshotFetchedAt.Time))
 	failedNames := p.FailedCheckNames
 	if failedNames == nil {
 		failedNames = []string{}

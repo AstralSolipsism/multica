@@ -25,7 +25,18 @@ type MissingItem struct {
 
 const BoundaryNotice = "Merges outside the managed proxy, including GitHub web merges, can only be audited after the event (external_merge_unverified)."
 
+type TestReport struct {
+	PR           string                 `json:"pull_request_id"`
+	Number       int32                  `json:"number"`
+	Head         string                 `json:"head_sha"`
+	Base         string                 `json:"base_sha"`
+	Digest       string                 `json:"contract_snapshot_sha256"`
+	Targets      clauses.TestScope      `json:"clause_versions"`
+	TestEvidence []clauses.TestEvidence `json:"test_evidence"`
+}
+
 type Result struct {
+	Patches []TestReport  `json:"patches,omitempty"`
 	Mode    string        `json:"release_gate_mode"`
 	Allowed bool          `json:"allowed"`
 	Missing []MissingItem `json:"missing_items"`
@@ -132,8 +143,17 @@ func (p Policy) Evaluate(in Input) Result {
 				r.miss("independent_qa", prefix+"Review and QA have the same author.", "Ask an independent QA reviewer to verify this comparison.")
 			}
 		}
-		if p.RequireTests && !reviews.TestsPassed() {
-			r.miss("tests_missing", prefix+"No current passing test result.", "Record a passing result with --test-passed-ref on an approved review or QA verdict.")
+		passed, evidence := reviews.TestsPassed(patch, !in.IncompleteContract)
+		r.Patches = append(r.Patches, TestReport{
+			PR: patch.ID, Number: patch.Number, Head: patch.Head, Base: patch.Base,
+			Digest: patch.Digest, Targets: patch.Tests, TestEvidence: evidence,
+		})
+		if p.RequireTests && !passed {
+			if reviews.MissingTestResult() {
+				r.miss("tests_missing", prefix+"A confirmed test reference changed or is unavailable.", "Ask the reviewer or QA to renew the confirmation for this patch with --test-passed-ref.")
+			} else {
+				r.miss("tests_missing", prefix+"Test coverage is incomplete.", "Record --test-passed-ref on an approved review or QA verdict, or run all mapped tests on this patch.")
+			}
 		}
 		if p.RequireBoundary && !in.IncompleteContract {
 			const recover = "Run multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base> on the current patch."

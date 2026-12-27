@@ -389,8 +389,10 @@ func TestWriteLocalGitHubPRSnapshot_AppTakeoverSameHeadPreservesAppCI(t *testing
 		t.Fatalf("UpsertLocalGitHubPullRequest: %v", err)
 	}
 
+	dbfx.Exec(t, "UPDATE github_pull_request SET snapshot_head_sha=head_sha,snapshot_fetched_at=now() WHERE id=$1", localRow.ID)
+
 	// 2. App webhook takes ownership of the SAME head SHA and writes FAILURE CI.
-	if _, err := testHandler.Queries.UpsertGitHubPullRequest(ctx, db.UpsertGitHubPullRequestParams{
+	if app, err := testHandler.Queries.UpsertGitHubPullRequest(ctx, db.UpsertGitHubPullRequestParams{
 		WorkspaceID:    wsUUID,
 		InstallationID: appInstallationID,
 		RepoOwner:      "race-org",
@@ -404,6 +406,8 @@ func TestWriteLocalGitHubPRSnapshot_AppTakeoverSameHeadPreservesAppCI(t *testing
 		HeadSha:        headSHA,
 	}); err != nil {
 		t.Fatalf("App UpsertGitHubPullRequest: %v", err)
+	} else if app.SnapshotHeadSha != "" {
+		t.Fatal("local snapshot became App evidence before a server refresh")
 	}
 	tx, err := testHandler.TxStarter.Begin(ctx)
 	if err != nil {

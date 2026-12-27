@@ -125,6 +125,64 @@ func (q *Queries) DeleteReviewVerdictsForWorkspace(ctx context.Context, workspac
 	return err
 }
 
+const listReviewCheckRuns = `-- name: ListReviewCheckRuns :many
+SELECT p.state, p.head_sha, p.base_sha, p.snapshot_head_sha, p.snapshot_fetched_at, c.pr_id, c.head_sha, c.ordinal, c.name, c.status, c.conclusion, c.details_url, c.is_status_context
+FROM github_pull_request p
+JOIN github_pull_request_check_run c ON c.pr_id = p.id
+WHERE p.workspace_id = $1 AND p.id = ANY($2::uuid[]) AND p.installation_id > 0
+ORDER BY p.id, c.ordinal
+`
+
+type ListReviewCheckRunsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	PrIds       []pgtype.UUID `json:"pr_ids"`
+}
+
+type ListReviewCheckRunsRow struct {
+	State                     string                    `json:"state"`
+	HeadSha                   string                    `json:"head_sha"`
+	BaseSha                   string                    `json:"base_sha"`
+	SnapshotHeadSha           string                    `json:"snapshot_head_sha"`
+	SnapshotFetchedAt         pgtype.Timestamptz        `json:"snapshot_fetched_at"`
+	GithubPullRequestCheckRun GithubPullRequestCheckRun `json:"github_pull_request_check_run"`
+}
+
+// Only App snapshots have server-observed check runs. Read the snapshot
+// identity and its replaceable rows together, once for all linked PRs.
+func (q *Queries) ListReviewCheckRuns(ctx context.Context, arg ListReviewCheckRunsParams) ([]ListReviewCheckRunsRow, error) {
+	rows, err := q.db.Query(ctx, listReviewCheckRuns, arg.WorkspaceID, arg.PrIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReviewCheckRunsRow{}
+	for rows.Next() {
+		var i ListReviewCheckRunsRow
+		if err := rows.Scan(
+			&i.State,
+			&i.HeadSha,
+			&i.BaseSha,
+			&i.SnapshotHeadSha,
+			&i.SnapshotFetchedAt,
+			&i.GithubPullRequestCheckRun.PrID,
+			&i.GithubPullRequestCheckRun.HeadSha,
+			&i.GithubPullRequestCheckRun.Ordinal,
+			&i.GithubPullRequestCheckRun.Name,
+			&i.GithubPullRequestCheckRun.Status,
+			&i.GithubPullRequestCheckRun.Conclusion,
+			&i.GithubPullRequestCheckRun.DetailsUrl,
+			&i.GithubPullRequestCheckRun.IsStatusContext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReviewPatches = `-- name: ListReviewPatches :many
 WITH requested AS (
     SELECT unnest($2::uuid[]) AS issue_id,

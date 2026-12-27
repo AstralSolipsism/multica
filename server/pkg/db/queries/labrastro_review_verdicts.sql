@@ -117,3 +117,12 @@ DELETE FROM issue_review_verdict WHERE workspace_id = $1 AND (project_id = $2 OR
 
 -- name: DeleteReviewVerdictsForWorkspace :exec
 DELETE FROM issue_review_verdict WHERE workspace_id = $1;
+
+-- name: ListReviewCheckRuns :many
+-- Only App snapshots have server-observed check runs. Read the snapshot
+-- identity and its replaceable rows together, once for all linked PRs.
+SELECT p.state, p.head_sha, p.base_sha, p.snapshot_head_sha, p.snapshot_fetched_at, sqlc.embed(c)
+FROM github_pull_request p
+JOIN github_pull_request_check_run c ON c.pr_id = p.id
+WHERE p.workspace_id = $1 AND p.id = ANY(sqlc.arg(pr_ids)::uuid[]) AND p.installation_id > 0
+ORDER BY p.id, c.ordinal;

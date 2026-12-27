@@ -52,6 +52,13 @@ type verdictItem struct {
 	Components     []string `json:"affected_components,omitempty"`
 }
 
+func (v verdictItem) decision() clauses.Verdict {
+	return clauses.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
+		Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
+		Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
+		CreatedAt: v.CreatedAt.Time, Evidence: v.EvidenceRefs}
+}
+
 type reviewPatch struct {
 	releasegate.Patch
 	ID       pgtype.UUID       `json:"pull_request_id"`
@@ -62,7 +69,7 @@ type reviewPatch struct {
 }
 
 type verdictList struct {
-	incomplete   bool
+	contract     releasegate.Contract
 	boundaryGaps map[string]boundaries.Finding
 	Digest       string         `json:"contract_snapshot_sha256"`
 	Patches      []*reviewPatch `json:"patches"`
@@ -402,7 +409,8 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 		view.workflow = workflows[issue.ProjectID]
 	}
 	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, opts.query)
-	list.incomplete = !active || contract.Incomplete
+	list.contract = contract
+	list.contract.Incomplete = !active || contract.Incomplete
 	if err != nil {
 		return result, err
 	}

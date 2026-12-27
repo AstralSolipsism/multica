@@ -112,6 +112,12 @@ func (d *releaseDecision) record(ctx context.Context, q *db.Queries) (pgtype.UUI
 		return pgtype.UUID{}, err
 	}
 	d.audit.MissingItems = items
+	if len(d.Patches) > 0 {
+		d.audit.TestEvidence, err = json.Marshal(d.Patches)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	return q.RecordReleaseAudit(ctx, d.audit)
 }
 
@@ -148,7 +154,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	if err != nil {
 		return nil, err
 	}
-	in := releasegate.Input{Target: target.Status, IncompleteContract: timeline.incomplete, Expected: releasegate.Patch{Head: target.Head, Base: target.Base}}
+	in := releasegate.Input{Target: target.Status, IncompleteContract: timeline.contract.Incomplete, Expected: releasegate.Patch{Head: target.Head, Base: target.Base}}
 	if target.PR.Valid || target.Status == "merge" {
 		in.PR = target.PR.String()
 		in.Target = "merge"
@@ -162,8 +168,12 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	// The model depends on an applicable contract. QA entry never needs
 	// architecture evidence, and a missing contract is already a blocker.
 	var t traceIssue
-	if p.RequireBoundary && in.Target != "qa" && !in.IncompleteContract {
-		t.issue = issue
+	if in.Target != "qa" && !in.IncompleteContract {
+		t.contract = timeline.contract
+		t.active = true
+		if p.RequireBoundary || len(t.contract.Clauses) > 0 {
+			t.issue = issue
+		}
 	}
 	s := engineeringState{q: q, project: db.Project{WorkspaceID: ws, ID: issue.ProjectID}}
 	if err = s.loadTracePatches(ctx, map[pgtype.UUID]*traceIssue{id: &t}, map[pgtype.UUID][]db.ListReviewPatchesRow{id: patches}); err != nil {
@@ -177,11 +187,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 		}
 	}
 	for _, v := range timeline.Items {
-		in.Verdicts = append(in.Verdicts, clauses.Verdict{
-			PR: v.PullRequestID.String(), Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest,
-			Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
-			Evidence: v.EvidenceRefs, Summary: v.Summary,
-		})
+		in.Verdicts = append(in.Verdicts, v.decision())
 	}
 	result := releasegate.Policy(p).Evaluate(in)
 	audit := db.RecordReleaseAuditParams{WorkspaceID: ws, ProjectID: issue.ProjectID, IssueID: id, Operation: in.Target,
@@ -263,11 +269,26 @@ func (h *Handler) releaseCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		type historyEntry struct {
 			db.ListReleaseAuditsRow
-			Missing json.RawMessage `json:"missing_items"`
+			Missing json.RawMessage          `json:"missing_items"`
+			Patches []releasegate.TestReport `json:"patches,omitempty"`
 		}
 		entries := make([]historyEntry, len(rows))
 		for i, row := range rows {
-			entries[i] = historyEntry{row, row.MissingItems}
+			entry := historyEntry{ListReleaseAuditsRow: row, Missing: row.MissingItems}
+			if len(row.Patches) > 0 {
+				if err := json.Unmarshal(row.Patches, &entry.Patches); err != nil {
+					writeEngineeringError(w, err)
+					return
+				}
+				// An attestation covers the entire comparison, including targets
+				// that may have been unbound since this decision.
+				entry.Patches = slices.DeleteFunc(entry.Patches, func(report releasegate.TestReport) bool {
+					return slices.ContainsFunc(report.Targets, func(c clauses.TestClause) bool {
+						return !hidden.CanSeeProject(parseUUID(c.Project))
+					})
+				})
+			}
+			entries[i] = entry
 		}
 		writeJSON(w, 200, entries)
 		return

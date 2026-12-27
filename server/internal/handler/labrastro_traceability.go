@@ -350,6 +350,8 @@ type traceIssue struct {
 	verdictContext
 	category   string
 	patches    []clauses.Patch
+	tests      clauses.TestScope
+	checks     map[pgtype.UUID][]clauses.CheckRun
 	restricted int
 	verdicts   []clauses.Verdict
 	receipts   []traceReceipt
@@ -374,9 +376,6 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	for _, p := range patches {
 		byIssue[p.IssueID] = append(byIssue[p.IssueID], p)
 	}
-	if err := s.loadTracePatches(ctx, issues, byIssue); err != nil {
-		return err
-	}
 	verdicts, err := s.q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: ws, IssueIds: ids})
 	if err != nil {
 		return err
@@ -386,10 +385,14 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		id := v.IssueReviewVerdict.IssueID
 		reviews[id] = append(reviews[id], v)
 	}
-	if len(reviews) > 0 {
-		if err := s.loadTraceContracts(ctx, hidden, issues, slices.Collect(maps.Keys(reviews))); err != nil {
-			return err
-		}
+	if err := s.loadTraceContracts(ctx, hidden, issues, ids); err != nil {
+		return err
+	}
+	for _, t := range issues {
+		t.contract.Digest = clauses.SnapshotDigest(t.contract.Clauses)
+	}
+	if err := s.loadTracePatches(ctx, issues, byIssue); err != nil {
+		return err
 	}
 	var reviewProjects []pgtype.UUID
 	for id := range reviews {
@@ -407,7 +410,6 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 			continue
 		}
 		t.workflow = workflows[t.issue.ProjectID]
-		t.contract.Digest = clauses.SnapshotDigest(t.contract.Clauses)
 		list, err := t.assessVerdicts(ctx, s.q, hidden, reviews[id], byIssue[id], nil)
 		if err != nil {
 			return err
@@ -419,10 +421,9 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 				if c.TargetProjectID != s.project.ID.String() {
 					continue
 				}
-				t.verdicts = append(t.verdicts, clauses.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
-					Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
-					Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
-					CreatedAt: v.CreatedAt.Time, Clause: c, Evidence: v.EvidenceRefs})
+				decision := v.decision()
+				decision.Clause = c
+				t.verdicts = append(t.verdicts, decision)
 			}
 		}
 	}
@@ -481,7 +482,7 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 		}
 		t.contract.Clauses = append(t.contract.Clauses, clauses.Clause{
 			TargetProjectID: b.TargetProjectID.String(), ClauseID: b.ClauseID.String(), RelationKind: b.RelationKind,
-			SemanticVersionID: b.SemanticVersionID.String(), BasisSemanticID: uuidToString(b.BasisSemanticID),
+			TargetClauseVersionID: b.TargetClauseVersionID.String(), SemanticVersionID: b.SemanticVersionID.String(), BasisSemanticID: uuidToString(b.BasisSemanticID),
 		})
 	}
 	return nil
@@ -490,6 +491,8 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 type traceBoundaryProject struct {
 	effective map[string]boundaryVersion
 	models    boundaryModels
+	refs      map[string]c4Clause
+	tests     map[pgtype.UUID]map[string][]c4.Component
 }
 
 // Only authorized deliveries with linked PRs need a boundary model. Use the
@@ -497,19 +500,39 @@ type traceBoundaryProject struct {
 func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgtype.UUID]*traceIssue, patches map[pgtype.UUID][]db.ListReviewPatchesRow) error {
 	params := db.ListTraceabilityBoundaryClauseVersionsParams{WorkspaceID: s.project.WorkspaceID}
 	projects := map[pgtype.UUID]*traceBoundaryProject{}
-	versions := map[pgtype.UUID]*boundaryVersions{}
+	type selection struct{ issue, project pgtype.UUID }
+	versions := map[selection]*boundaryVersions{}
+	add := func(id, project pgtype.UUID) {
+		key := selection{id, project}
+		if versions[key] != nil {
+			return
+		}
+		params.IssueIds = append(params.IssueIds, id)
+		params.ProjectIds = append(params.ProjectIds, project)
+		params.DeliveryIds = append(params.DeliveryIds, issues[id].issue.ProjectID)
+		if projects[project] == nil {
+			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
+		}
+		if issues[id].checks != nil && projects[project].refs == nil {
+			projects[project].refs = map[string]c4Clause{}
+		}
+		versions[key] = &boundaryVersions{effective: projects[project].effective}
+	}
+	if err := s.loadTestChecks(ctx, issues, patches); err != nil {
+		return err
+	}
 	for id, t := range issues {
 		project := t.issue.ProjectID
 		if len(patches[id]) == 0 || !project.Valid {
 			t.setPatches(patches[id], pgtype.UUID{}, false)
 			continue
 		}
-		params.IssueIds = append(params.IssueIds, id)
-		params.ProjectIds = append(params.ProjectIds, project)
-		if projects[project] == nil {
-			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
+		add(id, project)
+		if t.checks != nil {
+			for _, c := range t.tests {
+				add(id, parseUUID(c.Project))
+			}
 		}
-		versions[id] = &boundaryVersions{effective: projects[project].effective}
 	}
 	if len(params.IssueIds) == 0 {
 		return nil
@@ -520,14 +543,18 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 	}
 	revisions := map[pgtype.UUID]bool{}
 	for _, v := range rows {
-		projects[v.ProjectID].effective[v.ClauseKey] = boundaryVersion{revision: v.Effective, hash: v.EffectiveHash.String}
+		project := projects[v.ProjectID]
+		if project.refs != nil {
+			indexC4Clause(project.refs, v.Slug, db.ProjectBaselineClause{ID: v.ClauseID, ClauseKind: v.ClauseKind, PageID: v.PageID, ClauseKey: v.ClauseKey})
+		}
+		project.effective[v.ClauseKey] = boundaryVersion{revision: v.Effective, hash: v.EffectiveHash.String}
 		if v.Effective.Valid {
 			revisions[v.Effective] = true
 		}
 		if !v.Target.Valid {
 			continue
 		}
-		pins := versions[v.IssueID]
+		pins := versions[selection{v.IssueID, v.ProjectID}]
 		if err := pins.bind(issues[v.IssueID].issue, db.BoundaryClauseVersionsRow{
 			ClauseKey: v.ClauseKey, Effective: v.Effective, Target: v.Target, TargetHash: v.TargetHash,
 			AppliesToScope: v.AppliesToScope, ApprovedAt: v.ApprovedAt, Milestone: v.Milestone,
@@ -547,14 +574,21 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 	for _, row := range wiki {
 		projects[row.ProjectBaselinePage.ProjectID].models.add(db.BoundaryWikiRevisionsRow(row), false)
 	}
-	for id, pins := range versions {
-		t := issues[id]
-		selected, err := pins.selectRevision(projects[t.issue.ProjectID].models, false)
+	for key, pins := range versions {
+		t, project := issues[key.issue], projects[key.project]
+		selected, err := pins.selectRevision(project.models, false)
 		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) {
 			return err
 		}
-		t.setPatches(patches[id], selected.ProjectBaselineRevision.ID, unavailable != nil)
+		if key.project == t.issue.ProjectID {
+			t.setPatches(patches[key.issue], selected.ProjectBaselineRevision.ID, unavailable != nil)
+		}
+		if t.checks != nil && err == nil && selected.ProjectBaselineRevision.ID.Valid {
+			if err := project.addTests(ctx, selected, t.tests); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -562,7 +596,8 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUID, unavailable bool) {
 	t.patches = make([]clauses.Patch, 0, len(rows))
 	for _, p := range rows {
-		patch := clauses.Patch{ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
+		patch := clauses.Patch{Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID], TestEvidence: []clauses.TestEvidence{},
+			ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {
 			patch.CheckID = p.CheckID.String()
@@ -591,8 +626,11 @@ func (t *traceIssue) addNote(e db.ListTraceabilityEvidenceRow) {
 }
 
 func (t *traceIssue) binding(item issueBaselineBindingItem) traceBinding {
-	b := traceBinding{issueBaselineBindingItem: item, Patches: t.patches, Verdicts: []clauses.Verdict{}, Receipts: []traceReceipt{},
+	b := traceBinding{issueBaselineBindingItem: item, Patches: slices.Clone(t.patches), Verdicts: []clauses.Verdict{}, Receipts: []traceReceipt{},
 		Notes: append([]traceNote{}, t.notes[item.ID+" "+item.Target.ID]...)}
+	for i := range b.Patches {
+		b.Patches[i].ClauseID = item.ClauseID
+	}
 	for _, v := range t.verdicts {
 		if v.Clause.ClauseID == item.ClauseID && v.Clause.RelationKind == item.RelationKind {
 			b.Verdicts = append(b.Verdicts, v)

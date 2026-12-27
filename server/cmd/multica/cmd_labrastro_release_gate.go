@@ -128,6 +128,7 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 		for _, row := range rows {
 			fmt.Fprintln(cmd.OutOrStdout(), row["created_at"], row["operation"], row["release_gate_mode"], row["head_sha"])
 			reportReleaseItems(cmd.OutOrStdout(), row)
+			printReleaseEvidence(cmd.OutOrStdout(), row)
 		}
 		return nil
 	}
@@ -169,12 +170,36 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Fprintln(cmd.OutOrStdout(), out["release_gate_mode"], "allowed", out["allowed"])
 		reportReleaseItems(cmd.OutOrStdout(), out)
+		printReleaseEvidence(cmd.OutOrStdout(), out)
 		fmt.Fprintln(cmd.OutOrStdout(), out["platform_merge_boundary_notice"])
 	}
 	if out["allowed"] == false {
 		return fmt.Errorf("release_gate_blocked")
 	}
 	return nil
+}
+
+func printReleaseEvidence(w io.Writer, decision map[string]any) {
+	patches, _ := decision["patches"].([]any)
+	for _, raw := range patches {
+		p, _ := raw.(map[string]any)
+		fmt.Fprintf(w, "    PR #%v %v..%v\n", p["number"], p["base_sha"], p["head_sha"])
+		printTestEvidence(w, p["test_evidence"])
+	}
+}
+
+func printTestEvidence(w io.Writer, raw any) {
+	items, _ := raw.([]any)
+	for _, raw := range items {
+		e, _ := raw.(map[string]any)
+		fmt.Fprintf(w, "      %v accepted=%v", e["source"], e["accepted"])
+		for _, key := range []string{"stage_kind", "actor_type", "actor_id", "verdict_id", "kind", "id", "revision", "unavailable", "clause_id", "component_fqn", "test", "status", "conclusion", "snapshot_fetched_at", "ordinal", "details_url"} {
+			if value, ok := e[key]; ok {
+				fmt.Fprintf(w, " %s=%v", key, value)
+			}
+		}
+		fmt.Fprintln(w)
+	}
 }
 
 func reportReleaseItems(w io.Writer, decision map[string]any) {

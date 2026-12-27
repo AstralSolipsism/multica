@@ -2,11 +2,13 @@ package handler
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -290,10 +292,24 @@ const traceModel = "## [AR-1] Model\n```c4\nspecification { element system }\n" 
   api -> data 'reads'
 }` + "\n```"
 
+const traceTestName = "api/orders_test.go::TestWindow"
+const traceDetails = "https://github.com/example/shop/actions/runs/123/job/456"
+
+func traceTestModel() string {
+	return strings.Replace(traceModel, "path 'api'", "path 'api' clause 'rules#BR-1' test '"+traceTestName+"'", 1)
+}
+
+func traceSuccess(t *testing.T, pr string) {
+	t.Helper()
+	dbfx.Cleanup(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=1,snapshot_head_sha=head_sha,snapshot_fetched_at=now() WHERE id=$1", pr)
+	dbfx.Exec(t, "INSERT INTO github_pull_request_check_run (pr_id,head_sha,ordinal,name,status,conclusion,details_url) SELECT id,head_sha,1,$2,'completed','success',$3 FROM github_pull_request WHERE id=$1", pr, traceTestName, traceDetails)
+}
+
 func TestTraceabilityBoundaryQueryCount(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f
-	f.create("admin", "Design", "design", nil, nil, traceModel)
+	f.create("admin", "Design", "design", nil, nil, traceTestModel())
 	h, recorder := newRecordingSearchHandler(t)
 	old := http.DefaultTransport
 	http.DefaultTransport = migrationNoNetwork{t}
@@ -306,6 +322,7 @@ func TestTraceabilityBoundaryQueryCount(t *testing.T) {
 			env.change(issue)
 			pr, post := traceDelivery(t, &f, issue)
 			prs[issue] = pr
+			traceSuccess(t, pr)
 			post("member", "primary_review", "").Want(201)
 			post("admin", "qa", dbfx.Comment(t, issue, "Orders passed")).Want(201)
 		}
@@ -317,7 +334,7 @@ func TestTraceabilityBoundaryQueryCount(t *testing.T) {
 			t.Fatal(result)
 		}
 		for _, b := range result.Items[i].Bindings {
-			if b.Current != traceability.Verified || len(b.Patches) != 1 || b.Patches[0].ID != prs[b.IssueID] ||
+			if b.Current != traceability.Verified || len(b.Patches) != 1 || b.Patches[0].ID != prs[b.IssueID] || len(b.Patches[0].TestEvidence) != 2 ||
 				b.Patches[0].StaleModel || b.Patches[0].ModelRevision != 1 || b.Patches[0].Boundary != "passed" {
 				t.Fatal(b)
 			}
@@ -571,5 +588,99 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	promote("activate", map[string]string{"clause_version_id": target})
 	if b = read(traceability.NeedsConfirmation); b.Verdicts[0].Clause.RevisionNumber != 3 || b.Cells.QA == traceability.Verified || b.Verdicts[0].Validity != "stale_contract" {
 		t.Fatal(b)
+	}
+}
+
+func TestTraceabilityReleaseTestSources(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	f.setRelease("enforce")
+	f.create("admin", "Design", "design", nil, nil, traceTestModel())
+	id := dbfx.Issue(t, "Verify the refund window", testutil.Cols{"project_id": f.project})
+	env.change(id)
+	pr, post := traceDelivery(t, &f, id)
+	dbfx.Exec(t, "UPDATE github_pull_request SET checks_rollup_state='SUCCESS',snapshot_head_sha=head_sha,snapshot_fetched_at=now() WHERE id=$1", pr)
+	comment := dbfx.Comment(t, id, "Delivery notes")
+	post("member", "primary_review", "", comment).Want(201)
+	post("admin", "qa", "").Want(201)
+	check := func(state traceability.State, status int) []clauses.TestEvidence {
+		t.Helper()
+		var matrix struct{ Items []traceRow }
+		body := f.matrix("clause=BR-1").Want(200).JSON(&matrix).Text()
+		b := matrix.Items[0].Bindings[0]
+		if b.Current != state || b.Cells.Tests != state {
+			t.Fatal(body)
+		}
+		var gate releasegate.Result
+		res := f.checkRelease(id, map[string]any{"target_status": "done"}).Want(status).JSON(&gate).Text()
+		p := b.Patches[0]
+		if len(gate.Patches) != 1 || gate.Patches[0].Digest != p.Digest || !reflect.DeepEqual(gate.Patches[0].TestEvidence, p.TestEvidence) || (status == 409) != strings.Contains(res, "tests_missing") {
+			t.Fatal(res, body)
+		}
+		return p.TestEvidence
+	}
+	if e := check(traceability.Unverified, 409); len(e) != 1 || e[0].Source != "reference" || e[0].ID != comment || e[0].Accepted {
+		t.Fatal(e)
+	}
+	traceSuccess(t, pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=0 WHERE id=$1", pr)
+	check(traceability.Unverified, 409)
+	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=1,state='open',snapshot_fetched_at=now()-interval '1 day' WHERE id=$1", pr)
+	check(traceability.Unverified, 409)
+	dbfx.Exec(t, "UPDATE github_pull_request SET snapshot_fetched_at=now() WHERE id=$1", pr)
+	e := check(traceability.Verified, 200)
+	if len(e) != 2 || !e[1].Accepted || e[1].Source != "ci" || e[1].ClauseID != env.clause || e[1].Component != "api" || e[1].Test != traceTestName || e[1].DetailsURL != traceDetails {
+		t.Fatal(e)
+	}
+	var qa verdictItem
+	post("admin", "qa", comment).Want(201).JSON(&qa)
+	e = check(traceability.Verified, 200)
+	if len(e) != 3 || e[1].Source != "review_attested" || !e[1].Accepted || e[1].VerdictID != qa.ID.String() || e[1].ActorID != qa.ActorID.String() || e[1].Revision != 1 {
+		t.Fatal(e)
+	}
+	dbfx.Exec(t, "UPDATE comment SET revision=revision+1 WHERE id=$1", comment)
+	if e = check(traceability.NeedsConfirmation, 409); !e[1].Unavailable || e[1].Accepted {
+		t.Fatal(e)
+	}
+	dbfx.Exec(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
+	post("admin", "qa", "").Want(201)
+	check(traceability.NeedsConfirmation, 409)
+	var history []releasegate.Result
+	dbfx.Exec(t, "UPDATE project_engineering_release_audit SET test_evidence=NULL WHERE issue_id=$1 AND operation='check_done' AND id=(SELECT id FROM project_engineering_release_audit WHERE issue_id=$1 ORDER BY created_at LIMIT 1)", id)
+	testutil.Call(t, testHandler.releaseCheck, f.request("session", "GET", "/release-check?history=true", nil, map[string]string{"id": id})).Want(200).JSON(&history)
+	if len(history[len(history)-1].Patches) != 0 {
+		t.Fatal("legacy decision inferred a source")
+	}
+	old := history[2].Patches[0]
+	if old.Targets[0].Version != env.target || old.TestEvidence[2].DetailsURL != traceDetails || old.TestEvidence[1].Unavailable || !old.TestEvidence[1].Accepted {
+		t.Fatal(history)
+	}
+}
+
+func TestReleaseEvidenceAccess(t *testing.T) {
+	source, target := newBaselineWikiFixture(t), newIssueBaselineTestEnv(t, true)
+	source.enable()
+	target.f.create("session", "Design", "design", nil, nil, traceTestModel())
+	addProjectMemberRow(t, target.f.project, source.memberUser)
+	id := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": source.project})
+	target.change(id)
+	pr, post := traceDelivery(t, &source, id)
+	traceSuccess(t, pr)
+	result := source.checkRelease(id, map[string]any{"target_status": "done"}).Want(200).Text()
+	if strings.Contains(result, "tests_missing") || !strings.Contains(result, "review_missing") || !strings.Contains(result, "qa_missing") {
+		t.Fatal(result)
+	}
+	comment := dbfx.Comment(t, id, "Results")
+	post("member", "primary_review", comment).Want(201)
+	source.checkRelease(id, map[string]any{"target_status": "done"}).Want(200)
+	history := func() string {
+		return testutil.Call(t, testHandler.releaseCheck, source.request("member", "GET", "/release-check?history=true", nil, map[string]string{"id": id})).Want(200).Text()
+	}
+	if body := history(); !strings.Contains(body, comment) || !strings.Contains(body, target.target) || !strings.Contains(body, traceDetails) {
+		t.Fatal(body)
+	}
+	removeProjectMemberRow(t, target.f.project, source.memberUser)
+	if body := history(); strings.Contains(body, "patches") || strings.Contains(body, comment) || strings.Contains(body, target.target) {
+		t.Fatal(body)
 	}
 }

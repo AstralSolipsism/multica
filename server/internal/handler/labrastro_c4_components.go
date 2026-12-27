@@ -140,25 +140,28 @@ func (s *engineeringState) c4Catalog(ctx context.Context) (c4Catalog, error) {
 	}
 	refs := map[string]c4Clause{}
 	for _, row := range rows {
-		page := slugs[row.PageID]
-		key := row.ClauseKey
-		anchor := strings.TrimPrefix(key, row.PageID.String()+"#")
-		c := c4Clause{ID: row.ID, Key: key, Page: page, Anchor: anchor, Title: row.Title, Retired: row.Retired}
-		refs[row.ID.String()] = c
-		var aliases []string
-		switch row.ClauseKind {
-		case "c4_element":
-			aliases = []string{"element:" + page + "#" + key}
-		case "markdown_section":
-			aliases = []string{key, page + "#" + anchor}
-		}
-		for _, alias := range aliases {
-			if !row.Retired || !refs[alias].ID.Valid {
-				refs[alias] = c
-			}
-		}
+		indexC4Clause(refs, slugs[row.PageID], row)
 	}
 	return c4Catalog{pages: pages, clauses: rows, refs: refs}, nil
+}
+
+func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaselineClause) {
+	key := row.ClauseKey
+	anchor := strings.TrimPrefix(key, row.PageID.String()+"#")
+	c := c4Clause{ID: row.ID, Key: key, Page: page, Anchor: anchor, Title: row.Title, Retired: row.Retired}
+	refs[row.ID.String()] = c
+	var aliases []string
+	switch row.ClauseKind {
+	case "c4_element":
+		aliases = []string{"element:" + page + "#" + key}
+	case "markdown_section":
+		aliases = []string{key, page + "#" + anchor}
+	}
+	for _, alias := range aliases {
+		if !row.Retired || !refs[alias].ID.Valid {
+			refs[alias] = c
+		}
+	}
 }
 
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {

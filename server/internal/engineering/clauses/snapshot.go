@@ -55,16 +55,21 @@ func SnapshotDigest(targets []Clause) string {
 }
 
 type Patch struct {
-	ID            string `json:"pull_request_id"`
-	Number        int32  `json:"number"`
-	URL           string `json:"html_url"`
-	State         string `json:"state"`
-	Head          string `json:"head_sha"`
-	Base          string `json:"base_sha"`
-	CheckID       string `json:"check_id,omitempty"`
-	Boundary      string `json:"boundary_status,omitempty"`
-	ModelRevision int32  `json:"c4_revision_number,omitempty"`
-	StaleModel    bool   `json:"stale_model,omitempty"`
+	ClauseID      string         `json:"-"`
+	Tests         TestScope      `json:"-"`
+	Checks        []CheckRun     `json:"-"`
+	TestEvidence  []TestEvidence `json:"test_evidence"`
+	Digest        string         `json:"contract_snapshot_sha256"`
+	ID            string         `json:"pull_request_id"`
+	Number        int32          `json:"number"`
+	URL           string         `json:"html_url"`
+	State         string         `json:"state"`
+	Head          string         `json:"head_sha"`
+	Base          string         `json:"base_sha"`
+	CheckID       string         `json:"check_id,omitempty"`
+	Boundary      string         `json:"boundary_status,omitempty"`
+	ModelRevision int32          `json:"c4_revision_number,omitempty"`
+	StaleModel    bool           `json:"stale_model,omitempty"`
 }
 
 type Evidence struct {
@@ -133,19 +138,6 @@ func (v *Verdict) Approved() bool {
 
 func (r PatchReviews) SameReviewer() bool {
 	return r.Review.Approved() && r.QA.Approved() && r.Review.Reviewer == r.QA.Reviewer
-}
-
-func (r PatchReviews) TestsPassed() bool {
-	passed := false
-	for _, v := range []*Verdict{r.Review, r.QA} {
-		if v.Approved() {
-			if v.MissingTestResult() {
-				return false
-			}
-			passed = passed || slices.ContainsFunc(v.Evidence, func(e Evidence) bool { return e.TestPassed })
-		}
-	}
-	return passed
 }
 
 func (v Verdict) MissingTestResult() bool {

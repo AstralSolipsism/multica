@@ -1,7 +1,7 @@
 -- name: ListTraceabilityContractTargets :many
 -- Digest the full set of pinned obligations, including other pages and
 -- projects, without assembling a task prompt or reopening terminal issues.
-SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind,
+SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.target_clause_version_id,
        v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,
        COALESCE(m.milestone::text, '')::text AS milestone, basis.semantic_version_id AS basis_semantic_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
@@ -18,16 +18,18 @@ WHERE b.workspace_id = $1 AND b.issue_id = ANY(sqlc.arg(issue_ids)::uuid[]);
 -- name: ListTraceabilityBoundaryClauseVersions :many
 -- Share unbound clauses across the project. Only matching delivery bindings
 -- add rows, even when many issues use the same effective versions.
-SELECT c.project_id, c.clause_key, ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
+SELECT c.project_id, c.clause_key, c.id AS clause_id, c.clause_kind, c.page_id, page.slug,
+       ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
        b.issue_id, tv.revision_id AS target, tv.content_sha256 AS target_hash,
        tv.applies_to_scope, tv.approved_at, COALESCE(m.milestone::text, '')::text AS milestone
 FROM project_baseline_clause c
+JOIN project_baseline_page page ON page.id=c.page_id AND page.project_id=c.project_id AND page.workspace_id=c.workspace_id
 LEFT JOIN project_baseline_clause_version ev ON ev.workspace_id = c.workspace_id
   AND ev.project_id = c.project_id AND ev.clause_id = c.id AND ev.id = c.effective_version_id
 LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id
-  AND b.issue_project_id = c.project_id AND b.target_project_id = c.project_id AND b.clause_id = c.id
-  AND (b.issue_id, b.issue_project_id) IN (
-      SELECT unnest(sqlc.arg(issue_ids)::uuid[]), unnest(sqlc.arg(project_ids)::uuid[]))
+  AND b.target_project_id = c.project_id AND b.clause_id = c.id
+  AND (b.issue_id, b.target_project_id, b.issue_project_id) IN (
+      SELECT unnest(sqlc.arg(issue_ids)::uuid[]), unnest(sqlc.arg(project_ids)::uuid[]), unnest(sqlc.arg(delivery_ids)::uuid[]))
 LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = c.workspace_id
   AND tv.project_id = c.project_id AND tv.clause_id = c.id AND tv.id = b.target_clause_version_id
   AND tv.version_state IN ('effective', 'approved_pending')
