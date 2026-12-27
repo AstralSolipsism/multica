@@ -15,11 +15,15 @@ func init() {
 		Use: "context <issue-id>", Short: "Preview bound clauses and inspect delivered contract snapshots",
 		Args: cobra.ExactArgs(1), RunE: runIssueContractContext,
 	}
-	cmd.Flags().String("output", "text", "Output format: text or json")
+	cmd.Flags().String("output", "text", "Output format: text, table or json")
 	issueBaselineCmd.AddCommand(cmd)
 }
 
 func runIssueContractContext(cmd *cobra.Command, args []string) error {
+	output, err := engineeringOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return err
@@ -35,16 +39,17 @@ func runIssueContractContext(cmd *cobra.Command, args []string) error {
 		return baselineRequestError(err, false)
 	}
 	out := cmd.OutOrStdout()
-	if mustString(cmd, "output") == "json" {
+	if output == "json" {
 		return cli.PrintJSON(out, raw)
 	}
 	var result struct {
 		Preview  traceability.Assembly `json:"preview"`
 		Receipts []struct {
 			traceability.ContractAssemblyReceipt
-			TaskID       string `json:"task_id"`
-			TriggerPhase string `json:"trigger_phase"`
-			WorkflowStep string `json:"workflow_step"`
+			IssueProjectID string `json:"issue_project_id"`
+			TaskID         string `json:"task_id"`
+			TriggerPhase   string `json:"trigger_phase"`
+			WorkflowStep   string `json:"workflow_step"`
 		} `json:"receipts"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
@@ -57,6 +62,9 @@ func runIssueContractContext(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(out, "Delivery receipts (%d)\n", len(result.Receipts))
 	for _, r := range result.Receipts {
+		if r.IssueProjectID != "" {
+			fmt.Fprint(out, "project=", r.IssueProjectID, " ")
+		}
 		fmt.Fprintf(out, "%s %s %s %s (%d/%d runes)\n", r.TaskID, r.TriggerPhase, r.WorkflowStep, r.SnapshotSHA256, r.UsedRunes, r.BudgetRunes)
 		for _, c := range r.AssembledClauses {
 			fmt.Fprintln(out, "  assembled", c.Label(), c.TargetClauseVersionID)

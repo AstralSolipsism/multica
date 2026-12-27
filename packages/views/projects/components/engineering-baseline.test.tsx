@@ -445,9 +445,9 @@ describe("EngineeringBaselineWiki", () => {
     archivedTree.pages[1]!.currentRevisionNumber = 4;
     archivedTree.pages[1]!.revisionCount = 4;
     getProjectWikiTree.mockResolvedValue(archivedTree);
-    searchParams = new URLSearchParams("tab=wiki&page=architecture&history=1&rev=2");
+    searchParams = new URLSearchParams("tab=wiki&page=architecture&section=BR-4&history=1&rev=2");
     const getProjectWikiPageRevision = vi.fn(async (_ws: string, _project: string, _slug: string, number: number) => ({
-      page: archivedTree.pages[1], revision: { ...pageRead().revision, id: `revision-${number}`, revisionNumber: number, contentMarkdown: `Architecture ${number}` },
+      page: archivedTree.pages[1], revision: { ...pageRead().revision, id: `revision-${number}`, revisionNumber: number, contentMarkdown: `## [BR-4] Architecture ${number}` },
     }));
     const rollbackProjectWikiPage = vi.fn(async () => null);
     setApiInstance({
@@ -461,6 +461,8 @@ describe("EngineeringBaselineWiki", () => {
     await waitFor(() => expect(document.querySelector('[data-wiki-history-item="2"]')).not.toBeNull());
     expect(screen.getByRole("button", { name: "变更影响预览" })).toBeInTheDocument();
     expect(getProjectWikiPageRevision).toHaveBeenCalledWith(WS, PROJECT, "architecture", 2);
+    await waitFor(() => expect(document.getElementById("s-BR-4")).toHaveClass("wiki-flash"));
+    expect(document.getElementById("s-BR-4")).toHaveTextContent("Architecture 2");
     fireEvent.click(document.querySelector("[data-wiki-rollback]")!);
     fireEvent.click(screen.getByRole("button", { name: /^回滚$/ }));
     await waitFor(() => expect(rollbackProjectWikiPage).toHaveBeenCalledWith(WS, PROJECT, "architecture", expect.objectContaining({ revisionNumber: 2 })));

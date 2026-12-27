@@ -50,6 +50,7 @@ type issueBaselineBindingItem struct {
 	IssueStatus           string                       `json:"issue_status,omitempty"`
 	IssueStatusCategory   string                       `json:"issue_status_category,omitempty"`
 	Historical            bool                         `json:"historical"`
+	TargetDisabled        bool                         `json:"target_disabled,omitempty"`
 	PinnedRevision        bool                         `json:"pinned_revision,omitempty"`
 
 	// Compare contract semantics, including across editorial revisions.
@@ -142,6 +143,7 @@ func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, pre
 		IssueIdentifier: prefix + "-" + strconv.FormatInt(int64(row.IssueNumber), 10),
 		IssueTitle:      row.IssueTitle, IssueStatus: row.IssueStatus, IssueStatusCategory: category,
 		Historical:             row.Historical,
+		TargetDisabled:         row.TargetDisabled,
 		TargetMatchesEffective: row.TargetMatchesEffective,
 	}
 	// Active bindings can also predate a draft, page move or renamed heading.
@@ -149,6 +151,9 @@ func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, pre
 	revision := contractRevision{sections: clauses.Sections(uuidToString(row.PageID), row.ContentMarkdown)}
 	if section, err := revision.section(row.ClauseKey, row.TargetHash); err == nil {
 		item.ClauseKey, item.Title, item.SectionAnchor = section.Key, section.Title, section.Anchor
+	}
+	if item.Title == "" {
+		item.Title = item.ClauseKey
 	}
 	if row.BasisClauseVersionID.Valid && row.BasisSuperseded.Valid {
 		item.BasisSuperseded = &row.BasisSuperseded.Bool
@@ -335,6 +340,52 @@ func (h *Handler) lockIssueBaselineBindingWrite(ctx context.Context, r *http.Req
 	return locked, hidden, nil
 }
 
+var errBindingEngineeringDisabled = &engineeringError{http.StatusConflict, "engineering_disabled",
+	"Enable Engineering in both the issue project and the clause project before changing bindings."}
+
+func (h *Handler) lockClauseBindingMutation(r *http.Request, q *db.Queries, issue db.Issue, bindingID, target pgtype.UUID) (db.LockIssueBaselineBindingIssueRow, projectaccess.Hidden, error) {
+	ctx := r.Context()
+	var oldTarget pgtype.UUID
+	lookup := db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID, ID: bindingID}
+	if bindingID.Valid {
+		var err error
+		oldTarget, err = q.GetIssueBaselineClauseBindingTarget(ctx, lookup)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = baselineError(http.StatusNotFound, "baseline_binding_not_found")
+		}
+		if err != nil {
+			return db.LockIssueBaselineBindingIssueRow{}, projectaccess.Hidden{}, err
+		}
+	}
+	locked, hidden, err := h.lockIssueBaselineBindingWrite(ctx, r, q, issue, target, oldTarget)
+	if err != nil {
+		return locked, hidden, err
+	}
+	if !hidden.CanSeeProject(locked.ProjectID) {
+		return locked, hidden, baselineError(http.StatusNotFound, "issue_not_found")
+	}
+	if target.Valid && !hidden.CanSeeProject(target) {
+		return locked, hidden, baselineError(http.StatusNotFound, "project_not_found")
+	}
+	if !bindingID.Valid {
+		return locked, hidden, nil
+	}
+	// Recheck the original pair under the project locks, including when a
+	// PUT would replace a disabled target with an enabled one.
+	current, err := q.LockIssueBaselineClauseBinding(ctx, db.LockIssueBaselineClauseBindingParams(lookup))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows), !hidden.CanSeeProject(oldTarget):
+		err = baselineError(http.StatusNotFound, "baseline_binding_not_found")
+	case err != nil:
+		return locked, hidden, err
+	case current.TargetProjectID != oldTarget:
+		err = errIssueBaselineBindingWriteChanged
+	case !current.EngineeringEnabled:
+		err = errBindingEngineeringDisabled
+	}
+	return locked, hidden, err
+}
+
 func issueBaselineBindingTerminal(ctx context.Context, q *db.Queries, workspaceID pgtype.UUID, statuses ...string) (bool, error) {
 	for _, status := range statuses {
 		category, err := issuestatus.CategoryWithError(ctx, q, workspaceID, status)
@@ -398,22 +449,11 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		writeEngineeringError(w, baselineError(http.StatusUnprocessableEntity, "invalid_relation_kind"))
 		return
 	}
-	var bindingID, oldTarget pgtype.UUID
-	lookup := db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID}
+	var bindingID pgtype.UUID
 	if r.Method == http.MethodPut && input.ID != "" {
 		bindingID, err = util.ParseUUID(input.ID)
 		if err != nil {
 			writeEngineeringError(w, baselineError(http.StatusBadRequest, "invalid_binding"))
-			return
-		}
-		lookup.ID = bindingID
-		oldTarget, err = h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
-			return
-		}
-		if err != nil {
-			writeEngineeringError(w, err)
 			return
 		}
 	}
@@ -424,7 +464,7 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 	}
 	defer tx.Rollback(r.Context())
 	q := h.Queries.WithTx(tx)
-	locked, hidden, err := h.lockIssueBaselineBindingWrite(r.Context(), r, q, issue, targetProjectID, oldTarget)
+	locked, hidden, err := h.lockClauseBindingMutation(r, q, issue, bindingID, targetProjectID)
 	if err != nil {
 		writeIssueBaselineBindingLockError(w, err)
 		return
@@ -433,57 +473,18 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		writeEngineeringError(w, baselineError(http.StatusUnprocessableEntity, "issue_project_required"))
 		return
 	}
-	if !hidden.CanSeeProject(locked.ProjectID) {
-		writeError(w, http.StatusNotFound, "issue not found")
-		return
-	}
-	if !hidden.CanSeeProject(targetProjectID) {
-		writeError(w, http.StatusNotFound, "project not found")
-		return
-	}
-	if bindingID.Valid {
-		currentTarget, lookupErr := q.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
-		if errors.Is(lookupErr, pgx.ErrNoRows) {
-			writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
-			return
-		}
-		if lookupErr != nil {
-			writeEngineeringError(w, lookupErr)
-			return
-		}
-		if currentTarget != oldTarget {
-			writeIssueBaselineBindingLockError(w, errIssueBaselineBindingWriteChanged)
-			return
-		}
-		if !hidden.CanSeeProject(currentTarget) {
-			writeError(w, http.StatusNotFound, "baseline binding not found")
-			return
-		}
-	}
 	terminal, err := issueBaselineBindingTerminal(r.Context(), q, issue.WorkspaceID, locked.Status)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
 	}
-	if terminal {
-		if r.Method != http.MethodPost {
-			writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
-			return
-		}
-		_, err = q.GetIssueBaselineClauseBindingID(r.Context(), db.GetIssueBaselineClauseBindingIDParams{
-			WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ClauseID: clauseID, RelationKind: input.RelationKind,
-		})
-		if err == nil {
-			writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
-			return
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			writeEngineeringError(w, err)
-			return
-		}
+	if terminal && r.Method != http.MethodPost {
+		writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
+		return
 	}
 	clause, err := q.GetIssueBaselineBindingClause(r.Context(), db.GetIssueBaselineBindingClauseParams{
 		WorkspaceID: issue.WorkspaceID, IssueProjectID: locked.ProjectID, ProjectID: targetProjectID, ID: clauseID,
+		IssueID: issue.ID, RelationKind: input.RelationKind,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "clause_not_found"))
@@ -494,7 +495,19 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !clause.EngineeringEnabled {
-		writeErrorCode(w, http.StatusConflict, "engineering_disabled", "Enable Engineering in both the issue project and the clause project before binding.")
+		writeEngineeringError(w, errBindingEngineeringDisabled)
+		return
+	}
+	if terminal && clause.BoundProjectID.Valid {
+		writeEngineeringError(w, baselineError(http.StatusConflict, "issue_terminal"))
+		return
+	}
+	if clause.BoundProjectID.Valid && clause.BoundProjectID != locked.ProjectID {
+		if !hidden.CanSeeProject(clause.BoundProjectID) {
+			writeIssueBaselineBindingLockError(w, errIssueBaselineBindingWriteChanged)
+			return
+		}
+		writeErrorCode(w, http.StatusConflict, "baseline_binding_historical", "This clause and relation are preserved from a previous project. Bind them on a new issue in the current project.")
 		return
 	}
 	basisID, err := issueBaselineOptionalVersion(input.BasisClauseVersionID)
@@ -591,16 +604,6 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
 		return
 	}
-	lookup := db.GetIssueBaselineClauseBindingTargetParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID, ID: bindingID}
-	target, err := h.Queries.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
-		return
-	}
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -608,26 +611,9 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 	}
 	defer tx.Rollback(r.Context())
 	q := h.Queries.WithTx(tx)
-	locked, hidden, err := h.lockIssueBaselineBindingWrite(r.Context(), r, q, issue, target)
+	locked, _, err := h.lockClauseBindingMutation(r, q, issue, bindingID, pgtype.UUID{})
 	if err != nil {
 		writeIssueBaselineBindingLockError(w, err)
-		return
-	}
-	currentTarget, err := q.GetIssueBaselineClauseBindingTarget(r.Context(), lookup)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeEngineeringError(w, baselineError(http.StatusNotFound, "baseline_binding_not_found"))
-		return
-	}
-	if err != nil {
-		writeEngineeringError(w, err)
-		return
-	}
-	if currentTarget != target {
-		writeIssueBaselineBindingLockError(w, errIssueBaselineBindingWriteChanged)
-		return
-	}
-	if !hidden.CanSeeProject(locked.ProjectID) || !hidden.CanSeeProject(currentTarget) {
-		writeError(w, http.StatusNotFound, "baseline binding not found")
 		return
 	}
 	terminal, err := issueBaselineBindingTerminal(r.Context(), q, issue.WorkspaceID, locked.Status)

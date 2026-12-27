@@ -22,6 +22,7 @@ export const IssueClauseBindingSchema = z.object({
   issue_id: z.string(),
   issue_project_id: z.string(),
   historical: z.boolean().default(false),
+  target_disabled: z.boolean().optional(),
   pinned_revision: z.boolean().optional(),
   target_project_id: z.string(),
   clause_id: z.string(),
@@ -44,6 +45,7 @@ export const IssueClauseBindingSchema = z.object({
   issueId: binding.issue_id,
   issueProjectId: binding.issue_project_id,
   historical: binding.historical,
+  targetDisabled: binding.target_disabled,
   pinnedRevision: binding.pinned_revision,
   targetProjectId: binding.target_project_id,
   clauseId: binding.clause_id,
@@ -92,7 +94,26 @@ const wireBody = (data: IssueClauseBindingInput) => ({
   target_clause_version_id: data.targetVersionId ?? null,
 });
 
+const deliveredClause = z.object({ clause_key: z.string(), revision_number: z.number() });
+const contractContext = z.object({
+  receipts: z.array(z.object({
+    id: z.string(),
+    issue_project_id: z.string().optional(),
+    task_id: z.string(),
+    workflow_step: z.string(),
+    snapshot_sha256: z.string(),
+    assembled_clauses: z.array(deliveredClause),
+    omitted_clauses: z.array(deliveredClause),
+  })),
+});
+
 const labrastroClauseBindingApi = {
+  async getIssueContractReceipts(this: ApiClient, workspaceId: string, issueId: string) {
+    const endpoint = `/api/issues/${encodeURIComponent(issueId)}/contract-context`;
+    const raw = await clientFetch(this, endpoint, { headers: headers(workspaceId) });
+    return parseRequiredResponse<z.infer<typeof contractContext>>(raw, contractContext, endpoint).receipts;
+  },
+
   async getIssueClauseBindings(this: ApiClient, workspaceId: string, issueId: string) {
     const endpoint = issuePath(issueId);
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });

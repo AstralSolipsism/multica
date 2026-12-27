@@ -19,7 +19,7 @@ const tones = {
   approved: "success", changes_requested: "destructive", blocked: "destructive", exempted: "info", unknown: "neutral",
 } as const;
 
-function versions(clauses: { clause_key: string; revision_number: number }[]) {
+export function clauseVersions(clauses: { clause_key: string; revision_number: number }[]) {
   return [...new Set(clauses.map(c => `${c.clause_key} v${c.revision_number}`))].join(" · ");
 }
 
@@ -74,7 +74,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
           const state = v.historical ? "unknown" : !v.latest && v.validity === "valid" ? "superseded" : v.validity;
           const stale = state === "stale_patch" || state === "stale_contract";
           const recheck = state === "valid" && v.source_mismatch;
-          const scope = [versions(v.affected_clauses), ...v.affected_components, ...v.incremental_recheck_paths].filter(Boolean);
+          const scope = [clauseVersions(v.affected_clauses), ...v.affected_components, ...v.incremental_recheck_paths].filter(Boolean);
           return <li key={v.id} className="space-y-1 py-2 break-words last:pb-1">
             <div className={columns}>
               <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -90,7 +90,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
               <code title={`${v.base_sha} → ${v.head_sha}`}>{v.base_sha.slice(0, 8)} → {v.head_sha.slice(0, 8)}</code>
               <time dateTime={v.created_at} title={v.created_at}>{timeAgo(v.created_at)}</time>
             </div>
-            {v.clause_versions.length > 0 && <p className="text-muted-foreground">{versions(v.clause_versions)}</p>}
+            {v.clause_versions.length > 0 && <p className="text-muted-foreground">{clauseVersions(v.clause_versions)}</p>}
             {v.summary && <p className="whitespace-pre-wrap">{v.summary}</p>}
             {scope.length > 0 && <div className="space-y-0.5 border-l-2 border-warning pl-2">
               <p className="font-medium">{t(($) => $.reviews.recheck)}</p>

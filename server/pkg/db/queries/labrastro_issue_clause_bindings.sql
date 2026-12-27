@@ -3,6 +3,7 @@ WITH bindings AS (
     SELECT b.*, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
            (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled,
+           (te.project_id IS NULL)::boolean AS target_disabled,
            (i.project_id IS DISTINCT FROM b.issue_project_id
             OR i.status = ANY(sqlc.arg('completed_status_keys')::text[])
             OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
@@ -18,7 +19,7 @@ WITH bindings AS (
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
-       b.created_at, b.updated_at, b.historical, b.engineering_enabled,
+       b.created_at, b.updated_at, b.historical, b.engineering_enabled, b.target_disabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN sqlc.narg('page_id')::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
        bv.semantic_version_id AS basis_semantic_id, tv.semantic_version_id AS target_semantic_id,
@@ -88,15 +89,23 @@ FOR KEY SHARE;
 SELECT target_project_id FROM issue_baseline_clause_binding
 WHERE workspace_id = $1 AND issue_id = $2 AND id = $3 AND issue_project_id = $4;
 
--- name: GetIssueBaselineClauseBindingID :one
-SELECT id FROM issue_baseline_clause_binding
-WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4;
+-- name: LockIssueBaselineClauseBinding :one
+-- A replacement or removal must still be allowed on the old pair of projects.
+SELECT b.target_project_id,
+       (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
+FROM issue_baseline_clause_binding b
+LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
+LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
+WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.id = $3 AND b.issue_project_id = $4
+FOR UPDATE OF b;
 
 -- name: GetIssueBaselineBindingClause :one
 -- Both projects are locked by the caller before this read.
-SELECT c.effective_version_id,
+SELECT c.effective_version_id, b.issue_project_id AS bound_project_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
 FROM project_baseline_clause c
+LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id AND b.clause_id = c.id
+    AND b.issue_id = sqlc.arg('issue_id')::uuid AND b.relation_kind = sqlc.arg('relation_kind')
 LEFT JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = sqlc.arg('issue_project_id')::uuid AND e.enabled
 LEFT JOIN project_engineering te ON te.workspace_id = c.workspace_id AND te.project_id = c.project_id AND te.enabled
 WHERE c.workspace_id = $1 AND c.project_id = $2 AND c.id = $3 AND NOT c.retired;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import type { WikiClause } from "@multica/core/api";
+import { errorCode, type WikiClause } from "@multica/core/api";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { useActivateWikiClause } from "@multica/core/projects/mutations";
 import { Button } from "@multica/ui/components/ui/button";
@@ -144,9 +144,10 @@ export function ClauseVersions({ wsId, projectId, page }: { wsId: string; projec
   const activate = useActivateWikiClause(wsId, projectId);
   const query = useQuery({
     ...clauseOptions(wsId, projectId, page),
-    refetchInterval: q => open && q.state.data?.some(c => c.approved_pending) ? 15000 : false,
+    refetchInterval: q => open && q.state.status === "success" && q.state.data?.some(c => c.approved_pending) ? 15000 : false,
   });
   if (query.isPending) return <Skeleton className="my-2 h-8" aria-busy="true" />;
+  if (errorCode(query.error) === "engineering_disabled") return <p className="text-caption text-muted-foreground">{t(($) => $.disabled.title)}</p>;
   if (query.isError) return <Button size="xs" variant="ghost" onClick={() => void query.refetch()}>{t(($) => $.approval.unavailable)} · {t(($) => $.actions.retry)}</Button>;
   const data = query.data;
   if (!data.length) return null;

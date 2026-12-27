@@ -19,9 +19,10 @@ type contractContextResult struct {
 	Preview  traceability.Assembly `json:"preview"`
 	Receipts []struct {
 		traceability.ContractAssemblyReceipt
-		TaskID string `json:"task_id"`
-		Phase  string `json:"trigger_phase"`
-		Step   string `json:"workflow_step"`
+		IssueProjectID string `json:"issue_project_id"`
+		TaskID         string `json:"task_id"`
+		Phase          string `json:"trigger_phase"`
+		Step           string `json:"workflow_step"`
 	} `json:"receipts"`
 }
 
@@ -286,6 +287,21 @@ func TestContractAssemblyPrivateHistory(t *testing.T) {
 		t.Fatalf("revoked project leaked through preview or receipt: %s", body)
 	}
 	addProjectMemberRow(t, target.f.project, originator)
+	// Lose the source after the first visibility check. The clause project
+	// remains visible to both principals throughout the read and the claim.
+	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", source.f.project)
+	addProjectMemberRow(t, source.f.project, testUserID)
+	addProjectMemberRow(t, source.f.project, originator)
+	req := withRequestReads(source.f.request("member", "GET", "/contract-context?preview=true", nil, map[string]string{"id": issue}))
+	if hidden, err := testHandler.hiddenProjects(req, testWorkspaceID); err != nil || !hidden.CanSeeProject(parseUUID(source.f.project)) {
+		t.Fatalf("source should initially be visible: %v", err)
+	}
+	removeProjectMemberRow(t, source.f.project, originator)
+	testutil.Call(t, testHandler.issueContractContext, req).Want(404)
+	if strings.Contains(claim(), "本单直接契约条款") || dbfx.Count(t, "SELECT count(*) FROM issue_contract_assembly_receipt WHERE issue_id=$1", issue) != len(before.Receipts) {
+		t.Fatal("source revocation allowed contract delivery")
+	}
+	addProjectMemberRow(t, source.f.project, originator)
 	removeProjectMemberRow(t, target.f.project, testUserID)
 	if strings.Contains(claim(), "本单直接契约条款") {
 		t.Fatal("agent owner revocation ignored at claim")

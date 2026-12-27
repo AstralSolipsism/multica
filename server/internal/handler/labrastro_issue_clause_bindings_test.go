@@ -17,6 +17,7 @@ type issueBaselineTestItem struct {
 	IssueID               string                       `json:"issue_id"`
 	IssueProjectID        string                       `json:"issue_project_id"`
 	Historical            bool                         `json:"historical"`
+	TargetDisabled        bool                         `json:"target_disabled"`
 	PageSlug              string                       `json:"page_slug"`
 	SourceIssueID         string                       `json:"source_issue_id"`
 	RevisionNumber        int32                        `json:"revision_number"`
@@ -166,14 +167,27 @@ func TestIssueBaselineBindingValidationUpdateAndRevisionRetention(t *testing.T) 
 func TestIssueBaselineBindingRequiresEngineering(t *testing.T) {
 	source, target := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, false)
 	issue := dbfx.Issue(t, "Cross-project binding", testutil.Cols{"project_id": source.f.project})
-	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(source, "follows", "", source.basis)).Want(200)
+	var local, cross struct{ ID string }
+	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(source, "follows", "", source.basis)).Want(200).JSON(&local)
+	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(target, "follows", "", target.basis)).Want(200).JSON(&cross)
 	before, _ := issueBaselineTestRead(t, source, "member", issue)
 	for _, f := range []baselineWikiFixture{target.f, source.f} {
 		testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
 		body := issueBaselineTestBody(target, "verifies", "", target.target)
 		wantBaselineWikiCode(t, issueBaselineTestRequest(source, "member", "POST", issue, body), 409, "engineering_disabled")
-		body["id"] = before.Items[0].ID
+		body["id"] = local.ID
 		wantBaselineWikiCode(t, issueBaselineTestRequest(source, "member", "PUT", issue, body), 409, "engineering_disabled")
+		replacement := issueBaselineTestBody(source, "verifies", "", source.target)
+		replacement["id"] = cross.ID
+		wantBaselineWikiCode(t, issueBaselineTestRequest(source, "member", "PUT", issue, replacement), 409, "engineering_disabled")
+		req := source.f.request("member", "DELETE", "/baseline-bindings", nil, map[string]string{"id": issue, "bindingId": cross.ID})
+		wantBaselineWikiCode(t, testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, req), 409, "engineering_disabled")
+		disabled, _ := issueBaselineTestRead(t, source, "member", issue)
+		if !slices.ContainsFunc(disabled.Items, func(b issueBaselineTestItem) bool {
+			return b.ID == cross.ID && b.Historical && b.TargetDisabled == (f.project == target.f.project)
+		}) {
+			t.Fatalf("incorrect read-only state: %+v", disabled.Items)
+		}
 		f.enable()
 		after, _ := issueBaselineTestRead(t, source, "member", issue)
 		if !reflect.DeepEqual(after, before) {
@@ -198,6 +212,15 @@ func TestIssueBaselineBindingTargetMatchesEffectiveAcrossEditorialRevisions(t *t
 	read, _ = issueBaselineTestRead(t, env, "member", issue)
 	if len(read.Items) != 1 || read.Items[0].TargetMatchesEffective {
 		t.Fatalf("changed contract still matches the target: %+v", read.Items)
+	}
+}
+
+func TestIssueBaselineBindingWithoutMarkdownSection(t *testing.T) {
+	item := issueBaselineBindingResponse(db.ListIssueBaselineClauseBindingsRow{
+		ClauseKey: "BR-4", PageSlug: "delivery", TargetRevisionNumber: 2, Historical: true,
+	}, "TEST", "done")
+	if item.Title != "BR-4" || item.SectionAnchor != "" || item.PageSlug != "delivery" || item.Target.RevisionNumber != 2 {
+		t.Fatalf("missing revision fallback: %+v", item)
 	}
 }
 
@@ -519,7 +542,7 @@ func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
 	claimTaskForRuntimeGuard(t, runtime, daemon)
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", task)
 	before, _ := readContractContext(f, issue, "member")
-	if len(before.Receipts) != 1 || len(before.Receipts[0].AssembledClauses) != 1 {
+	if len(before.Receipts) != 1 || before.Receipts[0].IssueProjectID != source.f.project || len(before.Receipts[0].AssembledClauses) != 1 {
 		t.Fatal("expected a delivery receipt for BR-4")
 	}
 	delivered := before.Receipts[0].AssembledClauses[0]
@@ -593,8 +616,19 @@ func TestIssueBaselineBindingDeliveryHistory(t *testing.T) {
 	update(map[string]any{"project_id": destination})
 	check("transferred")
 	update(map[string]any{"status": "in_progress"})
-	issueBaselineTestRequest(target, "session", "POST", issue, issueBaselineTestBody(target, "changes", target.basis, target.target)).Want(409)
+	rebind := issueBaselineTestBody(target, "changes", target.basis, target.target)
+	wantBaselineWikiCode(t, issueBaselineTestRequest(target, "session", "POST", issue, rebind), 409, "engineering_disabled")
+	check("reopened without engineering")
+	dest := f
+	dest.project = destination
+	dbfx.Cleanup(t, "DELETE FROM project_engineering WHERE project_id=$1", destination)
+	dest.enable()
+	wantBaselineWikiCode(t, issueBaselineTestRequest(target, "session", "POST", issue, rebind), 409, "baseline_binding_historical")
 	check("reopened in another project")
+	removeProjectMemberRow(t, source.f.project, f.memberUser)
+	wantBaselineWikiCode(t, issueBaselineTestRequest(target, "member", "POST", issue, rebind), 409, "baseline_binding_write_conflict")
+	checkHiddenContract()
+	addProjectMemberRow(t, source.f.project, f.memberUser)
 	removeProjectMemberRow(t, destination, f.memberUser)
 	issueBaselineTestRequest(target, "member", "GET", issue, nil).Want(404)
 	checkHiddenIssue()

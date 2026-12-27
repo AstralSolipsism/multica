@@ -6,7 +6,7 @@ import type { EngineeringPendingIssue, IssueClauseBindingList } from "../api";
 import type { WSClient } from "../api/ws-client";
 import { traceabilityKey } from "../projects/traceability-queries";
 import { getCurrentWsId } from "../platform/workspace-storage";
-import { clauseBindingKeys, clauseOptions, engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
+import { clauseBindingKeys, engineeringProjectKeys, refreshEngineeringIssueTables } from "../projects/engineering-queries";
 import type {
   CommentCreatedPayload,
   CommentDeletedPayload,
@@ -29,7 +29,7 @@ export function subscribeLabrastroEngineeringEvents(
       refreshEngineeringIssueTables(qc, wsId, project_id);
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringDecisionIssues(wsId, project_id) });
       qc.invalidateQueries({ queryKey: engineeringProjectKeys.engineeringConfig(wsId, project_id) });
-      qc.invalidateQueries({ queryKey: clauseOptions(wsId, project_id, "").queryKey });
+      qc.invalidateQueries({ queryKey: engineeringProjectKeys.wikiClauses(wsId, project_id) });
       // A target project can change applicability on another project's issue.
       for (const [key, data] of qc.getQueriesData<IssueClauseBindingList>({ queryKey: clauseBindingKeys.issues(wsId) })) {
         if (data?.items.some((b) => b.issueProjectId === project_id || b.targetProjectId === project_id)) {
