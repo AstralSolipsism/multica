@@ -204,9 +204,9 @@ describe("runtime machine quota chips", () => {
           }),
         }),
         makeRuntime({
-          id: "rt-kimi",
-          provider: "kimi",
-          plan_quota: makeQuota({ provider: "kimi", observed_at: NOW_SEC - 2 * 3600 }),
+          id: "rt-agy",
+          provider: "antigravity",
+          plan_quota: makeQuota({ provider: "antigravity", observed_at: NOW_SEC - 2 * 3600 }),
         }),
       ],
       { now: NOW },
@@ -216,7 +216,7 @@ describe("runtime machine quota chips", () => {
     expect(machines[0]?.quotaChips).toEqual(expect.arrayContaining([
       expect.objectContaining({ runtimeId: "rt-idle", interrupted: false, remainingPercent: 41 }),
       expect.objectContaining({ runtimeId: "rt-reset", interrupted: false, remainingPercent: 86 }),
-      expect.objectContaining({ runtimeId: "rt-kimi", interrupted: true, remainingPercent: 62 }),
+      expect.objectContaining({ runtimeId: "rt-agy", interrupted: true, remainingPercent: 62 }),
     ]));
   });
 

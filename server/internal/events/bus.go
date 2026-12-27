@@ -29,8 +29,8 @@ type Event struct {
 	ChatSessionID         string
 	ChannelReactionTarget *ChannelReactionTarget `json:"-"`
 
-	// ChatSessionOwnerID is the creator of the chat session the event belongs
-	// to. A chat session is creator-private, so the realtime layer delivers
+	// ChatSessionOwnerID is the private recipient (normally the creator,
+	// or the turn's requester for shared Wiki sessions). Realtime delivers
 	// chat events and chat-task transcript events only to this user, and drops
 	// them when it is empty rather than falling back to workspace fanout.
 	ChatSessionOwnerID string

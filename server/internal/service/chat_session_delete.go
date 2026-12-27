@@ -202,6 +202,9 @@ func deleteChatSession(ctx context.Context, qtx *db.Queries, session db.ChatSess
 		return out, ChatDeleteStepError{"failed to delete chat session binding", err}
 	}
 
+	if err := qtx.DeleteWikiAgentForSession(ctx, session.ID); err != nil {
+		return out, ChatDeleteStepError{"failed to clear wiki agent session", err}
+	}
 	if err := qtx.LabrastroDeleteTipChatSession(ctx, session.ID); err != nil {
 		return out, ChatDeleteStepError{"failed to delete chat source", err}
 	}

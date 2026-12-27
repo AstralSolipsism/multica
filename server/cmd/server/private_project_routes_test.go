@@ -41,6 +41,7 @@ type privateRouteResolver func(f *privateRouteFixture, caller string) string
 // probed by TestEveryRouteByProjectObjectIDHidesPrivateProjects.
 var projectScopedRouteParams = map[string]privateRouteResolver{
 	"projects/{id}":                    func(f *privateRouteFixture, _ string) string { return f.projectID },
+	"proposals/{proposalId}":           func(f *privateRouteFixture, _ string) string { return f.wikiProposal() },
 	"resources/{resourceId}":           func(f *privateRouteFixture, _ string) string { return f.projectResource() },
 	"issue-views/{id}":                 func(f *privateRouteFixture, _ string) string { return f.projectView() },
 	"issues/{id}":                      func(f *privateRouteFixture, _ string) string { return f.issue() },
@@ -169,6 +170,9 @@ type privateRouteRequest struct {
 }
 
 var privateProjectRouteRequests = map[string]privateRouteRequest{
+	"POST /api/projects/{id}/wiki-agent/proposals/{proposalId}/decide": {body: func(*privateRouteFixture, string) string {
+		return `{"decision":"rejected"}`
+	}},
 	"POST /api/inbox/issues/{issueId}/snooze": {body: func(*privateRouteFixture, string) string {
 		return fmt.Sprintf(`{"until":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 	}},
@@ -340,6 +344,22 @@ func (f *privateRouteFixture) webhookDelivery() string {
 		return f.fx.Insert(f.t, "webhook_delivery", dbfx.Cols{
 			"workspace_id": f.fx.WorkspaceID, "autopilot_id": f.autopilot(), "trigger_id": f.autopilotTrigger(),
 			"provider": "generic", "status": "failed", "raw_body": dbfx.Raw(`'\x7b7d'::bytea`),
+		})
+	})
+}
+
+func (f *privateRouteFixture) wikiProposal() string {
+	return f.once("wikiProposal", func() string {
+		f.fx.InsertNoID(f.t, "project_engineering", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "project_id": f.projectID, "enabled": true,
+			"updated_by_type": "member", "updated_by_id": f.shared.insiderID,
+		}, "project_id = $1", f.projectID)
+		page := f.fx.Insert(f.t, "project_baseline_page", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "project_id": f.projectID, "title": "Rules", "slug": "rules", "current_revision_id": uuid.NewString(),
+		})
+		return f.fx.Insert(f.t, "project_wiki_change_proposal", dbfx.Cols{
+			"workspace_id": f.fx.WorkspaceID, "project_id": f.projectID, "page_id": page, "section": "BR-4",
+			"base_revision_number": 1, "content_markdown": "New rule", "reason": "Probe", "agent_id": f.shared.agentID, "task_id": f.issueRun(),
 		})
 	})
 }

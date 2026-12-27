@@ -31,7 +31,9 @@ SELECT
     i.workspace_id AS issue_workspace_id,
     i.project_id AS issue_project_id,
     cs.workspace_id AS chat_session_workspace_id,
-    cs.creator_id AS chat_session_creator_id,
+    -- Match ChatTaskAudience without loading the full task context for every batch.
+    (CASE WHEN t.chat_session_id IS NOT NULL AND t.context->>'wiki_project_id' <> ''
+          THEN t.originator_user_id ELSE cs.creator_id END)::uuid AS chat_session_owner_id,
     rt.workspace_id AS runtime_workspace_id,
     rt.daemon_id AS runtime_daemon_id,
     rt.owner_id AS runtime_owner_id,

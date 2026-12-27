@@ -12,7 +12,7 @@ import (
 )
 
 func TestChatReplyNotificationContext(t *testing.T) {
-	for _, name := range []string{"reply", "attachment only", "archived", "intro", "no response", "channel", "lifecycle only"} {
+	for _, name := range []string{"reply", "attachment only", "archived", "intro", "no response", "channel", "lifecycle only", "wiki check"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			pool := sharedTestPool(t)
@@ -64,7 +64,17 @@ func TestChatReplyNotificationContext(t *testing.T) {
 			if name == "lifecycle only" {
 				msg = nil
 			}
+			if name == "wiki check" {
+				task.Context = []byte(`{"wiki_project_id":"project","check":true}`)
+				task.OriginatorUserID = util.MustParseUUID(owner)
+			}
 			svc.broadcastChatDone(ctx, task, msg, false)
+			if name == "wiki check" {
+				if got.Payload != nil {
+					t.Fatal("background check sent a chat reply")
+				}
+				return
+			}
 			payload, ok := got.Payload.(protocol.ChatDonePayload)
 			if !ok || got.ChatSessionOwnerID != owner || got.WorkspaceID != workspace {
 				t.Fatalf("reply lost its private source scope: %+v", got)

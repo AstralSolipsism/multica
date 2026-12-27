@@ -88,28 +88,40 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	if !decodeEngineering(w, r, &q) {
 		return
 	}
-	if err = q.validate(); err != nil {
-		writeEngineeringError(w, err)
+	p := h.buildImpactPreview(w, r, s, hidden, q)
+	if p == nil {
 		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		*traceability.ImpactPreviewResult
+		BasisRevisionID string            `json:"basis_revision_id,omitempty"`
+		Actions         []followup.Action `json:"actions,omitempty"`
+	}{p.ImpactPreviewResult, uuidToString(p.before.ID), followup.Candidates(p.ImpactPreviewResult, p.scopes)})
+}
+
+func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *engineeringState, hidden projectaccess.Hidden, q impactRequest) *impactComparison {
+	if err := q.validate(); err != nil {
+		writeEngineeringError(w, err)
+		return nil
 	}
 	var issue pgtype.UUID
 	if q.Issue != "" {
 		var ok bool
 		issue, ok = parseUUIDOrBadRequest(w, q.Issue, "issue_id")
 		if !ok {
-			return
+			return nil
 		}
 	}
 	ctx := r.Context()
 	catalog, err := s.c4Catalog(ctx)
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	i := wikiPageRef(catalog.pages, q.Page)
 	if i < 0 {
 		writeEngineeringError(w, pgx.ErrNoRows)
-		return
+		return nil
 	}
 	page := catalog.pages[i]
 	var before, after db.ProjectBaselineRevision
@@ -118,14 +130,14 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	case q.Draft != nil:
 		target, ok := s.wikiWriteTarget(ctx, w, q.Page, q.Base, true)
 		if !ok {
-			return
+			return nil
 		}
 		kind := "content"
 		if q.Section != "" {
 			kind = "section"
 		}
 		if !s.wikiCheckConflict(w, target, kind, q.Section) {
-			return
+			return nil
 		}
 		before = target.current
 		after.PageID = page.ID
@@ -151,18 +163,14 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
 	p, err := h.compareImpact(ctx, s, hidden, catalog, page, before, after, q, lookup)
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return nil
 	}
-	writeJSON(w, http.StatusOK, struct {
-		*traceability.ImpactPreviewResult
-		BasisRevisionID string            `json:"basis_revision_id,omitempty"`
-		Actions         []followup.Action `json:"actions,omitempty"`
-	}{p.ImpactPreviewResult, uuidToString(before.ID), followup.Candidates(p.ImpactPreviewResult, p.scopes)})
+	return p
 }
 
 func (h *Handler) compareImpact(ctx context.Context, s *engineeringState, hidden projectaccess.Hidden, catalog c4Catalog, page db.ProjectBaselinePage, before, after db.ProjectBaselineRevision, q impactRequest, lookup bool) (*impactComparison, error) {

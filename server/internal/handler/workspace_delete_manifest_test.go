@@ -184,6 +184,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_member":                     workspaceDelete,
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
+	"project_wiki_agent_config":          workspaceDelete,
+	"project_wiki_change_proposal":       workspaceDelete,
 	"qoder_session_cleanup":              workspaceDelete,
 	"quick_action":                       workspaceDelete,
 	"quota_source":                       workspaceDeleteKeep, // user-scoped subscription credentials, no workspace_id

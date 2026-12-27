@@ -1,13 +1,14 @@
 -- User-scoped subscription quota sources (OL-1205 scenario 3). All access is
 -- owner-scoped in application code (id AND owner_id); no FKs by house rule.
+-- Collection is on-demand since OL-1922, so no query reads next_poll_at.
 
 -- name: CreateQuotaSource :one
 INSERT INTO quota_source (
     owner_id, kind, name, base_url, credential_ciphertext, credential_hint,
-    enabled, visibility, snapshot, last_polled_at, next_poll_at
+    enabled, visibility, snapshot, last_polled_at
 ) VALUES (
     @owner_id, @kind, @name, @base_url, @credential_ciphertext, @credential_hint,
-    @enabled, @visibility, @snapshot, @last_polled_at, @next_poll_at
+    @enabled, @visibility, @snapshot, @last_polled_at
 )
 RETURNING *;
 
@@ -21,17 +22,10 @@ SELECT * FROM quota_source
 WHERE owner_id = @owner_id
 ORDER BY created_at ASC;
 
--- name: ListDueQuotaSources :many
--- Poll targets: enabled sources whose backoff window has elapsed.
-SELECT * FROM quota_source
-WHERE enabled AND next_poll_at <= @now
-ORDER BY next_poll_at ASC
-LIMIT @max_sources;
-
 -- name: UpdateQuotaSourceFields :execrows
 -- Partial update. NULL fields leave the stored value — EXCEPT base_url when
 -- @base_url_set: an explicit PATCH may clear the address back to the driver
--- default (NULL), which COALESCE alone cannot distinguish from "not sent".
+-- default (NULL), which COALESCE cannot distinguish from "not sent".
 -- Returns rows=0 when the id does not exist under this owner.
 UPDATE quota_source SET
     updated_at = now(),
@@ -44,41 +38,25 @@ UPDATE quota_source SET
 WHERE id = @id AND owner_id = @owner_id;
 
 -- name: ApplyQuotaSourcePollSuccess :execrows
--- Fail-soft poll outcome: store the snapshot, clear the failure counters,
--- schedule the next regular interval. now() (server clock) rather than a
--- passed timestamp: sqlc's named-param rewriter chokes on `secs => @param`
--- next to another @arg.
+-- A collection that produced a snapshot: store it and clear the failure
+-- counters. The last attempt is always recorded.
 UPDATE quota_source SET
     snapshot = @snapshot,
     last_polled_at = now(),
     last_error_code = NULL,
     last_error_message = NULL,
     consecutive_failures = 0,
-    next_poll_at = now() + make_interval(secs => @next_poll_secs::double precision),
     updated_at = now()
 WHERE id = @id;
 
 -- name: ApplyQuotaSourcePollFailure :execrows
--- Keep the previous snapshot; record the error and the caller-computed
--- backoff deadline (base << consecutive_failures, capped).
+-- Keep the previous snapshot; record the error and the failed attempt.
 UPDATE quota_source SET
     last_polled_at = now(),
     last_error_code = sqlc.narg('last_error_code'),
     last_error_message = sqlc.narg('last_error_message'),
     consecutive_failures = consecutive_failures + 1,
-    next_poll_at = @next_poll_at,
     updated_at = now()
-WHERE id = @id;
-
--- name: MarkQuotaSourcePolled :execrows
--- A manual refresh that produced no write still moves the poll clock so the
--- cooldown reflects reality.
-UPDATE quota_source SET last_polled_at = now(), updated_at = now()
-WHERE id = @id;
-
--- name: SetQuotaSourceNextPollAt :execrows
--- Re-arm polling after a config edit (probe passed, enabled flipped, ...).
-UPDATE quota_source SET next_poll_at = @next_poll_at, updated_at = now()
 WHERE id = @id;
 
 -- name: DeleteQuotaSource :execrows

@@ -1008,6 +1008,11 @@ func main() {
 	if err := schedulerMgr.Register(scheduler.ProjectCheckinJob(&service.ProjectCheckinService{Tasks: taskSvc, FeatureFlags: flags})); err != nil {
 		slog.Error("scheduler: register project checkins", "error", err)
 	}
+	wikiChecks := scheduler.ProjectCheckinJob(handler.WikiAgentChecks{Handler: h})
+	wikiChecks.Name = "wiki_agent_checkin"
+	if err := schedulerMgr.Register(wikiChecks); err != nil {
+		slog.Error("scheduler: register wiki agent checks", "error", err)
+	}
 	// MUL-11402: optionally spread schedules that fire at minute 0 or 30 so
 	// they do not all start in the same tick. Off (0) by default.
 	autopilotScheduleJitter := envNonNegativeDuration("MULTICA_AUTOPILOT_SCHEDULE_JITTER", 0)
@@ -1021,11 +1026,6 @@ func main() {
 	// machinery. The job is inert while plugins_v1 is disabled.
 	if err := schedulerMgr.Register(scheduler.PluginHookScheduleDispatchJob(queries, h.PluginService)); err != nil {
 		slog.Warn("scheduler: failed to register plugin_hook_schedule_dispatch job", "error", err)
-	}
-	// User-registered subscription quota sources (OL-1205 scenario 3): the
-	// handler owns the decryption box and drivers; the job only owns cadence.
-	if err := schedulerMgr.Register(scheduler.QuotaSourcePollJob(queries, h)); err != nil {
-		slog.Warn("scheduler: failed to register quota_source_poll job", "error", err)
 	}
 	// MUL-10578: finishes account deletions — leaving or deleting the
 	// account's workspaces and removing its personal data — and retries any

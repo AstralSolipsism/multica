@@ -20,7 +20,9 @@ import (
 // records, a run of someone's own agent is recorded for them instead of the
 // runtime owner (ForTrigger).
 type TaskRun struct {
-	RuntimeOwnerID pgtype.UUID
+	// Isolated Wiki turns may read project evidence, never private chat history.
+	IsolatedWikiTurn bool
+	RuntimeOwnerID   pgtype.UUID
 	// AgentOwnerID is invalid for an agent nobody owns.
 	AgentOwnerID pgtype.UUID
 	// OriginatorID is invalid when no human triggered the run (a system or

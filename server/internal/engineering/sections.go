@@ -328,21 +328,41 @@ func sectionScopeAnchors[T interface{ scopeHeading() Heading }](headings []T, se
 // SectionSubtree returns a section's markdown including descendants; section
 // writes compare it byte-for-byte when deciding orthogonal auto-rebase.
 func SectionSubtree(content, query string) (string, error) {
+	h, err := sectionBounds(content, query)
+	if err != nil {
+		return "", err
+	}
+	return content[h.start:h.end], nil
+}
+
+// EditSectionBody gives the editor only the section's own text, leaving
+// the heading, children and siblings intact.
+func EditSectionBody(content, query string, edit func(body string) string) (string, error) {
+	h, err := sectionBounds(content, query)
+	if err != nil {
+		return "", err
+	}
+	body := edit(content[h.bodyStart:h.ownEnd])
+	merged := content[:h.bodyStart] + body + content[h.ownEnd:]
+	return merged, validate(merged)
+}
+
+func sectionBounds(content, query string) (documentHeading, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return "", &Error{"invalid_request"}
+		return documentHeading{}, &Error{"invalid_request"}
 	}
 	if err := validate(content); err != nil {
-		return "", err
+		return documentHeading{}, err
 	}
 	headings := scanHeadings(content)
 	matches := exactMatchingHeadings(headings, query)
 	if len(matches) > 1 {
-		return "", &Error{"baseline_section_ambiguous"}
+		return documentHeading{}, &Error{"baseline_section_ambiguous"}
 	}
 	if len(matches) == 0 {
-		return "", &Error{"baseline_section_not_found"}
+		return documentHeading{}, &Error{"baseline_section_not_found"}
 	}
 	h := headings[matches[0]]
-	return content[h.start:h.end], nil
+	return h, nil
 }

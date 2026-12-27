@@ -68,6 +68,21 @@ func (s *taskTerminalSignals) notify(taskID string) {
 	}
 }
 
+// broadcast nudges every subscriber whatever key it listens on: a reconnect
+// or detach changes the delivery guarantees of all of them at once.
+func (s *taskTerminalSignals) broadcast() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, subs := range s.byTask {
+		for ch := range subs {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
 func (d *Daemon) effectiveHintedCancelPollInterval() time.Duration {
 	if d.hintedCancelPollInterval > 0 {
 		return d.hintedCancelPollInterval
