@@ -93,6 +93,34 @@ func TestImpactApplyRecoverReminder(t *testing.T) {
 	}
 }
 
+func TestImpactApplyDuplicateReminderInPlan(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	issue := dbfx.Issue(t, "Review the change", testutil.Cols{"project_id": f.project, "status": "in_progress"})
+	issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	root := dbfx.Comment(t, issue, "Main discussion")
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id=$1", root)
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE target_issue_id=$1", issue)
+
+	plan := f.impactPlan(1, 3)
+	if len(plan.Actions) != 1 || plan.Actions[0].Kind != followup.Notify {
+		t.Fatal(plan)
+	}
+	plan.Actions = append(plan.Actions, plan.Actions[0])
+	var result impactResult
+	f.apply(plan).Want(200).JSON(&result)
+	if len(result.Results) != 2 || result.Skipped != 0 {
+		t.Fatal(result)
+	}
+	first, second := result.Results[0], result.Results[1]
+	if first.Status != "applied" || first.Replayed || first.CommentID == "" ||
+		second.Status != "replayed" || !second.Replayed || second.CommentID != first.CommentID ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1", root) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_baseline_impact_action WHERE target_issue_id=$1", issue) != 1 {
+		t.Fatal(result)
+	}
+}
+
 func TestImpactApplyConcurrentRetry(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f

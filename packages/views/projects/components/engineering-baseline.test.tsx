@@ -144,7 +144,7 @@ function renderWiki(
 }
 
 let getTraceability: Mock;
-let previewWikiImpact: Mock;
+let previewWikiImpact: Mock<ApiClient["previewWikiImpact"]>;
 let listWikiClauses: Mock;
 let moveProjectWikiPage: Mock;
 let renameProjectWikiPage: Mock;
@@ -549,7 +549,10 @@ describe("EngineeringBaselineWiki", () => {
       source_revision_id: "next", basis_revision_id: "prev",
       semantic_changes: [], in_flight_issues: [], historical_issues: [], verification_entries: [], paths: [],
       existing_implementations: [{ page_slug: "map", fqn: "billing", title: "Billing", revision_number: 1, paths: ["billing"], path: [] }],
-      actions: ["one", "two"].map(key => ({ key, kind: "create_gap_issue", ref: key, component: "map#billing" })),
+      actions: ["one", "two"].map(key => ({
+        key, kind: "create_gap_issue", ref: key, component: "map#billing", issueId: undefined, bindingId: undefined, noThread: false,
+      })),
+      recorded_actions: [],
       uncertainties: { restricted_cross_project_count: 0, pagination_truncated: false, unmapped_paths: [], unregistered: [] },
     });
     setApiInstance({
@@ -582,8 +585,8 @@ describe("EngineeringBaselineWiki", () => {
 
   it("previews the current unsaved draft on demand and keeps missing evidence explicit", async () => {
     previewWikiImpact.mockResolvedValue({
-      page_slug: "overview", from_revision: 6, to_revision: 0, outcome: "no_links_found", actions: [],
-      semantic_changes: [{ ref: "BR-4", operation: "added", edit_kind: "contract_change", lineage: [] }],
+      page_slug: "overview", from_revision: 6, to_revision: 0, outcome: "no_links_found", actions: [], recorded_actions: [],
+      semantic_changes: [{ kind: "section", ref: "BR-4", operation: "added", edit_kind: "contract_change", lineage: [] }],
       in_flight_issues: [], historical_issues: [], existing_implementations: [], verification_entries: [], paths: [],
       uncertainties: { restricted_cross_project_count: 0, pagination_truncated: false, unmapped_paths: [], unregistered: ["overview#BR-4"] },
     });
