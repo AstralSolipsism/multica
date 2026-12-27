@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { engineeringProjectKeys } from "./engineering-query-keys";
 import { clauseBindingKeys } from "./clause-binding-queries";
 import { traceabilityKey } from "./traceability-queries";
 
@@ -22,6 +23,16 @@ export function refreshIssueVerdicts(qc: QueryClient, wsId: string, changes: {
       const data = state.data as Awaited<ReturnType<typeof api.getTraceability>> | undefined;
       return changes.all || !!data?.items.some(row => row.bindings.some(b =>
         changes.issueIds.has(b.issueId) || b.patches.some(p => changes.prIds.has(p.pull_request_id))));
+    },
+  });
+  void qc.invalidateQueries({
+    queryKey: engineeringProjectKeys.engineeringRoot(wsId),
+    predicate: ({ queryKey, state }) => {
+      if (queryKey[4] !== "boundary-check") return false;
+      if (changes.all || changes.issueIds.has(String(queryKey[5]))) return true;
+      const report = state.data as Awaited<ReturnType<typeof api.getIssueBoundaryCheck>> | undefined;
+      return !!report && [report, ...(report.additional_reports ?? [])].some(p =>
+        !!p.pull_request_id && changes.prIds.has(p.pull_request_id));
     },
   });
   const issues = clauseBindingKeys.issues(wsId);

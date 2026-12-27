@@ -142,6 +142,27 @@ it.each([
   expect(card.queryByText("Current")).toBeNull();
 });
 
+it("shows the candidate once with its sources and the other PR's recovery command", async () => {
+  const report = {
+    status: "passed", pull_request_id: "pr1", pr_number: 1, head_sha: "head", base_sha: "base", findings: [],
+    c4_page_slug: "design", c4_revision_number: 3, allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0,
+  };
+  const command = "multica issue boundary-check run task --pr 2 --worktree . --base-sha base";
+  boundaryCheck.mockResolvedValue({
+    ...report,
+    binding_candidates: [{
+      clause_id: "clause", page_slug: "rules", section_anchor: "BR-7", revision_number: 2,
+      hits: ["api/orders.go", "api/docs.md"].map(path => ({ ...report, path, component_fqn: "orders.api" })),
+    }],
+    additional_reports: [{ ...report, pull_request_id: "pr2", pr_number: 2, status: "missing", missing_basis: "patch", recovery_action: command }],
+  });
+  renderRefs("project");
+  const card = within(await screen.findByRole("region", { name: "Architecture check" }));
+  expect(card.getByText("rules#BR-7@v2")).toBeTruthy();
+  expect(card.getByText("api/docs.md → orders.api")).toBeTruthy();
+  expect(card.getByText(command)).toBeTruthy();
+});
+
 it("keeps boundary evidence visible when the patch and model have changed", async () => {
   boundaryCheck.mockResolvedValue({
     status: "violated", base_sha: "aabbccdd", head_sha: "11223344", stale_patch: true, stale_model: true,
@@ -157,7 +178,7 @@ it("keeps boundary evidence visible when the patch and model have changed", asyn
   expect(card.getByText("api → db")).toBeTruthy();
   expect(card.getByText("api/run.sh")).toBeTruthy();
   expect(card.getByText("design · v3")).toBeTruthy();
-  expect(card.getByText("The PR head has changed. Recheck the patch.")).toBeTruthy();
+  expect(card.getByText("The PR comparison has changed. Recheck the patch.")).toBeTruthy();
   expect(card.getByText("This model differs from the applicable revision.")).toBeTruthy();
 });
 

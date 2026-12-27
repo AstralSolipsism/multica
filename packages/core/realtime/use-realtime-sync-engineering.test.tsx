@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { replayRealtimeEvent } from "../api/realtime-observer";
 import { issueKeys } from "../issues/queries";
 import type { WSClient } from "../api/ws-client";
-import { clauseBindingKeys, clauseOptions, projectKeys, traceabilityOptions } from "../projects/queries";
+import { clauseBindingKeys, clauseOptions, issueBoundaryCheckOptions, projectKeys, traceabilityOptions } from "../projects/queries";
 import type { WSEventType } from "../types/events";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
@@ -226,6 +226,16 @@ it.each([
   const sibling = projectKeys.engineeringDecisionIssues("ws-1", "sibling");
   const other = projectKeys.engineeringDecisionIssues("ws-2", "project");
   const trace = traceabilityOptions("ws-1", "sibling", "BR-4").queryKey;
+  const boundary = issueBoundaryCheckOptions("ws-1", "sibling", "issue").queryKey;
+  qc.setQueryData(boundary, {
+    status: "passed", head_sha: "head", base_sha: "base", c4_page_slug: "map", c4_revision_number: 1,
+    stale_patch: false, stale_model: false, allowed_count: 0, forbidden_count: 0, unknown_count: 0,
+    uncovered_count: 0, findings: [], additional_reports: [],
+    binding_candidates: [{
+      target_project_id: "project", clause_id: "clause", clause_version_id: "version", clause_key: "BR-7",
+      page_slug: "rules", section_anchor: "BR-7", revision_number: 1, hits: [],
+    }],
+  });
   const footer = projectKeys.wikiPage("ws-1", "sibling", "rules", { with: ["related_issues"] });
   for (const key of [project, sibling, other, trace, footer]) qc.setQueryData(key, { issues: [] });
   renderHook(() => useRealtimeSync(ws, stores), {
@@ -235,6 +245,7 @@ it.each([
   expect(qc.getQueryState(project)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(sibling)?.isInvalidated).toBe(type !== "project:updated");
   expect(qc.getQueryData(trace)).toBeUndefined();
+  expect(qc.getQueryData(boundary)).toBeUndefined();
   expect(qc.getQueryState(footer)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });

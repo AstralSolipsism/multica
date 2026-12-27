@@ -15,13 +15,17 @@ const finding = z.object({
   ]).catch("other"),
 });
 
-const report = z.object({
-  status: z.enum(["no_model", "passed", "passed_with_unknowns", "violated", "unknown"]).catch("unknown"),
+const comparison = z.object({
+  status: z.enum(["missing", "no_model", "passed", "passed_with_unknowns", "violated", "unknown"]).catch("unknown"),
   head_sha: z.string(),
   base_sha: z.string().default(""),
   pull_request_id: z.string().nullish(),
+  pr_number: z.number().optional(),
+  missing_basis: z.string().optional(),
+  recovery_action: z.string().optional(),
   c4_page_slug: z.string(),
   c4_revision_number: z.number(),
+  c4_revision_id: z.string().nullish(),
   stale_patch: z.boolean().default(false),
   stale_model: z.boolean().default(false),
   allowed_count: z.number(),
@@ -29,6 +33,35 @@ const report = z.object({
   unknown_count: z.number(),
   uncovered_count: z.number(),
   findings: z.array(finding),
+});
+
+export type BoundaryComparison = z.infer<typeof comparison>;
+
+const candidate = z.object({
+  clause_id: z.string(),
+  clause_version_id: z.string(),
+  clause_key: z.string(),
+  target_project_id: z.string(),
+  title: z.string().optional(),
+  page_slug: z.string(),
+  section_anchor: z.string(),
+  revision_number: z.number(),
+  hits: z.array(z.object({
+    pull_request_id: z.string(),
+    pr_number: z.number(),
+    head_sha: z.string(),
+    base_sha: z.string(),
+    c4_revision_id: z.string(),
+    path: z.string(),
+    component_fqn: z.string(),
+    c4_page_slug: z.string(),
+    c4_revision_number: z.number(),
+  })),
+});
+
+const report = comparison.extend({
+  binding_candidates: z.array(candidate).default([]),
+  additional_reports: z.array(comparison).default([]),
 });
 
 export const labrastroBoundaryCheckApi = {

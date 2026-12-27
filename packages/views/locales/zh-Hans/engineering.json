@@ -684,7 +684,12 @@
     "stalePatch": "PR 已更新，请重新检查补丁。",
     "staleModel": "本次检查使用的模型与适用修订不同。",
     "failed": "无法加载架构边界检查。",
+    "candidates": "可能漏绑的条款（仅供参考）",
+    "comparison": "请关联 PR 或刷新快照，补齐比较基点和最新提交。",
+    "patch": "暂无当前报告。请在 PR 工作副本中运行以下命令。",
+    "selectModel": "请在 Wiki 中明确适用的 C4 修订后重新检查。",
     "status": {
+      "missing": "缺少输入",
       "passed": "通过",
       "passed_with_unknowns": "待核实",
       "violated": "存在违规",

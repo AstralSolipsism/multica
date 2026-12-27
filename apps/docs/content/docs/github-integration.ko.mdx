@@ -126,7 +126,9 @@ PR을 어떻게 연결했는지는 결과에 영향을 주지 않습니다. 제�
 
 엔지니어링 관리를 활성화하면 기본적으로 검사 결과를 알림 없이 기록합니다. 프로젝트 결정권자와 워크스페이스 관리자는 검사를 끄거나 경고를 표시하거나 필수 조건을 강제할 수 있습니다. QA로 이동할 때는 필요한 사전 검토만 확인합니다. 프록시를 통한 `gh pr merge`, 요약 및 완료 단계에서는 현재 검토, 독립적인 QA, 테스트 통과 증거, 관련 아키텍처 검사와 사람의 결정을 요구할 수 있습니다. 기존 면제는 유지됩니다.
 
-작업에서 **릴리스 조건 확인**을 선택하거나 `multica issue release-check <issue-id> --pr <number>`를 실행하여 누락 항목과 해결 방법을 확인하세요. 패치나 비교 기준이 변경되면 해당 PR에서 `multica issue boundary-check run`을 다시 실행하고 승인을 갱신하세요. GitHub에서 직접 병합하면 감지 후에만 감사할 수 있으며 자동 완료에는 프로젝트 규칙이 적용됩니다.
+작업에서 **릴리스 조건 확인**을 선택하거나 `multica issue release-check <issue-id> --pr <number>`를 실행하여 누락 항목과 해결 방법을 확인하세요. 엔지니어링 관리가 켜져 있으면 작업이 `in_review`로 전환될 때 연결된 모든 PR을 검사합니다. 검토 중 PR이 새로 연결되거나 head 또는 base가 변경되면 해당 PR만 검사합니다. 영향을 받는 승인을 갱신하세요. GitHub에서 직접 병합하면 감지 후에만 감사할 수 있으며 자동 완료에는 프로젝트 규칙이 적용됩니다.
+
+작업의 아키텍처 검사와 `multica issue boundary-check get <issue-id>`에서 현재 비교를 확인하세요. 경로와 C4 구성 요소를 보고 Wiki 조항을 연결할지 결정하세요. 후보는 릴리스를 차단하지 않습니다. 패치가 없다면 PR의 최신 커밋에서 다음 명령을 실행하세요. `multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base>`
 
 추적성 매트릭스와 릴리스 조건 확인 화면은 PR별 테스트 근거를 표시합니다. 일반 참조는 참고 자료입니다. 검토자나 QA는 승인할 때 `--test-passed-ref`로 테스트 통과를 명시할 수 있습니다. CI만으로 요건을 충족하려면 각 필수 `metadata.test` 항목의 전체 이름이 현재 커밋에서 성공한 GitHub App 검사와 일대일로 일치해야 합니다. PR 전체가 녹색인 것만으로는 부족합니다. `multica issue release-check <issue-id> --history`로 이전 판단의 근거를 확인하세요.
 

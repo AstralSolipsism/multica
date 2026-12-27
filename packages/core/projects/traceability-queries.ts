@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, type QueryClient, type QueryFilters } from "@tanstack/react-query";
 import { api } from "../api";
 import { clauseBindingKeys } from "./clause-binding-queries";
 import { engineeringProjectKeys } from "./engineering-query-keys";
@@ -42,8 +42,12 @@ export function refreshClauseReferences(qc: QueryClient, wsId: string, cause: "a
     if (cause === "access") void qc.resetQueries({ queryKey });
     else void qc.invalidateQueries({ queryKey });
   }
+  const root = engineeringProjectKeys.engineeringRoot(wsId);
+  const boundaries: QueryFilters = { queryKey: root, predicate: ({ queryKey }) => queryKey[4] === "boundary-check" };
+  if (cause === "access") void qc.resetQueries(boundaries);
+  else void qc.invalidateQueries(boundaries);
   void qc.invalidateQueries({
-    queryKey: engineeringProjectKeys.engineeringRoot(wsId),
+    queryKey: root,
     predicate: ({ queryKey }) => queryKey[4] === "page",
   });
 }

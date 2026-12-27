@@ -684,7 +684,12 @@
     "stalePatch": "PR が更新されました。差分を再確認してください。",
     "staleModel": "適用対象のモデルと異なる版です。",
     "failed": "境界チェックを読み込めません。",
+    "candidates": "関連付け候補（参考）",
+    "comparison": "PR を関連付けるか、スナップショットを更新して両方のコミットを取得してください。",
+    "patch": "現在のレポートはありません。PR の作業ツリーで次のコマンドを実行してください。",
+    "selectModel": "Wiki で適用する C4 リビジョンを選択し、再確認してください。",
     "status": {
+      "missing": "入力不足",
       "passed": "合格",
       "passed_with_unknowns": "要確認",
       "violated": "違反あり",

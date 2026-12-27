@@ -64,12 +64,18 @@ describe("wiki api methods", () => {
   });
 
   it("keeps an absent boundary report distinct from a malformed one", async () => {
+    const report = { status: "passed", head_sha: "head", c4_page_slug: "design", c4_revision_number: 3,
+      allowed_count: 0, forbidden_count: 0, unknown_count: 0, uncovered_count: 0, findings: [] };
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("null"))
-      .mockReturnValueOnce(stub({ status: "passed", findings: [{}] }));
+      .mockReturnValueOnce(stub(report))
+      .mockReturnValueOnce(stub({ ...report, findings: [{}] }))
+      .mockReturnValueOnce(stub({ ...report, binding_candidates: [{ hits: [{}] }] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient("https://example.test");
     await expect(api.getIssueBoundaryCheck("ws-1", "issue")).resolves.toBeNull();
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/issues/issue/boundary-checks");
+    await expect(api.getIssueBoundaryCheck("ws-1", "issue")).resolves.toMatchObject({ binding_candidates: [], additional_reports: [] });
+    await expect(api.getIssueBoundaryCheck("ws-1", "issue")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
     await expect(api.getIssueBoundaryCheck("ws-1", "issue")).rejects.toMatchObject({ body: { code: "response_unreadable" } });
   });
 
