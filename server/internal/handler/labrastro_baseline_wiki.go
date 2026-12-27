@@ -96,6 +96,15 @@ func (s *engineeringState) wikiAppendRevision(ctx context.Context, page *db.Proj
 	if err != nil {
 		return db.ProjectBaselineRevision{}, err
 	}
+	// The insert defaults to transaction start, which can precede the project
+	// lock. Stamp the new snapshot under that lock before publishing it so
+	// previews can order a reused clause against a concurrent activation.
+	err = s.tx.QueryRow(ctx, `UPDATE project_baseline_revision SET created_at=clock_timestamp()
+ WHERE workspace_id=$1 AND project_id=$2 AND id=$3 RETURNING created_at`,
+		s.project.WorkspaceID, s.project.ID, revision.ID).Scan(&revision.CreatedAt)
+	if err != nil {
+		return db.ProjectBaselineRevision{}, err
+	}
 	if err := s.q.LabrastroSetBaselineCurrentRevision(ctx, db.LabrastroSetBaselineCurrentRevisionParams{
 		WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, ID: page.ID, CurrentRevisionID: revision.ID,
 	}); err != nil {

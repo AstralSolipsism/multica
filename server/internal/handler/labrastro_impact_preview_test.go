@@ -105,7 +105,19 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 	// A distinct implicit key shares the draft's title and hash.
 	const sibling = "\n## Window\n**21 days**"
 	const plain, bold = rule + "21 days" + sibling, rule + "**21 days**" + sibling
-	afterActivation := func(drafts ...string) issueBaselineTestEnv {
+	// Start a real transaction, but let another writer commit before it takes
+	// the project lock. Keep the shared test handler untouched.
+	beforeLock := func(write func()) *Handler {
+		h := newEngineeringTestHandler()
+		h.TxStarter = labrastroQueryHookStarter{h.TxStarter, func(sql string) {
+			if strings.Contains(sql, "LabrastroLockEngineeringProject") {
+				write()
+			}
+		}, new(int)}
+		return h
+	}
+	afterActivation := func(t *testing.T, order string, drafts ...string) issueBaselineTestEnv {
+		t.Helper()
 		f := newBaselineWikiFixture(t)
 		f.enable()
 		f.create("admin", "Rules", "rules", nil, nil, rule+"7 days")
@@ -118,27 +130,45 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 		issue := dbfx.Issue(t, "Extend window", testutil.Cols{"project_id": f.project})
 		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
 		env.change(issue)
-		for i, content := range drafts {
-			f.fullWrite("admin", "rules", 3+int32(i), content)
-		}
-		env.complete(env.target, issue)
-
 		follower := dbfx.Issue(t, "Follow window", testutil.Cols{"project_id": f.project, "status": "in_progress"})
 		issueBaselineTestRequest(env, "member", "POST", follower, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
-		save := func(base int, content string) {
-			f.tryWrite("admin", "rules", map[string]any{"base_revision_number": base, "content_markdown": content, "edit_kind_hint": "editorial"}).Want(200)
+
+		// Writes always commit in the same order. Only BEGIN moves.
+		last := len(drafts) - 1
+		for i, content := range drafts[:last] {
+			f.fullWrite("admin", "rules", 3+int32(i), content)
+		}
+		writeLast := func() { f.fullWrite("admin", "rules", 3+int32(last), drafts[last]) }
+		complete := func() { env.complete(env.target, issue) }
+		writer := testHandler
+		switch order {
+		case "early_activation":
+			h := beforeLock(writeLast)
+			req := newRequest("PUT", "/api/issues/"+issue, map[string]string{"status": "done"})
+			testutil.Call(t, h.UpdateIssue, withURLParam(req, "id", issue)).Want(200)
+		case "early_save":
+			writeLast()
+			writer = beforeLock(complete)
+		default:
+			writeLast()
+			complete()
 		}
 		restored := 4 + len(drafts)
-		save(restored-1, plain)
+		save := func(h *Handler, base int, content string) {
+			body := map[string]any{"base_revision_number": base, "content_markdown": content, "edit_kind_hint": "editorial"}
+			testutil.Call(t, h.LabrastroWriteWikiPageContent, f.request("admin", "PUT", "/baseline/pages/rules/content", body, map[string]string{"page": "rules"})).Want(200)
+		}
+		save(writer, restored-1, plain)
 		actions := f.impactPlan(2, restored).Actions
 		if len(actions) != 1 || actions[0].Kind != followup.Notify || actions[0].IssueID != follower {
 			t.Errorf("r2 -> r%d: expected one notification for %s, got %+v", restored, follower, actions)
 		}
-		save(restored, bold)
-		save(restored+1, plain)
+		save(testHandler, restored, bold)
+		save(testHandler, restored+1, plain)
 		return env
 	}
 	check := func(env issueBaselineTestEnv, from, to int, edit, outcome string) {
+		t := env.f.t
 		t.Helper()
 		var got traceability.ImpactPreviewResult
 		env.f.preview(map[string]any{"page_slug": "rules", "from_revision": from, "to_revision": to}).Want(200).JSON(&got)
@@ -147,7 +177,7 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 		}
 	}
 	// r5 reuses r3. The retired r4 and the editorial r6 share text only.
-	env := afterActivation(bold)
+	env := afterActivation(t, "serial", bold)
 	for _, pair := range [][2]int{{3, 6}, {5, 6}, {6, 7}} {
 		check(env, pair[0], pair[1], "editorial", "confirmed_no_impact")
 		check(env, pair[1], pair[0], "editorial", "confirmed_no_impact")
@@ -157,19 +187,23 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 	check(env, 2, 5, "contract_change", "affected")
 
 	// r5 withdrew the bold draft before activation. Only r6 reuses r3.
-	withdrawn := afterActivation(bold, plain)
-	check(withdrawn, 3, 7, "editorial", "confirmed_no_impact")
-	check(withdrawn, 5, 7, "contract_change", "affected")
-	check(withdrawn, 6, 7, "editorial", "confirmed_no_impact")
-	check(withdrawn, 7, 6, "editorial", "confirmed_no_impact")
+	for _, order := range []string{"serial", "early_activation", "early_save"} {
+		t.Run(order, func(t *testing.T) {
+			withdrawn := afterActivation(t, order, bold, plain)
+			check(withdrawn, 3, 7, "editorial", "confirmed_no_impact")
+			check(withdrawn, 5, 7, "contract_change", "affected")
+			check(withdrawn, 6, 7, "editorial", "confirmed_no_impact")
+			check(withdrawn, 7, 6, "editorial", "confirmed_no_impact")
+		})
+	}
 
 	// Identical saves on either side of activation inherit different versions.
-	carried := afterActivation(bold, plain, plain)
+	carried := afterActivation(t, "serial", bold, plain, plain)
 	check(carried, 6, 8, "contract_change", "affected")
 	check(carried, 7, 8, "editorial", "confirmed_no_impact")
 
 	// r5 now has its own draft row with the same hash as r3 and r7.
-	repeated := afterActivation(bold, plain, bold)
+	repeated := afterActivation(t, "serial", bold, plain, bold)
 	check(repeated, 5, 8, "contract_change", "affected")
 	check(repeated, 7, 8, "editorial", "confirmed_no_impact")
 }
