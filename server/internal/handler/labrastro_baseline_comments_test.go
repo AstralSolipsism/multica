@@ -155,6 +155,29 @@ func TestBaselineCommentsNoMentionNoSideEffects(t *testing.T) {
 	}
 }
 
+func TestBaselineCommentsCarrierPrivateContract(t *testing.T) {
+	f := commentFixture(t)
+	f.setRelease("enforce")
+	agent, _, _ := createRuntimeGuardAgent(t, t.Context())
+	thread := createWikiComment(t, f, "session", "[@Target](mention://agent/"+agent+") Please inspect", nil).Thread
+	carrier := *thread.IssueID
+	target := newIssueBaselineTestEnv(t, true)
+	issueBaselineTestRequest(issueBaselineTestEnv{f: f}, "session", "POST", carrier, issueBaselineTestBody(target, "verifies", "", target.target)).Want(200)
+	req := f.request("member", "POST", "/resolve", map[string]any{"resolved": true}, map[string]string{"thread": thread.ID})
+	body := testutil.Call(t, testHandler.LabrastroResolveWikiThread, req).Want(409).Text()
+	if !strings.Contains(body, "release_gate_blocked") || !strings.Contains(body, "contract_unavailable") || strings.Contains(body, target.f.project) {
+		t.Fatal(body)
+	}
+	if issueStatusForTest(t, carrier) != "backlog" || showWikiComment(t, f, thread.ID).ResolvedAt != nil {
+		t.Fatal("blocked resolution changed the carrier or thread")
+	}
+	addProjectMemberRow(t, target.f.project, f.memberUser)
+	resolveWikiComment(t, f, "member", thread.ID, true)
+	if issueStatusForTest(t, carrier) != "done" {
+		t.Fatal("newly authorized resolver could not complete the carrier")
+	}
+}
+
 func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 	f := commentFixture(t)
 	agent, runtime, _ := createRuntimeGuardAgent(t, t.Context())

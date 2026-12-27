@@ -715,6 +715,11 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		}
 		err = s.q.LabrastroResolveBaselineThread(r.Context(), params)
 		if err == nil && *input.Resolved && thread.IssueID.Valid {
+			flow.hidden, err = issueBaselineHiddenProjects(r.Context(), r, s.q, s.project.WorkspaceID)
+			if err != nil {
+				writeEngineeringError(w, err)
+				return
+			}
 			completed, previous, err = s.completeWikiCarrier(r.Context(), thread, &flow)
 			if err != nil {
 				s.tx.Rollback(r.Context())
