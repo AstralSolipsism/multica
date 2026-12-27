@@ -16,7 +16,7 @@ import { Copy, Network } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../../issues/utils/status-label";
-import { ImpactApplyConfirm } from "./engineering-impact-apply-confirm";
+import { ImpactApplyConfirm, ImpactReceiptRow } from "./engineering-impact-apply-confirm";
 import { AppLink } from "../../navigation";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
@@ -120,6 +120,7 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
       }} />
       {t(($) => $.impactApply[action.kind])}
       <span className="text-micro text-muted-foreground">{action.ref}</span>
+      {action.noThread && <Badge size="sm" variant="warning">{t(($) => $.impactApply.noOpenThread)}</Badge>}
       <span className="sr-only">{name}</span>
     </label>
   ));
@@ -169,6 +170,8 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
     </section>}
     <Group title={t(($) => $.impactPreview.unstarted)}>{data.in_flight_issues.filter(v => v.status_category === "unstarted").map(issueRow)}</Group>
     <Group title={t(($) => $.impactPreview.started)}>{data.in_flight_issues.filter(v => v.status_category !== "unstarted").map(issueRow)}</Group>
+    <Group title={t(($) => $.impactApply.results)}>{data.recorded_actions.map(item =>
+      <li key={item.key}><ImpactReceiptRow item={item} /></li>)}</Group>
     <Group title={t(($) => $.impactPreview.implementations)}>{data.existing_implementations.map(item =>
       <li key={item.page_slug + "#" + item.fqn} className={row}>
         <AppLink className="font-medium hover:underline" href={paths.projectDetail(projectId, { tab: "wiki", page: item.page_slug })}>
@@ -186,6 +189,6 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
   </div>;
   return <>
     {report}
-    <ImpactApplyConfirm range={range} projectId={projectId} data={data} selected={selected} onComplete={() => setPicked(new Set())} />
+    <ImpactApplyConfirm range={range} projectId={projectId} data={data} selected={selected} onSelect={key => setPicked(new Set(key ? [key] : []))} />
   </>;
 }

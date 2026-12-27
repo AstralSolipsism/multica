@@ -12,9 +12,25 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHe
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 
-type Props = { projectId: string; range: string; data: ImpactPreview; selected: ImpactPreview["actions"]; onComplete: () => void };
+type Props = { projectId: string; range: string; data: ImpactPreview; selected: ImpactPreview["actions"]; onSelect: (key?: string) => void };
 
-export function ImpactApplyConfirm({ projectId, range, data, selected, onComplete }: Props) {
+export function ImpactReceiptRow({ item }: { item: ImpactPreview["recorded_actions"][number] }) {
+  const { t } = useT("engineering");
+  const paths = useWorkspacePaths();
+  const href = paths.issueDetail(issueRouteRef({ id: item.issueId, identifier: item.identifier }));
+  return <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+    <Badge size="sm" variant={item.replayed ? "neutral" : "success"}>
+      {item.replayed ? t(($) => $.impactApply.replayed) : item.kind === "notify_in_flight"
+        ? t(($) => $.impactApply.delivered) : t(($) => $.impactApply.applied)}
+    </Badge>
+    {t(($) => $.impactApply[item.kind])}
+    <AppLink className="ml-auto font-medium text-info hover:underline" href={item.commentId ? `${href}#comment-${item.commentId}` : href}>
+      {item.identifier}
+    </AppLink>
+  </div>;
+}
+
+export function ImpactApplyConfirm({ projectId, range, data, selected, onSelect }: Props) {
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -37,7 +53,7 @@ export function ImpactApplyConfirm({ projectId, range, data, selected, onComplet
     apply.reset();
     if (apply.isSuccess) {
       setTitles({});
-      onComplete();
+      onSelect();
     }
   }}>
     <div className="flex items-center justify-between gap-2 border-t px-4 py-3">
@@ -59,17 +75,34 @@ export function ImpactApplyConfirm({ projectId, range, data, selected, onComplet
           <span className="font-mono text-micro text-muted-foreground">{range}</span>
         </p>
         {result ? <div role="status" className="space-y-3">
-          {result.results.map(item => <div key={item.key} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2">
-            <Badge size="sm" variant={item.replayed ? "neutral" : "success"}>
-              {item.replayed ? t(($) => $.impactApply.replayed) : t(($) => $.impactApply.applied)}
-            </Badge>
-            {t(($) => $.impactApply[item.kind])}
-            <AppLink className="ml-auto font-medium hover:underline" href={paths.issueDetail(issueRouteRef({ id: item.issueId, identifier: item.identifier }))}>
-              {item.identifier}
-            </AppLink>
-          </div>)}
-          {result.noThread > 0 && <p>{t(($) => $.impactApply.noThread, { total: result.noThread })}</p>}
-          {result.skipped > result.noThread && <p>{t(($) => $.impactApply.skipped, { total: result.skipped - result.noThread })}</p>}
+          {result.results.map(item => <div className="rounded-md border" key={item.key}><ImpactReceiptRow item={item} /></div>)}
+          {result.skippedActions?.map(item => {
+            if (item.status === "inapplicable" || !issues.has(item.target_issue_id)) {
+              return <p key={item.action_index} className="text-muted-foreground">
+                {t(($) => $.impactApply.inapplicable, { number: item.action_index + 1 })}
+              </p>;
+            }
+            return <div key={item.idempotency_key} className="space-y-2 rounded-md border p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge size="sm" variant="warning">{t(($) => $.impactApply.undelivered)}</Badge>
+                {t(($) => $.impactApply.notify_in_flight)}
+                <span className="ml-auto font-medium">{item.identifier}</span>
+              </div>
+              <p className="text-muted-foreground">{t(($) => $.impactApply.restoreDiscussion)}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <AppLink target="_blank" rel="noopener noreferrer" className="text-info hover:underline"
+                  href={paths.issueDetail(issueRouteRef({ id: item.target_issue_id, identifier: item.identifier }))}>
+                  {t(($) => $.impactApply.openDiscussion, { identifier: item.identifier })}
+                </AppLink>
+                {data.actions.some(a => a.key === item.idempotency_key) && <Button type="button" variant="outline" size="xs" onClick={() => {
+                  onSelect(item.idempotency_key);
+                  apply.reset();
+                }}>{t(($) => $.impactApply.retryReminder)}</Button>}
+              </div>
+            </div>;
+          })}
+          {!result.skippedActions && result.noThread > 0 && <p>{t(($) => $.impactApply.noThread, { total: result.noThread })}</p>}
+          {!result.skippedActions && result.skipped > result.noThread && <p>{t(($) => $.impactApply.skipped, { total: result.skipped - result.noThread })}</p>}
         </div> : actions.map(a => {
           const issue = a.issueId ? issues.get(a.issueId) : undefined;
           const relation = issue?.links.find(link => link.binding_id === a.bindingId)?.relation_kind;

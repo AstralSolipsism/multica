@@ -21,6 +21,106 @@ func (f baselineWikiFixture) apply(plan impactPlan) *testutil.Response {
 	return testutil.Call(f.t, testHandler.applyImpact, f.request("member", "POST", "/baseline/impact-apply", plan, nil))
 }
 
+func TestImpactApplyRecoverReminder(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	bind := func(title string) string {
+		id := dbfx.Issue(t, title, testutil.Cols{"project_id": f.project, "status": "in_progress"})
+		issueBaselineTestRequest(env, "member", "POST", id, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+		return id
+	}
+	first, second := bind("Review the API"), bind("Review the client")
+	open := dbfx.Comment(t, first, "Main discussion")
+	closed := dbfx.Comment(t, second, "Resolved discussion")
+	resolveCommentHTTP(t, closed)
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id IN ($1,$2)", open, closed)
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE project_id=$1", f.project)
+
+	plan := f.impactPlan(1, 3)
+	var partial impactResult
+	f.apply(plan).Want(200).JSON(&partial)
+	if len(partial.Results) != 1 || partial.Results[0].Status != "applied" || partial.Results[0].IssueID != first ||
+		partial.NoThread != 1 || partial.Skipped != 1 || len(partial.SkippedActions) != 1 {
+		t.Fatal(partial)
+	}
+	missed := partial.SkippedActions[0]
+	if missed.Status != "undelivered" || missed.IssueID != second || missed.Identifier == "" || missed.Key != plan.Actions[missed.Index].Key ||
+		missed.Reason != "no_thread" || missed.Recovery == "" ||
+		dbfx.Count(t, "SELECT count(*) FROM project_baseline_impact_action WHERE target_issue_id=$1", second) != 0 {
+		t.Fatal(missed)
+	}
+	var reopened struct {
+		impactPlan
+		Recorded []impactReceipt `json:"recorded_actions"`
+	}
+	preview := func() {
+		f.preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 3}).Want(200).JSON(&reopened)
+	}
+	preview()
+	if len(reopened.Recorded) != 1 || reopened.Recorded[0].CommentID != partial.Results[0].CommentID ||
+		len(reopened.Actions) != 1 || reopened.Actions[0].Key != missed.Key || !reopened.Actions[0].NoThread {
+		t.Fatal(reopened)
+	}
+	req := withURLParam(newRequest("POST", "/api/comments/"+closed+"/unresolve", nil), "commentId", closed)
+	testutil.Call(t, testHandler.UnresolveComment, req).Want(200)
+	// The original preview hint cannot prevent delivery after the discussion reopens.
+	retry := reopened.impactPlan
+	responses := make(chan *testutil.Response, 2)
+	for range 2 {
+		go func() { responses <- f.apply(retry) }()
+	}
+	statuses := map[string]int{}
+	for range 2 {
+		var result impactResult
+		(<-responses).Want(200).JSON(&result)
+		if len(result.Results) != 1 || result.Results[0].IssueID != second || result.Skipped != 0 {
+			t.Fatal(result)
+		}
+		statuses[result.Results[0].Status]++
+	}
+	var replay impactResult
+	f.apply(plan).Want(200).JSON(&replay)
+	if statuses["applied"] != 1 || statuses["replayed"] != 1 || len(replay.Results) != 2 {
+		t.Fatal(replay, statuses)
+	}
+	for _, r := range replay.Results {
+		if !r.Replayed || r.Status != "replayed" ||
+			dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND parent_id IS NOT NULL", r.IssueID) != 1 ||
+			dbfx.Count(t, `SELECT count(*) FROM project_baseline_impact_action a JOIN comment c ON c.id=a.comment_id
+				WHERE a.target_issue_id=$1 AND c.id=$2 AND c.parent_id IN ($3,$4)`, r.IssueID, r.CommentID, open, closed) != 1 {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestImpactApplyDuplicateReminderInPlan(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	issue := dbfx.Issue(t, "Review the change", testutil.Cols{"project_id": f.project, "status": "in_progress"})
+	issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	root := dbfx.Comment(t, issue, "Main discussion")
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE parent_id=$1", root)
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE target_issue_id=$1", issue)
+
+	plan := f.impactPlan(1, 3)
+	if len(plan.Actions) != 1 || plan.Actions[0].Kind != followup.Notify {
+		t.Fatal(plan)
+	}
+	plan.Actions = append(plan.Actions, plan.Actions[0])
+	var result impactResult
+	f.apply(plan).Want(200).JSON(&result)
+	if len(result.Results) != 2 || result.Skipped != 0 {
+		t.Fatal(result)
+	}
+	first, second := result.Results[0], result.Results[1]
+	if first.Status != "applied" || first.Replayed || first.CommentID == "" ||
+		second.Status != "replayed" || !second.Replayed || second.CommentID != first.CommentID ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1", root) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_baseline_impact_action WHERE target_issue_id=$1", issue) != 1 {
+		t.Fatal(result)
+	}
+}
+
 func TestImpactApplyConcurrentRetry(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f
@@ -184,7 +284,7 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	env.milestone(id, 2)
 	var result impactResult
 	f.apply(plan).Want(200).JSON(&result)
-	if result.Skipped != 1 || len(result.Results) != 0 {
+	if result.Skipped != 1 || len(result.Results) != 0 || result.SkippedActions[0].Status != "inapplicable" {
 		t.Fatal("applied a stale milestone selection", result)
 	}
 	env.milestone(id, 1)
@@ -214,7 +314,7 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 		issueBaselineTestRequest(env, "session", "POST", id, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
 		return id
 	}
-	visible, local, closed, noThread := bind(private.f.project), bind(f.project), bind(f.project), bind(f.project)
+	visible, local, closed, noThread := bind(private.f.project), bind(f.project), bind(f.project), bind(private.f.project)
 	bind(f.project)
 	root := dbfx.Comment(t, visible, "Discuss")
 	localRoot := dbfx.Comment(t, local, "Discuss locally")
@@ -259,11 +359,20 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 		t.Fatal(result)
 	}
 	removeProjectMemberRow(t, private.f.project, f.memberUser)
+	recovered := dbfx.Comment(t, noThread, "Discussion after revocation")
 	// Move in both directions. Each receipt now has exactly one visible project.
 	dbfx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", local, private.f.project)
 	dbfx.Exec(t, "UPDATE issue SET project_id=$2 WHERE id=$1", visible, f.project)
-	if text := f.apply(plan).Want(200).JSON(&result).Text(); len(result.Results) != 0 || strings.Contains(text, visible) || strings.Contains(text, local) {
+	var revoked impactResult
+	if text := f.apply(plan).Want(200).JSON(&revoked).Text(); len(revoked.Results) != 0 || len(revoked.SkippedActions) != 4 ||
+		strings.Contains(text, visible) || strings.Contains(text, local) || strings.Contains(text, noThread) ||
+		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1", recovered) != 0 {
 		t.Fatal(text)
+	}
+	for _, item := range revoked.SkippedActions {
+		if item.Status != "inapplicable" || item.impactTarget != (impactTarget{}) {
+			t.Fatal(item)
+		}
 	}
 }
 

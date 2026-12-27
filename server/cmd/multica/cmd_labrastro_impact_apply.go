@@ -13,8 +13,12 @@ func newImpactApplyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "impact-apply <project-id> --file <apply-plan.json>",
 		Short: "Apply selected actions from a saved Wiki impact preview",
-		Long:  "Copy source_revision_id, basis_revision_id and only the selected actions from impact-preview --output json into a JSON object. Set title on a create_gap_issue action to customize the issue title. Retrying the same keys returns the recorded results.",
-		Args:  cobra.ExactArgs(1),
+		Long: `Copy source_revision_id, basis_revision_id and only the selected actions from impact-preview --output json into a JSON object. Set title on a create_gap_issue action to customize the issue title.
+
+results lists applied and replayed actions with their issue identifiers and any comment IDs.
+skipped_actions identifies each omission by its zero-based action_index. An inapplicable selection is no longer available.
+For an undelivered reminder (no_thread), start or reopen a discussion on the indicated issue. Review the same preview and resubmit only that action with the original revision IDs. Reusing a recorded key never sends another reminder.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			content, err := readProjectTextFile(mustString(cmd, "file"), "file", 4<<20)
 			if err != nil {

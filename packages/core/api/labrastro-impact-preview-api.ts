@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { c4ReferenceSchema, edgeChange, elementChange } from "./labrastro-c4-api";
-import { impactActions } from "./labrastro-impact-apply-api";
+import { impactActions, impactReceipt } from "./labrastro-impact-apply-api";
 
 export type ImpactRequest = {
   page_slug: string;
@@ -33,6 +33,7 @@ const issue = z.object({
 const preview = z.object({
   page_slug: z.string(), from_revision: z.number(), to_revision: z.number(), source_revision_id: z.string().optional(),
   basis_revision_id: z.string().optional(), actions: impactActions.default([]),
+  recorded_actions: z.array(impactReceipt).default([]),
   outcome: z.enum(["affected", "confirmed_no_impact", "no_links_found", "insufficient_coverage"]).catch("insufficient_coverage"),
   semantic_changes: z.array(z.object({
     kind: z.string(), ref: z.string(), clause_id: z.string().optional(), lineage: path.default([]),
