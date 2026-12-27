@@ -1,0 +1,132 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/spf13/cobra"
+)
+
+func init() { projectCmd.AddCommand(newWikiAgentCmd()) }
+
+func newWikiAgentCmd() *cobra.Command {
+	root := &cobra.Command{Use: "wiki-agent", Short: "Consult a project's Wiki Agent and review proposed changes"}
+	root.PersistentFlags().String("output", "json", "Output format (json)")
+	add := func(name, short string) *cobra.Command {
+		c := &cobra.Command{Use: name + " <project-id>", Short: short, Args: cobra.ExactArgs(1), RunE: runWikiAgent}
+		root.AddCommand(c)
+		return c
+	}
+	add("get", "Show binding, check progress and cited answers")
+	set := add("set", "Bind, replace or clear the Wiki Agent").Flags()
+	set.String("agent", "", "Agent name or ID")
+	set.Bool("clear", false, "Unbind and revoke the current agent")
+	set.StringSlice("fact-sync-scope", nil, "Authorized clause keys, e.g. rules#BR-4 or BR-* (empty disables)")
+	set.Bool("checkin-enabled", false, "Periodically look for unregistered deliveries")
+	set.Int32("checkin-interval-seconds", 0, "1800, 3600, 14400 or 86400")
+	ask := add("ask", "Start a cited investigation. Read the answer with get.").Flags()
+	ask.String("page", "", "Wiki page slug")
+	ask.String("section", "", "Section anchor")
+	ask.String("component", "", "C4 component FQN")
+	ask.String("question", "", "Question to send")
+	ask.Int32("from", 0, "Start revision for an impact comparison")
+	ask.Int32("to", 0, "Pinned revision (defaults to current)")
+	proposals := add("proposals", "List proposals or submit a contract_change or fact_sync from a Wiki Agent turn")
+	proposals.Flags().String("file", "", "Change JSON with edit_kind, page_slug, section, base_revision_number and either content_markdown and reason or issue_id and pull_request_id")
+	decide := add("decide", "Review a pending proposal as a project decider").Flags()
+	decide.String("proposal", "", "Proposal UUID")
+	decide.String("decision", "", "effective, approved_pending or rejected")
+	decide.String("file", "", "Optional JSON with applies_to_scope and activation_rule")
+	return root
+}
+
+func runWikiAgent(cmd *cobra.Command, args []string) error {
+	if mustString(cmd, "output") != "json" {
+		return baselineFailure(2, "use --output json")
+	}
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	project, err := resolveIDByPrefix(ctx, client, "project", args[0], fetchProjectCandidates)
+	if err != nil {
+		return err
+	}
+	path := "/api/projects/" + project.ID + "/wiki-agent"
+	flags := cmd.Flags()
+	body := map[string]any{}
+	if flags.Changed("file") {
+		data, err := readProjectTextFile(mustString(cmd, "file"), "file", 4<<20)
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal([]byte(data), &body) != nil || body == nil {
+			return baselineFailure(2, "--file requires a JSON object")
+		}
+	}
+	var out json.RawMessage
+	switch cmd.Name() {
+	case "get":
+		err = client.GetJSON(ctx, path, &out)
+	case "set":
+		clear, _ := flags.GetBool("clear")
+		if clear {
+			if flags.Changed("agent") {
+				return baselineFailure(2, "choose either --clear or --agent")
+			}
+			body["wiki_agent_id"] = nil
+		} else if flags.Changed("agent") {
+			id, err := resolveAgent(ctx, client, mustString(cmd, "agent"))
+			if err != nil {
+				return err
+			}
+			body["wiki_agent_id"] = id
+		}
+		if flags.Changed("fact-sync-scope") {
+			scope, _ := flags.GetStringSlice("fact-sync-scope")
+			body["fact_sync_scope"] = append([]string{}, scope...)
+		}
+		if flags.Changed("checkin-enabled") {
+			body["checkin_enabled"], _ = flags.GetBool("checkin-enabled")
+		}
+		if flags.Changed("checkin-interval-seconds") {
+			body["checkin_interval_seconds"], _ = flags.GetInt32("checkin-interval-seconds")
+		}
+		if len(body) == 0 {
+			return baselineFailure(2, "provide a binding, fact scope or check-in setting")
+		}
+		err = client.PatchJSON(ctx, path, body, &out)
+	case "ask":
+		body["page_slug"] = mustString(cmd, "page")
+		body["section"] = mustString(cmd, "section")
+		body["component_fqn"] = mustString(cmd, "component")
+		body["question"] = strings.TrimSpace(mustString(cmd, "question"))
+		body["from_revision"], _ = flags.GetInt32("from")
+		body["to_revision"], _ = flags.GetInt32("to")
+		if body["page_slug"] == "" || body["question"] == "" {
+			return baselineFailure(2, "--page and --question are required")
+		}
+		err = client.PostJSON(ctx, path+"/sessions", body, &out)
+	case "proposals":
+		if flags.Changed("file") {
+			err = client.PostJSON(ctx, path+"/proposals", body, &out)
+		} else {
+			err = client.GetJSON(ctx, path+"/proposals", &out)
+		}
+	case "decide":
+		proposal, e := uuid.Parse(mustString(cmd, "proposal"))
+		if e != nil {
+			return baselineFailure(2, "--proposal requires a UUID")
+		}
+		body["decision"] = mustString(cmd, "decision")
+		err = client.PostJSON(ctx, path+"/proposals/"+proposal.String()+"/decide", body, &out)
+	}
+	if err != nil {
+		return baselineRequestError(err, len(body) > 0)
+	}
+	return cli.PrintJSON(cmd.OutOrStdout(), out)
+}

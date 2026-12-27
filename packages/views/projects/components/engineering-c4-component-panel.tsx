@@ -16,6 +16,7 @@ import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
 import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
+import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
 export function C4Lookup({ value, onSearch }: { value?: string; onSearch: (value: string) => void }) {
   const { t } = useT("engineering");
@@ -53,7 +54,10 @@ function ComponentDetails({ item, projectId, prefix, locate }: {
     <div className="break-all font-mono text-micro">{item.fqn}{item.status === "renamed" && <> → {item.current_fqn}</>}</div>
     <div className="text-micro text-muted-foreground">{item.kind} · {t(($) => $.wiki.c4.verified, { number: item.last_verified_revision_number })}</div>
     {locate && <Button type="button" variant="outline" size="xs" onClick={locate}>{t(($) => $.wiki.c4.locate)}</Button>}
-    <ImpactPreviewDrawer projectId={projectId} request={{ page_slug: item.page_slug, component_fqn: item.fqn, to_revision: item.revision_number }} />
+    <div className="flex flex-wrap gap-1">
+      <ImpactPreviewDrawer projectId={projectId} request={{ page_slug: item.page_slug, component_fqn: item.fqn, to_revision: item.revision_number }} />
+      <WikiAgentPanel projectId={projectId} request={{ page_slug: item.page_slug, component_fqn: item.fqn, to_revision: item.revision_number }} />
+    </div>
     <div className={row}>
       <div className="text-muted-foreground">{t(($) => $.wiki.c4.owner)} · {`r${item.latest_revision_number}`}</div>
       <div className="break-all font-mono">{item.current_paths.join(", ") || "—"}</div>

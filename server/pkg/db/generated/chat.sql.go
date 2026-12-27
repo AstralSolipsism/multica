@@ -1314,7 +1314,8 @@ func (q *Queries) GetChatSessionAgentState(ctx context.Context, arg GetChatSessi
 
 const getChatSessionInWorkspace = `-- name: GetChatSessionInWorkspace :one
 SELECT id, workspace_id, agent_id, creator_id, title, session_id, work_dir, status, created_at, updated_at, unread_since, runtime_id, last_read_at, is_agent_intro, pinned_at, project_id, explicitly_created_at, is_project_main, rolling_summary, rolling_summary_cursor_at, rolling_summary_cursor_id, rolling_summary_updated_at, session_rollover_at FROM chat_session
-WHERE id = $1 AND workspace_id = $2
+WHERE id = $1 AND chat_session.workspace_id = $2
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = chat_session.id)
 `
 
 type GetChatSessionInWorkspaceParams struct {
@@ -1603,11 +1604,12 @@ func (q *Queries) GetLatestAssistantChatMessageForSession(ctx context.Context, c
 
 const getOldestActiveChatSessionForCreatorAgent = `-- name: GetOldestActiveChatSessionForCreatorAgent :one
 SELECT id, workspace_id, agent_id, creator_id, title, session_id, work_dir, status, created_at, updated_at, unread_since, runtime_id, last_read_at, is_agent_intro, pinned_at, project_id, explicitly_created_at, is_project_main, rolling_summary, rolling_summary_cursor_at, rolling_summary_cursor_id, rolling_summary_updated_at, session_rollover_at FROM chat_session
-WHERE workspace_id = $1
+WHERE chat_session.workspace_id = $1
   AND creator_id = $2
   AND agent_id = $3
   AND status = 'active'
   AND is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = chat_session.id)
 ORDER BY created_at ASC
 LIMIT 1
 `
@@ -1997,6 +1999,7 @@ SELECT EXISTS (
     -- never light the FAB "running" indicator (MUL-5149 refresh follow-up).
     AND atq.regenerate_quick_actions_for IS NULL
     AND cs.is_project_main = FALSE
+    AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
     AND cs.workspace_id = $1
     AND cs.creator_id = $2
     AND cs.agent_id = ANY($3::uuid[])
@@ -2330,6 +2333,7 @@ LEFT JOIN LATERAL (
 ) lm ON true
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -3301,6 +3305,7 @@ LEFT JOIN LATERAL (
 ) lm ON true
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2 AND cs.status = 'active'
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -3505,6 +3510,7 @@ WHERE atq.chat_session_id IS NOT NULL
   -- turn and must not surface as "running" chat work (MUL-5149 refresh follow-up).
   AND atq.regenerate_quick_actions_for IS NULL
   AND cs.is_project_main = FALSE
+  AND NOT EXISTS (SELECT FROM project_wiki_agent_config c WHERE c.chat_session_id = cs.id)
   AND cs.workspace_id = $1
   AND cs.creator_id = $2
 ORDER BY atq.created_at DESC

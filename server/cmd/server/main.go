@@ -1008,6 +1008,11 @@ func main() {
 	if err := schedulerMgr.Register(scheduler.ProjectCheckinJob(&service.ProjectCheckinService{Tasks: taskSvc, FeatureFlags: flags})); err != nil {
 		slog.Error("scheduler: register project checkins", "error", err)
 	}
+	wikiChecks := scheduler.ProjectCheckinJob(handler.WikiAgentChecks{Handler: h})
+	wikiChecks.Name = "wiki_agent_checkin"
+	if err := schedulerMgr.Register(wikiChecks); err != nil {
+		slog.Error("scheduler: register wiki agent checks", "error", err)
+	}
 	// MUL-11402: optionally spread schedules that fire at minute 0 or 30 so
 	// they do not all start in the same tick. Off (0) by default.
 	autopilotScheduleJitter := envNonNegativeDuration("MULTICA_AUTOPILOT_SCHEDULE_JITTER", 0)

@@ -161,6 +161,33 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 					http.Error(w, `{"error":"task token lookup unavailable"}`, http.StatusServiceUnavailable)
 					return
 				}
+				if tt.WikiProjectID != "" {
+					current, err := queries.WikiAgentTaskCurrent(r.Context(), db.WikiAgentTaskCurrentParams{ID: tt.TaskID, AgentID: tt.AgentID, WorkspaceID: tt.WorkspaceID})
+					if err != nil {
+						writeError(w, http.StatusServiceUnavailable, "wiki agent binding unavailable")
+						return
+					}
+					if !current {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusForbidden)
+						w.Write([]byte(`{"code":"wiki_agent_epoch_stale","error":"wiki_agent_epoch_stale"}`))
+						return
+					}
+					// The project session contains different members' turns. Its raw
+					// transcript must never be available to a single isolated run.
+					if strings.HasPrefix(r.URL.Path, "/api/chat/") || strings.HasPrefix(r.URL.Path, "/api/tasks/") {
+						writeError(w, http.StatusForbidden, "wiki_agent_isolated_session")
+						return
+					}
+					// Wiki turns can read evidence, but the only mutation they can
+					// request is checked again under the project's write lock.
+					base := "/api/projects/" + tt.WikiProjectID
+					if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+						!(r.Method == http.MethodPost && (r.URL.Path == base+"/wiki-agent/proposals" || r.URL.Path == base+"/baseline/impact-preview")) {
+						writeError(w, http.StatusForbidden, "wiki_agent_proposal_required")
+						return
+					}
+				}
 				userID := uuidToString(tt.UserID)
 				if rejectDeniedUser(w, r, userID, "", "task_token") {
 					return
@@ -185,6 +212,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				// client tried to send.
 				r.Header.Set("X-Actor-Source", "task_token")
 				run := NewTaskRun(tt.UserID, tt.AgentOwnerID, tt.OriginatorUserID, tt.AccountableUserID)
+				run.IsolatedWikiTurn = tt.WikiProjectID != ""
 				r = r.WithContext(auth.WithIdentity(r.Context(), auth.Identity{
 					UserID: userID, AgentID: uuidToString(tt.AgentID), TaskID: uuidToString(tt.TaskID),
 					WorkspaceID: uuidToString(tt.WorkspaceID), CredentialKind: "task", CredentialHash: hash, ExpiresAt: tt.ExpiresAt.Time,

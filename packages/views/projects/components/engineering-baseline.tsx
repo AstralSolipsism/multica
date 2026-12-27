@@ -3,6 +3,7 @@
 import { C4WikiPage } from "./engineering-baseline-c4-host";
 import { ClauseVersions } from "./engineering-baseline-clause-panel";
 import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
+import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
 // EngineeringBaselineWiki: the three-column baseline wiki shell (OL-1329).
 // Left: page tree (engineering-baseline-tree). Center: reader with breadcrumb,
@@ -337,6 +338,8 @@ const WikiSectionBlock = memo(function WikiSectionBlock({
         >
           {!archived ? <WikiIssueButtons compact onOpen={onOpenIssue} target={issueTarget} /> : null}
           {!archived && embedContext && <ImpactPreviewDrawer compact projectId={embedContext.projectId}
+            request={{ page_slug: embedContext.pageSlug, section: anchor, to_revision: revisionNumber }} />}
+          {!archived && embedContext && <WikiAgentPanel compact projectId={embedContext.projectId}
             request={{ page_slug: embedContext.pageSlug, section: anchor, to_revision: revisionNumber }} />}
           <button
             type="button"
