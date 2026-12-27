@@ -1,7 +1,7 @@
 "use client";
 
-import { engineeringMilestoneOptions, useEngineeringIssues, type EngineeringIssueConfig } from "@multica/core/projects/queries";
-import { useMemo } from "react";
+import { engineeringMilestoneOptions, EngineeringIssuesContext, type EngineeringIssueConfig } from "@multica/core/projects/queries";
+import { useContext, useMemo } from "react";
 import type { EngineeringStage } from "@multica/core/api";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
 import type { Issue } from "@multica/core/types";
@@ -25,19 +25,19 @@ export function useMilestoneOptions(stages: readonly EngineeringStage[], binding
 }
 
 export function useEngineeringFilterLabel() {
-  const config = useEngineeringIssues();
+  const config = useContext(EngineeringIssuesContext);
   const { t } = useT("engineering");
   return config ? t(($) => $.milestone.label) : null;
 }
 
 export function useEngineeringMilestone() {
-  const config = useEngineeringIssues();
+  const config = useContext(EngineeringIssuesContext);
   const value = useViewStore((s) => s.engineeringMilestone);
   return config ? value : undefined;
 }
 
 export function useEngineeringGanttIssues(issues: Issue[]) {
-  const config = useEngineeringIssues();
+  const config = useContext(EngineeringIssuesContext);
   const value = useEngineeringMilestone();
   return useMemo(() => config && value !== undefined
     ? issues.filter((issue) => (config.issueMilestones[issue.id] ?? 0) === value)
@@ -45,7 +45,7 @@ export function useEngineeringGanttIssues(issues: Issue[]) {
 }
 
 export function useEngineeringChip(): FilterChip | null {
-  const config = useEngineeringIssues();
+  const config = useContext(EngineeringIssuesContext);
   const value = useEngineeringMilestone();
   const store = useViewStoreApi();
   const { t } = useT("engineering");
@@ -60,7 +60,7 @@ export function useEngineeringChip(): FilterChip | null {
 }
 
 export function EngineeringMilestoneFilter({ children }: { children: React.ReactNode }) {
-  const config = useEngineeringIssues();
+  const config = useContext(EngineeringIssuesContext);
   if (!config) return null;
   return <MilestoneMenu {...config}>{children}</MilestoneMenu>;
 }

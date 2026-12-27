@@ -53,6 +53,7 @@ vi.mock("@multica/core/workspace/queries", () => ({
   workspaceListOptions: () => ({ queryKey: ["workspaces"], queryFn: async () => [{ id: "workspace-1" }] }),
   memberListOptions: () => ({ queryKey: ["members"], queryFn: async () => [{ user_id: "user-1", name: "User One", role: mocks.role }] }),
   agentListOptions: () => ({ queryKey: ["agents"], queryFn: async () => [] }),
+  squadListOptions: () => ({ queryKey: ["squads"], queryFn: async () => [] }),
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace-1" }));
 vi.mock("@multica/core/auth", () => ({
@@ -110,6 +111,7 @@ vi.mock("@multica/ui/components/ui/dropdown-menu", async (importOriginal) => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DropdownMenuTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuSub: () => null,
   DropdownMenuItem: ({ children, onClick, disabled }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean }) =>
     <button type="button" onClick={onClick} disabled={disabled}>{children}</button>,
   DropdownMenuSeparator: () => <hr />,
@@ -145,11 +147,7 @@ vi.mock("../../issues/components/issue-detail", () => ({
     <div data-testid="issue-detail" data-issue-id={issueId}>{leadingAction}</div>
   ),
 }));
-vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null }) }));
-vi.mock("../../issues/components/issues-header", () => ({
-  IssueFilterMenu: ({ trigger }: { trigger: React.ReactNode }) => trigger,
-  IssueDisplayControls: () => null,
-}));
+vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null, categoryOf: () => "todo" }) }));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
@@ -366,9 +364,10 @@ describe("Lead project engineering", () => {
     fireEvent.click(screen.getByTestId("project-workbench-restore-split-btn"));
     expect(screen.getByText("No milestone")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove Milestone filter" }));
+    expect(screen.queryByText("No milestone")).toBeNull();
     expect(screen.getByTestId("project-workbench-issues-filter-btn")).toHaveTextContent("1");
     fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
-    expect(fullStore.getState().engineeringMilestone).toBeUndefined();
+    expect(fullStore.getState()).toMatchObject({ engineeringMilestone: undefined, statusFilters: ["todo"] });
   });
 
   it("restores the visible saved view milestone and leaves that view intact when the split filter changes", async () => {
@@ -378,6 +377,7 @@ describe("Lead project engineering", () => {
     qc.setQueryData(issueViewListOptions("workspace-1", scope).queryKey, [view]);
     const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
     await renderWorkbench("tab=issues");
+    expect(screen.queryByRole("button", { name: "Remove Milestone filter" })).toBeNull();
     fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
     act(() => {
       saved.setState({ engineeringMilestone: 1 });

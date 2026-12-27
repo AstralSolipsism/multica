@@ -74,6 +74,7 @@ import { StatusIcon } from "./status-icon";
 import { PriorityIcon } from "./priority-icon";
 import {
   DATE_PRESET_LABEL_KEY,
+  ChipSpan,
   FilterOperator,
   RELATION_LABEL_KEY,
   useFilterChips,
@@ -1037,7 +1038,8 @@ function FilterSummary({
  * them.
  */
 export function IssueFilterMenu({
-  trigger,
+  trigger: renderTrigger,
+  compactChip,
   tooltip,
   scopedIssues = NO_COUNT_ISSUES,
   facetCountsExact = true,
@@ -1057,7 +1059,9 @@ export function IssueFilterMenu({
   modifiedKeys,
   summaryTitle,
 }: {
-  trigger: React.ReactElement;
+  trigger: React.ReactElement | ((hasCompactChip: boolean) => React.ReactElement);
+  /** Show one active dimension next to the trigger in a narrow toolbar. */
+  compactChip?: { key: string; className?: string };
   align?: "start" | "end";
   /** Rendered above the filter dimensions, e.g. the surface's scope axis. */
   leadingSections?: React.ReactNode;
@@ -1689,6 +1693,10 @@ export function IssueFilterMenu({
     );
   };
 
+  const chip = compactChip && chipByKey.get(compactChip.key);
+  const leadingChip = chip && <ChipSpan chip={chip} compact className={compactChip.className} />;
+  const trigger = typeof renderTrigger === "function" ? renderTrigger(!!chip) : renderTrigger;
+
   // Base UI's render-prop merges its own ref with ours, so cloning the
   // caller's element only adds the ref we need for rect capture.
   const anchoredTrigger = freezeAnchor
@@ -1842,6 +1850,7 @@ export function IssueFilterMenu({
           onOpenChange?.(next);
         }}
       >
+        {leadingChip}
         {withTooltip ? (
           <Tooltip disabled={(!tooltip && chips.length === 0) || panelOpen}>
             <PopoverTrigger render={<TooltipTrigger render={trigger} />} />
@@ -1881,6 +1890,7 @@ export function IssueFilterMenu({
         onOpenChange?.(next);
       }}
     >
+      {leadingChip}
       {/* One tree for both bodies: swapping wrappers when the first filter
           lands would remount the trigger and strand the open menu's anchor. */}
       {withTooltip ? (

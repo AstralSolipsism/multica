@@ -547,7 +547,10 @@ describe("IssueFilterMenu opened by its host", () => {
       <QueryClientProvider client={qc}>
         <ViewStoreProvider store={store}>
           <EngineeringIssuesContext.Provider value={engineering ? {
-            engineering: { enabled: true, workspaceId: "ws-1", projectId: "p1", currentStage: 1, stages: [], modeSummary: "", deciderMemberIds: [] },
+            engineering: {
+              enabled: true, workspaceId: "ws-1", projectId: "p1", currentStage: 1,
+              stages: [{ stage: 1, title: "Stage 1", goal: "" }], modeSummary: "", deciderMemberIds: [],
+            },
             issueMilestones: { a: 1 },
           } : null}>
             <Host />
@@ -558,6 +561,19 @@ describe("IssueFilterMenu opened by its host", () => {
     );
     return store;
   }
+
+  it("shows assigned and unassigned milestones and removes only the milestone", async () => {
+    const store = renderHost(true);
+    const remove = { name: "Remove Milestone filter" };
+    expect(screen.queryByRole("button", remove)).toBeNull();
+    act(() => store.setState({ statusFilters: ["in_progress"], engineeringMilestone: 1 }));
+    expect(screen.getByText("M1 · Stage 1")).toBeInTheDocument();
+    act(() => store.setState({ engineeringMilestone: 0 }));
+    expect(screen.getByText("No milestone")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", remove));
+    expect(store.getState()).toMatchObject({ engineeringMilestone: undefined, statusFilters: ["in_progress"] });
+    await waitFor(() => expect(screen.queryByRole("button", remove)).toBeNull());
+  });
 
   it("restores only the removed dimension and clears the milestone on full reset", () => {
     const store = renderHost(true);

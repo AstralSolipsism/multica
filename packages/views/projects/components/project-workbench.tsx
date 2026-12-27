@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   FileText,
   Filter,
-  Flag,
   Layers,
   Maximize2,
   Minimize2,
@@ -46,11 +45,11 @@ import {
   type IssueViewState,
   type NegatableFilterDimension,
 } from "@multica/core/issues/stores/view-store";
-import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
+import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { baselineFromQuery } from "@multica/core/issue-views/baseline";
 import { chatKeys } from "@multica/core/chat/queries";
-import { EngineeringIssuesContext, engineeringMilestoneOptions, projectKeys, useEngineeringIssues } from "@multica/core/projects/queries";
+import { EngineeringIssuesContext, projectKeys } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
 import type { Project, ProjectStatus, UpdateProjectRequest } from "@multica/core/types";
 import { IssueDetail } from "../../issues/components/issue-detail";
@@ -181,23 +180,7 @@ function WorkbenchIssuesToolbar({
   context: IssueSurfaceRenderContext;
 }) {
   const { t } = useT("projects");
-  const { t: engineering } = useT("engineering");
-  const { t: issues } = useT("issues");
-  const config = useEngineeringIssues();
-  const store = useViewStoreApi();
-  const milestone = useViewStore((s) => config ? s.engineeringMilestone : undefined);
-  const milestoneLabel = useMemo(() => {
-    if (!config || milestone === undefined) return null;
-    if (milestone === 0) return engineering(($) => $.milestone.none);
-    const { stages, currentStage } = config.engineering;
-    const title = engineeringMilestoneOptions(stages, config.issueMilestones, currentStage, false)
-      .find(({ value }) => value === milestone)?.title;
-    const code = engineering(($) => $.stage.label, { number: milestone });
-    return title ? `${code} · ${title}` : code;
-  }, [config, milestone, engineering]);
-  const field = engineering(($) => $.milestone.label);
-  const removeLabel = issues(($) => $.filters.chip_remove, { name: field });
-  const activeFilterCount = (milestoneLabel ? 1 : 0) + useViewStore((s) => {
+  const otherFilterCount = useViewStore((s) => {
     let count = 0;
     if (s.statusFilters.length > 0) count++;
     if (s.priorityFilters.length > 0) count++;
@@ -243,52 +226,34 @@ function WorkbenchIssuesToolbar({
         )}
       </div>
 
-      {milestoneLabel && (
-        <span
-          className="flex h-6 min-w-0 max-w-[35%] items-center gap-1.5 rounded-md bg-background pl-2 pr-1 text-caption shadow-surface"
-          title={`${field} ${issues(($) => $.filters.operator_is)} ${milestoneLabel}`}
-        >
-          <Flag className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate font-medium">{milestoneLabel}</span>
-          <Tooltip>
-            <TooltipTrigger render={
-              <button
-                type="button"
-                aria-label={removeLabel}
-                onClick={() => store.setState({ engineeringMilestone: undefined })}
-                className="flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            } />
-            <TooltipContent>{removeLabel}</TooltipContent>
-          </Tooltip>
-        </span>
-      )}
       <IssueFilterMenu
         scopedIssues={context.issues}
         showAssigneeType
         hiddenFields={WORKBENCH_HIDDEN_FILTER_FIELDS}
-        trigger={
-          <button
-            type="button"
-            data-testid="project-workbench-issues-filter-btn"
-            className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
-              activeFilterCount > 0
-                ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
-                : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            <Filter className="size-3.5" />
-            <span className={milestoneLabel ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        }
+        compactChip={{ key: "milestone", className: "max-w-[35%]" }}
+        trigger={(hasMilestone) => {
+          const activeFilterCount = otherFilterCount + Number(hasMilestone);
+          return (
+            <button
+              type="button"
+              data-testid="project-workbench-issues-filter-btn"
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors cursor-pointer",
+                activeFilterCount > 0
+                  ? "border-foreground/25 bg-surface-selected font-medium text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Filter className="size-3.5" />
+              <span className={hasMilestone ? "@max-[380px]/workbench-right:sr-only" : undefined}>{t(($) => $.workbench.filter)}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-foreground/10 px-1.5 text-micro tabular-nums text-foreground">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          );
+        }}
       />
 
       <IssueDisplayControls
