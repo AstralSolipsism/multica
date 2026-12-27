@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,14 @@ func (env issueBaselineTestEnv) complete(wantEffective string, ids ...string) {
 }
 
 func TestClauseScopedActivation(t *testing.T) {
+	t.Run("missing stored scope never promotes a bound change", func(t *testing.T) {
+		env := newClauseDraft(t)
+		issue := dbfx.Issue(t, "Change", testutil.Cols{"project_id": env.f.project})
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
+		env.change(issue)
+		dbfx.Exec(t, "UPDATE project_baseline_clause_version SET applies_to_scope=NULL WHERE id=$1", env.target)
+		env.complete(env.basis, issue)
+	})
 	t.Run("only eligible bindings count", func(t *testing.T) {
 		env := newClauseDraft(t)
 		cols := testutil.Cols{"project_id": env.f.project}
@@ -253,5 +262,19 @@ func TestClauseActiveIdentitySurvivesHistoricalNamesake(t *testing.T) {
 	var title string
 	if err := testPool.QueryRow(ctx, "SELECT title FROM project_baseline_clause WHERE id=$1 AND NOT retired", active).Scan(&title); err != nil || title != "Updated" {
 		t.Fatal(title, err)
+	}
+}
+
+func TestClauseApprovalHidesPrivateScope(t *testing.T) {
+	env := newClauseDraft(t)
+	private := dbfx.Project(t, "Private", testutil.Cols{"visibility": "private"})
+	hidden := dbfx.Issue(t, "Private issue", testutil.Cols{"project_id": private})
+	visible := dbfx.Issue(t, "Visible issue", testutil.Cols{"project_id": env.f.project})
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{hidden, visible}})
+	var row clauseView
+	response := testutil.Call(t, testHandler.baselineClauses, env.f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&row)
+	v := row.Pending
+	if strings.Contains(response.Text(), hidden) || v.Restricted != 1 || len(v.IssueIdentifiers) != 1 || v.Scope.IssueIDs[0].String() != visible {
+		t.Fatal("expected one visible issue and a restricted count in both pending and history")
 	}
 }

@@ -1,6 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { setApiInstance } from "@multica/core/api";
+import type { ApiClient } from "@multica/core/api/client";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../test/i18n";
-import { ClauseSelection, draftClauseKeys } from "./engineering-baseline-clause-panel";
+import { ClauseSelection, ClauseVersions, draftClauseKeys } from "./engineering-baseline-clause-panel";
 
 it("shows only current explicit Wiki keys, including indented and Unicode headings", () => {
   const keys = draftClauseKeys([
@@ -15,4 +20,33 @@ it("shows only current explicit Wiki keys, including indented and Unicode headin
   );
   expect(container.textContent).not.toContain("REMOVED-1");
   expect(container.querySelectorAll('[aria-checked="true"]')).toHaveLength(1);
+});
+
+it("only lets a decider confirm the saved pending version and blocks unfinished automatic changes", async () => {
+  const activateWikiClause = vi.fn();
+  const pending = {
+    id: "v2", version_state: "approved_pending", revision_number: 2,
+    applies_to_scope: { kind: "new_issues" }, activation_rule: "manual_decider",
+  };
+  const clause = { id: "c", clause_key: "BR-4", approved_pending: pending, versions: [] };
+  setApiInstance({
+    activateWikiClause,
+    listWikiClauses: async () => [
+      { ...clause, can_decide: true },
+      { ...clause, id: "c2", clause_key: "BR-5", can_decide: false },
+      { ...clause, id: "c3", clause_key: "BR-6", can_decide: true, approved_pending: {
+        ...pending, activation_rule: "on_bound_issues_done", activation_progress: { done: 0, changes: 1 },
+      } },
+    ],
+  } as unknown as ApiClient);
+  renderWithI18n(<WorkspaceSlugProvider slug="example"><QueryClientProvider client={new QueryClient()}>
+    <ClauseVersions wsId="ws" projectId="shop" page="rules" />
+  </QueryClientProvider></WorkspaceSlugProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: name => name.includes("Clause versions") }));
+  await screen.findByText("Applicable changes completed · 0 / 1");
+  fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "BR-4 · v2" });
+  expect(activateWikiClause).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Activate" }));
+  await waitFor(() => expect(activateWikiClause).toHaveBeenCalledWith("ws", "shop", "c", "v2"));
 });

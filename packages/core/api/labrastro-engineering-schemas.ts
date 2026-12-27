@@ -367,13 +367,30 @@ export const WikiVaultImportSchema = z.object({
 
 export type WikiVaultImport = z.infer<typeof WikiVaultImportSchema>;
 
+const clauseScope = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("new_issues") }),
+  z.object({ kind: z.literal("milestone"), milestone: z.string() }),
+  z.object({ kind: z.literal("bound_issues"), issue_ids: z.array(z.string()).default([]) }),
+]);
+const activationRule = z.enum(["manual_decider", "on_bound_issues_done"]);
+export type ClauseApproval = {
+  applies_to_scope: z.infer<typeof clauseScope>;
+  activation_rule: z.infer<typeof activationRule>;
+};
+
 const WikiClauseVersionSchema = z.object({
   id: z.string().optional(),
   revision_number: z.number(),
+  applies_to_scope: clauseScope.nullish().catch(null),
+  activation_rule: activationRule.nullish().catch(null),
+  activation_progress: z.object({ changes: z.number(), done: z.number() }).optional().catch(undefined),
+  issue_identifiers: z.array(z.string()).optional().catch(undefined),
+  restricted_count: z.number().optional().catch(undefined),
   version_state: z.enum(["draft", "approved_pending", "effective", "superseded", "retired", "unknown"]).catch("unknown"),
 });
 
 export const WikiClauseSchema = z.object({
+  can_decide: z.boolean().optional().catch(false),
   id: z.string(),
   clause_key: z.string(),
   title: z.string().default(""),

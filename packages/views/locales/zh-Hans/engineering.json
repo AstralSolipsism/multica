@@ -521,6 +521,23 @@
     "error": "无法预览影响，请检查修订与 C4 模型。",
     "readOnly": "预览不会保存、通知或创建任务。"
   },
+  "approval": {
+    "permissions": "仅项目决定人可审批。驳回会保留原文，立即生效会替换现行版。批准待实施会保留现行版，并取代之前的待实施版。",
+    "scope": "适用范围",
+    "rule": "生效条件",
+    "default": "默认",
+    "new_issues": "批准后新建的任务",
+    "bound_issues": "指定任务",
+    "manual_decider": "由决定人手动生效",
+    "on_bound_issues_done": "适用的改造任务全部完成后自动生效",
+    "binding": "至少需要一项范围内的任务。请在任务中绑定此条款，关系选\"变更\"，目标选待实施版。",
+    "progress": "适用改造任务已完成 {{done}} / {{total}}",
+    "activate": "切换生效",
+    "confirm": "将 {{revision}} 设为现行版。此条款的旧现行版将归入历史，未批准的草稿将失效。",
+    "stale": "依据版本已过期。请让 Wiki 智能体按最新修订重新提案。",
+    "saved": "已批准 {{page}}#{{section}}。可在该页的\"条款版本\"中查看结果。",
+    "unavailable": "无法读取条款生效信息"
+  },
   "wikiAgent": {
     "name": "Wiki 智能体",
     "title": "咨询 Wiki 智能体",

@@ -10,7 +10,7 @@ import type { ApiClient } from "../api/client";
 import { useWorkspaceId } from "../hooks";
 import { engineeringProjectKeys, refreshEngineeringIssueTables } from "./engineering-queries";
 
-export { useWikiAgentActions } from "./wiki-agent-mutations";
+export { useActivateWikiClause, useWikiAgentActions } from "./wiki-agent-mutations";
 
 type UpdateProjectEngineeringInput = { projectId: string } &
   Parameters<ApiClient["updateProjectEngineering"]>[2];
