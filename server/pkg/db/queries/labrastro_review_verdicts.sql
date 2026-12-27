@@ -72,7 +72,7 @@ LEFT JOIN LATERAL (
     SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
       AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
-      AND (c.status = 'no_model' OR cardinality(c.changed_paths) >= p.changed_files)
+      AND (c.status = 'no_model' OR c.input_sha256 = '' OR cardinality(c.changed_paths) >= p.changed_files)
     ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) b ON true
 ORDER BY p.pr_number, p.id;

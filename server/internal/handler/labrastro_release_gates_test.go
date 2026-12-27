@@ -559,7 +559,10 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	check(409, "boundary_stale", "review_stale_patch", "qa_stale_patch", "tests_missing")
 	approve("re_review")
 	check(409, "boundary_stale")
-	run("api/orders.go", "shop/db", "shop", "passed")
+	report = run("api/orders.go", "shop/db", "shop", "passed")
 	check(200, `"missing_items":[]`)
+	// An older server writes the column defaults during a rolling upgrade.
+	dbfx.Exec(t, "UPDATE issue_pr_boundary_check SET input_sha256=DEFAULT, changed_paths=DEFAULT WHERE id=$1", report)
+	check(200, `"allowed":true`, `"missing_items":[]`)
 	updateIssueForTest(t, id, map[string]any{"status": "done"}).Want(200)
 }

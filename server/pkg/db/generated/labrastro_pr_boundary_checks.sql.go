@@ -415,10 +415,10 @@ LEFT JOIN LATERAL (
     SELECT c.id, c.c4_revision_id FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = i.id AND c.project_id = i.project_id
       AND c.pull_request_id = l.id AND c.pull_request_kind = l.kind
-      -- The file count may have become known after the check was recorded.
-      -- It only describes this comparison, never a historical head or base.
+      -- Only fingerprinted reports recorded paths. Older reports remain
+      -- readable but cannot suppress a new check on review entry.
       AND (c.head_sha <> l.head_sha OR c.base_sha <> l.base_sha
-           OR c.status = 'no_model' OR cardinality(c.changed_paths) >= l.changed_files)
+           OR c.status = 'no_model' OR c.input_sha256 = '' OR cardinality(c.changed_paths) >= l.changed_files)
       AND (NOT $2::boolean OR
           (c.head_sha = l.head_sha AND c.base_sha = l.base_sha AND c.input_sha256 <> ''))
       AND ($3::text = '' OR c.head_sha = $3)

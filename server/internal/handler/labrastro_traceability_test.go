@@ -457,7 +457,7 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 	env.milestone(issue, 1)
 	issueBaselineTestRequest(policy, "member", "POST", issue, issueBaselineTestBody(policy, "follows", "", policy.target)).Want(200)
 	env.change(issue)
-	_, post := traceDelivery(t, &f, issue)
+	pr, post := traceDelivery(t, &f, issue)
 	post("member", "primary_review", "").Want(201)
 	post("admin", "qa", dbfx.Comment(t, issue, "Refund test passed")).Want(201)
 	read := func(key string, want traceability.State) traceBinding {
@@ -471,7 +471,15 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 	}
 	checkID := read("BR-1", traceability.Verified).Patches[0].CheckID
 	env.complete(env.target, issue)
-	read("BR-1", traceability.Verified)
+	// Reports predating migration 9106 have no recorded list of changed paths.
+	dbfx.Exec(t, "UPDATE github_pull_request SET changed_files=1 WHERE id=$1", pr)
+	dbfx.Exec(t, "UPDATE issue_pr_boundary_check SET input_sha256=DEFAULT, changed_paths=DEFAULT WHERE id=$1", checkID)
+	if got := f.boundaryReport(issue); got.ID.String() != checkID || got.Status != "passed" {
+		t.Error("lost completed issue report", got)
+	}
+	if p := read("BR-1", traceability.Verified).Patches[0]; p.CheckID != checkID || p.Boundary != "passed" {
+		t.Fatal("lost historical matrix evidence", p)
+	}
 	testutil.Call(t, newEngineeringTestHandler().UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"project_id": nil}, map[string]string{"id": issue})).Want(200)
 	if dbfx.Count(t, "SELECT count(*) FROM project_engineering_issue_milestone WHERE issue_id=$1", issue) != 0 {
 		t.Fatal("move retained the delivery milestone")
