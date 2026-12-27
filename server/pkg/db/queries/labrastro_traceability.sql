@@ -15,6 +15,37 @@ LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project
 LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
 WHERE b.workspace_id = $1 AND b.issue_id = ANY(sqlc.arg(issue_ids)::uuid[]);
 
+-- name: ListTraceabilityBoundaryClauseVersions :many
+-- Share unbound clauses across the project. Only matching delivery bindings
+-- add rows, even when many issues use the same effective versions.
+SELECT c.project_id, c.clause_key, ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
+       b.issue_id, tv.revision_id AS target, tv.content_sha256 AS target_hash,
+       tv.applies_to_scope, tv.approved_at, COALESCE(m.milestone::text, '')::text AS milestone
+FROM project_baseline_clause c
+LEFT JOIN project_baseline_clause_version ev ON ev.workspace_id = c.workspace_id
+  AND ev.project_id = c.project_id AND ev.clause_id = c.id AND ev.id = c.effective_version_id
+LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id
+  AND b.issue_project_id = c.project_id AND b.target_project_id = c.project_id AND b.clause_id = c.id
+  AND (b.issue_id, b.issue_project_id) IN (
+      SELECT unnest(sqlc.arg(issue_ids)::uuid[]), unnest(sqlc.arg(project_ids)::uuid[]))
+LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = c.workspace_id
+  AND tv.project_id = c.project_id AND tv.clause_id = c.id AND tv.id = b.target_clause_version_id
+  AND tv.version_state IN ('effective', 'approved_pending')
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = c.workspace_id
+  AND m.project_id = c.project_id AND m.issue_id = b.issue_id
+WHERE c.workspace_id = $1 AND c.project_id = ANY(sqlc.arg(project_ids)::uuid[]) AND NOT c.retired;
+
+-- name: ListTraceabilityBoundaryWikiRevisions :many
+-- Each candidate revision is returned once, independently of the issue count.
+SELECT sqlc.embed(p), sqlc.embed(r), COALESCE(e.enabled, false)::boolean AS enabled
+FROM project_baseline_page p
+LEFT JOIN project_engineering e ON e.workspace_id = p.workspace_id AND e.project_id = p.project_id
+JOIN project_baseline_revision r ON r.workspace_id = p.workspace_id AND r.project_id = p.project_id AND r.page_id = p.id
+WHERE p.workspace_id = $1 AND p.project_id = ANY(sqlc.arg(project_ids)::uuid[]) AND p.archived_at IS NULL
+  AND (r.id = p.current_revision_id OR r.id = ANY(sqlc.arg(versions)::uuid[]))
+  AND strpos(lower(r.content_markdown), 'c4') > 0
+ORDER BY r.revision_number DESC;
+
 -- name: ListTraceabilityReceipts :many
 SELECT id, issue_id, task_id, workflow_step, snapshot_sha256, assembled_clauses, omitted_clauses, created_at
 FROM issue_contract_assembly_receipt

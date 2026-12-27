@@ -45,42 +45,66 @@ type boundaryVersion struct {
 	bound    bool
 }
 
-type boundaryVersions map[string]boundaryVersion
+// The matrix shares the effective versions of a project. Only bindings
+// applicable to this issue can override them.
+type boundaryVersions struct {
+	effective map[string]boundaryVersion
+	targets   map[string]boundaryVersion
+}
 
 func loadBoundaryVersions(ctx context.Context, q *db.Queries, issue db.Issue) (boundaryVersions, error) {
-	versions := boundaryVersions{}
+	versions := boundaryVersions{effective: map[string]boundaryVersion{}}
 	rows, err := q.BoundaryClauseVersions(ctx, db.BoundaryClauseVersionsParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID})
 	if err != nil {
-		return nil, err
+		return versions, err
 	}
 	for _, v := range rows {
-		if v.Target.Valid && v.Target != v.Effective {
-			var scope clauses.Scope
-			if err := json.Unmarshal(v.AppliesToScope, &scope); err != nil {
-				return nil, err
-			}
-			if !scope.Applies(issue.ID, v.Milestone, issue.CreatedAt.Time, v.ApprovedAt.Time) {
-				v.Target = pgtype.UUID{}
-			}
-		}
-		// Several relations can bind the same clause. An applicable
-		// pending target takes precedence over an effective binding.
-		if v.Target.Valid && (v.Target != v.Effective || !versions[v.ClauseKey].bound) {
-			versions[v.ClauseKey] = boundaryVersion{v.Target, v.TargetHash.String, true}
-		} else if !versions[v.ClauseKey].bound {
-			versions[v.ClauseKey] = boundaryVersion{v.Effective, v.EffectiveHash.String, false}
+		versions.effective[v.ClauseKey] = boundaryVersion{revision: v.Effective, hash: v.EffectiveHash.String}
+		if err := versions.bind(issue, v); err != nil {
+			return versions, err
 		}
 	}
 	return versions, nil
 }
 
+// Several relations can bind the same clause. An applicable pending
+// target takes precedence over an effective binding.
+func (versions *boundaryVersions) bind(issue db.Issue, v db.BoundaryClauseVersionsRow) error {
+	if !v.Target.Valid || v.Target == v.Effective && versions.targets[v.ClauseKey].bound {
+		return nil
+	}
+	if v.Target != v.Effective {
+		var scope clauses.Scope
+		if err := json.Unmarshal(v.AppliesToScope, &scope); err != nil {
+			return err
+		}
+		if !scope.Applies(issue.ID, v.Milestone, issue.CreatedAt.Time, v.ApprovedAt.Time) {
+			return nil
+		}
+	}
+	if versions.targets == nil {
+		versions.targets = map[string]boundaryVersion{}
+	}
+	versions.targets[v.ClauseKey] = boundaryVersion{v.Target, v.TargetHash.String, true}
+	return nil
+}
+
+func (versions boundaryVersions) get(key string) (boundaryVersion, bool) {
+	if v, ok := versions.targets[key]; ok {
+		return v, true
+	}
+	v, ok := versions.effective[key]
+	return v, ok
+}
+
 // A draft rename changes the live key of an implicit heading. Match its
 // original content only within the same page, preserving explicit identities.
 func (versions boundaryVersions) lookup(page string, part clauses.Section) (boundaryVersion, bool) {
-	if v, ok := versions[part.Key]; ok || part.Explicit {
+	if v, ok := versions.get(part.Key); ok || part.Explicit {
 		return v, ok
 	}
-	for key, v := range versions {
+	for key := range versions.effective {
+		v, _ := versions.get(key)
 		if v.hash == part.Hash && strings.HasPrefix(key, page+"#") {
 			return v, true
 		}
@@ -90,14 +114,10 @@ func (versions boundaryVersions) lookup(page string, part clauses.Section) (boun
 
 // Multiple fences share one model. A snapshot must match every model
 // section and belong to at least one of their selected versions.
-func (versions boundaryVersions) match(p db.ProjectBaselinePage, rev db.ProjectBaselineRevision) (eligible, pinned bool) {
+func (versions boundaryVersions) match(p db.ProjectBaselinePage, rev db.ProjectBaselineRevision, sections []clauses.Section) (eligible, pinned bool) {
 	var tracked, ownsRevision bool
-	var empty c4.Revision
 	page := p.ID.String()
-	for _, part := range clauses.Sections(page, rev.ContentMarkdown) {
-		if empty.SameSource(part.Body) {
-			continue
-		}
+	for _, part := range sections {
 		v, ok := versions.lookup(page, part)
 		if !ok {
 			continue
@@ -134,7 +154,8 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 		if err != nil {
 			return selected, err
 		}
-		for _, v := range versions {
+		for key := range versions.effective {
+			v, _ := versions.get(key)
 			if v.revision.Valid {
 				params.Versions = append(params.Versions, v.revision)
 			}
@@ -144,11 +165,46 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 	if err != nil {
 		return selected, err
 	}
-	var empty c4.Revision
-	var found, boundModel, ambiguous bool
+	var models boundaryModels
 	for _, row := range rows {
+		models.add(row, ref != "")
+	}
+	return versions.selectRevision(models, ref != "")
+}
+
+type boundaryModel struct {
+	row      db.BoundaryWikiRevisionsRow
+	sections []clauses.Section
+}
+
+type boundaryModels []boundaryModel
+
+// The query returns each revision once, newest first. Keep only sections
+// containing model fences so the same parse can serve every delivery.
+func (models *boundaryModels) add(row db.BoundaryWikiRevisionsRow, explicit bool) {
+	var empty c4.Revision
+	content := row.ProjectBaselineRevision.ContentMarkdown
+	if empty.SameSource(content) {
+		return
+	}
+	model := boundaryModel{row: row}
+	if !explicit && row.Enabled {
+		for _, part := range clauses.Sections(row.ProjectBaselinePage.ID.String(), content) {
+			if !empty.SameSource(part.Body) {
+				model.sections = append(model.sections, part)
+			}
+		}
+	}
+	*models = append(*models, model)
+}
+
+func (versions boundaryVersions) selectRevision(models boundaryModels, explicit bool) (db.BoundaryWikiRevisionsRow, error) {
+	var selected db.BoundaryWikiRevisionsRow
+	var found, boundModel, ambiguous bool
+	for i := range models {
+		row := &models[i].row
 		p, rev := row.ProjectBaselinePage, row.ProjectBaselineRevision
-		if empty.SameSource(rev.ContentMarkdown) {
+		if !explicit && rev.ID != p.CurrentRevisionID && !versions.references(rev.ID) {
 			continue
 		}
 		if !row.Enabled {
@@ -156,8 +212,8 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 		}
 		found = true
 		eligible, pinned := true, false
-		if ref == "" {
-			eligible, pinned = versions.match(p, rev)
+		if !explicit {
+			eligible, pinned = versions.match(p, rev, models[i].sections)
 		}
 		if !eligible || boundModel && !pinned {
 			continue
@@ -167,13 +223,13 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 			continue
 		}
 		ambiguous = false
-		selected, boundModel = row, pinned
+		selected, boundModel = *row, pinned
 	}
 	if ambiguous {
 		return selected, baselineError(409, "ambiguous_c4_revision")
 	}
 	if !selected.ProjectBaselineRevision.ID.Valid {
-		if ref != "" {
+		if explicit {
 			return selected, pgx.ErrNoRows
 		}
 		if found {
@@ -181,6 +237,18 @@ func boundaryRevision(ctx context.Context, q *db.Queries, issue db.Issue, ref st
 		}
 	}
 	return selected, nil
+}
+
+// Another issue's historical revision cannot make a model-less delivery
+// look unavailable. Check membership before treating a fence as found.
+func (versions boundaryVersions) references(id pgtype.UUID) bool {
+	for key := range versions.effective {
+		v, _ := versions.get(key)
+		if v.revision == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
