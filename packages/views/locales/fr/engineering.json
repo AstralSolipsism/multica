@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "Politique de livraison",
+    "mode": {
+      "off": "Désactiver",
+      "observe": "Observer",
+      "warn": "Avertir",
+      "enforce": "Imposer"
+    },
+    "hint": {
+      "off": "Ignore les contrôles et la journalisation.",
+      "observe": "Consigne les éléments manquants en silence et autorise la suite.",
+      "warn": "Affiche les éléments manquants et autorise la suite.",
+      "enforce": "Bloque l’action tant que les conditions requises ne sont pas remplies."
+    },
+    "conditions": "Conditions requises",
+    "require_review": "Revue à jour",
+    "require_qa": "QA indépendante",
+    "require_tests": "Preuves de réussite des tests",
+    "require_boundary": "Contrôle des limites si un modèle s’applique",
+    "require_decisions": "Décisions humaines prises",
+    "qaHint": "Seule la revue préalable applicable est requise pour passer en QA. Les dispenses restent valables.",
+    "notice": "Le proxy vérifie les fusions avant leur demande. Les fusions directes sur GitHub ne peuvent être auditées qu’après détection.",
+    "check": "Vérifier la livraison",
+    "target": {
+      "qa": "Passer en QA",
+      "summarizing": "Résumer",
+      "done": "Terminer",
+      "merge": "Fusionner"
+    },
+    "blocked": "Bloqué",
+    "permitted": "Autorisé avec des éléments manquants",
+    "passed": "Contrôles réussis",
+    "failed": "Impossible de lire ou de modifier les contrôles. Réessayez."
+  },
   "title": "Vue d’ensemble de l’ingénierie",
   "views": {
     "label": "Vues de l’ingénierie",

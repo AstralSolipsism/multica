@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { labrastroBaselineCommentApi } from "./labrastro-baseline-comment-api";
 import { labrastroC4Api } from "./labrastro-c4-api";
+import { labrastroReleaseGateApi } from "./labrastro-release-gate-api";
 import { labrastroBoundaryCheckApi } from "./labrastro-boundary-check-api";
 import type { ApiClient, ApiError } from "./client";
 import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseConfirmedWrite, parseRequiredResponse } from "./labrastro-api-helpers";
@@ -20,6 +21,7 @@ const labrastroEngineeringApi = {
  ...labrastroBaselineCommentApi,
  ...labrastroC4Api,
  ...labrastroBoundaryCheckApi,
+ ...labrastroReleaseGateApi,
   async uploadProjectWikiAttachment(
     this: ApiClient,
     workspaceId: string,

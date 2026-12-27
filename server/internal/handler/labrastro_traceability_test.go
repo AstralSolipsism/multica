@@ -210,6 +210,7 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 				dbfx.Exec(t, "UPDATE agent_task_queue SET issue_snapshot=issue_snapshot-'workflow_step' WHERE id=$1", f.task)
 				post("task", "primary_review", "").Want(201)
 			}
+			f.setRelease("enforce")
 			advance("qa")
 			post("task", "qa", "").Want(403)
 			claim(qa)
@@ -233,6 +234,9 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 				t.Fatal(got)
 			}
 			handoff("qa", "member", f.adminUser)
+			if body := updateIssueForTest(t, issue, map[string]any{"status": "done"}).Want(409).Text(); !strings.Contains(body, "qa_source_mismatch") {
+				t.Fatal(body)
+			}
 			if got := read(); got.Current == traceability.Verified || !got.Bindings[0].Verdicts[0].SourceMismatch || len(got.History) != len(list.Items) {
 				t.Fatal(got)
 			}

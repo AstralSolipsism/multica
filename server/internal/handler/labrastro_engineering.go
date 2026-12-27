@@ -243,6 +243,7 @@ func (h *Handler) pruneMovedIssueMilestones(event events.Event) {
 }
 
 func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
+	h.RegisterLabrastroReleaseGateRoutes(r)
 	h.RegisterLabrastroBaselineClauseRoutes(r)
 	h.RegisterLabrastroC4CanvasRoutes(r)
 	h.RegisterLabrastroC4ComponentRoutes(r)
@@ -822,6 +823,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 	if err := q.DeleteImpactActionsForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
+	if err := q.DeleteReleaseGatesForWorkspace(ctx, workspace); err != nil {
+		return err
+	}
 	if err := q.DeleteReviewVerdictsForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
@@ -841,6 +845,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 }
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
+	if err := q.DeleteReleaseGatesForProject(ctx, db.DeleteReleaseGatesForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
 	if err := q.DeleteReviewVerdictsForProject(ctx, db.DeleteReviewVerdictsForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}

@@ -1,0 +1,131 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+func TestReleaseProxyPreflight(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell gh fixture")
+	}
+	dir := t.TempDir()
+	gh := filepath.Join(dir, "gh")
+	if err := os.WriteFile(gh, []byte(`#!/bin/sh
+echo '{"number":7,"url":"https://github.com/acme/ui/pull/7","state":"'"$(cat state)"'","headRefOid":"abc","baseRefOid":"def"}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	setState := func(state string) {
+		if err := os.WriteFile(filepath.Join(dir, "state"), []byte(state), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setState("OPEN")
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		if r.URL.Path != "/api/issues/pull-requests/release-check" || body["url"] != "https://github.com/acme/ui/pull/7" || body["head_sha"] != "abc" || body["base_sha"] != "def" {
+			t.Error(r.URL, body)
+		}
+		if body["attempts"] != nil {
+			w.WriteHeader(204)
+			return
+		}
+		fmt.Fprint(w, `{"allowed":true,"attempts":["receipt"],"missing_items":[{"code":"tests_missing","detail":"No passing test","recovery_action":"Run tests"}]}`)
+	})
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{Use: "proxy"}
+	cmd.SetContext(t.Context())
+	cmd.SetErr(&stderr)
+	args := []string{"pr", "merge", "-R", "acme/ui", "--squash", "--", "7"}
+	info := classifyGHInvocation(args, "", dir)
+	out, confirm, err := preflightGHMerge(cmd, gh, os.Environ(), dir, &info, args)
+	if err != nil || confirm == nil || !slices.Equal(out[5:], []string{"--match-head-commit=abc", "--", "7"}) || !strings.Contains(stderr.String(), "Run tests") {
+		t.Fatal(err, out, stderr.String())
+	}
+	confirm()
+	if len(calls()) != 1 {
+		t.Fatal("a queued merge must not be confirmed")
+	}
+	setState("MERGED")
+	confirm()
+	if len(calls()) != 2 || calls()[1].Body["attempts"] == nil {
+		t.Fatal(calls())
+	}
+	info = classifyGHInvocation([]string{"pr", "merge", "7", "--match-head-commit", "other"}, "", dir)
+	if _, _, err := preflightGHMerge(cmd, gh, os.Environ(), dir, &info, args); err == nil || len(calls()) != 2 {
+		t.Fatal("stale head was accepted")
+	}
+}
+
+func TestReleaseProxyBlocked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell gh fixture")
+	}
+	dir := t.TempDir()
+	gh := filepath.Join(dir, "gh")
+	if err := os.WriteFile(gh, []byte(`#!/bin/sh
+echo '{"number":7,"url":"https://github.com/acme/ui/pull/7","state":"OPEN","headRefOid":"abc","baseRefOid":"def"}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		w.WriteHeader(409)
+		fmt.Fprint(w, `{"code":"release_gate_blocked","missing_items":[{"code":"open_question","recovery_action":"Answer question"}]}`)
+	})
+	cmd := &cobra.Command{Use: "proxy"}
+	var stderr bytes.Buffer
+	cmd.SetContext(t.Context())
+	cmd.SetErr(&stderr)
+	args := []string{"pr", "merge", "7", "--admin"}
+	info := classifyGHInvocation(args, "", dir)
+	if out, confirm, err := preflightGHMerge(cmd, gh, os.Environ(), dir, &info, args); err == nil || confirm != nil || out != nil || !strings.Contains(stderr.String(), "Answer question") {
+		t.Fatal(err, stderr.String())
+	}
+}
+
+func TestReleaseCheckCLI(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		switch r.URL.Path {
+		case "/api/issues/" + baselineTestIssueID + "/verdicts":
+			fmt.Fprintf(w, `{"patches":[{"number":12,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}]}`, baselineTestPageID)
+		case "/api/issues/" + baselineTestIssueID + "/release-check":
+			w.WriteHeader(409)
+			fmt.Fprint(w, `{"code":"release_gate_blocked","allowed":false,"missing_items":[{"code":"qa_missing","recovery_action":"Ask QA"}]}`)
+		case "/api/projects/" + baselineTestProject + "/engineering/release-policy":
+			fmt.Fprint(w, `{"release_gate_mode":"enforce","require_tests":false}`)
+		default:
+			t.Error(r.URL)
+		}
+	})
+	var out bytes.Buffer
+	cmd := newReleaseCheckCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{baselineTestIssueID, "--pr", "12", "--output", "json"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(out.String(), "Ask QA") {
+		t.Fatal(out.String(), err)
+	}
+	if b := calls()[1].Body; b["expected_base_sha"] != "base" || b["expected_head_sha"] != "head" || b["pull_request_id"] != baselineTestPageID {
+		t.Fatal(b)
+	}
+	cmd = newReleasePolicyCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"set", baselineTestProject, "--mode", "enforce", "--require-tests=false"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if b := calls()[2].Body; len(b) != 2 || b["release_gate_mode"] != "enforce" || b["require_tests"] != false {
+		t.Fatal(b)
+	}
+}

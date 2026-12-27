@@ -72,11 +72,12 @@ func addIssueBatchUpdateFlags(cmd *cobra.Command) {
 }
 
 type issueBatchResult struct {
-	IssueID    string `json:"issue_id"`
-	Identifier string `json:"identifier,omitempty"`
-	Outcome    string `json:"outcome"`
-	Code       string `json:"code,omitempty"`
-	Message    string `json:"message,omitempty"`
+	Release    map[string]any `json:"release_check,omitempty"`
+	IssueID    string         `json:"issue_id"`
+	Identifier string         `json:"identifier,omitempty"`
+	Outcome    string         `json:"outcome"`
+	Code       string         `json:"code,omitempty"`
+	Message    string         `json:"message,omitempty"`
 	// RunOutcome is kept so --output json passes it through.
 	RunOutcome *issueRunOutcome `json:"run_outcome,omitempty"`
 }
@@ -381,6 +382,9 @@ func printIssueBatchResults(cmd *cobra.Command, resp issueBatchResponse) error {
 			key = r.IssueID
 		}
 		reason := r.Message
+		if r.Release != nil {
+			reportReleaseItems(cmd.ErrOrStderr(), r.Release)
+		}
 		if r.Code != "" && reason == "" {
 			reason = r.Code
 		}

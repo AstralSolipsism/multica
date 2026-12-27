@@ -30,7 +30,7 @@ export const reviewVerdictSchema = z.object({
 });
 
 const verdicts = z.object({
-  patches: z.array(z.object({ pull_request_id: z.string(), number: z.number() })),
+  patches: z.array(z.object({ pull_request_id: z.string(), number: z.number(), head_sha: z.string().default(""), base_sha: z.string().default("") })),
   restricted_cross_project_count: z.number().default(0),
   items: z.array(reviewVerdictSchema.extend({
     clause_versions: z.array(clause),

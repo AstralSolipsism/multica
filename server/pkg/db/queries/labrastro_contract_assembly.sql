@@ -28,9 +28,11 @@ LEFT JOIN project_baseline_clause_version newer ON newer.workspace_id = c.worksp
 LEFT JOIN project_baseline_revision nr ON nr.workspace_id = newer.workspace_id AND nr.project_id = newer.project_id AND nr.id = newer.revision_id
 WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.issue_project_id = $3
   AND (sqlc.narg('locked_projects')::uuid[] IS NULL OR b.target_project_id = ANY(sqlc.narg('locked_projects')::uuid[]))
-  AND i.status NOT IN ('done', 'cancelled')
-  AND NOT EXISTS (SELECT 1 FROM issue_status s
-                  WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category IN ('done', 'closed'))
+  AND (sqlc.arg(include_terminal)::boolean OR (
+      i.status NOT IN ('done', 'cancelled')
+      AND NOT EXISTS (SELECT 1 FROM issue_status s
+                      WHERE s.workspace_id = i.workspace_id AND s.key = i.status AND s.category IN ('done', 'closed'))
+  ))
 ORDER BY b.target_project_id, b.clause_id, b.relation_kind;
 
 -- name: ListContractTargetRevisionsByID :many

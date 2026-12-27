@@ -48,6 +48,23 @@ func newIssueVerdictCmd() *cobra.Command {
 	return root
 }
 
+func linkedVerdictPatch(patches []map[string]any, ref string) (map[string]any, error) {
+	if ref == "" && len(patches) == 1 {
+		ref = strVal(patches[0], "pull_request_id")
+	}
+	if ref == "" {
+		return nil, fmt.Errorf("specify a linked pull request with --pr")
+	}
+	byID := map[string]map[string]any{}
+	for _, p := range patches {
+		id := strVal(p, "pull_request_id")
+		p["id"] = id
+		byID[id] = p
+	}
+	id, err := matchLinkedPullRequest(patches, ref)
+	return byID[id], err
+}
+
 func runIssueVerdict(cmd *cobra.Command, args []string) error {
 	client, err := newAPIClient(cmd)
 	if err != nil {
@@ -94,24 +111,10 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 		if err := json.Unmarshal(raw, &current); err != nil {
 			return err
 		}
-		ref := mustString(cmd, "pr")
-		if ref == "" && len(current.Patches) == 1 {
-			ref = strVal(current.Patches[0], "pull_request_id")
-		}
-		if ref == "" {
-			return fmt.Errorf("specify a linked pull request with --pr")
-		}
-		byID := map[string]map[string]any{}
-		for _, p := range current.Patches {
-			id := strVal(p, "pull_request_id")
-			p["id"] = id
-			byID[id] = p
-		}
-		id, err := matchLinkedPullRequest(current.Patches, ref)
+		pr, err := linkedVerdictPatch(current.Patches, mustString(cmd, "pr"))
 		if err != nil {
 			return err
 		}
-		pr := byID[id]
 		if strVal(pr, "base_sha") == "" {
 			return fmt.Errorf("the linked PR base is unknown; refresh the pull request before recording a verdict")
 		}
@@ -120,7 +123,7 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 		}
 		refs, _ := cmd.Flags().GetStringArray("evidence-ref")
 		body := map[string]any{
-			"pull_request_id": id, "head_sha": pr["head_sha"], "base_sha": pr["base_sha"], "contract_snapshot_sha256": current.Digest,
+			"pull_request_id": pr["pull_request_id"], "head_sha": pr["head_sha"], "base_sha": pr["base_sha"], "contract_snapshot_sha256": current.Digest,
 			"stage_kind": mustString(cmd, "stage"), "verdict": mustString(cmd, "verdict"), "reviewed_paths": paths, "evidence_refs": refs,
 		}
 		if passed, _ := cmd.Flags().GetStringArray("test-passed-ref"); len(passed) > 0 {

@@ -104,6 +104,7 @@ it("shows the old approval alongside the current patch warning and evidence", as
   });
   renderRefs("project", "peek");
   const card = within(await screen.findByRole("region", { name: "Review and QA" }));
+  expect(screen.getByRole("region", { name: "Check release conditions" })).toBeVisible();
   expect(card.getByText("Approved")).toBeVisible();
   expect(card.getByText("Patch changed")).toBeVisible();
   expect(card.getByText("BR-4 v2")).toBeVisible();
@@ -126,6 +127,7 @@ it.each([
   });
   renderRefs(projectId, "page", closed);
   const card = within(await screen.findByRole("region", { name: "Review and QA" }));
+  expect(screen.queryByRole("region", { name: "Check release conditions" })).toBeNull();
   expect(card.getByText("Approved")).toBeVisible();
   expect(card.getByText("Unknown")).toBeVisible();
   expect(card.getByRole("link", { name: "Comment abc123 · v2" })).toBeVisible();

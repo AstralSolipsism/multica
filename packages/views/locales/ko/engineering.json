@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "릴리스 정책",
+    "mode": {
+      "off": "끄기",
+      "observe": "관찰",
+      "warn": "경고",
+      "enforce": "강제"
+    },
+    "hint": {
+      "off": "검사와 감사 기록을 건너뜁니다.",
+      "observe": "누락 항목을 조용히 기록하고 작업을 허용합니다.",
+      "warn": "누락 항목을 표시하고 작업을 허용합니다.",
+      "enforce": "필수 조건을 충족할 때까지 작업을 차단합니다."
+    },
+    "conditions": "필수 조건",
+    "require_review": "현재 패치의 유효한 검토",
+    "require_qa": "독립적인 QA 승인",
+    "require_tests": "테스트 통과 증거",
+    "require_boundary": "적용할 모델이 있는 경우 경계 검사 통과",
+    "require_decisions": "사람의 결정 완료",
+    "qaHint": "QA로 이동할 때는 필요한 사전 검토만 확인합니다. 기존 면제 조건은 계속 적용됩니다.",
+    "notice": "관리 프록시는 병합 요청 전에 확인합니다. GitHub에서 직접 병합하면 감지한 후에만 감사할 수 있습니다.",
+    "check": "릴리스 조건 확인",
+    "target": {
+      "qa": "QA로 이동",
+      "summarizing": "요약",
+      "done": "완료",
+      "merge": "병합"
+    },
+    "blocked": "차단됨",
+    "permitted": "누락 항목이 있으나 진행 가능",
+    "passed": "검사 통과",
+    "failed": "검사를 불러오거나 업데이트하지 못했습니다. 다시 시도하세요."
+  },
   "title": "엔지니어링 개요",
   "views": {
     "label": "엔지니어링 보기",

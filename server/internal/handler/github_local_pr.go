@@ -440,6 +440,9 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 	pr = fresh
 
 	for issueID := range touched {
+		if state == "merged" && prevState != "merged" {
+			h.auditObservedMerge(ctx, ws.ID, issueID, pr.ID, pr.HeadSha, pr.BaseSha)
+		}
 		h.maybeAutoCompleteIssue(ctx, ws.ID, issueID, resolver)
 	}
 	h.publish(protocol.EventPullRequestUpdated, uuidToString(ws.ID), "system", "", map[string]any{

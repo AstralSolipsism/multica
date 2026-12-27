@@ -5,6 +5,7 @@ import { useV1LayoutOverride } from "@multica/core/navigation";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { cn } from "@multica/ui/lib/utils";
+import { ReleaseWarnings } from "../issues/components/release-warnings";
 import { WorkspaceTrialNotices } from "../billing/trial-notices";
 import { AppearanceSync } from "../common/appearance-sync";
 import { ModalRegistry } from "../modals/registry";
@@ -139,7 +140,8 @@ function DashboardShellFrame({
   children: ReactNode;
   extra?: ReactNode;
 }) {
-  const { workspaceV1, v1LayoutEnabled: v1Enabled } = useV1LayoutOverride(useCurrentWorkspace());
+  const workspace = useCurrentWorkspace();
+  const { workspaceV1, v1LayoutEnabled: v1Enabled } = useV1LayoutOverride(workspace);
   return (
     <SidebarProvider
       data-app-shell=""
@@ -151,6 +153,7 @@ function DashboardShellFrame({
           : "md:bg-app-shell md:[--sidebar-wrapper-fill:var(--app-shell)]",
       )}
     >
+      <ReleaseWarnings workspaceId={workspace?.id} />
       <DashboardShellBody extra={extra} v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
         {children}
       </DashboardShellBody>

@@ -2521,6 +2521,33 @@ type ProjectEngineeringIssueMilestone struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ProjectEngineeringReleaseAudit struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ProjectID       pgtype.UUID        `json:"project_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	Operation       string             `json:"operation"`
+	ReleaseGateMode string             `json:"release_gate_mode"`
+	PullRequestID   pgtype.UUID        `json:"pull_request_id"`
+	PullRequestUrl  string             `json:"pull_request_url"`
+	HeadSha         string             `json:"head_sha"`
+	BaseSha         string             `json:"base_sha"`
+	Allowed         bool               `json:"allowed"`
+	MissingItems    []byte             `json:"missing_items"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProjectEngineeringReleasePolicy struct {
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	ProjectID        pgtype.UUID `json:"project_id"`
+	ReleaseGateMode  string      `json:"release_gate_mode"`
+	RequireReview    bool        `json:"require_review"`
+	RequireQa        bool        `json:"require_qa"`
+	RequireTests     bool        `json:"require_tests"`
+	RequireBoundary  bool        `json:"require_boundary"`
+	RequireDecisions bool        `json:"require_decisions"`
+}
+
 type ProjectFile struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

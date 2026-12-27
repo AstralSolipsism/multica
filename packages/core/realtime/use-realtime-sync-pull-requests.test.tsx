@@ -89,7 +89,7 @@ describe("useRealtimeSync — pull_request events", () => {
     const deliver = mount();
     seed();
     const verdicts = issueVerdictsOptions("ws-1", "project", "issue-2").queryKey;
-    qc.setQueryData(verdicts, { patches: [{ pull_request_id: "pr-1", number: 1 }], items: [], restricted_cross_project_count: 0 });
+    qc.setQueryData(verdicts, { patches: [{ pull_request_id: "pr-1", number: 1, head_sha: "head", base_sha: "base" }], items: [], restricted_cross_project_count: 0 });
     const named = issueVerdictsOptions("ws-1", "", "issue-1").queryKey;
     const unrelated = issueVerdictsOptions("ws-1", "project", "issue-3").queryKey;
     for (const key of [named, unrelated]) qc.setQueryData(key, { patches: [], items: [], restricted_cross_project_count: 0 });

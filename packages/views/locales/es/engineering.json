@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "Política de entrega",
+    "mode": {
+      "off": "Desactivar",
+      "observe": "Observar",
+      "warn": "Avisar",
+      "enforce": "Exigir"
+    },
+    "hint": {
+      "off": "Omite las comprobaciones y el registro.",
+      "observe": "Registra lo que falta sin mostrar avisos y permite continuar.",
+      "warn": "Muestra lo que falta y permite continuar.",
+      "enforce": "Bloquea la acción hasta que se cumplan los requisitos."
+    },
+    "conditions": "Requisitos",
+    "require_review": "Revisión vigente",
+    "require_qa": "QA independiente",
+    "require_tests": "Pruebas superadas con evidencia",
+    "require_boundary": "Comprobación de límites si hay un modelo aplicable",
+    "require_decisions": "Decisiones humanas resueltas",
+    "qaHint": "Para pasar a QA solo se exige la revisión previa aplicable. Se mantienen las exenciones.",
+    "notice": "El proxy comprueba las fusiones antes de solicitarlas. Las realizadas directamente en GitHub solo pueden auditarse después de detectarlas.",
+    "check": "Comprobar la entrega",
+    "target": {
+      "qa": "Pasar a QA",
+      "summarizing": "Resumir",
+      "done": "Completar",
+      "merge": "Fusionar"
+    },
+    "blocked": "Bloqueado",
+    "permitted": "Permitido con requisitos pendientes",
+    "passed": "Comprobaciones superadas",
+    "failed": "No se pudieron leer o actualizar las comprobaciones. Inténtalo de nuevo."
+  },
   "title": "Resumen de ingeniería",
   "views": {
     "label": "Vistas de ingeniería",
