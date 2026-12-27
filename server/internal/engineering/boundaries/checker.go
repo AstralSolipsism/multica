@@ -33,7 +33,7 @@ func (r *Report) add(f Finding) {
 	case "missing_path":
 		f.MissingBasis, f.RecoveryAction = "C4 source ownership", "Map the source in metadata.path and rerun the boundary check."
 	case "missing_module":
-		f.MissingBasis, f.RecoveryAction = "valid owning go.mod", "Include go.mod at its module root as context_only and rerun the boundary check."
+		f.MissingBasis, f.RecoveryAction = "valid owning go.mod", "Supply the complete go.mod at its module root and rerun with --changed-files or --worktree."
 	case "missing_test_declaration":
 		f.MissingBasis, f.RecoveryAction = "contract test declaration", "Declare metadata.test for the component and rerun the boundary check."
 	case "unverified_test":
@@ -84,6 +84,11 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		return f
 	}
 	target, origin := m.resolve(mod, f.File, dep)
+	if origin == undetermined && path.Ext(f.File) == ".go" {
+		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
+		f.MissingBasis, f.RecoveryAction = "effective Go module version and replacement", "Check require and replace directives in go.mod and go.work, then rerun with --worktree."
+		return f
+	}
 	var owner *c4.Component
 	if target != "" {
 		owner, _ = idx.OwnerOf(target)
@@ -202,9 +207,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			}
 		}
 	}
-	if work, ok := byPath["go.work"]; ok && !work.Deleted {
-		goMods.workspace(work)
-	}
+	goMods.resolveReplacements(byPath["go.work"])
 	checked := map[string]bool{}
 	hasPaths := slices.ContainsFunc(idx.Components, func(c c4.Component) bool { return len(c.Paths) > 0 })
 	changed := false

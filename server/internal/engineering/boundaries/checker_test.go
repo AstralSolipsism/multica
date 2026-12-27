@@ -140,6 +140,8 @@ func TestDependencyOwnership(t *testing.T) {
 	files := []File{
 		{Path: "server/go.mod", ContextOnly: true, Content: `module shop
 require vendor.net/log v1.0.0
+replace vendor.net/log v1.0.0 => example.net/logger v1.2.0
+replace vendor.net/log v1.1.0 => ../packages/core
 replace example.net/core => ../packages/core
 `},
 		{Path: "server/api/orders.go", Content: `package api
@@ -284,5 +286,58 @@ func TestGoWorkspaceSibling(t *testing.T) {
 	r, err := Check(model, "", files)
 	if err != nil || r.Forbidden != 1 || r.Findings[0].Target != "db" || r.Uncovered != 0 {
 		t.Fatal(r, err)
+	}
+}
+
+func TestGoReplacementEvidence(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "db", Metadata: map[string]any{"path": "storage"}},
+	}}
+	const imports = "--- a/api/main.go\n+++ b/api/main.go\n@@ -1 +1,2 @@\n package api\n+import \"example.org/data/query\"\n"
+	const edit = imports + "--- a/api/go.mod\n+++ b/api/go.mod\n@@ -1,2 +1,2 @@\n module shop\n-go 1.23\n+go 1.24\n"
+	const create = imports + "--- /dev/null\n+++ b/api/go.mod\n@@ -0,0 +1,2 @@\n+module shop\n+replace example.org/data => ../storage\n"
+	const header = "module shop\ngo 1.24\n"
+	const require = header + "require example.org/data v1.9.0\n"
+	const local = "replace example.org/data v1.9.0 => ../storage\n"
+	const stub = "replace example.org/data v1.10.0 => ./stub\n"
+	const siblingStub = "replace example.org/data v1.9.0 => ../api/stub\n"
+	const work = "use ./api\nuse ./tools\n"
+	for _, tc := range []struct {
+		name, patch, api, workspace, tools, status string
+	}{
+		{"partial manifest", edit, "", "", "", "passed_with_unknowns"},
+		{"complete manifest", edit, require + local, "", "", "violated"},
+		{"new manifest", create, "", "", "", "violated"},
+		{"exact version", imports, require + local + stub, "", "", "violated"},
+		{"reverse order", imports, require + stub + local, "", "", "violated"},
+		{"exact before wildcard", imports, require + local + "replace example.org/data => ./stub\n", "", "", "violated"},
+		{"missing version", imports, header + local + stub, "", "", "passed_with_unknowns"},
+		{"sibling", imports, require, work, local, "violated"},
+		{"conflicting members", imports, require + local, work, siblingStub, "passed_with_unknowns"},
+		{"workspace override", imports, require, work + "replace example.org/data => ./storage\n", siblingStub, "violated"},
+		{"highest requirement", imports, require + local + stub, work, "require example.org/data v1.10.0\n", "passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var files []File
+			if tc.api != "" {
+				files = append(files, File{Path: "api/go.mod", Content: tc.api})
+			}
+			if tc.workspace != "" {
+				files = append(files, File{Path: "go.work", Content: tc.workspace}, File{Path: "tools/go.mod", Content: "module tools\n" + tc.tools})
+			}
+			r, err := Check(model, tc.patch, files)
+			if err != nil || r.Status != tc.status || len(r.Findings) == 0 {
+				t.Fatal(r, err)
+			}
+			f := r.Findings[0]
+			target := map[string]string{"violated": "db", "passed": "api"}[tc.status]
+			if f.File != "api/main.go" || f.Line != 2 || f.Dependency != "example.org/data/query" || f.Target != target {
+				t.Fatal(f)
+			}
+			if tc.status == "passed_with_unknowns" && (f.Kind != "uncovered" || f.MissingBasis == "" || f.RecoveryAction == "") {
+				t.Fatal(f)
+			}
+		})
 	}
 }
