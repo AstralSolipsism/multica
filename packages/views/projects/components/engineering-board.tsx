@@ -17,14 +17,11 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import type { EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
-import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { statusCategoryOfKey } from "@multica/core/issues";
 import { issueRouteRef, paths } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { StatusIcon } from "../../issues/components/status-icon";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { EngineeringIssueStatus } from "./engineering-issue-status";
 import { AppLink, useNavigation } from "../../navigation";
 import { EngineeringDecisions } from "./engineering-decisions";
 import { engineeringTaskGroup, isClosedEngineeringNode, type EngineeringRoadmap } from "./engineering-utils";
@@ -35,8 +32,6 @@ function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
   workspaceSlug: string;
   workspaceId: string;
 }) {
-  const statusLabel = useStatusLabel(workspaceId);
-  const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(workspaceId);
   const { getActorName } = useActorName();
   return (
     <li className="grid h-10 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border/70 py-0 last:border-b-0" data-engineering-task={node.identifier}>
@@ -52,8 +47,7 @@ function EngineeringTaskRow({ node, workspaceSlug, workspaceId }: {
           </span>
         ) : null}
         <span className="inline-flex items-center gap-1">
-          <StatusIcon status={node.status} category={statusCategoryOfKey(node.statusCategory)} color={statusColorOf(node.status)} icon={statusIconOf(node.status)} className="size-3.5 shrink-0" />
-          {statusLabel(node.status)}
+          <EngineeringIssueStatus wsId={workspaceId} status={node.status} category={node.statusCategory} />
         </span>
       </span>
     </li>

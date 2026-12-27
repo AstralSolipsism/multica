@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/c4"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/spf13/cobra"
 )
 
@@ -91,7 +89,49 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 	if format == "json" {
 		return cli.PrintJSON(out, raw)
 	}
-	var p traceability.ImpactPreviewResult
+	type element struct {
+		Title    string
+		Metadata map[string]any
+	}
+	type edge struct{ Label string }
+	type impactIssue struct {
+		Identifier, Title, Status string
+		Category                  string `json:"status_category"`
+		Links                     []struct {
+			Path     []string
+			Origin   string
+			Relation string `json:"relation_kind"`
+			Basis    int32  `json:"basis_revision"`
+			Target   int32  `json:"target_revision"`
+		}
+	}
+	var p struct {
+		Page    string `json:"page_slug"`
+		From    int32  `json:"from_revision"`
+		To      int32  `json:"to_revision"`
+		Outcome string
+		Changes []struct {
+			Operation, Kind, Ref string
+			Edit                 string `json:"edit_kind"`
+			Lineage              []string
+			Element              *struct{ Before, After *element }
+			Edge                 *struct{ Before, After *edge }
+		} `json:"semantic_changes"`
+		Paths           [][]string
+		InFlight        []impactIssue                    `json:"in_flight_issues"`
+		Historical      []impactIssue                    `json:"historical_issues"`
+		Implementations []struct{ Path, Paths []string } `json:"existing_implementations"`
+		Tests           []struct {
+			Path  []string
+			Entry string
+		} `json:"verification_entries"`
+		Uncertainties struct {
+			Restricted   int      `json:"restricted_cross_project_count"`
+			Truncated    bool     `json:"pagination_truncated"`
+			Unmapped     []string `json:"unmapped_paths"`
+			Unregistered []string
+		}
+	}
 	if err = json.Unmarshal(raw, &p); err != nil {
 		return err
 	}
@@ -106,14 +146,14 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 	for _, c := range p.Changes {
 		fmt.Fprintln(out, c.Operation, c.Kind, c.Ref, c.Edit, strings.Join(c.Lineage, ", "))
 		if c.Element != nil {
-			for i, e := range []*c4.Element{c.Element.Before, c.Element.After} {
+			for i, e := range []*element{c.Element.Before, c.Element.After} {
 				if e != nil {
 					fmt.Fprintln(out, " ", []string{"before", "after"}[i], e.Title, e.Metadata)
 				}
 			}
 		}
 		if c.Edge != nil {
-			for i, e := range []*c4.Edge{c.Edge.Before, c.Edge.After} {
+			for i, e := range []*edge{c.Edge.Before, c.Edge.After} {
 				if e != nil {
 					fmt.Fprintln(out, " ", []string{"before", "after"}[i], e.Label)
 				}
@@ -123,7 +163,7 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 	for _, path := range p.Paths {
 		fmt.Fprintln(out, "via", strings.Join(path, " → "))
 	}
-	for i, items := range [][]traceability.ImpactIssue{p.InFlight, p.Historical} {
+	for i, items := range [][]impactIssue{p.InFlight, p.Historical} {
 		for _, v := range items {
 			fmt.Fprintln(out, []string{"in_flight", "historical"}[i], v.Identifier, v.Title, v.Status, v.Category)
 			for _, link := range v.Links {

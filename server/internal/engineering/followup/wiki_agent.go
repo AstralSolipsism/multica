@@ -5,9 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/multica-ai/multica/server/internal/engineering"
-	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 // WikiTurn is persisted on the chat input, so retries retain the same
@@ -28,46 +25,6 @@ Use the Wiki and platform evidence. Cite each conclusion with slug#anchor@vN, C4
 Use multica project wiki-agent proposals %s --file <json> only when requested. To propose a rule, send {edit_kind:"contract_change",page_slug,section,base_revision_number,content_markdown,reason} with the replacement section body for a human decision. For a confirmed merged delivery, send only {edit_kind:"fact_sync",page_slug,section,base_revision_number,issue_id,pull_request_id} with UUIDs. Authorized fact sections: %s.
 Sources: %s
 %s`, t.Project, t.Epoch, t.Project, scope, strings.Join(t.Sources, ", "), t.Question)
-}
-
-// Replace only the selected clause's own body. Neither a nested section nor
-// a heading in the proposed body can silently change a second contract.
-func ChangeBody(page, content, section, body string) (string, error) {
-	merged, err := engineering.EditSectionBody(content, section, func(string) string {
-		return "\n" + strings.TrimSpace(body) + "\n\n"
-	})
-	if err != nil {
-		return "", err
-	}
-	before, after := clauses.Sections(page, content), clauses.Sections(page, merged)
-	invalid := &engineering.Error{Code: "wiki_agent_single_clause_required"}
-	if len(before) != len(after) {
-		return "", invalid
-	}
-	found := false
-	for i, c := range before {
-		found = found || c.Anchor == section
-		if c.Key != after[i].Key || (c.Anchor != section && c.Hash != after[i].Hash) {
-			return "", invalid
-		}
-	}
-	if !found {
-		return "", invalid
-	}
-	return merged, nil
-}
-
-// A fact is a server-rendered receipt, never free-form text supplied by a model.
-func DeliveryReceipt(content, section, issue, pr string, number int32) (string, error) {
-	receipt := fmt.Sprintf("> Delivery · Issue %s · merged PR #%d (%s)", issue, number, pr)
-	return engineering.EditSectionBody(content, section, func(body string) string {
-		for line := range strings.SplitSeq(body, "\n") {
-			if strings.TrimSpace(line) == receipt {
-				return body
-			}
-		}
-		return "\n" + receipt + "\n\n" + body
-	})
 }
 
 type WikiSignal struct{ Key, Source string }

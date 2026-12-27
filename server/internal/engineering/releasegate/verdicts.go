@@ -4,7 +4,7 @@ package releasegate
 import (
 	"slices"
 
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 type Patch struct {
@@ -13,13 +13,13 @@ type Patch struct {
 }
 
 type Contract struct {
-	Digest  string                `json:"contract_snapshot_sha256"`
-	Clauses []traceability.Clause `json:"clause_versions"`
+	Digest  string           `json:"contract_snapshot_sha256"`
+	Clauses []clauses.Clause `json:"clause_versions"`
 	// An inapplicable binding must not turn into a signable empty contract.
 	Incomplete bool `json:"-"`
 }
 
-func ReviewContract(receipt traceability.ContractAssemblyReceipt) Contract {
+func ReviewContract(receipt clauses.ContractAssemblyReceipt) Contract {
 	return Contract{Digest: receipt.SnapshotSHA256, Clauses: append(slices.Clone(receipt.AssembledClauses), receipt.OmittedClauses...)}
 }
 
@@ -30,31 +30,31 @@ type Review struct {
 }
 
 type Assessment struct {
-	Validity                string                `json:"validity"`
-	IncrementalRecheckPaths []string              `json:"incremental_recheck_paths"`
-	ScopeIncomplete         bool                  `json:"scope_incomplete,omitempty"`
-	AffectedClauses         []traceability.Clause `json:"affected_clauses"`
+	Validity                string           `json:"validity"`
+	IncrementalRecheckPaths []string         `json:"incremental_recheck_paths"`
+	ScopeIncomplete         bool             `json:"scope_incomplete,omitempty"`
+	AffectedClauses         []clauses.Clause `json:"affected_clauses"`
 }
 
 // Older verdicts could include a draft. Approval can change the state
 // without changing the semantic digest, but cannot validate that review.
-func unapproved(c traceability.Clause) bool {
+func unapproved(c clauses.Clause) bool {
 	return c.VersionState == "draft" || c.VersionState == "retired"
 }
 
 // Compare the same identities as Assemble, independently of presentation,
 // delivery budgets and pending-to-effective promotion. Keep removed bindings
 // visible using their last reviewed version.
-func changedClauses(before, after []traceability.Clause) []traceability.Clause {
+func changedClauses(before, after []clauses.Clause) []clauses.Clause {
 	type key struct{ project, clause, relation string }
-	identity := func(c traceability.Clause) key {
+	identity := func(c clauses.Clause) key {
 		return key{c.TargetProjectID, c.ClauseID, c.RelationKind}
 	}
-	old := make(map[key]traceability.Clause, len(before))
+	old := make(map[key]clauses.Clause, len(before))
 	for _, c := range before {
 		old[identity(c)] = c
 	}
-	changed := []traceability.Clause{}
+	changed := []clauses.Clause{}
 	for _, c := range after {
 		k := identity(c)
 		if prev, ok := old[k]; !ok || unapproved(prev) || prev.SemanticVersionID != c.SemanticVersionID || prev.BasisSemanticID != c.BasisSemanticID {
@@ -74,7 +74,7 @@ func changedClauses(before, after []traceability.Clause) []traceability.Clause {
 // includes new and deleted files as well as changes within the reviewed set.
 // Without a complete diff, retain the old scope and any newly observed paths.
 func Assess(review *Review, patch Patch, current Contract, paths []string, complete bool) Assessment {
-	a := Assessment{Validity: "missing", IncrementalRecheckPaths: []string{}, AffectedClauses: []traceability.Clause{}}
+	a := Assessment{Validity: "missing", IncrementalRecheckPaths: []string{}, AffectedClauses: []clauses.Clause{}}
 	if review == nil {
 		return a
 	}

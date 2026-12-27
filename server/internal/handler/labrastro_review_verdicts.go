@@ -14,8 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -42,9 +42,9 @@ type verdictRequest struct {
 
 type verdictItem struct {
 	db.IssueReviewVerdict
-	ReviewedPaths  []string                `json:"reviewed_paths"`
-	ClauseVersions []traceability.Clause   `json:"clause_versions"`
-	EvidenceRefs   []traceability.Evidence `json:"evidence_refs"`
+	ReviewedPaths  []string           `json:"reviewed_paths"`
+	ClauseVersions []clauses.Clause   `json:"clause_versions"`
+	EvidenceRefs   []clauses.Evidence `json:"evidence_refs"`
 	releasegate.Assessment
 	Latest         bool     `json:"latest"`
 	SourceMismatch bool     `json:"source_mismatch,omitempty"`
@@ -416,7 +416,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 // Both the issue timeline and the matrix recheck the same pinned references.
 // The matrix shares each resolved slice across all clauses in the verdict.
 type reviewRef struct{ issue, id pgtype.UUID }
-type reviewReferences map[reviewRef][]*traceability.Evidence
+type reviewReferences map[reviewRef][]*clauses.Evidence
 
 func (refs reviewReferences) collect(items []verdictItem) {
 	for _, v := range items {
@@ -579,7 +579,7 @@ func reviewComponents(ctx context.Context, q *db.Queries, issue db.Issue, contra
 	if err != nil {
 		return err
 	}
-	bound := make(map[string][]traceability.Clause)
+	bound := make(map[string][]clauses.Clause)
 	for _, c := range contract.Clauses {
 		bound[c.ClauseID] = append(bound[c.ClauseID], c)
 	}

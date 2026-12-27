@@ -7,6 +7,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
@@ -64,38 +65,38 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	if m.Current != Unverified {
 		t.Fatal(m)
 	}
-	patch := Patch{ID: "one", Head: "head", Base: "base", Boundary: "passed"}
-	review := Verdict{Reviewer: Reviewer{"agent", "reviewer"}, PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: Clause{RevisionNumber: 1}}
+	patch := clauses.Patch{ID: "one", Head: "head", Base: "base", Boundary: "passed"}
+	review := clauses.Verdict{Reviewer: clauses.Reviewer{ActorType: "agent", ActorID: "reviewer"}, PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: clauses.Clause{RevisionNumber: 1}}
 	qa := review
 	qa.Stage = "qa"
 	qa.ActorID = "tester"
-	check := func(want State, patches ...Patch) {
+	check := func(want State, patches ...clauses.Patch) {
 		t.Helper()
 		m.History = nil
-		got := m.Assess("issue", true, patches, []Verdict{review, qa})
+		got := m.Assess("issue", true, patches, []clauses.Verdict{review, qa})
 		m.Classify([]State{got.Current})
 		if m.Current != want || len(m.History) != 2 || m.History[0].Revision != 1 {
 			t.Fatalf("want %s, got %+v", want, m)
 		}
 	}
 	check(Unverified, patch)
-	qa.Evidence = []Evidence{{Kind: "attachment", ID: "file"}}
+	qa.Evidence = []clauses.Evidence{{Kind: "attachment", ID: "file"}}
 	check(Unverified, patch)
 	qa.Evidence[0].TestPassed = true
 	check(Verified, patch)
 	qa.Evidence[0].Unavailable = true
 	check(NeedsConfirmation, patch)
-	qa.Evidence = append(qa.Evidence, Evidence{Kind: "comment", ID: "result", TestPassed: true})
+	qa.Evidence = append(qa.Evidence, clauses.Evidence{Kind: "comment", ID: "result", TestPassed: true})
 	check(NeedsConfirmation, patch)
 	qa.Evidence[0].TestPassed = false
 	check(Verified, patch)
 	again := qa
 	again.Stage = "re_review"
-	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{again, qa, review}); got.Current != Unverified || got.Cells.QA == Verified || got.Cells.Tests != Verified {
+	if got := m.Assess("issue", true, []clauses.Patch{patch}, []clauses.Verdict{again, qa, review}); got.Current != Unverified || got.Cells.QA == Verified || got.Cells.Tests != Verified {
 		t.Fatal(got)
 	}
 	again.ActorType = "member"
-	if got := LatestReviews("one", []Verdict{again, qa, review}); got.SameReviewer() {
+	if got := clauses.LatestReviews("one", []clauses.Verdict{again, qa, review}); got.SameReviewer() {
 		t.Fatal(got)
 	}
 	qa.SourceMismatch = true
@@ -105,18 +106,18 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	other := patch
 	other.ID = qa.PR
 	check(Unverified, patch, other)
-	if got := m.Assess("issue", true, []Patch{patch, other}, []Verdict{review, qa}); got.Cells.Implementation != Verified || got.Cells.Review == Verified || got.Cells.QA == Verified || got.Cells.Tests == Verified {
+	if got := m.Assess("issue", true, []clauses.Patch{patch, other}, []clauses.Verdict{review, qa}); got.Cells.Implementation != Verified || got.Cells.Review == Verified || got.Cells.QA == Verified || got.Cells.Tests == Verified {
 		t.Fatal(got)
 	}
 	qa.PR = "one"
 	other.State = "closed"
 	check(Verified, patch, other)
-	block := Verdict{PR: "one", Stage: "re_review", Latest: true, Validity: "valid", Outcome: "changes_requested"}
-	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{block, review, qa}); got.Cells.Review == Verified || got.Current != Unverified {
+	block := clauses.Verdict{PR: "one", Stage: "re_review", Latest: true, Validity: "valid", Outcome: "changes_requested"}
+	if got := m.Assess("issue", true, []clauses.Patch{patch}, []clauses.Verdict{block, review, qa}); got.Cells.Review == Verified || got.Current != Unverified {
 		t.Fatal(got)
 	}
 	block.Stage = "admission"
-	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{block, review, qa}); got.Cells.Implementation == Verified || got.Current != Unverified {
+	if got := m.Assess("issue", true, []clauses.Patch{patch}, []clauses.Verdict{block, review, qa}); got.Cells.Implementation == Verified || got.Current != Unverified {
 		t.Fatal(got)
 	}
 	patch.Boundary = "violated"

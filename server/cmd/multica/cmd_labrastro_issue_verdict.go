@@ -8,9 +8,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
-	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/spf13/cobra"
 )
 
@@ -80,13 +77,11 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 		}
 		// An empty diff can be a complete comparison after a rebase.
 		if patch != "" || cmd.Name() == "record" {
-			files, err := boundaries.PatchFiles(patch)
+			delta, err := reviewedPaths(ctx, patch)
 			if err != nil {
 				return err
 			}
-			for _, file := range files {
-				paths = append(paths, file.Path)
-			}
+			paths = append(paths, delta...)
 		}
 	}
 	issue, err := resolveIssueRef(ctx, client, args[0])
@@ -146,19 +141,32 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 	return printIssueVerdicts(cmd, raw)
 }
 
+type reviewEvidence struct {
+	Kind, ID    string
+	Revision    int64
+	Unavailable bool
+	TestPassed  bool `json:"test_passed"`
+}
+
+type reviewVerdict struct {
+	ID, Verdict, Validity string
+	Stage                 string           `json:"stage_kind"`
+	SourceMismatch        bool             `json:"source_mismatch"`
+	Evidence              []reviewEvidence `json:"evidence_refs"`
+}
+
 func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 	type item struct {
-		releasegate.Assessment
-		releasegate.Patch
-		ID             string
-		Stage          string `json:"stage_kind"`
-		Verdict        string
-		Summary        string
-		Latest         bool
-		Historical     bool
-		SourceMismatch bool                    `json:"source_mismatch"`
-		Evidence       []traceability.Evidence `json:"evidence_refs"`
-		Components     []string                `json:"affected_components"`
+		reviewVerdict
+		Base                    string `json:"base_sha"`
+		Head                    string `json:"head_sha"`
+		Summary                 string
+		Latest                  bool
+		Historical              bool
+		ScopeIncomplete         bool             `json:"scope_incomplete"`
+		IncrementalRecheckPaths []string         `json:"incremental_recheck_paths"`
+		AffectedClauses         []contractClause `json:"affected_clauses"`
+		Components              []string         `json:"affected_components"`
 	}
 	var list struct {
 		Items      []item
@@ -209,7 +217,7 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 	return nil
 }
 
-func printReviewEvidence(out io.Writer, indent string, sourceMismatch bool, evidence []traceability.Evidence) {
+func printReviewEvidence(out io.Writer, indent string, sourceMismatch bool, evidence []reviewEvidence) {
 	if sourceMismatch {
 		fmt.Fprintln(out, indent+"review_source_mismatch")
 	}

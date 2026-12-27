@@ -1,10 +1,10 @@
-import React from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { EngineeringConfig, EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
 import { releasePolicyOptions } from "@multica/core/projects/queries";
 import type { MemberWithUser } from "@multica/core/types";
+import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBoard } from "./engineering-board";
@@ -12,17 +12,10 @@ import { EngineeringSettings } from "./engineering-settings";
 import { buildEngineeringRoadmap, resolveEngineeringIssueMilestones } from "./engineering-utils";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
-vi.mock("@multica/core/issue-statuses/hooks", () => ({
-  useIssueStatuses: () => ({ colorOf: () => null, iconOf: () => null }),
-}));
-vi.mock("../../issues/utils/status-label", () => ({
-  useStatusLabel: () => (status: string) => status,
-}));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Alice" }),
 }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => null }));
 vi.mock("@multica/ui/components/ui/tooltip", () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
@@ -83,27 +76,29 @@ describe("EngineeringBoard", () => {
     renderWithI18n(
       <QueryClientProvider client={qc}>
         <NavigationProvider value={{ ...navAdapter, searchParams: new URLSearchParams(search) }}>
-          <EngineeringBoard
-            workspaceSlug="acme"
-            workspaceId="ws-1"
-            roadmap={roadmap}
-            currentStage={1}
-            modeSummary="Ship clean"
-            canDecide
-            saving={false}
-            onSummarySave={onSummarySave}
-            onAdvanceStage={vi.fn(async () => true)}
-            issues={[]}
-            reviewStage={null}
-            decisionLoading={false}
-            decisionError={false}
-            onRetryDecisions={vi.fn()}
-            wikiPageCount={2}
-            latestWikiPage={{ title: "Architecture", slug: "arch", updatedAt: "" }}
-            wikiLoading={false}
-            onOpenIssues={onOpenIssues}
-            onOpenWiki={vi.fn()}
-          />
+          <EngineeringViewsProvider>
+            <EngineeringBoard
+              workspaceSlug="acme"
+              workspaceId="ws-1"
+              roadmap={roadmap}
+              currentStage={1}
+              modeSummary="Ship clean"
+              canDecide
+              saving={false}
+              onSummarySave={onSummarySave}
+              onAdvanceStage={vi.fn(async () => true)}
+              issues={[]}
+              reviewStage={null}
+              decisionLoading={false}
+              decisionError={false}
+              onRetryDecisions={vi.fn()}
+              wikiPageCount={2}
+              latestWikiPage={{ title: "Architecture", slug: "arch", updatedAt: "" }}
+              wikiLoading={false}
+              onOpenIssues={onOpenIssues}
+              onOpenWiki={vi.fn()}
+            />
+          </EngineeringViewsProvider>
         </NavigationProvider>
       </QueryClientProvider>,
     );
@@ -128,7 +123,9 @@ describe("EngineeringBoard", () => {
 
   it("previews stages in place, routes buckets/tasks to Issues, and omits All activity", () => {
     const { onOpenIssues } = renderBoard();
-    expect(screen.getByText("Task 1")).toBeInTheDocument();
+    const row = screen.getByText("Task 1").closest("li")!;
+    expect(within(row).getByText("In Progress")).toBeInTheDocument();
+    expect(row.querySelector('[data-mc="status-icon"]')).toBeInTheDocument();
     expect(screen.queryByText("Task 2")).not.toBeInTheDocument();
     expect(screen.getByText("Architecture")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /All activity/i })).not.toBeInTheDocument();

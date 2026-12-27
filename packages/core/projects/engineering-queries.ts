@@ -10,7 +10,7 @@
 import { refreshIssueTableQueries } from "../issues/projection-refresh";
 import type { IssueTableQuerySpec } from "../types";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
-import { api, type WikiPageRead } from "../api";
+import { api, type EngineeringStage, type WikiPageRead } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
 
 export { engineeringProjectKeys } from "./engineering-query-keys";
@@ -135,8 +135,29 @@ export { clauseOptions } from "./clause-queries";
 export { issueVerdictsOptions } from "./verdict-queries";
 export { issueBoundaryCheckOptions } from "./boundary-check-queries";
 export { clauseBindingKeys, issueClauseBindingsOptions, issueContractReceiptsOptions } from "./clause-binding-queries";
-export { traceabilityOptions, type TraceBinding, type TraceRow } from "./traceability-queries";
-export { impactPreviewOptions, type ImpactPreview, type ImpactRequest } from "./impact-preview-queries";
+export {
+  traceabilityOptions, type TraceBinding, type TraceRow,
+  impactPreviewOptions, type ImpactPreview, type ImpactRequest,
+} from "./traceability-queries";
 export * from "./wiki-agent-queries";
 
 export { releasePolicyOptions } from "./release-gates";
+
+export function wikiAnchorTarget(page: string, section?: string, thread?: string) {
+  return { tab: "wiki", page, ...(section && { section }), ...(thread && { thread }) } as const;
+}
+
+export function engineeringStageNumbers(configured: Iterable<number>, bound: Iterable<number>, current: number) {
+  const numbers = new Set([...configured, ...bound]);
+  if (current <= Math.max(0, ...numbers)) numbers.add(current);
+  return [...numbers].sort((a, b) => a - b);
+}
+
+export function engineeringMilestoneOptions(
+  stages: readonly EngineeringStage[], bindings: Readonly<Record<string, number>>, current: number, allowNew: boolean,
+) {
+  const titles = new Map(stages.map(({ stage, title }) => [stage, title.trim()]));
+  const numbers = engineeringStageNumbers(titles.keys(), Object.values(bindings), current);
+  if (allowNew) numbers.push((numbers.at(-1) ?? 0) + 1);
+  return numbers.map(value => ({ value, title: titles.get(value) }));
+}

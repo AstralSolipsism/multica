@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { useV1LayoutOverride } from "@multica/core/navigation";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { cn } from "@multica/ui/lib/utils";
-import { ReleaseWarnings } from "../issues/components/release-warnings";
+import { IssueImpactPreview, IssueStatusText, ReleaseWarnings } from "../issues/components/issue-engineering";
 import { WorkspaceTrialNotices } from "../billing/trial-notices";
 import { AppearanceSync } from "../common/appearance-sync";
 import { ModalRegistry } from "../modals/registry";
@@ -13,6 +13,7 @@ import { SourceBackfillModal } from "../onboarding";
 import { SHOW_SOURCE_BACKFILL } from "../onboarding/labrastro-marketing";
 import { YouShouldKnowProvider } from "../you-should-know";
 import { WindowTitleBarProvider, useWindowTitleBar } from "../platform/window-title-bar";
+import { EngineeringStatusContext } from "../projects/components/engineering-issue-status";
 import { AppRail } from "./app-rail";
 import { AppBottomBar } from "./bottom-bar";
 import { AppShellProvider } from "./app-shell-context";
@@ -27,6 +28,23 @@ import { V1CompactNavSheet, V1Sidebar } from "./v1-sidebar";
 import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { AppShellSkeleton } from "./workspace-loader";
 import { GlobalShortcuts } from "./global-shortcuts";
+
+const ImpactPreview = lazy(() => import("../projects/components/engineering-impact-preview-drawer")
+  .then(module => ({ default: module.ImpactPreviewDrawer })));
+
+function IssuePreview(props: React.ComponentProps<typeof ImpactPreview>) {
+  return <Suspense fallback={null}><ImpactPreview {...props} /></Suspense>;
+}
+
+// Shared by web and both desktop window types. Standalone issue windows
+// have no sidebar, app shell or dashboard navigation.
+export function EngineeringViewsProvider({ children }: { children: ReactNode }) {
+  return (
+    <IssueImpactPreview value={IssuePreview}>
+      <EngineeringStatusContext value={IssueStatusText}>{children}</EngineeringStatusContext>
+    </IssueImpactPreview>
+  );
+}
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -180,7 +198,9 @@ export function DashboardLayout({
           )
         }
       >
-        <DashboardShellFrame extra={extra}>{children}</DashboardShellFrame>
+        <EngineeringViewsProvider>
+          <DashboardShellFrame extra={extra}>{children}</DashboardShellFrame>
+        </EngineeringViewsProvider>
       </DashboardGuard>
     </>
   );

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -529,7 +530,7 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 	if req.Kind != "contract_change" || strings.TrimSpace(req.Reason) == "" || !wikiChangeSummaryValid(&req.Reason) || strings.TrimSpace(req.Content) == "" {
 		return baselineError(422, "invalid_wiki_change")
 	}
-	if _, err = followup.ChangeBody(page.ID.String(), target.current.ContentMarkdown, req.Section, req.Content); err != nil {
+	if _, err = clauses.ChangeBody(page.ID.String(), target.current.ContentMarkdown, req.Section, req.Content); err != nil {
 		return err
 	}
 	proposal, err := a.q.CreateWikiProposal(ctx, db.CreateWikiProposalParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, PageID: page.ID, BaseRevisionNumber: req.Base, Section: req.Section, ContentMarkdown: req.Content, Reason: req.Reason, AgentID: a.actor.id, TaskID: a.actor.task})
@@ -586,7 +587,7 @@ func (h *Handler) syncWikiFact(w http.ResponseWriter, r *http.Request, a *wikiAg
 	if i < 0 {
 		return baselineError(422, "wiki_agent_delivery_required")
 	}
-	content, err := followup.DeliveryReceipt(base.ContentMarkdown, req.Section, req.Issue.String(), req.PR.String(), patches[i].PrNumber)
+	content, err := clauses.DeliveryReceipt(base.ContentMarkdown, req.Section, req.Issue.String(), req.PR.String(), patches[i].PrNumber)
 	if err != nil {
 		return err
 	}
@@ -646,7 +647,7 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 			return nil
 		}
 		page = target.pages[target.index]
-		content, err := followup.ChangeBody(page.ID.String(), target.current.ContentMarkdown, p.Section, p.ContentMarkdown)
+		content, err := clauses.ChangeBody(page.ID.String(), target.current.ContentMarkdown, p.Section, p.ContentMarkdown)
 		if err != nil {
 			return err
 		}

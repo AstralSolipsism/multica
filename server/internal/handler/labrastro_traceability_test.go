@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -362,7 +363,7 @@ func TestTraceabilityBoundaryDeliveryScopes(t *testing.T) {
 		t.Helper()
 		var result struct{ Items []traceRow }
 		target.f.matrix("clause=BR-1").Want(200).JSON(&result)
-		patches := map[string]traceability.Patch{}
+		patches := map[string]clauses.Patch{}
 		for _, b := range result.Items[0].Bindings {
 			patches[b.IssueID] = b.Patches[0]
 		}
@@ -535,7 +536,7 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	}
 	var list verdictList
 	testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "GET", "/verdicts", nil, map[string]string{"id": issue})).Want(200).JSON(&list)
-	if !slices.Equal(list.Items[0].EvidenceRefs, b.Verdicts[0].Evidence) || !slices.ContainsFunc(list.Items[0].EvidenceRefs, func(e traceability.Evidence) bool {
+	if !slices.Equal(list.Items[0].EvidenceRefs, b.Verdicts[0].Evidence) || !slices.ContainsFunc(list.Items[0].EvidenceRefs, func(e clauses.Evidence) bool {
 		return e.ID == comment && e.TestPassed && e.Unavailable && e.Revision == 1
 	}) {
 		t.Fatal(list.Items[0].EvidenceRefs)

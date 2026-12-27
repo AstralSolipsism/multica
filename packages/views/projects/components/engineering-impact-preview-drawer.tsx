@@ -15,7 +15,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Copy, Network } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { EngineeringIssueStatus } from "./engineering-issue-status";
 import { ImpactApplyConfirm, ImpactReceiptRow } from "./engineering-impact-apply-confirm";
 import { AppLink } from "../../navigation";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
@@ -98,7 +98,6 @@ function Change({ change }: { change: ImpactPreview["semantic_changes"][number] 
 function Report({ data, wsId, projectId, request }: Props & { data: ImpactPreview; wsId: string }) {
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
-  const label = useStatusLabel(wsId);
   const [picked, setPicked] = useState(new Set<string>());
   const selected = data.actions.filter(a => picked.has(a.key));
   const byTarget = new Map<string, ImpactPreview["actions"]>();
@@ -139,7 +138,7 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
       <AppLink className="min-w-0 flex-1 font-medium hover:underline" href={paths.issueDetail(issueRouteRef({ id: issue.issue_id, identifier: issue.identifier }))}>
         <span className="text-muted-foreground">{issue.identifier}</span> {issue.title}
       </AppLink>
-      <span className={detail}>{label(issue.status)}</span>
+      <span className={detail}><EngineeringIssueStatus wsId={wsId} status={issue.status} /></span>
     </div>
     {issue.links.map((link, i) => <div className={detail} key={i}>
       {link.path.join(" → ")} · {link.relation_kind ? t(($) => $.clauseBindings[link.relation_kind!]) : t(($) => $.traceability.revision_source)}

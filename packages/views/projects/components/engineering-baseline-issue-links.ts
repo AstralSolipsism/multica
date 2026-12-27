@@ -1,8 +1,7 @@
+import { wikiAnchorTarget } from "@multica/core/projects/queries";
+
 export function wikiAnchorHref(projectHref: string, page: string, section?: string, thread?: string) {
-  const params = new URLSearchParams({ tab: "wiki", page });
-  if (section) params.set("section", section);
-  if (thread) params.set("thread", thread);
-  return `${projectHref}?${params}`;
+  return `${projectHref}?${new URLSearchParams(wikiAnchorTarget(page, section, thread))}`;
 }
 
 export function wikiStarMapHref(projectHref: string, issueId: string) {

@@ -111,18 +111,18 @@ type traceBinding struct {
 	milestone                     string
 	issueBaselineBindingItem
 	traceability.Assessment
-	Patches  []traceability.Patch   `json:"patches"`
-	Verdicts []traceability.Verdict `json:"verdicts"`
-	Receipts []traceReceipt         `json:"receipts"`
-	Notes    []traceNote            `json:"notes"`
+	Patches  []clauses.Patch   `json:"patches"`
+	Verdicts []clauses.Verdict `json:"verdicts"`
+	Receipts []traceReceipt    `json:"receipts"`
+	Notes    []traceNote       `json:"notes"`
 }
 
 type traceReceipt struct {
-	ID       string              `json:"id"`
-	Step     string              `json:"workflow_step"`
-	Snapshot string              `json:"snapshot_sha256"`
-	Clause   traceability.Clause `json:"clause"`
-	Omitted  bool                `json:"omitted"`
+	ID       string         `json:"id"`
+	Step     string         `json:"workflow_step"`
+	Snapshot string         `json:"snapshot_sha256"`
+	Clause   clauses.Clause `json:"clause"`
+	Omitted  bool           `json:"omitted"`
 }
 
 type traceNote struct {
@@ -349,9 +349,9 @@ func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *trac
 type traceIssue struct {
 	verdictContext
 	category   string
-	patches    []traceability.Patch
+	patches    []clauses.Patch
 	restricted int
-	verdicts   []traceability.Verdict
+	verdicts   []clauses.Verdict
 	receipts   []traceReceipt
 	notes      map[string][]traceNote
 }
@@ -407,7 +407,7 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 			continue
 		}
 		t.workflow = workflows[t.issue.ProjectID]
-		t.contract.Digest = traceability.SnapshotDigest(t.contract.Clauses)
+		t.contract.Digest = clauses.SnapshotDigest(t.contract.Clauses)
 		list, err := t.assessVerdicts(ctx, s.q, hidden, reviews[id], byIssue[id], nil)
 		if err != nil {
 			return err
@@ -419,8 +419,8 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 				if c.TargetProjectID != s.project.ID.String() {
 					continue
 				}
-				t.verdicts = append(t.verdicts, traceability.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
-					Reviewer: traceability.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
+				t.verdicts = append(t.verdicts, clauses.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
+					Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
 					Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
 					CreatedAt: v.CreatedAt.Time, Clause: c, Evidence: v.EvidenceRefs})
 			}
@@ -433,7 +433,7 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	for _, r := range receipts {
 		t := issues[r.IssueID]
 		for i, raw := range [][]byte{r.AssembledClauses, r.OmittedClauses} {
-			var items []traceability.Clause
+			var items []clauses.Clause
 			if err = json.Unmarshal(raw, &items); err != nil {
 				return err
 			}
@@ -479,7 +479,7 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 				continue
 			}
 		}
-		t.contract.Clauses = append(t.contract.Clauses, traceability.Clause{
+		t.contract.Clauses = append(t.contract.Clauses, clauses.Clause{
 			TargetProjectID: b.TargetProjectID.String(), ClauseID: b.ClauseID.String(), RelationKind: b.RelationKind,
 			SemanticVersionID: b.SemanticVersionID.String(), BasisSemanticID: uuidToString(b.BasisSemanticID),
 		})
@@ -560,9 +560,9 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 }
 
 func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUID, unavailable bool) {
-	t.patches = make([]traceability.Patch, 0, len(rows))
+	t.patches = make([]clauses.Patch, 0, len(rows))
 	for _, p := range rows {
-		patch := traceability.Patch{ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
+		patch := clauses.Patch{ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {
 			patch.CheckID = p.CheckID.String()
@@ -591,7 +591,7 @@ func (t *traceIssue) addNote(e db.ListTraceabilityEvidenceRow) {
 }
 
 func (t *traceIssue) binding(item issueBaselineBindingItem) traceBinding {
-	b := traceBinding{issueBaselineBindingItem: item, Patches: t.patches, Verdicts: []traceability.Verdict{}, Receipts: []traceReceipt{},
+	b := traceBinding{issueBaselineBindingItem: item, Patches: t.patches, Verdicts: []clauses.Verdict{}, Receipts: []traceReceipt{},
 		Notes: append([]traceNote{}, t.notes[item.ID+" "+item.Target.ID]...)}
 	for _, v := range t.verdicts {
 		if v.Clause.ClauseID == item.ClauseID && v.Clause.RelationKind == item.RelationKind {

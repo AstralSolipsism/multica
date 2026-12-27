@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/spf13/cobra"
 )
 
@@ -65,9 +64,9 @@ func runReleasePolicy(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	endpoint := "/api/projects/" + url.PathEscape(project) + "/engineering/release-policy"
-	var policy map[string]any
+	var raw json.RawMessage
 	if cmd.Name() == "get" {
-		err = client.GetJSON(ctx, endpoint, &policy)
+		err = client.GetJSON(ctx, endpoint, &raw)
 	} else {
 		body := map[string]any{}
 		if cmd.Flags().Changed("mode") {
@@ -78,13 +77,17 @@ func runReleasePolicy(cmd *cobra.Command, args []string) error {
 				body[strings.ReplaceAll(flag, "-", "_")], _ = cmd.Flags().GetBool(flag)
 			}
 		}
-		err = client.PatchJSON(ctx, endpoint, body, &policy)
+		err = client.PatchJSON(ctx, endpoint, body, &raw)
 	}
 	if err != nil {
 		return engineeringRequestError(err, true)
 	}
 	if output == "json" {
-		return cli.PrintJSON(cmd.OutOrStdout(), policy)
+		return cli.PrintJSON(cmd.OutOrStdout(), raw)
+	}
+	var policy map[string]any
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return err
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), policy["release_gate_mode"])
 	for _, flag := range releaseRequirements {
@@ -111,12 +114,16 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 	path := "/api/issues/" + url.PathEscape(id)
 	endpoint := path + "/release-check"
 	if history, _ := cmd.Flags().GetBool("history"); history {
-		var rows []map[string]any
-		if err = client.GetJSON(ctx, endpoint+"?history=true", &rows); err != nil {
+		var raw json.RawMessage
+		if err = client.GetJSON(ctx, endpoint+"?history=true", &raw); err != nil {
 			return err
 		}
 		if output == "json" {
-			return cli.PrintJSON(cmd.OutOrStdout(), rows)
+			return cli.PrintJSON(cmd.OutOrStdout(), raw)
+		}
+		var rows []map[string]any
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return err
 		}
 		for _, row := range rows {
 			fmt.Fprintln(cmd.OutOrStdout(), row["created_at"], row["operation"], row["release_gate_mode"], row["head_sha"])
@@ -138,15 +145,25 @@ func runReleaseCheck(cmd *cobra.Command, args []string) error {
 		}
 		body = map[string]any{"pull_request_id": p["pull_request_id"], "expected_head_sha": p["head_sha"], "expected_base_sha": p["base_sha"]}
 	}
-	var out map[string]any
-	if err = client.PostJSON(ctx, endpoint, body, &out); err != nil {
+	var raw json.RawMessage
+	err = client.PostJSON(ctx, endpoint, body, &raw)
+	if err != nil {
 		var conflict *cli.HTTPError
-		if !errors.As(err, &conflict) || conflict.StatusCode != http.StatusConflict || json.Unmarshal([]byte(conflict.Body), &out) != nil || out["code"] != "release_gate_blocked" {
+		if !errors.As(err, &conflict) || conflict.StatusCode != http.StatusConflict {
 			return err
 		}
+		raw = json.RawMessage(conflict.Body)
+	}
+	var out map[string]any
+	decodeErr := json.Unmarshal(raw, &out)
+	if err != nil && out["code"] != "release_gate_blocked" {
+		return err
+	}
+	if decodeErr != nil {
+		return decodeErr
 	}
 	if output == "json" {
-		if err := cli.PrintJSON(cmd.OutOrStdout(), out); err != nil {
+		if err := cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil {
 			return err
 		}
 	} else {
@@ -175,10 +192,13 @@ func reportReleaseWarning(w io.Writer, issue map[string]any) {
 }
 
 type mergePreflight struct {
-	Code     string                    `json:"code"`
-	Allowed  bool                      `json:"allowed"`
-	Attempts []string                  `json:"attempts"`
-	Missing  []releasegate.MissingItem `json:"missing_items"`
+	Code     string   `json:"code"`
+	Allowed  bool     `json:"allowed"`
+	Attempts []string `json:"attempts"`
+	Missing  []struct {
+		Code, Detail string
+		Recovery     string `json:"recovery_action"`
+	} `json:"missing_items"`
 }
 
 // Use the same task-scoped client as issue commands for both App and host

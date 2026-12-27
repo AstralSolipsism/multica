@@ -1,8 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance } from "@multica/core/api";
-import type { ApiClient } from "@multica/core/api/client";
+import { setApiInstance, type ApiClient } from "@multica/core/api";
 import { renderWithI18n } from "../../test/i18n";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
@@ -82,12 +81,24 @@ it("requires selected issues and submits only the chosen scope and activation ru
   }));
 });
 
+it("submits the selected project milestone for pending approval", async () => {
+  const decide = await reviewProposal();
+  fireEvent.change(screen.getByRole("combobox", { name: "Applies to" }), { target: { value: "milestone" } });
+  const milestone = await screen.findByRole("combobox", { name: "Milestone" });
+  await within(milestone).findByRole("option", { name: "M2 · Release" });
+  fireEvent.change(milestone, { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve for later" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith("ws", "shop", "proposal", {
+    decision: "approved_pending", applies_to_scope: { kind: "milestone", milestone: "2" }, activation_rule: "manual_decider",
+  }));
+});
+
 it("drops pending-only fields on immediate approval", async () => {
   const decide = await reviewProposal();
   fireEvent.change(screen.getByRole("combobox", { name: "Applies to" }), { target: { value: "milestone" } });
   expect(screen.getByRole("button", { name: "Approve for later" })).toBeDisabled();
-  fireEvent.click(await screen.findByRole("button", { name: "No milestone" }));
-  fireEvent.click(await screen.findByText("M2 · Release"));
+  const option = await screen.findByRole("option", { name: "M2 · Release" });
+  fireEvent.change(option.parentElement!, { target: { value: "2" } });
   expect(screen.getByRole("button", { name: "Approve for later" })).toBeEnabled();
   fireEvent.click(screen.getByRole("radio", { name: "Approve and activate" }));
   fireEvent.click(screen.getByRole("button", { name: "Approve and activate" }));

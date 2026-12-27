@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/internal/engineering"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -18,7 +19,7 @@ import (
 type contractContextResult struct {
 	Preview  traceability.Assembly `json:"preview"`
 	Receipts []struct {
-		traceability.ContractAssemblyReceipt
+		clauses.ContractAssemblyReceipt
 		IssueProjectID string `json:"issue_project_id"`
 		TaskID         string `json:"task_id"`
 		Phase          string `json:"trigger_phase"`

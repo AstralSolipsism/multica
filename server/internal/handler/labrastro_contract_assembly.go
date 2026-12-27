@@ -199,7 +199,7 @@ func directIssueContract(ctx context.Context, q *db.Queries, ws, issue pgtype.UU
 		}
 		groups[p] = append(groups[p], row)
 	}
-	var direct []traceability.Clause
+	var direct []clauses.Clause
 	for _, p := range projects {
 		items, err := projectContractClauses(ctx, q, ws, p, groups[p])
 		if err != nil {
@@ -210,7 +210,7 @@ func directIssueContract(ctx context.Context, q *db.Queries, ws, issue pgtype.UU
 	return traceability.Assemble(uuidToString(issue), direct), projects, nil
 }
 
-func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgtype.UUID, rows []db.ListIssueContractTargetsRow) ([]traceability.Clause, error) {
+func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgtype.UUID, rows []db.ListIssueContractTargetsRow) ([]clauses.Clause, error) {
 	var ids []pgtype.UUID
 	for _, row := range rows {
 		ids = append(ids, row.RevisionID)
@@ -228,14 +228,14 @@ func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgty
 	for _, r := range revisions {
 		byID[r.ID] = contractRevision{r.Slug, r.RevisionNumber, clauses.Sections(uuidToString(r.PageID), r.ContentMarkdown)}
 	}
-	items := make([]traceability.Clause, 0, len(rows))
+	items := make([]clauses.Clause, 0, len(rows))
 	for _, row := range rows {
 		r := byID[row.RevisionID]
 		section, err := r.section(row.ClauseKey, row.ContentSha256)
 		if err != nil {
 			return nil, err
 		}
-		c := traceability.Clause{
+		c := clauses.Clause{
 			TargetProjectID: uuidToString(project), ClauseID: uuidToString(row.ClauseID), ClauseKey: section.Key,
 			RelationKind: row.RelationKind, TargetClauseVersionID: uuidToString(row.TargetVersionID),
 			SemanticVersionID: uuidToString(row.SemanticVersionID), VersionState: row.VersionState,
@@ -263,7 +263,7 @@ func projectContractClauses(ctx context.Context, q *db.Queries, ws, project pgty
 	return items, nil
 }
 
-func (s *engineeringState) contractBackground(ctx context.Context, direct []traceability.Clause) ([]string, error) {
+func (s *engineeringState) contractBackground(ctx context.Context, direct []clauses.Clause) ([]string, error) {
 	p := s.project
 	pid := uuidToString(p.ID)
 	var idx *engineering.WikiIndex

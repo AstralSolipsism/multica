@@ -11,8 +11,34 @@ import (
 )
 
 func TestIssueVerdictRecordAndRecheck(t *testing.T) {
+	t.Chdir(initTempGitRepo(t, "https://example.test/shop.git"))
+	const path = "server/cmd/multica/api change.go"
+	if err := os.MkdirAll("server/cmd/multica", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("private change\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := boundaryGit(t.Context(), ".", "add", "-N", path); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--src-prefix=a/", "--no-prefix"} {
+		t.Run(flag, func(t *testing.T) {
+			patch, err := boundaryGit(t.Context(), ".", "diff", flag, "--", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testVerdictPaths(t, patch, path)
+		})
+	}
+	t.Run("unified", func(t *testing.T) {
+		testVerdictPaths(t, "--- a/api.go\n+++ b/api.go\n@@ -1 +1 @@\n-old\n+private change\n", "api.go")
+	})
+}
+
+func testVerdictPaths(t *testing.T, patch, path string) {
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile("delta.diff", []byte("--- a/api.go\n+++ b/api.go\n@@ -1 +1 @@\n-old\n+private change\n"), 0600); err != nil {
+	if err := os.WriteFile("delta.diff", []byte(patch), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("summary.txt", []byte("Reviewed"), 0600); err != nil {
@@ -48,7 +74,7 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 		t.Fatal(body)
 	}
 	if body["pull_request_id"] != baselineTestPageID || body["head_sha"] != "head" || body["base_sha"] != "base" || body["contract_snapshot_sha256"] != "digest" ||
-		body["stage_kind"] != "qa" || body["summary"] != "Reviewed" || fmt.Sprint(body["reviewed_paths"]) != "[api.go]" || strings.Contains(fmt.Sprint(body), "private change") {
+		body["stage_kind"] != "qa" || body["summary"] != "Reviewed" || fmt.Sprint(body["reviewed_paths"]) != "["+path+"]" || strings.Contains(fmt.Sprint(body), "private change") {
 		t.Fatal(body)
 	}
 	if _, err := run(append(record, "--head-sha", "old")...); err == nil || !strings.Contains(err.Error(), "stale_patch") || len(calls()) != 3 {
@@ -59,7 +85,7 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := calls()[3].Query
-	if q.Get("since") != baselineTestRevisionID || q.Get("changed_path") != "api.go" || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 4 {
+	if q.Get("since") != baselineTestRevisionID || q.Get("changed_path") != path || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 4 {
 		t.Fatal(q)
 	}
 	if err := os.WriteFile("delta.diff", nil, 0600); err != nil {

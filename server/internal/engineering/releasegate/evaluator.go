@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 type Policy struct {
@@ -35,8 +35,8 @@ type Input struct {
 	Target             string
 	PR                 string
 	Expected           Patch
-	Patches            []traceability.Patch
-	Verdicts           []traceability.Verdict
+	Patches            []clauses.Patch
+	Verdicts           []clauses.Verdict
 	IncompleteContract bool
 	OpenQuestion       bool
 }
@@ -46,11 +46,11 @@ func (r *Result) miss(code, detail, recovery string) {
 	r.Allowed = r.Mode != "enforce"
 }
 
-func exempt(v *traceability.Verdict) bool {
+func exempt(v *clauses.Verdict) bool {
 	return v != nil && v.Outcome == "exempted" && v.Validity == "valid" && !v.SourceMismatch && strings.TrimSpace(v.Summary) != ""
 }
 
-func (r *Result) checkVerdict(pr, stage string, v *traceability.Verdict) {
+func (r *Result) checkVerdict(pr, stage string, v *clauses.Verdict) {
 	if v.Approved() || exempt(v) {
 		return
 	}
@@ -92,7 +92,7 @@ func (p Policy) Evaluate(in Input) Result {
 			r.miss("stale_patch", prefix+"The comparison is unknown or changed.", "Refresh the linked PR and review its current head and base.")
 			continue
 		}
-		reviews := traceability.LatestReviews(patch.ID, in.Verdicts)
+		reviews := clauses.LatestReviews(patch.ID, in.Verdicts)
 		if a := reviews.Admission; a != nil && (a.Outcome == "blocked" || a.Outcome == "changes_requested") && p.RequireReview {
 			r.checkVerdict(prefix, "admission", a)
 		}
