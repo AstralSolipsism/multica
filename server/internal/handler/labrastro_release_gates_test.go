@@ -128,6 +128,46 @@ func TestReleaseWorkflowAndConcurrentRetarget(t *testing.T) {
 	}
 }
 
+func TestReleaseProjectMove(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.setRelease("enforce")
+	createTestCustomStatus(t, "qa", "started")
+	standalone := dbfx.Issue(t, "Pending decision")
+	dbfx.Comment(t, standalone, "Choose", testutil.Cols{"question": "{}"})
+	change := map[string]any{"project_id": f.project, "status": "done"}
+	if body := updateIssueForTest(t, standalone, change).Want(409).Text(); !strings.Contains(body, "open_question") {
+		t.Fatal(body)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM issue WHERE id=$1 AND project_id IS NULL AND status='todo'", standalone) != 1 {
+		t.Fatal("blocked update changed the issue")
+	}
+	source := dbfx.Project(t, "No engineering policy")
+	id := dbfx.Issue(t, "Unreviewed change", testutil.Cols{"project_id": source})
+	linkMergedGitHubPRForTest(t, id, "project-move")
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='head', base_sha='base' WHERE id=$1", githubPRIDForTest(t, "project-move", 1))
+	move := map[string]any{"before_id": nil, "after_id": nil, "project_id": f.project, "status": "qa"}
+	req := withURLParam(newRequest("POST", "/api/issues/"+id+"/move", move), "id", id)
+	if body := testutil.Call(t, testHandler.MoveIssue, req).Want(409).Text(); !strings.Contains(body, "review_missing") {
+		t.Fatal(body)
+	}
+	for _, dry := range []bool{true, false} {
+		_, batch, raw := batchUpdate(t, map[string]any{"issue_ids": []string{id}, "updates": change, "dry_run": dry})
+		if resultFor(t, batch, id).Code != "release_gate_blocked" || batch.Updated != 0 {
+			t.Fatal(raw)
+		}
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM issue WHERE id=$1 AND project_id=$2 AND status='todo'", id, source) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND NOT allowed", id, f.project) != 2 {
+		t.Fatal("move and batch should roll back and audit the destination, except in dry run")
+	}
+	f.setRelease("warn")
+	if body := updateIssueForTest(t, id, change).Want(200).Text(); !strings.Contains(body, "review_missing") ||
+		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND allowed", id, f.project) != 1 {
+		t.Fatal(body)
+	}
+}
+
 func TestReleaseBoundChanges(t *testing.T) {
 	for _, rule := range []string{"on_bound_issues_done", "manual_decider"} {
 		t.Run(rule, func(t *testing.T) {
@@ -181,6 +221,12 @@ func TestReleaseScopeAndQuestions(t *testing.T) {
 	env.change(b)
 	if body := f.checkRelease(b, map[string]any{}).Want(200).Text(); !strings.Contains(body, "contract_unavailable") {
 		t.Fatal(body)
+	}
+	destination := newBaselineWikiFixture(t)
+	destination.enable()
+	destination.setRelease("enforce")
+	if body := updateIssueForTest(t, b, map[string]any{"project_id": destination.project, "status": "done"}).Want(409).Text(); !strings.Contains(body, "contract_unavailable") {
+		t.Fatal("moving dropped a draft binding", body)
 	}
 	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a}})
 	f.setRelease("enforce")

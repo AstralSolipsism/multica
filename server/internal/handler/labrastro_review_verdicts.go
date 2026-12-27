@@ -344,10 +344,10 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if err != nil {
 		return result, err
 	}
-	return loadReviewTimeline(ctx, q, issue, hidden, patches, r.URL.Query())
+	return loadReviewTimeline(ctx, q, issue, hidden, patches, r.URL.Query(), issue.ProjectID)
 }
 
-func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
+func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, patches []db.ListReviewPatchesRow, query url.Values, bindingProject pgtype.UUID) (verdictList, error) {
 	var result verdictList
 	ids := []pgtype.UUID{issue.ID}
 	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
@@ -359,11 +359,20 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 	var contract releasegate.Contract
 	active := false
 	if issue.ProjectID.Valid {
-		projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: issue.ProjectID})
+		// During a move the bindings still belong to the locked row. The
+		// destination determines which workflow and approvals are current.
+		if !bindingProject.Valid {
+			bindingProject = issue.ProjectID
+		}
+		projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: bindingProject})
 		if err != nil {
 			return result, err
 		}
-		contract, err = reviewContract(ctx, q, issue, hidden, projects)
+		bound := issue
+		if len(projects) > 0 {
+			bound.ProjectID = bindingProject
+		}
+		contract, err = reviewContract(ctx, q, bound, hidden, projects)
 		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) && !errors.Is(err, errIssueBaselineBindingWriteChanged) {
 			return result, err

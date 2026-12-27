@@ -37,12 +37,14 @@ WITH gh AS (
 SELECT id FROM gh UNION ALL SELECT id FROM vcs;
 
 -- name: RecordReleaseAudit :one
+-- A move is evaluated before the issue changes projects. A rejection keeps
+-- the original issue row, but belongs to the destination policy.
 INSERT INTO project_engineering_release_audit
     (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, head_sha, base_sha, allowed, missing_items)
 SELECT i.workspace_id, p.id, i.id, sqlc.arg(operation)::text, sqlc.arg(release_gate_mode)::text,
        sqlc.narg(pull_request_id)::uuid, sqlc.arg(head_sha)::text, sqlc.arg(base_sha)::text,
        sqlc.arg(allowed)::boolean, sqlc.arg(missing_items)::jsonb
-FROM issue i JOIN project p ON p.id = i.project_id AND p.workspace_id = i.workspace_id
+FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
 WHERE i.workspace_id = sqlc.arg(workspace_id) AND p.id = sqlc.arg(project_id) AND i.id = sqlc.arg(issue_id)
 FOR KEY SHARE OF i, p
 RETURNING id;
@@ -74,6 +76,7 @@ DELETE FROM project_engineering_release_policy p WHERE p.workspace_id = $1;
 SELECT p.id FROM project p
 WHERE p.workspace_id = $1 AND (
     p.id = (SELECT i.project_id FROM issue i WHERE i.workspace_id = $1 AND i.id = $2)
+    OR p.id = sqlc.narg(target_project_id)::uuid
     OR p.id IN (SELECT b.target_project_id FROM issue_baseline_clause_binding b
                 WHERE b.workspace_id = $1 AND b.issue_id = $2))
 ORDER BY p.id FOR KEY SHARE;

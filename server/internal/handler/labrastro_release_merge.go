@@ -117,7 +117,7 @@ func (h *Handler) checkMerge(ctx context.Context, ws, id pgtype.UUID, target rel
 	}
 	defer tx.Rollback(ctx)
 	q := h.Queries.WithTx(tx)
-	issue, err := lockReleaseIssue(ctx, q, ws, id)
+	issue, err := lockReleaseIssue(ctx, q, db.LockReleaseProjectsParams{WorkspaceID: ws, ID: id})
 	if err != nil {
 		return nil, empty, err
 	}

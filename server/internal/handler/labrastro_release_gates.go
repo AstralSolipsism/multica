@@ -75,10 +75,11 @@ func (h *Handler) releasePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 type releaseTarget struct {
-	Status string      `json:"target_status"`
-	PR     pgtype.UUID `json:"pull_request_id"`
-	Head   string      `json:"expected_head_sha"`
-	Base   string      `json:"expected_base_sha"`
+	bindingProject pgtype.UUID
+	Status         string      `json:"target_status"`
+	PR             pgtype.UUID `json:"pull_request_id"`
+	Head           string      `json:"expected_head_sha"`
+	Base           string      `json:"expected_base_sha"`
 }
 
 func releaseStatus(ctx context.Context, q *db.Queries, ws pgtype.UUID, status string) (bool, error) {
@@ -142,7 +143,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	if target.PR.Valid {
 		patches = slices.DeleteFunc(patches, func(row db.ListReviewPatchesRow) bool { return row.ID != target.PR })
 	}
-	timeline, err := loadReviewTimeline(ctx, q, issue, hidden, patches, nil)
+	timeline, err := loadReviewTimeline(ctx, q, issue, hidden, patches, nil, target.bindingProject)
 	if err != nil {
 		return nil, err
 	}
@@ -203,14 +204,14 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	return d, nil
 }
 
-func lockReleaseIssue(ctx context.Context, q *db.Queries, ws, id pgtype.UUID) (db.Issue, error) {
-	if _, err := q.LockIssueBaselineBindingWorkspace(ctx, ws); err != nil {
+func lockReleaseIssue(ctx context.Context, q *db.Queries, lock db.LockReleaseProjectsParams) (db.Issue, error) {
+	if _, err := q.LockIssueBaselineBindingWorkspace(ctx, lock.WorkspaceID); err != nil {
 		return db.Issue{}, err
 	}
-	if err := q.LockReleaseProjects(ctx, db.LockReleaseProjectsParams{WorkspaceID: ws, ID: id}); err != nil {
+	if err := q.LockReleaseProjects(ctx, lock); err != nil {
 		return db.Issue{}, err
 	}
-	return q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{WorkspaceID: ws, ID: id})
+	return q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{WorkspaceID: lock.WorkspaceID, ID: lock.ID})
 }
 
 func (h *Handler) releaseCheck(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +242,7 @@ func (h *Handler) releaseCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	q := h.Queries.WithTx(tx)
-	issue, err = lockReleaseIssue(ctx, q, issue.WorkspaceID, issue.ID)
+	issue, err = lockReleaseIssue(ctx, q, db.LockReleaseProjectsParams{WorkspaceID: issue.WorkspaceID, ID: issue.ID})
 	if err != nil {
 		writeEngineeringError(w, err)
 		return

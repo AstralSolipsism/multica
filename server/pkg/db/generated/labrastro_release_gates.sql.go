@@ -275,19 +275,21 @@ const lockReleaseProjects = `-- name: LockReleaseProjects :exec
 SELECT p.id FROM project p
 WHERE p.workspace_id = $1 AND (
     p.id = (SELECT i.project_id FROM issue i WHERE i.workspace_id = $1 AND i.id = $2)
+    OR p.id = $3::uuid
     OR p.id IN (SELECT b.target_project_id FROM issue_baseline_clause_binding b
                 WHERE b.workspace_id = $1 AND b.issue_id = $2))
 ORDER BY p.id FOR KEY SHARE
 `
 
 type LockReleaseProjectsParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ID          pgtype.UUID `json:"id"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	ID              pgtype.UUID `json:"id"`
+	TargetProjectID pgtype.UUID `json:"target_project_id"`
 }
 
 // Take project lifetime locks in the same order as a binding write.
 func (q *Queries) LockReleaseProjects(ctx context.Context, arg LockReleaseProjectsParams) error {
-	_, err := q.db.Exec(ctx, lockReleaseProjects, arg.WorkspaceID, arg.ID)
+	_, err := q.db.Exec(ctx, lockReleaseProjects, arg.WorkspaceID, arg.ID, arg.TargetProjectID)
 	return err
 }
 
@@ -297,7 +299,7 @@ INSERT INTO project_engineering_release_audit
 SELECT i.workspace_id, p.id, i.id, $1::text, $2::text,
        $3::uuid, $4::text, $5::text,
        $6::boolean, $7::jsonb
-FROM issue i JOIN project p ON p.id = i.project_id AND p.workspace_id = i.workspace_id
+FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
 WHERE i.workspace_id = $8 AND p.id = $9 AND i.id = $10
 FOR KEY SHARE OF i, p
 RETURNING id
@@ -316,6 +318,8 @@ type RecordReleaseAuditParams struct {
 	IssueID         pgtype.UUID `json:"issue_id"`
 }
 
+// A move is evaluated before the issue changes projects. A rejection keeps
+// the original issue row, but belongs to the destination policy.
 func (q *Queries) RecordReleaseAudit(ctx context.Context, arg RecordReleaseAuditParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, recordReleaseAudit,
 		arg.Operation,

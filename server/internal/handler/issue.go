@@ -4794,6 +4794,9 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	// not also through its event wakeups.
 	writeCtx := withWakeupHandedTo(r.Context(), h.handedToAgent(r.Context(), prevIssue, params, handoff != nil))
 	flow := &issueWorkflowWrite{assign: handoff != nil}
+	if _, touched := rawFields["project_id"]; touched {
+		flow.moveTo = &params.ProjectID
+	}
 	if params.Status.Valid {
 		flow.hidden, ok = h.requestHiddenProjects(w, r, workspaceID)
 		if !ok {
@@ -5852,10 +5855,13 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		flow := &issueWorkflowWrite{hidden: hidden, assign: handoff != nil}
+		if _, touched := rawUpdates["project_id"]; touched {
+			flow.moveTo = &params.ProjectID
+		}
 		if req.DryRun {
 			result := batchIssueResult{IssueID: issueID, Identifier: identifier, Outcome: batchOutcomeWouldUpdate}
 			if params.Status.Valid {
-				flow := issueWorkflowWrite{hidden: hidden}
 				tx, err := h.TxStarter.Begin(r.Context())
 				if err == nil {
 					_, err = flow.lock(r.Context(), h.Queries.WithTx(tx), wsUUID, params.ID, params.Status.String)
@@ -5883,7 +5889,6 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		labelsChanged, propertiesChanged := false, false
 		var batchAddedLabels, batchRemovedLabels []db.IssueLabel
 		var batchPropertyChanges []batchPropertyChange
-		flow := &issueWorkflowWrite{hidden: hidden, assign: handoff != nil}
 		itemBlockers := blockers
 		switch {
 		case req.Updates.Description != nil || (issueBlockerGraphTouched(rawUpdates) && !hasLabelOps && !hasPropertyOps):

@@ -469,6 +469,7 @@ func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project d
 type issueWorkflowWrite struct {
 	hidden  projectaccess.Hidden
 	assign  bool
+	moveTo  *pgtype.UUID // nil keeps the project from the locked row
 	warning *releaseDecision
 }
 
@@ -480,18 +481,30 @@ func (flow *issueWorkflowWrite) lock(ctx context.Context, q *db.Queries, ws, id 
 	if !check {
 		return q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{ID: id, WorkspaceID: ws})
 	}
-	issue, err := lockReleaseIssue(ctx, q, ws, id)
-	if err != nil || issue.Status == status || !issue.ProjectID.Valid {
+	lock := db.LockReleaseProjectsParams{WorkspaceID: ws, ID: id}
+	if flow.moveTo != nil {
+		lock.TargetProjectID = *flow.moveTo
+	}
+	issue, err := lockReleaseIssue(ctx, q, lock)
+	if err != nil || issue.Status == status {
 		return issue, err
 	}
 	return issue, flow.check(ctx, q, issue, status)
 }
 
 func (flow *issueWorkflowWrite) check(ctx context.Context, q *db.Queries, issue db.Issue, status string) error {
+	target := releaseTarget{Status: status}
+	if flow.moveTo != nil {
+		target.bindingProject = issue.ProjectID
+		issue.ProjectID = *flow.moveTo
+	}
+	if !issue.ProjectID.Valid {
+		return nil
+	}
 	if !flow.hidden.CanSeeProject(issue.ProjectID) {
 		return pgx.ErrNoRows
 	}
-	d, err := evaluateRelease(ctx, q, issue, flow.hidden, releaseTarget{Status: status})
+	d, err := evaluateRelease(ctx, q, issue, flow.hidden, target)
 	if err != nil {
 		return err
 	}
