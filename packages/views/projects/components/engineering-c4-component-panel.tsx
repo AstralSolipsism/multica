@@ -12,6 +12,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Copy, Search, X } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
+import { Markdown } from "@multica/ui/markdown";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { wikiAnchorHref } from "./engineering-baseline-issue-links";
@@ -115,6 +116,9 @@ export function C4ComponentPanel({ wsId, projectId, model, revision, query, elem
       {drill && <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={drill}>{t(($) => $.wiki.c4.drill)} ↘</Button>}
       <IconButton type="button" size="icon-xs" label={t(($) => $.wiki.c4.close)} onClick={close}><X /></IconButton>
     </div>
+    {element?.summary?.md
+      ? <Markdown renderImage={({ alt }) => alt}>{element.summary.md}</Markdown>
+      : element?.summary?.txt}
     {result.isError ? <div role="alert">
       {denied ? t(($) => $.wiki.pageUnavailable) : t(($) => $.wiki.c4.error)}
       <Button type="button" size="xs" variant="ghost" onClick={() => void result.refetch()}>{t(($) => $.actions.retry)}</Button>
@@ -123,7 +127,6 @@ export function C4ComponentPanel({ wsId, projectId, model, revision, query, elem
         result.data.items.map(item => <ComponentDetails key={item.fqn} item={item} projectId={projectId}
           prefix={result.data.issue_prefix} locate={!element ? locate(item.fqn) : undefined} />)}
     {element && <>
-      {element.summary?.txt}
       {element.tags.filter(tag => tag !== "contract").map(tag => <Badge key={tag} variant="neutral">#{tag}</Badge>)}
       {Object.entries(element.metadata).filter(([key]) => !["clause", "clauses", "path", "test"].includes(key)).map(([name, value]) =>
         <div key={name}><span className="text-muted-foreground">{`metadata.${name}`}</span>

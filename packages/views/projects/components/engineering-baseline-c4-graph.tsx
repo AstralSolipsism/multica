@@ -14,30 +14,32 @@ const elk = new ELK({ algorithms: ["layered"] });
 const width = 202, height = 64;
 const edgeKey = (e: Link) => JSON.stringify([e.source, e.target, e.label]);
 
+function overlayItems<T>(before: T[] | undefined, after: T[] | undefined, key: (item: T) => string) {
+  const items = new Map<string, { item: T; mark: Mark }>();
+  for (const item of before ?? []) items.set(key(item), { item, mark: "−" });
+  for (const item of after ?? []) {
+    const id = key(item);
+    items.set(id, { item, mark: items.has(id) ? "" : "+" });
+  }
+  return items;
+}
+
 // LikeC4 expands includes and rolls up relationships to the visible ancestors.
 // Overlay the computed views, not all global relationships between their nodes.
 export function overlay(view: View, diff?: C4ModelDiff) {
   const change = diff?.views.find(c => (c.after ?? c.before)?.id === view.id);
   const previous = change ? change.before : view;
   const current = change ? change.after : view;
-  const oldNodes = new Map(previous?.nodes.map(n => [n.id, n]));
-  const newNodes = new Map(current?.nodes.map(n => [n.id, n]));
-  const nodes = new Map([...oldNodes, ...newNodes]);
-  const marks = new Map<string, Mark>();
+  const nodes = overlayItems(previous?.nodes, current?.nodes, n => n.id);
+  const links = overlayItems(previous?.edges, current?.edges, edgeKey);
+  const edges = Array.from(links, ([id, { item, mark }]) => ({ ...item, id, mark }));
+  const changed = new Set(diff?.elements.map(c => c.after?.id));
   for (const [id, node] of nodes) {
-    const changed = diff?.elements.some(c => c.after?.id === node.element);
-    marks.set(id, !oldNodes.has(id) ? "+" : !newNodes.has(id) ? "−" : changed ? "~" : "");
+    if (!node.mark && changed.has(node.item.element)) node.mark = "~";
+    // The enclosing scope is already the breadcrumb, not a disconnected box.
+    if (node.item.element === view.scope && !edges.some(e => e.source === id || e.target === id)) nodes.delete(id);
   }
-  const oldEdges = new Map(previous?.edges.map(e => [edgeKey(e), e]));
-  const newEdges = new Map(current?.edges.map(e => [edgeKey(e), e]));
-  const edges = [...new Map([...oldEdges, ...newEdges])].map(([id, e]) => ({
-    ...e, id, mark: !oldEdges.has(id) ? "+" : !newEdges.has(id) ? "−" : "",
-  }));
-  // The enclosing scope is already the breadcrumb, not a disconnected box.
-  for (const [id, node] of nodes) {
-    if (node.element === view.scope && !edges.some(e => e.source === id || e.target === id)) nodes.delete(id);
-  }
-  return { nodes, edges, marks };
+  return { nodes, edges };
 }
 
 type Route = Edge<{ path: string; x?: number; y?: number }, "route">;
@@ -59,22 +61,17 @@ export async function layout(scene: ReturnType<typeof overlay>, compact: boolean
       labels: !compact && scene.nodes.size <= 5 && e.label && !e.relations ? [{ text: e.label, width: Math.min(e.label.length, 12) * 12, height: 18 }] : [],
     })),
   });
-  const nodes: Node[] = graph.children!.map(n => {
-    const item = scene.nodes.get(n.id)!;
-    const mark = scene.marks.get(n.id);
+  const nodes = graph.children!.map(n => {
+    const data = scene.nodes.get(n.id)!;
+    const { item, mark } = data;
     return {
       id: n.id, position: { x: n.x!, y: n.y! }, width, height,
       sourcePosition: compact ? Position.Bottom : Position.Right, targetPosition: compact ? Position.Top : Position.Left,
       ariaLabel: item.title,
       className: cn("!rounded-lg !bg-background !text-foreground !text-left !border-border [&.selected]:!ring-2 [&.selected]:!ring-brand",
         mark === "+" && "!border-success", mark === "−" && "!border-dashed !border-destructive", mark === "~" && "!border-warning"),
-      data: { label: <div className="flex h-full flex-col justify-center gap-1" title={item.title}>
-        <div className="flex items-center gap-1 text-caption font-medium">
-          {mark}<span className="truncate">{item.title}</span>{item.navigate_to && <span className="ml-auto">↘</span>}
-        </div>
-        <span className="truncate font-mono text-micro text-muted-foreground">{item.element}</span>
-      </div> },
-    };
+      data,
+    } satisfies Node;
   });
   const edges: Route[] = graph.edges!.map((edge, i) => {
     const e = scene.edges[i]!;
@@ -107,7 +104,7 @@ function FitOnResize() {
 
 export default function C4Graph({ view, diff, compact, selected, select, drill }: {
   view: View; compact: boolean; diff?: C4ModelDiff; selected?: string;
-  select: (id?: string) => void; drill: (view: string) => void;
+  select: (id?: string) => void; drill: (target?: string) => (() => void) | undefined;
 }) {
   const { t } = useT("engineering");
   const { resolvedTheme } = useTheme();
@@ -121,16 +118,24 @@ export default function C4Graph({ view, diff, compact, selected, select, drill }
   }, [scene, compact]);
   if (graph === null) return <div role="alert">{t(($) => $.wiki.c4.error)}</div>;
   if (!graph) return <div aria-busy="true" />;
-  return <ReactFlow nodes={graph.nodes.map(n => ({ ...n, selected: n.id === selected }))} edges={graph.edges.map(e => selected && e.source !== selected && e.target !== selected
+  const nodes = graph.nodes.map(n => {
+    const { item, mark } = n.data;
+    const navigate = drill(item.navigate_to);
+    const label = <div className="flex h-full flex-col justify-center gap-1" title={item.title}>
+      <div className="flex items-center gap-1 text-caption font-medium">
+        {mark}<span className="truncate">{item.title}</span>{navigate && <span className="ml-auto">↘</span>}
+      </div>
+      <span className="truncate font-mono text-micro text-muted-foreground">{item.element}</span>
+    </div>;
+    return { ...n, selected: n.id === selected, data: { label, navigate } };
+  });
+  return <ReactFlow nodes={nodes} edges={graph.edges.map(e => selected && e.source !== selected && e.target !== selected
       ? { ...e, style: { ...e.style, opacity: 0.25 } } : e)}
     colorMode={resolvedTheme === "dark" ? "dark" : "light"}
     edgeTypes={edgeTypes} fitView fitViewOptions={fitOptions} minZoom={0.05}
     nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false}
     onPaneClick={() => select()} onNodeClick={(_, node) => select(node.id)}
-    onNodeDoubleClick={(_, node) => {
-      const target = scene.nodes.get(node.id)?.navigate_to;
-      if (target) drill(target);
-    }}>
+    onNodeDoubleClick={(_, node) => node.data.navigate?.()}>
     <FitOnResize />
     <Background gap={18} color="var(--border)" />
     <Controls showInteractive={false} orientation="horizontal" fitViewOptions={fitOptions} />

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
@@ -51,13 +51,21 @@ it("renders the same pinned revision offline from repositories, drills down and 
   qc.setQueryData(workspaceKeys.list(), [{ slug: "acme", id: "ws" }]);
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (path: string) => {
+    const url = new URL(path);
+    if (url.pathname === `/api/projects/${projectId}/baseline/c4/components`) {
+      requests.push(url.searchParams.get("revision") + ":" + url.searchParams.get("query"));
+      return Response.json({ issue_prefix: "AC", items: [] });
+    }
     requests.push(path);
-    const revision = Number(new URL(path).searchParams.get("revision"));
+    const revision = Number(url.searchParams.get("revision"));
     return Response.json({
       revision_number: revision, latest_revision_number: 3, is_stale_render: revision === 2,
       page_id: page, page_slug: "map", source_sha256: "sha",
-      elements: [node, child].map(n => ({ ...n, tags: [], metadata: {}, kind: "system" })),
-      edges: [], views: [index, inside], diagnostics: [],
+      elements: [
+        { ...node, tags: [], metadata: {}, kind: "system", summary: { md: "**Checkout** ![logo](https://repo.test/logo.png)" } },
+        { ...child, tags: [], metadata: {}, kind: "container", summary: { txt: "**Literal**" } },
+      ],
+      edges: [], views: [index, { ...inside, nodes: [{ ...child, navigate_to: "missing" }] }], diagnostics: [],
     });
   });
   setApiInstance(new ApiClient("https://wiki.test"));
@@ -74,23 +82,50 @@ it("renders the same pinned revision offline from repositories, drills down and 
     </QueryClientProvider>,
   );
   const refresh = await screen.findAllByRole("button", { name: "Show latest" });
-  expect([...container.querySelectorAll("[data-c4]")].map(el => el.getAttribute("data-c4"))).toEqual(["wiki", "issue", "chat"]);
-  const boxes = await screen.findAllByText("Shop");
-  fireEvent.doubleClick(boxes[0]!);
-  expect(await screen.findByText("Orders")).toBeInTheDocument();
+  const cards = [...container.querySelectorAll<HTMLElement>("[data-c4]")];
+  expect(cards.map(el => el.dataset.c4)).toEqual(["wiki", "issue", "chat"]);
+  for (const card of cards) {
+    const ui = within(card);
+    const shop = await ui.findByText("Shop");
+    expect(ui.getByText("↘")).toBeInTheDocument();
+    fireEvent.click(shop);
+    const details = ui.getByRole("complementary");
+    expect(within(details).getByText("Checkout").tagName).toBe("STRONG");
+    expect(details.querySelector("img")).toBeNull();
+    const drill = ui.getByRole("button", { name: "Drill down ↘" });
+    if (card.dataset.c4 === "issue") fireEvent.click(drill);
+    else fireEvent.doubleClick(shop);
+    const orders = await ui.findByText("Orders");
+    fireEvent.click(orders);
+    expect(ui.queryByText("↘")).toBeNull();
+    expect(ui.queryByRole("button", { name: "Drill down ↘" })).toBeNull();
+    fireEvent.doubleClick(orders);
+    expect(ui.getByRole("combobox", { name: "View" })).toHaveValue("inside");
+    expect(ui.getByRole("complementary")).toHaveTextContent("**Literal**");
+    fireEvent.click(ui.getByRole("button", { name: "index ›" }));
+    expect(await ui.findByText("Shop")).toBeInTheDocument();
+  }
   fireEvent.click(refresh[2]!);
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Show latest" })).toHaveLength(2));
-  expect(requests).toEqual([2, 3].map(n => `https://wiki.test/api/projects/${projectId}/baseline/pages/${page}/c4?revision=${n}`));
+  const canvas = `https://wiki.test/api/projects/${projectId}/baseline/pages/${page}/c4?revision=`;
+  expect(requests).toEqual([canvas + "2", ...cards.flatMap(() => ["2:shop", "2:shop.api"]), canvas + "3"]);
   qc.clear();
 });
 
-it("keeps the removed node and directed relationship in the computed diff layer", async () => {
+it("keeps removed relationships and marks changed and added nodes in the computed view", async () => {
   const edge = { source: node.id, target: child.id, label: "calls" };
   const before = { ...index, nodes: [node, child], edges: [edge] };
+  const added = { id: "stock", element: "stock", title: "Stock" };
+  const nextEdge = { ...edge, target: added.id };
+  const after = { ...index, nodes: [node, added], edges: [nextEdge] };
+  const shop = { ...node, kind: "system", tags: [], metadata: {} };
   const revision = { page_slug: "map", revision_number: 1, latest_revision_number: 1, source_sha256: "", is_stale_render: false };
-  const scene = overlay(index, { from: revision, to: revision, views: [{ before, after: index }], elements: [], edges: [{ before: edge }] });
-  expect(scene.marks.get(child.id)).toBe("−");
-  expect(scene.edges[0]?.mark).toBe("−");
+  const scene = overlay(after, { from: revision, to: revision, views: [{ before, after }],
+    elements: [{ before: { ...shop, title: "Store" }, after: shop }], edges: [{ before: edge }, { after: nextEdge }] });
+  expect(scene.nodes.get(node.id)?.mark).toBe("~");
+  expect(scene.nodes.get(added.id)?.mark).toBe("+");
+  expect(scene.nodes.get(child.id)?.mark).toBe("−");
+  expect(scene.edges).toMatchObject([{ ...edge, mark: "−" }, { ...nextEdge, mark: "+" }]);
   const graph = await layout(scene, false);
   expect(graph.edges[0]?.data?.path.startsWith("M")).toBe(true);
   expect(graph.nodes[0]?.position).not.toEqual(graph.nodes[1]?.position);

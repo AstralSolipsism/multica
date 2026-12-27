@@ -14,7 +14,7 @@ const revision = z.object({
 const element = z.object({
   id: z.string(), title: z.string(), kind: z.string(), parent: z.string().optional(),
   tags: z.array(z.string()), metadata: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
-  summary: z.object({ txt: z.string().optional() }).optional(),
+  summary: z.object({ txt: z.string().optional(), md: z.string().optional() }).optional(),
 }).passthrough();
 const edge = z.object({
   source: z.string(), target: z.string(), label: z.string(), relations: z.array(z.string()).optional(),

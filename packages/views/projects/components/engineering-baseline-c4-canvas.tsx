@@ -20,7 +20,6 @@ import { C4ComponentPanel, C4Lookup } from "./engineering-c4-component-panel";
 import { ImpactPreviewDrawer } from "./engineering-impact-preview-drawer";
 
 const Graph = lazy(() => import("./engineering-baseline-c4-graph"));
-type View = C4CanvasModel["views"][number];
 type Props = Omit<C4Reference, "view"> & { view?: string; variant: "wiki" | "issue" | "chat" };
 const selectStyle = "h-7 max-w-full min-w-0 rounded-md border bg-background px-1.5 text-caption";
 
@@ -82,9 +81,9 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
   const model = query.data;
   const latest = model.latest_revision_number;
   const diff = comparison.isSuccess ? comparison.data : undefined;
-  const views: View[] = [...model.views];
-  for (const change of diff?.views ?? []) if (change.before && !change.after) views.push(change.before);
-  const view = views.find(v => v.id === trail.at(-1)) ?? views.find(v => v.id === "index") ?? views[0];
+  const views = new Map(model.views.map(v => [v.id, v]));
+  for (const { before, after } of diff?.views ?? []) if (before && !after) views.set(before.id, before);
+  const view = views.get(trail.at(-1) ?? "index") ?? views.get("index") ?? views.values().next().value;
   const old = diff?.views.find(c => c.before?.id === view?.id)?.before;
   const node = view?.nodes.find(n => n.id === selected) ?? old?.nodes.find(n => n.id === selected);
   const active = model.elements.find(e => e.id === node?.element);
@@ -92,13 +91,16 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
   const endpoint = (id: string) => view?.nodes.find(n => n.id === id)?.element ?? id;
   const lookup = item?.id ?? selection.query;
   function locate(fqn: string) {
-    const target = [view, ...views].find(v => v?.nodes.some(n => n.element === fqn));
+    const target = [view, ...views.values()].find(v => v?.nodes.some(n => n.element === fqn));
     const match = target?.nodes.find(n => n.element === fqn);
     if (!target || !match) return undefined;
     return () => { if (target !== view) go([target.id]); select(match.id); };
   }
   function go(ids: string[]) { select(undefined); setTrail(ids); }
-  function drill(target: string) { if (view) go([...trail.slice(0, -1), view.id, target]); }
+  function drill(target?: string) {
+    if (!view || !target || !views.has(target)) return undefined;
+    return () => go([...trail.slice(0, -1), view.id, target]);
+  }
   function switchRevision(value: number) { setNumber(value); compare(0); go(view ? [view.id] : []); }
   const revisions = Array.from({ length: latest }, (_, i) => latest - i);
   async function copy() {
@@ -122,7 +124,7 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
         {revisions.map(n => <option key={n} value={n}>{`r${n}`}</option>)}
       </select>
       {view && <select value={view.id} className={cn(selectStyle, "max-w-60")} aria-label={t(($) => $.wiki.c4.view)} onChange={e => go([e.target.value])}>
-        {views.map(v => <option key={v.id} value={v.id}>{v.title}</option>)}
+        {[...views.values()].map(v => <option key={v.id} value={v.id}>{v.title}</option>)}
       </select>}
       {latest > 1 && <select className={selectStyle} value={base} aria-label={t(($) => $.wiki.historyBaseLabel)} onChange={e => { compare(Number(e.target.value)); select(undefined); }}>
         <option value={0}>{t(($) => $.wiki.c4.diff)}</option>
@@ -161,7 +163,7 @@ export function BaselineC4Canvas({ projectId, page, revision, view: initial, var
             links={view.edges.filter(e => e.source === selected || e.target === selected).map(e => ({
               ...e, source: endpoint(e.source), target: endpoint(e.target),
             }))}
-            drill={node?.navigate_to && views.some(v => v.id === node.navigate_to) ? () => drill(node.navigate_to!) : undefined} />}
+            drill={drill(node?.navigate_to)} />}
         </div>
       </>}
     {diff && <Changes diff={diff} />}
