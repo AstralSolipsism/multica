@@ -610,6 +610,13 @@
     "ask": "Posez une question sur cette révision ou sa mise en œuvre...",
     "hint": "Seules les conclusions sélectionnées seront publiées."
   },
+  "testEvidence": {
+    "reference": "Référence",
+    "review_attested": "Confirmation de revue",
+    "ci": "Vérification CI",
+    "accepted": "Retenue",
+    "ignored": "Non retenue"
+  },
   "traceability": {
     "title": "Traçabilité",
     "implementation": "PR de mise en œuvre",

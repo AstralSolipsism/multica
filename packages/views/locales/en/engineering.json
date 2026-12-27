@@ -610,6 +610,13 @@
     "ask": "Ask about this revision or its implementation...",
     "hint": "Only conclusions you select are posted to issues."
   },
+  "testEvidence": {
+    "reference": "Reference",
+    "review_attested": "Reviewer confirmation",
+    "ci": "CI check",
+    "accepted": "Accepted",
+    "ignored": "Not accepted"
+  },
   "traceability": {
     "title": "Traceability",
     "implementation": "Implementation PR",

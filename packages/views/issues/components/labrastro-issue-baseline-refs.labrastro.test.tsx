@@ -119,7 +119,7 @@ it("shows the old approval alongside the current patch warning and evidence", as
   expect(card.getByText("server/main.go")).toBeVisible();
   expect(card.getByText("Partial list. Check the full diff.")).toBeVisible();
   expect(card.getByRole("link", { name: "Comment abc123 · v2" }).getAttribute("href")).toContain("#comment-abc123");
-  expect(card.getByText("Tests · Evidence changed or unavailable")).toBeVisible();
+  expect(card.getByText("Reviewer confirmation · Comment old · Evidence changed or unavailable")).toBeVisible();
   expect(card.getAllByRole("link")).toHaveLength(1);
 });
 

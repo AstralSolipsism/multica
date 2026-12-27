@@ -12,7 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ChevronRight } from "@multica/ui/icons";
-import { useDownloadAttachment } from "../../editor/use-download-attachment";
+import { EvidenceLink, TestEvidenceList } from "../../common/test-evidence-list";
 import { useT, useTimeAgo } from "../../i18n";
 import { EngineeringIssueStatus } from "./engineering-issue-status";
 import { PanelDisclosure } from "../../layout/panel-nav";
@@ -136,7 +136,8 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
   const { t } = useT("engineering");
   const paths = useWorkspacePaths();
   const timeAgo = useTimeAgo();
-  const download = useDownloadAttachment();
+  const displayed = new Set(column === "tests" ? b.patches.flatMap(p =>
+    p.test_evidence.flatMap(e => "verdict_id" in e ? [e.verdict_id] : [])) : []);
   const validity = (v: TraceBinding["verdicts"][number]) => {
     if (!v.latest) return t(($) => $.reviews.history);
     if (v.validity !== "valid") return t(($) => $.reviews.validity[v.validity]);
@@ -165,7 +166,8 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
         {r.workflow_step} · {r.omitted ? t(($) => $.traceability.omitted) : t(($) => $.traceability.assembled)} {revision(r.clause)}
       </div>)}
     </>}
-    {column !== "implementation" && b.verdicts.filter(v => inColumn(v, column)).map(v =>
+    {column === "tests" && <TestEvidenceList wsId={wsId} issue={issue} patches={b.patches} />}
+    {column !== "implementation" && b.verdicts.filter(v => inColumn(v, column) && !displayed.has(v.id)).map(v =>
       <div key={v.id} className="space-y-1 border-t pt-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span>{t(($) => $.reviews.stage[v.stage_kind])} · {t(($) => $.reviews.outcome[v.verdict])}</span>
@@ -177,9 +179,8 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
         </div>
         {v.summary && <p>{v.summary}</p>}
         <div className="flex flex-wrap gap-x-3 empty:hidden">
-          {v.evidence_refs.filter(e => column !== "tests" || e.test_passed).map(e => e.unavailable ? <span key={e.id} className="text-warning">{t(($) => $.traceability.unavailable)}</span>
-            : e.kind === "comment" ? <AppLink key={e.id} className={link} href={`${issue}#comment-${e.id}`}>{t(($) => $.reviews.comment)} · {t(($) => $.wiki.versionPill, { number: e.revision })}</AppLink>
-            : e.kind === "attachment" && <button key={e.id} type="button" className={link} onClick={() => void download(e.id, wsId)}>{t(($) => $.reviews.attachment)} {e.id.slice(0, 6)}</button>)}
+          {v.evidence_refs.filter(e => column !== "tests" || e.test_passed).map(e =>
+            <EvidenceLink key={e.id} wsId={wsId} issue={issue} evidence={e} showRole />)}
         </div>
       </div>)}
     {b.notes.filter(n => n.column === column).map(n => <p key={n.comment_id}>

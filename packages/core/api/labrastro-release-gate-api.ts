@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ApiClient } from "./client";
+import { testPatchSchema } from "./labrastro-verdict-api";
 import { ApiError, errorCode } from "./errors";
 import { clientFetch, parseConfirmedWrite, parseRequiredResponse } from "./labrastro-api-helpers";
 
@@ -17,6 +18,7 @@ export type ReleasePolicy = z.infer<typeof policy>;
 const decision = z.object({
   release_gate_mode: mode,
   allowed: z.boolean(),
+  patches: z.array(testPatchSchema).default([]),
   missing_items: z.array(z.object({ code: z.string(), detail: z.string(), recovery_action: z.string() })),
   platform_merge_boundary_notice: z.string(),
 });

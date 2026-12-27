@@ -7,6 +7,14 @@ const clause = z.object({
   revision_number: z.number(),
 });
 
+const reference = z.object({
+  id: z.string(),
+  kind: z.enum(["comment", "attachment", "unknown"]).catch("unknown"),
+  revision: z.number().nullish(),
+  test_passed: z.boolean().optional(),
+  unavailable: z.boolean().optional(),
+});
+
 export const reviewVerdictSchema = z.object({
   id: z.string(),
   pull_request_id: z.string(),
@@ -20,13 +28,29 @@ export const reviewVerdictSchema = z.object({
   base_sha: z.string(),
   created_at: z.string(),
   summary: z.string().default(""),
-  evidence_refs: z.array(z.object({
-    id: z.string(),
-    kind: z.enum(["comment", "attachment", "unknown"]).catch("unknown"),
-    revision: z.number().nullish(),
-    test_passed: z.boolean().optional(),
-    unavailable: z.boolean().optional(),
-  })).default([]),
+  evidence_refs: z.array(reference).default([]),
+});
+
+const attributed = reference.extend({
+  verdict_id: z.string(), stage_kind: reviewVerdictSchema.shape.stage_kind, accepted: z.boolean(),
+});
+
+export const testPatchSchema = z.object({
+  pull_request_id: z.string(), number: z.number(), head_sha: z.string(), base_sha: z.string(),
+  contract_snapshot_sha256: z.string().optional(),
+  clause_versions: z.array(z.object({
+    target_project_id: z.string(), clause_id: z.string(), target_clause_version_id: z.string(),
+  })).nullish(),
+  test_evidence: z.array(z.discriminatedUnion("source", [
+    attributed.extend({ source: z.literal("reference") }),
+    attributed.extend({ source: z.literal("review_attested"), actor_id: z.string(), actor_type: z.string() }),
+    z.object({
+      source: z.literal("ci"), accepted: z.boolean(), clause_id: z.string(), component_fqn: z.string(), test: z.string(),
+      name: z.string(), status: z.string(), conclusion: z.string(), snapshot_fetched_at: z.string(),
+      details_url: z.string().optional(), ordinal: z.number(), c4_revision_id: z.string().optional(),
+    }),
+    z.object({ source: z.literal("unknown"), accepted: z.literal(false) }),
+  ]).catch({ source: "unknown", accepted: false })).default([]),
 });
 
 const verdicts = z.object({

@@ -130,6 +130,8 @@ PR 是怎麼關聯上的，不影響結果：標題、分支名和正文裡的 `
 
 在任務中選擇**檢查放行條件**或執行 `multica issue release-check <issue-id> --pr <number>` 查看缺項及處理方式。修補程式或比較基點變更後，請對目前的 PR 重新執行 `multica issue boundary-check run` 並更新審查結論。直接在 GitHub 合併時，平台只能在偵測到合併後稽核，任務自動完成仍須遵守專案規則。
 
+追溯矩陣和放行檢查會依 PR 列出測試依據。一般引用僅提供參考資料。審查者或 QA 可在通過的結論中用 `--test-passed-ref` 明確確認測試結果。若只靠 CI 滿足測試要求，每個必要的 `metadata.test` 項目都必須以完整名稱唯一對應到目前提交中成功的 GitHub App 檢查。單靠 PR 整體綠燈並不足夠。執行 `multica issue release-check <issue-id> --history` 可查閱歷次檢查記錄的依據。
+
 邊界檢查會略過標準函式庫、一般第三方套件和靜態資源。內部匯入和 Wiki 明確管控的套件仍須符合模型的有向關係。若出現 `boundary_uncertain`，請執行 `multica issue boundary-check get <issue-id> --pr <number>` 查看涉及的檔案和修正方式。補齊缺少的模組清單或解析後的匯入路徑，再執行檢查。
 
 ## 多個工作區

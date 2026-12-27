@@ -610,6 +610,13 @@
     "ask": "咨询当前修订或调查实现情况...",
     "hint": "只有你选中的结论会回填工单。"
   },
+  "testEvidence": {
+    "reference": "一般引用",
+    "review_attested": "审阅确认",
+    "ci": "CI 实测",
+    "accepted": "已采信",
+    "ignored": "未采信"
+  },
   "traceability": {
     "title": "追溯矩阵",
     "implementation": "实现 PR",

@@ -194,7 +194,10 @@ describe("EngineeringBaselineWiki", () => {
       bindings: [{
         id: "b", issueId: "task", issue_identifier: "APP-4", issue_title: "Refunds", issue_status: "todo",
         targetProjectId: PROJECT, pageSlug: "overview", relationKind: "verifies", historical: false, targetVersionId: "v1",
-        target: { revisionNumber: 1 }, patches: [], verdicts: [review], receipts: [],
+        target: { revisionNumber: 1 }, verdicts: [review], receipts: [],
+        patches: [{ number: 4, pull_request_id: "pr", head_sha: "head", base_sha: "base", test_evidence: [
+          { ...review.evidence_refs[0], verdict_id: review.id, stage_kind: review.stage_kind, source: "reference", accepted: false },
+        ] }],
         cells: { implementation: "unregistered", tests: "unverified", review: "unverified", qa: "unverified" },
         notes: [{ comment_id: "note", column: "tests", reason: "Reviewed manually" }],
       }],
@@ -216,7 +219,10 @@ describe("EngineeringBaselineWiki", () => {
     expect(tests).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(table.getByText("Reviewed manually", { exact: false })).toBeVisible());
     expect(table.getByRole("link", { name: "不适用" }).getAttribute("href")).toContain("#comment-note");
-    expect(table.queryByText("主审", { exact: false })).toBeNull();
+    expect(table.getByText("一般引用")).toBeVisible();
+    expect(table.getByText("未采信")).toBeVisible();
+    expect(table.getByRole("link", { name: "评论 progre · v1" })).toHaveAttribute("href", expect.stringContaining("#comment-progress"));
+    expect(table.queryByText("审阅确认")).toBeNull();
     expect(table.queryByText("已验证")).toBeNull();
     fireEvent.click(table.getByRole("button", { name: "不适用" }));
     const editor = await table.findByRole("textbox");

@@ -610,6 +610,13 @@
     "ask": "この版や実装について質問...",
     "hint": "選択した結論のみが課題に投稿されます。"
   },
+  "testEvidence": {
+    "reference": "参考資料",
+    "review_attested": "レビュアーの確認",
+    "ci": "CI の実行結果",
+    "accepted": "採用",
+    "ignored": "不採用"
+  },
   "traceability": {
     "title": "トレーサビリティ",
     "implementation": "実装 PR",

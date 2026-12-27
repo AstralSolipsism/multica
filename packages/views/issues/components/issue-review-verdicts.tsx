@@ -10,10 +10,9 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { RefreshCw } from "@multica/ui/icons";
-import { useDownloadAttachment } from "../../editor/use-download-attachment";
+import { EvidenceLink } from "../../common/test-evidence-list";
 import { useT, useTimeAgo } from "../../i18n";
 import { IssueReleaseCheck } from "./issue-release-check";
-import { AppLink } from "../../navigation";
 
 const tones = {
   approved: "success", changes_requested: "destructive", blocked: "destructive", exempted: "info", unknown: "neutral",
@@ -28,7 +27,6 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
 }) {
   const { t } = useT("engineering");
   const timeAgo = useTimeAgo();
-  const download = useDownloadAttachment();
   const paths = useWorkspacePaths();
   const issue = useIssueRouteRef(wsId, issueId);
   const { data, isPending, isFetching, error, refetch } = useQuery(issueVerdictsOptions(wsId, projectId, issueId));
@@ -43,7 +41,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
   }
   const check = checkRelease && <IssueReleaseCheck
     key={JSON.stringify([issueId, data.patches, data.items[0]?.id])}
-    wsId={wsId} issueId={issueId} patches={data.patches} />;
+    wsId={wsId} issueId={issueId} issue={paths.issueDetail(issue)} patches={data.patches} />;
   if (!data.items.length && !data.patches.length && !data.restricted_cross_project_count) return check;
 
   const columns = "grid grid-cols-2 items-start gap-x-2";
@@ -98,19 +96,8 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: 
               {v.scope_incomplete && <p className="text-micro text-muted-foreground">{t(($) => $.reviews.partial)}</p>}
             </div>}
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-micro empty:hidden">
-              {v.evidence_refs.map(ref => {
-                const role = ref.test_passed && `${t(($) => $.traceability.tests)} · `;
-                if (ref.unavailable) return <span key={ref.id} className="text-warning">{role}{t(($) => $.traceability.unavailable)}</span>;
-                return ref.kind === "comment" ? (
-                  <AppLink className="text-info hover:underline" key={ref.id} href={`${paths.issueDetail(issue)}#comment-${ref.id}`}>
-                    {role}{t(($) => $.reviews.comment)} {ref.id.slice(0, 6)}{ref.revision != null && ` · v${ref.revision}`}
-                  </AppLink>
-                ) : ref.kind === "attachment" && (
-                  <button className="text-info hover:underline" key={ref.id} type="button" onClick={() => void download(ref.id, wsId)}>
-                    {role}{t(($) => $.reviews.attachment)} {ref.id.slice(0, 6)}
-                  </button>
-                );
-              })}
+              {v.evidence_refs.map(ref =>
+                <EvidenceLink key={ref.id} wsId={wsId} issue={paths.issueDetail(issue)} evidence={ref} showRole />)}
             </div>
           </li>;
         })}

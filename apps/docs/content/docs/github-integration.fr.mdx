@@ -130,6 +130,8 @@ Lorsque la gestion technique est active, le projet journalise les contrôles en 
 
 Dans la tâche, choisissez **Vérifier la livraison** ou lancez `multica issue release-check <issue-id> --pr <number>` pour voir les éléments manquants et les corrections. Après un changement du correctif ou de la base de comparaison, relancez `multica issue boundary-check run` sur la PR et renouvelez les approbations. Les fusions directes sur GitHub sont auditées après détection. Les règles de clôture restent applicables.
 
+La matrice de traçabilité et la vérification de livraison indiquent les sources par PR. Une référence générale fournit du contexte. Une personne chargée de la revue ou de la QA peut confirmer un résultat avec `--test-passed-ref` lors de son approbation. Pour que la CI suffise, chaque entrée obligatoire `metadata.test` doit correspondre par son nom complet à un seul contrôle GitHub App réussi sur le commit actuel. Une PR au vert ne suffit pas. Consultez les justificatifs des décisions passées avec `multica issue release-check <issue-id> --history`.
+
 Le contrôle des dépendances ignore les bibliothèques standard, les paquets tiers ordinaires et les ressources statiques. Les imports internes et les paquets explicitement associés dans le Wiki restent soumis au sens des relations du modèle. En cas de `boundary_uncertain`, exécutez `multica issue boundary-check get <issue-id> --pr <number>` pour voir les fichiers concernés et les corrections à apporter. Ajoutez le manifeste de module manquant ou les chemins d’import résolus, puis relancez le contrôle.
 
 ## Plusieurs espaces de travail
