@@ -5,11 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func TestClauseMixedSave(t *testing.T) {
@@ -40,6 +36,7 @@ func TestClauseMixedSave(t *testing.T) {
 	post("member", "pending-versions", body).Want(403)
 	post("task", "pending-versions", body).Want(403)
 	post("admin", "pending-versions", map[string]any{"clause_version_id": target, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []any{nil}}}).Want(422)
+	post("admin", "pending-versions", map[string]any{"clause_version_id": target, "activation_rule": "manual_decider", "applies_to_scope": map[string]string{"kind": "milestone", "milestone": "M0"}}).Want(422)
 	body["activation_rule"] = "invalid"
 	post("admin", "pending-versions", body).Want(422)
 	body["activation_rule"] = "manual_decider"
@@ -104,56 +101,117 @@ func TestClauseMoveAndSplit(t *testing.T) {
 	}
 }
 
+func newClauseDraft(t *testing.T) issueBaselineTestEnv {
+	t.Helper()
+	env := newIssueBaselineTestEnv(t, false)
+	env.f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nProposed", "draft_clause_keys": []string{"BR-1"}}).Want(200)
+	env.basis = env.target
+	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&env.target)
+	return env
+}
+
+func (env issueBaselineTestEnv) approve(scope map[string]any) {
+	env.f.t.Helper()
+	body := map[string]any{"clause_version_id": env.target, "activation_rule": "on_bound_issues_done", "applies_to_scope": scope}
+	testutil.Call(env.f.t, testHandler.baselineClauses, env.f.request("admin", "POST", "/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
+}
+
+func (env issueBaselineTestEnv) change(issue string) {
+	env.f.t.Helper()
+	issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+}
+
+func (env issueBaselineTestEnv) milestone(issue string, n int) {
+	env.f.t.Helper()
+	testutil.Call(env.f.t, testHandler.LabrastroPatchEngineeringIssueMilestones, env.f.request("member", "PATCH", "/engineering/issue-milestones",
+		map[string]any{"issue_ids": []string{issue}, "milestone": n}, nil)).Want(200)
+}
+
+func (env issueBaselineTestEnv) complete(wantEffective string, ids ...string) {
+	t := env.f.t
+	t.Helper()
+	h := newEngineeringTestHandler()
+	status := map[string]string{"status": "done"}
+	if len(ids) == 1 {
+		testutil.Call(t, h.UpdateIssue, withURLParam(newRequest("PUT", "/api/issues/"+ids[0], status), "id", ids[0])).Want(200)
+	} else {
+		var batch struct{ Updated int }
+		testutil.Call(t, h.BatchUpdateIssues, newRequest("POST", "/api/issues/batch-update", map[string]any{"issue_ids": ids, "updates": status})).Want(200).JSON(&batch)
+		if batch.Updated != len(ids) {
+			t.Fatalf("updated %d of %d", batch.Updated, len(ids))
+		}
+	}
+	var got struct{ Effective struct{ ID string } }
+	testutil.Call(t, h.baselineClauses, env.f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&got)
+	if got.Effective.ID != wantEffective {
+		t.Fatalf("after completing %v effective=%s, want %s", ids, got.Effective.ID, wantEffective)
+	}
+}
+
+func TestClauseScopedActivation(t *testing.T) {
+	t.Run("only eligible bindings count", func(t *testing.T) {
+		env := newClauseDraft(t)
+		cols := testutil.Cols{"project_id": env.f.project}
+		a, b, c := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Outside", cols), dbfx.Issue(t, "Second", cols)
+		env.change(b)
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a, c}})
+		if view, _ := readContractContext(env.f, b, "member"); view.Preview.Text != "" {
+			t.Fatal("a pre-approval binding bypassed the approved issue list")
+		}
+		env.complete(env.basis, b)
+		env.change(a)
+		env.change(c)
+		env.change(dbfx.Issue(t, "Outside and open", cols))
+		env.complete(env.basis, a)
+		env.complete(env.target, c, dbfx.Issue(t, "Unrelated", cols))
+	})
+	t.Run("outside completion cannot trigger an already satisfied rule", func(t *testing.T) {
+		env := newClauseDraft(t)
+		cols := testutil.Cols{"project_id": env.f.project}
+		a, b := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Outside", cols)
+		env.change(a)
+		env.complete(env.basis, a)
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a}})
+		env.change(b)
+		env.complete(env.basis, b, dbfx.Issue(t, "Unrelated", cols))
+	})
+	t.Run("new issues use creation time", func(t *testing.T) {
+		env := newClauseDraft(t)
+		cols := testutil.Cols{"project_id": env.f.project}
+		old := dbfx.Issue(t, "Before", cols)
+		env.approve(map[string]any{"kind": "new_issues"})
+		env.change(old)
+		if view, _ := readContractContext(env.f, old, "member"); view.Preview.Text != "" {
+			t.Fatal("a new binding was mistaken for a new issue")
+		}
+		env.complete(env.basis, old)
+		fresh := dbfx.Issue(t, "After", cols)
+		env.change(fresh)
+		if view, _ := readContractContext(env.f, fresh, "member"); len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
+			t.Fatal(view)
+		}
+		env.complete(env.target, fresh)
+	})
+}
+
 func TestClauseActivationWithLaterDraft(t *testing.T) {
-	f := newBaselineWikiFixture(t)
-	f.enable()
-	f.create("admin", "Rules", "rules", nil, nil, "## [BR-1] One\nold")
-	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\nnew", "draft_clause_keys": []string{"BR-1"}, "edit_kind_hint": "fact_sync"}).Want(200)
-	ctx := t.Context()
-	var cid, target string
-	err := testPool.QueryRow(ctx, `SELECT c.id,d.id FROM project_baseline_clause c JOIN project_baseline_clause_version e ON e.id=c.effective_version_id JOIN project_baseline_clause_version d ON d.clause_id=c.id WHERE c.project_id=$1 AND d.version_state='draft' AND d.edit_kind='fact_sync' AND d.semantic_version_id=e.semantic_version_id`, f.project).Scan(&cid, &target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := dbfx.Issue(t, "First", testutil.Cols{"status": "done"})
-	b := dbfx.Issue(t, "Second")
-	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+cid+"/pending-versions", map[string]any{"clause_version_id": target, "activation_rule": "on_bound_issues_done", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{a, b}}}, map[string]string{"clauseId": cid})).Want(200)
-	f.fullWrite("admin", "rules", 2, "## [BR-1] One\nlater draft")
-	tx, err := testPool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := tx.Exec(ctx, sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Transaction-local binding table isolates this test from the next migration.
-	exec("CREATE TEMP TABLE issue_baseline_clause_binding(workspace_id uuid,target_project_id uuid,issue_id uuid,clause_id uuid,target_clause_version_id uuid,relation_kind text) ON COMMIT DROP")
-	for _, id := range []string{a, b} {
-		exec("INSERT INTO issue_baseline_clause_binding VALUES($1,$2,$3,$4,$5,'changes')", testWorkspaceID, f.project, id, cid, target)
-	}
-	h := Handler{TxStarter: tx, Queries: db.New(tx), Bus: events.New()}
-	h.RegisterLabrastroBaselineClauseRoutes(chi.NewRouter())
-	check := func(id string, want bool) {
-		t.Helper()
-		h.Bus.Publish(events.Event{Type: protocol.EventIssueUpdated, WorkspaceID: testWorkspaceID, Payload: map[string]any{"status_changed": true, "issue": IssueResponse{ID: id, StatusCategory: "done"}}})
-		var active bool
-		if err := tx.QueryRow(ctx, "SELECT effective_version_id=$1 FROM project_baseline_clause WHERE id=$2", target, cid).Scan(&active); err != nil || active != want {
-			t.Fatal(active, err)
-		}
-	}
-	check(a, false)
-	exec("UPDATE issue SET status='done' WHERE id=$1", b)
-	check(b, true)
-	if err = tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.fullWrite("admin", "rules", 3, "## [BR-1] One\ndirect")
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	effective := env.target
+	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nUpdated facts", "draft_clause_keys": []string{"BR-1"}, "edit_kind_hint": "fact_sync"}).Want(200)
+	dbfx.QueryRow(t, `SELECT d.id FROM project_baseline_clause_version d JOIN project_baseline_clause_version e ON e.id=$1
+ WHERE d.clause_id=$2 AND d.version_state='draft' AND d.edit_kind='fact_sync' AND d.semantic_version_id=e.semantic_version_id`, effective, env.clause).Scan(&env.target)
+	cols := testutil.Cols{"project_id": f.project}
+	a, b := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Second", cols)
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a, b}})
+	env.change(a)
+	env.change(b)
+	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nlater draft")
+	env.complete(effective, a)
+	env.complete(env.target, b)
+	f.fullWrite("admin", "rules", 5, "## [BR-1] One\ndirect")
 	var number int
-	if err = testPool.QueryRow(ctx, "SELECT r.revision_number FROM project_baseline_clause c JOIN project_baseline_clause_version v ON v.id=c.effective_version_id JOIN project_baseline_revision r ON r.id=v.revision_id WHERE c.id=$1", cid).Scan(&number); err != nil || number != 4 {
+	if err := testPool.QueryRow(t.Context(), "SELECT r.revision_number FROM project_baseline_clause c JOIN project_baseline_clause_version v ON v.id=c.effective_version_id JOIN project_baseline_revision r ON r.id=v.revision_id WHERE c.id=$1", env.clause).Scan(&number); err != nil || number != 6 {
 		t.Fatal(number, err)
 	}
 }

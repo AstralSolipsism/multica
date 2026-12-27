@@ -165,7 +165,8 @@ func (q *Queries) ListIssueContractProjects(ctx context.Context, arg ListIssueCo
 const listIssueContractTargets = `-- name: ListIssueContractTargets :many
 SELECT b.target_project_id, b.clause_id, b.relation_kind,
        c.clause_key, v.id AS target_version_id, v.revision_id, v.content_sha256,
-       v.semantic_version_id, v.version_state,
+       v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,
+       i.created_at AS issue_created_at, COALESCE(m.milestone::text, '')::text AS milestone,
        basis.id AS basis_version_id, basis.semantic_version_id AS basis_semantic_id,
        basis.revision_id AS basis_revision_id, basis.content_sha256 AS basis_hash,
        newer.id AS newer_version_id, newer.version_state AS newer_state,
@@ -177,6 +178,7 @@ JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_i
 JOIN project_baseline_clause c ON c.workspace_id = b.workspace_id AND c.project_id = b.target_project_id AND c.id = b.clause_id
 JOIN project_baseline_clause_version v ON v.workspace_id = c.workspace_id AND v.project_id = c.project_id
     AND v.clause_id = c.id AND v.id = b.target_clause_version_id
+LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id = b.workspace_id AND m.project_id = b.target_project_id AND m.issue_id = b.issue_id
 LEFT JOIN project_baseline_clause_version basis ON basis.workspace_id = c.workspace_id AND basis.project_id = c.project_id
     AND basis.clause_id = c.id AND basis.id = b.basis_clause_version_id AND b.relation_kind = 'changes'
 LEFT JOIN project_baseline_clause_version newer ON newer.workspace_id = c.workspace_id AND newer.project_id = c.project_id
@@ -199,23 +201,27 @@ type ListIssueContractTargetsParams struct {
 }
 
 type ListIssueContractTargetsRow struct {
-	TargetProjectID   pgtype.UUID `json:"target_project_id"`
-	ClauseID          pgtype.UUID `json:"clause_id"`
-	RelationKind      string      `json:"relation_kind"`
-	ClauseKey         string      `json:"clause_key"`
-	TargetVersionID   pgtype.UUID `json:"target_version_id"`
-	RevisionID        pgtype.UUID `json:"revision_id"`
-	ContentSha256     string      `json:"content_sha256"`
-	SemanticVersionID pgtype.UUID `json:"semantic_version_id"`
-	VersionState      string      `json:"version_state"`
-	BasisVersionID    pgtype.UUID `json:"basis_version_id"`
-	BasisSemanticID   pgtype.UUID `json:"basis_semantic_id"`
-	BasisRevisionID   pgtype.UUID `json:"basis_revision_id"`
-	BasisHash         pgtype.Text `json:"basis_hash"`
-	NewerVersionID    pgtype.UUID `json:"newer_version_id"`
-	NewerState        pgtype.Text `json:"newer_state"`
-	NewerSemanticID   pgtype.UUID `json:"newer_semantic_id"`
-	NewerRevision     pgtype.Int4 `json:"newer_revision"`
+	TargetProjectID   pgtype.UUID        `json:"target_project_id"`
+	ClauseID          pgtype.UUID        `json:"clause_id"`
+	RelationKind      string             `json:"relation_kind"`
+	ClauseKey         string             `json:"clause_key"`
+	TargetVersionID   pgtype.UUID        `json:"target_version_id"`
+	RevisionID        pgtype.UUID        `json:"revision_id"`
+	ContentSha256     string             `json:"content_sha256"`
+	SemanticVersionID pgtype.UUID        `json:"semantic_version_id"`
+	VersionState      string             `json:"version_state"`
+	AppliesToScope    []byte             `json:"applies_to_scope"`
+	ApprovedAt        pgtype.Timestamptz `json:"approved_at"`
+	IssueCreatedAt    pgtype.Timestamptz `json:"issue_created_at"`
+	Milestone         string             `json:"milestone"`
+	BasisVersionID    pgtype.UUID        `json:"basis_version_id"`
+	BasisSemanticID   pgtype.UUID        `json:"basis_semantic_id"`
+	BasisRevisionID   pgtype.UUID        `json:"basis_revision_id"`
+	BasisHash         pgtype.Text        `json:"basis_hash"`
+	NewerVersionID    pgtype.UUID        `json:"newer_version_id"`
+	NewerState        pgtype.Text        `json:"newer_state"`
+	NewerSemanticID   pgtype.UUID        `json:"newer_semantic_id"`
+	NewerRevision     pgtype.Int4        `json:"newer_revision"`
 }
 
 // The binding pins the target. The live heads only supply a drift notice.
@@ -243,6 +249,10 @@ func (q *Queries) ListIssueContractTargets(ctx context.Context, arg ListIssueCon
 			&i.ContentSha256,
 			&i.SemanticVersionID,
 			&i.VersionState,
+			&i.AppliesToScope,
+			&i.ApprovedAt,
+			&i.IssueCreatedAt,
+			&i.Milestone,
 			&i.BasisVersionID,
 			&i.BasisSemanticID,
 			&i.BasisRevisionID,

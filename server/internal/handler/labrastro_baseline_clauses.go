@@ -389,11 +389,7 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 		if !c.ApprovedPendingVersionID.Valid || req.Version != c.ApprovedPendingVersionID {
 			return baselineError(409, "clause_pending_changed")
 		}
-		var rule string
-		if err = s.tx.QueryRow(ctx, "SELECT activation_rule FROM project_baseline_clause_version WHERE workspace_id=$3 AND project_id=$4 AND clause_id=$1 AND id=$2", c.ID, c.ApprovedPendingVersionID, s.project.WorkspaceID, s.project.ID).Scan(&rule); err != nil {
-			return err
-		}
-		return s.activateClause(ctx, c, rule, true)
+		return s.activateClause(ctx, c, pgtype.UUID{})
 	}
 	switch req.Scope.Kind {
 	case "bound_issues":
@@ -406,6 +402,7 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 			return baselineError(422, "missing_bound_issues")
 		}
 	case "milestone":
+		req.Scope.Milestone = clauses.NormalizeMilestone(req.Scope.Milestone)
 		if req.Scope.Milestone == "" || len(req.Scope.IssueIDs) > 0 {
 			return baselineError(422, "missing_milestone")
 		}
@@ -431,24 +428,57 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 	return err
 }
 
-func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, rule string, manual bool) error {
+func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID) error {
+	manual := !trigger.Valid
+	var rule string
+	var scope clauses.Scope
+	var approved pgtype.Timestamptz
+	var available bool
+	if err := s.tx.QueryRow(ctx, `SELECT activation_rule, applies_to_scope, approved_at, to_regclass('issue_baseline_clause_binding') IS NOT NULL
+ FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 AND id=$4`,
+		s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID).Scan(&rule, &scope, &approved, &available); err != nil {
+		return err
+	}
 	var changes, done int
-	if rule == "on_bound_issues_done" {
-		var available bool
-		if err := s.tx.QueryRow(ctx, "SELECT to_regclass('issue_baseline_clause_binding') IS NOT NULL").Scan(&available); err != nil {
+	if rule == "on_bound_issues_done" && available {
+		keys, err := issuestatus.ExpandCategories(ctx, s.q, s.project.WorkspaceID, []string{issuestatus.CategoryDone})
+		if err != nil {
 			return err
 		}
-		if available {
-			keys, err := issuestatus.ExpandCategories(ctx, s.q, s.project.WorkspaceID, []string{issuestatus.CategoryDone})
-			if err != nil {
+		rows, err := s.tx.Query(ctx, `SELECT i.id, i.created_at, COALESCE(m.milestone::text, ''), i.status=ANY($5::text[])
+ FROM issue_baseline_clause_binding b
+ JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
+ LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id=b.workspace_id AND m.project_id=b.target_project_id AND m.issue_id=b.issue_id
+ WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`,
+			s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID, keys)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		triggered := manual
+		for rows.Next() {
+			var id pgtype.UUID
+			var created pgtype.Timestamptz
+			var milestone string
+			var completed bool
+			if err := rows.Scan(&id, &created, &milestone, &completed); err != nil {
 				return err
 			}
-			err = s.tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE i.status=ANY($5::text[])) FROM issue_baseline_clause_binding b
- LEFT JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
- WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`, s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID, keys).Scan(&changes, &done)
-			if err != nil {
-				return err
+			if !scope.Applies(id, milestone, created.Time, approved.Time) {
+				continue
 			}
+			changes++
+			if completed {
+				done++
+				triggered = triggered || id == trigger
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// An unrelated completion must not promote work finished before approval.
+		if !triggered {
+			return nil
 		}
 	}
 	heads := clauses.Heads{Effective: c.EffectiveVersionID.String(), Pending: c.ApprovedPendingVersionID.String()}
@@ -530,7 +560,7 @@ func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) 
 			return err
 		}
 		for _, c := range targets {
-			if err = s.activateClause(ctx, c, "on_bound_issues_done", false); err != nil {
+			if err = s.activateClause(ctx, c, issue.ID); err != nil {
 				return err
 			}
 		}

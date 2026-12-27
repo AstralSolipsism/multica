@@ -45,6 +45,12 @@ func TestVerdictApplicableSemantics(t *testing.T) {
 	if got := Assess(r, r.Patch, contract(other, c), nil, false); got.Validity != "valid" || len(got.AffectedClauses) != 0 {
 		t.Fatal(got)
 	}
+	draft := c
+	draft.VersionState = "draft"
+	prior := &Review{Patch: r.Patch, Contract: contract(draft, other)}
+	if got := Assess(prior, r.Patch, contract(other, c), nil, false); got.Validity != "stale_contract" || len(got.AffectedClauses) != 1 {
+		t.Fatal("approval retroactively validated a draft review", got)
+	}
 	c.SemanticVersionID = "v3"
 	for _, live := range []Contract{contract(c, other), contract(other)} {
 		got := Assess(r, r.Patch, live, nil, false)

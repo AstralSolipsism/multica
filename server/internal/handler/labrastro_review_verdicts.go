@@ -128,23 +128,13 @@ func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden p
 			return releasegate.Contract{}, errIssueBaselineBindingWriteChanged
 		}
 	}
-	// Targets are ordered by project. Reuse the delivery resolver without
-	// loading the unrelated background pages used to build a task prompt.
-	var direct []traceability.Clause
-	for len(rows) > 0 {
-		end := 1
-		for end < len(rows) && rows[end].TargetProjectID == rows[0].TargetProjectID {
-			end++
-		}
-		clauses, err := projectContractClauses(ctx, q, issue.WorkspaceID, rows[0].TargetProjectID, rows[:end])
-		if err != nil {
-			return releasegate.Contract{}, err
-		}
-		direct = append(direct, clauses...)
-		rows = rows[end:]
+	a, _, err := directIssueContract(ctx, q, issue.WorkspaceID, issue.ID, rows, hidden)
+	if err != nil {
+		return releasegate.Contract{}, err
 	}
-	a := traceability.Assemble(issue.ID.String(), direct)
-	return releasegate.ReviewContract(a.ContractAssemblyReceipt), nil
+	contract := releasegate.ReviewContract(a.ContractAssemblyReceipt)
+	contract.Incomplete = len(contract.Clauses) != len(rows)
+	return contract, nil
 }
 
 func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdictRequest) (verdictItem, error) {
@@ -185,6 +175,9 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	contract, err := reviewContract(ctx, q, issue, hidden, projects)
 	if err != nil {
 		return item, err
+	}
+	if contract.Incomplete {
+		return item, baselineError(409, "contract_targets_unavailable")
 	}
 	if req.Digest != contract.Digest {
 		return item, baselineError(409, "stale_contract")

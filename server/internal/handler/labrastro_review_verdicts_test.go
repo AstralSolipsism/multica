@@ -8,6 +8,86 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
+func TestReviewClauseScope(t *testing.T) {
+	env := newClauseDraft(t)
+	f := env.f
+	issue := dbfx.Issue(t, "Implement proposal", testutil.Cols{"project_id": f.project})
+	env.change(issue)
+	for _, table := range []string{"issue_contract_assembly_receipt", "issue_review_verdict"} {
+		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE issue_id=$1", issue)
+	}
+	linkMergedGitHubPRForTest(t, issue, "scope")
+	pr := githubPRIDForTest(t, "scope", 1)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='head', base_sha='base' WHERE id=$1", pr)
+	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+	claim := func(want bool) string {
+		t.Helper()
+		id := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
+		run := claimTaskForRuntimeGuard(t, runtime, daemon)
+		dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", id)
+		got, _ := readContractContext(f, issue, "member")
+		if strings.Contains(run.ProjectDescription, "Proposed") != want || strings.Contains(got.Preview.Text, "Proposed") != want ||
+			(len(got.Receipts) > 0 && got.Receipts[0].TaskID == id) != want {
+			t.Errorf("expected delivery=%t, got %+v", want, got)
+		}
+		return got.Preview.SnapshotSHA256
+	}
+	review := func(method, digest string) *testutil.Response {
+		t.Helper()
+		body := map[string]any{"pull_request_id": pr, "head_sha": "head", "base_sha": "base", "stage_kind": "primary_review",
+			"verdict": "approved", "reviewed_paths": []string{"a.go"}, "contract_snapshot_sha256": digest}
+		return testutil.Call(t, testHandler.reviewVerdicts, f.request("member", method, "/verdicts", body, map[string]string{"id": issue}))
+	}
+	wantBaselineWikiCode(t, review("POST", claim(false)), 409, "contract_targets_unavailable")
+	env.approve(map[string]any{"kind": "milestone", "milestone": "M1"})
+	wantBaselineWikiCode(t, review("POST", claim(false)), 409, "contract_targets_unavailable")
+	env.milestone(issue, 1)
+	digest := claim(true)
+	review("POST", digest).Want(201)
+	check := func(target, want string) traceBinding {
+		t.Helper()
+		var list verdictList
+		review("GET", "").Want(200).JSON(&list)
+		var matrix struct{ Items []traceRow }
+		f.matrix("issue=" + issue).Want(200).JSON(&matrix)
+		bindings := matrix.Items[0].Bindings
+		i := slices.IndexFunc(bindings, func(b traceBinding) bool { return b.Target.ID == target })
+		if i < 0 || len(bindings[i].Verdicts) == 0 {
+			t.Fatalf("missing verdict for target %s", target)
+		}
+		v, traced := list.Items[0], bindings[i].Verdicts[0]
+		if v.ID.String() != traced.ID || v.Validity != want || traced.Validity != want {
+			t.Fatalf("expected %s for %s, review %s=%s, matrix %s=%s", want, target, v.ID, v.Validity, traced.ID, traced.Validity)
+		}
+		return bindings[i]
+	}
+	check(env.target, "valid")
+	env.milestone(issue, 2)
+	wantBaselineWikiCode(t, review("POST", claim(false)), 409, "contract_targets_unavailable")
+	change := check(env.target, "stale_contract")
+	if change.Receipts[0].Snapshot != digest {
+		t.Fatal(change.Receipts)
+	}
+
+	// Adding an out-of-scope change leaves the delivered digest unchanged.
+	follows := issueBaselineTestBody(env, "follows", "", env.basis)
+	follows["id"] = change.ID
+	issueBaselineTestRequest(env, "member", "PUT", issue, follows).Want(200)
+	current, _ := readContractContext(f, issue, "member")
+	review("POST", current.Preview.SnapshotSHA256).Want(201)
+	check(env.basis, "valid")
+	env.change(issue)
+	mixed, _ := readContractContext(f, issue, "member")
+	if mixed.Preview.SnapshotSHA256 != current.Preview.SnapshotSHA256 ||
+		len(mixed.Preview.AssembledClauses) != 1 || mixed.Preview.AssembledClauses[0].TargetClauseVersionID != env.basis {
+		t.Fatal(mixed)
+	}
+	check(env.basis, "stale_contract")
+	wantBaselineWikiCode(t, review("POST", mixed.Preview.SnapshotSHA256), 409, "contract_targets_unavailable")
+	env.milestone(issue, 1)
+	env.complete(env.target, issue)
+}
+
 func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f

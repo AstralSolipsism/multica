@@ -22,6 +22,13 @@ func TestLabrastroPruneIgnoresMalformedMove(t *testing.T) {
 	testHandler.pruneMovedIssueMilestones(events.Event{WorkspaceID: "bad", Payload: map[string]any{"project_changed": true, "issue": IssueResponse{ID: uuid.NewString()}}})
 }
 
+func newEngineeringTestHandler() *Handler {
+	h := *testHandler
+	h.Bus = events.New()
+	h.RegisterLabrastroEngineeringRoutes(chi.NewRouter())
+	return &h
+}
+
 func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	issueA := dbfx.Issue(t, "Milestone task A", testutil.Cols{"project_id": f.project})
@@ -134,9 +141,7 @@ func TestLabrastroEngineeringIssueMilestones(t *testing.T) {
 	}
 
 	// Exercise both event producers with a private bus.
-	h := *testHandler
-	h.Bus = events.New()
-	h.RegisterLabrastroEngineeringRoutes(chi.NewRouter())
+	h := newEngineeringTestHandler()
 	move := func(project string) {
 		req := newRequest("PUT", "/api/issues/"+issueB, map[string]any{"project_id": project})
 		testutil.Call(t, h.UpdateIssue, withURLParam(req, "id", issueB)).Want(200)

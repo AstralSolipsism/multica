@@ -2,8 +2,11 @@
 package clauses
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -15,16 +18,43 @@ type Scope struct {
 	IssueIDs  []pgtype.UUID `json:"issue_ids,omitempty"`
 }
 
+// NormalizeMilestone accepts both stored approval labels (M1) and the
+// positive int32 milestone numbers used by project issue assignments.
+func NormalizeMilestone(value string) string {
+	n, err := strconv.ParseUint(strings.TrimPrefix(value, "M"), 10, 31)
+	if err != nil || n == 0 {
+		return ""
+	}
+	return strconv.FormatUint(n, 10)
+}
+
 func (s Scope) Applies(issue pgtype.UUID, milestone string, created, approved time.Time) bool {
 	switch s.Kind {
 	case "bound_issues":
 		return issue.Valid && slices.Contains(s.IssueIDs, issue)
 	case "milestone":
-		return milestone != "" && milestone == s.Milestone
+		m := NormalizeMilestone(milestone)
+		return m != "" && m == NormalizeMilestone(s.Milestone)
 	case "new_issues":
 		return !approved.IsZero() && !created.Before(approved)
 	}
 	return false
+}
+
+// TargetApplies keeps previously effective pins readable. Only a pending
+// version needs scope resolution. Drafts and withdrawn targets stay in history.
+func TargetApplies(state string, raw []byte, issue pgtype.UUID, milestone string, created, approved time.Time) (bool, error) {
+	switch state {
+	case "effective", "superseded":
+		return true, nil
+	case "approved_pending":
+		var scope Scope
+		if err := json.Unmarshal(raw, &scope); err != nil {
+			return false, err
+		}
+		return scope.Applies(issue, milestone, created, approved), nil
+	}
+	return false, nil
 }
 
 type Heads struct {

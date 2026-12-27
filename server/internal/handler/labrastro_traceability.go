@@ -323,14 +323,11 @@ func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *trac
 	binding.basisSemantic, binding.targetSemantic = b.BasisSemanticID, b.TargetSemanticID
 	binding.created, binding.milestone = b.IssueCreatedAt, b.Milestone
 	current := !b.Historical || t.category == issuestatus.CategoryDone && b.EngineeringEnabled && b.TargetMatchesEffective
-	applicable := b.TargetMatchesEffective
-	if !b.Historical && b.TargetVersionState == "approved_pending" {
-		var scope clauses.Scope
-		if err := json.Unmarshal(b.AppliesToScope, &scope); err != nil {
-			return err
-		}
-		applicable = scope.Applies(b.IssueID, b.Milestone, b.IssueCreatedAt.Time, b.ApprovedAt.Time)
+	applicable, err := clauses.TargetApplies(b.TargetVersionState, b.AppliesToScope, b.IssueID, b.Milestone, b.IssueCreatedAt.Time, b.ApprovedAt.Time)
+	if err != nil {
+		return err
 	}
+	applicable = applicable && (b.TargetMatchesEffective || !b.Historical && b.TargetVersionState == "approved_pending")
 	if !applicable {
 		for i, v := range binding.Verdicts {
 			if v.Validity == "valid" {
@@ -473,6 +470,18 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 		if !b.EngineeringEnabled || !hidden.CanSeeProject(b.TargetProjectID) || b.IssueProjectID != t.issue.ProjectID {
 			t.active = false
 			continue
+		}
+		// Keep the complete set of delivered pins in a finished issue's digest.
+		// addBinding still checks each clause against its own current target.
+		if t.active && t.category != issuestatus.CategoryDone {
+			applies, err := clauses.TargetApplies(b.VersionState, b.AppliesToScope, b.IssueID, b.Milestone, t.issue.CreatedAt.Time, b.ApprovedAt.Time)
+			if err != nil {
+				return err
+			}
+			if !applies {
+				t.contract.Incomplete = true
+				continue
+			}
 		}
 		t.contract.Clauses = append(t.contract.Clauses, traceability.Clause{
 			TargetProjectID: b.TargetProjectID.String(), ClauseID: b.ClauseID.String(), RelationKind: b.RelationKind,
