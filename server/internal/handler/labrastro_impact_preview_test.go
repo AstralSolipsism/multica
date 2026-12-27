@@ -99,6 +99,58 @@ func TestImpactPreviewFromDraftToHistory(t *testing.T) {
 	}
 }
 
+func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
+	const rule = "## [BR-4] Window\n"
+	// A distinct implicit key shares the draft's title and hash.
+	const sibling = "\n## Window\n**21 days**"
+	const plain, bold = rule + "21 days" + sibling, rule + "**21 days**" + sibling
+	afterActivation := func(drafts ...string) issueBaselineTestEnv {
+		f := newBaselineWikiFixture(t)
+		f.enable()
+		f.create("admin", "Rules", "rules", nil, nil, rule+"7 days")
+		f.fullWrite("admin", "rules", 1, rule+"14 days"+sibling)
+		f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 2, "content_markdown": plain, "draft_clause_keys": []string{"BR-4"}}).Want(200)
+		env := issueBaselineTestEnv{f: f}
+		dbfx.QueryRow(t, "SELECT id,effective_version_id FROM project_baseline_clause WHERE project_id=$1 AND clause_key='BR-4'", f.project).Scan(&env.clause, &env.basis)
+		dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&env.target)
+		dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE clause_id=$1", env.clause)
+		issue := dbfx.Issue(t, "Extend window", testutil.Cols{"project_id": f.project})
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
+		env.change(issue)
+		for i, content := range drafts {
+			f.fullWrite("admin", "rules", 3+int32(i), content)
+		}
+		env.complete(env.target, issue)
+
+		for i, content := range []string{plain, bold, plain} {
+			f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3 + len(drafts) + i, "content_markdown": content, "edit_kind_hint": "editorial"}).Want(200)
+		}
+		return env
+	}
+	check := func(env issueBaselineTestEnv, from, to int, edit, outcome string) {
+		t.Helper()
+		var got traceability.ImpactPreviewResult
+		env.f.preview(map[string]any{"page_slug": "rules", "from_revision": from, "to_revision": to}).Want(200).JSON(&got)
+		if len(got.Changes) != 1 || got.Changes[0].ClauseID != env.clause || got.Changes[0].Edit != edit || got.Outcome != outcome {
+			t.Errorf("r%d -> r%d: %v, %s", from, to, got.Changes, got.Outcome)
+		}
+	}
+	// r5 reuses r3. The retired r4 and the editorial r6 share text only.
+	env := afterActivation(bold)
+	for _, pair := range [][2]int{{3, 6}, {5, 6}, {6, 7}} {
+		check(env, pair[0], pair[1], "editorial", "confirmed_no_impact")
+		check(env, pair[1], pair[0], "editorial", "confirmed_no_impact")
+	}
+	check(env, 3, 4, "contract_change", "affected")
+	check(env, 4, 5, "contract_change", "affected")
+	check(env, 2, 5, "contract_change", "affected")
+
+	// r5 now has its own draft row with the same hash as r3 and r7.
+	repeated := afterActivation(bold, plain, bold)
+	check(repeated, 5, 8, "contract_change", "affected")
+	check(repeated, 7, 8, "editorial", "confirmed_no_impact")
+}
+
 func TestImpactPreviewAggregatedEdge(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f

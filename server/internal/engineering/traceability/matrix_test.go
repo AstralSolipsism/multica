@@ -11,6 +11,20 @@ import (
 )
 
 func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
+	t.Run("a reused version keeps the newer revision's edit in either direction", func(t *testing.T) {
+		sections := map[int32][]ClauseSnapshot{
+			5: {{Section: clauses.Sections("rules", "## [BR-4] Window\n21 days")[0], Semantic: "v3", Edit: "contract_change"}},
+			6: {{Section: clauses.Sections("rules", "## [BR-4] Window\n**21 days**")[0], Semantic: "v3", Edit: "editorial"}},
+		}
+		for _, pair := range [][2]int32{{5, 6}, {6, 5}} {
+			p := NewImpactPreview("rules", pair[0], pair[1], "saved")
+			p.CompareSections(sections[p.From], sections[p.To], ImpactSelection{}, "", false)
+			p.Classify()
+			if len(p.Changes) != 1 || p.Changes[0].Edit != "editorial" || p.Outcome != "confirmed_no_impact" {
+				t.Fatal(p)
+			}
+		}
+	})
 	t.Run("Wiki-only traversal", func(t *testing.T) {
 		pages := []engineering.WikiPageContent{{Slug: "rules", Content: "## [BR-4] Terms"}}
 		for i := range 99 {
