@@ -366,6 +366,7 @@ func (h *Handler) mirrorVCSPullRequest(ctx context.Context, conn db.VcsConnectio
 				slog.Warn("vcs: list linked issues failed", "err", err)
 			}
 			for _, id := range issueIDs {
+				h.auditObservedMerge(ctx, conn.WorkspaceID, id, pr.ID, pr.HeadSha, pr.BaseSha)
 				touched[id] = struct{}{}
 			}
 		}

@@ -278,6 +278,20 @@ func (h *Handler) maybeAutoCompleteIssue(ctx context.Context, workspaceID, issue
 	}
 	defer tx.Rollback(ctx)
 	qtx := h.Queries.WithTx(tx)
+	if issue.ProjectID.Valid {
+		var flow issueWorkflowWrite
+		current, err := flow.lock(ctx, qtx, workspaceID, issueID, d.Target)
+		if err != nil {
+			tx.Rollback(ctx)
+			if h.rejectedRelease(ctx, err) == nil {
+				slog.Warn("pr auto-complete: release check failed", "err", err)
+			}
+			return
+		}
+		if current.Status != issue.Status || current.ProjectID != issue.ProjectID {
+			return
+		}
+	}
 	updated, err := qtx.MoveIssueFromPullRequests(ctx, db.MoveIssueFromPullRequestsParams{
 		ID:             issue.ID,
 		WorkspaceID:    issue.WorkspaceID,

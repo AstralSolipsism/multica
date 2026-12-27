@@ -48,6 +48,10 @@ func TargetApplies(state string, raw []byte, issue pgtype.UUID, milestone string
 	case "effective", "superseded":
 		return true, nil
 	case "approved_pending":
+		// A missing stored scope grants no issue access to a pending version.
+		if raw == nil {
+			return false, nil
+		}
 		var scope Scope
 		if err := json.Unmarshal(raw, &scope); err != nil {
 			return false, err

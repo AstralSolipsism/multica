@@ -232,6 +232,14 @@ func TestBaselineCommentsCarrierAndExplicitWake(t *testing.T) {
 			t.Errorf("carrier status at publication=%s", status)
 		}
 	})
+	f.setRelease("enforce")
+	question := dbfx.Comment(t, carrier, "Choose")
+	dbfx.Exec(t, "UPDATE comment SET question='{}' WHERE id=$1", question)
+	testutil.Call(t, h.LabrastroResolveWikiThread, f.request("session", "POST", "/resolve", map[string]any{"resolved": true}, map[string]string{"thread": created.Thread.ID})).Want(409)
+	if updates != 0 || issueStatusForTest(t, carrier) != "backlog" {
+		t.Fatal("blocked carrier completed")
+	}
+	dbfx.Exec(t, "UPDATE comment SET question_answered_at=now() WHERE id=$1", question)
 	for range 2 {
 		id := created.Thread.ID
 		testutil.Call(t, h.LabrastroResolveWikiThread, f.request("session", "POST", "/baseline/threads/"+id+"/resolve", map[string]any{"resolved": true}, map[string]string{"thread": id})).Want(200)

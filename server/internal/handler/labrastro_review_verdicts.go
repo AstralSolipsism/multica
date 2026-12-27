@@ -62,6 +62,7 @@ type reviewPatch struct {
 }
 
 type verdictList struct {
+	incomplete bool
 	Digest     string         `json:"contract_snapshot_sha256"`
 	Patches    []*reviewPatch `json:"patches"`
 	Items      []verdictItem  `json:"items"`
@@ -339,11 +340,17 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 		return result, pgx.ErrNoRows
 	}
 	ids := []pgtype.UUID{issue.ID}
-	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
+	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids, ProjectIds: []pgtype.UUID{issue.ProjectID}})
 	if err != nil {
 		return result, err
 	}
-	patches, err := q.ListReviewPatches(ctx, db.ListReviewPatchesParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids, ProjectIds: []pgtype.UUID{issue.ProjectID}})
+	return loadReviewTimeline(ctx, q, issue, hidden, patches, r.URL.Query())
+}
+
+func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
+	var result verdictList
+	ids := []pgtype.UUID{issue.ID}
+	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
 	if err != nil {
 		return result, err
 	}
@@ -371,7 +378,8 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 		}
 		view.workflow = workflows[issue.ProjectID]
 	}
-	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, r.URL.Query())
+	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, query)
+	list.incomplete = !active || contract.Incomplete
 	if err != nil {
 		return result, err
 	}

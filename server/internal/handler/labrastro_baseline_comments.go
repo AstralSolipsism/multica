@@ -698,6 +698,7 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		writeEngineeringError(w, err)
 		return
 	}
+	var flow issueWorkflowWrite
 	var completed db.Issue
 	var previous string
 	switch action {
@@ -714,7 +715,14 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		}
 		err = s.q.LabrastroResolveBaselineThread(r.Context(), params)
 		if err == nil && *input.Resolved && thread.IssueID.Valid {
-			completed, previous, err = s.completeWikiCarrier(r.Context(), thread)
+			completed, previous, err = s.completeWikiCarrier(r.Context(), thread, &flow)
+			if err != nil {
+				s.tx.Rollback(r.Context())
+				if d := h.rejectedRelease(r.Context(), err); d != nil {
+					d.respond(w)
+					return
+				}
+			}
 		}
 	}
 	if err == nil {
@@ -739,7 +747,11 @@ func (h *Handler) mutateWikiComment(w http.ResponseWriter, r *http.Request, acti
 		})
 	}
 	h.wikiCommentChanged(thread, actor)
-	writeJSON(w, 200, map[string]any{"ok": true})
+	out := map[string]any{"ok": true}
+	if flow.warning != nil {
+		out["release_check"] = flow.warning
+	}
+	writeJSON(w, 200, out)
 }
 
 const wikiCarrierPrefix = "Wiki 讨论 · "
@@ -749,7 +761,7 @@ func isAutoWikiCarrierIssue(issue db.Issue, thread db.ProjectBaselineThread) boo
 		strings.Contains(issue.Description.String, "Thread: "+uuidToString(thread.ID))
 }
 
-func (s *engineeringState) completeWikiCarrier(ctx context.Context, thread db.ProjectBaselineThread) (db.Issue, string, error) {
+func (s *engineeringState) completeWikiCarrier(ctx context.Context, thread db.ProjectBaselineThread, flow *issueWorkflowWrite) (db.Issue, string, error) {
 	issue, err := s.q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{ID: thread.IssueID, WorkspaceID: thread.WorkspaceID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.Issue{}, "", nil
@@ -778,6 +790,9 @@ func (s *engineeringState) completeWikiCarrier(ctx context.Context, thread db.Pr
 	}
 	if done == "" || statuses.Err() != nil {
 		return db.Issue{}, "", statuses.Err()
+	}
+	if err := flow.check(ctx, s.q, issue, done); err != nil {
+		return db.Issue{}, "", err
 	}
 	updated, err := s.q.UpdateIssueStatus(ctx, db.UpdateIssueStatusParams{ID: issue.ID, WorkspaceID: issue.WorkspaceID, Status: done})
 	return updated, issue.Status, err
