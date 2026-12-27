@@ -182,12 +182,19 @@ beforeEach(() => {
 describe("EngineeringBaselineWiki", () => {
   it("keeps notes separate from verification and preserves the draft during a refresh", async () => {
     listWikiClauses.mockResolvedValue([{ id: "clause", clause_key: "BR-4", versions: [] }]);
+    const review = {
+      id: "review", stage_kind: "primary_review", verdict: "approved", validity: "valid", latest: true,
+      head_sha: "head", base_sha: "base", created_at: "2026-10-01T00:00:00Z",
+      clause: { page_slug: "overview", revision_number: 1, section_anchor: "BR-4" },
+      evidence_refs: [{ id: "progress", kind: "comment", revision: 1 }],
+    };
     const result = { items: [{
-      current_applicability: "unverified", historical_verifications: [], revision_sources: [], components: [],
+      current_applicability: "unverified", revision_sources: [], components: [],
+      historical_verifications: [{ issue_id: "task", verdict_id: "review", stage_kind: "primary_review", revision_number: 1 }],
       bindings: [{
         id: "b", issueId: "task", issue_identifier: "APP-4", issue_title: "Refunds", issue_status: "todo",
         targetProjectId: PROJECT, pageSlug: "overview", relationKind: "verifies", historical: false, targetVersionId: "v1",
-        target: { revisionNumber: 1 }, patches: [], verdicts: [], receipts: [],
+        target: { revisionNumber: 1 }, patches: [], verdicts: [review], receipts: [],
         cells: { implementation: "unregistered", tests: "unverified", review: "unverified", qa: "unverified" },
         notes: [{ comment_id: "note", column: "tests", reason: "Reviewed manually" }],
       }],
@@ -203,10 +210,13 @@ describe("EngineeringBaselineWiki", () => {
     expect(table.getAllByRole("columnheader").map(col => col.textContent)).toEqual(["实现 PR", "测试", "审阅", "QA"]);
     expect(table.getByText("目标 v1").closest("a")?.getAttribute("href")).toContain("history=1&rev=1");
     const tests = table.getByRole("button", { name: "APP-4 · 测试 · 不适用" });
+    expect(tests).not.toHaveTextContent("历史结论");
+    expect(table.getByRole("button", { name: "APP-4 · 审阅 · 未验证" })).toHaveTextContent("历史结论");
     fireEvent.click(tests);
     expect(tests).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(table.getByText("Reviewed manually", { exact: false })).toBeVisible());
     expect(table.getByRole("link", { name: "不适用" }).getAttribute("href")).toContain("#comment-note");
+    expect(table.queryByText("主审", { exact: false })).toBeNull();
     expect(table.queryByText("已验证")).toBeNull();
     fireEvent.click(table.getByRole("button", { name: "不适用" }));
     const editor = await table.findByRole("textbox");

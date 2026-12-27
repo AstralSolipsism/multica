@@ -76,6 +76,12 @@ it("keeps traceability scoped to the selected clause and rejects incomplete rows
     items: [{ clause_key: "BR-1", current_applicability: current, bindings: [{
       ...binding, issue_identifier: "APP-1", issue_title: "Checkout", issue_status: "todo", current_applicability: current,
       cells: { implementation: current, tests: "unverified", review: current, qa: "future" },
+      verdicts: [{
+        id: "approval", pull_request_id: "pr", stage_kind: "qa", verdict: "approved", latest: true, validity: "valid",
+        head_sha: "head", base_sha: "base", created_at: "2026-10-01T00:00:00Z", source_mismatch: true,
+        clause: { page_slug: "rules", revision_number: 1, section_anchor: "BR-1" },
+        evidence_refs: [{ id: "log", kind: "attachment", test_passed: true, unavailable: true }],
+      }],
     }] }], restricted_cross_project_count: 1,
   })).mockReturnValueOnce(response({ items: [{ clause_key: "BR-1" }] }));
   vi.stubGlobal("fetch", fetchMock);
@@ -84,6 +90,9 @@ it("keeps traceability scoped to the selected clause and rejects incomplete rows
   expect(fetchMock.mock.calls[0]?.[0]).toContain("/baseline/traceability?clause=rules%23BR-1");
   expect(result.restricted_cross_project_count).toBe(1);
   expect(result.items[0]?.bindings[0]).toMatchObject({ issueId: "issue-1", target: { revisionNumber: 2 }, cells: { qa: "unknown" } });
+  expect(result.items[0]?.bindings[0]?.verdicts[0]).toMatchObject({
+    source_mismatch: true, evidence_refs: [{ test_passed: true, unavailable: true }],
+  });
   await expect(api.getTraceability("ws", "project-2", "BR-1")).rejects.toThrow("Unreadable response");
 });
 

@@ -23,7 +23,8 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
 		if r.Method == http.MethodPost {
-			fmt.Fprint(w, `{"id":"recorded","validity":"valid","verdict":"approved","latest":true}`)
+			fmt.Fprint(w, `{"id":"recorded","validity":"valid","verdict":"approved","latest":true,
+				"evidence_refs":[{"kind":"comment","id":"note"},{"kind":"attachment","id":"log","test_passed":true}]}`)
 			return
 		}
 		fmt.Fprintf(w, `{"patches":[{"number":42,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}],"contract_snapshot_sha256":"digest","items":[]}`, baselineTestPageID)
@@ -38,11 +39,14 @@ func TestIssueVerdictRecordAndRecheck(t *testing.T) {
 		return out.String(), err
 	}
 	record := []string{"record", baselineTestIssueID, "--stage", "qa", "--verdict", "approved", "--patch-file", "delta.diff", "--summary-file", "summary.txt"}
-	out, err := run(append(record, "--pr", "42")...)
-	if err != nil || !strings.Contains(out, "approved") {
+	out, err := run(append(record, "--pr", "42", "--evidence-ref", baselineTestIssueID, "--test-passed-ref", baselineTestRevisionID)...)
+	if err != nil || !strings.Contains(out, "approved") || !strings.Contains(out, "attachment log revision=0 unavailable=false test_passed") || strings.Count(out, "test_passed") != 1 {
 		t.Fatalf("record: %q %v", out, err)
 	}
 	body := calls()[1].Body
+	if fmt.Sprint(body["evidence_refs"]) != "["+baselineTestIssueID+"]" || fmt.Sprint(body["test_passed_refs"]) != "["+baselineTestRevisionID+"]" {
+		t.Fatal(body)
+	}
 	if body["pull_request_id"] != baselineTestPageID || body["head_sha"] != "head" || body["base_sha"] != "base" || body["contract_snapshot_sha256"] != "digest" ||
 		body["stage_kind"] != "qa" || body["summary"] != "Reviewed" || fmt.Sprint(body["reviewed_paths"]) != "[api.go]" || strings.Contains(fmt.Sprint(body), "private change") {
 		t.Fatal(body)

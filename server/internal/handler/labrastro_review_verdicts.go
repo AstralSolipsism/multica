@@ -16,6 +16,8 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -28,24 +30,26 @@ func (h *Handler) RegisterLabrastroReviewVerdictRoutes(r chi.Router) {
 
 type verdictRequest struct {
 	releasegate.Patch
-	PR       pgtype.UUID   `json:"pull_request_id"`
-	Stage    string        `json:"stage_kind"`
-	Verdict  string        `json:"verdict"`
-	Paths    []string      `json:"reviewed_paths"`
-	Digest   string        `json:"contract_snapshot_sha256"`
-	Summary  string        `json:"summary"`
-	Evidence []pgtype.UUID `json:"evidence_refs"`
+	PR         pgtype.UUID   `json:"pull_request_id"`
+	Stage      string        `json:"stage_kind"`
+	Verdict    string        `json:"verdict"`
+	Paths      []string      `json:"reviewed_paths"`
+	Digest     string        `json:"contract_snapshot_sha256"`
+	Summary    string        `json:"summary"`
+	Evidence   []pgtype.UUID `json:"evidence_refs"`
+	TestPassed []pgtype.UUID `json:"test_passed_refs"`
 }
 
 type verdictItem struct {
 	db.IssueReviewVerdict
-	ReviewedPaths  []string              `json:"reviewed_paths"`
-	ClauseVersions []traceability.Clause `json:"clause_versions"`
-	EvidenceRefs   json.RawMessage       `json:"evidence_refs"`
+	ReviewedPaths  []string                `json:"reviewed_paths"`
+	ClauseVersions []traceability.Clause   `json:"clause_versions"`
+	EvidenceRefs   []traceability.Evidence `json:"evidence_refs"`
 	releasegate.Assessment
-	Latest     bool     `json:"latest"`
-	Historical bool     `json:"historical,omitempty"`
-	Components []string `json:"affected_components,omitempty"`
+	Latest         bool     `json:"latest"`
+	SourceMismatch bool     `json:"source_mismatch,omitempty"`
+	Historical     bool     `json:"historical,omitempty"`
+	Components     []string `json:"affected_components,omitempty"`
 }
 
 type reviewPatch struct {
@@ -65,6 +69,88 @@ type verdictList struct {
 }
 
 var reviewStages = []string{"admission", "primary_review", "re_review", "qa"}
+
+type reviewWorkflow struct {
+	def     *issueworkflow.Definition
+	project db.Project
+	members map[reviewMembership]bool
+}
+
+type reviewMembership struct {
+	squad pgtype.UUID
+	kind  string
+	id    pgtype.UUID
+}
+
+// Share one roster lookup across all delivery projects and both review steps.
+func loadReviewWorkflows(ctx context.Context, q *db.Queries, ws pgtype.UUID, projects ...pgtype.UUID) (map[pgtype.UUID]reviewWorkflow, error) {
+	workflows := map[pgtype.UUID]reviewWorkflow{}
+	members := map[reviewMembership]bool{}
+	var squads []pgtype.UUID
+	for _, id := range projects {
+		if _, ok := workflows[id]; ok {
+			continue
+		}
+		def, project, err := issueworkflow.ForProject(ctx, q, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		if def == nil {
+			continue
+		}
+		workflows[id] = reviewWorkflow{def, project, members}
+		for _, status := range []string{issuestatus.InReview, "qa"} {
+			step, _ := def.Step(status)
+			kind, handler, ok := issueworkflow.ResolveHandler(step, project, "", pgtype.UUID{})
+			if ok && kind == issueworkflow.HandlerSquad {
+				squads = append(squads, handler)
+			}
+		}
+	}
+	if len(squads) > 0 {
+		rows, err := q.ListReviewSquadMembers(ctx, db.ListReviewSquadMembersParams{WorkspaceID: ws, SquadIds: squads})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			members[reviewMembership{r.SquadID, "agent", r.LeaderID}] = true
+			if r.MemberID.Valid {
+				members[reviewMembership{r.SquadID, r.MemberType.String, r.MemberID}] = true
+			}
+		}
+	}
+	return workflows, nil
+}
+
+type reviewSource struct {
+	kind string
+	id   pgtype.UUID
+	step string
+}
+
+// Match the delivery project's handoff, even when the issue has since moved.
+// A squad's agent acts for the squad only on a run belonging to that step.
+func (w reviewWorkflow) accepts(stage, creatorType string, creatorID pgtype.UUID, actor reviewSource) bool {
+	if w.def == nil {
+		return false
+	}
+	status := issuestatus.InReview
+	if stage == "qa" {
+		status = "qa"
+	}
+	step, _ := w.def.Step(status)
+	if !step.HandsOff() {
+		return true
+	}
+	kind, id, ok := issueworkflow.ResolveHandler(step, w.project, creatorType, creatorID)
+	if !ok || actor.kind == "agent" && actor.step != status {
+		return false
+	}
+	if kind == issueworkflow.HandlerSquad {
+		return w.members[reviewMembership{id, actor.kind, actor.id}]
+	}
+	return actor.kind == kind && actor.id == id
+}
 
 func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadIssueForUserWithDescription(w, r, chi.URLParam(r, "id"), false)
@@ -146,6 +232,9 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if !slices.Contains(reviewStages, req.Stage) || !slices.Contains([]string{"approved", "changes_requested", "exempted", "blocked"}, req.Verdict) {
 		return item, baselineError(422, "invalid_review_verdict")
 	}
+	if len(req.TestPassed) > 0 && (req.Stage == "admission" || req.Verdict != "approved") {
+		return item, baselineError(422, "invalid_review_evidence")
+	}
 	paths, err := util.NormalizeSparsePaths(req.Paths)
 	if err != nil || len(paths) == 0 {
 		return item, baselineError(422, "invalid_reviewed_paths")
@@ -182,16 +271,25 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if req.Digest != contract.Digest {
 		return item, baselineError(409, "stale_contract")
 	}
+	source := reviewSource{kind: actor.kind, id: actor.id}
 	if actor.task.Valid {
-		digest, err := q.ReviewTaskContract(ctx, db.ReviewTaskContractParams{WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID, TaskID: actor.task, AgentID: actor.id})
+		task, err := q.ReviewTaskContract(ctx, db.ReviewTaskContractParams{WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID, TaskID: actor.task, AgentID: actor.id})
 		if err != nil {
 			return item, err
 		}
-		if digest != contract.Digest {
+		if task.Snapshot != contract.Digest {
 			return item, baselineError(409, "stale_contract")
 		}
+		source.step = task.ClaimedStep
 	}
-	evidence, err := q.ReviewEvidence(ctx, db.ReviewEvidenceParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Ids: req.Evidence})
+	workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
+	if err != nil {
+		return item, err
+	}
+	if !workflows[issue.ProjectID].accepts(req.Stage, issue.CreatorType, issue.CreatorID, source) {
+		return item, baselineError(403, "review_source_mismatch")
+	}
+	evidence, err := q.ReviewEvidence(ctx, db.ReviewEvidenceParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Ids: req.Evidence, PassedIds: req.TestPassed})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, baselineError(422, "invalid_review_evidence")
 	}
@@ -222,7 +320,10 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	item = verdictItem{IssueReviewVerdict: row, ReviewedPaths: paths, ClauseVersions: contract.Clauses, EvidenceRefs: evidence, Latest: true}
+	item = verdictItem{IssueReviewVerdict: row, ReviewedPaths: paths, ClauseVersions: contract.Clauses, Latest: true}
+	if err = json.Unmarshal(evidence, &item.EvidenceRefs); err != nil {
+		return item, err
+	}
 	item.Assessment = releasegate.Assess(&releasegate.Review{Patch: req.Patch, Contract: contract, ReviewedPaths: paths}, req.Patch, contract, nil, false)
 	return item, tx.Commit(ctx)
 }
@@ -263,17 +364,67 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 		active = err == nil
 	}
 	view := verdictContext{issue: issue, contract: contract, active: active}
-	return view.assessVerdicts(ctx, q, hidden, rows, patches, r.URL.Query())
+	if active && len(rows) > 0 {
+		workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
+		if err != nil {
+			return result, err
+		}
+		view.workflow = workflows[issue.ProjectID]
+	}
+	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, r.URL.Query())
+	if err != nil {
+		return result, err
+	}
+	refs := reviewReferences{}
+	refs.collect(list.Items)
+	if len(refs) > 0 {
+		_, err = refs.resolve(ctx, q, issue.WorkspaceID, ids)
+	}
+	return list, err
+}
+
+// Both the issue timeline and the matrix recheck the same pinned references.
+// The matrix shares each resolved slice across all clauses in the verdict.
+type reviewRef struct{ issue, id pgtype.UUID }
+type reviewReferences map[reviewRef][]*traceability.Evidence
+
+func (refs reviewReferences) collect(items []verdictItem) {
+	for _, v := range items {
+		for i := range v.EvidenceRefs {
+			e := &v.EvidenceRefs[i]
+			e.Unavailable = true
+			key := reviewRef{v.IssueID, parseUUID(e.ID)}
+			refs[key] = append(refs[key], e)
+		}
+	}
+}
+
+func (refs reviewReferences) resolve(ctx context.Context, q *db.Queries, ws pgtype.UUID, issues []pgtype.UUID) ([]db.ListTraceabilityEvidenceRow, error) {
+	ids := make([]pgtype.UUID, 0, len(refs))
+	for key := range refs {
+		ids = append(ids, key.id)
+	}
+	rows, err := q.ListTraceabilityEvidence(ctx, db.ListTraceabilityEvidenceParams{WorkspaceID: ws, IssueIds: issues, RefIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		for _, e := range refs[reviewRef{row.IssueID, row.ID}] {
+			e.Unavailable = e.Revision != row.Revision
+		}
+	}
+	return rows, nil
 }
 
 type verdictContext struct {
 	issue    db.Issue
 	contract releasegate.Contract
 	active   bool
+	workflow reviewWorkflow
 }
 
 // The matrix batches the same timelines without requesting a path delta.
-func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hidden projectaccess.Hidden, rows []db.IssueReviewVerdict, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
+func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hidden projectaccess.Hidden, rows []db.ListReviewVerdictsRow, patches []db.ListReviewPatchesRow, query url.Values) (verdictList, error) {
 	result := verdictList{Digest: view.contract.Digest, Items: []verdictItem{}, Patches: []*reviewPatch{}}
 	delta, err := util.NormalizeSparsePaths(query["changed_path"])
 	if err != nil || (query.Has("changed_path") && !query.Has("since")) {
@@ -306,7 +457,8 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 	}
 	seen := map[decision]bool{}
 	matched := false
-	for _, row := range rows {
+	for _, record := range rows {
+		row := record.IssueReviewVerdict
 		pr := row.PullRequestID
 		key := decision{pr, row.StageKind}
 		historical := !view.active || row.ProjectID != view.issue.ProjectID
@@ -319,7 +471,10 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			result.Restricted++
 			continue
 		}
-		item := verdictItem{IssueReviewVerdict: row, EvidenceRefs: row.EvidenceRefs, Latest: latest, Historical: historical}
+		item := verdictItem{IssueReviewVerdict: row, Latest: latest, Historical: historical}
+		if err = json.Unmarshal(row.EvidenceRefs, &item.EvidenceRefs); err != nil {
+			return result, err
+		}
 		if err = json.Unmarshal(row.ClauseVersions, &item.ClauseVersions); err != nil {
 			return result, err
 		}
@@ -347,6 +502,8 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			item.Assessment = releasegate.Assess(nil, patch, view.contract, nil, false)
 		} else {
 			item.Assessment = releasegate.Assess(&review, patch, view.contract, paths, complete)
+			source := reviewSource{row.ActorType, row.ActorID, record.ClaimedStep}
+			item.SourceMismatch = !view.workflow.accepts(row.StageKind, record.CreatorType, record.CreatorID, source)
 		}
 		if current != nil && latest {
 			current.Validity[row.StageKind] = item.Validity

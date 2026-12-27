@@ -22,9 +22,27 @@ INSERT INTO issue_review_verdict (
 RETURNING *;
 
 -- name: ListReviewVerdicts :many
-SELECT * FROM issue_review_verdict
-WHERE workspace_id = $1 AND issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
-ORDER BY created_at DESC, id DESC;
+-- Use the delivery that preceded this decision, even if the run later
+-- advanced the issue. Unbound runs have only the claim snapshot.
+SELECT sqlc.embed(v), i.creator_type, i.creator_id,
+       COALESCE(r.workflow_step, t.issue_snapshot->>'workflow_step', '')::text AS claimed_step
+FROM issue_review_verdict v
+JOIN issue i ON i.workspace_id = v.workspace_id AND i.id = v.issue_id
+LEFT JOIN agent_task_queue t ON t.id = v.task_id AND t.issue_id = v.issue_id AND t.agent_id = v.actor_id
+LEFT JOIN LATERAL (
+    SELECT a.workflow_step FROM issue_contract_assembly_receipt a
+    WHERE a.workspace_id = v.workspace_id AND a.issue_id = v.issue_id
+      AND a.issue_project_id = v.project_id AND a.task_id = v.task_id AND a.created_at <= v.created_at
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) r ON true
+WHERE v.workspace_id = $1 AND v.issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
+ORDER BY v.created_at DESC, v.id DESC;
+
+-- name: ListReviewSquadMembers :many
+-- A delegated reviewer's task need not carry the squad routing ID.
+SELECT s.id AS squad_id, s.leader_id, m.member_type, m.member_id
+FROM squad s LEFT JOIN squad_member m ON m.squad_id = s.id
+WHERE s.workspace_id = $1 AND s.archived_at IS NULL AND s.id = ANY(sqlc.arg(squad_ids)::uuid[]);
 
 -- name: ListReviewPatches :many
 -- Only findings from the current comparison may supplement a partial delta.
@@ -59,23 +77,32 @@ WHERE workspace_id = $1 AND issue_id = $2 AND issue_project_id = $3
 ORDER BY target_project_id;
 
 -- name: ReviewTaskContract :one
-SELECT COALESCE((
-    SELECT snapshot_sha256 FROM issue_contract_assembly_receipt r
-    WHERE r.workspace_id = $1 AND r.issue_id = $2 AND r.issue_project_id = $3 AND r.task_id = $4
-    ORDER BY created_at DESC, id DESC LIMIT 1
-), '')::text AS snapshot
-FROM agent_task_queue t WHERE t.id = $4 AND t.issue_id = $2 AND t.agent_id = $5;
+SELECT COALESCE(r.workflow_step, t.issue_snapshot->>'workflow_step', '')::text AS claimed_step,
+       COALESCE(r.snapshot_sha256, '')::text AS snapshot
+FROM agent_task_queue t
+LEFT JOIN LATERAL (
+    SELECT a.workflow_step, a.snapshot_sha256 FROM issue_contract_assembly_receipt a
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.issue_project_id = $3 AND a.task_id = $4
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) r ON true
+WHERE t.id = $4 AND t.issue_id = $2 AND t.agent_id = $5;
 
 -- name: ReviewEvidence :one
-SELECT COALESCE(jsonb_agg(e ORDER BY e.id), '[]')::jsonb
+-- A passing result is attested for this comparison by the verdict's author.
+-- Keep ordinary references unchanged and reject notes as test results.
+SELECT COALESCE(jsonb_agg(to_jsonb(e) || CASE WHEN e.id = ANY(sqlc.arg(passed_ids)::uuid[])
+    THEN '{"test_passed":true}'::jsonb ELSE '{}'::jsonb END ORDER BY e.id), '[]')::jsonb
 FROM (
     SELECT c.id, 'comment'::text AS kind, c.revision FROM comment c
-    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.deleted_at IS NULL AND c.id = ANY(sqlc.arg('ids')::uuid[])
+    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.deleted_at IS NULL
+      AND (c.id = ANY(sqlc.arg(ids)::uuid[]) OR
+           (c.id = ANY(sqlc.arg(passed_ids)::uuid[]) AND NOT starts_with(c.content, '/note N/A ')))
     UNION ALL
     SELECT a.id, 'attachment'::text, NULL FROM attachment a
-    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.id = ANY(sqlc.arg('ids')::uuid[])
+    WHERE a.workspace_id = $1 AND a.issue_id = $2
+      AND (a.id = ANY(sqlc.arg(ids)::uuid[]) OR a.id = ANY(sqlc.arg(passed_ids)::uuid[]))
 ) e
-HAVING count(*) = COALESCE(cardinality(sqlc.arg('ids')::uuid[]), 0);
+HAVING count(*) = COALESCE(cardinality(sqlc.arg(ids)::uuid[]), 0) + COALESCE(cardinality(sqlc.arg(passed_ids)::uuid[]), 0);
 
 -- name: DeleteReviewVerdictsForIssue :exec
 DELETE FROM issue_review_verdict WHERE workspace_id = $1 AND issue_id = $2;

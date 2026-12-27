@@ -126,13 +126,11 @@ func TestTraceabilityWikiAndBindingHistory(t *testing.T) {
 	}
 }
 
-func traceDelivery(t *testing.T, env issueBaselineTestEnv, issue string) (string, func(string, ...string)) {
+func traceDelivery(t *testing.T, f *baselineWikiFixture, issue string) (string, func(string, string, string, ...string) *testutil.Response) {
 	t.Helper()
-	f := env.f
 	for _, table := range []string{"issue_contract_assembly_receipt", "issue_review_verdict", "issue_pr_boundary_check"} {
 		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE issue_id=$1", issue)
 	}
-	env.change(issue)
 	linkMergedGitHubPRForTest(t, issue, "payments")
 	pr := githubPRIDForTest(t, "payments", 1)
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -142,15 +140,141 @@ func traceDelivery(t *testing.T, env issueBaselineTestEnv, issue string) (string
 		map[string]any{"path": "go.mod", "context_only": true, "content": "module shop\n"},
 	}}
 	testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", input, map[string]string{"id": issue})).Want(200)
-	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
-	dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
-	claimTaskForRuntimeGuard(t, runtime, daemon)
-	context, _ := readContractContext(f, issue, "member")
-	return pr, func(stage string, refs ...string) {
+	context, _ := readContractContext(*f, issue, "member")
+	return pr, func(actor, stage, passed string, refs ...string) *testutil.Response {
 		t.Helper()
 		input := map[string]any{"stage_kind": stage, "verdict": "approved", "pull_request_id": pr, "head_sha": head, "base_sha": base,
 			"reviewed_paths": []string{"api/orders.go"}, "evidence_refs": refs, "contract_snapshot_sha256": context.Preview.SnapshotSHA256}
-		testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "POST", "/verdicts", input, map[string]string{"id": issue})).Want(201)
+		if passed != "" {
+			input["test_passed_refs"] = []string{passed}
+		}
+		return testutil.Call(t, testHandler.reviewVerdicts, f.request(actor, "POST", "/verdicts", input, map[string]string{"id": issue}))
+	}
+}
+
+func TestTraceabilityWorkflowSources(t *testing.T) {
+	for _, reviewer := range []string{"leader", "expert"} {
+		t.Run(reviewer, func(t *testing.T) {
+			env := newIssueBaselineTestEnv(t, false)
+			f := env.f
+			createTestCustomStatus(t, "qa", "started")
+			createTestCustomStatus(t, "summarizing", "started")
+			wf := createTestWorkflow(t, "Review "+workflowTestSuffix(), "in_review", "qa", "summarizing")
+			setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+			leader, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+			squad := dbfx.Squad(t, "Reviewers", leader)
+			qa := dbfx.Agent(t, "QA", runtime, testutil.Cols{"visibility": "workspace"})
+			handoff := func(step, kind, id string) {
+				setWorkflowHandoff(t, wf.ID, step, map[string]any{"handler": map[string]string{"type": kind, "id": id}}).Want(200)
+			}
+			handoff("in_review", "squad", squad)
+			handoff("qa", "agent", qa)
+			issue := dbfx.Issue(t, "Review checkout", testutil.Cols{"project_id": f.project})
+			env.change(issue)
+			_, post := traceDelivery(t, &f, issue)
+			claim := func(agent string) {
+				t.Helper()
+				claimTaskForRuntimeGuard(t, runtime, daemon)
+				f.agent = agent
+				dbfx.QueryRow(t, "SELECT id FROM agent_task_queue WHERE issue_id=$1 AND agent_id=$2", issue, agent).Scan(&f.task)
+			}
+			advance := func(status string) {
+				t.Helper()
+				agentUpdateIssue(t, issue, f.agent, f.task, map[string]any{"status": status}).Want(200)
+				if got := taskWorkflowStep(t, f.task); got != status {
+					t.Fatalf("run step = %s, want %s", got, status)
+				}
+			}
+			updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
+			claim(leader)
+			post("member", "primary_review", "").Want(403)
+			if reviewer == "expert" {
+				dbfx.SquadMember(t, squad, "member", f.memberUser)
+				post("member", "primary_review", "").Want(201)
+				leaderTask := f.task
+				assign := func(id string) {
+					t.Helper()
+					agentUpdateIssue(t, issue, leader, leaderTask, map[string]any{"assignee_type": "agent", "assignee_id": id}).Want(200)
+					claim(id)
+				}
+				assign(dbfx.Agent(t, "Outside reviewer", runtime, testutil.Cols{"visibility": "workspace"}))
+				post("task", "primary_review", "").Want(403)
+				expert := dbfx.Agent(t, "Reviewer", runtime, testutil.Cols{"visibility": "workspace"})
+				dbfx.SquadMember(t, squad, "agent", expert)
+				assign(expert)
+				post("task", "primary_review", "").Want(201)
+				post("task", "re_review", "").Want(201)
+			} else {
+				// A claim made before step metadata was added still has its contract receipt.
+				dbfx.Exec(t, "UPDATE agent_task_queue SET issue_snapshot=issue_snapshot-'workflow_step' WHERE id=$1", f.task)
+				post("task", "primary_review", "").Want(201)
+			}
+			advance("qa")
+			post("task", "qa", "").Want(403)
+			claim(qa)
+			post("task", "qa", dbfx.Comment(t, issue, "Checkout passed")).Want(201)
+			advance("summarizing")
+			var list verdictList
+			testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "GET", "/verdicts", nil, map[string]string{"id": issue})).Want(200).JSON(&list)
+			if len(list.Items) < 2 || slices.ContainsFunc(list.Items, func(v verdictItem) bool { return v.SourceMismatch }) {
+				t.Fatal("advancing a run invalidated its verdict", list.Items)
+			}
+			read := func() traceRow {
+				t.Helper()
+				var result struct{ Items []traceRow }
+				f.matrix("issue=" + issue).Want(200).JSON(&result)
+				return result.Items[0]
+			}
+			want := traceability.Cells{
+				Implementation: traceability.Verified, Tests: traceability.Verified, Review: traceability.Verified, QA: traceability.Verified,
+			}
+			if got := read(); got.Current != traceability.Verified || got.Bindings[0].Cells != want || got.Bindings[0].Verdicts[0].ActorID != qa {
+				t.Fatal(got)
+			}
+			handoff("qa", "member", f.adminUser)
+			if got := read(); got.Current == traceability.Verified || !got.Bindings[0].Verdicts[0].SourceMismatch || len(got.History) != len(list.Items) {
+				t.Fatal(got)
+			}
+			handoff("qa", "agent", qa)
+			updateIssueForTest(t, issue, map[string]any{"status": "done"}).Want(200)
+			before := read()
+			if reviewer == "expert" {
+				dbfx.Exec(t, "DELETE FROM squad_member WHERE squad_id=$1 AND member_type='agent'", squad)
+			} else {
+				dbfx.Exec(t, "UPDATE squad SET archived_at=now() WHERE id=$1", squad)
+			}
+			// Only current applicability follows the roster. Completion history is immutable.
+			if got := read(); before.Current != traceability.Verified || got.Current == traceability.Verified ||
+				!got.Bindings[0].Verdicts[1].SourceMismatch || !slices.Equal(before.History, got.History) {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestTraceabilityUnboundReviewStep(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	wf := createTestWorkflow(t, "Review "+workflowTestSuffix(), "in_progress", "in_review")
+	setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{"handler": map[string]string{"type": "agent", "id": agent}}).Want(200)
+	issue := dbfx.Issue(t, "Unbound", testutil.Cols{"project_id": f.project, "status": "in_progress"})
+	_, post := traceDelivery(t, &f, issue)
+	f.agent = agent
+	f.task = dbfx.Task(t, agent, testutil.Cols{"issue_id": issue, "runtime_id": runtime, "workflow_step": "in_progress", "originator_user_id": testUserID, "accountable_user_id": testUserID})
+	claimTaskForRuntimeGuard(t, runtime, daemon)
+	agentUpdateIssue(t, issue, agent, f.task, map[string]any{"status": "in_review"}).Want(200)
+	post("task", "admission", "").Want(403)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed', completed_at=now() WHERE id=$1", f.task)
+	claimTaskForRuntimeGuard(t, runtime, daemon)
+	dbfx.QueryRow(t, "SELECT id FROM agent_task_queue WHERE issue_id=$1 AND id<>$2", issue, f.task).Scan(&f.task)
+	post("task", "admission", "").Want(201)
+	agentUpdateIssue(t, issue, agent, f.task, map[string]any{"status": "in_progress"}).Want(200)
+	var list verdictList
+	testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "GET", "/verdicts", nil, map[string]string{"id": issue})).Want(200).JSON(&list)
+	if len(list.Items) != 1 || list.Items[0].SourceMismatch {
+		t.Fatal(list.Items)
 	}
 }
 
@@ -172,9 +296,10 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 	policy.approve(map[string]any{"kind": "milestone", "milestone": "M1"})
 	env.milestone(issue, 1)
 	issueBaselineTestRequest(policy, "member", "POST", issue, issueBaselineTestBody(policy, "follows", "", policy.target)).Want(200)
-	_, post := traceDelivery(t, env, issue)
-	post("primary_review")
-	post("qa", dbfx.Comment(t, issue, "Refund test passed"))
+	env.change(issue)
+	_, post := traceDelivery(t, &f, issue)
+	post("member", "primary_review", "").Want(201)
+	post("admin", "qa", dbfx.Comment(t, issue, "Refund test passed")).Want(201)
 	read := func(key string, want traceability.State) traceBinding {
 		t.Helper()
 		var got struct{ Items []traceRow }
@@ -209,8 +334,13 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
 	other := newIssueBaselineTestEnv(t, false)
 	other.change(issue)
-	pr, post := traceDelivery(t, env, issue)
-	comment := dbfx.Comment(t, issue, "Verified checkout")
+	env.change(issue)
+	pr, post := traceDelivery(t, &f, issue)
+	agent, runtime, daemon := createRuntimeGuardAgent(t, t.Context())
+	dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
+	claimTaskForRuntimeGuard(t, runtime, daemon)
+	progress := dbfx.Comment(t, issue, "Tests have not been run yet.")
+	comment := dbfx.Comment(t, issue, "TestCheckout passed")
 	file := unlinkedIssueAttachment(t, issue)
 	read := func(state traceability.State) traceBinding {
 		t.Helper()
@@ -229,16 +359,30 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 		t.Fatal(b)
 	}
 	note := dbfx.Comment(t, issue, "/note N/A tests "+b.ID+" "+env.target+"\nNo browser changes")
-	post("primary_review")
-	post("qa")
+	post("member", "primary_review", "").Want(201)
+	post("admin", "qa", "").Want(201)
 	if got := read(traceability.Unverified); len(got.Notes) != 1 || got.Notes[0].CommentID != note {
 		t.Fatal(got)
 	}
-	post("qa", note)
-	if got := read(traceability.NeedsConfirmation); !got.Verdicts[0].Evidence[0].Unavailable {
+	for _, ref := range []string{progress, file, note} {
+		post("admin", "qa", "", ref).Want(201)
+		if got := read(traceability.Unverified); got.Cells.Tests != traceability.Unverified || got.Cells.QA != traceability.Verified {
+			t.Fatal(got)
+		}
+	}
+	post("admin", "qa", note).Want(422)
+	post("admin", "qa", file, file).Want(422)
+	post("admin", "qa", "", file, file).Want(422)
+	post("admin", "qa", dbfx.Comment(t, dbfx.Issue(t, "Other delivery"), "Passed")).Want(422)
+	post("member", "qa", file).Want(201)
+	if got := read(traceability.Unverified); got.Cells.QA == traceability.Verified || got.Cells.Review != traceability.Verified {
 		t.Fatal(got)
 	}
-	post("qa", comment, file)
+	post("admin", "qa", file, progress).Want(201)
+	read(traceability.Verified)
+	dbfx.Exec(t, "UPDATE comment SET revision=revision+1 WHERE id=$1", progress)
+	read(traceability.Verified)
+	post("admin", "qa", comment, file).Want(201)
 	b = read(traceability.Verified)
 	if len(b.Verdicts[0].Evidence) != 2 || b.Verdicts[0].Clause.RevisionNumber != 3 {
 		t.Fatal(b)
@@ -247,7 +391,14 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	if b = read(traceability.NeedsConfirmation); b.Cells.Tests == traceability.Verified {
 		t.Fatal(b)
 	}
-	post("qa", comment, file)
+	var list verdictList
+	testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "GET", "/verdicts", nil, map[string]string{"id": issue})).Want(200).JSON(&list)
+	if !slices.Equal(list.Items[0].EvidenceRefs, b.Verdicts[0].Evidence) || !slices.ContainsFunc(list.Items[0].EvidenceRefs, func(e traceability.Evidence) bool {
+		return e.ID == comment && e.TestPassed && e.Unavailable && e.Revision == 1
+	}) {
+		t.Fatal(list.Items[0].EvidenceRefs)
+	}
+	post("admin", "qa", file).Want(201)
 	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] New title\nDraft", "draft_clause_keys": []string{"BR-1"}}).Want(200)
 	if b = read(traceability.Verified); b.Title != "One" || !b.PinnedRevision {
 		t.Fatal(b)

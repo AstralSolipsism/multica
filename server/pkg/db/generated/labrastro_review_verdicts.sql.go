@@ -209,10 +209,64 @@ func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesPa
 	return items, nil
 }
 
+const listReviewSquadMembers = `-- name: ListReviewSquadMembers :many
+SELECT s.id AS squad_id, s.leader_id, m.member_type, m.member_id
+FROM squad s LEFT JOIN squad_member m ON m.squad_id = s.id
+WHERE s.workspace_id = $1 AND s.archived_at IS NULL AND s.id = ANY($2::uuid[])
+`
+
+type ListReviewSquadMembersParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	SquadIds    []pgtype.UUID `json:"squad_ids"`
+}
+
+type ListReviewSquadMembersRow struct {
+	SquadID    pgtype.UUID `json:"squad_id"`
+	LeaderID   pgtype.UUID `json:"leader_id"`
+	MemberType pgtype.Text `json:"member_type"`
+	MemberID   pgtype.UUID `json:"member_id"`
+}
+
+// A delegated reviewer's task need not carry the squad routing ID.
+func (q *Queries) ListReviewSquadMembers(ctx context.Context, arg ListReviewSquadMembersParams) ([]ListReviewSquadMembersRow, error) {
+	rows, err := q.db.Query(ctx, listReviewSquadMembers, arg.WorkspaceID, arg.SquadIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReviewSquadMembersRow{}
+	for rows.Next() {
+		var i ListReviewSquadMembersRow
+		if err := rows.Scan(
+			&i.SquadID,
+			&i.LeaderID,
+			&i.MemberType,
+			&i.MemberID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReviewVerdicts = `-- name: ListReviewVerdicts :many
-SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids, clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, created_at FROM issue_review_verdict
-WHERE workspace_id = $1 AND issue_id = ANY($2::uuid[])
-ORDER BY created_at DESC, id DESC
+SELECT v.id, v.workspace_id, v.project_id, v.issue_id, v.pull_request_kind, v.pull_request_id, v.head_sha, v.base_sha, v.stage_kind, v.verdict, v.reviewed_paths, v.contract_snapshot_sha256, v.target_project_ids, v.clause_versions, v.summary, v.evidence_refs, v.actor_type, v.actor_id, v.task_id, v.created_at, i.creator_type, i.creator_id,
+       COALESCE(r.workflow_step, t.issue_snapshot->>'workflow_step', '')::text AS claimed_step
+FROM issue_review_verdict v
+JOIN issue i ON i.workspace_id = v.workspace_id AND i.id = v.issue_id
+LEFT JOIN agent_task_queue t ON t.id = v.task_id AND t.issue_id = v.issue_id AND t.agent_id = v.actor_id
+LEFT JOIN LATERAL (
+    SELECT a.workflow_step FROM issue_contract_assembly_receipt a
+    WHERE a.workspace_id = v.workspace_id AND a.issue_id = v.issue_id
+      AND a.issue_project_id = v.project_id AND a.task_id = v.task_id AND a.created_at <= v.created_at
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) r ON true
+WHERE v.workspace_id = $1 AND v.issue_id = ANY($2::uuid[])
+ORDER BY v.created_at DESC, v.id DESC
 `
 
 type ListReviewVerdictsParams struct {
@@ -220,36 +274,48 @@ type ListReviewVerdictsParams struct {
 	IssueIds    []pgtype.UUID `json:"issue_ids"`
 }
 
-func (q *Queries) ListReviewVerdicts(ctx context.Context, arg ListReviewVerdictsParams) ([]IssueReviewVerdict, error) {
+type ListReviewVerdictsRow struct {
+	IssueReviewVerdict IssueReviewVerdict `json:"issue_review_verdict"`
+	CreatorType        string             `json:"creator_type"`
+	CreatorID          pgtype.UUID        `json:"creator_id"`
+	ClaimedStep        string             `json:"claimed_step"`
+}
+
+// Use the delivery that preceded this decision, even if the run later
+// advanced the issue. Unbound runs have only the claim snapshot.
+func (q *Queries) ListReviewVerdicts(ctx context.Context, arg ListReviewVerdictsParams) ([]ListReviewVerdictsRow, error) {
 	rows, err := q.db.Query(ctx, listReviewVerdicts, arg.WorkspaceID, arg.IssueIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []IssueReviewVerdict{}
+	items := []ListReviewVerdictsRow{}
 	for rows.Next() {
-		var i IssueReviewVerdict
+		var i ListReviewVerdictsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ProjectID,
-			&i.IssueID,
-			&i.PullRequestKind,
-			&i.PullRequestID,
-			&i.HeadSha,
-			&i.BaseSha,
-			&i.StageKind,
-			&i.Verdict,
-			&i.ReviewedPaths,
-			&i.ContractSnapshotSha256,
-			&i.TargetProjectIds,
-			&i.ClauseVersions,
-			&i.Summary,
-			&i.EvidenceRefs,
-			&i.ActorType,
-			&i.ActorID,
-			&i.TaskID,
-			&i.CreatedAt,
+			&i.IssueReviewVerdict.ID,
+			&i.IssueReviewVerdict.WorkspaceID,
+			&i.IssueReviewVerdict.ProjectID,
+			&i.IssueReviewVerdict.IssueID,
+			&i.IssueReviewVerdict.PullRequestKind,
+			&i.IssueReviewVerdict.PullRequestID,
+			&i.IssueReviewVerdict.HeadSha,
+			&i.IssueReviewVerdict.BaseSha,
+			&i.IssueReviewVerdict.StageKind,
+			&i.IssueReviewVerdict.Verdict,
+			&i.IssueReviewVerdict.ReviewedPaths,
+			&i.IssueReviewVerdict.ContractSnapshotSha256,
+			&i.IssueReviewVerdict.TargetProjectIds,
+			&i.IssueReviewVerdict.ClauseVersions,
+			&i.IssueReviewVerdict.Summary,
+			&i.IssueReviewVerdict.EvidenceRefs,
+			&i.IssueReviewVerdict.ActorType,
+			&i.IssueReviewVerdict.ActorID,
+			&i.IssueReviewVerdict.TaskID,
+			&i.IssueReviewVerdict.CreatedAt,
+			&i.CreatorType,
+			&i.CreatorID,
+			&i.ClaimedStep,
 		); err != nil {
 			return nil, err
 		}
@@ -329,37 +395,52 @@ func (q *Queries) ReviewBindingProjects(ctx context.Context, arg ReviewBindingPr
 }
 
 const reviewEvidence = `-- name: ReviewEvidence :one
-SELECT COALESCE(jsonb_agg(e ORDER BY e.id), '[]')::jsonb
+SELECT COALESCE(jsonb_agg(to_jsonb(e) || CASE WHEN e.id = ANY($3::uuid[])
+    THEN '{"test_passed":true}'::jsonb ELSE '{}'::jsonb END ORDER BY e.id), '[]')::jsonb
 FROM (
     SELECT c.id, 'comment'::text AS kind, c.revision FROM comment c
-    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.deleted_at IS NULL AND c.id = ANY($3::uuid[])
+    WHERE c.workspace_id = $1 AND c.issue_id = $2 AND c.deleted_at IS NULL
+      AND (c.id = ANY($4::uuid[]) OR
+           (c.id = ANY($3::uuid[]) AND NOT starts_with(c.content, '/note N/A ')))
     UNION ALL
     SELECT a.id, 'attachment'::text, NULL FROM attachment a
-    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.id = ANY($3::uuid[])
+    WHERE a.workspace_id = $1 AND a.issue_id = $2
+      AND (a.id = ANY($4::uuid[]) OR a.id = ANY($3::uuid[]))
 ) e
-HAVING count(*) = COALESCE(cardinality($3::uuid[]), 0)
+HAVING count(*) = COALESCE(cardinality($4::uuid[]), 0) + COALESCE(cardinality($3::uuid[]), 0)
 `
 
 type ReviewEvidenceParams struct {
 	WorkspaceID pgtype.UUID   `json:"workspace_id"`
 	IssueID     pgtype.UUID   `json:"issue_id"`
+	PassedIds   []pgtype.UUID `json:"passed_ids"`
 	Ids         []pgtype.UUID `json:"ids"`
 }
 
+// A passing result is attested for this comparison by the verdict's author.
+// Keep ordinary references unchanged and reject notes as test results.
 func (q *Queries) ReviewEvidence(ctx context.Context, arg ReviewEvidenceParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, reviewEvidence, arg.WorkspaceID, arg.IssueID, arg.Ids)
+	row := q.db.QueryRow(ctx, reviewEvidence,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.PassedIds,
+		arg.Ids,
+	)
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err
 }
 
 const reviewTaskContract = `-- name: ReviewTaskContract :one
-SELECT COALESCE((
-    SELECT snapshot_sha256 FROM issue_contract_assembly_receipt r
-    WHERE r.workspace_id = $1 AND r.issue_id = $2 AND r.issue_project_id = $3 AND r.task_id = $4
-    ORDER BY created_at DESC, id DESC LIMIT 1
-), '')::text AS snapshot
-FROM agent_task_queue t WHERE t.id = $4 AND t.issue_id = $2 AND t.agent_id = $5
+SELECT COALESCE(r.workflow_step, t.issue_snapshot->>'workflow_step', '')::text AS claimed_step,
+       COALESCE(r.snapshot_sha256, '')::text AS snapshot
+FROM agent_task_queue t
+LEFT JOIN LATERAL (
+    SELECT a.workflow_step, a.snapshot_sha256 FROM issue_contract_assembly_receipt a
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.issue_project_id = $3 AND a.task_id = $4
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) r ON true
+WHERE t.id = $4 AND t.issue_id = $2 AND t.agent_id = $5
 `
 
 type ReviewTaskContractParams struct {
@@ -370,7 +451,12 @@ type ReviewTaskContractParams struct {
 	AgentID        pgtype.UUID `json:"agent_id"`
 }
 
-func (q *Queries) ReviewTaskContract(ctx context.Context, arg ReviewTaskContractParams) (string, error) {
+type ReviewTaskContractRow struct {
+	ClaimedStep string `json:"claimed_step"`
+	Snapshot    string `json:"snapshot"`
+}
+
+func (q *Queries) ReviewTaskContract(ctx context.Context, arg ReviewTaskContractParams) (ReviewTaskContractRow, error) {
 	row := q.db.QueryRow(ctx, reviewTaskContract,
 		arg.WorkspaceID,
 		arg.IssueID,
@@ -378,7 +464,7 @@ func (q *Queries) ReviewTaskContract(ctx context.Context, arg ReviewTaskContract
 		arg.TaskID,
 		arg.AgentID,
 	)
-	var snapshot string
-	err := row.Scan(&snapshot)
-	return snapshot, err
+	var i ReviewTaskContractRow
+	err := row.Scan(&i.ClaimedStep, &i.Snapshot)
+	return i, err
 }

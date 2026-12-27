@@ -67,6 +67,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
           const pr = data.patches.find(p => p.pull_request_id === v.pull_request_id);
           const state = v.historical ? "unknown" : !v.latest && v.validity === "valid" ? "superseded" : v.validity;
           const stale = state === "stale_patch" || state === "stale_contract";
+          const recheck = state === "valid" && v.source_mismatch;
           const scope = [versions(v.affected_clauses), ...v.affected_components, ...v.incremental_recheck_paths].filter(Boolean);
           return <li key={v.id} className="space-y-1 py-2 break-words last:pb-1">
             <div className={columns}>
@@ -74,8 +75,8 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
                 <span className="font-medium">{t(($) => $.reviews.stage[v.stage_kind])}</span>
                 <Badge variant={tones[v.verdict]} size="sm" className={badge}>{t(($) => $.reviews.outcome[v.verdict])}</Badge>
               </div>
-              <Badge variant={stale ? "warning" : state === "valid" ? "info" : "neutral"} size="sm" className={badge}>
-                {t(($) => $.reviews.validity[state])}
+              <Badge variant={stale || recheck ? "warning" : state === "valid" ? "info" : "neutral"} size="sm" className={badge}>
+                {recheck ? t(($) => $.reviews.recheck) : t(($) => $.reviews.validity[state])}
               </Badge>
             </div>
             <div className="flex flex-wrap items-baseline gap-x-1.5 text-micro text-muted-foreground">
@@ -91,15 +92,19 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
               {v.scope_incomplete && <p className="text-micro text-muted-foreground">{t(($) => $.reviews.partial)}</p>}
             </div>}
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-micro empty:hidden">
-              {v.evidence_refs.map(ref => ref.kind === "comment" ? (
-                <AppLink className="text-info hover:underline" key={ref.id} href={`${paths.issueDetail(issue)}#comment-${ref.id}`}>
-                  {t(($) => $.reviews.comment)} {ref.id.slice(0, 6)}{ref.revision != null && ` · v${ref.revision}`}
-                </AppLink>
-              ) : ref.kind === "attachment" && (
-                <button className="text-info hover:underline" key={ref.id} type="button" onClick={() => void download(ref.id, wsId)}>
-                  {t(($) => $.reviews.attachment)} {ref.id.slice(0, 6)}
-                </button>
-              ))}
+              {v.evidence_refs.map(ref => {
+                const role = ref.test_passed && `${t(($) => $.traceability.tests)} · `;
+                if (ref.unavailable) return <span key={ref.id} className="text-warning">{role}{t(($) => $.traceability.unavailable)}</span>;
+                return ref.kind === "comment" ? (
+                  <AppLink className="text-info hover:underline" key={ref.id} href={`${paths.issueDetail(issue)}#comment-${ref.id}`}>
+                    {role}{t(($) => $.reviews.comment)} {ref.id.slice(0, 6)}{ref.revision != null && ` · v${ref.revision}`}
+                  </AppLink>
+                ) : ref.kind === "attachment" && (
+                  <button className="text-info hover:underline" key={ref.id} type="button" onClick={() => void download(ref.id, wsId)}>
+                    {role}{t(($) => $.reviews.attachment)} {ref.id.slice(0, 6)}
+                  </button>
+                );
+              })}
             </div>
           </li>;
         })}

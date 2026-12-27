@@ -95,6 +95,7 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 			fmt.Fprint(out, "  clause_binding ", b.IssueIdentifier, " ", b.IssueTitle, " ", b.RelationKind)
 			b.printVersions(out)
 			fmt.Fprintln(out, " ", b.Current)
+			fmt.Fprintf(out, "    implementation=%s tests=%s review=%s qa=%s\n", b.Cells.Implementation, b.Cells.Tests, b.Cells.Review, b.Cells.QA)
 			if b.Target != nil {
 				fmt.Fprintln(out, "   ", traceability.ReadCommand(project.ID, b.PageSlug, b.SectionAnchor, b.Target.RevisionNumber))
 			}
@@ -105,13 +106,11 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 				fmt.Fprintf(out, "    PR #%d %s %s..%s %s %s\n", p.Number, p.State, p.Base, p.Head, p.Boundary, p.URL)
 			}
 			for _, v := range b.Verdicts {
-				fmt.Fprintf(out, "    %s %s %s %s PR=%s v%d %s\n", v.Stage, v.Outcome, v.Validity, v.ID, v.PR, v.Clause.RevisionNumber, v.CreatedAt.UTC().Format(time.RFC3339))
+				fmt.Fprintf(out, "    %s %s %s %s PR=%s v%d %s actor=%s/%s\n", v.Stage, v.Outcome, v.Validity, v.ID, v.PR, v.Clause.RevisionNumber, v.CreatedAt.UTC().Format(time.RFC3339), v.ActorType, v.ActorID)
 				if b.Target == nil || v.Clause.RevisionNumber != b.Target.RevisionNumber || v.Clause.PageSlug != b.PageSlug {
 					fmt.Fprintln(out, "     ", traceability.ReadCommand(project.ID, v.Clause.PageSlug, v.Clause.SectionAnchor, v.Clause.RevisionNumber))
 				}
-				for _, e := range v.Evidence {
-					fmt.Fprintf(out, "      %s %s revision=%d unavailable=%t\n", e.Kind, e.ID, e.Revision, e.Unavailable)
-				}
+				printReviewEvidence(out, "      ", v.SourceMismatch, v.Evidence)
 			}
 			for _, n := range b.Notes {
 				fmt.Fprintln(out, "    N/A", n.Column, n.CommentID, n.Reason)

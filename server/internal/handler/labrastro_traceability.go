@@ -378,16 +378,27 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	if err != nil {
 		return err
 	}
-	reviews := map[pgtype.UUID][]db.IssueReviewVerdict{}
+	reviews := map[pgtype.UUID][]db.ListReviewVerdictsRow{}
 	for _, v := range verdicts {
-		reviews[v.IssueID] = append(reviews[v.IssueID], v)
+		id := v.IssueReviewVerdict.IssueID
+		reviews[id] = append(reviews[id], v)
 	}
 	if len(reviews) > 0 {
 		if err := s.loadTraceContracts(ctx, hidden, issues, slices.Collect(maps.Keys(reviews))); err != nil {
 			return err
 		}
 	}
-	var refs []pgtype.UUID
+	var reviewProjects []pgtype.UUID
+	for id := range reviews {
+		if t := issues[id]; t.active {
+			reviewProjects = append(reviewProjects, t.issue.ProjectID)
+		}
+	}
+	workflows, err := loadReviewWorkflows(ctx, s.q, ws, reviewProjects...)
+	if err != nil {
+		return err
+	}
+	refs := reviewReferences{}
 	for id, t := range issues {
 		if err = t.loadPatches(ctx, s.q, byIssue[id]); err != nil {
 			return err
@@ -395,27 +406,23 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		if len(reviews[id]) == 0 {
 			continue
 		}
+		t.workflow = workflows[t.issue.ProjectID]
 		t.contract.Digest = traceability.SnapshotDigest(t.contract.Clauses)
 		list, err := t.assessVerdicts(ctx, s.q, hidden, reviews[id], byIssue[id], nil)
 		if err != nil {
 			return err
 		}
 		t.restricted = list.Restricted
+		refs.collect(list.Items)
 		for _, v := range list.Items {
-			var evidence []traceability.Evidence
-			if err = json.Unmarshal(v.EvidenceRefs, &evidence); err != nil {
-				return err
-			}
-			for _, e := range evidence {
-				refs = append(refs, parseUUID(e.ID))
-			}
 			for _, c := range v.ClauseVersions {
 				if c.TargetProjectID != s.project.ID.String() {
 					continue
 				}
 				t.verdicts = append(t.verdicts, traceability.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
+					Reviewer: traceability.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
 					Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
-					CreatedAt: v.CreatedAt.Time, Clause: c, Evidence: evidence})
+					CreatedAt: v.CreatedAt.Time, Clause: c, Evidence: v.EvidenceRefs})
 			}
 		}
 	}
@@ -437,24 +444,13 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 			}
 		}
 	}
-	evidence, err := s.q.ListTraceabilityEvidence(ctx, db.ListTraceabilityEvidenceParams{WorkspaceID: ws, IssueIds: ids, RefIds: refs})
+	evidence, err := refs.resolve(ctx, s.q, ws, ids)
 	if err != nil {
 		return err
 	}
-	live := map[[2]string]int64{}
 	for _, e := range evidence {
 		if e.Note != "" {
 			issues[e.IssueID].addNote(e)
-			continue
-		}
-		live[[2]string{e.IssueID.String(), e.ID.String()}] = e.Revision
-	}
-	for id, t := range issues {
-		for _, v := range t.verdicts {
-			for i, e := range v.Evidence {
-				revision, ok := live[[2]string{id.String(), e.ID}]
-				v.Evidence[i].Unavailable = !ok || revision != e.Revision
-			}
 		}
 	}
 	return nil

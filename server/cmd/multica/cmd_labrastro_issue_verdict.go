@@ -3,12 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/spf13/cobra"
 )
 
@@ -31,7 +33,8 @@ func newIssueVerdictCmd() *cobra.Command {
 			f.StringArray("reviewed-path", nil, "Repository-relative file reviewed (repeatable)")
 			f.String("patch-file", "", "Read the reviewed paths from a unified diff")
 			f.String("summary-file", "", "UTF-8 review summary")
-			f.StringArray("evidence-ref", nil, "Issue comment or attachment UUID (repeatable)")
+			f.StringArray("evidence-ref", nil, "General issue comment or attachment UUID (repeatable)")
+			f.StringArray("test-passed-ref", nil, "Attest passing tests for this patch and contract using an issue comment or attachment UUID (repeatable)")
 			_ = c.MarkFlagRequired("stage")
 			_ = c.MarkFlagRequired("verdict")
 			c.MarkFlagsOneRequired("reviewed-path", "patch-file")
@@ -120,6 +123,9 @@ func runIssueVerdict(cmd *cobra.Command, args []string) error {
 			"pull_request_id": id, "head_sha": pr["head_sha"], "base_sha": pr["base_sha"], "contract_snapshot_sha256": current.Digest,
 			"stage_kind": mustString(cmd, "stage"), "verdict": mustString(cmd, "verdict"), "reviewed_paths": paths, "evidence_refs": refs,
 		}
+		if passed, _ := cmd.Flags().GetStringArray("test-passed-ref"); len(passed) > 0 {
+			body["test_passed_refs"] = passed
+		}
 		if file := mustString(cmd, "summary-file"); file != "" {
 			summary, err := readProjectTextFile(file, "summary-file", 1<<20)
 			if err != nil {
@@ -141,13 +147,15 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 	type item struct {
 		releasegate.Assessment
 		releasegate.Patch
-		ID         string
-		Stage      string `json:"stage_kind"`
-		Verdict    string
-		Summary    string
-		Latest     bool
-		Historical bool
-		Components []string `json:"affected_components"`
+		ID             string
+		Stage          string `json:"stage_kind"`
+		Verdict        string
+		Summary        string
+		Latest         bool
+		Historical     bool
+		SourceMismatch bool                    `json:"source_mismatch"`
+		Evidence       []traceability.Evidence `json:"evidence_refs"`
+		Components     []string                `json:"affected_components"`
 	}
 	var list struct {
 		Items      []item
@@ -181,6 +189,7 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 		if v.Summary != "" {
 			fmt.Fprintln(out, v.Summary)
 		}
+		printReviewEvidence(out, "  ", v.SourceMismatch, v.Evidence)
 		if v.ScopeIncomplete {
 			fmt.Fprintln(out, "  Partial scope. Supply the patch delta with --since and --patch-file.")
 		}
@@ -195,4 +204,17 @@ func printIssueVerdicts(cmd *cobra.Command, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+func printReviewEvidence(out io.Writer, indent string, sourceMismatch bool, evidence []traceability.Evidence) {
+	if sourceMismatch {
+		fmt.Fprintln(out, indent+"review_source_mismatch")
+	}
+	for _, e := range evidence {
+		fmt.Fprintf(out, "%s%s %s revision=%d unavailable=%t", indent, e.Kind, e.ID, e.Revision, e.Unavailable)
+		if e.TestPassed {
+			fmt.Fprint(out, " test_passed")
+		}
+		fmt.Fprintln(out)
+	}
 }
