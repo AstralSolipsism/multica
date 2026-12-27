@@ -58,10 +58,7 @@ func preResolveCurrentBranchPR(realGH string, cmdEnv []string, cwd string, info 
 	}
 }
 
-// syncObservedGHPR best-effort fetches the mutated PR's current metadata via
-// `gh pr view --json` and pushes it to the local daemon's /repo/gh-sync-pr
-// endpoint so non-App repositories show up immediately in the issue PR sidebar.
-func syncObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocationInfo, stdoutText, daemonPort, taskToken string) {
+func viewObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocationInfo, stdoutText, fields string) (daemon.SyncGitHubPRItem, bool) {
 	owner, repo, selector := resolveObservedPRTarget(info, stdoutText)
 	viewArgs := []string{"pr", "view"}
 	if selector != "" {
@@ -72,7 +69,7 @@ func syncObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocat
 			viewArgs = append(viewArgs, "-R", owner+"/"+repo)
 		}
 	}
-	viewArgs = append(viewArgs, "--json", daemon.GHPRViewJSONFields)
+	viewArgs = append(viewArgs, "--json", fields)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -82,11 +79,17 @@ func syncObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocat
 		viewCmd.Dir = cwd
 	}
 	raw, err := viewCmd.Output()
-	if err != nil || len(raw) == 0 {
-		return
+	if err != nil {
+		return daemon.SyncGitHubPRItem{}, false
 	}
+	return daemon.ParseGHPRViewJSON(raw, owner, repo)
+}
 
-	item, ok := daemon.ParseGHPRViewJSON(raw, owner, repo)
+// syncObservedGHPR best-effort fetches the mutated PR's current metadata via
+// `gh pr view --json` and pushes it to the local daemon's /repo/gh-sync-pr
+// endpoint so non-App repositories show up immediately in the issue PR sidebar.
+func syncObservedGHPR(realGH string, cmdEnv []string, cwd string, info ghInvocationInfo, stdoutText, daemonPort, taskToken string) {
+	item, ok := viewObservedGHPR(realGH, cmdEnv, cwd, info, stdoutText, daemon.GHPRViewJSONFields)
 	if !ok {
 		return
 	}
