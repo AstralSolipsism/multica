@@ -55,6 +55,7 @@ export type {
   WikiSearchHit,
   WikiConflict,
   WikiAttachment,
+  ClauseApproval,
   WikiClause,
 } from "./labrastro-engineering-schemas";
 

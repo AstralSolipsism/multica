@@ -521,6 +521,23 @@
     "error": "Couldn’t preview the impact. Check the revisions and C4 model.",
     "readOnly": "Previewing won’t save, send notifications or create issues."
   },
+  "approval": {
+    "permissions": "Only project deciders can review proposals. Rejection keeps the text. Immediate activation replaces the current version. Approval for later keeps it and replaces any pending version.",
+    "scope": "Applies to",
+    "rule": "Activation",
+    "default": "Default",
+    "new_issues": "Issues created after approval",
+    "bound_issues": "Selected issues",
+    "manual_decider": "Manual activation by a decider",
+    "on_bound_issues_done": "Automatically when all applicable changes are done",
+    "binding": "Bind at least one in-scope issue to this clause with the Changes relation and the pending version as its target.",
+    "progress": "Applicable changes completed · {{done}} / {{total}}",
+    "activate": "Activate",
+    "confirm": "Make {{revision}} effective. This archives the current version and retires any unapproved draft of this clause.",
+    "stale": "The base revision is outdated. Ask the Wiki Agent for a new proposal against the latest revision.",
+    "saved": "Approved {{page}}#{{section}}. Check Clause versions on that page for the result.",
+    "unavailable": "Clause activation details unavailable"
+  },
   "wikiAgent": {
     "name": "Wiki Agent",
     "title": "Ask Wiki Agent",

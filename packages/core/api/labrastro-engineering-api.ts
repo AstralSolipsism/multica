@@ -3,7 +3,7 @@ import { labrastroBaselineCommentApi } from "./labrastro-baseline-comment-api";
 import { labrastroC4Api } from "./labrastro-c4-api";
 import { labrastroBoundaryCheckApi } from "./labrastro-boundary-check-api";
 import type { ApiClient, ApiError } from "./client";
-import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
+import { clientFetch, clientFetchRaw, installLabrastroApiMethods, parseConfirmedWrite, parseRequiredResponse } from "./labrastro-api-helpers";
 import { parseWithFallback } from "./schema";
 import {
   WikiClauseSchema, EngineeringPendingSchema, type EngineeringPendingIssue,
@@ -140,6 +140,14 @@ const labrastroEngineeringApi = {
     const endpoint = `${baselinePath(projectId)}/clauses?page=${encodeURIComponent(page)}`;
     const raw = await clientFetch<unknown>(this, endpoint, { headers: headers(workspaceId) });
     return parseWithFallback<z.infer<typeof WikiClauseSchema>[]>(raw, z.array(WikiClauseSchema), [], { endpoint });
+  },
+  async activateWikiClause(this: ApiClient, workspaceId: string, projectId: string, clauseId: string, versionId: string) {
+    const endpoint = `${baselinePath(projectId)}/clauses/${encodeURIComponent(clauseId)}/activate`;
+    const raw = await clientFetch(this, endpoint, {
+      method: "POST", headers: headers(workspaceId), body: JSON.stringify({ clause_version_id: versionId }),
+    });
+    return parseConfirmedWrite(raw, WikiClauseSchema, endpoint,
+      (row) => row.id === clauseId && row.effective?.id === versionId && row.effective.version_state === "effective");
   },
   async writeProjectWikiPage(this: ApiClient, workspaceId: string, projectId: string, page: string, data: {
     draftClauseKeys?: string[]; editKindHint?: string; baseRevisionNumber: number; contentMarkdown?: string; section?: string; deleteSection?: string; changeSummary?: string; sourceIssueId?: string | null;

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
+import type { WikiDecision } from "./labrastro-wiki-agent-api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,8 +14,32 @@ it("rejects uncited answers and mismatched Wiki Agent decisions in the selected 
   const client = new ApiClient("https://wiki.test");
   const unreadable = { body: { code: "response_unreadable" } };
   await expect(client.getWikiAgent("ws", "shop", new AbortController().signal)).rejects.toMatchObject(unreadable);
-  await expect(client.decideWikiProposal("ws", "shop", "proposal", "effective")).rejects.toMatchObject(unreadable);
+  await expect(client.decideWikiProposal("ws", "shop", "proposal", { decision: "effective" })).rejects.toMatchObject(unreadable);
   const [path, init] = fetch.mock.calls[1]!;
   expect(path).toBe("https://wiki.test/api/projects/shop/wiki-agent/proposals/proposal/decide");
   expect(new Headers(init.headers).get("X-Workspace-ID")).toBe("ws");
+});
+
+it("sends explicit approval conditions and confirms the exact activated version", async () => {
+  const approval: WikiDecision = {
+    decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["a"] },
+    activation_rule: "on_bound_issues_done",
+  };
+  const pending = {
+    id: "v2", revision_number: 2, version_state: "approved_pending",
+    activation_progress: { changes: 1, done: 0 }, issue_identifiers: ["EX-1"], ...approval,
+  };
+  const row = { id: "c", clause_key: "BR-4", approved_pending: pending, can_decide: true };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ id: "p" }))
+    .mockResolvedValueOnce(Response.json([row]))
+    .mockResolvedValueOnce(Response.json({ ...row, effective: { ...pending, id: "v3", version_state: "effective" } }));
+  vi.stubGlobal("fetch", fetch);
+  const client = new ApiClient("https://wiki.test");
+  await client.decideWikiProposal("ws", "shop", "p", approval);
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(approval);
+  const [clause] = await client.listWikiClauses("ws", "shop", "rules");
+  expect(clause?.approved_pending).toMatchObject({ activation_progress: { changes: 1, done: 0 }, applies_to_scope: approval.applies_to_scope });
+  await expect(client.activateWikiClause("ws", "shop", "c", "v2")).rejects.toMatchObject({ body: { code: "response_unconfirmed" } });
+  expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ clause_version_id: "v2" });
 });

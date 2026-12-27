@@ -3,20 +3,25 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { errorCode, type ClauseApproval } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateComment } from "@multica/core/issues/mutations";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  wikiAgentOptions, wikiProposalsOptions, type ImpactRequest, type WikiAgent, type WikiTurn,
+  projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
+  type ImpactRequest, type WikiAgent, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import type { Issue } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { Input } from "@multica/ui/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@multica/ui/components/ui/sheet";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Textarea } from "@multica/ui/components/ui/textarea";
-import { MessageSquare, Send, Settings2 } from "@multica/ui/icons";
+import { ChevronRight, MessageSquare, Send, Settings2, X } from "@multica/ui/icons";
 import { useT, useTimeAgo } from "../../i18n";
+import { ProjectMilestonePicker } from "../../issues/components/engineering-milestone-picker";
+import { PanelDisclosure } from "../../layout/panel-nav";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "./lead-agent-selector-list";
 
@@ -135,6 +140,102 @@ function Conclusion({ projectId, turn }: { projectId: string; turn: WikiTurn }) 
   </>;
 }
 
+function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
+  wsId: string; projectId: string; proposal: WikiProposal; canDecide: boolean; decide: Actions["decide"];
+}) {
+  const { t } = useT("engineering");
+  const tree = useQuery(projectWikiTreeOptions(wsId, projectId, true));
+  const page = tree.data?.pages.find(item => item.slug === p.page_slug);
+  const stale = !!tree.data && page?.currentRevisionNumber !== p.base_revision_number;
+  const [decision, setDecision] = useState<WikiDecision["decision"]>("approved_pending");
+  const [kind, setKind] = useState("new_issues");
+  const [automatic, setAutomatic] = useState(false);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [milestone, setMilestone] = useState<number | null>(null);
+  const planned = decision === "approved_pending";
+  const config = useQuery({ ...projectEngineeringConfigOptions(wsId, projectId), enabled: canDecide && planned && kind === "milestone" });
+  let scope: ClauseApproval["applies_to_scope"] | null = null;
+  if (kind === "new_issues") scope = { kind };
+  if (kind === "bound_issues" && issues.length) scope = { kind, issue_ids: issues.map(issue => issue.id) };
+  if (kind === "milestone" && config.data && milestone) scope = { kind, milestone: String(milestone) };
+  const rule = automatic ? "on_bound_issues_done" : "manual_decider";
+  const disabled = decision !== "rejected" && (stale || !page || tree.isError || (planned && !scope));
+  const select = "w-full min-w-0 rounded-md border bg-background px-2 py-1.5 text-foreground";
+
+  function submit() {
+    let input: WikiDecision;
+    if (decision === "approved_pending") {
+      if (!scope) return;
+      input = { decision, applies_to_scope: scope, activation_rule: rule };
+    } else input = { decision };
+    void decide.mutateAsync({ id: p.id, ...input }).then(() => {
+      if (decision !== "rejected") toast.success(t(($) => $.approval.saved, { page: p.page_slug, section: p.section }));
+    }, error => toast.error(t(($) => errorCode(error) === "baseline_conflict" ? $.approval.stale : $.wikiAgent.error)));
+  }
+
+  return <div className="space-y-3 pt-3">
+    <div className="space-y-1">
+      <p className="text-muted-foreground">{p.reason}</p>
+      <p className="max-h-36 overflow-y-auto rounded-md bg-muted/50 p-2 whitespace-pre-wrap leading-relaxed">{p.content_markdown}</p>
+    </div>
+    {stale && <p role="alert" className="text-warning">{t(($) => $.approval.stale)}</p>}
+    {(tree.isError || tree.data === null) && <Button size="xs" variant="outline" onClick={() => void tree.refetch()}>{t(($) => $.actions.retry)}</Button>}
+    <p className="text-muted-foreground">{t(($) => $.approval.permissions)}</p>
+    {canDecide && <fieldset disabled={decide.isPending} className="min-w-0 space-y-2">
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {(["approved_pending", "effective", "rejected"] as const).map(value =>
+          <label key={value} className="flex items-center gap-1.5 font-medium">
+            <input type="radio" name={p.id} checked={decision === value} onChange={() => setDecision(value)} />
+            {t(($) => $.wikiAgent[value])}
+          </label>)}
+      </div>
+      <PanelDisclosure open={planned}>
+        <div className="space-y-2 rounded-md border p-3">
+          <label className="block space-y-1">
+            <span className="text-muted-foreground">{t(($) => $.approval.scope)}</span>
+            <select className={select} value={kind} onChange={e => setKind(e.target.value)}>
+              <option value="new_issues">{t(($) => $.approval.new_issues)} · {t(($) => $.approval.default)}</option>
+              <option value="bound_issues">{t(($) => $.approval.bound_issues)}</option>
+              <option value="milestone">{t(($) => $.milestone.label)}</option>
+            </select>
+          </label>
+          <PanelDisclosure open={kind === "bound_issues"}>
+            <div className="flex flex-wrap gap-1">
+              {issues.map(issue => <Button key={issue.id} size="xs" variant="secondary" title={issue.title}
+                onClick={() => setIssues(issues.filter(i => i.id !== issue.id))}>
+                {issue.identifier}<X />
+              </Button>)}
+              <Button size="xs" variant="outline" onClick={() => setPicking(true)}>{t(($) => $.wikiAgent.choose)}</Button>
+            </div>
+          </PanelDisclosure>
+          <PanelDisclosure open={kind === "milestone"}>
+            {config.isPending ? <Skeleton aria-busy="true" className="h-7" /> : !config.data ?
+              <Button size="xs" variant="outline" onClick={() => void config.refetch()}>{t(($) => $.actions.retry)}</Button> :
+              <ProjectMilestonePicker milestone={milestone} onSelect={setMilestone} pending={decide.isPending}
+                triggerRender={<Button size="xs" variant="outline" />}
+                configuredStages={config.data.engineering.stages} currentStage={config.data.engineering.currentStage}
+                issueMilestones={config.data.issueMilestones} />}
+          </PanelDisclosure>
+          <label className="block space-y-1">
+            <span className="text-muted-foreground">{t(($) => $.approval.rule)}</span>
+            <select className={select} value={rule} onChange={e => setAutomatic(e.target.value === "on_bound_issues_done")}>
+              <option value="manual_decider">{t(($) => $.approval.manual_decider)} · {t(($) => $.approval.default)}</option>
+              <option value="on_bound_issues_done">{t(($) => $.approval.on_bound_issues_done)}</option>
+            </select>
+          </label>
+          {automatic && <p className="text-muted-foreground">{t(($) => $.approval.binding)}</p>}
+        </div>
+      </PanelDisclosure>
+      <div className="flex justify-end">
+        <Button size="sm" disabled={disabled} onClick={submit}>{t(($) => $.wikiAgent[decision])}</Button>
+      </div>
+      <IssuePickerModal open={picking} onOpenChange={setPicking} title={t(($) => $.wikiAgent.choose)} description={t(($) => $.wikiIssues.sameProject)}
+        excludeIds={issues.map(i => i.id)} isSelectable={issue => issue.project_id === projectId} onSelect={issue => setIssues([...issues, issue])} />
+    </fieldset>}
+  </div>;
+}
+
 function Conversation({ projectId, request, initialQuestion }: Props) {
   const { t } = useT("engineering");
   const ago = useTimeAgo();
@@ -153,17 +254,15 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
   const pending = proposals.data.filter(p => p.status === "pending");
   return <>
     <Settings key={data.binding_epoch} wsId={wsId} data={data} configure={configure} />
-    {pending.length > 0 && <div className="max-h-[40%] space-y-2 overflow-y-auto border-b p-4 text-caption wrap-anywhere">
-      {pending.map(p => <details key={p.id} className="space-y-2">
-        <summary className="cursor-pointer font-medium">{t(($) => $.wiki.clauseChange)} · {`${p.page_slug}#${p.section}@v${p.base_revision_number}`}</summary>
-        <p className="text-muted-foreground">{p.reason}</p>
-        <p className="whitespace-pre-wrap">{p.content_markdown}</p>
-        {data.can_manage && <div className="flex flex-wrap gap-2">
-          {(["rejected", "approved_pending", "effective"] as const).map(decision =>
-            <Button key={decision} size="xs" variant={decision === "effective" ? "default" : "outline"} disabled={decide.isPending}
-              onClick={() => void decide.mutateAsync({ id: p.id, decision }).catch(onError)}>{t(($) => $.wikiAgent[decision])}</Button>)}
-        </div>}
-      </details>)}
+    {pending.length > 0 && <div className="max-h-[65%] divide-y overflow-y-auto border-b px-4 text-caption wrap-anywhere">
+      {pending.map(p => <Collapsible key={p.id} className="py-3">
+        <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-2 text-left font-medium">
+          <ChevronRight className="size-3.5 transition-transform duration-200 ease-ui-out group-aria-expanded:rotate-90 motion-reduce:transition-none" />
+          {t(($) => $.wiki.clauseChange)} · {p.page_slug}#{p.section}
+          <span className="ml-auto text-muted-foreground">{t(($) => $.clauseBindings.basis)} · {t(($) => $.wiki.versionPill, { number: p.base_revision_number })}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent><Proposal wsId={wsId} projectId={projectId} proposal={p} canDecide={data.can_manage} decide={decide} /></CollapsibleContent>
+      </Collapsible>)}
     </div>}
     <div className="flex min-h-0 flex-1 flex-col-reverse gap-6 overflow-y-auto p-4 text-body wrap-anywhere" role="log">
       {data.turns.map(turn => <article key={turn.id} className="space-y-3">

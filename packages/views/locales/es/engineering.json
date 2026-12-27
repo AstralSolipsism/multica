@@ -521,6 +521,23 @@
     "error": "No se pudo mostrar el impacto. Revisa las versiones y el modelo C4.",
     "readOnly": "La vista previa no guarda cambios, envía avisos ni crea tareas."
   },
+  "approval": {
+    "permissions": "Solo quienes deciden en el proyecto pueden revisar propuestas. Rechazar conserva el texto. Activar ahora reemplaza la versión vigente. Aprobar para más tarde la conserva y reemplaza cualquier versión pendiente.",
+    "scope": "Alcance",
+    "rule": "Activación",
+    "default": "Por defecto",
+    "new_issues": "Tareas creadas tras la aprobación",
+    "bound_issues": "Tareas elegidas",
+    "manual_decider": "Activación manual por quien decide",
+    "on_bound_issues_done": "Al terminar todos los cambios aplicables",
+    "binding": "Vincula al menos una tarea del alcance a esta cláusula como cambio y elige la versión pendiente como destino.",
+    "progress": "Cambios aplicables completados · {{done}} / {{total}}",
+    "activate": "Activar",
+    "confirm": "Activar {{revision}} archivará la versión vigente y retirará los borradores sin aprobar de esta cláusula.",
+    "stale": "La versión de base quedó obsoleta. Pide al agente Wiki otra propuesta con la última revisión.",
+    "saved": "Se aprobó {{page}}#{{section}}. Consulta las versiones de la cláusula en esa página.",
+    "unavailable": "Datos de activación no disponibles"
+  },
   "wikiAgent": {
     "name": "Agente de wiki",
     "title": "Consultar al agente de wiki",

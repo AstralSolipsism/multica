@@ -521,6 +521,23 @@
     "error": "無法預覽影響，請檢查修訂與 C4 模型。",
     "readOnly": "預覽不會儲存、傳送通知或建立任務。"
   },
+  "approval": {
+    "permissions": "僅專案決策者可審批。駁回會保留原文，立即生效會取代現行版。核准待實作會保留現行版，並取代先前的待實作版。",
+    "scope": "適用範圍",
+    "rule": "生效條件",
+    "default": "預設",
+    "new_issues": "核准後建立的任務",
+    "bound_issues": "指定任務",
+    "manual_decider": "由決策者手動生效",
+    "on_bound_issues_done": "適用的變更任務全部完成後自動生效",
+    "binding": "至少需要一項範圍內的任務。請在任務中以變更關係綁定此條款，目標選待實作版。",
+    "progress": "適用的變更任務已完成 {{done}} / {{total}}",
+    "activate": "切換生效",
+    "confirm": "將 {{revision}} 設為現行版。舊現行版將歸入歷史，未核准的草稿將失效。",
+    "stale": "依據版本已過期。請讓 Wiki AI 代理依最新修訂重新提案。",
+    "saved": "已核准 {{page}}#{{section}}。可在該頁的「條款版本」查看結果。",
+    "unavailable": "無法讀取條款生效資訊"
+  },
   "wikiAgent": {
     "name": "Wiki 智慧體",
     "title": "詢問 Wiki 智慧體",
