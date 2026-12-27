@@ -494,7 +494,11 @@ func (flow *issueWorkflowWrite) lock(ctx context.Context, q *db.Queries, ws, id 
 
 func (flow *issueWorkflowWrite) check(ctx context.Context, q *db.Queries, issue db.Issue, status string) error {
 	target := releaseTarget{Status: status}
-	if flow.moveTo != nil {
+	if flow.moveTo != nil && *flow.moveTo != issue.ProjectID {
+		// The locked source can have changed since the request loaded it.
+		if !flow.hidden.CanSeeProject(issue.ProjectID) {
+			return pgx.ErrNoRows
+		}
 		target.bindingProject = issue.ProjectID
 		issue.ProjectID = *flow.moveTo
 	}

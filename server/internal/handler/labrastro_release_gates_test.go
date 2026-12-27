@@ -143,10 +143,13 @@ func TestReleaseProjectMove(t *testing.T) {
 		t.Fatal("blocked update changed the issue")
 	}
 	source := dbfx.Project(t, "No engineering policy")
-	id := dbfx.Issue(t, "Unreviewed change", testutil.Cols{"project_id": source})
+	wf := createTestWorkflow(t, "Delivery "+workflowTestSuffix(), "qa", "done")
+	setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+	id := dbfx.Issue(t, "Unreviewed change", testutil.Cols{"project_id": source, "status": "in_progress"})
 	linkMergedGitHubPRForTest(t, id, "project-move")
 	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='head', base_sha='base' WHERE id=$1", githubPRIDForTest(t, "project-move", 1))
-	move := map[string]any{"before_id": nil, "after_id": nil, "project_id": f.project, "status": "qa"}
+	// No explicit status: the destination maps in_progress to qa.
+	move := map[string]any{"before_id": nil, "after_id": nil, "project_id": f.project}
 	req := withURLParam(newRequest("POST", "/api/issues/"+id+"/move", move), "id", id)
 	if body := testutil.Call(t, testHandler.MoveIssue, req).Want(409).Text(); !strings.Contains(body, "review_missing") {
 		t.Fatal(body)
@@ -157,8 +160,9 @@ func TestReleaseProjectMove(t *testing.T) {
 			t.Fatal(raw)
 		}
 	}
-	if dbfx.Count(t, "SELECT count(*) FROM issue WHERE id=$1 AND project_id=$2 AND status='todo'", id, source) != 1 ||
-		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND NOT allowed", id, f.project) != 2 {
+	if dbfx.Count(t, "SELECT count(*) FROM issue WHERE id=$1 AND project_id=$2 AND status='in_progress'", id, source) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND operation='qa' AND NOT allowed", id, f.project) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND operation='done' AND NOT allowed", id, f.project) != 1 {
 		t.Fatal("move and batch should roll back and audit the destination, except in dry run")
 	}
 	f.setRelease("warn")
