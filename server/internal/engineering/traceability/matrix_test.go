@@ -65,10 +65,10 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 		t.Fatal(m)
 	}
 	patch := Patch{ID: "one", Head: "head", Base: "base", Boundary: "passed"}
-	review := Verdict{PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: Clause{RevisionNumber: 1}}
+	review := Verdict{Reviewer: Reviewer{"agent", "reviewer"}, PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: Clause{RevisionNumber: 1}}
 	qa := review
 	qa.Stage = "qa"
-	qa.Evidence = []Evidence{{Kind: "attachment", ID: "file"}}
+	qa.ActorID = "tester"
 	check := func(want State, patches ...Patch) {
 		t.Helper()
 		m.History = nil
@@ -78,7 +78,23 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 			t.Fatalf("want %s, got %+v", want, m)
 		}
 	}
+	check(Unverified, patch)
+	qa.Evidence = []Evidence{{Kind: "attachment", ID: "file"}}
+	check(Unverified, patch)
+	qa.Evidence[0].TestPassed = true
 	check(Verified, patch)
+	again := qa
+	again.Stage = "re_review"
+	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{again, qa, review}); got.Current != Unverified || got.Cells.QA == Verified || got.Cells.Tests != Verified {
+		t.Fatal(got)
+	}
+	again.ActorType = "member"
+	if got := LatestReviews("one", []Verdict{again, qa, review}); got.SameReviewer() {
+		t.Fatal(got)
+	}
+	qa.SourceMismatch = true
+	check(Unverified, patch)
+	qa.SourceMismatch = false
 	qa.PR = "two"
 	other := patch
 	other.ID = qa.PR

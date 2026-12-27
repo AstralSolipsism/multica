@@ -124,9 +124,13 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	if got := list(""); len(got.Items) != 0 || got.Patches[0].Validity["primary_review"] != "missing" {
 		t.Fatal(got)
 	}
+	initial["summary"] = "Documentation only"
+	initial["test_passed_refs"] = []string{dbfx.Comment(t, issue, "Scope note")}
+	wantBaselineWikiCode(t, call("POST", "", initial), 422, "invalid_review_evidence")
+	delete(initial, "test_passed_refs")
 	var admission verdictItem
 	call("POST", "", initial).Want(201).JSON(&admission)
-	if admission.ClauseVersions == nil || string(admission.EvidenceRefs) != "[]" || admission.Verdict != "exempted" {
+	if admission.ClauseVersions == nil || admission.EvidenceRefs == nil || len(admission.EvidenceRefs) != 0 || admission.Verdict != "exempted" || admission.Summary != initial["summary"] {
 		t.Fatal(admission)
 	}
 	if v := list("?since=" + admission.ID.String() + "&head_sha=" + head + "&base_sha=" + base).Items[0]; v.Validity != "valid" || v.ScopeIncomplete {
@@ -202,7 +206,7 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 	if len(got.Items) != 5 || got.Items[0].Verdict != "changes_requested" || !got.Items[0].Latest || got.Items[1].Latest || got.Items[1].Validity != "stale_patch" {
 		t.Fatal(got)
 	}
-	if v := got.Items[3]; v.ID != original.ID || v.Summary != "Original" || v.ContractSnapshotSha256 != digest || !strings.Contains(string(v.EvidenceRefs), comment) || v.Verdict != "approved" {
+	if v := got.Items[3]; v.ID != original.ID || v.Summary != "Original" || v.ContractSnapshotSha256 != digest || v.EvidenceRefs[0].ID != comment || v.Verdict != "approved" {
 		t.Fatal(v)
 	}
 	input["evidence_refs"] = []string{dbfx.Comment(t, dbfx.Issue(t, "Another"), "Unrelated")}
@@ -248,7 +252,7 @@ func TestReviewVerdictsHistoryAndRevocation(t *testing.T) {
 			t.Fatal(response)
 		}
 		v := response.Items[0]
-		if v.ID != recorded.ID || v.Summary != "Approved export" || !strings.Contains(string(v.EvidenceRefs), comment) ||
+		if v.ID != recorded.ID || v.Summary != "Approved export" || v.EvidenceRefs[0].ID != comment ||
 			v.ClauseVersions[0].TargetClauseVersionID != target.target || v.Historical != historical || v.Latest == historical ||
 			(historical && v.Validity != "missing") || (!historical && v.Validity != "valid") {
 			t.Fatal(v)

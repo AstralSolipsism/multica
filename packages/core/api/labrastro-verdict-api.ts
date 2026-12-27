@@ -14,6 +14,7 @@ export const reviewVerdictSchema = z.object({
   verdict: z.enum(["approved", "changes_requested", "exempted", "blocked", "unknown"]).catch("unknown"),
   validity: z.enum(["valid", "stale_patch", "stale_contract", "missing", "unknown"]).catch("unknown"),
   latest: z.boolean(),
+  source_mismatch: z.boolean().optional(),
   historical: z.boolean().default(false),
   head_sha: z.string(),
   base_sha: z.string(),
@@ -23,6 +24,7 @@ export const reviewVerdictSchema = z.object({
     id: z.string(),
     kind: z.enum(["comment", "attachment", "unknown"]).catch("unknown"),
     revision: z.number().nullish(),
+    test_passed: z.boolean().optional(),
     unavailable: z.boolean().optional(),
   })).default([]),
 });

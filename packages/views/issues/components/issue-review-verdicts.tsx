@@ -75,7 +75,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
                 <Badge variant={tones[v.verdict]} size="sm" className={badge}>{t(($) => $.reviews.outcome[v.verdict])}</Badge>
               </div>
               <Badge variant={stale ? "warning" : state === "valid" ? "info" : "neutral"} size="sm" className={badge}>
-                {t(($) => $.reviews.validity[state])}
+                {state === "valid" && v.source_mismatch ? t(($) => $.reviews.recheck) : t(($) => $.reviews.validity[state])}
               </Badge>
             </div>
             <div className="flex flex-wrap items-baseline gap-x-1.5 text-micro text-muted-foreground">
@@ -91,15 +91,19 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
               {v.scope_incomplete && <p className="text-micro text-muted-foreground">{t(($) => $.reviews.partial)}</p>}
             </div>}
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-micro empty:hidden">
-              {v.evidence_refs.map(ref => ref.kind === "comment" ? (
-                <AppLink className="text-info hover:underline" key={ref.id} href={`${paths.issueDetail(issue)}#comment-${ref.id}`}>
-                  {t(($) => $.reviews.comment)} {ref.id.slice(0, 6)}{ref.revision != null && ` · v${ref.revision}`}
-                </AppLink>
-              ) : ref.kind === "attachment" && (
-                <button className="text-info hover:underline" key={ref.id} type="button" onClick={() => void download(ref.id, wsId)}>
-                  {t(($) => $.reviews.attachment)} {ref.id.slice(0, 6)}
-                </button>
-              ))}
+              {v.evidence_refs.map(ref => {
+                const role = ref.test_passed && `${t(($) => $.traceability.tests)} · `;
+                if (ref.unavailable) return <span key={ref.id} className="text-warning">{role}{t(($) => $.traceability.unavailable)}</span>;
+                return ref.kind === "comment" ? (
+                  <AppLink className="text-info hover:underline" key={ref.id} href={`${paths.issueDetail(issue)}#comment-${ref.id}`}>
+                    {role}{t(($) => $.reviews.comment)} {ref.id.slice(0, 6)}{ref.revision != null && ` · v${ref.revision}`}
+                  </AppLink>
+                ) : ref.kind === "attachment" && (
+                  <button className="text-info hover:underline" key={ref.id} type="button" onClick={() => void download(ref.id, wsId)}>
+                    {role}{t(($) => $.reviews.attachment)} {ref.id.slice(0, 6)}
+                  </button>
+                );
+              })}
             </div>
           </li>;
         })}
