@@ -40,10 +40,10 @@ SELECT id FROM gh UNION ALL SELECT id FROM vcs;
 -- A move is evaluated before the issue changes projects. A rejection keeps
 -- the original issue row, but belongs to the destination policy.
 INSERT INTO project_engineering_release_audit
-    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items)
+    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items, test_evidence)
 SELECT i.workspace_id, p.id, i.id, sqlc.arg(operation)::text, sqlc.arg(release_gate_mode)::text,
        sqlc.narg(pull_request_id)::uuid, sqlc.arg(pull_request_url)::text, sqlc.arg(head_sha)::text, sqlc.arg(base_sha)::text,
-       sqlc.arg(allowed)::boolean, sqlc.arg(missing_items)::jsonb
+       sqlc.arg(allowed)::boolean, sqlc.arg(missing_items)::jsonb, sqlc.narg(test_evidence)::jsonb
 FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
 WHERE i.workspace_id = sqlc.arg(workspace_id) AND p.id = sqlc.arg(project_id) AND i.id = sqlc.arg(issue_id)
 FOR KEY SHARE OF i, p
@@ -52,7 +52,7 @@ RETURNING id;
 -- name: ListReleaseAudits :many
 -- The preflight id is a private receipt, never part of public history.
 SELECT operation, release_gate_mode, pull_request_id, head_sha, base_sha,
-       allowed, missing_items, created_at FROM project_engineering_release_audit
+       allowed, missing_items, test_evidence AS patches, created_at FROM project_engineering_release_audit
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3
 ORDER BY created_at DESC, id DESC LIMIT 30;
 

@@ -12,16 +12,18 @@ import (
 )
 
 const listTraceabilityBoundaryClauseVersions = `-- name: ListTraceabilityBoundaryClauseVersions :many
-SELECT c.project_id, c.clause_key, ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
+SELECT c.project_id, c.clause_key, c.id AS clause_id, c.clause_kind, c.page_id, page.slug,
+       ev.revision_id AS effective, ev.content_sha256 AS effective_hash,
        b.issue_id, tv.revision_id AS target, tv.content_sha256 AS target_hash,
        tv.applies_to_scope, tv.approved_at, COALESCE(m.milestone::text, '')::text AS milestone
 FROM project_baseline_clause c
+JOIN project_baseline_page page ON page.id=c.page_id AND page.project_id=c.project_id AND page.workspace_id=c.workspace_id
 LEFT JOIN project_baseline_clause_version ev ON ev.workspace_id = c.workspace_id
   AND ev.project_id = c.project_id AND ev.clause_id = c.id AND ev.id = c.effective_version_id
 LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id
-  AND b.issue_project_id = c.project_id AND b.target_project_id = c.project_id AND b.clause_id = c.id
-  AND (b.issue_id, b.issue_project_id) IN (
-      SELECT unnest($2::uuid[]), unnest($3::uuid[]))
+  AND b.target_project_id = c.project_id AND b.clause_id = c.id
+  AND (b.issue_id, b.target_project_id, b.issue_project_id) IN (
+      SELECT unnest($2::uuid[]), unnest($3::uuid[]), unnest($4::uuid[]))
 LEFT JOIN project_baseline_clause_version tv ON tv.workspace_id = c.workspace_id
   AND tv.project_id = c.project_id AND tv.clause_id = c.id AND tv.id = b.target_clause_version_id
   AND tv.version_state IN ('effective', 'approved_pending')
@@ -34,11 +36,16 @@ type ListTraceabilityBoundaryClauseVersionsParams struct {
 	WorkspaceID pgtype.UUID   `json:"workspace_id"`
 	IssueIds    []pgtype.UUID `json:"issue_ids"`
 	ProjectIds  []pgtype.UUID `json:"project_ids"`
+	DeliveryIds []pgtype.UUID `json:"delivery_ids"`
 }
 
 type ListTraceabilityBoundaryClauseVersionsRow struct {
 	ProjectID      pgtype.UUID        `json:"project_id"`
 	ClauseKey      string             `json:"clause_key"`
+	ClauseID       pgtype.UUID        `json:"clause_id"`
+	ClauseKind     string             `json:"clause_kind"`
+	PageID         pgtype.UUID        `json:"page_id"`
+	Slug           string             `json:"slug"`
 	Effective      pgtype.UUID        `json:"effective"`
 	EffectiveHash  pgtype.Text        `json:"effective_hash"`
 	IssueID        pgtype.UUID        `json:"issue_id"`
@@ -52,7 +59,12 @@ type ListTraceabilityBoundaryClauseVersionsRow struct {
 // Share unbound clauses across the project. Only matching delivery bindings
 // add rows, even when many issues use the same effective versions.
 func (q *Queries) ListTraceabilityBoundaryClauseVersions(ctx context.Context, arg ListTraceabilityBoundaryClauseVersionsParams) ([]ListTraceabilityBoundaryClauseVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listTraceabilityBoundaryClauseVersions, arg.WorkspaceID, arg.IssueIds, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, listTraceabilityBoundaryClauseVersions,
+		arg.WorkspaceID,
+		arg.IssueIds,
+		arg.ProjectIds,
+		arg.DeliveryIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +75,10 @@ func (q *Queries) ListTraceabilityBoundaryClauseVersions(ctx context.Context, ar
 		if err := rows.Scan(
 			&i.ProjectID,
 			&i.ClauseKey,
+			&i.ClauseID,
+			&i.ClauseKind,
+			&i.PageID,
+			&i.Slug,
 			&i.Effective,
 			&i.EffectiveHash,
 			&i.IssueID,
@@ -161,7 +177,7 @@ func (q *Queries) ListTraceabilityBoundaryWikiRevisions(ctx context.Context, arg
 }
 
 const listTraceabilityContractTargets = `-- name: ListTraceabilityContractTargets :many
-SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind,
+SELECT b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.target_clause_version_id,
        v.semantic_version_id, v.version_state, v.applies_to_scope, v.approved_at,
        COALESCE(m.milestone::text, '')::text AS milestone, basis.semantic_version_id AS basis_semantic_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
@@ -182,18 +198,19 @@ type ListTraceabilityContractTargetsParams struct {
 }
 
 type ListTraceabilityContractTargetsRow struct {
-	IssueID            pgtype.UUID        `json:"issue_id"`
-	IssueProjectID     pgtype.UUID        `json:"issue_project_id"`
-	TargetProjectID    pgtype.UUID        `json:"target_project_id"`
-	ClauseID           pgtype.UUID        `json:"clause_id"`
-	RelationKind       string             `json:"relation_kind"`
-	SemanticVersionID  pgtype.UUID        `json:"semantic_version_id"`
-	VersionState       string             `json:"version_state"`
-	AppliesToScope     []byte             `json:"applies_to_scope"`
-	ApprovedAt         pgtype.Timestamptz `json:"approved_at"`
-	Milestone          string             `json:"milestone"`
-	BasisSemanticID    pgtype.UUID        `json:"basis_semantic_id"`
-	EngineeringEnabled bool               `json:"engineering_enabled"`
+	IssueID               pgtype.UUID        `json:"issue_id"`
+	IssueProjectID        pgtype.UUID        `json:"issue_project_id"`
+	TargetProjectID       pgtype.UUID        `json:"target_project_id"`
+	ClauseID              pgtype.UUID        `json:"clause_id"`
+	RelationKind          string             `json:"relation_kind"`
+	TargetClauseVersionID pgtype.UUID        `json:"target_clause_version_id"`
+	SemanticVersionID     pgtype.UUID        `json:"semantic_version_id"`
+	VersionState          string             `json:"version_state"`
+	AppliesToScope        []byte             `json:"applies_to_scope"`
+	ApprovedAt            pgtype.Timestamptz `json:"approved_at"`
+	Milestone             string             `json:"milestone"`
+	BasisSemanticID       pgtype.UUID        `json:"basis_semantic_id"`
+	EngineeringEnabled    bool               `json:"engineering_enabled"`
 }
 
 // Digest the full set of pinned obligations, including other pages and
@@ -213,6 +230,7 @@ func (q *Queries) ListTraceabilityContractTargets(ctx context.Context, arg ListT
 			&i.TargetProjectID,
 			&i.ClauseID,
 			&i.RelationKind,
+			&i.TargetClauseVersionID,
 			&i.SemanticVersionID,
 			&i.VersionState,
 			&i.AppliesToScope,

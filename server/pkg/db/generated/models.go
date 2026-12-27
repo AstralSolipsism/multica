@@ -2535,6 +2535,7 @@ type ProjectEngineeringReleaseAudit struct {
 	Allowed         bool               `json:"allowed"`
 	MissingItems    []byte             `json:"missing_items"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	TestEvidence    []byte             `json:"test_evidence"`
 }
 
 type ProjectEngineeringReleasePolicy struct {

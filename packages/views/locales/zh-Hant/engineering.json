@@ -610,6 +610,13 @@
     "ask": "詢問目前修訂或調查實作情況...",
     "hint": "只有你選取的結論會回填工單。"
   },
+  "testEvidence": {
+    "reference": "一般引用",
+    "review_attested": "審閱確認",
+    "ci": "CI 實測",
+    "accepted": "已採信",
+    "ignored": "未採信"
+  },
   "traceability": {
     "title": "追溯矩陣",
     "implementation": "實作 PR",

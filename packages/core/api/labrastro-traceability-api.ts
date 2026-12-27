@@ -3,7 +3,7 @@ import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 import { c4ReferenceSchema } from "./labrastro-c4-api";
 import { IssueClauseBindingSchema } from "./labrastro-clause-binding-api";
-import { reviewVerdictSchema } from "./labrastro-verdict-api";
+import { reviewVerdictSchema, testPatchSchema } from "./labrastro-verdict-api";
 
 const state = z.enum(["unregistered", "unverified", "verified", "needs_confirmation", "unknown"]).catch("unknown");
 const revision = z.object({ page_slug: z.string(), revision_number: z.number(), section_anchor: z.string() });
@@ -13,9 +13,8 @@ const binding = IssueClauseBindingSchema.and(z.object({
   issue_status: z.string(),
   current_applicability: state,
   cells: z.object({ implementation: state, tests: state, review: state, qa: state }),
-  patches: z.array(z.object({
-    pull_request_id: z.string(), number: z.number(), html_url: z.string(), state: z.string(),
-    head_sha: z.string(), base_sha: z.string(),
+  patches: z.array(testPatchSchema.extend({
+    html_url: z.string(), state: z.string(),
     boundary_status: z.enum(["no_model", "passed", "passed_with_unknowns", "violated", "unknown"]).catch("unknown"),
     c4_revision_number: z.number().optional(), stale_model: z.boolean().optional(),
   })).default([]),

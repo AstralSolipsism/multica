@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -211,6 +213,58 @@ func TestReleaseProjectMove(t *testing.T) {
 	if body := updateIssueForTest(t, id, change).Want(200).Text(); !strings.Contains(body, "review_missing") ||
 		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND allowed", id, f.project) != 1 {
 		t.Fatal(body)
+	}
+}
+
+func TestReleaseProjectMovePinnedTests(t *testing.T) {
+	const pending = "api/orders_test.go::TestNewWindow"
+	for _, tc := range []struct {
+		check  string
+		status int
+	}{{traceTestName, 409}, {pending, 200}} {
+		t.Run(tc.check, func(t *testing.T) {
+			source, dest := newBaselineWikiFixture(t), newBaselineWikiFixture(t)
+			for _, f := range []baselineWikiFixture{source, dest} {
+				f.enable()
+				policy := map[string]any{"release_gate_mode": "enforce", "require_tests": true, "require_review": false, "require_qa": false, "require_boundary": false}
+				testutil.Call(t, testHandler.releasePolicy, f.request("admin", "PATCH", "/engineering/release-policy", policy, nil)).Want(200)
+			}
+			id := dbfx.Issue(t, "Move at delivery", testutil.Cols{"project_id": source.project})
+			dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE issue_id=$1", id)
+			model := strings.Replace(traceTestModel(), "rules#BR-1", "design#AR-1", 1)
+			source.create("admin", "Design", "design", nil, nil, model)
+			source.tryWrite("admin", "design", map[string]any{"base_revision_number": 1, "draft_clause_keys": []string{"AR-1"},
+				"content_markdown": strings.Replace(model, traceTestName, pending, 1)}).Want(200)
+			env := issueBaselineTestEnv{f: source}
+			dbfx.QueryRow(t, "SELECT clause_id,id FROM project_baseline_clause_version WHERE project_id=$1 AND version_state='draft'", source.project).Scan(&env.clause, &env.target)
+			env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{id}})
+			issueBaselineTestRequest(env, "member", "POST", id, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
+			pr, _ := traceDelivery(t, &source, id)
+			traceSuccess(t, pr)
+			if tc.check == pending {
+				dbfx.Exec(t, "UPDATE github_pull_request_check_run SET name=$2 WHERE pr_id=$1", pr, pending)
+			}
+
+			var before releasegate.Result
+			source.checkRelease(id, map[string]any{"target_status": "done"}).Want(tc.status).JSON(&before)
+			move := updateIssueForTest(t, id, map[string]any{"project_id": dest.project, "status": "done"})
+			var audit []releasegate.TestReport
+			dbfx.QueryRow(t, "SELECT test_evidence FROM project_engineering_release_audit WHERE issue_id=$1 AND project_id=$2 AND operation='done'", id, dest.project).Scan(&audit)
+			if move.Code != tc.status || len(audit) != 1 || !reflect.DeepEqual(audit, before.Patches) {
+				t.Fatalf("before %d %+v, move %d %+v", tc.status, before.Patches, move.Code, audit)
+			}
+			if targets := audit[0].Targets; len(targets) != 1 || targets[0].Version != env.target {
+				t.Fatal("expected the pending version in the destination audit", targets)
+			}
+			evidence := audit[0].TestEvidence
+			if tc.status == 409 {
+				if len(evidence) != 0 || !strings.Contains(move.Text(), "tests_missing") {
+					t.Fatal(move.Text(), evidence)
+				}
+			} else if len(evidence) != 1 || evidence[0].Source != "ci" || !evidence[0].Accepted || evidence[0].Test != pending {
+				t.Fatal(evidence)
+			}
+		})
 	}
 }
 

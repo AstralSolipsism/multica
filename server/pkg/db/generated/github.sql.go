@@ -1064,6 +1064,10 @@ SELECT
     $12, $13, $14
 WHERE EXISTS (SELECT 1 FROM workspace WHERE workspace.id = $1 FOR KEY SHARE)
 ON CONFLICT (workspace_id, repo_owner, repo_name, pr_number) DO UPDATE SET
+    -- A local snapshot cannot become App evidence on takeover. A retarget
+    -- also needs a fresh comparison even when the head did not change.
+    snapshot_head_sha = CASE WHEN github_pull_request.installation_id <> EXCLUDED.installation_id
+        OR github_pull_request.base_sha <> EXCLUDED.base_sha THEN '' ELSE github_pull_request.snapshot_head_sha END,
     installation_id = EXCLUDED.installation_id,
     title = EXCLUDED.title,
     state = EXCLUDED.state,

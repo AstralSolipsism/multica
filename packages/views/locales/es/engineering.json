@@ -610,6 +610,13 @@
     "ask": "Pregunta por esta revisión o su implementación...",
     "hint": "Solo se publicarán las conclusiones que selecciones."
   },
+  "testEvidence": {
+    "reference": "Referencia",
+    "review_attested": "Confirmación de revisión",
+    "ci": "Comprobación de CI",
+    "accepted": "Aceptada",
+    "ignored": "No aceptada"
+  },
   "traceability": {
     "title": "Trazabilidad",
     "implementation": "PR de implementación",

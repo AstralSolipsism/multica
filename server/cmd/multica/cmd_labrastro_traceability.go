@@ -112,6 +112,7 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 				Current string `json:"current_applicability"`
 				Cells   struct{ Implementation, Tests, Review, QA string }
 				Patches []struct {
+					Evidence []any `json:"test_evidence"`
 					Number   int32
 					State    string
 					Head     string `json:"head_sha"`
@@ -160,6 +161,7 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 			}
 			for _, p := range b.Patches {
 				fmt.Fprintf(out, "    PR #%d %s %s..%s %s %s\n", p.Number, p.State, p.Base, p.Head, p.Boundary, p.URL)
+				printTestEvidence(out, p.Evidence)
 			}
 			for _, v := range b.Verdicts {
 				fmt.Fprintf(out, "    %s %s %s %s PR=%s v%d %s actor=%s/%s\n", v.Stage, v.Verdict, v.Validity, v.ID, v.PR, v.Clause.RevisionNumber, v.CreatedAt.UTC().Format(time.RFC3339), v.ActorType, v.ActorID)

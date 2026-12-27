@@ -83,7 +83,7 @@ func (m *Matrix) Assess(issue string, applicable bool, patches []clauses.Patch, 
 	current := applicable && !changed
 	implementation, reviews, qas, tests := true, true, true, true
 	linked := false
-	for _, p := range patches {
+	for i, p := range patches {
 		if p.State == "closed" {
 			continue
 		}
@@ -96,7 +96,9 @@ func (m *Matrix) Assess(issue string, applicable bool, patches []clauses.Patch, 
 		implementation = implementation && ready && (r.Review.Approved() || r.QA.Approved())
 		reviews = reviews && current && r.Review.Approved()
 		qas = qas && current && r.QA.Approved() && !r.SameReviewer()
-		tests = tests && current && !missingTest && r.TestsPassed()
+		passed, evidence := r.TestsPassed(p, applicable)
+		patches[i].TestEvidence = evidence
+		tests = tests && current && !missingTest && passed
 	}
 	if linked && implementation {
 		cells.Implementation = Verified

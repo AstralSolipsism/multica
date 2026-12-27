@@ -18,14 +18,19 @@ afterEach(() => vi.unstubAllGlobals());
 describe("release gates", () => {
   it("preserves actionable conflicts and recognizes warnings on partial batches", async () => {
     const item = { code: "tests_missing", detail: "No result", recovery_action: "Run tests" };
-    const decision = { code: "release_gate_blocked", release_gate_mode: "enforce", allowed: false,
+    const ci = { source: "ci", clause_id: "c", component_fqn: "api", test: "orders", name: "orders", ordinal: 1,
+      accepted: false, status: "completed", conclusion: "skipped", snapshot_fetched_at: "2026-10-01T12:00:00Z" };
+    const decision = { patches: [{ pull_request_id: "pr", number: 1, head_sha: "a", base_sha: "b",
+      test_evidence: [ci, { source: "future", accepted: true }] }], code: "release_gate_blocked", release_gate_mode: "enforce", allowed: false,
       missing_items: [item], platform_merge_boundary_notice: "External merges are audited" };
     const transport = vi.fn().mockReturnValueOnce(stub(decision, 409)).mockReturnValueOnce(stub({ code: "other" }, 409))
       .mockReturnValueOnce(stub({ allowed: true })).mockReturnValueOnce(stub({}));
     vi.stubGlobal("fetch", transport);
     const api = new ApiClient("https://example.test");
     const target = { pull_request_id: "pr", expected_head_sha: "a", expected_base_sha: "b" };
-    await expect(api.checkIssueRelease("ws-1", "i", target)).resolves.toMatchObject({ allowed: false, missing_items: [item] });
+    await expect(api.checkIssueRelease("ws-1", "i", target)).resolves.toMatchObject({
+      allowed: false, missing_items: [item], patches: [{ test_evidence: [ci, { source: "unknown", accepted: false }] }],
+    });
     expect(transport.mock.calls[0]?.[1]?.body).toEqual(JSON.stringify(target));
     await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ status: 409 });
     await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ body: { code: "response_unreadable" } });

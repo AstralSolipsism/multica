@@ -130,6 +130,8 @@ Com o gerenciamento de engenharia ativo, o projeto registra os resultados em sil
 
 Verifique as condições na tarefa ou execute `multica issue release-check <issue-id> --pr <number>` para ver as pendências e como resolvê-las. Após alterar o patch ou a base de comparação, execute novamente `multica issue boundary-check run` na PR e renove as aprovações. Mesclagens diretas no GitHub só podem ser auditadas após a detecção. As regras de conclusão do projeto continuam valendo.
 
+A matriz de rastreabilidade e a verificação de liberação mostram as fontes por PR. Uma referência geral fornece contexto. Quem revisa ou faz QA pode confirmar o resultado com `--test-passed-ref` ao aprovar. Para atender ao requisito só com CI, cada entrada obrigatória de `metadata.test` deve corresponder pelo nome completo a uma única verificação bem-sucedida do GitHub App no commit atual. O status verde da PR por si só é insuficiente. Use `multica issue release-check <issue-id> --history` para consultar as evidências registradas em decisões anteriores.
+
 A verificação de limites ignora bibliotecas padrão, pacotes comuns de terceiros e recursos estáticos. As importações internas e os pacotes mapeados explicitamente no Wiki continuam sujeitos à direção das relações do modelo. Se aparecer `boundary_uncertain`, execute `multica issue boundary-check get <issue-id> --pr <number>` para ver os arquivos afetados e as instruções de correção. Inclua o manifesto de módulo ausente ou os caminhos de importação resolvidos e repita a verificação.
 
 ## Múltiplos espaços de trabalho

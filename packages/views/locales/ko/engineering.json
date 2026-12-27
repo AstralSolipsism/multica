@@ -610,6 +610,13 @@
     "ask": "현재 버전이나 구현에 관해 질문하세요...",
     "hint": "선택한 결론만 이슈에 게시됩니다."
   },
+  "testEvidence": {
+    "reference": "일반 참조",
+    "review_attested": "검토자 확인",
+    "ci": "CI 검사",
+    "accepted": "인정됨",
+    "ignored": "인정되지 않음"
+  },
   "traceability": {
     "title": "추적 매트릭스",
     "implementation": "구현 PR",
