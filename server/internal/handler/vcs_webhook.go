@@ -378,7 +378,6 @@ func (h *Handler) mirrorVCSPullRequest(ctx context.Context, conn db.VcsConnectio
 		slog.Warn("vcs: load workspace failed", "err", err)
 	}
 
-	h.checkReviewSnapshot(ctx, conn.WorkspaceID, pr.ID)
 	h.publish(protocol.EventPullRequestUpdated, workspaceID, "system", "", map[string]any{
 		"pull_request":     resp,
 		"linked_issue_ids": linkedIssueIDs,

@@ -404,7 +404,7 @@ WITH linked AS (
     SELECT 'vcs'::text, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
            p.repo_owner, p.repo_name, 0::bigint, p.changed_files
     FROM issue_vcs_pull_request l JOIN vcs_pull_request p ON p.id = l.pull_request_id
-    WHERE p.workspace_id = $1
+    WHERE p.workspace_id = $1 AND NOT $2::boolean
 )
 SELECT l.kind, l.issue_id, l.id, l.pr_number, l.head_sha, l.base_sha, l.repo_owner, l.repo_name, l.installation_id, l.changed_files, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id,
        EXISTS (SELECT 1 FROM github_installation g WHERE g.workspace_id = i.workspace_id
@@ -415,6 +415,10 @@ LEFT JOIN LATERAL (
     SELECT c.id, c.c4_revision_id FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = i.id AND c.project_id = i.project_id
       AND c.pull_request_id = l.id AND c.pull_request_kind = l.kind
+      -- The file count may have become known after the check was recorded.
+      -- It only describes this comparison, never a historical head or base.
+      AND (c.head_sha <> l.head_sha OR c.base_sha <> l.base_sha
+           OR c.status = 'no_model' OR cardinality(c.changed_paths) >= l.changed_files)
       AND (NOT $2::boolean OR
           (c.head_sha = l.head_sha AND c.base_sha = l.base_sha AND c.input_sha256 <> ''))
       AND ($3::text = '' OR c.head_sha = $3)

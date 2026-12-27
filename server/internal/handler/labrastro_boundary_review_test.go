@@ -189,11 +189,16 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	if f.boundaryReport(issue).Status != "no_model" {
 		t.Fatal("expected no_model")
 	}
+	call("POST", map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base}).Want(200)
+	stored := f.boundaryReport(issue)
+	if !stored.ID.Valid || stored.Status != "no_model" || stored.RecoveryAction != "" {
+		t.Fatal("expected a stored model-less comparison", stored)
+	}
 	target := newIssueBaselineTestEnv(t, true)
 	addProjectMemberRow(t, target.f.project, f.memberUser)
 	model := strings.Replace(reviewBoundaryModel, "'BR-7'", "'"+target.clause+"'", 1)
 	f.create("session", "Architecture", "map", nil, nil, model)
-	if v := f.boundaryReport(issue); v.Status != "missing" || !strings.Contains(v.RecoveryAction, "--worktree") {
+	if v := f.boundaryReport(issue); v.ID != stored.ID || !v.StaleModel || v.Status != "missing" || v.MissingBasis != "patch" || !strings.Contains(v.RecoveryAction, "--worktree") {
 		t.Fatal(v)
 	}
 	body := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base, "changed_files": []any{
@@ -257,8 +262,17 @@ func TestReviewBoundaryIncompleteDiffAndRetry(t *testing.T) {
 	dbfx.Cleanup(t, "DELETE FROM issue_pr_boundary_check WHERE issue_id=$1", issue)
 	linkMergedGitHubPRForTest(t, issue, "retry-boundary")
 	pr := githubPRIDForTest(t, "retry-boundary", 1)
-	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',installation_id=0,changed_files=2 WHERE id=$3",
-		strings.Repeat("a", 40), strings.Repeat("b", 40), pr)
+	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',installation_id=0 WHERE id=$3", head, base, pr)
+	// The first snapshot may not yet know the file count.
+	replay := func() *testutil.Response {
+		body := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base,
+			"changed_files": []any{map[string]any{"path": "api/a.md"}}}
+		return testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, map[string]string{"id": issue}))
+	}
+	replay().Want(200)
+	dbfx.Exec(t, "UPDATE github_pull_request SET changed_files=2 WHERE id=$1", pr)
+	wantBaselineWikiCode(t, replay(), 422, "incomplete_patch")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var attempts atomic.Int32

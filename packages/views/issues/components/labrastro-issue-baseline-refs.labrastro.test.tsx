@@ -154,13 +154,18 @@ it("shows the candidate once with its sources and the other PR's recovery comman
       clause_id: "clause", page_slug: "rules", section_anchor: "BR-7", revision_number: 2,
       hits: ["api/orders.go", "api/docs.md"].map(path => ({ ...report, path, component_fqn: "orders.api" })),
     }],
-    additional_reports: [{ ...report, pull_request_id: "pr2", pr_number: 2, status: "missing", missing_basis: "patch", recovery_action: command }],
+    additional_reports: [
+      { ...report, pull_request_id: "pr2", pr_number: 2, status: "no_model", stale_model: true, missing_basis: "patch", recovery_action: command },
+      { ...report, pull_request_id: "pr3", pr_number: 3, status: "no_model" },
+    ],
   });
   renderRefs("project");
   const card = within(await screen.findByRole("region", { name: "Architecture check" }));
   expect(card.getByText("rules#BR-7@v2")).toBeTruthy();
   expect(card.getByText("api/docs.md → orders.api")).toBeTruthy();
-  expect(card.getByText(command)).toBeTruthy();
+  expect(card.getByText(command)).toBeVisible();
+  expect(card.getByText("Missing input")).toBeVisible();
+  expect(card.queryByText("#3")).toBeNull();
 });
 
 it("keeps boundary evidence visible when the patch and model have changed", async () => {

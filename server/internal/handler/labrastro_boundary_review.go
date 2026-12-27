@@ -44,7 +44,7 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 	var selectedFor pgtype.UUID
 	var row db.BoundaryWikiRevisionsRow
 	for _, pr := range prs {
-		if pr.HeadSha == "" || pr.BaseSha == "" {
+		if !validComparisonSHA(pr.HeadSha) || !validComparisonSHA(pr.BaseSha) || pr.InstallationID != 0 && !pr.Connected {
 			continue
 		}
 		issue := db.Issue{WorkspaceID: params.WorkspaceID, ProjectID: pr.ProjectID, ID: pr.IssueID, CreatedAt: pr.CreatedAt}
@@ -59,7 +59,7 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 		if !model.Valid || pr.CheckID.Valid && pr.C4RevisionID == model {
 			continue
 		}
-		req := boundaryRequest{PR: pr.ID, Head: pr.HeadSha, Base: pr.BaseSha, kind: pr.Kind, expectedFiles: pr.ChangedFiles}
+		req := boundaryRequest{PR: pr.ID, Head: pr.HeadSha, Base: pr.BaseSha, kind: pr.Kind}
 		_, err, _ = boundaryFlight.Do(boundaryKey(issue, req, model), func() (any, error) {
 			// A disconnect by the first caller must not cancel a shared comparison.
 			flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -86,12 +86,6 @@ func validComparisonSHA(sha string) bool {
 // mirror can supply a public diff. Private inputs require the workspace's
 // installation or a worktree submission from an authorized principal.
 func reviewPatchText(ctx context.Context, pr db.ListBoundaryPRsRow) (string, error) {
-	if pr.Kind != "github" || pr.InstallationID != 0 && !pr.Connected {
-		return "", nil
-	}
-	if !validComparisonSHA(pr.HeadSha) || !validComparisonSHA(pr.BaseSha) {
-		return "", nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/compare/%s...%s", strings.TrimRight(githubAPIBase, "/"), url.PathEscape(pr.RepoOwner), url.PathEscape(pr.RepoName), pr.BaseSha, pr.HeadSha)

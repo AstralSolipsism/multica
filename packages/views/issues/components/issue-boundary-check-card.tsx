@@ -15,7 +15,9 @@ export function IssueBoundaryCheckCard({ wsId, projectId, issueId }: {
   const { data, isError } = useQuery(issueBoundaryCheckOptions(wsId, projectId, issueId));
   if (isError) return <p className="p-2 text-caption text-muted-foreground">{t(($) => $.boundary.failed)}</p>;
   if (!data) return null;
-  const reports = [data, ...(data.additional_reports ?? [])].filter((report) => report.status !== "no_model");
+  const reports = [data, ...(data.additional_reports ?? [])].filter(
+    (report) => report.status !== "no_model" || report.missing_basis,
+  );
   if (!reports.length) return null;
   const candidates = data.binding_candidates;
   return (
@@ -43,9 +45,7 @@ export function IssueBoundaryCheckCard({ wsId, projectId, issueId }: {
 
 function Comparison({ data }: { data: BoundaryComparison }) {
   const { t } = useT("engineering");
-  if (data.status === "no_model") return null;
-
-  const status = data.status;
+  const status = data.status === "no_model" ? "missing" : data.status;
   const stale = data.stale_patch || data.stale_model;
   const title = t(($) => $.boundary.title);
   return (
