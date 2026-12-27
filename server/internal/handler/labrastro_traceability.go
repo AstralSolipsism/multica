@@ -388,8 +388,17 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 			return err
 		}
 	}
+	var reviewProjects []pgtype.UUID
+	for id := range reviews {
+		if t := issues[id]; t.active {
+			reviewProjects = append(reviewProjects, t.issue.ProjectID)
+		}
+	}
+	workflows, err := loadReviewWorkflows(ctx, s.q, ws, reviewProjects...)
+	if err != nil {
+		return err
+	}
 	refs := reviewReferences{}
-	workflows := map[pgtype.UUID]reviewWorkflow{}
 	for id, t := range issues {
 		if err = t.loadPatches(ctx, s.q, byIssue[id]); err != nil {
 			return err
@@ -397,17 +406,7 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 		if len(reviews[id]) == 0 {
 			continue
 		}
-		if t.active {
-			workflow, ok := workflows[t.issue.ProjectID]
-			if !ok {
-				workflow, err = loadReviewWorkflow(ctx, s.q, t.issue)
-				if err != nil {
-					return err
-				}
-				workflows[t.issue.ProjectID] = workflow
-			}
-			t.workflow = workflow
-		}
+		t.workflow = workflows[t.issue.ProjectID]
 		t.contract.Digest = traceability.SnapshotDigest(t.contract.Clauses)
 		list, err := t.assessVerdicts(ctx, s.q, hidden, reviews[id], byIssue[id], nil)
 		if err != nil {

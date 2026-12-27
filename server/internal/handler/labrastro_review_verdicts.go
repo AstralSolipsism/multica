@@ -73,17 +73,59 @@ var reviewStages = []string{"admission", "primary_review", "re_review", "qa"}
 type reviewWorkflow struct {
 	def     *issueworkflow.Definition
 	project db.Project
+	members map[reviewMembership]bool
 }
 
-func loadReviewWorkflow(ctx context.Context, q *db.Queries, issue db.Issue) (reviewWorkflow, error) {
-	def, project, err := issueworkflow.ForProject(ctx, q, issue.WorkspaceID, issue.ProjectID)
-	return reviewWorkflow{def, project}, err
+type reviewMembership struct {
+	squad pgtype.UUID
+	kind  string
+	id    pgtype.UUID
+}
+
+// Share one roster lookup across all delivery projects and both review steps.
+func loadReviewWorkflows(ctx context.Context, q *db.Queries, ws pgtype.UUID, projects ...pgtype.UUID) (map[pgtype.UUID]reviewWorkflow, error) {
+	workflows := map[pgtype.UUID]reviewWorkflow{}
+	members := map[reviewMembership]bool{}
+	var squads []pgtype.UUID
+	for _, id := range projects {
+		if _, ok := workflows[id]; ok {
+			continue
+		}
+		def, project, err := issueworkflow.ForProject(ctx, q, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		if def == nil {
+			continue
+		}
+		workflows[id] = reviewWorkflow{def, project, members}
+		for _, status := range []string{issuestatus.InReview, "qa"} {
+			step, _ := def.Step(status)
+			kind, handler, ok := issueworkflow.ResolveHandler(step, project, "", pgtype.UUID{})
+			if ok && kind == issueworkflow.HandlerSquad {
+				squads = append(squads, handler)
+			}
+		}
+	}
+	if len(squads) > 0 {
+		rows, err := q.ListReviewSquadMembers(ctx, db.ListReviewSquadMembersParams{WorkspaceID: ws, SquadIds: squads})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			members[reviewMembership{r.SquadID, "agent", r.LeaderID}] = true
+			if r.MemberID.Valid {
+				members[reviewMembership{r.SquadID, r.MemberType.String, r.MemberID}] = true
+			}
+		}
+	}
+	return workflows, nil
 }
 
 type reviewSource struct {
-	kind      string
-	id, squad pgtype.UUID
-	step      string
+	kind string
+	id   pgtype.UUID
+	step string
 }
 
 // Match the delivery project's handoff, even when the issue has since moved.
@@ -105,7 +147,7 @@ func (w reviewWorkflow) accepts(stage, creatorType string, creatorID pgtype.UUID
 		return false
 	}
 	if kind == issueworkflow.HandlerSquad {
-		return actor.kind == "agent" && actor.squad == id
+		return w.members[reviewMembership{id, actor.kind, actor.id}]
 	}
 	return actor.kind == kind && actor.id == id
 }
@@ -238,13 +280,13 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 		if task.Snapshot != contract.Digest {
 			return item, baselineError(409, "stale_contract")
 		}
-		source.squad, source.step = task.SquadID, task.WorkflowStep.String
+		source.step = task.ClaimedStep
 	}
-	workflow, err := loadReviewWorkflow(ctx, q, issue)
+	workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
 	if err != nil {
 		return item, err
 	}
-	if !workflow.accepts(req.Stage, issue.CreatorType, issue.CreatorID, source) {
+	if !workflows[issue.ProjectID].accepts(req.Stage, issue.CreatorType, issue.CreatorID, source) {
 		return item, baselineError(403, "review_source_mismatch")
 	}
 	evidence, err := q.ReviewEvidence(ctx, db.ReviewEvidenceParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Ids: req.Evidence, PassedIds: req.TestPassed})
@@ -323,10 +365,11 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	}
 	view := verdictContext{issue: issue, contract: contract, active: active}
 	if active && len(rows) > 0 {
-		view.workflow, err = loadReviewWorkflow(ctx, q, issue)
+		workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
 		if err != nil {
 			return result, err
 		}
+		view.workflow = workflows[issue.ProjectID]
 	}
 	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, r.URL.Query())
 	if err != nil {
@@ -459,7 +502,7 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			item.Assessment = releasegate.Assess(nil, patch, view.contract, nil, false)
 		} else {
 			item.Assessment = releasegate.Assess(&review, patch, view.contract, paths, complete)
-			source := reviewSource{row.ActorType, row.ActorID, record.SquadID, record.WorkflowStep.String}
+			source := reviewSource{row.ActorType, row.ActorID, record.ClaimedStep}
 			item.SourceMismatch = !view.workflow.accepts(row.StageKind, record.CreatorType, record.CreatorID, source)
 		}
 		if current != nil && latest {

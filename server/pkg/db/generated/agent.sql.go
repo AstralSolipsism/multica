@@ -11631,7 +11631,7 @@ func (q *Queries) SetTaskDeliveredCommentIDs(ctx context.Context, arg SetTaskDel
 
 const setTaskIssueSnapshot = `-- name: SetTaskIssueSnapshot :exec
 UPDATE agent_task_queue
-SET issue_snapshot = $1
+SET issue_snapshot = $1::jsonb || jsonb_build_object('workflow_step', workflow_step)
 WHERE id = $2
   AND runtime_id = $3
   AND status = 'dispatched'
@@ -11653,6 +11653,8 @@ type SetTaskIssueSnapshotParams struct {
 // compare against, which reads as "not compared" and costs an extra issue read.
 // Same CAS as SetTaskDeliveredCommentIDs so a stale handler cannot overwrite a
 // newer reclaim's snapshot, or write one after execution has started.
+// Keep the claimed step for reviews without a contract receipt. It is
+// independent of the body comparison and does not follow SetTaskWorkflowStep.
 func (q *Queries) SetTaskIssueSnapshot(ctx context.Context, arg SetTaskIssueSnapshotParams) error {
 	_, err := q.db.Exec(ctx, setTaskIssueSnapshot,
 		arg.IssueSnapshot,

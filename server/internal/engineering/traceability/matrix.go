@@ -121,16 +121,15 @@ type PatchReviews struct {
 // primary review even when the new verdict does not grant approval.
 func LatestReviews(pr string, verdicts []Verdict) PatchReviews {
 	var result PatchReviews
-	for i := range verdicts {
+	// Assign oldest first so the newest decision wins in every slot.
+	for i := range slices.Backward(verdicts) {
 		v := &verdicts[i]
 		if v.PR != pr || !v.Latest {
 			continue
 		}
 		switch v.Stage {
 		case "primary_review", "re_review":
-			if result.Review == nil {
-				result.Review = v
-			}
+			result.Review = v
 		case "qa":
 			result.QA = v
 		case "admission":

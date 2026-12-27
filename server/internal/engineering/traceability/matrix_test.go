@@ -83,6 +83,12 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 	check(Unverified, patch)
 	qa.Evidence[0].TestPassed = true
 	check(Verified, patch)
+	qa.Evidence[0].Unavailable = true
+	check(NeedsConfirmation, patch)
+	qa.Evidence = append(qa.Evidence, Evidence{Kind: "comment", ID: "result", TestPassed: true})
+	check(NeedsConfirmation, patch)
+	qa.Evidence[0].TestPassed = false
+	check(Verified, patch)
 	again := qa
 	again.Stage = "re_review"
 	if got := m.Assess("issue", true, []Patch{patch}, []Verdict{again, qa, review}); got.Current != Unverified || got.Cells.QA == Verified || got.Cells.Tests != Verified {

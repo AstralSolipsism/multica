@@ -67,6 +67,7 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
           const pr = data.patches.find(p => p.pull_request_id === v.pull_request_id);
           const state = v.historical ? "unknown" : !v.latest && v.validity === "valid" ? "superseded" : v.validity;
           const stale = state === "stale_patch" || state === "stale_contract";
+          const recheck = state === "valid" && v.source_mismatch;
           const scope = [versions(v.affected_clauses), ...v.affected_components, ...v.incremental_recheck_paths].filter(Boolean);
           return <li key={v.id} className="space-y-1 py-2 break-words last:pb-1">
             <div className={columns}>
@@ -74,8 +75,8 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
                 <span className="font-medium">{t(($) => $.reviews.stage[v.stage_kind])}</span>
                 <Badge variant={tones[v.verdict]} size="sm" className={badge}>{t(($) => $.reviews.outcome[v.verdict])}</Badge>
               </div>
-              <Badge variant={stale ? "warning" : state === "valid" ? "info" : "neutral"} size="sm" className={badge}>
-                {state === "valid" && v.source_mismatch ? t(($) => $.reviews.recheck) : t(($) => $.reviews.validity[state])}
+              <Badge variant={stale || recheck ? "warning" : state === "valid" ? "info" : "neutral"} size="sm" className={badge}>
+                {recheck ? t(($) => $.reviews.recheck) : t(($) => $.reviews.validity[state])}
               </Badge>
             </div>
             <div className="flex flex-wrap items-baseline gap-x-1.5 text-micro text-muted-foreground">

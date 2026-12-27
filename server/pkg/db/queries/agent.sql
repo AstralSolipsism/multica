@@ -1368,8 +1368,10 @@ RETURNING delivered_comment_ids;
 -- compare against, which reads as "not compared" and costs an extra issue read.
 -- Same CAS as SetTaskDeliveredCommentIDs so a stale handler cannot overwrite a
 -- newer reclaim's snapshot, or write one after execution has started.
+-- Keep the claimed step for reviews without a contract receipt. It is
+-- independent of the body comparison and does not follow SetTaskWorkflowStep.
 UPDATE agent_task_queue
-SET issue_snapshot = @issue_snapshot
+SET issue_snapshot = @issue_snapshot::jsonb || jsonb_build_object('workflow_step', workflow_step)
 WHERE id = @task_id
   AND runtime_id = @runtime_id
   AND status = 'dispatched'
