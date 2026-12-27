@@ -98,6 +98,7 @@ it("shows the old approval alongside the current patch warning and evidence", as
     patches: [{ pull_request_id: "pr", number: 42 }], restricted_cross_project_count: 0,
     items: [{
       ...approval, latest: true, validity: "stale_patch",
+      evidence_refs: [...approval.evidence_refs, { kind: "comment", id: "old", test_passed: true, unavailable: true }],
       affected_components: ["app.api"], incremental_recheck_paths: ["server/main.go"], scope_incomplete: true,
     }],
   });
@@ -109,6 +110,8 @@ it("shows the old approval alongside the current patch warning and evidence", as
   expect(card.getByText("server/main.go")).toBeVisible();
   expect(card.getByText("Partial list. Check the full diff.")).toBeVisible();
   expect(card.getByRole("link", { name: "Comment abc123 · v2" }).getAttribute("href")).toContain("#comment-abc123");
+  expect(card.getByText("Tests · Evidence changed or unavailable")).toBeVisible();
+  expect(card.getAllByRole("link")).toHaveLength(1);
 });
 
 it.each([

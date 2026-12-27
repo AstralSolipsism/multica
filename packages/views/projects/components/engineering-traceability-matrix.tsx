@@ -78,9 +78,10 @@ function TraceabilityMatrix({ wsId, projectId, clause }: Props) {
   </div>;
 }
 
-function inColumn(stage: string, column: Column) {
-  if (column === "review") return stage !== "qa";
-  if (column === "qa") return stage === "qa";
+function inColumn(v: TraceBinding["verdicts"][number], column: Column) {
+  if (column === "tests") return v.evidence_refs.some(e => e.test_passed);
+  if (column === "review") return v.stage_kind !== "qa";
+  if (column === "qa") return v.stage_kind === "qa";
   return true;
 }
 
@@ -108,8 +109,8 @@ function BindingRows({ wsId, binding: b, history, refresh }: BindingProps & { hi
       </div>
     </th></tr>
     <tr>{columns.map(column => {
-      const previous = history.find(h => h.issue_id === b.issueId && inColumn(h.stage_kind, column)
-        && b.verdicts.some(v => v.id === h.verdict_id && (column !== "tests" || v.evidence_refs.length)));
+      const previous = history.find(h => h.issue_id === b.issueId
+        && b.verdicts.some(v => v.id === h.verdict_id && inColumn(v, column)));
       const note = b.cells[column] !== "verified" && b.notes.some(n => n.column === column);
       return <td key={column} className="p-1 align-top">
         <button type="button" className="group flex w-full flex-col items-start gap-1 rounded-sm p-1 text-left hover:bg-muted aria-expanded:bg-muted"
@@ -137,6 +138,12 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
   const paths = useWorkspacePaths();
   const timeAgo = useTimeAgo();
   const download = useDownloadAttachment();
+  const validity = (v: TraceBinding["verdicts"][number]) => {
+    if (!v.latest) return t(($) => $.reviews.history);
+    if (v.validity !== "valid") return t(($) => $.reviews.validity[v.validity]);
+    const missingResult = column === "tests" && v.evidence_refs.some(e => e.test_passed && e.unavailable);
+    return v.source_mismatch || missingResult ? t(($) => $.reviews.recheck) : t(($) => $.reviews.validity.valid);
+  };
   const pullRequest = (p: TraceBinding["patches"][number]) =>
     <a key={p.pull_request_id} className={link} href={p.html_url} target="_blank" rel="noopener noreferrer">{t(($) => $.boundary.pr)} #{p.number} ↗</a>;
   const revision = (c: { page_slug: string; revision_number: number; section_anchor: string }) =>
@@ -159,19 +166,19 @@ function CellDetail({ wsId, binding: b, column, issue, refresh }: BindingProps &
         {r.workflow_step} · {r.omitted ? t(($) => $.traceability.omitted) : t(($) => $.traceability.assembled)} {revision(r.clause)}
       </div>)}
     </>}
-    {column !== "implementation" && b.verdicts.filter(v => inColumn(v.stage_kind, column) && (column !== "tests" || v.evidence_refs.length)).map(v =>
+    {column !== "implementation" && b.verdicts.filter(v => inColumn(v, column)).map(v =>
       <div key={v.id} className="space-y-1 border-t pt-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span>{t(($) => $.reviews.stage[v.stage_kind])} · {t(($) => $.reviews.outcome[v.verdict])}</span>
           {b.patches.filter(p => p.pull_request_id === v.pull_request_id).map(pullRequest)}
           {revision(v.clause)}
           <code title={`${v.base_sha} → ${v.head_sha}`}>{v.head_sha.slice(0, 8)}</code>
-          <span className="text-muted-foreground">{v.latest ? t(($) => $.reviews.validity[v.validity]) : t(($) => $.reviews.history)}</span>
+          <span className="text-muted-foreground">{validity(v)}</span>
           <time title={v.created_at} dateTime={v.created_at} className="ml-auto text-muted-foreground">{timeAgo(v.created_at)}</time>
         </div>
         {v.summary && <p>{v.summary}</p>}
         <div className="flex flex-wrap gap-x-3 empty:hidden">
-          {v.evidence_refs.map(e => e.unavailable ? <span key={e.id} className="text-warning">{t(($) => $.traceability.unavailable)}</span>
+          {v.evidence_refs.filter(e => column !== "tests" || e.test_passed).map(e => e.unavailable ? <span key={e.id} className="text-warning">{t(($) => $.traceability.unavailable)}</span>
             : e.kind === "comment" ? <AppLink key={e.id} className={link} href={`${issue}#comment-${e.id}`}>{t(($) => $.reviews.comment)} · {t(($) => $.wiki.versionPill, { number: e.revision })}</AppLink>
             : e.kind === "attachment" && <button key={e.id} type="button" className={link} onClick={() => void download(e.id, wsId)}>{t(($) => $.reviews.attachment)} {e.id.slice(0, 6)}</button>)}
         </div>
