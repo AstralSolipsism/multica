@@ -590,6 +590,8 @@ jobs:
       - uses: actions/setup-node@v6.5.0
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Install LikeC4 compiler for Go tests
         run: npm ci --prefix server --ignore-scripts
 
@@ -828,6 +830,8 @@ jobs:
       - uses: actions/setup-node@v6.5.0
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Install LikeC4 compiler for handler tests
         run: npm ci --prefix server --ignore-scripts
 
