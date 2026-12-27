@@ -378,6 +378,7 @@ describe("Lead project engineering", () => {
     const saved = getIssueSurfaceViewStore(savedViewItemId(view.id));
     await renderWorkbench("tab=issues");
     expect(screen.queryByRole("button", { name: "Remove Milestone filter" })).toBeNull();
+    expect(screen.getByTestId("project-workbench-issues-filter-btn")).not.toHaveTextContent("0");
     fireEvent.click(screen.getByTestId("project-workbench-expand-btn"));
     act(() => {
       saved.setState({ engineeringMilestone: 1 });

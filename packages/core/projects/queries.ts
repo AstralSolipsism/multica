@@ -1,10 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { createContext } from "react";
 import { api } from "../api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
-
-export type EngineeringIssueConfig = NonNullable<Awaited<ReturnType<typeof api.getProjectEngineeringConfig>>>;
-export const EngineeringIssuesContext = createContext<EngineeringIssueConfig | null>(null);
 
 export const projectKeys = {
   all: (wsId: string) => ["projects", wsId] as const,

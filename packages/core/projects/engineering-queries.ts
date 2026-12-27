@@ -7,6 +7,7 @@
 // engineeringProjectKeys into projectKeys, and a back-import would make module
 // initialization order-dependent.
 
+import { createContext } from "react";
 import { refreshIssueTableQueries } from "../issues/projection-refresh";
 import type { IssueTableQuerySpec } from "../types";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
@@ -46,6 +47,9 @@ export function refreshEngineeringIssueTables(qc: QueryClient, wsId: string, pro
     return spec.scope.kind === "project" && spec.scope.project_id === projectId && spec.filters.milestone !== undefined;
   });
 }
+
+export type EngineeringIssueConfig = NonNullable<Awaited<ReturnType<typeof api.getProjectEngineeringConfig>>>;
+export const EngineeringIssuesContext = createContext<EngineeringIssueConfig | null>(null);
 
 /** Configuration only, without legacy chapter payloads. */
 export function projectEngineeringConfigOptions(wsId: string, projectId: string) {
