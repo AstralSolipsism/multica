@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,13 @@ const reviewBoundaryModel = "## [AR-1] Architecture\n```c4\nspecification { elem
 	api = system 'API' { metadata { path 'api' clauses ['rules#BR-4', 'BR-7', 'rules#BR-7'] } }
 	db = system 'Database' { metadata { path 'db' clause 'BR-4' } }
 }` + "\n```\n"
+
+func (f baselineWikiFixture) boundaryReport(issue string) boundaryResponse {
+	f.t.Helper()
+	var result boundaryResponse
+	testutil.Call(f.t, testHandler.prBoundaryChecks, f.request("member", "GET", "/boundary-checks", nil, map[string]string{"id": issue})).Want(200).JSON(&result)
+	return result
+}
 
 func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	f := newBaselineWikiFixture(t)
@@ -37,12 +45,6 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	set := func(h, b string) {
 		dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',installation_id=0 WHERE id=$3", h, b, pr)
-	}
-	get := func() boundaryResponse {
-		t.Helper()
-		var result boundaryResponse
-		testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "GET", "/boundary-checks", nil, map[string]string{"id": issue})).Want(200).JSON(&result)
-		return result
 	}
 	refresh := func() { testHandler.broadcastPRSnapshotApplied(t.Context(), parseUUID(pr)) }
 	var requests atomic.Int32
@@ -85,31 +87,36 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 		t.Fatal("checked before review")
 	}
 	updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
-	first := get()
+	first := f.boundaryReport(issue)
 	if first.Status != "passed" || len(first.Candidates) != 1 || first.Candidates[0].Key != "BR-7" || len(first.Candidates[0].Hits) != 2 || first.Candidates[0].Hits[1].Path != "api/notes.md" || first.Candidates[0].Hits[0].Component != "api" || first.Candidates[0].Revision != 1 {
 		t.Fatalf("%+v", first)
 	}
+	set(head, strings.Repeat("d", 40))
+	if v := f.boundaryReport(issue); v.ID != first.ID || !v.StalePatch || v.StaleModel || len(v.Candidates) != 0 {
+		t.Fatal("retargeting must hide the previous comparison's candidates", v)
+	}
+	set(head, base)
 	var group sync.WaitGroup
 	for range 3 {
 		group.Go(refresh)
 	}
 	group.Wait()
-	if requests.Load() != 1 || get().ID != first.ID {
+	if requests.Load() != 1 || f.boundaryReport(issue).ID != first.ID {
 		t.Fatal("duplicate review reran the check")
 	}
 	set(strings.Repeat("e", 40), base)
 	group.Go(refresh)
 	group.Go(refresh)
 	group.Wait()
-	if v := get(); len(v.Candidates) != 0 || requests.Load() != 2 {
+	if v := f.boundaryReport(issue); len(v.Candidates) != 0 || requests.Load() != 2 {
 		t.Fatal("changed scope or concurrent replay", v, requests.Load())
 	}
 	set(head, base)
-	if get().ID != first.ID {
+	if f.boundaryReport(issue).ID != first.ID {
 		t.Fatal("retargeting back lost the applicable result")
 	}
 	bind("BR-7")
-	if len(get().Candidates) != 0 {
+	if len(f.boundaryReport(issue).Candidates) != 0 {
 		t.Fatal("binding was not applied on read")
 	}
 	newHead := strings.Repeat("c", 40)
@@ -125,7 +132,7 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	refresh()
 	deferRelease()
 	<-done
-	if latest := get(); latest.Status != "violated" || latest.HeadSha != newHead || latest.BaseSha == base || latest.StalePatch {
+	if latest := f.boundaryReport(issue); latest.Status != "violated" || latest.HeadSha != newHead || latest.BaseSha == base || latest.StalePatch {
 		t.Fatal(latest)
 	}
 	var count int
@@ -151,11 +158,11 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	}, map[string]string{"id": issue})).Want(200)
 	releaseModel()
 	<-done
-	if v := get(); v.StaleModel || v.C4RevisionNumber != 2 || len(v.ChangedPaths) != 1 || v.ChangedPaths[0] != "api/v2/item.md" {
+	if v := f.boundaryReport(issue); v.StaleModel || v.C4RevisionNumber != 2 || len(v.ChangedPaths) != 1 || v.ChangedPaths[0] != "api/v2/item.md" {
 		t.Fatal("late result superseded the current model", v)
 	}
 	set(modelHead, "")
-	if v := get(); !v.StalePatch || v.MissingBasis != "comparison" || v.RecoveryAction == "" {
+	if v := f.boundaryReport(issue); !v.StalePatch || v.MissingBasis != "comparison" || v.RecoveryAction == "" {
 		t.Fatal(v)
 	}
 }
@@ -174,23 +181,19 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	call := func(method string, body any) *testutil.Response {
 		return testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", method, "/boundary-checks", body, map[string]string{"id": issue}))
 	}
-	get := func() boundaryResponse {
-		var result boundaryResponse
-		call("GET", nil).Want(200).JSON(&result)
-		return result
-	}
 	updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
 	if got := strings.TrimSpace(call("GET", nil).Want(200).Text()); got != "null" {
 		t.Fatal("disabled project ran a check", got)
 	}
 	f.enable()
-	if get().Status != "no_model" {
+	if f.boundaryReport(issue).Status != "no_model" {
 		t.Fatal("expected no_model")
 	}
 	target := newIssueBaselineTestEnv(t, true)
 	addProjectMemberRow(t, target.f.project, f.memberUser)
-	f.create("session", "Architecture", "map", nil, nil, strings.Replace(reviewBoundaryModel, "'BR-7'", "'"+target.clause+"'", 1))
-	if v := get(); v.Status != "missing" || !strings.Contains(v.RecoveryAction, "--worktree") {
+	model := strings.Replace(reviewBoundaryModel, "'BR-7'", "'"+target.clause+"'", 1)
+	f.create("session", "Architecture", "map", nil, nil, model)
+	if v := f.boundaryReport(issue); v.Status != "missing" || !strings.Contains(v.RecoveryAction, "--worktree") {
 		t.Fatal(v)
 	}
 	body := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base, "changed_files": []any{
@@ -207,12 +210,8 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	body["pull_request_id"] = second
 	call("POST", body).Want(200)
 	body["pull_request_id"] = pr
-	if v := get(); len(v.Additional) != 1 || len(v.Candidates) != 1 || len(v.Candidates[0].Hits) != 2 {
+	if v := f.boundaryReport(issue); len(v.Additional) != 1 || len(v.Candidates) != 1 || len(v.Candidates[0].Hits) != 2 {
 		t.Fatal("expected one clause across two comparisons", v)
-	}
-	removeProjectMemberRow(t, target.f.project, f.memberUser)
-	if len(get().Candidates) != 0 {
-		t.Fatal("revoked target still visible")
 	}
 	original := result.ID
 	call("POST", body).Want(200).JSON(&result)
@@ -226,17 +225,68 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	}
 	body["base_sha"] = "stale"
 	wantBaselineWikiCode(t, call("POST", body), 409, "stale_patch")
-	f.fullWrite("session", "map", 1, strings.Replace(reviewBoundaryModel, "api' clauses", "api/v2' clauses", 1))
+	// Change the revision while preserving path ownership and the visible, unbound reference.
+	f.fullWrite("session", "map", 1, strings.Replace(model, "'API'", "'Orders API'", 1))
 	body["base_sha"], body["c4_revision_id"] = base, "1"
 	wantBaselineWikiCode(t, call("POST", body), 409, "stale_model")
-	if v := get(); !v.StaleModel || len(v.Candidates) > 0 {
-		t.Fatal(v)
+	if v := f.boundaryReport(issue); v.StalePatch || !v.StaleModel || len(v.Candidates) != 0 {
+		t.Fatal("a stale model contributed candidates", v)
 	}
-	delete(body, "pull_request_id")
 	delete(body, "c4_revision_id")
 	call("POST", body).Want(200)
+	if v := f.boundaryReport(issue); len(v.Candidates) != 1 || len(v.Candidates[0].Hits) != 1 || v.Candidates[0].Hits[0].Revision != 2 {
+		t.Fatal("only the refreshed comparison should contribute a hit", v)
+	}
+	removeProjectMemberRow(t, target.f.project, f.memberUser)
+	if len(f.boundaryReport(issue).Candidates) != 0 {
+		t.Fatal("revoked target still visible")
+	}
+	delete(body, "pull_request_id")
+	call("POST", body).Want(200)
 	dbfx.Exec(t, "DELETE FROM issue_pull_request WHERE issue_id=$1", issue)
-	if v := get(); v.Status != "missing" || v.MissingBasis != "comparison" || v.RecoveryAction == "" {
+	if v := f.boundaryReport(issue); v.Status != "missing" || v.MissingBasis != "comparison" || v.RecoveryAction == "" {
 		t.Fatal("local check replaced an unlinked comparison", v)
+	}
+}
+
+func TestReviewBoundaryIncompleteDiffAndRetry(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.create("session", "Architecture", "map", nil, nil, reviewBoundaryModel)
+	issue := dbfx.Issue(t, "Retry comparison", testutil.Cols{"project_id": f.project})
+	dbfx.Cleanup(t, "DELETE FROM issue_pr_boundary_check WHERE issue_id=$1", issue)
+	linkMergedGitHubPRForTest(t, issue, "retry-boundary")
+	pr := githubPRIDForTest(t, "retry-boundary", 1)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',installation_id=0,changed_files=2 WHERE id=$3",
+		strings.Repeat("a", 40), strings.Repeat("b", 40), pr)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const first = "--- /dev/null\n+++ b/api/a.md\n@@ -0,0 +1 @@\n+One\n"
+		if attempts.Add(1) == 1 {
+			io.WriteString(w, first)
+			return
+		}
+		// The event source disconnects while the shared comparison is running.
+		cancel()
+		io.WriteString(w, first+"--- /dev/null\n+++ b/api/b.md\n@@ -0,0 +1 @@\n+Two\n")
+	}))
+	defer srv.Close()
+	old := githubAPIBase
+	githubAPIBase = srv.URL
+	defer func() { githubAPIBase = old }()
+
+	updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
+	if v := f.boundaryReport(issue); v.ID.Valid || v.MissingBasis != "patch" || v.RecoveryAction == "" {
+		t.Fatal("an incomplete diff must remain recoverable", v)
+	}
+	testHandler.broadcastPRSnapshotApplied(ctx, parseUUID(pr))
+	if v := f.boundaryReport(issue); v.Status != "passed" || len(v.ChangedPaths) != 2 {
+		t.Fatal("caller cancellation lost the complete comparison", v)
+	}
+	f.create("session", "Other architecture", "other", nil, nil, strings.Replace(reviewBoundaryModel, "AR-1", "AR-2", 1))
+	if v := f.boundaryReport(issue); !v.StaleModel || v.MissingBasis != "ambiguous_c4_revision" || v.RecoveryAction == "" {
+		t.Fatal("ambiguous model must offer recovery", v)
 	}
 }

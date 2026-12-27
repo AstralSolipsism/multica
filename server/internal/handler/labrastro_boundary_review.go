@@ -61,12 +61,15 @@ func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBound
 		}
 		req := boundaryRequest{PR: pr.ID, Head: pr.HeadSha, Base: pr.BaseSha, kind: pr.Kind, expectedFiles: pr.ChangedFiles}
 		_, err, _ = boundaryFlight.Do(boundaryKey(issue, req, model), func() (any, error) {
-			patch, err := reviewPatchText(ctx, pr)
+			// A disconnect by the first caller must not cancel a shared comparison.
+			flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			patch, err := reviewPatchText(flightCtx, pr)
 			if err != nil || patch == "" {
 				return nil, err
 			}
 			req.Patch = patch
-			return h.runBoundaryCheck(ctx, nil, issue, row, req)
+			return h.runBoundaryCheck(flightCtx, nil, issue, row, req)
 		})
 		if err != nil {
 			slog.WarnContext(ctx, "review boundary check unavailable", "issue_id", issue.ID, "pr_id", pr.ID, "err", err)

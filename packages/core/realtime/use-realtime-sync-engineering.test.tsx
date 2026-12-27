@@ -249,3 +249,33 @@ it.each([
   expect(qc.getQueryState(footer)?.isInvalidated).toBe(true);
   expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
 });
+
+it("refreshes the open issue's boundary check on entering and leaving review without a PR event", async () => {
+  const qc = new QueryClient();
+  const ws = createMockWs();
+  const { queryKey } = issueBoundaryCheckOptions("ws-1", "project", "issue");
+  const otherIssue = issueBoundaryCheckOptions("ws-1", "project", "other").queryKey;
+  const otherWorkspace = issueBoundaryCheckOptions("ws-2", "project", "issue").queryKey;
+  qc.setQueryData(otherIssue, null);
+  qc.setQueryData(otherWorkspace, null);
+  const missing = { status: "missing", missing_basis: "comparison" };
+  const read = vi.fn().mockResolvedValueOnce(missing).mockResolvedValueOnce(null);
+  renderHook(() => {
+    useRealtimeSync(ws, {} as RealtimeSyncStores);
+    useQuery({ queryKey, queryFn: read, initialData: null, staleTime: Infinity });
+  }, { wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
+  const update = (status: string, status_changed: boolean) => act(async () => {
+    replayRealtimeEvent({ type: "issue:updated", payload: {
+      issue: { id: "issue", project_id: "project", status }, status_changed,
+    } });
+  });
+  await update("in_progress", false);
+  expect(read).not.toHaveBeenCalled();
+  await update("in_review", true);
+  expect(qc.getQueryData(queryKey)).toEqual(missing);
+  await update("in_progress", true);
+  expect(qc.getQueryData(queryKey)).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(qc.getQueryState(otherIssue)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+});
