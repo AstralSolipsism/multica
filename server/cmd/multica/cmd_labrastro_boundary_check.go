@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/modfile"
 )
 
 func init() {
@@ -34,15 +36,17 @@ func newBoundaryCheckCmd() *cobra.Command {
 			c.MarkFlagsMutuallyExclusive("worktree", "patch-file")
 			c.MarkFlagsMutuallyExclusive("worktree", "changed-files")
 			c.Long = `Check an existing patch, a local worktree, or a native analyzer's JSON.
---worktree sends changed paths, Go and project sources, supporting go.mod files,
-their Go and .csproj diffs, and declared test sources in affected Go packages.
+--worktree sends changed paths, Go and .csproj sources and diffs, supporting go.mod
+files, the repository's go.work, and declared tests in affected Go packages.
 Use --base-sha to include committed changes. With --pr it compares the merge base
 to the committed HEAD and excludes local edits.
 --changed-files accepts [{ "path":"ui/cart.ts", "imports":[{"line":4,"specifier":"./api"},
 {"line":5,"dynamic":true}] }]. Supply repository-relative "resolved" paths or "pkg:" names
 when the analyzer resolves aliases. Omitted imports mean missing coverage, [] means none.
-Combine with --patch-file to filter imports by added lines. Mark supporting files with
-"context_only":true, and supply "tests" with test names for non-Go entry points.`
+Include supporting go.mod or package.json files with their repository paths, "content"
+and "context_only":true. Include the workspace package manifests for internal aliases.
+Combine with --patch-file to filter imports by added lines. Supply "tests" with
+test names for non-Go entry points.`
 		}
 		root.AddCommand(c)
 	}
@@ -154,6 +158,8 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 		Findings   []struct {
 			Kind, File, Source, Target, Dependency, Rule string
 			Line                                         int
+			MissingBasis                                 string `json:"missing_basis"`
+			RecoveryAction                               string `json:"recovery_action"`
 		}
 	}
 	if err := json.Unmarshal(raw, &report); err != nil {
@@ -184,6 +190,9 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 			location = fmt.Sprintf("%s:%d", f.File, f.Line)
 		}
 		fmt.Fprintln(out, f.Kind, location, f.Source, f.Target, f.Dependency, f.Rule)
+		if f.MissingBasis != "" {
+			fmt.Fprintf(out, "  Missing %s. %s\n", f.MissingBasis, f.RecoveryAction)
+		}
 	}
 	return nil
 }
@@ -329,12 +338,28 @@ func boundaryWorktree(ctx context.Context, client *cli.APIClient, endpoint strin
 		src, err := root.ReadFile(name)
 		return string(src), err == nil
 	}
+	var workspace string
 	seen := map[string]bool{}
 	for i, f := range files {
 		seen[f.Path] = true
-		if !f.Deleted && (path.Ext(f.Path) == ".go" || path.Ext(f.Path) == ".csproj" || path.Base(f.Path) == "go.mod") {
+		if !f.Deleted && (path.Ext(f.Path) == ".go" || path.Ext(f.Path) == ".csproj" || path.Base(f.Path) == "go.mod" || f.Path == "go.work") {
 			files[i].Content, _ = read(f.Path)
+			if f.Path == "go.work" {
+				workspace = files[i].Content
+			}
 		}
+	}
+	includeModule := func(folder string) bool {
+		name := path.Join(folder, "go.mod")
+		if seen[name] {
+			return true
+		}
+		src, ok := read(name)
+		if ok {
+			files = append(files, worktreeFile{Path: name, Content: src, ContextOnly: true})
+			seen[name] = true
+		}
+		return ok
 	}
 	packages := map[string]bool{}
 	for _, f := range files {
@@ -343,17 +368,25 @@ func boundaryWorktree(ctx context.Context, client *cli.APIClient, endpoint strin
 		}
 		packages[path.Dir(f.Path)] = true
 		for folder := path.Dir(f.Path); ; folder = path.Dir(folder) {
-			name := path.Join(folder, "go.mod")
-			if seen[name] {
+			if includeModule(folder) || folder == "." {
 				break
 			}
-			if src, ok := read(name); ok {
-				files = append(files, worktreeFile{Path: name, Content: src, ContextOnly: true})
-				seen[name] = true
-				break
-			}
-			if folder == "." {
-				break
+		}
+	}
+	// An unchanged sibling can be the target of a new workspace import.
+	if len(packages) != 0 && !seen["go.work"] {
+		if src, ok := read("go.work"); ok {
+			workspace = src
+			files = append(files, worktreeFile{Path: "go.work", Content: src, ContextOnly: true})
+		}
+	}
+	// Leave missing or invalid inputs to the server's coverage report.
+	if workspace != "" {
+		if work, err := modfile.ParseWork("go.work", []byte(workspace), nil); err == nil {
+			for _, use := range work.Use {
+				if filepath.IsLocal(use.Path) {
+					includeModule(filepath.ToSlash(use.Path))
+				}
 			}
 		}
 	}

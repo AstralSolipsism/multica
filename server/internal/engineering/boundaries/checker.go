@@ -10,14 +10,16 @@ import (
 )
 
 type Finding struct {
-	Kind       string `json:"kind"`
-	File       string `json:"file"`
-	Line       int    `json:"line,omitempty"`
-	Column     int    `json:"column,omitempty"`
-	Source     string `json:"source,omitempty"`
-	Target     string `json:"target,omitempty"`
-	Dependency string `json:"dependency,omitempty"`
-	Rule       string `json:"rule"`
+	Kind           string `json:"kind"`
+	File           string `json:"file"`
+	Line           int    `json:"line,omitempty"`
+	Column         int    `json:"column,omitempty"`
+	Source         string `json:"source,omitempty"`
+	Target         string `json:"target,omitempty"`
+	Dependency     string `json:"dependency,omitempty"`
+	Rule           string `json:"rule"`
+	MissingBasis   string `json:"missing_basis,omitempty"`
+	RecoveryAction string `json:"recovery_action,omitempty"`
 }
 
 type Report struct {
@@ -27,6 +29,18 @@ type Report struct {
 }
 
 func (r *Report) add(f Finding) {
+	switch f.Rule {
+	case "missing_path":
+		f.MissingBasis, f.RecoveryAction = "C4 source ownership", "Map the source in metadata.path and rerun the boundary check."
+	case "missing_module":
+		f.MissingBasis, f.RecoveryAction = "valid owning go.mod", "Include go.mod at its module root as context_only and rerun the boundary check."
+	case "missing_test_declaration":
+		f.MissingBasis, f.RecoveryAction = "contract test declaration", "Declare metadata.test for the component and rerun the boundary check."
+	case "unverified_test":
+		f.MissingBasis, f.RecoveryAction = "declared test entry point", "Include the test file and function as context_only and rerun the boundary check."
+	case "no_changed_files":
+		f.MissingBasis, f.RecoveryAction = "changed files", "Rerun the boundary check with the patch or changed files."
+	}
 	switch f.Kind {
 	case "allowed":
 		r.Allowed++
@@ -48,6 +62,7 @@ func classify(f Finding, edges []c4.Edge) Finding {
 	switch {
 	case f.Source == "" || f.Target == "":
 		f.Kind, f.Rule = "unknown", "unresolved_dependency"
+		f.MissingBasis, f.RecoveryAction = "dependency endpoint", "Check the resolved path, workspace manifests and C4 metadata.path, then rerun the boundary check."
 	case c4.SameBranch(f.Source, f.Target):
 		f.Kind, f.Rule = "allowed", "within_component"
 	case slices.ContainsFunc(edges, func(e c4.Edge) bool {
@@ -60,37 +75,41 @@ func classify(f Finding, edges []c4.Edge) Finding {
 	return f
 }
 
-func destination(idx c4.Ownership, file string, dep Import, root, module string) *c4.Component {
-	if dep.Dynamic {
-		return nil
+// Prefer the concrete repository endpoint, then the model's package
+// namespace. Never discard an explicit mapping as an ordinary dependency.
+func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownership, edges []c4.Edge) Finding {
+	if dep.Dynamic && dep.Resolved == "" {
+		f.Kind, f.Rule = "unknown", "unresolved_dependency"
+		f.MissingBasis, f.RecoveryAction = "static import target", "Resolve the dynamic target and rerun with the native analyzer's import results."
+		return f
 	}
-	spec := dep.Specifier
-	var target string
+	target, origin := m.resolve(mod, f.File, dep)
+	var owner *c4.Component
+	if target != "" {
+		owner, _ = idx.OwnerOf(target)
+	}
+	if owner == nil && strings.HasPrefix(dep.Resolved, "pkg:") {
+		owner, _ = idx.OwnerOf(dep.Resolved)
+	}
+	if owner == nil && dep.Specifier != "" && !dep.relative(f.File) {
+		owner, _ = idx.OwnerOf("pkg:" + dep.Specifier)
+	}
 	switch {
-	case dep.Resolved != "":
-		target = dep.Resolved
-	case spec == "":
-		return nil
-	case path.Ext(file) == ".csproj" || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../"):
-		if path.IsAbs(spec) {
-			return nil
-		}
-		target = path.Join(path.Dir(file), spec)
-	case module != "" && (spec == module || strings.HasPrefix(spec, module+"/")):
-		target = path.Join(root, strings.TrimPrefix(spec, module))
-	default:
-		target = "pkg:" + spec
+	case owner != nil:
+		f.Target = owner.FQN
+	case origin == external:
+		return Finding{}
+	case origin == undetermined:
+		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
+		f.MissingBasis, f.RecoveryAction = "package or alias resolution", "Supply package.json as context_only or imports[].resolved and rerun with --changed-files."
+		return f
 	}
-	owner, _ := idx.OwnerOf(target)
-	if owner == nil && module != "" && dep.Resolved == "" {
-		owner, _ = idx.OwnerOf("pkg:" + spec)
-	}
-	return owner
+	return classify(f, edges)
 }
 
 func staticResource(file string) bool {
-	switch path.Ext(file) {
-	case ".md", ".txt", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".sum":
+	switch strings.ToLower(path.Ext(file)) {
+	case ".md", ".txt", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".sum", ".css", ".scss", ".ttf", ".otf", ".avif":
 		return true
 	}
 	return false
@@ -108,13 +127,25 @@ func (r *Report) checkContract(owner *c4.Component, filename string, byPath map[
 	}
 }
 
-func (r *Report) checkImports(file File, source, root, module string, idx c4.Ownership, edges []c4.Edge) error {
+func (r *Report) checkImports(file File, source string, mods modules, mod manifest, idx c4.Ownership, edges []c4.Edge) error {
+	var missing Finding
+	switch {
+	case mods.missing != "" && (file.Path == "go.work" || path.Ext(file.Path) == ".go"):
+		missing = Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
+			MissingBasis: "valid workspace manifest " + mods.missing, RecoveryAction: "Restore the workspace manifests and rerun with --worktree or include them as context_only."}
+	case mod.name == "" && (path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go"):
+		missing = Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "missing_module"}
+	}
+	if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Base(file.Path) == "package.json" {
+		if missing.Kind != "" {
+			r.add(missing)
+		}
+		return nil
+	}
 	imports, complete := file.imports()
 	if !complete {
-		r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis"})
-	}
-	if len(imports) == 0 {
-		return nil
+		r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
+			MissingBasis: "complete import analysis", RecoveryAction: "Rerun with full Go or project sources, or native imports via --changed-files."})
 	}
 	added := make(map[int]bool, len(file.AddedLines))
 	for _, line := range file.AddedLines {
@@ -128,10 +159,15 @@ func (r *Report) checkImports(file File, source, root, module string, idx c4.Own
 			continue
 		}
 		f := Finding{Source: source, File: file.Path, Line: dep.Line, Column: dep.Column, Dependency: dep.Specifier}
-		if to := destination(idx, file.Path, dep, root, module); to != nil {
-			f.Target = to.FQN
+		if missing.Kind != "" && missing.Line == 0 {
+			missing.Line, missing.Column, missing.Dependency = dep.Line, dep.Column, dep.Specifier
 		}
-		r.add(classify(f, edges))
+		if result := mods.dependency(f, dep, mod, idx, edges); result.Kind != "" {
+			r.add(result)
+		}
+	}
+	if missing.Kind != "" {
+		r.add(missing)
 	}
 	return nil
 }
@@ -151,15 +187,23 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		return r, err
 	}
 	byPath := map[string]File{}
-	mods := modules{}
+	var goMods, packages modules
 	for _, file := range files {
 		if _, ok := byPath[file.Path]; ok || !validPath(file.Path) {
 			return r, ErrInvalidPatch
 		}
 		byPath[file.Path] = file
-		if path.Base(file.Path) == "go.mod" && !file.Deleted {
-			mods.add(file)
+		if !file.Deleted {
+			switch path.Base(file.Path) {
+			case "go.mod":
+				goMods.add(file.Path, goManifest(file))
+			case "package.json":
+				packages.add(file.Path, packageManifest(file))
+			}
 		}
+	}
+	if work, ok := byPath["go.work"]; ok && !work.Deleted {
+		goMods.workspace(work)
 	}
 	checked := map[string]bool{}
 	hasPaths := slices.ContainsFunc(idx.Components, func(c c4.Component) bool { return len(c.Paths) > 0 })
@@ -175,10 +219,14 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			}
 			continue
 		}
-		root, module := mods.nearest(file.Path)
+		mods := packages
+		if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
+			mods = goMods
+		}
+		root, mod := mods.nearest(file.Path)
 		owner, _ := idx.OwnerOf(file.Path)
-		if owner == nil && module != "" && path.Ext(file.Path) == ".go" {
-			owner, _ = idx.OwnerOf("pkg:" + path.Join(module, strings.TrimPrefix(path.Dir(file.Path), root)))
+		if owner == nil && mod.name != "" && path.Ext(file.Path) == ".go" {
+			owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, path.Dir(strings.TrimPrefix(file.Path, root+"/"))))
 		}
 		source := ""
 		if owner == nil {
@@ -193,15 +241,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		if file.Deleted {
 			continue
 		}
-		if path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
-			if module == "" {
-				r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "missing_module"})
-			}
-			if path.Base(file.Path) == "go.mod" {
-				continue
-			}
-		}
-		if err := r.checkImports(file, source, root, module, idx, model.Edges); err != nil {
+		if err := r.checkImports(file, source, mods, mod, idx, model.Edges); err != nil {
 			return r, err
 		}
 	}

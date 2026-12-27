@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
@@ -36,6 +37,7 @@ type Input struct {
 	PR                 string
 	Expected           Patch
 	Patches            []clauses.Patch
+	BoundaryGaps       map[string]boundaries.Finding
 	Verdicts           []clauses.Verdict
 	IncompleteContract bool
 	OpenQuestion       bool
@@ -66,6 +68,25 @@ func (r *Result) checkVerdict(pr, stage string, v *clauses.Verdict) {
 		}
 	}
 	r.miss(stage+"_"+reason, pr+stage+" decision is "+strings.ReplaceAll(reason, "_", " ")+".", "Record a current "+stage+" decision from the assigned reviewer for this patch and contract.")
+}
+
+func (r *Result) uncertainBoundary(prefix string, patch clauses.Patch, gap boundaries.Finding, recovery string) {
+	detail := prefix + "Boundary report " + patch.CheckID + " has incomplete coverage."
+	// Older reports have counts and rules but no recovery information.
+	if gap.MissingBasis != "" {
+		if gap.File != "" {
+			detail += " " + gap.File
+		}
+		if gap.Line > 0 {
+			detail += fmt.Sprintf(":%d", gap.Line)
+		}
+		if gap.Dependency != "" {
+			detail += " (" + gap.Dependency + ")"
+		}
+		detail += " · Missing " + gap.MissingBasis + "."
+		recovery = fmt.Sprintf("%s Run multica issue boundary-check run <issue-id> --pr %d --head-sha <head> --base-sha <base> --changed-files <file>.", gap.RecoveryAction, patch.Number)
+	}
+	r.miss("boundary_uncertain", detail, recovery)
 }
 
 // Evaluate each delivery PR separately. An issue without a linked patch has
@@ -124,7 +145,7 @@ func (p Policy) Evaluate(in Input) Result {
 			case patch.Boundary == "violated":
 				r.miss("boundary_violated", prefix+"A forbidden dependency was found.", "Resolve the reported dependency and rerun the boundary check.")
 			case patch.Boundary == "passed_with_unknowns":
-				r.miss("boundary_uncertain", prefix+"The report has unknown or uncovered dependencies.", "Resolve the findings and rerun with complete source and test coverage.")
+				r.uncertainBoundary(prefix, patch, in.BoundaryGaps[patch.CheckID], recover)
 			case patch.Boundary != "passed" && patch.Boundary != "no_model":
 				r.miss("boundary_missing", prefix+"No report matches this comparison.", recover)
 			}

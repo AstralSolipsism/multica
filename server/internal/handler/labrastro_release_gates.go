@@ -170,6 +170,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 		return nil, err
 	}
 	in.Patches = t.patches
+	in.BoundaryGaps = timeline.boundaryGaps
 	for i, row := range patches {
 		if row.StaleComparison && in.Patches[i].Boundary == "" {
 			in.Patches[i].Boundary = "stale_patch"

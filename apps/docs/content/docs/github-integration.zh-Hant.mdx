@@ -130,6 +130,8 @@ PR 是怎麼關聯上的，不影響結果：標題、分支名和正文裡的 `
 
 在任務中選擇**檢查放行條件**或執行 `multica issue release-check <issue-id> --pr <number>` 查看缺項及處理方式。修補程式或比較基點變更後，請對目前的 PR 重新執行 `multica issue boundary-check run` 並更新審查結論。直接在 GitHub 合併時，平台只能在偵測到合併後稽核，任務自動完成仍須遵守專案規則。
 
+邊界檢查會略過標準函式庫、一般第三方套件和靜態資源。內部匯入和 Wiki 明確管控的套件仍須符合模型的有向關係。若出現 `boundary_uncertain`，請執行 `multica issue boundary-check get <issue-id> --pr <number>` 查看涉及的檔案和修正方式。補齊缺少的模組清單或解析後的匯入路徑，再執行檢查。
+
 ## 多個工作區
 
 同一個 GitHub App installation 可以連線到多個 Multica 工作區。GitHub 事件會分別進入每個工作區，再按照各自的任務字首匹配。

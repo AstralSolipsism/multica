@@ -130,6 +130,8 @@ Com o gerenciamento de engenharia ativo, o projeto registra os resultados em sil
 
 Verifique as condições na tarefa ou execute `multica issue release-check <issue-id> --pr <number>` para ver as pendências e como resolvê-las. Após alterar o patch ou a base de comparação, execute novamente `multica issue boundary-check run` na PR e renove as aprovações. Mesclagens diretas no GitHub só podem ser auditadas após a detecção. As regras de conclusão do projeto continuam valendo.
 
+A verificação de limites ignora bibliotecas padrão, pacotes comuns de terceiros e recursos estáticos. As importações internas e os pacotes mapeados explicitamente no Wiki continuam sujeitos à direção das relações do modelo. Se aparecer `boundary_uncertain`, execute `multica issue boundary-check get <issue-id> --pr <number>` para ver os arquivos afetados e as instruções de correção. Inclua o manifesto de módulo ausente ou os caminhos de importação resolvidos e repita a verificação.
+
 ## Múltiplos espaços de trabalho
 
 A mesma instalação do GitHub App pode ser conectada a vários espaços de trabalho do Multica. Os eventos do GitHub fluem separadamente para cada espaço de trabalho e são comparados com o prefixo de tarefa próprio de cada espaço de trabalho.

@@ -424,16 +424,19 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 		input["test_passed_refs"] = []string{dbfx.Comment(t, id, "Passed")}
 		testutil.Call(t, testHandler.reviewVerdicts, f.request("admin", "POST", "/verdicts", input, map[string]string{"id": id})).Want(201)
 	}
-	run := func(path, status string) {
+	run := func(path, dep, module, status string) string {
 		t.Helper()
-		body := map[string]any{"head_sha": head, "base_sha": base, "pull_request_id": pr, "changed_files": []any{
-			map[string]any{"path": path, "content": "package api\nimport \"shop/db\"\n"},
-			map[string]any{"path": "go.mod", "context_only": true, "content": "module shop\n"}}}
+		files := []any{map[string]any{"path": path, "content": "package api\nimport \"" + dep + "\"\n"}}
+		if module != "" {
+			files = append(files, map[string]any{"path": "go.mod", "context_only": true, "content": "module " + module + "\n"})
+		}
+		body := map[string]any{"head_sha": head, "base_sha": base, "pull_request_id": pr, "changed_files": files}
 		var report boundaryResponse
 		testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, map[string]string{"id": id})).Want(200).JSON(&report)
 		if report.Status != status {
 			t.Fatal(report.Status, string(report.Findings))
 		}
+		return report.ID.String()
 	}
 	submit()
 	approve("primary_review")
@@ -448,7 +451,21 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	}
 	f.setRelease("enforce")
 	check(409, "boundary_missing")
-	run("unmapped/helper.go", "passed_with_unknowns")
+	run("api/orders.go", "time", "shop", "passed")
+	check(200, `"missing_items":[]`)
+	f.setRelease("observe")
+	check(200, `"missing_items":[]`)
+	report := run("api/orders.go", "shop/db", "", "passed_with_unknowns")
+	check(200, "boundary_uncertain", report, "api/orders.go:2", "go.mod", "boundary-check run")
+	f.setRelease("enforce")
+	check(409, "boundary_uncertain", report, "api/orders.go:2", "go.mod", "boundary-check run")
+	dbfx.QueryRow(t, `SELECT count(*) FROM project_engineering_release_audit
+		WHERE issue_id=$1 AND missing_items->0->>'code'='boundary_uncertain'
+		  AND ((release_gate_mode='observe' AND allowed) OR (release_gate_mode='enforce' AND NOT allowed))`, id).Scan(&count)
+	if count != 2 {
+		t.Fatal("expected both decisions for the same incomplete report", count)
+	}
+	run("unmapped/helper.go", "shop/db", "shop", "passed_with_unknowns")
 	check(409, "boundary_uncertain")
 	setBoundary := func(required bool) {
 		testutil.Call(t, testHandler.releasePolicy, f.request("admin", "PATCH", "/engineering/release-policy", map[string]any{"require_boundary": required}, nil)).Want(200)
@@ -456,11 +473,14 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	setBoundary(false)
 	check(200, `"missing_items":[]`)
 	setBoundary(true)
-	run("api/orders.go", "violated")
+	run("api/orders.go", "shop/db", "shop", "violated")
+	f.setRelease("observe")
+	check(200, "boundary_violated")
+	f.setRelease("enforce")
 	check(409, "boundary_violated")
 	f.tryWrite("admin", "design", map[string]any{"base_revision_number": 1, "content_markdown": strings.Replace(model, "\n}", "\n  api -> data 'reads'\n}", 1)}).Want(200)
 	check(409, "boundary_stale")
-	run("api/orders.go", "passed")
+	run("api/orders.go", "shop/db", "shop", "passed")
 	check(200, `"missing_items":[]`)
 	updateIssueForTest(t, id, map[string]any{"status": "in_progress"}).Want(200)
 	head = strings.Repeat("c", 40)
@@ -468,7 +488,7 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	check(409, "boundary_stale", "review_stale_patch", "qa_stale_patch", "tests_missing")
 	approve("re_review")
 	check(409, "boundary_stale")
-	run("api/orders.go", "passed")
+	run("api/orders.go", "shop/db", "shop", "passed")
 	check(200, `"missing_items":[]`)
 	updateIssueForTest(t, id, map[string]any{"status": "done"}).Want(200)
 }

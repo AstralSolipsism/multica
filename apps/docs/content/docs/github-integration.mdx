@@ -130,6 +130,8 @@ With engineering management enabled, projects silently audit release conditions 
 
 Use **Check release conditions** on the issue or run `multica issue release-check <issue-id> --pr <number>` to see missing items and how to fix them. After changing the patch or its comparison base, run `multica issue boundary-check run` for the current PR and renew the relevant approvals. Direct GitHub merges can only be audited after detection. They do not override the project’s completion rules.
 
+Boundary checks skip standard libraries, ordinary third-party packages and static assets. Internal imports and packages explicitly mapped in the Wiki still follow the model’s directed relationships. For `boundary_uncertain`, run `multica issue boundary-check get <issue-id> --pr <number>` to see the affected files and recovery steps. Rerun with the missing module manifest or resolved import paths.
+
 ## Multiple workspaces
 
 The same GitHub App installation can be connected to multiple Multica workspaces. GitHub events flow into each workspace separately and are matched against each workspace's own issue prefix.

@@ -128,3 +128,99 @@ func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestDependencyOwnership(t *testing.T) {
+	model := &c4.C4CanvasModel{
+		Elements: []c4.Element{
+			{ID: "api", Metadata: map[string]any{"path": "api"}},
+			{ID: "core", Metadata: map[string]any{"path": "packages/core"}},
+			{ID: "remote", Tags: []string{"external"}, Metadata: map[string]any{"path": "pkg:vendor.net/client"}},
+		},
+	}
+	files := []File{
+		{Path: "go.mod", ContextOnly: true, Content: `module shop
+require vendor.net/log v1.0.0
+replace example.net/core => ./packages/core
+`},
+		{Path: "api/orders.go", Content: `package api
+import (
+	"time"
+	"net/http"
+	"vendor.net/log/context"
+	"example.net/core/query"
+	"vendor.net/client/v2"
+	"shop/unknown"
+)`},
+		{Path: "package.json", ContextOnly: true, Content: `{"dependencies":{"react":"19","@multica/core":"workspace:*","@multica/views":"workspace:*"}}`},
+		{Path: "packages/core/package.json", ContextOnly: true, Content: `{"name":"@multica/core"}`},
+		{Path: "api/view.ts", Imports: []Import{
+			{Line: 1, Specifier: "react/jsx-runtime"},
+			{Line: 2, Specifier: "./style.css"},
+			{Line: 3, Specifier: "../icons/logo.svg"},
+			{Line: 4, Specifier: "@multica/core/query"},
+			{Line: 5, Specifier: "@multica/views/table"},
+			{Line: 6, Specifier: "@/db", Resolved: "packages/core/db.ts"},
+			{Line: 7, Specifier: "client", Resolved: "pkg:vendor.net/client"},
+			{Line: 8, Specifier: "../unmapped/code"},
+			{Line: 9, Dynamic: true},
+			{Line: 10, Specifier: "vendor.net/client", Resolved: "node_modules/vendor.net/client/index.js"},
+			{Line: 11, Specifier: "react", Resolved: "node_modules/react/index.js"},
+			{Line: 12, Specifier: "icon", Resolved: "assets/icon.svg?url"},
+		}},
+		{Path: "icons/logo.svg"}, {Path: "api/style.css"},
+	}
+	for _, allowed := range []string{"core", "remote"} {
+		model.Edges = []c4.Edge{{Source: "api", Target: allowed}}
+		r, err := Check(model, "", files)
+		if err != nil || r.Status != "violated" || r.Allowed != 3 || r.Forbidden != 3 || r.Unknown != 4 || r.Uncovered != 0 {
+			t.Fatal(r, err)
+		}
+		for _, f := range r.Findings {
+			if f.Kind == "unknown" {
+				if f.File == "" || f.Line == 0 || f.MissingBasis == "" || f.RecoveryAction == "" {
+					t.Fatal(f)
+				}
+			} else if (f.Kind == "allowed") != (f.Target == allowed) {
+				t.Fatal(f)
+			}
+		}
+	}
+}
+
+func TestMissingResolutionBasis(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "api", Metadata: map[string]any{"path": "api"}}}}
+	for _, file := range []File{
+		{Path: "api/orders.go", Content: "package api\nimport \"shop/db\""},
+		{Path: "api/view.ts", Imports: []Import{{Line: 2, Specifier: "@multica/core"}}},
+	} {
+		r, err := Check(model, "", []File{file})
+		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Unknown != 0 {
+			t.Fatal(r, err)
+		}
+		f := r.Findings[0]
+		if f.File != file.Path || f.Line != 2 || f.Dependency == "" || f.MissingBasis == "" || f.RecoveryAction == "" {
+			t.Fatal(f)
+		}
+	}
+}
+
+func TestGoWorkspaceSibling(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "db", Metadata: map[string]any{"path": "storage"}},
+	}}
+	files := []File{
+		{Path: "api/main.go", Content: "package api\nimport \"example.org/data/query\""},
+		{Path: "api/go.mod", Content: "module shop\n", ContextOnly: true},
+		{Path: "go.work", Content: "use ./api\nuse ./storage\n", ContextOnly: true},
+	}
+	r, err := Check(model, "", files)
+	if err != nil || r.Uncovered != 1 || r.Findings[0].MissingBasis != "valid workspace manifest storage/go.mod" {
+		t.Fatal(r, err)
+	}
+	files = append(files, File{Path: "storage/go.mod", Content: "module example.org/data\n", ContextOnly: true})
+	r, err = Check(model, "", files)
+	if err != nil || r.Forbidden != 1 || r.Findings[0].Target != "db" || r.Uncovered != 0 {
+		t.Fatal(r, err)
+	}
+}
