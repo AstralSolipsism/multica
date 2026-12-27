@@ -211,7 +211,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 		c.EffectiveVersionID = parseUUID(id)
 	}
 	_, err = s.tx.Exec(ctx, `WITH added AS (INSERT INTO project_baseline_clause_version(workspace_id,project_id,id,clause_id,revision_id,content_sha256,semantic_version_id,edit_kind,version_state,effective_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='effective' THEN now() END))
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='effective' THEN clock_timestamp() END))
  UPDATE project_baseline_clause SET title=$10,page_id=$11,clause_key=$12,effective_version_id=$13,retired=false WHERE workspace_id=$1 AND project_id=$2 AND id=$4`, r.WorkspaceID, r.ProjectID, parseUUID(id), c.ID, r.ID, n.Hash, semantic, edit, target, n.Title, r.PageID, n.Key, c.EffectiveVersionID)
 	return err
 }
@@ -601,7 +601,7 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
 	}
 	_, err := s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='superseded' WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$1),
  discarded AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$3 AND version_state='draft' AND workspace_id=$4 AND project_id=$5),
- activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=now() WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
+ activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=clock_timestamp() WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
  UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID, s.project.WorkspaceID, s.project.ID)
 	return err
 }
