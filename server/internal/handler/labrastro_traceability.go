@@ -374,6 +374,9 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	for _, p := range patches {
 		byIssue[p.IssueID] = append(byIssue[p.IssueID], p)
 	}
+	if err := s.loadTracePatches(ctx, issues, byIssue); err != nil {
+		return err
+	}
 	verdicts, err := s.q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: ws, IssueIds: ids})
 	if err != nil {
 		return err
@@ -400,9 +403,6 @@ func (s *engineeringState) loadTraceEvidence(ctx context.Context, hidden project
 	}
 	refs := reviewReferences{}
 	for id, t := range issues {
-		if err = t.loadPatches(ctx, s.q, byIssue[id]); err != nil {
-			return err
-		}
 		if len(reviews[id]) == 0 {
 			continue
 		}
@@ -487,32 +487,91 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 	return nil
 }
 
-func (t *traceIssue) loadPatches(ctx context.Context, q *db.Queries, rows []db.ListReviewPatchesRow) error {
-	t.patches = make([]traceability.Patch, 0, len(rows))
-	if len(rows) == 0 {
+type traceBoundaryProject struct {
+	effective map[string]boundaryVersion
+	models    boundaryModels
+}
+
+// Only authorized deliveries with linked PRs need a boundary model. Use the
+// original delivery project even if the issue has since moved.
+func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgtype.UUID]*traceIssue, patches map[pgtype.UUID][]db.ListReviewPatchesRow) error {
+	params := db.ListTraceabilityBoundaryClauseVersionsParams{WorkspaceID: s.project.WorkspaceID}
+	projects := map[pgtype.UUID]*traceBoundaryProject{}
+	versions := map[pgtype.UUID]*boundaryVersions{}
+	for id, t := range issues {
+		project := t.issue.ProjectID
+		if len(patches[id]) == 0 || !project.Valid {
+			t.setPatches(patches[id], pgtype.UUID{}, false)
+			continue
+		}
+		params.IssueIds = append(params.IssueIds, id)
+		params.ProjectIds = append(params.ProjectIds, project)
+		if projects[project] == nil {
+			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
+		}
+		versions[id] = &boundaryVersions{effective: projects[project].effective}
+	}
+	if len(params.IssueIds) == 0 {
 		return nil
 	}
-	var model pgtype.UUID
-	var unavailable *engineeringError
-	if t.issue.ProjectID.Valid {
-		selected, err := boundaryRevision(ctx, q, t.issue, "")
+	rows, err := s.q.ListTraceabilityBoundaryClauseVersions(ctx, params)
+	if err != nil {
+		return err
+	}
+	revisions := map[pgtype.UUID]bool{}
+	for _, v := range rows {
+		projects[v.ProjectID].effective[v.ClauseKey] = boundaryVersion{revision: v.Effective, hash: v.EffectiveHash.String}
+		if v.Effective.Valid {
+			revisions[v.Effective] = true
+		}
+		if !v.Target.Valid {
+			continue
+		}
+		pins := versions[v.IssueID]
+		if err := pins.bind(issues[v.IssueID].issue, db.BoundaryClauseVersionsRow{
+			ClauseKey: v.ClauseKey, Effective: v.Effective, Target: v.Target, TargetHash: v.TargetHash,
+			AppliesToScope: v.AppliesToScope, ApprovedAt: v.ApprovedAt, Milestone: v.Milestone,
+		}); err != nil {
+			return err
+		}
+		if target := pins.targets[v.ClauseKey]; target.bound {
+			revisions[target.revision] = true
+		}
+	}
+	wiki, err := s.q.ListTraceabilityBoundaryWikiRevisions(ctx, db.ListTraceabilityBoundaryWikiRevisionsParams{
+		WorkspaceID: params.WorkspaceID, ProjectIds: slices.Collect(maps.Keys(projects)), Versions: slices.Collect(maps.Keys(revisions)),
+	})
+	if err != nil {
+		return err
+	}
+	for _, row := range wiki {
+		projects[row.ProjectBaselinePage.ProjectID].models.add(db.BoundaryWikiRevisionsRow(row), false)
+	}
+	for id, pins := range versions {
+		t := issues[id]
+		selected, err := pins.selectRevision(projects[t.issue.ProjectID].models, false)
+		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) {
 			return err
 		}
-		model = selected.ProjectBaselineRevision.ID
+		t.setPatches(patches[id], selected.ProjectBaselineRevision.ID, unavailable != nil)
 	}
+	return nil
+}
+
+func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUID, unavailable bool) {
+	t.patches = make([]traceability.Patch, 0, len(rows))
 	for _, p := range rows {
 		patch := traceability.Patch{ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {
 			patch.CheckID = p.CheckID.String()
-			patch.StaleModel = unavailable != nil || p.C4RevisionID != model
-		} else if unavailable == nil && !model.Valid && t.issue.ProjectID.Valid {
+			patch.StaleModel = unavailable || p.C4RevisionID != model
+		} else if !unavailable && !model.Valid && t.issue.ProjectID.Valid {
 			patch.Boundary = "no_model"
 		}
 		t.patches = append(t.patches, patch)
 	}
-	return nil
 }
 
 // Notes are ordinary non-triggering issue comments. An exact binding and
