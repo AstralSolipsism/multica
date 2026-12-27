@@ -276,9 +276,21 @@ export function createLabrastroRealtimeMessageHandler(
       if (wsId) void qc.invalidateQueries({ queryKey: inspirationKeys.all(wsId) });
       return true;
     }
-    // Pending decisions also depend on the project lead and workspace managers.
     // Keep the shared sync handlers active for all of these events.
     switch (msg.type) {
+      case "issue:updated": {
+        const { issue, status_changed } = msg.payload as WSEventPayload<typeof msg.type>;
+        // Without a linked PR, only the status event toggles the recovery prompt.
+        const wsId = getCurrentWsId();
+        if (wsId && status_changed && issue?.id) {
+          void qc.invalidateQueries({
+            queryKey: projectKeys.engineeringRoot(wsId),
+            predicate: ({ queryKey }) => queryKey[4] === "boundary-check" && queryKey[5] === issue.id,
+          });
+        }
+        return false;
+      }
+      // Pending decisions also depend on the project lead and workspace managers.
       case "project:updated": {
         const wsId = getCurrentWsId();
         const id = (msg.payload as WSEventPayload<typeof msg.type>).project?.id;

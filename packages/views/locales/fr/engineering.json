@@ -684,7 +684,12 @@
     "stalePatch": "La PR a changé. Vérifiez à nouveau le correctif.",
     "staleModel": "Le modèle diffère de la révision applicable.",
     "failed": "Impossible de charger la vérification.",
+    "candidates": "Liens potentiellement manquants (suggestions)",
+    "comparison": "Associez une PR ou actualisez son instantané pour obtenir les deux commits.",
+    "patch": "Aucun rapport actuel. Exécutez cette commande dans la copie de travail de la PR.",
+    "selectModel": "Choisissez la révision C4 applicable dans le Wiki et relancez la vérification.",
     "status": {
+      "missing": "Données manquantes",
       "passed": "Validé",
       "passed_with_unknowns": "À vérifier",
       "violated": "Violation",

@@ -1484,6 +1484,7 @@ func (h *Handler) broadcastPRSnapshotApplied(ctx context.Context, prID pgtype.UU
 	if err != nil {
 		return
 	}
+	h.checkReviewSnapshot(ctx, pr.WorkspaceID, prID)
 	linked := make([]string, 0, len(issueIDs))
 	for _, id := range issueIDs {
 		linked = append(linked, uuidToString(id))
@@ -2029,6 +2030,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 	// happens — and not again on a later edit/label event of a merged PR (that
 	// would re-complete an issue someone reopened on purpose).
 	prevState := ""
+	comparisonChanged := true
 	if prev, err := h.Queries.GetGitHubPullRequest(ctx, db.GetGitHubPullRequestParams{
 		WorkspaceID: wsID,
 		RepoOwner:   p.Repository.Owner.Login,
@@ -2036,6 +2038,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 		PrNumber:    p.PullRequest.Number,
 	}); err == nil {
 		prevState = prev.State
+		comparisonChanged = prev.HeadSha != p.PullRequest.Head.SHA || prev.BaseSha != p.PullRequest.Base.SHA
 	}
 	pr, err := h.Queries.UpsertGitHubPullRequest(ctx, db.UpsertGitHubPullRequestParams{
 		WorkspaceID:         wsID,
@@ -2099,6 +2102,7 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 				},
 			})
 		}
+		comparisonChanged = comparisonChanged || len(touched) > 0
 		// A merge is a PR event for every issue this PR is linked to, manual
 		// links included.
 		if state == "merged" && prevState != "merged" {
@@ -2119,6 +2123,9 @@ func (h *Handler) mirrorPullRequestForWorkspace(ctx context.Context, wsID pgtype
 		}
 	}
 
+	if comparisonChanged {
+		h.checkReviewSnapshot(ctx, wsID, pr.ID)
+	}
 	// Broadcast PR change to the workspace so any open issue detail page
 	// re-queries its PR list.
 	h.publish(protocol.EventPullRequestUpdated, workspaceID, "system", "", map[string]any{

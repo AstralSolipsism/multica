@@ -128,7 +128,9 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 启用工程管理后，项目默认静默记录核验结果。项目拍板人和工作区管理员可在工程设置中关闭核验、显示提醒或强制执行必需条件。进入 QA 只核验适用的前置审阅。通过平台代理执行 `gh pr merge`、进入总结或完成任务时，可要求当前补丁的有效审阅、独立 QA、测试通过证据、适用的架构检查和已处理的人类决定。已有免审规则继续生效。
 
-在任务里选择**运行放行核验**，或运行 `multica issue release-check <issue-id> --pr <number>` 查看缺项和补齐方式。补丁或比较基点变化后，针对当前 PR 重新运行 `multica issue boundary-check run` 并更新相关审阅结论。直接在 GitHub 合并时，平台只能在检测到合并后审计，任务自动完成仍须满足项目规则。
+在任务里选择**运行放行核验**，或运行 `multica issue release-check <issue-id> --pr <number>` 查看缺项和补齐方式。启用工程管理后，任务进入 `in_review` 时会自动检查每个关联 PR。审阅期间新关联 PR 或变更 head、base 时，只检查对应 PR。请更新受影响的审阅结论。直接在 GitHub 合并时，平台只能在检测到合并后审计，任务自动完成仍须满足项目规则。
+
+任务的架构边界检查和 `multica issue boundary-check get <issue-id>` 会列出当前比较。请根据命中路径和 C4 组件判断是否补绑 Wiki 条款。提示不会阻断放行。缺少补丁时，切到 PR 最新提交，运行 `multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base>`。
 
 追溯矩阵和放行核验按 PR 列出测试依据。一般引用只提供材料。审阅人或 QA 可在通过结论中用 `--test-passed-ref` 明确确认测试结果。仅靠 CI 满足测试要求时，每个必需的 `metadata.test` 入口都要按完整名称唯一匹配当前提交上成功的 GitHub App 检查。PR 整体为绿不足以证明测试通过。用 `multica issue release-check <issue-id> --history` 可回查历次核验记录的依据。
 

@@ -457,7 +457,7 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	pr := githubPRIDForTest(t, "model", 1)
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	submit := func() {
-		dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open' WHERE id=$3", head, base, pr)
+		dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2,state='open',changed_files=2 WHERE id=$3", head, base, pr)
 		updateIssueForTest(t, id, map[string]any{"status": "in_review"}).Want(200)
 	}
 	check := func(status int, expected ...string) {
@@ -478,15 +478,22 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 		input["test_passed_refs"] = []string{dbfx.Comment(t, id, "Passed")}
 		testutil.Call(t, testHandler.reviewVerdicts, f.request("admin", "POST", "/verdicts", input, map[string]string{"id": id})).Want(201)
 	}
-	run := func(path, dep, module, status string) string {
+	submitFiles := func(path, dep, module string) *testutil.Response {
 		t.Helper()
-		files := []any{map[string]any{"path": path, "content": "package api\nimport \"" + dep + "\"\n"}}
+		files := []any{map[string]any{"path": "api/notes.md"}}
+		if path != "" {
+			files = append(files, map[string]any{"path": path, "content": "package api\nimport \"" + dep + "\"\n"})
+		}
 		if module != "" {
 			files = append(files, map[string]any{"path": "go.mod", "context_only": true, "content": "module " + module + "\n"})
 		}
 		body := map[string]any{"head_sha": head, "base_sha": base, "pull_request_id": pr, "changed_files": files}
+		return testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, map[string]string{"id": id}))
+	}
+	run := func(path, dep, module, status string) string {
+		t.Helper()
 		var report boundaryResponse
-		testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, map[string]string{"id": id})).Want(200).JSON(&report)
+		submitFiles(path, dep, module).Want(200).JSON(&report)
 		if report.Status != status {
 			t.Fatal(report.Status, string(report.Findings))
 		}
@@ -507,6 +514,9 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	check(409, "boundary_missing")
 	run("api/orders.go", "time", "shop", "passed")
 	check(200, `"missing_items":[]`)
+	dbfx.Exec(t, "UPDATE github_pull_request SET changed_files=3 WHERE id=$1", pr)
+	check(409, "boundary_stale")
+	dbfx.Exec(t, "UPDATE github_pull_request SET changed_files=2 WHERE id=$1", pr)
 	f.setRelease("observe")
 	check(200, `"missing_items":[]`)
 	report := run("api/orders.go", "shop/db", "", "passed_with_unknowns")
@@ -527,10 +537,17 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	setBoundary(false)
 	check(200, `"missing_items":[]`)
 	setBoundary(true)
-	run("api/orders.go", "shop/db", "shop", "violated")
+	report = run("api/orders.go", "shop/db", "shop", "violated")
 	f.setRelease("observe")
 	check(200, "boundary_violated")
 	f.setRelease("enforce")
+	check(409, "boundary_violated")
+	// A supporting manifest cannot stand in for the changed source file.
+	wantBaselineWikiCode(t, submitFiles("", "", "shop"), 422, "incomplete_patch")
+	testHandler.broadcastPRSnapshotApplied(t.Context(), parseUUID(pr))
+	if got := f.boundaryReport(id); got.ID.String() != report || got.Status != "violated" {
+		t.Fatal("partial retry displaced the complete report", got)
+	}
 	check(409, "boundary_violated")
 	f.tryWrite("admin", "design", map[string]any{"base_revision_number": 1, "content_markdown": strings.Replace(model, "\n}", "\n  api -> data 'reads'\n}", 1)}).Want(200)
 	check(409, "boundary_stale")
@@ -542,7 +559,10 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	check(409, "boundary_stale", "review_stale_patch", "qa_stale_patch", "tests_missing")
 	approve("re_review")
 	check(409, "boundary_stale")
-	run("api/orders.go", "shop/db", "shop", "passed")
+	report = run("api/orders.go", "shop/db", "shop", "passed")
 	check(200, `"missing_items":[]`)
+	// An older server writes the column defaults during a rolling upgrade.
+	dbfx.Exec(t, "UPDATE issue_pr_boundary_check SET input_sha256=DEFAULT, changed_paths=DEFAULT WHERE id=$1", report)
+	check(200, `"allowed":true`, `"missing_items":[]`)
 	updateIssueForTest(t, id, map[string]any{"status": "done"}).Want(200)
 }

@@ -684,7 +684,12 @@
     "stalePatch": "Cambió la PR. Vuelve a comprobar el parche.",
     "staleModel": "La revisión del modelo ya no corresponde.",
     "failed": "No se pudo cargar la comprobación.",
+    "candidates": "Posibles vínculos pendientes (sugerencias)",
+    "comparison": "Vincula una PR o actualiza su instantánea para obtener ambos commits.",
+    "patch": "Sin informe actual. Ejecuta este comando en el árbol de trabajo de la PR.",
+    "selectModel": "Elige la revisión de C4 aplicable en la Wiki y repite la comprobación.",
     "status": {
+      "missing": "Faltan datos",
       "passed": "Correcto",
       "passed_with_unknowns": "Por revisar",
       "violated": "Infracción",

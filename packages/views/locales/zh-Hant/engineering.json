@@ -684,7 +684,12 @@
     "stalePatch": "PR 已更新，請重新檢查修補程式。",
     "staleModel": "本次檢查使用的模型與適用修訂不同。",
     "failed": "無法載入架構邊界檢查。",
+    "candidates": "可能漏綁的條款（僅供參考）",
+    "comparison": "請關聯 PR 或重新整理快照，補齊比較基點和最新提交。",
+    "patch": "尚無目前的報告。請在 PR 工作副本中執行下列指令。",
+    "selectModel": "請在 Wiki 中指定適用的 C4 修訂後重新檢查。",
     "status": {
+      "missing": "缺少輸入",
       "passed": "通過",
       "passed_with_unknowns": "待確認",
       "violated": "違規",

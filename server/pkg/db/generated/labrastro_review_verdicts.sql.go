@@ -188,15 +188,15 @@ WITH requested AS (
     SELECT unnest($2::uuid[]) AS issue_id,
            unnest($3::uuid[]) AS project_id
 ), linked AS (
-    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
+    SELECT 'github'::text AS kind, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY($2::uuid[])
     UNION ALL
-    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state
+    SELECT 'vcs'::text, link.issue_id, pr.id, pr.pr_number, pr.head_sha, pr.base_sha, pr.html_url, pr.state, pr.changed_files
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = ANY($2::uuid[])
 )
-SELECT p.kind, p.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha, p.html_url, p.state, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
+SELECT p.kind, p.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha, p.html_url, p.state, p.changed_files, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
        b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
        COALESCE(b.findings, '[]')::jsonb AS findings,
        (b.id IS NULL AND EXISTS (
@@ -209,6 +209,7 @@ LEFT JOIN LATERAL (
     SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
     WHERE c.workspace_id = $1 AND c.issue_id = p.issue_id AND c.project_id = i.project_id
       AND c.pull_request_kind = p.kind AND c.pull_request_id = p.id AND c.head_sha = p.head_sha AND c.base_sha = p.base_sha
+      AND (c.status = 'no_model' OR c.input_sha256 = '' OR cardinality(c.changed_paths) >= p.changed_files)
     ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) b ON true
 ORDER BY p.pr_number, p.id
@@ -229,6 +230,7 @@ type ListReviewPatchesRow struct {
 	BaseSha          string      `json:"base_sha"`
 	HtmlUrl          string      `json:"html_url"`
 	State            string      `json:"state"`
+	ChangedFiles     int32       `json:"changed_files"`
 	CheckID          pgtype.UUID `json:"check_id"`
 	BoundaryStatus   string      `json:"boundary_status"`
 	C4RevisionID     pgtype.UUID `json:"c4_revision_id"`
@@ -257,6 +259,7 @@ func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesPa
 			&i.BaseSha,
 			&i.HtmlUrl,
 			&i.State,
+			&i.ChangedFiles,
 			&i.CheckID,
 			&i.BoundaryStatus,
 			&i.C4RevisionID,
@@ -394,17 +397,17 @@ func (q *Queries) ListReviewVerdicts(ctx context.Context, arg ListReviewVerdicts
 
 const lockReviewPatch = `-- name: LockReviewPatch :one
 WITH gh AS (
-    SELECT pr.head_sha, pr.base_sha
+    SELECT pr.head_sha, pr.base_sha, pr.changed_files
     FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
 ), vcs AS (
-    SELECT pr.head_sha, pr.base_sha
+    SELECT pr.head_sha, pr.base_sha, pr.changed_files
     FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
     WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3 FOR SHARE
 )
-SELECT 'github'::text AS kind, gh.head_sha, gh.base_sha FROM gh
+SELECT 'github'::text AS kind, gh.head_sha, gh.base_sha, gh.changed_files FROM gh
 UNION ALL
-SELECT 'vcs'::text, vcs.head_sha, vcs.base_sha FROM vcs
+SELECT 'vcs'::text, vcs.head_sha, vcs.base_sha, vcs.changed_files FROM vcs
 `
 
 type LockReviewPatchParams struct {
@@ -414,16 +417,22 @@ type LockReviewPatchParams struct {
 }
 
 type LockReviewPatchRow struct {
-	Kind    string `json:"kind"`
-	HeadSha string `json:"head_sha"`
-	BaseSha string `json:"base_sha"`
+	Kind         string `json:"kind"`
+	HeadSha      string `json:"head_sha"`
+	BaseSha      string `json:"base_sha"`
+	ChangedFiles int32  `json:"changed_files"`
 }
 
 // Pin the PR and link through the append, including a same-head retarget.
 func (q *Queries) LockReviewPatch(ctx context.Context, arg LockReviewPatchParams) (LockReviewPatchRow, error) {
 	row := q.db.QueryRow(ctx, lockReviewPatch, arg.WorkspaceID, arg.IssueID, arg.ID)
 	var i LockReviewPatchRow
-	err := row.Scan(&i.Kind, &i.HeadSha, &i.BaseSha)
+	err := row.Scan(
+		&i.Kind,
+		&i.HeadSha,
+		&i.BaseSha,
+		&i.ChangedFiles,
+	)
 	return i, err
 }
 

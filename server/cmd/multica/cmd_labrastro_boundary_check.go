@@ -147,7 +147,23 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 	if mustString(cmd, "output") == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), raw)
 	}
-	var report *struct {
+	type boundaryOutput struct {
+		Number         int              `json:"pr_number"`
+		MissingBasis   string           `json:"missing_basis"`
+		RecoveryAction string           `json:"recovery_action"`
+		Additional     []boundaryOutput `json:"additional_reports"`
+		Candidates     []struct {
+			Page     string `json:"page_slug"`
+			Anchor   string `json:"section_anchor"`
+			Revision int    `json:"revision_number"`
+			Hits     []struct {
+				Number    int    `json:"pr_number"`
+				Component string `json:"component_fqn"`
+				Path      string `json:"path"`
+				Page      string `json:"c4_page_slug"`
+				Revision  int    `json:"c4_revision_number"`
+			} `json:"hits"`
+		} `json:"binding_candidates"`
 		Status     string
 		Head       string `json:"head_sha"`
 		Base       string `json:"base_sha"`
@@ -162,6 +178,7 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 			RecoveryAction                               string `json:"recovery_action"`
 		}
 	}
+	var report *boundaryOutput
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return err
 	}
@@ -170,28 +187,42 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 		fmt.Fprintln(out, "No boundary check found.")
 		return nil
 	}
-	fmt.Fprintf(out, "%s  head=%s", report.Status, report.Head)
-	if report.Base != "" {
-		fmt.Fprintf(out, " base=%s", report.Base)
-	}
-	if report.Page != "" {
-		fmt.Fprintf(out, "  %s v%d", report.Page, report.Revision)
-	}
-	if report.StalePatch {
-		fmt.Fprint(out, "  stale_patch")
-	}
-	if report.StaleModel {
-		fmt.Fprint(out, "  stale_model")
-	}
-	fmt.Fprintln(out)
-	for _, f := range report.Findings {
-		location := f.File
-		if f.Line > 0 {
-			location = fmt.Sprintf("%s:%d", f.File, f.Line)
+	for _, report := range append([]boundaryOutput{*report}, report.Additional...) {
+		if report.Number != 0 {
+			fmt.Fprintf(out, "PR #%d  ", report.Number)
 		}
-		fmt.Fprintln(out, f.Kind, location, f.Source, f.Target, f.Dependency, f.Rule)
-		if f.MissingBasis != "" {
-			fmt.Fprintf(out, "  Missing %s. %s\n", f.MissingBasis, f.RecoveryAction)
+		fmt.Fprintf(out, "%s  head=%s", report.Status, report.Head)
+		if report.Base != "" {
+			fmt.Fprintf(out, " base=%s", report.Base)
+		}
+		if report.Page != "" {
+			fmt.Fprintf(out, "  %s v%d", report.Page, report.Revision)
+		}
+		if report.StalePatch {
+			fmt.Fprint(out, "  stale_patch")
+		}
+		if report.StaleModel {
+			fmt.Fprint(out, "  stale_model")
+		}
+		fmt.Fprintln(out)
+		for _, f := range report.Findings {
+			location := f.File
+			if f.Line > 0 {
+				location = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+			fmt.Fprintln(out, f.Kind, location, f.Source, f.Target, f.Dependency, f.Rule)
+			if f.MissingBasis != "" {
+				fmt.Fprintf(out, "  Missing %s. %s\n", f.MissingBasis, f.RecoveryAction)
+			}
+		}
+		if report.RecoveryAction != "" {
+			fmt.Fprintf(out, "  Missing %s. %s\n", report.MissingBasis, report.RecoveryAction)
+		}
+	}
+	for _, candidate := range report.Candidates {
+		fmt.Fprintf(out, "Possible missing binding (advisory)  %s#%s@v%d\n", candidate.Page, candidate.Anchor, candidate.Revision)
+		for _, hit := range candidate.Hits {
+			fmt.Fprintf(out, "  PR #%d  %s → %s  %s@v%d\n", hit.Number, hit.Path, hit.Component, hit.Page, hit.Revision)
 		}
 	}
 	return nil

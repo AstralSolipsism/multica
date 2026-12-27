@@ -684,7 +684,12 @@
     "stalePatch": "PR이 변경되었습니다. 패치를 다시 검사하세요.",
     "staleModel": "검사한 모델이 적용 대상 버전과 다릅니다.",
     "failed": "경계 검사를 불러올 수 없습니다.",
+    "candidates": "누락 가능성이 있는 연결（참고용）",
+    "comparison": "PR을 연결하거나 스냅샷을 새로 고쳐 두 커밋을 가져오세요.",
+    "patch": "현재 보고서가 없습니다. PR 작업 트리에서 다음 명령을 실행하세요.",
+    "selectModel": "Wiki에서 적용할 C4 버전을 선택하고 다시 검사하세요.",
     "status": {
+      "missing": "입력 누락",
       "passed": "통과",
       "passed_with_unknowns": "확인 필요",
       "violated": "위반",

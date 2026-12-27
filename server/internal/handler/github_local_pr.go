@@ -308,10 +308,11 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 	// version, check runs, and issue links against concurrent GitHub App
 	// webhooks.
 	var (
-		pr             db.GithubPullRequest
-		prevState      string
-		touched        = map[pgtype.UUID]struct{}{}
-		linkedIssueIDs = make([]string, 0)
+		pr                db.GithubPullRequest
+		prevState         string
+		comparisonChanged = true
+		touched           = map[pgtype.UUID]struct{}{}
+		linkedIssueIDs    = make([]string, 0)
 	)
 
 	runSync := func(q *db.Queries) (bool, error) {
@@ -326,6 +327,7 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 				return false, nil
 			}
 			prevState = existing.State
+			comparisonChanged = existing.HeadSha != upsertParams.HeadSha || existing.BaseSha != upsertParams.BaseSha
 		}
 
 		upserted, err := q.UpsertLocalGitHubPullRequest(ctx, upsertParams)
@@ -438,6 +440,9 @@ func (h *Handler) syncOneDaemonLocalGitHubPR(
 		return false
 	}
 	pr = fresh
+	if comparisonChanged || len(touched) > 0 {
+		h.checkReviewSnapshot(ctx, ws.ID, pr.ID)
+	}
 
 	for issueID := range touched {
 		if state == "merged" && prevState != "merged" {

@@ -160,6 +160,9 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		"规格、架构与工程基线维护在 multica project baseline Wiki（排版语法与导入导出见 multica-platform 的 references/project-baseline.md）；multica doc 仅存跨项目便签、共享台账与临时记录。",
 		"已绑定 strixnova-* 工程 skill 时按对应规程调用。",
 	}
+	if issueID.Valid && visible > 0 {
+		tail = append(tail, fmt.Sprintf("送审后用 `multica issue boundary-check get %s` 核对当前 PR 的边界报告、补跑指引和可能漏绑的条款。候选仅供判断适用性。", issueID))
+	}
 	if len(flat) == 0 || maxM == 0 {
 		tail = append(tail, fmt.Sprintf("可按需用 `multica project engineering set %[1]s` 拟定推进方针与里程碑、`multica project engineering milestone set %[1]s` 绑定任务，并用 `multica project baseline create %[1]s` 建基线页。", pid))
 	}
