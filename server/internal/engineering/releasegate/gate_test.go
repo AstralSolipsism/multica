@@ -6,6 +6,24 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 )
 
+func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
+	for _, tc := range []struct{ boundary, code string }{
+		{"passed", "tests_missing"},
+		{"violated", "boundary_violated"},
+		{"passed_with_unknowns", "boundary_uncertain"},
+	} {
+		in := Input{Target: "done", Patches: []traceability.Patch{{ID: "1", Head: "head", Base: "base", Boundary: tc.boundary}}}
+		p := Policy{ReleaseGateMode: "enforce", RequireBoundary: true, RequireTests: tc.code == "tests_missing"}
+		if r := p.Evaluate(in); r.Allowed || len(r.Missing) != 1 || r.Missing[0].Code != tc.code {
+			t.Errorf("expected %s, got %+v", tc.code, r)
+		}
+		p.RequireTests, p.RequireBoundary = false, false
+		if r := p.Evaluate(in); !r.Allowed {
+			t.Errorf("optional evidence blocked delivery: %+v", r)
+		}
+	}
+}
+
 func TestEnforceGateRejectsStalePatch(t *testing.T) {
 	p := Policy{ReleaseGateMode: "enforce", RequireReview: true, RequireQa: true, RequireTests: true, RequireBoundary: true, RequireDecisions: true}
 	in := Input{Target: "qa", Patches: []traceability.Patch{{ID: "1", Head: "new", Base: "base", Boundary: "no_model"}}}
