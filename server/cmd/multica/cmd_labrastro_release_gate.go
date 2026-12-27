@@ -1,0 +1,239 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
+	"github.com/spf13/cobra"
+)
+
+func init() {
+	issueCmd.AddCommand(newReleaseCheckCmd())
+}
+
+func newReleaseCheckCmd() *cobra.Command {
+	c := &cobra.Command{Use: "release-check <issue-id>", Short: "Check a workflow transition or linked PR against the engineering policy", Args: cobra.ExactArgs(1), RunE: runReleaseCheck}
+	c.Flags().String("target-status", "", "Target status (defaults to done)")
+	c.Flags().String("pr", "", "Linked PR number or UUID to check for merge")
+	c.Flags().Bool("history", false, "List recent release decisions and external merges")
+	c.Flags().String("output", "text", "Output format: text or json")
+	c.MarkFlagsMutuallyExclusive("target-status", "pr", "history")
+	return c
+}
+
+var releaseRequirements = []string{"require-review", "require-qa", "require-tests", "require-boundary", "require-decisions"}
+
+func newReleasePolicyCmd() *cobra.Command {
+	root := &cobra.Command{Use: "release-policy", Short: "Read or configure engineering release checks"}
+	for _, action := range []string{"get", "set"} {
+		c := &cobra.Command{Use: action + " <project-id>", Args: cobra.ExactArgs(1), RunE: runReleasePolicy}
+		c.Flags().String("output", "text", "Output format: text or json")
+		if action == "set" {
+			c.Flags().String("mode", "", "off, observe, warn or enforce")
+			for _, flag := range releaseRequirements {
+				c.Flags().Bool(flag, true, "Set to false to relax this requirement")
+			}
+			c.MarkFlagsOneRequired(append([]string{"mode"}, releaseRequirements...)...)
+		}
+		root.AddCommand(c)
+	}
+	return root
+}
+
+func runReleasePolicy(cmd *cobra.Command, args []string) error {
+	output, err := engineeringOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	project, err := resolveEngineeringProject(ctx, client, args[0])
+	if err != nil {
+		return err
+	}
+	endpoint := "/api/projects/" + url.PathEscape(project) + "/engineering/release-policy"
+	var policy map[string]any
+	if cmd.Name() == "get" {
+		err = client.GetJSON(ctx, endpoint, &policy)
+	} else {
+		body := map[string]any{}
+		if cmd.Flags().Changed("mode") {
+			body["release_gate_mode"] = mustString(cmd, "mode")
+		}
+		for _, flag := range releaseRequirements {
+			if cmd.Flags().Changed(flag) {
+				body[strings.ReplaceAll(flag, "-", "_")], _ = cmd.Flags().GetBool(flag)
+			}
+		}
+		err = client.PatchJSON(ctx, endpoint, body, &policy)
+	}
+	if err != nil {
+		return engineeringRequestError(err, true)
+	}
+	if output == "json" {
+		return cli.PrintJSON(cmd.OutOrStdout(), policy)
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), policy["release_gate_mode"])
+	for _, flag := range releaseRequirements {
+		fmt.Fprintln(cmd.OutOrStdout(), flag, policy[strings.ReplaceAll(flag, "-", "_")])
+	}
+	return nil
+}
+
+func runReleaseCheck(cmd *cobra.Command, args []string) error {
+	output, err := engineeringOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	id, err := engineeringResolveIssue(ctx, client, args[0])
+	if err != nil {
+		return err
+	}
+	path := "/api/issues/" + url.PathEscape(id)
+	endpoint := path + "/release-check"
+	if history, _ := cmd.Flags().GetBool("history"); history {
+		var rows []map[string]any
+		if err = client.GetJSON(ctx, endpoint+"?history=true", &rows); err != nil {
+			return err
+		}
+		if output == "json" {
+			return cli.PrintJSON(cmd.OutOrStdout(), rows)
+		}
+		for _, row := range rows {
+			fmt.Fprintln(cmd.OutOrStdout(), row["created_at"], row["operation"], row["release_gate_mode"], row["head_sha"])
+			reportReleaseItems(cmd.OutOrStdout(), row)
+		}
+		return nil
+	}
+	body := map[string]any{"target_status": mustString(cmd, "target-status")}
+	if ref := mustString(cmd, "pr"); ref != "" {
+		var list struct {
+			Patches []map[string]any `json:"patches"`
+		}
+		if err = client.GetJSON(ctx, path+"/verdicts", &list); err != nil {
+			return err
+		}
+		p, err := linkedVerdictPatch(list.Patches, ref)
+		if err != nil {
+			return err
+		}
+		body = map[string]any{"pull_request_id": p["pull_request_id"], "expected_head_sha": p["head_sha"], "expected_base_sha": p["base_sha"]}
+	}
+	var out map[string]any
+	if err = client.PostJSON(ctx, endpoint, body, &out); err != nil {
+		var conflict *cli.HTTPError
+		if !errors.As(err, &conflict) || conflict.StatusCode != http.StatusConflict || json.Unmarshal([]byte(conflict.Body), &out) != nil || out["code"] != "release_gate_blocked" {
+			return err
+		}
+	}
+	if output == "json" {
+		if err := cli.PrintJSON(cmd.OutOrStdout(), out); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(cmd.OutOrStdout(), out["release_gate_mode"], "allowed", out["allowed"])
+		reportReleaseItems(cmd.OutOrStdout(), out)
+		fmt.Fprintln(cmd.OutOrStdout(), out["platform_merge_boundary_notice"])
+	}
+	if out["allowed"] == false {
+		return fmt.Errorf("release_gate_blocked")
+	}
+	return nil
+}
+
+func reportReleaseItems(w io.Writer, decision map[string]any) {
+	items, _ := decision["missing_items"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		fmt.Fprintln(w, item["code"], item["detail"], item["recovery_action"])
+	}
+}
+
+func reportReleaseWarning(w io.Writer, issue map[string]any) {
+	if decision, ok := issue["release_check"].(map[string]any); ok {
+		reportReleaseItems(w, decision)
+	}
+}
+
+type mergePreflight struct {
+	Code     string                    `json:"code"`
+	Allowed  bool                      `json:"allowed"`
+	Attempts []string                  `json:"attempts"`
+	Missing  []releasegate.MissingItem `json:"missing_items"`
+}
+
+// Use the same task-scoped client as issue commands for both App and host
+// credentials. The second call is only a receipt for a successful gh command.
+func preflightGHMerge(cmd *cobra.Command, realGH string, env []string, cwd string, info *ghInvocationInfo, args []string) ([]string, func(), error) {
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return nil, nil, err
+	}
+	const fields = "number,url,headRefOid,baseRefOid,state"
+	item, ok := viewObservedGHPR(realGH, env, cwd, *info, "", fields)
+	if !ok || item.HeadSHA == "" || item.BaseSHA == "" {
+		return nil, nil, fmt.Errorf("cannot resolve the current pull request comparison for release check")
+	}
+	if info.MatchHead != "" && info.MatchHead != item.HeadSHA {
+		return nil, nil, fmt.Errorf("stale_patch: --match-head-commit differs from the current PR head")
+	}
+	info.TargetPRSelector = strconv.Itoa(int(item.Number))
+	info.RepoURL = "https://github.com/" + item.RepoOwner + "/" + item.RepoName
+	const path = "/api/issues/pull-requests/release-check"
+	body := map[string]any{"url": item.HTMLURL, "head_sha": item.HeadSHA, "base_sha": item.BaseSHA}
+	ctx, cancel := cli.APIContext(cmd.Context())
+	defer cancel()
+	var check mergePreflight
+	if err = client.PostJSON(ctx, path, body, &check); err != nil {
+		var conflict *cli.HTTPError
+		if !errors.As(err, &conflict) || conflict.StatusCode != http.StatusConflict || json.Unmarshal([]byte(conflict.Body), &check) != nil || check.Code != "release_gate_blocked" {
+			return nil, nil, err
+		}
+	}
+	for _, m := range check.Missing {
+		fmt.Fprintln(cmd.ErrOrStderr(), m.Code, m.Detail, m.Recovery)
+	}
+	if err != nil || !check.Allowed {
+		return nil, nil, fmt.Errorf("release_gate_blocked")
+	}
+	if len(check.Attempts) == 0 {
+		return args, nil, nil
+	}
+	if info.MatchHead == "" {
+		flag := "--match-head-commit=" + item.HeadSHA
+		args = slices.Insert(args, info.FlagsEnd, flag)
+	}
+	return args, func() {
+		// gh can succeed after only enqueueing auto-merge. A later merge is
+		// outside this process and must not inherit the preflight receipt.
+		merged, ok := viewObservedGHPR(realGH, env, cwd, *info, "", fields)
+		if item.Merged || !ok || !merged.Merged || item.HTMLURL != merged.HTMLURL || item.HeadSHA != merged.HeadSHA || item.BaseSHA != merged.BaseSHA {
+			return
+		}
+		ctx, cancel := cli.APIContext(cmd.Context())
+		defer cancel()
+		body["attempts"] = check.Attempts
+		if err := client.PostJSON(ctx, path, body, nil); err != nil {
+			fmt.Fprintln(cmd.ErrOrStderr(), "Could not confirm the managed merge for audit", err)
+		}
+	}, nil
+}

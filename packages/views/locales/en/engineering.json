@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "Release policy",
+    "mode": {
+      "off": "Off",
+      "observe": "Observe",
+      "warn": "Warn",
+      "enforce": "Enforce"
+    },
+    "hint": {
+      "off": "Skip checks and audit logging.",
+      "observe": "Record missing items silently and allow the action.",
+      "warn": "Show missing items and allow the action.",
+      "enforce": "Block the action until all required conditions are met."
+    },
+    "conditions": "Required conditions",
+    "require_review": "Current review",
+    "require_qa": "Independent QA",
+    "require_tests": "Passing test evidence",
+    "require_boundary": "Boundary check when a model applies",
+    "require_decisions": "Human decisions resolved",
+    "qaHint": "Entering QA only requires the applicable review. Existing exemptions still apply.",
+    "notice": "The managed proxy checks merges before submission. Direct GitHub merges can only be audited after detection.",
+    "check": "Check release conditions",
+    "target": {
+      "qa": "Enter QA",
+      "summarizing": "Summarize",
+      "done": "Complete",
+      "merge": "Merge"
+    },
+    "blocked": "Blocked",
+    "permitted": "Allowed with missing items",
+    "passed": "Checks passed",
+    "failed": "Could not load or update release checks. Try again."
+  },
   "title": "Engineering",
   "views": {
     "label": "Engineering views",

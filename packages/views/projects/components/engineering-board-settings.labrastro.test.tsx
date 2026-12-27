@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { EngineeringConfig, EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
+import { releasePolicyOptions } from "@multica/core/projects/queries";
 import type { MemberWithUser } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
@@ -288,12 +289,20 @@ describe("EngineeringBoard", () => {
 });
 
 describe("EngineeringSettings stage configuration", () => {
+  function renderSettings(settings: React.ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    client.setQueryData(releasePolicyOptions("ws-1", "p1").queryKey, {
+      release_gate_mode: "observe", require_review: true, require_qa: true, require_tests: true,
+      require_decisions: true, require_boundary: true,
+    });
+    return renderWithI18n(<QueryClientProvider client={client}>{settings}</QueryClientProvider>);
+  }
   const members = [{ id: "m1", user_id: "u1", name: "Admin", email: "a@x.io", role: "admin" }] as MemberWithUser[];
 
   it("lets deciders add, edit, reorder empty upcoming stages, and switch current stage", async () => {
     const roadmap = buildEngineeringRoadmap([makeNode("1", 1, "in_progress", "started")], baseConfig.stages, 1, { "1": 1 });
     const onChange = vi.fn(async () => true);
-    renderWithI18n(
+    renderSettings(
       <EngineeringSettings
         config={baseConfig}
         roadmap={roadmap}
@@ -313,6 +322,8 @@ describe("EngineeringSettings stage configuration", () => {
       />,
     );
 
+    expect(screen.getByRole("button", { name: "Observe" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Enforce" })).toBeEnabled();
     const stage1 = document.querySelector('[data-settings-stage="1"]') as HTMLElement;
     const stage2 = document.querySelector('[data-settings-stage="2"]') as HTMLElement;
     expect(within(stage1).getByRole("button", { name: "Move milestone later" })).toBeDisabled();
@@ -370,7 +381,7 @@ describe("EngineeringSettings stage configuration", () => {
 
   it("hides stage mutation controls from non-deciders", () => {
     const roadmap = buildEngineeringRoadmap([], baseConfig.stages, 1);
-    renderWithI18n(
+    renderSettings(
       <EngineeringSettings
         config={baseConfig}
         roadmap={roadmap}
@@ -391,6 +402,7 @@ describe("EngineeringSettings stage configuration", () => {
     );
 
     expect(screen.getByText("Foundation")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enforce" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add milestone" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit name and goal" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Set as current milestone" })).not.toBeInTheDocument();

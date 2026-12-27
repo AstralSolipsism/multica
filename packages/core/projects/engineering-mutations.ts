@@ -180,3 +180,5 @@ export function useImportWikiObsidianVault() {
   });
 }
 export { useApplyWikiImpact } from "./impact-apply-queries";
+
+export { useCheckIssueRelease, useSetReleasePolicy } from "./release-gates";

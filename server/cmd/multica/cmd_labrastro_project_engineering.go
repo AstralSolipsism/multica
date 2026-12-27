@@ -69,7 +69,7 @@ func newLabrastroProjectEngineeringCmd() *cobra.Command {
 	clearCmd.Flags().String("output", "text", "Output format: text or json")
 
 	milestoneCmd.AddCommand(listCmd, setCmd, clearCmd)
-	cmd.AddCommand(milestoneCmd)
+	cmd.AddCommand(milestoneCmd, newReleasePolicyCmd())
 	return cmd
 }
 

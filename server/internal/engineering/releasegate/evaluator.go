@@ -1,0 +1,137 @@
+package releasegate
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+)
+
+type Policy struct {
+	ReleaseGateMode  string `json:"release_gate_mode"`
+	RequireReview    bool   `json:"require_review"`
+	RequireQa        bool   `json:"require_qa"`
+	RequireTests     bool   `json:"require_tests"`
+	RequireBoundary  bool   `json:"require_boundary"`
+	RequireDecisions bool   `json:"require_decisions"`
+}
+
+type MissingItem struct {
+	Code     string `json:"code"`
+	Detail   string `json:"detail"`
+	Recovery string `json:"recovery_action"`
+}
+
+const BoundaryNotice = "Merges outside the managed proxy, including GitHub web merges, can only be audited after the event (external_merge_unverified)."
+
+type Result struct {
+	Mode    string        `json:"release_gate_mode"`
+	Allowed bool          `json:"allowed"`
+	Missing []MissingItem `json:"missing_items"`
+	Notice  string        `json:"platform_merge_boundary_notice"`
+}
+
+type Input struct {
+	Target             string
+	PR                 string
+	Expected           Patch
+	Patches            []traceability.Patch
+	Verdicts           []traceability.Verdict
+	IncompleteContract bool
+	OpenQuestion       bool
+}
+
+func (r *Result) miss(code, detail, recovery string) {
+	r.Missing = append(r.Missing, MissingItem{code, detail, recovery})
+	r.Allowed = r.Mode != "enforce"
+}
+
+func exempt(v *traceability.Verdict) bool {
+	return v != nil && v.Outcome == "exempted" && v.Validity == "valid" && !v.SourceMismatch && strings.TrimSpace(v.Summary) != ""
+}
+
+func (r *Result) checkVerdict(pr, stage string, v *traceability.Verdict) {
+	if v.Approved() || exempt(v) {
+		return
+	}
+	reason := "missing"
+	if v != nil {
+		switch {
+		case v.Validity != "valid":
+			reason = v.Validity
+		case v.SourceMismatch:
+			reason = "source_mismatch"
+		default:
+			reason = v.Outcome
+		}
+	}
+	r.miss(stage+"_"+reason, pr+stage+" decision is "+strings.ReplaceAll(reason, "_", " ")+".", "Record a current "+stage+" decision from the assigned reviewer for this patch and contract.")
+}
+
+// Evaluate each delivery PR separately. An issue without a linked patch has
+// no code review obligations. An explicit merge must always name a live link.
+func (p Policy) Evaluate(in Input) Result {
+	r := Result{Mode: p.ReleaseGateMode, Allowed: true, Missing: []MissingItem{}, Notice: BoundaryNotice}
+	if r.Mode == "off" || in.Target == "qa" && !p.RequireReview {
+		return r
+	}
+	if in.IncompleteContract {
+		r.miss("contract_unavailable", "A bound version is unavailable or outside its approved scope.", "Check access, approval and the issue's target bindings.")
+	}
+	if in.Target != "qa" && p.RequireDecisions && in.OpenQuestion {
+		r.miss("open_question", "A human decision is pending.", "Answer or dismiss open question cards on the issue.")
+	}
+	matched := false
+	for _, patch := range in.Patches {
+		if patch.State == "closed" || in.Target == "merge" && patch.ID != in.PR {
+			continue
+		}
+		matched = true
+		prefix := fmt.Sprintf("PR #%d · ", patch.Number)
+		if patch.Head == "" || patch.Base == "" || in.PR != "" && (patch.Head != in.Expected.Head || in.Expected.Base != "" && patch.Base != in.Expected.Base) {
+			r.miss("stale_patch", prefix+"The comparison is unknown or changed.", "Refresh the linked PR and review its current head and base.")
+			continue
+		}
+		reviews := traceability.LatestReviews(patch.ID, in.Verdicts)
+		if a := reviews.Admission; a != nil && (a.Outcome == "blocked" || a.Outcome == "changes_requested") && p.RequireReview {
+			r.checkVerdict(prefix, "admission", a)
+		}
+		if exempt(reviews.Admission) {
+			continue
+		}
+		if p.RequireReview {
+			r.checkVerdict(prefix, "review", reviews.Review)
+		}
+		if in.Target == "qa" {
+			continue
+		}
+		if p.RequireQa {
+			r.checkVerdict(prefix, "qa", reviews.QA)
+			if reviews.SameReviewer() {
+				r.miss("independent_qa", prefix+"Review and QA have the same author.", "Ask an independent QA reviewer to verify this comparison.")
+			}
+		}
+		if p.RequireTests && !reviews.TestsPassed() {
+			r.miss("tests_missing", prefix+"No current passing test result.", "Record a passing result with --test-passed-ref on an approved review or QA verdict.")
+		}
+		if p.RequireBoundary && !in.IncompleteContract {
+			const recover = "Run multica issue boundary-check run <issue-id> --pr <number> --worktree . --base-sha <base> on the current patch."
+			switch {
+			case patch.Boundary == "stale_patch":
+				r.miss("boundary_stale", prefix+"The report belongs to an earlier comparison.", recover)
+			case patch.StaleModel:
+				r.miss("boundary_stale", prefix+"The model changed or could not be selected.", recover)
+			case patch.Boundary == "violated":
+				r.miss("boundary_violated", prefix+"A forbidden dependency was found.", "Resolve the reported dependency and rerun the boundary check.")
+			case patch.Boundary == "passed_with_unknowns":
+				r.miss("boundary_uncertain", prefix+"The report has unknown or uncovered dependencies.", "Resolve the findings and rerun with complete source and test coverage.")
+			case patch.Boundary != "passed" && patch.Boundary != "no_model":
+				r.miss("boundary_missing", prefix+"No report matches this comparison.", recover)
+			}
+		}
+	}
+	if in.Target == "merge" && (in.PR == "" || !matched) {
+		r.miss("pr_not_linked", "The target PR is not an active link.", "Select an active PR linked to this issue.")
+	}
+	return r
+}

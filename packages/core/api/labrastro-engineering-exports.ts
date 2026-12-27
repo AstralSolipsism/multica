@@ -73,3 +73,5 @@ export type {
 } from "./labrastro-clause-binding-api";
 
 export type { WikiVaultImport } from "./labrastro-engineering-schemas";
+
+export { releaseWarnings, type ReleasePolicy, type ReleaseCheck, type ReleaseTarget } from "./labrastro-release-gate-api";

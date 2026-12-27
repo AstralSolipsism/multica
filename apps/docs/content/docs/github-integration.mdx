@@ -124,6 +124,12 @@ The check runs when a PR event touches the issue: a linked PR merges, a PR is li
 
 The status change is written to the timeline as a system action naming the PRs, and members subscribed to the issue are notified if they turned on status change notifications.
 
+## Engineering release checks
+
+With engineering management enabled, projects silently audit release conditions by default. Project decision-makers and workspace administrators can turn checks off, show warnings, or enforce the required conditions in engineering settings. Entering QA checks only the applicable review. Managed `gh pr merge`, summarizing and completion can require current review, independent QA, passing tests, applicable architecture checks and resolved human decisions. Existing exemptions still apply.
+
+Use **Check release conditions** on the issue or run `multica issue release-check <issue-id> --pr <number>` to see missing items and how to fix them. After changing the patch or its comparison base, run `multica issue boundary-check run` for the current PR and renew the relevant approvals. Direct GitHub merges can only be audited after detection. They do not override the project’s completion rules.
+
 ## Multiple workspaces
 
 The same GitHub App installation can be connected to multiple Multica workspaces. GitHub events flow into each workspace separately and are matched against each workspace's own issue prefix.

@@ -2421,6 +2421,7 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 		}
 		result["pr_auto_complete_disabled"] = *prAutoCompleteDisabled
 	}
+	reportReleaseWarning(os.Stderr, result)
 	reportIssueRunOutcome(os.Stderr, result, noStart)
 
 	output, _ := cmd.Flags().GetString("output")
@@ -2654,6 +2655,7 @@ func runIssueStatus(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "Issue %s status changed to %s.\n", issueDisplayKey(result), status)
 	}
+	reportReleaseWarning(os.Stderr, result)
 	reportIssueRunOutcome(os.Stderr, result, noStart)
 
 	output, _ := cmd.Flags().GetString("output")

@@ -36,7 +36,7 @@ func newBaselineWikiFixture(t *testing.T) baselineWikiFixture {
 	f.memberUser = dbfx.User(t, "Baseline wiki member", "baseline-wiki-member-"+uuid.NewString()+"@example.com")
 	dbfx.Member(t, testWorkspaceID, f.memberUser, "member")
 	dbfx.Cleanup(t, `DELETE FROM project_engineering_issue_milestone WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)
-	for _, table := range []string{"project_baseline_clause", "project_baseline_clause_version", "project_baseline_clause_lineage"} {
+	for _, table := range []string{"project_baseline_clause", "project_baseline_clause_version", "project_baseline_clause_lineage", "project_engineering_release_policy", "project_engineering_release_audit"} {
 		dbfx.Cleanup(t, "DELETE FROM "+table+" WHERE workspace_id=$1 AND project_id=$2", testWorkspaceID, f.project)
 	}
 	dbfx.Cleanup(t, `DELETE FROM project_baseline_revision WHERE workspace_id=$1 AND project_id=$2`, testWorkspaceID, f.project)

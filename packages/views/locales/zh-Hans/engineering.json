@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "交付放行策略",
+    "mode": {
+      "off": "关闭",
+      "observe": "观察",
+      "warn": "提醒",
+      "enforce": "强制"
+    },
+    "hint": {
+      "off": "跳过核验，不记录审计。",
+      "observe": "静默记录缺项，允许继续。",
+      "warn": "显示缺项和补齐方式，允许继续。",
+      "enforce": "有必需项未满足时拦截，补齐后可重试。"
+    },
+    "conditions": "必需条件",
+    "require_review": "当前补丁的有效审阅",
+    "require_qa": "独立 QA 通过",
+    "require_tests": "测试通过证据",
+    "require_boundary": "有适用模型时通过架构边界检查",
+    "require_decisions": "人类决定已处理",
+    "qaHint": "进入 QA 只核验适用的前置审阅。已有免审规则继续生效。",
+    "notice": "平台代理在提交合并前核验。直接在 GitHub 合并时，平台只能在检测到合并后审计。",
+    "check": "运行放行核验",
+    "target": {
+      "qa": "进入 QA",
+      "summarizing": "进入总结",
+      "done": "完成",
+      "merge": "合并"
+    },
+    "blocked": "暂不放行",
+    "permitted": "存在缺项，允许继续",
+    "passed": "核验通过",
+    "failed": "读取或更新放行核验失败，请重试。"
+  },
   "title": "工程管理",
   "views": {
     "label": "工程管理视图",

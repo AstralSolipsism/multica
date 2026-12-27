@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { releaseWarnings } from "./labrastro-release-gate-api";
 import { ApiClient } from "./client";
 
 // The wiki surface rides the shared labrastro transport; pin request shapes
@@ -13,6 +14,30 @@ function stub(body: Record<string, unknown>, status = 200) {
 const workspaceHeaders = { "X-Workspace-ID": "ws-1", "X-Workspace-Slug": "" };
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("release gates", () => {
+  it("preserves actionable conflicts and recognizes warnings on partial batches", async () => {
+    const item = { code: "tests_missing", detail: "No result", recovery_action: "Run tests" };
+    const decision = { code: "release_gate_blocked", release_gate_mode: "enforce", allowed: false,
+      missing_items: [item], platform_merge_boundary_notice: "External merges are audited" };
+    const transport = vi.fn().mockReturnValueOnce(stub(decision, 409)).mockReturnValueOnce(stub({ code: "other" }, 409))
+      .mockReturnValueOnce(stub({ allowed: true })).mockReturnValueOnce(stub({}));
+    vi.stubGlobal("fetch", transport);
+    const api = new ApiClient("https://example.test");
+    const target = { pull_request_id: "pr", expected_head_sha: "a", expected_base_sha: "b" };
+    await expect(api.checkIssueRelease("ws-1", "i", target)).resolves.toMatchObject({ allowed: false, missing_items: [item] });
+    expect(transport.mock.calls[0]?.[1]?.body).toEqual(JSON.stringify(target));
+    await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ status: 409 });
+    await expect(api.checkIssueRelease("ws-1", "i", target)).rejects.toMatchObject({ body: { code: "response_unreadable" } });
+    await expect(api.releasePolicy("ws-1", "p", { require_qa: false })).rejects.toMatchObject({ body: { code: "response_unconfirmed" } });
+    const warning = { ...decision, release_gate_mode: "warn", allowed: true };
+    transport.mockReturnValueOnce(stub({ updated: 1, results: [
+      { issue_id: "1", outcome: "skipped", release_check: decision },
+      { issue_id: "2", identifier: "APP-2", outcome: "updated", release_check: warning },
+    ] }));
+    expect(releaseWarnings(await api.batchUpdateIssues(["1", "2"], { status: "done" }))).toEqual([{ ...item, identifier: "APP-2" }]);
+  });
+});
 
 describe("wiki api methods", () => {
   it("keeps unfamiliar verdicts readable and never assumes current approval", async () => {

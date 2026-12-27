@@ -1,4 +1,38 @@
 {
+  "release": {
+    "title": "交付放行策略",
+    "mode": {
+      "off": "關閉",
+      "observe": "觀察",
+      "warn": "提醒",
+      "enforce": "強制"
+    },
+    "hint": {
+      "off": "略過檢查，不記錄稽核。",
+      "observe": "靜默記錄缺項，允許繼續。",
+      "warn": "顯示缺項與補齊方式，允許繼續。",
+      "enforce": "必需條件未滿足時攔截，補齊後可重試。"
+    },
+    "conditions": "必要條件",
+    "require_review": "目前修補程式的有效審查",
+    "require_qa": "通過獨立 QA",
+    "require_tests": "測試通過證據",
+    "require_boundary": "有適用模型時通過架構邊界檢查",
+    "require_decisions": "人工決策已處理",
+    "qaHint": "進入 QA 只檢查適用的前置審查。既有豁免仍有效。",
+    "notice": "平台代理在提交合併前檢查。直接在 GitHub 合併時，平台只能在偵測到合併後稽核。",
+    "check": "檢查放行條件",
+    "target": {
+      "qa": "進入 QA",
+      "summarizing": "進入總結",
+      "done": "完成",
+      "merge": "合併"
+    },
+    "blocked": "暫不放行",
+    "permitted": "有缺項，允許繼續",
+    "passed": "檢查通過",
+    "failed": "讀取或更新放行檢查失敗，請重試。"
+  },
   "title": "工程總覽",
   "views": {
     "label": "工程視圖",

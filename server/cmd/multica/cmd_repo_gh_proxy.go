@@ -44,6 +44,9 @@ type ghInvocationInfo struct {
 	RepoURL          string
 	OperationKind    string // "repo" | "host_only"
 	PRMutating       bool
+	SkipMergeCheck   bool
+	FlagsEnd         int
+	MatchHead        string
 	PRSubcommand     string
 	TargetPRNumber   int
 	TargetPRSelector string // PR number ("73") or explicit branch name ("feature/update")
@@ -51,7 +54,7 @@ type ghInvocationInfo struct {
 
 var ghPRURLPattern = regexp.MustCompile(`https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)`)
 
-func runRepoGHProxy(_ *cobra.Command, args []string) error {
+func runRepoGHProxy(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	}
@@ -111,6 +114,14 @@ func runRepoGHProxy(_ *cobra.Command, args []string) error {
 	}
 
 	cmdEnv := buildGHEnv(os.Environ(), authResp)
+	var confirm func()
+	if daemonPort != "" && info.PRSubcommand == "merge" && !info.SkipMergeCheck {
+		var err error
+		args, confirm, err = preflightGHMerge(cmd, realGH, cmdEnv, cwd, &info, args)
+		if err != nil {
+			return err
+		}
+	}
 	execCmd := exec.Command(realGH, args...)
 	execCmd.Env = cmdEnv
 	execCmd.Stdin = os.Stdin
@@ -145,6 +156,9 @@ func runRepoGHProxy(_ *cobra.Command, args []string) error {
 
 	if shouldLocalSync {
 		syncObservedGHPR(realGH, cmdEnv, cwd, info, stdoutBuf.String(), daemonPort, taskToken)
+	}
+	if confirm != nil {
+		confirm()
 	}
 	return nil
 }
@@ -265,6 +279,7 @@ func buildGHEnv(base []string, auth ghProxyAuthResponse) []string {
 // `-t`, `-f`, etc.) are NEVER scanned for repository or PR URLs.
 func classifyGHInvocation(args []string, envGHRepo, cwd string) ghInvocationInfo {
 	var info ghInvocationInfo
+	info.FlagsEnd = len(args)
 	info.OperationKind = "repo"
 
 	var positionals []string
@@ -277,6 +292,7 @@ func classifyGHInvocation(args []string, envGHRepo, cwd string) ghInvocationInfo
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
+			info.FlagsEnd = i
 			positionals = append(positionals, args[i+1:]...)
 			break
 		}
@@ -331,6 +347,16 @@ func classifyGHInvocation(args []string, envGHRepo, cwd string) ghInvocationInfo
 			}
 			if len(positionals) >= 2 {
 				curSub = strings.ToLower(positionals[1])
+			}
+			if curTop == "pr" && curSub == "merge" {
+				switch {
+				case arg == "--help" || arg == "-h" || arg == "--disable-auto" || arg == "--disable-auto=true":
+					info.SkipMergeCheck = true
+				case arg == "--match-head-commit" && i+1 < len(args):
+					info.MatchHead = args[i+1]
+				case strings.HasPrefix(arg, "--match-head-commit="):
+					info.MatchHead = strings.TrimPrefix(arg, "--match-head-commit=")
+				}
 			}
 			if ghFlagTakesValueFor(curTop, curSub, arg) && i+1 < len(args) {
 				i++

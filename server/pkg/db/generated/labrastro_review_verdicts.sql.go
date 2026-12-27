@@ -140,7 +140,12 @@ WITH requested AS (
 )
 SELECT p.kind, p.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha, p.html_url, p.state, b.id AS check_id, COALESCE(b.status, '')::text AS boundary_status,
        b.c4_revision_id, COALESCE(b.c4_revision_number, 0)::int AS c4_revision_number,
-       COALESCE(b.findings, '[]')::jsonb AS findings
+       COALESCE(b.findings, '[]')::jsonb AS findings,
+       (b.id IS NULL AND EXISTS (
+           SELECT 1 FROM issue_pr_boundary_check prev
+           WHERE prev.workspace_id = $1 AND prev.issue_id = p.issue_id AND prev.project_id = i.project_id
+             AND prev.pull_request_kind = p.kind AND prev.pull_request_id = p.id
+       ))::boolean AS stale_comparison
 FROM linked p JOIN requested i ON i.issue_id = p.issue_id
 LEFT JOIN LATERAL (
     SELECT c.id, c.status, c.c4_revision_id, c.c4_revision_number, c.findings FROM issue_pr_boundary_check c
@@ -171,6 +176,7 @@ type ListReviewPatchesRow struct {
 	C4RevisionID     pgtype.UUID `json:"c4_revision_id"`
 	C4RevisionNumber int32       `json:"c4_revision_number"`
 	Findings         []byte      `json:"findings"`
+	StaleComparison  bool        `json:"stale_comparison"`
 }
 
 // Only findings from the current comparison may supplement a partial delta.
@@ -198,6 +204,7 @@ func (q *Queries) ListReviewPatches(ctx context.Context, arg ListReviewPatchesPa
 			&i.C4RevisionID,
 			&i.C4RevisionNumber,
 			&i.Findings,
+			&i.StaleComparison,
 		); err != nil {
 			return nil, err
 		}

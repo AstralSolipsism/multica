@@ -4536,6 +4536,7 @@ const BatchIssueResultSchema = z
       issue_id: value.issue_id,
       identifier: value.identifier,
       outcome: BATCH_ISSUE_OUTCOMES.includes(value.outcome) ? (value.outcome as BatchIssueOutcome) : "skipped",
+      ...(value.release_check ? { release_check: value.release_check } : {}),
       code: value.code,
       message: value.message,
     }),
