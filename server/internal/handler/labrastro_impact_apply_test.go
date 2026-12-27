@@ -193,6 +193,16 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	if len(result.Results) != 1 || len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
 		t.Fatal(result, view)
 	}
+	outside := func(title string) string {
+		other := dbfx.Issue(t, title, testutil.Cols{"project_id": f.project})
+		env.milestone(other, 2)
+		env.change(other)
+		return other
+	}
+	env.complete(env.basis, outside("Completed in M2"))
+	outside("Open in M2")
+	env.change(id)
+	env.complete(env.target, id)
 }
 
 func TestImpactApplyScopeAndRevocation(t *testing.T) {

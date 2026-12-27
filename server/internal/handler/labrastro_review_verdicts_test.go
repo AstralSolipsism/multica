@@ -44,26 +44,45 @@ func TestReviewClauseScope(t *testing.T) {
 	env.milestone(issue, 1)
 	digest := claim(true)
 	review("POST", digest).Want(201)
-	check := func(want string) {
+	check := func(target, want string) traceBinding {
 		t.Helper()
 		var list verdictList
 		review("GET", "").Want(200).JSON(&list)
 		var matrix struct{ Items []traceRow }
 		f.matrix("issue=" + issue).Want(200).JSON(&matrix)
-		binding := matrix.Items[0].Bindings[0]
-		if list.Items[0].Validity != want || binding.Verdicts[0].Validity != want || binding.Receipts[0].Snapshot != digest || binding.Target.ID != env.target {
-			t.Fatalf("expected %s, got %+v and %+v", want, list, binding)
+		bindings := matrix.Items[0].Bindings
+		i := slices.IndexFunc(bindings, func(b traceBinding) bool { return b.Target.ID == target })
+		if i < 0 || len(bindings[i].Verdicts) == 0 {
+			t.Fatalf("missing verdict for target %s", target)
 		}
+		v, traced := list.Items[0], bindings[i].Verdicts[0]
+		if v.ID.String() != traced.ID || v.Validity != want || traced.Validity != want {
+			t.Fatalf("expected %s for %s, review %s=%s, matrix %s=%s", want, target, v.ID, v.Validity, traced.ID, traced.Validity)
+		}
+		return bindings[i]
 	}
-	check("valid")
+	check(env.target, "valid")
 	env.milestone(issue, 2)
 	wantBaselineWikiCode(t, review("POST", claim(false)), 409, "contract_targets_unavailable")
-	check("stale_contract")
-	issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	change := check(env.target, "stale_contract")
+	if change.Receipts[0].Snapshot != digest {
+		t.Fatal(change.Receipts)
+	}
+
+	// Adding an out-of-scope change leaves the delivered digest unchanged.
+	follows := issueBaselineTestBody(env, "follows", "", env.basis)
+	follows["id"] = change.ID
+	issueBaselineTestRequest(env, "member", "PUT", issue, follows).Want(200)
+	current, _ := readContractContext(f, issue, "member")
+	review("POST", current.Preview.SnapshotSHA256).Want(201)
+	check(env.basis, "valid")
+	env.change(issue)
 	mixed, _ := readContractContext(f, issue, "member")
-	if len(mixed.Preview.AssembledClauses) != 1 || mixed.Preview.AssembledClauses[0].TargetClauseVersionID != env.basis {
+	if mixed.Preview.SnapshotSHA256 != current.Preview.SnapshotSHA256 ||
+		len(mixed.Preview.AssembledClauses) != 1 || mixed.Preview.AssembledClauses[0].TargetClauseVersionID != env.basis {
 		t.Fatal(mixed)
 	}
+	check(env.basis, "stale_contract")
 	wantBaselineWikiCode(t, review("POST", mixed.Preview.SnapshotSHA256), 409, "contract_targets_unavailable")
 	env.milestone(issue, 1)
 	env.complete(env.target, issue)

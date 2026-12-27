@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -132,9 +130,7 @@ func (env issueBaselineTestEnv) milestone(issue string, n int) {
 func (env issueBaselineTestEnv) complete(wantEffective string, ids ...string) {
 	t := env.f.t
 	t.Helper()
-	h := *testHandler
-	h.Bus = events.New()
-	h.RegisterLabrastroBaselineClauseRoutes(chi.NewRouter())
+	h := newEngineeringTestHandler()
 	status := map[string]string{"status": "done"}
 	if len(ids) == 1 {
 		testutil.Call(t, h.UpdateIssue, withURLParam(newRequest("PUT", "/api/issues/"+ids[0], status), "id", ids[0])).Want(200)

@@ -471,13 +471,17 @@ func (s *engineeringState) loadTraceContracts(ctx context.Context, hidden projec
 			t.active = false
 			continue
 		}
-		applies, err := clauses.TargetApplies(b.VersionState, b.AppliesToScope, b.IssueID, b.Milestone, t.issue.CreatedAt.Time, b.ApprovedAt.Time)
-		if err != nil {
-			return err
-		}
-		if !applies {
-			t.contract.Incomplete = true
-			continue
+		// Keep the complete set of delivered pins in a finished issue's digest.
+		// addBinding still checks each clause against its own current target.
+		if t.active && t.category != issuestatus.CategoryDone {
+			applies, err := clauses.TargetApplies(b.VersionState, b.AppliesToScope, b.IssueID, b.Milestone, t.issue.CreatedAt.Time, b.ApprovedAt.Time)
+			if err != nil {
+				return err
+			}
+			if !applies {
+				t.contract.Incomplete = true
+				continue
+			}
 		}
 		t.contract.Clauses = append(t.contract.Clauses, traceability.Clause{
 			TargetProjectID: b.TargetProjectID.String(), ClauseID: b.ClauseID.String(), RelationKind: b.RelationKind,

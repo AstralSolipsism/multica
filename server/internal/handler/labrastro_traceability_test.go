@@ -164,26 +164,41 @@ func TestTraceabilityCompletedActivation(t *testing.T) {
 }`+"\n```")
 	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
 	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
+	// Only BR-1 activates on completion. BR-2 stays pending for milestone 1.
+	f.create("admin", "Policy", "policy", nil, nil, "## [BR-2] Policy\nOld")
+	f.tryWrite("admin", "policy", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-2] Policy\nNext", "draft_clause_keys": []string{"BR-2"}}).Want(200)
+	policy := issueBaselineTestEnv{f: f}
+	dbfx.QueryRow(t, "SELECT clause_id,id FROM project_baseline_clause_version WHERE project_id=$1 AND version_state='draft'", f.project).Scan(&policy.clause, &policy.target)
+	policy.approve(map[string]any{"kind": "milestone", "milestone": "M1"})
+	env.milestone(issue, 1)
+	issueBaselineTestRequest(policy, "member", "POST", issue, issueBaselineTestBody(policy, "follows", "", policy.target)).Want(200)
 	_, post := traceDelivery(t, env, issue)
 	post("primary_review")
 	post("qa", dbfx.Comment(t, issue, "Refund test passed"))
-	read := func(want traceability.State) traceBinding {
+	read := func(key string, want traceability.State) traceBinding {
 		t.Helper()
 		var got struct{ Items []traceRow }
-		f.matrix("issue=" + issue).Want(200).JSON(&got)
+		f.matrix("clause=" + key + "&issue=" + issue).Want(200).JSON(&got)
 		if len(got.Items) != 1 || got.Items[0].Current != want {
 			t.Fatal(got)
 		}
 		return got.Items[0].Bindings[0]
 	}
-	checkID := read(traceability.Verified).Patches[0].CheckID
+	checkID := read("BR-1", traceability.Verified).Patches[0].CheckID
 	env.complete(env.target, issue)
-	testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"project_id": nil}, map[string]string{"id": issue})).Want(200)
-	if b := read(traceability.Verified); !b.Historical || b.Target.VersionState != "effective" || checkID == "" || b.Patches[0].CheckID != checkID {
+	read("BR-1", traceability.Verified)
+	testutil.Call(t, newEngineeringTestHandler().UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"project_id": nil}, map[string]string{"id": issue})).Want(200)
+	if dbfx.Count(t, "SELECT count(*) FROM project_engineering_issue_milestone WHERE issue_id=$1", issue) != 0 {
+		t.Fatal("move retained the delivery milestone")
+	}
+	if b := read("BR-1", traceability.Verified); !b.Historical || b.Target.VersionState != "effective" || checkID == "" || b.Patches[0].CheckID != checkID {
+		t.Fatal(b)
+	}
+	if b := read("BR-2", traceability.NeedsConfirmation); b.Target.VersionState != "approved_pending" || b.Verdicts[0].Validity != "stale_contract" {
 		t.Fatal(b)
 	}
 	testutil.Call(t, testHandler.LabrastroPatchEngineering, f.request("session", "PATCH", "/engineering", map[string]any{"enabled": false}, nil)).Want(200)
-	if b := read(traceability.NeedsConfirmation); b.Cells.QA == traceability.Verified || b.Patches[0].CheckID != checkID {
+	if b := read("BR-1", traceability.NeedsConfirmation); b.Cells.QA == traceability.Verified || b.Patches[0].CheckID != checkID {
 		t.Fatal(b)
 	}
 }
@@ -192,6 +207,8 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f
 	issue := dbfx.Issue(t, "Apply refund window", testutil.Cols{"project_id": f.project})
+	other := newIssueBaselineTestEnv(t, false)
+	other.change(issue)
 	pr, post := traceDelivery(t, env, issue)
 	comment := dbfx.Comment(t, issue, "Verified checkout")
 	file := unlinkedIssueAttachment(t, issue)
@@ -240,6 +257,8 @@ func TestTraceabilityVersionedEvidence(t *testing.T) {
 		t.Fatal(b)
 	}
 	testutil.Call(t, testHandler.UpdateIssue, f.request("session", "PUT", "/api/issues/"+issue, map[string]any{"status": "done"}, map[string]string{"id": issue})).Want(200)
+	read(traceability.Verified)
+	other.f.fullWrite("admin", "rules", 3, "Removed")
 	if b = read(traceability.Verified); !b.Historical || !b.Verdicts[0].Latest || b.Verdicts[0].Validity != "valid" {
 		t.Fatal(b)
 	}
