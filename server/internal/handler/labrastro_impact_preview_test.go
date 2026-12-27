@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -122,9 +123,19 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 		}
 		env.complete(env.target, issue)
 
-		for i, content := range []string{plain, bold, plain} {
-			f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3 + len(drafts) + i, "content_markdown": content, "edit_kind_hint": "editorial"}).Want(200)
+		follower := dbfx.Issue(t, "Follow window", testutil.Cols{"project_id": f.project, "status": "in_progress"})
+		issueBaselineTestRequest(env, "member", "POST", follower, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+		save := func(base int, content string) {
+			f.tryWrite("admin", "rules", map[string]any{"base_revision_number": base, "content_markdown": content, "edit_kind_hint": "editorial"}).Want(200)
 		}
+		restored := 4 + len(drafts)
+		save(restored-1, plain)
+		actions := f.impactPlan(2, restored).Actions
+		if len(actions) != 1 || actions[0].Kind != followup.Notify || actions[0].IssueID != follower {
+			t.Errorf("r2 -> r%d: expected one notification for %s, got %+v", restored, follower, actions)
+		}
+		save(restored, bold)
+		save(restored+1, plain)
 		return env
 	}
 	check := func(env issueBaselineTestEnv, from, to int, edit, outcome string) {
@@ -145,10 +156,49 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 	check(env, 4, 5, "contract_change", "affected")
 	check(env, 2, 5, "contract_change", "affected")
 
+	// r5 withdrew the bold draft before activation. Only r6 reuses r3.
+	withdrawn := afterActivation(bold, plain)
+	check(withdrawn, 3, 7, "editorial", "confirmed_no_impact")
+	check(withdrawn, 5, 7, "contract_change", "affected")
+	check(withdrawn, 6, 7, "editorial", "confirmed_no_impact")
+	check(withdrawn, 7, 6, "editorial", "confirmed_no_impact")
+
+	// Identical saves on either side of activation inherit different versions.
+	carried := afterActivation(bold, plain, plain)
+	check(carried, 6, 8, "contract_change", "affected")
+	check(carried, 7, 8, "editorial", "confirmed_no_impact")
+
 	// r5 now has its own draft row with the same hash as r3 and r7.
 	repeated := afterActivation(bold, plain, bold)
 	check(repeated, 5, 8, "contract_change", "affected")
 	check(repeated, 7, 8, "editorial", "confirmed_no_impact")
+}
+
+func TestImpactPreviewHeadingIdentity(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	const implicit, explicit = "## Window\n21 days", "## [BR-4] Window\n21 days"
+	f.create("admin", "Rules", "rules", nil, nil, "## Period\n21 days")
+	f.fullWrite("admin", "rules", 1, implicit)
+	var got traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&got)
+	if len(got.Changes) != 1 || got.Changes[0].ClauseID == "" || got.Changes[0].Operation != "modified" ||
+		got.Changes[0].Edit != "editorial" || !slices.Equal(got.Changes[0].Lineage, []string{"renamed"}) {
+		t.Fatal(got.Changes)
+	}
+	f.fullWrite("admin", "rules", 2, implicit+"\n"+explicit)
+	f.fullWrite("admin", "rules", 3, implicit)
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 3, "to_revision": 4}).Want(200).JSON(&got)
+	if len(got.Changes) != 1 || got.Changes[0].Ref != "BR-4" || got.Changes[0].Operation != "removed" {
+		t.Fatal(got.Changes)
+	}
+
+	// Check both collision directions independently of the order of clause IDs.
+	a, b := newImpactRevision("page", implicit), newImpactRevision("page", explicit)
+	if a.sectionKey(c4Clause{Key: "BR-4", Anchor: "BR-4"}, b.sections[0].Hash) != "" ||
+		b.sectionKey(c4Clause{Key: "page#Window", Anchor: "Window"}, a.sections[0].Hash) != "" {
+		t.Fatal("identical text rebound a missing key")
+	}
 }
 
 func TestImpactPreviewAggregatedEdge(t *testing.T) {
