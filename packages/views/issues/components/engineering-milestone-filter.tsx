@@ -1,8 +1,8 @@
 "use client";
 
-import { engineeringMilestoneOptions } from "@multica/core/projects/queries";
-import { createContext, useContext, useMemo } from "react";
-import type { EngineeringConfig, EngineeringStage } from "@multica/core/api";
+import { engineeringMilestoneOptions, useEngineeringIssues, type EngineeringIssueConfig } from "@multica/core/projects/queries";
+import { useMemo } from "react";
+import type { EngineeringStage } from "@multica/core/api";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
 import type { Issue } from "@multica/core/types";
 import { Flag } from "@multica/ui/icons";
@@ -12,13 +12,6 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useT } from "../../i18n";
 import type { FilterChip } from "./filter-chips-bar";
-
-export interface EngineeringIssueConfig {
-  engineering: EngineeringConfig;
-  issueMilestones: Readonly<Record<string, number>>;
-}
-
-export const EngineeringIssuesContext = createContext<EngineeringIssueConfig | null>(null);
 
 export function useMilestoneOptions(stages: readonly EngineeringStage[], bindings: Readonly<Record<string, number>>, current: number, allowNew = false) {
   const { t } = useT("engineering");
@@ -32,19 +25,19 @@ export function useMilestoneOptions(stages: readonly EngineeringStage[], binding
 }
 
 export function useEngineeringFilterLabel() {
-  const config = useContext(EngineeringIssuesContext);
+  const config = useEngineeringIssues();
   const { t } = useT("engineering");
   return config ? t(($) => $.milestone.label) : null;
 }
 
 export function useEngineeringMilestone() {
-  const config = useContext(EngineeringIssuesContext);
+  const config = useEngineeringIssues();
   const value = useViewStore((s) => s.engineeringMilestone);
   return config ? value : undefined;
 }
 
 export function useEngineeringGanttIssues(issues: Issue[]) {
-  const config = useContext(EngineeringIssuesContext);
+  const config = useEngineeringIssues();
   const value = useEngineeringMilestone();
   return useMemo(() => config && value !== undefined
     ? issues.filter((issue) => (config.issueMilestones[issue.id] ?? 0) === value)
@@ -52,7 +45,7 @@ export function useEngineeringGanttIssues(issues: Issue[]) {
 }
 
 export function useEngineeringChip(): FilterChip | null {
-  const config = useContext(EngineeringIssuesContext);
+  const config = useEngineeringIssues();
   const value = useEngineeringMilestone();
   const store = useViewStoreApi();
   const { t } = useT("engineering");
@@ -67,7 +60,7 @@ export function useEngineeringChip(): FilterChip | null {
 }
 
 export function EngineeringMilestoneFilter({ children }: { children: React.ReactNode }) {
-  const config = useContext(EngineeringIssuesContext);
+  const config = useEngineeringIssues();
   if (!config) return null;
   return <MilestoneMenu {...config}>{children}</MilestoneMenu>;
 }

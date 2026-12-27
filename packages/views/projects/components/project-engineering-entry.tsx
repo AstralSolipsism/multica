@@ -1,9 +1,6 @@
 "use client";
 
-import { type EngineeringIssueConfig } from "../../issues/components/engineering-milestone-filter";
-import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
-import { issueViewListOptions } from "@multica/core/issue-views/queries";
-import { savedViewItemId } from "@multica/core/issue-views/sidebar-views";
+import { issueViewContainerKey, issueViewListOptions, savedViewItemId, useActiveIssueViewStore } from "@multica/core/issue-views";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -24,6 +21,7 @@ import { useDagGraph } from "@multica/core/issues/dag/use-dag-data";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import {
   compareRfc3339Nano,
+  type EngineeringIssueConfig,
   engineeringProjectKeys,
   projectEngineeringConfigOptions,
   projectEngineeringDecisionIssuesOptions,

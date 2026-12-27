@@ -1,13 +1,10 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { issueKeys, issueListOptions } from "@multica/core/issues/queries";
+import { getIssueSurfaceViewStore, issueKeys, issueListOptions, ViewStoreProvider } from "@multica/core/issues";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
-import { getIssueSurfaceViewStore, ViewStoreProvider } from "@multica/core/issues/stores";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
-import { issueViewContainerKey, useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
-import { issueViewListOptions } from "@multica/core/issue-views/queries";
-import { savedViewItemId } from "@multica/core/issue-views/sidebar-views";
+import { issueViewContainerKey, issueViewListOptions, savedViewItemId, useActiveIssueViewStore } from "@multica/core/issue-views";
 import { IssueViewSchema } from "@multica/core/api/schemas";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { setApiInstance, ApiError } from "@multica/core/api";
@@ -16,9 +13,9 @@ import { projectKeys, projectWikiPageOptions, WIKI_PAGE_READ_OPTIONS } from "@mu
 import { useModalStore } from "@multica/core/modals";
 import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
-import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
+import { EngineeringDecisions } from "./engineering-decisions";
 import { ProjectDetail } from "./project-detail";
 import { waitForEngineeringPreloads } from "./project-engineering-entry";
 import { readSavedWorkbenchExpanded, saveWorkbenchExpanded, saveWorkbenchTab } from "./workbench-storage";
@@ -126,9 +123,10 @@ vi.mock("@multica/ui/components/ui/sheet", () => ({
   Sheet: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("../../editor", () => ({
+vi.mock("../../editor", async (importOriginal) => ({
+  ...await importOriginal<object>(),
   TitleEditor: ({ defaultValue }: { defaultValue: string }) => <div>{defaultValue}</div>,
-  ContentEditor: () => <div />, ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div>,
+  ContentEditor: () => <div />,
 }));
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
 vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
@@ -143,7 +141,9 @@ vi.mock("./engineering-board", () => ({
 }));
 vi.mock("./project-workbench-chat", () => ({ ProjectWorkbenchChat: ({ menu }: { menu: React.ReactNode }) => menu }));
 vi.mock("../../issues/components/issue-detail", () => ({
-  IssueDetail: ({ leadingAction }: { leadingAction?: React.ReactNode }) => leadingAction,
+  IssueDetail: ({ issueId, leadingAction }: { issueId: string; leadingAction?: React.ReactNode }) => (
+    <div data-testid="issue-detail" data-issue-id={issueId}>{leadingAction}</div>
+  ),
 }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null }) }));
 vi.mock("../../issues/components/issues-header", () => ({
@@ -202,6 +202,7 @@ const PROJECT: Project = {
   issue_count: 3, done_count: 1, resource_count: 0,
 };
 const engineeringResponse = (enabled: boolean) => ({
+  issueMilestones: {},
   engineering: {
     enabled, currentStage: 1, modeSummary: "", deciderMemberIds: [],
     stages: [{ stage: 1, title: "Stage 1", goal: "" }],
@@ -327,11 +328,23 @@ describe("Lead project engineering", () => {
 
   it("opens a board mention in the workbench detail and returns to Overview", async () => {
     qc.setQueryData(issueKeys.detail("workspace-1", "issue-2"), { id: "issue-2", identifier: "DEV-2", status: "todo" });
-    mocks.boardContent = <IssueMentionCard issueId="issue-2" />;
+    mocks.boardContent = (
+      <EngineeringDecisions
+        workspaceSlug="test-workspace" reviewStage={null} onReview={vi.fn()}
+        issues={[{
+          id: "issue-1", identifier: "DEV-1", title: "Check dependency", status: "blocked", parent_issue_id: null,
+          comment: {
+            type: "comment", id: "comment-1", actor_type: "member", actor_id: "user-1",
+            created_at: "2026-01-01T00:00:00Z", content: "[DEV-2](mention://issue/issue-2)",
+          },
+        }]}
+      />
+    );
     await renderWorkbench("tab=overview");
     const link = await screen.findByRole("link", { name: "DEV-2" });
     expect(link.closest("[data-peek-layout]")).toBeNull();
     fireEvent.click(link);
+    expect(screen.getByTestId("issue-detail")).toHaveAttribute("data-issue-id", "issue-2");
     const back = screen.getByTestId("project-workbench-back-btn");
     expect(back).toHaveTextContent("Overview");
     fireEvent.click(back);

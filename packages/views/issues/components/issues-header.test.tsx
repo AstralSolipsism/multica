@@ -23,7 +23,7 @@ import { baselineFromQuery, type IssueViewBaseline } from "@multica/core/issue-v
 import type { IssueProperty, IssueStatus, IssueStatusEntry } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { FilterChipsBar } from "./filter-chips-bar";
-import { EngineeringIssuesContext } from "./engineering-milestone-filter";
+import { EngineeringIssuesContext } from "@multica/core/projects/queries";
 import { issueStatusKeys } from "@multica/core/issue-statuses/queries";
 import { ColumnStatusesProvider } from "../surface/column-statuses-context";
 import { IssueDisplayControls, IssueFilterMenu } from "./issues-header";
