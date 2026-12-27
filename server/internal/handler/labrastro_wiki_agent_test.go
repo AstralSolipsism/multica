@@ -429,3 +429,56 @@ func TestWikiAgentReconcile(t *testing.T) {
 		t.Fatal("failed checks did not escalate")
 	}
 }
+
+func TestWikiProposalActivationProgress(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.start()
+	cols := testutil.Cols{"project_id": a.project}
+	first, outside := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Outside", cols)
+	var p struct{ ID string }
+	a.call("agent", "POST", "/proposals", map[string]any{"edit_kind": "contract_change", "page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "reason": "New policy", "content_markdown": "Updated"}).Want(201).JSON(&p)
+	a.call("session", "POST", "/proposals/"+p.ID+"/decide", map[string]any{
+		"decision": "approved_pending", "activation_rule": "on_bound_issues_done",
+		"applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{first}},
+	}).Want(200)
+	read := func(user string) clauseView {
+		t.Helper()
+		var rows []clauseView
+		testutil.Call(t, testHandler.baselineClauses, a.request(user, "GET", "/baseline/clauses?page=rules", nil, nil)).Want(200).JSON(&rows)
+		return rows[0]
+	}
+	row := read("session")
+	v := row.Pending
+	if !row.CanDecide || v == nil || v.RevisionNumber != 2 || row.Effective.RevisionNumber != 1 ||
+		v.ActivationRule.String != "on_bound_issues_done" || len(v.IssueIdentifiers) != 1 || v.Scope.IssueIDs[0].String() != first {
+		t.Fatalf("unexpected approval: %+v", row)
+	}
+	env := issueBaselineTestEnv{f: a.baselineWikiFixture, clause: row.ID.String(), basis: row.Effective.ID.String(), target: v.ID.String()}
+	dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE target_project_id=$1", a.project)
+	env.change(outside)
+	env.complete(env.basis, outside)
+	if got := read("member"); got.CanDecide || got.Pending.Progress == nil || got.Pending.Progress.Changes != 0 {
+		t.Fatalf("outside issue counted or permission leaked: %+v", got)
+	}
+	env.change(first)
+	if got := read("session").Pending.Progress; got == nil || got.Changes != 1 || got.Done != 0 {
+		t.Fatalf("wrong progress: %+v", got)
+	}
+	env.complete(env.target, first)
+	if got := read("member"); got.Pending != nil || got.Effective.ID != v.ID || got.Effective.IssueIdentifiers[0] != v.IssueIdentifiers[0] {
+		t.Fatalf("approval missing after activation: %+v", got)
+	}
+}
+
+func TestWikiProposalStaleBase(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	a.start()
+	var p struct{ ID string }
+	a.call("agent", "POST", "/proposals", map[string]any{"edit_kind": "contract_change", "page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "reason": "Old policy", "content_markdown": "Stale"}).Want(201).JSON(&p)
+	a.fullWrite("session", "rules", 1, "## [BR-4] Delivery\nNew rule")
+	path := "/proposals/" + p.ID + "/decide"
+	for _, decision := range []string{"effective", "approved_pending"} {
+		baselineWikiConflict(t, a.call("session", "POST", path, map[string]any{"decision": decision}), 2)
+	}
+	a.call("session", "POST", path, map[string]any{"decision": "rejected"}).Want(200)
+}

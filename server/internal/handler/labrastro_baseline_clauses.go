@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -239,9 +242,10 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "clauseId")
+	actor, err := engineeringActor(r)
+	canDecide := err == nil && actor.kind == "member" && s.isDecider()
 	if r.Method == "POST" {
-		actor, err := engineeringActor(r)
-		if err != nil || actor.kind == "agent" || !s.isDecider() {
+		if !canDecide {
 			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
 			return
 		}
@@ -279,14 +283,12 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		executor = s.tx
 	}
 	q := r.URL.Query()
-	var out json.RawMessage
-	err := executor.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(c) || jsonb_build_object('page',p.slug,
- 'effective',v.effective,'approved_pending',v.pending,'versions',v.versions,'lineage',coalesce(l.edges,'[]')) ORDER BY c.clause_key),'[]')
+	var items []clauseView
+	err = executor.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(c) || jsonb_build_object('page',p.slug,
+ 'versions',v.versions,'lineage',coalesce(l.edges,'[]')) ORDER BY c.clause_key),'[]')
  FROM project_baseline_clause c JOIN project_baseline_page p ON p.id=c.page_id
  CROSS JOIN LATERAL (
  SELECT coalesce(jsonb_agg(snapshot ORDER BY created_at DESC),'[]') versions,
- (jsonb_agg(snapshot) FILTER(WHERE version_state='effective'))->0 effective,
- (jsonb_agg(snapshot) FILTER(WHERE version_state='approved_pending'))->0 pending,
  bool_or(version_state=$6) matches
  FROM (SELECT x.created_at,x.version_state,to_jsonb(x)||jsonb_build_object('revision_number',r.revision_number,'page_id',r.page_id) snapshot
  FROM project_baseline_clause_version x JOIN project_baseline_revision r ON r.id=x.revision_id
@@ -295,17 +297,16 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
  ) v CROSS JOIN LATERAL (SELECT jsonb_agg(e ORDER BY e.created_at) edges FROM project_baseline_clause_lineage e
  WHERE e.workspace_id=c.workspace_id AND e.project_id=c.project_id AND (e.from_clause_id=c.id OR e.to_clause_id=c.id)) l
  WHERE c.workspace_id=$1 AND c.project_id=$2 AND ($3='' OR c.id::text=$3) AND ($4='' OR p.slug=$4)
- AND ($5='' OR c.clause_kind=$5) AND ($6='' OR v.matches) AND ($7 OR NOT c.retired OR $6='retired')`, s.project.WorkspaceID, s.project.ID, id, q.Get("page"), q.Get("kind"), q.Get("state"), id != "" || q.Get("include_history") == "true").Scan(&out)
+ AND ($5='' OR c.clause_kind=$5) AND ($6='' OR v.matches) AND ($7 OR NOT c.retired OR $6='retired')`, s.project.WorkspaceID, s.project.ID, id, q.Get("page"), q.Get("kind"), q.Get("state"), id != "" || q.Get("include_history") == "true").Scan(&items)
+	if err == nil {
+		err = s.describeApprovals(r, executor, items, canDecide)
+	}
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
 	}
+	var out any = items
 	if id != "" {
-		var items []json.RawMessage
-		if err = json.Unmarshal(out, &items); err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
 		if len(items) == 0 {
 			writeEngineeringError(w, baselineError(404, "clause_not_found"))
 			return
@@ -319,6 +320,98 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, out)
+}
+
+type clauseView struct {
+	db.ProjectBaselineClause
+	Page      string               `json:"page"`
+	Lineage   json.RawMessage      `json:"lineage"`
+	Versions  []*clauseVersionView `json:"versions"`
+	Effective *clauseVersionView   `json:"effective"`
+	Pending   *clauseVersionView   `json:"approved_pending"`
+	CanDecide bool                 `json:"can_decide"`
+}
+
+type clauseVersionView struct {
+	db.ProjectBaselineClauseVersion
+	RevisionNumber   int32           `json:"revision_number"`
+	PageID           pgtype.UUID     `json:"page_id"`
+	Scope            *clauses.Scope  `json:"applies_to_scope"`
+	IssueIdentifiers []string        `json:"issue_identifiers,omitempty"`
+	Restricted       int             `json:"restricted_count,omitempty"`
+	Progress         *clauseProgress `json:"activation_progress,omitempty"`
+}
+
+type clauseProgress struct {
+	Changes   int `json:"changes"`
+	Done      int `json:"done"`
+	triggered bool
+}
+
+func (s *engineeringState) describeApprovals(r *http.Request, executor dbExecutor, items []clauseView, canDecide bool) error {
+	automatic := make(map[pgtype.UUID]*clauseVersionView)
+	var scoped []*clauseVersionView
+	var ids []pgtype.UUID
+	for i := range items {
+		c := &items[i]
+		c.CanDecide = canDecide
+		for _, v := range c.Versions {
+			switch v.VersionState {
+			case "effective":
+				c.Effective = v
+			case "approved_pending":
+				c.Pending = v
+				if v.ActivationRule.String == "on_bound_issues_done" {
+					automatic[v.ID] = v
+				}
+			}
+			if v.Scope != nil && v.Scope.Kind == "bound_issues" {
+				scoped = append(scoped, v)
+				ids = append(ids, v.Scope.IssueIDs...)
+			}
+		}
+	}
+	// Count the whole approved scope before masking private or removed issues.
+	ctx := r.Context()
+	if err := s.countClauseChanges(ctx, executor, automatic, pgtype.UUID{}); err != nil || len(ids) == 0 {
+		return err
+	}
+	hidden, err := s.traceAccess(r)
+	if err != nil {
+		return err
+	}
+	rows, err := executor.Query(ctx, "SELECT id, project_id, number FROM issue WHERE workspace_id=$1 AND id=ANY($2::uuid[])", s.project.WorkspaceID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	visible := make(map[pgtype.UUID]string)
+	for rows.Next() {
+		var id, project pgtype.UUID
+		var number int32
+		if err := rows.Scan(&id, &project, &number); err != nil {
+			return err
+		}
+		if hidden.CanSeeProject(project) {
+			visible[id] = service.IssueIdentifier(s.issuePrefix, number)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range scoped {
+		visibleIDs := v.Scope.IssueIDs[:0]
+		for _, id := range v.Scope.IssueIDs {
+			if label, ok := visible[id]; ok {
+				visibleIDs = append(visibleIDs, id)
+				v.IssueIdentifiers = append(v.IssueIdentifiers, label)
+			} else {
+				v.Restricted++
+			}
+		}
+		v.Scope.IssueIDs = visibleIDs
+	}
+	return nil
 }
 
 func (s *engineeringState) missingClausePages(ctx context.Context) ([]db.ProjectBaselinePage, error) {
@@ -428,57 +521,75 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 	return err
 }
 
-func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID) error {
-	manual := !trigger.Valid
-	var rule string
-	var scope clauses.Scope
-	var approved pgtype.Timestamptz
+// The Wiki read and the locked transition use the same binding set, status
+// categories and eligibility test. Load all pending versions in one batch.
+func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbExecutor, targets map[pgtype.UUID]*clauseVersionView, trigger pgtype.UUID) error {
+	if len(targets) == 0 {
+		return nil
+	}
 	var available bool
-	if err := s.tx.QueryRow(ctx, `SELECT activation_rule, applies_to_scope, approved_at, to_regclass('issue_baseline_clause_binding') IS NOT NULL
- FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 AND id=$4`,
-		s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID).Scan(&rule, &scope, &approved, &available); err != nil {
+	if err := executor.QueryRow(ctx, "SELECT to_regclass('issue_baseline_clause_binding') IS NOT NULL").Scan(&available); err != nil || !available {
 		return err
 	}
-	var changes, done int
-	if rule == "on_bound_issues_done" && available {
-		keys, err := issuestatus.ExpandCategories(ctx, s.q, s.project.WorkspaceID, []string{issuestatus.CategoryDone})
-		if err != nil {
-			return err
-		}
-		rows, err := s.tx.Query(ctx, `SELECT i.id, i.created_at, COALESCE(m.milestone::text, ''), i.status=ANY($5::text[])
+	keys, err := issuestatus.ExpandCategories(ctx, s.q, s.project.WorkspaceID, []string{issuestatus.CategoryDone})
+	if err != nil {
+		return err
+	}
+	for _, v := range targets {
+		v.Progress = &clauseProgress{}
+	}
+	rows, err := executor.Query(ctx, `SELECT b.target_clause_version_id, b.clause_id, i.id, i.created_at, COALESCE(m.milestone::text, ''), i.status=ANY($4::text[])
  FROM issue_baseline_clause_binding b
  JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
  LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id=b.workspace_id AND m.project_id=b.target_project_id AND m.issue_id=b.issue_id
- WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.clause_id=$3 AND b.target_clause_version_id=$4 AND b.relation_kind='changes'`,
-			s.project.WorkspaceID, s.project.ID, c.ID, c.ApprovedPendingVersionID, keys)
-		if err != nil {
+ WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.target_clause_version_id=ANY($3::uuid[]) AND b.relation_kind='changes'`,
+		s.project.WorkspaceID, s.project.ID, slices.Collect(maps.Keys(targets)), keys)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var version, clause, id pgtype.UUID
+		var created pgtype.Timestamptz
+		var milestone string
+		var completed bool
+		if err := rows.Scan(&version, &clause, &id, &created, &milestone, &completed); err != nil {
 			return err
 		}
-		defer rows.Close()
-		triggered := manual
-		for rows.Next() {
-			var id pgtype.UUID
-			var created pgtype.Timestamptz
-			var milestone string
-			var completed bool
-			if err := rows.Scan(&id, &created, &milestone, &completed); err != nil {
-				return err
-			}
-			if !scope.Applies(id, milestone, created.Time, approved.Time) {
-				continue
-			}
-			changes++
-			if completed {
-				done++
-				triggered = triggered || id == trigger
-			}
+		v := targets[version]
+		if v.ClauseID != clause || !v.Scope.Applies(id, milestone, created.Time, v.ApprovedAt.Time) {
+			continue
 		}
-		if err := rows.Err(); err != nil {
+		v.Progress.Changes++
+		if completed {
+			v.Progress.Done++
+			v.Progress.triggered = v.Progress.triggered || id == trigger
+		}
+	}
+	return rows.Err()
+}
+
+func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID) error {
+	manual := !trigger.Valid
+	var v clauseVersionView
+	v.ID, v.ClauseID = c.ApprovedPendingVersionID, c.ID
+	if err := s.tx.QueryRow(ctx, `SELECT activation_rule, applies_to_scope, approved_at
+ FROM project_baseline_clause_version WHERE workspace_id=$1 AND project_id=$2 AND clause_id=$3 AND id=$4`,
+		s.project.WorkspaceID, s.project.ID, c.ID, v.ID).Scan(&v.ActivationRule, &v.Scope, &v.ApprovedAt); err != nil {
+		return err
+	}
+	rule := v.ActivationRule.String
+	var changes, done int
+	if rule == "on_bound_issues_done" {
+		if err := s.countClauseChanges(ctx, s.tx, map[pgtype.UUID]*clauseVersionView{v.ID: &v}, trigger); err != nil {
 			return err
 		}
 		// An unrelated completion must not promote work finished before approval.
-		if !triggered {
-			return nil
+		if v.Progress != nil {
+			if !manual && !v.Progress.triggered {
+				return nil
+			}
+			changes, done = v.Progress.Changes, v.Progress.Done
 		}
 	}
 	heads := clauses.Heads{Effective: c.EffectiveVersionID.String(), Pending: c.ApprovedPendingVersionID.String()}
