@@ -185,13 +185,17 @@ func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
 
 // The binding, not the newest Wiki draft or an unrelated run's receipt,
 // selects the applicable contract. Never sign a visible subset as the whole.
-func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, projects []pgtype.UUID) (releasegate.Contract, error) {
-	terminal, err := issueBaselineBindingTerminal(ctx, q, issue.WorkspaceID, issue.Status)
-	if err != nil {
-		return releasegate.Contract{}, err
-	}
-	if terminal {
-		return releasegate.Contract{}, baselineError(409, "issue_terminal")
+func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, projects []pgtype.UUID, forRelease bool) (releasegate.Contract, error) {
+	// Verdicts on a closed issue stay historical. A release check must still
+	// evaluate the pinned versions before allowing a new transition.
+	if !forRelease {
+		terminal, err := issueBaselineBindingTerminal(ctx, q, issue.WorkspaceID, issue.Status)
+		if err != nil {
+			return releasegate.Contract{}, err
+		}
+		if terminal {
+			return releasegate.Contract{}, baselineError(409, "issue_terminal")
+		}
 	}
 	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !config.Enabled {
@@ -200,7 +204,9 @@ func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden p
 	if err != nil {
 		return releasegate.Contract{}, err
 	}
-	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID})
+	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{
+		WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID, IncludeTerminal: forRelease,
+	})
 	if err != nil {
 		return releasegate.Contract{}, err
 	}
@@ -262,7 +268,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 		return item, pgx.ErrNoRows
 	}
 	issue.Status = locked.Status
-	contract, err := reviewContract(ctx, q, issue, hidden, projects)
+	contract, err := reviewContract(ctx, q, issue, hidden, projects, false)
 	if err != nil {
 		return item, err
 	}
@@ -344,10 +350,16 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if err != nil {
 		return result, err
 	}
-	return loadReviewTimeline(ctx, q, issue, hidden, patches, r.URL.Query(), issue.ProjectID)
+	return loadReviewTimeline(ctx, q, issue, hidden, patches, reviewTimelineOptions{query: r.URL.Query()})
 }
 
-func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, patches []db.ListReviewPatchesRow, query url.Values, bindingProject pgtype.UUID) (verdictList, error) {
+type reviewTimelineOptions struct {
+	query          url.Values
+	bindingProject pgtype.UUID
+	forRelease     bool
+}
+
+func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidden projectaccess.Hidden, patches []db.ListReviewPatchesRow, opts reviewTimelineOptions) (verdictList, error) {
 	var result verdictList
 	ids := []pgtype.UUID{issue.ID}
 	rows, err := q.ListReviewVerdicts(ctx, db.ListReviewVerdictsParams{WorkspaceID: issue.WorkspaceID, IssueIds: ids})
@@ -361,6 +373,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 	if issue.ProjectID.Valid {
 		// During a move the bindings still belong to the locked row. The
 		// destination determines which workflow and approvals are current.
+		bindingProject := opts.bindingProject
 		if !bindingProject.Valid {
 			bindingProject = issue.ProjectID
 		}
@@ -372,7 +385,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 		if len(projects) > 0 {
 			bound.ProjectID = bindingProject
 		}
-		contract, err = reviewContract(ctx, q, bound, hidden, projects)
+		contract, err = reviewContract(ctx, q, bound, hidden, projects, opts.forRelease)
 		var unavailable *engineeringError
 		if err != nil && !errors.As(err, &unavailable) && !errors.Is(err, errIssueBaselineBindingWriteChanged) {
 			return result, err
@@ -387,7 +400,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 		}
 		view.workflow = workflows[issue.ProjectID]
 	}
-	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, query)
+	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, opts.query)
 	list.incomplete = !active || contract.Incomplete
 	if err != nil {
 		return result, err

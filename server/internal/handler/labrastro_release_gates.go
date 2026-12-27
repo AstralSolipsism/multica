@@ -144,7 +144,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	if target.PR.Valid {
 		patches = slices.DeleteFunc(patches, func(row db.ListReviewPatchesRow) bool { return row.ID != target.PR })
 	}
-	timeline, err := loadReviewTimeline(ctx, q, issue, hidden, patches, nil, target.bindingProject)
+	timeline, err := loadReviewTimeline(ctx, q, issue, hidden, patches, reviewTimelineOptions{forRelease: true, bindingProject: target.bindingProject})
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,8 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	if p.RequireBoundary && in.Target != "qa" && !in.IncompleteContract {
 		t.issue = issue
 	}
-	if err = t.loadPatches(ctx, q, patches); err != nil {
+	s := engineeringState{q: q, project: db.Project{WorkspaceID: ws, ID: issue.ProjectID}}
+	if err = s.loadTracePatches(ctx, map[pgtype.UUID]*traceIssue{id: &t}, map[pgtype.UUID][]db.ListReviewPatchesRow{id: patches}); err != nil {
 		return nil, err
 	}
 	in.Patches = t.patches

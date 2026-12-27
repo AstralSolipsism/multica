@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -84,18 +85,6 @@ func (h *Handler) managedMerge(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	// An unsynced or unlinked PR cannot substitute for the running issue's
-	// delivery. Non-engineering tasks retain their normal merge behavior.
-	if len(ids) == 0 {
-		task, err := h.Queries.GetAgentTask(ctx, actor.task)
-		if err != nil {
-			writeEngineeringError(w, err)
-			return
-		}
-		if task.IssueID.Valid {
-			ids = append(ids, task.IssueID)
-		}
-	}
 	hidden, err := issueBaselineHiddenProjects(ctx, r, h.Queries, ws)
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -103,21 +92,44 @@ func (h *Handler) managedMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	var attempts []pgtype.UUID
 	var warnings []releasegate.MissingItem
-	for _, id := range ids {
-		d, attempt, err := h.checkMerge(ctx, ws, id, releaseTarget{PR: pr.ID, url: prURL, Head: req.Head, Base: req.Base}, hidden, false)
+	target := releaseTarget{PR: pr.ID, url: prURL, Head: req.Head, Base: req.Base}
+	checked := false
+	check := func(id pgtype.UUID) bool {
+		d, attempt, err := h.checkMerge(ctx, ws, id, target, hidden, false)
 		if err != nil {
 			writeEngineeringError(w, err)
-			return
+			return false
 		}
+		if d == nil {
+			return true
+		}
+		checked = true
 		if !d.Allowed {
 			d.respond(w)
-			return
+			return false
 		}
 		if d.Mode == "warn" {
 			warnings = append(warnings, d.Missing...)
 		}
 		if attempt.Valid {
 			attempts = append(attempts, attempt)
+		}
+		return true
+	}
+	for _, id := range ids {
+		if !check(id) {
+			return
+		}
+	}
+	// References to closed issues do not establish an active delivery.
+	if !checked {
+		task, err := h.Queries.GetAgentTask(ctx, actor.task)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if task.IssueID.Valid && !slices.Contains(ids, task.IssueID) && !check(task.IssueID) {
+			return
 		}
 	}
 	writeJSON(w, 200, map[string]any{"allowed": true, "attempts": attempts, "missing_items": warnings})
@@ -133,6 +145,10 @@ func (h *Handler) checkMerge(ctx context.Context, ws, id pgtype.UUID, target rel
 	q := h.Queries.WithTx(tx)
 	issue, err := lockReleaseIssue(ctx, q, db.LockReleaseProjectsParams{WorkspaceID: ws, ID: id})
 	if err != nil {
+		return nil, empty, err
+	}
+	terminal, err := issueBaselineBindingTerminal(ctx, q, ws, issue.Status)
+	if err != nil || terminal {
 		return nil, empty, err
 	}
 	if !hidden.CanSeeProject(issue.ProjectID) {

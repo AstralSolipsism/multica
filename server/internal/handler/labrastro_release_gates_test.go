@@ -71,7 +71,7 @@ func TestReleaseWorkflowAndConcurrentRetarget(t *testing.T) {
 		t.Fatal(history)
 	}
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	request := map[string]any{"url": "https://github.com/acme/payments/pull/1", "head_sha": head, "base_sha": base}
+	request := map[string]any{"url": "https://github.com/acme/" + id + "/pull/1", "head_sha": head, "base_sha": base}
 	merge := func() *testutil.Response {
 		return testutil.Call(t, testHandler.managedMerge, f.request("task", "POST", "/release-check", request, nil))
 	}
@@ -125,6 +125,48 @@ func TestReleaseWorkflowAndConcurrentRetarget(t *testing.T) {
 	testutil.Call(t, testHandler.BatchUpdateIssues, newRequest("POST", "/api/issues/batch-update", updates)).Want(200).JSON(&batch)
 	if batch.Updated != 1 || batch.Results[0].Code != "release_gate_blocked" || batch.Results[1].Outcome != "updated" {
 		t.Fatal(batch)
+	}
+}
+
+func TestReleaseTerminalReentry(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	f.setRelease("enforce")
+	createTestCustomStatus(t, "qa", "started")
+	createTestCustomStatus(t, "summarizing", "started")
+	createTestCustomStatus(t, "delivered", "done")
+	advance := func(id, status string) *testutil.Response {
+		return updateIssueForTest(t, id, map[string]any{"status": status})
+	}
+	plain := dbfx.Issue(t, "Notes", testutil.Cols{"project_id": f.project})
+	for _, status := range []string{"qa", "summarizing", "done"} {
+		advance(plain, "cancelled").Want(200)
+		advance(plain, status).Want(200)
+	}
+	advance(plain, "delivered").Want(200)
+	advance(plain, "done").Want(200)
+	advance(plain, "cancelled").Want(200)
+	dbfx.Comment(t, plain, "Choose", testutil.Cols{"question": "{}"})
+	if body := advance(plain, "done").Want(409).Text(); !strings.Contains(body, "open_question") || strings.Contains(body, "contract_unavailable") {
+		t.Fatal(body)
+	}
+
+	id := dbfx.Issue(t, "Bound delivery", testutil.Cols{"project_id": f.project})
+	issueBaselineTestRequest(env, "member", "POST", id, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
+	pr, record := traceDelivery(t, &f, id)
+	advance(id, "cancelled").Want(200)
+	if body := advance(id, "done").Want(409).Text(); !strings.Contains(body, "review_missing") || strings.Contains(body, "contract_unavailable") {
+		t.Fatal(body)
+	}
+	advance(id, "in_progress").Want(200)
+	record("member", "primary_review", "").Want(201)
+	record("admin", "qa", dbfx.Comment(t, id, "Passed")).Want(201)
+	advance(id, "cancelled").Want(200)
+	advance(id, "done").Want(200)
+	testutil.Call(t, testHandler.releaseCheck, f.request("session", "GET", "/release-check", nil, map[string]string{"id": id})).Want(200)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='new' WHERE id=$1", pr)
+	if body := f.checkRelease(id, map[string]any{}).Want(409).Text(); !strings.Contains(body, "review_stale_patch") {
+		t.Fatal(body)
 	}
 }
 
@@ -234,6 +276,7 @@ func TestReleaseScopeAndQuestions(t *testing.T) {
 	}
 	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a}})
 	f.setRelease("enforce")
+	updateIssueForTest(t, b, map[string]any{"status": "cancelled"}).Want(200)
 	if body := updateIssueForTest(t, b, map[string]any{"status": "done"}).Want(409).Text(); !strings.Contains(body, "contract_unavailable") {
 		t.Fatal(body)
 	}
@@ -248,6 +291,43 @@ func TestReleaseScopeAndQuestions(t *testing.T) {
 	}
 	dbfx.Exec(t, "UPDATE comment SET question_answered_at=now() WHERE id=$1", question)
 	env.complete(env.target, a)
+}
+
+func TestReleaseHistoricalPRLinks(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	f.setRelease("enforce")
+	id := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": f.project})
+	done := dbfx.Issue(t, "Prerequisite", testutil.Cols{"project_id": f.project, "status": "done"})
+	cancelled := dbfx.Issue(t, "Duplicate", testutil.Cols{"project_id": f.project, "status": "cancelled"})
+	linkMergedGitHubPRForTest(t, done, id)
+	linkMergedGitHubPRForTest(t, cancelled, id)
+	pr, record := traceDelivery(t, &f, id)
+	record("member", "primary_review", "").Want(201)
+	record("admin", "qa", dbfx.Comment(t, id, "Passed")).Want(201)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET originator_user_id=$1, accountable_user_id=$1, issue_id=$2 WHERE id=$3", f.memberUser, id, f.task)
+	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	merge := func(attempts []string) *testutil.Response {
+		body := map[string]any{"url": "https://github.com/acme/" + id + "/pull/1", "head_sha": head, "base_sha": base, "attempts": attempts}
+		return testutil.Call(t, testHandler.managedMerge, f.request("task", "POST", "/release-check", body, nil))
+	}
+	var gate struct{ Attempts []string }
+	merge(nil).Want(200).JSON(&gate)
+	if len(gate.Attempts) != 1 {
+		t.Fatal(gate)
+	}
+	merge(gate.Attempts).Want(204)
+	for _, issue := range []string{id, done, cancelled} {
+		testHandler.auditObservedMerge(t.Context(), parseUUID(testWorkspaceID), parseUUID(issue), parseUUID(pr), head, base)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND operation='managed_merge'", id) != 1 ||
+		dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id IN ($1,$2)", done, cancelled) != 0 {
+		t.Fatal("only the active delivery should be audited")
+	}
+	dbfx.Exec(t, "DELETE FROM issue_pull_request WHERE issue_id=$1 AND pull_request_id=$2", id, pr)
+	if body := merge(nil).Want(409).Text(); !strings.Contains(body, "pr_not_linked") {
+		t.Fatal("historical links bypassed the running task", body)
+	}
 }
 
 func TestReleaseUnsyncedManagedMerge(t *testing.T) {

@@ -76,7 +76,7 @@ export function IssueBaselineRefsSection({ projectId, issueId, variant, closed }
     ...wikiIssueRefsOptions(wsId, project, issueId),
     enabled: enabled && !shared.isEnabled && !shared.isFetching,
   });
-  const verdicts = <IssueReviewVerdicts checkRelease={enabled} wsId={wsId} projectId={project} issueId={issueId} />;
+  const verdicts = <IssueReviewVerdicts checkRelease={enabled && !closed} wsId={wsId} projectId={project} issueId={issueId} />;
   if (!enabled) {
     if (guest || (projectId && !config.isSuccess)) return null;
     // Open issues can retain bindings when Engineering is disabled.
