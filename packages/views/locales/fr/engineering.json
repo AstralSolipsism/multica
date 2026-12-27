@@ -521,6 +521,23 @@
     "error": "Aperçu indisponible. Vérifiez les révisions et le modèle C4.",
     "readOnly": "Cet aperçu ne sauvegarde rien, n’envoie aucune notification et ne crée aucune tâche."
   },
+  "approval": {
+    "permissions": "Seuls les décideurs du projet peuvent statuer. Le rejet conserve le texte. L’activation immédiate remplace la version en vigueur. L’approbation différée la conserve et remplace la version en attente.",
+    "scope": "Portée",
+    "rule": "Activation",
+    "default": "Par défaut",
+    "new_issues": "Tâches créées après approbation",
+    "bound_issues": "Tâches choisies",
+    "manual_decider": "Activation manuelle par un décideur",
+    "on_bound_issues_done": "Une fois toutes les modifications concernées terminées",
+    "binding": "Liez au moins une tâche concernée à cette clause avec la relation de modification et la version en attente comme cible.",
+    "progress": "Modifications terminées · {{done}} / {{total}}",
+    "activate": "Activer",
+    "confirm": "Activer {{revision}} archivera la version en vigueur et retirera tout brouillon non approuvé de cette clause.",
+    "stale": "La version de référence est obsolète. Demandez à l’agent Wiki une proposition basée sur la dernière version.",
+    "saved": "{{page}}#{{section}} approuvé. Consultez les versions de la clause sur cette page.",
+    "unavailable": "Détails d’activation indisponibles"
+  },
   "wikiAgent": {
     "name": "Agent du wiki",
     "title": "Interroger l’agent du wiki",

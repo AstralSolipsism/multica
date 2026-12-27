@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
+import type { ClauseApproval } from "./labrastro-engineering-schemas";
 import type { ImpactRequest } from "./labrastro-impact-preview-api";
 
 const turn = z.object({
@@ -23,7 +24,9 @@ const proposal = z.object({
 export type WikiAgent = z.infer<typeof settings>;
 export type WikiTurn = z.infer<typeof turn>;
 export type WikiProposal = z.infer<typeof proposal>;
-export type WikiDecision = "rejected" | "effective" | "approved_pending";
+export type WikiDecision =
+  | { decision: "rejected" | "effective" }
+  | ({ decision: "approved_pending" } & ClauseApproval);
 export type WikiSettings = Pick<WikiAgent, "wiki_agent_id" | "fact_sync_scope" | "checkin_enabled" | "checkin_interval_seconds">;
 
 function endpoint(projectId: string) {
@@ -53,9 +56,9 @@ const methods = {
     const raw = await clientFetch(this, path, { headers: headers(wsId), signal });
     return parseRequiredResponse<WikiProposal[]>(raw, z.array(proposal), path);
   },
-  async decideWikiProposal(this: ApiClient, wsId: string, projectId: string, id: string, decision: WikiDecision) {
+  async decideWikiProposal(this: ApiClient, wsId: string, projectId: string, id: string, input: WikiDecision) {
     const path = endpoint(projectId) + "/proposals/" + encodeURIComponent(id) + "/decide";
-    const raw = await clientFetch(this, path, { method: "POST", headers: headers(wsId), body: JSON.stringify({ decision }) });
+    const raw = await clientFetch(this, path, { method: "POST", headers: headers(wsId), body: JSON.stringify(input) });
     return parseRequiredResponse<{ id: string }>(raw, z.object({ id: z.literal(id) }), path);
   },
 };
