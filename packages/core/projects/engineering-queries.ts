@@ -138,3 +138,5 @@ export { clauseBindingKeys, issueClauseBindingsOptions } from "./clause-binding-
 export { traceabilityOptions, type TraceBinding, type TraceRow } from "./traceability-queries";
 export { impactPreviewOptions, type ImpactPreview, type ImpactRequest } from "./impact-preview-queries";
 export * from "./wiki-agent-queries";
+
+export { releasePolicyOptions } from "./release-gates";

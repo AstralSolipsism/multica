@@ -124,6 +124,12 @@ La vérification a lieu lorsqu'un événement de PR touche la tâche : une PR as
 
 Le changement de statut est inscrit dans la chronologie comme une action système qui nomme les PR, et les membres abonnés à la tâche sont notifiés s'ils ont activé les notifications de changement de statut.
 
+## Contrôles de livraison
+
+Lorsque la gestion technique est active, le projet journalise les contrôles en silence par défaut. Les décideurs du projet et les administrateurs de l’espace peuvent les désactiver, afficher des avertissements ou les imposer. Le passage en QA vérifie uniquement la revue préalable applicable. La commande `gh pr merge` via le proxy, la synthèse et la clôture peuvent exiger une revue à jour, une QA indépendante, des tests réussis, les contrôles d’architecture applicables et les décisions humaines. Les dispenses restent valables.
+
+Dans la tâche, choisissez **Vérifier la livraison** ou lancez `multica issue release-check <issue-id> --pr <number>` pour voir les éléments manquants et les corrections. Après un changement du correctif ou de la base de comparaison, relancez `multica issue boundary-check run` sur la PR et renouvelez les approbations. Les fusions directes sur GitHub sont auditées après détection. Les règles de clôture restent applicables.
+
 ## Plusieurs espaces de travail
 
 Une même installation de la GitHub App peut être connectée à plusieurs espaces de travail Multica. Les événements GitHub parviennent à chaque espace de travail séparément et sont comparés au préfixe de tâche propre à chacun.

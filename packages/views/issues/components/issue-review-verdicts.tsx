@@ -12,6 +12,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { RefreshCw } from "@multica/ui/icons";
 import { useDownloadAttachment } from "../../editor/use-download-attachment";
 import { useT, useTimeAgo } from "../../i18n";
+import { IssueReleaseCheck } from "./issue-release-check";
 import { AppLink } from "../../navigation";
 
 const tones = {
@@ -22,8 +23,8 @@ function versions(clauses: { clause_key: string; revision_number: number }[]) {
   return [...new Set(clauses.map(c => `${c.clause_key} v${c.revision_number}`))].join(" · ");
 }
 
-export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
-  wsId: string; projectId: string; issueId: string;
+export function IssueReviewVerdicts({ wsId, projectId, issueId, checkRelease }: {
+  wsId: string; projectId: string; issueId: string; checkRelease?: boolean;
 }) {
   const { t } = useT("engineering");
   const timeAgo = useTimeAgo();
@@ -40,11 +41,16 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
       <Button size="xs" variant="outline" onClick={() => void refetch()}>{t(($) => $.actions.retry)}</Button>
     </div>;
   }
-  if (!data.items.length && !data.patches.length && !data.restricted_cross_project_count) return null;
+  const check = checkRelease && <IssueReleaseCheck
+    key={JSON.stringify([issueId, data.patches, data.items[0]?.id])}
+    wsId={wsId} issueId={issueId} patches={data.patches} />;
+  if (!data.items.length && !data.patches.length && !data.restricted_cross_project_count) return check;
 
   const columns = "grid grid-cols-2 items-start gap-x-2";
   const badge = "h-auto min-h-4.5 max-w-full whitespace-normal leading-tight";
   return (
+    <>
+    {check}
     <section aria-label={title} className="mx-2 my-2 min-w-0 rounded-lg border bg-card px-3 py-2 text-caption">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-medium">{title}</h3>
@@ -110,5 +116,6 @@ export function IssueReviewVerdicts({ wsId, projectId, issueId }: {
         })}
       </ol>
     </section>
+    </>
   );
 }

@@ -20,6 +20,7 @@ import { cn } from "@multica/ui/lib/utils";
 import type { EngineeringConfig, EngineeringStage as EngineeringStageConfig } from "@multica/core/api";
 import type { MemberWithUser } from "@multica/core/types";
 import { useT } from "../../i18n";
+import { EngineeringReleasePolicy } from "./engineering-release-policy";
 import { EngineeringSkills } from "./engineering-skills";
 import type { EngineeringRoadmap, StrixnovaSkillBinding } from "./engineering-utils";
 
@@ -327,6 +328,7 @@ export function EngineeringSettings({
               </AlertDialog>
             )}
           </section>
+          {config.enabled && <EngineeringReleasePolicy wsId={config.workspaceId} projectId={config.projectId} canDecide={canDecide} />}
           <section className="border-b p-4">
             <fieldset>
               <legend className="font-medium">{t(($) => $.settings.decidersLabel)}</legend>

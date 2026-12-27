@@ -5,6 +5,7 @@ import { useV1LayoutOverride } from "@multica/core/navigation";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { SidebarProvider } from "@multica/ui/components/ui/sidebar";
 import { cn } from "@multica/ui/lib/utils";
+import { ReleaseWarnings } from "../issues/components/release-warnings";
 import { WorkspaceTrialNotices } from "../billing/trial-notices";
 import { AppearanceSync } from "../common/appearance-sync";
 import { ModalRegistry } from "../modals/registry";
@@ -103,6 +104,7 @@ function DashboardShellBody({
       <ShellRouteDataPrefetch>
         <GlobalShortcuts />
         <WorkspacePresencePrefetch />
+        <ReleaseWarnings />
         {v1Enabled ? (
           <>
             <V1Sidebar />
