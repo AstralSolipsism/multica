@@ -299,7 +299,7 @@ This keeps Docker simple while still isolating schema and data.
 
 ## Prerequisites
 
-- Node.js `22`
+- Node.js `24` with npm for the API compiler
 - `pnpm` `10.28.2`
 - Go `1.26.9`
 - Docker
@@ -471,7 +471,7 @@ This single command:
 
 - auto-detects whether you're in a main checkout or a worktree
 - creates the appropriate env file (`.env` or `.env.worktree`) if it doesn't exist
-- checks that prerequisites (Node.js, pnpm, Go, Docker) are installed
+- checks that prerequisites (Node.js, npm, pnpm, Go, Docker) are installed
 - installs JavaScript dependencies
 - ensures the shared PostgreSQL container is running
 - creates the application database if it does not exist

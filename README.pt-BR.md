@@ -318,7 +318,7 @@ A documentação está disponível em [Português (Brasil)](https://multica.ai/d
 
 Contribuidores: comece pelo [Guia de Contribuição](https://multica.ai/docs/pt-BR/developers/contributing).
 
-**Pré-requisitos:** [Node.js](https://nodejs.org/) 22, [pnpm](https://pnpm.io/) 10.28.2, [Go](https://go.dev/) 1.26.9, [Docker](https://www.docker.com/)
+**Pré-requisitos:** [Node.js](https://nodejs.org/) 24 + npm, [pnpm](https://pnpm.io/) 10.28.2, [Go](https://go.dev/) 1.26.9, [Docker](https://www.docker.com/)
 
 ```bash
 make dev

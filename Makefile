@@ -172,6 +172,13 @@ env-exec: ## Run a command with this environment's variables (ARGS="-- pnpm dev:
 web-prod: ## Serve this environment's web port from a production build, then restore dev (ARGS="-- <command>")
 	@bash scripts/dev-env.sh exec -- node scripts/web-prod.mjs $(ARGS)
 
+# npm writes its hidden lockfile only for the installed tree. Keep API-only
+# starts independent of the pnpm workspace and reuse unchanged installations.
+server/node_modules/.package-lock.json: server/package.json server/package-lock.json
+	npm ci --prefix server --ignore-scripts --engine-strict
+
+api-dev setup start dev server test check check-main check-worktree: server/node_modules/.package-lock.json
+
 # Single-component entry points. No database preflight: `up` has already proven
 # the database is reachable before it launches anything, and repeating the
 # check here would make each component slower to restart on its own.

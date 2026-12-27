@@ -7,13 +7,14 @@ cd "$REPO_ROOT"
 # ---------- Check prerequisites ----------
 missing=()
 command -v node >/dev/null 2>&1 || missing+=("node")
+command -v npm >/dev/null 2>&1 || missing+=("npm")
 command -v pnpm >/dev/null 2>&1 || missing+=("pnpm")
 command -v go >/dev/null 2>&1 || missing+=("go")
 command -v docker >/dev/null 2>&1 || missing+=("docker")
 
 if [ ${#missing[@]} -gt 0 ]; then
   echo "✗ Missing prerequisites: ${missing[*]}"
-  echo "  Please install: Node.js 22, pnpm 10.28.2, Go 1.26.9, Docker"
+  echo "  See the prerequisites in CONTRIBUTING.md for supported versions."
   exit 1
 fi
 

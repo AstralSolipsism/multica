@@ -98,9 +98,11 @@ revision and view in a `c4-view` fence. Viewing the latest revision leaves the
 original reference intact. Element metadata can link clauses with `clause`
 or `clauses` values such as `BR-4` or `domain-model#BR-4`.
 
-The API image includes Node 24 and the locked LikeC4 compiler. For a local
-server, run `npm ci --prefix server --ignore-scripts` at the repository root,
-then start the Go server from `server/`. The first compilation starts one
+The API image includes Node 24 and the locked LikeC4 compiler. For local
+development, use Node 24 or newer with npm. Both `make setup` and
+`make up C=api` install the compiler when needed. If starting Go directly,
+run `npm ci --prefix server --ignore-scripts` at the repository root first,
+then start the server from `server/`. The first compilation starts one
 worker per server process. It serves one isolated model at a time and exits
 after a minute of inactivity. Compilation requires no repository access.
 
