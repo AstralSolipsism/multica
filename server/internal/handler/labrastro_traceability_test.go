@@ -369,6 +369,9 @@ func TestTraceabilityBoundaryDeliveryScopes(t *testing.T) {
 		}
 	}
 	check(false, false)
+	// In M1, verifying pending AR-1 takes precedence over following its effective version.
+	issueBaselineTestRequest(model, "member", "POST", pending, issueBaselineTestBody(model, "follows", "", "")).Want(200)
+	check(false, false)
 	model.milestone(pending, 2)
 	check(true, false)
 	model.milestone(pending, 1)
