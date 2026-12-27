@@ -14,6 +14,7 @@ import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 import { Toaster } from "@multica/ui/components/ui/sonner";
 import { toast } from "sonner";
 import { useT } from "@multica/views/i18n";
+import { EngineeringViewsProvider } from "@multica/views/layout/dashboard-layout";
 import { DesktopLoginPage } from "./pages/login";
 import { DesktopAuthRecoveryPage } from "./pages/auth-recovery";
 import { DesktopShell } from "./components/desktop-layout";
@@ -638,11 +639,13 @@ export default function App() {
                 apiUrl={runtimeConfigResult.config.apiUrl}
               />
             )}
-            {isEntityWindowContext(windowContext) ? (
-              <EntityWindowContent />
-            ) : (
-              <AppContent />
-            )}
+            <EngineeringViewsProvider>
+              {isEntityWindowContext(windowContext) ? (
+                <EntityWindowContent />
+              ) : (
+                <AppContent />
+              )}
+            </EngineeringViewsProvider>
             {/* Opt-in dev status bar; see "Dev Toolbar" in CONTRIBUTING.md. */}
             {import.meta.env.DEV &&
               import.meta.env.VITE_DEV_TOOLBAR &&

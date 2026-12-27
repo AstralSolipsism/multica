@@ -36,15 +36,13 @@ function IssuePreview(props: React.ComponentProps<typeof ImpactPreview>) {
   return <Suspense fallback={null}><ImpactPreview {...props} /></Suspense>;
 }
 
-// Both dashboard hosts compose the engineering views here. Keep the shell
-// context independent so page headers can read it without loading the views.
-export function DashboardShellProvider({ children, ...props }: React.ComponentProps<typeof AppShellProvider>) {
+// Shared by web and both desktop window types. Standalone issue windows
+// have no sidebar, app shell or dashboard navigation.
+export function EngineeringViewsProvider({ children }: { children: ReactNode }) {
   return (
-    <AppShellProvider {...props}>
-      <IssueImpactPreview value={IssuePreview}>
-        <EngineeringStatusContext value={IssueStatusText}>{children}</EngineeringStatusContext>
-      </IssueImpactPreview>
-    </AppShellProvider>
+    <IssueImpactPreview value={IssuePreview}>
+      <EngineeringStatusContext value={IssueStatusText}>{children}</EngineeringStatusContext>
+    </IssueImpactPreview>
   );
 }
 
@@ -120,7 +118,7 @@ function DashboardShellBody({
   workspaceV1: boolean;
 }) {
   return (
-    <DashboardShellProvider v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
+    <AppShellProvider v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
       <ShellRouteDataPrefetch>
         <GlobalShortcuts />
         <WorkspacePresencePrefetch />
@@ -149,7 +147,7 @@ function DashboardShellBody({
           {!v1Enabled && <AppBottomBar />}
         </div>
       </ShellRouteDataPrefetch>
-    </DashboardShellProvider>
+    </AppShellProvider>
   );
 }
 
@@ -200,7 +198,9 @@ export function DashboardLayout({
           )
         }
       >
-        <DashboardShellFrame extra={extra}>{children}</DashboardShellFrame>
+        <EngineeringViewsProvider>
+          <DashboardShellFrame extra={extra}>{children}</DashboardShellFrame>
+        </EngineeringViewsProvider>
       </DashboardGuard>
     </>
   );

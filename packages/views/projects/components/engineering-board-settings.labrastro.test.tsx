@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EngineeringConfig, EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
 import { releasePolicyOptions } from "@multica/core/projects/queries";
 import type { MemberWithUser } from "@multica/core/types";
-import { DashboardShellProvider } from "../../layout/dashboard-layout";
+import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { EngineeringBoard } from "./engineering-board";
@@ -76,7 +76,7 @@ describe("EngineeringBoard", () => {
     renderWithI18n(
       <QueryClientProvider client={qc}>
         <NavigationProvider value={{ ...navAdapter, searchParams: new URLSearchParams(search) }}>
-          <DashboardShellProvider>
+          <EngineeringViewsProvider>
             <EngineeringBoard
               workspaceSlug="acme"
               workspaceId="ws-1"
@@ -98,7 +98,7 @@ describe("EngineeringBoard", () => {
               onOpenIssues={onOpenIssues}
               onOpenWiki={vi.fn()}
             />
-          </DashboardShellProvider>
+          </EngineeringViewsProvider>
         </NavigationProvider>
       </QueryClientProvider>,
     );

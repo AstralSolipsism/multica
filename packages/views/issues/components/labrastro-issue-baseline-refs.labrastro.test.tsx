@@ -6,7 +6,7 @@ import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
 import { DropdownMenu, DropdownMenuContent } from "@multica/ui/components/ui/dropdown-menu";
-import { DashboardShellProvider } from "../../layout/dashboard-layout";
+import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
@@ -83,14 +83,14 @@ afterEach(() => { cleanup(); client.clear(); });
 
 function renderRefs(projectId: string | null, variant?: "page" | "peek", closed = false) {
   return renderWithI18n(<QueryClientProvider client={client}>
-    <WorkspaceSlugProvider slug="dev">
-      <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
-        pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-        <DashboardShellProvider>
+    <EngineeringViewsProvider>
+      <WorkspaceSlugProvider slug="dev">
+        <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
+          pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
           <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} closed={closed} />
-        </DashboardShellProvider>
-      </NavigationProvider>
-    </WorkspaceSlugProvider>
+        </NavigationProvider>
+      </WorkspaceSlugProvider>
+    </EngineeringViewsProvider>
   </QueryClientProvider>);
 }
 
@@ -424,19 +424,25 @@ it("creates a cross-project changes binding with basis and target versions", asy
   expect(clauses).toHaveBeenCalledWith("ws", "target", "");
 });
 
-it("opens impact preview for the bound target project, page and clause", async () => {
+it("opens the bound impact preview in a standalone issue window without a dashboard", async () => {
   bindings.mockResolvedValue({ items: [{ ...clauseBinding, targetProjectId: "target" }], restrictedCount: 0 });
   previewWikiImpact.mockResolvedValue({
-    page_slug: "rules", from_revision: 1, to_revision: 2, outcome: "no_links_found",
+    page_slug: "rules", from_revision: 1, to_revision: 2, outcome: "affected",
     semantic_changes: [], paths: [], actions: [], recorded_actions: [], historical_issues: [],
-    in_flight_issues: [], existing_implementations: [], verification_entries: [], uncertainties: { unregistered: [] },
+    in_flight_issues: [{
+      issue_id: "related", identifier: "EX-2", title: "Apply rule", status: "in_progress",
+      status_category: "started", links: [],
+    }],
+    existing_implementations: [], verification_entries: [], uncertainties: { unregistered: [] },
   });
-  renderRefs("project");
+  renderRefs("project", "page");
   fireEvent.click(await screen.findByRole("button", { name: "Preview impact" }));
   await waitFor(() => expect(previewWikiImpact).toHaveBeenCalledWith("ws", "target", {
     page_slug: "rules", issue_id: "task", clause_id: "clause-1",
   }, expect.any(AbortSignal)));
-  expect(await screen.findByRole("dialog")).toHaveTextContent("rules");
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText("In Progress")).toBeInTheDocument();
+  expect(dialog).toHaveTextContent("rules");
 });
 
 it("edits versions and unbinds through the existing binding routes", async () => {
