@@ -150,6 +150,11 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 	if target.PR.Valid {
 		patches = slices.DeleteFunc(patches, func(row db.ListReviewPatchesRow) bool { return row.ID != target.PR })
 	}
+	// During a move the locked source owns both the contract and its model
+	// pins. The destination still supplies policy, workflow and boundary checks.
+	if !target.bindingProject.Valid {
+		target.bindingProject = issue.ProjectID
+	}
 	timeline, err := loadReviewTimeline(ctx, q, issue, hidden, patches, reviewTimelineOptions{forRelease: true, bindingProject: target.bindingProject})
 	if err != nil {
 		return nil, err
@@ -173,6 +178,7 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 		t.active = true
 		if p.RequireBoundary || len(t.contract.Clauses) > 0 {
 			t.issue = issue
+			t.bindingProject = target.bindingProject
 		}
 	}
 	s := engineeringState{q: q, project: db.Project{WorkspaceID: ws, ID: issue.ProjectID}}

@@ -291,7 +291,7 @@ func (h *Handler) loadTraces(ctx context.Context, s *engineeringState, rows []*t
 			category := statuses.Category(ctx, h.issueStatusCatalog(), b.IssueStatus)
 			// A completed delivery stays read-only. Its original project still
 			// owns its reviews and boundary checks after the issue is moved.
-			issues[b.IssueID] = &traceIssue{category: category, verdictContext: verdictContext{
+			issues[b.IssueID] = &traceIssue{category: category, bindingProject: b.IssueProjectID, verdictContext: verdictContext{
 				issue:  db.Issue{ID: b.IssueID, ProjectID: b.IssueProjectID, WorkspaceID: b.WorkspaceID, Status: b.IssueStatus, CreatedAt: b.IssueCreatedAt},
 				active: !b.Historical || category == issuestatus.CategoryDone,
 			}}
@@ -348,6 +348,8 @@ func (row *traceRow) addBinding(b db.ListIssueBaselineClauseBindingsRow, t *trac
 
 type traceIssue struct {
 	verdictContext
+	bindingProject pgtype.UUID
+
 	category   string
 	patches    []clauses.Patch
 	tests      clauses.TestScope
@@ -509,7 +511,7 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 		}
 		params.IssueIds = append(params.IssueIds, id)
 		params.ProjectIds = append(params.ProjectIds, project)
-		params.DeliveryIds = append(params.DeliveryIds, issues[id].issue.ProjectID)
+		params.DeliveryIds = append(params.DeliveryIds, issues[id].bindingProject)
 		if projects[project] == nil {
 			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
 		}

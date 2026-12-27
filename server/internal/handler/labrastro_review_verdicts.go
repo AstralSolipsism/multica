@@ -358,7 +358,7 @@ func (h *Handler) listReviewVerdicts(r *http.Request, issue db.Issue) (verdictLi
 	if err != nil {
 		return result, err
 	}
-	return loadReviewTimeline(ctx, q, issue, hidden, patches, reviewTimelineOptions{query: r.URL.Query()})
+	return loadReviewTimeline(ctx, q, issue, hidden, patches, reviewTimelineOptions{query: r.URL.Query(), bindingProject: issue.ProjectID})
 }
 
 type reviewTimelineOptions struct {
@@ -379,19 +379,13 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 	var contract releasegate.Contract
 	active := false
 	if issue.ProjectID.Valid {
-		// During a move the bindings still belong to the locked row. The
-		// destination determines which workflow and approvals are current.
-		bindingProject := opts.bindingProject
-		if !bindingProject.Valid {
-			bindingProject = issue.ProjectID
-		}
-		projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: bindingProject})
+		projects, err := q.ReviewBindingProjects(ctx, db.ReviewBindingProjectsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: opts.bindingProject})
 		if err != nil {
 			return result, err
 		}
 		bound := issue
 		if len(projects) > 0 {
-			bound.ProjectID = bindingProject
+			bound.ProjectID = opts.bindingProject
 		}
 		contract, err = reviewContract(ctx, q, bound, hidden, projects, opts.forRelease)
 		var unavailable *engineeringError

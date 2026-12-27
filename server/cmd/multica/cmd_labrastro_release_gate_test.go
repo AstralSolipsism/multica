@@ -98,6 +98,10 @@ func TestReleaseCheckCLI(t *testing.T) {
 		case "/api/issues/" + baselineTestIssueID + "/verdicts":
 			fmt.Fprintf(w, `{"patches":[{"number":12,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}]}`, baselineTestPageID)
 		case "/api/issues/" + baselineTestIssueID + "/release-check":
+			if r.URL.Query().Get("history") == "true" {
+				fmt.Fprint(w, `[{"operation":"done","patches":[{"number":12,"base_sha":"base","head_sha":"head","test_evidence":[{"source":"ci","accepted":true,"test":"orders.go::TestWindow"}]}]}]`)
+				return
+			}
 			w.WriteHeader(409)
 			fmt.Fprint(w, `{"code":"release_gate_blocked","allowed":false,"revision":9007199254740993,"missing_items":[{"code":"qa_missing","recovery_action":"Ask QA"}]}`)
 		case "/api/projects/" + baselineTestProject + "/engineering/release-policy":
@@ -127,5 +131,13 @@ func TestReleaseCheckCLI(t *testing.T) {
 	}
 	if b := calls()[2].Body; len(b) != 2 || b["release_gate_mode"] != "enforce" || b["require_tests"] != false {
 		t.Fatal(b)
+	}
+	out.Reset()
+	cmd = newReleaseCheckCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{baselineTestIssueID, "--history"})
+	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "PR #12 base..head") ||
+		!strings.Contains(out.String(), "ci accepted=true test=orders.go::TestWindow") {
+		t.Fatal(out.String(), err)
 	}
 }
