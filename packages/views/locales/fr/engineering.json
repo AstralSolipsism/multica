@@ -88,6 +88,12 @@
     "updateFailed": "Impossible de mettre à jour le jalon du projet. Réessayez."
   },
   "clauseBindings": {
+    "receipts": "Reçus de livraison",
+    "noReceipts": "Aucun reçu de livraison visible.",
+    "receiptDetails": "Exécution {{task}} · Instantané {{hash}}",
+    "deliveryProject": "Projet de livraison · {{project}}",
+    "disabled": "Les liens sont en lecture seule. Activez l’ingénierie dans les deux projets pour les modifier.",
+    "historyConflict": "Le projet précédent conserve cette clause et cette relation dans son historique. Associez-les à une nouvelle tâche dans ce projet.",
     "historical": "Liaison historique",
     "title": "Clauses de référence",
     "add": "Lier une clause",

@@ -20,3 +20,14 @@ export function issueClauseBindingsOptions(wsId: string, issueId: string) {
     refetchOnReconnect: true,
   });
 }
+
+export function issueContractReceiptsOptions(wsId: string, issueId: string) {
+  return queryOptions({
+    queryKey: [...clauseBindingKeys.all(wsId), "receipts", issueId],
+    queryFn: () => api.getIssueContractReceipts(wsId, issueId),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}

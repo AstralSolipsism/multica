@@ -46,6 +46,8 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   const configKey = projectKeys.engineeringConfig("ws-1", "project-1");
   const bindingsKey = clauseBindingKeys.issue("ws-1", "issue");
   const pickerKey = clauseOptions("ws-1", "project-1", "").queryKey;
+  const panelKey = clauseOptions("ws-1", "project-1", "rules").queryKey;
+  const otherPanelKey = clauseOptions("ws-1", "project-2", "rules").queryKey;
   const otherBindingsKey = clauseBindingKeys.issue("ws-1", "other");
   qc.setQueryData(bindingsKey, { items: [{ issueProjectId: "project-2", targetProjectId: "project-1" }] });
   qc.setQueryData(otherBindingsKey, { items: [{ issueProjectId: "project-2", targetProjectId: "project-3" }] });
@@ -58,6 +60,8 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   for (const key of [
     configKey,
     pickerKey,
+    panelKey,
+    otherPanelKey,
     pendingKey,
     wikiKey,
     otherProjectConfigKey,
@@ -90,6 +94,8 @@ it.each<{ type: WSEventType; invalidatesWiki: boolean }>([
   expect(qc.getQueryState(bindingsKey)?.isInvalidated).toBe(!invalidatesWiki);
   expect(qc.getQueryState(otherBindingsKey)?.isInvalidated).toBe(false);
   expect(qc.getQueryState(pickerKey)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(panelKey)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(otherPanelKey)?.isInvalidated).toBe(false);
   // Page writes refresh the whole wiki subtree for the affected project only.
   expect(qc.getQueryState(wikiKey)?.isInvalidated).toBe(invalidatesWiki);
   expect(qc.getQueryState(otherProjectConfigKey)?.isInvalidated).toBe(false);

@@ -88,6 +88,12 @@
     "updateFailed": "Could not update the project milestone. Try again."
   },
   "clauseBindings": {
+    "receipts": "Delivery receipts",
+    "noReceipts": "No visible delivery receipts.",
+    "receiptDetails": "Run {{task}} · Snapshot {{hash}}",
+    "deliveryProject": "Delivery project · {{project}}",
+    "disabled": "Bindings are read-only. Enable Engineering in both projects to change them.",
+    "historyConflict": "The previous project keeps this clause and relation as history. Bind them on a new issue in this project.",
     "historical": "Historical binding",
     "title": "Baseline clauses",
     "add": "Bind clause",

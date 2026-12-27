@@ -46,6 +46,8 @@ export interface WikiHistoryViewProps {
   saving: boolean;
   onRollback: (input: { revisionNumber: number; baseRevisionNumber: number; contentOnly: boolean }) => Promise<boolean>;
   revision?: number;
+  section?: string | null;
+  onLocateSection?: (anchor: string) => void;
   onRevisionChange?: (revision: number) => void;
   onBack: () => void;
 }
@@ -55,7 +57,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
   const { getActorName } = useActorName();
   const formatRelativeDate = useFormatRelativeDate();
   const [selected, setSelected] = useState<number>(props.revision ?? props.page.currentRevisionNumber);
-  const [tab, setTab] = useState<"rendered" | "preview">("rendered");
+  const [tab, setTab] = useState<"rendered" | "preview">(props.section ? "preview" : "rendered");
   const [compareBase, setCompareBase] = useState<CompareBase>("previous");
   const [changesOnly, setChangesOnly] = useState(true);
   const [rollbackOpen, setRollbackOpen] = useState(false);
@@ -85,6 +87,10 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
   const baseQuery = useQuery({ ...projectWikiRevisionOptions(props.wsId, props.projectId, props.page.slug, baseNumber), enabled: selected > 0 });
 
   const selectedRevision = selectedQuery.data?.revision;
+  const { section, onLocateSection } = props;
+  useEffect(() => {
+    if (section && tab === "preview" && selectedRevision && !baseQuery.isLoading) onLocateSection?.(section);
+  }, [section, tab, selectedRevision, baseQuery.isLoading, onLocateSection]);
   const baseRevision = baseQuery.data?.revision;
   const before = baseRevision?.contentMarkdown ?? "";
   const after = selectedRevision?.contentMarkdown ?? "";
@@ -224,7 +230,7 @@ export function WikiHistoryView(props: WikiHistoryViewProps) {
             </>
           ) : (
             <C4WikiPage.Provider value={{ wsId: props.wsId, projectId: props.projectId, page: props.page.id, revision: selected }}>
-              <WikiMarkdown markdown={after} sections={props.page.sections} links={previewLinks} onNavigate={props.onNavigate} />
+              <WikiMarkdown markdown={after} links={previewLinks} onNavigate={props.onNavigate} />
             </C4WikiPage.Provider>
           )}
         </div>

@@ -88,6 +88,12 @@
     "updateFailed": "No se pudo actualizar el hito del proyecto. Inténtalo de nuevo."
   },
   "clauseBindings": {
+    "receipts": "Comprobantes de entrega",
+    "noReceipts": "No hay comprobantes de entrega visibles.",
+    "receiptDetails": "Ejecución {{task}} · Instantánea {{hash}}",
+    "deliveryProject": "Proyecto de entrega · {{project}}",
+    "disabled": "Los vínculos son de solo lectura. Activa Ingeniería en ambos proyectos para modificarlos.",
+    "historyConflict": "El proyecto anterior conserva esta cláusula y relación en su historial. Vincúlalas a una tarea nueva en este proyecto.",
     "historical": "Vínculo histórico",
     "title": "Cláusulas base",
     "add": "Vincular cláusula",

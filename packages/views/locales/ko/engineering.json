@@ -88,6 +88,12 @@
     "updateFailed": "프로젝트 마일스톤을 업데이트하지 못했습니다. 다시 시도하세요."
   },
   "clauseBindings": {
+    "receipts": "전달 기록",
+    "noReceipts": "표시할 수 있는 전달 기록이 없습니다.",
+    "receiptDetails": "실행 {{task}} · 스냅샷 {{hash}}",
+    "deliveryProject": "전달 프로젝트 · {{project}}",
+    "disabled": "연결은 읽기 전용입니다. 변경하려면 두 프로젝트 모두에서 엔지니어링을 활성화하세요.",
+    "historyConflict": "이 조항과 관계는 이전 프로젝트 기록에 보존됩니다. 현재 프로젝트에서 새 작업을 만들어 연결하세요.",
     "historical": "이전 연결",
     "title": "기준 조항",
     "add": "조항 바인딩",

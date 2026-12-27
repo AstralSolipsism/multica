@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance } from "@multica/core/api";
+import { ApiError, setApiInstance } from "@multica/core/api";
+import { projectKeys } from "@multica/core/projects/queries";
 import type { ApiClient } from "@multica/core/api/client";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../test/i18n";
@@ -20,6 +21,25 @@ it("shows only current explicit Wiki keys, including indented and Unicode headin
   );
   expect(container.textContent).not.toContain("REMOVED-1");
   expect(container.querySelectorAll('[aria-checked="true"]')).toHaveLength(1);
+});
+
+it("refreshes an open clause panel after disable and re-enable without retrying the conflict", async () => {
+  const client = new QueryClient();
+  const listWikiClauses = vi.fn().mockResolvedValue([{ id: "c", clause_key: "BR-4", versions: [] }]);
+  setApiInstance({ listWikiClauses } as unknown as ApiClient);
+  renderWithI18n(<WorkspaceSlugProvider slug="example"><QueryClientProvider client={client}>
+    <ClauseVersions wsId="ws" projectId="shop" page="rules" />
+  </QueryClientProvider></WorkspaceSlugProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: name => name.includes("Clause versions") }));
+  expect(await screen.findByText("BR-4")).toBeVisible();
+  const refresh = () => client.invalidateQueries({ queryKey: projectKeys.wikiClauses("ws", "shop") });
+  listWikiClauses.mockRejectedValueOnce(new ApiError("disabled", 409, "Conflict", { code: "engineering_disabled" }));
+  await act(refresh);
+  expect(await screen.findByText("Engineering is not enabled")).toBeVisible();
+  expect(screen.queryByText("BR-4")).toBeNull();
+  await act(refresh);
+  expect(await screen.findByText("BR-4")).toBeVisible();
+  expect(listWikiClauses).toHaveBeenCalledTimes(3);
 });
 
 it("only lets a decider confirm the saved pending version and blocks unfinished automatic changes", async () => {

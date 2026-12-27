@@ -88,6 +88,12 @@
     "updateFailed": "無法更新專案里程碑，請重試。"
   },
   "clauseBindings": {
+    "receipts": "交付回執",
+    "noReceipts": "目前沒有可見的交付回執。",
+    "receiptDetails": "執行 {{task}} · 快照 {{hash}}",
+    "deliveryProject": "交付專案 · {{project}}",
+    "disabled": "綁定僅供讀取。請啟用任務和條款所屬專案的工程管理。",
+    "historyConflict": "原專案已保留此條款和關係的交付歷史。請在目前專案建立新任務後綁定。",
     "historical": "歷史綁定",
     "title": "基線條款",
     "add": "綁定條款",
