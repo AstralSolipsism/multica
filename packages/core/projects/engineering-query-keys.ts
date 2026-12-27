@@ -11,6 +11,8 @@ export const engineeringProjectKeys = {
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "issue-refs", ...(issueId ? [issueId] : [])] as const,
   wikiRoot: (wsId: string, projectId: string) =>
     ["project-engineering", wsId, projectId, "wiki"] as const,
+  wikiClauses: (wsId: string, projectId: string) =>
+    [...engineeringProjectKeys.wikiRoot(wsId, projectId), "clauses"] as const,
   wikiTree: (wsId: string, projectId: string, sections: boolean) =>
     [...engineeringProjectKeys.wikiRoot(wsId, projectId), "tree", sections] as const,
   wikiGraph: (wsId: string, projectId: string) =>

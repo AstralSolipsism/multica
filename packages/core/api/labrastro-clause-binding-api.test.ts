@@ -47,6 +47,20 @@ it("parses bindings and keeps restricted counts without parsing revision sources
   expect(new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).get("X-Workspace-ID")).toBe("ws");
 });
 
+it("reads authorized delivery receipts without assembling the current preview", async () => {
+  const receipt = {
+    id: "receipt", task_id: "run", issue_project_id: "previous", workflow_step: "qa", snapshot_sha256: "digest",
+    assembled_clauses: [{ clause_key: "BR-4", revision_number: 2 }], omitted_clauses: [],
+  };
+  const fetchMock = vi.fn().mockReturnValueOnce(response({ receipts: [receipt] }))
+    .mockReturnValueOnce(response({ receipts: [{ ...receipt, assembled_clauses: "invalid" }] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const api = new ApiClient("https://example.test");
+  await expect(api.getIssueContractReceipts("ws", "task")).resolves.toEqual([receipt]);
+  expect(fetchMock.mock.calls[0]?.[0]).toBe("https://example.test/api/issues/task/contract-context");
+  await expect(api.getIssueContractReceipts("ws", "task")).rejects.toThrow("Unreadable response");
+});
+
 it("serializes create, update and unbind requests", async () => {
   const fetchMock = vi.fn().mockImplementation(() => response({}));
   vi.stubGlobal("fetch", fetchMock);

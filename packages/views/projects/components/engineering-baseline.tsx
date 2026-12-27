@@ -541,7 +541,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
   // Thread deep links are handled by the range highlighter once the anchor is located.
   const flashedSection = useRef<string | null>(null);
   useEffect(() => {
-    if (!urlSection || urlThread || !selectedId) {
+    if (historyOpen || !urlSection || urlThread || !selectedId) {
       flashedSection.current = null;
       return;
     }
@@ -551,7 +551,7 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
       if (flashSection(urlSection)) flashedSection.current = target;
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [selectedId, urlSection, urlThread, pageQuery.data, flashSection]);
+  }, [historyOpen, selectedId, urlSection, urlThread, pageQuery.data, flashSection]);
   const unlinkIssue = async (id: string) => {
     if (issueAction.isPending) return;
     try {
@@ -1089,6 +1089,8 @@ export function EngineeringBaselineWiki(props: EngineeringBaselineWikiProps) {
                   }
                 }}
                 revision={urlRevision}
+                section={urlRevision ? urlSection : null}
+                onLocateSection={flashSection}
                 onRevisionChange={(revision) => changeHistory(true, revision)}
                 onBack={() => changeHistory(false)}
               />
