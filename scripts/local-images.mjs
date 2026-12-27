@@ -25,6 +25,7 @@ import { pathToFileURL } from "node:url";
 import { checkRelease, parseCli, releaseEnvironment, resolveCandidateAssetPrefix, sha256File } from "./check-release.mjs";
 
 const run = (args, options = {}) => (execFileSync("docker", args, { encoding: "utf8", ...options }) ?? "").trim();
+const committed = (identity, path) => execFileSync("git", ["show", `${identity.commit}:${path}`]);
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 
 // Binaries the backend archive ships per build-backend.py's COMMANDS.
@@ -190,15 +191,14 @@ function buildFromArchive(component, identity, arch, descriptor, scratch, noCach
     "archive layout differs from the component contract");
   execFileSync("tar", ["-xzf", archive, "-C", app, ...(root ? ["--strip-components=1"] : [])]);
   // All inputs outside the archive come from the same reviewed commit.
-  const committed = path => execFileSync("git", ["show", `${identity.commit}:${path}`]);
-  const pins = runtimePins(committed(component === "backend" ? "Dockerfile" : "Dockerfile.web").toString("utf8"));
+  const pins = runtimePins(committed(identity, component === "backend" ? "Dockerfile" : "Dockerfile.web").toString("utf8"));
   writeFileSync(join(context, "Dockerfile"),
     component === "backend" ? backendArchiveDockerfile(identity, pins) : webArchiveDockerfile(identity, pins));
   if (component === "backend") {
-    writeFileSync(join(context, "entrypoint.sh"), committed("docker/entrypoint.sh"));
+    writeFileSync(join(context, "entrypoint.sh"), committed(identity, "docker/entrypoint.sh"));
     mkdirSync(join(context, "server"));
     for (const file of ["server/package.json", "server/package-lock.json"]) {
-      writeFileSync(join(context, file), committed(file));
+      writeFileSync(join(context, file), committed(identity, file));
     }
   }
   // Image-side build-info.json (web only): exact bytes on the host, no shell
@@ -221,8 +221,9 @@ function verifyImages(identity, arch, assetPrefix) {
     const [info] = JSON.parse(run(["image", "inspect", name]));
     checkImageInfo(info, identity, arch);
     // Verify by immutable ID with no network, mounts or application startup.
-    const execute = (entrypoint, args) => run(["run", "--rm", "--pull=never", "--network=none",
-      "--read-only", "--entrypoint", entrypoint, info.Id, ...args]);
+    const execute = (entrypoint, args, { input, env } = {}) => run(["run", "--rm", "--pull=never", "--network=none",
+      "--read-only", ...(input ? ["--interactive"] : []), ...(env ? ["--env", env] : []),
+      "--entrypoint", entrypoint, info.Id, ...args], { input });
     // The packaging mode is detected from the image itself, so a later --verify
     // re-checks the same anchoring without run-time state. An archive-anchored
     // image requires the candidate archive on disk; the anchor compares the
@@ -248,7 +249,7 @@ function verifyImages(identity, arch, assetPrefix) {
       // checksum list produced inside a potentially stale image.
       const tracked = execFileSync("git", ["ls-tree", "-r", "--name-only", identity.commit, "server/migrations"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
       const expected = [...tracked, "LICENSE", "NOTICE", "server/ee/LICENSE", "docker/entrypoint.sh"].map(path => {
-        const bytes = execFileSync("git", ["show", `${identity.commit}:${path}`]);
+        const bytes = committed(identity, path);
         return `${createHash("sha256").update(bytes).digest("hex")}  ${path.replace(/^(server|docker)\//, "")}`;
       });
       const lines = actual.split("\n");
@@ -286,19 +287,22 @@ function verifyImages(identity, arch, assetPrefix) {
       } else {
         goBuildInfo = execute("cat", ["/app/go-build-info.txt"]);
       }
-      // Match the embedded worker's ESM resolution from /app on both build paths.
-      const likec4Node = execute("/usr/local/bin/node", ["--input-type=module", "--eval", `
-        import { fromSource } from "@likec4/language-services";
-        import { CstUtils } from "langium";
-        console.log(process.version);`]);
-      evidence = { cli, versions, likec4_node: likec4Node, binary_checksums: execute("sha256sum", ["/app/multica", ...Object.keys(versions).map(name => `/app/${name}`)]),
+      // Run the candidate's embedded worker from /app with only the image's dependencies.
+      const worker = committed(identity, "server/internal/engineering/c4/compiler.mjs").toString("utf8");
+      const source = "specification { element system } model { shop = system 'Shop' } views { view index { include * } }";
+      const compiled = JSON.parse(execute("/usr/local/bin/node", ["--max-old-space-size=384", "--input-type=module", "--eval", worker],
+        { input: JSON.stringify(source) + "\n", env: "NODE_ENV=production" }));
+      requireThat(compiled.diagnostics.length === 0 && compiled.views[0]?.nodes[0]?.element === "shop",
+        "LikeC4 worker did not compile the expected view");
+      evidence = { cli, versions, likec4_node: execute("/usr/local/bin/node", ["--version"]), likec4_compile: "passed",
+        binary_checksums: execute("sha256sum", ["/app/multica", ...Object.keys(versions).map(name => `/app/${name}`)]),
         migration_files: tracked.length, go_build_info: goBuildInfo,
         ...(archiveAnchored ? { archive_anchor: "passed" } : {}) };
     } else {
       const metadata = JSON.parse(execute("node", ["-p", "require('fs').readFileSync('/app/build-info.json','utf8')"]));
       for (const key of ["version", "commit", "date"]) requireThat(metadata[key] === identity[key], `Web ${key} differs`);
       for (const name of WEB_NOTICES) {
-        const expected = createHash("sha256").update(execFileSync("git", ["show", `${identity.commit}:${name}`])).digest("hex");
+        const expected = createHash("sha256").update(committed(identity, name)).digest("hex");
         requireThat(execute("sha256sum", [`/app/${name}`]).startsWith(expected + "  "), `Web ${name} differs from source`);
       }
       // Require the version in the compiled client, not only a label/sidecar.

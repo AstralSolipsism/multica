@@ -388,6 +388,7 @@ test("candidate entry isolates draft writing and keeps compatible CLI archives",
   assert.equal(paths.split("'scripts/verify-web-asset-prefix*'").length, 3, "both path filters watch the verifier");
   assert.ok(jobBlock("prepare").includes("resolveCandidateAssetPrefix(process.env)"), "prepare must validate the asset prefix");
   const qaGo = jobBlock("qa-go");
+  assert.ok(qaGo.includes("npm-lockfile: server/package-lock.json"));
   const install = qaGo.indexOf("npm ci --prefix server --ignore-scripts");
   assert.ok(qaGo.includes("node-version: 24") && install >= 0 && install < qaGo.indexOf("bash scripts/test-go.sh --race"),
     "Go release tests need Node 24 and the locked LikeC4 compiler");

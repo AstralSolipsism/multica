@@ -1849,6 +1849,8 @@ cmd_up() {
 
   step "Prerequisites"
   local missing=() tool needed="node go curl"
+  # api-dev installs the server's locked LikeC4 compiler via npm.
+  if component_selected api; then needed="$needed npm"; fi
   # pnpm is only required by the components that actually build JavaScript, so
   # `up C=api` works on a checkout that has never run an install.
   if component_selected web || component_selected desktop || component_selected collab; then needed="$needed pnpm"; fi
@@ -1861,7 +1863,7 @@ cmd_up() {
     info "TMPDIR pinned to $DEV_TMPDIR (was ${TMPDIR:-<unset>}) so builds outlive the run that made them."
     export TMPDIR="$DEV_TMPDIR" TMP="$DEV_TMPDIR" TEMP="$DEV_TMPDIR"
   fi
-  ok "node, go, curl found"
+  ok "Found $needed"
 
   step "Environment"
   ENV_FILE="$(detect_env_file)"

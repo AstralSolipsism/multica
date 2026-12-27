@@ -205,7 +205,8 @@ function archiveFixture(t, { assetPrefix = PRODUCTION_ASSET_PREFIX } = {}) {
   writeFileSync(join(dir, "apps/web/package.json"), '{"version":"1.2.3"}');
   // Source Dockerfiles at the fixture commit: runtime stages the generated
   // archive Dockerfiles must mirror (pins are READ from these at run time).
-  for (const file of ["Dockerfile", "server/package.json", "server/package-lock.json"]) {
+  mkdirSync(join(dir, "server/internal/engineering/c4"), { recursive: true });
+  for (const file of ["Dockerfile", "server/package.json", "server/package-lock.json", "server/internal/engineering/c4/compiler.mjs"]) {
     writeFileSync(join(dir, file), readFileSync(join(root, file)));
   }
   writeFileSync(join(dir, "Dockerfile.web"), [
@@ -397,9 +398,15 @@ function writeDockerStub(t, fixture, variant = {}) {
       else if(command==='/app/multica')
         console.log(JSON.stringify({...identity,os:'linux',arch:'amd64'}));
       else if(command==='/usr/local/bin/node') {
-        assert(args.includes('--input-type=module') && arg.includes('@likec4/language-services'));
-        if (process.env.STUB_MISSING_COMPILER) throw Error('missing LikeC4 compiler');
-        console.log('v24.0.0');
+        if (arg==='--version') console.log('v24.0.0');
+        else {
+          assert(args.includes('--interactive') && args.includes('--input-type=module') && args.includes('NODE_ENV=production'));
+          assert.equal(arg, fs.readFileSync('server/internal/engineering/c4/compiler.mjs','utf8'));
+          assert(JSON.parse(fs.readFileSync(0,'utf8')).includes("shop = system"));
+          if (process.env.STUB_MISSING_COMPILER) throw Error('missing LikeC4 compiler');
+          const views = process.env.STUB_EMPTY_VIEW ? [] : [{nodes:[{element:'shop'}]}];
+          console.log(JSON.stringify({ diagnostics: [], views }));
+        }
       }
       else if(command==='node') {
         if(arg.startsWith('require(')||arg==='-p') console.log(imageBuildInfo);
@@ -539,6 +546,7 @@ test("--from-archives packages verified archives without recompiling; wrong arch
   assert.equal(byComponent.backend.evidence.archive_anchor, "passed");
   assert.equal(byComponent.backend.evidence.go_build_info, "go1.27.3");
   assert.equal(byComponent.backend.evidence.likec4_node, "v24.0.0");
+  assert.equal(byComponent.backend.evidence.likec4_compile, "passed");
   assert.equal(byComponent.web.evidence.compiled_asset_prefix, "passed");
   assert.equal(byComponent.web.evidence.asset_prefix, PRODUCTION_ASSET_PREFIX);
   // Corrupt the archive after evidence was recorded: the SHA-256 preflight
@@ -561,6 +569,9 @@ test("a backend image without the LikeC4 runtime fails offline verification", t 
   const result = runLocalImages(fixture, ["--arch", "amd64", "--verify"], { STUB_MISSING_COMPILER: "1" });
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes("missing LikeC4 compiler"), result.stderr);
+  const empty = runLocalImages(fixture, ["--arch", "amd64", "--verify"], { STUB_EMPTY_VIEW: "1" });
+  assert.notEqual(empty.status, 0);
+  assert.ok(empty.stderr.includes("did not compile the expected view"), empty.stderr);
   assert.equal(existsSync(join(fixture.dir, `dist/candidate/${identity.tag}/local-images/linux-amd64/images.json`)), false);
 });
 

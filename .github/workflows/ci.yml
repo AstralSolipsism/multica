@@ -590,6 +590,8 @@ jobs:
       - uses: actions/setup-node@v6.5.0
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Install LikeC4 compiler for Go tests
         run: npm ci --prefix server --ignore-scripts
 
@@ -828,6 +830,8 @@ jobs:
       - uses: actions/setup-node@v6.5.0
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Install LikeC4 compiler for handler tests
         run: npm ci --prefix server --ignore-scripts
 
@@ -1663,15 +1667,3 @@ jobs:
 
       - name: Check frontend quality
         uses: ./.github/actions/frontend-quality
-
-      - name: Prune turbo cache to this run's entries
-        id: turboprune
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.runtime.outcome == 'success' && steps.turbocache.outputs.cache-hit != 'true' }}
-        run: node scripts/prune-turbo-cache.mjs
-
-      - name: Save turbo cache
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.turboprune.outputs.pruned == 'true' }}
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: .turbo/cache
-          key: turbo-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.node }}-${{ github.sha }}

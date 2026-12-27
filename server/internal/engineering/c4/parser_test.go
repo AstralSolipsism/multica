@@ -52,6 +52,34 @@ func TestCompilerReuseAndIdleExit(t *testing.T) {
 	}
 }
 
+func TestExternalRequiresTopLevelLeafSystem(t *testing.T) {
+	const prefix = "## Map\n```c4\nspecification { element system element actor element container tag external }\nmodel {\n"
+	for _, tc := range []struct {
+		name, model, view string
+		wantCodes         []string
+	}{
+		{"leaf system", "app = system { #external }", "", nil},
+		{"actor", "user = actor { #external }", "", []string{"project.external"}},
+		{"nested system", "app = system { child = system { #external } }", "views { view inside of app { include * } }", []string{"project.hierarchy", "project.external"}},
+		{"parent system", "app = system { #external api = container }", "views { view inside of app { include * } }", []string{"project.external"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model, err := Parse(t.Context(), Revision{PageSlug: "map"}, prefix+tc.model+"\n}\n"+tc.view+"\n```")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(model.Diagnostics) != len(tc.wantCodes) {
+				t.Fatalf("want %v, got %+v", tc.wantCodes, model.Diagnostics)
+			}
+			for i, d := range model.Diagnostics {
+				if d.Code != tc.wantCodes[i] || d.PageSlug != "map" || d.Line != 5 {
+					t.Fatalf("unexpected diagnostic: %+v", d)
+				}
+			}
+		})
+	}
+}
+
 func TestParseAndDiffZeroRegex(t *testing.T) {
 	const page = "---\ntags: [api]\n---\n## Model\n```likec4\n" +
 		`specification { element system element container element component tag contract }

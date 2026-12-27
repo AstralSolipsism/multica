@@ -49,10 +49,40 @@ func newC4Cmd() *cobra.Command {
 	return root
 }
 
+func c4ReadURL(cmd *cobra.Command, base string) string {
+	page := mustString(cmd, "page")
+	path := base + "/pages/" + url.PathEscape(page) + "/c4"
+	q := url.Values{}
+	for _, key := range []string{"revision", "view", "from", "to", "format"} {
+		if value := mustString(cmd, key); value != "" {
+			q.Set(key, value)
+		}
+	}
+	switch cmd.Name() {
+	case "components":
+		path = base + "/c4/components"
+		if page != "" {
+			q.Set("page", page)
+		}
+		for _, flag := range []string{"component", "path", "clause"} {
+			if value := mustString(cmd, flag); value != "" {
+				q.Set("kind", flag)
+				q.Set("query", value)
+			}
+		}
+	case "diff", "export":
+		path += "/" + cmd.Name()
+	}
+	return path + "?" + q.Encode()
+}
+
 func runC4(cmd *cobra.Command, args []string) error {
+	if cmd.Name() != "export" && mustString(cmd, "output") != "json" {
+		return baselineFailure(2, "--output must be json")
+	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
-		return err
+		return baselineFailure(1, "%s", err)
 	}
 	ctx, cancel := cli.APIContext(cmd.Context())
 	defer cancel()
@@ -60,68 +90,46 @@ func runC4(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	page := mustString(cmd, "page")
 	base := "/api/projects/" + project + "/baseline"
-	path := base + "/pages/" + url.PathEscape(page) + "/c4"
-	q := url.Values{}
-	for _, key := range []string{"revision", "view", "from", "to", "format"} {
-		if f := cmd.Flags().Lookup(key); f != nil && f.Value.String() != "" {
-			q.Set(key, f.Value.String())
+	var raw json.RawMessage
+	switch {
+	case cmd.Flags().Changed("content-file"):
+		content, readErr := baselineReadContent(mustString(cmd, "content-file"))
+		if readErr != nil {
+			return readErr
 		}
-	}
-	if cmd.Name() == "export" {
-		data, err := client.DownloadFile(ctx, path+"/export?"+q.Encode())
+		body := map[string]string{"page_slug": mustString(cmd, "page"), "content_markdown": content}
+		err = client.PostJSON(ctx, base+"/c4/validate", body, &raw)
+	case cmd.Name() == "export":
+		data, err := client.DownloadFile(ctx, c4ReadURL(cmd, base))
 		if err != nil {
 			return baselineRequestError(err, false)
 		}
 		_, err = cmd.OutOrStdout().Write(data)
 		return err
-	}
-	if mustString(cmd, "output") != "json" {
-		return baselineFailure(2, "--output must be json")
-	}
-	var raw json.RawMessage
-	if cmd.Name() == "validate" && cmd.Flags().Changed("content-file") {
-		content, readErr := baselineReadContent(mustString(cmd, "content-file"))
-		if readErr != nil {
-			return readErr
-		}
-		err = client.PostJSON(ctx, base+"/c4/validate", map[string]string{"page_slug": page, "content_markdown": content}, &raw)
-	} else {
-		switch cmd.Name() {
-		case "components":
-			path = base + "/c4/components"
-			if page != "" {
-				q.Set("page", page)
-			}
-			for _, flag := range []string{"component", "path", "clause"} {
-				if value := mustString(cmd, flag); value != "" {
-					q.Set("kind", flag)
-					q.Set("query", value)
-				}
-			}
-		case "diff":
-			path += "/diff"
-		}
-		err = client.GetJSON(ctx, path+"?"+q.Encode(), &raw)
+	default:
+		err = client.GetJSON(ctx, c4ReadURL(cmd, base), &raw)
 	}
 	if err != nil {
 		return baselineRequestError(err, false)
 	}
-	if err = cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil {
+	// Print diagnostics even when validation fails.
+	if err := cli.PrintJSON(cmd.OutOrStdout(), raw); err != nil || cmd.Name() != "validate" {
 		return err
 	}
-	if cmd.Name() == "validate" {
-		var result struct {
-			Diagnostics []json.RawMessage
-			SHA         string `json:"source_sha256"`
-		}
-		if err = json.Unmarshal(raw, &result); err != nil {
-			return err
-		}
-		if result.SHA == "" || len(result.Diagnostics) > 0 {
-			return baselineFailure(1, "missing or invalid Wiki LikeC4 model")
-		}
+	return checkC4Validation(raw)
+}
+
+func checkC4Validation(raw json.RawMessage) error {
+	var result struct {
+		Diagnostics []json.RawMessage
+		SHA         string `json:"source_sha256"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return baselineFailure(1, "invalid C4 validation response")
+	}
+	if result.SHA == "" || len(result.Diagnostics) > 0 {
+		return baselineFailure(1, "missing or invalid Wiki LikeC4 model")
 	}
 	return nil
 }

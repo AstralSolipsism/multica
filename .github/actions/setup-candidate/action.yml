@@ -4,6 +4,9 @@ inputs:
   node-version:
     description: Node runtime for this candidate job
     default: '22'
+  npm-lockfile:
+    description: Lockfile to key the npm cache for jobs that run npm ci
+    default: ''
   frontend:
     description: Install locked workspace dependencies
     default: 'false'
@@ -13,6 +16,8 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version: ${{ inputs.node-version }}
+        cache: ${{ inputs.npm-lockfile && 'npm' || '' }}
+        cache-dependency-path: ${{ inputs.npm-lockfile }}
     - uses: actions/setup-python@v6
       with:
         python-version: '3.12'

@@ -137,6 +137,7 @@ jobs:
       - uses: ./.github/actions/setup-candidate
         with:
           node-version: 24
+          npm-lockfile: server/package-lock.json
       - run: python scripts/candidate.py start qa-go
       - run: npm ci --prefix server --ignore-scripts
       - run: go run ./cmd/migrate up
