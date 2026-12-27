@@ -19,6 +19,28 @@ func executeBoundaryCheck(action string, flags ...string) (string, error) {
 	return out.String(), err
 }
 
+func TestReviewedPathsBinaryDiff(t *testing.T) {
+	t.Chdir(initTempGitRepo(t, "https://example.test/shop.git"))
+	const name = "preview.png"
+	if err := os.WriteFile(name, []byte{0, 1}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := boundaryGit(t.Context(), ".", "add", "-N", name); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := boundaryGit(t.Context(), ".", "diff", "--", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := reviewedPaths(t.Context(), diff)
+	if err != nil || len(paths) != 1 || paths[0] != name {
+		t.Fatal(paths, err)
+	}
+	if _, err := reviewedPaths(t.Context(), "invalid"); err == nil || !strings.Contains(err.Error(), "--reviewed-path") {
+		t.Fatal(err)
+	}
+}
+
 func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 	t.Chdir(initTempGitRepo(t, "https://example.test/orders.git"))
 	git := func(args ...string) string {

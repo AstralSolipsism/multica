@@ -206,7 +206,7 @@ func reviewedPaths(ctx context.Context, patch string) ([]string, error) {
 	cmd.Stdin = strings.NewReader(patch)
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("invalid_boundary_patch: %w", err)
+		return nil, fmt.Errorf("invalid_boundary_patch: %w. Supply a complete git diff --binary or use --reviewed-path when recording a verdict", err)
 	}
 	var paths []string
 	for row := range strings.SplitSeq(string(output), "\x00") {
