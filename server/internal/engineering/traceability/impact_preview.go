@@ -46,16 +46,16 @@ type ImpactIssue struct {
 }
 
 type ImpactLink struct {
-	Path          []string `json:"path"`
-	Origin        string   `json:"origin"`
-	ClauseID      string   `json:"clause_id,omitempty"`
-	BindingID     string   `json:"binding_id,omitempty"`
-	Relation      string   `json:"relation_kind,omitempty"`
-	Basis         int32    `json:"basis_revision,omitempty"`
-	Target        int32    `json:"target_revision,omitempty"`
-	TargetID      string   `json:"target_clause_version_id,omitempty"`
-	Applicability State    `json:"current_applicability,omitempty"`
-	Patches       []Patch  `json:"patches,omitempty"`
+	Path          []string        `json:"path"`
+	Origin        string          `json:"origin"`
+	ClauseID      string          `json:"clause_id,omitempty"`
+	BindingID     string          `json:"binding_id,omitempty"`
+	Relation      string          `json:"relation_kind,omitempty"`
+	Basis         int32           `json:"basis_revision,omitempty"`
+	Target        int32           `json:"target_revision,omitempty"`
+	TargetID      string          `json:"target_clause_version_id,omitempty"`
+	Applicability State           `json:"current_applicability,omitempty"`
+	Patches       []clauses.Patch `json:"patches,omitempty"`
 }
 
 type Implementation struct {

@@ -2,10 +2,9 @@ package releasegate
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 func TestVerdictPatchDelta(t *testing.T) {
@@ -33,11 +32,15 @@ func TestVerdictPatchDelta(t *testing.T) {
 }
 
 func TestVerdictApplicableSemantics(t *testing.T) {
-	contract := func(clauses ...traceability.Clause) Contract {
-		return ReviewContract(traceability.Assemble("issue", clauses).ContractAssemblyReceipt)
+	contract := func(items ...clauses.Clause) Contract {
+		return ReviewContract(clauses.ContractAssemblyReceipt{
+			SnapshotSHA256:   clauses.SnapshotDigest(items),
+			AssembledClauses: items[:1],
+			OmittedClauses:   items[1:],
+		})
 	}
-	c := traceability.Clause{ClauseID: "BR-4", RelationKind: "changes", BasisSemanticID: "v1", SemanticVersionID: "v2", Body: strings.Repeat("x", traceability.ContractBudget)}
-	other := traceability.Clause{ClauseID: "BR-4", RelationKind: "verifies", SemanticVersionID: "v1"}
+	c := clauses.Clause{ClauseID: "BR-4", RelationKind: "changes", BasisSemanticID: "v1", SemanticVersionID: "v2"}
+	other := clauses.Clause{ClauseID: "BR-4", RelationKind: "verifies", SemanticVersionID: "v1"}
 	r := &Review{Patch: Patch{"head", "base"}, Contract: contract(c, other)}
 	c.TargetClauseVersionID = "editorial"
 	c.VersionState = "effective"

@@ -3,7 +3,7 @@ package releasegate
 import (
 	"testing"
 
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
@@ -12,7 +12,7 @@ func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
 		{"violated", "boundary_violated"},
 		{"passed_with_unknowns", "boundary_uncertain"},
 	} {
-		in := Input{Target: "done", Patches: []traceability.Patch{{ID: "1", Head: "head", Base: "base", Boundary: tc.boundary}}}
+		in := Input{Target: "done", Patches: []clauses.Patch{{ID: "1", Head: "head", Base: "base", Boundary: tc.boundary}}}
 		p := Policy{ReleaseGateMode: "enforce", RequireBoundary: true, RequireTests: tc.code == "tests_missing"}
 		if r := p.Evaluate(in); r.Allowed || len(r.Missing) != 1 || r.Missing[0].Code != tc.code {
 			t.Errorf("expected %s, got %+v", tc.code, r)
@@ -26,9 +26,9 @@ func TestEnforceRequiresConfiguredEvidence(t *testing.T) {
 
 func TestEnforceGateRejectsStalePatch(t *testing.T) {
 	p := Policy{ReleaseGateMode: "enforce", RequireReview: true, RequireQa: true, RequireTests: true, RequireBoundary: true, RequireDecisions: true}
-	in := Input{Target: "qa", Patches: []traceability.Patch{{ID: "1", Head: "new", Base: "base", Boundary: "no_model"}}}
-	v := traceability.Verdict{PR: "1", Latest: true, Stage: "primary_review", Outcome: "approved", Validity: "stale_patch"}
-	in.Verdicts = []traceability.Verdict{v}
+	in := Input{Target: "qa", Patches: []clauses.Patch{{ID: "1", Head: "new", Base: "base", Boundary: "no_model"}}}
+	v := clauses.Verdict{PR: "1", Latest: true, Stage: "primary_review", Outcome: "approved", Validity: "stale_patch"}
+	in.Verdicts = []clauses.Verdict{v}
 	if r := p.Evaluate(in); r.Allowed || len(r.Missing) != 1 || r.Missing[0].Code != "review_stale_patch" {
 		t.Fatal(r)
 	}

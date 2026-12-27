@@ -12,8 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -176,9 +176,9 @@ func evaluateRelease(ctx context.Context, q *db.Queries, issue db.Issue, hidden 
 		}
 	}
 	for _, v := range timeline.Items {
-		in.Verdicts = append(in.Verdicts, traceability.Verdict{
+		in.Verdicts = append(in.Verdicts, clauses.Verdict{
 			PR: v.PullRequestID.String(), Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest,
-			Reviewer: traceability.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
+			Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
 			Evidence: v.EvidenceRefs, Summary: v.Summary,
 		})
 	}
