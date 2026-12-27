@@ -281,12 +281,27 @@ func TestGoWorkspaceSibling(t *testing.T) {
 			t.Fatal(f)
 		}
 	}
+	check := func(input []File, status, target string) {
+		t.Helper()
+		r, err := Check(model, "", input)
+		if err != nil || r.Status != status || len(r.Findings) != 1 || r.Findings[0].Target != target {
+			t.Fatal(r, err)
+		}
+	}
 	files[2].Content = workspace
 	files = append(files, File{Path: "storage/go.mod", Content: "module example.org/data\n", ContextOnly: true})
-	r, err := Check(model, "", files)
-	if err != nil || r.Forbidden != 1 || r.Findings[0].Target != "db" || r.Uncovered != 0 {
-		t.Fatal(r, err)
-	}
+	check(files, "violated", "db")
+
+	files[1].Content += "require example.org/data v1.0.0\nreplace example.org/data v1.0.0 => ./stub\n"
+	check(files[:2], "passed", "api")
+	check(files, "violated", "db")
+	files = append(files, File{Path: "api/stub/go.mod", Content: "module example.org/data\n", ContextOnly: true})
+	check(files, "violated", "db")
+	files[3], files[4] = files[4], files[3]
+	check(files, "violated", "db")
+	files[2].Content += "replace example.org/data v1.0.0 => ./api/stub\n"
+	model.Edges = []c4.Edge{{Source: "api", Target: "db"}}
+	check(files, "passed", "db")
 }
 
 func TestGoReplacementEvidence(t *testing.T) {

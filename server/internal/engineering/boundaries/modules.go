@@ -93,6 +93,7 @@ func (m modules) applyReplacements(members []manifest, overrides []*modfile.Repl
 	}
 	maps.Copy(targets, selectedReplacements(".", overrides, versions))
 	for _, mod := range members {
+		delete(targets, mod.name)
 		mod.replacements = targets
 		m.byDir[mod.dir] = mod
 	}
@@ -127,6 +128,7 @@ func (m *modules) workspace(f File) {
 			m.missing = path.Join(dir, "go.mod")
 			return
 		}
+		m.roots[mod.name] = mod.dir
 		members = append(members, mod)
 	}
 	m.applyReplacements(members, work.Replace)
