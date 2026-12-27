@@ -93,6 +93,7 @@ func PatchFiles(patch string) ([]File, error) {
 				current = &files[len(files)-1]
 			}
 			current.Path = patchPath(line[4:], "b/")
+			current.created = old == "/dev/null"
 			if current.Path == "/dev/null" {
 				current.Path, current.Deleted = old, true
 			}
@@ -153,7 +154,7 @@ func inputFiles(patch string, supplied []File) ([]File, error) {
 			}
 		}
 		file.ContextOnly, file.AddedLines, file.Deleted = false, p.AddedLines, p.Deleted
-		file.hunks = p.hunks
+		file.created, file.hunks = p.created, p.hunks
 		files[i] = file
 	}
 	return files, nil

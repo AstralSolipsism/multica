@@ -18,6 +18,7 @@ type modules struct {
 }
 
 type manifest struct {
+	dir          string
 	name         string
 	replacements map[string]string
 	deps         map[string]string
@@ -46,8 +47,13 @@ func localReplacements(file string, replacements []*modfile.Replace) map[string]
 }
 
 func (m *modules) workspace(f File) {
-	work, err := modfile.ParseWork(f.Path, []byte(f.source()), nil)
-	if err != nil {
+	// A first-line edit can still omit later use and replace directives.
+	src := f.Content
+	if f.created {
+		src = f.source()
+	}
+	work, err := modfile.ParseWork(f.Path, []byte(src), nil)
+	if err != nil || strings.TrimSpace(src) == "" {
 		m.missing = f.Path
 		return
 	}
@@ -62,14 +68,14 @@ func (m *modules) workspace(f File) {
 }
 
 func packageManifest(f File) manifest {
-	var pkg struct {
+	var pkg *struct {
 		Name                 string
 		Dependencies         map[string]string
 		DevDependencies      map[string]string
 		PeerDependencies     map[string]string
 		OptionalDependencies map[string]string
 	}
-	if json.Unmarshal([]byte(f.source()), &pkg) != nil {
+	if json.Unmarshal([]byte(f.source()), &pkg) != nil || pkg == nil {
 		return manifest{}
 	}
 	entry := manifest{name: pkg.Name, deps: map[string]string{}}
@@ -86,19 +92,31 @@ func (m *modules) add(file string, entry manifest) {
 		m.byDir = map[string]manifest{}
 		m.roots = map[string]string{}
 	}
-	dir := path.Dir(file)
-	m.byDir[dir] = entry
+	entry.dir = path.Dir(file)
+	m.byDir[entry.dir] = entry
 	if entry.name != "" {
-		m.roots[entry.name] = dir
+		m.roots[entry.name] = entry.dir
 	}
 }
 
-func (m modules) nearest(file string) (string, manifest) {
+func (m modules) nearest(file string) manifest {
 	for dir := path.Dir(file); ; dir = path.Dir(dir) {
 		if mod, found := m.byDir[dir]; found || dir == "." {
-			return dir, mod
+			return mod
 		}
 	}
+}
+
+// A valid child package can use dependencies declared by an ancestor.
+// Missing or malformed package.json data leaves deps nil and stops lookup.
+func (m modules) packageVersion(mod manifest, name string) (string, bool) {
+	for mod.deps != nil {
+		if version, ok := mod.deps[name]; ok || mod.dir == "." {
+			return version, ok
+		}
+		mod = m.nearest(mod.dir)
+	}
+	return "", false
 }
 
 type scope int
@@ -110,7 +128,8 @@ const (
 )
 
 func (dep Import) relative(file string) bool {
-	return path.Ext(file) == ".csproj" || strings.HasPrefix(dep.Specifier, "./") || strings.HasPrefix(dep.Specifier, "../")
+	first, _, _ := strings.Cut(dep.Specifier, "/")
+	return path.Ext(file) == ".csproj" || first == "." || first == ".."
 }
 
 // Match whole path segments, longest first. A dependency on a workspace
@@ -146,7 +165,7 @@ func (m modules) resolve(mod manifest, file string, dep Import) (string, scope) 
 				return path.Join(root, strings.TrimPrefix(spec, prefix)), internal
 			}
 		}
-		if version, ok := mod.deps[prefix]; ok {
+		if version, ok := m.packageVersion(mod, prefix); ok {
 			if strings.HasPrefix(version, "workspace:") || strings.HasPrefix(version, "file:") || strings.HasPrefix(version, "link:") {
 				return "", internal
 			}

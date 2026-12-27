@@ -223,10 +223,10 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
 			mods = goMods
 		}
-		root, mod := mods.nearest(file.Path)
+		mod := mods.nearest(file.Path)
 		owner, _ := idx.OwnerOf(file.Path)
 		if owner == nil && mod.name != "" && path.Ext(file.Path) == ".go" {
-			owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, path.Dir(strings.TrimPrefix(file.Path, root+"/"))))
+			owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, path.Dir(strings.TrimPrefix(file.Path, mod.dir+"/"))))
 		}
 		source := ""
 		if owner == nil {

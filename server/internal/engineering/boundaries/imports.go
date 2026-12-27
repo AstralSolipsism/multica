@@ -22,6 +22,7 @@ type File struct {
 	Tests       []string `json:"tests,omitempty"`
 	ContextOnly bool     `json:"context_only,omitempty"`
 	Deleted     bool     `json:"deleted,omitempty"`
+	created     bool
 	hunks       []hunk
 }
 

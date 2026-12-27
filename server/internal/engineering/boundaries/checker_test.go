@@ -132,17 +132,17 @@ func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 func TestDependencyOwnership(t *testing.T) {
 	model := &c4.C4CanvasModel{
 		Elements: []c4.Element{
-			{ID: "api", Metadata: map[string]any{"path": "api"}},
+			{ID: "api", Metadata: map[string]any{"path": "server/api"}},
 			{ID: "core", Metadata: map[string]any{"path": "packages/core"}},
 			{ID: "remote", Tags: []string{"external"}, Metadata: map[string]any{"path": "pkg:vendor.net/client"}},
 		},
 	}
 	files := []File{
-		{Path: "go.mod", ContextOnly: true, Content: `module shop
+		{Path: "server/go.mod", ContextOnly: true, Content: `module shop
 require vendor.net/log v1.0.0
-replace example.net/core => ./packages/core
+replace example.net/core => ../packages/core
 `},
-		{Path: "api/orders.go", Content: `package api
+		{Path: "server/api/orders.go", Content: `package api
 import (
 	"time"
 	"net/http"
@@ -153,7 +153,7 @@ import (
 )`},
 		{Path: "package.json", ContextOnly: true, Content: `{"dependencies":{"react":"19","@multica/core":"workspace:*","@multica/views":"workspace:*"}}`},
 		{Path: "packages/core/package.json", ContextOnly: true, Content: `{"name":"@multica/core"}`},
-		{Path: "api/view.ts", Imports: []Import{
+		{Path: "server/api/view.ts", Imports: []Import{
 			{Line: 1, Specifier: "react/jsx-runtime"},
 			{Line: 2, Specifier: "./style.css"},
 			{Line: 3, Specifier: "../icons/logo.svg"},
@@ -164,10 +164,11 @@ import (
 			{Line: 8, Specifier: "../unmapped/code"},
 			{Line: 9, Dynamic: true},
 			{Line: 10, Specifier: "vendor.net/client", Resolved: "node_modules/vendor.net/client/index.js"},
-			{Line: 11, Specifier: "react", Resolved: "node_modules/react/index.js"},
+			{Line: 11, Specifier: "other", Resolved: "node_modules/other/index.js"},
 			{Line: 12, Specifier: "icon", Resolved: "assets/icon.svg?url"},
+			{Line: 13, Specifier: "node:path"},
 		}},
-		{Path: "icons/logo.svg"}, {Path: "api/style.css"},
+		{Path: "server/icons/logo.svg"}, {Path: "server/api/style.css"},
 	}
 	for _, allowed := range []string{"core", "remote"} {
 		model.Edges = []c4.Edge{{Source: "api", Target: allowed}}
@@ -183,6 +184,41 @@ import (
 			} else if (f.Kind == "allowed") != (f.Target == allowed) {
 				t.Fatal(f)
 			}
+		}
+	}
+}
+
+func TestDirectoryImports(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "src/api"}},
+		{ID: "core", Metadata: map[string]any{"path": "src"}},
+	}}
+	r, err := Check(model, "", []File{{Path: "src/api/index.ts", Imports: []Import{
+		{Line: 1, Specifier: "."}, {Line: 2, Specifier: ".."},
+	}}})
+	if err != nil || r.Allowed != 1 || r.Forbidden != 1 || r.Findings[0].Target != "api" || r.Findings[1].Target != "core" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestAncestorPackageDependencies(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "server", Metadata: map[string]any{"path": "server"}}}}
+	for _, tc := range []struct {
+		child              string
+		unknown, uncovered int32
+	}{
+		{`{"name":"server"}`, 0, 0},
+		{`{"dependencies":{"vitest":"workspace:*"}}`, 1, 0},
+		{`{`, 0, 1},
+		{`null`, 0, 1},
+	} {
+		r, err := Check(model, "", []File{
+			{Path: "package.json", Content: `{"devDependencies":{"vitest":"4"}}`, ContextOnly: true},
+			{Path: "server/package.json", Content: tc.child, ContextOnly: true},
+			{Path: "server/tests/app.test.ts", Imports: []Import{{Line: 1, Specifier: "vitest"}}},
+		})
+		if err != nil || r.Unknown != tc.unknown || r.Uncovered != tc.uncovered || r.Forbidden != 0 {
+			t.Errorf("child %s: %+v %v", tc.child, r, err)
 		}
 	}
 }
@@ -206,20 +242,46 @@ func TestMissingResolutionBasis(t *testing.T) {
 
 func TestGoWorkspaceSibling(t *testing.T) {
 	model := &c4.C4CanvasModel{Elements: []c4.Element{
-		{ID: "api", Metadata: map[string]any{"path": "api"}},
+		{ID: "api", Metadata: map[string]any{"path": []string{"api", "go.work"}}},
 		{ID: "db", Metadata: map[string]any{"path": "storage"}},
 	}}
 	files := []File{
 		{Path: "api/main.go", Content: "package api\nimport \"example.org/data/query\""},
 		{Path: "api/go.mod", Content: "module shop\n", ContextOnly: true},
-		{Path: "go.work", Content: "use ./api\nuse ./storage\n", ContextOnly: true},
+		{Path: "go.work", ContextOnly: true},
 	}
-	r, err := Check(model, "", files)
-	if err != nil || r.Uncovered != 1 || r.Findings[0].MissingBasis != "valid workspace manifest storage/go.mod" {
-		t.Fatal(r, err)
+	const apiPatch = `--- a/api/main.go
++++ b/api/main.go
+@@ -1 +1,2 @@
+ package api
++import "example.org/data/query"
+`
+	const edit = apiPatch + "--- a/go.work\n+++ b/go.work\n"
+	const create = apiPatch + "--- /dev/null\n+++ b/go.work\n@@ -0,0 +1,2 @@\n+use ./api\n+use ./storage\n"
+	const workspace = "use ./api\nuse ./storage\n"
+	for _, tc := range []struct{ patch, content, missing string }{
+		{edit + "@@ -3 +3,2 @@\n use ./api\n+use ./storage\n", "", "go.work"},
+		{edit + "@@ -1 +1 @@\n-go 1.23\n+go 1.24\n", "", "go.work"},
+		{"", "", "go.work"},
+		{"", " \n", "go.work"},
+		{"", "use (\n", "go.work"},
+		{create, "", "storage/go.mod"},
+		{"", workspace, "storage/go.mod"},
+	} {
+		files[2].Content = tc.content
+		r, err := Check(model, tc.patch, files)
+		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered == 0 {
+			t.Errorf("workspace %+v: %+v %v", tc, r, err)
+			continue
+		}
+		f := r.Findings[0]
+		if f.File != "api/main.go" || f.Line != 2 || f.MissingBasis != "valid workspace manifest "+tc.missing || f.RecoveryAction == "" {
+			t.Fatal(f)
+		}
 	}
+	files[2].Content = workspace
 	files = append(files, File{Path: "storage/go.mod", Content: "module example.org/data\n", ContextOnly: true})
-	r, err = Check(model, "", files)
+	r, err := Check(model, "", files)
 	if err != nil || r.Forbidden != 1 || r.Findings[0].Target != "db" || r.Uncovered != 0 {
 		t.Fatal(r, err)
 	}

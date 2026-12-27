@@ -91,7 +91,10 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 		case endpoint + "/inputs":
 			io.WriteString(w, `{"added_lines":{"api.go":[3]},"test_files":["api_test.go","other/private_test.go"]}`)
 		case endpoint:
-			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[{"kind":"forbidden","file":"api.go","line":3}]}`)
+			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[
+				{"kind":"forbidden","file":"api.go","line":3},
+				{"kind":"uncovered","file":"api.go","missing_basis":"go.mod","recovery_action":"Include the module manifest."}
+			]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -153,6 +156,9 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 	if err != nil || get.Method != "GET" || get.Query.Get("head_sha") != head || get.Query.Get("pull_request_id") != "pr-id" ||
 		get.Query.Get("c4_revision_id") != "2" || !strings.Contains(out, "stale_patch") || !strings.Contains(out, "stale_model") || !strings.Contains(out, "api.go:3") {
 		t.Fatal(get, out, err)
+	}
+	if !strings.Contains(out, "Missing go.mod. Include the module manifest.") {
+		t.Fatal(out)
 	}
 }
 
