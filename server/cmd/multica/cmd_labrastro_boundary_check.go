@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +35,7 @@ func newBoundaryCheckCmd() *cobra.Command {
 			c.MarkFlagsMutuallyExclusive("worktree", "changed-files")
 			c.Long = `Check an existing patch, a local worktree, or a native analyzer's JSON.
 --worktree sends changed paths, Go and project sources, supporting go.mod files,
-and test entry points in affected Go packages.
+their Go and .csproj diffs, and declared test sources in affected Go packages.
 Use --base-sha to include committed changes. With --pr it compares the merge base
 to the committed HEAD and excludes local edits.
 --changed-files accepts [{ "path":"ui/cart.ts", "imports":[{"line":4,"specifier":"./api"},
@@ -112,7 +111,7 @@ func runBoundaryCheck(cmd *cobra.Command, args []string) error {
 			body[key] = refs.Get(key)
 		}
 		if worktree != nil {
-			files, base, err := boundaryWorktree(ctx, worktree, head, base, refs.Has("pull_request_id"))
+			files, base, err := boundaryWorktree(ctx, client, endpoint, worktree, head, base, refs)
 			if err != nil {
 				return err
 			}
@@ -152,7 +151,10 @@ func printBoundaryCheck(cmd *cobra.Command, raw json.RawMessage) error {
 		Revision   int    `json:"c4_revision_number"`
 		StalePatch bool   `json:"stale_patch"`
 		StaleModel bool   `json:"stale_model"`
-		Findings   []boundaries.Finding
+		Findings   []struct {
+			Kind, File, Source, Target, Dependency, Rule string
+			Line                                         int
+		}
 	}
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return err
@@ -196,7 +198,38 @@ func boundaryGit(ctx context.Context, dir string, args ...string) (string, error
 	return string(out), nil
 }
 
-func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr bool) ([]boundaries.File, string, error) {
+// Use Git's read-only statistics mode for verdicts. Only paths go on the wire.
+// Run outside the checkout so Git won't prefix paths with a subdirectory.
+func reviewedPaths(ctx context.Context, patch string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "apply", "--numstat", "-z")
+	cmd.Dir = os.TempDir()
+	cmd.Stdin = strings.NewReader(patch)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("invalid_boundary_patch: %w", err)
+	}
+	var paths []string
+	for row := range strings.SplitSeq(string(output), "\x00") {
+		if row == "" {
+			continue
+		}
+		_, counts, _ := strings.Cut(row, "\t")
+		_, name, _ := strings.Cut(counts, "\t")
+		paths = append(paths, name)
+	}
+	return paths, nil
+}
+
+type worktreeFile struct {
+	Path        string `json:"path"`
+	Content     string `json:"content,omitempty"`
+	AddedLines  []int  `json:"added_lines"`
+	ContextOnly bool   `json:"context_only,omitempty"`
+	Deleted     bool   `json:"deleted,omitempty"`
+}
+
+func boundaryWorktree(ctx context.Context, client *cli.APIClient, endpoint string, root *os.Root, head, base string, refs url.Values) ([]worktreeFile, string, error) {
+	pr := refs.Has("pull_request_id")
 	git := func(args ...string) (string, error) { return boundaryGit(ctx, root.Name(), args...) }
 	if base == "" {
 		if pr {
@@ -216,16 +249,34 @@ func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr 
 		// changes made only on the target branch since the fork.
 		comparison += "..." + head
 	}
-	diff, err := git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", comparison, "--")
+	diff, err := git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", comparison, "--", "*.go", "*.csproj")
 	if err != nil {
 		return nil, "", err
 	}
-	var files []boundaries.File
-	if diff != "" {
-		files, err = boundaries.PatchFiles(diff)
-		if err != nil {
-			return nil, "", err
+	var inputs struct {
+		Added map[string][]int `json:"added_lines"`
+		Tests []string         `json:"test_files"`
+	}
+	req := map[string]string{"patch_text": diff, "c4_revision_id": refs.Get("c4_revision_id")}
+	if err := client.PostJSON(ctx, endpoint+"/inputs", req, &inputs); err != nil {
+		return nil, "", err
+	}
+	// Git selects all paths locally. Only source types with a native analyzer
+	// need patch coordinates, so unrelated file contents stay in the checkout.
+	names, err := git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", comparison, "--")
+	if err != nil {
+		return nil, "", err
+	}
+	var files []worktreeFile
+	for names != "" {
+		status, rest, _ := strings.Cut(names, "\x00")
+		name, rest, _ := strings.Cut(rest, "\x00")
+		names = rest
+		lines, ok := inputs.Added[name]
+		if !ok && status != "D" && (path.Ext(name) == ".go" || path.Ext(name) == ".csproj") {
+			return nil, "", fmt.Errorf("missing patch coordinates for %s", name)
 		}
+		files = append(files, worktreeFile{Path: name, AddedLines: lines, Deleted: status == "D"})
 	}
 	if !pr {
 		others, err := git("ls-files", "--others", "--exclude-standard", "-z")
@@ -234,7 +285,7 @@ func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr 
 		}
 		for name := range strings.SplitSeq(others, "\x00") {
 			if name != "" {
-				files = append(files, boundaries.File{Path: name})
+				files = append(files, worktreeFile{Path: name})
 			}
 		}
 	}
@@ -270,7 +321,7 @@ func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr 
 				break
 			}
 			if src, ok := read(name); ok {
-				files = append(files, boundaries.File{Path: name, Content: src, ContextOnly: true})
+				files = append(files, worktreeFile{Path: name, Content: src, ContextOnly: true})
 				seen[name] = true
 				break
 			}
@@ -279,21 +330,24 @@ func boundaryWorktree(ctx context.Context, root *os.Root, head, base string, pr 
 			}
 		}
 	}
-	if len(packages) > 0 {
-		args := []string{"--literal-pathspecs", "ls-tree", "-z", "--name-only", head, "--"}
-		for dir := range packages {
-			args = append(args, dir+"/")
+	var tests []string
+	for _, name := range inputs.Tests {
+		if !seen[name] && packages[path.Dir(name)] && strings.HasSuffix(name, "_test.go") {
+			tests = append(tests, name)
+			seen[name] = true
 		}
+	}
+	if len(tests) > 0 {
+		args := append([]string{"--literal-pathspecs", "ls-tree", "-z", "--name-only", head, "--"}, tests...)
 		entries, err := git(args...)
 		if err != nil {
 			return nil, "", err
 		}
 		for name := range strings.SplitSeq(entries, "\x00") {
-			if seen[name] || !strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			if src, ok := read(name); ok {
-				files = append(files, boundaries.File{Path: name, ContextOnly: true, Tests: boundaries.GoTestNames(name, src)})
+			if seen[name] && strings.HasSuffix(name, "_test.go") {
+				if src, ok := read(name); ok {
+					files = append(files, worktreeFile{Path: name, ContextOnly: true, Content: src})
+				}
 			}
 		}
 	}

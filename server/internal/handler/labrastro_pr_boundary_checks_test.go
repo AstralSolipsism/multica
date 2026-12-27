@@ -101,3 +101,45 @@ func TestPRBoundaryCheckRevisionAndLinkedHead(t *testing.T) {
 		t.Fatal("project deletion retained the report")
 	}
 }
+
+func TestBoundaryWorktreeInputs(t *testing.T) {
+	f := newBaselineWikiFixture(t)
+	f.enable()
+	issue := dbfx.Issue(t, "Review patch", testutil.Cols{"project_id": f.project})
+	dbfx.Cleanup(t, "DELETE FROM issue_pr_boundary_check WHERE issue_id=$1", issue)
+	const model = "## [AR-1] Design\n```c4\nspecification { element system\ntag contract }\n" + `model {
+  api = system 'API' {
+    #contract
+    metadata {
+      path 'api'
+      test 'api/api_test.go::TestBoundary'
+    }
+  }
+  data = system 'Data' { metadata { path 'db' } }
+}` + "\n```\n"
+	f.create("admin", "Design", "design", nil, nil, model)
+	params := map[string]string{"id": issue}
+	inputs := func(patch string) *testutil.Response {
+		return testutil.Call(t, testHandler.boundaryInputs, f.request("member", "POST", "/boundary-checks/inputs", map[string]any{"c4_revision_id": "1", "patch_text": patch}, params))
+	}
+	inputs("bad patch").Want(422)
+	var result struct {
+		Added map[string][]int `json:"added_lines"`
+		Tests []string         `json:"test_files"`
+	}
+	inputs("--- a/api/api.go\n+++ b/api/api.go\n@@ -2,0 +3 @@\n+import \"shop/db\"\n").Want(200).JSON(&result)
+	lines := result.Added["api/api.go"]
+	if len(lines) != 1 || lines[0] != 3 || len(result.Tests) != 1 || result.Tests[0] != "api/api_test.go" {
+		t.Fatal(result)
+	}
+	body := map[string]any{"head_sha": "patch", "changed_files": []any{
+		map[string]any{"path": "api/api.go", "added_lines": lines, "content": "package api\nimport \"shop/old\"\nimport \"shop/db\"\n"},
+		map[string]any{"path": "go.mod", "context_only": true, "content": "module shop\n"},
+		map[string]any{"path": result.Tests[0], "context_only": true, "content": "package api\nfunc TestBoundary(t *testing.T) {}\n"},
+	}}
+	var report boundaryResponse
+	testutil.Call(t, testHandler.prBoundaryChecks, f.request("member", "POST", "/boundary-checks", body, params)).Want(200).JSON(&report)
+	if report.ForbiddenCount != 1 || report.UnknownCount != 0 || report.UncoveredCount != 0 || !strings.Contains(string(report.Findings), `"line":3`) {
+		t.Fatal(string(report.Findings))
+	}
+}

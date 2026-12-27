@@ -6,7 +6,6 @@ import (
 	"net/url"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/spf13/cobra"
 )
 
@@ -43,13 +42,21 @@ func runIssueContractContext(cmd *cobra.Command, args []string) error {
 		return cli.PrintJSON(out, raw)
 	}
 	var result struct {
-		Preview  traceability.Assembly `json:"preview"`
+		Preview struct {
+			Text        string
+			UsedRunes   int `json:"used_runes"`
+			BudgetRunes int `json:"budget_runes"`
+		} `json:"preview"`
 		Receipts []struct {
-			traceability.ContractAssemblyReceipt
-			IssueProjectID string `json:"issue_project_id"`
-			TaskID         string `json:"task_id"`
-			TriggerPhase   string `json:"trigger_phase"`
-			WorkflowStep   string `json:"workflow_step"`
+			SnapshotSHA256   string           `json:"snapshot_sha256"`
+			AssembledClauses []contractClause `json:"assembled_clauses"`
+			OmittedClauses   []contractClause `json:"omitted_clauses"`
+			UsedRunes        int              `json:"used_runes"`
+			BudgetRunes      int              `json:"budget_runes"`
+			IssueProjectID   string           `json:"issue_project_id"`
+			TaskID           string           `json:"task_id"`
+			TriggerPhase     string           `json:"trigger_phase"`
+			WorkflowStep     string           `json:"workflow_step"`
 		} `json:"receipts"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {

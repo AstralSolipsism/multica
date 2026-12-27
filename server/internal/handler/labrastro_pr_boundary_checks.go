@@ -21,6 +21,7 @@ import (
 func (h *Handler) RegisterLabrastroPRBoundaryCheckRoutes(r chi.Router) {
 	r.Get("/boundary-checks", h.prBoundaryChecks)
 	r.Post("/boundary-checks", h.prBoundaryChecks)
+	r.Post("/boundary-checks/inputs", h.boundaryInputs)
 }
 
 type boundaryRequest struct {
@@ -251,19 +252,79 @@ func (versions boundaryVersions) references(id pgtype.UUID) bool {
 	return false
 }
 
-func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) loadBoundaryIssue(w http.ResponseWriter, r *http.Request) (db.Issue, bool) {
 	issue, ok := h.loadIssueForUserWithDescription(w, r, chi.URLParam(r, "id"), false)
 	if !ok {
-		return
+		return issue, false
 	}
 	ctx := r.Context()
 	hidden, err := issueBaselineHiddenProjects(ctx, r, h.Queries, issue.WorkspaceID)
 	if err != nil {
 		writeEngineeringError(w, err)
-		return
+		return issue, false
 	}
 	if !hidden.CanSeeProject(issue.ProjectID) {
 		writeEngineeringError(w, pgx.ErrNoRows)
+		return issue, false
+	}
+	return issue, true
+}
+
+// A worktree needs the added lines before it can attach source files. Return
+// only coordinates and declared test paths, never model or patch contents.
+func (h *Handler) boundaryInputs(w http.ResponseWriter, r *http.Request) {
+	issue, ok := h.loadBoundaryIssue(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Revision string `json:"c4_revision_id"`
+		Patch    string `json:"patch_text"`
+	}
+	if !decodeEngineering(w, r, &req) {
+		return
+	}
+	out := struct {
+		Added map[string][]int `json:"added_lines"`
+		Tests []string         `json:"test_files"`
+	}{Added: map[string][]int{}, Tests: []string{}}
+	if req.Patch != "" {
+		files, err := boundaries.PatchFiles(req.Patch)
+		if err != nil {
+			writeEngineeringError(w, baselineError(422, err.Error()))
+			return
+		}
+		for _, f := range files {
+			out.Added[f.Path] = f.AddedLines
+		}
+	}
+	_, model, err := h.boundaryModel(r.Context(), issue, req.Revision)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if model != nil {
+		owners, err := c4.NewOwnership(*model)
+		if err != nil {
+			writeEngineeringError(w, baselineError(422, err.Error()))
+			return
+		}
+		for _, c := range owners.Components {
+			if !c.Contract {
+				continue
+			}
+			for _, test := range c.Tests {
+				name, _, _ := strings.Cut(test, "::")
+				out.Tests = append(out.Tests, name)
+			}
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
+	issue, ok := h.loadBoundaryIssue(w, r)
+	if !ok {
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -286,22 +347,24 @@ func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, boundaryResponse{IssuePrBoundaryCheck: result, Findings: result.Findings})
 }
 
+func (h *Handler) boundaryModel(ctx context.Context, issue db.Issue, ref string) (db.BoundaryWikiRevisionsRow, *c4.C4CanvasModel, error) {
+	row, err := boundaryRevision(ctx, h.Queries, issue, ref)
+	rev := row.ProjectBaselineRevision
+	if err != nil || !rev.ID.Valid {
+		return row, nil, err
+	}
+	model, err := wikiC4Model(ctx, row.ProjectBaselinePage, rev)
+	return row, &model, err
+}
+
 func (h *Handler) runBoundaryCheck(r *http.Request, issue db.Issue, req boundaryRequest) (db.IssuePrBoundaryCheck, error) {
 	ctx := r.Context()
 	var result db.IssuePrBoundaryCheck
-	row, err := boundaryRevision(ctx, h.Queries, issue, req.Revision)
+	row, model, err := h.boundaryModel(ctx, issue, req.Revision)
 	if err != nil {
 		return result, err
 	}
 	rev := row.ProjectBaselineRevision
-	var model *c4.C4CanvasModel
-	if rev.ID.Valid {
-		m, err := wikiC4Model(ctx, row.ProjectBaselinePage, rev)
-		if err != nil {
-			return result, err
-		}
-		model = &m
-	}
 	report, err := boundaries.Check(model, req.Patch, req.Files)
 	if err != nil {
 		return result, baselineError(422, err.Error())

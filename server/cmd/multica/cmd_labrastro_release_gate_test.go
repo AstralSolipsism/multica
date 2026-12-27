@@ -99,7 +99,7 @@ func TestReleaseCheckCLI(t *testing.T) {
 			fmt.Fprintf(w, `{"patches":[{"number":12,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}]}`, baselineTestPageID)
 		case "/api/issues/" + baselineTestIssueID + "/release-check":
 			w.WriteHeader(409)
-			fmt.Fprint(w, `{"code":"release_gate_blocked","allowed":false,"missing_items":[{"code":"qa_missing","recovery_action":"Ask QA"}]}`)
+			fmt.Fprint(w, `{"code":"release_gate_blocked","allowed":false,"revision":9007199254740993,"missing_items":[{"code":"qa_missing","recovery_action":"Ask QA"}]}`)
 		case "/api/projects/" + baselineTestProject + "/engineering/release-policy":
 			fmt.Fprint(w, `{"release_gate_mode":"enforce","require_tests":false}`)
 		default:
@@ -113,7 +113,7 @@ func TestReleaseCheckCLI(t *testing.T) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	cmd.SetArgs([]string{baselineTestIssueID, "--pr", "12", "--output", "json"})
-	if err := cmd.Execute(); err == nil || !strings.Contains(out.String(), "Ask QA") {
+	if err := cmd.Execute(); err == nil || !strings.Contains(out.String(), "Ask QA") || !strings.Contains(out.String(), "9007199254740993") {
 		t.Fatal(out.String(), err)
 	}
 	if b := calls()[1].Body; b["expected_base_sha"] != "base" || b["expected_head_sha"] != "head" || b["pull_request_id"] != baselineTestPageID {

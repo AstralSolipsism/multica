@@ -2,15 +2,11 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
-	"github.com/multica-ai/multica/server/internal/engineering/c4"
 )
 
 func executeBoundaryCheck(action string, flags ...string) (string, error) {
@@ -49,6 +45,7 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 	const original = "package api\nimport \"shop/old\"\n"
 	write("api.go", original)
 	write("upstream.go", original)
+	write("private.txt", "unrelated text")
 	base := commit()
 	write("upstream.go", "package api\nimport \"shop/upstream\"\n")
 	tip := commit()
@@ -56,15 +53,16 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 	write("api.go", original+"import \"shop/new\"\n")
 	head := commit()
 	write("api.go", original+"import \"shop/other\"\n")
-	model := &c4.C4CanvasModel{Elements: []c4.Element{
-		{ID: "api", Tags: []string{"contract"}, Metadata: map[string]any{"path": "api.go", "test": "api_test.go::TestBoundary"}},
-		{ID: "new", Metadata: map[string]any{"path": "new"}},
-	}}
+	if err := os.Remove("private.txt"); err != nil {
+		t.Fatal(err)
+	}
 	const endpoint = "/api/issues/" + baselineTestIssueID + "/boundary-checks"
 	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 		switch r.URL.Path {
 		case issuePullRequestsPath(baselineTestIssueID):
 			io.WriteString(w, `{"pull_requests":[{"number":42,"id":"pr-id"}]}`)
+		case endpoint + "/inputs":
+			io.WriteString(w, `{"added_lines":{"api.go":[3]},"test_files":["api_test.go","other/private_test.go"]}`)
 		case endpoint:
 			io.WriteString(w, `{"status":"violated","head_sha":"old","base_sha":"base","c4_page_slug":"design","c4_revision_number":2,"stale_patch":true,"stale_model":true,"findings":[{"kind":"forbidden","file":"api.go","line":3}]}`)
 		default:
@@ -88,18 +86,31 @@ func TestBoundaryWorktreePinsPRAndScopesImports(t *testing.T) {
 			(post.Body["pull_request_id"] == "pr-id") != pr {
 			t.Fatalf("wrong snapshot: %+v", post)
 		}
-		raw, err := json.Marshal(post.Body["changed_files"])
-		if err != nil {
-			t.Fatal(err)
+		diff := got[len(got)-2].Body["patch_text"].(string)
+		want := "shop/other"
+		if pr {
+			want = "shop/new"
 		}
-		var files []boundaries.File
-		if err := json.Unmarshal(raw, &files); err != nil {
-			t.Fatal(err)
+		if !strings.Contains(diff, want) || strings.Contains(diff, "shop/upstream") || strings.Contains(diff, "unrelated text") {
+			t.Fatal("wrong comparison", diff)
 		}
-		report, err := boundaries.Check(model, "", files)
-		if err != nil || len(report.Findings) != 1 || report.Findings[0].Line != 3 ||
-			pr && report.Forbidden != 1 || !pr && report.Unknown != 1 {
-			t.Fatal(pr, report, err)
+		files := post.Body["changed_files"].([]any)
+		if !pr {
+			deleted := files[1].(map[string]any)
+			if deleted["path"] != "private.txt" || deleted["deleted"] != true {
+				t.Fatal(deleted)
+			}
+			files = append(files[:1], files[2:]...)
+		}
+		changed := files[0].(map[string]any)
+		if len(files) != 3 || changed["path"] != "api.go" || changed["content"] != original+"import \""+want+"\"\n" ||
+			changed["added_lines"].([]any)[0] != 3.0 {
+			t.Fatal(files)
+		}
+		mod, test := files[1].(map[string]any), files[2].(map[string]any)
+		if mod["context_only"] != true || mod["content"] != "module shop\n" || test["context_only"] != true ||
+			test["path"] != "api_test.go" || !strings.Contains(test["content"].(string), "TestBoundary") {
+			t.Fatal(mod, test)
 		}
 	}
 	out, err := executeBoundaryCheck("get", "--worktree", ".", "--pr", "42", "--c4-revision", "2")

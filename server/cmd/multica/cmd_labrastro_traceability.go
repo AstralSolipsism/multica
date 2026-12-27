@@ -8,9 +8,39 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
-	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/spf13/cobra"
 )
+
+type contractClause struct {
+	TargetProjectID       string `json:"target_project_id"`
+	PageSlug              string `json:"page_slug"`
+	SectionAnchor         string `json:"section_anchor"`
+	RevisionNumber        int32  `json:"revision_number"`
+	RelationKind          string `json:"relation_kind"`
+	VersionState          string `json:"version_state"`
+	TargetClauseVersionID string `json:"target_clause_version_id"`
+	BasisAnchor           string `json:"basis_anchor"`
+	ChangeHint            string `json:"change_hint"`
+}
+
+func clauseReadCommand(project, slug, anchor string, revision int32) string {
+	command := "multica project baseline get " + project + " --page " + slug
+	if anchor != "" {
+		command += " --section '" + strings.ReplaceAll(anchor, "'", "'\\''") + "'"
+	}
+	return fmt.Sprintf("%s --revision %d", command, revision)
+}
+
+func (c contractClause) Label() string {
+	label := fmt.Sprintf("%s %s#%s@v%d (%s)", c.RelationKind, c.PageSlug, c.SectionAnchor, c.RevisionNumber, c.VersionState)
+	if c.BasisAnchor != "" {
+		label += " · 原版 " + c.BasisAnchor
+	}
+	if c.ChangeHint != "" {
+		label += " · " + c.ChangeHint
+	}
+	return label + " · `" + clauseReadCommand(c.TargetProjectID, c.PageSlug, c.SectionAnchor, c.RevisionNumber) + "`"
+}
 
 func init() { baselineSubcommands = append(baselineSubcommands, newTraceabilityCmd) }
 
@@ -63,17 +93,43 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 	var result struct {
 		Restricted int `json:"restricted_cross_project_count"`
 		Items      []struct {
-			traceability.Matrix
+			Current    string `json:"current_applicability"`
+			Components []struct {
+				FQN, Status  string
+				Paths, Tests []string
+			}
+			History []struct {
+				Revision int32     `json:"revision_number"`
+				IssueID  string    `json:"issue_id"`
+				PR       string    `json:"pull_request_id"`
+				Stage    string    `json:"stage_kind"`
+				At       time.Time `json:"created_at"`
+			} `json:"historical_verifications"`
 			Key      string                 `json:"clause_key"`
 			Sources  []issueBaselineCLIItem `json:"revision_sources"`
 			Bindings []struct {
 				issueBaselineCLIItem
-				traceability.Assessment
-				Patches  []traceability.Patch
-				Verdicts []traceability.Verdict
+				Current string `json:"current_applicability"`
+				Cells   struct{ Implementation, Tests, Review, QA string }
+				Patches []struct {
+					Number   int32
+					State    string
+					Head     string `json:"head_sha"`
+					Base     string `json:"base_sha"`
+					Boundary string `json:"boundary_status"`
+					URL      string `json:"html_url"`
+				}
+				Verdicts []struct {
+					reviewVerdict
+					PR        string `json:"pull_request_id"`
+					Clause    contractClause
+					ActorType string    `json:"actor_type"`
+					ActorID   string    `json:"actor_id"`
+					CreatedAt time.Time `json:"created_at"`
+				}
 				Receipts []struct {
 					Step    string `json:"workflow_step"`
-					Clause  traceability.Clause
+					Clause  contractClause
 					Omitted bool
 				}
 				Notes []struct {
@@ -97,7 +153,7 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 			fmt.Fprintln(out, " ", b.Current)
 			fmt.Fprintf(out, "    implementation=%s tests=%s review=%s qa=%s\n", b.Cells.Implementation, b.Cells.Tests, b.Cells.Review, b.Cells.QA)
 			if b.Target != nil {
-				fmt.Fprintln(out, "   ", traceability.ReadCommand(project.ID, b.PageSlug, b.SectionAnchor, b.Target.RevisionNumber))
+				fmt.Fprintln(out, "   ", clauseReadCommand(project.ID, b.PageSlug, b.SectionAnchor, b.Target.RevisionNumber))
 			}
 			for _, receipt := range b.Receipts {
 				fmt.Fprintln(out, "    receipt", receipt.Step, "omitted="+fmt.Sprint(receipt.Omitted), receipt.Clause.Label())
@@ -106,9 +162,9 @@ func runTraceability(cmd *cobra.Command, args []string) error {
 				fmt.Fprintf(out, "    PR #%d %s %s..%s %s %s\n", p.Number, p.State, p.Base, p.Head, p.Boundary, p.URL)
 			}
 			for _, v := range b.Verdicts {
-				fmt.Fprintf(out, "    %s %s %s %s PR=%s v%d %s actor=%s/%s\n", v.Stage, v.Outcome, v.Validity, v.ID, v.PR, v.Clause.RevisionNumber, v.CreatedAt.UTC().Format(time.RFC3339), v.ActorType, v.ActorID)
+				fmt.Fprintf(out, "    %s %s %s %s PR=%s v%d %s actor=%s/%s\n", v.Stage, v.Verdict, v.Validity, v.ID, v.PR, v.Clause.RevisionNumber, v.CreatedAt.UTC().Format(time.RFC3339), v.ActorType, v.ActorID)
 				if b.Target == nil || v.Clause.RevisionNumber != b.Target.RevisionNumber || v.Clause.PageSlug != b.PageSlug {
-					fmt.Fprintln(out, "     ", traceability.ReadCommand(project.ID, v.Clause.PageSlug, v.Clause.SectionAnchor, v.Clause.RevisionNumber))
+					fmt.Fprintln(out, "     ", clauseReadCommand(project.ID, v.Clause.PageSlug, v.Clause.SectionAnchor, v.Clause.RevisionNumber))
 				}
 				printReviewEvidence(out, "      ", v.SourceMismatch, v.Evidence)
 			}
