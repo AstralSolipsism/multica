@@ -66,7 +66,7 @@ func TestTraceabilityAndZeroRepoImpact(t *testing.T) {
 		t.Fatal(m)
 	}
 	patch := clauses.Patch{ID: "one", Head: "head", Base: "base", Boundary: "passed"}
-	review := clauses.Verdict{Reviewer: clauses.Reviewer{"agent", "reviewer"}, PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: clauses.Clause{RevisionNumber: 1}}
+	review := clauses.Verdict{Reviewer: clauses.Reviewer{ActorType: "agent", ActorID: "reviewer"}, PR: "one", Stage: "primary_review", Latest: true, Validity: "valid", Outcome: "approved", Clause: clauses.Clause{RevisionNumber: 1}}
 	qa := review
 	qa.Stage = "qa"
 	qa.ActorID = "tester"
