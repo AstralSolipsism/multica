@@ -33,12 +33,16 @@ func labrastroBaselineExitCode(cmd *cobra.Command, err error) int {
 		return 0
 	}
 	for c := cmd; c != nil; c = c.Parent() {
-		if (c.Name() == "baseline" || c.Name() == "engineering") && c.Parent() != nil && c.Parent().Name() == "project" {
+		projectBaseline := (c.Name() == "baseline" || c.Name() == "engineering") && c.Parent() != nil && c.Parent().Name() == "project"
+		if projectBaseline || c == issueBaselineCmd {
 			var e *baselineCLIError
 			if errors.As(err, &e) {
 				return e.code
 			}
-			return 2
+			if projectBaseline {
+				return 2
+			}
+			break
 		}
 	}
 	return cli.ExitCodeFor(err)

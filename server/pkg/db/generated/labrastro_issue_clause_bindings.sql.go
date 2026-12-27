@@ -46,10 +46,12 @@ func (q *Queries) DeleteIssueBaselineClauseBindingsForIssueProject(ctx context.C
 }
 
 const getIssueBaselineBindingClause = `-- name: GetIssueBaselineBindingClause :one
-SELECT c.effective_version_id,
+SELECT c.effective_version_id, b.issue_project_id AS bound_project_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
 FROM project_baseline_clause c
-LEFT JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = $4::uuid AND e.enabled
+LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id AND b.clause_id = c.id
+    AND b.issue_id = $4::uuid AND b.relation_kind = $5
+LEFT JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = $6::uuid AND e.enabled
 LEFT JOIN project_engineering te ON te.workspace_id = c.workspace_id AND te.project_id = c.project_id AND te.enabled
 WHERE c.workspace_id = $1 AND c.project_id = $2 AND c.id = $3 AND NOT c.retired
 `
@@ -58,11 +60,14 @@ type GetIssueBaselineBindingClauseParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	ProjectID      pgtype.UUID `json:"project_id"`
 	ID             pgtype.UUID `json:"id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	RelationKind   string      `json:"relation_kind"`
 	IssueProjectID pgtype.UUID `json:"issue_project_id"`
 }
 
 type GetIssueBaselineBindingClauseRow struct {
 	EffectiveVersionID pgtype.UUID `json:"effective_version_id"`
+	BoundProjectID     pgtype.UUID `json:"bound_project_id"`
 	EngineeringEnabled bool        `json:"engineering_enabled"`
 }
 
@@ -72,10 +77,12 @@ func (q *Queries) GetIssueBaselineBindingClause(ctx context.Context, arg GetIssu
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.ID,
+		arg.IssueID,
+		arg.RelationKind,
 		arg.IssueProjectID,
 	)
 	var i GetIssueBaselineBindingClauseRow
-	err := row.Scan(&i.EffectiveVersionID, &i.EngineeringEnabled)
+	err := row.Scan(&i.EffectiveVersionID, &i.BoundProjectID, &i.EngineeringEnabled)
 	return i, err
 }
 
@@ -169,30 +176,6 @@ func (q *Queries) GetIssueBaselineBindingClauseVersion(ctx context.Context, arg 
 	return i, err
 }
 
-const getIssueBaselineClauseBindingID = `-- name: GetIssueBaselineClauseBindingID :one
-SELECT id FROM issue_baseline_clause_binding
-WHERE workspace_id = $1 AND issue_id = $2 AND clause_id = $3 AND relation_kind = $4
-`
-
-type GetIssueBaselineClauseBindingIDParams struct {
-	WorkspaceID  pgtype.UUID `json:"workspace_id"`
-	IssueID      pgtype.UUID `json:"issue_id"`
-	ClauseID     pgtype.UUID `json:"clause_id"`
-	RelationKind string      `json:"relation_kind"`
-}
-
-func (q *Queries) GetIssueBaselineClauseBindingID(ctx context.Context, arg GetIssueBaselineClauseBindingIDParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, getIssueBaselineClauseBindingID,
-		arg.WorkspaceID,
-		arg.IssueID,
-		arg.ClauseID,
-		arg.RelationKind,
-	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getIssueBaselineClauseBindingTarget = `-- name: GetIssueBaselineClauseBindingTarget :one
 SELECT target_project_id FROM issue_baseline_clause_binding
 WHERE workspace_id = $1 AND issue_id = $2 AND id = $3 AND issue_project_id = $4
@@ -222,6 +205,7 @@ WITH bindings AS (
     SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
            (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled,
+           (te.project_id IS NULL)::boolean AS target_disabled,
            (i.project_id IS DISTINCT FROM b.issue_project_id
             OR i.status = ANY($4::text[])
             OR e.project_id IS NULL OR te.project_id IS NULL)::boolean AS historical
@@ -237,7 +221,7 @@ WITH bindings AS (
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
-       b.created_at, b.updated_at, b.historical, b.engineering_enabled,
+       b.created_at, b.updated_at, b.historical, b.engineering_enabled, b.target_disabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN $2::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
        bv.semantic_version_id AS basis_semantic_id, tv.semantic_version_id AS target_semantic_id,
@@ -290,6 +274,7 @@ type ListIssueBaselineClauseBindingsRow struct {
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	Historical                    bool               `json:"historical"`
 	EngineeringEnabled            bool               `json:"engineering_enabled"`
+	TargetDisabled                bool               `json:"target_disabled"`
 	ClauseKey                     string             `json:"clause_key"`
 	PageID                        pgtype.UUID        `json:"page_id"`
 	PageSlug                      string             `json:"page_slug"`
@@ -352,6 +337,7 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 			&i.UpdatedAt,
 			&i.Historical,
 			&i.EngineeringEnabled,
+			&i.TargetDisabled,
 			&i.ClauseKey,
 			&i.PageID,
 			&i.PageSlug,
@@ -548,6 +534,41 @@ func (q *Queries) LockIssueBaselineBindingWorkspace(ctx context.Context, id pgty
 	var id_2 pgtype.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockIssueBaselineClauseBinding = `-- name: LockIssueBaselineClauseBinding :one
+SELECT b.target_project_id,
+       (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
+FROM issue_baseline_clause_binding b
+LEFT JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
+LEFT JOIN project_engineering te ON te.workspace_id = b.workspace_id AND te.project_id = b.target_project_id AND te.enabled
+WHERE b.workspace_id = $1 AND b.issue_id = $2 AND b.id = $3 AND b.issue_project_id = $4
+FOR UPDATE OF b
+`
+
+type LockIssueBaselineClauseBindingParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+	ID             pgtype.UUID `json:"id"`
+	IssueProjectID pgtype.UUID `json:"issue_project_id"`
+}
+
+type LockIssueBaselineClauseBindingRow struct {
+	TargetProjectID    pgtype.UUID `json:"target_project_id"`
+	EngineeringEnabled bool        `json:"engineering_enabled"`
+}
+
+// A replacement or removal must still be allowed on the old pair of projects.
+func (q *Queries) LockIssueBaselineClauseBinding(ctx context.Context, arg LockIssueBaselineClauseBindingParams) (LockIssueBaselineClauseBindingRow, error) {
+	row := q.db.QueryRow(ctx, lockIssueBaselineClauseBinding,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.ID,
+		arg.IssueProjectID,
+	)
+	var i LockIssueBaselineClauseBindingRow
+	err := row.Scan(&i.TargetProjectID, &i.EngineeringEnabled)
+	return i, err
 }
 
 const updateIssueBaselineClauseBinding = `-- name: UpdateIssueBaselineClauseBinding :one

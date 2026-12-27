@@ -54,7 +54,7 @@ func newIssueBaselineCmd() *cobra.Command {
 	root := &cobra.Command{Use: "baseline", Short: "Bind issues to project baseline clauses"}
 	for _, action := range []string{"list", "bind", "unbind"} {
 		c := &cobra.Command{Use: action + " <issue-id>", Args: cobra.ExactArgs(1), RunE: runIssueBaseline}
-		c.Flags().String("output", "text", "Output format: text or json")
+		c.Flags().String("output", "text", "Output format: text, table or json")
 		if action != "list" {
 			c.Flags().String("project", "", "Target project ID (defaults to the issue project)")
 			c.Flags().String("clause", "", "Target clause key or UUID")
@@ -152,13 +152,20 @@ func issueBaselineCLIItemVersionMatches(value, id string, version *issueBaseline
 }
 
 func issueBaselineBindError(err error, writing bool) error {
-	if cli.ServerErrorCode(err) == "engineering_disabled" {
-		return baselineFailure(1, "cannot bind clause (HTTP 409, engineering_disabled). Enable Engineering in both the issue project and the clause project.")
+	switch cli.ServerErrorCode(err) {
+	case "engineering_disabled":
+		return baselineFailure(1, "cannot change clause bindings (HTTP 409, engineering_disabled). Enable Engineering in both the issue project and the clause project.")
+	case "baseline_binding_historical":
+		return baselineFailure(1, "this clause and relation are preserved from a previous project (HTTP 409, baseline_binding_historical). Bind them on a new issue in the current project.")
 	}
 	return baselineRequestError(err, writing)
 }
 
 func runIssueBaseline(cmd *cobra.Command, args []string) error {
+	output, err := engineeringOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
 	client, err := newAPIClient(cmd)
 	if err != nil {
 		return err
@@ -175,7 +182,7 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 		if err = client.GetJSON(ctx, path, &raw); err != nil {
 			return baselineRequestError(err, false)
 		}
-		if mustString(cmd, "output") == "json" {
+		if output == "json" {
 			return cli.PrintJSON(cmd.OutOrStdout(), raw)
 		}
 		var result struct {
@@ -224,7 +231,7 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 		if err = client.PostJSON(ctx, path, body, &raw); err != nil {
 			return issueBaselineBindError(err, true)
 		}
-		if mustString(cmd, "output") == "json" {
+		if output == "json" {
 			return cli.PrintJSON(cmd.OutOrStdout(), raw)
 		}
 		var result struct {
@@ -273,9 +280,9 @@ func runIssueBaseline(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("matching baseline binding was not found or is restricted")
 	}
 	if err = client.DeleteJSON(ctx, path+"/"+url.PathEscape(match.ID)); err != nil {
-		return baselineRequestError(err, true)
+		return issueBaselineBindError(err, true)
 	}
-	if mustString(cmd, "output") == "json" {
+	if output == "json" {
 		return cli.PrintJSON(cmd.OutOrStdout(), map[string]any{"deleted": true, "id": match.ID})
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Unbound %s %s %s\n", match.ID, mustString(cmd, "relation"), match.ClauseKey)
@@ -291,6 +298,9 @@ func init() {
 func (item issueBaselineCLIItem) printVersions(out io.Writer) {
 	if item.Historical {
 		fmt.Fprint(out, " [historical]")
+		if item.IssueProjectID != "" {
+			fmt.Fprint(out, " project=", item.IssueProjectID)
+		}
 	}
 	if item.Basis != nil {
 		fmt.Fprintf(out, " basis=v%d", item.Basis.RevisionNumber)

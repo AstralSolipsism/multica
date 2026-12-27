@@ -52,7 +52,7 @@ func (q *Queries) DeleteContractAssembliesForWorkspace(ctx context.Context, work
 const listContractAssemblyReceipts = `-- name: ListContractAssemblyReceipts :one
 SELECT COALESCE(jsonb_agg(r ORDER BY r.created_at DESC, r.id DESC), '[]')::jsonb
 FROM (
-    SELECT a.id, a.task_id, a.trigger_phase, a.workflow_step, a.snapshot_sha256,
+    SELECT a.id, a.issue_project_id, a.task_id, a.trigger_phase, a.workflow_step, a.snapshot_sha256,
            a.assembled_clauses, a.omitted_clauses, a.budget_runes, a.used_runes, a.created_at
     FROM issue_contract_assembly_receipt a
     JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.issue_id
