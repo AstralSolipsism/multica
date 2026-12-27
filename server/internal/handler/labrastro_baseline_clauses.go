@@ -557,7 +557,7 @@ func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbEx
 			return err
 		}
 		v := targets[version]
-		if v.ClauseID != clause || !v.Scope.Applies(id, milestone, created.Time, v.ApprovedAt.Time) {
+		if v.ClauseID != clause || v.Scope == nil || !v.Scope.Applies(id, milestone, created.Time, v.ApprovedAt.Time) {
 			continue
 		}
 		v.Progress.Changes++

@@ -203,7 +203,7 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
           <PanelDisclosure open={kind === "bound_issues"}>
             <div className="flex flex-wrap gap-1">
               {issues.map(issue => <Button key={issue.id} size="xs" variant="secondary" title={issue.title}
-                onClick={() => setIssues(issues.filter(i => i.id !== issue.id))}>
+                onClick={() => setIssues(current => current.filter(i => i.id !== issue.id))}>
                 {issue.identifier}<X />
               </Button>)}
               <Button size="xs" variant="outline" onClick={() => setPicking(true)}>{t(($) => $.wikiAgent.choose)}</Button>
@@ -231,7 +231,8 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
         <Button size="sm" disabled={disabled} onClick={submit}>{t(($) => $.wikiAgent[decision])}</Button>
       </div>
       <IssuePickerModal open={picking} onOpenChange={setPicking} title={t(($) => $.wikiAgent.choose)} description={t(($) => $.wikiIssues.sameProject)}
-        excludeIds={issues.map(i => i.id)} isSelectable={issue => issue.project_id === projectId} onSelect={issue => setIssues([...issues, issue])} />
+        excludeIds={issues.map(i => i.id)} isSelectable={issue => issue.project_id === projectId}
+        onSelect={issue => setIssues(current => current.some(i => i.id === issue.id) ? current : [...current, issue])} />
     </fieldset>}
   </div>;
 }

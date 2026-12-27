@@ -150,6 +150,14 @@ func (env issueBaselineTestEnv) complete(wantEffective string, ids ...string) {
 }
 
 func TestClauseScopedActivation(t *testing.T) {
+	t.Run("missing stored scope never promotes a bound change", func(t *testing.T) {
+		env := newClauseDraft(t)
+		issue := dbfx.Issue(t, "Change", testutil.Cols{"project_id": env.f.project})
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{issue}})
+		env.change(issue)
+		dbfx.Exec(t, "UPDATE project_baseline_clause_version SET applies_to_scope=NULL WHERE id=$1", env.target)
+		env.complete(env.basis, issue)
+	})
 	t.Run("only eligible bindings count", func(t *testing.T) {
 		env := newClauseDraft(t)
 		cols := testutil.Cols{"project_id": env.f.project}
