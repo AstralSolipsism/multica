@@ -1,24 +1,23 @@
 "use client";
 
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { releaseWarnings } from "@multica/core/api";
-import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWriteMutationKey } from "@multica/core/issues/mutations";
 import { useT } from "../../i18n";
+import { useOptionalQueryClient } from "../actions/issue-undo";
 
 // Subscribe once per workspace, including writes from list and board actions.
-export function ReleaseWarnings() {
-  const qc = useQueryClient();
-  const wsId = useWorkspaceId();
+export function ReleaseWarnings({ workspaceId }: { workspaceId?: string }) {
+  const qc = useOptionalQueryClient();
   const { t } = useT("engineering");
   useEffect(() => {
-    const [kind] = issueWriteMutationKey(wsId);
+    if (!qc || !workspaceId) return;
+    const [kind] = issueWriteMutationKey(workspaceId);
     return qc.getMutationCache().subscribe(event => {
       if (event.type !== "updated" || event.action.type !== "success") return;
       const [type, workspace] = event.mutation.options.mutationKey ?? [];
-      if (type !== kind || workspace !== wsId) return;
+      if (type !== kind || workspace !== workspaceId) return;
       const warnings = releaseWarnings(event.action.data);
       if (!warnings.length) return;
       toast.warning(t(($) => $.release.permitted), {
@@ -27,6 +26,6 @@ export function ReleaseWarnings() {
         </ul>,
       });
     });
-  }, [qc, wsId, t]);
+  }, [qc, workspaceId, t]);
   return null;
 }

@@ -104,7 +104,6 @@ function DashboardShellBody({
       <ShellRouteDataPrefetch>
         <GlobalShortcuts />
         <WorkspacePresencePrefetch />
-        <ReleaseWarnings />
         {v1Enabled ? (
           <>
             <V1Sidebar />
@@ -141,7 +140,8 @@ function DashboardShellFrame({
   children: ReactNode;
   extra?: ReactNode;
 }) {
-  const { workspaceV1, v1LayoutEnabled: v1Enabled } = useV1LayoutOverride(useCurrentWorkspace());
+  const workspace = useCurrentWorkspace();
+  const { workspaceV1, v1LayoutEnabled: v1Enabled } = useV1LayoutOverride(workspace);
   return (
     <SidebarProvider
       data-app-shell=""
@@ -153,6 +153,7 @@ function DashboardShellFrame({
           : "md:bg-app-shell md:[--sidebar-wrapper-fill:var(--app-shell)]",
       )}
     >
+      <ReleaseWarnings workspaceId={workspace?.id} />
       <DashboardShellBody extra={extra} v1Enabled={v1Enabled} workspaceV1={workspaceV1}>
         {children}
       </DashboardShellBody>
