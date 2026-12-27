@@ -35,6 +35,7 @@ type Action struct {
 	BindingID      string `json:"binding_id,omitempty"`
 	Component      string `json:"component,omitempty"`
 	Title          string `json:"title,omitempty"`
+	NoThread       bool   `json:"no_thread,omitempty"`
 	PreviousTarget string `json:"-"`
 }
 

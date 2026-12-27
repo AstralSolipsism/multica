@@ -92,11 +92,67 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
+	actions, recorded, err := h.previewImpactActions(r.Context(), s, hidden, followup.Candidates(p.ImpactPreviewResult, p.scopes))
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		*traceability.ImpactPreviewResult
 		BasisRevisionID string            `json:"basis_revision_id,omitempty"`
 		Actions         []followup.Action `json:"actions,omitempty"`
-	}{p.ImpactPreviewResult, uuidToString(p.before.ID), followup.Candidates(p.ImpactPreviewResult, p.scopes)})
+		Recorded        []impactReceipt   `json:"recorded_actions,omitempty"`
+	}{p.ImpactPreviewResult, uuidToString(p.before.ID), actions, recorded})
+}
+
+func (h *Handler) previewImpactActions(ctx context.Context, s *engineeringState, hidden projectaccess.Hidden, actions []followup.Action) ([]followup.Action, []impactReceipt, error) {
+	keys := make([]string, len(actions))
+	for i, a := range actions {
+		keys[i] = a.Key
+	}
+	recorded, err := s.recordedImpacts(ctx, hidden, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	var receipts []impactReceipt
+	var issues []pgtype.UUID
+	pending := actions[:0]
+	for _, a := range actions {
+		if receipt, ok := recorded[a.Key]; ok {
+			if receipt.Key != "" {
+				receipts = append(receipts, receipt)
+			}
+			continue
+		}
+		pending = append(pending, a)
+		if a.Kind == followup.Notify {
+			issues = append(issues, parseUUID(a.IssueID))
+		}
+	}
+	if len(issues) == 0 {
+		return pending, receipts, nil
+	}
+	// A read-only availability hint for all pending reminders. ImpactDiscussion
+	// selects and locks the actual thread only after the user confirms.
+	var missing []string
+	err = h.DB.QueryRow(ctx, `SELECT ARRAY(
+  SELECT i.id::text FROM unnest($2::uuid[]) AS i(id)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM comment c WHERE c.workspace_id=$1 AND c.issue_id=i.id AND c.parent_id IS NULL
+      AND c.deleted_at IS NULL AND c.resolved_at IS NULL AND c.type='comment' AND c.question IS NULL
+  )
+)`, s.project.WorkspaceID, issues).Scan(&missing)
+	if err != nil {
+		return nil, nil, err
+	}
+	noThread := make(map[string]bool, len(missing))
+	for _, id := range missing {
+		noThread[id] = true
+	}
+	for i, a := range pending {
+		pending[i].NoThread = noThread[a.IssueID]
+	}
+	return pending, receipts, nil
 }
 
 func (h *Handler) buildImpactPreview(w http.ResponseWriter, r *http.Request, s *engineeringState, hidden projectaccess.Hidden, q impactRequest) *impactComparison {

@@ -30,19 +30,60 @@ type impactPlan struct {
 	Actions []followup.Action `json:"actions"`
 }
 
+type impactTarget struct {
+	Key        string `json:"idempotency_key,omitempty"`
+	Kind       string `json:"action_kind,omitempty"`
+	IssueID    string `json:"target_issue_id,omitempty"`
+	Identifier string `json:"identifier,omitempty"`
+}
+
 type impactReceipt struct {
-	Key        string `json:"idempotency_key"`
-	Kind       string `json:"action_kind"`
-	IssueID    string `json:"target_issue_id"`
-	Identifier string `json:"identifier"`
-	CommentID  string `json:"comment_id,omitempty"`
-	Replayed   bool   `json:"replayed"`
+	impactTarget
+	Status    string `json:"status"`
+	CommentID string `json:"comment_id,omitempty"`
+	Replayed  bool   `json:"replayed"`
+}
+
+type skippedImpact struct {
+	Index    int    `json:"action_index"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+	Recovery string `json:"recovery_action,omitempty"`
+	impactTarget
 }
 
 type impactResult struct {
-	Results  []impactReceipt `json:"results"`
-	Skipped  int             `json:"skipped"`
-	NoThread int             `json:"no_thread"`
+	Results        []impactReceipt `json:"results"`
+	SkippedActions []skippedImpact `json:"skipped_actions"`
+	Skipped        int             `json:"skipped"`
+	NoThread       int             `json:"no_thread"`
+}
+
+func (s *engineeringState) impactTarget(key, kind string, id pgtype.UUID, number int32) impactTarget {
+	return impactTarget{Key: key, Kind: kind, IssueID: id.String(), Identifier: fmt.Sprintf("%s-%d", s.issuePrefix, number)}
+}
+
+// A hidden receipt still consumes its key, even if the issue has since moved.
+func (s *engineeringState) recordedImpacts(ctx context.Context, hidden projectaccess.Hidden, keys []string) (map[string]impactReceipt, error) {
+	recorded := make(map[string]impactReceipt)
+	if len(keys) == 0 {
+		return recorded, nil
+	}
+	rows, err := s.q.ListImpactActions(ctx, db.ListImpactActionsParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, Keys: keys})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		var receipt impactReceipt
+		if hidden.CanSeeProject(row.TargetProjectID) && hidden.CanSeeProject(row.CurrentProjectID) {
+			receipt = impactReceipt{
+				impactTarget: s.impactTarget(row.IdempotencyKey, row.ActionKind, row.TargetIssueID, row.Number),
+				Status:       "applied", CommentID: uuidToString(row.CommentID),
+			}
+		}
+		recorded[row.IdempotencyKey] = receipt
+	}
+	return recorded, nil
 }
 
 func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +158,7 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden projectaccess.Hidden, actor baselineActor, source, basis pgtype.UUID, selected []followup.Action) (impactResult, []func(), error) {
 	ctx := r.Context()
 	ws, project := s.project.WorkspaceID, s.project.ID
-	out := impactResult{Results: []impactReceipt{}}
+	var out impactResult
 	var publish []func()
 	keys := make([]string, 0, len(selected))
 	titles := map[string]string{}
@@ -130,23 +171,17 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 			titles[a.Key] = strings.TrimSpace(sanitizeNullBytes(a.Title))
 		}
 	}
-	out.Skipped = len(selected)
-	prev, err := s.q.ListImpactActions(ctx, db.ListImpactActionsParams{WorkspaceID: ws, ProjectID: project, Keys: keys})
+	recorded, err := s.recordedImpacts(ctx, hidden, keys)
 	if err != nil {
 		return out, nil, err
 	}
-	add := func(key, kind string, issue pgtype.UUID, number int32, comment pgtype.UUID, replayed bool) {
-		out.Results = append(out.Results, impactReceipt{Key: key, Kind: kind, IssueID: issue.String(), Identifier: fmt.Sprintf("%s-%d", s.issuePrefix, number), CommentID: uuidToString(comment), Replayed: replayed})
-		out.Skipped--
-	}
-	for _, row := range prev {
-		delete(titles, row.IdempotencyKey)
-		if hidden.CanSeeProject(row.TargetProjectID) && hidden.CanSeeProject(row.CurrentProjectID) {
-			add(row.IdempotencyKey, row.ActionKind, row.TargetIssueID, row.Number, row.CommentID, true)
-		}
+	for key, receipt := range recorded {
+		delete(titles, key)
+		receipt.Status, receipt.Replayed = "replayed", true
+		recorded[key] = receipt
 	}
 	if len(titles) == 0 {
-		return out, nil, nil
+		return impactOutcomes(selected, recorded, nil), nil, nil
 	}
 	get := func(id pgtype.UUID) (db.ProjectBaselineRevision, error) {
 		return s.q.LabrastroGetBaselineRevision(ctx, db.LabrastroGetBaselineRevisionParams{WorkspaceID: ws, ProjectID: project, ID: id})
@@ -173,6 +208,7 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 	}
 	// Only the selection and gap titles come from the client. Resolve every
 	// target again from the two saved revisions and current project access.
+	noThread := map[string]impactTarget{}
 	for _, a := range followup.Candidates(p.ImpactPreviewResult, p.scopes) {
 		title, ok := titles[a.Key]
 		if !ok {
@@ -192,7 +228,7 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		} else {
 			issue, record.CommentID, send, err = h.applyBoundImpact(r, s, hidden, actor, a, v, note)
 			if errors.Is(err, errImpactNoThread) {
-				out.NoThread++
+				noThread[a.Key] = s.impactTarget(a.Key, a.Kind, issue.ID, issue.Number)
 				continue
 			}
 			if err == nil && send == nil {
@@ -207,9 +243,32 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 			return out, nil, err
 		}
 		publish = append(publish, send)
-		add(a.Key, a.Kind, issue.ID, issue.Number, record.CommentID, false)
+		recorded[a.Key] = impactReceipt{impactTarget: s.impactTarget(a.Key, a.Kind, issue.ID, issue.Number), Status: "applied", CommentID: uuidToString(record.CommentID)}
 	}
-	return out, publish, nil
+	return impactOutcomes(selected, recorded, noThread), publish, nil
+}
+
+// Keep results success-only for existing clients. The input position identifies
+// a stale selection without echoing any previously visible issue details.
+func impactOutcomes(selected []followup.Action, recorded map[string]impactReceipt, noThread map[string]impactTarget) impactResult {
+	out := impactResult{Results: []impactReceipt{}, SkippedActions: []skippedImpact{}}
+	for i, a := range selected {
+		if receipt := recorded[a.Key]; receipt.Key != "" {
+			out.Results = append(out.Results, receipt)
+			receipt.Status, receipt.Replayed = "replayed", true
+			recorded[a.Key] = receipt
+			continue
+		}
+		skip := skippedImpact{Index: i, Status: "inapplicable"}
+		if target, ok := noThread[a.Key]; ok {
+			skip.impactTarget = target
+			skip.Status, skip.Reason, skip.Recovery = "undelivered", "no_thread", "open_or_reopen_discussion_then_retry"
+			out.NoThread++
+		}
+		out.SkippedActions = append(out.SkippedActions, skip)
+	}
+	out.Skipped = len(out.SkippedActions)
+	return out
 }
 
 func (h *Handler) createImpactGap(ctx context.Context, s *engineeringState, actor baselineActor, a followup.Action, v impactVersions, note string, p *impactComparison) (db.Issue, func(), error) {
