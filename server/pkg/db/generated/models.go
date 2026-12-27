@@ -1474,6 +1474,8 @@ type IssuePrBoundaryCheck struct {
 	UncoveredCount   int32              `json:"uncovered_count"`
 	Findings         []byte             `json:"findings"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	InputSha256      string             `json:"input_sha256"`
+	ChangedPaths     []string           `json:"changed_paths"`
 }
 
 type IssueProperty struct {

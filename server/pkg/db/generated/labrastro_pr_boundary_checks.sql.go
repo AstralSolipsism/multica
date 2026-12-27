@@ -76,32 +76,62 @@ func (q *Queries) BoundaryClauseVersions(ctx context.Context, arg BoundaryClause
 	return items, nil
 }
 
-const boundaryLinkedPR = `-- name: BoundaryLinkedPR :one
-SELECT 'github'::text AS kind, pr.head_sha
-FROM issue_pull_request link JOIN github_pull_request pr ON pr.id = link.pull_request_id
-WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3
-UNION ALL
-SELECT 'vcs'::text, pr.head_sha
-FROM issue_vcs_pull_request link JOIN vcs_pull_request pr ON pr.id = link.pull_request_id
-WHERE pr.workspace_id = $1 AND link.issue_id = $2 AND pr.id = $3
+const boundaryReports = `-- name: BoundaryReports :many
+SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths FROM issue_pr_boundary_check
+WHERE workspace_id = $1 AND issue_id = $2 AND project_id = $3 AND id = ANY($4::uuid[])
 `
 
-type BoundaryLinkedPRParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	IssueID     pgtype.UUID `json:"issue_id"`
-	ID          pgtype.UUID `json:"id"`
+type BoundaryReportsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	IssueID     pgtype.UUID   `json:"issue_id"`
+	ProjectID   pgtype.UUID   `json:"project_id"`
+	Ids         []pgtype.UUID `json:"ids"`
 }
 
-type BoundaryLinkedPRRow struct {
-	Kind    string `json:"kind"`
-	HeadSha string `json:"head_sha"`
-}
-
-func (q *Queries) BoundaryLinkedPR(ctx context.Context, arg BoundaryLinkedPRParams) (BoundaryLinkedPRRow, error) {
-	row := q.db.QueryRow(ctx, boundaryLinkedPR, arg.WorkspaceID, arg.IssueID, arg.ID)
-	var i BoundaryLinkedPRRow
-	err := row.Scan(&i.Kind, &i.HeadSha)
-	return i, err
+func (q *Queries) BoundaryReports(ctx context.Context, arg BoundaryReportsParams) ([]IssuePrBoundaryCheck, error) {
+	rows, err := q.db.Query(ctx, boundaryReports,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.ProjectID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IssuePrBoundaryCheck{}
+	for rows.Next() {
+		var i IssuePrBoundaryCheck
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ProjectID,
+			&i.IssueID,
+			&i.PullRequestKind,
+			&i.PullRequestID,
+			&i.HeadSha,
+			&i.BaseSha,
+			&i.C4RevisionID,
+			&i.C4RevisionNumber,
+			&i.C4PageSlug,
+			&i.Status,
+			&i.AllowedCount,
+			&i.ForbiddenCount,
+			&i.UnknownCount,
+			&i.UncoveredCount,
+			&i.Findings,
+			&i.CreatedAt,
+			&i.InputSha256,
+			&i.ChangedPaths,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const boundaryWikiRevisions = `-- name: BoundaryWikiRevisions :many
@@ -196,9 +226,9 @@ const createPRBoundaryCheck = `-- name: CreatePRBoundaryCheck :one
 INSERT INTO issue_pr_boundary_check (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
     c4_revision_id, c4_revision_number, c4_page_slug, status,
-    allowed_count, forbidden_count, unknown_count, uncovered_count, findings
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at
+    allowed_count, forbidden_count, unknown_count, uncovered_count, findings, input_sha256, changed_paths
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+RETURNING id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths
 `
 
 type CreatePRBoundaryCheckParams struct {
@@ -218,6 +248,8 @@ type CreatePRBoundaryCheckParams struct {
 	UnknownCount     int32       `json:"unknown_count"`
 	UncoveredCount   int32       `json:"uncovered_count"`
 	Findings         []byte      `json:"findings"`
+	InputSha256      string      `json:"input_sha256"`
+	ChangedPaths     []string    `json:"changed_paths"`
 }
 
 func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundaryCheckParams) (IssuePrBoundaryCheck, error) {
@@ -238,6 +270,8 @@ func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundar
 		arg.UnknownCount,
 		arg.UncoveredCount,
 		arg.Findings,
+		arg.InputSha256,
+		arg.ChangedPaths,
 	)
 	var i IssuePrBoundaryCheck
 	err := row.Scan(
@@ -259,6 +293,8 @@ func (q *Queries) CreatePRBoundaryCheck(ctx context.Context, arg CreatePRBoundar
 		&i.UncoveredCount,
 		&i.Findings,
 		&i.CreatedAt,
+		&i.InputSha256,
+		&i.ChangedPaths,
 	)
 	return i, err
 }
@@ -301,11 +337,12 @@ func (q *Queries) DeleteWorkspacePRBoundaryChecks(ctx context.Context, workspace
 }
 
 const latestPRBoundaryCheck = `-- name: LatestPRBoundaryCheck :one
-SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at FROM issue_pr_boundary_check
+SELECT id, workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha, c4_revision_id, c4_revision_number, c4_page_slug, status, allowed_count, forbidden_count, unknown_count, uncovered_count, findings, created_at, input_sha256, changed_paths FROM issue_pr_boundary_check
 WHERE workspace_id = $1 AND issue_id = $2 AND project_id IS NOT DISTINCT FROM $3
-  AND ($4::text = '' OR head_sha = $4)
+  AND (NOT $4::boolean OR (pull_request_id IS NOT DISTINCT FROM $5 AND base_sha = $6::text))
+  AND ($7::text = '' OR head_sha = $7)
   AND ($5::uuid IS NULL OR pull_request_id = $5)
-  AND ($6::uuid IS NULL OR c4_revision_id = $6)
+  AND ($8::uuid IS NULL OR c4_revision_id = $8)
 ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
@@ -313,8 +350,10 @@ type LatestPRBoundaryCheckParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	IssueID     pgtype.UUID `json:"issue_id"`
 	ProjectID   pgtype.UUID `json:"project_id"`
-	Head        string      `json:"head"`
+	Exact       bool        `json:"exact"`
 	Pr          pgtype.UUID `json:"pr"`
+	Base        string      `json:"base"`
+	Head        string      `json:"head"`
 	Revision    pgtype.UUID `json:"revision"`
 }
 
@@ -323,8 +362,10 @@ func (q *Queries) LatestPRBoundaryCheck(ctx context.Context, arg LatestPRBoundar
 		arg.WorkspaceID,
 		arg.IssueID,
 		arg.ProjectID,
-		arg.Head,
+		arg.Exact,
 		arg.Pr,
+		arg.Base,
+		arg.Head,
 		arg.Revision,
 	)
 	var i IssuePrBoundaryCheck
@@ -347,6 +388,193 @@ func (q *Queries) LatestPRBoundaryCheck(ctx context.Context, arg LatestPRBoundar
 		&i.UncoveredCount,
 		&i.Findings,
 		&i.CreatedAt,
+		&i.InputSha256,
+		&i.ChangedPaths,
 	)
 	return i, err
+}
+
+const listBoundaryPRs = `-- name: ListBoundaryPRs :many
+WITH linked AS (
+    SELECT 'github'::text AS kind, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
+           p.repo_owner, p.repo_name, p.installation_id, p.changed_files
+    FROM issue_pull_request l JOIN github_pull_request p ON p.id = l.pull_request_id
+    WHERE p.workspace_id = $1
+    UNION ALL
+    SELECT 'vcs'::text, l.issue_id, p.id, p.pr_number, p.head_sha, p.base_sha,
+           p.repo_owner, p.repo_name, 0::bigint, p.changed_files
+    FROM issue_vcs_pull_request l JOIN vcs_pull_request p ON p.id = l.pull_request_id
+    WHERE p.workspace_id = $1
+)
+SELECT l.kind, l.issue_id, l.id, l.pr_number, l.head_sha, l.base_sha, l.repo_owner, l.repo_name, l.installation_id, l.changed_files, i.project_id, i.created_at, b.id AS check_id, b.c4_revision_id,
+       EXISTS (SELECT 1 FROM github_installation g WHERE g.workspace_id = i.workspace_id
+         AND g.installation_id = l.installation_id) AS connected
+FROM linked l JOIN issue i ON i.workspace_id = $1 AND i.id = l.issue_id
+JOIN project_engineering e ON e.workspace_id = i.workspace_id AND e.project_id = i.project_id AND e.enabled
+LEFT JOIN LATERAL (
+    SELECT c.id, c.c4_revision_id FROM issue_pr_boundary_check c
+    WHERE c.workspace_id = $1 AND c.issue_id = i.id AND c.project_id = i.project_id
+      AND c.pull_request_id = l.id AND c.pull_request_kind = l.kind
+      AND (NOT $2::boolean OR
+          (c.head_sha = l.head_sha AND c.base_sha = l.base_sha AND c.input_sha256 <> ''))
+      AND ($3::text = '' OR c.head_sha = $3)
+      AND ($4::uuid IS NULL OR c.c4_revision_id = $4)
+    ORDER BY (c.head_sha = l.head_sha AND c.base_sha = l.base_sha) DESC, c.created_at DESC, c.id DESC LIMIT 1
+) b ON true
+WHERE ($5::uuid IS NULL OR i.id = $5)
+  AND ($6::uuid IS NULL OR l.id = $6)
+  AND (NOT $2::boolean OR i.status = 'in_review')
+ORDER BY l.pr_number, l.id
+`
+
+type ListBoundaryPRsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ReviewOnly  bool        `json:"review_only"`
+	Head        string      `json:"head"`
+	Revision    pgtype.UUID `json:"revision"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+	Pr          pgtype.UUID `json:"pr"`
+}
+
+type ListBoundaryPRsRow struct {
+	Kind           string             `json:"kind"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	ID             pgtype.UUID        `json:"id"`
+	PrNumber       int32              `json:"pr_number"`
+	HeadSha        string             `json:"head_sha"`
+	BaseSha        string             `json:"base_sha"`
+	RepoOwner      string             `json:"repo_owner"`
+	RepoName       string             `json:"repo_name"`
+	InstallationID int64              `json:"installation_id"`
+	ChangedFiles   int32              `json:"changed_files"`
+	ProjectID      pgtype.UUID        `json:"project_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CheckID        pgtype.UUID        `json:"check_id"`
+	C4RevisionID   pgtype.UUID        `json:"c4_revision_id"`
+	Connected      bool               `json:"connected"`
+}
+
+// The same scope serves a review entry (one issue), a snapshot (one PR)
+// and the report reader. Prefer the current pair even after a retarget back.
+func (q *Queries) ListBoundaryPRs(ctx context.Context, arg ListBoundaryPRsParams) ([]ListBoundaryPRsRow, error) {
+	rows, err := q.db.Query(ctx, listBoundaryPRs,
+		arg.WorkspaceID,
+		arg.ReviewOnly,
+		arg.Head,
+		arg.Revision,
+		arg.IssueID,
+		arg.Pr,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBoundaryPRsRow{}
+	for rows.Next() {
+		var i ListBoundaryPRsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.IssueID,
+			&i.ID,
+			&i.PrNumber,
+			&i.HeadSha,
+			&i.BaseSha,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.InstallationID,
+			&i.ChangedFiles,
+			&i.ProjectID,
+			&i.CreatedAt,
+			&i.CheckID,
+			&i.C4RevisionID,
+			&i.Connected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockBoundaryInput = `-- name: LockBoundaryInput :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 9106))
+`
+
+func (q *Queries) LockBoundaryInput(ctx context.Context, comparison string) error {
+	_, err := q.db.Exec(ctx, lockBoundaryInput, comparison)
+	return err
+}
+
+const unboundBoundaryClauses = `-- name: UnboundBoundaryClauses :many
+SELECT c.workspace_id, c.project_id, c.id, c.clause_kind, c.clause_key, c.page_id, c.title, c.effective_version_id, c.approved_pending_version_id, c.retired, p.slug, r.revision_number
+FROM project_baseline_clause c
+JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = c.project_id AND e.enabled
+JOIN project_baseline_clause_version v ON v.workspace_id = c.workspace_id AND v.project_id = c.project_id
+  AND v.clause_id = c.id AND v.id = c.effective_version_id AND v.version_state = 'effective'
+JOIN project_baseline_revision r ON r.workspace_id = c.workspace_id AND r.project_id = c.project_id AND r.id = v.revision_id
+JOIN project_baseline_page p ON p.workspace_id = c.workspace_id AND p.project_id = c.project_id AND p.id = r.page_id
+WHERE c.workspace_id = $1 AND NOT c.retired AND p.archived_at IS NULL
+  AND (c.project_id = $2 OR c.id = ANY($4::uuid[]))
+  AND ($5::uuid[] IS NULL OR NOT c.project_id = ANY($5::uuid[]))
+  AND NOT EXISTS (
+      SELECT 1 FROM issue_baseline_clause_binding b WHERE b.workspace_id = c.workspace_id
+        AND b.issue_id = $3 AND b.target_project_id = c.project_id AND b.clause_id = c.id
+  )
+`
+
+type UnboundBoundaryClausesParams struct {
+	WorkspaceID      pgtype.UUID   `json:"workspace_id"`
+	ProjectID        pgtype.UUID   `json:"project_id"`
+	IssueID          pgtype.UUID   `json:"issue_id"`
+	ReferencedIds    []pgtype.UUID `json:"referenced_ids"`
+	HiddenProjectIds []pgtype.UUID `json:"hidden_project_ids"`
+}
+
+type UnboundBoundaryClausesRow struct {
+	ProjectBaselineClause ProjectBaselineClause `json:"project_baseline_clause"`
+	Slug                  string                `json:"slug"`
+	RevisionNumber        int32                 `json:"revision_number"`
+}
+
+// Keys and anchors are project-local. Only an explicit ID can refer outside it.
+func (q *Queries) UnboundBoundaryClauses(ctx context.Context, arg UnboundBoundaryClausesParams) ([]UnboundBoundaryClausesRow, error) {
+	rows, err := q.db.Query(ctx, unboundBoundaryClauses,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.IssueID,
+		arg.ReferencedIds,
+		arg.HiddenProjectIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnboundBoundaryClausesRow{}
+	for rows.Next() {
+		var i UnboundBoundaryClausesRow
+		if err := rows.Scan(
+			&i.ProjectBaselineClause.WorkspaceID,
+			&i.ProjectBaselineClause.ProjectID,
+			&i.ProjectBaselineClause.ID,
+			&i.ProjectBaselineClause.ClauseKind,
+			&i.ProjectBaselineClause.ClauseKey,
+			&i.ProjectBaselineClause.PageID,
+			&i.ProjectBaselineClause.Title,
+			&i.ProjectBaselineClause.EffectiveVersionID,
+			&i.ProjectBaselineClause.ApprovedPendingVersionID,
+			&i.ProjectBaselineClause.Retired,
+			&i.Slug,
+			&i.RevisionNumber,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

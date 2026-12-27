@@ -145,17 +145,21 @@ func (s *engineeringState) c4Catalog(ctx context.Context) (c4Catalog, error) {
 	return c4Catalog{pages: pages, clauses: rows, refs: refs}, nil
 }
 
-func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaselineClause) {
+func newC4Clause(page string, row db.ProjectBaselineClause) c4Clause {
 	key := row.ClauseKey
 	anchor := strings.TrimPrefix(key, row.PageID.String()+"#")
-	c := c4Clause{ID: row.ID, Key: key, Page: page, Anchor: anchor, Title: row.Title, Retired: row.Retired}
+	return c4Clause{ID: row.ID, Key: key, Page: page, Anchor: anchor, Title: row.Title, Retired: row.Retired}
+}
+
+func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaselineClause) {
+	c := newC4Clause(page, row)
 	refs[row.ID.String()] = c
 	var aliases []string
 	switch row.ClauseKind {
 	case "c4_element":
-		aliases = []string{"element:" + page + "#" + key}
+		aliases = []string{"element:" + page + "#" + c.Key}
 	case "markdown_section":
-		aliases = []string{key, page + "#" + anchor}
+		aliases = []string{c.Key, page + "#" + c.Anchor}
 	}
 	for _, alias := range aliases {
 		if !row.Retired || !refs[alias].ID.Valid {
@@ -164,16 +168,21 @@ func indexC4Clause(refs map[string]c4Clause, page string, row db.ProjectBaseline
 	}
 }
 
+func componentClauseKey(c c4.Component, ref string) string {
+	key := strings.TrimSpace(ref)
+	if strings.HasPrefix(key, "#") {
+		return c.PageSlug + key
+	}
+	return key
+}
+
 func componentItem(c c4.Component, refs map[string]c4Clause) c4ComponentItem {
 	item := c4ComponentItem{Reference: c.Reference(), Clauses: []c4Clause{}, History: []db.ListC4ComponentPullRequestsRow{}}
 	if clause, ok := refs["element:"+c.PageSlug+"#"+c.FQN]; ok {
 		item.Clauses = append(item.Clauses, clause)
 	}
 	for _, ref := range c.ClauseRefs {
-		key := strings.TrimSpace(ref)
-		if strings.HasPrefix(key, "#") {
-			key = c.PageSlug + key
-		}
+		key := componentClauseKey(c, ref)
 		clause, ok := refs[key]
 		if !ok {
 			clause = c4Clause{Key: key}

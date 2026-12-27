@@ -4873,6 +4873,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 
 	// Determine actor identity: agent (via X-Agent-ID header) or member.
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	h.checkReviewEntry(r.Context(), prevIssue, issue)
 	h.advanceRunStep(r.Context(), callerRun, prevIssue, issue)
 	if liveClient != nil && issue.Description != prevIssue.Description {
 		h.syncIssueDescriptionCollab(r, liveClient, prevIssue, issue, actorType, actorID)
@@ -5960,6 +5961,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		var runOutcome *IssueRunOutcome
 		if hasFieldUpdate {
 			resp := issueToResponse(issue, prefix)
+			h.checkReviewEntry(r.Context(), prevIssue, issue)
 			h.advanceRunStep(r.Context(), callerRun, prevIssue, issue)
 
 			fillBatch(&resp)

@@ -54,7 +54,7 @@ func TestPRBoundaryCheckRevisionAndLinkedHead(t *testing.T) {
 	var pr string
 	dbfx.QueryRow(t, "SELECT pull_request_id FROM issue_pull_request WHERE issue_id=$1", issue).Scan(&pr)
 	head := strings.Repeat("a", 40)
-	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1 WHERE id=$2", head, pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$3 WHERE id=$2", head, pr, strings.Repeat("b", 40))
 	post["pull_request_id"] = pr
 	post["base_sha"] = strings.Repeat("b", 40)
 	post["changed_files"] = []any{map[string]any{"path": "api/main.go", "content": "package api\nimport \"shop/db\"\n"},

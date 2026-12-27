@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/boundaries"
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -25,19 +28,26 @@ func (h *Handler) RegisterLabrastroPRBoundaryCheckRoutes(r chi.Router) {
 }
 
 type boundaryRequest struct {
-	PR       pgtype.UUID       `json:"pull_request_id"`
-	Head     string            `json:"head_sha"`
-	Base     string            `json:"base_sha"`
-	Revision string            `json:"c4_revision_id"`
-	Patch    string            `json:"patch_text"`
-	Files    []boundaries.File `json:"changed_files"`
+	kind          string
+	expectedFiles int32
+	PR            pgtype.UUID       `json:"pull_request_id"`
+	Head          string            `json:"head_sha"`
+	Base          string            `json:"base_sha"`
+	Revision      string            `json:"c4_revision_id"`
+	Patch         string            `json:"patch_text"`
+	Files         []boundaries.File `json:"changed_files"`
 }
 
 type boundaryResponse struct {
 	db.IssuePrBoundaryCheck
-	Findings   json.RawMessage `json:"findings"`
-	StalePatch bool            `json:"stale_patch"`
-	StaleModel bool            `json:"stale_model"`
+	Findings       json.RawMessage    `json:"findings"`
+	StalePatch     bool               `json:"stale_patch"`
+	StaleModel     bool               `json:"stale_model"`
+	Number         int32              `json:"pr_number,omitempty"`
+	MissingBasis   string             `json:"missing_basis,omitempty"`
+	RecoveryAction string             `json:"recovery_action,omitempty"`
+	Candidates     []bindingCandidate `json:"binding_candidates"`
+	Additional     []boundaryResponse `json:"additional_reports,omitempty"`
 }
 
 type boundaryVersion struct {
@@ -339,12 +349,22 @@ func (h *Handler) prBoundaryChecks(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, baselineError(400, "invalid_patch_revision"))
 		return
 	}
-	result, err := h.runBoundaryCheck(r, issue, req)
+	row, err := boundaryRevision(r.Context(), h.Queries, issue, req.Revision)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	result, err := h.runBoundaryCheck(r.Context(), r, issue, row, req)
 	if err != nil {
 		writeIssueBaselineBindingLockError(w, err)
 		return
 	}
-	writeJSON(w, 200, boundaryResponse{IssuePrBoundaryCheck: result, Findings: result.Findings})
+	if req.PR.Valid {
+		h.publishIssuePullRequestsChanged(issue.WorkspaceID.String(), issue.ID)
+		h.writeBoundaryReview(w, r, issue, db.ListBoundaryPRsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Pr: req.PR})
+		return
+	}
+	writeJSON(w, 200, newBoundaryResponse(result))
 }
 
 func (h *Handler) boundaryModel(ctx context.Context, issue db.Issue, ref string) (db.BoundaryWikiRevisionsRow, *c4.C4CanvasModel, error) {
@@ -357,48 +377,68 @@ func (h *Handler) boundaryModel(ctx context.Context, issue db.Issue, ref string)
 	return row, &model, err
 }
 
-func (h *Handler) runBoundaryCheck(r *http.Request, issue db.Issue, req boundaryRequest) (db.IssuePrBoundaryCheck, error) {
-	ctx := r.Context()
+// Automatic and supplied inputs share a comparison lock. No PR or project
+// row is held during parsing. A worktree can enrich a partial diff, but a
+// late automatic fetch must never replace that more specific submission.
+func (h *Handler) runBoundaryCheck(ctx context.Context, r *http.Request, issue db.Issue, row db.BoundaryWikiRevisionsRow, req boundaryRequest) (db.IssuePrBoundaryCheck, error) {
 	var result db.IssuePrBoundaryCheck
-	row, model, err := h.boundaryModel(ctx, issue, req.Revision)
-	if err != nil {
-		return result, err
-	}
 	rev := row.ProjectBaselineRevision
-	report, err := boundaries.Check(model, req.Patch, req.Files)
-	if err != nil {
-		return result, baselineError(422, err.Error())
-	}
-	findings, err := json.Marshal(report.Findings)
+	data, err := json.Marshal(struct {
+		Patch string
+		Files []boundaries.File
+	}{req.Patch, req.Files})
 	if err != nil {
 		return result, err
 	}
-
-	// Compile and parse outside the transaction. Recheck access, project
-	// ownership and the linked PR head immediately before appending evidence.
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback(ctx)
 	q := h.Queries.WithTx(tx)
-	_, hidden, err := h.lockIssueBaselineBindingWrite(ctx, r, q, issue)
+	if err := q.LockBoundaryInput(ctx, boundaryKey(issue, req, rev.ID)); err != nil {
+		return result, err
+	}
+	prev, err := q.LatestPRBoundaryCheck(ctx, db.LatestPRBoundaryCheckParams{
+		WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID,
+		Pr: req.PR, Head: req.Head, Base: req.Base, Exact: true,
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return result, err
+	}
+	reuse := prev.ID.Valid && prev.C4RevisionID == rev.ID && (prev.InputSha256 == digest || r == nil && prev.InputSha256 != "")
+	var report boundaries.Report
+	if !reuse {
+		var model *c4.C4CanvasModel
+		if rev.ID.Valid {
+			m, err := wikiC4Model(ctx, row.ProjectBaselinePage, rev)
+			if err != nil {
+				return result, err
+			}
+			model = &m
+		}
+		report, err = boundaries.Check(model, req.Patch, req.Files)
+		if err != nil {
+			return result, baselineError(422, err.Error())
+		}
+		if req.PR.Valid && rev.ID.Valid && (len(report.ChangedPaths) == 0 || len(report.ChangedPaths) < int(req.expectedFiles)) {
+			return result, baselineError(422, "incomplete_patch")
+		}
+	}
+	kind, err := pinBoundaryComparison(ctx, r, q, issue, req, rev.ID)
 	if err != nil {
 		return result, err
 	}
-	if !hidden.CanSeeProject(issue.ProjectID) {
-		return result, pgx.ErrNoRows
-	}
-	kind := "worktree"
-	if req.PR.Valid {
-		pr, err := q.BoundaryLinkedPR(ctx, db.BoundaryLinkedPRParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: req.PR})
-		if err != nil {
-			return result, err
-		}
-		if req.Head != pr.HeadSha {
+	if reuse {
+		if prev.PullRequestKind != kind {
 			return result, baselineError(409, "stale_patch")
 		}
-		kind = pr.Kind
+		return prev, nil
+	}
+	findings, err := json.Marshal(report.Findings)
+	if err != nil {
+		return result, err
 	}
 	result, err = q.CreatePRBoundaryCheck(ctx, db.CreatePRBoundaryCheckParams{
 		WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID,
@@ -406,6 +446,7 @@ func (h *Handler) runBoundaryCheck(r *http.Request, issue db.Issue, req boundary
 		C4RevisionID: rev.ID, C4RevisionNumber: rev.RevisionNumber, C4PageSlug: row.ProjectBaselinePage.Slug,
 		Status: report.Status, AllowedCount: report.Allowed, ForbiddenCount: report.Forbidden,
 		UnknownCount: report.Unknown, UncoveredCount: report.Uncovered, Findings: findings,
+		InputSha256: digest, ChangedPaths: report.ChangedPaths,
 	})
 	if err != nil {
 		return result, err
@@ -413,9 +454,62 @@ func (h *Handler) runBoundaryCheck(r *http.Request, issue db.Issue, req boundary
 	return result, tx.Commit(ctx)
 }
 
+func boundaryKey(issue db.Issue, req boundaryRequest, model pgtype.UUID) string {
+	return fmt.Sprintf("%s/%s/%s/%s/%q/%q/%s", issue.WorkspaceID, issue.ProjectID, issue.ID, req.PR, req.Head, req.Base, model)
+}
+
+func pinBoundaryComparison(ctx context.Context, r *http.Request, q *db.Queries, issue db.Issue, req boundaryRequest, model pgtype.UUID) (string, error) {
+	if _, err := q.LockIssueBaselineBindingWorkspace(ctx, issue.WorkspaceID); err != nil {
+		return "", err
+	}
+	if issue.ProjectID.Valid {
+		if _, err := q.LabrastroReadEngineeringProject(ctx, db.LabrastroReadEngineeringProjectParams{WorkspaceID: issue.WorkspaceID, ID: issue.ProjectID}); err != nil {
+			return "", err
+		}
+	}
+	current, err := q.LockIssueForDescriptionUpdate(ctx, db.LockIssueForDescriptionUpdateParams{WorkspaceID: issue.WorkspaceID, ID: issue.ID})
+	if err != nil {
+		return "", err
+	}
+	if current.ProjectID != issue.ProjectID || r == nil && current.Status != issuestatus.InReview {
+		return "", errIssueBaselineBindingWriteChanged
+	}
+	if r != nil {
+		hidden, err := issueBaselineHiddenProjects(ctx, r, q, issue.WorkspaceID)
+		if err != nil {
+			return "", err
+		}
+		if !hidden.CanSeeProject(issue.ProjectID) {
+			return "", pgx.ErrNoRows
+		}
+	}
+	if !req.PR.Valid {
+		return "worktree", nil
+	}
+	pr, err := q.LockReviewPatch(ctx, db.LockReviewPatchParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: req.PR})
+	if err != nil {
+		return "", err
+	}
+	if req.Head != pr.HeadSha || req.Base == "" || req.Base != pr.BaseSha || req.kind != "" && req.kind != pr.Kind {
+		return "", baselineError(409, "stale_patch")
+	}
+	selected, err := boundaryRevision(ctx, q, current, "")
+	if err != nil {
+		return "", err
+	}
+	if selected.ProjectBaselineRevision.ID != model {
+		return "", baselineError(409, "stale_model")
+	}
+	return pr.Kind, nil
+}
+
+func newBoundaryResponse(check db.IssuePrBoundaryCheck) boundaryResponse {
+	return boundaryResponse{IssuePrBoundaryCheck: check, Findings: check.Findings, Candidates: []bindingCandidate{}}
+}
+
 func (h *Handler) getBoundaryCheck(w http.ResponseWriter, r *http.Request, issue db.Issue) {
-	ctx, query := r.Context(), r.URL.Query()
-	params := db.LatestPRBoundaryCheckParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID, Head: query.Get("head_sha")}
+	query := r.URL.Query()
+	params := db.ListBoundaryPRsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Head: query.Get("head_sha")}
 	if ref := query.Get("pull_request_id"); ref != "" {
 		id, ok := parseUUIDOrBadRequest(w, ref, "pull_request_id")
 		if !ok {
@@ -424,39 +518,143 @@ func (h *Handler) getBoundaryCheck(w http.ResponseWriter, r *http.Request, issue
 		params.Pr = id
 	}
 	if ref := query.Get("c4_revision_id"); ref != "" {
-		row, err := boundaryRevision(ctx, h.Queries, issue, ref)
+		row, err := boundaryRevision(r.Context(), h.Queries, issue, ref)
 		if err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
 		params.Revision = row.ProjectBaselineRevision.ID
 	}
-	check, err := h.Queries.LatestPRBoundaryCheck(ctx, params)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSON(w, 200, nil)
-		return
-	}
+	h.writeBoundaryReview(w, r, issue, params)
+}
+
+func (h *Handler) writeBoundaryReview(w http.ResponseWriter, r *http.Request, issue db.Issue, params db.ListBoundaryPRsParams) {
+	result, err := h.boundaryReview(r, issue, params)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
 	}
-	resp := boundaryResponse{IssuePrBoundaryCheck: check, Findings: check.Findings}
-	if check.PullRequestID.Valid {
-		pr, err := h.Queries.BoundaryLinkedPR(ctx, db.BoundaryLinkedPRParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ID: check.PullRequestID})
+	writeJSON(w, 200, result)
+}
+
+func (h *Handler) boundaryReview(r *http.Request, issue db.Issue, params db.ListBoundaryPRsParams) (*boundaryResponse, error) {
+	ctx := r.Context()
+	prs, err := h.Queries.ListBoundaryPRs(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	var historical db.IssuePrBoundaryCheck
+	unlinkedReview := len(prs) == 0 && issue.Status == issuestatus.InReview && !params.Pr.Valid && params.Head == "" && !params.Revision.Valid
+	if len(prs) == 0 {
+		historical, err = h.Queries.LatestPRBoundaryCheck(ctx, db.LatestPRBoundaryCheckParams{
+			WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID,
+			Pr: params.Pr, Head: params.Head, Revision: params.Revision,
+		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			writeEngineeringError(w, err)
-			return
+			return nil, err
 		}
-		resp.StalePatch = pr.HeadSha != check.HeadSha
+		if !historical.ID.Valid && !unlinkedReview {
+			return nil, nil
+		}
 	}
 	current, err := boundaryRevision(ctx, h.Queries, issue, "")
+	var modelGap string
 	if err != nil {
-		var e *engineeringError
-		if !errors.As(err, &e) || e.code == "engineering_disabled" {
-			writeEngineeringError(w, err)
-			return
+		var selection *engineeringError
+		if !errors.As(err, &selection) {
+			return nil, err
+		}
+		if selection.code == "engineering_disabled" {
+			if !historical.ID.Valid {
+				return nil, nil
+			}
+			return nil, err
+		}
+		modelGap = selection.code
+	}
+	rev := current.ProjectBaselineRevision
+	if unlinkedReview && (rev.ID.Valid || modelGap != "") {
+		out := newBoundaryResponse(db.IssuePrBoundaryCheck{Status: "missing", Findings: []byte("[]")})
+		out.MissingBasis, out.RecoveryAction = "comparison", "Link a PR and refresh its head and base commits."
+		return &out, nil
+	}
+	if len(prs) == 0 {
+		if !historical.ID.Valid {
+			return nil, nil
+		}
+		out := newBoundaryResponse(historical)
+		out.StalePatch = historical.PullRequestID.Valid || issue.Status == issuestatus.InReview
+		out.StaleModel = modelGap != "" || rev.ID != historical.C4RevisionID
+		return &out, nil
+	}
+	ids := make([]pgtype.UUID, 0, len(prs))
+	for _, pr := range prs {
+		if pr.CheckID.Valid {
+			ids = append(ids, pr.CheckID)
 		}
 	}
-	resp.StaleModel = err != nil || current.ProjectBaselineRevision.ID != check.C4RevisionID
-	writeJSON(w, 200, resp)
+	reports, err := h.Queries.BoundaryReports(ctx, db.BoundaryReportsParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, ProjectID: issue.ProjectID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	checks := make(map[pgtype.UUID]db.IssuePrBoundaryCheck, len(reports))
+	for _, check := range reports {
+		checks[check.ID] = check
+	}
+	var owners c4.Ownership
+	if rev.ID.Valid && modelGap == "" {
+		canvas, err := wikiC4Model(ctx, current.ProjectBaselinePage, rev)
+		if err == nil {
+			owners, err = c4.NewOwnership(canvas)
+		}
+		if err != nil {
+			modelGap = "c4_invalid_revision"
+		}
+	}
+	var out []boundaryResponse
+	for _, pr := range prs {
+		if pr.ProjectID != issue.ProjectID {
+			return nil, pgx.ErrNoRows
+		}
+		check, ok := checks[pr.CheckID]
+		if !ok {
+			if params.Revision.Valid || params.Head != "" && params.Head != pr.HeadSha || issue.Status != issuestatus.InReview && !params.Pr.Valid {
+				continue
+			}
+			check = db.IssuePrBoundaryCheck{PullRequestKind: pr.Kind, PullRequestID: pr.ID, HeadSha: pr.HeadSha, BaseSha: pr.BaseSha,
+				C4RevisionID: rev.ID, C4RevisionNumber: rev.RevisionNumber, C4PageSlug: current.ProjectBaselinePage.Slug, Status: "missing", Findings: []byte("[]")}
+		}
+		resp := newBoundaryResponse(check)
+		resp.Number = pr.PrNumber
+		resp.StalePatch = ok && (pr.HeadSha != check.HeadSha || pr.BaseSha != check.BaseSha || pr.BaseSha == "" || pr.HeadSha == "")
+		resp.StaleModel = ok && (modelGap != "" || rev.ID != check.C4RevisionID)
+		switch {
+		case modelGap != "":
+			resp.MissingBasis, resp.RecoveryAction = modelGap, "Select an applicable Wiki C4 revision and rerun the check."
+		case !rev.ID.Valid:
+			if !ok {
+				resp.Status = "no_model"
+			}
+		case pr.HeadSha == "" || pr.BaseSha == "":
+			resp.MissingBasis, resp.RecoveryAction = "comparison", "Refresh the linked PR snapshot to obtain head_sha and base_sha."
+		case !ok || resp.StalePatch || resp.StaleModel:
+			resp.MissingBasis = "patch"
+			base := pr.BaseSha
+			if !validComparisonSHA(base) {
+				base = "<base-sha>"
+			}
+			resp.RecoveryAction = fmt.Sprintf("multica issue boundary-check run %s --pr %s --worktree . --base-sha %s", issue.ID, pr.ID, base)
+		}
+		out = append(out, resp)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	if rev.ID.Valid && modelGap == "" {
+		if err := h.boundaryCandidates(r, issue, owners, out); err != nil {
+			return nil, err
+		}
+	}
+	out[0].Additional = out[1:]
+	return &out[0], nil
 }

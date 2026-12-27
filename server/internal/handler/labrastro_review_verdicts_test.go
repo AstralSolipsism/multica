@@ -114,10 +114,11 @@ func TestReviewVerdictsPatchAndContract(t *testing.T) {
 		req := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base, "changed_files": []any{map[string]string{"path": "api/a.go", "content": "package api"}}}
 		testutil.Call(t, testHandler.prBoundaryChecks, f.request(actor, "POST", "/boundary-checks", req, map[string]string{"id": issue})).Want(200)
 	}
-	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1 WHERE id=$2", head, pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$3 WHERE id=$2", head, pr, base)
 	initial := map[string]any{"stage_kind": "admission", "verdict": "exempted", "pull_request_id": pr,
 		"head_sha": head, "base_sha": base, "reviewed_paths": []string{"api/a.go"}}
 	check()
+	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha='' WHERE id=$1", pr)
 	// An old report alone cannot establish the PR's current base.
 	wantBaselineWikiCode(t, call("POST", "", initial), 409, "stale_patch")
 	dbfx.Exec(t, "UPDATE github_pull_request SET base_sha=$1 WHERE id=$2", base, pr)

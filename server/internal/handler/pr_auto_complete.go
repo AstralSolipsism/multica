@@ -560,6 +560,7 @@ func (h *Handler) LinkIssuePullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rows > 0 {
+		h.checkReviewSnapshot(r.Context(), issue.WorkspaceID, pr.ID)
 		h.recordIssueActivity(r.Context(), issue.WorkspaceID, issue.ID, actorType, actorID, "pr_linked", pr.activityDetails())
 		h.maybeAutoCompleteIssue(r.Context(), issue.WorkspaceID, issue.ID, nil)
 	}

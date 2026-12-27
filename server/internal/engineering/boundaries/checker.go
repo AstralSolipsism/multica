@@ -26,6 +26,7 @@ type Report struct {
 	Status                                 string
 	Allowed, Forbidden, Unknown, Uncovered int32
 	Findings                               []Finding
+	ChangedPaths                           []string
 }
 
 func (r *Report) add(f Finding) {
@@ -178,7 +179,7 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 }
 
 func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, error) {
-	r := Report{Status: "passed", Findings: []Finding{}}
+	r := Report{Status: "passed", Findings: []Finding{}, ChangedPaths: []string{}}
 	if model == nil {
 		r.Status = "no_model"
 		return r, nil
@@ -210,12 +211,11 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 	goMods.resolveReplacements(byPath["go.work"])
 	checked := map[string]bool{}
 	hasPaths := slices.ContainsFunc(idx.Components, func(c c4.Component) bool { return len(c.Paths) > 0 })
-	changed := false
 	for _, file := range files {
 		if file.ContextOnly {
 			continue
 		}
-		changed = true
+		r.ChangedPaths = append(r.ChangedPaths, file.Path)
 		if staticResource(file.Path) {
 			if !hasPaths {
 				r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
@@ -248,7 +248,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			return r, err
 		}
 	}
-	if !changed {
+	if len(r.ChangedPaths) == 0 {
 		r.add(Finding{Kind: "uncovered", Rule: "no_changed_files"})
 	}
 	return r, nil
