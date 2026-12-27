@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -34,27 +36,39 @@ func (h *Handler) managedMerge(w http.ResponseWriter, r *http.Request) {
 	if !decodeEngineering(w, r, &req) {
 		return
 	}
-	if req.URL == "" || req.Head == "" || req.Base == "" {
+	u, err := url.Parse(req.URL)
+	if err != nil || u.Host == "" || req.Head == "" || req.Base == "" {
 		writeEngineeringError(w, baselineError(422, "release_patch_required"))
 		return
 	}
-	pr, err := h.Queries.FindGitHubPullRequestByURL(ctx, db.FindGitHubPullRequestByURLParams{WorkspaceID: ws, HtmlUrl: req.URL})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		writeEngineeringError(w, err)
-		return
-	}
+	// A receipt may predate the local PR. Keep its identity without URL
+	// credentials, query parameters or fragments.
+	prURL := strings.ToLower(strings.TrimRight(u.Scheme+"://"+u.Host+u.EscapedPath(), "/"))
+	q := h.Queries
+	var tx pgx.Tx
 	if len(req.Attempts) > 0 {
-		tx, err := h.TxStarter.Begin(ctx)
+		tx, err = h.TxStarter.Begin(ctx)
 		if err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
 		defer tx.Rollback(ctx)
-		q := h.Queries.WithTx(tx)
-		err = q.LockReleaseAttempts(ctx, db.LockReleaseAttemptsParams{WorkspaceID: ws, Attempts: req.Attempts})
-		if err == nil {
-			err = q.ConfirmManagedMerge(ctx, db.ConfirmManagedMergeParams{WorkspaceID: ws, PullRequestID: pr.ID, HeadSha: req.Head, BaseSha: req.Base, Attempts: req.Attempts})
+		q = q.WithTx(tx)
+		if err = q.LockReleaseAttempts(ctx, db.LockReleaseAttemptsParams{WorkspaceID: ws, Attempts: req.Attempts}); err != nil {
+			writeEngineeringError(w, err)
+			return
 		}
+	}
+	// Look up the mirror after any concurrent webhook releases the issue.
+	pr, err := q.FindGitHubPullRequestByURL(ctx, db.FindGitHubPullRequestByURLParams{WorkspaceID: ws, HtmlUrl: prURL})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeEngineeringError(w, err)
+		return
+	}
+	if tx != nil {
+		err = q.ConfirmManagedMerge(ctx, db.ConfirmManagedMergeParams{
+			WorkspaceID: ws, PullRequestID: pr.ID, PullRequestUrl: prURL, HeadSha: req.Head, BaseSha: req.Base, Attempts: req.Attempts,
+		})
 		if err == nil {
 			err = tx.Commit(ctx)
 		}
@@ -90,7 +104,7 @@ func (h *Handler) managedMerge(w http.ResponseWriter, r *http.Request) {
 	var attempts []pgtype.UUID
 	var warnings []releasegate.MissingItem
 	for _, id := range ids {
-		d, attempt, err := h.checkMerge(ctx, ws, id, releaseTarget{PR: pr.ID, Head: req.Head, Base: req.Base}, hidden, false)
+		d, attempt, err := h.checkMerge(ctx, ws, id, releaseTarget{PR: pr.ID, url: prURL, Head: req.Head, Base: req.Base}, hidden, false)
 		if err != nil {
 			writeEngineeringError(w, err)
 			return
@@ -125,9 +139,12 @@ func (h *Handler) checkMerge(ctx context.Context, ws, id pgtype.UUID, target rel
 		return nil, empty, pgx.ErrNoRows
 	}
 	if external {
-		seen, err := q.HasManagedMerge(ctx, db.HasManagedMergeParams{WorkspaceID: ws, IssueID: id, PullRequestID: target.PR, HeadSha: target.Head, BaseSha: target.Base})
-		if err != nil || seen {
+		seen, err := q.ReconcileObservedMerge(ctx, db.ReconcileObservedMergeParams{WorkspaceID: ws, IssueID: id, PullRequestID: target.PR, HeadSha: target.Head, BaseSha: target.Base})
+		if err != nil {
 			return nil, empty, err
+		}
+		if seen {
+			return nil, empty, tx.Commit(ctx)
 		}
 	}
 	target.Status = "merge"
@@ -138,6 +155,8 @@ func (h *Handler) checkMerge(ctx context.Context, ws, id pgtype.UUID, target rel
 	d.audit.Operation = "gh_preflight"
 	if external {
 		d.audit.Operation = "external_merge_unverified"
+	} else if !target.PR.Valid {
+		d.audit.PullRequestUrl = target.url
 	}
 	attempt, err := d.record(ctx, q)
 	if err != nil {

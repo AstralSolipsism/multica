@@ -246,6 +246,52 @@ func TestReleaseScopeAndQuestions(t *testing.T) {
 	env.complete(env.target, a)
 }
 
+func TestReleaseUnsyncedManagedMerge(t *testing.T) {
+	for _, mode := range []string{"observe", "warn"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newBaselineWikiFixture(t)
+			f.enable()
+			if mode == "warn" {
+				f.setRelease(mode)
+			}
+			id := dbfx.Issue(t, "Unsynced PR", testutil.Cols{"project_id": f.project})
+			dbfx.Exec(t, "UPDATE agent_task_queue SET originator_user_id=$1, accountable_user_id=$1, issue_id=$2 WHERE id=$3", f.memberUser, id, f.task)
+			url := "https://github.com/acme/" + mode + "/pull/1"
+			check := func(url string, attempts []string) *testutil.Response {
+				body := map[string]any{"url": url, "head_sha": "head", "base_sha": "base", "attempts": attempts}
+				return testutil.Call(t, testHandler.managedMerge, f.request("task", "POST", "/release-check", body, nil))
+			}
+			var gate struct{ Attempts []string }
+			check(url, nil).Want(200).JSON(&gate)
+			if len(gate.Attempts) != 1 {
+				t.Fatal(gate)
+			}
+			check(url+"2", gate.Attempts).Want(204)
+			if dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE id=$1 AND operation='gh_preflight' AND pull_request_id IS NULL", gate.Attempts[0]) != 1 {
+				t.Fatal("receipt matched a different PR")
+			}
+			if mode == "warn" {
+				check(url, gate.Attempts).Want(204) // Webhook arrives after the receipt.
+			}
+			linkMergedGitHubPRForTest(t, id, mode)
+			pr := githubPRIDForTest(t, mode, 1)
+			dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='head', base_sha='base' WHERE id=$1", pr)
+			observe := func() {
+				testHandler.auditObservedMerge(t.Context(), parseUUID(testWorkspaceID), parseUUID(id), parseUUID(pr), "head", "base")
+			}
+			observe()
+			if mode == "observe" {
+				check(url, gate.Attempts).Want(204) // Local sync ran before confirmation.
+			}
+			observe()
+			if dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE id=$1 AND operation='managed_merge' AND pull_request_id=$2", gate.Attempts[0], pr) != 1 ||
+				dbfx.Count(t, "SELECT count(*) FROM project_engineering_release_audit WHERE issue_id=$1 AND operation='external_merge_unverified'", id) != 0 {
+				t.Fatal("managed merge not reconciled")
+			}
+		})
+	}
+}
+
 func TestExternalMergeReleaseAudit(t *testing.T) {
 	f := newBaselineWikiFixture(t)
 	f.enable()

@@ -13,11 +13,13 @@ import (
 
 const confirmManagedMerge = `-- name: ConfirmManagedMerge :exec
 WITH confirmed AS (
-    UPDATE project_engineering_release_audit a SET operation = 'managed_merge'
+    UPDATE project_engineering_release_audit a
+    SET operation = 'managed_merge', pull_request_id = COALESCE(a.pull_request_id, $4::uuid)
     WHERE a.workspace_id = $1 AND a.id = ANY($5::uuid[])
-      AND a.pull_request_id = $2 AND a.head_sha = $3 AND a.base_sha = $4
+      AND (a.pull_request_id = $4 OR (a.pull_request_id IS NULL AND a.pull_request_url = $6))
+      AND a.head_sha = $2 AND a.base_sha = $3
       AND a.operation = 'gh_preflight' AND a.allowed
-    RETURNING a.id, a.workspace_id, a.project_id, a.issue_id, a.operation, a.release_gate_mode, a.pull_request_id, a.head_sha, a.base_sha, a.allowed, a.missing_items, a.created_at
+    RETURNING a.id, a.workspace_id, a.project_id, a.issue_id, a.operation, a.release_gate_mode, a.pull_request_id, a.pull_request_url, a.head_sha, a.base_sha, a.allowed, a.missing_items, a.created_at
 )
 UPDATE project_engineering_release_audit a SET operation = 'managed_merge_observed'
 FROM confirmed c
@@ -27,20 +29,22 @@ WHERE a.workspace_id = c.workspace_id AND a.issue_id = c.issue_id AND a.project_
 `
 
 type ConfirmManagedMergeParams struct {
-	WorkspaceID   pgtype.UUID   `json:"workspace_id"`
-	PullRequestID pgtype.UUID   `json:"pull_request_id"`
-	HeadSha       string        `json:"head_sha"`
-	BaseSha       string        `json:"base_sha"`
-	Attempts      []pgtype.UUID `json:"attempts"`
+	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
+	HeadSha        string        `json:"head_sha"`
+	BaseSha        string        `json:"base_sha"`
+	PullRequestID  pgtype.UUID   `json:"pull_request_id"`
+	Attempts       []pgtype.UUID `json:"attempts"`
+	PullRequestUrl string        `json:"pull_request_url"`
 }
 
 func (q *Queries) ConfirmManagedMerge(ctx context.Context, arg ConfirmManagedMergeParams) error {
 	_, err := q.db.Exec(ctx, confirmManagedMerge,
 		arg.WorkspaceID,
-		arg.PullRequestID,
 		arg.HeadSha,
 		arg.BaseSha,
+		arg.PullRequestID,
 		arg.Attempts,
+		arg.PullRequestUrl,
 	)
 	return err
 }
@@ -126,36 +130,6 @@ func (q *Queries) GetReleasePolicy(ctx context.Context, arg GetReleasePolicyPara
 		&i.RequireDecisions,
 	)
 	return i, err
-}
-
-const hasManagedMerge = `-- name: HasManagedMerge :one
-SELECT EXISTS (
-    SELECT 1 FROM project_engineering_release_audit a
-    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.pull_request_id = $3
-      AND a.head_sha = $4 AND a.base_sha = $5
-      AND a.operation IN ('managed_merge', 'external_merge_unverified')
-)
-`
-
-type HasManagedMergeParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	IssueID       pgtype.UUID `json:"issue_id"`
-	PullRequestID pgtype.UUID `json:"pull_request_id"`
-	HeadSha       string      `json:"head_sha"`
-	BaseSha       string      `json:"base_sha"`
-}
-
-func (q *Queries) HasManagedMerge(ctx context.Context, arg HasManagedMergeParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasManagedMerge,
-		arg.WorkspaceID,
-		arg.IssueID,
-		arg.PullRequestID,
-		arg.HeadSha,
-		arg.BaseSha,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const hasUnresolvedReleaseQuestion = `-- name: HasUnresolvedReleaseQuestion :one
@@ -293,14 +267,57 @@ func (q *Queries) LockReleaseProjects(ctx context.Context, arg LockReleaseProjec
 	return err
 }
 
+const reconcileObservedMerge = `-- name: ReconcileObservedMerge :one
+WITH linked AS (
+    UPDATE project_engineering_release_audit a SET pull_request_id = pr.id
+    FROM github_pull_request pr
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.pull_request_id IS NULL
+      AND a.head_sha = $4 AND a.base_sha = $5 AND a.operation = 'managed_merge'
+      AND pr.workspace_id = a.workspace_id AND pr.id = $3
+      AND lower(rtrim(pr.html_url, '/')) = a.pull_request_url
+    RETURNING a.id
+)
+SELECT EXISTS (
+    SELECT 1 FROM linked
+    UNION ALL
+    SELECT 1 FROM project_engineering_release_audit a
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.pull_request_id = $3
+      AND a.head_sha = $4 AND a.base_sha = $5
+      AND a.operation IN ('managed_merge', 'external_merge_unverified')
+)
+`
+
+type ReconcileObservedMergeParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	IssueID       pgtype.UUID `json:"issue_id"`
+	PullRequestID pgtype.UUID `json:"pull_request_id"`
+	HeadSha       string      `json:"head_sha"`
+	BaseSha       string      `json:"base_sha"`
+}
+
+// A bot receipt can arrive before the webhook creates the local PR. Bind
+// only the same URL and comparison, never an unconfirmed preflight.
+func (q *Queries) ReconcileObservedMerge(ctx context.Context, arg ReconcileObservedMergeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reconcileObservedMerge,
+		arg.WorkspaceID,
+		arg.IssueID,
+		arg.PullRequestID,
+		arg.HeadSha,
+		arg.BaseSha,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const recordReleaseAudit = `-- name: RecordReleaseAudit :one
 INSERT INTO project_engineering_release_audit
-    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, head_sha, base_sha, allowed, missing_items)
+    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items)
 SELECT i.workspace_id, p.id, i.id, $1::text, $2::text,
-       $3::uuid, $4::text, $5::text,
-       $6::boolean, $7::jsonb
+       $3::uuid, $4::text, $5::text, $6::text,
+       $7::boolean, $8::jsonb
 FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
-WHERE i.workspace_id = $8 AND p.id = $9 AND i.id = $10
+WHERE i.workspace_id = $9 AND p.id = $10 AND i.id = $11
 FOR KEY SHARE OF i, p
 RETURNING id
 `
@@ -309,6 +326,7 @@ type RecordReleaseAuditParams struct {
 	Operation       string      `json:"operation"`
 	ReleaseGateMode string      `json:"release_gate_mode"`
 	PullRequestID   pgtype.UUID `json:"pull_request_id"`
+	PullRequestUrl  string      `json:"pull_request_url"`
 	HeadSha         string      `json:"head_sha"`
 	BaseSha         string      `json:"base_sha"`
 	Allowed         bool        `json:"allowed"`
@@ -325,6 +343,7 @@ func (q *Queries) RecordReleaseAudit(ctx context.Context, arg RecordReleaseAudit
 		arg.Operation,
 		arg.ReleaseGateMode,
 		arg.PullRequestID,
+		arg.PullRequestUrl,
 		arg.HeadSha,
 		arg.BaseSha,
 		arg.Allowed,

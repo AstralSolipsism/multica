@@ -76,6 +76,7 @@ func (h *Handler) releasePolicy(w http.ResponseWriter, r *http.Request) {
 
 type releaseTarget struct {
 	bindingProject pgtype.UUID
+	url            string
 	Status         string      `json:"target_status"`
 	PR             pgtype.UUID `json:"pull_request_id"`
 	Head           string      `json:"expected_head_sha"`

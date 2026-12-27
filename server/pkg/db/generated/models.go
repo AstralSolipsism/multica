@@ -2529,6 +2529,7 @@ type ProjectEngineeringReleaseAudit struct {
 	Operation       string             `json:"operation"`
 	ReleaseGateMode string             `json:"release_gate_mode"`
 	PullRequestID   pgtype.UUID        `json:"pull_request_id"`
+	PullRequestUrl  string             `json:"pull_request_url"`
 	HeadSha         string             `json:"head_sha"`
 	BaseSha         string             `json:"base_sha"`
 	Allowed         bool               `json:"allowed"`

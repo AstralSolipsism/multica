@@ -154,11 +154,11 @@ func runRepoGHProxy(cmd *cobra.Command, args []string) error {
 		return runErr
 	}
 
-	if confirm != nil {
-		confirm()
-	}
 	if shouldLocalSync {
 		syncObservedGHPR(realGH, cmdEnv, cwd, info, stdoutBuf.String(), daemonPort, taskToken)
+	}
+	if confirm != nil {
+		confirm()
 	}
 	return nil
 }

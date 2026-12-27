@@ -40,9 +40,9 @@ SELECT id FROM gh UNION ALL SELECT id FROM vcs;
 -- A move is evaluated before the issue changes projects. A rejection keeps
 -- the original issue row, but belongs to the destination policy.
 INSERT INTO project_engineering_release_audit
-    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, head_sha, base_sha, allowed, missing_items)
+    (workspace_id, project_id, issue_id, operation, release_gate_mode, pull_request_id, pull_request_url, head_sha, base_sha, allowed, missing_items)
 SELECT i.workspace_id, p.id, i.id, sqlc.arg(operation)::text, sqlc.arg(release_gate_mode)::text,
-       sqlc.narg(pull_request_id)::uuid, sqlc.arg(head_sha)::text, sqlc.arg(base_sha)::text,
+       sqlc.narg(pull_request_id)::uuid, sqlc.arg(pull_request_url)::text, sqlc.arg(head_sha)::text, sqlc.arg(base_sha)::text,
        sqlc.arg(allowed)::boolean, sqlc.arg(missing_items)::jsonb
 FROM issue i JOIN project p ON p.workspace_id = i.workspace_id
 WHERE i.workspace_id = sqlc.arg(workspace_id) AND p.id = sqlc.arg(project_id) AND i.id = sqlc.arg(issue_id)
@@ -89,9 +89,11 @@ ORDER BY i.id FOR UPDATE OF i;
 
 -- name: ConfirmManagedMerge :exec
 WITH confirmed AS (
-    UPDATE project_engineering_release_audit a SET operation = 'managed_merge'
+    UPDATE project_engineering_release_audit a
+    SET operation = 'managed_merge', pull_request_id = COALESCE(a.pull_request_id, sqlc.narg(pull_request_id)::uuid)
     WHERE a.workspace_id = $1 AND a.id = ANY(sqlc.arg(attempts)::uuid[])
-      AND a.pull_request_id = $2 AND a.head_sha = $3 AND a.base_sha = $4
+      AND (a.pull_request_id = sqlc.narg(pull_request_id) OR (a.pull_request_id IS NULL AND a.pull_request_url = sqlc.arg(pull_request_url)))
+      AND a.head_sha = $2 AND a.base_sha = $3
       AND a.operation = 'gh_preflight' AND a.allowed
     RETURNING a.*
 )
@@ -101,8 +103,21 @@ WHERE a.workspace_id = c.workspace_id AND a.issue_id = c.issue_id AND a.project_
   AND a.pull_request_id = c.pull_request_id AND a.head_sha = c.head_sha AND a.base_sha = c.base_sha
   AND a.operation = 'external_merge_unverified' AND a.created_at >= c.created_at;
 
--- name: HasManagedMerge :one
+-- name: ReconcileObservedMerge :one
+-- A bot receipt can arrive before the webhook creates the local PR. Bind
+-- only the same URL and comparison, never an unconfirmed preflight.
+WITH linked AS (
+    UPDATE project_engineering_release_audit a SET pull_request_id = pr.id
+    FROM github_pull_request pr
+    WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.pull_request_id IS NULL
+      AND a.head_sha = $4 AND a.base_sha = $5 AND a.operation = 'managed_merge'
+      AND pr.workspace_id = a.workspace_id AND pr.id = $3
+      AND lower(rtrim(pr.html_url, '/')) = a.pull_request_url
+    RETURNING a.id
+)
 SELECT EXISTS (
+    SELECT 1 FROM linked
+    UNION ALL
     SELECT 1 FROM project_engineering_release_audit a
     WHERE a.workspace_id = $1 AND a.issue_id = $2 AND a.pull_request_id = $3
       AND a.head_sha = $4 AND a.base_sha = $5

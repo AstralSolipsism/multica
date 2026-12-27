@@ -18,6 +18,7 @@ CREATE TABLE project_engineering_release_audit (
     operation text NOT NULL,
     release_gate_mode text NOT NULL,
     pull_request_id uuid,
+    pull_request_url text NOT NULL DEFAULT '',
     head_sha text NOT NULL,
     base_sha text NOT NULL,
     allowed boolean NOT NULL,
