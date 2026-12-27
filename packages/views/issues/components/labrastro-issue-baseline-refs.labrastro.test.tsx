@@ -6,7 +6,7 @@ import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { projectKeys, wikiIssueRefsOptions } from "@multica/core/projects/queries";
 import { createQueryClient } from "@multica/core/query-client";
 import { DropdownMenu, DropdownMenuContent } from "@multica/ui/components/ui/dropdown-menu";
-import { AppShellProvider } from "../../layout/app-shell-context";
+import { DashboardShellProvider } from "../../layout/dashboard-layout";
 import { NavigationProvider } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
 import { LabrastroBatchMilestoneAction } from "./engineering-milestone-picker";
@@ -86,9 +86,9 @@ function renderRefs(projectId: string | null, variant?: "page" | "peek", closed 
     <WorkspaceSlugProvider slug="dev">
       <NavigationProvider value={{ push: vi.fn(), replace: vi.fn(), back: vi.fn(),
         pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path) => path }}>
-        <AppShellProvider>
+        <DashboardShellProvider>
           <IssueBaselineRefsSection projectId={projectId} issueId="task" variant={variant} closed={closed} />
-        </AppShellProvider>
+        </DashboardShellProvider>
       </NavigationProvider>
     </WorkspaceSlugProvider>
   </QueryClientProvider>);

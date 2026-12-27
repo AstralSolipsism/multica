@@ -4,7 +4,7 @@ import { Toaster } from "sonner";
 import { expect, it } from "vitest";
 import { issueWriteMutationKey } from "@multica/core/issues/mutations";
 import { renderWithI18n } from "../../test/i18n";
-import { ReleaseWarnings } from "./release-warnings";
+import { ReleaseWarnings } from "./issue-engineering";
 
 it("only shows warnings for single and batch writes in the active workspace", async () => {
   renderWithI18n(<ReleaseWarnings workspaceId="ws" />).unmount();

@@ -20,7 +20,7 @@ import { PillButton } from "../../common/pill-button";
 import { PropRow } from "../../common/prop-row";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
-import { IssueImpactPreview } from "./issue-impact-preview";
+import { IssueImpactPreview } from "./issue-engineering";
 import {
   IssueSidebarCollapsible,
   IssueSidebarPropertyGrid,

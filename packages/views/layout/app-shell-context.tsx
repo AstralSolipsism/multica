@@ -2,8 +2,6 @@
 
 import {
   createContext,
-  lazy,
-  Suspense,
   use,
   useCallback,
   useEffect,
@@ -20,16 +18,6 @@ import {
 import { useIsGuest } from "@multica/core/permissions";
 import { useSidebarSafe } from "@multica/ui/components/ui/sidebar";
 import { useNavigation } from "../navigation";
-import { IssueImpactPreview } from "../issues/components/issue-impact-preview";
-import { EngineeringStatusContext } from "../projects/components/engineering-issue-status";
-import { IssueStatusText } from "../issues/components/status-icon";
-
-const ImpactPreview = lazy(() => import("../projects/components/engineering-impact-preview-drawer")
-  .then(module => ({ default: module.ImpactPreviewDrawer })));
-
-function IssuePreview(props: React.ComponentProps<typeof ImpactPreview>) {
-  return <Suspense fallback={null}><ImpactPreview {...props} /></Suspense>;
-}
 
 /**
  * Spaces whose navigation lives in the shell panel. Chat and Settings are
@@ -250,9 +238,7 @@ export function AppShellProvider({
         <V1DocsTreeGuestProbe onVisibleChange={setDocsTreeAllowed} />
       )}
       <V1DocsTreeVisibleContext.Provider value={docsTreeVisible}>
-        <IssueImpactPreview value={IssuePreview}>
-          <EngineeringStatusContext value={IssueStatusText}>{children}</EngineeringStatusContext>
-        </IssueImpactPreview>
+        {children}
       </V1DocsTreeVisibleContext.Provider>
     </AppShellContext.Provider>
   );

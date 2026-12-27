@@ -2,7 +2,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { clauseBindingKeys } from "./clause-binding-queries";
 import { engineeringProjectKeys } from "./engineering-query-keys";
-import type { ImpactRequest } from "../api/labrastro-impact-preview-api";
+import type { ImpactPreview, ImpactRequest } from "../api/labrastro-impact-preview-api";
 
 export type { TraceBinding, TraceRow } from "../api/labrastro-traceability-api";
 
@@ -20,7 +20,7 @@ export function traceabilityOptions(wsId: string, projectId: string, clause: str
   });
 }
 
-export type { ImpactPreview, ImpactRequest } from "../api/labrastro-impact-preview-api";
+export type { ImpactPreview, ImpactRequest };
 
 export const impactPreviewKey = (wsId: string) => [...clauseBindingKeys.all(wsId), "impact-preview"] as const;
 
