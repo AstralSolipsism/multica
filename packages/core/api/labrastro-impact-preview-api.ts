@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { ApprovalReceiptSchema, type ClauseApproval } from "./labrastro-engineering-schemas";
 import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseConfirmedWrite, parseRequiredResponse } from "./labrastro-api-helpers";
 import { c4ReferenceSchema, edgeChange, elementChange } from "./labrastro-c4-api";
 
-export type ImpactRequest = {
+export type ImpactRequest = Partial<ClauseApproval> & {
   page_slug: string;
   proposal_id?: string;
   section?: string;
@@ -48,10 +49,11 @@ const skippedAction = z.discriminatedUnion("status", [
   }),
 ]);
 const result = z.object({
+  approvals: z.array(ApprovalReceiptSchema).optional().catch(undefined),
   results: z.array(impactReceipt), skipped: z.number().int().nonnegative(), no_thread: z.number().int().nonnegative().default(0),
   skipped_actions: z.array(skippedAction).optional(),
-}).transform(({ results, skipped, no_thread, skipped_actions }) => ({
-  results, skipped, noThread: no_thread, skippedActions: skipped_actions,
+}).transform(({ approvals, results, skipped, no_thread, skipped_actions }) => ({
+  approvals, results, skipped, noThread: no_thread, skippedActions: skipped_actions,
 }));
 
 export type ImpactPlan = {
@@ -72,6 +74,7 @@ const issue = z.object({
   })),
 });
 const preview = z.object({
+  approvals: z.array(ApprovalReceiptSchema).optional().catch(undefined),
   page_slug: z.string(), from_revision: z.number(), to_revision: z.number(), source_revision_id: z.string().optional(),
   basis_revision_id: z.string().optional(), actions: impactActions.default([]),
   recorded_actions: z.array(impactReceipt).default([]),

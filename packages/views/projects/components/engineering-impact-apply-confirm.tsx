@@ -10,6 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "@multica/ui/components/ui/sheet";
 import { useT } from "../../i18n";
+import { ApprovalScope } from "./engineering-approval-scope";
 import { AppLink } from "../../navigation";
 
 type Props = { projectId: string; range: string; data: ImpactPreview; selected: ImpactPreview["actions"]; onSelect: (key?: string) => void };
@@ -75,6 +76,10 @@ export function ImpactApplyConfirm({ projectId, range, data, selected, onSelect 
           <span className="font-mono text-micro text-muted-foreground">{range}</span>
         </p>
         {result ? <div role="status" className="space-y-3">
+          {result.approvals?.map(approval => <div key={approval.id} className="space-y-1">
+            {data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
+            <ApprovalScope approval={approval} />
+          </div>)}
           {result.results.map(item => <div className="rounded-md border" key={item.key}><ImpactReceiptRow item={item} /></div>)}
           {result.skippedActions?.map(item => {
             if (item.status === "inapplicable" || !issues.has(item.target_issue_id)) {

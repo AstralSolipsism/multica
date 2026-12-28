@@ -22,7 +22,7 @@ it("rejects uncited answers and mismatched Wiki Agent decisions in the selected 
 
 it("sends explicit approval conditions and confirms the exact activated version", async () => {
   const approval: WikiDecision = {
-    decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["a"] },
+    decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["a"], required_issue_ids: ["a"] },
     activation_rule: "on_bound_issues_done",
   };
   const pending = {
@@ -31,12 +31,13 @@ it("sends explicit approval conditions and confirms the exact activated version"
   };
   const row = { id: "c", clause_key: "BR-4", approved_pending: pending, can_decide: true };
   const fetch = vi.fn()
-    .mockResolvedValueOnce(Response.json({ id: "p" }))
+    .mockResolvedValueOnce(Response.json({ id: "p", approvals: [pending] }))
     .mockResolvedValueOnce(Response.json([row]))
     .mockResolvedValueOnce(Response.json({ ...row, effective: { ...pending, id: "v3", version_state: "effective" } }));
   vi.stubGlobal("fetch", fetch);
   const client = new ApiClient("https://wiki.test");
-  await client.decideWikiProposal("ws", "shop", "p", approval);
+  const receipt = await client.decideWikiProposal("ws", "shop", "p", approval);
+  expect(receipt.approvals?.[0]?.applies_to_scope).toEqual(approval.applies_to_scope);
   expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(approval);
   const [clause] = await client.listWikiClauses("ws", "shop", "rules");
   expect(clause?.approved_pending).toMatchObject({ activation_progress: { changes: 1, done: 0 }, applies_to_scope: approval.applies_to_scope });

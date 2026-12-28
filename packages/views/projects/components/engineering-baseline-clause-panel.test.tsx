@@ -55,7 +55,9 @@ it("only lets a decider confirm the saved pending version and blocks unfinished 
       { ...clause, can_decide: true },
       { ...clause, id: "c2", clause_key: "BR-5", can_decide: false },
       { ...clause, id: "c3", clause_key: "BR-6", can_decide: true, approved_pending: {
-        ...pending, activation_rule: "on_bound_issues_done", activation_progress: { done: 0, changes: 1 },
+        ...pending, activation_rule: "on_bound_issues_done",
+        applies_to_scope: { kind: "bound_issues", issue_ids: ["A", "C"], required_issue_ids: ["A", "C"] },
+        activation_progress: { done: 1, changes: 1, bound_issue_done: { A: true }, missing: 1, can_activate: false },
       } },
     ],
   } as unknown as ApiClient);
@@ -63,7 +65,8 @@ it("only lets a decider confirm the saved pending version and blocks unfinished 
     <ClauseVersions wsId="ws" projectId="shop" page="rules" />
   </QueryClientProvider></WorkspaceSlugProvider>);
   fireEvent.click(await screen.findByRole("button", { name: name => name.includes("Clause versions") }));
-  await screen.findByText("Applicable changes completed · 0 / 1");
+  await screen.findByText("Applicable changes completed · 1 / 2");
+  expect(screen.getByText("No change bound to this version").parentElement).toHaveTextContent("C");
   fireEvent.click(screen.getByRole("button", { name: "Activate" }));
   const dialog = await screen.findByRole("alertdialog", { name: "BR-4 · v2" });
   expect(activateWikiClause).not.toHaveBeenCalled();

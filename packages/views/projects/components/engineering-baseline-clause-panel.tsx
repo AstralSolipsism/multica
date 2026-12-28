@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { errorCode, type WikiClause } from "@multica/core/api";
-import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
+import { ApprovalScope } from "./engineering-approval-scope";
 import { useActivateWikiClause } from "@multica/core/projects/mutations";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -11,7 +11,6 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@multica/ui/components/ui/alert-dialog";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
-import { AppLink } from "../../navigation";
 import { parseWikiFrontmatter } from "@multica/core/projects/wiki-frontmatter";
 import { ChevronRight } from "@multica/ui/icons";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -85,36 +84,19 @@ function ApprovalDetails({ clause, version, activate }: {
   clause: WikiClause; version: Version; activate: ReturnType<typeof useActivateWikiClause>;
 }) {
   const { t } = useT("engineering");
-  const paths = useWorkspacePaths();
   const { id, applies_to_scope: scope, activation_rule: rule, activation_progress: progress } = version;
   const pending = version.version_state === "approved_pending";
   const revision = t(($) => $.wiki.versionPill, { number: version.revision_number });
   const name = clause.clause_key.includes("#") ? clause.title : clause.clause_key;
-  const ready = progress && progress.changes > 0 && progress.done === progress.changes;
-  const canActivate = pending && clause.can_decide && id && (rule === "manual_decider" || ready);
+  const ready = progress?.can_activate ?? ((scope?.kind !== "bound_issues" || !scope.required_issue_ids) &&
+    (rule === "manual_decider" || (progress && progress.changes > 0 && progress.done === progress.changes)));
+  const canActivate = pending && clause.can_decide && id && ready;
 
   if (!scope || !rule) return pending ? <p className="px-3 pb-2 text-warning">{t(($) => $.approval.unavailable)}</p> : null;
   return <div className="mx-3 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted/40 px-3 py-2 wrap-anywhere">
     <div className="min-w-0 flex-1 space-y-1">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{revision}</span>
-        <span className="text-muted-foreground">{t(($) => $.approval.scope)}</span>
-        {scope.kind === "milestone" ? t(($) => $.stage.label, { number: scope.milestone.startsWith("M") ? scope.milestone.slice(1) : scope.milestone }) : t(($) => $.approval[scope.kind])}
-        {scope.kind === "bound_issues" && scope.issue_ids.map((issueId, i) => {
-          const identifier = version.issue_identifiers?.[i];
-          return identifier ? <AppLink key={issueId} className="text-info hover:underline"
-            href={paths.issueDetail(issueRouteRef({ id: issueId, identifier }))}>{identifier}</AppLink> : <span key={issueId}>{issueId}</span>;
-        })}
-        {!!version.restricted_count && <span className="text-muted-foreground">{t(($) => $.reviews.hidden, { count: version.restricted_count })}</span>}
-      </div>
-      <div className="flex flex-wrap gap-x-2">
-        <span className="text-muted-foreground">{t(($) => $.approval.rule)}</span>
-        {t(($) => $.approval[rule])}
-      </div>
-      {pending && rule === "on_bound_issues_done" && <p role="status" className="text-muted-foreground">
-        {!progress ? t(($) => $.approval.unavailable) : progress.changes === 0 ? t(($) => $.approval.binding)
-          : t(($) => $.approval.progress, { done: progress.done, total: progress.changes })}
-      </p>}
+      <span className="font-medium">{revision}</span>
+      <ApprovalScope approval={version} />
     </div>
     {canActivate && <AlertDialog>
       <AlertDialogTrigger render={<Button size="xs" variant="outline" disabled={activate.isPending} />}>

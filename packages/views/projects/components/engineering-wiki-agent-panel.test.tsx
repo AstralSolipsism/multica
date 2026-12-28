@@ -50,6 +50,7 @@ async function reviewProposal(canManage = true, currentRevisionNumber = 1) {
       id: "proposal", status: "pending", page_slug: "rules", section: "BR-4", base_revision_number: 1,
       reason: "Update policy", content_markdown: "Require a shipment number",
     }],
+    listWikiClauses: async () => [],
     getProjectWikiTree: async () => ({ pages: [{ slug: "rules", currentRevisionNumber }] }),
     getProjectEngineeringConfig: async () => ({ engineering: { currentStage: 1, stages: [{ stage: 2, title: "Release" }] }, issueMilestones: {} }),
     decideWikiProposal, listAgents: async () => [], listRuntimes: async () => [],
@@ -74,10 +75,12 @@ it("requires selected issues and submits only the chosen scope and activation ru
   expect(submit).toBeDisabled();
   fireEvent.click(await screen.findByRole("button", { name: "Choose project issue" }));
   fireEvent.click(screen.getByText("EX-4"));
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByRole("combobox", { name: "EX-4" }), { target: { value: "required" } });
   fireEvent.change(rule, { target: { value: "on_bound_issues_done" } });
   fireEvent.click(submit);
   await waitFor(() => expect(decide).toHaveBeenCalledWith("ws", "shop", "proposal", {
-    decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["issue"] }, activation_rule: "on_bound_issues_done",
+    decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["issue"], required_issue_ids: ["issue"] }, activation_rule: "on_bound_issues_done",
   }));
 });
 
