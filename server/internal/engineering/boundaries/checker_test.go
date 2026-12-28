@@ -171,6 +171,7 @@ import (
 			{Line: 11, Specifier: "other", Resolved: "node_modules/other/index.js"},
 			{Line: 12, Specifier: "icon", Resolved: "assets/icon.svg?url"},
 			{Line: 13, Specifier: "node:path"},
+			{Line: 14, Specifier: "react?raw"},
 		}},
 		{Path: "server/icons/logo.svg", Imports: []Import{}}, {Path: "server/api/style.css", Imports: []Import{}},
 	}
@@ -194,7 +195,7 @@ import (
 
 func TestResourceOwnership(t *testing.T) {
 	const css = "views/projects/components/engineering-baseline-callout.css"
-	for _, mapping := range []string{"views/projects", "pkg:@multica/views/projects"} {
+	for _, mapping := range []string{"views/projects", "pkg:@multica/views/projects", css, "pkg:@multica/" + css} {
 		model := &c4.C4CanvasModel{Elements: []c4.Element{
 			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
 			{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
@@ -277,6 +278,45 @@ func TestDirectoryImports(t *testing.T) {
 		{Line: 1, Specifier: "."}, {Line: 2, Specifier: ".."},
 	}}})
 	if err != nil || r.Allowed != 1 || r.Forbidden != 1 || r.Findings[0].Target != "api" || r.Findings[1].Target != "core" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestModuleRootImports(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "root", Metadata: map[string]any{"path": "pkg:monorepo"}},
+		{ID: "views", Metadata: map[string]any{"path": "pkg:@multica/views"}},
+		{ID: "web", Metadata: map[string]any{"path": []string{"web", "pkg:@multica/views/views"}}},
+	}}
+	r, err := Check(model, "", []File{
+		{Path: "package.json", Content: `{"name":"monorepo"}`, ContextOnly: true},
+		{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
+		{Path: "broken/package.json", Content: "{", ContextOnly: true},
+		{Path: "views/index.ts", Imports: []Import{{Line: 1, Specifier: "."}}},
+		{Path: "web/app.ts", Imports: []Import{
+			{Line: 1, Specifier: ".."},
+			{Line: 2, Specifier: "@/views", Resolved: "views"},
+			{Line: 3, Specifier: "@/broken", Resolved: "broken"},
+		}},
+	})
+	if err != nil || r.Allowed != 1 || r.Forbidden != 2 || r.Unknown != 1 || r.Uncovered != 0 ||
+		r.Findings[0].Source != "views" || r.Findings[0].Target != "views" || r.Findings[1].Target != "root" ||
+		r.Findings[2].Target != "views" || r.Findings[3].Target != "" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestGoReplacementModuleRoot(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "api", Metadata: map[string]any{"path": "pkg:shop"}},
+		{ID: "db", Metadata: map[string]any{"path": "pkg:example.org/data"}},
+	}}
+	r, err := Check(model, "", []File{
+		{Path: "api/go.mod", Content: "module shop\nreplace example.net/alias => ../storage\n", ContextOnly: true},
+		{Path: "storage/go.mod", Content: "module example.org/data\n", ContextOnly: true},
+		{Path: "api/main.go", Content: "package api\nimport \"example.net/alias\""},
+	})
+	if err != nil || r.Forbidden != 1 || r.Findings[0].Source != "api" || r.Findings[0].Target != "db" {
 		t.Fatal(r, err)
 	}
 }

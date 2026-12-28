@@ -80,16 +80,19 @@ func classify(f Finding, edges []c4.Edge) Finding {
 // then the package name from the nearest manifest.
 func (m modules) owner(idx c4.Ownership, target string) *c4.Component {
 	owner, _ := idx.OwnerOf(target)
-	if owner != nil || !validPath(target) {
+	if owner != nil || target != "." && !validPath(target) {
 		return owner
 	}
-	mod := m.nearest(target)
+	// A resolved import can be the module directory itself. Even an
+	// invalid manifest there must stop lookup before the parent.
+	mod, root := m.byDir[target]
+	var name string
+	if !root {
+		mod = m.nearest(target)
+		name = strings.TrimPrefix(target, mod.dir+"/")
+	}
 	if mod.name == "" {
 		return nil
-	}
-	name := strings.TrimPrefix(target, mod.dir+"/")
-	if mod.goMod != nil && path.Ext(name) == ".go" {
-		name = path.Dir(name)
 	}
 	owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, name))
 	return owner
