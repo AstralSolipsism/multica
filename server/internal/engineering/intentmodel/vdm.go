@@ -16,9 +16,13 @@ func (v *readings) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &xs); err != nil {
 		return err
 	}
+	if xs == nil {
+		return errors.New("invalid_reading")
+	}
+	*v = make(readings, 0, len(xs))
 	for _, x := range xs {
-		if x == nil || (*x != 0 && *x != 1) {
-			return errors.New("invalid_version")
+		if x == nil {
+			return errors.New("invalid_reading")
 		}
 		*v = append(*v, *x)
 	}
@@ -83,12 +87,17 @@ func (p probe) expression() string {
 		"[[if v=<Old> then 0 elseif v=<New> then 1 else 2 | v in seq xs],[" + strings.Join(checks, ",") + "]])"
 }
 
-func (r *result) evaluateVDM(run *runner, s source, values map[string]readings) error {
-	sc := s.inputs
+func (r *result) evaluateActivation(run *runner, s source, values map[string]readings) error {
+	sc := s.legacy
 	var probes []probe
 	var expressions []string
 	for _, policy := range s.Policies {
 		for _, t := range sc.Traces {
+			for _, v := range values[t.ID] {
+				if v != 0 && v != 1 {
+					return errors.New("invalid_version")
+				}
+			}
 			p := probe{trace: t, policy: policy, observed: values[t.ID]}
 			for _, c := range []*control{&sc.Controls.Positive, &sc.Controls.Negative} {
 				if c.Policy == policy && c.TraceID == t.ID {
@@ -99,21 +108,19 @@ func (r *result) evaluateVDM(run *runner, s source, values map[string]readings) 
 			expressions = append(expressions, p.expression())
 		}
 	}
-	start := time.Now()
-	out, err := run.vdm(s.vdm, "["+strings.Join(expressions, ",")+"]")
-	r.Tools["vdmj_ms"] = time.Since(start).Milliseconds()
+	rows, err := run.batch(s, "["+strings.Join(expressions, ",")+"]")
 	if err != nil {
 		return err
 	}
-	var rows [][]readings
-	if json.Unmarshal(out, &rows) != nil {
-		return errors.New("invalid_vdmj_output")
-	}
-	if len(rows) != len(probes) {
-		return errors.New("incomplete_vdmj_trace")
-	}
 	left := map[string]readings{}
 	for i, p := range probes {
+		for _, column := range rows[i] {
+			for _, v := range column {
+				if v != 0 && v != 1 {
+					return errors.New("invalid_vdmj_output")
+				}
+			}
+		}
 		if err = r.record(p, rows[i], sc.Controls.Positive.TraceID); err != nil {
 			return err
 		}
@@ -130,7 +137,7 @@ func (r *result) evaluateVDM(run *runner, s source, values map[string]readings) 
 func firstDiff(t trace, want, got readings) *difference {
 	for i, v := range want {
 		if got[i] != v {
-			return &difference{step{i + 1, t.Events[i], v}, got[i]}
+			return &difference{step{i + 1, t.Events[i], Expectation{v}}, Expectation{got[i]}}
 		}
 	}
 	return nil
@@ -150,7 +157,7 @@ func (r *result) record(p probe, row []readings, positiveID string) error {
 	}
 	ev := evaluation{Policy: p.policy, TraceID: p.ID}
 	for i, event := range p.Events {
-		ev.Steps = append(ev.Steps, step{i + 1, event, xs[i]})
+		ev.Steps = append(ev.Steps, step{i + 1, event, Expectation{xs[i]}})
 		ev.checkTrigger(p.Events[:i+1], i > 0 && xs[i-1] == 1, xs[i] == 1)
 	}
 	if p.observed != nil {
@@ -192,4 +199,21 @@ func (r *result) record(p probe, row []readings, positiveID string) error {
 	}
 	r.Evaluations = append(r.Evaluations, ev)
 	return nil
+}
+
+func (run *runner) batch(s source, expression string) ([][]readings, error) {
+	start := time.Now()
+	out, err := run.vdm(s.vdm, expression)
+	run.tools["vdmj_ms"] = time.Since(start).Milliseconds()
+	if err != nil {
+		return nil, err
+	}
+	var rows [][]readings
+	if json.Unmarshal(out, &rows) != nil {
+		return nil, errors.New("invalid_vdmj_output")
+	}
+	if len(rows) != len(s.Policies)*len(s.Traces) {
+		return nil, errors.New("incomplete_vdmj_trace")
+	}
+	return rows, nil
 }
