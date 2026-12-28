@@ -225,11 +225,17 @@ func Collect(ctx context.Context, workspace, projectID string, p Patch, s Scenar
 		"--entrypoint=/bin/sh", image, "-c", runScript)
 	var out output
 	cmd.Stdout = &out
+	// After dispatch, a killed container or broken output cannot attest to
+	// lower usage. Charge one database run and the granted CPU and peak memory.
+	failed := Capture{Used: Resources{CPU: limit.CPU, Memory: limit.Memory, DB: 1}}
 	if err = cmd.Run(); err != nil {
-		return result, err
+		return failed, err
 	}
 	if !strict(out.buffer.Bytes(), &result) || !result.Used.Valid() || result.Used.DB != 1 || result.Used.CPU == 0 || result.Used.Memory == 0 {
-		return Capture{}, errors.New("invalid fixture output")
+		return failed, errors.New("invalid fixture output")
+	}
+	if _, ok := result.Readings.Values(s.Traces); !ok {
+		return failed, errors.New("incomplete fixture readings")
 	}
 	return result, nil
 }

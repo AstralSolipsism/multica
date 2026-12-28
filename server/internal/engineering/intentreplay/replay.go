@@ -25,16 +25,56 @@ type Scenario struct {
 	Adapter  string                     `json:"adapter_id,omitempty"`
 	Quint    json.RawMessage            `json:"quint,omitempty"`
 }
-type Input struct {
+
+// Manifest is the complete client-owned portion of a frozen input.
+type Manifest struct {
 	Schema   string   `json:"schema"`
 	Policy   *string  `json:"policy"`
 	Policies []string `json:"policies"`
 	Scenario Scenario `json:"scenario"`
 	Lanes    []string `json:"required_lanes"`
-	Markdown string   `json:"content_markdown"`
-	Spec     string   `json:"spec_sha256"`
-	Events   string   `json:"event_sha256"`
-	Invalid  bool     `json:"invalid,omitempty"`
+}
+
+type Input struct {
+	Manifest
+	Markdown string `json:"content_markdown"`
+	Spec     string `json:"spec_sha256"`
+	Events   string `json:"event_sha256"`
+	Invalid  bool   `json:"invalid,omitempty"`
+}
+
+// Raw sections retain their original field presence for the evaluator.
+// Validate them at admission, including design-only requests that never
+// pass through the collection adapter.
+func (m *Manifest) Decode(raw []byte) bool {
+	if !strict(raw, m) {
+		return false
+	}
+	s := m.Scenario
+	if s.Fixture != nil && !strict(s.Fixture, new(fixture)) {
+		return false
+	}
+	for _, op := range s.Defs {
+		if !strict(op, new(operation)) {
+			return false
+		}
+	}
+	type control struct {
+		Policy string `json:"policy"`
+		Trace  string `json:"trace_id"`
+		Values []int  `json:"values"`
+	}
+	var controls struct {
+		Positive control `json:"positive"`
+		Negative control `json:"negative"`
+	}
+	var sampling struct {
+		Steps   int    `json:"max_steps"`
+		Samples int    `json:"max_samples"`
+		Seed    uint64 `json:"seed"`
+	}
+	return (s.Controls == nil || strict(s.Controls, &controls)) &&
+		(s.Quint == nil || strict(s.Quint, &sampling))
 }
 
 func Digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }

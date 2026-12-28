@@ -45,7 +45,7 @@ func TestBudgetReservation(t *testing.T) {
 
 func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 	policy := "replay"
-	in := Input{Policy: &policy, Lanes: []string{"implementation"}}
+	in := Input{Manifest: Manifest{Policy: &policy, Lanes: []string{"implementation"}}}
 	for _, tc := range []struct {
 		name     string
 		pba, apb int
@@ -78,6 +78,11 @@ func TestDeliveryRecoveryReservation(t *testing.T) {
 		t.Fatal(b)
 	}
 	if b.Reserve(Resources{}, b.Charge(), true) != "queued" || b.Reserved.DB != 0 || b.Requested != request {
+		t.Fatal(b)
+	}
+	b.Reserved = Resources{}
+	b.Used.Wall = request.Wall
+	if b.Reserve(Resources{}, b.Charge(), true) != "pending_confirmation" || !slices.Equal(b.Exceeded, []string{"task.wall_ms"}) {
 		t.Fatal(b)
 	}
 }

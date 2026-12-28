@@ -160,7 +160,7 @@ func TestIntentDeliveryAfterCommit(t *testing.T) {
 
 func intentSample() (replay.Input, []replay.Evaluation, replay.Readings) {
 	policy := "replay"
-	in := replay.Input{Policy: &policy, Policies: []string{policy}, Lanes: []string{"implementation"}}
+	in := replay.Input{Manifest: replay.Manifest{Policy: &policy, Policies: []string{policy}, Lanes: []string{"implementation"}}}
 	in.Scenario.Fixture = json.RawMessage(`{"basis":"old","target":"new","changes":["A","B"],"initial":{"approved":false,"done":[],"effective":0}}`)
 	in.Scenario.Defs = map[string]json.RawMessage{"A": []byte(`{"kind":"done","issue":"A"}`), "B": []byte(`{"kind":"done","issue":"B"}`), "P": []byte(`{"kind":"approve","activation_rule":"on_bound_issues_done","applies_to_scope":{"kind":"bound_issues","issue_ids":["A"]}}`)}
 	r := replay.Readings{Versions: map[string]replay.Versions{}}
@@ -460,15 +460,22 @@ func TestIntentEvidenceShape(t *testing.T) {
 	}
 }
 
-func TestIntentModelEvidence(t *testing.T) {
-	if os.Getenv("VDMJ_JAR") == "" {
-		t.Skip("set VDMJ_JAR to run the pinned model tools")
-	}
+func activationSection(t *testing.T) string {
+	t.Helper()
 	body, err := os.ReadFile("../engineering/intentmodel/testdata/activation.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, _ := freezeIntent(string(body))
+	// The candidate replaces a single section body, excluding its heading.
+	_, section, _ := strings.Cut(string(body), "\n")
+	return section
+}
+
+func TestIntentModelEvidence(t *testing.T) {
+	if os.Getenv("VDMJ_JAR") == "" {
+		t.Skip("set VDMJ_JAR to run the pinned model tools")
+	}
+	in, _ := freezeIntent(activationSection(t))
 	in.Lanes = []string{"design"}
 	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: intentJSON(intentContract{Policy: in.Policy, Policies: in.Policies, Spec: in.Spec, Events: in.Events})}
 	evaluator, _ := any(testHandler).(replay.Evaluator)
@@ -476,5 +483,86 @@ func TestIntentModelEvidence(t *testing.T) {
 	var evidence intentEvidence
 	if json.Unmarshal(rec.Evaluations, &evidence) != nil || len(evidence.Evaluations) != 12 || len(evidence.Comparisons) != 3 || !strings.Contains(string(rec.Findings), "in_scope_pass") || !strings.Contains(string(rec.Tools), "vdmj") {
 		t.Fatal(string(rec.Evaluations), string(rec.Findings), string(rec.Tools))
+	}
+}
+
+func TestIntentRejectClientEvidence(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	intentCleanup(t, a.project)
+	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
+	a.start()
+	req := map[string]any{"schema": "intent.v1", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"design"}, "requested": replay.Resources{Wall: 8000, CPU: 10000, Memory: 256}}
+	for _, tc := range []struct{ key, before, extra string }{
+		{"trace", `"events":`, `"expected":[0,0,1],`},
+		{"scenario", `"traces":`, `"observations":[],`},
+		{"manifest", `"schema":`, `"spec_sha256":"signed",`},
+		{"fixture", `"traces":`, `"fixture":{"initial":{"expected":1}},`},
+		{"event", `"traces":`, `"event_defs":{"A":{"kind":"done","expected":1}},`},
+		{"control", `"traces":`, `"controls":{"passed":true},`},
+		{"sampling", `"traces":`, `"quint":{"status":"in_scope_pass"},`},
+	} {
+		req["request_id"] = tc.key
+		req["candidate_markdown"] = strings.Replace(intentTestBody, tc.before, tc.extra+tc.before, 1)
+		wantBaselineWikiCode(t, a.call("agent", "POST", "/intent-checks", req), 422, "invalid_intent_request")
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE project_id=$1", a.project) != 0 {
+		t.Fatal("rejected evidence reserved budget")
+	}
+}
+
+func TestIntentFailedReplayCharge(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("requires a POSIX shell")
+	}
+	body := activationSection(t)
+	for _, tc := range []struct{ name, script string }{
+		{"nonzero", `echo '{"used":{"cpu_ms":5,"memory_mib":10,"db_runs":1}}'; exit 1`},
+		{"invalid output", `echo '{"used":{"cpu_ms":0,"memory_mib":0,"db_runs":0}}'`},
+		{"timeout", "exec /bin/sleep 10"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newWikiAgentFixture(t)
+			intentCleanup(t, a.project)
+			testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
+			a.start()
+			issue := dbfx.Issue(t, "Replay", testutil.Cols{"project_id": a.project})
+			dbfx.Insert(t, "project_resource", testutil.Cols{"project_id": a.project, "workspace_id": testWorkspaceID, "resource_type": "github_repo", "resource_ref": `{"url":"https://github.com/owner/repo"}`, "position": 0})
+			dir := t.TempDir()
+			for name, script := range map[string]string{"git": "exit 0", "podman": "[ \"$1\" = run ] || exit 0\necho started > \"$MULTICA_INTENT_MIRRORS/started\"\n" + tc.script} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir)
+			t.Setenv("MULTICA_INTENT_MIRRORS", dir)
+			t.Setenv("MULTICA_INTENT_IMAGE", "fixture@sha256:"+strings.Repeat("f", 64))
+			limit := replay.Resources{Wall: 500, CPU: 1000, Memory: 256, DB: 1}
+			req := map[string]any{"schema": "intent.v1", "request_id": "first", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"implementation"}, "candidate_markdown": body, "patch_ref": map[string]string{"issue_id": issue, "commit_sha": strings.Repeat("b", 40)}, "requested": limit}
+			got := a.call("agent", "POST", "/intent-checks", req).Want(202).Map()
+			waitIntent(t, a.project, 1)
+			if _, err := os.Stat(filepath.Join(dir, "started")); err != nil {
+				t.Fatal(err)
+			}
+			var out struct {
+				Receipt struct{ Budget replay.Budget }
+				Results []struct {
+					Findings     []replay.Finding
+					Observations []replay.Observation
+				}
+			}
+			r := a.request("session", "GET", "/baseline/intent-checks/"+got["check_id"].(string), nil, nil)
+			testutil.Call(t, a.route.ServeHTTP, r).Want(200).JSON(&out)
+			b := out.Receipt.Budget
+			if b.Used.DB != 1 || b.Used.CPU != limit.CPU || b.Used.Memory != limit.Memory || b.Reserved != (replay.Resources{}) {
+				t.Fatal(b)
+			}
+			if len(out.Results) != 1 || len(out.Results[0].Observations) != 0 || len(out.Results[0].Findings) != 1 || out.Results[0].Findings[0].Status != "unverified" {
+				t.Fatal(out.Results)
+			}
+			req["request_id"] = "second"
+			if next := a.call("agent", "POST", "/intent-checks", req).Want(202).Map(); next["phase"] != "pending_confirmation" {
+				t.Fatal(next)
+			}
+		})
 	}
 }

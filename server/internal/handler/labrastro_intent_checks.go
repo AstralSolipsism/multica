@@ -212,6 +212,9 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		origin.Candidate = replay.Digest([]byte(body))
 	}
 	in, declared := freezeIntent(body)
+	if declared && in.Invalid {
+		return baselineError(422, "invalid_intent_request")
+	}
 	if !declared {
 		in.Invalid = true
 		in.Events = replay.Digest([]byte(body))
@@ -895,12 +898,15 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 		}
 		if !rec.ReusedResultID.Valid && key.Valid {
 			capture, err := replay.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Scenario, limit)
+			used = capture.Used
 			if err != nil {
 				tools["collection_error"] = "isolated_replay_unavailable"
+				if used.DB > 0 {
+					tools["collection_usage"] = "reserved_upper_bound"
+				}
 				readings = replay.Readings{}
 			} else {
 				readings = capture.Readings
-				used = capture.Used
 				tools["stages"] = capture.Timings
 			}
 		}
@@ -993,7 +999,9 @@ func freezeIntent(body string) (in replay.Input, declared bool) {
 	}
 	var manifest map[string]any
 	raw := []byte(blocks["intent-events"])
-	if json.Unmarshal(raw, &manifest) != nil || json.Unmarshal(raw, &in) != nil || in.Schema != "intent.v1" || !replay.ValidLanes(in.Lanes) || len(in.Policies) == 0 || len(in.Scenario.Traces) == 0 || strings.TrimSpace(blocks["vdmsl"]) == "" {
+	decoder := json.NewDecoder(strings.NewReader(blocks["intent-events"]))
+	decoder.UseNumber()
+	if !in.Manifest.Decode(raw) || decoder.Decode(&manifest) != nil || in.Schema != "intent.v1" || !replay.ValidLanes(in.Lanes) || len(in.Policies) == 0 || len(in.Scenario.Traces) == 0 || strings.TrimSpace(blocks["vdmsl"]) == "" {
 		invalid = true
 	}
 	in.Markdown = body
