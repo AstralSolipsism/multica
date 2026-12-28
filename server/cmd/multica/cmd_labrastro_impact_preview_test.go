@@ -34,3 +34,17 @@ func TestBaselineImpactPreview(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestBaselineImpactProposalScope(t *testing.T) {
+	_, calls := serveBaseline(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		fmt.Fprint(w, `{"page_slug":"rules","approvals":[{"applies_to_scope":{"issue_ids":["a","c"],"required_issue_ids":["c"]},"issue_identifiers":["EX-1","EX-3"],"activation_progress":{"can_activate":false,"recovery_action":"bind_changes"}}]}`)
+	})
+	out, stderr, code := executeBaseline(t, "impact-preview", baselineTestProject, "--page", "rules", "--proposal", "p", "--scope", `{"kind":"bound_issues","issue_ids":["a","c"],"required_issue_ids":["c"]}`)
+	if code != 0 || !strings.Contains(out, "EX-1 · eligible only") || !strings.Contains(out, "EX-3 · required · no change") || !strings.Contains(out, "bind_changes") {
+		t.Fatal(out, stderr)
+	}
+	body := calls()[0].Body
+	if body["proposal_id"] != "p" || body["applies_to_scope"].(map[string]any)["required_issue_ids"].([]any)[0] != "c" {
+		t.Fatal(body)
+	}
+}

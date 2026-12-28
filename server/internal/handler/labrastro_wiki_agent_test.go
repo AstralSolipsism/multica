@@ -443,10 +443,16 @@ func TestWikiProposalActivationProgress(t *testing.T) {
 	first, outside := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Outside", cols)
 	var p struct{ ID string }
 	a.call("agent", "POST", "/proposals", map[string]any{"edit_kind": "contract_change", "page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "reason": "New policy", "content_markdown": "Updated"}).Want(201).JSON(&p)
-	a.call("session", "POST", "/proposals/"+p.ID+"/decide", map[string]any{
-		"decision": "approved_pending", "activation_rule": "on_bound_issues_done",
-		"applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{first}},
-	}).Want(200)
+	scope := map[string]any{"kind": "bound_issues", "issue_ids": []string{first}, "required_issue_ids": []string{first}}
+	var preview, receipt struct{ Approvals []approvalReceipt }
+	a.preview(map[string]any{"page_slug": "rules", "proposal_id": p.ID, "activation_rule": "on_bound_issues_done", "applies_to_scope": scope}).Want(200).JSON(&preview)
+	if len(preview.Approvals) != 1 || preview.Approvals[0].Progress.Missing != 1 || dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause_version WHERE project_id=$1 AND version_state='approved_pending'", a.project) != 0 {
+		t.Fatal(preview)
+	}
+	a.call("session", "POST", "/proposals/"+p.ID+"/decide", map[string]any{"decision": "approved_pending", "activation_rule": "on_bound_issues_done", "applies_to_scope": scope}).Want(200).JSON(&receipt)
+	if len(receipt.Approvals) != 1 || receipt.Approvals[0].Progress.Missing != 1 || receipt.Approvals[0].ID == "" {
+		t.Fatal(receipt)
+	}
 	read := func(user string) clauseView {
 		t.Helper()
 		var rows []clauseView

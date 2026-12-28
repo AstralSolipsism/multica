@@ -367,3 +367,126 @@ func TestClauseSemanticInheritance(t *testing.T) {
 		})
 	}
 }
+
+func TestClauseRequiredChanges(t *testing.T) {
+	for _, rule := range []string{"manual_decider", "on_bound_issues_done"} {
+		t.Run(rule, func(t *testing.T) {
+			env := newClauseDraft(t)
+			cols := testutil.Cols{"project_id": env.f.project}
+			a, b, c := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Outside", cols), dbfx.Issue(t, "Second", cols)
+			ids := []string{a, c}
+			scope := map[string]any{"kind": "bound_issues", "issue_ids": ids, "required_issue_ids": ids}
+			call := func(path string, body any) *testutil.Response {
+				return testutil.Call(t, testHandler.baselineClauses, env.f.request("admin", "POST", path, body, map[string]string{"clauseId": env.clause}))
+			}
+			activate := func() *testutil.Response {
+				return call("/activate", map[string]string{"clause_version_id": env.target})
+			}
+			call("/pending-versions", map[string]any{"clause_version_id": env.target, "activation_rule": rule, "applies_to_scope": scope}).Want(200)
+			env.change(a)
+			issueBaselineTestRequest(env, "member", "POST", c, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
+			env.complete(env.basis, a)
+			activate().Want(409)
+			progress := func() approvalReceipt {
+				var result struct{ Approvals []approvalReceipt }
+				env.f.preview(map[string]any{"page_slug": "rules", "from_revision": 3, "to_revision": 4}).Want(200).JSON(&result)
+				return result.Approvals[0]
+			}
+			if p := progress().Progress; p.Changes != 1 || p.Done != 1 || p.Missing != 1 || !p.Bound[a] || p.CanActivate || p.Recovery != "bind_changes" {
+				t.Fatal(p)
+			}
+			env.change(c)
+			if p := progress().Progress; p.Waiting != 1 || p.Missing != 0 || p.CanActivate || p.Recovery != "complete_changes" {
+				t.Fatal(p)
+			}
+			activate().Want(409)
+			issueBaselineTestRequest(env, "member", "POST", c, issueBaselineTestBody(env, "changes", env.basisSemanticSame, env.basis)).Want(200)
+			env.change(b)
+			env.complete(env.basis, b)
+			if p := progress().Progress; p.Missing != 1 || p.Changes != 1 || p.CanActivate {
+				t.Fatal(p)
+			}
+			env.change(c)
+			if rule == "manual_decider" {
+				env.complete(env.basis, c)
+				if !progress().Progress.CanActivate {
+					t.Fatal("manual decision blocked")
+				}
+				activate().Want(200)
+			} else {
+				env.complete(env.target, c)
+			}
+		})
+	}
+	t.Run("legacy selection remains a filter", func(t *testing.T) {
+		env := newClauseDraft(t)
+		cols := testutil.Cols{"project_id": env.f.project}
+		a, c := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Second", cols)
+		env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a, c}})
+		env.change(a)
+		env.complete(env.target, a)
+	})
+}
+
+func TestClauseRequiredAccess(t *testing.T) {
+	env := newClauseDraft(t)
+	private := newBaselineWikiFixture(t)
+	private.enable()
+	dbfx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", private.project)
+	hidden := dbfx.Issue(t, "Restricted", testutil.Cols{"project_id": private.project})
+	visible := dbfx.Issue(t, "Visible", testutil.Cols{"project_id": env.f.project})
+	scope := map[string]any{"kind": "bound_issues", "issue_ids": []string{hidden, visible}}
+	approve := func(required any) *testutil.Response {
+		scope["required_issue_ids"] = required
+		body := map[string]any{"activation_rule": "on_bound_issues_done", "applies_to_scope": scope, "clause_version_id": env.target}
+		return testutil.Call(t, testHandler.baselineClauses, env.f.request("admin", "POST", "/pending-versions", body, map[string]string{"clauseId": env.clause}))
+	}
+	approve(nil).Want(400)
+	approve([]string{}).Want(400)
+	approve([]string{visible, visible}).Want(422)
+	approve([]string{dbfx.Issue(t, "Outside", testutil.Cols{"project_id": env.f.project})}).Want(422)
+	approve([]string{hidden}).Want(422)
+	addProjectMemberRow(t, private.project, env.f.adminUser)
+	approve([]string{hidden}).Want(200)
+	issueBaselineTestRequest(env, "admin", "POST", hidden, issueBaselineTestBody(env, "changes", env.basis, env.target)).Want(200)
+	env.change(visible)
+	env.complete(env.basis, visible)
+	var row clauseView
+	response := testutil.Call(t, testHandler.baselineClauses, env.f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&row)
+	if strings.Contains(response.Text(), hidden) || row.Pending.Restricted != 1 || row.Pending.Progress.Waiting != 1 || row.Pending.Progress.CanActivate {
+		t.Fatal("restricted change leaked or discarded")
+	}
+}
+
+func TestClauseReplaceRequiredApproval(t *testing.T) {
+	env := newClauseDraft(t)
+	issue := dbfx.Issue(t, "Required", testutil.Cols{"project_id": env.f.project})
+	ids := []string{issue}
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": ids, "required_issue_ids": ids})
+	env.f.fullWrite("admin", "rules", 4, "## [BR-1] One\nReplacement")
+	var draft string
+	dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&draft)
+	body := map[string]any{"clause_version_id": draft, "activation_rule": "manual_decider", "applies_to_scope": map[string]string{"kind": "new_issues"}}
+	post := func() *testutil.Response {
+		return testutil.Call(t, testHandler.baselineClauses, env.f.request("admin", "POST", "/pending-versions", body, map[string]string{"clauseId": env.clause}))
+	}
+	post().Want(409)
+	body["replaces_pending_version_id"] = env.target
+	var view clauseView
+	post().Want(200).JSON(&view)
+	if view.Pending.ID.String() != draft || view.Versions[1].VersionState != "retired" || len(view.Versions[1].Scope.Required) != 1 {
+		t.Fatal("replacing an approval rewrote its history")
+	}
+}
+
+func TestClauseLateRequiredBinding(t *testing.T) {
+	env := newClauseDraft(t)
+	cols := testutil.Cols{"project_id": env.f.project}
+	a, b := dbfx.Issue(t, "Required", cols), dbfx.Issue(t, "Outside", cols)
+	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a}, "required_issue_ids": []string{a}})
+	env.complete(env.basis, a)
+	env.change(a)
+	env.change(b)
+	env.complete(env.basis, b)
+	testutil.Call(t, testHandler.baselineClauses, env.f.request("admin", "POST", "/activate", map[string]string{"clause_version_id": env.target}, map[string]string{"clauseId": env.clause})).Want(200)
+}

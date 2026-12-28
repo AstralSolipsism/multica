@@ -326,7 +326,7 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	if err := testPool.QueryRow(t.Context(), "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, local, closed, noThread}}}
+	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, local, closed, noThread}, "required_issue_ids": []string{local}}}
 	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+env.clause+"/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
 	plan := f.impactPlan(3, 4)
 	if len(plan.Actions) != 4 {
@@ -352,6 +352,9 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	}
 	var result impactResult
 	(<-done).Want(200).JSON(&result)
+	if len(result.Approvals) != 1 || result.Approvals[0].Progress.Missing != 1 || result.Approvals[0].Progress.CanActivate {
+		t.Fatal("a reminder satisfied the required change", result.Approvals)
+	}
 	if len(result.Results) != 2 || result.NoThread != 1 || result.Skipped != 2 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id IN ($1,$2)", closed, noThread) != 0 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1 AND content=$2", localRoot, "Baseline changed · rules&#35;BR&#45;1 · v3 → v4") != 1 ||

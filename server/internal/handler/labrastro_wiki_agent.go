@@ -717,11 +717,11 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 		if req.Scope.Kind == "" {
 			req.Scope.Kind = "new_issues"
 		}
-		if err = a.transitionClause(ctx, clause.ID.String(), req.clauseApproval, false); err != nil {
+		if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, false); err != nil {
 			return err
 		}
 		if req.Decision == "effective" {
-			if err = a.transitionClause(ctx, clause.ID.String(), req.clauseApproval, true); err != nil {
+			if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, true); err != nil {
 				return err
 			}
 		}
@@ -731,5 +731,12 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 	if err != nil {
 		return err
 	}
-	return h.commitWikiChange(w, r, a, page, rev, result)
+	approvals, err := a.pendingApprovals(r, a.tx, rev.ID)
+	if err != nil {
+		return err
+	}
+	return h.commitWikiChange(w, r, a, page, rev, struct {
+		db.ProjectWikiChangeProposal
+		Approvals []approvalReceipt `json:"approvals,omitempty"`
+	}{result, approvals})
 }

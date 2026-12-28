@@ -86,7 +86,9 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		impactRequest
-		Proposal pgtype.UUID `json:"proposal_id"`
+		Proposal pgtype.UUID    `json:"proposal_id"`
+		Scope    *clauses.Scope `json:"applies_to_scope"`
+		Rule     string         `json:"activation_rule"`
 	}
 	if !decodeEngineering(w, r, &req) {
 		return
@@ -127,6 +129,32 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
+	approvals, err := s.pendingApprovals(r, h.DB, p.after.ID)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if req.Scope != nil || req.Rule != "" {
+		if !req.Proposal.Valid || req.Scope == nil {
+			writeEngineeringError(w, baselineError(400, "invalid_request"))
+			return
+		}
+		approval := clauseApproval{Scope: *req.Scope, Rule: req.Rule}
+		if err := s.validateApproval(r, h.DB, &approval); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		// A proposal has no target version yet. Existing bindings cannot fulfill it.
+		v := &clauseVersionView{Scope: &approval.Scope, Progress: &clauses.Progress{}}
+		v.ActivationRule = pgtype.Text{String: approval.Rule, Valid: true}
+		v.Progress.Evaluate(approval.Rule, approval.Scope.Required)
+		v.Progress.CanActivate = false
+		if err := s.describeVersions(r, h.DB, []*clauseVersionView{v}); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		approvals = []approvalReceipt{v.receipt()}
+	}
 	actions, recorded, err := h.previewImpactActions(r.Context(), s, hidden, followup.Candidates(p.ImpactPreviewResult, p.scopes))
 	if err != nil {
 		writeEngineeringError(w, err)
@@ -134,10 +162,11 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		*traceability.ImpactPreviewResult
+		Approvals       []approvalReceipt `json:"approvals,omitempty"`
 		BasisRevisionID string            `json:"basis_revision_id,omitempty"`
 		Actions         []followup.Action `json:"actions,omitempty"`
 		Recorded        []impactReceipt   `json:"recorded_actions,omitempty"`
-	}{p.ImpactPreviewResult, uuidToString(p.before.ID), actions, recorded})
+	}{p.ImpactPreviewResult, approvals, uuidToString(p.before.ID), actions, recorded})
 }
 
 func (h *Handler) previewImpactActions(ctx context.Context, s *engineeringState, hidden projectaccess.Hidden, actions []followup.Action) ([]followup.Action, []impactReceipt, error) {
@@ -486,7 +515,7 @@ ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.p
 			fromSemantic: parseUUID(from.semantic), toSemantic: parseUUID(to.semantic),
 			pending: to.state == "approved_pending", approved: to.approved,
 		}
-		if v.pending {
+		if v.pending || len(to.scope) > 0 {
 			if err := json.Unmarshal(to.scope, &v.scope); err != nil {
 				return pair, err
 			}
@@ -687,7 +716,7 @@ func (p *impactComparison) trace(ctx context.Context, h *Handler, s *engineering
 				byClause[id] = append(byClause[id], item.Reference)
 				if scope := p.scopes[id]; scope != nil && len(item.Paths) > 0 {
 					v := p.versions[id]
-					if !v.pending || v.scope.Kind == "new_issues" {
+					if v.scope.Kind == "new_issues" || !v.pending && v.scope.Kind != "bound_issues" {
 						scope.Components = append(scope.Components, item.PageSlug+"#"+item.FQN)
 					}
 				}

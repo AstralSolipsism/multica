@@ -30,14 +30,18 @@ func TestClauseLineageAndDualState(t *testing.T) {
 	}
 	const rule = "on_bound_issues_done"
 	for _, counts := range [][2]int{{0, 0}, {2, 1}} {
-		if got, err := h.Activate(rule, true, counts[0], counts[1]); err == nil || got != h {
+		p := Progress{Changes: counts[0], Done: counts[1]}
+		p.Evaluate(rule, nil)
+		if got, err := h.Activate(rule, true, p); err == nil || got != h {
 			t.Fatal("premature activation", counts)
 		}
 	}
-	if got, err := h.Activate(rule, false, 2, 2); err != nil || got != (Heads{Effective: "v2"}) {
+	p := Progress{Changes: 2, Done: 2}
+	p.Evaluate(rule, nil)
+	if got, err := h.Activate(rule, false, p); err != nil || got != (Heads{Effective: "v2"}) {
 		t.Fatal(got, err)
 	}
-	if got, err := h.Activate("manual_decider", false, 2, 2); err == nil || got != h {
+	if got, err := h.Activate("manual_decider", false, p); err == nil || got != h {
 		t.Fatal("automatic activation of manual rule")
 	}
 }

@@ -53,10 +53,11 @@ type skippedImpact struct {
 }
 
 type impactResult struct {
-	Results        []impactReceipt `json:"results"`
-	SkippedActions []skippedImpact `json:"skipped_actions"`
-	Skipped        int             `json:"skipped"`
-	NoThread       int             `json:"no_thread"`
+	Approvals      []approvalReceipt `json:"approvals,omitempty"`
+	Results        []impactReceipt   `json:"results"`
+	SkippedActions []skippedImpact   `json:"skipped_actions"`
+	Skipped        int               `json:"skipped"`
+	NoThread       int               `json:"no_thread"`
 }
 
 func (s *engineeringState) impactTarget(key, kind string, id pgtype.UUID, number int32) impactTarget {
@@ -126,6 +127,9 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, publish, err := h.executeImpact(r, s, hidden, actor, source, basis, plan.Actions)
+		if err == nil {
+			result.Approvals, err = s.pendingApprovals(r, s.tx, source)
+		}
 		if err == nil {
 			err = s.tx.Commit(ctx)
 		} else {

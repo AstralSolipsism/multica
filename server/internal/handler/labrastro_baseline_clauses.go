@@ -253,7 +253,7 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		if !decodeEngineering(w, r, &req) {
 			return
 		}
-		if err = s.transitionClause(ctx, id, req, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
+		if err = s.transitionClause(r, id, req, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
@@ -335,24 +335,17 @@ type clauseView struct {
 
 type clauseVersionView struct {
 	db.ProjectBaselineClauseVersion
-	RevisionNumber   int32           `json:"revision_number"`
-	PageID           pgtype.UUID     `json:"page_id"`
-	Scope            *clauses.Scope  `json:"applies_to_scope"`
-	IssueIdentifiers []string        `json:"issue_identifiers,omitempty"`
-	Restricted       int             `json:"restricted_count,omitempty"`
-	Progress         *clauseProgress `json:"activation_progress,omitempty"`
-}
-
-type clauseProgress struct {
-	Changes   int `json:"changes"`
-	Done      int `json:"done"`
-	triggered bool
+	RevisionNumber   int32          `json:"revision_number"`
+	PageID           pgtype.UUID    `json:"page_id"`
+	Scope            *clauses.Scope `json:"applies_to_scope"`
+	IssueIdentifiers []string       `json:"issue_identifiers,omitempty"`
+	Restricted       int            `json:"restricted_count,omitempty"`
+	triggered        bool
+	Progress         *clauses.Progress `json:"activation_progress,omitempty"`
 }
 
 func (s *engineeringState) describeApprovals(r *http.Request, executor dbExecutor, items []clauseView, canDecide bool) error {
-	automatic := make(map[pgtype.UUID]*clauseVersionView)
-	var scoped []*clauseVersionView
-	var ids []pgtype.UUID
+	var versions []*clauseVersionView
 	for i := range items {
 		c := &items[i]
 		c.CanDecide = canDecide
@@ -362,28 +355,94 @@ func (s *engineeringState) describeApprovals(r *http.Request, executor dbExecuto
 				c.Effective = v
 			case "approved_pending":
 				c.Pending = v
-				if v.ActivationRule.String == "on_bound_issues_done" {
-					automatic[v.ID] = v
-				}
-			}
-			if v.Scope != nil && v.Scope.Kind == "bound_issues" {
-				scoped = append(scoped, v)
-				ids = append(ids, v.Scope.IssueIDs...)
 			}
 		}
+		versions = append(versions, c.Versions...)
 	}
-	// Count the whole approved scope before masking private or removed issues.
-	ctx := r.Context()
-	if err := s.countClauseChanges(ctx, executor, automatic, pgtype.UUID{}); err != nil || len(ids) == 0 {
+	return s.describeVersions(r, executor, versions)
+}
+
+func (s *engineeringState) describeVersions(r *http.Request, executor dbExecutor, versions []*clauseVersionView) error {
+	pending := make(map[pgtype.UUID]*clauseVersionView)
+	var ids []pgtype.UUID
+	for _, v := range versions {
+		if v.VersionState == "approved_pending" {
+			pending[v.ID] = v
+		}
+		if v.Scope != nil {
+			ids = append(ids, v.Scope.IssueIDs...)
+		}
+	}
+	// Count the whole approval before masking private or removed issues.
+	if err := s.countClauseChanges(r.Context(), executor, pending, pgtype.UUID{}); err != nil || len(ids) == 0 {
 		return err
 	}
+	visible, err := s.visibleClauseIssues(r, executor, ids)
+	if err != nil {
+		return err
+	}
+	for _, v := range versions {
+		if v.Scope != nil {
+			v.maskApproval(visible)
+		}
+	}
+	return nil
+}
+
+// Proposal previews have no version ID until the decision is saved.
+type approvalReceipt struct {
+	ID               string            `json:"id,omitempty"`
+	Clause           string            `json:"clause_id,omitempty"`
+	Rule             string            `json:"activation_rule"`
+	Scope            *clauses.Scope    `json:"applies_to_scope"`
+	IssueIdentifiers []string          `json:"issue_identifiers,omitempty"`
+	Restricted       int               `json:"restricted_count,omitempty"`
+	Progress         *clauses.Progress `json:"activation_progress"`
+}
+
+func (v *clauseVersionView) receipt() approvalReceipt {
+	return approvalReceipt{
+		ID: uuidToString(v.ID), Clause: uuidToString(v.ClauseID), Rule: v.ActivationRule.String,
+		Scope: v.Scope, IssueIdentifiers: v.IssueIdentifiers, Restricted: v.Restricted, Progress: v.Progress,
+	}
+}
+
+// Read the live target again after follow-up actions, including retries.
+// A reminder or a changed follows binding is not an implementation.
+func (s *engineeringState) pendingApprovals(r *http.Request, executor dbExecutor, revision pgtype.UUID) ([]approvalReceipt, error) {
+	if !revision.Valid {
+		return nil, nil
+	}
+	var versions []*clauseVersionView
+	err := executor.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(v ORDER BY v.clause_id),'[]')
+ FROM project_baseline_clause_version v
+ WHERE v.workspace_id=$1 AND v.project_id=$2 AND v.revision_id=$3 AND v.version_state='approved_pending'`, s.project.WorkspaceID, s.project.ID, revision).Scan(&versions)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.describeVersions(r, executor, versions); err != nil {
+		return nil, err
+	}
+	receipts := make([]approvalReceipt, 0, len(versions))
+	for _, v := range versions {
+		receipts = append(receipts, v.receipt())
+	}
+	return receipts, nil
+}
+
+func (s *engineeringState) visibleClauseIssues(r *http.Request, executor dbExecutor, ids []pgtype.UUID) (map[pgtype.UUID]string, error) {
+	ctx := r.Context()
 	hidden, err := s.traceAccess(r)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	rows, err := executor.Query(ctx, "SELECT id, project_id, number FROM issue WHERE workspace_id=$1 AND id=ANY($2::uuid[])", s.project.WorkspaceID, ids)
+	rows, err := executor.Query(ctx, `SELECT i.id, i.project_id, i.number FROM issue i
+ WHERE i.workspace_id=$1 AND i.id=ANY($2::uuid[])
+ AND NOT EXISTS (SELECT 1 FROM issue_baseline_clause_binding b
+ WHERE b.workspace_id=i.workspace_id AND b.issue_id=i.id AND b.target_project_id=$3
+ AND b.issue_project_id=ANY($4::uuid[]))`, s.project.WorkspaceID, ids, s.project.ID, hidden.Param())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	visible := make(map[pgtype.UUID]string)
@@ -391,28 +450,31 @@ func (s *engineeringState) describeApprovals(r *http.Request, executor dbExecuto
 		var id, project pgtype.UUID
 		var number int32
 		if err := rows.Scan(&id, &project, &number); err != nil {
-			return err
+			return nil, err
 		}
 		if hidden.CanSeeProject(project) {
 			visible[id] = service.IssueIdentifier(s.issuePrefix, number)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	for _, v := range scoped {
-		visibleIDs := v.Scope.IssueIDs[:0]
-		for _, id := range v.Scope.IssueIDs {
-			if label, ok := visible[id]; ok {
-				visibleIDs = append(visibleIDs, id)
-				v.IssueIdentifiers = append(v.IssueIdentifiers, label)
-			} else {
-				v.Restricted++
-			}
+	return visible, nil
+}
+
+func (v *clauseVersionView) maskApproval(visible map[pgtype.UUID]string) {
+	v.Scope.IssueIDs = slices.DeleteFunc(v.Scope.IssueIDs, func(id pgtype.UUID) bool {
+		if label, ok := visible[id]; ok {
+			v.IssueIdentifiers = append(v.IssueIdentifiers, label)
+			return false
 		}
-		v.Scope.IssueIDs = visibleIDs
-	}
-	return nil
+		v.Restricted++
+		if v.Progress != nil {
+			delete(v.Progress.Bound, id.String())
+		}
+		return true
+	})
+	v.Scope.Required = slices.DeleteFunc(v.Scope.Required, func(id pgtype.UUID) bool { return visible[id] == "" })
 }
 
 func (s *engineeringState) missingClausePages(ctx context.Context) ([]db.ProjectBaselinePage, error) {
@@ -468,23 +530,13 @@ func (s *engineeringState) seedClauses(ctx context.Context) error {
 }
 
 type clauseApproval struct {
-	Version pgtype.UUID   `json:"clause_version_id"`
-	Rule    string        `json:"activation_rule"`
-	Scope   clauses.Scope `json:"applies_to_scope"`
+	Replaces pgtype.UUID   `json:"replaces_pending_version_id"`
+	Version  pgtype.UUID   `json:"clause_version_id"`
+	Rule     string        `json:"activation_rule"`
+	Scope    clauses.Scope `json:"applies_to_scope"`
 }
 
-func (s *engineeringState) transitionClause(ctx context.Context, id string, req clauseApproval, activate bool) error {
-	var c db.ProjectBaselineClause
-	err := s.tx.QueryRow(ctx, `SELECT id,effective_version_id,approved_pending_version_id FROM project_baseline_clause WHERE workspace_id=$1 AND project_id=$2 AND id::text=$3 AND NOT retired`, s.project.WorkspaceID, s.project.ID, id).Scan(&c.ID, &c.EffectiveVersionID, &c.ApprovedPendingVersionID)
-	if err != nil {
-		return err
-	}
-	if activate {
-		if !c.ApprovedPendingVersionID.Valid || req.Version != c.ApprovedPendingVersionID {
-			return baselineError(409, "clause_pending_changed")
-		}
-		return s.activateClause(ctx, c, pgtype.UUID{})
-	}
+func (s *engineeringState) validateApproval(r *http.Request, executor dbExecutor, req *clauseApproval) error {
 	switch req.Scope.Kind {
 	case "bound_issues":
 		for _, issueID := range req.Scope.IssueIDs {
@@ -509,6 +561,49 @@ func (s *engineeringState) transitionClause(ctx context.Context, id string, req 
 	}
 	if req.Rule != "manual_decider" && req.Rule != "on_bound_issues_done" {
 		return baselineError(422, "invalid_activation_rule")
+	}
+	if len(req.Scope.Required) > 0 {
+		if req.Scope.Kind != "bound_issues" {
+			return baselineError(422, "invalid_clause_scope")
+		}
+		visible, err := s.visibleClauseIssues(r, executor, req.Scope.Required)
+		if err != nil {
+			return err
+		}
+		for _, id := range req.Scope.Required {
+			if visible[id] == "" || !slices.Contains(req.Scope.IssueIDs, id) {
+				return baselineError(422, "invalid_required_issue")
+			}
+			delete(visible, id)
+		}
+	}
+	return nil
+}
+
+func (s *engineeringState) transitionClause(r *http.Request, id string, req clauseApproval, activate bool) error {
+	ctx := r.Context()
+	var c db.ProjectBaselineClause
+	var hasRequired bool
+	err := s.tx.QueryRow(ctx, `SELECT c.id,c.effective_version_id,c.approved_pending_version_id,
+ COALESCE(v.applies_to_scope ? 'required_issue_ids',false)
+ FROM project_baseline_clause c LEFT JOIN project_baseline_clause_version v
+ ON v.workspace_id=c.workspace_id AND v.project_id=c.project_id AND v.id=c.approved_pending_version_id
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.id::text=$3 AND NOT c.retired`, s.project.WorkspaceID, s.project.ID, id).Scan(&c.ID, &c.EffectiveVersionID, &c.ApprovedPendingVersionID, &hasRequired)
+	if err != nil {
+		return err
+	}
+	if activate {
+		if !c.ApprovedPendingVersionID.Valid || req.Version != c.ApprovedPendingVersionID {
+			return baselineError(409, "clause_pending_changed")
+		}
+		return s.activateClause(ctx, c, pgtype.UUID{})
+	}
+	// A client that cannot represent obligations must not replace them by omission.
+	if (hasRequired || req.Replaces.Valid) && req.Replaces != c.ApprovedPendingVersionID {
+		return baselineError(409, "clause_pending_changed")
+	}
+	if err := s.validateApproval(r, s.tx, &req); err != nil {
+		return err
 	}
 	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=now() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID, s.project.WorkspaceID, s.project.ID)
 	if err != nil {
@@ -537,11 +632,11 @@ func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbEx
 		return err
 	}
 	for _, v := range targets {
-		v.Progress = &clauseProgress{}
+		v.Progress = &clauses.Progress{}
 	}
 	rows, err := executor.Query(ctx, `SELECT b.target_clause_version_id, b.clause_id, i.id, i.created_at, COALESCE(m.milestone::text, ''), i.status=ANY($4::text[])
  FROM issue_baseline_clause_binding b
- JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id
+ JOIN issue i ON i.workspace_id=b.workspace_id AND i.id=b.issue_id AND i.project_id=b.issue_project_id
  LEFT JOIN project_engineering_issue_milestone m ON m.workspace_id=b.workspace_id AND m.project_id=b.target_project_id AND m.issue_id=b.issue_id
  WHERE b.workspace_id=$1 AND b.target_project_id=$2 AND b.target_clause_version_id=ANY($3::uuid[]) AND b.relation_kind='changes'`,
 		s.project.WorkspaceID, s.project.ID, slices.Collect(maps.Keys(targets)), keys)
@@ -561,13 +656,20 @@ func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbEx
 		if v.ClauseID != clause || v.Scope == nil || !v.Scope.Applies(id, milestone, created.Time, v.ApprovedAt.Time) {
 			continue
 		}
-		v.Progress.Changes++
-		if completed {
-			v.Progress.Done++
-			v.Progress.triggered = v.Progress.triggered || id == trigger
+		v.Progress.Count(v.Scope, id, completed)
+		if completed && id == trigger {
+			v.triggered = true
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range targets {
+		if v.Scope != nil {
+			v.Progress.Evaluate(v.ActivationRule.String, v.Scope.Required)
+		}
+	}
+	return nil
 }
 
 func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID) error {
@@ -580,21 +682,18 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
 		return err
 	}
 	rule := v.ActivationRule.String
-	var changes, done int
-	if rule == "on_bound_issues_done" {
-		if err := s.countClauseChanges(ctx, s.tx, map[pgtype.UUID]*clauseVersionView{v.ID: &v}, trigger); err != nil {
-			return err
-		}
-		// An unrelated completion must not promote work finished before approval.
-		if v.Progress != nil {
-			if !manual && !v.Progress.triggered {
-				return nil
-			}
-			changes, done = v.Progress.Changes, v.Progress.Done
-		}
+	if err := s.countClauseChanges(ctx, s.tx, map[pgtype.UUID]*clauseVersionView{v.ID: &v}, trigger); err != nil {
+		return err
+	}
+	// An unrelated completion must not promote work finished before approval.
+	if !manual && !v.triggered {
+		return nil
+	}
+	if v.Progress == nil {
+		return baselineError(409, "clause_changes_incomplete")
 	}
 	heads := clauses.Heads{Effective: c.EffectiveVersionID.String(), Pending: c.ApprovedPendingVersionID.String()}
-	if _, err := heads.Activate(rule, manual, changes, done); err != nil {
+	if _, err := heads.Activate(rule, manual, *v.Progress); err != nil {
 		if !manual {
 			return nil
 		}
