@@ -84,9 +84,44 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 		writeEngineeringError(w, err)
 		return
 	}
-	var q impactRequest
-	if !decodeEngineering(w, r, &q) {
+	var req struct {
+		impactRequest
+		Proposal pgtype.UUID `json:"proposal_id"`
+	}
+	if !decodeEngineering(w, r, &req) {
 		return
+	}
+	q := req.impactRequest
+	if req.Proposal.Valid {
+		if q.Page == "" || q != (impactRequest{Page: q.Page}) {
+			writeEngineeringError(w, baselineError(400, "invalid_request"))
+			return
+		}
+		pages, i, ok := s.wikiResolvePage(r.Context(), w, q.Page)
+		if !ok {
+			return
+		}
+		page := pages[i]
+		p, err := s.q.GetIntentProposal(r.Context(), db.GetIntentProposalParams{WorkspaceID: s.project.WorkspaceID, ProjectID: s.project.ID, PageID: page.ID, ID: req.Proposal})
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		rev, err := s.wikiRevisionByNumber(r.Context(), page.ID, page.LastRevisionNumber)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		if rev.RevisionNumber != p.BaseRevisionNumber {
+			s.writeWikiConflict(w, rev)
+			return
+		}
+		body, err := clauses.ChangeBody(page.ID.String(), rev.ContentMarkdown, p.Section, p.ContentMarkdown)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		q.Base, q.Draft, q.Edit = p.BaseRevisionNumber, &body, "contract_change"
 	}
 	p := h.buildImpactPreview(w, r, s, hidden, q)
 	if p == nil {

@@ -32,6 +32,7 @@ var boundaryFlight singleflight.Group
 // Both hooks run after the originating write commits. Missing inputs are
 // derived on read, never saved as a passing check or a workflow failure.
 func (h *Handler) checkReviewBoundaries(ctx context.Context, params db.ListBoundaryPRsParams) {
+	h.intentDelivery(ctx, params)
 	params.ReviewOnly = true
 	prs, err := h.Queries.ListBoundaryPRs(ctx, params)
 	if err != nil {

@@ -183,7 +183,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 					// request is checked again under the project's write lock.
 					base := "/api/projects/" + tt.WikiProjectID
 					if r.Method != http.MethodGet && r.Method != http.MethodHead &&
-						!(r.Method == http.MethodPost && (r.URL.Path == base+"/wiki-agent/proposals" || r.URL.Path == base+"/baseline/impact-preview")) {
+						!(r.Method == http.MethodPost && (r.URL.Path == base+"/wiki-agent/intent-checks" || r.URL.Path == base+"/wiki-agent/proposals" || r.URL.Path == base+"/baseline/impact-preview")) {
 						writeError(w, http.StatusForbidden, "wiki_agent_proposal_required")
 						return
 					}

@@ -183,6 +183,9 @@ func (h *Handler) setWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	var cancelled []db.AgentTaskQueue
 	if changed {
 		var err error
+		if err = a.q.DeleteIntentChecks(ctx, db.DeleteIntentChecksParams{WorkspaceID: c.WorkspaceID, ProjectID: c.ProjectID, PrivateOnly: true}); err != nil {
+			return err
+		}
 		next.ChatSessionID, cancelled, err = a.swapWikiAgent(ctx, agent)
 		if err != nil {
 			return err
@@ -347,6 +350,11 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	var req struct {
 		impactRequest
 		Question string `json:"question"`
+		Intent   *struct {
+			Epoch   int64  `json:"binding_epoch"`
+			Content string `json:"content_markdown"`
+			Reason  string `json:"reason"`
+		} `json:"intent_proposal"`
 	}
 	if !decodeEngineering(w, r, &req) {
 		return nil
@@ -358,6 +366,24 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	hidden, err := h.wikiRequester(ctx, a.engineeringState, a.binding, a.member.UserID)
 	if err != nil {
 		return err
+	}
+	var projection *followup.IntentProposal
+	if p := req.Intent; p != nil {
+		if p.Epoch != a.binding.BindingEpoch {
+			return baselineError(403, "wiki_agent_epoch_stale")
+		}
+		if req.To < 1 || req.Section == "" || req.From != 0 || strings.TrimSpace(p.Content) == "" || strings.TrimSpace(p.Reason) == "" || !wikiChangeSummaryValid(&p.Reason) {
+			return baselineError(422, "invalid_wiki_change")
+		}
+		target, ok := a.changeTarget(ctx, w, req.Page, req.To)
+		if !ok {
+			return nil
+		}
+		page := target.pages[target.index]
+		if _, err = clauses.ChangeBody(page.ID.String(), target.current.ContentMarkdown, req.Section, p.Content); err != nil {
+			return err
+		}
+		projection = &followup.IntentProposal{Epoch: p.Epoch, Page: page.Slug, Section: req.Section, Base: req.To, Content: p.Content, Reason: p.Reason}
 	}
 	preview := h.buildImpactPreview(w, r, a.engineeringState, hidden, req.impactRequest)
 	if preview == nil {
@@ -457,7 +483,7 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			details += "\nPrevious exchange (context only):\n" + engineeringContextText(last.Question+"\n"+row.Answer, 2000)
 		}
 	}
-	t := followup.WikiTurn{Question: req.Question, Sources: uniqueStrings(sources)}
+	t := followup.WikiTurn{Proposal: projection, Question: req.Question, Sources: uniqueStrings(sources)}
 	task, err := h.enqueueWikiTurn(ctx, a.engineeringState, a.binding, a.member.UserID, t, details)
 	if err != nil {
 		return err
@@ -515,6 +541,14 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 	var req wikiChange
 	if !decodeEngineering(w, r, &req) {
 		return nil
+	}
+	if p := turn.Proposal; p != nil && (p.Epoch != turn.Epoch || req.Kind != "contract_change" || req.Page != p.Page || req.Section != p.Section || req.Base != p.Base || req.Content != p.Content || req.Reason != p.Reason || req.Issue.Valid || req.PR.Valid) {
+		return baselineError(422, "invalid_wiki_change")
+	}
+	if turn.Proposal == nil {
+		if _, declared := freezeIntent(req.Content); declared {
+			return baselineError(403, "intent_proposal_required")
+		}
 	}
 	if req.Base < 1 || req.Section == "" {
 		return baselineError(422, "invalid_wiki_change")
