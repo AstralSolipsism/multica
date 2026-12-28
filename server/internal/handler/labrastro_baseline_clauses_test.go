@@ -219,10 +219,20 @@ func TestClauseActivationWithLaterDraft(t *testing.T) {
 	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nlater draft")
 	env.complete(effective, a)
 	env.complete(env.target, b)
-	f.fullWrite("admin", "rules", 5, "## [BR-1] One\ndirect")
-	var number int
-	if err := testPool.QueryRow(t.Context(), "SELECT r.revision_number FROM project_baseline_clause c JOIN project_baseline_clause_version v ON v.id=c.effective_version_id JOIN project_baseline_revision r ON r.id=v.revision_id WHERE c.id=$1", env.clause).Scan(&number); err != nil || number != 6 {
-		t.Fatal(number, err)
+	const body = "## [BR-1] One\n**later draft**"
+	var preview, history traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "rules", "base_revision_number": 5, "content_markdown": body}).Want(200).JSON(&preview)
+	f.fullWrite("admin", "rules", 5, body)
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 5, "to_revision": 6}).Want(200).JSON(&history)
+	for _, result := range []traceability.ImpactPreviewResult{preview, history} {
+		if result.Outcome != "affected" || len(result.Changes) != 1 || result.Changes[0].Edit != "contract_change" || result.Changes[0].Reason == "" {
+			t.Errorf("r%d -> r%d: %s %+v", result.From, result.To, result.Outcome, result.Changes)
+		}
+	}
+	var row clauseView
+	testutil.Call(t, testHandler.baselineClauses, f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&row)
+	if v := row.Effective; v.RevisionNumber != 6 || v.EditKind != "contract_change" || v.SemanticVersionID != v.ID {
+		t.Fatal(v)
 	}
 }
 
@@ -282,22 +292,24 @@ func TestClauseApprovalHidesPrivateScope(t *testing.T) {
 
 func TestClauseSemanticInheritance(t *testing.T) {
 	const rule = "## [BR-4] Refund\nRefund deadline is 30 minutes."
+	const list = "## [BR-4] Refund\n- 30 minutes."
 	const spec = "\n\n```vdmsl\nvalues limit : nat = 30;\n```"
 	textChange := strings.Replace(rule, "30", "60", 1) + spec
 	specChange := rule + strings.Replace(spec, "30", "60", 1)
-	for _, tc := range []struct{ name, body, hint, edit string }{
-		{"direct", textChange, "", "contract_change"},
-		{"editorial", textChange, "editorial", "contract_change"},
-		{"fact", textChange, "fact_sync", "contract_change"},
-		{"spec editorial", specChange, "editorial", "contract_change"},
-		{"spec fact", specChange, "fact_sync", "contract_change"},
-		{"pasted receipt", strings.Replace(rule, "Refund deadline", "> Delivery · Issue issue · merged PR #12 (pr)\n\nRefund deadline", 1) + spec, "fact_sync", "contract_change"},
-		{"format", strings.Replace(rule, "30", "**30**", 1) + spec, "", "editorial"},
+	for _, tc := range []struct{ name, original, body, hint, edit string }{
+		{"list format", list + spec, strings.Replace(list, "30", "**30**", 1) + spec, "", "editorial"},
+		{"direct", rule + spec, textChange, "", "contract_change"},
+		{"editorial", rule + spec, textChange, "editorial", "contract_change"},
+		{"fact", rule + spec, textChange, "fact_sync", "contract_change"},
+		{"spec editorial", rule + spec, specChange, "editorial", "contract_change"},
+		{"spec fact", rule + spec, specChange, "fact_sync", "contract_change"},
+		{"pasted receipt", rule + spec, strings.Replace(rule, "Refund deadline", "> Delivery · Issue issue · merged PR #12 (pr)\n\nRefund deadline", 1) + spec, "fact_sync", "contract_change"},
+		{"format", rule + spec, strings.Replace(rule, "30", "**30**", 1) + spec, "", "editorial"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBaselineWikiFixture(t)
 			f.enable()
-			f.create("admin", "Rules", "rules", nil, nil, rule+spec)
+			f.create("admin", "Rules", "rules", nil, nil, tc.original)
 			read := func() clauseView {
 				var rows []clauseView
 				testutil.Call(t, testHandler.baselineClauses, f.request("admin", "GET", "/baseline/clauses", nil, nil)).Want(200).JSON(&rows)

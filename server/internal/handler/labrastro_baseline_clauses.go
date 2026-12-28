@@ -193,16 +193,7 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 		return nil
 	}
 	id := uuid.NewString()
-	// Activation can retire a draft while the page still contains its text.
-	// Never transfer that page's equivalence to a different ledger version.
-	edit := "contract_change"
-	if semantic.Valid && previous.Hash == hash {
-		if opt.receiptClause == c.ID {
-			edit = "fact_sync"
-		} else {
-			edit = n.EditKind(previous, opt.Edit)
-		}
-	}
+	edit := n.EditKind(previous, hash, opt.Edit, opt.receiptClause == c.ID)
 	if edit == "contract_change" {
 		semantic = parseUUID(id)
 	}

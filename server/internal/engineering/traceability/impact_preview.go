@@ -116,8 +116,8 @@ type ImpactSelection struct {
 
 type ClauseSnapshot struct {
 	clauses.Section
-	ID, Semantic, Edit string
-	Lineage            []string
+	ID, Semantic, Edit, BasisHash string
+	Lineage                       []string
 }
 
 func (s ClauseSnapshot) identity() string {
@@ -171,7 +171,7 @@ func (p *ImpactPreviewResult) CompareSections(before, after []ClauseSnapshot, sc
 					}
 				}
 			} else {
-				change.Edit = b.Section.EditKind(a.Section, hint)
+				change.Edit = b.Section.EditKind(a.Section, a.BasisHash, hint, false)
 			}
 			if change.Edit == "contract_change" {
 				change.Reason = "clause_equivalence_unproven"

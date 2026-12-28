@@ -21,8 +21,15 @@ type Section struct {
 }
 
 // EditKind lets a hint request a fresh contract, never certify equivalence.
-// Verified delivery receipts are issued separately by the platform.
-func (s Section) EditKind(previous Section, hint string) string {
+// A retired draft can still be visible on the page after activation. Only
+// the matching ledger version can pass on its semantics, even for receipts.
+func (s Section) EditKind(previous Section, basisHash, hint string, verifiedReceipt bool) string {
+	if basisHash == "" || previous.Hash != basisHash {
+		return "contract_change"
+	}
+	if verifiedReceipt {
+		return "fact_sync"
+	}
 	if hint == "contract_change" || previous.Level != s.Level ||
 		!sameMarkdown(previous.Title, s.Title) || !sameMarkdown(previous.Body, s.Body) {
 		return "contract_change"
@@ -35,42 +42,54 @@ func sameMarkdown(a, b string) bool {
 	return a == b || slices.Equal(markdownParts(a), markdownParts(b))
 }
 
-// Alternate literal source and plain paragraphs. Only prose can lose emphasis
-// markers and soft wrapping. Keep fences, links and other structure verbatim.
+// Alternate literal source and plain prose. Walk only document and list
+// containers so list markers, indentation, fences and links stay literal.
 func markdownParts(body string) []string {
 	src := []byte(body)
 	doc := engineering.ParseWikiMarkdown(src)
 	var parts []string
 	start := 0
-	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
-		if n.Kind() != ast.KindParagraph {
-			continue
-		}
-		var prose strings.Builder
-		plain := true
-		ast.Walk(n, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-			if !entering || node == n || node.Kind() == ast.KindEmphasis {
-				return ast.WalkContinue, nil
-			}
-			t, ok := node.(*ast.Text)
-			if !ok || t.HardLineBreak() {
-				plain = false
-				return ast.WalkStop, nil
-			}
-			prose.Write(t.Segment.Value(src))
-			if t.SoftLineBreak() {
-				prose.WriteByte(' ')
-			}
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || n == doc || n.Kind() == ast.KindList || n.Kind() == ast.KindListItem {
 			return ast.WalkContinue, nil
-		})
-		if plain {
+		}
+		// Goldmark uses text blocks for tight lists and paragraphs for loose ones.
+		if n.Kind() != ast.KindParagraph && n.Kind() != ast.KindTextBlock {
+			return ast.WalkSkipChildren, nil
+		}
+		if prose, ok := plainProse(n, src); ok {
 			lines := n.Lines()
-			literal := strings.Trim(body[start:lines.At(0).Start], "\n")
-			parts = append(parts, literal, strings.Join(strings.Fields(prose.String()), " "))
+			literal := body[start:lines.At(0).Start]
+			if n.Parent() == doc {
+				literal = strings.Trim(literal, "\n")
+			}
+			parts = append(parts, literal, prose)
 			start = lines.At(lines.Len() - 1).Stop
 		}
-	}
+		return ast.WalkSkipChildren, nil
+	})
 	return append(parts, strings.TrimLeft(body[start:], "\n"))
+}
+
+func plainProse(block ast.Node, src []byte) (string, bool) {
+	var prose strings.Builder
+	plain := block.HasChildren()
+	ast.Walk(block, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || node == block || node.Kind() == ast.KindEmphasis {
+			return ast.WalkContinue, nil
+		}
+		t, ok := node.(*ast.Text)
+		if !ok || t.HardLineBreak() {
+			plain = false
+			return ast.WalkStop, nil
+		}
+		prose.Write(t.Segment.Value(src))
+		if t.SoftLineBreak() {
+			prose.WriteByte(' ')
+		}
+		return ast.WalkContinue, nil
+	})
+	return strings.Join(strings.Fields(prose.String()), " "), plain
 }
 
 // Renames identifies implicit headings that keep their position and body.

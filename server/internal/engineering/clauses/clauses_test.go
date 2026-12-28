@@ -119,9 +119,16 @@ func TestClauseFormattingBoundaries(t *testing.T) {
 		{"```quint\nx == 1\n```", "```quint\r\nx == 1\r\n```", "editorial"},
 		{"```quint\nx == 1\n```", "```quint\nx == 2\n```", "contract_change"},
 		{"[policy](a)", "[policy](b)", "contract_change"},
+		{"- A\n  - B", "- A\n  - **B**", "editorial"},
+		{"- A\n\n- B", "- **A**\n\n- B", "editorial"},
+		{"- A\n  - B", "- A\n- B", "contract_change"},
+		{"- [policy](a)", "- [policy](b)", "contract_change"},
+		{"- A\n  ```quint\n  x\n  ```", "- A\n  ```quint\n  **x**\n  ```", "contract_change"},
 		{"Within 30 minutes.", "Within\n\n30 minutes.", "contract_change"},
 	} {
-		if got := (Section{Body: tc.after}).EditKind(Section{Body: tc.before}, "editorial"); got != tc.edit {
+		before := Sections("rules", "## Rule\n"+tc.before)[0]
+		after := Sections("rules", "## Rule\n"+tc.after)[0]
+		if got := after.EditKind(before, before.Hash, "editorial", false); got != tc.edit {
 			t.Errorf("%q -> %q: %s", tc.before, tc.after, got)
 		}
 	}
