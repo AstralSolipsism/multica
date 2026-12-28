@@ -118,8 +118,8 @@ func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "src"}}}
-	r, err := Check(model, "", []File{{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}})
-	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 2 || r.Findings[0].Rule != "missing_path" {
+	r, err := Check(model, "", []File{{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}, {Path: "locales/en.json", Imports: []Import{}}})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 3 || r.Findings[0].Rule != "missing_path" {
 		t.Fatal(r, err)
 	}
 	model.Elements[0].Metadata = map[string]any{"path": "src"}
@@ -201,17 +201,21 @@ func TestLocaleResources(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
-	r, err = Check(model, "", []File{{Path: locale, Imports: []Import{}}, source})
-	if err != nil || r.Status != "passed" || len(r.Findings) != 0 {
+	if r, err := Check(model, "", []File{{Path: locale, Imports: []Import{}}, source}); err != nil || r.Status != "passed" || len(r.Findings) != 0 {
 		t.Fatal(r, err)
 	}
 	source.Imports = []Import{
 		{Line: 1, Specifier: "../locales/shared/en.json"},
 		{Line: 2, Specifier: "../locales/package.json"},
 		{Line: 3, Specifier: "../data/issues.json"},
+		{Line: 4, Specifier: "../../../locales/en/issues.json"},
 	}
 	r, err = Check(model, "", []File{source})
-	if err != nil || r.Forbidden != 1 || r.Unknown != 2 || r.Findings[0].Target != "shared" {
+	if err != nil || r.Forbidden != 1 || r.Unknown != 3 || r.Findings[0].Target != "shared" {
+		t.Fatal(r, err)
+	}
+	r, err = Check(model, "", []File{{Path: "views/package.json"}, {Path: "views/data/issues.json", Imports: []Import{}}, {Path: "views/locales/en.ts", Imports: []Import{}}})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 3 || r.Findings[0].Rule != "missing_path" {
 		t.Fatal(r, err)
 	}
 }
