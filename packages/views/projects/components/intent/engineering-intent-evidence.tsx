@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
 import { useConfirmIntent } from "@multica/core/projects/mutations";
 import {
@@ -95,22 +95,42 @@ function Report({ scope, id, target, reuse, bound }: {
   </>;
 }
 
-export function Evidence({ scope, target, ids, reuse, bound }: {
-  scope: IntentScope; target: IntentTarget; ids: string[]; reuse: boolean; bound: boolean;
+function actionable(item: IntentReceipt) {
+  return item.phase === "pending_confirmation" && item.can_confirm;
+}
+
+export function useReceipts(scope: IntentScope, target: IntentTarget | undefined, ids: string[] | undefined,
+  investigate: boolean, open: boolean) {
+  const queries = target && (open || (investigate && !scope.turn)) ? [intentModelOptions(scope, target)] : [];
+  const [model] = useQueries({ queries });
+  const clause = model?.isSuccess ? model.data.origin.clause_id : undefined;
+  const checks = useInfiniteQuery({
+    ...intentChecksOptions(scope, scope.turn ? { task_id: scope.turn } : { clause_id: clause }),
+    enabled: !!target && (!!scope.turn || !!clause),
+  });
+  const items = checks.isSuccess ? checks.data.pages.flatMap(page => page.items).filter(item => {
+    if (item.scene === "delivery") return !scope.turn;
+    return item.scene === "investigation" && investigate && (actionable(item) || ids?.includes(item.check_id));
+  }) : [];
+  const pending = items.find(actionable);
+  const finished = scope.turn ? items.filter(item => item.phase === "finished").map(item => item.check_id) : [];
+  return { model, clause, checks, items, pending, finished, ids, investigate };
+}
+
+export function Evidence({ scope, target, evidence, reuse }: {
+  scope: IntentScope; target: IntentTarget; evidence: ReturnType<typeof useReceipts>; reuse: boolean;
 }) {
   const { t } = useT("engineering");
   const [delivery, showDelivery] = useState(false);
-  const task = delivery ? undefined : scope.turn;
   const [selected, select] = useState("");
-  const model = useQuery(intentModelOptions(scope, target));
-  const clause = model.isError ? undefined : model.data?.origin.clause_id;
-  const list = useInfiniteQuery({
-    ...intentChecksOptions(scope, task ? { task_id: task } : { clause_id: clause }),
-    enabled: !!task || !!clause,
+  const { model, clause, ids } = evidence;
+  const deliveries = useInfiniteQuery({
+    ...intentChecksOptions(scope, { clause_id: clause }), enabled: delivery && !!clause,
   });
-  const items = list.isError ? [] : list.data?.pages.flatMap(page => page.items).filter(item =>
-    task ? ids.includes(item.check_id) : item.scene === "delivery") ?? [];
-  const active = items.find(r => r.check_id === selected) ?? items.find(r => r.phase === "pending_confirmation") ?? items[0];
+  const list = delivery ? deliveries : evidence.checks;
+  const items = !delivery ? evidence.items : deliveries.isSuccess
+    ? deliveries.data.pages.flatMap(page => page.items).filter(item => item.scene === "delivery") : [];
+  const active = items.find(r => r.check_id === selected) ?? items.find(actionable) ?? items[0];
   return <div className="space-y-3">
     {scope.turn && <div className="flex gap-2">
       {(["investigation", "delivery"] as const).map(scene => <Button key={scene} size="xs" variant="outline"
@@ -118,17 +138,20 @@ export function Evidence({ scope, target, ids, reuse, bound }: {
         {t($ => $.intent[scene])}
       </Button>)}
     </div>}
-    {model.isError ? <Unavailable error={model.error} retry={model.refetch} /> : model.data &&
+    {model?.isError ? <Unavailable error={model.error} retry={model.refetch} /> : model?.data &&
       <details className="text-caption"><summary className="cursor-pointer">{t($ => $.wiki.clauseVersions)} · {model.data.policy}</summary>
         <pre className="overflow-auto">{JSON.stringify(model.data, null, 2)}</pre></details>}
     {list.isError ? <Unavailable error={list.error} retry={list.refetch} /> :
-      list.isLoading || model.isLoading ? <Skeleton aria-busy="true" className="h-8" /> :
+      list.isLoading || model?.isLoading ? <Skeleton aria-busy="true" className="h-8" /> :
         !active && <p className="text-muted-foreground">{t($ => $.intent.empty)}</p>}
     <div className="flex flex-wrap gap-2">
       {items.length > 1 && items.map(r => <Button key={r.check_id} size="xs" variant="outline"
         aria-pressed={r === active} onClick={() => select(r.check_id)}>{t($ => $.intent[r.phase])} · {r.check_id.slice(0, 8)}</Button>)}
       {list.hasNextPage && <Button size="xs" variant="ghost" onClick={() => void list.fetchNextPage()}>{t($ => $.actions.expand)}</Button>}
     </div>
-    {active && <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} bound={bound} />}
+    {/* An uncited confirmation grants access to the redacted receipt only. */}
+    {active && (active.scene === "investigation" && !ids?.includes(active.check_id)
+      ? <Receipt key={active.check_id} scope={scope} item={active} canConfirm />
+      : <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} bound={evidence.investigate} />)}
   </div>;
 }

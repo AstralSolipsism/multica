@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { ApiError, errorCode } from "@multica/core/api";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  intentChecksOptions, intentReportOptions, projectWikiTreeOptions, type ImpactRequest, type IntentDiscussion, type IntentReport, type IntentScope,
-  type IntentTarget, type WikiProposal,
+  parseIntentDiscussion, intentReportOptions, projectWikiTreeOptions, type ImpactRequest, type IntentDiscussion, type IntentReport, type IntentScope,
+  type IntentTarget, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import { c4ComponentOptions } from "@multica/core/projects/c4-queries";
 import { Button } from "@multica/ui/components/ui/button";
@@ -16,9 +16,28 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ChevronRight } from "@multica/ui/icons";
 import { useT } from "../../../i18n";
 import { Comparison, Source } from "./engineering-intent-comparison";
-import { Evidence } from "./engineering-intent-evidence";
+import { Evidence, useReceipts } from "./engineering-intent-evidence";
 
-type Lead = { id: string; discussion: IntentDiscussion };
+type Lead = { id: string; question: string; discussion: IntentDiscussion };
+
+export function intentConversation(request: ImpactRequest, turns: WikiTurn[]) {
+  // The draft's base identifies its source, not a published target for checks or proposals.
+  const revision = request.draft_markdown !== undefined ? request.base_revision_number : request.to_revision;
+  const anchor = request.section || request.clause_id;
+  const ref = request.page_slug + (anchor ? "#" + anchor : "") + "@v" + revision;
+  const messages: WikiTurn[] = [];
+  const leads: Lead[] = [];
+  for (const turn of turns) {
+    const discussion = turn.status === "completed" && parseIntentDiscussion(turn.answer);
+    if (!discussion) messages.push(turn);
+    else if (revision !== undefined && turn.sources[0] === ref &&
+      (!request.component_fqn || turn.sources.includes(request.component_fqn))) {
+      leads.push({ id: turn.id, question: turn.question, discussion });
+    }
+  }
+  return { messages, leads };
+}
+
 type Props = {
   scope: IntentScope; request: ImpactRequest; bound: boolean; leads: Lead[]; proposals: WikiProposal[];
   discuss: () => void; refresh: () => void; preview: (request: ImpactRequest) => ReactNode;
@@ -150,21 +169,6 @@ function ProposalHistory({ proposals, preview }: Pick<Props, "proposals"> & { pr
   </div>;
 }
 
-function useTurnEvidence(scope: IntentScope, lead?: Lead) {
-  const d = lead?.discussion;
-  const theory = !!d && (!d.check_ids.length || d.scenarios.every(s => s.source === "discussion_only"));
-  const evidenceScope = { ...scope, turn: theory ? undefined : lead?.id };
-  const checks = useInfiniteQuery({
-    ...intentChecksOptions(evidenceScope, { task_id: evidenceScope.turn }),
-    enabled: !!evidenceScope.turn,
-  });
-  const receipts = checks.isSuccess ? checks.data.pages.flatMap(page => page.items).filter(item =>
-    d?.check_ids.includes(item.check_id)) : [];
-  const pending = receipts.some(item => item.phase === "pending_confirmation");
-  const finished = receipts.filter(item => item.phase === "finished").map(item => item.check_id);
-  return { evidenceScope, checks, pending, finished, theory };
-}
-
 function ProposalProgress({ task, proposals, target, preview, refresh }:
   Pick<WorkspaceProps, "proposals" | "target" | "preview" | "refresh"> & { task: string }) {
   const { t } = useT("engineering");
@@ -184,7 +188,10 @@ function Turn({ scope, target, bound, leads, proposals, discuss, refresh, previe
   const state = useRiskCard(scope);
   const task = state.ask.data?.task_id;
   const d = lead?.discussion;
-  const { evidenceScope, checks, pending, finished, theory } = useTurnEvidence(scope, lead);
+  const theory = !!d && d.scenarios.every(s => s.source === "discussion_only");
+  const evidenceScope = { ...scope, turn: theory ? undefined : lead?.id };
+  const evidence = useReceipts(evidenceScope, target, d?.check_ids, bound && !theory, open);
+  const { checks, pending, finished } = evidence;
   const linked = target ? proposals.filter(p => p.page_slug === target.page_slug && p.section === target.section) : [];
   const history = <ProposalHistory proposals={linked} />;
   const back = theory && <div className="mb-3 space-y-2 rounded-md bg-muted p-3">
@@ -195,6 +202,7 @@ function Turn({ scope, target, bound, leads, proposals, discuss, refresh, previe
   return <section className="@container space-y-3 text-body wrap-anywhere">
     {bound && scope.epoch > 1 && <p role="status" className={hint}>{t($ => $.intent.changed)}</p>}
     {!bound && <p className={hint}>{t($ => $.intent.enforced)}</p>}
+    {lead && lead.question !== d?.question && <p className="ml-auto w-fit max-w-[90%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{lead.question}</p>}
     {d ? <>
       <div className="flex flex-wrap items-center gap-2 text-caption">
         <span className="font-medium">{t($ => $.wikiAgent.name)} · {d.sources[0]}</span>
@@ -229,8 +237,8 @@ function Turn({ scope, target, bound, leads, proposals, discuss, refresh, previe
           </TabsContent>
           <TabsContent value="compare">{d ? <Comparison discussion={d} theory={theory} /> : history}</TabsContent>
           {(["checks", "reuse"] as const).map(key => <TabsContent value={key} key={key}>{back}
-            {target ? <Evidence scope={evidenceScope} target={target} ids={d?.check_ids ?? []}
-              reuse={key === "reuse"} bound={bound} /> : anchor}
+            {target ? <Evidence scope={evidenceScope} target={target} evidence={evidence}
+              reuse={key === "reuse"} /> : anchor}
           </TabsContent>)}
           <TabsContent value="handoff" className="space-y-3">{back}
             <ProposalHistory proposals={linked} preview={bound && !task ? preview : undefined} />

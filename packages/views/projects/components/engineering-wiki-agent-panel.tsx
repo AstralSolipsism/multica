@@ -9,7 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateComment } from "@multica/core/issues/mutations";
 import { useWikiAgentActions } from "@multica/core/projects/mutations";
 import {
-  parseIntentDiscussion, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
+  engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
   type ImpactRequest, type WikiAgent, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
 import type { Issue } from "@multica/core/types";
@@ -24,7 +24,7 @@ import { useT, useTimeAgo } from "../../i18n";
 import { PanelDisclosure } from "../../layout/panel-nav";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { LeadAgentSelectorList, useWorkbenchLeadAgents } from "./lead-agent-selector-list";
-import { EngineeringIntent } from "./intent/engineering-intent";
+import { EngineeringIntent, intentConversation } from "./intent/engineering-intent";
 
 const ImpactPreview = lazy(async () => ({ default: (await import("./engineering-impact-preview-drawer")).ImpactPreviewDrawer }));
 
@@ -262,18 +262,7 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
   if (!data || !proposals.data) return <Skeleton aria-busy="true" className="m-4 h-32" />;
   const scope = { wsId, projectId, viewer, epoch: data.binding_epoch };
   const contextKey = JSON.stringify(scope);
-  const ref = request.page_slug + (request.section ? "#" + request.section : "") + "@v" + request.to_revision;
-  const turns = data.wiki_agent_id ? data.turns : [];
-  const messages: WikiTurn[] = [];
-  const leads = turns.flatMap(turn => {
-    const discussion = turn.status === "completed" && parseIntentDiscussion(turn.answer);
-    if (!discussion) {
-      messages.push(turn);
-      return [];
-    }
-    if (turn.sources[0] !== ref || (request.component_fqn && !turn.sources.includes(request.component_fqn))) return [];
-    return [{ id: turn.id, discussion }];
-  });
+  const { messages, leads } = intentConversation(request, data.wiki_agent_id ? data.turns : []);
   const pending = proposals.data.filter(p => p.status === "pending");
   return <>
     <Settings key={data.binding_epoch} wsId={wsId} data={data} configure={configure} />
