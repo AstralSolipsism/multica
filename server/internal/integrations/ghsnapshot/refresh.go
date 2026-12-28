@@ -682,6 +682,11 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 			if old.CheckID != next.CheckID {
 				continue
 			}
+			// A failed lookup knows only the check ID. Retain its frozen
+			// identity for a retry, never its verdict, cases or report URL.
+			if next.Reason == "report_unavailable" && next.RunID == 0 {
+				next.RunID, next.Attempt = old.RunID, old.Attempt
+			}
 			if old.RunID == next.RunID && old.Attempt == next.Attempt && old.Commit != "" {
 				if row.Status == "completed" && c.Status != "completed" {
 					return false, nil

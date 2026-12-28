@@ -36,6 +36,8 @@ func TestCollectorProvenance(t *testing.T) {
 		{"no actions", "actions_read_unavailable"},
 		{"no contents", "contents_read_unavailable"},
 		{"other branch", "unverified_workflow"},
+		{"rate limited", "rate_limit"},
+		{"job forbidden", "report_access_denied"},
 		{"other check", "unverified_workflow"},
 		{"missing run", "unverified_workflow"},
 		{"wrong attempt", "unverified_workflow"},
@@ -46,7 +48,12 @@ func TestCollectorProvenance(t *testing.T) {
 			perms := map[string]string{"actions": "read", "contents": "read"}
 			pull := pr
 			runID, checkID, attempt, parent := 9, 7, 1, "b"
+			jobStatus := http.StatusOK
 			switch tc.name {
+			case "rate limited":
+				jobStatus = http.StatusTooManyRequests
+			case "job forbidden":
+				jobStatus = http.StatusForbidden
 			case "no actions":
 				delete(perms, "actions")
 			case "no contents":
@@ -70,6 +77,10 @@ func TestCollectorProvenance(t *testing.T) {
 				}
 				switch path := strings.TrimPrefix(r.URL.Path, "/repos/o/r"); path {
 				case "/actions/jobs/7":
+					if jobStatus != http.StatusOK {
+						w.WriteHeader(jobStatus)
+						return
+					}
 					fmt.Fprintf(w, `{"run_id":%d,"run_attempt":1,"check_run_url":"https://api.github.com/repos/o/r/check-runs/%d"}`, runID, checkID)
 				case "/actions/runs/9":
 					fmt.Fprintf(w, `{"id":9,"run_attempt":%d,"head_sha":"h","event":"pull_request","check_suite_id":3,"path":%q,"pull_requests":[]}`, attempt, collectorWorkflow)
@@ -90,7 +101,16 @@ func TestCollectorProvenance(t *testing.T) {
 				}
 			})
 			defer srv.Close()
-			got := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check)
+			got, err := newTestClient(t, srv.URL).testReport(t.Context(), 1, "/repos/o/r", 2, pull, check)
+			if tc.want == "rate_limit" {
+				if _, ok := err.(*RateLimitError); !ok {
+					t.Fatalf("expected installation backoff, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Reason != tc.want || (tc.want == "") != (got.ReportRef != "" && len(got.Cases) == 1) {
 				t.Fatal(got)
 			}
@@ -111,16 +131,8 @@ func TestSnapshotAttemptPins(t *testing.T) {
 		row, err := tx.GetGitHubPullRequestByID(ctx, id)
 		return []clauses.TestPin{{Base: row.BaseSha, Head: row.HeadSha, Digest: digest}}, err
 	}
-	apply := func(runID, attempt int64, status, reason string, want applyOutcome) clauses.TestRun {
+	store := func(check CheckContext, want applyOutcome) clauses.TestRun {
 		t.Helper()
-		run := &clauses.TestRun{RunIdentity: clauses.RunIdentity{RunID: runID, Attempt: attempt, CheckID: 10*runID + attempt, Commit: "merge"}, Reason: reason}
-		check := CheckContext{Name: collectorJob, Status: status, report: run}
-		if status == "completed" {
-			check.Conclusion = "success"
-		}
-		if reason == "" {
-			run.Cases = []clauses.TestCase{{Test: "x.go::TestX"}}
-		}
 		snap := &PRSnapshot{HeadSHA: "h", BaseSHA: base, Contexts: []CheckContext{check}}
 		if got, err := m.applySnapshot(ctx, pr.ID, snap); err != nil || got != want {
 			t.Fatalf("apply %v, want %v, err %v", got, want, err)
@@ -131,6 +143,18 @@ func TestSnapshotAttemptPins(t *testing.T) {
 			t.Fatal(rows, err)
 		}
 		return result
+	}
+	apply := func(runID, attempt int64, status, reason string, want applyOutcome) clauses.TestRun {
+		t.Helper()
+		run := &clauses.TestRun{RunIdentity: clauses.RunIdentity{RunID: runID, Attempt: attempt, CheckID: 10*runID + attempt, Commit: "merge"}, Reason: reason}
+		check := CheckContext{Name: collectorJob, Status: status, report: run}
+		if status == "completed" {
+			check.Conclusion = "success"
+		}
+		if reason == "" {
+			run.Cases = []clauses.TestCase{{Test: "x.go::TestX"}}
+		}
+		return store(check, want)
 	}
 	if r := apply(1, 1, "completed", "", applyChanged); r.Reason != "missing_or_stale_scope" {
 		t.Fatal(r)
@@ -147,10 +171,47 @@ func TestSnapshotAttemptPins(t *testing.T) {
 		t.Fatal(ready)
 	}
 	apply(1, 2, "completed", "", applyUnchanged)
+
+	// A transient job lookup failure must hide the result without losing
+	// the pre-execution scope needed to verify a later retry.
+	srv := snapshotServerWithPermissions(t, map[string]string{"actions": "read", "contents": "read"}, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != fmt.Sprintf("/repos/o/r/actions/jobs/%d", ready.CheckID) {
+			t.Errorf("unexpected lookup %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	defer srv.Close()
+	var pull restPullRequest
+	pull.Base.Ref = "main"
+	failed, err := newTestClient(t, srv.URL).testReport(ctx, 1, "/repos/o/r", 2, pull, restCheckRun{ID: ready.CheckID, Status: "completed", Conclusion: "success"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry := CheckContext{Name: collectorJob, Status: "completed", Conclusion: "success", report: failed}
+	lost := store(retry, applyChanged)
+	if lost.Reason != "report_unavailable" || len(lost.Cases) != 0 {
+		t.Fatal("unverified result retained", lost)
+	}
+	recovered := apply(1, 2, "completed", "", applyChanged)
+	if recovered.Reason != "" || !recovered.FrozenAt.Equal(pending.FrozenAt) ||
+		len(recovered.Pins) != 1 || recovered.Pins[0] != pending.Pins[0] || len(recovered.Cases) != 1 {
+		t.Fatal("retry lost original scope", recovered)
+	}
 	apply(1, 2, "queued", "check_not_passed", applyDiscarded)
-	apply(1, 3, "queued", "check_not_passed", applyChanged)
+	store(retry, applyChanged)
+	other := retry
+	other.report = &clauses.TestRun{RunIdentity: ready.RunIdentity}
+	other.report.Commit = "different"
+	if r := store(other, applyChanged); r.Reason != "unverified_checkout" {
+		t.Fatal("retry changed the original checkout", r)
+	}
+	newer := apply(1, 3, "queued", "check_not_passed", applyChanged)
 	if r := apply(1, 2, "completed", "", applyDiscarded); r.Attempt != 3 || len(r.Cases) != 0 {
 		t.Fatal(r)
+	}
+	failed.CheckID = newer.CheckID
+	if r := store(retry, applyChanged); !r.FrozenAt.Equal(newer.FrozenAt) || len(r.Pins) != 1 {
+		t.Fatal("retry lost newer attempt", r)
 	}
 	digest = "changed"
 	if r := apply(1, 3, "completed", "", applyChanged); r.Reason != "missing_or_stale_scope" {

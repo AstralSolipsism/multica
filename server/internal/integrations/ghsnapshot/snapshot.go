@@ -175,7 +175,10 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 		}
 		check := CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
 		if run.Name == collectorJob && run.App.Slug == actionsAppSlug {
-			check.report = c.testReport(ctx, installationID, base, number, *pr, run)
+			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run)
+			if err != nil {
+				return nil, err
+			}
 		}
 		snap.Contexts = append(snap.Contexts, check)
 	}
