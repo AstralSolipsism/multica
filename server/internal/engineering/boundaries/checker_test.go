@@ -198,14 +198,14 @@ func TestResourceOwnership(t *testing.T) {
 	for _, mapping := range []string{"views/projects", "pkg:@multica/views/projects", css, "pkg:@multica/" + css} {
 		model := &c4.C4CanvasModel{Elements: []c4.Element{
 			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
-			{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
+			{ID: "issues", Metadata: map[string]any{"path": []string{"views/issues", "pkg:@multica/views"}}},
 		}}
 		r, err := Check(model, "", []File{
 			{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
 			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../issues/theme.css"}}},
 			{Path: "views/issues/copy.ts", Imports: []Import{
 				{Line: 7, Specifier: "../projects/components/engineering-baseline-callout.css?inline"},
-				{Line: 8, Specifier: "@/callout", Resolved: css + "?url"},
+				{Line: 8, Specifier: "@multica/views/callout", Resolved: "./" + css + "?url"},
 			}},
 		})
 		if err != nil || r.Status != "violated" || r.Uncovered != 1 || r.Forbidden != 3 {
@@ -295,7 +295,7 @@ func TestModuleRootImports(t *testing.T) {
 		{Path: "views/index.ts", Imports: []Import{{Line: 1, Specifier: "."}}},
 		{Path: "web/app.ts", Imports: []Import{
 			{Line: 1, Specifier: ".."},
-			{Line: 2, Specifier: "@/views", Resolved: "views"},
+			{Line: 2, Specifier: "@/views", Resolved: `.\views`},
 			{Line: 3, Specifier: "@/broken", Resolved: "broken"},
 		}},
 	})

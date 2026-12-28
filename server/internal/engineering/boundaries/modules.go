@@ -206,6 +206,8 @@ func (m modules) resolve(mod manifest, file string, dep Import) (string, scope) 
 	pkg, named := strings.CutPrefix(dep.Resolved, "pkg:")
 	if named {
 		spec = pkg
+	} else if dep.Resolved != "" {
+		dep.Resolved = path.Clean(strings.ReplaceAll(dep.Resolved, "\\", "/"))
 	}
 	installed := strings.Contains("/"+dep.Resolved, "/node_modules/")
 	switch {
