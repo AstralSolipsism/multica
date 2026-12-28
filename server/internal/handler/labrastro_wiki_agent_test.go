@@ -460,6 +460,9 @@ func TestWikiProposalActivationProgress(t *testing.T) {
 		return rows[0]
 	}
 	row := read("session")
+	if preview.Approvals[0].Clause != row.ID.String() || receipt.Approvals[0].Clause != row.ID.String() {
+		t.Fatal(preview, receipt)
+	}
 	v := row.Pending
 	if !row.CanDecide || v == nil || v.RevisionNumber != 2 || row.Effective.RevisionNumber != 1 ||
 		v.ActivationRule.String != "on_bound_issues_done" || len(v.IssueIdentifiers) != 1 || v.Scope.IssueIDs[0].String() != first {

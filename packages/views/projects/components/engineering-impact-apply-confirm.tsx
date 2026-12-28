@@ -77,7 +77,7 @@ export function ImpactApplyConfirm({ projectId, range, data, selected, onSelect 
         </p>
         {result ? <div role="status" className="space-y-3">
           {result.approvals?.map(approval => <div key={approval.id} className="space-y-1">
-            {data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
+            {approval.clause_id && data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
             <ApprovalScope approval={approval} />
           </div>)}
           {result.results.map(item => <div className="rounded-md border" key={item.key}><ImpactReceiptRow item={item} /></div>)}

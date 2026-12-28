@@ -277,7 +277,8 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	env.approve(map[string]any{"kind": "milestone", "milestone": "1"})
 	// Approvals saved before normalization can still carry the display label.
 	dbfx.Exec(t, `UPDATE project_baseline_clause_version SET applies_to_scope='{"kind":"milestone","milestone":"M1"}' WHERE id=$1`, env.target)
-	plan := f.impactPlan(3, 4)
+	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nProposed\n\n## [BR-2] Two\nOther")
+	plan := f.impactPlan(3, 5)
 	if len(plan.Actions) != 1 || plan.Actions[0].IssueID != id {
 		t.Fatal(plan)
 	}
@@ -288,9 +289,15 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 		t.Fatal("applied a stale milestone selection", result)
 	}
 	env.milestone(id, 1)
-	f.apply(plan).Want(200).JSON(&result)
+	for _, replay := range []bool{false, true} {
+		result = impactResult{}
+		f.apply(plan).Want(200).JSON(&result)
+		if len(result.Approvals) != 1 || result.Approvals[0].ID != env.target || len(result.Results) != 1 || result.Results[0].Replayed != replay {
+			t.Fatal(result)
+		}
+	}
 	view, _ := readContractContext(f, id, "member")
-	if len(result.Results) != 1 || len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
+	if len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
 		t.Fatal(result, view)
 	}
 	outside := func(title string) string {

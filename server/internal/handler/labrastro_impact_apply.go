@@ -128,9 +128,6 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 		}
 		result, publish, err := h.executeImpact(r, s, hidden, actor, source, basis, plan.Actions)
 		if err == nil {
-			result.Approvals, err = s.pendingApprovals(r, s.tx, source)
-		}
-		if err == nil {
 			err = s.tx.Commit(ctx)
 		} else {
 			s.tx.Rollback(ctx)
@@ -179,13 +176,23 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 	if err != nil {
 		return out, nil, err
 	}
+	var replayed []string
 	for key, receipt := range recorded {
 		delete(titles, key)
+		if receipt.Key != "" {
+			replayed = append(replayed, key)
+		}
 		receipt.Status, receipt.Replayed = "replayed", true
 		recorded[key] = receipt
 	}
+	var targets []pgtype.UUID
+	finish := func(noThread map[string]impactTarget) (impactResult, []func(), error) {
+		result := impactOutcomes(selected, recorded, noThread)
+		result.Approvals, err = s.pendingApprovals(r, s.tx, targets, replayed)
+		return result, publish, err
+	}
 	if len(titles) == 0 {
-		return impactOutcomes(selected, recorded, nil), nil, nil
+		return finish(nil)
 	}
 	get := func(id pgtype.UUID) (db.ProjectBaselineRevision, error) {
 		return s.q.LabrastroGetBaselineRevision(ctx, db.LabrastroGetBaselineRevisionParams{WorkspaceID: ws, ProjectID: project, ID: id})
@@ -220,6 +227,9 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		}
 		a.Title = title
 		v := p.versions[a.ClauseID]
+		if v.pending {
+			targets = append(targets, v.target)
+		}
 		record := db.RecordImpactActionParams{
 			WorkspaceID: ws, ProjectID: project, SourceRevisionID: parseUUID(p.scopes[a.ClauseID].SourceRevisionID),
 			ClauseID: parseUUID(a.ClauseID), ActionKind: a.Kind, IdempotencyKey: a.Key,
@@ -249,7 +259,7 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		publish = append(publish, send)
 		recorded[a.Key] = impactReceipt{impactTarget: s.impactTarget(a.Key, a.Kind, issue.ID, issue.Number), Status: "applied", CommentID: uuidToString(record.CommentID)}
 	}
-	return impactOutcomes(selected, recorded, noThread), publish, nil
+	return finish(noThread)
 }
 
 // Keep results success-only for existing clients. The input position identifies

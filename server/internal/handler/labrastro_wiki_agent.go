@@ -731,9 +731,12 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 	if err != nil {
 		return err
 	}
-	approvals, err := a.pendingApprovals(r, a.tx, rev.ID)
-	if err != nil {
-		return err
+	var approvals []approvalReceipt
+	if req.Decision == "approved_pending" {
+		approvals, err = a.pendingApprovals(r, a.tx, []pgtype.UUID{req.Version}, nil)
+		if err != nil {
+			return err
+		}
 	}
 	return h.commitWikiChange(w, r, a, page, rev, struct {
 		db.ProjectWikiChangeProposal

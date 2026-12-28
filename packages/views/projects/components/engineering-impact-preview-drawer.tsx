@@ -158,7 +158,7 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
       {!data.semantic_changes.length && <p className="px-3 pb-2 text-muted-foreground">{t(($) => $.wiki.diffNoChanges)}</p>}
     </section>
     {data.approvals?.map(approval => <section key={approval.id ?? request.proposal_id} className="space-y-1 rounded-lg border px-3 py-2">
-      {data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
+      {approval.clause_id && data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
       <ApprovalScope approval={approval} />
     </section>)}
     {(data.outcome === "insufficient_coverage" || u.unregistered.length > 0) && <section role="status" className="space-y-1.5 rounded-lg border border-dashed bg-muted/30 px-3 py-2">

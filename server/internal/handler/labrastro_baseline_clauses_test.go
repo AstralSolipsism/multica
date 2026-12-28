@@ -368,6 +368,27 @@ func TestClauseSemanticInheritance(t *testing.T) {
 	}
 }
 
+func TestClausePreviewPendingTarget(t *testing.T) {
+	env := newClauseDraft(t)
+	env.approve(map[string]any{"kind": "new_issues"})
+	env.f.fullWrite("admin", "rules", 4, "## [BR-1] One\nProposed\n\n## [BR-2] Two\nOther")
+	preview := func(from int, key string) []approvalReceipt {
+		t.Helper()
+		var result struct{ Approvals []approvalReceipt }
+		env.f.preview(map[string]any{"page_slug": "rules", "from_revision": from, "to_revision": 5, "clause_id": key}).Want(200).JSON(&result)
+		return result.Approvals
+	}
+	if got := preview(3, ""); len(got) != 1 || got[0].ID != env.target {
+		t.Fatal(got)
+	}
+	if got := preview(3, "BR-2"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if got := preview(0, "BR-1"); len(got) != 1 || got[0].ID != env.target {
+		t.Fatal(got)
+	}
+}
+
 func TestClauseRequiredChanges(t *testing.T) {
 	for _, rule := range []string{"manual_decider", "on_bound_issues_done"} {
 		t.Run(rule, func(t *testing.T) {

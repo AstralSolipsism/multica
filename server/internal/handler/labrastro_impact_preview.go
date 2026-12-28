@@ -94,6 +94,7 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := req.impactRequest
+	var proposalSection string
 	if req.Proposal.Valid {
 		if q.Page == "" || q != (impactRequest{Page: q.Page}) {
 			writeEngineeringError(w, baselineError(400, "invalid_request"))
@@ -124,12 +125,19 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q.Base, q.Draft, q.Edit = p.BaseRevisionNumber, &body, "contract_change"
+		proposalSection = p.Section
 	}
 	p := h.buildImpactPreview(w, r, s, hidden, q)
 	if p == nil {
 		return
 	}
-	approvals, err := s.pendingApprovals(r, h.DB, p.after.ID)
+	var targets []pgtype.UUID
+	for _, change := range p.Changes {
+		if target, ok := p.pending[change.ClauseID]; ok {
+			targets = append(targets, target)
+		}
+	}
+	approvals, err := s.pendingApprovals(r, h.DB, targets, nil)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -146,6 +154,7 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		// A proposal has no target version yet. Existing bindings cannot fulfill it.
 		v := &clauseVersionView{Scope: &approval.Scope, Progress: &clauses.Progress{}}
+		v.ClauseID = p.catalog.refs[p.page.Slug+"#"+proposalSection].ID
 		v.ActivationRule = pgtype.Text{String: approval.Rule, Valid: true}
 		v.Progress.Evaluate(approval.Rule, approval.Scope.Required)
 		v.Progress.CanActivate = false
@@ -371,6 +380,7 @@ func (v impactVersions) applies(b traceBinding) bool {
 
 type impactComparison struct {
 	versions map[string]impactVersions
+	pending  map[string]pgtype.UUID
 	scopes   map[string]*followup.Scope
 	*traceability.ImpactPreviewResult
 	page               db.ProjectBaselinePage
@@ -503,10 +513,14 @@ ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.p
 	if before.ID == after.ID {
 		byKey[0], byClause[0] = byKey[1], byClause[1]
 	}
-	// Only a saved contract change from a previously effective basis to a
-	// live head can authorize work. A later editorial save is not a new event.
+	// A lookup can display a pending decision even without an effective
+	// basis. Only a saved contract change can authorize follow-up work.
+	p.pending = make(map[string]pgtype.UUID)
 	for _, id := range byKey[1] {
 		from, to := byClause[0][id], byClause[1][id]
+		if to.state == "approved_pending" {
+			p.pending[id] = to.versionID
+		}
 		if !from.effective.Valid || from.semantic == to.semantic || (to.state != "effective" && to.state != "approved_pending") {
 			continue
 		}

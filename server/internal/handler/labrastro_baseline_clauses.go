@@ -407,16 +407,22 @@ func (v *clauseVersionView) receipt() approvalReceipt {
 	}
 }
 
-// Read the live target again after follow-up actions, including retries.
-// A reminder or a changed follows binding is not an implementation.
-func (s *engineeringState) pendingApprovals(r *http.Request, executor dbExecutor, revision pgtype.UUID) ([]approvalReceipt, error) {
-	if !revision.Valid {
+// A replay can outlive its candidate. Recover its target from the recorded
+// clause and semantic source, even when the page has since changed.
+func (s *engineeringState) pendingApprovals(r *http.Request, executor dbExecutor, targets []pgtype.UUID, replayed []string) ([]approvalReceipt, error) {
+	if len(targets) == 0 && len(replayed) == 0 {
 		return nil, nil
 	}
 	var versions []*clauseVersionView
 	err := executor.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(v ORDER BY v.clause_id),'[]')
  FROM project_baseline_clause_version v
- WHERE v.workspace_id=$1 AND v.project_id=$2 AND v.revision_id=$3 AND v.version_state='approved_pending'`, s.project.WorkspaceID, s.project.ID, revision).Scan(&versions)
+ WHERE v.workspace_id=$1 AND v.project_id=$2 AND v.version_state='approved_pending'
+ AND (v.id=ANY($3::uuid[]) OR v.semantic_version_id IN (
+   SELECT origin.id FROM project_baseline_impact_action a
+   JOIN project_baseline_clause_version origin ON origin.workspace_id=a.workspace_id AND origin.project_id=a.project_id
+     AND origin.clause_id=a.clause_id AND origin.revision_id=a.source_revision_id
+   WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.idempotency_key=ANY($4::text[])
+ ))`, s.project.WorkspaceID, s.project.ID, targets, replayed).Scan(&versions)
 	if err != nil {
 		return nil, err
 	}
