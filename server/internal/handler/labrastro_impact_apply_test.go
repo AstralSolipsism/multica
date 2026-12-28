@@ -277,7 +277,8 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	env.approve(map[string]any{"kind": "milestone", "milestone": "1"})
 	// Approvals saved before normalization can still carry the display label.
 	dbfx.Exec(t, `UPDATE project_baseline_clause_version SET applies_to_scope='{"kind":"milestone","milestone":"M1"}' WHERE id=$1`, env.target)
-	plan := f.impactPlan(3, 4)
+	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nProposed\n\n## [BR-2] Two\nOther")
+	plan := f.impactPlan(3, 5)
 	if len(plan.Actions) != 1 || plan.Actions[0].IssueID != id {
 		t.Fatal(plan)
 	}
@@ -288,9 +289,15 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 		t.Fatal("applied a stale milestone selection", result)
 	}
 	env.milestone(id, 1)
-	f.apply(plan).Want(200).JSON(&result)
+	for _, replay := range []bool{false, true} {
+		result = impactResult{}
+		f.apply(plan).Want(200).JSON(&result)
+		if len(result.Approvals) != 1 || result.Approvals[0].ID != env.target || len(result.Results) != 1 || result.Results[0].Replayed != replay {
+			t.Fatal(result)
+		}
+	}
 	view, _ := readContractContext(f, id, "member")
-	if len(result.Results) != 1 || len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
+	if len(view.Preview.AssembledClauses) != 1 || view.Preview.AssembledClauses[0].TargetClauseVersionID != env.target {
 		t.Fatal(result, view)
 	}
 	outside := func(title string) string {
@@ -303,6 +310,45 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	outside("Open in M2")
 	env.change(id)
 	env.complete(env.target, id)
+}
+
+func TestImpactApplyReplayAfterReplacement(t *testing.T) {
+	env := newClauseDraft(t)
+	f := env.f
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE project_id=$1", f.project)
+	cols := testutil.Cols{"project_id": f.project}
+	a, c := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Replacement", cols)
+	issueBaselineTestRequest(env, "member", "POST", a, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	required := func(id string) map[string]any {
+		return map[string]any{"kind": "bound_issues", "issue_ids": []string{id}, "required_issue_ids": []string{id}}
+	}
+	// The approved draft and its replacement both inherit v4's semantics.
+	semantic := env.target
+	editorial := func(base int, text string) string {
+		t.Helper()
+		f.tryWrite("admin", "rules", map[string]any{"base_revision_number": base, "content_markdown": "## [BR-1] One\n" + text, "edit_kind_hint": "editorial"}).Want(200)
+		var draft string
+		dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft' AND semantic_version_id=$2", env.clause, semantic).Scan(&draft)
+		return draft
+	}
+	env.target = editorial(4, "**Proposed**")
+	env.approve(required(a))
+	plan := f.impactPlan(3, 5)
+	body := map[string]any{"clause_version_id": editorial(5, "Proposed"), "replaces_pending_version_id": env.target, "activation_rule": "on_bound_issues_done", "applies_to_scope": required(c)}
+	// The replacement starts first but takes the project lock after the action.
+	var first, retry, replay impactResult
+	h := beforeEngineeringProjectLock(func() {
+		f.apply(plan).Want(200).JSON(&first)
+		f.apply(plan).Want(200).JSON(&retry)
+	})
+	testutil.Call(t, h.baselineClauses, f.request("admin", "POST", "/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
+	if len(first.Approvals) != 1 || first.Approvals[0].ID != env.target || len(retry.Approvals) != 1 || retry.Approvals[0].ID != env.target {
+		t.Fatal(first, retry)
+	}
+	f.apply(plan).Want(200).JSON(&replay)
+	if len(replay.Results) != 1 || !replay.Results[0].Replayed || replay.Results[0].IssueID != a || len(replay.Approvals) != 0 {
+		t.Fatal(replay)
+	}
 }
 
 func TestImpactApplyScopeAndRevocation(t *testing.T) {
@@ -326,7 +372,7 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	if err := testPool.QueryRow(t.Context(), "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft'", env.clause).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, local, closed, noThread}}}
+	body := map[string]any{"clause_version_id": pending, "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": []string{visible, local, closed, noThread}, "required_issue_ids": []string{local}}}
 	testutil.Call(t, testHandler.baselineClauses, f.request("admin", "POST", "/baseline/clauses/"+env.clause+"/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
 	plan := f.impactPlan(3, 4)
 	if len(plan.Actions) != 4 {
@@ -352,6 +398,9 @@ func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	}
 	var result impactResult
 	(<-done).Want(200).JSON(&result)
+	if len(result.Approvals) != 1 || result.Approvals[0].Progress.Missing != 1 || result.Approvals[0].Progress.CanActivate {
+		t.Fatal("a reminder satisfied the required change", result.Approvals)
+	}
 	if len(result.Results) != 2 || result.NoThread != 1 || result.Skipped != 2 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id IN ($1,$2)", closed, noThread) != 0 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE parent_id=$1 AND content=$2", localRoot, "Baseline changed · rules&#35;BR&#45;1 · v3 → v4") != 1 ||

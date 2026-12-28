@@ -100,22 +100,23 @@ func TestImpactPreviewFromDraftToHistory(t *testing.T) {
 	}
 }
 
+// Start a real transaction, but let another writer commit before it takes
+// the project lock. Keep the shared test handler untouched.
+func beforeEngineeringProjectLock(write func()) *Handler {
+	h := newEngineeringTestHandler()
+	h.TxStarter = labrastroQueryHookStarter{h.TxStarter, func(sql string) {
+		if strings.Contains(sql, "LabrastroLockEngineeringProject") {
+			write()
+		}
+	}, new(int)}
+	return h
+}
+
 func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 	const rule = "## [BR-4] Window\n"
 	// A distinct implicit key shares the draft's title and hash.
 	const sibling = "\n## Window\n**21 days**"
 	const plain, bold = rule + "21 days" + sibling, rule + "**21 days**" + sibling
-	// Start a real transaction, but let another writer commit before it takes
-	// the project lock. Keep the shared test handler untouched.
-	beforeLock := func(write func()) *Handler {
-		h := newEngineeringTestHandler()
-		h.TxStarter = labrastroQueryHookStarter{h.TxStarter, func(sql string) {
-			if strings.Contains(sql, "LabrastroLockEngineeringProject") {
-				write()
-			}
-		}, new(int)}
-		return h
-	}
 	afterActivation := func(t *testing.T, order string, drafts ...string) issueBaselineTestEnv {
 		t.Helper()
 		f := newBaselineWikiFixture(t)
@@ -147,12 +148,12 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 		writer := testHandler
 		switch order {
 		case "early_activation":
-			h := beforeLock(writeLast)
+			h := beforeEngineeringProjectLock(writeLast)
 			req := newRequest("PUT", "/api/issues/"+issue, map[string]string{"status": "done"})
 			testutil.Call(t, h.UpdateIssue, withURLParam(req, "id", issue)).Want(200)
 		case "early_save":
 			writeLast()
-			writer = beforeLock(complete)
+			writer = beforeEngineeringProjectLock(complete)
 		default:
 			writeLast()
 			complete()

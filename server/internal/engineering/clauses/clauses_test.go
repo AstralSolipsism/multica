@@ -1,6 +1,7 @@
 package clauses
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -30,15 +31,35 @@ func TestClauseLineageAndDualState(t *testing.T) {
 	}
 	const rule = "on_bound_issues_done"
 	for _, counts := range [][2]int{{0, 0}, {2, 1}} {
-		if got, err := h.Activate(rule, true, counts[0], counts[1]); err == nil || got != h {
+		p := Progress{Changes: counts[0], Done: counts[1]}
+		p.Evaluate(rule, nil)
+		if got, err := h.Activate(rule, true, p); err == nil || got != h {
 			t.Fatal("premature activation", counts)
 		}
 	}
-	if got, err := h.Activate(rule, false, 2, 2); err != nil || got != (Heads{Effective: "v2"}) {
+	p := Progress{Changes: 2, Done: 2}
+	p.Evaluate(rule, nil)
+	if got, err := h.Activate(rule, false, p); err != nil || got != (Heads{Effective: "v2"}) {
 		t.Fatal(got, err)
 	}
-	if got, err := h.Activate("manual_decider", false, 2, 2); err == nil || got != h {
+	if got, err := h.Activate("manual_decider", false, p); err == nil || got != h {
 		t.Fatal("automatic activation of manual rule")
+	}
+}
+
+func TestClauseRequiredIssues(t *testing.T) {
+	for _, raw := range []string{`{"required_issue_ids":[]}`, `{"required_issue_ids":null}`} {
+		if json.Unmarshal([]byte(raw), &Scope{}) == nil {
+			t.Fatal("empty requirement accepted", raw)
+		}
+	}
+	a, c := pgtype.UUID{Valid: true, Bytes: [16]byte{1}}, pgtype.UUID{Valid: true, Bytes: [16]byte{2}}
+	scope := Scope{Kind: "bound_issues", IssueIDs: []pgtype.UUID{a, c}, Required: RequiredIssues{a, c}}
+	var progress Progress
+	progress.Count(&scope, a, true)
+	progress.Evaluate("manual_decider", scope.Required)
+	if progress.CanActivate || progress.Missing != 1 || progress.Waiting != 0 || !progress.Bound[a.String()] {
+		t.Fatal(progress)
 	}
 }
 

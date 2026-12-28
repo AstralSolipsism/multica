@@ -17,6 +17,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
 import { EngineeringIssueStatus } from "./engineering-issue-status";
 import { ImpactApplyConfirm, ImpactReceiptRow } from "./engineering-impact-apply-confirm";
+import { ApprovalScope } from "./engineering-approval-scope";
 import { AppLink } from "../../navigation";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
@@ -156,6 +157,10 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
       {data.semantic_changes.map((change, i) => <Change key={i} change={change} />)}
       {!data.semantic_changes.length && <p className="px-3 pb-2 text-muted-foreground">{t(($) => $.wiki.diffNoChanges)}</p>}
     </section>
+    {data.approvals?.map(approval => <section key={approval.id ?? request.proposal_id} className="space-y-1 rounded-lg border px-3 py-2">
+      {approval.clause_id && data.semantic_changes.find(change => change.clause_id === approval.clause_id)?.ref}
+      <ApprovalScope approval={approval} />
+    </section>)}
     {(data.outcome === "insufficient_coverage" || u.unregistered.length > 0) && <section role="status" className="space-y-1.5 rounded-lg border border-dashed bg-muted/30 px-3 py-2">
       <h3 className="font-medium">{t(($) => $.impactPreview.uncertainties)}</h3>
       {u.restricted_cross_project_count > 0 && <p>{t(($) => $.reviews.hidden, { count: u.restricted_cross_project_count })}</p>}
@@ -165,7 +170,7 @@ function Report({ data, wsId, projectId, request }: Props & { data: ImpactPrevie
         <p>{t(($) => $.impactPreview.unregistered)} · {u.unregistered.join(", ")}</p>
         <Button type="button" variant="outline" size="xs" onClick={() => void investigate()}><Copy />{t(($) => $.impactPreview.investigate)}</Button>
       </>}
-      <WikiAgentPanel projectId={projectId} request={request} initialQuestion={prompt} />
+      <WikiAgentPanel projectId={projectId} request={request.proposal_id ? { page_slug: request.page_slug, to_revision: data.from_revision } : request} initialQuestion={prompt} />
     </section>}
     <Group title={t(($) => $.impactPreview.unstarted)}>{data.in_flight_issues.filter(v => v.status_category === "unstarted").map(issueRow)}</Group>
     <Group title={t(($) => $.impactPreview.started)}>{data.in_flight_issues.filter(v => v.status_category !== "unstarted").map(issueRow)}</Group>

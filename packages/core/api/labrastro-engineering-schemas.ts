@@ -370,7 +370,7 @@ export type WikiVaultImport = z.infer<typeof WikiVaultImportSchema>;
 const clauseScope = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new_issues") }),
   z.object({ kind: z.literal("milestone"), milestone: z.string() }),
-  z.object({ kind: z.literal("bound_issues"), issue_ids: z.array(z.string()).default([]) }),
+  z.object({ kind: z.literal("bound_issues"), issue_ids: z.array(z.string()).default([]), required_issue_ids: z.array(z.string()).nonempty().optional() }),
 ]);
 const activationRule = z.enum(["manual_decider", "on_bound_issues_done"]);
 export type ClauseApproval = {
@@ -378,14 +378,22 @@ export type ClauseApproval = {
   activation_rule: z.infer<typeof activationRule>;
 };
 
-const WikiClauseVersionSchema = z.object({
+export const ApprovalReceiptSchema = z.object({
   id: z.string().optional(),
-  revision_number: z.number(),
+  clause_id: z.string().optional(),
   applies_to_scope: clauseScope.nullish().catch(null),
   activation_rule: activationRule.nullish().catch(null),
-  activation_progress: z.object({ changes: z.number(), done: z.number() }).optional().catch(undefined),
+  activation_progress: z.object({
+    changes: z.number(), done: z.number(), can_activate: z.boolean().optional(),
+    required: z.number().optional(), missing: z.number().optional(), waiting: z.number().optional(),
+    bound_issue_done: z.record(z.string(), z.boolean()).optional(), recovery_action: z.string().optional(),
+  }).optional().catch(undefined),
   issue_identifiers: z.array(z.string()).optional().catch(undefined),
   restricted_count: z.number().optional().catch(undefined),
+});
+
+const WikiClauseVersionSchema = ApprovalReceiptSchema.extend({
+  revision_number: z.number(),
   version_state: z.enum(["draft", "approved_pending", "effective", "superseded", "retired", "unknown"]).catch("unknown"),
 });
 

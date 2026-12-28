@@ -5,8 +5,16 @@ INSERT INTO project_baseline_impact_action (
 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
 
 -- name: ListImpactActions :many
-SELECT a.*, i.project_id AS current_project_id, i.number FROM project_baseline_impact_action a
+SELECT a.*, i.project_id AS current_project_id, i.number, v.id AS clause_version_id
+FROM project_baseline_impact_action a
 JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.target_issue_id
+-- An editorial revision may precede the first approval or replace it later.
+-- Only the approval in force at the recorded action can still be pending.
+LEFT JOIN project_baseline_clause_version origin ON origin.workspace_id = a.workspace_id AND origin.project_id = a.project_id
+  AND origin.clause_id = a.clause_id AND origin.revision_id = a.source_revision_id
+LEFT JOIN project_baseline_clause_version v ON v.workspace_id = a.workspace_id AND v.project_id = a.project_id
+  AND v.clause_id = a.clause_id AND v.semantic_version_id = origin.id
+  AND v.version_state = 'approved_pending' AND v.approved_at <= a.created_at
 WHERE a.workspace_id = $1 AND a.project_id = $2
   AND a.idempotency_key = ANY(sqlc.arg(keys)::text[]);
 

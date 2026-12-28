@@ -14,6 +14,9 @@ func init() { baselineSubcommands = append(baselineSubcommands, newImpactPreview
 func newImpactPreviewCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "impact-preview <project-id>", Short: "Preview Wiki and C4 changes without saving or notifying", Args: cobra.ExactArgs(1), RunE: runImpactPreview}
 	f := cmd.Flags()
+	f.String("proposal", "", "Pending proposal UUID")
+	f.String("scope", "", approvalScopeHelp)
+	f.String("activation-rule", "manual_decider", "Proposed activation rule")
 	f.String("page", "", "Wiki page slug")
 	f.String("section", "", "Section anchor or title (draft file replaces this subtree)")
 	f.String("clause", "", "Clause key or UUID")
@@ -49,6 +52,17 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 		return baselineFailure(2, "--to without --from requires a section, clause, component or edge")
 	}
 	body["page_slug"] = page
+	proposal := mustString(cmd, "proposal")
+	if proposal != "" {
+		body["proposal_id"] = proposal
+	}
+	if scope := mustString(cmd, "scope"); scope != "" {
+		if proposal == "" || !json.Valid([]byte(scope)) {
+			return baselineFailure(2, "--scope requires --proposal and a JSON scope")
+		}
+		body["applies_to_scope"] = json.RawMessage(scope)
+		body["activation_rule"] = mustString(cmd, "activation-rule")
+	}
 	if kind := mustString(cmd, "edit-kind"); kind != "" {
 		body["edit_kind_hint"] = kind
 	}
@@ -106,11 +120,12 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 		}
 	}
 	var p struct {
-		Page    string `json:"page_slug"`
-		From    int32  `json:"from_revision"`
-		To      int32  `json:"to_revision"`
-		Outcome string
-		Changes []struct {
+		Approvals []approvalText
+		Page      string `json:"page_slug"`
+		From      int32  `json:"from_revision"`
+		To        int32  `json:"to_revision"`
+		Outcome   string
+		Changes   []struct {
 			Operation, Kind, Ref string
 			Edit                 string `json:"edit_kind"`
 			Lineage              []string
@@ -143,6 +158,9 @@ func runImpactPreview(cmd *cobra.Command, args []string) error {
 		target = fmt.Sprintf("v%d → %s", p.From, target)
 	}
 	fmt.Fprintln(out, p.Page, target, p.Outcome)
+	for _, approval := range p.Approvals {
+		approval.print(out)
+	}
 	for _, c := range p.Changes {
 		fmt.Fprintln(out, c.Operation, c.Kind, c.Ref, c.Edit, strings.Join(c.Lineage, ", "))
 		if c.Element != nil {
