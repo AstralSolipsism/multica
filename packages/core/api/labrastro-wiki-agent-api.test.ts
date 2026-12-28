@@ -43,3 +43,18 @@ it("sends explicit approval conditions and confirms the exact activated version"
   await expect(client.activateWikiClause("ws", "shop", "c", "v2")).rejects.toMatchObject({ body: { code: "response_unconfirmed" } });
   expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ clause_version_id: "v2" });
 });
+
+it("queues only the shared projection and preserves the originating task on proposal lookup", async () => {
+  const input = { page_slug: "rules", section: "BR-4", to_revision: 3, question: "Propose",
+    intent_proposal: { binding_epoch: 5, content_markdown: "Reviewed body", reason: "Published rule" } };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ task_id: "run" }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json([{ id: "proposal", task_id: "run", page_slug: "rules", section: "BR-4",
+      status: "pending", base_revision_number: 3, reason: "Published rule", content_markdown: "Reviewed body" }]));
+  vi.stubGlobal("fetch", fetch);
+  const client = new ApiClient("https://wiki.test");
+  expect(await client.askWikiAgent("ws", "shop", input)).toEqual({ task_id: "run" });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0]![0]).toBe("https://wiki.test/api/projects/shop/wiki-agent/sessions");
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(input);
+  expect(await client.wikiAgentProposals("ws", "shop", new AbortController().signal)).toMatchObject([{ task_id: "run" }]);
+});

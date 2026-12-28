@@ -144,6 +144,7 @@ export {
   impactPreviewOptions, type ImpactPreview, type ImpactRequest,
 } from "./traceability-queries";
 export * from "./wiki-agent-queries";
+export * from "./intent-queries";
 
 export { releasePolicyOptions } from "./release-gates";
 

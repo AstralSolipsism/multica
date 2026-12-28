@@ -5,6 +5,7 @@ import { c4ReferenceSchema, edgeChange, elementChange } from "./labrastro-c4-api
 
 export type ImpactRequest = {
   page_slug: string;
+  proposal_id?: string;
   section?: string;
   clause_id?: string;
   issue_id?: string;
