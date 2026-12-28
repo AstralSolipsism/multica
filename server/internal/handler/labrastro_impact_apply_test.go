@@ -232,11 +232,11 @@ func TestImpactApplySemanticSource(t *testing.T) {
 	if len(original.Actions) != 1 {
 		t.Fatal(original)
 	}
-	const corrected = "## [BR-1] One\nCorrected"
+	const corrected = "## [BR-1] One\n**new**"
 	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": corrected, "edit_kind_hint": "editorial"}).Want(200)
 	afterCorrection := f.impactPlan(1, 4)
 	f.fullWrite("session", "rules", 4, corrected+"\n\n## [BR-2] Two\nText")
-	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 5, "content_markdown": corrected + "\n\n## [BR-2] Two\nCopy", "edit_kind_hint": "editorial"}).Want(200)
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 5, "content_markdown": corrected + "\n\n## [BR-2] Two\n**Text**", "edit_kind_hint": "editorial"}).Want(200)
 	afterSibling := f.impactPlan(1, 6)
 	for _, plan := range []impactPlan{afterCorrection, afterSibling} {
 		if len(plan.Actions) != 1 || plan.Actions[0].Key != original.Actions[0].Key {

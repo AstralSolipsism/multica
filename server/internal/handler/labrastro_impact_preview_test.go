@@ -60,7 +60,7 @@ func TestImpactPreviewFromDraftToHistory(t *testing.T) {
 	if got = read(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}); got.Outcome != "confirmed_no_impact" || len(got.InFlight) != 0 || got.Changes[0].Edit != "editorial" {
 		t.Fatal(got)
 	}
-	if got = read(map[string]any{"page_slug": "rules", "content_markdown": "## [BR-1] Renamed\nnew", "base_revision": 3}); got.Outcome != "confirmed_no_impact" {
+	if got = read(map[string]any{"page_slug": "rules", "content_markdown": "## [BR-1] Renamed\nnew", "base_revision": 3}); got.Outcome != "affected" {
 		t.Fatal(got)
 	}
 	f.fullWrite("session", "rules", 3, draft)
@@ -135,10 +135,14 @@ func TestImpactPreviewReusedVersionAfterDraftRetirement(t *testing.T) {
 
 		// Writes always commit in the same order. Only BEGIN moves.
 		last := len(drafts) - 1
-		for i, content := range drafts[:last] {
-			f.fullWrite("admin", "rules", 3+int32(i), content)
+		// Request fresh semantics even for drafts with identical rendered prose.
+		writeDraft := func(i int) {
+			f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3 + i, "content_markdown": drafts[i], "edit_kind_hint": "contract_change"}).Want(200)
 		}
-		writeLast := func() { f.fullWrite("admin", "rules", 3+int32(last), drafts[last]) }
+		for i := range last {
+			writeDraft(i)
+		}
+		writeLast := func() { writeDraft(last) }
 		complete := func() { env.complete(env.target, issue) }
 		writer := testHandler
 		switch order {
@@ -217,7 +221,7 @@ func TestImpactPreviewHeadingIdentity(t *testing.T) {
 	var got traceability.ImpactPreviewResult
 	f.preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&got)
 	if len(got.Changes) != 1 || got.Changes[0].ClauseID == "" || got.Changes[0].Operation != "modified" ||
-		got.Changes[0].Edit != "editorial" || !slices.Equal(got.Changes[0].Lineage, []string{"renamed"}) {
+		got.Changes[0].Edit != "contract_change" || !slices.Equal(got.Changes[0].Lineage, []string{"renamed"}) {
 		t.Fatal(got.Changes)
 	}
 	f.fullWrite("admin", "rules", 2, implicit+"\n"+explicit)
@@ -302,7 +306,7 @@ func TestImpactPreviewSectionAndLineage(t *testing.T) {
 		t.Fatal(got)
 	}
 	f.preview(map[string]any{"page_slug": "rules", "section": "BR-4", "base_revision_number": 1, "draft_markdown": "Revised", "edit_kind_hint": "fact_sync"}).Want(200).JSON(&got)
-	if len(got.Changes) != 1 || got.Changes[0].Ref != "BR-4" || got.Changes[0].Edit != "fact_sync" || len(got.Paths) != 0 {
+	if len(got.Changes) != 1 || got.Changes[0].Ref != "BR-4" || got.Changes[0].Edit != "contract_change" || len(got.Paths) != 1 {
 		t.Fatal(got)
 	}
 	f.tryWrite("session", "rules", map[string]any{

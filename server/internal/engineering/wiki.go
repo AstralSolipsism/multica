@@ -400,6 +400,11 @@ func (idx *WikiIndex) resolveSection(link WikiLink, page int) WikiLink {
 
 var wikiMarkdownParser = goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(wikiInlines))
 
+// ParseWikiMarkdown preserves source offsets for callers comparing Wiki fragments.
+func ParseWikiMarkdown(source []byte) ast.Node {
+	return wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+}
+
 // ExtractWikiLinks walks the goldmark AST and returns every `[[…]]` occurrence
 // in document order. Inline code and fenced code blocks never produce links.
 func ExtractWikiLinks(content string) []string {
@@ -643,7 +648,7 @@ func SearchSnippet(pageID, slug, title, content, query string) SearchHit {
 func WalkWikiCode(markdown string, visit func(language string, block *ast.FencedCodeBlock, offset int)) {
 	base := ParseFrontmatter(markdown).EndOffset
 	source := []byte(markdown[base:])
-	doc := wikiMarkdownParser.Parser().Parse(text.NewReader(source))
+	doc := ParseWikiMarkdown(source)
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if block, ok := n.(*ast.FencedCodeBlock); ok && entering {
 			visit(string(block.Language(source)), block, base)
