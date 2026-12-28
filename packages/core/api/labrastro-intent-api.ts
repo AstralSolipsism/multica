@@ -29,7 +29,7 @@ export function parseIntentDiscussion(body: string) {
 
 const origin = z.object({ page_slug: text, section: text, revision_number: z.number(), clause_id: text });
 const model = z.object({
-  origin, policies: strings, policy: optionalText, required_lanes: strings,
+  origin, schema: optionalText, policies: strings, policy: optionalText, required_lanes: strings,
   spec_sha256: z.string(), event_sha256: z.string(), diagnostics: list(z.unknown()),
 });
 const receipt = z.object({
@@ -52,7 +52,7 @@ const result = z.object({
   evaluations: z.unknown(), observations: z.unknown(), findings: list(finding),
 });
 const report = z.object({
-  receipt, contract: model.pick({ origin: true, policy: true, spec_sha256: true, event_sha256: true })
+  receipt, contract: model.pick({ origin: true, schema: true, policy: true, spec_sha256: true, event_sha256: true })
     .extend({ contract_snapshot_sha256: optionalText }),
   patch: z.object({ commit_sha: text, head_sha: optionalText, base_sha: optionalText }).nullish(),
   results: list(result), validity: strings, recovery_action: optionalText,

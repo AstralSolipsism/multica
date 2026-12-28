@@ -50,8 +50,10 @@ function Findings({ report }: { report: IntentReport }) {
     <div className="text-caption text-muted-foreground">#{result.attempt} · {result.id}</div>
     {result.findings.map((f, i) => <article key={i} className="space-y-1 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Source kind={f.source} /><strong>{t($ => $.intent[f.status])}</strong>
-        {t($ => $.intent[f.lane])} · {f.policy} · {f.trace_id}
+        {(f.source !== "observed" || f.status !== "unverified" || (Array.isArray(result.observations) && result.observations.length > 0)) &&
+          <Source kind={f.source} />}
+        <strong>{t($ => $.intent[f.status])}</strong>
+        {[t($ => $.intent[f.lane]), f.policy, f.trace_id].filter(Boolean).join(" · ")}
       </div>
       {f.first_diff && <p className="font-mono">#{f.first_diff.step} · {f.first_diff.event} ·
         {" "}{t($ => $.intent.expected)} {display(f.first_diff.expected)} · {t($ => $.intent.actual)} {display(f.first_diff.actual)}</p>}
@@ -81,7 +83,9 @@ function Report({ scope, id, target, reuse, bound }: {
     <Receipt scope={scope} item={receipt} canConfirm={!validity.length &&
       (receipt.scene === "delivery" || (bound && receipt.scene === "investigation"))} />
     <div className="text-caption">
-      {contract.origin.page_slug}#{contract.origin.section} · {t($ => $.wiki.versionPill, { number: contract.origin.revision_number })} · {contract.policy}
+      {contract.origin.page_slug}#{contract.origin.section} · {[
+        t($ => $.wiki.versionPill, { number: contract.origin.revision_number }), contract.schema, contract.policy,
+      ].filter(Boolean).join(" · ")}
       {patch && <p className="font-mono">{[patch.base_sha, patch.head_sha || patch.commit_sha].filter(Boolean).join(" → ")}</p>}
     </div>
     {validity.length > 0 && <p className="text-warning">{t($ => $.intent.history)} · {validity.join(", ")}</p>}
@@ -139,7 +143,9 @@ export function Evidence({ scope, target, evidence, reuse }: {
       </Button>)}
     </div>}
     {model?.isError ? <Unavailable error={model.error} retry={model.refetch} /> : model?.data &&
-      <details className="text-caption"><summary className="cursor-pointer">{t($ => $.wiki.clauseVersions)} · {model.data.policy}</summary>
+      <details className="text-caption"><summary className="cursor-pointer">{[
+        t($ => $.wiki.clauseVersions), model.data.schema, model.data.policy,
+      ].filter(Boolean).join(" · ")}</summary>
         <pre className="overflow-auto">{JSON.stringify(model.data, null, 2)}</pre></details>}
     {list.isError ? <Unavailable error={list.error} retry={list.refetch} /> :
       list.isLoading || model?.isLoading ? <Skeleton aria-busy="true" className="h-8" /> :

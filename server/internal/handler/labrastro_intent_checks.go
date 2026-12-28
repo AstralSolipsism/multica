@@ -14,13 +14,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
+	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 	replay "github.com/multica-ai/multica/server/internal/engineering/intentreplay"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/yuin/goldmark/ast"
 )
 
 func (h *Handler) RegisterLabrastroIntentCheckRoutes(r chi.Router) {
@@ -46,6 +45,7 @@ type intentOrigin struct {
 	Base      int32       `json:"base_revision_number,omitempty"`
 }
 type intentContract struct {
+	Schema      string           `json:"schema,omitempty"`
 	Origin      intentOrigin     `json:"origin"`
 	Policy      *string          `json:"policy"`
 	Policies    []string         `json:"policies"`
@@ -159,7 +159,7 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		return err
 	}
 	impl := slices.Contains(req.Lanes, "implementation")
-	if req.Schema != "intent.v1" || strings.TrimSpace(req.ID) == "" || len(req.ID) > 128 || req.Page == "" || req.Section == "" || req.Number < 1 || req.Proposal.Valid && req.Candidate != nil || !replay.ValidLanes(req.Lanes) || impl != (req.Patch != nil) || !req.Requested.Valid() || req.Requested.Wall == 0 || req.Requested.CPU == 0 || req.Requested.Memory == 0 || impl && req.Requested.DB < 1 {
+	if !intentmodel.Supported(req.Schema) || strings.TrimSpace(req.ID) == "" || len(req.ID) > 128 || req.Page == "" || req.Section == "" || req.Number < 1 || req.Proposal.Valid && req.Candidate != nil || !intentmodel.ValidLanes(req.Lanes) || impl != (req.Patch != nil) || !req.Requested.Valid() || req.Requested.Wall == 0 || req.Requested.CPU == 0 || req.Requested.Memory == 0 || impl && req.Requested.DB < 1 {
 		return baselineError(422, "invalid_intent_request")
 	}
 	target, ok := a.changeTarget(ctx, w, req.Page, req.Number)
@@ -292,6 +292,7 @@ func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
 // Called with the engineering project locked, serializing reservations and
 // idempotency checks with binding changes and confirmation decisions.
 func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateIntentCheckParams, in replay.Input, c intentContract, requested replay.Resources) (db.ProjectIntentCheck, bool, error) {
+	c.Schema = in.Schema
 	c.Policy, c.Policies, c.Spec, c.Events = in.Policy, in.Policies, in.Spec, in.Events
 	p.Contract = intentJSON(c)
 	p.Input = intentJSON(in)
@@ -329,7 +330,7 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 			if err = json.Unmarshal(p.Patch, &patch); err != nil {
 				return old, false, err
 			}
-			reuse = last.CollectionSha256.String == replay.Collection(patch, in.Scenario)
+			reuse = last.CollectionSha256.String == replay.Collection(patch, in.Manifest)
 		}
 		if err = json.Unmarshal(old.Budget, &b); err != nil {
 			return old, false, err
@@ -903,9 +904,10 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	}
 	tools := map[string]any{"spec_sha256": in.Spec, "event_sha256": in.Events, "adapter_id": in.Scenario.Adapter, "quint": in.Scenario.Quint}
 	var readings replay.Readings
+	var values map[string][]int
 	if slices.Contains(in.Lanes, "implementation") {
 		start := time.Now()
-		digest := replay.Collection(patch, in.Scenario)
+		digest := replay.Collection(patch, in.Manifest)
 		key := pgtype.Text{String: digest, Valid: digest != ""}
 		if key.Valid && row.Audience == "project" {
 			prev, err := h.Queries.ReusableIntentResult(ctx, db.ReusableIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, IssueID: row.IssueID, ClauseID: row.ClauseID, CollectionSha256: key})
@@ -920,7 +922,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 			}
 		}
 		if !rec.ReusedResultID.Valid && key.Valid {
-			capture, err := replay.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Scenario, limit)
+			capture, err := replay.Collect(ctx, row.WorkspaceID.String(), row.ProjectID.String(), patch, in.Manifest, limit)
 			used = capture.Used
 			if err != nil {
 				tools["collection_error"] = "isolated_replay_unavailable"
@@ -933,7 +935,8 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 				tools["stages"] = capture.Timings
 			}
 		}
-		if _, ok := readings.Values(in.Scenario.Traces); ok {
+		if v, ok := readings.Values(in.Scenario.Traces); ok {
+			values = v
 			rec.CollectionSha256 = key
 		}
 		if len(readings.Observations) > 0 {
@@ -959,7 +962,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 		return rec, used
 	}
 	start := time.Now()
-	raw, err := evaluator.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": "intent.v1", "contract": json.RawMessage(row.Contract), "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
+	raw, err := evaluator.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": in.Schema, "values": values, "contract": json.RawMessage(row.Contract), "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
 	var model struct {
 		intentEvidence
 		Tools json.RawMessage `json:"tools"`
@@ -984,7 +987,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 		}
 		_ = json.Unmarshal(model.Controls, &controls)
 		valid := controls.Passed && model.Reason == ""
-		if valid && in.Policy != nil && slices.Contains(in.Lanes, "implementation") && replay.Collection(patch, in.Scenario) != "" {
+		if valid && in.Schema == intentmodel.V1 && in.Policy != nil && slices.Contains(in.Lanes, "implementation") && replay.Collection(patch, in.Manifest) != "" {
 			control, ok := replay.ActivationControl(in, model.Evaluations)
 			tools["negative_control"] = control
 			valid = ok
@@ -996,49 +999,25 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	return rec, used
 }
 
-func intentBlocks(body string) (map[string]string, bool) {
-	blocks := map[string]string{}
-	invalid := false
-	engineering.WalkWikiCode(body, func(lang string, b *ast.FencedCodeBlock, base int) {
-		switch lang {
-		case "intent-events", "vdmsl", "quint":
-		default:
-			return
-		}
-		src := []byte(body[base:])
-		if _, exists := blocks[lang]; exists || strings.TrimSpace(string(b.Info.Text(src))) != lang {
-			invalid = true
-		}
-		s := strings.TrimPrefix(strings.ReplaceAll(string(b.Lines().Value(src)), "\r\n", "\n"), "\ufeff")
-		blocks[lang] = strings.TrimRight(s, "\n") + "\n"
-	})
-	return blocks, invalid
-}
-
-// Inspect only the execution manifest here. Evaluation and type checking belong
-// to the model service. A broken declaration is distinct from ordinary prose.
+// Freeze exactly the declaration inspected by the read-only endpoint.
+// Keep invalid declarations visible to mandatory delivery checks.
 func freezeIntent(body string) (in replay.Input, declared bool) {
-	blocks, invalid := intentBlocks(body)
-	declared = len(blocks) != 0
-	if !declared {
-		return
-	}
-	var manifest map[string]any
-	raw := []byte(blocks["intent-events"])
-	decoder := json.NewDecoder(strings.NewReader(blocks["intent-events"]))
-	decoder.UseNumber()
-	if !in.Manifest.Decode(raw) || decoder.Decode(&manifest) != nil || in.Schema != "intent.v1" || !replay.ValidLanes(in.Lanes) || len(in.Policies) == 0 || len(in.Scenario.Traces) == 0 || strings.TrimSpace(blocks["vdmsl"]) == "" {
-		invalid = true
+	m, raw := intentmodel.Parse(body, 1)
+	if m.Schema == "" && len(m.Diagnostics) == 0 {
+		return in, false
 	}
 	in.Markdown = body
-	in.Spec = replay.Digest([]byte(blocks["vdmsl"] + blocks["quint"]))
-	in.Events = replay.Hash(manifest)
-	in.Invalid = invalid
-	if invalid {
-		in.Events = replay.Digest(raw)
-		if !replay.ValidLanes(in.Lanes) {
+	in.Spec, in.Events = m.SpecSHA, m.EventSHA
+	in.Invalid = len(m.Diagnostics) > 0
+	if err := json.Unmarshal(raw, &in.Manifest); err != nil {
+		in.Invalid = true
+	}
+	if in.Invalid {
+		in.Schema = m.Schema
+		in.Events = replay.Digest([]byte(body))
+		if !intentmodel.ValidLanes(in.Lanes) {
 			in.Lanes = []string{"design"}
 		}
 	}
-	return
+	return in, true
 }

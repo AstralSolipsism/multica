@@ -3,12 +3,13 @@ package intentmodel
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 )
 
-func activation(t *testing.T) string {
+func activationBody(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/activation.md")
 	if err != nil {
@@ -23,7 +24,7 @@ func input(t *testing.T, md string) request {
 	if len(s.Diagnostics) > 0 {
 		t.Fatal(s.Diagnostics)
 	}
-	return request{Schema: schema, Markdown: md, Scenario: s.scenario, Contract: s.Manifest, Limits: limits{30000, 20000, 1024}}
+	return request{Schema: s.Schema, Markdown: md, Scenario: s.scenario, Contract: s.Manifest, Limits: limits{30000, 20000, 1024}}
 }
 
 func evaluate(t *testing.T, req request) result {
@@ -48,16 +49,16 @@ func unverified(t *testing.T, r result, reason string) {
 }
 
 func localModel(t *testing.T) string {
-	md, _, _ := strings.Cut(activation(t), "```quint")
+	md, _, _ := strings.Cut(activationBody(t), "```quint")
 	md = strings.Replace(md, ",\n    \"quint\":{\"max_steps\":3,\"max_samples\":200,\"seed\":1888}", "", 1)
 	return md
 }
 
 func TestRejectIncompleteTrace(t *testing.T) {
-	req := input(t, activation(t))
+	req := input(t, activationBody(t))
 	req.Markdown = strings.Replace(req.Markdown, `["A","P","B"]`, `["A","P"]`, 1)
 	unverified(t, evaluate(t, req), "invalid_or_changed_model")
-	req = input(t, activation(t))
+	req = input(t, activationBody(t))
 	req.Values = map[string]readings{"PAB": {0, 1, 1}, "PBA": {0, 0, 1}, "BPA": {0, 0, 1}, "APB": {0, 0}, "ABP": {0, 0, 0}, "BAP": {0, 0, 0}}
 	unverified(t, evaluate(t, req), "incomplete_values")
 	if os.Getenv("VDMJ_JAR") != "" {
@@ -68,7 +69,7 @@ func TestRejectIncompleteTrace(t *testing.T) {
 }
 
 func TestIntentFences(t *testing.T) {
-	md := activation(t)
+	md := activationBody(t)
 	s := extract(md, 1)
 	edited := strings.Replace(md, `"policy":"replay",`, "", 1)
 	edited = strings.Replace(edited, `"schema":`, `"policy": "replay", "schema":`, 1)
@@ -87,7 +88,7 @@ func TestIntentFences(t *testing.T) {
 }
 
 func TestUnavailableTool(t *testing.T) {
-	req := input(t, activation(t))
+	req := input(t, activationBody(t))
 	t.Setenv("VDMJ_JAR", "")
 	unverified(t, evaluate(t, req), "vdmj_4.7.0_unavailable")
 	req.Markdown = strings.Replace(req.Markdown, "<Old>", "<Other>", 1)
@@ -98,14 +99,14 @@ func TestActivation(t *testing.T) {
 	if os.Getenv("VDMJ_JAR") == "" {
 		t.Skip("set VDMJ_JAR to run the pinned toolchain")
 	}
-	md := activation(t)
+	md := activationBody(t)
 	req := input(t, md)
 	req.Values = map[string]readings{"PAB": {0, 1, 1}, "PBA": {0, 0, 1}, "BPA": {0, 0, 1}, "APB": {0, 0, 1}, "ABP": {0, 0, 0}, "BAP": {0, 0, 0}}
 	r := evaluate(t, req)
 	if r.Reason != "" || len(r.Evaluations) != 12 || len(r.Comparisons) != 3 || !r.Controls.Passed || r.Controls.Mutant == nil {
 		t.Fatalf("%+v", r)
 	}
-	if d := r.Comparisons[0]; d.TraceID != "APB" || *d.FirstDiff != (difference{step{2, "P", 0}, 1}) {
+	if d := r.Comparisons[0]; d.TraceID != "APB" || !reflect.DeepEqual(*d.FirstDiff, difference{step{2, "P", Expectation{0}}, Expectation{1}}) {
 		t.Fatal(d)
 	}
 	for i, want := range []string{"011", "001", "001", "000", "000", "000", "011", "001", "001", "011", "001", "001"} {
@@ -118,14 +119,14 @@ func TestActivation(t *testing.T) {
 			t.Fatal(ev)
 		}
 		for j, s := range ev.Steps {
-			if s.Expected != int(want[j]-'0') || s.Step != j+1 || s.Event != ev.TraceID[j:j+1] {
+			if !slices.Equal(s.Expected, Expectation{int(want[j] - '0')}) || s.Step != j+1 || s.Event != ev.TraceID[j:j+1] {
 				t.Fatal(ev)
 			}
 		}
 	}
 	mutant := r.Controls.Mutant
-	diff := difference{step{3, "B", 0}, 1}
-	if *r.Evaluations[3].FirstDiff != diff || len(mutant.Steps) != 3 || mutant.Policy != "looseStep" || !slices.Equal(mutant.Counterexample, []string{"A", "P", "B"}) || *mutant.FirstDiff != diff || r.Tools["looseStep"].(map[string]any)["seed"] != "0x769" {
+	diff := difference{step{3, "B", Expectation{0}}, Expectation{1}}
+	if !reflect.DeepEqual(*r.Evaluations[3].FirstDiff, diff) || len(mutant.Steps) != 3 || mutant.Policy != "looseStep" || !slices.Equal(mutant.Counterexample, []string{"A", "P", "B"}) || !reflect.DeepEqual(*mutant.FirstDiff, diff) || r.Tools["looseStep"].(map[string]any)["seed"] != "0x769" {
 		t.Fatal(mutant, r.Tools)
 	}
 	t.Log(r.Tools)
@@ -143,11 +144,11 @@ func TestActivationTriggers(t *testing.T) {
 	}
 	// A later sample must not replace the shorter replay counterexample.
 	replay.recordViolation(apb)
-	if !slices.Equal(replay.Counterexample, apb[:2]) || *replay.FirstDiff != (difference{step{2, "P", 0}, 1}) {
+	if !slices.Equal(replay.Counterexample, apb[:2]) || !reflect.DeepEqual(*replay.FirstDiff, difference{step{2, "P", Expectation{0}}, Expectation{1}}) {
 		t.Fatal(replay)
 	}
 	approval.checkTrigger(apb, false, true)
-	if !slices.Equal(approval.Counterexample, apb) || *approval.FirstDiff != (difference{step{3, "B", 0}, 1}) {
+	if !slices.Equal(approval.Counterexample, apb) || !reflect.DeepEqual(*approval.FirstDiff, difference{step{3, "B", Expectation{0}}, Expectation{1}}) {
 		t.Fatal(approval)
 	}
 }
@@ -156,7 +157,7 @@ func TestCandidateViolation(t *testing.T) {
 	if os.Getenv("VDMJ_JAR") == "" {
 		t.Skip("set VDMJ_JAR to run the pinned toolchain")
 	}
-	for name, md := range map[string]string{"local": localModel(t), "withQuint": activation(t)} {
+	for name, md := range map[string]string{"local": localModel(t), "withQuint": activationBody(t)} {
 		t.Run(name, func(t *testing.T) {
 			// Delay activation past approval when P is second, making B trigger APB.
 			const done = "<DoneA> in set elems events(1,...,i)"
@@ -176,7 +177,7 @@ func TestCandidateViolation(t *testing.T) {
 			}
 			ev := violations[0]
 			if ev.Policy != "onApproval" || ev.TraceID != "APB" || !slices.Equal(ev.Counterexample, []string{"A", "P", "B"}) ||
-				ev.FirstDiff == nil || *ev.FirstDiff != (difference{step{3, "B", 0}, 1}) {
+				ev.FirstDiff == nil || !reflect.DeepEqual(*ev.FirstDiff, difference{step{3, "B", Expectation{0}}, Expectation{1}}) {
 				t.Fatal(ev)
 			}
 		})
@@ -207,7 +208,7 @@ func TestApprovalTrigger(t *testing.T) {
 	}
 	// Run the same APB schedule with approval activation and the original
 	// A-only invariant. A qualified P is legitimate under this policy.
-	md := strings.Replace(activation(t), `"policy":"replay"`, `"policy":"onApproval"`, 1)
+	md := strings.Replace(activationBody(t), `"policy":"replay"`, `"policy":"onApproval"`, 1)
 	md = strings.Replace(md, `"max_samples":200,"seed":1888`, `"max_samples":1,"seed":1897`, 1)
 	md = strings.Replace(md, "active or (approved", `active or (e == "approveA" and doneA) or (approved`, 1)
 	md = strings.Replace(md, "  action looseStep = move(true)", "", 1)

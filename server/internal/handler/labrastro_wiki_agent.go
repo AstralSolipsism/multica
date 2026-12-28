@@ -16,6 +16,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
+	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -548,8 +549,7 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 	if turn.Proposal == nil {
 		// A standalone model snippet can be proposed for diagnostics. The
 		// intent-events manifest requires explicit consent even if malformed.
-		blocks, _ := intentBlocks(req.Content)
-		if _, manifest := blocks["intent-events"]; manifest {
+		if intentmodel.HasEvents(req.Content) {
 			return baselineError(403, "intent_proposal_required")
 		}
 	}
