@@ -18,9 +18,14 @@ const settings = z.object({
   last_checked_at: z.string().nullish(), turns: z.array(turn).default([]),
 });
 const proposal = z.object({
+  task_id: z.string().optional(),
   id: z.string(), status: z.string(), page_slug: z.string(), section: z.string(),
   base_revision_number: z.number(), reason: z.string(), content_markdown: z.string(),
 });
+export type WikiQuestion = ImpactRequest & {
+  question: string;
+  intent_proposal?: { binding_epoch: number; content_markdown: string; reason: string };
+};
 export type WikiAgent = z.infer<typeof settings>;
 export type WikiTurn = z.infer<typeof turn>;
 export type WikiProposal = z.infer<typeof proposal>;
@@ -46,10 +51,10 @@ const methods = {
     const raw = await clientFetch(this, path, { method: "PATCH", headers: headers(wsId), body: JSON.stringify(input) });
     return parseRequiredResponse<WikiAgent>(raw, settings, path);
   },
-  async askWikiAgent(this: ApiClient, wsId: string, projectId: string, input: ImpactRequest & { question: string }) {
+  async askWikiAgent(this: ApiClient, wsId: string, projectId: string, input: WikiQuestion) {
     const path = endpoint(projectId) + "/sessions";
     const raw = await clientFetch(this, path, { method: "POST", headers: headers(wsId), body: JSON.stringify(input) });
-    return parseRequiredResponse<{ task_id: string }>(raw, z.object({ task_id: z.string() }), path);
+    return parseRequiredResponse<{ task_id: string }>(raw, z.object({ task_id: z.string().min(1) }), path);
   },
   async wikiAgentProposals(this: ApiClient, wsId: string, projectId: string, signal: AbortSignal) {
     const path = endpoint(projectId) + "/proposals";

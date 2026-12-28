@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { ImpactRequest } from "../api/labrastro-impact-preview-api";
-import type { WikiDecision, WikiSettings } from "../api/labrastro-wiki-agent-api";
+import type { WikiDecision, WikiQuestion, WikiSettings } from "../api/labrastro-wiki-agent-api";
 import { engineeringProjectKeys } from "./engineering-query-keys";
 import { clauseBindingKeys } from "./clause-binding-queries";
 import { wikiAgentKey } from "./wiki-agent-queries";
@@ -27,7 +26,7 @@ export function useWikiAgentActions(wsId: string, projectId: string) {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: wikiAgentKey(wsId, projectId) });
   const ask = useMutation({
-    mutationFn: (input: ImpactRequest & { question: string }) => api.askWikiAgent(wsId, projectId, input),
+    mutationFn: (input: WikiQuestion) => api.askWikiAgent(wsId, projectId, input),
     onSuccess: refresh, retry: false,
   });
   const configure = useMutation({
