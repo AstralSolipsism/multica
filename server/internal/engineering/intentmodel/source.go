@@ -14,7 +14,12 @@ import (
 	"github.com/yuin/goldmark/ast"
 )
 
-const schema = "intent.v1"
+const (
+	V1 = "intent.v1"
+	V2 = "intent.v2"
+)
+
+func Supported(version string) bool { return version == V1 || version == V2 }
 
 type Diagnostic struct {
 	Line int    `json:"line"`
@@ -22,6 +27,7 @@ type Diagnostic struct {
 }
 
 type Manifest struct {
+	Schema        string       `json:"schema,omitempty"`
 	Policies      []string     `json:"policies"`
 	Policy        *string      `json:"policy"`
 	RequiredLanes []string     `json:"required_lanes"`
@@ -35,14 +41,37 @@ type source struct {
 	vdm, quint string
 	lines      map[string]int
 	scenario   json.RawMessage
-	inputs     scenario
+	schedule
+	legacy activation
+	spec   specification
+	events json.RawMessage
 }
 
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 
+// Parse returns the original event declaration for freezing alongside the
+// same diagnostics and hashes served by the read-only manifest endpoint.
+func Parse(body string, firstLine int) (Manifest, json.RawMessage) {
+	s := extract(body, firstLine)
+	return s.Manifest, s.events
+}
+
+func strict(raw []byte, dst any) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return json.Valid(raw) && d.Decode(dst) == nil
+}
+
 // Inspect is deliberately independent of tool installation and execution.
 func Inspect(body string, firstLine int) Manifest {
 	return extract(body, firstLine).Manifest
+}
+
+// HasEvents also detects malformed declarations for proposal authorization.
+func HasEvents(body string) bool {
+	found := false
+	engineering.WalkWikiCode(body, func(lang string, _ *ast.FencedCodeBlock, _ int) { found = found || lang == "intent-events" })
+	return found
 }
 
 func canonical(raw json.RawMessage) string {
@@ -62,16 +91,19 @@ func extract(body string, firstLine int) source {
 	body = strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
 	data := []byte(body)
 	blocks := map[string]string{}
+	badEvents := false
 	engineering.WalkWikiCode(body, func(lang string, b *ast.FencedCodeBlock, base int) {
 		if lang != "vdmsl" && lang != "intent-events" && lang != "quint" {
 			return
 		}
 		line := firstLine + bytes.Count(data[:base+b.Info.Segment.Start], []byte("\n"))
 		if string(b.Info.Segment.Value(data[base:])) != lang {
+			badEvents = badEvents || lang == "intent-events"
 			report(line, "invalid_"+lang+"_info")
 			return
 		}
 		if _, ok := blocks[lang]; ok {
+			badEvents = badEvents || lang == "intent-events"
 			report(line, "duplicate_"+lang)
 			return
 		}
@@ -92,6 +124,7 @@ func extract(body string, firstLine int) source {
 		s.SpecSHA = digest(s.vdm + s.quint)
 	}
 	raw := json.RawMessage(blocks["intent-events"])
+	s.events = raw
 	if len(raw) == 0 {
 		report(firstLine, "missing_intent-events")
 		return s
@@ -103,19 +136,36 @@ func extract(body string, firstLine int) source {
 		RequiredLanes []string        `json:"required_lanes"`
 		Scenario      json.RawMessage `json:"scenario"`
 	}
-	if json.Unmarshal(raw, &e) != nil || e.Schema != schema || len(e.Policies) == 0 || e.Policy != nil && !slices.Contains(e.Policies, *e.Policy) || e.RequiredLanes == nil ||
-		json.Unmarshal(e.Scenario, &s.inputs) != nil || !s.inputs.valid(e.Policies) || (s.quint != "") != (s.inputs.Quint != nil) {
+	if badEvents || !strict(raw, &e) || !Supported(e.Schema) || len(e.Policies) == 0 ||
+		e.Policy != nil && !slices.Contains(e.Policies, *e.Policy) || !ValidLanes(e.RequiredLanes) || !s.load(e.Schema, e.Scenario, e.Policies) {
 		report(s.lines["intent-events"], "invalid_intent_events")
 		return s
 	}
-	for _, lane := range e.RequiredLanes {
-		if lane != "design" && lane != "implementation" {
-			report(s.lines["intent-events"], "invalid_lane")
-			return s
-		}
+	s.Schema = e.Schema
+	if (s.quint != "") != (s.Quint != nil) {
+		report(s.lines["intent-events"], "inconsistent_quint")
 	}
 	s.Policies, s.Policy, s.RequiredLanes = e.Policies, e.Policy, e.RequiredLanes
 	s.scenario = e.Scenario
 	s.EventSHA = digest(canonical(raw))
 	return s
+}
+
+func (s *source) load(version string, raw json.RawMessage, policies []string) bool {
+	if version == V2 {
+		if !strict(raw, &s.spec) || !s.spec.valid(policies) {
+			return false
+		}
+		s.schedule = s.spec.schedule
+	} else {
+		if !strict(raw, &s.legacy) || !s.legacy.valid(policies) {
+			return false
+		}
+		s.schedule = s.legacy.schedule
+	}
+	return true
+}
+
+func ValidLanes(lanes []string) bool {
+	return len(lanes) == 1 && (lanes[0] == "design" || lanes[0] == "implementation") || len(lanes) == 2 && slices.Contains(lanes, "design") && slices.Contains(lanes, "implementation")
 }

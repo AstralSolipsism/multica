@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 )
 
 //go:embed adapter_test.go.txt
@@ -56,8 +57,20 @@ func strict(raw []byte, v any) bool {
 	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
 }
 
+func hasAdapter(m Manifest) bool {
+	return m.Schema == intentmodel.V1 || m.Schema == intentmodel.V2 && m.Scenario.Adapter == "br4"
+}
+
 // Project only the typed operations supported by the BR-4 fixture.
-func project(s Scenario) ([]sequence, error) {
+func project(m Manifest) ([]sequence, error) {
+	s := m.Scenario
+	if !hasAdapter(m) {
+		return nil, errors.New("unsupported schema or adapter")
+	}
+	if m.Schema == intentmodel.V2 {
+		return projectActivation(s)
+	}
+
 	var f fixture
 	bad := errors.New("unsupported fixture or incomplete event coverage")
 	if !strict(s.Fixture, &f) || f.Basis == "" || f.Target == "" || f.Target == f.Basis || f.Initial.Approved == nil || *f.Initial.Approved || f.Initial.Effective == nil || *f.Initial.Effective != 0 || f.Initial.Done == nil || len(f.Initial.Done) != 0 || len(f.Changes) != 2 || !slices.Contains(f.Changes, "A") || !slices.Contains(f.Changes, "B") || len(s.Traces) != 6 || len(s.Defs) != 3 {
@@ -99,16 +112,58 @@ func project(s Scenario) ([]sequence, error) {
 	return out, nil
 }
 
+// The BR-4 overlay starts with neither approval nor completed issues and
+// the original version effective. Only the projected operations leave here.
+func projectActivation(s Scenario) ([]sequence, error) {
+	bad := errors.New("unsupported activation projection")
+	var f struct{ Initial []int }
+	if json.Unmarshal(s.Fixture, &f) != nil || !slices.Equal(f.Initial, []int{0, 0, 0, 0}) {
+		return nil, bad
+	}
+	initial := fixture{Basis: "old", Target: "new", Changes: []string{"A", "B"}}
+	initial.Initial.Approved = new(bool)
+	initial.Initial.Done = []string{}
+	initial.Initial.Effective = new(int)
+	var out []sequence
+	for _, trace := range s.Traces {
+		seq := sequence{Trace: trace.ID, Fixture: initial}
+		for _, id := range trace.Events {
+			var op struct {
+				Kind string
+				Args []int
+			}
+			if !strict(s.Defs[id], &op) || len(op.Args) != 0 {
+				return nil, bad
+			}
+			event := operation{ID: id, Kind: "done"}
+			switch op.Kind {
+			case "ApproveA":
+				event.Kind, event.Rule = "approve", "on_bound_issues_done"
+				event.Scope = &scope{"bound_issues", []string{"A"}}
+			case "DoneA":
+				event.Issue = "A"
+			case "DoneB":
+				event.Issue = "B"
+			default:
+				return nil, bad
+			}
+			seq.Events = append(seq.Events, event)
+		}
+		out = append(out, seq)
+	}
+	return out, nil
+}
+
 func Environment() string {
 	return Hash([]string{os.Getenv("MULTICA_INTENT_IMAGE"), Digest(overlay), Digest([]byte(runScript))})
 }
 
-func Collection(p Patch, s Scenario) string {
-	seq, err := project(s)
+func Collection(p Patch, m Manifest) string {
+	seq, err := project(m)
 	if err != nil {
 		return ""
 	}
-	return Hash([]any{p, seq, s.Adapter, Environment()})
+	return Hash([]any{p, m.Schema, seq, m.Scenario.Adapter, Environment()})
 }
 
 // The offline image provides Go, the pinned module cache, PostgreSQL binaries
@@ -143,8 +198,8 @@ printf '}'
 `
 
 // Prepare writes the same input projection for the sandbox and trusted integration tests.
-func Prepare(dir, root, mount string, scenario Scenario) error {
-	seq, err := project(scenario)
+func Prepare(dir, root, mount string, m Manifest) error {
+	seq, err := project(m)
 	if err != nil {
 		return err
 	}
@@ -180,7 +235,7 @@ type Capture struct {
 	Timings  map[string]int64 `json:"timings"`
 }
 
-func Collect(ctx context.Context, workspace, projectID string, p Patch, s Scenario, limit Resources) (Capture, error) {
+func Collect(ctx context.Context, workspace, projectID string, p Patch, m Manifest, limit Resources) (Capture, error) {
 	var result Capture
 
 	image, store := os.Getenv("MULTICA_INTENT_IMAGE"), os.Getenv("MULTICA_INTENT_MIRRORS")
@@ -195,7 +250,7 @@ func Collect(ctx context.Context, workspace, projectID string, p Patch, s Scenar
 		return result, err
 	}
 	defer os.RemoveAll(dir)
-	if err = Prepare(dir, "/tmp/server", "/input", s); err != nil {
+	if err = Prepare(dir, "/tmp/server", "/input", m); err != nil {
 		return result, err
 	}
 	// Each project mirror is provisioned out of band. No URLs, Git credentials
@@ -234,7 +289,7 @@ func Collect(ctx context.Context, workspace, projectID string, p Patch, s Scenar
 	if !strict(out.buffer.Bytes(), &result) || !result.Used.Valid() || result.Used.DB != 1 || result.Used.CPU == 0 || result.Used.Memory == 0 {
 		return failed, errors.New("invalid fixture output")
 	}
-	if _, ok := result.Readings.Values(s.Traces); !ok {
+	if _, ok := result.Readings.Values(m.Scenario.Traces); !ok {
 		return failed, errors.New("incomplete fixture readings")
 	}
 	return result, nil

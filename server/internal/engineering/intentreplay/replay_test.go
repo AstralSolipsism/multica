@@ -1,6 +1,7 @@
 package intentreplay
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -55,10 +56,10 @@ func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 		{"PBA 001 unreachable", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			zero := 0
+			zero := []int{0}
 			evals := []Evaluation{
-				{Policy: policy, Trace: "yes", Steps: []Step{{Event: "P", Expected: &zero}, {Event: "B", Expected: &zero}, {Event: "A", Expected: &tc.pba}}},
-				{Policy: policy, Trace: "no", Steps: []Step{{Event: "A", Expected: &zero}, {Event: "P", Expected: &zero}, {Event: "B", Expected: &tc.apb}}},
+				{Policy: policy, Trace: "yes", Steps: []Step{{Event: "P", Expected: zero}, {Event: "B", Expected: zero}, {Event: "A", Expected: []int{tc.pba}}}},
+				{Policy: policy, Trace: "no", Steps: []Step{{Event: "A", Expected: zero}, {Event: "P", Expected: zero}, {Event: "B", Expected: []int{tc.apb}}}},
 			}
 			if _, ok := ActivationControl(in, evals); ok {
 				t.Fatal("one working control masked the other failure")
@@ -85,5 +86,44 @@ func TestDeliveryRecoveryReservation(t *testing.T) {
 	b.Used.Wall = request.Wall
 	if b.Reserve(Resources{}, b.Charge(), true) != "pending_confirmation" || !slices.Equal(b.Exceeded, []string{"task.wall_ms"}) {
 		t.Fatal(b)
+	}
+}
+
+func TestSpecObservation(t *testing.T) {
+	policy := "wait"
+	in := Input{Manifest: Manifest{Schema: "intent.v2", Policies: []string{policy}, Policy: &policy, Lanes: []string{"design", "implementation"}}}
+	in.Scenario = Scenario{
+		Adapter: "br4", Fixture: []byte(`{"initial":[0,0,0,0]}`),
+		Defs:   map[string]json.RawMessage{"approve": []byte(`{"kind":"ApproveA","args":[]}`), "finish": []byte(`{"kind":"DoneA","args":[]}`)},
+		Traces: []Trace{{"pair", []string{"approve", "finish"}}},
+	}
+	key := Collection(Patch{}, in.Manifest)
+	if key == "" {
+		t.Fatal("missing projection")
+	}
+	in.Policy = new("alternative")
+	if key != Collection(Patch{}, in.Manifest) {
+		t.Fatal("policy entered collection")
+	}
+	in.Policy = &policy
+	readings := Readings{Versions: map[string]Versions{"pair": {"old", "new"}}, Observations: []Observation{{"pair", 1, "old"}, {"pair", 2, "new"}}}
+	ev := Evaluation{Policy: policy, Trace: "pair", Steps: []Step{{Step: 1, Event: "approve", Expected: []int{0, 1}}, {Step: 2, Event: "finish", Expected: []int{0, 1}}}}
+	check := func(design, implementation string) {
+		t.Helper()
+		got := Compare(in, []Evaluation{ev}, readings, true)
+		if len(got) != 2 || got[0].Status != design || got[1].Status != implementation {
+			t.Fatal(got)
+		}
+	}
+	check("in_scope_pass", "unverified")
+	ev.Accepted = new(false)
+	check("in_scope_pass", "mismatch")
+	ev.Accepted = new(true)
+	check("in_scope_pass", "in_scope_pass")
+	ev.Steps[1].Expected = []int{}
+	check("unverified", "unverified")
+	in.Scenario.Adapter = ""
+	if Collection(Patch{}, in.Manifest) != "" {
+		t.Fatal("unknown adapter fell back to activation")
 	}
 }

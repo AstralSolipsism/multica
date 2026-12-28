@@ -27,7 +27,7 @@ const receipt = { check_id: "check", scene: "investigation", phase: "pending_con
 const invalid = { body: { code: "response_unreadable" } };
 const contract = {
   origin: { page_slug: "rules", section: "BR-4", revision_number: 3, clause_id: "rule" },
-  spec_sha256: "spec", event_sha256: "events",
+  schema: "intent.v2", spec_sha256: "spec", event_sha256: "events",
 };
 
 function responses(...bodies: unknown[]) {
@@ -62,7 +62,7 @@ it("keeps sparse and future findings readable but rejects a report for another c
     ] }] };
   responses(report, { ...report, receipt: { ...receipt, check_id: "other" } }, { receipt });
   const read = () => client.getIntentCheck("ws", "project", "check", signal);
-  await expect(read()).resolves.toMatchObject({ validity: [], results: [{ findings: [
+  await expect(read()).resolves.toMatchObject({ contract: { schema: "intent.v2" }, validity: [], results: [{ findings: [
     { source: "unknown", lane: "unknown", status: "unverified", trace_id: "", omissions: [] },
   ] }] });
   await expect(read()).rejects.toMatchObject(invalid);

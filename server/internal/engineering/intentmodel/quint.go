@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -19,6 +20,9 @@ type simulation struct {
 		States []struct {
 			LastEvent string
 			Active    *bool
+			Value     struct {
+				Integer string `json:"#bigint"`
+			}
 		}
 	} `json:"-"`
 }
@@ -36,7 +40,7 @@ func (s simulation) has(name string) bool {
 	return false
 }
 
-func (sim simulation) evidence(policy string, sc scenario) (evaluation, error) {
+func (sim simulation) evidence(policy string, sc activation) (evaluation, error) {
 	invalid := errors.New("incomplete_or_inconsistent_quint_trace")
 	states := sim.ITF.States
 	if sim.Seed == nil || len(states) < 2 || len(states) > 4 || states[0].Active == nil || *states[0].Active || states[0].LastEvent != "start" ||
@@ -67,20 +71,27 @@ func (sim simulation) evidence(policy string, sc scenario) (evaluation, error) {
 }
 
 func (r *result) sample(run *runner, s source) error {
-	sc := s.inputs
 	start := time.Now()
 	defer func() { r.Tools["quint_ms"] = time.Since(start).Milliseconds() }()
 	cli, err := run.quintCLI()
 	if err != nil {
 		return err
 	}
-	if err = run.write("activation.qnt", s.quint); err != nil {
+	file := "activation.qnt"
+	if s.Schema == V2 {
+		file = "intent.qnt"
+	}
+	if err = run.write(file, s.quint); err != nil {
 		return err
 	}
 	r.Tools["quint_sha256"] = digest(s.quint)
 	r.Tools["backend"] = "typescript"
-	r.Tools["sampling"] = sc.Quint
+	r.Tools["sampling"] = s.Quint
 	r.Tools["scope"] = "Bounded sampling only. Absence of a counterexample is not a proof."
+	if s.Schema == V2 {
+		return r.sampleSpec(run, s, cli)
+	}
+	sc := s.legacy
 	policy := s.Policies[0]
 	if s.Policy != nil {
 		policy = *s.Policy
@@ -90,7 +101,7 @@ func (r *result) sample(run *runner, s source) error {
 		if p == "onApproval" {
 			invariant = `eligibleTrigger or (lastEvent == "approveA" and approved and doneA)`
 		}
-		sim, err := run.simulate(cli, action, invariant, *sc.Quint)
+		sim, err := run.simulate(cli, "activation.qnt", action, invariant, *sc.Quint)
 		if err != nil {
 			return sim, err
 		}
@@ -131,4 +142,52 @@ func (r *result) sample(run *runner, s source) error {
 		_, err = check("looseStep", policy)
 	}
 	return err
+}
+
+// Each policy names an action and an invariant in the same Wiki module.
+// An ITF counterexample must map to a declared trace before it can be cited.
+func (r *result) sampleSpec(run *runner, s source, cli string) error {
+	samples := map[string]any{}
+	r.Tools["samples"] = samples
+	for policyIndex, p := range s.Policies {
+		entry := s.spec.Fixture.Entries[p]
+		sim, err := run.simulate(cli, "intent.qnt", entry.Action, entry.Invariant, *s.Quint)
+		if err != nil {
+			return err
+		}
+		states := sim.ITF.States
+		invalid := errors.New("incomplete_or_inconsistent_quint_trace")
+		if sim.Seed == nil || len(states) < 2 || len(states)-1 > s.Quint.MaxSteps {
+			return invalid
+		}
+		samples[p] = map[string]any{"status": sim.Status, "seed": fmt.Sprintf("0x%x", *sim.Seed)}
+		var prefix []string
+		for _, state := range states[1:] {
+			if _, ok := s.spec.Defs[state.LastEvent]; !ok {
+				return invalid
+			}
+			prefix = append(prefix, state.LastEvent)
+		}
+		if sim.Status == "ok" {
+			continue
+		}
+		last, err := strconv.Atoi(states[len(prefix)].Value.Integer)
+		if err != nil {
+			return invalid
+		}
+		matched := false
+		for i, t := range s.Traces {
+			if len(t.Events) < len(prefix) || !slices.Equal(t.Events[:len(prefix)], prefix) {
+				continue
+			}
+			ev := &r.Evaluations[len(s.Traces)*policyIndex+i]
+			ev.Counterexample = prefix
+			ev.FirstDiff = &difference{ev.Steps[len(prefix)-1], Expectation{last}}
+			matched = true
+		}
+		if !matched {
+			return invalid
+		}
+	}
+	return run.ctx.Err()
 }

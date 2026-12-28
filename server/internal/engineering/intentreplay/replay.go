@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 )
 
 type Evaluator interface {
@@ -53,31 +55,6 @@ type Input struct {
 	Invalid  bool   `json:"invalid,omitempty"`
 }
 
-// Raw sections retain their original field presence for the evaluator.
-// Validate them at admission, including design-only requests that never
-// pass through the collection adapter.
-func (m *Manifest) Decode(raw []byte) bool {
-	if !strict(raw, m) {
-		return false
-	}
-	s := m.Scenario
-	if s.Fixture != nil && !strict(s.Fixture, new(fixture)) {
-		return false
-	}
-	for _, op := range s.Defs {
-		if !strict(op, new(operation)) {
-			return false
-		}
-	}
-	var sampling struct {
-		Steps   int    `json:"max_steps"`
-		Samples int    `json:"max_samples"`
-		Seed    uint64 `json:"seed"`
-	}
-	return (s.Controls == nil || strict(s.Controls, new(controls))) &&
-		(s.Quint == nil || strict(s.Quint, &sampling))
-}
-
 func Digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 func Hash(v any) string {
 	b, err := json.Marshal(v)
@@ -85,10 +62,6 @@ func Hash(v any) string {
 		panic(err)
 	}
 	return Digest(b)
-}
-
-func ValidLanes(lanes []string) bool {
-	return len(lanes) == 1 && (lanes[0] == "design" || lanes[0] == "implementation") || len(lanes) == 2 && slices.Contains(lanes, "design") && slices.Contains(lanes, "implementation")
 }
 
 type Patch struct {
@@ -138,16 +111,16 @@ type Readings struct {
 	Observations []Observation       `json:"observations"`
 }
 type Step struct {
-	Step     int             `json:"step"`
-	Event    string          `json:"event"`
-	Expected *int            `json:"expected"`
-	State    json.RawMessage `json:"state,omitempty"`
+	Step     int                     `json:"step"`
+	Event    string                  `json:"event"`
+	Expected intentmodel.Expectation `json:"expected"`
+	State    json.RawMessage         `json:"state,omitempty"`
 }
 type Diff struct {
-	Step     int    `json:"step"`
-	Event    string `json:"event"`
-	Expected int    `json:"expected"`
-	Actual   int    `json:"actual"`
+	Step     int                     `json:"step"`
+	Event    string                  `json:"event"`
+	Expected intentmodel.Expectation `json:"expected"`
+	Actual   int                     `json:"actual"`
 }
 type Evaluation struct {
 	Policy         string          `json:"policy"`
@@ -223,7 +196,7 @@ func Compare(in Input, evals []Evaluation, r Readings, controls bool) []Finding 
 	index := map[key]Evaluation{}
 	for _, e := range evals {
 		k := key{e.Policy, e.Trace}
-		if _, ok := index[k]; ok || e.Reason != "" {
+		if _, ok := index[k]; ok {
 			return fail("incomplete_evaluation")
 		}
 		index[k] = e
@@ -238,21 +211,22 @@ func Compare(in Input, evals []Evaluation, r Readings, controls bool) []Finding 
 			}
 			delete(index, k)
 			for j, s := range e.Steps {
-				if s.Step != j+1 || s.Event != t.Events[j] || s.Expected == nil || (*s.Expected != 0 && *s.Expected != 1) {
+				if s.Step != j+1 || s.Event != t.Events[j] || s.Expected == nil || in.Schema != intentmodel.V2 && (len(s.Expected) != 1 || s.Expected[0] != 0 && s.Expected[0] != 1) {
 					return fail("invalid_step")
 				}
 			}
 			f := Finding{Policy: policy, Trace: t.ID, Lane: "design", Source: "derived", Status: "in_scope_pass", Scope: t.Events, Omissions: []string{"other event sequences", "retries", "crashes"}}
 			violation := len(e.Counterexample) > 0 && string(e.Counterexample) != "null" && string(e.Counterexample) != "false"
-			if e.Accepted != nil && !*e.Accepted && !violation {
-				return fail("missing_counterexample")
-			}
+
 			if violation {
 				if e.Diff == nil || e.Diff.Step < 1 || e.Diff.Step > len(t.Events) || e.Diff.Event != t.Events[e.Diff.Step-1] {
 					return fail("invalid_counterexample")
 				}
 				f.Status = "counterexample"
 				f.Diff = e.Diff
+			}
+			if e.Reason != "" || slices.ContainsFunc(e.Steps, func(s Step) bool { return len(s.Expected) == 0 }) {
+				f.Status, f.Reason, f.Recovery = "unverified", "undecided", "resolve the open step in the specification and rerun"
 			}
 			if slices.Contains(in.Lanes, "design") {
 				findings = append(findings, f)
@@ -265,6 +239,11 @@ func Compare(in Input, evals []Evaluation, r Readings, controls bool) []Finding 
 	if !slices.Contains(in.Lanes, "implementation") {
 		return findings
 	}
+	if !hasAdapter(in.Manifest) {
+		missing := Unverified([]string{"implementation"}, "adapter_unavailable")
+		missing[0].Recovery = "configure a compatible observation adapter and rerun"
+		return append(findings, missing...)
+	}
 	values, ok := r.Values(in.Scenario.Traces)
 	if !ok || in.Policy == nil || !slices.Contains(in.Policies, *in.Policy) {
 		return append(findings, Unverified([]string{"implementation"}, "missing_observations_or_policy")...)
@@ -273,7 +252,13 @@ func Compare(in Input, evals []Evaluation, r Readings, controls bool) []Finding 
 		if e.Policy != *in.Policy {
 			continue
 		}
-		findings = append(findings, compareTrace(e, values[e.Trace], "observed"))
+		f := compareTrace(e, values[e.Trace], "observed")
+		if f.Status != "unverified" && in.Schema == intentmodel.V2 && e.Accepted == nil {
+			f.Status, f.Reason, f.Recovery = "unverified", "missing_trace_verdict", "resolve the contract and recheck the complete trace"
+		} else if f.Status == "in_scope_pass" && e.Accepted != nil && !*e.Accepted {
+			f.Status, f.Reason = "mismatch", "complete_trace_rejected"
+		}
+		findings = append(findings, f)
 	}
 	return findings
 }
@@ -283,9 +268,13 @@ func compareTrace(e Evaluation, values []int, source string) Finding {
 	for i, s := range e.Steps {
 		f.Scope = append(f.Scope, s.Event)
 		actual := values[i]
-		if f.Diff == nil && actual != *s.Expected {
+		if len(s.Expected) == 0 || e.Reason != "" {
+			f.Status, f.Reason, f.Recovery = "unverified", "undecided", "resolve the open step in the specification and rerun"
+			return f
+		}
+		if f.Diff == nil && !slices.Contains(s.Expected, actual) {
 			f.Status = "mismatch"
-			f.Diff = &Diff{s.Step, s.Event, *s.Expected, actual}
+			f.Diff = &Diff{s.Step, s.Event, s.Expected, actual}
 		}
 	}
 	return f
