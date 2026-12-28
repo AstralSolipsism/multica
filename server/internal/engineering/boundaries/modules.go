@@ -208,16 +208,6 @@ func (m modules) resolve(mod manifest, file string, dep Import) (string, scope) 
 		spec = pkg
 	}
 	installed := strings.Contains("/"+dep.Resolved, "/node_modules/")
-	if path.Ext(file) != ".go" {
-		resource := spec
-		if dep.Resolved != "" && !named {
-			resource = dep.Resolved
-		}
-		resource, _, _ = strings.Cut(resource, "?")
-		if staticResource(resource) {
-			return "", external
-		}
-	}
 	switch {
 	case dep.Resolved != "" && !named && !installed:
 		return dep.Resolved, internal

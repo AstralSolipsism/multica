@@ -177,7 +177,7 @@ import (
 	for _, allowed := range []string{"core", "remote"} {
 		model.Edges = []c4.Edge{{Source: "api", Target: allowed}}
 		r, err := Check(model, "", files)
-		if err != nil || r.Status != "violated" || r.Allowed != 3 || r.Forbidden != 3 || r.Unknown != 4 || r.Uncovered != 0 {
+		if err != nil || r.Status != "violated" || r.Allowed != 4 || r.Forbidden != 3 || r.Unknown != 4 || r.Uncovered != 0 {
 			t.Fatal(r, err)
 		}
 		for _, f := range r.Findings {
@@ -185,9 +185,32 @@ import (
 				if f.File == "" || f.Line == 0 || f.MissingBasis == "" || f.RecoveryAction == "" {
 					t.Fatal(f)
 				}
-			} else if (f.Kind == "allowed") != (f.Target == allowed) {
+			} else if (f.Kind == "allowed") != (f.Target == allowed || f.Rule == "within_component") {
 				t.Fatal(f)
 			}
+		}
+	}
+}
+
+func TestResourceOwnership(t *testing.T) {
+	const css = "views/projects/components/engineering-baseline-callout.css"
+	for _, mapping := range []string{"views/projects", "pkg:@ui/views/projects"} {
+		model := &c4.C4CanvasModel{Elements: []c4.Element{
+			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
+			{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
+		}}
+		r, err := Check(model, "", []File{
+			{Path: "views/package.json", Content: `{"name":"@ui/views"}`, ContextOnly: true},
+			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../issues/theme.css"}}},
+			{Path: "views/issues/copy.ts", Imports: []Import{
+				{Line: 7, Specifier: "../projects/components/engineering-baseline-callout.css?inline"},
+				{Line: 8, Specifier: "@/callout", Resolved: css + "?url"},
+			}},
+		})
+		if err != nil || r.Status != "violated" || r.Uncovered != 1 || r.Forbidden != 3 || len(r.ChangedPaths) != 2 ||
+			r.ChangedPaths[0] != css || r.Findings[0].Rule != "missing_test_declaration" || r.Findings[0].Source != "wiki" ||
+			r.Findings[1].Target != "issues" || r.Findings[2].Target != "wiki" || r.Findings[3].Target != "wiki" {
+			t.Fatal(mapping, r, err)
 		}
 	}
 }

@@ -78,13 +78,35 @@ func classify(f Finding, edges []c4.Edge) Finding {
 	return f
 }
 
-// Prefer the concrete repository endpoint, then the model's package
-// namespace. Never discard an explicit mapping as an ordinary dependency.
+// Changed files and resolved imports use the same repository path first,
+// then the package name from the nearest manifest.
+func (m modules) owner(idx c4.Ownership, target string) *c4.Component {
+	owner, _ := idx.OwnerOf(target)
+	if owner != nil || !validPath(target) {
+		return owner
+	}
+	mod := m.nearest(target)
+	if mod.name == "" {
+		return nil
+	}
+	name := strings.TrimPrefix(target, mod.dir+"/")
+	if mod.goMod != nil && path.Ext(name) == ".go" {
+		name = path.Dir(name)
+	}
+	owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, name))
+	return owner
+}
+
 func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownership, edges []c4.Edge) Finding {
 	if dep.Dynamic && dep.Resolved == "" {
 		f.Kind, f.Rule = "unknown", "unresolved_dependency"
 		f.MissingBasis, f.RecoveryAction = "static import target", "Resolve the dynamic target and rerun with the native analyzer's import results."
 		return f
+	}
+	// Bundler queries select a loader, not a different repository file.
+	if path.Ext(f.File) != ".go" {
+		dep.Specifier, _, _ = strings.Cut(dep.Specifier, "?")
+		dep.Resolved, _, _ = strings.Cut(dep.Resolved, "?")
 	}
 	target, origin := m.resolve(mod, f.File, dep)
 	if origin == undetermined && path.Ext(f.File) == ".go" {
@@ -92,10 +114,7 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.MissingBasis, f.RecoveryAction = "effective Go module version and replacement", "Check require and replace directives in go.mod and go.work, then rerun with --worktree."
 		return f
 	}
-	var owner *c4.Component
-	if target != "" {
-		owner, _ = idx.OwnerOf(target)
-	}
+	owner := m.owner(idx, target)
 	if owner == nil && strings.HasPrefix(dep.Resolved, "pkg:") {
 		owner, _ = idx.OwnerOf(dep.Resolved)
 	}
@@ -107,7 +126,7 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.Target = owner.FQN
 	case origin == external:
 		return Finding{}
-	case origin == internal && path.Ext(f.File) != ".go" && localeResource(target) && validPath(target):
+	case origin == internal && path.Ext(f.File) != ".go" && validPath(target) && staticResource(target):
 		return Finding{}
 	case origin == undetermined:
 		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
@@ -147,7 +166,7 @@ func staticResource(file string) bool {
 	case ".md", ".txt", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".sum", ".css", ".scss", ".ttf", ".otf", ".avif":
 		return true
 	}
-	return false
+	return localeResource(file)
 }
 
 func (r *Report) checkContract(owner *c4.Component, filename string, byPath map[string]File) {
@@ -245,27 +264,18 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 			continue
 		}
 		r.ChangedPaths = append(r.ChangedPaths, file.Path)
-		if staticResource(file.Path) {
-			if !hasPaths {
-				r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
-			}
-			continue
-		}
 		mods := packages
 		if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go" {
 			mods = goMods
 		}
 		mod := mods.nearest(file.Path)
-		owner, _ := idx.OwnerOf(file.Path)
-		if owner == nil && mod.name != "" && path.Ext(file.Path) == ".go" {
-			owner, _ = idx.OwnerOf("pkg:" + path.Join(mod.name, path.Dir(strings.TrimPrefix(file.Path, mod.dir+"/"))))
-		}
+		owner := mods.owner(idx, file.Path)
+		resource := len(file.Imports) == 0 && staticResource(file.Path)
 		source := ""
 		if owner == nil {
-			if hasPaths && localeResource(file.Path) {
-				continue
+			if !hasPaths || !resource {
+				r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
 			}
-			r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
 		} else {
 			source = owner.FQN
 			if owner.Contract && !checked[source] {
@@ -273,7 +283,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 				r.checkContract(owner, file.Path, byPath)
 			}
 		}
-		if file.Deleted {
+		if file.Deleted || resource {
 			continue
 		}
 		if err := r.checkImports(file, source, mods, mod, idx, model.Edges); err != nil {
