@@ -3,7 +3,6 @@ package intentmodel
 import (
 	"encoding/json"
 	"errors"
-
 	"slices"
 	"strings"
 	"time"
@@ -152,6 +151,7 @@ func (r *result) record(p probe, row []readings, positiveID string) error {
 	ev := evaluation{Policy: p.policy, TraceID: p.ID}
 	for i, event := range p.Events {
 		ev.Steps = append(ev.Steps, step{i + 1, event, xs[i]})
+		ev.checkTrigger(p.Events[:i+1], i > 0 && xs[i-1] == 1, xs[i] == 1)
 	}
 	if p.observed != nil {
 		if len(checks) == 0 {
@@ -160,9 +160,12 @@ func (r *result) record(p probe, row []readings, positiveID string) error {
 		accepted := checks[0] == 1
 		checks = checks[1:]
 		ev.Accepted = &accepted
-		ev.FirstDiff = firstDiff(p.trace, xs, p.observed)
-		if accepted != (ev.FirstDiff == nil) {
+		diff := firstDiff(p.trace, xs, p.observed)
+		if accepted != (diff == nil) {
 			return errors.New("inconsistent_predicate")
+		}
+		if ev.FirstDiff == nil {
+			ev.FirstDiff = diff
 		}
 	}
 	if c := p.control; c != nil {

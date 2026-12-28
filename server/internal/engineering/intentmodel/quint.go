@@ -36,12 +36,6 @@ func (s simulation) has(name string) bool {
 	return false
 }
 
-// Only a rising edge needs authorization. Both policies exclude B. P can
-// activate an already completed A only under the approval policy.
-func eligible(policy, event string, prefix []string) bool {
-	return event == "A" && slices.Contains(prefix, "P") || policy == "onApproval" && event == "P" && slices.Contains(prefix, "A")
-}
-
 func (sim simulation) evidence(policy string, sc scenario) (evaluation, error) {
 	invalid := errors.New("incomplete_or_inconsistent_quint_trace")
 	states := sim.ITF.States
@@ -57,12 +51,8 @@ func (sim simulation) evidence(policy string, sc scenario) (evaluation, error) {
 		if state.Active == nil || id == "" || slices.Contains(prefix, id) {
 			return ev, invalid
 		}
-		if !*states[i].Active && *state.Active && !eligible(policy, id, prefix) {
-			ev.FirstDiff = &difference{step{i + 1, id, 0}, 1}
-			ev.Counterexample = append(prefix, id)
-			break
-		}
 		prefix = append(prefix, id)
+		ev.checkTrigger(prefix, *states[i].Active, *state.Active)
 	}
 	if (sim.Status == "violation") != (ev.FirstDiff != nil) {
 		return ev, invalid
@@ -126,8 +116,7 @@ func (r *result) sample(run *runner, s source) error {
 					ev.Steps = derived.Steps[:len(ev.Counterexample)]
 					r.Controls.Mutant = &ev
 				} else {
-					r.Evaluations[i].Counterexample = ev.Counterexample
-					r.Evaluations[i].FirstDiff = ev.FirstDiff
+					r.Evaluations[i].recordViolation(ev.Counterexample)
 				}
 				break
 			}

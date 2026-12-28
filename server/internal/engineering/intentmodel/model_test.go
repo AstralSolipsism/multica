@@ -114,7 +114,7 @@ func TestActivation(t *testing.T) {
 		for j, v := range req.Values[ev.TraceID] {
 			wantAccepted = wantAccepted && int(want[j]-'0') == v
 		}
-		if len(ev.Steps) != 3 || ev.Accepted == nil || *ev.Accepted != wantAccepted {
+		if len(ev.Steps) != 3 || ev.Accepted == nil || *ev.Accepted != wantAccepted || len(ev.Counterexample) != 0 {
 			t.Fatal(ev)
 		}
 		for j, s := range ev.Steps {
@@ -129,6 +129,58 @@ func TestActivation(t *testing.T) {
 		t.Fatal(mutant, r.Tools)
 	}
 	t.Log(r.Tools)
+}
+
+func TestActivationTriggers(t *testing.T) {
+	apb := []string{"A", "P", "B"}
+	replay := evaluation{Policy: "replay"}
+	approval := evaluation{Policy: "onApproval"}
+	replay.checkTrigger(apb[:2], false, true)
+	approval.checkTrigger(apb[:2], false, true)
+	approval.checkTrigger(apb, true, true)
+	if approval.FirstDiff != nil {
+		t.Fatal(approval)
+	}
+	// A later sample must not replace the shorter replay counterexample.
+	replay.recordViolation(apb)
+	if !slices.Equal(replay.Counterexample, apb[:2]) || *replay.FirstDiff != (difference{step{2, "P", 0}, 1}) {
+		t.Fatal(replay)
+	}
+	approval.checkTrigger(apb, false, true)
+	if !slices.Equal(approval.Counterexample, apb) || *approval.FirstDiff != (difference{step{3, "B", 0}, 1}) {
+		t.Fatal(approval)
+	}
+}
+
+func TestCandidateViolation(t *testing.T) {
+	if os.Getenv("VDMJ_JAR") == "" {
+		t.Skip("set VDMJ_JAR to run the pinned toolchain")
+	}
+	for name, md := range map[string]string{"local": localModel(t), "withQuint": activation(t)} {
+		t.Run(name, func(t *testing.T) {
+			// Delay activation past approval when P is second, making B trigger APB.
+			const done = "<DoneA> in set elems events(1,...,i)"
+			md = strings.Replace(md, done, done+" and (events(2) <> <ApproveA> or i = 3)", 1)
+			r := evaluate(t, input(t, md))
+			if !r.Controls.Passed || len(r.Evaluations) != 12 || (r.Controls.Mutant != nil) != (name == "withQuint") {
+				t.Fatalf("%+v", r)
+			}
+			var violations []evaluation
+			for _, ev := range r.Evaluations {
+				if ev.FirstDiff != nil || len(ev.Counterexample) != 0 {
+					violations = append(violations, ev)
+				}
+			}
+			if len(violations) != 1 {
+				t.Fatal(violations)
+			}
+			ev := violations[0]
+			if ev.Policy != "onApproval" || ev.TraceID != "APB" || !slices.Equal(ev.Counterexample, []string{"A", "P", "B"}) ||
+				ev.FirstDiff == nil || *ev.FirstDiff != (difference{step{3, "B", 0}, 1}) {
+				t.Fatal(ev)
+			}
+		})
+	}
 }
 
 func TestLocalOnly(t *testing.T) {

@@ -91,6 +91,29 @@ type evaluation struct {
 	FirstDiff      *difference `json:"first_diff,omitempty"`
 }
 
+// Both tools check rising edges against the same policy. Only onApproval
+// permits P to activate an already completed A. B is never a trigger.
+func (ev *evaluation) checkTrigger(prefix []string, before, after bool) {
+	if before || !after {
+		return
+	}
+	event, prior := prefix[len(prefix)-1], prefix[:len(prefix)-1]
+	if event == "A" && slices.Contains(prior, "P") ||
+		ev.Policy == "onApproval" && event == "P" && slices.Contains(prior, "A") {
+		return
+	}
+	ev.recordViolation(prefix)
+}
+
+func (ev *evaluation) recordViolation(prefix []string) {
+	n := len(prefix)
+	if len(ev.Counterexample) != 0 && len(ev.Counterexample) <= n {
+		return
+	}
+	ev.Counterexample = prefix
+	ev.FirstDiff = &difference{step{n, prefix[n-1], 0}, 1}
+}
+
 type comparison struct {
 	TraceID   string      `json:"trace_id"`
 	Left      string      `json:"left_policy"`
