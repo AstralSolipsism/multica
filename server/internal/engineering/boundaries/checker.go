@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/language"
+
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 )
 
@@ -105,12 +107,39 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.Target = owner.FQN
 	case origin == external:
 		return Finding{}
+	case origin == internal && path.Ext(f.File) != ".go" && localeResource(target) && validPath(target):
+		return Finding{}
 	case origin == undetermined:
 		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
 		f.MissingBasis, f.RecoveryAction = "package or alias resolution", "Supply package.json as context_only or imports[].resolved and rerun with --changed-files."
 		return f
 	}
 	return classify(f, edges)
+}
+
+// Bundles under locales use <tag>.json, brand/<tag>.json or <tag>/<namespace>.json.
+func localeResource(file string) bool {
+	stem, ok := strings.CutSuffix(path.Base(file), ".json")
+	if !ok || stem == "" {
+		return false
+	}
+	dir := path.Dir(file)
+	folder := path.Base(dir)
+	if folder != "locales" && path.Base(path.Dir(dir)) != "locales" {
+		return false
+	}
+	tag := stem
+	if folder != "locales" && folder != "brand" {
+		// Namespaces are single stems. Keep compiler and package-manager
+		// metadata subject to checks even inside a language directory.
+		prefix, _, _ := strings.Cut(stem, "-")
+		if prefix == "package" || prefix == "npm" || strings.HasSuffix(prefix, "config") || strings.Contains(stem, ".") {
+			return false
+		}
+		tag = folder
+	}
+	_, err := language.Parse(tag)
+	return err == nil
 }
 
 func staticResource(file string) bool {
@@ -233,6 +262,9 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		}
 		source := ""
 		if owner == nil {
+			if hasPaths && localeResource(file.Path) {
+				continue
+			}
 			r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
 		} else {
 			source = owner.FQN

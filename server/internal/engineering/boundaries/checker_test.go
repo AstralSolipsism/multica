@@ -118,8 +118,10 @@ func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "src"}}}
-	r, err := Check(model, "", []File{{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}})
-	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 2 || r.Findings[0].Rule != "missing_path" {
+	r, err := Check(model, "", []File{
+		{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}, {Path: "locales/en.json", Imports: []Import{}},
+	})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 3 || r.Findings[0].Rule != "missing_path" {
 		t.Fatal(r, err)
 	}
 	model.Elements[0].Metadata = map[string]any{"path": "src"}
@@ -186,6 +188,47 @@ import (
 			} else if (f.Kind == "allowed") != (f.Target == allowed) {
 				t.Fatal(f)
 			}
+		}
+	}
+}
+
+func TestLocaleResources(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
+		{ID: "shared", Metadata: map[string]any{"path": "views/locales/fr"}},
+	}}
+	const locale = "views/locales/en/engineering.json"
+	r, err := Check(model, "--- /dev/null\n+++ b/"+locale+"\n@@ -0,0 +1 @@\n+{}\n", nil)
+	if err != nil || r.Status != "passed" || len(r.ChangedPaths) != 1 || r.ChangedPaths[0] != locale {
+		t.Fatal(r, err)
+	}
+	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
+	r, err = Check(model, "", []File{
+		{Path: locale, Imports: []Import{}}, {Path: "locales/pt-BR.json"},
+		{Path: "views/locales/brand/zh-Hans.json"}, {Path: "views/locales/en/agent-config.json"}, source,
+	})
+	if err != nil || r.Status != "passed" || len(r.Findings) != 0 {
+		t.Fatal(r, err)
+	}
+	source.Imports = []Import{
+		{Line: 1, Specifier: "../locales/fr/issues.json"},
+		{Line: 2, Specifier: "../../../locales/en/issues.json"},
+	}
+	r, err = Check(model, "", []File{source})
+	if err != nil || r.Forbidden != 1 || r.Unknown != 1 || r.Findings[0].Target != "shared" {
+		t.Fatal(r, err)
+	}
+	for _, name := range []string{
+		"package.json", "data/issues.json", "data/en.json", "locales/en.ts", "locales/package.json",
+		"locales/tsconfig.json", "locales/tsconfig.build.json", "locales/npm-shrinkwrap.json",
+		"locales/en/package-lock.json", "locales/en/tsconfig.json", "locales/en/tsconfig.build.json",
+		"locales/en/npm-shrinkwrap.json", "locales/en/.json", "locales/tools/issues.json",
+	} {
+		source.Imports = []Import{{Line: 5, Specifier: "../" + name}}
+		r, err = Check(model, "", []File{{Path: "views/" + name, Imports: []Import{}}, source})
+		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Unknown != 1 ||
+			r.Findings[0].Rule != "missing_path" || r.Findings[1].Rule != "unresolved_dependency" {
+			t.Errorf("%s: %+v %v", name, r, err)
 		}
 	}
 }
