@@ -109,7 +109,7 @@ func (r *runner) quintCLI() (string, error) {
 	return cli, nil
 }
 
-func (r *runner) simulate(cli, file, action, invariant string, q sampling) (simulation, error) {
+func simulate[T any](r *runner, cli, file, action, invariant string, q sampling) (simulation[T], error) {
 	modules := filepath.Clean(filepath.Join(filepath.Dir(cli), "../../../.."))
 	// Two policies may name the same action. Never consume another run's ITF.
 	r.samples++
@@ -118,10 +118,10 @@ func (r *runner) simulate(cli, file, action, invariant string, q sampling) (simu
 	_, status, err := r.command("node", "--jitless", "--max-old-space-size=128", "--permission", "--allow-fs-read="+modules, "--allow-fs-read="+r.file(file), "--allow-fs-write="+r.file(report), "--allow-fs-write="+r.file(trace), cli, "run", file, "--backend=typescript", "--step="+action, "--invariant="+invariant,
 		"--max-steps="+strconv.Itoa(q.MaxSteps), "--max-samples="+strconv.Itoa(q.MaxSamples), "--seed="+strconv.FormatUint(q.Seed, 10), "--out="+report, "--out-itf="+trace)
 	if err != nil {
-		return simulation{}, err
+		return simulation[T]{}, err
 	}
 	b, err := os.ReadFile(r.file(report))
-	var sim simulation
+	var sim simulation[T]
 	if err != nil || json.Unmarshal(b, &sim) != nil || !(status == 0 && sim.Status == "ok" || status == 1 && sim.Status == "violation") {
 		return sim, errors.New("quint_check_failed")
 	}

@@ -150,7 +150,7 @@ func (sc specification) expression(policy string, t trace, observed readings) (s
 	// Each check applies to an entire trace, including history-dependent
 	// constraints not expressible by the per-step sets.
 	predicate := func(xs string) string { return "if " + entry.Accept + "(initial,events," + xs + ") then 1 else 0" }
-	checks := []string{"if forall vs in seq choices & len vs = 1 then (" + predicate("[hd vs | vs in seq choices]") + ") else 1"}
+	checks := []string{"if forall vs in seq choices & card elems vs = 1 then (" + predicate("[hd vs | vs in seq choices]") + ") else 1"}
 	for _, c := range []control{sc.Controls.Positive, sc.Controls.Negative} {
 		if c.Policy == policy && c.TraceID == t.ID {
 			checks = append(checks, predicate(vector(c.Values)))

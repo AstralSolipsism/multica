@@ -8,7 +8,19 @@ import (
 	"time"
 )
 
-type simulation struct {
+type activationState struct {
+	LastEvent string
+	Active    *bool
+}
+
+type specState struct {
+	LastEvent string
+	Value     struct {
+		Integer string `json:"#bigint"`
+	}
+}
+
+type simulation[T any] struct {
 	Status  string
 	Seed    *uint64
 	Modules []struct {
@@ -17,17 +29,11 @@ type simulation struct {
 	}
 	ITF struct {
 		Meta   struct{ Status string } `json:"#meta"`
-		States []struct {
-			LastEvent string
-			Active    *bool
-			Value     struct {
-				Integer string `json:"#bigint"`
-			}
-		}
+		States []T
 	} `json:"-"`
 }
 
-func (s simulation) has(name string) bool {
+func (s simulation[T]) has(name string) bool {
 	for _, m := range s.Modules {
 		if m.Name == "activation" {
 			for _, d := range m.Declarations {
@@ -40,7 +46,7 @@ func (s simulation) has(name string) bool {
 	return false
 }
 
-func (sim simulation) evidence(policy string, sc activation) (evaluation, error) {
+func activationEvidence(sim simulation[activationState], policy string, sc activation) (evaluation, error) {
 	invalid := errors.New("incomplete_or_inconsistent_quint_trace")
 	states := sim.ITF.States
 	if sim.Seed == nil || len(states) < 2 || len(states) > 4 || states[0].Active == nil || *states[0].Active || states[0].LastEvent != "start" ||
@@ -96,16 +102,16 @@ func (r *result) sample(run *runner, s source) error {
 	if s.Policy != nil {
 		policy = *s.Policy
 	}
-	check := func(action, p string) (simulation, error) {
+	check := func(action, p string) (simulation[activationState], error) {
 		invariant := "eligibleTrigger"
 		if p == "onApproval" {
 			invariant = `eligibleTrigger or (lastEvent == "approveA" and approved and doneA)`
 		}
-		sim, err := run.simulate(cli, "activation.qnt", action, invariant, *sc.Quint)
+		sim, err := simulate[activationState](run, cli, "activation.qnt", action, invariant, *sc.Quint)
 		if err != nil {
 			return sim, err
 		}
-		ev, err := sim.evidence(p, sc)
+		ev, err := activationEvidence(sim, p, sc)
 		if err != nil {
 			return sim, err
 		}
@@ -151,7 +157,7 @@ func (r *result) sampleSpec(run *runner, s source, cli string) error {
 	r.Tools["samples"] = samples
 	for policyIndex, p := range s.Policies {
 		entry := s.spec.Fixture.Entries[p]
-		sim, err := run.simulate(cli, "intent.qnt", entry.Action, entry.Invariant, *s.Quint)
+		sim, err := simulate[specState](run, cli, "intent.qnt", entry.Action, entry.Invariant, *s.Quint)
 		if err != nil {
 			return err
 		}

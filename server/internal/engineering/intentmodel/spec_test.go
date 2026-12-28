@@ -58,8 +58,9 @@ func TestSpecSampling(t *testing.T) {
 	md += "\n```quint\n" + `module intent {
  var lastEvent: str
  var value: int
- action init = all { lastEvent' = "start", value' = 0 }
- action requestRefund = all { lastEvent' = "over", value' = 1 }
+ var active: int
+ action init = all { lastEvent' = "start", value' = 0, active' = 0 }
+ action requestRefund = all { lastEvent' = "over", value' = 1, active' = 1 }
  val withinLimit = value == 0
 }` + "\n```"
 	r := evaluate(t, input(t, md))
@@ -86,5 +87,9 @@ end Refund`).Replace(refund(t))
 	r = evaluate(t, req)
 	if !r.Controls.Passed || r.Evaluations[2].Reason != "undecided" || r.Evaluations[2].Accepted != nil {
 		t.Fatal(r)
+	}
+	for _, choices := range []string{"[[0],[1]]", "[[0,0],[1]]"} {
+		req := input(t, strings.Replace(md, "[[1,0],[0,1]]", choices, 1))
+		unverified(t, evaluate(t, req), "inconsistent_predicate")
 	}
 }
