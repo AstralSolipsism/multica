@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # Only the collector has access to the output directory and artifact service.
 # The test process sees a read-only checkout without runner credentials.
 jobs:
@@ -39,4 +43,5 @@ jobs:
         with:
           name: labrastro-go-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cases.json
+          retention-days: 7
           if-no-files-found: error

@@ -700,8 +700,14 @@ func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.U
 			if err != nil {
 				return false, err
 			}
+			// The PR row is locked and its head checked, but its base may
+			// lag this refresh. Use the base we are about to publish only
+			// on freshly resolved obligations, never on an earlier attempt.
+			for j := range pins {
+				pins[j].Base = snap.BaseSHA
+			}
 			if capture {
-				next.Pins = slices.DeleteFunc(pins, func(pin clauses.TestPin) bool { return pin.Head != snap.HeadSHA || pin.Base != snap.BaseSHA })
+				next.Pins = pins
 				next.FrozenAt = m.now()
 			} else {
 				next.Pins = slices.DeleteFunc(next.Pins, func(old clauses.TestPin) bool {

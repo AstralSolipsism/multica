@@ -27,6 +27,10 @@ func (c *Client) testReport(ctx context.Context, installation int64, repo string
 	if ok, _ := c.installationCanRead(ctx, installation, "actions"); !ok {
 		return r
 	}
+	if ok, _ := c.installationCanRead(ctx, installation, "contents"); !ok {
+		r.Reason = "contents_read_unavailable"
+		return r
+	}
 	get := func(path string, v any) bool {
 		data, err := c.restGet(ctx, installation, repo+path)
 		return err == nil && json.Unmarshal(data, v) == nil
