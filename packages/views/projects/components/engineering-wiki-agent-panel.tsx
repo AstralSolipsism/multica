@@ -12,6 +12,8 @@ import {
   clauseOptions, engineeringMilestoneOptions, projectEngineeringConfigOptions, projectWikiTreeOptions, wikiAgentOptions, wikiProposalsOptions,
   type ImpactRequest, type WikiAgent, type WikiDecision, type WikiProposal, type WikiTurn,
 } from "@multica/core/projects/queries";
+import { dictationSeparator } from "@multica/core/voice";
+import { isImeComposing } from "@multica/core/utils";
 import type { Issue } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
@@ -20,6 +22,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ChevronRight, MessageSquare, Send, Settings2, X } from "@multica/ui/icons";
+import { useComposerVoice, VoiceDialogFooter, VoiceMicButton } from "../../voice";
 import { useT, useTimeAgo } from "../../i18n";
 import { PanelDisclosure } from "../../layout/panel-nav";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
@@ -29,14 +32,14 @@ import { EngineeringIntent, intentConversation } from "./intent/engineering-inte
 
 const ImpactPreview = lazy(async () => ({ default: (await import("./engineering-impact-preview-drawer")).ImpactPreviewDrawer }));
 
-type Props = { projectId: string; request: ImpactRequest; initialQuestion?: string };
+type Props = { projectId: string; request?: ImpactRequest; projectTitle?: string; initialQuestion?: string };
 type Actions = ReturnType<typeof useWikiAgentActions>;
 
 export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolean }) {
   const { t } = useT("engineering");
   const title = t(($) => $.wikiAgent.title);
   const r = props.request;
-  const ref = [r.page_slug, r.section, r.component_fqn, r.edge_source, r.edge_target].filter(Boolean).join(" · ");
+  const ref = r && [r.page_slug, r.section, r.component_fqn, r.edge_source, r.edge_target].filter(Boolean).join(" · ");
   return <Sheet>
     <SheetTrigger render={<Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "icon-xs" : "xs"} aria-label={title} title={title} />}>
       <MessageSquare aria-hidden="true" />{!compact && title}
@@ -44,7 +47,7 @@ export function WikiAgentPanel({ compact, ...props }: Props & { compact?: boolea
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl">
       <SheetHeader className="border-b pr-12">
         <SheetTitle>{title}</SheetTitle>
-        <SheetDescription className="wrap-anywhere">{ref} · {r.to_revision ? t(($) => $.wiki.versionPill, { number: r.to_revision }) : t(($) => $.wiki.clauseDraft)}</SheetDescription>
+        <SheetDescription className="wrap-anywhere">{r ? <>{ref} · {r.to_revision ? t(($) => $.wiki.versionPill, { number: r.to_revision }) : t(($) => $.wiki.clauseDraft)}</> : props.projectTitle}</SheetDescription>
       </SheetHeader>
       <Conversation {...props} />
     </SheetContent>
@@ -278,22 +281,25 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
     () => useAuthStore.getState?.().user?.id ?? "", () => "");
   const queryKeyHashFn = (key: readonly unknown[]) => hashKey([...key, viewer]);
   const config = useQuery({ ...wikiAgentOptions(wsId, projectId), queryKeyHashFn });
-  const proposals = useQuery({ ...wikiProposalsOptions(wsId, projectId), queryKeyHashFn });
+  const proposals = useQuery({ ...wikiProposalsOptions(wsId, projectId), queryKeyHashFn, enabled: !!request });
   const { configure, ask, decide } = useWikiAgentActions(wsId, projectId);
   const composer = useRef<HTMLTextAreaElement>(null);
-  if (config.isError || proposals.isError) return <div role="alert" className="space-y-2 p-4 text-caption">
+  if (config.isError || (request && proposals.isError)) return <div role="alert" className="space-y-2 p-4 text-caption">
     <p>{t(($) => $.wikiAgent.error)}</p>
-    <Button size="sm" variant="outline" onClick={() => { void config.refetch(); void proposals.refetch(); }}>{t(($) => $.actions.retry)}</Button>
+    <Button size="sm" variant="outline" onClick={() => { void config.refetch(); if (request) void proposals.refetch(); }}>{t(($) => $.actions.retry)}</Button>
   </div>;
   const data = config.data;
-  if (!data || !proposals.data) return <Skeleton aria-busy="true" className="m-4 h-32" />;
+  if (!data || (request && !proposals.data)) return <Skeleton aria-busy="true" className="m-4 h-32" />;
   const scope = { wsId, projectId, viewer, epoch: data.binding_epoch };
   const contextKey = JSON.stringify(scope);
-  const { messages, leads } = intentConversation(request, data.wiki_agent_id ? data.turns : []);
-  const pending = proposals.data.filter(p => p.status === "pending");
+  const turns = data.wiki_agent_id ? data.turns : [];
+  const { messages, leads } = request ? intentConversation(request, turns) : {
+    messages: turns.filter(turn => turn.sources[0] === "project:" + projectId), leads: [],
+  };
+  const pending = (proposals.data ?? []).filter(p => p.status === "pending");
   return <>
     <Settings key={data.binding_epoch} wsId={wsId} data={data} configure={configure} />
-    {pending.length > 0 && <div className="max-h-[65%] divide-y overflow-y-auto border-b px-4 text-caption wrap-anywhere">
+    {request && pending.length > 0 && <div className="max-h-[65%] divide-y overflow-y-auto border-b px-4 text-caption wrap-anywhere">
       {pending.map(p => <Collapsible key={p.id} className="py-3">
         <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-2 text-left font-medium">
           <ChevronRight className="size-3.5 transition-transform duration-200 ease-ui-out group-aria-expanded:rotate-90 motion-reduce:transition-none" />
@@ -303,13 +309,13 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
         <CollapsibleContent><Proposal wsId={wsId} projectId={projectId} proposal={p} canDecide={data.can_manage} decide={decide} /></CollapsibleContent>
       </Collapsible>)}
     </div>}
-    <div key={contextKey} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-      <EngineeringIntent scope={scope} request={request} bound={!!data.wiki_agent_id} leads={leads} proposals={proposals.data}
+    <div key={contextKey} className={request ? "min-h-0 flex-1 space-y-4 overflow-y-auto p-4" : "flex min-h-0 flex-1 flex-col-reverse overflow-y-auto p-4"}>
+      {request && <EngineeringIntent scope={scope} request={request} bound={!!data.wiki_agent_id} leads={leads} proposals={proposals.data ?? []}
         discuss={() => composer.current?.focus()} refresh={() => void proposals.refetch()}
         preview={input => <Suspense fallback={<Skeleton className="h-7" />}>
           <ImpactPreview projectId={projectId} request={input} />
-        </Suspense>} />
-      <div className="flex flex-col-reverse gap-6 text-body wrap-anywhere" role="log">
+        </Suspense>} />}
+      <div className="flex shrink-0 flex-col-reverse gap-6 text-body wrap-anywhere" role="log">
         {messages.map(turn => <article key={turn.id} className="space-y-3">
           {!turn.check && <p className="ml-auto w-fit max-w-[90%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{turn.question}</p>}
           <div className="flex items-center gap-2 text-caption font-medium">
@@ -317,29 +323,57 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
             <time dateTime={turn.created_at} className="font-normal text-muted-foreground">{ago(turn.created_at)}</time>
           </div>
           {!turn.answer && <p className="text-caption text-muted-foreground">{["failed", "cancelled", "completed"].includes(turn.status) ? t(($) => $.wikiAgent.failed) : t(($) => $.wikiAgent.running)}</p>}
-          <Conclusion projectId={projectId} turn={turn} />
+          {request ? <Conclusion projectId={projectId} turn={turn} /> :
+            <p className="whitespace-pre-wrap leading-relaxed">{turn.answer}</p>}
         </article>)}
       </div>
     </div>
     {data.wiki_agent_id && <Composer key={"question" + contextKey} composer={composer} ask={ask}
-      request={request} initialQuestion={initialQuestion} />}
+      request={request} epoch={data.binding_epoch} initialQuestion={initialQuestion} />}
   </>;
 }
 
-function Composer({ composer, ask, request, initialQuestion }: Omit<Props, "projectId"> & {
-  composer: React.RefObject<HTMLTextAreaElement | null>; ask: Actions["ask"];
+function Composer({ composer, ask, request, epoch, initialQuestion }: Omit<Props, "projectId"> & {
+  composer: React.RefObject<HTMLTextAreaElement | null>; ask: Actions["ask"]; epoch: number;
 }) {
   const { t } = useT("engineering");
   const [question, setQuestion] = useState(initialQuestion ?? "");
-  const onError = () => toast.error(t(($) => $.wikiAgent.error));
-  return <form className="space-y-2 border-t p-4" onSubmit={e => {
-      e.preventDefault();
-      if (question.trim() && !ask.isPending) void ask.mutateAsync({ ...request, question: question.trim() }).then(() => setQuestion(""), onError);
-    }}>
-      <Textarea ref={composer} aria-label={t(($) => $.wikiAgent.ask)} placeholder={t(($) => $.wikiAgent.ask)} className="max-h-40" disabled={ask.isPending} value={question} onChange={e => setQuestion(e.target.value)} />
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-caption text-muted-foreground">{t(($) => $.wikiAgent.hint)}</span>
+  const placeholder = t(($) => request ? $.wikiAgent.ask : $.wikiAgent.projectAsk);
+  function submit() {
+    // Voice delivery may submit synchronously after inserting the transcript.
+    const text = composer.current?.value.trim();
+    if (!text || ask.isPending) return;
+    void ask.mutateAsync({ ...request, binding_epoch: epoch, question: text })
+      .then(() => setQuestion(""), () => toast.error(t(($) => $.wikiAgent.error)));
+  }
+  const voice = useComposerVoice({
+    scope: JSON.stringify(request), disabled: ask.isPending, submit: request ? undefined : submit,
+    insert(text) {
+      const field = composer.current;
+      if (!field) return false;
+      const { selectionStart, selectionEnd, value } = field;
+      const prefix = dictationSeparator(value.slice(0, selectionStart), text);
+      field.setRangeText(prefix + text, selectionStart, selectionEnd, "end");
+      setQuestion(field.value);
+      return true;
+    },
+  });
+  return <form ref={voice.rootRef} onFocusCapture={voice.onFocusCapture} className="space-y-2 border-t p-4"
+    onSubmit={e => { e.preventDefault(); submit(); }}>
+    <Textarea ref={composer} autoFocus={!request} aria-label={placeholder} placeholder={placeholder} className="max-h-40"
+      readOnly={ask.isPending} value={question} onChange={e => setQuestion(e.target.value)}
+      onKeyDown={e => {
+        if (!request && e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
+          e.preventDefault();
+          submit();
+        }
+      }} />
+    <VoiceDialogFooter voice={voice}>
+      <div className="flex items-center justify-end gap-2">
+        {request && <span className="mr-auto text-caption text-muted-foreground">{t(($) => $.wikiAgent.hint)}</span>}
+        <VoiceMicButton voice={voice} />
         <Button type="submit" size="sm" disabled={!question.trim() || ask.isPending}><Send />{t(($) => $.wikiComments.send)}</Button>
       </div>
-    </form>;
+    </VoiceDialogFooter>
+  </form>;
 }

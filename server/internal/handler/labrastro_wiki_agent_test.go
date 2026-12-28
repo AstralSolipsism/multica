@@ -242,6 +242,15 @@ func TestWikiAgentEpoch(t *testing.T) {
 		if config.Epoch != i+2 {
 			t.Fatal(config)
 		}
+		if id == next {
+			request := map[string]any{"question": "What changed?", "binding_epoch": 1}
+			wantBaselineWikiCode(t, a.call("session", "POST", "/sessions", request), 403, "wiki_agent_epoch_stale")
+			if dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE chat_session_id=$1 AND agent_id=$2", a.session, next) != 0 {
+				t.Fatal("stale question reached the successor")
+			}
+			request["binding_epoch"] = config.Epoch
+			a.call("session", "POST", "/sessions", request).Want(202)
+		}
 		wantBaselineWikiCode(t, a.call("agent", "POST", "/proposals", nil), 403, "wiki_agent_epoch_stale")
 		// Ordinary issue and Wiki mutations must be fenced before dispatch too.
 		serve := middleware.Auth(testHandler.Queries, nil, nil)(a.route)

@@ -179,11 +179,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 						writeError(w, http.StatusForbidden, "wiki_agent_isolated_session")
 						return
 					}
-					// Wiki turns can read evidence, but the only mutation they can
-					// request is checked again under the project's write lock.
-					base := "/api/projects/" + tt.WikiProjectID
-					if r.Method != http.MethodGet && r.Method != http.MethodHead &&
-						!(r.Method == http.MethodPost && (r.URL.Path == base+"/wiki-agent/intent-checks" || r.URL.Path == base+"/wiki-agent/proposals" || r.URL.Path == base+"/baseline/impact-preview")) {
+					if !wikiRequestAllowed(r, tt.WikiProjectID) {
 						writeError(w, http.StatusForbidden, "wiki_agent_proposal_required")
 						return
 					}
@@ -524,4 +520,34 @@ func mcpResourceMetadataURL(publicAPIURL string, r *http.Request) string {
 		return "/.well-known/oauth-protected-resource" + reqPath
 	}
 	return origin + "/.well-known/oauth-protected-resource" + reqPath
+}
+
+// Match only concrete Wiki operations. The handlers recheck the binding,
+// live authority and selected targets under their project locks.
+func wikiRequestAllowed(r *http.Request, project string) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	if r.Method != http.MethodPost {
+		return false
+	}
+	path := r.URL.Path
+	base := "/api/projects/" + project
+	switch path {
+	case base + "/wiki-agent/intent-checks", base + "/wiki-agent/proposals", base + "/baseline/impact-preview", base + "/baseline/impact-apply":
+		return true
+	}
+	resource := func(prefix, suffix string) bool {
+		id, ok := strings.CutPrefix(path, prefix)
+		if !ok {
+			return false
+		}
+		id, ok = strings.CutSuffix(id, suffix)
+		if !ok {
+			return false
+		}
+		_, err := util.ParseUUID(id)
+		return err == nil
+	}
+	return resource(base+"/wiki-agent/proposals/", "/decide") || resource("/api/issues/", "/baseline-bindings")
 }

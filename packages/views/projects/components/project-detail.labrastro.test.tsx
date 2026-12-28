@@ -121,10 +121,6 @@ vi.mock("@multica/ui/components/ui/tooltip", () => ({
   TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
   TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("@multica/ui/components/ui/sheet", () => ({
-  Sheet: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
 vi.mock("../../editor", async (importOriginal) => ({
   ...await importOriginal<object>(),
   TitleEditor: ({ defaultValue }: { defaultValue: string }) => <div>{defaultValue}</div>,
@@ -401,6 +397,7 @@ describe("ProjectDetail engineering shell", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Overview", "Star Map", "Issues3", "Baseline Wiki0", "Activity",
     ]);
+    expect(await screen.findByRole("button", { name: "Ask Wiki Agent" })).toBeInTheDocument();
     // Only the top-right settings button exists; left menu does not render an engineering item once enabled.
     expect(screen.getAllByRole("button", { name: /^Engineering settings/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Enable Engineering" })).not.toBeInTheDocument();

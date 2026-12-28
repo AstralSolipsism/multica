@@ -39,10 +39,13 @@ type impactTarget struct {
 
 type impactReceipt struct {
 	impactTarget
-	version   pgtype.UUID
-	Status    string `json:"status"`
-	CommentID string `json:"comment_id,omitempty"`
-	Replayed  bool   `json:"replayed"`
+	ExecutedBy      pgtype.UUID `json:"executed_by"`
+	ExecutedByType  string      `json:"executed_by_type,omitempty"`
+	ExecutionTaskID pgtype.UUID `json:"execution_task_id"`
+	version         pgtype.UUID
+	Status          string `json:"status"`
+	CommentID       string `json:"comment_id,omitempty"`
+	Replayed        bool   `json:"replayed"`
 }
 
 type skippedImpact struct {
@@ -81,7 +84,8 @@ func (s *engineeringState) recordedImpacts(ctx context.Context, hidden projectac
 			receipt = impactReceipt{
 				impactTarget: s.impactTarget(row.IdempotencyKey, row.ActionKind, row.TargetIssueID, row.Number),
 				version:      row.ClauseVersionID,
-				Status:       "applied", CommentID: uuidToString(row.CommentID),
+				ExecutedBy:   row.ExecutedBy, ExecutedByType: row.ExecutedByType.String, ExecutionTaskID: row.ExecutionTaskID,
+				Status: "applied", CommentID: uuidToString(row.CommentID),
 			}
 		}
 		recorded[row.IdempotencyKey] = receipt
@@ -125,6 +129,10 @@ func (h *Handler) applyImpact(w http.ResponseWriter, r *http.Request) {
 		}
 		hidden, err := s.traceAccess(r)
 		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err = h.checkWikiExecution(r, s, actor); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -234,6 +242,7 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 		record := db.RecordImpactActionParams{
 			WorkspaceID: ws, ProjectID: project, SourceRevisionID: parseUUID(p.scopes[a.ClauseID].SourceRevisionID),
 			ClauseID: parseUUID(a.ClauseID), ActionKind: a.Kind, IdempotencyKey: a.Key,
+			ExecutedByType: pgtype.Text{String: actor.kind, Valid: true}, ExecutedBy: actor.id, ExecutionTaskID: actor.task,
 		}
 		note := fmt.Sprintf("%s · v%d → v%d", engineering.AnnotationTicketText(p.Page+"#"+a.Ref), p.From, p.To)
 		var issue db.Issue
@@ -258,7 +267,11 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 			return out, nil, err
 		}
 		publish = append(publish, send)
-		recorded[a.Key] = impactReceipt{impactTarget: s.impactTarget(a.Key, a.Kind, issue.ID, issue.Number), Status: "applied", CommentID: uuidToString(record.CommentID)}
+		recorded[a.Key] = impactReceipt{
+			impactTarget: s.impactTarget(a.Key, a.Kind, issue.ID, issue.Number),
+			Status:       "applied", CommentID: uuidToString(record.CommentID),
+			ExecutedBy: actor.id, ExecutedByType: actor.kind, ExecutionTaskID: actor.task,
+		}
 	}
 	return finish(noThread)
 }
@@ -304,6 +317,7 @@ func (h *Handler) createImpactGap(ctx context.Context, s *engineeringState, acto
 		return db.Issue{}, nil, err
 	}
 	_, err = s.q.UpsertIssueBaselineClauseBinding(ctx, db.UpsertIssueBaselineClauseBindingParams{
+		ExecutedByType: pgtype.Text{String: actor.kind, Valid: true}, ExecutedBy: actor.id, ExecutionTaskID: actor.task,
 		WorkspaceID: ws, IssueID: issue.ID, IssueProjectID: project, TargetProjectID: project, ClauseID: parseUUID(a.ClauseID),
 		RelationKind: "changes", BasisClauseVersionID: v.basis, TargetClauseVersionID: v.target,
 	})
@@ -351,6 +365,7 @@ func (h *Handler) applyBoundImpact(r *http.Request, s *engineeringState, hidden 
 	}
 	if a.Kind == followup.Rebind {
 		_, err = s.q.UpdateIssueBaselineClauseBinding(ctx, db.UpdateIssueBaselineClauseBindingParams{
+			ExecutedByType: pgtype.Text{String: actor.kind, Valid: true}, ExecutedBy: actor.id, ExecutionTaskID: actor.task,
 			WorkspaceID: ws, IssueID: issue.ID, ID: b.ID, IssueProjectID: b.IssueProjectID, TargetProjectID: project, ClauseID: b.ClauseID,
 			RelationKind: b.RelationKind, BasisClauseVersionID: b.BasisClauseVersionID, TargetClauseVersionID: v.target,
 		})

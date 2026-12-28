@@ -253,7 +253,7 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 		if !decodeEngineering(w, r, &req) {
 			return
 		}
-		if err = s.transitionClause(r, id, req, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
+		if err = s.transitionClause(r, id, req, actor.id, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
@@ -579,7 +579,7 @@ func (s *engineeringState) validateApproval(r *http.Request, executor dbExecutor
 	return nil
 }
 
-func (s *engineeringState) transitionClause(r *http.Request, id string, req clauseApproval, activate bool) error {
+func (s *engineeringState) transitionClause(r *http.Request, id string, req clauseApproval, signer pgtype.UUID, activate bool) error {
 	ctx := r.Context()
 	var c db.ProjectBaselineClause
 	var hasRequired bool
@@ -605,7 +605,7 @@ func (s *engineeringState) transitionClause(r *http.Request, id string, req clau
 		return err
 	}
 	// A transaction can start before a competing action but acquire the project lock after it.
-	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=clock_timestamp() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID, s.project.WorkspaceID, s.project.ID)
+	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=clock_timestamp() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, signer, s.project.WorkspaceID, s.project.ID)
 	if err != nil {
 		return err
 	}

@@ -1286,6 +1286,9 @@ type IssueBaselineClauseBinding struct {
 	ID                    pgtype.UUID        `json:"id"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	ExecutedByType        pgtype.Text        `json:"executed_by_type"`
+	ExecutedBy            pgtype.UUID        `json:"executed_by"`
+	ExecutionTaskID       pgtype.UUID        `json:"execution_task_id"`
 }
 
 type IssueBlocker struct {
@@ -2430,6 +2433,9 @@ type ProjectBaselineImpactAction struct {
 	TargetIssueID    pgtype.UUID        `json:"target_issue_id"`
 	CommentID        pgtype.UUID        `json:"comment_id"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExecutedByType   pgtype.Text        `json:"executed_by_type"`
+	ExecutedBy       pgtype.UUID        `json:"executed_by"`
+	ExecutionTaskID  pgtype.UUID        `json:"execution_task_id"`
 }
 
 type ProjectBaselinePage struct {
@@ -2726,6 +2732,11 @@ type ProjectWikiChangeProposal struct {
 	DecidedBy          pgtype.UUID        `json:"decided_by"`
 	DecidedAt          pgtype.Timestamptz `json:"decided_at"`
 	RevisionID         pgtype.UUID        `json:"revision_id"`
+	DecidedByType      pgtype.Text        `json:"decided_by_type"`
+	DecisionTaskID     pgtype.UUID        `json:"decision_task_id"`
+	DecisionInputID    pgtype.UUID        `json:"decision_input_id"`
+	DecisionMemberID   pgtype.UUID        `json:"decision_member_id"`
+	DecisionReason     pgtype.Text        `json:"decision_reason"`
 }
 
 type QoderSessionCleanup struct {

@@ -1,10 +1,20 @@
 import { expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, setApiInstance, type ApiClient } from "@multica/core/api";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../test/i18n";
+import type { ComposerVoiceOptions } from "../../voice";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
+
+let dictation: ComposerVoiceOptions;
+vi.mock("../../voice", async (load) => {
+  const voice = await load<typeof import("../../voice")>();
+  return { ...voice, useComposerVoice(options: ComposerVoiceOptions) {
+    dictation = options;
+    return voice.useComposerVoice(options);
+  } };
+});
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("../../modals/issue-picker-modal", () => ({
@@ -32,7 +42,7 @@ it("pins the selected section and posts only the confirmed conclusion with its o
   expect(getWikiAgent).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Ask Wiki Agent" }));
   fireEvent.click(await screen.findByRole("button", { name: "Send" }));
-  await waitFor(() => expect(askWikiAgent).toHaveBeenCalledWith("ws", "shop", { ...request, question: "What changed?" }));
+  await waitFor(() => expect(askWikiAgent).toHaveBeenCalledWith("ws", "shop", { ...request, binding_epoch: 1, question: "What changed?" }));
   fireEvent.click(screen.getByRole("button", { name: "Share conclusion" }));
   fireEvent.change(screen.getByLabelText("Conclusion"), { target: { value: "Only this" } });
   fireEvent.click(screen.getByRole("button", { name: "Choose project issue" }));
@@ -163,4 +173,33 @@ it("shows proposals to readers without decision controls", async () => {
   await reviewProposal({ canManage: false });
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve for later" })).toBeNull();
+});
+
+it("submits only the corrected project question through the same text and dictation path", async () => {
+  const askWikiAgent = vi.fn(async () => ({ task_id: "task" }));
+  setApiInstance({
+    getWikiAgent: async () => ({ wiki_agent_id: "agent", binding_epoch: 4, fact_sync_scope: [], turns: [] }),
+    askWikiAgent, listAgents: async () => [], listRuntimes: async () => [],
+  } as unknown as ApiClient);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}>
+    <WikiAgentPanel projectId="shop" projectTitle="Refunds" />
+  </QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Ask Wiki Agent" }));
+  const field = await screen.findByRole<HTMLTextAreaElement>("textbox");
+  act(() => { dictation.insert("Wait ten minutes"); });
+  expect(askWikiAgent).not.toHaveBeenCalled();
+  field.setSelectionRange(5, field.value.length);
+  act(() => {
+    dictation.insert("one hour");
+    dictation.submit?.();
+  });
+  await waitFor(() => expect(field).toHaveValue(""));
+  fireEvent.change(field, { target: { value: "Wait one hour" } });
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  expect(askWikiAgent).toHaveBeenCalledOnce();
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(askWikiAgent).toHaveBeenCalledTimes(2));
+  for (const call of askWikiAgent.mock.calls) {
+    expect(call).toEqual(["ws", "shop", { binding_epoch: 4, question: "Wait one hour" }]);
+  }
 });

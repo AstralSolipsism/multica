@@ -227,7 +227,7 @@ func (q *Queries) GetIntentCheck(ctx context.Context, arg GetIntentCheckParams) 
 }
 
 const getIntentProposal = `-- name: GetIntentProposal :one
-SELECT id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id FROM project_wiki_change_proposal
+SELECT id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id, decided_by_type, decision_task_id, decision_input_id, decision_member_id, decision_reason FROM project_wiki_change_proposal
 WHERE workspace_id=$1 AND project_id=$2 AND page_id=$3 AND id=$4 AND status='pending'
 `
 
@@ -262,6 +262,11 @@ func (q *Queries) GetIntentProposal(ctx context.Context, arg GetIntentProposalPa
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.RevisionID,
+		&i.DecidedByType,
+		&i.DecisionTaskID,
+		&i.DecisionInputID,
+		&i.DecisionMemberID,
+		&i.DecisionReason,
 	)
 	return i, err
 }

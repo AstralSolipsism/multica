@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -91,10 +93,10 @@ func (a *wikiAgentRequest) settings() map[string]any {
 	}
 }
 
-func (a *wikiAgentRequest) turns(ctx context.Context, limit int32) ([]db.ListWikiAgentTurnsRow, error) {
+func (a *wikiAgentRequest) turns(ctx context.Context, viewer, before pgtype.UUID, limit int32) ([]db.ListWikiAgentTurnsRow, error) {
 	return a.q.ListWikiAgentTurns(ctx, db.ListWikiAgentTurnsParams{
 		ChatSessionID: a.binding.ChatSessionID, Epoch: strconv.FormatInt(a.binding.BindingEpoch, 10),
-		OriginatorUserID: a.member.UserID, MaxTurns: limit,
+		OriginatorUserID: viewer, BeforeInput: before, MaxTurns: limit,
 	})
 }
 
@@ -102,8 +104,28 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	out := a.settings()
 	c := a.binding
 	turns := []map[string]any{}
-	if c.WikiAgentID.Valid && a.actor.kind == "member" {
-		rows, err := a.turns(r.Context(), 40)
+	var viewer, before pgtype.UUID
+	if ref := r.URL.Query().Get("before"); ref != "" {
+		var ok bool
+		if before, ok = parseUUIDOrBadRequest(w, ref, "before"); !ok {
+			return nil
+		}
+	}
+	if a.actor.kind == "member" {
+		viewer = a.actor.id
+	} else if run, _ := middleware.TaskRunFromContext(r.Context()); run.IsolatedWikiTurn && a.actor.id == c.WikiAgentID {
+		task, turn, err := h.wikiTask(r.Context(), a, false)
+		if err != nil {
+			return err
+		}
+		if !turn.Check {
+			viewer = task.OriginatorUserID
+			out["current_input_id"] = task.ChatInputTaskID
+			out["can_decide"] = a.agentDecider() && turn.Proposal == nil
+		}
+	}
+	if c.WikiAgentID.Valid && viewer.Valid {
+		rows, err := a.turns(r.Context(), viewer, before, 40)
 		if err != nil {
 			return err
 		}
@@ -115,7 +137,7 @@ func (h *Handler) getWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 			if len(t.Sources) == 0 {
 				continue
 			}
-			turns = append(turns, map[string]any{"id": row.ID, "question": t.Question, "sources": t.Sources, "answer": row.Answer, "check": t.Check, "status": row.Status, "attempt": row.Attempt, "created_at": row.CreatedAt})
+			turns = append(turns, map[string]any{"id": row.ID, "input_id": row.ChatInputTaskID, "question": t.Question, "sources": t.Sources, "answer": row.Answer, "check": t.Check, "status": row.Status, "attempt": row.Attempt, "created_at": row.CreatedAt})
 		}
 	}
 	out["turns"] = turns
@@ -344,19 +366,48 @@ func (h *Handler) enqueueWikiTurn(ctx context.Context, s *engineeringState, c db
 	})
 }
 
+type wikiQuestion struct {
+	Epoch    *int64 `json:"binding_epoch"`
+	Question string `json:"question"`
+}
+type wikiSessionRequest struct {
+	wikiQuestion
+	impactRequest
+	Intent *struct {
+		Epoch   int64  `json:"binding_epoch"`
+		Content string `json:"content_markdown"`
+		Reason  string `json:"reason"`
+	} `json:"intent_proposal"`
+}
+
+// The project form has no selectors, even empty or zero-valued ones.
+func (q *wikiSessionRequest) UnmarshalJSON(data []byte) error {
+	var selector struct {
+		Page json.RawMessage `json:"page_slug"`
+	}
+	if err := json.Unmarshal(data, &selector); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if selector.Page == nil {
+		return decoder.Decode(&q.wikiQuestion)
+	}
+	type pageQuestion wikiSessionRequest
+	if err := decoder.Decode((*pageQuestion)(q)); err != nil {
+		return err
+	}
+	if strings.TrimSpace(q.Page) == "" {
+		return errors.New("empty page selector")
+	}
+	return nil
+}
+
 func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
 	if a.actor.kind != "member" {
 		return baselineError(403, "wiki_agent_member_required")
 	}
-	var req struct {
-		impactRequest
-		Question string `json:"question"`
-		Intent   *struct {
-			Epoch   int64  `json:"binding_epoch"`
-			Content string `json:"content_markdown"`
-			Reason  string `json:"reason"`
-		} `json:"intent_proposal"`
-	}
+	var req wikiSessionRequest
 	if !decodeEngineering(w, r, &req) {
 		return nil
 	}
@@ -367,6 +418,23 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 	hidden, err := h.wikiRequester(ctx, a.engineeringState, a.binding, a.member.UserID)
 	if err != nil {
 		return err
+	}
+	if req.Epoch != nil && *req.Epoch != a.binding.BindingEpoch {
+		return baselineError(403, "wiki_agent_epoch_stale")
+	}
+	if req.Page == "" {
+		pages, err := a.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID})
+		if err != nil {
+			return err
+		}
+		var directory strings.Builder
+		for _, page := range pages {
+			if !page.ArchivedAt.Valid {
+				fmt.Fprintf(&directory, "%s@v%d %s\n", page.Slug, page.LastRevisionNumber, page.Title)
+			}
+		}
+		turn := followup.WikiTurn{Question: req.Question, Sources: []string{"project:" + a.project.ID.String()}, ProjectConversation: true}
+		return h.submitWikiTurn(w, r, a, turn, "Project directory (use baseline map/get to verify):\n"+engineeringContextText(directory.String(), 8000))
 	}
 	var projection *followup.IntentProposal
 	if p := req.Intent; p != nil {
@@ -469,9 +537,13 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		}
 		details += "\n" + engineeringContextText(content, 8000)
 	}
-	// Continue the caller's conversation without sharing provider state or
-	// giving this task access to the project's raw chat history.
-	previous, err := a.turns(ctx, 3)
+	return h.submitWikiTurn(w, r, a, followup.WikiTurn{Proposal: projection, Question: req.Question, Sources: uniqueStrings(sources)}, details)
+}
+
+func (h *Handler) submitWikiTurn(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest, t followup.WikiTurn, details string) error {
+	ctx := r.Context()
+	// A correction can overtake a queued, interrupted or unanswered request.
+	previous, err := a.turns(ctx, a.actor.id, pgtype.UUID{}, 10)
 	if err != nil {
 		return err
 	}
@@ -480,11 +552,14 @@ func (h *Handler) askWikiAgent(w http.ResponseWriter, r *http.Request, a *wikiAg
 		if err = json.Unmarshal(row.Context, &last); err != nil {
 			return err
 		}
-		if !last.Check && row.Status == "completed" && row.Answer != "" {
-			details += "\nPrevious exchange (context only):\n" + engineeringContextText(last.Question+"\n"+row.Answer, 2000)
+		if last.Check {
+			continue
+		}
+		details += "\nEarlier member input " + row.ChatInputTaskID.String() + ": " + engineeringContextText(last.Question, 1200)
+		if row.Status == "completed" && row.Answer != "" {
+			details += "\nAssistant: " + engineeringContextText(row.Answer, 1200)
 		}
 	}
-	t := followup.WikiTurn{Proposal: projection, Question: req.Question, Sources: uniqueStrings(sources)}
 	task, err := h.enqueueWikiTurn(ctx, a.engineeringState, a.binding, a.member.UserID, t, details)
 	if err != nil {
 		return err
@@ -531,13 +606,9 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 	if a.actor.kind != "agent" {
 		return baselineError(403, "wiki_agent_required")
 	}
-	task, err := a.q.GetAgentTask(ctx, a.actor.task)
+	_, turn, err := h.wikiTask(ctx, a, true)
 	if err != nil {
 		return err
-	}
-	var turn followup.WikiTurn
-	if a.actor.id != c.WikiAgentID || json.Unmarshal(task.Context, &turn) != nil || turn.Project != c.ProjectID.String() || turn.Epoch != c.BindingEpoch || task.ChatSessionID != c.ChatSessionID {
-		return baselineError(403, "wiki_agent_epoch_stale")
 	}
 	var req wikiChange
 	if !decodeEngineering(w, r, &req) {
@@ -546,12 +617,9 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 	if p := turn.Proposal; p != nil && (p.Epoch != turn.Epoch || req.Kind != "contract_change" || req.Page != p.Page || req.Section != p.Section || req.Base != p.Base || req.Content != p.Content || req.Reason != p.Reason || req.Issue.Valid || req.PR.Valid) {
 		return baselineError(422, "invalid_wiki_change")
 	}
-	if turn.Proposal == nil {
-		// A standalone model snippet can be proposed for diagnostics. The
-		// intent-events manifest requires explicit consent even if malformed.
-		if intentmodel.HasEvents(req.Content) {
-			return baselineError(403, "intent_proposal_required")
-		}
+	// Page-based sharing remains pinned to the member's exact projection.
+	if turn.Proposal == nil && !turn.ProjectConversation && intentmodel.HasEvents(req.Content) {
+		return baselineError(403, "intent_proposal_required")
 	}
 	if req.Base < 1 || req.Section == "" {
 		return baselineError(422, "invalid_wiki_change")
@@ -653,7 +721,15 @@ func (h *Handler) commitWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 }
 
 func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wikiAgentRequest) error {
-	if !a.decider() {
+	ctx := r.Context()
+	var task db.AgentTaskQueue
+	if a.actor.kind == "agent" {
+		var err error
+		task, err = h.wikiExecutor(ctx, a)
+		if err != nil {
+			return err
+		}
+	} else if !a.decider() {
 		return baselineError(403, "engineering_not_decider")
 	}
 	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "proposalId"), "proposalId")
@@ -661,7 +737,10 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 		return nil
 	}
 	var req struct {
-		Decision string `json:"decision"`
+		Decision string      `json:"decision"`
+		Base     int32       `json:"base_revision_number"`
+		Input    pgtype.UUID `json:"decision_input_id"`
+		Reason   string      `json:"decision_reason"`
 		clauseApproval
 	}
 	if !decodeEngineering(w, r, &req) {
@@ -670,10 +749,32 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 	if req.Decision != "rejected" && req.Decision != "effective" && req.Decision != "approved_pending" {
 		return baselineError(422, "invalid_decision")
 	}
-	ctx := r.Context()
+	receipt := db.DecideWikiProposalParams{
+		ID: id, WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID,
+		DecidedBy: a.actor.id, DecidedByType: pgtype.Text{String: a.actor.kind, Valid: true}, DecisionTaskID: a.actor.task,
+	}
+	if task.ID.Valid {
+		req.Reason = strings.TrimSpace(req.Reason)
+		if req.Input.Valid == (req.Reason != "") || !wikiChangeSummaryValid(&req.Reason) {
+			return baselineError(422, "invalid_decision_source")
+		}
+		if req.Input.Valid {
+			if err := a.memberInstruction(ctx, task, req.Input); err != nil {
+				return err
+			}
+			receipt.DecisionInputID, receipt.DecisionMemberID = req.Input, task.OriginatorUserID
+		} else {
+			receipt.DecisionReason = pgtype.Text{String: req.Reason, Valid: true}
+		}
+	} else if req.Input.Valid || req.Reason != "" {
+		return baselineError(400, "invalid_request")
+	}
 	p, err := a.q.LockWikiProposal(ctx, db.LockWikiProposalParams{WorkspaceID: a.project.WorkspaceID, ProjectID: a.project.ID, ID: id})
 	if err != nil {
 		return err
+	}
+	if task.ID.Valid && req.Base != p.BaseRevisionNumber {
+		return baselineError(409, "baseline_conflict")
 	}
 	status := "rejected"
 	var page db.ProjectBaselinePage
@@ -717,17 +818,18 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 		if req.Scope.Kind == "" {
 			req.Scope.Kind = "new_issues"
 		}
-		if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, false); err != nil {
+		if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, a.actor.id, false); err != nil {
 			return err
 		}
 		if req.Decision == "effective" {
-			if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, true); err != nil {
+			if err = a.transitionClause(r, clause.ID.String(), req.clauseApproval, a.actor.id, true); err != nil {
 				return err
 			}
 		}
 		status = "approved"
 	}
-	result, err := a.q.DecideWikiProposal(ctx, db.DecideWikiProposalParams{ID: id, WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, Status: status, DecidedBy: a.actor.id, RevisionID: rev.ID})
+	receipt.Status, receipt.RevisionID = status, rev.ID
+	result, err := a.q.DecideWikiProposal(ctx, receipt)
 	if err != nil {
 		return err
 	}

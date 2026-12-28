@@ -34,6 +34,7 @@ LEFT JOIN chat_message m ON m.task_id = t.id AND m.chat_session_id = t.chat_sess
     AND m.role = 'assistant' AND m.message_kind = 'message'
 WHERE t.chat_session_id = $1 AND t.context->>'binding_epoch' = sqlc.arg(epoch)::text
   AND (t.originator_user_id = $2 OR t.context->>'check' = 'true')
+  AND (sqlc.narg(before_input)::uuid IS NULL OR t.chat_input_task_id < sqlc.narg(before_input))
 ORDER BY t.chat_input_task_id DESC, t.created_at DESC, m.created_at DESC
 LIMIT sqlc.arg(max_turns);
 
@@ -61,7 +62,8 @@ SELECT * FROM project_wiki_change_proposal
 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='pending' FOR UPDATE;
 
 -- name: DecideWikiProposal :one
-UPDATE project_wiki_change_proposal SET status=$4, decided_by=$5, decided_at=now(), revision_id=$6
+UPDATE project_wiki_change_proposal SET status=$4, decided_by=$5, decided_at=clock_timestamp(), revision_id=$6,
+    decided_by_type=$7, decision_task_id=$8, decision_input_id=$9, decision_member_id=$10, decision_reason=$11
 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='pending' RETURNING *;
 
 -- name: DueWikiAgents :many
@@ -158,3 +160,12 @@ ORDER BY i.id;
 
 -- name: SetWikiSessionOwner :exec
 UPDATE chat_session SET creator_id=$2 WHERE id=$1;
+
+-- The project lock orders new inputs and writes. Retries share their input ID.
+-- A subsequent message from another member or the scheduler is independent.
+-- name: WikiInputCurrent :one
+SELECT NOT EXISTS (
+    SELECT FROM agent_task_queue t WHERE t.chat_session_id=$1 AND t.originator_user_id=$2
+      AND t.context->>'binding_epoch'=sqlc.arg(epoch)::text AND t.context->>'check'='false'
+      AND t.chat_input_task_id > $3
+);

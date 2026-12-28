@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
-	"github.com/multica-ai/multica/server/internal/engineering/followup"
 	"github.com/multica-ai/multica/server/internal/engineering/intentmodel"
 	replay "github.com/multica-ai/multica/server/internal/engineering/intentreplay"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -143,15 +142,8 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 	if a.actor.kind != "agent" {
 		return baselineError(403, "wiki_agent_required")
 	}
-	task, err := a.q.GetAgentTask(ctx, a.actor.task)
+	task, _, err := h.wikiTask(ctx, a, true)
 	if err != nil {
-		return err
-	}
-	var turn followup.WikiTurn
-	if !task.OriginatorUserID.Valid || !task.ChatInputTaskID.Valid || task.AgentID != a.actor.id || task.AgentID != c.WikiAgentID || task.ChatSessionID != c.ChatSessionID || json.Unmarshal(task.Context, &turn) != nil || !turn.Isolated || turn.Epoch != c.BindingEpoch || turn.Project != c.ProjectID.String() {
-		return baselineError(403, "wiki_agent_epoch_stale")
-	}
-	if _, err = h.wikiRequester(ctx, a.engineeringState, c, task.OriginatorUserID); err != nil {
 		return err
 	}
 	var req intentRequest
