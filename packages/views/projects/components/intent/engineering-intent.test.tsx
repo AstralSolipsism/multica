@@ -1,9 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance, type ApiClient } from "@multica/core/api";
+import { ApiError, setApiInstance, type ApiClient } from "@multica/core/api";
 import type { WikiProposal } from "@multica/core/projects/queries";
 import { renderWithI18n } from "../../../test/i18n";
+import { Comparison } from "./engineering-intent-comparison";
 import { EngineeringIntent } from "./engineering-intent";
 
 const request = { page_slug: "rules", section: "BR-4", to_revision: 3 };
@@ -17,28 +18,38 @@ const discussion = {
 const proposal = { id: "proposal", task_id: "task", page_slug: "rules", section: "BR-4",
   status: "pending", base_revision_number: 3, reason: "Published", content_markdown: "Shared" };
 
-function setup(finished = false) {
+function setup(finished = false, scene = "investigation", component = false) {
   const client = new QueryClient();
   const askWikiAgent = vi.fn(async () => ({ task_id: "task" }));
   const preview = vi.fn(() => <button>Preview</button>);
   const receipt = { check_id: "check", phase: finished ? "finished" : "pending_confirmation", can_confirm: !finished,
-    input_sha256: "digest", scene: "investigation" };
-  const listIntentChecks = vi.fn(async () => ({ items: [receipt] }));
+    input_sha256: "digest", scene };
+  const items = finished ? [{ ...receipt, check_id: "design" }, receipt] : [receipt];
+  const listIntentChecks = vi.fn(async () => ({ items }));
   const confirmIntentCheck = vi.fn(async () => receipt);
-  const getIntentCheck = vi.fn(async () => ({ receipt, contract: { origin: { ...request, revision_number: 3 } }, validity: [],
-    results: finished ? [{ id: "result", attempt: 1, findings: [
-      { source: "observed", lane: "implementation", policy: "wait", status: "in_scope_pass" },
-      { source: "injected", lane: "implementation", policy: "now", status: "mismatch" },
-    ] }] : [] }));
+  const getIntentCheck = vi.fn(async (_ws: string, _project: string, check_id: string) => {
+    const lane = check_id === "design" ? "design" : "implementation";
+    const observed = { source: "observed", lane, policy: "wait", status: "in_scope_pass" };
+    return { receipt: { ...receipt, check_id }, contract: { origin: { ...request, revision_number: 3 } }, validity: [],
+      results: finished ? [
+        { id: "latest", attempt: 2, findings: lane === "design" ? [{ ...observed, policy: "now" }] :
+          [observed, { ...observed, source: "injected", policy: "now", status: "mismatch" }] },
+        { id: "previous", attempt: 1, findings: [{ ...observed, policy: "now" }] },
+      ] : [] };
+  });
   setApiInstance({ askWikiAgent, listIntentChecks, getIntentCheck, confirmIntentCheck,
+    getWikiC4Components: async () => ({ items: [{ fqn: "shop.orders", clauses: [
+      { page_slug: "rules", section_anchor: "BR-4", clause_id: "clause" },
+    ] }] }),
+    getProjectWikiTree: async () => ({ pages: [{ slug: "rules", currentRevisionNumber: 3 }] }),
     getIntentModel: async () => ({ origin: { clause_id: "clause" } }),
   } as unknown as ApiClient);
   const view = (epoch: number, bound = true, proposals: WikiProposal[] = [], viewer = "me") =>
     <QueryClientProvider client={client}>
       <EngineeringIntent scope={{ wsId: "ws", projectId: "shop", viewer, epoch }} bound={bound}
-        leads={[{ id: "t", discussion }, { id: "other", discussion: { ...discussion, sources: ["Review"],
+        leads={[{ id: "t", discussion: { ...discussion, check_ids: items.map(i => i.check_id) } }, { id: "other", discussion: { ...discussion, sources: ["Review"],
           question: "Wake again?", check_ids: [], scenarios: [{ id: "wave", label: "Second batch", source: "discussion_only", values: [0, 1] }] } }]}
-        request={request} proposals={proposals} preview={preview} refresh={vi.fn()} discuss={vi.fn()} />
+        request={component ? { page_slug: "map", component_fqn: "shop.orders", to_revision: 5 } : request} proposals={proposals} preview={preview} refresh={vi.fn()} discuss={vi.fn()} />
     </QueryClientProvider>;
   const { rerender } = renderWithI18n(view(1));
   return { update: (...args: Parameters<typeof view>) => rerender(view(...args)),
@@ -46,6 +57,14 @@ function setup(finished = false) {
 }
 
 function click(text: string) { fireEvent.click(screen.getByText(text)); }
+
+function fillCard() {
+  click("Propose a lasting contract");
+  const [body, reason] = screen.getAllByRole("textbox");
+  fireEvent.change(body!, { target: { value: "Shared" } });
+  fireEvent.change(reason!, { target: { value: "Published" } });
+  return reason!;
+}
 
 it("clears preferences, drafts and old confirmation controls across users and binding epochs", async () => {
   const { update, confirmIntentCheck } = setup();
@@ -115,12 +134,12 @@ it("confirms the displayed input independently of proposals", async () => {
 it("waits for a matching task, page, revision and clause after queuing", async () => {
   const { update, preview, askWikiAgent } = setup();
   click("Investigate · Rule 4");
-  click("Propose a lasting contract");
-  const [body, reason] = screen.getAllByRole("textbox");
-  fireEvent.change(body!, { target: { value: "Shared" } });
-  fireEvent.change(reason!, { target: { value: "💡".repeat(501) } });
+  const reason = fillCard();
+  fireEvent.change(reason, { target: { value: "💡".repeat(501) } });
   expect(screen.getByText("Request proposal")).toBeDisabled();
-  fireEvent.change(reason!, { target: { value: "Published" } });
+  fireEvent.change(reason, { target: { value: "💡".repeat(500) } });
+  expect(screen.getByText("Request proposal")).toBeEnabled();
+  fireEvent.change(reason, { target: { value: "Published" } });
   await waitFor(() => expect(screen.getByText("Request proposal")).toBeEnabled());
   click("Request proposal");
   await screen.findByText("Queued. Awaiting a matching proposal.");
@@ -133,11 +152,68 @@ it("waits for a matching task, page, revision and clause after queuing", async (
   expect(preview).toHaveBeenCalledWith({ page_slug: "rules", proposal_id: "proposal" });
 });
 
-it("labels only a policy with a matching platform observation as measured", async () => {
+it("uses only the latest observed implementation across design and replay checks", async () => {
   const { getIntentCheck } = setup(true);
   await screen.findByText("● Measured");
   expect(screen.getAllByText("◇ Projected")).toHaveLength(1);
-  expect(getIntentCheck).toHaveBeenCalledOnce();
+  expect(getIntentCheck).toHaveBeenCalledTimes(2);
   click("Investigate · Review");
   expect(screen.queryByText("● Measured")).toBeNull();
+});
+
+it("allows an authorized delivery confirmation after unbinding", async () => {
+  const { update, confirmIntentCheck, listIntentChecks } = setup(false, "delivery");
+  update(2, false);
+  click("View verification evidence");
+  click("3 · Findings");
+  fireEvent.click(await screen.findByText("Deny"));
+  expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { clause_id: "clause" }, expect.anything());
+  await waitFor(() => expect(confirmIntentCheck).toHaveBeenCalledWith("ws", "shop", "check",
+    { action: "deny", input_sha256: "digest" }));
+});
+
+it("allows explicit sharing without a check and reports an unsupported session service", async () => {
+  const { askWikiAgent } = setup();
+  askWikiAgent.mockRejectedValueOnce(new ApiError("Not supported", 400, "Bad Request"));
+  click("Investigate · Review");
+  fillCard();
+  click("Request proposal");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Verification unavailable");
+  expect(askWikiAgent).toHaveBeenCalledWith("ws", "shop", { ...request, question: "Propose a lasting contract",
+    intent_proposal: { binding_epoch: 1, content_markdown: "Shared", reason: "Published" } });
+  expect(screen.queryByText("Queued. Awaiting a matching proposal.")).toBeNull();
+});
+
+it("requires an explicit C4 clause before sending the shared fields at its revision", async () => {
+  const { askWikiAgent } = setup(false, "investigation", true);
+  click("Investigate · Rule 4");
+  fillCard();
+  expect(screen.getByText("Request proposal")).toBeDisabled();
+  fireEvent.click(await screen.findByText("rules#BR-4"));
+  await screen.findByText("Investigate · Rule 4");
+  click("Investigate · Rule 4");
+  fillCard();
+  click("Request proposal");
+  await waitFor(() => expect(askWikiAgent).toHaveBeenCalledWith("ws", "shop", expect.objectContaining(request)));
+});
+
+it("focuses the first divergent row for a strict prefix after equal non-BMP characters", () => {
+  const scenario = discussion.scenarios[0]!;
+  renderWithI18n(<Comparison theory={false} discussion={{ ...discussion, scenarios: [
+    { ...scenario, values: ["💡", "💡"] },
+    { ...scenario, id: "AB", label: "Prefix", values: ["1", "10"] },
+  ] }} />);
+  expect(screen.getByText("AB · Prefix")).toHaveAttribute("aria-pressed", "true");
+});
+
+it("opens a pending proposal from history after a reload and switches to clause delivery checks", async () => {
+  const { update, preview, listIntentChecks } = setup();
+  update(1, true, [proposal]);
+  click("View verification evidence");
+  click("5 · Preview and follow up");
+  expect(preview).toHaveBeenCalledWith({ page_slug: "rules", proposal_id: "proposal" });
+  click("3 · Findings");
+  click("Delivery");
+  await waitFor(() => expect(listIntentChecks).toHaveBeenCalledWith("ws", "shop", { clause_id: "clause" }, expect.anything()));
+  expect(screen.queryByText("Allow once")).toBeNull();
 });

@@ -13,7 +13,7 @@
     "lead": "Pregunta por cambios, defectos recurrentes o revisiones.",
     "investigate": "Investigar",
     "changed": "Vínculo modificado. Las ejecuciones anteriores perdieron el acceso.",
-    "unbound": "Sin agente. Historial de solo lectura.",
+    "unbound": "Sin agente. Los diseños y las evidencias anteriores son de solo lectura. Se mantienen los permisos para decidir sobre propuestas y confirmar comprobaciones de entrega.",
     "enforced": "La plataforma sigue aplicando las reglas vigentes.",
     "anchor": "Elige una cláusula vinculada con versión.",
     "scenario": "Escenario",

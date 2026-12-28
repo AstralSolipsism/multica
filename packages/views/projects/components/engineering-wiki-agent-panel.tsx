@@ -264,11 +264,15 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
   const contextKey = JSON.stringify(scope);
   const ref = request.page_slug + (request.section ? "#" + request.section : "") + "@v" + request.to_revision;
   const turns = data.wiki_agent_id ? data.turns : [];
+  const messages: WikiTurn[] = [];
   const leads = turns.flatMap(turn => {
-    if (turn.status !== "completed" || turn.sources[0] !== ref ||
-      (request.component_fqn && !turn.sources.includes(request.component_fqn))) return [];
-    const discussion = parseIntentDiscussion(turn.answer);
-    return discussion ? [{ id: turn.id, discussion }] : [];
+    const discussion = turn.status === "completed" && parseIntentDiscussion(turn.answer);
+    if (!discussion) {
+      messages.push(turn);
+      return [];
+    }
+    if (turn.sources[0] !== ref || (request.component_fqn && !turn.sources.includes(request.component_fqn))) return [];
+    return [{ id: turn.id, discussion }];
   });
   const pending = proposals.data.filter(p => p.status === "pending");
   return <>
@@ -280,7 +284,7 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
           {t(($) => $.wiki.clauseChange)} · {p.page_slug}#{p.section}
           <span className="ml-auto text-muted-foreground">{t(($) => $.clauseBindings.basis)} · {t(($) => $.wiki.versionPill, { number: p.base_revision_number })}</span>
         </CollapsibleTrigger>
-        <CollapsibleContent><Proposal wsId={wsId} projectId={projectId} proposal={p} canDecide={data.can_manage && !!data.wiki_agent_id} decide={decide} /></CollapsibleContent>
+        <CollapsibleContent><Proposal wsId={wsId} projectId={projectId} proposal={p} canDecide={data.can_manage} decide={decide} /></CollapsibleContent>
       </Collapsible>)}
     </div>}
     <div key={contextKey} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -289,8 +293,8 @@ function Conversation({ projectId, request, initialQuestion }: Props) {
         preview={input => <Suspense fallback={<Skeleton className="h-7" />}>
           <ImpactPreview projectId={projectId} request={input} />
         </Suspense>} />
-      <div className="flex flex-col gap-6 text-body wrap-anywhere" role="log">
-        {turns.filter(turn => !leads.some(l => l.id === turn.id)).map(turn => <article key={turn.id} className="space-y-3">
+      <div className="flex flex-col-reverse gap-6 text-body wrap-anywhere" role="log">
+        {messages.map(turn => <article key={turn.id} className="space-y-3">
           {!turn.check && <p className="ml-auto w-fit max-w-[90%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap">{turn.question}</p>}
           <div className="flex items-center gap-2 text-caption font-medium">
             <MessageSquare className="size-4" />{turn.check ? t(($) => $.wikiAgent.check) : t(($) => $.wikiAgent.name)}

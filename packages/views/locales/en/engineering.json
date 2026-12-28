@@ -13,7 +13,7 @@
     "lead": "Ask below about a change, a recurring defect or a review finding.",
     "investigate": "Investigate",
     "changed": "Binding changed. Earlier runs no longer have access.",
-    "unbound": "Unassigned. Saved records are read-only.",
+    "unbound": "Unassigned. Past designs and evidence are read-only. Existing permissions still apply to proposal decisions and delivery checks.",
     "enforced": "The platform continues to enforce active rules.",
     "anchor": "Select a linked, versioned clause.",
     "scenario": "Scenario",

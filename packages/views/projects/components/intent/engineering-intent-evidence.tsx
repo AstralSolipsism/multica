@@ -24,7 +24,7 @@ function Unavailable({ error, retry }: { error: Error; retry: () => void }) {
   </div>;
 }
 
-function Receipt({ scope, item, writable }: { scope: IntentScope; item: IntentReceipt; writable: boolean }) {
+function Receipt({ scope, item, canConfirm }: { scope: IntentScope; item: IntentReceipt; canConfirm: boolean }) {
   const { t } = useT("engineering");
   const confirm = useConfirmIntent(scope, item.check_id);
   const pending = item.phase === "pending_confirmation";
@@ -34,7 +34,7 @@ function Receipt({ scope, item, writable }: { scope: IntentScope; item: IntentRe
     {pending && <>
       <p>{t($ => $.intent.once)}</p>
       {item.budget && <p className="font-mono">{display(item.budget.scope)} · {display(item.budget.requested)} · {item.budget.exceeded.join(", ")}</p>}
-      {item.can_confirm && writable && <div className="flex gap-2">
+      {item.can_confirm && canConfirm && <div className="flex gap-2">
         {(["approve", "deny"] as const).map(action =>
           <Button key={action} variant="outline" size="sm" disabled={confirm.isPending || confirm.isSuccess}
             onClick={() => confirm.mutate({ action, input_sha256: item.input_sha256 })}>{t($ => $.intent[action])}</Button>)}
@@ -67,8 +67,8 @@ function Findings({ report }: { report: IntentReport }) {
   </section>)}</>;
 }
 
-function Report({ scope, id, target, reuse, writable }: {
-  scope: IntentScope; id: string; target: IntentTarget; reuse: boolean; writable: boolean;
+function Report({ scope, id, target, reuse, bound }: {
+  scope: IntentScope; id: string; target: IntentTarget; reuse: boolean; bound: boolean;
 }) {
   const { t } = useT("engineering");
   const q = useQuery(intentReportOptions(scope, id));
@@ -78,7 +78,8 @@ function Report({ scope, id, target, reuse, writable }: {
   if (contract.origin.page_slug !== target.page_slug || contract.origin.section !== target.section)
     return <p>{t($ => $.intent.unavailable)}</p>;
   return <>
-    <Receipt scope={scope} item={receipt} writable={writable && !validity.length} />
+    <Receipt scope={scope} item={receipt} canConfirm={!validity.length &&
+      (receipt.scene === "delivery" || (bound && receipt.scene === "investigation"))} />
     <div className="text-caption">
       {contract.origin.page_slug}#{contract.origin.section} · {t($ => $.wiki.versionPill, { number: contract.origin.revision_number })} · {contract.policy}
       {patch && <p className="font-mono">{[patch.base_sha, patch.head_sha || patch.commit_sha].filter(Boolean).join(" → ")}</p>}
@@ -94,21 +95,29 @@ function Report({ scope, id, target, reuse, writable }: {
   </>;
 }
 
-export function Evidence({ scope, target, ids, reuse, writable }: {
-  scope: IntentScope; target: IntentTarget; ids: string[]; reuse: boolean; writable: boolean;
+export function Evidence({ scope, target, ids, reuse, bound }: {
+  scope: IntentScope; target: IntentTarget; ids: string[]; reuse: boolean; bound: boolean;
 }) {
   const { t } = useT("engineering");
+  const [delivery, showDelivery] = useState(false);
+  const task = delivery ? undefined : scope.turn;
   const [selected, select] = useState("");
   const model = useQuery(intentModelOptions(scope, target));
   const clause = model.isError ? undefined : model.data?.origin.clause_id;
   const list = useInfiniteQuery({
-    ...intentChecksOptions(scope, scope.turn ? { task_id: scope.turn } : { clause_id: clause }),
-    enabled: !!scope.turn || !!clause,
+    ...intentChecksOptions(scope, task ? { task_id: task } : { clause_id: clause }),
+    enabled: !!task || !!clause,
   });
   const items = list.isError ? [] : list.data?.pages.flatMap(page => page.items).filter(item =>
-    scope.turn ? ids.includes(item.check_id) : item.scene === "delivery") ?? [];
+    task ? ids.includes(item.check_id) : item.scene === "delivery") ?? [];
   const active = items.find(r => r.check_id === selected) ?? items.find(r => r.phase === "pending_confirmation") ?? items[0];
   return <div className="space-y-3">
+    {scope.turn && <div className="flex gap-2">
+      {(["investigation", "delivery"] as const).map(scene => <Button key={scene} size="xs" variant="outline"
+        aria-pressed={delivery === (scene === "delivery")} onClick={() => showDelivery(scene === "delivery")}>
+        {t($ => $.intent[scene])}
+      </Button>)}
+    </div>}
     {model.isError ? <Unavailable error={model.error} retry={model.refetch} /> : model.data &&
       <details className="text-caption"><summary className="cursor-pointer">{t($ => $.wiki.clauseVersions)} · {model.data.policy}</summary>
         <pre className="overflow-auto">{JSON.stringify(model.data, null, 2)}</pre></details>}
@@ -120,6 +129,6 @@ export function Evidence({ scope, target, ids, reuse, writable }: {
         aria-pressed={r === active} onClick={() => select(r.check_id)}>{t($ => $.intent[r.phase])} · {r.check_id.slice(0, 8)}</Button>)}
       {list.hasNextPage && <Button size="xs" variant="ghost" onClick={() => void list.fetchNextPage()}>{t($ => $.actions.expand)}</Button>}
     </div>
-    {active && <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} writable={writable} />}
+    {active && <Report key={active.check_id} scope={scope} id={active.check_id} target={target} reuse={reuse} bound={bound} />}
   </div>;
 }

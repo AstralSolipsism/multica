@@ -4,13 +4,14 @@ import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../../../i18n";
 
 const markers = {
-  observed: "●", derived: "◇", injected: "▨", theory: "◇",
+  observed: "●", derived: "◇", injected: "▨", theory: "◇", unknown: "?",
 };
 const patterns = {
   observed: "bg-foreground text-background",
   derived: "border-dashed",
   injected: "border-warning bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--muted)_4px_7px)]",
   theory: "border-dotted border-2",
+  unknown: "text-muted-foreground",
 };
 
 export function Source({ kind }: { kind: keyof typeof markers }) {
@@ -27,8 +28,9 @@ export function Comparison({ discussion: d, theory }: { discussion: IntentDiscus
   const rows = d.scenarios.map(row => {
     const values = row.values;
     const cells = d.options.map((option, i) => String((Array.isArray(values) ? values[i] : values[option.id]) ?? "—"));
-    const first = cells[0]!;
-    const diff = Array.from(first).findIndex((v, i) => cells.some(cell => cell[i] !== v));
+    const points = cells.map(cell => Array.from(cell));
+    const longest = points.reduce((a, b) => a.length >= b.length ? a : b);
+    const diff = longest.findIndex((value, i) => points.some(cell => cell[i] !== value));
     return { ...row, cells, diff };
   });
   const focus = selected ?? rows.findIndex(row => row.diff >= 0);

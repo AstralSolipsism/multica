@@ -3,10 +3,12 @@ import type { ApiClient } from "./client";
 import { clientFetch, installLabrastroApiMethods, parseRequiredResponse } from "./labrastro-api-helpers";
 
 const text = z.string().trim().min(1);
-const strings = z.array(text);
+const list = <T extends z.ZodType>(item: T) => z.array(item).nullish().transform(items => items ?? []);
+const strings = list(text);
+const optionalText = z.string().nullish();
 const value = z.union([z.string(), z.number(), z.boolean()]);
 const discussion = z.object({
-  sources: strings.min(1), question: text, context: strings,
+  sources: z.array(text).min(1), question: text, context: strings,
   options: z.array(z.object({ id: text, label: text, benefit: text, cost: text })).min(2),
   scenarios: z.array(z.object({
     id: text, label: text, source: text,
@@ -27,33 +29,33 @@ export function parseIntentDiscussion(body: string) {
 
 const origin = z.object({ page_slug: text, section: text, revision_number: z.number(), clause_id: text });
 const model = z.object({
-  origin, policies: strings, policy: text.nullable(), required_lanes: strings,
-  spec_sha256: z.string(), event_sha256: z.string(), diagnostics: z.array(z.unknown()),
+  origin, policies: strings, policy: optionalText, required_lanes: strings,
+  spec_sha256: z.string(), event_sha256: z.string(), diagnostics: list(z.unknown()),
 });
 const receipt = z.object({
-  check_id: text, scene: z.enum(["investigation", "delivery"]),
+  check_id: text, scene: z.enum(["investigation", "delivery", "unknown"]).catch("unknown"),
   phase: z.enum(["pending_confirmation", "queued", "running", "finished", "denied", "cancelled", "unknown"]).catch("unknown"),
   input_sha256: text, can_confirm: z.boolean().catch(false),
-  budget: z.object({ scope: z.unknown(), requested: z.unknown(), exceeded: strings.default([]) }).nullish(),
-  reason: z.string().optional(), recovery_action: z.string().optional(),
+  budget: z.object({ scope: z.unknown(), requested: z.unknown(), exceeded: strings }).nullish(),
+  reason: optionalText, recovery_action: optionalText,
 });
-const page = z.object({ items: z.array(receipt), next_cursor: z.string().optional() });
+const page = z.object({ items: list(receipt), next_cursor: optionalText });
 const finding = z.object({
-  lane: z.enum(["implementation", "design"]), policy: text.nullish(), trace_id: z.string(),
-  source: z.enum(["observed", "derived", "injected"]),
+  lane: z.enum(["implementation", "design", "unknown"]).catch("unknown"), policy: optionalText, trace_id: z.string().nullish().transform(id => id ?? ""),
+  source: z.enum(["observed", "derived", "injected", "unknown"]).catch("unknown"),
   status: z.enum(["unverified", "counterexample", "in_scope_pass", "mismatch"]).catch("unverified"),
-  scope: z.unknown(), omissions: strings.nullish(), reason: z.string().optional(), recovery_action: z.string().optional(),
+  scope: z.unknown(), omissions: strings, reason: optionalText, recovery_action: optionalText,
   first_diff: z.object({ step: z.number(), event: text, expected: z.unknown(), actual: z.unknown() }).nullish(),
 });
 const result = z.object({
-  id: text, attempt: z.number(), reused_result_id: text.nullish(), tools: z.unknown(),
-  evaluations: z.unknown(), observations: z.unknown(), findings: z.array(finding),
+  id: text, attempt: z.number(), reused_result_id: optionalText, tools: z.unknown(),
+  evaluations: z.unknown(), observations: z.unknown(), findings: list(finding),
 });
 const report = z.object({
   receipt, contract: model.pick({ origin: true, policy: true, spec_sha256: true, event_sha256: true })
-    .extend({ contract_snapshot_sha256: text.optional() }),
-  patch: z.object({ commit_sha: text, head_sha: text.optional(), base_sha: text.optional() }).nullish(),
-  results: z.array(result), validity: strings, recovery_action: text.optional(),
+    .extend({ contract_snapshot_sha256: optionalText }),
+  patch: z.object({ commit_sha: text, head_sha: optionalText, base_sha: optionalText }).nullish(),
+  results: list(result), validity: strings, recovery_action: optionalText,
 });
 
 export type IntentReceipt = z.infer<typeof receipt>;
@@ -75,7 +77,11 @@ const methods = {
     return request(this, wsId, project, `model?${params}`, model, { signal });
   },
   listIntentChecks(this: ApiClient, wsId: string, project: string, filter: IntentFilter, signal: AbortSignal) {
-    return request(this, wsId, project, "checks?" + new URLSearchParams(filter), page, { signal });
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+      if (value) params.set(key, value);
+    }
+    return request(this, wsId, project, params.size ? "checks?" + params : "checks", page, { signal });
   },
   getIntentCheck(this: ApiClient, wsId: string, project: string, id: string, signal: AbortSignal) {
     return request(this, wsId, project, "checks/" + encodeURIComponent(id),

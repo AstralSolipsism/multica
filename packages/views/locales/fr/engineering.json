@@ -13,7 +13,7 @@
     "lead": "Posez une question sur une modification, un défaut récurrent ou une revue.",
     "investigate": "Examiner",
     "changed": "Liaison modifiée. Les exécutions précédentes ont perdu leur accès.",
-    "unbound": "Agent dissocié. Historique en lecture seule.",
+    "unbound": "Agent dissocié. Les conceptions et les preuves antérieures sont en lecture seule. Les droits sur les décisions et les contrôles de livraison restent inchangés.",
     "enforced": "La plateforme continue d’appliquer les règles en vigueur.",
     "anchor": "Sélectionnez une clause liée et versionnée.",
     "scenario": "Scénario",
