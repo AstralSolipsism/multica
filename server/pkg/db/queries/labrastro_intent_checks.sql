@@ -15,6 +15,19 @@ DELETE FROM project_intent_result WHERE project_intent_result.workspace_id=$1 AN
 SELECT * FROM project_wiki_change_proposal
 WHERE workspace_id=$1 AND project_id=$2 AND page_id=$3 AND id=$4 AND status='pending';
 
+-- name: IntentOriginCurrent :one
+-- A candidate depends on its exact base. A saved clause survives unrelated
+-- revisions while its semantic version remains effective or pending.
+SELECT EXISTS (
+    SELECT FROM project_baseline_clause c
+    JOIN project_baseline_page p ON p.workspace_id=c.workspace_id AND p.project_id=c.project_id AND p.id=c.page_id
+    JOIN project_baseline_clause_version v ON v.workspace_id=c.workspace_id AND v.project_id=c.project_id AND v.clause_id=c.id
+        AND v.id IN (c.effective_version_id,c.approved_pending_version_id)
+    WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.id=$3 AND c.page_id=$4
+        AND NOT c.retired AND p.archived_at IS NULL AND v.semantic_version_id=$5
+        AND (sqlc.arg(base_revision)::int = 0 OR p.last_revision_number=sqlc.arg(base_revision)::int)
+);
+
 -- name: IntentBoundIssues :many
 SELECT DISTINCT b.issue_id FROM issue_baseline_clause_binding b
 WHERE b.workspace_id=$1 AND b.target_project_id=$2
@@ -54,12 +67,12 @@ WHERE c.workspace_id=$1 AND c.project_id=$2
 ORDER BY c.created_at DESC,c.id DESC LIMIT 51;
 
 -- name: IntentBudgetUsage :many
+-- A pending or denied retry still carries usage from earlier attempts.
 SELECT task_id, budget FROM project_intent_check
 WHERE workspace_id=$1 AND project_id=$2
   AND ((audience='turn' AND chat_session_id=$3 AND binding_epoch=$4)
     OR (audience='project' AND issue_id=$5 AND patch=$6
-        AND contract->>'contract_snapshot_sha256'=sqlc.arg(snapshot)::text))
-  AND phase IN ('queued','running','finished','cancelled');
+        AND contract->>'contract_snapshot_sha256'=sqlc.arg(snapshot)::text));
 
 -- name: SetIntentPhase :one
 UPDATE project_intent_check SET phase=$4,budget=$5,updated_at=clock_timestamp()

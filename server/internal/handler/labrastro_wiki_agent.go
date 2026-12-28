@@ -546,7 +546,10 @@ func (h *Handler) proposeWikiChange(w http.ResponseWriter, r *http.Request, a *w
 		return baselineError(422, "invalid_wiki_change")
 	}
 	if turn.Proposal == nil {
-		if _, declared := freezeIntent(req.Content); declared {
+		// A standalone model snippet can be proposed for diagnostics. The
+		// intent-events manifest requires explicit consent even if malformed.
+		blocks, _ := intentBlocks(req.Content)
+		if _, manifest := blocks["intent-events"]; manifest {
 			return baselineError(403, "intent_proposal_required")
 		}
 	}

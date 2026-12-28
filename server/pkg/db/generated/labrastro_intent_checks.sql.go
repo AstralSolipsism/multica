@@ -304,7 +304,6 @@ WHERE workspace_id=$1 AND project_id=$2
   AND ((audience='turn' AND chat_session_id=$3 AND binding_epoch=$4)
     OR (audience='project' AND issue_id=$5 AND patch=$6
         AND contract->>'contract_snapshot_sha256'=$7::text))
-  AND phase IN ('queued','running','finished','cancelled')
 `
 
 type IntentBudgetUsageParams struct {
@@ -322,6 +321,7 @@ type IntentBudgetUsageRow struct {
 	Budget []byte      `json:"budget"`
 }
 
+// A pending or denied retry still carries usage from earlier attempts.
 func (q *Queries) IntentBudgetUsage(ctx context.Context, arg IntentBudgetUsageParams) ([]IntentBudgetUsageRow, error) {
 	rows, err := q.db.Query(ctx, intentBudgetUsage,
 		arg.WorkspaceID,
@@ -409,6 +409,43 @@ func (q *Queries) IntentClauseVersion(ctx context.Context, arg IntentClauseVersi
 		&i.Slug,
 	)
 	return i, err
+}
+
+const intentOriginCurrent = `-- name: IntentOriginCurrent :one
+SELECT EXISTS (
+    SELECT FROM project_baseline_clause c
+    JOIN project_baseline_page p ON p.workspace_id=c.workspace_id AND p.project_id=c.project_id AND p.id=c.page_id
+    JOIN project_baseline_clause_version v ON v.workspace_id=c.workspace_id AND v.project_id=c.project_id AND v.clause_id=c.id
+        AND v.id IN (c.effective_version_id,c.approved_pending_version_id)
+    WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.id=$3 AND c.page_id=$4
+        AND NOT c.retired AND p.archived_at IS NULL AND v.semantic_version_id=$5
+        AND ($6::int = 0 OR p.last_revision_number=$6::int)
+)
+`
+
+type IntentOriginCurrentParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	ProjectID         pgtype.UUID `json:"project_id"`
+	ID                pgtype.UUID `json:"id"`
+	PageID            pgtype.UUID `json:"page_id"`
+	SemanticVersionID pgtype.UUID `json:"semantic_version_id"`
+	BaseRevision      int32       `json:"base_revision"`
+}
+
+// A candidate depends on its exact base. A saved clause survives unrelated
+// revisions while its semantic version remains effective or pending.
+func (q *Queries) IntentOriginCurrent(ctx context.Context, arg IntentOriginCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, intentOriginCurrent,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.ID,
+		arg.PageID,
+		arg.SemanticVersionID,
+		arg.BaseRevision,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const intentResults = `-- name: IntentResults :many

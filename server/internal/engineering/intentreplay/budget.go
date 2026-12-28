@@ -55,12 +55,26 @@ func (b Budget) Charge() Resources {
 	return used.Add(b.Reserved)
 }
 
-func (b *Budget) Reserve(session, task Resources) string {
+func (b *Budget) Reserve(session, task Resources, reuse bool) string {
 	b.Limits = map[string]Resources{"task": {120000, 240000, 4096, 1}}
 	if b.Scope == "turn" {
 		b.Limits["session"] = Resources{480000, 960000, 8192, 4}
 	}
 	b.Exceeded = []string{}
+	// A recovered delivery shares the original task allowance. Keep the
+	// signed request intact and reserve only the remaining execution time.
+	need := b.Requested
+	if b.Scope == "project" {
+		if b.Used.Wall < need.Wall {
+			need.Wall -= b.Used.Wall
+		}
+		if b.Used.CPU < need.CPU {
+			need.CPU -= b.Used.CPU
+		}
+		if reuse {
+			need.DB = 0
+		}
+	}
 	var grant Resources
 	if b.Decision != nil {
 		grant = b.Decision.Grant
@@ -74,13 +88,13 @@ func (b *Budget) Reserve(session, task Resources) string {
 		if name == "session" {
 			used = session
 		}
-		for _, dim := range used.Add(b.Requested).Excess(limit.Add(grant)) {
+		for _, dim := range used.Add(need).Excess(limit.Add(grant)) {
 			b.Exceeded = append(b.Exceeded, name+"."+dim)
 		}
 	}
 	if len(b.Exceeded) > 0 {
 		return "pending_confirmation"
 	}
-	b.Reserved = b.Requested
+	b.Reserved = need
 	return "queued"
 }

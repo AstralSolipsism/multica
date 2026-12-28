@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -13,7 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	replay "github.com/multica-ai/multica/server/internal/engineering/intentreplay"
 	"github.com/multica-ai/multica/server/internal/engineering/traceability"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func intentCleanup(t *testing.T, project string) {
@@ -69,6 +72,10 @@ func TestIntentInvestigation(t *testing.T) {
 	a.start()
 	req := map[string]any{"schema": "intent.v1", "request_id": "one", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "candidate_markdown": intentTestBody, "lanes": []string{"design"}, "requested": map[string]int{"wall_ms": 8000, "cpu_ms": 10000, "memory_mib": 256}}
 	a.call("member", "POST", "/intent-checks", req).Want(403)
+	wantBaselineWikiCode(t, a.call("agent", "POST", "/proposals", map[string]any{
+		"edit_kind": "contract_change", "page_slug": "rules", "section": "BR-4",
+		"base_revision_number": 1, "reason": "Private", "content_markdown": intentTestBody,
+	}), 403, "intent_proposal_required")
 	req["expected"] = 1
 	a.call("agent", "POST", "/intent-checks", req).Want(422)
 	delete(req, "expected")
@@ -90,6 +97,7 @@ func TestIntentInvestigation(t *testing.T) {
 	if !strings.Contains(call("session", "GET", "", nil).Want(200).Body.String(), "unverified") {
 		t.Fatal("incomplete model must not pass")
 	}
+	first := receipt.ID
 	req["requested"] = map[string]int{"wall_ms": 120001, "cpu_ms": 10000, "memory_mib": 256}
 	a.call("agent", "POST", "/intent-checks", req).Want(409)
 	req["request_id"] = "two"
@@ -97,8 +105,17 @@ func TestIntentInvestigation(t *testing.T) {
 	if receipt.Phase != "pending_confirmation" {
 		t.Fatal(receipt)
 	}
+	list := func(query string) []any {
+		r := a.request("session", "GET", "/baseline/intent-checks?"+query, nil, nil)
+		return testutil.Call(t, a.route.ServeHTTP, r).Want(200).Map()["items"].([]any)
+	}
+	if items := list("cursor=" + receipt.ID); len(items) != 1 || items[0].(map[string]any)["check_id"] != first || len(list("issue_id="+a.task)) != 0 {
+		t.Fatal(items)
+	}
 	decision := map[string]any{"action": "approve", "input_sha256": receipt.Digest, "grant": map[string]int{"wall_ms": 8001}}
 	call("member", "POST", "/confirm", decision).Want(http.StatusForbidden)
+	call("session", "POST", "/confirm", map[string]any{"action": "approve", "input_sha256": "wrong"}).Want(409)
+	call("session", "POST", "/confirm", map[string]any{"action": "approve", "input_sha256": receipt.Digest}).Want(422)
 	call("session", "POST", "/confirm", decision).Want(202)
 	call("session", "POST", "/confirm", decision).Want(200)
 	waitIntent(t, a.project, 2)
@@ -306,4 +323,158 @@ func TestIntentConcurrentReservation(t *testing.T) {
 		t.Fatal("duplicate charge")
 	}
 	waitIntent(t, a.project, 0)
+}
+
+func checkIntentValidity(t *testing.T, f baselineWikiFixture, id string, stale bool) {
+	t.Helper()
+	var out struct {
+		Validity []string
+		Recovery string `json:"recovery_action"`
+	}
+	req := f.request("session", "GET", "/baseline/intent-checks/"+id, nil, map[string]string{"checkId": id})
+	testutil.Call(t, testHandler.wikiAgent(testHandler.readIntent), req).Want(200).JSON(&out)
+	if stale {
+		if len(out.Validity) != 1 || out.Validity[0] != "stale_contract" || out.Recovery != "recompare" {
+			t.Fatal(out)
+		}
+	} else if out.Validity == nil || len(out.Validity) != 0 || out.Recovery != "" {
+		t.Fatal(out)
+	}
+}
+
+func TestIntentTerminalBinding(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	intentCleanup(t, f.project)
+	f.fullWrite("session", "rules", 3, "## [BR-1] One\nPolicy"+intentTestBody)
+	dbfx.QueryRow(t, "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&env.target)
+	issue := dbfx.Issue(t, "Closed delivery", testutil.Cols{"project_id": f.project, "status": "todo"})
+	linkMergedGitHubPRForTest(t, issue, "intent-closed")
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1,base_sha=$2 WHERE id IN (SELECT pull_request_id FROM issue_pull_request WHERE issue_id=$3)", strings.Repeat("a", 40), strings.Repeat("b", 40), issue)
+	issueBaselineTestRequest(env, "session", "POST", issue, issueBaselineTestBody(env, "follows", "", env.target)).Want(200)
+	waitIntent(t, f.project, 1)
+	var id string
+	dbfx.QueryRow(t, "SELECT id FROM project_intent_check WHERE issue_id=$1", issue).Scan(&id)
+	for _, status := range []string{"done", "cancelled"} {
+		dbfx.Exec(t, "UPDATE issue SET status=$1 WHERE id=$2", status, issue)
+		checkIntentValidity(t, f, id, false)
+	}
+	f.fullWrite("session", "rules", 4, "## [BR-1] One\nNext policy"+intentTestBody)
+	checkIntentValidity(t, f, id, false)
+	waitIntent(t, f.project, 1)
+}
+
+func TestIntentSavedClauseValidity(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	intentCleanup(t, a.project)
+	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
+	a.start()
+	body := "## [BR-4] Delivery\nOriginal" + intentTestBody + "\n### [BR-5] Child\nKeep"
+	a.fullWrite("session", "rules", 1, body)
+	req := map[string]any{"schema": "intent.v1", "request_id": "saved", "page_slug": "rules", "section": "BR-4", "revision_number": 2, "lanes": []string{"design"}, "requested": map[string]int{"wall_ms": 120001, "cpu_ms": 10000, "memory_mib": 256}}
+	saved := a.call("agent", "POST", "/intent-checks", req).Want(202).Map()
+	id := saved["check_id"].(string)
+	req["request_id"], req["candidate_markdown"] = "draft", intentTestBody
+	draft := a.call("agent", "POST", "/intent-checks", req).Want(202).Map()
+	body = strings.Replace(body, "Keep", "Updated child", 1)
+	a.fullWrite("session", "rules", 2, body)
+	checkIntentValidity(t, a.baselineWikiFixture, id, false)
+	checkIntentValidity(t, a.baselineWikiFixture, draft["check_id"].(string), true)
+	body = strings.Replace(body, "Original", "Original.", 1)
+	a.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": body, "edit_kind_hint": "editorial"}).Want(200)
+	checkIntentValidity(t, a.baselineWikiFixture, id, false)
+	decision := map[string]any{"action": "deny", "input_sha256": saved["input_sha256"]}
+	data := testutil.Call(t, a.route.ServeHTTP, a.request("admin", "POST", "/baseline/intent-checks/"+id+"/confirm", decision, nil)).Want(200).Map()
+	summary := data["budget"].(map[string]any)
+	if data["phase"] != "denied" || summary["decision"] == nil || summary["requested"] == nil || summary["limits"] != nil || summary["used"] != nil {
+		t.Fatal(data)
+	}
+	a.fullWrite("session", "rules", 4, strings.Replace(body, "Original.", "New obligation", 1))
+	checkIntentValidity(t, a.baselineWikiFixture, id, true)
+}
+
+func TestIntentInvestigationPatch(t *testing.T) {
+	a := newWikiAgentFixture(t)
+	intentCleanup(t, a.project)
+	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
+	a.start()
+	other := dbfx.Project(t, "Other project")
+	foreign := dbfx.Issue(t, "Foreign", testutil.Cols{"project_id": other})
+	issue := dbfx.Issue(t, "Local", testutil.Cols{"project_id": a.project})
+	head := strings.Repeat("b", 40)
+	patch := map[string]any{"issue_id": foreign, "commit_sha": head}
+	req := map[string]any{"schema": "intent.v1", "request_id": "patch", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "lanes": []string{"implementation"}, "patch_ref": patch, "candidate_markdown": intentTestBody, "requested": map[string]int{"wall_ms": 10000, "cpu_ms": 10000, "memory_mib": 256, "db_runs": 1}}
+	dbfx.Insert(t, "project_resource", testutil.Cols{"project_id": a.project, "workspace_id": testWorkspaceID, "resource_type": "github_repo", "resource_ref": `{"url":"https://github.com/owner/repo"}`, "position": 0})
+	a.call("agent", "POST", "/intent-checks", req).Want(404)
+	linkMergedGitHubPRForTest(t, issue, "intent-patch")
+	var pr string
+	dbfx.QueryRow(t, "SELECT pull_request_id FROM issue_pull_request WHERE issue_id=$1", issue).Scan(&pr)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha=$1 WHERE id=$2", strings.Repeat("a", 40), pr)
+	patch["issue_id"], patch["pull_request_id"] = issue, pr
+	wantBaselineWikiCode(t, a.call("agent", "POST", "/intent-checks", req), 409, "stale_patch")
+	delete(patch, "pull_request_id")
+	got := a.call("agent", "POST", "/intent-checks", req).Want(202).Map()
+	waitIntent(t, a.project, 1)
+	var raw []byte
+	dbfx.QueryRow(t, "SELECT patch FROM project_intent_check WHERE id=$1", got["check_id"]).Scan(&raw)
+	var frozen replay.Patch
+	if json.Unmarshal(raw, &frozen) != nil || frozen != (replay.Patch{Issue: issue, Repository: "owner/repo", Commit: head}) {
+		t.Fatal(string(raw))
+	}
+	for _, path := range []string{other + "/wiki-agent/intent-checks", a.project + "/baseline/intent-checks/" + got["check_id"].(string) + "/confirm"} {
+		r := newRequest("POST", "/api/projects/"+path, req)
+		r.Header.Set("Authorization", "Bearer "+a.token)
+		testutil.Call(t, middleware.Auth(testHandler.Queries, nil, nil)(a.route).ServeHTTP, r).Want(403)
+	}
+}
+
+type intentModelResponse string
+
+func (m intentModelResponse) EvaluateIntent(context.Context, json.RawMessage) (json.RawMessage, error) {
+	return json.RawMessage(m), nil
+}
+
+func TestIntentEvidenceShape(t *testing.T) {
+	in, _ := freezeIntent(intentTestBody)
+	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: []byte("{}")}
+	limits := replay.Resources{Wall: 30000, CPU: 20000, Memory: 1024}
+	for _, tc := range []struct {
+		name      string
+		evaluator replay.Evaluator
+		count     int
+	}{
+		{"missing evaluator", nil, 0},
+		{"invalid output", intentModelResponse("broken"), 0},
+		{"model response", intentModelResponse(`{"evaluations":[{"policy":"replay","trace_id":"APB","steps":[{"step":1,"event":"A","expected":0},{"step":2,"event":"P","expected":0},{"step":3,"event":"B","expected":0}]}],"comparisons":[{"trace_id":"APB"}],"controls":{"passed":true},"tools":{"vdmj":"4.7.0"}}`), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, _ := testHandler.executeIntent(t.Context(), row, limits, tc.evaluator)
+			var evidence intentEvidence
+			if json.Unmarshal(rec.Evaluations, &evidence) != nil || evidence.Evaluations == nil || evidence.Comparisons == nil || len(evidence.Evaluations) != tc.count || len(evidence.Comparisons) != tc.count || evidence.Controls == nil || strings.Contains(string(rec.Evaluations), "tools") {
+				t.Fatal(string(rec.Evaluations))
+			}
+			if tc.count > 0 && (!strings.Contains(string(rec.Tools), "vdmj") || !strings.Contains(string(rec.Findings), "in_scope_pass")) {
+				t.Fatal(string(rec.Tools), string(rec.Findings))
+			}
+		})
+	}
+}
+
+func TestIntentModelEvidence(t *testing.T) {
+	if os.Getenv("VDMJ_JAR") == "" {
+		t.Skip("set VDMJ_JAR to run the pinned model tools")
+	}
+	body, err := os.ReadFile("../engineering/intentmodel/testdata/activation.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := freezeIntent(string(body))
+	in.Lanes = []string{"design"}
+	row := db.ProjectIntentCheck{Input: intentJSON(in), Contract: intentJSON(intentContract{Policy: in.Policy, Policies: in.Policies, Spec: in.Spec, Events: in.Events})}
+	evaluator, _ := any(testHandler).(replay.Evaluator)
+	rec, _ := testHandler.executeIntent(t.Context(), row, replay.Resources{Wall: 30000, CPU: 20000, Memory: 1024}, evaluator)
+	var evidence intentEvidence
+	if json.Unmarshal(rec.Evaluations, &evidence) != nil || len(evidence.Evaluations) != 12 || len(evidence.Comparisons) != 3 || !strings.Contains(string(rec.Findings), "in_scope_pass") || !strings.Contains(string(rec.Tools), "vdmj") {
+		t.Fatal(string(rec.Evaluations), string(rec.Findings), string(rec.Tools))
+	}
 }

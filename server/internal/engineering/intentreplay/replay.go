@@ -97,9 +97,10 @@ type Readings struct {
 	Observations []Observation       `json:"observations"`
 }
 type Step struct {
-	Step     int    `json:"step"`
-	Event    string `json:"event"`
-	Expected *int   `json:"expected"`
+	Step     int             `json:"step"`
+	Event    string          `json:"event"`
+	Expected *int            `json:"expected"`
+	State    json.RawMessage `json:"state,omitempty"`
 }
 type Diff struct {
 	Step     int    `json:"step"`
@@ -115,6 +116,7 @@ type Evaluation struct {
 	Accepted       *bool           `json:"accepted,omitempty"`
 	Counterexample json.RawMessage `json:"counterexample,omitempty"`
 	Reason         string          `json:"reason,omitempty"`
+	Recovery       string          `json:"recovery_action,omitempty"`
 }
 type Finding struct {
 	Lane      string   `json:"lane"`

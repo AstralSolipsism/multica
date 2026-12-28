@@ -241,7 +241,7 @@ func (h *Handler) requestIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 	return nil
 }
 
-func reserveIntent(ctx context.Context, q *db.Queries, p db.IntentBudgetUsageParams, b *replay.Budget, taskID pgtype.UUID) (string, error) {
+func reserveIntent(ctx context.Context, q *db.Queries, p db.IntentBudgetUsageParams, b *replay.Budget, taskID pgtype.UUID, reuse bool) (string, error) {
 	var session, task replay.Resources
 	rows, err := q.IntentBudgetUsage(ctx, p)
 	if err != nil {
@@ -257,7 +257,7 @@ func reserveIntent(ctx context.Context, q *db.Queries, p db.IntentBudgetUsagePar
 			task = task.Add(prev.Charge())
 		}
 	}
-	return b.Reserve(session, task), nil
+	return b.Reserve(session, task, reuse), nil
 }
 
 // Called with the engineering project locked, serializing reservations and
@@ -271,6 +271,7 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 		p.RequestKey = p.InputSha256
 	}
 	b := replay.Budget{Scope: p.Audience, Requested: requested}
+	reuse := false
 	old, err := q.FindIntentCheck(ctx, db.FindIntentCheckParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, RequestKey: p.RequestKey})
 	if err == nil {
 		if old.InputSha256 != p.InputSha256 {
@@ -297,13 +298,20 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 		if !(available && info.ModelUnavailable || info.Environment != "" && info.Environment != replay.Environment()) {
 			return old, false, nil
 		}
+		if p.Audience == "project" && last.CollectionSha256.Valid {
+			var patch replay.Patch
+			if err = json.Unmarshal(p.Patch, &patch); err != nil {
+				return old, false, err
+			}
+			reuse = last.CollectionSha256.String == replay.Collection(patch, in.Scenario)
+		}
 		if err = json.Unmarshal(old.Budget, &b); err != nil {
 			return old, false, err
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return old, false, err
 	}
-	p.Phase, err = reserveIntent(ctx, q, db.IntentBudgetUsageParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ChatSessionID: p.ChatSessionID, BindingEpoch: p.BindingEpoch, IssueID: p.IssueID, Patch: p.Patch, Snapshot: c.Snapshot}, &b, p.TaskID)
+	p.Phase, err = reserveIntent(ctx, q, db.IntentBudgetUsageParams{WorkspaceID: p.WorkspaceID, ProjectID: p.ProjectID, ChatSessionID: p.ChatSessionID, BindingEpoch: p.BindingEpoch, IssueID: p.IssueID, Patch: p.Patch, Snapshot: c.Snapshot}, &b, p.TaskID, reuse)
 	if err != nil {
 		return old, false, err
 	}
@@ -321,10 +329,24 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 
 // Resolve ordinary obligations against the live effective head without
 // rewriting historical bindings. A changes binding pins its approved target.
-func intentTargets(ctx context.Context, q *db.Queries, ws, project, issue pgtype.UUID) ([]clauses.Clause, error) {
-	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{WorkspaceID: ws, IssueProjectID: project, IssueID: issue})
+func intentTargets(ctx context.Context, q *db.Queries, ws, project, issue pgtype.UUID, includeTerminal bool) ([]clauses.Clause, error) {
+	rows, err := q.ListIssueContractTargets(ctx, db.ListIssueContractTargetsParams{WorkspaceID: ws, IssueProjectID: project, IssueID: issue, IncludeTerminal: includeTerminal})
 	if err != nil || len(rows) == 0 {
 		return nil, err
+	}
+	if includeTerminal {
+		ticket, err := q.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{WorkspaceID: ws, ID: issue})
+		if err != nil {
+			return nil, err
+		}
+		terminal, err := issueBaselineBindingTerminal(ctx, q, ws, ticket.Status)
+		if err != nil {
+			return nil, err
+		}
+		// Closed issues keep the pinned targets, including superseded versions.
+		if terminal {
+			return assembleIntentTargets(ctx, q, ws, issue, rows)
+		}
 	}
 	active := rows[:0]
 	for _, row := range rows {
@@ -349,7 +371,11 @@ func intentTargets(ctx context.Context, q *db.Queries, ws, project, issue pgtype
 			active = append(active, row)
 		}
 	}
-	assembly, _, err := directIssueContract(ctx, q, ws, issue, active, projectaccess.Hidden{})
+	return assembleIntentTargets(ctx, q, ws, issue, active)
+}
+
+func assembleIntentTargets(ctx context.Context, q *db.Queries, ws, issue pgtype.UUID, rows []db.ListIssueContractTargetsRow) ([]clauses.Clause, error) {
+	assembly, _, err := directIssueContract(ctx, q, ws, issue, rows, projectaccess.Hidden{})
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +432,7 @@ func (h *Handler) scheduleIntent(ctx context.Context, ws pgtype.UUID, pr db.List
 		return err
 	}
 	defer s.tx.Rollback(ctx)
-	items, err := intentTargets(ctx, s.q, ws, pr.ProjectID, pr.IssueID)
+	items, err := intentTargets(ctx, s.q, ws, pr.ProjectID, pr.IssueID, false)
 	if err != nil || len(items) == 0 {
 		return err
 	}
@@ -477,12 +503,14 @@ func (h *Handler) intentValidity(ctx context.Context, s *engineeringState, row d
 			return nil, err
 		}
 		o := contract.Origin
-		pages, err := s.q.LabrastroListBaselinePages(ctx, db.LabrastroListBaselinePagesParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID})
+		live, err := s.q.IntentOriginCurrent(ctx, db.IntentOriginCurrentParams{
+			WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ID: o.Clause,
+			PageID: o.Page, SemanticVersionID: o.Semantic, BaseRevision: o.Base,
+		})
 		if err != nil {
 			return nil, err
 		}
-		i := wikiPageRef(pages, o.Page.String())
-		if i < 0 || pages[i].LastRevisionNumber != o.Number {
+		if !live {
 			current.Contract = "changed"
 		}
 		if o.Proposal != "" {
@@ -494,7 +522,7 @@ func (h *Handler) intentValidity(ctx context.Context, s *engineeringState, row d
 			}
 		}
 	} else {
-		items, err := intentTargets(ctx, s.q, row.WorkspaceID, row.ProjectID, row.IssueID)
+		items, err := intentTargets(ctx, s.q, row.WorkspaceID, row.ProjectID, row.IssueID, true)
 		if err != nil {
 			return nil, err
 		}
@@ -534,8 +562,12 @@ func intentReceipt(row db.ProjectIntentCheck, decider, full bool) map[string]any
 			budget.Decision = nil
 		}
 		receipt["budget"] = budget
-	} else if canConfirm {
-		receipt["budget"] = map[string]any{"scope": budget.Scope, "requested": budget.Requested, "exceeded": budget.Exceeded}
+	} else if decider {
+		summary := map[string]any{"scope": budget.Scope, "requested": budget.Requested, "exceeded": budget.Exceeded}
+		if budget.Decision != nil {
+			summary["decision"] = budget.Decision
+		}
+		receipt["budget"] = summary
 	}
 	if row.Phase == "pending_confirmation" {
 		receipt["reason"] = "budget_exceeded"
@@ -719,7 +751,7 @@ func (h *Handler) confirmIntent(w http.ResponseWriter, r *http.Request, a *wikiA
 		if err = json.Unmarshal(row.Contract, &contract); err != nil {
 			return err
 		}
-		next, err = reserveIntent(ctx, a.q, db.IntentBudgetUsageParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ChatSessionID: row.ChatSessionID, BindingEpoch: row.BindingEpoch, IssueID: row.IssueID, Patch: row.Patch, Snapshot: contract.Snapshot}, &b, row.TaskID)
+		next, err = reserveIntent(ctx, a.q, db.IntentBudgetUsageParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, ChatSessionID: row.ChatSessionID, BindingEpoch: row.BindingEpoch, IssueID: row.IssueID, Patch: row.Patch, Snapshot: contract.Snapshot}, &b, row.TaskID, false)
 		if err != nil {
 			return err
 		}
@@ -780,7 +812,8 @@ func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) erro
 	}
 	start := time.Now()
 	run, cancel := context.WithTimeout(ctx, time.Duration(b.Reserved.Wall)*time.Millisecond)
-	result, used := h.executeIntent(run, row, b.Reserved)
+	evaluator, _ := any(h).(replay.Evaluator)
+	result, used := h.executeIntent(run, row, b.Reserved, evaluator)
 	used.Wall = time.Since(start).Milliseconds()
 	if run.Err() != nil || len(used.Excess(b.Reserved)) > 0 {
 		var input replay.Input
@@ -813,11 +846,31 @@ func (h *Handler) runIntent(ctx context.Context, row db.ProjectIntentCheck) erro
 	return s.tx.Commit(ctx)
 }
 
-func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, limit replay.Resources) (db.AppendIntentResultParams, replay.Resources) {
+// Keep the same evidence shape for failed and successful attempts. Tool
+// metadata belongs in the execution record, outside the model evidence.
+type intentEvidence struct {
+	Evaluations []replay.Evaluation `json:"evaluations"`
+	Comparisons []json.RawMessage   `json:"comparisons"`
+	Controls    json.RawMessage     `json:"controls"`
+	Reason      string              `json:"reason,omitempty"`
+	Recovery    string              `json:"recovery_action,omitempty"`
+}
+
+func (e intentEvidence) encode() []byte {
+	if e.Evaluations == nil {
+		e.Evaluations = []replay.Evaluation{}
+	}
+	if e.Comparisons == nil {
+		e.Comparisons = []json.RawMessage{}
+	}
+	return intentJSON(e)
+}
+
+func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, limit replay.Resources, evaluator replay.Evaluator) (db.AppendIntentResultParams, replay.Resources) {
 	var in replay.Input
 	var patch replay.Patch
 	var used replay.Resources
-	rec := db.AppendIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID, Tools: []byte("{}"), Evaluations: []byte("[]"), Observations: []byte("[]")}
+	rec := db.AppendIntentResultParams{WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, CheckID: row.ID, Tools: []byte("{}"), Evaluations: intentEvidence{}.encode(), Observations: []byte("[]")}
 	if json.Unmarshal(row.Input, &in) != nil || in.Invalid || row.Patch != nil && json.Unmarshal(row.Patch, &patch) != nil || row.Scene == "delivery" && (!validComparisonSHA(patch.Head) || !validComparisonSHA(patch.Base) || in.Policy == nil) {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "missing_frozen_input"))
 		return rec, used
@@ -861,8 +914,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 		tools["environment_sha256"] = replay.Environment()
 		tools["collection_ms"] = time.Since(start).Milliseconds()
 	}
-	evaluator, ok := any(h).(replay.Evaluator)
-	if !ok {
+	if evaluator == nil {
 		tools["model_unavailable"] = true
 		rec.Tools = intentJSON(tools)
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "model_unavailable"))
@@ -880,15 +932,13 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	start := time.Now()
 	raw, err := evaluator.EvaluateIntent(ctx, intentJSON(map[string]any{"schema": "intent.v1", "contract": json.RawMessage(row.Contract), "scenario": in.Scenario, "content_markdown": in.Markdown, "limits": limit}))
 	var model struct {
-		Evaluations []replay.Evaluation `json:"evaluations"`
-		Controls    json.RawMessage     `json:"controls"`
-		Tools       json.RawMessage     `json:"tools"`
-		Reason      string              `json:"reason"`
+		intentEvidence
+		Tools json.RawMessage `json:"tools"`
 	}
 	if err != nil || json.Unmarshal(raw, &model) != nil {
 		rec.Findings = intentJSON(replay.Unverified(in.Lanes, "evaluation_failed"))
 	} else {
-		rec.Evaluations = raw
+		rec.Evaluations = model.intentEvidence.encode()
 		tools["model"] = model.Tools
 		var usage struct {
 			Used replay.Resources `json:"used"`
@@ -914,9 +964,7 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	return rec, used
 }
 
-// Inspect only the execution manifest here. Evaluation and type checking belong
-// to the model service. A broken declaration is distinct from ordinary prose.
-func freezeIntent(body string) (in replay.Input, declared bool) {
+func intentBlocks(body string) (map[string]string, bool) {
 	blocks := map[string]string{}
 	invalid := false
 	engineering.WalkWikiCode(body, func(lang string, b *ast.FencedCodeBlock, base int) {
@@ -925,7 +973,6 @@ func freezeIntent(body string) (in replay.Input, declared bool) {
 		default:
 			return
 		}
-		declared = true
 		src := []byte(body[base:])
 		if _, exists := blocks[lang]; exists || strings.TrimSpace(string(b.Info.Text(src))) != lang {
 			invalid = true
@@ -933,6 +980,14 @@ func freezeIntent(body string) (in replay.Input, declared bool) {
 		s := strings.TrimPrefix(strings.ReplaceAll(string(b.Lines().Value(src)), "\r\n", "\n"), "\ufeff")
 		blocks[lang] = strings.TrimRight(s, "\n") + "\n"
 	})
+	return blocks, invalid
+}
+
+// Inspect only the execution manifest here. Evaluation and type checking belong
+// to the model service. A broken declaration is distinct from ordinary prose.
+func freezeIntent(body string) (in replay.Input, declared bool) {
+	blocks, invalid := intentBlocks(body)
+	declared = len(blocks) != 0
 	if !declared {
 		return
 	}
