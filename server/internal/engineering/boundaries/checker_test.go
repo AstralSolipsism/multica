@@ -190,6 +190,32 @@ import (
 	}
 }
 
+func TestLocaleResources(t *testing.T) {
+	model := &c4.C4CanvasModel{Elements: []c4.Element{
+		{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
+		{ID: "shared", Metadata: map[string]any{"path": "views/locales/shared"}},
+	}}
+	const locale = "views/locales/en/engineering.json"
+	r, err := Check(model, "--- /dev/null\n+++ b/"+locale+"\n@@ -0,0 +1 @@\n+{}\n", nil)
+	if err != nil || r.Status != "passed" || len(r.ChangedPaths) != 1 || r.ChangedPaths[0] != locale {
+		t.Fatal(r, err)
+	}
+	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
+	r, err = Check(model, "", []File{{Path: locale, Imports: []Import{}}, source})
+	if err != nil || r.Status != "passed" || len(r.Findings) != 0 {
+		t.Fatal(r, err)
+	}
+	source.Imports = []Import{
+		{Line: 1, Specifier: "../locales/shared/en.json"},
+		{Line: 2, Specifier: "../locales/package.json"},
+		{Line: 3, Specifier: "../data/issues.json"},
+	}
+	r, err = Check(model, "", []File{source})
+	if err != nil || r.Forbidden != 1 || r.Unknown != 2 || r.Findings[0].Target != "shared" {
+		t.Fatal(r, err)
+	}
+}
+
 func TestDirectoryImports(t *testing.T) {
 	model := &c4.C4CanvasModel{Elements: []c4.Element{
 		{ID: "api", Metadata: map[string]any{"path": "src/api"}},

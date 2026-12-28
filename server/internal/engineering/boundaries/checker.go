@@ -105,12 +105,24 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.Target = owner.FQN
 	case origin == external:
 		return Finding{}
+	case origin == internal && path.Ext(f.File) != ".go" && localeResource(target) && validPath(target):
+		return Finding{}
 	case origin == undetermined:
 		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
 		f.MissingBasis, f.RecoveryAction = "package or alias resolution", "Supply package.json as context_only or imports[].resolved and rerun with --changed-files."
 		return f
 	}
 	return classify(f, edges)
+}
+
+// Locale bundles are data only at an unowned repository path. A package
+// manifest or lockfile still describes dependencies inside a locales tree.
+func localeResource(file string) bool {
+	if path.Ext(file) != ".json" {
+		return false
+	}
+	dir, name := path.Split(file)
+	return name != "package.json" && name != "package-lock.json" && strings.Contains("/"+dir, "/locales/")
 }
 
 func staticResource(file string) bool {
@@ -233,6 +245,9 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		}
 		source := ""
 		if owner == nil {
+			if hasPaths && localeResource(file.Path) {
+				continue
+			}
 			r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
 		} else {
 			source = owner.FQN
