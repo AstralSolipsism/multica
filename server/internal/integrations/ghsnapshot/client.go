@@ -259,6 +259,12 @@ func grantsRead(permissions map[string]string, permission string) bool {
 	return false
 }
 
+type restStatusError int
+
+func (e restStatusError) Error() string {
+	return fmt.Sprintf("github REST: unexpected status %d", e)
+}
+
 // restGet authenticates against a fixed API path. Response bodies and tokens
 // never appear in errors; permission failures must not pause an installation.
 func (c *Client) restGet(ctx context.Context, installationID int64, path string) (json.RawMessage, error) {
@@ -295,7 +301,7 @@ func (c *Client) restGet(ctx context.Context, installationID int64, path string)
 		}
 		c.mu.Unlock()
 		if !canRetry {
-			return nil, fmt.Errorf("github REST: unexpected status %d", resp.StatusCode)
+			return nil, restStatusError(resp.StatusCode)
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -312,7 +318,7 @@ func (c *Client) restGet(ctx context.Context, installationID int64, path string)
 		return nil, rateLimitFromResponse(resp, c.now())
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github REST: unexpected status %d", resp.StatusCode)
+		return nil, restStatusError(resp.StatusCode)
 	}
 	if len(body) > maxBody {
 		return nil, errors.New("github REST: response exceeds size limit")

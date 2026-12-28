@@ -240,10 +240,7 @@ func TestReleaseProjectMovePinnedTests(t *testing.T) {
 			env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{id}})
 			issueBaselineTestRequest(env, "member", "POST", id, issueBaselineTestBody(env, "verifies", "", env.target)).Want(200)
 			pr, _ := traceDelivery(t, &source, id)
-			traceSuccess(t, pr)
-			if tc.check == pending {
-				dbfx.Exec(t, "UPDATE github_pull_request_check_run SET name=$2 WHERE pr_id=$1", pr, pending)
-			}
+			traceSuccess(t, pr, tc.check)
 
 			var before releasegate.Result
 			source.checkRelease(id, map[string]any{"target_status": "done"}).Want(tc.status).JSON(&before)
@@ -258,7 +255,7 @@ func TestReleaseProjectMovePinnedTests(t *testing.T) {
 			}
 			evidence := audit[0].TestEvidence
 			if tc.status == 409 {
-				if len(evidence) != 0 || !strings.Contains(move.Text(), "tests_missing") {
+				if len(evidence) != 1 || evidence[0].Accepted || evidence[0].Reason != "case_not_run" || !strings.Contains(move.Text(), "tests_missing") {
 					t.Fatal(move.Text(), evidence)
 				}
 			} else if len(evidence) != 1 || evidence[0].Source != "ci" || !evidence[0].Accepted || evidence[0].Test != pending {

@@ -193,10 +193,14 @@ func printTestEvidence(w io.Writer, raw any) {
 	for _, raw := range items {
 		e, _ := raw.(map[string]any)
 		fmt.Fprintf(w, "      %v accepted=%v", e["source"], e["accepted"])
-		for _, key := range []string{"stage_kind", "actor_type", "actor_id", "verdict_id", "kind", "id", "revision", "unavailable", "clause_id", "component_fqn", "test", "status", "conclusion", "snapshot_fetched_at", "ordinal", "details_url"} {
+		for _, key := range []string{"stage_kind", "actor_type", "actor_id", "verdict_id", "kind", "id", "revision", "unavailable", "clause_id", "component_fqn", "test", "status", "conclusion", "c4_revision_id", "snapshot_fetched_at", "ordinal", "details_url", "reason", "recovery_action"} {
 			if value, ok := e[key]; ok {
 				fmt.Fprintf(w, " %s=%v", key, value)
 			}
+		}
+		if execution, ok := e["execution"]; ok {
+			data, _ := json.Marshal(execution)
+			fmt.Fprintf(w, " execution=%s", data)
 		}
 		fmt.Fprintln(w)
 	}

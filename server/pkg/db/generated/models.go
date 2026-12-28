@@ -1193,6 +1193,7 @@ type GithubPullRequestCheckRun struct {
 	Conclusion      pgtype.Text `json:"conclusion"`
 	DetailsUrl      pgtype.Text `json:"details_url"`
 	IsStatusContext bool        `json:"is_status_context"`
+	TestExecution   []byte      `json:"test_execution"`
 }
 
 type GithubPullRequestCheckSuite struct {

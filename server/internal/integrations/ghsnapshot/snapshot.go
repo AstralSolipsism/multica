@@ -8,13 +8,17 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 )
 
 // CheckContext is one normalized check for a PR head. Both check runs and commit
 // statuses are flattened into this shape, so
 // downstream storage and aggregation are uniform.
 type CheckContext struct {
-	Name string
+	report    *clauses.TestRun
+	execution string
+	Name      string
 	// Status is the normalized lifecycle: "queued", "in_progress", or
 	// "completed".
 	Status string
@@ -70,7 +74,9 @@ const (
 )
 
 type restPullRequest struct {
-	Base struct {
+	MergeCommit string `json:"merge_commit_sha"`
+	Base        struct {
+		Ref string `json:"ref"`
 		SHA string `json:"sha"`
 	} `json:"base"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -99,6 +105,8 @@ type restCheckRun struct {
 // restWorkflowRun is one GitHub Actions workflow run; each run owns exactly one
 // check suite.
 type restWorkflowRun struct {
+	Path         string `json:"path"`
+	Attempt      int64  `json:"run_attempt"`
 	ID           int64  `json:"id"`
 	HeadSHA      string `json:"head_sha"`
 	WorkflowID   int64  `json:"workflow_id"`
@@ -114,9 +122,9 @@ type restStatusContext struct {
 	TargetURL string `json:"target_url"`
 }
 
-// FetchPRSnapshot uses only Pull requests, Checks and Commit statuses read
-// permissions. Every page is pinned to one head; a final PR read detects pushes
-// before the guarded atomic write in refresh.go.
+// Ordinary checks need Pull requests, Checks and Commit statuses read.
+// Optional test reports also use Actions and Contents read. Recheck the
+// comparison before the guarded atomic write in refresh.go.
 func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32) (*PRSnapshot, error) {
 	if !c.Enabled() {
 		return nil, errors.New("ghsnapshot: client not configured")
@@ -165,7 +173,14 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 			// refresh queue and the persisted running-check counts.
 			status, conclusion = "queued", ""
 		}
-		snap.Contexts = append(snap.Contexts, CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL})
+		check := CheckContext{Name: run.Name, Status: status, Conclusion: conclusion, DetailsURL: run.DetailsURL}
+		if run.Name == collectorJob && run.App.Slug == actionsAppSlug {
+			check.report, err = c.testReport(ctx, installationID, base, number, *pr, run)
+			if err != nil {
+				return nil, err
+			}
+		}
+		snap.Contexts = append(snap.Contexts, check)
 	}
 	seenStatuses := make(map[string]struct{}, len(statuses))
 	for _, entry := range statuses {
@@ -186,6 +201,11 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	}
 	if latest.Head.SHA != snap.HeadSHA {
 		return nil, errors.New("ghsnapshot: pull request head changed during fetch")
+	}
+	if latest.Base.SHA != pr.Base.SHA || latest.Base.Ref != pr.Base.Ref {
+		for i := range snap.Contexts {
+			snap.Contexts[i].report = nil
+		}
 	}
 	snap.BaseSHA, snap.UpdatedAt = latest.Base.SHA, latest.UpdatedAt
 	snap.Mergeable = "UNKNOWN"
