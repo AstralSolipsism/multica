@@ -46,6 +46,7 @@ func TestBudgetReservation(t *testing.T) {
 func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 	policy := "replay"
 	in := Input{Manifest: Manifest{Policy: &policy, Lanes: []string{"implementation"}}}
+	in.Scenario.Controls = []byte(`{"positive":{"policy":"replay","trace_id":"yes","values":[0,0,1]},"negative":{"policy":"replay","trace_id":"no","values":[0,0,1]}}`)
 	for _, tc := range []struct {
 		name     string
 		pba, apb int
@@ -56,8 +57,8 @@ func TestActivationControlRejectsBrokenExamples(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			zero := 0
 			evals := []Evaluation{
-				{Policy: policy, Trace: "PBA", Steps: []Step{{Expected: &zero}, {Expected: &zero}, {Expected: &tc.pba}}},
-				{Policy: policy, Trace: "APB", Steps: []Step{{Expected: &zero}, {Expected: &zero}, {Expected: &tc.apb}}},
+				{Policy: policy, Trace: "yes", Steps: []Step{{Event: "P", Expected: &zero}, {Event: "B", Expected: &zero}, {Event: "A", Expected: &tc.pba}}},
+				{Policy: policy, Trace: "no", Steps: []Step{{Event: "A", Expected: &zero}, {Event: "P", Expected: &zero}, {Event: "B", Expected: &tc.apb}}},
 			}
 			if _, ok := ActivationControl(in, evals); ok {
 				t.Fatal("one working control masked the other failure")

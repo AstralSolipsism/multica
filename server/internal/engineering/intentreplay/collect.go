@@ -63,14 +63,14 @@ func project(s Scenario) ([]sequence, error) {
 	if !strict(s.Fixture, &f) || f.Basis == "" || f.Target == "" || f.Target == f.Basis || f.Initial.Approved == nil || *f.Initial.Approved || f.Initial.Effective == nil || *f.Initial.Effective != 0 || f.Initial.Done == nil || len(f.Initial.Done) != 0 || len(f.Changes) != 2 || !slices.Contains(f.Changes, "A") || !slices.Contains(f.Changes, "B") || len(s.Traces) != 6 || len(s.Defs) != 3 {
 		return nil, bad
 	}
-	seen := map[string]bool{}
+	ids, orders := map[string]bool{}, map[string]bool{}
 	var out []sequence
 	for _, trace := range s.Traces {
 		order := strings.Join(trace.Events, "")
-		if len(trace.Events) != 3 || order != trace.ID || seen[order] {
+		if trace.ID == "" || ids[trace.ID] || len(trace.Events) != 3 || orders[order] {
 			return nil, bad
 		}
-		seen[order] = true
+		ids[trace.ID], orders[order] = true, true
 		seq := sequence{Fixture: f, Trace: trace.ID}
 		used := map[string]bool{}
 		for _, id := range trace.Events {

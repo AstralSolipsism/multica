@@ -17,6 +17,16 @@ type Trace struct {
 	ID     string   `json:"trace_id"`
 	Events []string `json:"events"`
 }
+type control struct {
+	Policy string `json:"policy"`
+	Trace  string `json:"trace_id"`
+	Values []int  `json:"values"`
+}
+type controls struct {
+	Positive control `json:"positive"`
+	Negative control `json:"negative"`
+}
+
 type Scenario struct {
 	Fixture  json.RawMessage            `json:"fixture"`
 	Defs     map[string]json.RawMessage `json:"event_defs"`
@@ -59,21 +69,12 @@ func (m *Manifest) Decode(raw []byte) bool {
 			return false
 		}
 	}
-	type control struct {
-		Policy string `json:"policy"`
-		Trace  string `json:"trace_id"`
-		Values []int  `json:"values"`
-	}
-	var controls struct {
-		Positive control `json:"positive"`
-		Negative control `json:"negative"`
-	}
 	var sampling struct {
 		Steps   int    `json:"max_steps"`
 		Samples int    `json:"max_samples"`
 		Seed    uint64 `json:"seed"`
 	}
-	return (s.Controls == nil || strict(s.Controls, &controls)) &&
+	return (s.Controls == nil || strict(s.Controls, new(controls))) &&
 		(s.Quint == nil || strict(s.Quint, &sampling))
 }
 
@@ -293,25 +294,25 @@ func compareTrace(e Evaluation, values []int, source string) Finding {
 // ActivationControl tests the comparator independently of product readings.
 // It can veto a result, never grant a pass or supply a missing observation.
 func ActivationControl(in Input, evals []Evaluation) (Finding, bool) {
-	if in.Policy == nil {
+	var refs controls
+	if !strict(in.Scenario.Controls, &refs) {
 		return Finding{}, false
 	}
-	var positive, negative Finding
-	for _, e := range evals {
-		if e.Policy != *in.Policy || len(e.Steps) != 3 {
-			continue
-		}
-		for _, step := range e.Steps {
-			if step.Expected == nil {
-				return Finding{}, false
+	inject := func(ref control, order string) Finding {
+		for _, e := range evals {
+			if e.Policy != ref.Policy || e.Trace != ref.Trace || len(e.Steps) != len(order) || !slices.Equal(ref.Values, []int{0, 0, 1}) {
+				continue
 			}
+			for i, step := range e.Steps {
+				if step.Expected == nil || step.Event != string(order[i]) {
+					return Finding{}
+				}
+			}
+			return compareTrace(e, ref.Values, "injected")
 		}
-		switch e.Trace {
-		case "APB":
-			negative = compareTrace(e, []int{0, 0, 1}, "injected")
-		case "PBA":
-			positive = compareTrace(e, []int{0, 0, 1}, "injected")
-		}
+		return Finding{}
 	}
+	positive := inject(refs.Positive, "PBA")
+	negative := inject(refs.Negative, "APB")
 	return negative, positive.Status == "in_scope_pass" && negative.Status == "mismatch"
 }

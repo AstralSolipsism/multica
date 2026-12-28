@@ -263,13 +263,43 @@ func reserveIntent(ctx context.Context, q *db.Queries, p db.IntentBudgetUsagePar
 	return b.Reserve(session, task, reuse), nil
 }
 
+func (h *Handler) intentRecovered(last db.ProjectIntentResult) (bool, error) {
+	var info struct {
+		ModelUnavailable bool   `json:"model_unavailable"`
+		FailedTool       string `json:"failed_tool_sha256"`
+		Environment      string `json:"environment_sha256"`
+	}
+	if err := json.Unmarshal(last.Tools, &info); err != nil {
+		return false, err
+	}
+	if info.Environment != "" && info.Environment != replay.Environment() {
+		return true, nil
+	}
+	_, available := any(h).(replay.Evaluator)
+	if !available || info.ModelUnavailable {
+		return available, nil
+	}
+	var evidence struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(last.Evaluations, &evidence); err != nil {
+		return false, err
+	}
+	current := replay.FailedTool(evidence.Reason)
+	return current != "" && current != info.FailedTool, nil
+}
+
 // Called with the engineering project locked, serializing reservations and
 // idempotency checks with binding changes and confirmation decisions.
 func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateIntentCheckParams, in replay.Input, c intentContract, requested replay.Resources) (db.ProjectIntentCheck, bool, error) {
 	c.Policy, c.Policies, c.Spec, c.Events = in.Policy, in.Policies, in.Spec, in.Events
 	p.Contract = intentJSON(c)
 	p.Input = intentJSON(in)
-	p.InputSha256 = replay.Hash([]any{p.Scene, p.Audience, p.TaskID, p.OriginatorUserID, p.BindingEpoch, c.Snapshot, c.Origin.Clause, c.Origin.Semantic, c.Origin.Candidate, c.Origin.Proposal, c.Spec, c.Events, in.Lanes, c.Policy, p.Patch, requested})
+	identity := []any{p.Scene, p.Audience, p.TaskID, p.OriginatorUserID, p.BindingEpoch, c.Snapshot, c.Origin.Clause, c.Origin.Semantic, c.Origin.Candidate, c.Origin.Proposal, c.Spec, c.Events, in.Lanes, c.Policy, p.Patch, requested}
+	if c.Origin.Base != 0 {
+		identity = append(identity, c.Origin.Base)
+	}
+	p.InputSha256 = replay.Hash(identity)
 	if p.RequestKey == "" {
 		p.RequestKey = p.InputSha256
 	}
@@ -290,16 +320,9 @@ func (h *Handler) saveIntent(ctx context.Context, q *db.Queries, p db.CreateInte
 			return old, false, err
 		}
 		last := results[len(results)-1]
-		var info struct {
-			ModelUnavailable bool   `json:"model_unavailable"`
-			Environment      string `json:"environment_sha256"`
-		}
-		if err = json.Unmarshal(last.Tools, &info); err != nil {
+		recovered, err := h.intentRecovered(last)
+		if err != nil || !recovered {
 			return old, false, err
-		}
-		_, available := any(h).(replay.Evaluator)
-		if !(available && info.ModelUnavailable || info.Environment != "" && info.Environment != replay.Environment()) {
-			return old, false, nil
 		}
 		if p.Audience == "project" && last.CollectionSha256.Valid {
 			var patch replay.Patch
@@ -946,6 +969,9 @@ func (h *Handler) executeIntent(ctx context.Context, row db.ProjectIntentCheck, 
 	} else {
 		rec.Evaluations = model.intentEvidence.encode()
 		tools["model"] = model.Tools
+		if tool := replay.FailedTool(model.Reason); tool != "" {
+			tools["failed_tool_sha256"] = tool
+		}
 		var usage struct {
 			Used replay.Resources `json:"used"`
 		}
