@@ -152,7 +152,7 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
   const page = tree.data?.pages.find(item => item.slug === p.page_slug);
   const stale = !!tree.data && page?.currentRevisionNumber !== p.base_revision_number;
   const clauses = useQuery({ ...clauseOptions(wsId, projectId, p.page_slug), enabled: canDecide && !stale });
-  const pending = clauses.data?.find(c => c.clause_key === p.section)?.approved_pending;
+  const pending = clauses.data?.find(c => c.clause_key === p.section || c.clause_key === `${page?.id}#${p.section}`)?.approved_pending;
   const replaces = pending?.activation_progress?.required ? pending : undefined;
   const [decision, setDecision] = useState<WikiDecision["decision"]>("approved_pending");
   const [kind, setKind] = useState("new_issues");
@@ -170,7 +170,8 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
   }
   if (kind === "milestone" && config.data && milestone) scope = { kind, milestone: String(milestone) };
   const rule = automatic ? "on_bound_issues_done" : "manual_decider";
-  const disabled = decision !== "rejected" && (stale || !page || tree.isError || (planned && !scope) || !!replaces?.restricted_count);
+  const retry = tree.isError || tree.data === null ? tree : canDecide && !stale && clauses.isError ? clauses : null;
+  const disabled = decision !== "rejected" && (stale || !page || tree.isError || !clauses.isSuccess || (planned && !scope) || !!replaces?.restricted_count);
   const select = "w-full min-w-0 rounded-md border bg-background px-2 py-1.5 text-foreground";
 
   function submit() {
@@ -194,7 +195,7 @@ function Proposal({ wsId, projectId, proposal: p, canDecide, decide }: {
       <p className="max-h-36 overflow-y-auto rounded-md bg-muted/50 p-2 whitespace-pre-wrap leading-relaxed">{p.content_markdown}</p>
     </div>
     {stale && <p role="alert" className="text-warning">{t(($) => $.approval.stale)}</p>}
-    {(tree.isError || tree.data === null) && <Button size="xs" variant="outline" onClick={() => void tree.refetch()}>{t(($) => $.actions.retry)}</Button>}
+    {retry && <Button size="xs" variant="outline" onClick={() => void retry.refetch()}>{t(($) => $.actions.retry)}</Button>}
     <p className="text-muted-foreground">{t(($) => $.approval.permissions)}</p>
     {replaces && <div className="space-y-1 rounded-md border p-3">
       <span className="font-medium">{t(($) => $.wiki.clausePending)} · {t(($) => $.wiki.versionPill, { number: replaces.revision_number })}</span>

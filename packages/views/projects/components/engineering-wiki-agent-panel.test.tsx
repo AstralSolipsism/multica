@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance, type ApiClient } from "@multica/core/api";
+import { ApiError, setApiInstance, type ApiClient } from "@multica/core/api";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { renderWithI18n } from "../../test/i18n";
 import { WikiAgentPanel } from "./engineering-wiki-agent-panel";
 
@@ -42,27 +43,68 @@ it("pins the selected section and posts only the confirmed conclusion with its o
   expect(createComment.mock.calls[0]?.slice(0, 2)).toEqual(["issue", "Only this\n\nSources · rules#BR-4@v2 · shop.ledger"]);
 });
 
-async function reviewProposal(canManage = true, currentRevisionNumber = 1) {
+async function reviewProposal({ canManage = true, currentRevisionNumber = 1, section = "BR-4", listWikiClauses = async () => [] }: {
+  canManage?: boolean; currentRevisionNumber?: number; section?: string; listWikiClauses?: () => Promise<unknown[]>;
+} = {}) {
   const decideWikiProposal = vi.fn(async () => ({ id: "proposal" }));
   setApiInstance({
     getWikiAgent: async () => ({ wiki_agent_id: "agent", can_manage: canManage, binding_epoch: 1, fact_sync_scope: [], turns: [] }),
     wikiAgentProposals: async () => [{
-      id: "proposal", status: "pending", page_slug: "rules", section: "BR-4", base_revision_number: 1,
+      id: "proposal", status: "pending", page_slug: "rules", section, base_revision_number: 1,
       reason: "Update policy", content_markdown: "Require a shipment number",
     }],
-    listWikiClauses: async () => [],
-    getProjectWikiTree: async () => ({ pages: [{ slug: "rules", currentRevisionNumber }] }),
+    listWikiClauses,
+    getProjectWikiTree: async () => ({ pages: [{ id: "page", slug: "rules", currentRevisionNumber }] }),
     getProjectEngineeringConfig: async () => ({ engineering: { currentStage: 1, stages: [{ stage: 2, title: "Release" }] }, issueMilestones: {} }),
     decideWikiProposal, listAgents: async () => [], listRuntimes: async () => [],
   } as unknown as ApiClient);
   renderWithI18n(<QueryClientProvider client={new QueryClient()}>
-    <WikiAgentPanel projectId="shop" request={{ page_slug: "rules", section: "BR-4", to_revision: 1 }} />
+    <WorkspaceSlugProvider slug="shop">
+      <WikiAgentPanel projectId="shop" request={{ page_slug: "rules", section, to_revision: 1 }} />
+    </WorkspaceSlugProvider>
   </QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Ask Wiki Agent" }));
-  fireEvent.click(await screen.findByRole("button", { name: name => name.includes("rules#BR-4") }));
+  fireEvent.click(await screen.findByRole("button", { name: name => name.includes("rules#" + section) }));
   await screen.findByText("Require a shipment number");
   return decideWikiProposal;
 }
+
+const pending = {
+  id: "v1", revision_number: 1, activation_rule: "manual_decider",
+  applies_to_scope: { kind: "bound_issues", issue_ids: ["refund"], required_issue_ids: ["refund"] },
+  activation_progress: { required: 1, missing: 1 },
+};
+
+it.each([["Refund Policy", "page#Refund Policy"], ["BR-4", "BR-4"]])("waits for %s before replacing a required approval", async (section, key) => {
+  const rows = Promise.withResolvers<unknown[]>();
+  const decide = await reviewProposal({ section, listWikiClauses: () => rows.promise });
+  const approve = screen.getByRole("button", { name: "Approve for later" });
+  expect(approve).toBeDisabled();
+  rows.resolve([{ clause_key: key, approved_pending: pending }]);
+  await screen.findByText("refund");
+  fireEvent.click(approve);
+  await waitFor(() => expect(decide).toHaveBeenCalledWith("ws", "shop", "proposal", expect.objectContaining({
+    decision: "approved_pending", replaces_pending_version_id: "v1",
+  })));
+});
+
+it("blocks approval on lookup failure and restricted replacement after retry, but allows rejection", async () => {
+  const list = vi.fn().mockRejectedValueOnce(new ApiError("Missing", 404, "Not Found"))
+    .mockResolvedValueOnce([{ clause_key: "page#Refund Policy", approved_pending: {
+      ...pending, restricted_count: 1, applies_to_scope: { kind: "bound_issues", issue_ids: [] },
+    } }]);
+  const decide = await reviewProposal({ section: "Refund Policy", listWikiClauses: list });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByRole("button", { name: "Approve for later" })).toBeDisabled();
+  fireEvent.click(retry);
+  await screen.findByText(text => text.includes("Ask someone with access"));
+  expect(screen.getByRole("button", { name: "Approve for later" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Approve and activate" }));
+  expect(screen.getByRole("button", { name: "Approve and activate" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Reject" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith("ws", "shop", "proposal", { decision: "rejected" }));
+});
 
 it("requires selected issues and submits only the chosen scope and activation rule", async () => {
   const decide = await reviewProposal();
@@ -109,7 +151,7 @@ it("drops pending-only fields on immediate approval", async () => {
 });
 
 it("keeps outdated proposals rejectable without publishing over a new revision", async () => {
-  const decide = await reviewProposal(true, 2);
+  const decide = await reviewProposal({ currentRevisionNumber: 2 });
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Approve for later" })).toBeDisabled();
   fireEvent.click(screen.getByRole("radio", { name: "Reject" }));
@@ -118,7 +160,7 @@ it("keeps outdated proposals rejectable without publishing over a new revision",
 });
 
 it("shows proposals to readers without decision controls", async () => {
-  await reviewProposal(false);
+  await reviewProposal({ canManage: false });
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve for later" })).toBeNull();
 });

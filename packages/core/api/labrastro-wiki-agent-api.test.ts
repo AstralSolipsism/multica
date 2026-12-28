@@ -20,6 +20,16 @@ it("rejects uncited answers and mismatched Wiki Agent decisions in the selected 
   expect(new Headers(init.headers).get("X-Workspace-ID")).toBe("ws");
 });
 
+it("does not present an empty required list as an eligibility-only scope", async () => {
+  const approved_pending = {
+    revision_number: 2, version_state: "approved_pending",
+    applies_to_scope: { kind: "bound_issues", issue_ids: ["a"], required_issue_ids: [] },
+  };
+  vi.stubGlobal("fetch", async () => Response.json([{ id: "c", clause_key: "BR-4", approved_pending }]));
+  const [clause] = await new ApiClient("https://wiki.test").listWikiClauses("ws", "shop", "rules");
+  expect(clause?.approved_pending?.applies_to_scope).toBeNull();
+});
+
 it("sends explicit approval conditions and confirms the exact activated version", async () => {
   const approval: WikiDecision = {
     decision: "approved_pending", applies_to_scope: { kind: "bound_issues", issue_ids: ["a"], required_issue_ids: ["a"] },

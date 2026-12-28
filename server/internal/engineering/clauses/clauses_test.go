@@ -1,6 +1,7 @@
 package clauses
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +44,22 @@ func TestClauseLineageAndDualState(t *testing.T) {
 	}
 	if got, err := h.Activate("manual_decider", false, p); err == nil || got != h {
 		t.Fatal("automatic activation of manual rule")
+	}
+}
+
+func TestClauseRequiredIssues(t *testing.T) {
+	for _, raw := range []string{`{"required_issue_ids":[]}`, `{"required_issue_ids":null}`} {
+		if json.Unmarshal([]byte(raw), &Scope{}) == nil {
+			t.Fatal("empty requirement accepted", raw)
+		}
+	}
+	a, c := pgtype.UUID{Valid: true, Bytes: [16]byte{1}}, pgtype.UUID{Valid: true, Bytes: [16]byte{2}}
+	scope := Scope{Kind: "bound_issues", IssueIDs: []pgtype.UUID{a, c}, Required: RequiredIssues{a, c}}
+	var progress Progress
+	progress.Count(&scope, a, true)
+	progress.Evaluate("manual_decider", scope.Required)
+	if progress.CanActivate || progress.Missing != 1 || progress.Waiting != 0 || !progress.Bound[a.String()] {
+		t.Fatal(progress)
 	}
 }
 
