@@ -126,7 +126,7 @@ func (q *Queries) DeleteReviewVerdictsForWorkspace(ctx context.Context, workspac
 }
 
 const listReviewCheckRuns = `-- name: ListReviewCheckRuns :many
-SELECT p.state, p.head_sha, p.base_sha, p.snapshot_head_sha, p.snapshot_fetched_at, c.pr_id, c.head_sha, c.ordinal, c.name, c.status, c.conclusion, c.details_url, c.is_status_context
+SELECT p.state, p.head_sha, p.base_sha, p.snapshot_head_sha, p.snapshot_fetched_at, c.pr_id, c.head_sha, c.ordinal, c.name, c.status, c.conclusion, c.details_url, c.is_status_context, c.test_execution
 FROM github_pull_request p
 JOIN github_pull_request_check_run c ON c.pr_id = p.id
 WHERE p.workspace_id = $1 AND p.id = ANY($2::uuid[]) AND p.installation_id > 0
@@ -172,6 +172,7 @@ func (q *Queries) ListReviewCheckRuns(ctx context.Context, arg ListReviewCheckRu
 			&i.GithubPullRequestCheckRun.Conclusion,
 			&i.GithubPullRequestCheckRun.DetailsUrl,
 			&i.GithubPullRequestCheckRun.IsStatusContext,
+			&i.GithubPullRequestCheckRun.TestExecution,
 		); err != nil {
 			return nil, err
 		}

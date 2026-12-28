@@ -75,7 +75,7 @@ func (q *Queries) GetGitHubPRForRefresh(ctx context.Context, arg GetGitHubPRForR
 }
 
 const getGitHubPRSnapshotForUpdate = `-- name: GetGitHubPRSnapshotForUpdate :one
-SELECT head_sha, base_sha, pr_updated_at, snapshot_head_sha, snapshot_fetched_at,
+SELECT workspace_id, head_sha, base_sha, pr_updated_at, snapshot_head_sha, snapshot_fetched_at,
        api_mergeable, api_merge_state_status, checks_rollup_state
 FROM github_pull_request
 WHERE id = $1
@@ -83,6 +83,7 @@ FOR NO KEY UPDATE
 `
 
 type GetGitHubPRSnapshotForUpdateRow struct {
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
 	HeadSha             string             `json:"head_sha"`
 	BaseSha             string             `json:"base_sha"`
 	PrUpdatedAt         pgtype.Timestamptz `json:"pr_updated_at"`
@@ -101,6 +102,7 @@ func (q *Queries) GetGitHubPRSnapshotForUpdate(ctx context.Context, id pgtype.UU
 	row := q.db.QueryRow(ctx, getGitHubPRSnapshotForUpdate, id)
 	var i GetGitHubPRSnapshotForUpdateRow
 	err := row.Scan(
+		&i.WorkspaceID,
 		&i.HeadSha,
 		&i.BaseSha,
 		&i.PrUpdatedAt,
@@ -216,9 +218,9 @@ func (q *Queries) HasGitHubPRSnapshotConsumer(ctx context.Context, arg HasGitHub
 
 const insertGitHubPRCheckRun = `-- name: InsertGitHubPRCheckRun :exec
 INSERT INTO github_pull_request_check_run (
-    pr_id, head_sha, ordinal, name, status, conclusion, details_url, is_status_context
+    pr_id, head_sha, ordinal, name, status, conclusion, details_url, is_status_context, test_execution
 ) VALUES (
-    $1, $2, $3, $4, $5, $7, $8, $6
+    $1, $2, $3, $4, $5, $7, $8, $6, $9
 )
 `
 
@@ -231,6 +233,7 @@ type InsertGitHubPRCheckRunParams struct {
 	IsStatusContext bool        `json:"is_status_context"`
 	Conclusion      pgtype.Text `json:"conclusion"`
 	DetailsUrl      pgtype.Text `json:"details_url"`
+	TestExecution   []byte      `json:"test_execution"`
 }
 
 func (q *Queries) InsertGitHubPRCheckRun(ctx context.Context, arg InsertGitHubPRCheckRunParams) error {
@@ -243,6 +246,7 @@ func (q *Queries) InsertGitHubPRCheckRun(ctx context.Context, arg InsertGitHubPR
 		arg.IsStatusContext,
 		arg.Conclusion,
 		arg.DetailsUrl,
+		arg.TestExecution,
 	)
 	return err
 }
@@ -301,7 +305,7 @@ func (q *Queries) ListConflictWatchedGitHubPRNumbersInRepo(ctx context.Context, 
 }
 
 const listGitHubPRCheckRunsForCompare = `-- name: ListGitHubPRCheckRunsForCompare :many
-SELECT head_sha, name, status, conclusion, details_url, is_status_context
+SELECT head_sha, name, status, conclusion, details_url, is_status_context, COALESCE(test_execution::text, '')::text AS execution
 FROM github_pull_request_check_run
 WHERE pr_id = $1
 `
@@ -313,6 +317,7 @@ type ListGitHubPRCheckRunsForCompareRow struct {
 	Conclusion      pgtype.Text `json:"conclusion"`
 	DetailsUrl      pgtype.Text `json:"details_url"`
 	IsStatusContext bool        `json:"is_status_context"`
+	Execution       string      `json:"execution"`
 }
 
 func (q *Queries) ListGitHubPRCheckRunsForCompare(ctx context.Context, prID pgtype.UUID) ([]ListGitHubPRCheckRunsForCompareRow, error) {
@@ -331,6 +336,7 @@ func (q *Queries) ListGitHubPRCheckRunsForCompare(ctx context.Context, prID pgty
 			&i.Conclusion,
 			&i.DetailsUrl,
 			&i.IsStatusContext,
+			&i.Execution,
 		); err != nil {
 			return nil, err
 		}

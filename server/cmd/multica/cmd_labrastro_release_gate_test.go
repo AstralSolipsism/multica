@@ -99,7 +99,7 @@ func TestReleaseCheckCLI(t *testing.T) {
 			fmt.Fprintf(w, `{"patches":[{"number":12,"pull_request_id":"%s","head_sha":"head","base_sha":"base"}]}`, baselineTestPageID)
 		case "/api/issues/" + baselineTestIssueID + "/release-check":
 			if r.URL.Query().Get("history") == "true" {
-				fmt.Fprint(w, `[{"operation":"done","patches":[{"number":12,"base_sha":"base","head_sha":"head","test_evidence":[{"source":"ci","accepted":true,"test":"orders.go::TestWindow"}]}]}]`)
+				fmt.Fprint(w, `[{"operation":"done","patches":[{"number":12,"base_sha":"base","head_sha":"head","test_evidence":[{"source":"ci","accepted":true,"test":"orders.go::TestWindow","execution":{"case_id":"orders::TestWindow","attempt":2}}]}]}]`)
 				return
 			}
 			w.WriteHeader(409)
@@ -137,7 +137,7 @@ func TestReleaseCheckCLI(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{baselineTestIssueID, "--history"})
 	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "PR #12 base..head") ||
-		!strings.Contains(out.String(), "ci accepted=true test=orders.go::TestWindow") {
+		!strings.Contains(out.String(), "ci accepted=true test=orders.go::TestWindow") || !strings.Contains(out.String(), `"case_id":"orders::TestWindow"`) {
 		t.Fatal(out.String(), err)
 	}
 }

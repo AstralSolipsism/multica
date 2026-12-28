@@ -1,56 +1,72 @@
 package clauses
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
 func TestPatchEvidenceCoverage(t *testing.T) {
 	scope := TestScope{
-		{ID: "returns", Items: []TestItem{{Component: "api", Test: "suite.go::TestWindow"}}},
-		{ID: "orders", Items: []TestItem{{Component: "worker", Test: "suite.go::TestOrder"}}},
+		{ID: "returns", Project: "target", Version: "v1", Semantic: "s", Items: []TestItem{{"api", "suite.go::TestWindow", "model"}}},
+		{ID: "orders", Project: "target", Version: "v1", Semantic: "s", Items: []TestItem{{"worker", "suite.go::TestOrder", "model"}}},
 	}
-	run := CheckRun{Head: "h", Base: "b", SnapshotHead: "h", RunHead: "h", FetchedAt: time.Now(), Name: "suite.go::TestWindow", Status: "completed", Conclusion: "success"}
-	patch := Patch{ID: "pr", Head: "h", Base: "b", Tests: scope, Checks: []CheckRun{run}}
-	var r PatchReviews
-	if ok, items := r.TestsPassed(patch, true); ok || len(items) != 1 || !items[0].Accepted {
-		t.Fatal(items)
+	now := time.Now()
+	run := CheckRun{Head: "h", Base: "b", SnapshotHead: "h", RunHead: "h", FetchedAt: now, Name: "suite.go::TestWindow", Status: "completed", Conclusion: "success"}
+	p := Patch{Workspace: "ws", Project: "project", Issue: "issue", Kind: "github", ID: "pr", Head: "h", Base: "b", Digest: "contract", Tests: scope, Checks: []CheckRun{run}}
+	var reviews PatchReviews
+	if ok, e := reviews.TestsPassed(p, true); ok || e[0].Accepted || e[0].Reason != "missing_execution" {
+		t.Fatal("name alone", e)
 	}
-	patch.ClauseID = "returns"
-	if ok, _ := r.TestsPassed(patch, true); !ok {
-		t.Fatal("clause should have coverage")
+	report := &TestRun{RunIdentity: RunIdentity{1, 1, 2, "commit", map[string]string{"go": "1.27"}, "artifact", now.Add(-time.Second)}}
+	p.Checks[0].Report = report
+	for _, c := range scope {
+		report.Pins = append(report.Pins, p.Pin(c, c.Items[0]))
 	}
-	patch.ClauseID = ""
-	second := run
-	second.Name = "suite.go::TestOrder"
-	patch.Checks = append(patch.Checks, second)
-	if ok, _ := r.TestsPassed(patch, true); !ok {
-		t.Fatal("complete coverage")
+	one := TestCase{run.Name, "shop::TestWindow", now, now, "pass"}
+	report.Cases = []TestCase{one}
+	if ok, e := reviews.TestsPassed(p, true); ok || !e[0].Accepted || e[1].Reason != "case_not_run" {
+		t.Fatal(e)
 	}
-	for name, mutate := range map[string]func(*CheckRun){
-		"old snapshot": func(c *CheckRun) { c.SnapshotHead = "old" },
-		"old check":    func(c *CheckRun) { c.RunHead = "old" },
-		"retarget":     func(c *CheckRun) { c.Base = "old" },
-		"context":      func(c *CheckRun) { c.StatusContext = true },
-		"suffix":       func(c *CheckRun) { c.Name = "TestWindow" },
-		"failure":      func(c *CheckRun) { c.Conclusion = "failure" },
-		"skipped":      func(c *CheckRun) { c.Conclusion = "skipped" },
-		"pending":      func(c *CheckRun) { c.Status = "queued" },
+	p.ClauseID = "returns"
+	scope[0].Version = "v2"
+	if ok, e := reviews.TestsPassed(p, true); !ok || e[0].Execution.Pin.Version != "v1" {
+		t.Fatal("formatting", e)
+	}
+	p.ClauseID = ""
+	report.Cases = append(report.Cases, TestCase{scope[1].Items[0].Test, "shop::TestOrder", now, now, "pass"})
+	if ok, e := reviews.TestsPassed(p, true); !ok {
+		t.Fatal(e)
+	}
+	for name, mutate := range map[string]func(*Patch){
+		"same head new base": func(q *Patch) { q.Base = "new"; q.Checks[0].Base = q.Base },
+		"contract":           func(q *Patch) { q.Digest = "other" },
+		"semantic":           func(q *Patch) { q.Tests[0].Semantic = "changed" },
+		"model":              func(q *Patch) { q.Tests[0].Items[0].Model = "new" },
+		"issue":              func(q *Patch) { q.Issue = "other" },
+		"old snapshot":       func(q *Patch) { q.Checks[0].SnapshotHead = "old" },
+		"old check":          func(q *Patch) { q.Checks[0].RunHead = "old" },
+		"context":            func(q *Patch) { q.Checks[0].StatusContext = true },
+		"failure":            func(q *Patch) { q.Checks[0].Conclusion = "failure" },
+		"pending":            func(q *Patch) { q.Checks[0].Status = "queued" },
+		"skip":               func(q *Patch) { q.Checks[0].Report.Cases[0].Result = "skip" },
+		"late pin":           func(q *Patch) { q.Checks[0].Report.FrozenAt = now.Add(time.Second) },
+		"duplicate":          func(q *Patch) { q.Checks = append(q.Checks, q.Checks[0]) },
+		"duplicate case":     func(q *Patch) { q.Checks[0].Report.Cases = append(q.Checks[0].Report.Cases, one) },
+		"ambiguous mapping":  func(q *Patch) { q.Tests[1].Items[0].Test = one.Test },
 	} {
-		c := run
-		mutate(&c)
-		patch.Checks[0] = c
-		if ok, _ := r.TestsPassed(patch, true); ok {
-			t.Error(name)
+		q := p
+		q.Tests = slices.Clone(scope)
+		for i := range q.Tests {
+			q.Tests[i].Items = slices.Clone(scope[i].Items)
 		}
-	}
-	patch.Checks = []CheckRun{run, run, second}
-	if ok, _ := r.TestsPassed(patch, true); ok {
-		t.Fatal("duplicate run name")
-	}
-	patch.Checks = []CheckRun{run, second}
-	scope[1].Items[0].Test = run.Name
-	if ok, _ := r.TestsPassed(patch, true); ok {
-		t.Fatal("ambiguous mapping")
+		copyRun := *report
+		copyRun.Cases = slices.Clone(report.Cases)
+		q.Checks = []CheckRun{p.Checks[0]}
+		q.Checks[0].Report = &copyRun
+		mutate(&q)
+		if ok, e := reviews.TestsPassed(q, true); ok || e[0].Accepted || e[0].Recovery == "" {
+			t.Error(name, e)
+		}
 	}
 }

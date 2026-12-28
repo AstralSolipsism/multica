@@ -1,0 +1,42 @@
+name: Contract test evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'scripts/test-go-evidence.go'
+      - '.github/workflows/labrastro-tests.yml'
+permissions:
+  contents: read
+
+# Only the collector has access to the output directory and artifact service.
+# The test process sees a read-only checkout without runner credentials.
+jobs:
+  labrastro-go-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Record Go cases on the merge commit
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          image=golang:1.27.4
+          docker run --rm -e GOTOOLCHAIN=local -v "$PWD/server:/src:ro" -w /src "$image" sh -ec '
+            go env -json GOVERSION GOOS GOARCH CGO_ENABLED
+            go list -json=ImportPath,TestGoFiles,XTestGoFiles ./internal/engineering/clauses
+            go test -count=1 -json ./internal/engineering/clauses
+          ' > "$RUNNER_TEMP/events"
+          docker run --rm -i -e GO111MODULE=off -v "$PWD:/src:ro" -w /src "$image" \
+            go run scripts/test-go-evidence.go "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$PR" \
+            "$(git rev-parse HEAD)" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" \
+            < "$RUNNER_TEMP/events" > "$RUNNER_TEMP/cases.json"
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: labrastro-go-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cases.json
+          if-no-files-found: error

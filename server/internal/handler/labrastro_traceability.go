@@ -500,6 +500,13 @@ type traceBoundaryProject struct {
 // Only authorized deliveries with linked PRs need a boundary model. Use the
 // original delivery project even if the issue has since moved.
 func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgtype.UUID]*traceIssue, patches map[pgtype.UUID][]db.ListReviewPatchesRow) error {
+	if err := s.loadTestChecks(ctx, issues, patches); err != nil {
+		return err
+	}
+	return s.loadTraceModels(ctx, issues, patches)
+}
+
+func (s *engineeringState) loadTraceModels(ctx context.Context, issues map[pgtype.UUID]*traceIssue, patches map[pgtype.UUID][]db.ListReviewPatchesRow) error {
 	params := db.ListTraceabilityBoundaryClauseVersionsParams{WorkspaceID: s.project.WorkspaceID}
 	projects := map[pgtype.UUID]*traceBoundaryProject{}
 	type selection struct{ issue, project pgtype.UUID }
@@ -515,13 +522,10 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 		if projects[project] == nil {
 			projects[project] = &traceBoundaryProject{effective: map[string]boundaryVersion{}}
 		}
-		if issues[id].checks != nil && projects[project].refs == nil {
+		if len(issues[id].tests) > 0 && projects[project].refs == nil {
 			projects[project].refs = map[string]c4Clause{}
 		}
 		versions[key] = &boundaryVersions{effective: projects[project].effective}
-	}
-	if err := s.loadTestChecks(ctx, issues, patches); err != nil {
-		return err
 	}
 	for id, t := range issues {
 		project := t.issue.ProjectID
@@ -530,7 +534,7 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 			continue
 		}
 		add(id, project)
-		if t.checks != nil {
+		if len(t.tests) > 0 {
 			for _, c := range t.tests {
 				add(id, parseUUID(c.Project))
 			}
@@ -586,7 +590,7 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 		if key.project == t.issue.ProjectID {
 			t.setPatches(patches[key.issue], selected.ProjectBaselineRevision.ID, unavailable != nil)
 		}
-		if t.checks != nil && err == nil && selected.ProjectBaselineRevision.ID.Valid {
+		if len(t.tests) > 0 && err == nil && selected.ProjectBaselineRevision.ID.Valid {
 			if err := project.addTests(ctx, selected, t.tests); err != nil {
 				return err
 			}
@@ -598,7 +602,9 @@ func (s *engineeringState) loadTracePatches(ctx context.Context, issues map[pgty
 func (t *traceIssue) setPatches(rows []db.ListReviewPatchesRow, model pgtype.UUID, unavailable bool) {
 	t.patches = make([]clauses.Patch, 0, len(rows))
 	for _, p := range rows {
-		patch := clauses.Patch{Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID], TestEvidence: []clauses.TestEvidence{},
+		patch := clauses.Patch{
+			Workspace: t.issue.WorkspaceID.String(), Project: t.bindingProject.String(), Issue: t.issue.ID.String(), Kind: p.Kind,
+			Digest: t.contract.Digest, Tests: t.tests, Checks: t.checks[p.ID], TestEvidence: []clauses.TestEvidence{},
 			ID: p.ID.String(), Number: p.PrNumber, URL: p.HtmlUrl, State: p.State, Head: p.HeadSha, Base: p.BaseSha,
 			Boundary: p.BoundaryStatus, ModelRevision: p.C4RevisionNumber}
 		if p.CheckID.Valid {

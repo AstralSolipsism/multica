@@ -2,15 +2,18 @@ package ghsnapshot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/dbreader"
+	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -87,6 +90,7 @@ type Recorder interface {
 // PR linking, merge→Done, or any other existing behavior (acceptance
 // criterion 4).
 type Manager struct {
+	TestPins     func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error)
 	client       *Client
 	queries      *db.Queries
 	readSelector *dbreader.Selector
@@ -569,35 +573,42 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		rollup = textOrNull(snap.RollupState)
 	}
 
+	runs, err := q.ListGitHubPRCheckRunsForCompare(ctx, prID)
+	if err != nil {
+		return applyDiscarded, err
+	}
+	// One fetch may feed several workspaces. Keep their pins separate.
+	local := *snap
+	local.Contexts = slices.Clone(snap.Contexts)
+	snap = &local
+	ok, err := m.pinReports(ctx, q, stored.WorkspaceID, prID, runs, snap)
+	if !ok || err != nil {
+		return applyDiscarded, err
+	}
+
 	if stored.SnapshotFetchedAt.Valid && stored.SnapshotHeadSha == snap.HeadSHA && stored.BaseSha == snap.BaseSHA &&
 		stored.ApiMergeable == mergeable &&
 		stored.ApiMergeStateStatus == mergeState &&
-		stored.ChecksRollupState == rollup {
-		runs, err := q.ListGitHubPRCheckRunsForCompare(ctx, prID)
+		stored.ChecksRollupState == rollup && sameCheckRuns(runs, snap) {
+		n, err := q.TouchGitHubPRSnapshot(ctx, db.TouchGitHubPRSnapshotParams{
+			FetchedAt:   tsFromTime(now),
+			PrUpdatedAt: prUpdatedAt,
+			PrID:        prID,
+			HeadSha:     snap.HeadSHA,
+		})
 		if err != nil {
 			return applyDiscarded, err
 		}
-		if sameCheckRuns(runs, snap) {
-			n, err := q.TouchGitHubPRSnapshot(ctx, db.TouchGitHubPRSnapshotParams{
-				FetchedAt:   tsFromTime(now),
-				PrUpdatedAt: prUpdatedAt,
-				PrID:        prID,
-				HeadSha:     snap.HeadSHA,
-			})
-			if err != nil {
-				return applyDiscarded, err
-			}
-			if n == 0 {
-				return applyDiscarded, nil
-			}
-			if err := tx.Commit(ctx); err != nil {
-				return applyDiscarded, err
-			}
-			if now.Sub(stored.SnapshotFetchedAt.Time) > StaleThreshold {
-				return applyUnchangedWasStale, nil
-			}
-			return applyUnchanged, nil
+		if n == 0 {
+			return applyDiscarded, nil
 		}
+		if err := tx.Commit(ctx); err != nil {
+			return applyDiscarded, err
+		}
+		if now.Sub(stored.SnapshotFetchedAt.Time) > StaleThreshold {
+			return applyUnchangedWasStale, nil
+		}
+		return applyUnchanged, nil
 	}
 
 	n, err := q.UpdateGitHubPRSnapshot(ctx, db.UpdateGitHubPRSnapshotParams{
@@ -620,6 +631,10 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		return applyDiscarded, err
 	}
 	for i, c := range snap.Contexts {
+		var execution []byte
+		if c.execution != "" {
+			execution = []byte(c.execution)
+		}
 		if err := q.InsertGitHubPRCheckRun(ctx, db.InsertGitHubPRCheckRunParams{
 			PrID:            prID,
 			HeadSha:         snap.HeadSHA,
@@ -629,6 +644,7 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 			Conclusion:      textOrNull(c.Conclusion),
 			DetailsUrl:      textOrNull(c.DetailsURL),
 			IsStatusContext: c.IsStatusContext,
+			TestExecution:   execution,
 		}); err != nil {
 			return applyDiscarded, err
 		}
@@ -637,6 +653,72 @@ func (m *Manager) applySnapshot(ctx context.Context, prID pgtype.UUID, snap *PRS
 		return applyDiscarded, err
 	}
 	return applyChanged, nil
+}
+
+// First sight of a completed job never creates a pin. A pending attempt
+// may freeze once. On completion only still-applicable pins survive.
+func (m *Manager) pinReports(ctx context.Context, q *db.Queries, ws, pr pgtype.UUID, stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnapshot) (bool, error) {
+	for i, c := range snap.Contexts {
+		if c.report == nil {
+			continue
+		}
+		next := *c.report
+		if slices.ContainsFunc(snap.Contexts, func(other CheckContext) bool { return other.report != nil && other.report.CheckID > next.CheckID }) {
+			// Multiple matching jobs cannot identify a unique execution.
+			next.Reason = "ambiguous_run"
+		}
+		seen := false
+		for _, row := range stored {
+			if row.HeadSha != snap.HeadSHA || row.Execution == "" {
+				continue
+			}
+			var old clauses.TestRun
+			if err := json.Unmarshal([]byte(row.Execution), &old); err != nil {
+				return false, err
+			}
+			if next.Reason != "ambiguous_run" && (old.CheckID > next.CheckID || old.RunID == next.RunID && old.Attempt > next.Attempt) {
+				return false, nil
+			}
+			if old.CheckID != next.CheckID {
+				continue
+			}
+			if old.RunID == next.RunID && old.Attempt == next.Attempt && old.Commit != "" {
+				if row.Status == "completed" && c.Status != "completed" {
+					return false, nil
+				}
+				if next.Reason == "" && old.Commit != next.Commit {
+					next.Reason = "unverified_checkout"
+				}
+				next.Commit = old.Commit
+				next.FrozenAt, next.Pins = old.FrozenAt, old.Pins
+				seen = true
+			}
+		}
+		capture := !seen && c.Status != "completed" && next.RunID > 0 && next.Commit != "" && next.Reason != "ambiguous_run"
+		if m.TestPins != nil && (capture || next.Reason == "" && len(next.Pins) > 0) {
+			pins, err := m.TestPins(ctx, q, ws, pr)
+			if err != nil {
+				return false, err
+			}
+			if capture {
+				next.Pins = slices.DeleteFunc(pins, func(pin clauses.TestPin) bool { return pin.Head != snap.HeadSHA || pin.Base != snap.BaseSHA })
+				next.FrozenAt = m.now()
+			} else {
+				next.Pins = slices.DeleteFunc(next.Pins, func(old clauses.TestPin) bool {
+					return !slices.ContainsFunc(pins, old.Matches)
+				})
+			}
+		}
+		if next.Reason == "" && len(next.Pins) == 0 {
+			next.Reason = "missing_or_stale_scope"
+		}
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return false, err
+		}
+		snap.Contexts[i].execution = string(raw)
+	}
+	return true, nil
 }
 
 // sameCheckRuns reports whether the stored per-check rows hold exactly the
@@ -652,6 +734,7 @@ func sameCheckRuns(stored []db.ListGitHubPRCheckRunsForCompareRow, snap *PRSnaps
 	}
 	for _, c := range snap.Contexts {
 		key := db.ListGitHubPRCheckRunsForCompareRow{
+			Execution:       c.execution,
 			HeadSha:         snap.HeadSHA,
 			Name:            c.Name,
 			Status:          c.Status,

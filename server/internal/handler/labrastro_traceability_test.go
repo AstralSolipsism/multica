@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
@@ -299,11 +300,18 @@ func traceTestModel() string {
 	return strings.Replace(traceModel, "path 'api'", "path 'api' clause 'rules#BR-1' test '"+traceTestName+"'", 1)
 }
 
-func traceSuccess(t *testing.T, pr string) {
+func traceSuccess(t *testing.T, pr, test string) {
 	t.Helper()
 	dbfx.Cleanup(t, "DELETE FROM github_pull_request_check_run WHERE pr_id=$1", pr)
 	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=1,snapshot_head_sha=head_sha,snapshot_fetched_at=now() WHERE id=$1", pr)
-	dbfx.Exec(t, "INSERT INTO github_pull_request_check_run (pr_id,head_sha,ordinal,name,status,conclusion,details_url) SELECT id,head_sha,1,$2,'completed','success',$3 FROM github_pull_request WHERE id=$1", pr, traceTestName, traceDetails)
+	pins, err := snapshotTestPins(t.Context(), testHandler.Queries, parseUUID(testWorkspaceID), parseUUID(pr))
+	if err != nil || len(pins) == 0 {
+		t.Fatal(pins, err)
+	}
+	now := time.Now().UTC()
+	_, name, _ := strings.Cut(test, "::")
+	report := clauses.TestRun{Pins: pins, RunIdentity: clauses.RunIdentity{RunID: 123, Attempt: 1, CheckID: 456, Commit: "merge", ReportRef: traceDetails, Environment: map[string]string{"GOVERSION": "go1.27"}, FrozenAt: now.Add(-time.Second)}, Cases: []clauses.TestCase{{Test: test, CaseID: "shop/api::" + name, Started: now, Finished: now, Result: "pass"}}}
+	dbfx.Exec(t, "INSERT INTO github_pull_request_check_run (pr_id,head_sha,ordinal,name,status,conclusion,details_url,test_execution) SELECT id,head_sha,1,'backend','completed','success',$2,$3 FROM github_pull_request WHERE id=$1", pr, traceDetails, report)
 }
 
 func TestTraceabilityBoundaryQueryCount(t *testing.T) {
@@ -322,7 +330,7 @@ func TestTraceabilityBoundaryQueryCount(t *testing.T) {
 			env.change(issue)
 			pr, post := traceDelivery(t, &f, issue)
 			prs[issue] = pr
-			traceSuccess(t, pr)
+			traceSuccess(t, pr, traceTestName)
 			post("member", "primary_review", "").Want(201)
 			post("admin", "qa", dbfx.Comment(t, issue, "Orders passed")).Want(201)
 		}
@@ -627,17 +635,17 @@ func TestTraceabilityReleaseTestSources(t *testing.T) {
 		}
 		return p.TestEvidence
 	}
-	if e := check(traceability.Unverified, 409); len(e) != 1 || e[0].Source != "reference" || e[0].ID != comment || e[0].Accepted {
+	if e := check(traceability.Unverified, 409); len(e) != 2 || e[1].Reason != "missing_execution" || e[0].Source != "reference" || e[0].ID != comment || e[0].Accepted {
 		t.Fatal(e)
 	}
-	traceSuccess(t, pr)
+	traceSuccess(t, pr, traceTestName)
 	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=0 WHERE id=$1", pr)
 	check(traceability.Unverified, 409)
 	dbfx.Exec(t, "UPDATE github_pull_request SET installation_id=1,state='open',snapshot_fetched_at=now()-interval '1 day' WHERE id=$1", pr)
 	check(traceability.Unverified, 409)
 	dbfx.Exec(t, "UPDATE github_pull_request SET snapshot_fetched_at=now() WHERE id=$1", pr)
 	e := check(traceability.Verified, 200)
-	if len(e) != 2 || !e[1].Accepted || e[1].Source != "ci" || e[1].ClauseID != env.clause || e[1].Component != "api" || e[1].Test != traceTestName || e[1].DetailsURL != traceDetails {
+	if len(e) != 2 || !e[1].Accepted || e[1].Source != "ci" || e[1].ClauseID != env.clause || e[1].Component != "api" || e[1].Test != traceTestName || e[1].Execution == nil || e[1].Execution.CaseID != "shop/api::TestWindow" || e[1].DetailsURL != traceDetails {
 		t.Fatal(e)
 	}
 	var qa verdictItem
@@ -660,7 +668,7 @@ func TestTraceabilityReleaseTestSources(t *testing.T) {
 		t.Fatal("legacy decision inferred a source")
 	}
 	old := history[2].Patches[0]
-	if old.Targets[0].Version != env.target || old.TestEvidence[2].DetailsURL != traceDetails || old.TestEvidence[1].Unavailable || !old.TestEvidence[1].Accepted {
+	if old.Targets[0].Version != env.target || old.TestEvidence[2].Execution == nil || old.TestEvidence[2].DetailsURL != traceDetails || old.TestEvidence[1].Unavailable || !old.TestEvidence[1].Accepted {
 		t.Fatal(history)
 	}
 }
@@ -673,7 +681,7 @@ func TestReleaseEvidenceAccess(t *testing.T) {
 	id := dbfx.Issue(t, "Delivery", testutil.Cols{"project_id": source.project})
 	target.change(id)
 	pr, post := traceDelivery(t, &source, id)
-	traceSuccess(t, pr)
+	traceSuccess(t, pr, traceTestName)
 	result := source.checkRelease(id, map[string]any{"target_status": "done"}).Want(200).Text()
 	if strings.Contains(result, "tests_missing") || !strings.Contains(result, "review_missing") || !strings.Contains(result, "qa_missing") {
 		t.Fatal(result)

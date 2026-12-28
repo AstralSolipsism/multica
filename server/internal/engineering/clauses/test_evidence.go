@@ -1,17 +1,21 @@
 package clauses
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // TestScope is the set of obligations selected for one delivery. A matrix
 // binding projects it onto one clause, a release needs the whole set.
 type TestScope []TestClause
 
 type TestClause struct {
-	Project string     `json:"target_project_id"`
-	ID      string     `json:"clause_id"`
-	Version string     `json:"target_clause_version_id"`
-	Items   []TestItem `json:"-"`
-	Missing bool       `json:"-"`
+	Project  string     `json:"target_project_id"`
+	ID       string     `json:"clause_id"`
+	Version  string     `json:"target_clause_version_id"`
+	Semantic string     `json:"semantic_version_id,omitempty"`
+	Items    []TestItem `json:"-"`
+	Missing  bool       `json:"-"`
 }
 
 type TestItem struct {
@@ -20,7 +24,72 @@ type TestItem struct {
 	Model     string `json:"c4_revision_id"`
 }
 
+// TestPin is frozen per linked issue before a case starts. Never expand
+// the visible scope of one delivery with pins from another.
+type TestPin struct {
+	Workspace string `json:"workspace_id"`
+	Project   string `json:"project_id"`
+	Issue     string `json:"issue_id"`
+	Kind      string `json:"pull_request_kind"`
+	PR        string `json:"pull_request_id"`
+	URL       string `json:"pull_request_url"`
+	Head      string `json:"head_sha"`
+	Base      string `json:"base_sha"`
+	Digest    string `json:"contract_snapshot_sha256"`
+	Target    string `json:"target_project_id"`
+	Clause    string `json:"clause_id"`
+	Version   string `json:"target_clause_version_id"`
+	Semantic  string `json:"semantic_version_id"`
+	TestItem
+}
+
+func (p Patch) Pin(c TestClause, item TestItem) TestPin {
+	return TestPin{
+		Workspace: p.Workspace, Project: p.Project, Issue: p.Issue, Kind: p.Kind, PR: p.ID, URL: p.URL,
+		Head: p.Head, Base: p.Base, Digest: p.Digest, Target: c.Project, Clause: c.ID,
+		Version: c.Version, Semantic: c.Semantic, TestItem: item,
+	}
+}
+
+// A formatting-only revision retains its original evidence and provenance.
+func (pin TestPin) Matches(current TestPin) bool {
+	current.Version = pin.Version
+	return pin == current
+}
+
+type RunIdentity struct {
+	RunID       int64             `json:"run_id"`
+	Attempt     int64             `json:"attempt"`
+	CheckID     int64             `json:"check_run_id"`
+	Commit      string            `json:"commit_sha"`
+	Environment map[string]string `json:"environment"`
+	ReportRef   string            `json:"report_ref"`
+	FrozenAt    time.Time         `json:"frozen_at"`
+}
+
+type TestCase struct {
+	Test     string    `json:"test"`
+	CaseID   string    `json:"case_id"`
+	Started  time.Time `json:"started_at"`
+	Finished time.Time `json:"finished_at"`
+	Result   string    `json:"result"`
+}
+
+type TestRun struct {
+	RunIdentity
+	Pins   []TestPin  `json:"pins"`
+	Cases  []TestCase `json:"cases"`
+	Reason string     `json:"reason,omitempty"`
+}
+
+type TestExecution struct {
+	RunIdentity
+	Pin TestPin `json:"scope"`
+	TestCase
+}
+
 type CheckRun struct {
+	Report                            *TestRun  `json:"-"`
 	Head, Base, SnapshotHead, RunHead string    `json:"-"`
 	StatusContext                     bool      `json:"-"`
 	FetchedAt                         time.Time `json:"snapshot_fetched_at"`
@@ -32,8 +101,11 @@ type CheckRun struct {
 }
 
 type TestEvidence struct {
-	Source   string `json:"source"`
-	Accepted bool   `json:"accepted"`
+	Execution *TestExecution `json:"execution,omitempty"`
+	Reason    string         `json:"reason,omitempty"`
+	Recovery  string         `json:"recovery_action,omitempty"`
+	Source    string         `json:"source"`
+	Accepted  bool           `json:"accepted"`
 	*Evidence
 	*Reviewer
 	VerdictID string `json:"verdict_id,omitempty"`
@@ -70,22 +142,6 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 			evidence = append(evidence, e)
 		}
 	}
-	if len(p.Checks) == 0 {
-		return attested && !r.MissingTestResult(), evidence
-	}
-	// GitHub permits duplicate names, including reruns. Never select a
-	// convenient success from an ambiguous group or a legacy status context.
-	runs := map[string]*CheckRun{}
-	for _, c := range p.Checks {
-		if c.StatusContext || c.FetchedAt.IsZero() || c.Head != p.Head || c.Base != p.Base || c.SnapshotHead != p.Head || c.RunHead != p.Head {
-			continue
-		}
-		if _, seen := runs[c.Name]; seen {
-			runs[c.Name] = nil
-		} else {
-			runs[c.Name] = &c
-		}
-	}
 	names := map[string]int{}
 	for _, c := range p.Tests {
 		for _, item := range c.Items {
@@ -93,22 +149,80 @@ func (r PatchReviews) TestsPassed(p Patch, current bool) (bool, []TestEvidence) 
 		}
 	}
 	covered, required := true, false
-	for _, clause := range p.Tests {
-		if p.ClauseID != "" && clause.ID != p.ClauseID {
+	for _, c := range p.Tests {
+		if p.ClauseID != "" && c.ID != p.ClauseID {
 			continue
 		}
 		required = true
-		covered = covered && !clause.Missing && len(clause.Items) > 0
-		for _, item := range clause.Items {
-			run := runs[item.Test]
-			if run == nil || names[item.Test] != 1 {
-				covered = false
-				continue
+		covered = covered && !c.Missing && len(c.Items) > 0
+		for _, item := range c.Items {
+			e := TestEvidence{Source: "ci", ClauseID: c.ID, TestItem: &item}
+			e.Reason = p.checkCase(&e, p.Pin(c, item), current, names[item.Test])
+			e.Accepted = e.Reason == ""
+			if !e.Accepted {
+				e.Recovery = "Sync the trusted test report or rerun this case on the current comparison and contract."
 			}
-			ok := current && run.Status == "completed" && run.Conclusion == "success"
-			evidence = append(evidence, TestEvidence{Source: "ci", Accepted: ok, ClauseID: clause.ID, TestItem: &item, CheckRun: run})
-			covered = covered && ok
+			evidence = append(evidence, e)
+			covered = covered && e.Accepted
 		}
 	}
 	return current && !r.MissingTestResult() && (attested || required && covered), evidence
+}
+
+func (p Patch) checkCase(e *TestEvidence, pin TestPin, current bool, mappings int) string {
+	if mappings != 1 {
+		return "ambiguous_test"
+	}
+	for i := range p.Checks {
+		run := &p.Checks[i]
+		if run.StatusContext || run.Report == nil {
+			continue
+		}
+		if e.CheckRun != nil {
+			e.CheckRun = nil
+			return "ambiguous_run"
+		}
+		e.CheckRun = run
+	}
+	if e.CheckRun == nil {
+		return "missing_execution"
+	}
+	r := e.Report
+	if r.Reason != "" {
+		return r.Reason
+	}
+	if !current || e.FetchedAt.IsZero() || e.Head != p.Head || e.Base != p.Base || e.SnapshotHead != p.Head || e.RunHead != p.Head {
+		return "stale_patch"
+	}
+	if e.Status != "completed" || e.Conclusion != "success" {
+		return "check_not_passed"
+	}
+	if r.RunID <= 0 || r.Attempt <= 0 || r.CheckID <= 0 || r.Commit == "" || r.ReportRef == "" || len(r.Environment) == 0 || r.FrozenAt.IsZero() {
+		return "missing_execution"
+	}
+	index := slices.IndexFunc(r.Pins, func(old TestPin) bool { return old.Matches(pin) })
+	if index < 0 || pin.Digest == "" || pin.Semantic == "" || pin.Model == "" {
+		return "missing_or_stale_scope"
+	}
+	for _, test := range r.Cases {
+		if test.Test != pin.Test {
+			continue
+		}
+		if e.Execution != nil {
+			e.Execution = nil
+			return "ambiguous_case"
+		}
+		e.Execution = &TestExecution{r.RunIdentity, r.Pins[index], test}
+	}
+	if e.Execution == nil {
+		return "case_not_run"
+	}
+	c := e.Execution.TestCase
+	if c.CaseID == "" || c.Started.Before(r.FrozenAt) || c.Finished.Before(c.Started) {
+		return "invalid_execution"
+	}
+	if c.Result != "pass" {
+		return "case_not_passed"
+	}
+	return ""
 }

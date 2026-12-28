@@ -61,14 +61,14 @@ SELECT (
 -- fetch can skip the rewrite and the broadcast (MUL-11316). The lock is the
 -- one UpdateGitHubPRSnapshot takes anyway, taken earlier so the comparison
 -- and the write see the same row.
-SELECT head_sha, base_sha, pr_updated_at, snapshot_head_sha, snapshot_fetched_at,
+SELECT workspace_id, head_sha, base_sha, pr_updated_at, snapshot_head_sha, snapshot_fetched_at,
        api_mergeable, api_merge_state_status, checks_rollup_state
 FROM github_pull_request
 WHERE id = $1
 FOR NO KEY UPDATE;
 
 -- name: ListGitHubPRCheckRunsForCompare :many
-SELECT head_sha, name, status, conclusion, details_url, is_status_context
+SELECT head_sha, name, status, conclusion, details_url, is_status_context, COALESCE(test_execution::text, '')::text AS execution
 FROM github_pull_request_check_run
 WHERE pr_id = $1;
 
@@ -122,9 +122,9 @@ DELETE FROM github_pull_request_check_run WHERE pr_id = $1;
 
 -- name: InsertGitHubPRCheckRun :exec
 INSERT INTO github_pull_request_check_run (
-    pr_id, head_sha, ordinal, name, status, conclusion, details_url, is_status_context
+    pr_id, head_sha, ordinal, name, status, conclusion, details_url, is_status_context, test_execution
 ) VALUES (
-    $1, $2, $3, $4, $5, sqlc.narg('conclusion'), sqlc.narg('details_url'), $6
+    $1, $2, $3, $4, $5, sqlc.narg('conclusion'), sqlc.narg('details_url'), $6, sqlc.narg('test_execution')
 );
 
 -- name: ListStaleUndecidedGitHubPRs :many
