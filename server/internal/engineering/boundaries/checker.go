@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/language"
+
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 )
 
@@ -115,14 +117,29 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 	return classify(f, edges)
 }
 
-// Locale bundles are data only at an unowned repository path. A package
-// manifest or lockfile still describes dependencies inside a locales tree.
+// Bundles under locales use <tag>.json, brand/<tag>.json or <tag>/<namespace>.json.
 func localeResource(file string) bool {
-	if path.Ext(file) != ".json" {
+	stem, ok := strings.CutSuffix(path.Base(file), ".json")
+	if !ok || stem == "" {
 		return false
 	}
-	dir, name := path.Split(file)
-	return name != "package.json" && name != "package-lock.json" && strings.Contains("/"+dir, "/locales/")
+	dir := path.Dir(file)
+	folder := path.Base(dir)
+	if folder != "locales" && path.Base(path.Dir(dir)) != "locales" {
+		return false
+	}
+	tag := stem
+	if folder != "locales" && folder != "brand" {
+		// Namespaces are single stems. Keep compiler and package-manager
+		// metadata subject to checks even inside a language directory.
+		prefix, _, _ := strings.Cut(stem, "-")
+		if prefix == "package" || prefix == "npm" || strings.HasSuffix(prefix, "config") || strings.Contains(stem, ".") {
+			return false
+		}
+		tag = folder
+	}
+	_, err := language.Parse(tag)
+	return err == nil
 }
 
 func staticResource(file string) bool {
