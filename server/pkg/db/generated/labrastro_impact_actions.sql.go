@@ -76,8 +76,14 @@ func (q *Queries) ImpactDiscussion(ctx context.Context, arg ImpactDiscussionPara
 }
 
 const listImpactActions = `-- name: ListImpactActions :many
-SELECT a.workspace_id, a.project_id, a.idempotency_key, a.source_revision_id, a.clause_id, a.action_kind, a.target_project_id, a.target_issue_id, a.comment_id, a.created_at, i.project_id AS current_project_id, i.number FROM project_baseline_impact_action a
+SELECT a.workspace_id, a.project_id, a.idempotency_key, a.source_revision_id, a.clause_id, a.action_kind, a.target_project_id, a.target_issue_id, a.comment_id, a.created_at, i.project_id AS current_project_id, i.number, v.id AS clause_version_id
+FROM project_baseline_impact_action a
 JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.target_issue_id
+LEFT JOIN project_baseline_clause_version origin ON origin.workspace_id = a.workspace_id AND origin.project_id = a.project_id
+  AND origin.clause_id = a.clause_id AND origin.revision_id = a.source_revision_id
+LEFT JOIN project_baseline_clause_version v ON v.workspace_id = a.workspace_id AND v.project_id = a.project_id
+  AND v.clause_id = a.clause_id AND v.semantic_version_id = origin.id
+  AND v.version_state = 'approved_pending' AND v.approved_at <= a.created_at
 WHERE a.workspace_id = $1 AND a.project_id = $2
   AND a.idempotency_key = ANY($3::text[])
 `
@@ -101,8 +107,11 @@ type ListImpactActionsRow struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	CurrentProjectID pgtype.UUID        `json:"current_project_id"`
 	Number           int32              `json:"number"`
+	ClauseVersionID  pgtype.UUID        `json:"clause_version_id"`
 }
 
+// An editorial revision may precede the first approval or replace it later.
+// Only the approval in force at the recorded action can still be pending.
 func (q *Queries) ListImpactActions(ctx context.Context, arg ListImpactActionsParams) ([]ListImpactActionsRow, error) {
 	rows, err := q.db.Query(ctx, listImpactActions, arg.WorkspaceID, arg.ProjectID, arg.Keys)
 	if err != nil {
@@ -125,6 +134,7 @@ func (q *Queries) ListImpactActions(ctx context.Context, arg ListImpactActionsPa
 			&i.CreatedAt,
 			&i.CurrentProjectID,
 			&i.Number,
+			&i.ClauseVersionID,
 		); err != nil {
 			return nil, err
 		}

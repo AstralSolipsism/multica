@@ -137,7 +137,7 @@ func (h *Handler) impactPreview(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, target)
 		}
 	}
-	approvals, err := s.pendingApprovals(r, h.DB, targets, nil)
+	approvals, err := s.pendingApprovals(r, h.DB, targets)
 	if err != nil {
 		writeEngineeringError(w, err)
 		return

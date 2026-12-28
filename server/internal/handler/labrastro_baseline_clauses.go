@@ -407,22 +407,15 @@ func (v *clauseVersionView) receipt() approvalReceipt {
 	}
 }
 
-// A replay can outlive its candidate. Recover its target from the recorded
-// clause and semantic source, even when the page has since changed.
-func (s *engineeringState) pendingApprovals(r *http.Request, executor dbExecutor, targets []pgtype.UUID, replayed []string) ([]approvalReceipt, error) {
-	if len(targets) == 0 && len(replayed) == 0 {
+func (s *engineeringState) pendingApprovals(r *http.Request, executor dbExecutor, targets []pgtype.UUID) ([]approvalReceipt, error) {
+	if len(targets) == 0 {
 		return nil, nil
 	}
 	var versions []*clauseVersionView
 	err := executor.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(v ORDER BY v.clause_id),'[]')
  FROM project_baseline_clause_version v
  WHERE v.workspace_id=$1 AND v.project_id=$2 AND v.version_state='approved_pending'
- AND (v.id=ANY($3::uuid[]) OR v.semantic_version_id IN (
-   SELECT origin.id FROM project_baseline_impact_action a
-   JOIN project_baseline_clause_version origin ON origin.workspace_id=a.workspace_id AND origin.project_id=a.project_id
-     AND origin.clause_id=a.clause_id AND origin.revision_id=a.source_revision_id
-   WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.idempotency_key=ANY($4::text[])
- ))`, s.project.WorkspaceID, s.project.ID, targets, replayed).Scan(&versions)
+ AND v.id=ANY($3::uuid[])`, s.project.WorkspaceID, s.project.ID, targets).Scan(&versions)
 	if err != nil {
 		return nil, err
 	}
@@ -611,7 +604,8 @@ func (s *engineeringState) transitionClause(r *http.Request, id string, req clau
 	if err := s.validateApproval(r, s.tx, &req); err != nil {
 		return err
 	}
-	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=now() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID, s.project.WorkspaceID, s.project.ID)
+	// A transaction can start before a competing action but acquire the project lock after it.
+	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=clock_timestamp() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, s.member.UserID, s.project.WorkspaceID, s.project.ID)
 	if err != nil {
 		return err
 	}

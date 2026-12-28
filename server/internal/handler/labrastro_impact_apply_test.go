@@ -312,6 +312,45 @@ func TestImpactApplyMilestoneScope(t *testing.T) {
 	env.complete(env.target, id)
 }
 
+func TestImpactApplyReplayAfterReplacement(t *testing.T) {
+	env := newClauseDraft(t)
+	f := env.f
+	dbfx.Cleanup(t, "DELETE FROM project_baseline_impact_action WHERE project_id=$1", f.project)
+	cols := testutil.Cols{"project_id": f.project}
+	a, c := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Replacement", cols)
+	issueBaselineTestRequest(env, "member", "POST", a, issueBaselineTestBody(env, "follows", "", env.basis)).Want(200)
+	required := func(id string) map[string]any {
+		return map[string]any{"kind": "bound_issues", "issue_ids": []string{id}, "required_issue_ids": []string{id}}
+	}
+	// The approved draft and its replacement both inherit v4's semantics.
+	semantic := env.target
+	editorial := func(base int, text string) string {
+		t.Helper()
+		f.tryWrite("admin", "rules", map[string]any{"base_revision_number": base, "content_markdown": "## [BR-1] One\n" + text, "edit_kind_hint": "editorial"}).Want(200)
+		var draft string
+		dbfx.QueryRow(t, "SELECT id FROM project_baseline_clause_version WHERE clause_id=$1 AND version_state='draft' AND semantic_version_id=$2", env.clause, semantic).Scan(&draft)
+		return draft
+	}
+	env.target = editorial(4, "**Proposed**")
+	env.approve(required(a))
+	plan := f.impactPlan(3, 5)
+	body := map[string]any{"clause_version_id": editorial(5, "Proposed"), "replaces_pending_version_id": env.target, "activation_rule": "on_bound_issues_done", "applies_to_scope": required(c)}
+	// The replacement starts first but takes the project lock after the action.
+	var first, retry, replay impactResult
+	h := beforeEngineeringProjectLock(func() {
+		f.apply(plan).Want(200).JSON(&first)
+		f.apply(plan).Want(200).JSON(&retry)
+	})
+	testutil.Call(t, h.baselineClauses, f.request("admin", "POST", "/pending-versions", body, map[string]string{"clauseId": env.clause})).Want(200)
+	if len(first.Approvals) != 1 || first.Approvals[0].ID != env.target || len(retry.Approvals) != 1 || retry.Approvals[0].ID != env.target {
+		t.Fatal(first, retry)
+	}
+	f.apply(plan).Want(200).JSON(&replay)
+	if len(replay.Results) != 1 || !replay.Results[0].Replayed || replay.Results[0].IssueID != a || len(replay.Approvals) != 0 {
+		t.Fatal(replay)
+	}
+}
+
 func TestImpactApplyScopeAndRevocation(t *testing.T) {
 	env, private := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
 	f := env.f

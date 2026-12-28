@@ -733,7 +733,7 @@ func (h *Handler) decideWikiChange(w http.ResponseWriter, r *http.Request, a *wi
 	}
 	var approvals []approvalReceipt
 	if req.Decision == "approved_pending" {
-		approvals, err = a.pendingApprovals(r, a.tx, []pgtype.UUID{req.Version}, nil)
+		approvals, err = a.pendingApprovals(r, a.tx, []pgtype.UUID{req.Version})
 		if err != nil {
 			return err
 		}

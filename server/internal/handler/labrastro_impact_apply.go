@@ -39,6 +39,7 @@ type impactTarget struct {
 
 type impactReceipt struct {
 	impactTarget
+	version   pgtype.UUID
 	Status    string `json:"status"`
 	CommentID string `json:"comment_id,omitempty"`
 	Replayed  bool   `json:"replayed"`
@@ -79,6 +80,7 @@ func (s *engineeringState) recordedImpacts(ctx context.Context, hidden projectac
 		if hidden.CanSeeProject(row.TargetProjectID) && hidden.CanSeeProject(row.CurrentProjectID) {
 			receipt = impactReceipt{
 				impactTarget: s.impactTarget(row.IdempotencyKey, row.ActionKind, row.TargetIssueID, row.Number),
+				version:      row.ClauseVersionID,
 				Status:       "applied", CommentID: uuidToString(row.CommentID),
 			}
 		}
@@ -176,19 +178,18 @@ func (h *Handler) executeImpact(r *http.Request, s *engineeringState, hidden pro
 	if err != nil {
 		return out, nil, err
 	}
-	var replayed []string
+	var targets []pgtype.UUID
 	for key, receipt := range recorded {
 		delete(titles, key)
-		if receipt.Key != "" {
-			replayed = append(replayed, key)
+		if receipt.version.Valid {
+			targets = append(targets, receipt.version)
 		}
 		receipt.Status, receipt.Replayed = "replayed", true
 		recorded[key] = receipt
 	}
-	var targets []pgtype.UUID
 	finish := func(noThread map[string]impactTarget) (impactResult, []func(), error) {
 		result := impactOutcomes(selected, recorded, noThread)
-		result.Approvals, err = s.pendingApprovals(r, s.tx, targets, replayed)
+		result.Approvals, err = s.pendingApprovals(r, s.tx, targets)
 		return result, publish, err
 	}
 	if len(titles) == 0 {
