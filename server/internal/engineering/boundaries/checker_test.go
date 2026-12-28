@@ -219,7 +219,8 @@ func TestLocaleResources(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	for _, name := range []string{
-		"package.json", "data/issues.json", "data/en.json", "locales/en.ts", "locales/package.json",
+		"package.json", "data/issues.json", "data/en.json", "data/en/issues.json", "data/brand/en.json",
+		"locales/en.ts", "locales/package.json",
 		"locales/tsconfig.json", "locales/tsconfig.build.json", "locales/npm-shrinkwrap.json",
 		"locales/en/package-lock.json", "locales/en/tsconfig.json", "locales/en/tsconfig.build.json",
 		"locales/en/npm-shrinkwrap.json", "locales/en/.json", "locales/tools/issues.json",
