@@ -55,6 +55,10 @@ func SnapshotDigest(targets []Clause) string {
 }
 
 type Patch struct {
+	Workspace     string         `json:"-"`
+	Project       string         `json:"-"`
+	Issue         string         `json:"-"`
+	Kind          string         `json:"-"`
 	ClauseID      string         `json:"-"`
 	Tests         TestScope      `json:"-"`
 	Checks        []CheckRun     `json:"-"`
