@@ -88,7 +88,8 @@ func TestReviewBoundarySnapshotAndRetarget(t *testing.T) {
 	}
 	updateIssueForTest(t, issue, map[string]any{"status": "in_review"}).Want(200)
 	first := f.boundaryReport(issue)
-	if first.Status != "passed" || len(first.Candidates) != 1 || first.Candidates[0].Key != "BR-7" || len(first.Candidates[0].Hits) != 2 || first.Candidates[0].Hits[1].Path != "api/notes.md" || first.Candidates[0].Hits[0].Component != "api" || first.Candidates[0].Revision != 1 {
+	if first.Status != "passed_with_unknowns" || first.UncoveredCount != 1 ||
+		len(first.Candidates) != 1 || first.Candidates[0].Key != "BR-7" || len(first.Candidates[0].Hits) != 2 || first.Candidates[0].Hits[1].Path != "api/notes.md" || first.Candidates[0].Hits[0].Component != "api" || first.Candidates[0].Revision != 1 {
 		t.Fatalf("%+v", first)
 	}
 	set(head, strings.Repeat("d", 40))
@@ -201,12 +202,13 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	if v := f.boundaryReport(issue); v.ID != stored.ID || !v.StaleModel || v.Status != "missing" || v.MissingBasis != "patch" || !strings.Contains(v.RecoveryAction, "--worktree") {
 		t.Fatal(v)
 	}
+	view := map[string]any{"path": "api/view.md"}
 	body := map[string]any{"pull_request_id": pr, "head_sha": head, "base_sha": base, "changed_files": []any{
-		map[string]any{"path": "api/view.md"}, map[string]any{"path": "api/context.go", "context_only": true},
+		view, map[string]any{"path": "api/context.go", "context_only": true},
 	}}
 	var result boundaryResponse
 	call("POST", body).Want(200).JSON(&result)
-	if len(result.Candidates) != 1 || result.Candidates[0].Project.String() != target.f.project || len(result.Candidates[0].Hits) != 1 {
+	if result.Status != "passed_with_unknowns" || len(result.Candidates) != 1 || result.Candidates[0].Project.String() != target.f.project || len(result.Candidates[0].Hits) != 1 {
 		t.Fatal(result)
 	}
 	linkMergedGitHubPRForTest(t, issue, "second-review")
@@ -223,10 +225,10 @@ func TestReviewBoundaryWorktreeRecovery(t *testing.T) {
 	if result.ID != original {
 		t.Fatal("replayed input appended a report")
 	}
-	body["changed_files"] = []any{map[string]any{"path": "api/view.md", "content": "Updated input"}}
+	view["imports"] = []any{}
 	call("POST", body).Want(200).JSON(&result)
-	if result.ID == original {
-		t.Fatal("changed analysis input reused the old report")
+	if result.ID == original || result.Status != "passed" {
+		t.Fatal("expected a new passing report after supplying imports", result)
 	}
 	body["base_sha"] = "stale"
 	wantBaselineWikiCode(t, call("POST", body), 409, "stale_patch")
@@ -296,7 +298,7 @@ func TestReviewBoundaryIncompleteDiffAndRetry(t *testing.T) {
 		t.Fatal("an incomplete diff must remain recoverable", v)
 	}
 	testHandler.broadcastPRSnapshotApplied(ctx, parseUUID(pr))
-	if v := f.boundaryReport(issue); v.Status != "passed" || len(v.ChangedPaths) != 2 {
+	if v := f.boundaryReport(issue); v.Status != "passed_with_unknowns" || v.UncoveredCount != 2 || len(v.ChangedPaths) != 2 {
 		t.Fatal("caller cancellation lost the complete comparison", v)
 	}
 	f.create("session", "Other architecture", "other", nil, nil, strings.Replace(reviewBoundaryModel, "AR-1", "AR-2", 1))

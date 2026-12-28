@@ -161,7 +161,7 @@ func (h *Handler) appendEngineeringProjectDescription(ctx context.Context, works
 		"已绑定 strixnova-* 工程 skill 时按对应规程调用。",
 	}
 	if issueID.Valid && visible > 0 {
-		tail = append(tail, fmt.Sprintf("送审后用 `multica issue boundary-check get %s` 核对当前 PR 的边界报告、补跑指引和可能漏绑的条款。候选仅供判断适用性。", issueID))
+		tail = append(tail, fmt.Sprintf("送审后用 `multica issue boundary-check get %s` 核对当前 PR 的边界报告、补跑指引和可能漏绑的条款。候选仅供判断适用性。依据不足时，先自行调查对应提交的项目清单、导入解析结果和 C4 归属，用 `--changed-files` 补证重跑。仍无法确定就如实报告覆盖缺口，沿用项目放行策略，无需仅为此请示。", issueID))
 	}
 	if len(flat) == 0 || maxM == 0 {
 		tail = append(tail, fmt.Sprintf("可按需用 `multica project engineering set %[1]s` 拟定推进方针与里程碑、`multica project engineering milestone set %[1]s` 绑定任务，并用 `multica project baseline create %[1]s` 建基线页。", pid))
