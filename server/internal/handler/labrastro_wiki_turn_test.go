@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -56,6 +57,49 @@ func (a *wikiAgentFixture) proposeRefund() string {
 	return p.ID
 }
 
+func TestWikiIsolatedWriteRoutes(t *testing.T) {
+	a := refundConversation(t)
+	a.runInput(a.say("Review the refund policy."))
+	issue := dbfx.Issue(t, "Refund API", testutil.Cols{"project_id": a.project})
+	other := dbfx.Project(t, "Other project")
+	proposal := a.proposeRefund()
+	// No rejected request may reach a writer, even one with its own access checks.
+	auth := middleware.Auth(testHandler.Queries, nil, nil)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("dispatched %s %s", r.Method, r.URL.Path)
+	}))
+	for _, req := range []*http.Request{
+		newRequest("POST", "/api/issues/"+issue+"/comments", nil),
+		newRequest("POST", "/api/issues/invalid/baseline-bindings", nil),
+		newRequest("POST", "/api/projects/"+a.project+"/wiki-agent/proposals/"+proposal+"/other", nil),
+		newRequest("POST", "/api/projects/"+other+"/baseline/impact-apply", nil),
+		newRequest("PUT", "/api/issues/"+issue+"/baseline-bindings", nil),
+	} {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		if got := testutil.Call(t, auth.ServeHTTP, req).Want(403).Map()["error"]; got != "wiki_agent_proposal_required" {
+			t.Fatalf("%s %s: %v", req.Method, req.URL.Path, got)
+		}
+	}
+}
+
+func (a *wikiAgentFixture) rejectInstruction(proposal, source string) {
+	a.t.Helper()
+	body := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "decision_input_id": source}
+	wantBaselineWikiCode(a.t, a.call("agent", "POST", "/proposals/"+proposal+"/decide", body), 403, "invalid_decision_source")
+	if dbfx.Count(a.t, "SELECT count(*) FROM project_wiki_change_proposal WHERE id=$1 AND status='pending'", proposal) != 1 {
+		a.t.Fatal("invalid instruction changed the proposal")
+	}
+}
+
+func TestWikiPreviousEpochInstruction(t *testing.T) {
+	a := refundConversation(t)
+	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
+	old := a.say("Approve the refund change.")
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(200)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200)
+	a.runInput(a.say("Propose a one-hour refund window."))
+	a.rejectInstruction(a.proposeRefund(), old)
+}
+
 func TestWikiRestrictedTurns(t *testing.T) {
 	a := refundConversation(t)
 	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
@@ -79,8 +123,13 @@ func TestWikiRestrictedTurns(t *testing.T) {
 	}
 	assertRestricted()
 	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
-	a.runInput(a.scan())
+	scan := a.scan()
+	a.runInput(scan)
 	assertRestricted()
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", scan)
+	a.runInput(a.say("What is still pending?"))
+	a.rejectInstruction(proposal, scan)
+	a.rejectInstruction(proposal, input)
 }
 
 func TestWikiProjectConversation(t *testing.T) {
