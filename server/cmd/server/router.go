@@ -2961,6 +2961,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			h.RegisterLabrastroSkillRoutes(r)
 			h.RegisterLabrastroAgentFolderRoutes(r)
 			h.RegisterLabrastroEngineeringRoutes(r)
+			h.RegisterLabrastroIntentModelRoutes(r)
 			h.RegisterLabrastroYSKRoutes(r)
 			h.RegisterLabrastroInspirationRoutes(r)
 
