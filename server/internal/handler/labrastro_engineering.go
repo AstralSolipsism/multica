@@ -254,6 +254,7 @@ func (h *Handler) RegisterLabrastroEngineeringRoutes(r chi.Router) {
 	h.RegisterLabrastroImpactApplyRoutes(r)
 	h.RegisterLabrastroImpactPreviewRoutes(r)
 	h.RegisterLabrastroWikiAgentRoutes(r)
+	h.RegisterLabrastroIntentCheckRoutes(r)
 	if h.Bus != nil {
 		h.Bus.Subscribe(protocol.EventIssueUpdated, h.pruneMovedIssueMilestones)
 	}
@@ -817,12 +818,16 @@ func (h *Handler) LabrastroPatchEngineering(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) wikiChanged(s *engineeringState, a baselineActor, page db.ProjectBaselinePage, change string, number int32) {
+	h.intentProjectChanged(context.Background(), s.project.WorkspaceID, s.project.ID)
 	h.publish(protocol.EventProjectBaselineChanged, uuidToString(s.project.WorkspaceID), a.kind, uuidToString(a.id), map[string]any{
 		"project_id": uuidToString(s.project.ID), "page_id": uuidToString(page.ID), "slug": page.Slug, "change": change, "revision_number": number,
 	})
 }
 
 func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, workspace pgtype.UUID) error {
+	if err := q.DeleteIntentChecks(ctx, db.DeleteIntentChecksParams{WorkspaceID: workspace}); err != nil {
+		return err
+	}
 	if err := q.DeleteImpactActionsForWorkspace(ctx, workspace); err != nil {
 		return err
 	}
@@ -848,6 +853,9 @@ func deleteWorkspaceEngineeringAndProjects(ctx context.Context, q *db.Queries, w
 }
 
 func deleteProjectEngineering(ctx context.Context, q *db.Queries, workspaceID, projectID pgtype.UUID) error {
+	if err := q.DeleteIntentChecks(ctx, db.DeleteIntentChecksParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
+		return err
+	}
 	if err := q.DeleteReleaseGatesForProject(ctx, db.DeleteReleaseGatesForProjectParams{WorkspaceID: workspaceID, ProjectID: projectID}); err != nil {
 		return err
 	}

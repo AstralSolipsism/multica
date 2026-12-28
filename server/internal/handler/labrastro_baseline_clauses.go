@@ -318,6 +318,7 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 			writeEngineeringError(w, err)
 			return
 		}
+		h.intentProjectChanged(ctx, s.project.WorkspaceID, s.project.ID)
 	}
 	writeJSON(w, 200, out)
 }
@@ -676,5 +677,11 @@ func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) 
 			}
 		}
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		h.intentProjectChanged(ctx, issue.WorkspaceID, id)
+	}
+	return nil
 }

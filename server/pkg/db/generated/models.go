@@ -2626,6 +2626,45 @@ type ProjectFolder struct {
 	ParentID    pgtype.UUID        `json:"parent_id"`
 }
 
+type ProjectIntentCheck struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	RequestKey       string             `json:"request_key"`
+	InputSha256      string             `json:"input_sha256"`
+	Scene            string             `json:"scene"`
+	Audience         string             `json:"audience"`
+	Phase            string             `json:"phase"`
+	ClauseID         pgtype.UUID        `json:"clause_id"`
+	IssueID          pgtype.UUID        `json:"issue_id"`
+	TaskID           pgtype.UUID        `json:"task_id"`
+	ChatSessionID    pgtype.UUID        `json:"chat_session_id"`
+	BindingEpoch     pgtype.Int8        `json:"binding_epoch"`
+	OriginatorUserID pgtype.UUID        `json:"originator_user_id"`
+	Contract         []byte             `json:"contract"`
+	Patch            []byte             `json:"patch"`
+	Input            []byte             `json:"input"`
+	Budget           []byte             `json:"budget"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProjectIntentResult struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	CheckID          pgtype.UUID        `json:"check_id"`
+	Attempt          int32              `json:"attempt"`
+	CollectionSha256 pgtype.Text        `json:"collection_sha256"`
+	ReusedResultID   pgtype.UUID        `json:"reused_result_id"`
+	Tools            []byte             `json:"tools"`
+	Evaluations      []byte             `json:"evaluations"`
+	Observations     []byte             `json:"observations"`
+	Findings         []byte             `json:"findings"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+}
+
 type ProjectMember struct {
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	ProjectID   pgtype.UUID        `json:"project_id"`

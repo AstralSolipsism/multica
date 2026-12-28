@@ -2,6 +2,7 @@
 package followup
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,21 +11,38 @@ import (
 // WikiTurn is persisted on the chat input, so retries retain the same
 // authority and citations even after the page or the agent changes.
 type WikiTurn struct {
-	Project  string   `json:"wiki_project_id"`
-	Epoch    int64    `json:"binding_epoch"`
-	Isolated bool     `json:"isolated_session"`
-	Question string   `json:"question"`
-	Sources  []string `json:"sources"`
-	Check    bool     `json:"check"`
-	Events   []string `json:"wiki_events,omitempty"`
+	Proposal *IntentProposal `json:"intent_proposal,omitempty"`
+	Project  string          `json:"wiki_project_id"`
+	Epoch    int64           `json:"binding_epoch"`
+	Isolated bool            `json:"isolated_session"`
+	Question string          `json:"question"`
+	Sources  []string        `json:"sources"`
+	Check    bool            `json:"check"`
+	Events   []string        `json:"wiki_events,omitempty"`
+}
+
+type IntentProposal struct {
+	Epoch   int64  `json:"binding_epoch"`
+	Content string `json:"content_markdown"`
+	Reason  string `json:"reason"`
+	Page    string `json:"page_slug"`
+	Section string `json:"section"`
+	Base    int32  `json:"base_revision_number"`
 }
 
 func (t WikiTurn) Prompt(scope []byte) string {
+	var instruction string
+	if p := t.Proposal; p != nil {
+		raw, _ := json.Marshal(map[string]any{"edit_kind": "contract_change", "page_slug": p.Page, "section": p.Section, "base_revision_number": p.Base, "content_markdown": p.Content, "reason": p.Reason})
+		instruction = "Submit exactly this approved projection via proposals. Do not add conversation details: " + string(raw)
+	}
 	return fmt.Sprintf(`You are the project's Wiki Agent. Project %s, binding epoch %d.
 Use the Wiki and platform evidence. Cite each conclusion with slug#anchor@vN, C4 FQN, issue, PR or review ID. Mark missing evidence and report drift for human decision or code repair. Never infer normative rules from code. Do not post to issues or edit pages directly.
 Use multica project wiki-agent proposals %s --file <json> only when requested. To propose a rule, send {edit_kind:"contract_change",page_slug,section,base_revision_number,content_markdown,reason} with the replacement section body for a human decision. For a confirmed merged delivery, send only {edit_kind:"fact_sync",page_slug,section,base_revision_number,issue_id,pull_request_id} with UUIDs. Authorized fact sections: %s.
+For scoped verification use multica project baseline intent-check request %s --file <json> with schema intent.v1, request_id, page_slug, section, revision_number, lanes (design or implementation), requested (wall_ms,cpu_ms,memory_mib,db_runs), and patch_ref (issue_id, pull_request_id or commit_sha) for implementation. Cite check_ids in discussion, never supply expected readings or conclusions. For design discussions return {"schema":"intent.v1","discussion":{"sources":[],"question":"","context":[],"options":[],"scenarios":[],"test_gap":"","open_points":[],"check_ids":[]}}.
+%s
 Sources: %s
-%s`, t.Project, t.Epoch, t.Project, scope, strings.Join(t.Sources, ", "), t.Question)
+%s`, t.Project, t.Epoch, t.Project, scope, t.Project, instruction, strings.Join(t.Sources, ", "), t.Question)
 }
 
 type WikiSignal struct{ Key, Source string }

@@ -1,0 +1,241 @@
+package intentreplay
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+//go:embed adapter_test.go.txt
+var overlay []byte
+
+type fixture struct {
+	Basis   string   `json:"basis"`
+	Target  string   `json:"target"`
+	Changes []string `json:"changes"`
+	Initial struct {
+		Approved  *bool    `json:"approved"`
+		Done      []string `json:"done"`
+		Effective *int     `json:"effective"`
+	} `json:"initial"`
+}
+type scope struct {
+	Kind   string   `json:"kind"`
+	Issues []string `json:"issue_ids"`
+}
+type operation struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Issue string `json:"issue,omitempty"`
+	Scope *scope `json:"applies_to_scope,omitempty"`
+	Rule  string `json:"activation_rule,omitempty"`
+}
+type sequence struct {
+	Fixture fixture     `json:"fixture"`
+	Trace   string      `json:"trace_id"`
+	Events  []operation `json:"events"`
+}
+
+func strict(raw []byte, v any) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
+}
+
+// Project only the typed operations supported by the BR-4 fixture.
+func project(s Scenario) ([]sequence, error) {
+	var f fixture
+	bad := errors.New("unsupported fixture or incomplete event coverage")
+	if !strict(s.Fixture, &f) || f.Basis == "" || f.Target == "" || f.Target == f.Basis || f.Initial.Approved == nil || *f.Initial.Approved || f.Initial.Effective == nil || *f.Initial.Effective != 0 || f.Initial.Done == nil || len(f.Initial.Done) != 0 || len(f.Changes) != 2 || !slices.Contains(f.Changes, "A") || !slices.Contains(f.Changes, "B") || len(s.Traces) != 6 || len(s.Defs) != 3 {
+		return nil, bad
+	}
+	ids, orders := map[string]bool{}, map[string]bool{}
+	var out []sequence
+	for _, trace := range s.Traces {
+		order := strings.Join(trace.Events, "")
+		if trace.ID == "" || ids[trace.ID] || len(trace.Events) != 3 || orders[order] {
+			return nil, bad
+		}
+		ids[trace.ID], orders[order] = true, true
+		seq := sequence{Fixture: f, Trace: trace.ID}
+		used := map[string]bool{}
+		for _, id := range trace.Events {
+			var op operation
+			if used[id] || !strict(s.Defs[id], &op) || op.ID != "" && op.ID != id {
+				return nil, bad
+			}
+			op.ID = id
+			used[id] = true
+			switch id {
+			case "A", "B":
+				if op.Kind != "done" || op.Issue != id || op.Scope != nil || op.Rule != "" {
+					return nil, bad
+				}
+			case "P":
+				if op.Kind != "approve" || op.Issue != "" || op.Rule != "on_bound_issues_done" || op.Scope == nil || op.Scope.Kind != "bound_issues" || !slices.Equal(op.Scope.Issues, []string{"A"}) {
+					return nil, bad
+				}
+			default:
+				return nil, bad
+			}
+			seq.Events = append(seq.Events, op)
+		}
+		out = append(out, seq)
+	}
+	return out, nil
+}
+
+func Environment() string {
+	return Hash([]string{os.Getenv("MULTICA_INTENT_IMAGE"), Digest(overlay), Digest([]byte(runScript))})
+}
+
+func Collection(p Patch, s Scenario) string {
+	seq, err := project(s)
+	if err != nil {
+		return ""
+	}
+	return Hash([]any{p, seq, s.Adapter, Environment()})
+}
+
+// The offline image provides Go, the pinned module cache, PostgreSQL binaries
+// and coreutils. The only writable filesystem for product code is disposable.
+const runScript = `
+set -eu
+now() { date +%s%3N; }
+start=$(now)
+cd /tmp
+tar -xf /input/source.tar
+cd server
+export HOME=/tmp GOCACHE=/tmp/cache GOPROXY=off GOTOOLCHAIN=local GOWORK=off
+export DATABASE_URL='postgres:///postgres?host=/tmp&user=fixture'
+export INTENT_INPUT=/input/events.json INTENT_OUTPUT=/tmp/observations.json
+initdb -D /tmp/pg -U fixture -A trust >/dev/null
+pg_ctl -D /tmp/pg -o "-k /tmp -c listen_addresses='' -c unix_socket_permissions=0700" -l /tmp/pg.log -w start >/dev/null
+ready=$(now)
+go build -o /tmp/migrate ./cmd/migrate
+go test -c -vet=off -overlay=/input/overlay.json -o /tmp/replay ./internal/handler
+built=$(now)
+/tmp/migrate up >/dev/null
+migrated=$(now)
+(cd internal/handler && /tmp/replay -test.run TestIntentObservation) >/dev/null
+observed=$(now)
+pg_ctl -D /tmp/pg -m fast -w stop >/dev/null
+read key cpu rest < /sys/fs/cgroup/cpu.stat
+test "$key" = usage_usec
+read peak < /sys/fs/cgroup/memory.peak
+printf '{"used":{"cpu_ms":%d,"memory_mib":%d,"db_runs":1},"timings":{"startup_ms":%d,"build_ms":%d,"migration_ms":%d,"replay_ms":%d,"cleanup_ms":%d},"readings":' "$(((cpu+999)/1000))" "$(((peak+1048575)/1048576))" "$((ready-start))" "$((built-ready))" "$((migrated-built))" "$((observed-migrated))" "$(($(now)-observed))"
+cat /tmp/observations.json
+printf '}'
+`
+
+// Prepare writes the same input projection for the sandbox and trusted integration tests.
+func Prepare(dir, root, mount string, scenario Scenario) error {
+	seq, err := project(scenario)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(seq)
+	if err != nil {
+		return err
+	}
+	mapping, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(root, "internal/handler/intent_observation_test.go"): filepath.Join(mount, "fixture.go")}})
+	if err != nil {
+		return err
+	}
+	for name, raw := range map[string][]byte{"fixture.go": overlay, "overlay.json": mapping, "events.json": data} {
+		if err = os.WriteFile(filepath.Join(dir, name), raw, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A bounded structured result, separate from build/test logs.
+type output struct{ buffer bytes.Buffer }
+
+func (o *output) Write(b []byte) (int, error) {
+	if o.buffer.Len()+len(b) > 65536 {
+		return 0, errors.New("oversized fixture output")
+	}
+	return o.buffer.Write(b)
+}
+
+type Capture struct {
+	Readings Readings         `json:"readings"`
+	Used     Resources        `json:"used"`
+	Timings  map[string]int64 `json:"timings"`
+}
+
+func Collect(ctx context.Context, workspace, projectID string, p Patch, s Scenario, limit Resources) (Capture, error) {
+	var result Capture
+
+	image, store := os.Getenv("MULTICA_INTENT_IMAGE"), os.Getenv("MULTICA_INTENT_MIRRORS")
+	_, digest, _ := strings.Cut(image, "@sha256:")
+	_, shaErr := hex.DecodeString(p.Commit)
+	_, imageErr := hex.DecodeString(digest)
+	if !filepath.IsAbs(store) || strings.HasPrefix(image, "-") || len(digest) != 64 || imageErr != nil || len(p.Commit) != 40 || shaErr != nil || p.Repository == "" || limit.DB < 1 || limit.CPU < 1 || limit.Memory < 1 || limit.Wall < 1 {
+		return result, errors.New("isolated fixture environment unavailable")
+	}
+	dir, err := os.MkdirTemp("", "intent-")
+	if err != nil {
+		return result, err
+	}
+	defer os.RemoveAll(dir)
+	if err = Prepare(dir, "/tmp/server", "/input", s); err != nil {
+		return result, err
+	}
+	// Each project mirror is provisioned out of band. No URLs, Git credentials
+	// or checkout paths are taken from a task or sent to the container.
+	repo := filepath.Join(store, workspace, projectID, Digest([]byte(p.Repository)))
+	git := exec.CommandContext(ctx, "git", "--git-dir="+repo, "archive", "--format=tar", "--output="+filepath.Join(dir, "source.tar"), p.Commit, "server")
+	git.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1"}
+	if err = git.Run(); err != nil {
+		return result, err
+	}
+	if err = os.Chmod(dir, 0711); err != nil {
+		return result, err
+	}
+	name := "intent-" + uuid.NewString()
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(cleanup, "podman", "rm", "-f", "--ignore", name).Run()
+	}()
+	cpu := float64(limit.CPU) / float64(limit.Wall)
+	memory := strconv.FormatInt(limit.Memory, 10) + "m"
+	cmd := exec.CommandContext(ctx, "podman", "run", "--rm", "--name", name, "--pull=never",
+		"--network=none", "--http-proxy=false", "--cap-drop=all", "--security-opt=no-new-privileges",
+		"--user=65534:65534", "--read-only", "--pids-limit=256", "--cpus", fmt.Sprint(cpu),
+		"--memory", memory, "--memory-swap", memory, "--timeout", strconv.FormatInt((limit.Wall+999)/1000, 10),
+		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size="+memory, "-v", dir+":/input:ro",
+		"--entrypoint=/bin/sh", image, "-c", runScript)
+	var out output
+	cmd.Stdout = &out
+	// After dispatch, a killed container or broken output cannot attest to
+	// lower usage. Charge one database run and the granted CPU and peak memory.
+	failed := Capture{Used: Resources{CPU: limit.CPU, Memory: limit.Memory, DB: 1}}
+	if err = cmd.Run(); err != nil {
+		return failed, err
+	}
+	if !strict(out.buffer.Bytes(), &result) || !result.Used.Valid() || result.Used.DB != 1 || result.Used.CPU == 0 || result.Used.Memory == 0 {
+		return failed, errors.New("invalid fixture output")
+	}
+	if _, ok := result.Readings.Values(s.Traces); !ok {
+		return failed, errors.New("incomplete fixture readings")
+	}
+	return result, nil
+}

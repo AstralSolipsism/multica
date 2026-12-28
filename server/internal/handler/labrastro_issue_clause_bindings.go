@@ -591,6 +591,7 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		writeEngineeringError(w, err)
 		return
 	}
+	h.intentIssueChanged(r.Context(), issue)
 	writeJSON(w, http.StatusOK, map[string]any{"id": uuidToString(bindingID)})
 }
 
@@ -634,6 +635,7 @@ func (h *Handler) deleteIssueBaselineBinding(w http.ResponseWriter, r *http.Requ
 		writeEngineeringError(w, err)
 		return
 	}
+	h.intentIssueChanged(r.Context(), issue)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -1,0 +1,66 @@
+package handler
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+// This overlay runs inside the disposable checkout and knows only the
+// operation sequence. Expected versions never enter the test process.
+func TestIntentObservation(t *testing.T) {
+	var traces []struct {
+		Trace   string `json:"trace_id"`
+		Fixture struct {
+			Changes []string `json:"changes"`
+		} `json:"fixture"`
+		Events []struct {
+			Kind  string `json:"kind"`
+			Issue string `json:"issue"`
+			Scope struct {
+				Issues []string `json:"issue_ids"`
+			} `json:"applies_to_scope"`
+		} `json:"events"`
+	}
+	raw, err := os.ReadFile(os.Getenv("INTENT_INPUT"))
+	if err != nil || json.Unmarshal(raw, &traces) != nil {
+		t.Fatal("invalid input")
+	}
+	versions := map[string]map[string]string{}
+	var observations []map[string]any
+	for _, tr := range traces {
+		t.Run(tr.Trace, func(t *testing.T) {
+			env := newClauseDraft(t)
+			ids := map[string]string{}
+			for _, alias := range tr.Fixture.Changes {
+				ids[alias] = dbfx.Issue(t, alias, testutil.Cols{"project_id": env.f.project})
+				env.change(ids[alias])
+			}
+			versions[tr.Trace] = map[string]string{"basis": env.basis, "target": env.target}
+			h := newEngineeringTestHandler()
+			for i, event := range tr.Events {
+				switch event.Kind {
+				case "approve":
+					env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{ids[event.Scope.Issues[0]]}})
+				case "done":
+					id := ids[event.Issue]
+					testutil.Call(t, h.UpdateIssue, withURLParam(newRequest("PUT", "/api/issues/"+id, map[string]string{"status": "done"}), "id", id)).Want(200)
+				default:
+					t.Fatal("unknown event")
+				}
+				var got struct{ Effective struct{ ID string } }
+				testutil.Call(t, h.baselineClauses, env.f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&got)
+				observations = append(observations, map[string]any{"trace_id": tr.Trace, "step": i + 1, "effective_version_id": got.Effective.ID})
+			}
+		})
+	}
+	if t.Failed() {
+		return
+	}
+	out, err := json.Marshal(map[string]any{"versions": versions, "observations": observations})
+	if err != nil || os.WriteFile(os.Getenv("INTENT_OUTPUT"), out, 0600) != nil {
+		t.Fatal("write observations")
+	}
+}

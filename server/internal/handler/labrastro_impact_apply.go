@@ -358,6 +358,7 @@ func (h *Handler) applyBoundImpact(r *http.Request, s *engineeringState, hidden 
 			return issue, none, nil, err
 		}
 		return issue, none, func() {
+			h.intentIssueChanged(ctx, issue)
 			h.publishIssueDescriptionUpdated(ctx, issue, updated, actor.kind, actor.id.String(), nil)
 			if client := h.issueCollab(ctx); client != nil {
 				h.syncIssueDescriptionCollab(r, client, issue, updated, actor.kind, actor.id.String())
