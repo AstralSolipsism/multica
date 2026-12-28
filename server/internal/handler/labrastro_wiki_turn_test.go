@@ -56,6 +56,33 @@ func (a *wikiAgentFixture) proposeRefund() string {
 	return p.ID
 }
 
+func TestWikiRestrictedTurns(t *testing.T) {
+	a := refundConversation(t)
+	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
+	before := a.create("session", "Ledger", "ledger", nil, nil, "## [L-1] Posting\nDaily")
+	after := a.fullWrite("session", "ledger", 1, "## [L-1] Posting\nHourly [[unknown]]")
+	plan := impactPlan{Basis: before.Revision.ID, Source: after.Revision.ID}
+	input := a.call("session", "POST", "/sessions", map[string]any{
+		"page_slug": "rules", "section": "RF-1", "to_revision": 1, "question": "Submit this proposal",
+		"intent_proposal": map[string]any{"binding_epoch": 1, "content_markdown": "60 minutes", "reason": "Allow later refunds"},
+	}).Want(202).Map()["task_id"].(string)
+	a.runInput(input)
+	proposal := a.proposeRefund()
+	assertRestricted := func() {
+		t.Helper()
+		decision := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "decision_reason": "Extend refunds"}
+		wantBaselineWikiCode(t, a.call("agent", "POST", "/proposals/"+proposal+"/decide", decision), 403, "wiki_agent_proposal_required")
+		wantBaselineWikiCode(t, a.execute("/api/projects/"+a.project+"/baseline/impact-apply", plan), 403, "wiki_agent_proposal_required")
+		if dbfx.Count(t, "SELECT count(*) FROM project_wiki_change_proposal WHERE id=$1 AND status='pending'", proposal) != 1 {
+			t.Fatal("restricted task changed the proposal")
+		}
+	}
+	assertRestricted()
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
+	a.runInput(a.scan())
+	assertRestricted()
+}
+
 func TestWikiProjectConversation(t *testing.T) {
 	for _, mode := range []string{"reserved", "delegated"} {
 		t.Run(mode, func(t *testing.T) {
@@ -184,12 +211,14 @@ func TestWikiInstructionAudience(t *testing.T) {
 	}
 	path := "/proposals/" + a.proposeRefund() + "/decide"
 	body := map[string]any{"base_revision_number": 1, "decision": "approved_pending", "decision_input_id": other}
+	wantBaselineWikiCode(t, a.call("session", "POST", path, body), 400, "invalid_request")
 	wantBaselineWikiCode(t, a.call("agent", "POST", path, body), 403, "invalid_decision_source")
 	body["decision_input_id"] = input
 	wantBaselineWikiCode(t, a.call("agent", "POST", path, body), 403, "engineering_not_decider")
 	delete(body, "decision_input_id")
 	a.call("agent", "POST", path, body).Want(422)
 	body["decision_reason"] = "Within delegated scope"
+	wantBaselineWikiCode(t, a.call("session", "POST", path, body), 400, "invalid_request")
 	body["base_revision_number"] = 2
 	a.call("agent", "POST", path, body).Want(409)
 	dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", testUserID, a.project)
