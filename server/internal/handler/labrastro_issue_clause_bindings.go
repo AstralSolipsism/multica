@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -28,6 +30,9 @@ type issueBaselineBindingVersion struct {
 }
 
 type issueBaselineBindingItem struct {
+	ExecutedByType        string                       `json:"executed_by_type,omitempty"`
+	ExecutedBy            string                       `json:"executed_by,omitempty"`
+	ExecutionTaskID       string                       `json:"execution_task_id,omitempty"`
 	Origin                string                       `json:"origin"`
 	ID                    string                       `json:"id"`
 	IssueID               string                       `json:"issue_id"`
@@ -132,6 +137,7 @@ func issueBaselineBindingSnapshot(id pgtype.UUID, revision pgtype.Int4, state pg
 
 func issueBaselineBindingResponse(row db.ListIssueBaselineClauseBindingsRow, prefix, category string) issueBaselineBindingItem {
 	item := issueBaselineBindingItem{
+		ExecutedByType: row.ExecutedByType.String, ExecutedBy: uuidToString(row.ExecutedBy), ExecutionTaskID: uuidToString(row.ExecutionTaskID),
 		Origin: "clause_binding", ID: uuidToString(row.ID), IssueID: uuidToString(row.IssueID),
 		IssueProjectID: uuidToString(row.IssueProjectID), TargetProjectID: uuidToString(row.TargetProjectID),
 		ClauseID: uuidToString(row.ClauseID), ClauseKey: row.ClauseKey,
@@ -556,13 +562,38 @@ func (h *Handler) writeIssueBaselineBinding(w http.ResponseWriter, r *http.Reque
 		writeEngineeringError(w, baselineError(http.StatusUnprocessableEntity, "changes_versions_not_semantically_distinct"))
 		return
 	}
+	actor, err := engineeringActor(r)
+	if err != nil {
+		writeEngineeringError(w, err)
+		return
+	}
+	if run, _ := middleware.TaskRunFromContext(r.Context()); run.IsolatedWikiTurn {
+		var scope clauses.Scope
+		if terminal || locked.ProjectID != targetProjectID || input.RelationKind != "changes" ||
+			basisID != clause.EffectiveVersionID || target.VersionState != "approved_pending" ||
+			json.Unmarshal(target.AppliesToScope, &scope) != nil || scope.Kind != "bound_issues" || !slices.Contains(scope.IssueIDs, issue.ID) {
+			writeEngineeringError(w, baselineError(403, "wiki_binding_out_of_scope"))
+			return
+		}
+		if err = h.authorizeWikiBinding(r, q, issue, actor); err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+	}
+	// A retry in a later turn must retain the original execution receipt.
+	if !bindingID.Valid && clause.BindingID.Valid && clause.BasisClauseVersionID == basisID && clause.TargetClauseVersionID == targetID {
+		writeJSON(w, http.StatusOK, map[string]any{"id": uuidToString(clause.BindingID)})
+		return
+	}
 	upsert := db.UpsertIssueBaselineClauseBindingParams{
+		ExecutedByType: pgtype.Text{String: actor.kind, Valid: true}, ExecutedBy: actor.id, ExecutionTaskID: actor.task,
 		WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, IssueProjectID: locked.ProjectID,
 		TargetProjectID: targetProjectID, ClauseID: clauseID, RelationKind: input.RelationKind,
 		BasisClauseVersionID: basisID, TargetClauseVersionID: targetID, AllowUpdate: !terminal,
 	}
 	if bindingID.Valid {
 		_, err = q.UpdateIssueBaselineClauseBinding(r.Context(), db.UpdateIssueBaselineClauseBindingParams{
+			ExecutedByType: upsert.ExecutedByType, ExecutedBy: actor.id, ExecutionTaskID: actor.task,
 			WorkspaceID: upsert.WorkspaceID, IssueID: upsert.IssueID, ID: bindingID,
 			IssueProjectID: upsert.IssueProjectID, TargetProjectID: upsert.TargetProjectID,
 			ClauseID: upsert.ClauseID, RelationKind: upsert.RelationKind,

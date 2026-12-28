@@ -76,6 +76,42 @@ Resending the same current milestone is allowed. Successful agent writes record
 `updated_by_type=agent` and the agent ID in `updated_by_id`, then publish
 `project_engineering:updated` after commit.
 
+## Project Wiki conversations
+
+Open **Ask Wiki Agent** in the project header. Text and desktop dictation
+use the same composer. A transcript remains editable until sent. A question
+can start from the project directory without selecting a page.
+
+![Project conversation in Chinese with synthetic refund rules](wiki-session.png)
+
+- `POST /wiki-agent/sessions` accepts `{"question":"What would change?"}`
+  and an optional `binding_epoch`. Omit all page fields for project questions.
+  The CLI equivalent is `project wiki-agent ask <project> --question …`.
+  A 202 means queued. The project reference identifies the conversation
+  until the agent looks up the relevant clauses.
+- `GET /wiki-agent` returns the member's turns in the current binding epoch
+  and shared check-ins. An isolated conversational task sees the same member's
+  history, its `current_input_id` and `can_decide`. Use `?before=<input_id>`
+  (CLI `get --before`) for older messages. A newer input from that member
+  prevents unfinished writes from an earlier turn.
+- The agent interprets instructions and corrections. A Wiki binding grants
+  no decision rights. With no explicit decider list, the project lead
+  (`lead_type=agent`, matching `lead_id`) may sign as itself during a
+  Wiki conversation. Scheduled checks and exact projection submissions
+  cannot make decisions. Member settings and resource grants stay separate.
+- Preview the pending proposal on its current base. An agent call to
+  `POST /wiki-agent/proposals/{id}/decide` also supplies
+  `base_revision_number` and either `decision_input_id` for a current
+  member decider's original instruction or `decision_reason` for an
+  autonomous decision. Keep the latter shareable. Proposal receipts
+  identify the signer and execution task separately from any cited member.
+  The original text stays in the conversation.
+- After approval, bind eligible same-project work with `changes` from the
+  effective version to the approved pending target. For gap issues and
+  notifications use the saved comparison and selected `impact-apply` keys.
+  Inspect binding records, recorded actions and `activation_progress`
+  before retrying missing steps. Check machine reports separately.
+
 ## Agent navigation and summaries
 
 - `GET /baseline/map` returns active page records with `depth` and `map`

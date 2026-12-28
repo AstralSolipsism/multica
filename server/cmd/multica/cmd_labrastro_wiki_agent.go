@@ -19,7 +19,7 @@ func newWikiAgentCmd() *cobra.Command {
 		root.AddCommand(c)
 		return c
 	}
-	add("get", "Show binding, check progress and cited answers")
+	add("get", "Show binding, check progress and cited answers").Flags().String("before", "", "Read turns before this input UUID")
 	set := add("set", "Bind, replace or clear the Wiki Agent").Flags()
 	set.String("agent", "", "Agent name or ID")
 	set.Bool("clear", false, "Unbind and revoke the current agent")
@@ -38,7 +38,7 @@ func newWikiAgentCmd() *cobra.Command {
 	decide := add("decide", "Review a pending proposal as a project decider").Flags()
 	decide.String("proposal", "", "Proposal UUID")
 	decide.String("decision", "", "effective, approved_pending or rejected")
-	decide.String("file", "", "Optional JSON with applies_to_scope and activation_rule")
+	decide.String("file", "", "JSON with applies_to_scope and activation_rule. Agents also supply base_revision_number and either decision_input_id or decision_reason")
 	return root
 }
 
@@ -71,6 +71,13 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 	var out json.RawMessage
 	switch cmd.Name() {
 	case "get":
+		if flags.Changed("before") {
+			before, err := uuid.Parse(mustString(cmd, "before"))
+			if err != nil {
+				return baselineFailure(2, "--before requires an input UUID")
+			}
+			path += "?before=" + before.String()
+		}
 		err = client.GetJSON(ctx, path, &out)
 	case "set":
 		clear, _ := flags.GetBool("clear")
@@ -101,14 +108,19 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 		}
 		err = client.PatchJSON(ctx, path, body, &out)
 	case "ask":
-		body["page_slug"] = mustString(cmd, "page")
-		body["section"] = mustString(cmd, "section")
-		body["component_fqn"] = mustString(cmd, "component")
 		body["question"] = strings.TrimSpace(mustString(cmd, "question"))
-		body["from_revision"], _ = flags.GetInt32("from")
-		body["to_revision"], _ = flags.GetInt32("to")
-		if body["page_slug"] == "" || body["question"] == "" {
-			return baselineFailure(2, "--page and --question are required")
+		if body["question"] == "" {
+			return baselineFailure(2, "--question is required")
+		}
+		if flags.Changed("page") || flags.Changed("section") || flags.Changed("component") || flags.Changed("from") || flags.Changed("to") {
+			if mustString(cmd, "page") == "" {
+				return baselineFailure(2, "page selectors require --page")
+			}
+			body["page_slug"] = mustString(cmd, "page")
+			body["section"] = mustString(cmd, "section")
+			body["component_fqn"] = mustString(cmd, "component")
+			body["from_revision"], _ = flags.GetInt32("from")
+			body["to_revision"], _ = flags.GetInt32("to")
 		}
 		err = client.PostJSON(ctx, path+"/sessions", body, &out)
 	case "proposals":

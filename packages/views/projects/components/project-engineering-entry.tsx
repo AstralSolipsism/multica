@@ -44,6 +44,8 @@ import {
   strixnovaSkillBindings,
 } from "./engineering-utils";
 
+const WikiAgentPanel = lazy(async () => ({ default: (await import("./engineering-wiki-agent-panel")).WikiAgentPanel }));
+
 let issuePeekHostPromise: Promise<{ default: typeof import("../../issues/components/issue-peek").IssuePeekHost }> | null = null;
 let engineeringBaselineWikiPromise: Promise<{ default: typeof import("./engineering-baseline").EngineeringBaselineWiki }> | null = null;
 
@@ -442,6 +444,9 @@ export function useProjectEngineeringShell({
     ) : null,
     headerTrailing: enabled ? (
       <>
+        {project && !project.archived_at && <Suspense fallback={null}>
+          <WikiAgentPanel compact projectId={projectId} projectTitle={project.title} />
+        </Suspense>}
         <Tooltip>
           <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="relative shrink-0" aria-label={settingsTooltip} onClick={() => setSettingsOpen(true)}><Settings aria-hidden="true" />{skillsMissing ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warning" data-skill-warning /> : null}</Button>} />
           <TooltipContent side="bottom">{settingsTooltip}</TooltipContent>

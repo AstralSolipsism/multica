@@ -465,7 +465,11 @@ func (s *engineeringState) fail(w http.ResponseWriter, r *http.Request, err erro
 }
 
 func (s *engineeringState) isDecider() bool {
-	return roleAllowed(s.member.Role, "owner", "admin") || slices.Contains(s.projectDeciderIDs(), s.member.UserID)
+	return s.memberDecider(s.member)
+}
+
+func (s *engineeringState) memberDecider(member db.Member) bool {
+	return roleAllowed(member.Role, "owner", "admin") || slices.Contains(s.projectDeciderIDs(), member.UserID)
 }
 
 func (s *engineeringState) projectDeciderIDs() []pgtype.UUID {

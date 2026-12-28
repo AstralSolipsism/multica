@@ -16,7 +16,7 @@ INSERT INTO project_wiki_change_proposal
     (workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 ON CONFLICT (workspace_id, project_id, task_id, page_id, section) DO NOTHING
-RETURNING id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id
+RETURNING id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id, decided_by_type, decision_task_id, decision_input_id, decision_member_id, decision_reason
 `
 
 type CreateWikiProposalParams struct {
@@ -60,22 +60,33 @@ func (q *Queries) CreateWikiProposal(ctx context.Context, arg CreateWikiProposal
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.RevisionID,
+		&i.DecidedByType,
+		&i.DecisionTaskID,
+		&i.DecisionInputID,
+		&i.DecisionMemberID,
+		&i.DecisionReason,
 	)
 	return i, err
 }
 
 const decideWikiProposal = `-- name: DecideWikiProposal :one
-UPDATE project_wiki_change_proposal SET status=$4, decided_by=$5, decided_at=now(), revision_id=$6
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='pending' RETURNING id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id
+UPDATE project_wiki_change_proposal SET status=$4, decided_by=$5, decided_at=clock_timestamp(), revision_id=$6,
+    decided_by_type=$7, decision_task_id=$8, decision_input_id=$9, decision_member_id=$10, decision_reason=$11
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='pending' RETURNING id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id, decided_by_type, decision_task_id, decision_input_id, decision_member_id, decision_reason
 `
 
 type DecideWikiProposalParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	ID          pgtype.UUID `json:"id"`
-	Status      string      `json:"status"`
-	DecidedBy   pgtype.UUID `json:"decided_by"`
-	RevisionID  pgtype.UUID `json:"revision_id"`
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	ProjectID        pgtype.UUID `json:"project_id"`
+	ID               pgtype.UUID `json:"id"`
+	Status           string      `json:"status"`
+	DecidedBy        pgtype.UUID `json:"decided_by"`
+	RevisionID       pgtype.UUID `json:"revision_id"`
+	DecidedByType    pgtype.Text `json:"decided_by_type"`
+	DecisionTaskID   pgtype.UUID `json:"decision_task_id"`
+	DecisionInputID  pgtype.UUID `json:"decision_input_id"`
+	DecisionMemberID pgtype.UUID `json:"decision_member_id"`
+	DecisionReason   pgtype.Text `json:"decision_reason"`
 }
 
 func (q *Queries) DecideWikiProposal(ctx context.Context, arg DecideWikiProposalParams) (ProjectWikiChangeProposal, error) {
@@ -86,6 +97,11 @@ func (q *Queries) DecideWikiProposal(ctx context.Context, arg DecideWikiProposal
 		arg.Status,
 		arg.DecidedBy,
 		arg.RevisionID,
+		arg.DecidedByType,
+		arg.DecisionTaskID,
+		arg.DecisionInputID,
+		arg.DecisionMemberID,
+		arg.DecisionReason,
 	)
 	var i ProjectWikiChangeProposal
 	err := row.Scan(
@@ -104,6 +120,11 @@ func (q *Queries) DecideWikiProposal(ctx context.Context, arg DecideWikiProposal
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.RevisionID,
+		&i.DecidedByType,
+		&i.DecisionTaskID,
+		&i.DecisionInputID,
+		&i.DecisionMemberID,
+		&i.DecisionReason,
 	)
 	return i, err
 }
@@ -227,14 +248,16 @@ LEFT JOIN chat_message m ON m.task_id = t.id AND m.chat_session_id = t.chat_sess
     AND m.role = 'assistant' AND m.message_kind = 'message'
 WHERE t.chat_session_id = $1 AND t.context->>'binding_epoch' = $3::text
   AND (t.originator_user_id = $2 OR t.context->>'check' = 'true')
+  AND ($4::uuid IS NULL OR t.chat_input_task_id < $4)
 ORDER BY t.chat_input_task_id DESC, t.created_at DESC, m.created_at DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListWikiAgentTurnsParams struct {
 	ChatSessionID    pgtype.UUID `json:"chat_session_id"`
 	OriginatorUserID pgtype.UUID `json:"originator_user_id"`
 	Epoch            string      `json:"epoch"`
+	BeforeInput      pgtype.UUID `json:"before_input"`
 	MaxTurns         int32       `json:"max_turns"`
 }
 
@@ -254,6 +277,7 @@ func (q *Queries) ListWikiAgentTurns(ctx context.Context, arg ListWikiAgentTurns
 		arg.ChatSessionID,
 		arg.OriginatorUserID,
 		arg.Epoch,
+		arg.BeforeInput,
 		arg.MaxTurns,
 	)
 	if err != nil {
@@ -283,7 +307,7 @@ func (q *Queries) ListWikiAgentTurns(ctx context.Context, arg ListWikiAgentTurns
 }
 
 const listWikiProposals = `-- name: ListWikiProposals :many
-SELECT p.id, p.workspace_id, p.project_id, p.page_id, p.base_revision_number, p.section, p.content_markdown, p.reason, p.agent_id, p.task_id, p.status, p.created_at, p.decided_by, p.decided_at, p.revision_id, b.slug AS page_slug FROM project_wiki_change_proposal p
+SELECT p.id, p.workspace_id, p.project_id, p.page_id, p.base_revision_number, p.section, p.content_markdown, p.reason, p.agent_id, p.task_id, p.status, p.created_at, p.decided_by, p.decided_at, p.revision_id, p.decided_by_type, p.decision_task_id, p.decision_input_id, p.decision_member_id, p.decision_reason, b.slug AS page_slug FROM project_wiki_change_proposal p
 JOIN project_baseline_page b ON b.workspace_id=p.workspace_id AND b.project_id=p.project_id AND b.id=p.page_id
 WHERE p.workspace_id=$1 AND p.project_id=$2
 ORDER BY p.status = 'pending' DESC, p.created_at DESC
@@ -310,6 +334,11 @@ type ListWikiProposalsRow struct {
 	DecidedBy          pgtype.UUID        `json:"decided_by"`
 	DecidedAt          pgtype.Timestamptz `json:"decided_at"`
 	RevisionID         pgtype.UUID        `json:"revision_id"`
+	DecidedByType      pgtype.Text        `json:"decided_by_type"`
+	DecisionTaskID     pgtype.UUID        `json:"decision_task_id"`
+	DecisionInputID    pgtype.UUID        `json:"decision_input_id"`
+	DecisionMemberID   pgtype.UUID        `json:"decision_member_id"`
+	DecisionReason     pgtype.Text        `json:"decision_reason"`
 	PageSlug           string             `json:"page_slug"`
 }
 
@@ -338,6 +367,11 @@ func (q *Queries) ListWikiProposals(ctx context.Context, arg ListWikiProposalsPa
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.RevisionID,
+			&i.DecidedByType,
+			&i.DecisionTaskID,
+			&i.DecisionInputID,
+			&i.DecisionMemberID,
+			&i.DecisionReason,
 			&i.PageSlug,
 		); err != nil {
 			return nil, err
@@ -351,7 +385,7 @@ func (q *Queries) ListWikiProposals(ctx context.Context, arg ListWikiProposalsPa
 }
 
 const lockWikiProposal = `-- name: LockWikiProposal :one
-SELECT id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id FROM project_wiki_change_proposal
+SELECT id, workspace_id, project_id, page_id, base_revision_number, section, content_markdown, reason, agent_id, task_id, status, created_at, decided_by, decided_at, revision_id, decided_by_type, decision_task_id, decision_input_id, decision_member_id, decision_reason FROM project_wiki_change_proposal
 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='pending' FOR UPDATE
 `
 
@@ -380,6 +414,11 @@ func (q *Queries) LockWikiProposal(ctx context.Context, arg LockWikiProposalPara
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.RevisionID,
+		&i.DecidedByType,
+		&i.DecisionTaskID,
+		&i.DecisionInputID,
+		&i.DecisionMemberID,
+		&i.DecisionReason,
 	)
 	return i, err
 }
@@ -616,6 +655,35 @@ func (q *Queries) WikiFactMatchesBinding(ctx context.Context, arg WikiFactMatche
 	var matches bool
 	err := row.Scan(&matches)
 	return matches, err
+}
+
+const wikiInputCurrent = `-- name: WikiInputCurrent :one
+SELECT NOT EXISTS (
+    SELECT FROM agent_task_queue t WHERE t.chat_session_id=$1 AND t.originator_user_id=$2
+      AND t.context->>'binding_epoch'=$4::text AND t.context->>'check'='false'
+      AND t.chat_input_task_id > $3
+)
+`
+
+type WikiInputCurrentParams struct {
+	ChatSessionID    pgtype.UUID `json:"chat_session_id"`
+	OriginatorUserID pgtype.UUID `json:"originator_user_id"`
+	ChatInputTaskID  pgtype.UUID `json:"chat_input_task_id"`
+	Epoch            string      `json:"epoch"`
+}
+
+// The project lock orders new inputs and writes. Retries share their input ID.
+// A subsequent message from another member or the scheduler is independent.
+func (q *Queries) WikiInputCurrent(ctx context.Context, arg WikiInputCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wikiInputCurrent,
+		arg.ChatSessionID,
+		arg.OriginatorUserID,
+		arg.ChatInputTaskID,
+		arg.Epoch,
+	)
+	var not_exists bool
+	err := row.Scan(&not_exists)
+	return not_exists, err
 }
 
 const wikiSemanticChanges = `-- name: WikiSemanticChanges :many

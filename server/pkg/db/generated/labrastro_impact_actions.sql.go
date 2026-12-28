@@ -76,7 +76,7 @@ func (q *Queries) ImpactDiscussion(ctx context.Context, arg ImpactDiscussionPara
 }
 
 const listImpactActions = `-- name: ListImpactActions :many
-SELECT a.workspace_id, a.project_id, a.idempotency_key, a.source_revision_id, a.clause_id, a.action_kind, a.target_project_id, a.target_issue_id, a.comment_id, a.created_at, i.project_id AS current_project_id, i.number, v.id AS clause_version_id
+SELECT a.workspace_id, a.project_id, a.idempotency_key, a.source_revision_id, a.clause_id, a.action_kind, a.target_project_id, a.target_issue_id, a.comment_id, a.created_at, a.executed_by_type, a.executed_by, a.execution_task_id, i.project_id AS current_project_id, i.number, v.id AS clause_version_id
 FROM project_baseline_impact_action a
 JOIN issue i ON i.workspace_id = a.workspace_id AND i.id = a.target_issue_id
 LEFT JOIN project_baseline_clause_version origin ON origin.workspace_id = a.workspace_id AND origin.project_id = a.project_id
@@ -105,6 +105,9 @@ type ListImpactActionsRow struct {
 	TargetIssueID    pgtype.UUID        `json:"target_issue_id"`
 	CommentID        pgtype.UUID        `json:"comment_id"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExecutedByType   pgtype.Text        `json:"executed_by_type"`
+	ExecutedBy       pgtype.UUID        `json:"executed_by"`
+	ExecutionTaskID  pgtype.UUID        `json:"execution_task_id"`
 	CurrentProjectID pgtype.UUID        `json:"current_project_id"`
 	Number           int32              `json:"number"`
 	ClauseVersionID  pgtype.UUID        `json:"clause_version_id"`
@@ -132,6 +135,9 @@ func (q *Queries) ListImpactActions(ctx context.Context, arg ListImpactActionsPa
 			&i.TargetIssueID,
 			&i.CommentID,
 			&i.CreatedAt,
+			&i.ExecutedByType,
+			&i.ExecutedBy,
+			&i.ExecutionTaskID,
 			&i.CurrentProjectID,
 			&i.Number,
 			&i.ClauseVersionID,
@@ -147,7 +153,7 @@ func (q *Queries) ListImpactActions(ctx context.Context, arg ListImpactActionsPa
 }
 
 const lockImpactBinding = `-- name: LockImpactBinding :one
-SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at FROM issue_baseline_clause_binding b
+SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, b.executed_by_type, b.executed_by, b.execution_task_id FROM issue_baseline_clause_binding b
 JOIN project_engineering e ON e.workspace_id = b.workspace_id AND e.project_id = b.issue_project_id AND e.enabled
 WHERE b.workspace_id = $1 AND b.issue_project_id = $2 AND b.issue_id = $3
   AND b.target_project_id = $4 AND b.clause_id = $5 AND b.id = $6 AND b.target_clause_version_id = $7
@@ -187,6 +193,9 @@ func (q *Queries) LockImpactBinding(ctx context.Context, arg LockImpactBindingPa
 		&i.ID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExecutedByType,
+		&i.ExecutedBy,
+		&i.ExecutionTaskID,
 	)
 	return i, err
 }
@@ -194,8 +203,8 @@ func (q *Queries) LockImpactBinding(ctx context.Context, arg LockImpactBindingPa
 const recordImpactAction = `-- name: RecordImpactAction :exec
 INSERT INTO project_baseline_impact_action (
     workspace_id, project_id, idempotency_key, source_revision_id, clause_id,
-    action_kind, target_project_id, target_issue_id, comment_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    action_kind, target_project_id, target_issue_id, comment_id, executed_by_type, executed_by, execution_task_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 `
 
 type RecordImpactActionParams struct {
@@ -208,6 +217,9 @@ type RecordImpactActionParams struct {
 	TargetProjectID  pgtype.UUID `json:"target_project_id"`
 	TargetIssueID    pgtype.UUID `json:"target_issue_id"`
 	CommentID        pgtype.UUID `json:"comment_id"`
+	ExecutedByType   pgtype.Text `json:"executed_by_type"`
+	ExecutedBy       pgtype.UUID `json:"executed_by"`
+	ExecutionTaskID  pgtype.UUID `json:"execution_task_id"`
 }
 
 func (q *Queries) RecordImpactAction(ctx context.Context, arg RecordImpactActionParams) error {
@@ -221,6 +233,9 @@ func (q *Queries) RecordImpactAction(ctx context.Context, arg RecordImpactAction
 		arg.TargetProjectID,
 		arg.TargetIssueID,
 		arg.CommentID,
+		arg.ExecutedByType,
+		arg.ExecutedBy,
+		arg.ExecutionTaskID,
 	)
 	return err
 }

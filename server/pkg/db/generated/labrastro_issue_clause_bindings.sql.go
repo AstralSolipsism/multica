@@ -47,6 +47,7 @@ func (q *Queries) DeleteIssueBaselineClauseBindingsForIssueProject(ctx context.C
 
 const getIssueBaselineBindingClause = `-- name: GetIssueBaselineBindingClause :one
 SELECT c.effective_version_id, b.issue_project_id AS bound_project_id,
+       b.id AS binding_id, b.basis_clause_version_id, b.target_clause_version_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
 FROM project_baseline_clause c
 LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id AND b.clause_id = c.id
@@ -66,9 +67,12 @@ type GetIssueBaselineBindingClauseParams struct {
 }
 
 type GetIssueBaselineBindingClauseRow struct {
-	EffectiveVersionID pgtype.UUID `json:"effective_version_id"`
-	BoundProjectID     pgtype.UUID `json:"bound_project_id"`
-	EngineeringEnabled bool        `json:"engineering_enabled"`
+	EffectiveVersionID    pgtype.UUID `json:"effective_version_id"`
+	BoundProjectID        pgtype.UUID `json:"bound_project_id"`
+	BindingID             pgtype.UUID `json:"binding_id"`
+	BasisClauseVersionID  pgtype.UUID `json:"basis_clause_version_id"`
+	TargetClauseVersionID pgtype.UUID `json:"target_clause_version_id"`
+	EngineeringEnabled    bool        `json:"engineering_enabled"`
 }
 
 // Both projects are locked by the caller before this read.
@@ -82,7 +86,14 @@ func (q *Queries) GetIssueBaselineBindingClause(ctx context.Context, arg GetIssu
 		arg.IssueProjectID,
 	)
 	var i GetIssueBaselineBindingClauseRow
-	err := row.Scan(&i.EffectiveVersionID, &i.BoundProjectID, &i.EngineeringEnabled)
+	err := row.Scan(
+		&i.EffectiveVersionID,
+		&i.BoundProjectID,
+		&i.BindingID,
+		&i.BasisClauseVersionID,
+		&i.TargetClauseVersionID,
+		&i.EngineeringEnabled,
+	)
 	return i, err
 }
 
@@ -202,7 +213,7 @@ func (q *Queries) GetIssueBaselineClauseBindingTarget(ctx context.Context, arg G
 
 const listIssueBaselineClauseBindings = `-- name: ListIssueBaselineClauseBindings :many
 WITH bindings AS (
-    SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, i.project_id AS current_project_id, i.number AS issue_number,
+    SELECT b.workspace_id, b.issue_id, b.issue_project_id, b.target_project_id, b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id, b.id, b.created_at, b.updated_at, b.executed_by_type, b.executed_by, b.execution_task_id, i.project_id AS current_project_id, i.number AS issue_number,
            i.title AS issue_title, i.status AS issue_status, i.created_at AS issue_created_at,
            (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled,
            (te.project_id IS NULL)::boolean AS target_disabled,
@@ -221,6 +232,7 @@ WITH bindings AS (
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
+       b.executed_by_type, b.executed_by, b.execution_task_id,
        b.created_at, b.updated_at, b.historical, b.engineering_enabled, b.target_disabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN $2::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
@@ -270,6 +282,9 @@ type ListIssueBaselineClauseBindingsRow struct {
 	RelationKind                  string             `json:"relation_kind"`
 	BasisClauseVersionID          pgtype.UUID        `json:"basis_clause_version_id"`
 	TargetClauseVersionID         pgtype.UUID        `json:"target_clause_version_id"`
+	ExecutedByType                pgtype.Text        `json:"executed_by_type"`
+	ExecutedBy                    pgtype.UUID        `json:"executed_by"`
+	ExecutionTaskID               pgtype.UUID        `json:"execution_task_id"`
 	CreatedAt                     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	Historical                    bool               `json:"historical"`
@@ -333,6 +348,9 @@ func (q *Queries) ListIssueBaselineClauseBindings(ctx context.Context, arg ListI
 			&i.RelationKind,
 			&i.BasisClauseVersionID,
 			&i.TargetClauseVersionID,
+			&i.ExecutedByType,
+			&i.ExecutedBy,
+			&i.ExecutionTaskID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Historical,
@@ -575,6 +593,7 @@ const updateIssueBaselineClauseBinding = `-- name: UpdateIssueBaselineClauseBind
 UPDATE issue_baseline_clause_binding SET
     issue_project_id = $4, target_project_id = $5, clause_id = $6,
     relation_kind = $7, basis_clause_version_id = $8, target_clause_version_id = $9,
+    executed_by_type = $10, executed_by = $11, execution_task_id = $12,
     updated_at = clock_timestamp()
 WHERE workspace_id = $1 AND issue_id = $2 AND id = $3
 RETURNING id
@@ -590,6 +609,9 @@ type UpdateIssueBaselineClauseBindingParams struct {
 	RelationKind          string      `json:"relation_kind"`
 	BasisClauseVersionID  pgtype.UUID `json:"basis_clause_version_id"`
 	TargetClauseVersionID pgtype.UUID `json:"target_clause_version_id"`
+	ExecutedByType        pgtype.Text `json:"executed_by_type"`
+	ExecutedBy            pgtype.UUID `json:"executed_by"`
+	ExecutionTaskID       pgtype.UUID `json:"execution_task_id"`
 }
 
 func (q *Queries) UpdateIssueBaselineClauseBinding(ctx context.Context, arg UpdateIssueBaselineClauseBindingParams) (pgtype.UUID, error) {
@@ -603,6 +625,9 @@ func (q *Queries) UpdateIssueBaselineClauseBinding(ctx context.Context, arg Upda
 		arg.RelationKind,
 		arg.BasisClauseVersionID,
 		arg.TargetClauseVersionID,
+		arg.ExecutedByType,
+		arg.ExecutedBy,
+		arg.ExecutionTaskID,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -634,15 +659,16 @@ func (q *Queries) UpdateIssueBaselineClauseBindingIssueProject(ctx context.Conte
 const upsertIssueBaselineClauseBinding = `-- name: UpsertIssueBaselineClauseBinding :one
 INSERT INTO issue_baseline_clause_binding (
     workspace_id, issue_id, issue_project_id, target_project_id, clause_id,
-    relation_kind, basis_clause_version_id, target_clause_version_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    relation_kind, basis_clause_version_id, target_clause_version_id, executed_by_type, executed_by, execution_task_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (workspace_id, issue_id, clause_id, relation_kind) DO UPDATE SET
     issue_project_id = EXCLUDED.issue_project_id,
     target_project_id = EXCLUDED.target_project_id,
     basis_clause_version_id = EXCLUDED.basis_clause_version_id,
     target_clause_version_id = EXCLUDED.target_clause_version_id,
+    executed_by_type = EXCLUDED.executed_by_type, executed_by = EXCLUDED.executed_by, execution_task_id = EXCLUDED.execution_task_id,
     updated_at = clock_timestamp()
-WHERE $9::boolean AND issue_baseline_clause_binding.issue_project_id = EXCLUDED.issue_project_id
+WHERE $12::boolean AND issue_baseline_clause_binding.issue_project_id = EXCLUDED.issue_project_id
 RETURNING id
 `
 
@@ -655,6 +681,9 @@ type UpsertIssueBaselineClauseBindingParams struct {
 	RelationKind          string      `json:"relation_kind"`
 	BasisClauseVersionID  pgtype.UUID `json:"basis_clause_version_id"`
 	TargetClauseVersionID pgtype.UUID `json:"target_clause_version_id"`
+	ExecutedByType        pgtype.Text `json:"executed_by_type"`
+	ExecutedBy            pgtype.UUID `json:"executed_by"`
+	ExecutionTaskID       pgtype.UUID `json:"execution_task_id"`
 	AllowUpdate           bool        `json:"allow_update"`
 }
 
@@ -668,6 +697,9 @@ func (q *Queries) UpsertIssueBaselineClauseBinding(ctx context.Context, arg Upse
 		arg.RelationKind,
 		arg.BasisClauseVersionID,
 		arg.TargetClauseVersionID,
+		arg.ExecutedByType,
+		arg.ExecutedBy,
+		arg.ExecutionTaskID,
 		arg.AllowUpdate,
 	)
 	var id pgtype.UUID

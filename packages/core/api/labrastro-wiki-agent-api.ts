@@ -22,10 +22,11 @@ const proposal = z.object({
   id: z.string(), status: z.string(), page_slug: z.string(), section: z.string(),
   base_revision_number: z.number(), reason: z.string(), content_markdown: z.string(),
 });
-export type WikiQuestion = ImpactRequest & {
-  question: string;
+type PageQuestion = ImpactRequest & {
   intent_proposal?: { binding_epoch: number; content_markdown: string; reason: string };
 };
+export type WikiQuestion = { question: string; binding_epoch?: number } &
+  (PageQuestion | { page_slug?: never; intent_proposal?: never });
 export type WikiAgent = z.infer<typeof settings>;
 export type WikiTurn = z.infer<typeof turn>;
 export type WikiProposal = z.infer<typeof proposal>;

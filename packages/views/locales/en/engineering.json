@@ -684,6 +684,7 @@
     "check": "Wiki check",
     "failed": "No answer received",
     "running": "Investigating...",
+    "projectAsk": "Ask about a project rule or follow up…",
     "ask": "Ask about this revision or its implementation...",
     "hint": "Only conclusions you select are posted to issues."
   },

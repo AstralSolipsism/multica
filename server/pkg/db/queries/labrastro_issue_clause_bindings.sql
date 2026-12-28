@@ -19,6 +19,7 @@ WITH bindings AS (
 )
 SELECT b.id, b.workspace_id, b.issue_id, b.issue_project_id, b.current_project_id, b.target_project_id,
        b.clause_id, b.relation_kind, b.basis_clause_version_id, b.target_clause_version_id,
+       b.executed_by_type, b.executed_by, b.execution_task_id,
        b.created_at, b.updated_at, b.historical, b.engineering_enabled, b.target_disabled,
        c.clause_key, p.id AS page_id, p.slug AS page_slug, tr.title AS page_title,
        CASE WHEN sqlc.narg('page_id')::uuid IS NULL THEN tr.content_markdown ELSE '' END::text AS content_markdown,
@@ -102,6 +103,7 @@ FOR UPDATE OF b;
 -- name: GetIssueBaselineBindingClause :one
 -- Both projects are locked by the caller before this read.
 SELECT c.effective_version_id, b.issue_project_id AS bound_project_id,
+       b.id AS binding_id, b.basis_clause_version_id, b.target_clause_version_id,
        (e.project_id IS NOT NULL AND te.project_id IS NOT NULL)::boolean AS engineering_enabled
 FROM project_baseline_clause c
 LEFT JOIN issue_baseline_clause_binding b ON b.workspace_id = c.workspace_id AND b.clause_id = c.id
@@ -130,13 +132,14 @@ WHERE v.workspace_id = $1 AND v.project_id = $2 AND v.clause_id = $3 AND v.id = 
 -- name: UpsertIssueBaselineClauseBinding :one
 INSERT INTO issue_baseline_clause_binding (
     workspace_id, issue_id, issue_project_id, target_project_id, clause_id,
-    relation_kind, basis_clause_version_id, target_clause_version_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    relation_kind, basis_clause_version_id, target_clause_version_id, executed_by_type, executed_by, execution_task_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (workspace_id, issue_id, clause_id, relation_kind) DO UPDATE SET
     issue_project_id = EXCLUDED.issue_project_id,
     target_project_id = EXCLUDED.target_project_id,
     basis_clause_version_id = EXCLUDED.basis_clause_version_id,
     target_clause_version_id = EXCLUDED.target_clause_version_id,
+    executed_by_type = EXCLUDED.executed_by_type, executed_by = EXCLUDED.executed_by, execution_task_id = EXCLUDED.execution_task_id,
     updated_at = clock_timestamp()
 WHERE sqlc.arg('allow_update')::boolean AND issue_baseline_clause_binding.issue_project_id = EXCLUDED.issue_project_id
 RETURNING id;
@@ -145,6 +148,7 @@ RETURNING id;
 UPDATE issue_baseline_clause_binding SET
     issue_project_id = $4, target_project_id = $5, clause_id = $6,
     relation_kind = $7, basis_clause_version_id = $8, target_clause_version_id = $9,
+    executed_by_type = $10, executed_by = $11, execution_task_id = $12,
     updated_at = clock_timestamp()
 WHERE workspace_id = $1 AND issue_id = $2 AND id = $3
 RETURNING id;

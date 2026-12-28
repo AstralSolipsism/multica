@@ -684,6 +684,7 @@
     "check": "Comprobación de wiki",
     "failed": "Sin respuesta",
     "running": "Investigando...",
+    "projectAsk": "Pregunta por una regla del proyecto o continúa la conversación…",
     "ask": "Pregunta por esta revisión o su implementación...",
     "hint": "Solo se publicarán las conclusiones que selecciones."
   },

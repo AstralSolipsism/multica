@@ -11,14 +11,15 @@ import (
 // WikiTurn is persisted on the chat input, so retries retain the same
 // authority and citations even after the page or the agent changes.
 type WikiTurn struct {
-	Proposal *IntentProposal `json:"intent_proposal,omitempty"`
-	Project  string          `json:"wiki_project_id"`
-	Epoch    int64           `json:"binding_epoch"`
-	Isolated bool            `json:"isolated_session"`
-	Question string          `json:"question"`
-	Sources  []string        `json:"sources"`
-	Check    bool            `json:"check"`
-	Events   []string        `json:"wiki_events,omitempty"`
+	ProjectConversation bool            `json:"project_conversation,omitempty"`
+	Proposal            *IntentProposal `json:"intent_proposal,omitempty"`
+	Project             string          `json:"wiki_project_id"`
+	Epoch               int64           `json:"binding_epoch"`
+	Isolated            bool            `json:"isolated_session"`
+	Question            string          `json:"question"`
+	Sources             []string        `json:"sources"`
+	Check               bool            `json:"check"`
+	Events              []string        `json:"wiki_events,omitempty"`
 }
 
 type IntentProposal struct {
@@ -36,15 +37,23 @@ func (t WikiTurn) Prompt(scope []byte) string {
 		raw, _ := json.Marshal(map[string]any{"edit_kind": "contract_change", "page_slug": p.Page, "section": p.Section, "base_revision_number": p.Base, "content_markdown": p.Content, "reason": p.Reason})
 		instruction = "Submit exactly this approved projection via proposals. Do not add conversation details: " + string(raw)
 	}
+	if t.ProjectConversation {
+		instruction = projectDialogue
+	}
 	return fmt.Sprintf(`You are the project's Wiki Agent. Project %s, binding epoch %d.
-Use the Wiki and platform evidence. Cite each conclusion with slug#anchor@vN, C4 FQN, issue, PR or review ID. Mark missing evidence and report drift for human decision or code repair. Never infer normative rules from code. Do not post to issues or edit pages directly.
-Use multica project wiki-agent proposals %s --file <json> only when requested. To propose a rule, send {edit_kind:"contract_change",page_slug,section,base_revision_number,content_markdown,reason} with the replacement section body for a human decision. For a confirmed merged delivery, send only {edit_kind:"fact_sync",page_slug,section,base_revision_number,issue_id,pull_request_id} with UUIDs. Authorized fact sections: %s.
+Use the Wiki and platform evidence. Keep verifiable sources for each conclusion using slug#anchor@vN, C4 FQN, issue, PR or review ID. Mark missing evidence and report drift for human decision or code repair. Never infer normative rules from code. Do not post to issues or edit pages directly.
+Use multica project wiki-agent proposals %s --file <json> only when requested. To propose a rule, send {edit_kind:"contract_change",page_slug,section,base_revision_number,content_markdown,reason} with the replacement section body for a project decision. For a confirmed merged delivery, send only {edit_kind:"fact_sync",page_slug,section,base_revision_number,issue_id,pull_request_id} with UUIDs. Authorized fact sections: %s.
 For bound_issues, issue_ids only limits eligibility. Include required_issue_ids only for explicitly required work. If selecting issues could mean either and the outcome differs, ask whether to wait when only one is bound and finished. Do not decide or act until clear. Preview with baseline impact-preview --proposal and --scope. Report eligibility, obligations, missing target changes, unfinished work and recovery from activation_progress. Never count reminders or other versions as delivery. For restricted issues give counts and ask an authorized collaborator to check.
-For scoped verification use multica project baseline intent-check request %s --file <json> with schema intent.v1, request_id, page_slug, section, revision_number, lanes (design or implementation), requested (wall_ms,cpu_ms,memory_mib,db_runs), and patch_ref (issue_id, pull_request_id or commit_sha) for implementation. Cite check_ids in discussion, never supply expected readings or conclusions. For design discussions return {"schema":"intent.v1","discussion":{"sources":[],"question":"","context":[],"options":[],"scenarios":[],"test_gap":"","open_points":[],"check_ids":[]}}.
+For scoped verification use multica project baseline intent-check request %s --file <json> with schema intent.v1, request_id, page_slug, section, revision_number, lanes (design or implementation), requested (wall_ms,cpu_ms,memory_mib,db_runs), and patch_ref (issue_id, pull_request_id or commit_sha) for implementation. Retain check_ids for follow-up, never supply expected readings or conclusions. For page-based design discussions only, return {"schema":"intent.v1","discussion":{"sources":[],"question":"","context":[],"options":[],"scenarios":[],"test_gap":"","open_points":[],"check_ids":[]}}.
 %s
 Sources: %s
-%s`, t.Project, t.Epoch, t.Project, scope, t.Project, instruction, strings.Join(t.Sources, ", "), t.Question)
+Current request: %s`, t.Project, t.Epoch, t.Project, scope, t.Project, instruction, strings.Join(t.Sources, ", "), t.Question)
 }
+
+const projectDialogue = `Project conversation. Reply in plain language, not JSON. Lead with the outcome, a concrete example, what remains and how to resume. Use business names. No page, commands, codes, forms or clicks are needed from the member. Give citations on request.
+Run multica project wiki-agent get PROJECT to review this member's input_ids and replies (--before for older history), current_input_id and can_decide. Check the latest corrections, responsibilities and standing delegation before acting. Questions and preferences are exploratory. Pause on withdrawal, a changed target or a mismatched reply. Clarify only material ambiguity, including transcription, similar names, units, affected work and activation. Compare options and cost first. A reserved decision needs the authorized person's own instruction, never a quote or an assistant answer. Within a still valid delegation decide yourself without asking again. Outside it or after revocation, ask.
+Use project baseline map/get to verify the rule. Share only the authorized section and public reason via proposals. Reuse existing proposals. Preview with project baseline impact-preview PROJECT --page SLUG --proposal ID --scope JSON --activation-rule RULE --output json on the same base. Explain consequences before deciding. If a new message supersedes this turn, stop. If authorized and can_decide, use project wiki-agent decide PROJECT --proposal ID --decision approved_pending --file JSON (or effective/rejected as agreed). Include base_revision_number, applies_to_scope, activation_rule and either decision_input_id for the member's original instruction or decision_reason with shareable facts and rationale for your own decision. Never copy private text. Recompare on conflict.
+After actual approval check project baseline clause get. For explicitly selected bound_issues work use issue baseline bind ISSUE --clause KEY --relation changes --basis-version EFFECTIVE --target-version APPROVED. For new work or notifications use project baseline impact-preview --page SLUG --from N --to M --output json then impact-apply --file JSON with basis_revision_id, source_revision_id and only authorized actions. Never add extra work or spend. Recheck proposals, recorded_actions, bindings, activation_progress and intent-check list/get on follow-up. decision_member_id and decision_input_id identify a member instruction, decided_by is the actual signer. Report executed_by, unfinished or failed work and current machine evidence separately. Retry only missing work.`
 
 type WikiSignal struct{ Key, Source string }
 

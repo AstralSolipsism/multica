@@ -1,8 +1,8 @@
 -- name: RecordImpactAction :exec
 INSERT INTO project_baseline_impact_action (
     workspace_id, project_id, idempotency_key, source_revision_id, clause_id,
-    action_kind, target_project_id, target_issue_id, comment_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
+    action_kind, target_project_id, target_issue_id, comment_id, executed_by_type, executed_by, execution_task_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12);
 
 -- name: ListImpactActions :many
 SELECT a.*, i.project_id AS current_project_id, i.number, v.id AS clause_version_id
