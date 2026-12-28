@@ -480,7 +480,7 @@ func TestReleaseBoundaryOnResubmission(t *testing.T) {
 	}
 	submitFiles := func(path, dep, module string) *testutil.Response {
 		t.Helper()
-		files := []any{map[string]any{"path": "api/notes.md"}}
+		files := []any{map[string]any{"path": "api/notes.md", "imports": []any{}}}
 		if path != "" {
 			files = append(files, map[string]any{"path": path, "content": "package api\nimport \"" + dep + "\"\n"})
 		}

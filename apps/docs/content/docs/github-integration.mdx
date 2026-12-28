@@ -134,7 +134,7 @@ The architecture check on the issue and `multica issue boundary-check get <issue
 
 The traceability matrix and release check show the sources for each PR. A general reference supplies context. An approved review or QA verdict can confirm a result with `--test-passed-ref`. To satisfy the test requirement through CI alone, each required `metadata.test` entry must match one successful GitHub App check by its full name on the current commit. A green PR alone is insufficient. Use `multica issue release-check <issue-id> --history` to see the evidence recorded for earlier decisions.
 
-Boundary checks skip standard libraries, ordinary third-party packages and static assets. Internal imports and packages explicitly mapped in the Wiki still follow the model’s directed relationships. For `boundary_uncertain`, run `multica issue boundary-check get <issue-id> --pr <number>` to see the affected files and recovery steps. Rerun with the missing module manifest or resolved import paths.
+Boundary checks skip standard libraries and ordinary third-party packages. Imports of resources and explicitly mapped packages follow the Wiki model’s directed relationships. `boundary_uncertain` means evidence is missing. The agent can run `multica issue boundary-check get <issue-id> --pr <number>`, investigate ownership and manifests at that commit, then rerun with `--changed-files`. Supply `"imports": []` only when analysis confirms there are no imports. Remaining gaps follow the project’s release policy.
 
 ## Multiple workspaces
 

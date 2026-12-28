@@ -134,7 +134,7 @@ La tâche et `multica issue boundary-check get <issue-id>` indiquent les compara
 
 La matrice de traçabilité et la vérification de livraison indiquent les sources par PR. Une référence générale fournit du contexte. Une personne chargée de la revue ou de la QA peut confirmer un résultat avec `--test-passed-ref` lors de son approbation. Pour que la CI suffise, chaque entrée obligatoire `metadata.test` doit correspondre par son nom complet à un seul contrôle GitHub App réussi sur le commit actuel. Une PR au vert ne suffit pas. Consultez les justificatifs des décisions passées avec `multica issue release-check <issue-id> --history`.
 
-Le contrôle des dépendances ignore les bibliothèques standard, les paquets tiers ordinaires et les ressources statiques. Les imports internes et les paquets explicitement associés dans le Wiki restent soumis au sens des relations du modèle. En cas de `boundary_uncertain`, exécutez `multica issue boundary-check get <issue-id> --pr <number>` pour voir les fichiers concernés et les corrections à apporter. Ajoutez le manifeste de module manquant ou les chemins d’import résolus, puis relancez le contrôle.
+Le contrôle ignore les bibliothèques standard et les paquets tiers ordinaires. Les imports de ressources et les paquets explicitement associés suivent le sens des relations du Wiki. `boundary_uncertain` indique un manque de données. L’agent peut exécuter `multica issue boundary-check get <issue-id> --pr <number>`, vérifier les composants et les manifestes du commit, puis relancer le contrôle avec `--changed-files`. Indiquez `"imports": []` uniquement si l’analyse confirme l’absence d’imports. La politique de livraison du projet s’applique aux cas non couverts.
 
 ## Plusieurs espaces de travail
 

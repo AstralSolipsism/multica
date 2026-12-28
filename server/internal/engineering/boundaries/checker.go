@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/text/language"
-
 	"github.com/multica-ai/multica/server/internal/engineering/c4"
 )
 
@@ -34,7 +32,7 @@ type Report struct {
 func (r *Report) add(f Finding) {
 	switch f.Rule {
 	case "missing_path":
-		f.MissingBasis, f.RecoveryAction = "C4 source ownership", "Map the source in metadata.path and rerun the boundary check."
+		f.MissingBasis, f.RecoveryAction = "C4 source ownership", "Check metadata.path and pkg: mappings. Supply the owning manifest as context_only with --changed-files if applicable."
 	case "missing_module":
 		f.MissingBasis, f.RecoveryAction = "valid owning go.mod", "Supply the complete go.mod at its module root and rerun with --changed-files or --worktree."
 	case "missing_test_declaration":
@@ -126,47 +124,12 @@ func (m modules) dependency(f Finding, dep Import, mod manifest, idx c4.Ownershi
 		f.Target = owner.FQN
 	case origin == external:
 		return Finding{}
-	case origin == internal && path.Ext(f.File) != ".go" && validPath(target) && staticResource(target):
-		return Finding{}
 	case origin == undetermined:
 		f.Kind, f.Rule = "uncovered", "incomplete_analysis"
 		f.MissingBasis, f.RecoveryAction = "package or alias resolution", "Supply package.json as context_only or imports[].resolved and rerun with --changed-files."
 		return f
 	}
 	return classify(f, edges)
-}
-
-// Bundles under locales use <tag>.json, brand/<tag>.json or <tag>/<namespace>.json.
-func localeResource(file string) bool {
-	stem, ok := strings.CutSuffix(path.Base(file), ".json")
-	if !ok || stem == "" {
-		return false
-	}
-	dir := path.Dir(file)
-	folder := path.Base(dir)
-	if folder != "locales" && path.Base(path.Dir(dir)) != "locales" {
-		return false
-	}
-	tag := stem
-	if folder != "locales" && folder != "brand" {
-		// Namespaces are single stems. Keep compiler and package-manager
-		// metadata subject to checks even inside a language directory.
-		prefix, _, _ := strings.Cut(stem, "-")
-		if prefix == "package" || prefix == "npm" || strings.HasSuffix(prefix, "config") || strings.Contains(stem, ".") {
-			return false
-		}
-		tag = folder
-	}
-	_, err := language.Parse(tag)
-	return err == nil
-}
-
-func staticResource(file string) bool {
-	switch strings.ToLower(path.Ext(file)) {
-	case ".md", ".txt", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".sum", ".css", ".scss", ".ttf", ".otf", ".avif":
-		return true
-	}
-	return localeResource(file)
 }
 
 func (r *Report) checkContract(owner *c4.Component, filename string, byPath map[string]File) {
@@ -189,6 +152,9 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 			MissingBasis: "valid workspace manifest " + mods.missing, RecoveryAction: "Restore the workspace manifests and rerun with --worktree or include them as context_only."}
 	case mod.name == "" && (path.Base(file.Path) == "go.mod" || path.Ext(file.Path) == ".go"):
 		missing = Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "missing_module"}
+	case path.Base(file.Path) == "package.json" && mod.deps == nil:
+		missing = Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
+			MissingBasis: "valid package.json", RecoveryAction: "Supply the complete package.json at this path with --changed-files."}
 	}
 	if file.Path == "go.work" || path.Base(file.Path) == "go.mod" || path.Base(file.Path) == "package.json" {
 		if missing.Kind != "" {
@@ -199,7 +165,7 @@ func (r *Report) checkImports(file File, source string, mods modules, mod manife
 	imports, complete := file.imports()
 	if !complete {
 		r.add(Finding{Kind: "uncovered", Source: source, File: file.Path, Rule: "incomplete_analysis",
-			MissingBasis: "complete import analysis", RecoveryAction: "Rerun with full Go or project sources, or native imports via --changed-files."})
+			MissingBasis: "complete import analysis", RecoveryAction: "Rerun with full Go or project sources, or supply native imports via --changed-files. Use [] only after verifying there are no imports."})
 	}
 	added := make(map[int]bool, len(file.AddedLines))
 	for _, line := range file.AddedLines {
@@ -258,7 +224,6 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 	}
 	goMods.resolveReplacements(byPath["go.work"])
 	checked := map[string]bool{}
-	hasPaths := slices.ContainsFunc(idx.Components, func(c c4.Component) bool { return len(c.Paths) > 0 })
 	for _, file := range files {
 		if file.ContextOnly {
 			continue
@@ -270,12 +235,9 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 		}
 		mod := mods.nearest(file.Path)
 		owner := mods.owner(idx, file.Path)
-		resource := len(file.Imports) == 0 && staticResource(file.Path)
 		source := ""
 		if owner == nil {
-			if !hasPaths || !resource {
-				r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
-			}
+			r.add(Finding{Kind: "uncovered", File: file.Path, Rule: "missing_path"})
 		} else {
 			source = owner.FQN
 			if owner.Contract && !checked[source] {
@@ -283,7 +245,7 @@ func Check(model *c4.C4CanvasModel, patch string, supplied []File) (Report, erro
 				r.checkContract(owner, file.Path, byPath)
 			}
 		}
-		if file.Deleted || resource {
+		if file.Deleted {
 			continue
 		}
 		if err := r.checkImports(file, source, mods, mod, idx, model.Edges); err != nil {

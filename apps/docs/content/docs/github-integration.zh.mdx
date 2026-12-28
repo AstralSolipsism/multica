@@ -134,7 +134,7 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 追溯矩阵和放行核验按 PR 列出测试依据。一般引用只提供材料。审阅人或 QA 可在通过结论中用 `--test-passed-ref` 明确确认测试结果。仅靠 CI 满足测试要求时，每个必需的 `metadata.test` 入口都要按完整名称唯一匹配当前提交上成功的 GitHub App 检查。PR 整体为绿不足以证明测试通过。用 `multica issue release-check <issue-id> --history` 可回查历次核验记录的依据。
 
-边界检查跳过标准库、普通第三方包和静态资源。内部导入和 Wiki 显式管控的包仍按模型的有向关系核验。遇到 `boundary_uncertain` 时，运行 `multica issue boundary-check get <issue-id> --pr <number>` 查看涉及的文件和补齐方式。补充缺失的模块清单或解析后的导入路径，再运行检查。
+边界检查跳过标准库和普通第三方包。资源导入和显式映射的包按 Wiki 模型的有向关系核验。`boundary_uncertain` 表示依据不足。智能体可运行 `multica issue boundary-check get <issue-id> --pr <number>` 查看缺项，调查对应提交的文件归属和模块清单，用 `--changed-files` 补证重跑。仅在解析确认没有导入时提供 `"imports": []`。仍未覆盖的部分沿用项目放行策略。
 
 ## 多个工作区
 

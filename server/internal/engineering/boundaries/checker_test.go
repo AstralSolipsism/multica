@@ -119,7 +119,7 @@ func TestCoverageRequiresModelAndEvidence(t *testing.T) {
 	}
 	model := &c4.C4CanvasModel{Elements: []c4.Element{{ID: "src"}}}
 	r, err := Check(model, "", []File{
-		{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md"}, {Path: "locales/en.json", Imports: []Import{}},
+		{Path: "src/main.ts", Imports: []Import{}}, {Path: "README.md", Imports: []Import{}}, {Path: "locales/en.json", Imports: []Import{}},
 	})
 	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 3 || r.Findings[0].Rule != "missing_path" {
 		t.Fatal(r, err)
@@ -172,20 +172,20 @@ import (
 			{Line: 12, Specifier: "icon", Resolved: "assets/icon.svg?url"},
 			{Line: 13, Specifier: "node:path"},
 		}},
-		{Path: "server/icons/logo.svg"}, {Path: "server/api/style.css"},
+		{Path: "server/icons/logo.svg", Imports: []Import{}}, {Path: "server/api/style.css", Imports: []Import{}},
 	}
 	for _, allowed := range []string{"core", "remote"} {
 		model.Edges = []c4.Edge{{Source: "api", Target: allowed}}
 		r, err := Check(model, "", files)
-		if err != nil || r.Status != "violated" || r.Allowed != 4 || r.Forbidden != 3 || r.Unknown != 4 || r.Uncovered != 0 {
+		if err != nil || r.Status != "violated" || r.Allowed != 4 || r.Forbidden != 3 || r.Unknown != 6 || r.Uncovered != 1 {
 			t.Fatal(r, err)
 		}
 		for _, f := range r.Findings {
-			if f.Kind == "unknown" {
-				if f.File == "" || f.Line == 0 || f.MissingBasis == "" || f.RecoveryAction == "" {
+			if f.Kind == "unknown" || f.Kind == "uncovered" {
+				if f.File == "" || f.Kind == "unknown" && f.Line == 0 || f.MissingBasis == "" || f.RecoveryAction == "" {
 					t.Fatal(f)
 				}
-			} else if (f.Kind == "allowed") != (f.Target == allowed || f.Rule == "within_component") {
+			} else if (f.Kind == "allowed") != (f.Target == allowed || f.Target == "api") {
 				t.Fatal(f)
 			}
 		}
@@ -194,43 +194,49 @@ import (
 
 func TestResourceOwnership(t *testing.T) {
 	const css = "views/projects/components/engineering-baseline-callout.css"
-	for _, mapping := range []string{"views/projects", "pkg:@ui/views/projects"} {
+	for _, mapping := range []string{"views/projects", "pkg:@multica/views/projects"} {
 		model := &c4.C4CanvasModel{Elements: []c4.Element{
 			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
 			{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
 		}}
 		r, err := Check(model, "", []File{
-			{Path: "views/package.json", Content: `{"name":"@ui/views"}`, ContextOnly: true},
+			{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
 			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../issues/theme.css"}}},
 			{Path: "views/issues/copy.ts", Imports: []Import{
 				{Line: 7, Specifier: "../projects/components/engineering-baseline-callout.css?inline"},
 				{Line: 8, Specifier: "@/callout", Resolved: css + "?url"},
 			}},
 		})
-		if err != nil || r.Status != "violated" || r.Uncovered != 1 || r.Forbidden != 3 || len(r.ChangedPaths) != 2 ||
-			r.ChangedPaths[0] != css || r.Findings[0].Rule != "missing_test_declaration" || r.Findings[0].Source != "wiki" ||
-			r.Findings[1].Target != "issues" || r.Findings[2].Target != "wiki" || r.Findings[3].Target != "wiki" {
+		if err != nil || r.Status != "violated" || r.Uncovered != 1 || r.Forbidden != 3 {
 			t.Fatal(mapping, r, err)
+		}
+		if len(r.ChangedPaths) != 2 || r.ChangedPaths[0] != css || r.Findings[0].Rule != "missing_test_declaration" || r.Findings[0].Source != "wiki" ||
+			r.Findings[1].Target != "issues" || r.Findings[2].Target != "wiki" || r.Findings[3].Target != "wiki" {
+			t.Fatal(mapping, r)
 		}
 	}
 }
 
 func TestLocaleResources(t *testing.T) {
+	const locale = "views/locales/en/engineering.json"
+	const patch = "--- /dev/null\n+++ b/" + locale + "\n@@ -0,0 +1 @@\n+{}\n"
 	model := &c4.C4CanvasModel{Elements: []c4.Element{
 		{ID: "issues", Metadata: map[string]any{"path": "views/issues"}},
 		{ID: "shared", Metadata: map[string]any{"path": "views/locales/fr"}},
-	}}
-	const locale = "views/locales/en/engineering.json"
-	r, err := Check(model, "--- /dev/null\n+++ b/"+locale+"\n@@ -0,0 +1 @@\n+{}\n", nil)
+		{ID: "resources", Metadata: map[string]any{"path": []string{"pkg:@multica/views/locales/en/engineering.json", "pkg:@multica/views/locales/en/issues.json"}}},
+	}, Edges: []c4.Edge{{Source: "issues", Target: "resources"}}}
+	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
+	manifest := File{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true}
+	r, err := Check(model, patch, []File{manifest})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "incomplete_analysis" {
+		t.Fatal(r, err)
+	}
+	r, err = Check(model, patch, []File{manifest, {Path: locale, Imports: []Import{}}})
 	if err != nil || r.Status != "passed" || len(r.ChangedPaths) != 1 || r.ChangedPaths[0] != locale {
 		t.Fatal(r, err)
 	}
-	source := File{Path: "views/issues/copy.ts", Imports: []Import{{Line: 5, Specifier: "../locales/en/issues.json"}}}
-	r, err = Check(model, "", []File{
-		{Path: locale, Imports: []Import{}}, {Path: "locales/pt-BR.json"},
-		{Path: "views/locales/brand/zh-Hans.json"}, {Path: "views/locales/en/agent-config.json"}, source,
-	})
-	if err != nil || r.Status != "passed" || len(r.Findings) != 0 {
+	r, err = Check(model, "", []File{source, manifest})
+	if err != nil || r.Status != "passed" || r.Allowed != 1 || r.Findings[0].Target != "resources" {
 		t.Fatal(r, err)
 	}
 	source.Imports = []Import{
@@ -241,7 +247,12 @@ func TestLocaleResources(t *testing.T) {
 	if err != nil || r.Forbidden != 1 || r.Unknown != 1 || r.Findings[0].Target != "shared" {
 		t.Fatal(r, err)
 	}
+	r, err = Check(model, "", []File{{Path: "views/locales/fr/package.json", Content: "{"}})
+	if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Findings[0].Rule != "incomplete_analysis" {
+		t.Fatal(r, err)
+	}
 	for _, name := range []string{
+		"locales/en/issues.json", "locales/pt-BR.json", "locales/brand/zh-Hans.json", "other.css",
 		"package.json", "data/issues.json", "data/en.json", "data/en/issues.json", "data/brand/en.json",
 		"locales/en.ts", "locales/package.json",
 		"locales/tsconfig.json", "locales/tsconfig.build.json", "locales/npm-shrinkwrap.json",
@@ -249,7 +260,7 @@ func TestLocaleResources(t *testing.T) {
 		"locales/en/npm-shrinkwrap.json", "locales/en/.json", "locales/tools/issues.json",
 	} {
 		source.Imports = []Import{{Line: 5, Specifier: "../" + name}}
-		r, err = Check(model, "", []File{{Path: "views/" + name, Imports: []Import{}}, source})
+		r, err = Check(model, "", []File{{Path: "views/" + name, Content: "{}", Imports: []Import{}}, source})
 		if err != nil || r.Status != "passed_with_unknowns" || r.Uncovered != 1 || r.Unknown != 1 ||
 			r.Findings[0].Rule != "missing_path" || r.Findings[1].Rule != "unresolved_dependency" {
 			t.Errorf("%s: %+v %v", name, r, err)
