@@ -30,6 +30,7 @@ type SemanticChange struct {
 	Ref       string                 `json:"ref"`
 	Operation string                 `json:"operation"`
 	Edit      string                 `json:"edit_kind,omitempty"`
+	Reason    string                 `json:"reason,omitempty"`
 	ClauseID  string                 `json:"clause_id,omitempty"`
 	Lineage   []string               `json:"lineage,omitempty"`
 	Element   *c4.Change[c4.Element] `json:"element,omitempty"`
@@ -170,7 +171,10 @@ func (p *ImpactPreviewResult) CompareSections(before, after []ClauseSnapshot, sc
 					}
 				}
 			} else {
-				change.Edit = b.Section.EditKind(a.Hash, a.Title, hint)
+				change.Edit = b.Section.EditKind(a.Section, hint)
+			}
+			if change.Edit == "contract_change" {
+				change.Reason = "clause_equivalence_unproven"
 			}
 			if a.Title != b.Title && len(change.Lineage) == 0 {
 				change.Lineage = []string{"renamed"}

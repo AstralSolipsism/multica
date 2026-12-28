@@ -3,6 +3,7 @@ package clauses
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -19,23 +20,57 @@ type Section struct {
 	Explicit                   bool
 }
 
-func (s Section) HashWithTitle(title string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(title+"\n"+s.BodyHash)))
-}
-
-// EditKind is shared by unsaved previews and the clause ledger. A title-only
-// rename keeps the previous semantic version unless the editor says otherwise.
-func (s Section) EditKind(previousHash, previousTitle, hint string) string {
-	if previousHash == "" {
+// EditKind lets a hint request a fresh contract, never certify equivalence.
+// Verified delivery receipts are issued separately by the platform.
+func (s Section) EditKind(previous Section, hint string) string {
+	if hint == "contract_change" || previous.Level != s.Level ||
+		!sameMarkdown(previous.Title, s.Title) || !sameMarkdown(previous.Body, s.Body) {
 		return "contract_change"
 	}
-	if hint != "" {
-		return hint
+	return "editorial"
+}
+
+func sameMarkdown(a, b string) bool {
+	a, b = strings.ReplaceAll(a, "\r\n", "\n"), strings.ReplaceAll(b, "\r\n", "\n")
+	return a == b || slices.Equal(markdownParts(a), markdownParts(b))
+}
+
+// Alternate literal source and plain paragraphs. Only prose can lose emphasis
+// markers and soft wrapping. Keep fences, links and other structure verbatim.
+func markdownParts(body string) []string {
+	src := []byte(body)
+	doc := engineering.ParseWikiMarkdown(src)
+	var parts []string
+	start := 0
+	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
+		if n.Kind() != ast.KindParagraph {
+			continue
+		}
+		var prose strings.Builder
+		plain := true
+		ast.Walk(n, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+			if !entering || node == n || node.Kind() == ast.KindEmphasis {
+				return ast.WalkContinue, nil
+			}
+			t, ok := node.(*ast.Text)
+			if !ok || t.HardLineBreak() {
+				plain = false
+				return ast.WalkStop, nil
+			}
+			prose.Write(t.Segment.Value(src))
+			if t.SoftLineBreak() {
+				prose.WriteByte(' ')
+			}
+			return ast.WalkContinue, nil
+		})
+		if plain {
+			lines := n.Lines()
+			literal := strings.Trim(body[start:lines.At(0).Start], "\n")
+			parts = append(parts, literal, strings.Join(strings.Fields(prose.String()), " "))
+			start = lines.At(lines.Len() - 1).Stop
+		}
 	}
-	if previousHash == s.HashWithTitle(previousTitle) {
-		return "editorial"
-	}
-	return "contract_change"
+	return append(parts, strings.TrimLeft(body[start:], "\n"))
 }
 
 // Renames identifies implicit headings that keep their position and body.
@@ -92,7 +127,7 @@ func Sections(page, content string) []Section {
 		s := &out[len(out)-1]
 		s.Body = strings.TrimSpace(content[start:end])
 		s.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Body)))
-		s.Hash = s.HashWithTitle(s.Title)
+		s.Hash = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Title+"\n"+s.BodyHash)))
 	}
 	seen := map[string]int{}
 	var positions [4]int

@@ -147,7 +147,7 @@ func TestIntentDeliveryAfterCommit(t *testing.T) {
 	f.fullWrite("session", "rules", 3, body)
 	waitIntent(t, f.project, 1)
 	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 2, "content_markdown": "conflict"}).Want(409)
-	f.fullWrite("session", "rules", 4, strings.Replace(body, "Policy", "Different policy", 1))
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 4, "content_markdown": strings.Replace(body, "Policy", "Different policy", 1), "edit_kind_hint": "fact_sync"}).Want(200)
 	waitIntent(t, f.project, 2)
 	f.tryRollback("session", "rules", map[string]any{"base_revision_number": 5, "revision_number": 4, "content_only": true}).Want(201)
 	waitIntent(t, f.project, 3)
@@ -415,7 +415,7 @@ func TestIntentSavedClauseValidity(t *testing.T) {
 	if got := a.call("agent", "POST", "/intent-checks", req).Want(202).Map(); got["check_id"] != id {
 		t.Fatal("unchanged saved clause lost its receipt", got)
 	}
-	body = strings.Replace(body, "Original", "Original.", 1)
+	body = strings.Replace(body, "Original", "**Original**", 1)
 	a.tryWrite("session", "rules", map[string]any{"base_revision_number": 3, "content_markdown": body, "edit_kind_hint": "editorial"}).Want(200)
 	checkIntentValidity(t, a.baselineWikiFixture, id, false)
 	decision := map[string]any{"action": "deny", "input_sha256": saved["input_sha256"]}
@@ -424,7 +424,7 @@ func TestIntentSavedClauseValidity(t *testing.T) {
 	if data["phase"] != "denied" || summary["decision"] == nil || summary["requested"] == nil || summary["limits"] != nil || summary["used"] != nil {
 		t.Fatal(data)
 	}
-	a.fullWrite("session", "rules", 4, strings.Replace(body, "Original.", "New obligation", 1))
+	a.fullWrite("session", "rules", 4, strings.Replace(body, "**Original**", "New obligation", 1))
 	checkIntentValidity(t, a.baselineWikiFixture, id, true)
 }
 

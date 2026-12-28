@@ -112,3 +112,17 @@ func TestDeliveryReceiptOnlyDeduplicatesWithinTarget(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func TestClauseFormattingBoundaries(t *testing.T) {
+	for _, tc := range []struct{ before, after, edit string }{
+		{"Within 30 minutes.\n\nKeep.", "Within  **30**\nminutes.\r\n\r\n\r\nKeep.", "editorial"},
+		{"```quint\nx == 1\n```", "```quint\r\nx == 1\r\n```", "editorial"},
+		{"```quint\nx == 1\n```", "```quint\nx == 2\n```", "contract_change"},
+		{"[policy](a)", "[policy](b)", "contract_change"},
+		{"Within 30 minutes.", "Within\n\n30 minutes.", "contract_change"},
+	} {
+		if got := (Section{Body: tc.after}).EditKind(Section{Body: tc.before}, "editorial"); got != tc.edit {
+			t.Errorf("%q -> %q: %s", tc.before, tc.after, got)
+		}
+	}
+}

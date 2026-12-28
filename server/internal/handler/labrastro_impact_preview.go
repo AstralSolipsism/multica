@@ -540,7 +540,7 @@ func (p *impactComparison) compare(ctx context.Context, exec dbExecutor, q impac
 			return err
 		}
 		if len(diff.Added)+len(diff.Removed)+len(diff.Modified) > 0 {
-			p.Changes = append(p.Changes, traceability.SemanticChange{Kind: "page", Ref: p.Page, Operation: "modified", Edit: cmp.Or(q.Edit, "contract_change")})
+			p.Changes = append(p.Changes, traceability.SemanticChange{Kind: "page", Ref: p.Page, Operation: "modified", Edit: "contract_change"})
 		}
 	}
 	return nil
