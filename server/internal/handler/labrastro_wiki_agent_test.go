@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -304,9 +305,14 @@ func TestWikiAgentFactSync(t *testing.T) {
 	fact["base_revision_number"] = 2
 	send(200)
 	var markdown, kind string
-	dbfx.QueryRow(t, "SELECT r.content_markdown,v.edit_kind FROM project_baseline_revision r JOIN project_baseline_clause_version v ON v.revision_id=r.id WHERE r.project_id=$1 AND r.source_issue_id=$2 AND r.revision_number=2", a.project, issue).Scan(&markdown, &kind)
+	dbfx.QueryRow(t, "SELECT r.content_markdown,v.edit_kind FROM project_baseline_revision r JOIN project_baseline_clause_version v ON v.revision_id=r.id WHERE r.project_id=$1 AND r.source_issue_id=$2 AND r.revision_number=2 AND v.semantic_version_id<>v.id", a.project, issue).Scan(&markdown, &kind)
 	if kind != "fact_sync" || !strings.Contains(markdown, pr) || !strings.Contains(markdown, "Original") {
 		t.Fatal(kind, markdown)
+	}
+	var preview traceability.ImpactPreviewResult
+	a.preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&preview)
+	if len(preview.Changes) != 1 || preview.Changes[0].Edit != "fact_sync" || preview.Outcome != "confirmed_no_impact" {
+		t.Fatal(preview)
 	}
 	if a.scan() != "" {
 		t.Fatal("self-triggered on own fact")
@@ -384,11 +390,11 @@ func TestWikiAgentHandoverAndCleanup(t *testing.T) {
 
 func TestWikiAgentReconcile(t *testing.T) {
 	a := newWikiAgentFixture(t)
-	a.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-4] Edited\nOriginal\n### [BR-5] Child\nKeep", "edit_kind_hint": "editorial"}).Want(200)
+	a.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-4] Delivery\n**Original**\n### [BR-5] Child\nKeep", "edit_kind_hint": "editorial"}).Want(200)
 	if a.scan() != "" {
 		t.Fatal("editorial save started work")
 	}
-	a.fullWrite("session", "rules", 2, "## [BR-4] Edited\nUpdated [[unknown]]\n### [BR-5] Child\nKeep")
+	a.fullWrite("session", "rules", 2, "## [BR-4] Delivery\nUpdated [[unknown]]\n### [BR-5] Child\nKeep")
 	id := a.scan()
 	if id == "" || a.scan() != id {
 		t.Fatal("expected one investigation")

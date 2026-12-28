@@ -63,7 +63,7 @@ func newIssueBaselineTestEnv(t *testing.T, private bool) issueBaselineTestEnv {
 	if err := testPool.QueryRow(t.Context(), "SELECT id,effective_version_id FROM project_baseline_clause WHERE project_id=$1", f.project).Scan(&env.clause, &env.basis); err != nil {
 		t.Fatal(err)
 	}
-	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\ncopy", "edit_kind_hint": "editorial"}).Want(http.StatusOK)
+	f.tryWrite("session", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\n**old**", "edit_kind_hint": "editorial"}).Want(http.StatusOK)
 	if err := testPool.QueryRow(t.Context(), "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", env.clause).Scan(&env.basisSemanticSame); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestIssueBaselineBindingTargetMatchesEffectiveAcrossEditorialRevisions(t *t
 	body := issueBaselineTestBody(env, "changes", env.basis, env.target)
 	issueBaselineTestRequest(env, "member", http.MethodPost, issue, body).Want(http.StatusOK)
 	env.f.tryWrite("session", "rules", map[string]any{
-		"base_revision_number": 3, "content_markdown": "## [BR-1] One\nNew.", "edit_kind_hint": "editorial",
+		"base_revision_number": 3, "content_markdown": "## [BR-1] One\n**new**", "edit_kind_hint": "editorial",
 	}).Want(http.StatusOK)
 	read, _ := issueBaselineTestRead(t, env, "member", issue)
 	if len(read.Items) != 1 || !read.Items[0].TargetMatchesEffective || read.Items[0].TargetClauseVersionID != env.target {

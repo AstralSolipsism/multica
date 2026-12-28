@@ -397,7 +397,7 @@ func (p *impactComparison) impactSections(ctx context.Context, exec dbExecutor) 
 		docs[i] = newImpactRevision(r.PageID.String(), r.ContentMarkdown)
 	}
 	type version struct {
-		id, semantic, edit          string
+		id, semantic, edit, hash    string
 		versionID, sourceRevisionID pgtype.UUID
 		state                       string
 		scope                       []byte
@@ -445,10 +445,14 @@ ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.p
 	defer rows.Close()
 	for rows.Next() {
 		var id pgtype.UUID
-		var hash string
 		var v version
-		if err := rows.Scan(&id, &v.id, &hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
+		if err := rows.Scan(&id, &v.id, &v.hash, &v.semantic, &v.edit, &v.versionID, &v.sourceRevisionID, &v.state, &v.scope, &v.approved, &v.effective, &v.lineage); err != nil {
 			return pair, err
+		}
+		// A draft preview needs the same non-retired basis as appendClause.
+		// Saved comparisons still resolve the version at each historical endpoint.
+		if !after.ID.Valid && v.state == "retired" {
+			continue
 		}
 		i := 0
 		if id == after.ID {
@@ -457,7 +461,7 @@ ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.p
 		if _, matched := byClause[i][v.id]; matched {
 			continue
 		}
-		key := docs[i].sectionKey(p.catalog.refs[v.id], hash)
+		key := docs[i].sectionKey(p.catalog.refs[v.id], v.hash)
 		if key == "" {
 			continue
 		}
@@ -500,8 +504,12 @@ ORDER BY s.clause_id,s.priority,s.revision_number DESC`, p.page.WorkspaceID, p.p
 					ref = p.catalog.refs[renames[section.Key]]
 				}
 				v.id = uuidToString(ref.ID)
+				if !ref.ID.Valid {
+					// Legacy pages are seeded from their current sections on first write.
+					v.hash = section.Hash
+				}
 			}
-			pair[i] = append(pair[i], traceability.ClauseSnapshot{Section: section, ID: v.id, Semantic: v.semantic, Edit: v.edit, Lineage: v.lineage})
+			pair[i] = append(pair[i], traceability.ClauseSnapshot{Section: section, ID: v.id, Semantic: v.semantic, Edit: v.edit, BasisHash: v.hash, Lineage: v.lineage})
 		}
 	}
 	return pair, nil
@@ -540,7 +548,7 @@ func (p *impactComparison) compare(ctx context.Context, exec dbExecutor, q impac
 			return err
 		}
 		if len(diff.Added)+len(diff.Removed)+len(diff.Modified) > 0 {
-			p.Changes = append(p.Changes, traceability.SemanticChange{Kind: "page", Ref: p.Page, Operation: "modified", Edit: cmp.Or(q.Edit, "contract_change")})
+			p.Changes = append(p.Changes, traceability.SemanticChange{Kind: "page", Ref: p.Page, Operation: "modified", Edit: "contract_change", Reason: "clause_equivalence_unproven"})
 		}
 	}
 	return nil
