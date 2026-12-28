@@ -24,9 +24,10 @@ import (
 )
 
 type clauseWriteOptions struct {
-	DraftKeys []string            `json:"draft_clause_keys"`
-	Edit      string              `json:"edit_kind_hint"`
-	Hints     map[string][]string `json:"lineage_hints"`
+	receiptClause pgtype.UUID
+	DraftKeys     []string            `json:"draft_clause_keys"`
+	Edit          string              `json:"edit_kind_hint"`
+	Hints         map[string][]string `json:"lineage_hints"`
 }
 
 func (s *engineeringState) clauseRows(ctx context.Context) ([]db.ProjectBaselineClause, error) {
@@ -84,10 +85,10 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 			byKey[c.ClauseKey] = c
 		}
 	}
-	prior := map[string]string{}
+	prior := map[string]clauses.Section{}
 	renames := clauses.Renames(previous, next)
 	for _, p := range previous {
-		prior[p.Key] = p.Hash
+		prior[p.Key] = p
 	}
 	drafts := map[string]bool{}
 	for _, key := range opt.DraftKeys {
@@ -121,11 +122,11 @@ func (s *engineeringState) recordSections(ctx context.Context, r db.ProjectBasel
 		draft := drafts[n.Key]
 		delete(drafts, n.Key)
 
-		if !c.Retired && c.PageID == r.PageID && prior[n.Key] == n.Hash {
+		if !c.Retired && c.PageID == r.PageID && prior[n.Key].Hash == n.Hash {
 			continue
 		}
 
-		if err = s.appendClause(ctx, r, c, n, opt.Edit, draft); err != nil {
+		if err = s.appendClause(ctx, r, c, prior[c.ClauseKey], n, opt, draft); err != nil {
 			return err
 		}
 	}
@@ -172,7 +173,7 @@ func (s *engineeringState) lineage(ctx context.Context, r db.ProjectBaselineRevi
 	return nil
 }
 
-func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselineRevision, c db.ProjectBaselineClause, n clauses.Section, edit string, draft bool) error {
+func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselineRevision, c db.ProjectBaselineClause, previous, n clauses.Section, opt clauseWriteOptions, draft bool) error {
 	var hash, state string
 	var previouslyEffective bool
 	var semantic pgtype.UUID
@@ -192,10 +193,9 @@ func (s *engineeringState) appendClause(ctx context.Context, r db.ProjectBaselin
 		return nil
 	}
 	id := uuid.NewString()
-	edit = n.EditKind(hash, c.Title, edit)
-	if !semantic.Valid || edit == "contract_change" {
+	edit := n.EditKind(previous, hash, opt.Edit, opt.receiptClause == c.ID)
+	if edit == "contract_change" {
 		semantic = parseUUID(id)
-		edit = "contract_change"
 	}
 	// A subsequent page save must never publish text from the draft lane.
 	draft = draft || state == "draft" || c.ApprovedPendingVersionID.Valid || (c.Retired && !previouslyEffective)

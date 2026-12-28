@@ -3,6 +3,7 @@ package clauses
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -19,23 +20,76 @@ type Section struct {
 	Explicit                   bool
 }
 
-func (s Section) HashWithTitle(title string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(title+"\n"+s.BodyHash)))
-}
-
-// EditKind is shared by unsaved previews and the clause ledger. A title-only
-// rename keeps the previous semantic version unless the editor says otherwise.
-func (s Section) EditKind(previousHash, previousTitle, hint string) string {
-	if previousHash == "" {
+// EditKind lets a hint request a fresh contract, never certify equivalence.
+// A retired draft can still be visible on the page after activation. Only
+// the matching ledger version can pass on its semantics, even for receipts.
+func (s Section) EditKind(previous Section, basisHash, hint string, verifiedReceipt bool) string {
+	if basisHash == "" || previous.Hash != basisHash {
 		return "contract_change"
 	}
-	if hint != "" {
-		return hint
+	if verifiedReceipt {
+		return "fact_sync"
 	}
-	if previousHash == s.HashWithTitle(previousTitle) {
-		return "editorial"
+	if hint == "contract_change" || previous.Level != s.Level ||
+		!sameMarkdown(previous.Title, s.Title) || !sameMarkdown(previous.Body, s.Body) {
+		return "contract_change"
 	}
-	return "contract_change"
+	return "editorial"
+}
+
+func sameMarkdown(a, b string) bool {
+	a, b = strings.ReplaceAll(a, "\r\n", "\n"), strings.ReplaceAll(b, "\r\n", "\n")
+	return a == b || slices.Equal(markdownParts(a), markdownParts(b))
+}
+
+// Alternate literal source and plain prose. Walk only document and list
+// containers so list markers, indentation, fences and links stay literal.
+func markdownParts(body string) []string {
+	src := []byte(body)
+	doc := engineering.ParseWikiMarkdown(src)
+	var parts []string
+	start := 0
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || n == doc || n.Kind() == ast.KindList || n.Kind() == ast.KindListItem {
+			return ast.WalkContinue, nil
+		}
+		// Goldmark uses text blocks for tight lists and paragraphs for loose ones.
+		if n.Kind() != ast.KindParagraph && n.Kind() != ast.KindTextBlock {
+			return ast.WalkSkipChildren, nil
+		}
+		if prose, ok := plainProse(n, src); ok {
+			lines := n.Lines()
+			literal := body[start:lines.At(0).Start]
+			if n.Parent() == doc {
+				literal = strings.Trim(literal, "\n")
+			}
+			parts = append(parts, literal, prose)
+			start = lines.At(lines.Len() - 1).Stop
+		}
+		return ast.WalkSkipChildren, nil
+	})
+	return append(parts, strings.TrimLeft(body[start:], "\n"))
+}
+
+func plainProse(block ast.Node, src []byte) (string, bool) {
+	var prose strings.Builder
+	plain := block.HasChildren()
+	ast.Walk(block, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || node == block || node.Kind() == ast.KindEmphasis {
+			return ast.WalkContinue, nil
+		}
+		t, ok := node.(*ast.Text)
+		if !ok || t.HardLineBreak() {
+			plain = false
+			return ast.WalkStop, nil
+		}
+		prose.Write(t.Segment.Value(src))
+		if t.SoftLineBreak() {
+			prose.WriteByte(' ')
+		}
+		return ast.WalkContinue, nil
+	})
+	return strings.Join(strings.Fields(prose.String()), " "), plain
 }
 
 // Renames identifies implicit headings that keep their position and body.
@@ -92,7 +146,7 @@ func Sections(page, content string) []Section {
 		s := &out[len(out)-1]
 		s.Body = strings.TrimSpace(content[start:end])
 		s.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Body)))
-		s.Hash = s.HashWithTitle(s.Title)
+		s.Hash = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Title+"\n"+s.BodyHash)))
 	}
 	seen := map[string]int{}
 	var positions [4]int

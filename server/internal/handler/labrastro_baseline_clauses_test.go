@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/engineering/traceability"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -85,14 +86,14 @@ func TestClauseMoveAndSplit(t *testing.T) {
 		return out
 	}
 	first := read("")
-	f.tryWrite("admin", "source", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-4] Rule\ncorrected", "edit_kind_hint": "editorial"}).Want(200)
+	f.tryWrite("admin", "source", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-4] Rule\n**old**", "edit_kind_hint": "editorial"}).Want(200)
 	if got := read(first.ID); got.Effective.Semantic == "" || got.Effective.Semantic != first.Effective.Semantic {
 		t.Fatal(got)
 	}
 	f.fullWrite("admin", "source", 2, "moved")
-	f.create("admin", "Destination", "destination", nil, nil, "## [BR-4] Renamed\ncorrected")
+	f.create("admin", "Destination", "destination", nil, nil, "## [BR-4] Renamed\n**old**")
 	got := read(first.ID)
-	if len(got.Lineage) != 3 || got.Lineage[1].Relation != "moved" || got.Lineage[2].Relation != "renamed" || got.Effective.Semantic != first.Effective.Semantic {
+	if len(got.Lineage) != 3 || got.Lineage[1].Relation != "moved" || got.Lineage[2].Relation != "renamed" || got.Effective.Semantic == first.Effective.Semantic {
 		t.Fatal(got)
 	}
 	f.tryWrite("admin", "destination", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-5] A\n## [BR-6] B", "lineage_hints": map[string][]string{"BR-4": {"BR-5", "BR-6"}}}).Want(200)
@@ -209,7 +210,7 @@ func TestClauseActivationWithLaterDraft(t *testing.T) {
 	effective := env.target
 	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 3, "content_markdown": "## [BR-1] One\nUpdated facts", "draft_clause_keys": []string{"BR-1"}, "edit_kind_hint": "fact_sync"}).Want(200)
 	dbfx.QueryRow(t, `SELECT d.id FROM project_baseline_clause_version d JOIN project_baseline_clause_version e ON e.id=$1
- WHERE d.clause_id=$2 AND d.version_state='draft' AND d.edit_kind='fact_sync' AND d.semantic_version_id=e.semantic_version_id`, effective, env.clause).Scan(&env.target)
+ WHERE d.clause_id=$2 AND d.version_state='draft' AND d.edit_kind='contract_change' AND d.semantic_version_id<>e.semantic_version_id`, effective, env.clause).Scan(&env.target)
 	cols := testutil.Cols{"project_id": f.project}
 	a, b := dbfx.Issue(t, "First", cols), dbfx.Issue(t, "Second", cols)
 	env.approve(map[string]any{"kind": "bound_issues", "issue_ids": []string{a, b}})
@@ -218,10 +219,20 @@ func TestClauseActivationWithLaterDraft(t *testing.T) {
 	f.fullWrite("admin", "rules", 4, "## [BR-1] One\nlater draft")
 	env.complete(effective, a)
 	env.complete(env.target, b)
-	f.fullWrite("admin", "rules", 5, "## [BR-1] One\ndirect")
-	var number int
-	if err := testPool.QueryRow(t.Context(), "SELECT r.revision_number FROM project_baseline_clause c JOIN project_baseline_clause_version v ON v.id=c.effective_version_id JOIN project_baseline_revision r ON r.id=v.revision_id WHERE c.id=$1", env.clause).Scan(&number); err != nil || number != 6 {
-		t.Fatal(number, err)
+	const body = "## [BR-1] One\n**later draft**"
+	var preview, history traceability.ImpactPreviewResult
+	f.preview(map[string]any{"page_slug": "rules", "base_revision_number": 5, "content_markdown": body}).Want(200).JSON(&preview)
+	f.fullWrite("admin", "rules", 5, body)
+	f.preview(map[string]any{"page_slug": "rules", "from_revision": 5, "to_revision": 6}).Want(200).JSON(&history)
+	for _, result := range []traceability.ImpactPreviewResult{preview, history} {
+		if result.Outcome != "affected" || len(result.Changes) != 1 || result.Changes[0].Edit != "contract_change" || result.Changes[0].Reason == "" {
+			t.Errorf("r%d -> r%d: %s %+v", result.From, result.To, result.Outcome, result.Changes)
+		}
+	}
+	var row clauseView
+	testutil.Call(t, testHandler.baselineClauses, f.request("member", "GET", "/baseline/clauses/"+env.clause, nil, map[string]string{"clauseId": env.clause})).Want(200).JSON(&row)
+	if v := row.Effective; v.RevisionNumber != 6 || v.EditKind != "contract_change" || v.SemanticVersionID != v.ID {
+		t.Fatal(v)
 	}
 }
 
@@ -276,5 +287,83 @@ func TestClauseApprovalHidesPrivateScope(t *testing.T) {
 	v := row.Pending
 	if strings.Contains(response.Text(), hidden) || v.Restricted != 1 || len(v.IssueIdentifiers) != 1 || v.Scope.IssueIDs[0].String() != visible {
 		t.Fatal("expected one visible issue and a restricted count in both pending and history")
+	}
+}
+
+func TestClauseSemanticInheritance(t *testing.T) {
+	const rule = "## [BR-4] Refund\nRefund deadline is 30 minutes."
+	const list = "## [BR-4] Refund\n- 30 minutes."
+	const spec = "\n\n```vdmsl\nvalues limit : nat = 30;\n```"
+	textChange := strings.Replace(rule, "30", "60", 1) + spec
+	specChange := rule + strings.Replace(spec, "30", "60", 1)
+	for _, tc := range []struct{ name, original, body, hint, edit string }{
+		{"list format", list + spec, strings.Replace(list, "30", "**30**", 1) + spec, "", "editorial"},
+		{"direct", rule + spec, textChange, "", "contract_change"},
+		{"editorial", rule + spec, textChange, "editorial", "contract_change"},
+		{"fact", rule + spec, textChange, "fact_sync", "contract_change"},
+		{"spec editorial", rule + spec, specChange, "editorial", "contract_change"},
+		{"spec fact", rule + spec, specChange, "fact_sync", "contract_change"},
+		{"pasted receipt", rule + spec, strings.Replace(rule, "Refund deadline", "> Delivery · Issue issue · merged PR #12 (pr)\n\nRefund deadline", 1) + spec, "fact_sync", "contract_change"},
+		{"format", rule + spec, strings.Replace(rule, "30", "**30**", 1) + spec, "", "editorial"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBaselineWikiFixture(t)
+			f.enable()
+			f.create("admin", "Rules", "rules", nil, nil, tc.original)
+			read := func() clauseView {
+				var rows []clauseView
+				testutil.Call(t, testHandler.baselineClauses, f.request("admin", "GET", "/baseline/clauses", nil, nil)).Want(200).JSON(&rows)
+				return rows[0]
+			}
+			first := read()
+			env := issueBaselineTestEnv{f: f, clause: first.ID.String()}
+			dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE clause_id=$1", env.clause)
+			issue := dbfx.Issue(t, "Refund", testutil.Cols{"project_id": f.project})
+			bind := func(v *clauseVersionView) string {
+				issueBaselineTestRequest(env, "member", "POST", issue, issueBaselineTestBody(env, "follows", "", v.ID.String())).Want(200)
+				c, _ := readContractContext(f, issue, "member")
+				return c.Preview.SnapshotSHA256
+			}
+			before := bind(first.Effective)
+			_, post := traceDelivery(t, &f, issue)
+			post("member", "primary_review", "").Want(201)
+			preview := func(req map[string]any) {
+				var result traceability.ImpactPreviewResult
+				f.preview(req).Want(200).JSON(&result)
+				if len(result.Changes) != 1 || result.Changes[0].Edit != tc.edit || (tc.edit == "contract_change" && result.Changes[0].Reason == "") {
+					t.Errorf("preview: %+v", result.Changes)
+				}
+			}
+			req := map[string]any{"page_slug": "rules", "base_revision_number": 1, "content_markdown": tc.body}
+			if tc.hint != "" {
+				req["edit_kind_hint"] = tc.hint
+			}
+			preview(req)
+			delete(req, "page_slug")
+			f.tryWrite("task", "rules", req).Want(200)
+			preview(map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2})
+			next := read().Effective
+			changed := tc.edit == "contract_change"
+			if next.ID == first.Effective.ID || !next.SemanticVersionID.Valid || next.EditKind != tc.edit || (next.SemanticVersionID != first.Effective.SemanticVersionID) != changed {
+				t.Errorf("effective v%d: %s, semantic %s", next.RevisionNumber, next.EditKind, next.SemanticVersionID)
+			}
+			pinned, _ := readContractContext(f, issue, "member")
+			if pinned.Preview.SnapshotSHA256 != before {
+				t.Fatal("save rewrote a pinned binding")
+			}
+			if after := bind(next); before == "" || after == "" || (before != after) != changed {
+				t.Errorf("snapshot %s -> %s", before, after)
+			}
+			var matrix struct{ Items []traceRow }
+			f.matrix("issue=" + issue).Want(200).JSON(&matrix)
+			verdict := matrix.Items[0].Bindings[0].Verdicts[0]
+			want := "valid"
+			if changed {
+				want = "stale_contract"
+			}
+			if verdict.Validity != want || verdict.Clause.TargetClauseVersionID != first.Effective.ID.String() {
+				t.Errorf("original review: %+v", verdict)
+			}
+		})
 	}
 }

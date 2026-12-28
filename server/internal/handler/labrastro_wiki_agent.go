@@ -632,7 +632,7 @@ func (h *Handler) syncWikiFact(w http.ResponseWriter, r *http.Request, a *wikiAg
 		writeJSON(w, 200, wikiRevisionJSON(base))
 		return nil
 	}
-	a.clauseWrite = clauseWriteOptions{Edit: "fact_sync"}
+	a.clauseWrite = clauseWriteOptions{receiptClause: target.ID}
 	rev, err := a.wikiInsertRevision(ctx, &page, "content", content, "Merged PR "+req.PR.String(), base.ID, pgtype.UUID{}, req.Issue, a.actor)
 	if err != nil {
 		return err
