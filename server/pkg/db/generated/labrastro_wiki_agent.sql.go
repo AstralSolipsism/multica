@@ -141,7 +141,10 @@ func (q *Queries) DeleteWikiAgentForSession(ctx context.Context, chatSessionID p
 }
 
 const deleteWikiAgents = `-- name: DeleteWikiAgents :exec
-WITH proposals AS (
+WITH permissions AS (
+    DELETE FROM project_wiki_agent_permission
+    WHERE workspace_id=$1 AND ($2::uuid IS NULL OR project_id=$2)
+), proposals AS (
     DELETE FROM project_wiki_change_proposal
     WHERE workspace_id=$1 AND ($2::uuid IS NULL OR project_id=$2)
 )
@@ -236,6 +239,37 @@ func (q *Queries) GetWikiAgent(ctx context.Context, arg GetWikiAgentParams) (Pro
 		&i.CheckedEvents,
 		&i.CheckTaskID,
 		&i.Failures,
+	)
+	return i, err
+}
+
+const getWikiPermission = `-- name: GetWikiPermission :one
+SELECT workspace_id, project_id, revision, binding_epoch, agent_id, can_decide, can_execute, member_id, input_id, task_id, created_at FROM project_wiki_agent_permission
+WHERE workspace_id=$1 AND project_id=$2 AND ($3::bigint=0 OR revision=$3)
+ORDER BY revision DESC LIMIT 1
+`
+
+type GetWikiPermissionParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
+	Rev         int64       `json:"rev"`
+}
+
+func (q *Queries) GetWikiPermission(ctx context.Context, arg GetWikiPermissionParams) (ProjectWikiAgentPermission, error) {
+	row := q.db.QueryRow(ctx, getWikiPermission, arg.WorkspaceID, arg.ProjectID, arg.Rev)
+	var i ProjectWikiAgentPermission
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.Revision,
+		&i.BindingEpoch,
+		&i.AgentID,
+		&i.CanDecide,
+		&i.CanExecute,
+		&i.MemberID,
+		&i.InputID,
+		&i.TaskID,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -506,6 +540,57 @@ func (q *Queries) SaveWikiAgent(ctx context.Context, arg SaveWikiAgentParams) (P
 		&i.CheckedEvents,
 		&i.CheckTaskID,
 		&i.Failures,
+	)
+	return i, err
+}
+
+const setWikiPermission = `-- name: SetWikiPermission :one
+INSERT INTO project_wiki_agent_permission
+    (workspace_id, project_id, revision, binding_epoch, agent_id, can_decide, can_execute, member_id, input_id, task_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+RETURNING workspace_id, project_id, revision, binding_epoch, agent_id, can_decide, can_execute, member_id, input_id, task_id, created_at
+`
+
+type SetWikiPermissionParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	Revision     int64       `json:"revision"`
+	BindingEpoch int64       `json:"binding_epoch"`
+	AgentID      pgtype.UUID `json:"agent_id"`
+	CanDecide    bool        `json:"can_decide"`
+	CanExecute   bool        `json:"can_execute"`
+	MemberID     pgtype.UUID `json:"member_id"`
+	InputID      pgtype.UUID `json:"input_id"`
+	TaskID       pgtype.UUID `json:"task_id"`
+}
+
+// The engineering project lock serializes changes with the binding and writes.
+func (q *Queries) SetWikiPermission(ctx context.Context, arg SetWikiPermissionParams) (ProjectWikiAgentPermission, error) {
+	row := q.db.QueryRow(ctx, setWikiPermission,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.Revision,
+		arg.BindingEpoch,
+		arg.AgentID,
+		arg.CanDecide,
+		arg.CanExecute,
+		arg.MemberID,
+		arg.InputID,
+		arg.TaskID,
+	)
+	var i ProjectWikiAgentPermission
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.Revision,
+		&i.BindingEpoch,
+		&i.AgentID,
+		&i.CanDecide,
+		&i.CanExecute,
+		&i.MemberID,
+		&i.InputID,
+		&i.TaskID,
+		&i.CreatedAt,
 	)
 	return i, err
 }

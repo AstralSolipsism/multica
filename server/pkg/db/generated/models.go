@@ -2392,21 +2392,28 @@ type ProjectBaselineClauseLineage struct {
 }
 
 type ProjectBaselineClauseVersion struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ProjectID         pgtype.UUID        `json:"project_id"`
-	ID                pgtype.UUID        `json:"id"`
-	ClauseID          pgtype.UUID        `json:"clause_id"`
-	RevisionID        pgtype.UUID        `json:"revision_id"`
-	ContentSha256     string             `json:"content_sha256"`
-	SemanticVersionID pgtype.UUID        `json:"semantic_version_id"`
-	EditKind          string             `json:"edit_kind"`
-	VersionState      string             `json:"version_state"`
-	AppliesToScope    []byte             `json:"applies_to_scope"`
-	ActivationRule    pgtype.Text        `json:"activation_rule"`
-	ApprovedBy        pgtype.UUID        `json:"approved_by"`
-	ApprovedAt        pgtype.Timestamptz `json:"approved_at"`
-	EffectiveAt       pgtype.Timestamptz `json:"effective_at"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ProjectID          pgtype.UUID        `json:"project_id"`
+	ID                 pgtype.UUID        `json:"id"`
+	ClauseID           pgtype.UUID        `json:"clause_id"`
+	RevisionID         pgtype.UUID        `json:"revision_id"`
+	ContentSha256      string             `json:"content_sha256"`
+	SemanticVersionID  pgtype.UUID        `json:"semantic_version_id"`
+	EditKind           string             `json:"edit_kind"`
+	VersionState       string             `json:"version_state"`
+	AppliesToScope     []byte             `json:"applies_to_scope"`
+	ActivationRule     pgtype.Text        `json:"activation_rule"`
+	ApprovedBy         pgtype.UUID        `json:"approved_by"`
+	ApprovedAt         pgtype.Timestamptz `json:"approved_at"`
+	EffectiveAt        pgtype.Timestamptz `json:"effective_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ApprovedByType     pgtype.Text        `json:"approved_by_type"`
+	ActivatedByType    pgtype.Text        `json:"activated_by_type"`
+	ActivatedBy        pgtype.UUID        `json:"activated_by"`
+	ActivationTaskID   pgtype.UUID        `json:"activation_task_id"`
+	ActivationInputID  pgtype.UUID        `json:"activation_input_id"`
+	ActivationMemberID pgtype.UUID        `json:"activation_member_id"`
+	ActivationReason   pgtype.Text        `json:"activation_reason"`
 }
 
 type ProjectBaselineComment struct {
@@ -2714,6 +2721,20 @@ type ProjectWikiAgentConfig struct {
 	CheckedEvents          []byte             `json:"checked_events"`
 	CheckTaskID            pgtype.UUID        `json:"check_task_id"`
 	Failures               int32              `json:"failures"`
+}
+
+type ProjectWikiAgentPermission struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ProjectID    pgtype.UUID        `json:"project_id"`
+	Revision     int64              `json:"revision"`
+	BindingEpoch int64              `json:"binding_epoch"`
+	AgentID      pgtype.UUID        `json:"agent_id"`
+	CanDecide    bool               `json:"can_decide"`
+	CanExecute   bool               `json:"can_execute"`
+	MemberID     pgtype.UUID        `json:"member_id"`
+	InputID      pgtype.UUID        `json:"input_id"`
+	TaskID       pgtype.UUID        `json:"task_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type ProjectWikiChangeProposal struct {

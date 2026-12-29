@@ -534,7 +534,7 @@ func wikiRequestAllowed(r *http.Request, project string) bool {
 	path := r.URL.Path
 	base := "/api/projects/" + project
 	switch path {
-	case base + "/wiki-agent/intent-checks", base + "/wiki-agent/proposals", base + "/baseline/impact-preview", base + "/baseline/impact-apply":
+	case base + "/wiki-agent/permissions", base + "/wiki-agent/intent-checks", base + "/wiki-agent/proposals", base + "/baseline/impact-preview", base + "/baseline/impact-apply":
 		return true
 	}
 	resource := func(prefix, suffix string) bool {
@@ -549,5 +549,6 @@ func wikiRequestAllowed(r *http.Request, project string) bool {
 		_, err := util.ParseUUID(id)
 		return err == nil
 	}
-	return resource(base+"/wiki-agent/proposals/", "/decide") || resource("/api/issues/", "/baseline-bindings")
+	return resource(base+"/wiki-agent/proposals/", "/decide") ||
+		resource(base+"/baseline/clauses/", "/activate") || resource("/api/issues/", "/baseline-bindings")
 }

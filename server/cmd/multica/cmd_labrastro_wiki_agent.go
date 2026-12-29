@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -19,7 +20,13 @@ func newWikiAgentCmd() *cobra.Command {
 		root.AddCommand(c)
 		return c
 	}
-	add("get", "Show binding, check progress and cited answers").Flags().String("before", "", "Read turns before this input UUID")
+	get := add("get", "Show binding, permissions, check progress and cited answers")
+	get.Flags().String("before", "", "Read turns before this input UUID")
+	get.Flags().Int64("permission-revision", 0, "Show the recorded permission change at this revision")
+	get.MarkFlagsMutuallyExclusive("before", "permission-revision")
+	permissions := add("permissions", "Replace decision and execution rights for the current Wiki Agent")
+	permissions.Flags().String("file", "", "JSON with binding_epoch, base_revision, can_decide, can_execute. Wiki turns must cite the administrator's current input_id")
+	_ = permissions.MarkFlagRequired("file")
 	set := add("set", "Bind, replace or clear the Wiki Agent").Flags()
 	set.String("agent", "", "Agent name or ID")
 	set.Bool("clear", false, "Unbind and revoke the current agent")
@@ -78,7 +85,13 @@ func runWikiAgent(cmd *cobra.Command, args []string) error {
 			}
 			path += "?before=" + before.String()
 		}
+		if flags.Changed("permission-revision") {
+			rev, _ := flags.GetInt64("permission-revision")
+			path += "?permission_revision=" + strconv.FormatInt(rev, 10)
+		}
 		err = client.GetJSON(ctx, path, &out)
+	case "permissions":
+		err = client.PostJSON(ctx, path+"/permissions", body, &out)
 	case "set":
 		clear, _ := flags.GetBool("clear")
 		if clear {
