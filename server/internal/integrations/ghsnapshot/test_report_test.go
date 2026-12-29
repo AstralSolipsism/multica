@@ -227,3 +227,43 @@ func TestSnapshotAttemptPins(t *testing.T) {
 		t.Fatal("old execution acquired the new base", r)
 	}
 }
+
+type reportScope []pgtype.UUID
+
+func (s reportScope) EngineeringPRIssues(context.Context, db.EngineeringPRIssuesParams) ([]pgtype.UUID, error) {
+	return s, nil
+}
+
+func TestSnapshotReportScope(t *testing.T) {
+	calls := 0
+	srv := snapshotServerWithPermissions(t, map[string]string{"actions": "read", "contents": "read", "checks": "read", "statuses": "read", "pull_requests": "read"}, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/o/r/pulls/5":
+			fmt.Fprint(w, `{"base":{"sha":"target","ref":"main"},"head":{"sha":"sha1"},"mergeable":true,"mergeable_state":"clean"}`)
+		case "/repos/o/r/commits/sha1/check-runs":
+			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":7,"head_sha":"sha1","name":%q,"app":{"slug":%q},"status":"completed","conclusion":"success"}]}`, collectorJob, actionsAppSlug)
+		case "/repos/o/r/commits/sha1/status":
+			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
+		case "/repos/o/r/actions/jobs/7":
+			calls++
+			w.WriteHeader(403)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+	client := newTestClient(t, srv.URL)
+	var id pgtype.UUID
+	for n, scope := range []reportScope{nil, {id}} {
+		snap, err := fetchPRSnapshot(t.Context(), client, 1, "o", "r", 5, scope)
+		if err != nil || calls != n || len(snap.Contexts) != 1 || (snap.Contexts[0].report != nil) != (n == 1) {
+			t.Fatal(err, calls, snap)
+		}
+		m := Manager{TestPins: func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]clauses.TestPin, error) {
+			return nil, nil
+		}}
+		if ok, err := m.pinReports(t.Context(), nil, id, id, nil, snap); err != nil || !ok || snap.Contexts[0].execution != "" {
+			t.Fatal(err, snap)
+		}
+	}
+}

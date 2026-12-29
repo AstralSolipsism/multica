@@ -7455,6 +7455,9 @@ func (s *TaskService) chatSessionAllowsAgentRetry(ctx context.Context, q *db.Que
 	if sess.Status != "active" || sess.AgentID != task.AgentID {
 		return false, nil
 	}
+	if wiki, _ := WikiChatTurn(&task); wiki {
+		return q.WikiAgentTaskCurrent(ctx, db.WikiAgentTaskCurrentParams{ID: task.ID, WorkspaceID: sess.WorkspaceID, AgentID: task.AgentID, Retry: true})
+	}
 	active, _, _ := checkActiveChatSessionForSupplement(ctx, s, q, sess)
 	return active, nil
 }

@@ -373,6 +373,9 @@ func (s *engineeringState) stopEngineering(ctx context.Context) ([]db.AgentTaskQ
 	if err != nil {
 		return nil, err
 	}
+	if err = s.q.StopFailedWikiTurns(ctx, c.ChatSessionID); err != nil {
+		return nil, err
+	}
 	if c.CheckTaskID.Valid {
 		// An administrative stop is not a failed periodic check.
 		if _, err = s.q.RecordWikiScan(ctx, db.RecordWikiScanParams{WorkspaceID: ws, ProjectID: project, CheckedEvents: c.CheckedEvents, Failures: c.Failures}); err != nil {

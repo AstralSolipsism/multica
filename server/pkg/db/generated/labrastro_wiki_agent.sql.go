@@ -609,11 +609,25 @@ func (q *Queries) SetWikiSessionOwner(ctx context.Context, arg SetWikiSessionOwn
 	return err
 }
 
+const stopFailedWikiTurns = `-- name: StopFailedWikiTurns :exec
+UPDATE agent_task_queue SET context = context || '{"wiki_stopped":true}'::jsonb
+WHERE chat_session_id = $1 AND status = 'failed' AND NOT (context ? 'wiki_stopped')
+`
+
+func (q *Queries) StopFailedWikiTurns(ctx context.Context, chatSessionID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, stopFailedWikiTurns, chatSessionID)
+	return err
+}
+
 const wikiAgentTaskCurrent = `-- name: WikiAgentTaskCurrent :one
 SELECT EXISTS (
     SELECT FROM agent_task_queue t
     JOIN project_wiki_agent_config c ON c.chat_session_id = t.chat_session_id AND c.wiki_agent_id = t.agent_id
+    JOIN project_engineering e ON e.workspace_id = c.workspace_id AND e.project_id = c.project_id AND e.enabled
     WHERE t.id = $1 AND t.agent_id = $2 AND c.workspace_id = $3
+      AND NOT (t.context ? 'wiki_stopped')
+      AND CASE WHEN $4::boolean THEN t.status = 'failed'
+               ELSE t.status NOT IN ('completed', 'failed', 'cancelled') END
       AND c.project_id::text = t.context->>'wiki_project_id'
       AND c.binding_epoch::text = t.context->>'binding_epoch'
 )
@@ -623,10 +637,16 @@ type WikiAgentTaskCurrentParams struct {
 	ID          pgtype.UUID `json:"id"`
 	AgentID     pgtype.UUID `json:"agent_id"`
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Retry       bool        `json:"retry"`
 }
 
 func (q *Queries) WikiAgentTaskCurrent(ctx context.Context, arg WikiAgentTaskCurrentParams) (bool, error) {
-	row := q.db.QueryRow(ctx, wikiAgentTaskCurrent, arg.ID, arg.AgentID, arg.WorkspaceID)
+	row := q.db.QueryRow(ctx, wikiAgentTaskCurrent,
+		arg.ID,
+		arg.AgentID,
+		arg.WorkspaceID,
+		arg.Retry,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

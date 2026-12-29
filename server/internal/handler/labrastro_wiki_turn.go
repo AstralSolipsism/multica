@@ -140,7 +140,7 @@ func (a *wikiAgentRequest) instructionMember(ctx context.Context, task db.AgentT
 	}
 	var turn followup.WikiTurn
 	if source.Status == "cancelled" || source.ID != source.ChatInputTaskID || source.ChatSessionID != task.ChatSessionID || source.OriginatorUserID != task.OriginatorUserID ||
-		json.Unmarshal(source.Context, &turn) != nil || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
+		json.Unmarshal(source.Context, &turn) != nil || turn.Stopped || turn.Check || turn.Proposal != nil || turn.Epoch != a.binding.BindingEpoch {
 		return db.Member{}, baselineError(403, "invalid_decision_source")
 	}
 	return a.q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: a.project.WorkspaceID, UserID: source.OriginatorUserID})

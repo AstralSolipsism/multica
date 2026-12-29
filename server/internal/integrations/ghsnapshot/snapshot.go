@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -130,7 +131,9 @@ func FetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner
 	return fetchPRSnapshot(ctx, c, installationID, owner, repo, number, nil)
 }
 
-func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32, q *db.Queries) (*PRSnapshot, error) {
+func fetchPRSnapshot(ctx context.Context, c *Client, installationID int64, owner, repo string, number int32, q interface {
+	EngineeringPRIssues(context.Context, db.EngineeringPRIssuesParams) ([]pgtype.UUID, error)
+}) (*PRSnapshot, error) {
 	if !c.Enabled() {
 		return nil, errors.New("ghsnapshot: client not configured")
 	}

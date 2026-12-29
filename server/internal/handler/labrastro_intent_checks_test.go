@@ -738,7 +738,7 @@ func TestIntentInterruptedDelivery(t *testing.T) {
 	f.fullWrite("session", "rules", 3, "## [BR-1] One\nPolicy"+localActivation(t))
 	waitIntent(t, f.project, 1)
 	var id string
-	dbfx.QueryRow(t, "UPDATE project_intent_check SET phase='running' WHERE project_id=$1 RETURNING id", f.project).Scan(&id)
+	dbfx.QueryRow(t, `UPDATE project_intent_check SET phase='running',budget=budget || '{"decision":{"action":"approve"}}' WHERE project_id=$1 RETURNING id`, f.project).Scan(&id)
 	q, ctx := testHandler.Queries, t.Context()
 	old, err := q.GetIntentCheck(ctx, db.GetIntentCheckParams{WorkspaceID: parseUUID(testWorkspaceID), ProjectID: parseUUID(f.project), ID: parseUUID(id)})
 	if err != nil {
@@ -752,6 +752,11 @@ func TestIntentInterruptedDelivery(t *testing.T) {
 	// previous attempt returns. Phase alone cannot distinguish the two.
 	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE id=$1 AND phase='cancelled'", id) != 1 {
 		t.Fatal("old attempt still active")
+	}
+	testHandler.checkReviewSnapshot(ctx, old.WorkspaceID, parseUUID(pr))
+	waitIntent(t, f.project, 2)
+	if dbfx.Count(t, "SELECT count(*) FROM project_intent_check WHERE id=$1 AND budget ? 'decision'", id) != 0 {
+		t.Fatal("reused old grant")
 	}
 	dbfx.Exec(t, "UPDATE project_intent_check SET phase='running' WHERE id=$1", id)
 	if _, err = intentPhase(ctx, q, old, "finished", replay.Budget{}); err != pgx.ErrNoRows {

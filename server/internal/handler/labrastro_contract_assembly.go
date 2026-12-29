@@ -91,6 +91,8 @@ func lockIssueContract(ctx context.Context, q *db.Queries, ws, issueID pgtype.UU
 		if err != nil {
 			return nil, err
 		}
+	} else if _, err = q.LockIssueBaselineBindingWorkspace(ctx, ws); err != nil {
+		return nil, err
 	}
 	// Even an unbound task can carry the Wiki directory prepared before
 	// delivery. Restore the plain project description if disable won the lock.

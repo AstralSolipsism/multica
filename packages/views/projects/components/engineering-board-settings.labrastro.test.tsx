@@ -2,7 +2,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { EngineeringConfig, EngineeringPendingIssue, IssueGraphNode } from "@multica/core/api";
-import { releasePolicyOptions } from "@multica/core/projects/queries";
+import { IssueReleaseCheck } from "../../issues/components/issue-release-check";
+import { EngineeringReleasePolicy } from "./engineering-release-policy";
+import { issueWorkflowKeys } from "@multica/core/issue-workflows";
+import { projectKeys, releasePolicyOptions } from "@multica/core/projects/queries";
 import type { MemberWithUser } from "@multica/core/types";
 import { EngineeringViewsProvider } from "../../layout/dashboard-layout";
 import { renderWithI18n } from "../../test/i18n";
@@ -286,14 +289,27 @@ describe("EngineeringBoard", () => {
 });
 
 describe("EngineeringSettings stage configuration", () => {
-  function renderSettings(settings: React.ReactElement) {
+  function renderSettings(settings: React.ReactElement, stages: string[] = []) {
     const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    client.setQueryData(projectKeys.list("ws-1"), { projects: [{ id: "p1", workflow_id: "flow" }] });
+    client.setQueryData(issueWorkflowKeys.list("ws-1"), { workflows: [{ id: "flow", steps: stages.map(status_key => ({ status_key })) }] });
     client.setQueryData(releasePolicyOptions("ws-1", "p1").queryKey, {
       release_gate_mode: "observe", require_review: true, require_qa: true, require_tests: true,
       require_decisions: true, require_boundary: true,
     });
     return renderWithI18n(<QueryClientProvider client={client}>{settings}</QueryClientProvider>);
   }
+  it.each([false, true])("shows only configured release stages (custom workflow %s)", custom => {
+    renderSettings(<>
+      <EngineeringReleasePolicy wsId="ws-1" projectId="p1" canDecide />
+      <IssueReleaseCheck wsId="ws-1" projectId="p1" issueId="i" issue="OL-1"
+        patches={[{ pull_request_id: "pr", number: 5, head_sha: "a", base_sha: "b" }]} />
+    </>, custom ? ["qa", "summarizing", "done"] : ["done"]);
+    expect(within(screen.getByRole("group", { name: "Check release conditions" })).getAllByRole("button").map(button => button.textContent))
+      .toEqual(custom ? ["Enter QA", "Summarize", "Complete", "Merge #5"] : ["Complete", "Merge #5"]);
+    expect(Boolean(screen.queryByText("Entering QA only requires the applicable review. Existing exemptions still apply."))).toBe(custom);
+  });
+
   const members = [{ id: "m1", user_id: "u1", name: "Admin", email: "a@x.io", role: "admin" }] as MemberWithUser[];
 
   it("lets deciders add, edit, reorder empty upcoming stages, and switch current stage", async () => {
