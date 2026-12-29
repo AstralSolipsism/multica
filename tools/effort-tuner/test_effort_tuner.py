@@ -416,20 +416,21 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(common, ASTRA_ORDER)
         self.assertEqual(notes, [])
 
-    def test_tie_range_10_picks_high(self):
-        with patch.object(et, "TIE_RANGE", 10):
-            target, _, _, _ = pick(
-                "gpt-6-astra", self.astra_batch, self.astra_scores)
-        self.assertEqual(target, "high")
+    def test_a_level_merely_close_to_the_top_is_not_picked(self):
+        # the 2026-12-29 gpt-6.3-astra round that sent 11 agents to low: low
+        # 134.5 is within 5 of max 139.4, so only a tie band could pick it
+        b = with_points("gpt-6-astra", {"low": 134.5, "medium": 132.9, "high": 137.4,
+                                        "xhigh": 138.3, "max": 139.4, "ultra": 137.8})
+        target, s_max, _, _ = pick("gpt-6-astra", b, model_scores("gpt-6-astra", b))
+        self.assertEqual((target, s_max), ("max", 139.4))
 
     def test_622_models_pick_max(self):
         batch = fixture_batch("fixture-20261118-sol62")
         for model in ("gpt-6.2-sol", "gpt-6.2-astra"):
             target, _, common, _ = pick(
                 model, batch, model_scores(model, batch))
-            # sol: xhigh 148.9 within 5 of max 149.8 and cheaper -> xhigh
-            expected = "xhigh" if model == "gpt-6.2-sol" else "max"
-            self.assertEqual(target, expected)
+            # both: max is the top score outright (sol xhigh 148.9 < max 149.8)
+            self.assertEqual(target, "max")
             self.assertEqual(common, ASTRA_ORDER)
 
     def test_missing_effort_off_table_still_selects(self):
@@ -446,15 +447,15 @@ class SelectionTests(unittest.TestCase):
         self.assertIsNone(target)
         self.assertIsNone(s_max)
 
-    def test_tie_boundary_exactly_s_minus_range_counts(self):
+    def test_exact_tie_goes_to_the_cheapest_level(self):
         b = with_points("gpt-6-astra", {e: 90.0 for e in ASTRA_ORDER})
-        b["points"][ASTRA_ORDER.index("low")]["score150"] = 95.0
         b["points"][ASTRA_ORDER.index("high")]["score150"] = 100.0
+        b["points"][ASTRA_ORDER.index("ultra")]["score150"] = 100.0
         target, _, _, _ = pick(
             "gpt-6-astra", b, model_scores("gpt-6-astra", b))
-        self.assertEqual(target, "low")
+        self.assertEqual(target, "high")
 
-    def test_ultra_only_when_clearly_ahead(self):
+    def test_ultra_when_it_is_the_max(self):
         b = with_points("gpt-6-astra", {e: 100.0 for e in ASTRA_ORDER})
         b["points"][ASTRA_ORDER.index("ultra")]["score150"] = 120.0
         target, s_max, _, _ = pick(
@@ -531,7 +532,8 @@ class Astra63ScopeTests(unittest.TestCase):
         return pick(model, batch, model_scores("gpt-6.3-astra", batch))
 
     def test_persistent_is_never_picked_counted_or_reported(self):
-        # the site's persistent 150.0 leads xhigh/ultra 137.4 by 12.6: ignored
+        # the site's persistent 150.0 leads xhigh/ultra 137.4 by 12.6: ignored;
+        # xhigh and ultra tie at 137.4, so the cheaper one is the target
         self.assertEqual(self.pick("gpt-6.3-astra")[:3], ("xhigh", 137.4, et.EFFORT_ORDER))
         self.assertEqual(self.pick(OMP_A63)[:3], ("xhigh", 137.4, et.EFFORT_ORDER[:5]))
         self.assertEqual((self.pick("gpt-6.3-astra")[3], self.pick(OMP_A63)[3]), ([], []))
@@ -831,7 +833,7 @@ class StatusRenderTests(unittest.TestCase):
         # the effort written this round already is the agent's current level
         self.assertIn("- `gpt-6-astra`：`A`（%s）xhigh" % ID1, body)
         self.assertIn("- `openai-codex/gpt-6.3-astra`：`B`（%s）high" % ID2, body)
-        self.assertTrue(body.endswith("params: `tie_range=5 freshness=72h future=24h window=7d`"),
+        self.assertTrue(body.endswith("params: `freshness=72h future=24h window=7d`"),
                         body)
 
     def test_anomaly_section(self):

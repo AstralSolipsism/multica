@@ -1,10 +1,11 @@
 # effort-tuner
 
 Codex 推理强度（effort/thinking level）自动调档脚本。从 codexradar.com 首页内嵌的五题数据块
-`codex-five-task-trend` 取各模型各档位最近一个有效批次的五题总分，把在管 agent 统一到"并列最高分里
-最便宜"的档位。每轮结果只写回跟踪 issue 正文的 `## 最新状态` 区（原地覆盖，结果无实质变化时跳过）。
+`codex-five-task-trend` 取各模型各档位最近一个有效批次的五题总分，把在管 agent 统一到**分数最高**的
+档位（只有分数完全相同才取其中最便宜的）。每轮结果只写回跟踪 issue 正文的 `## 最新状态` 区
+（原地覆盖，结果无实质变化时跳过）。
 规则来自 [OL-252](https://multica.outlune.com/issues/OL-252)，实现对应 OL-259，
-数据源迁移对应 OL-1463，改接五题数据对应 OL-2015，gpt-6.3-astra 入表（`persistent` 静默忽略）与
+数据源迁移对应 OL-1463，改接五题数据并取消并列带宽、改为严格最高分对应 OL-2015，gpt-6.3-astra 入表（`persistent` 静默忽略）与
 omp `openai-codex/*` agent 的纳入对应 OL-1767，正文原地刷新对应 OL-1794，`params` 行在协同编辑器
 往返后保持原样对应 OL-1814，纯正文刷新模式对应 OL-1838，动态标识与异常行包进行内代码对应 OL-1869。
 现行跟踪单为 [OL-1793](https://multica.outlune.com/issues/OL-1793)。
@@ -89,9 +90,10 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
    数据过期；完成时间晚于当前时间超过 24 小时，视为非法未来记录（会一直压过真实批次）。
    两种情况都对该模型报异常、本轮不动。阈值是脚本顶部常量 `FRESHNESS_HOURS` 与
    `FUTURE_TOLERANCE_HOURS`。
-6. **选档（即时分选，不做均线平滑）**：直接使用该模型最新有效批次的各候选档分数。候选 =
-   两边都有 + 该档有分数；`S` 为候选最高分，`score >= S − 5` 算并列，取并列里最便宜的
-   （low < medium < high < xhigh < max < ultra）。`score150` 为 `null` 的档不参与候选，
+6. **选档（即时分选，严格最高分，没有并列带宽）**：直接使用该模型最新有效批次的各候选档分数。
+   候选 = 两边都有 + 该档有分数；`S` 为候选最高分，只取 `score == S` 的档，分数完全相同的
+   档里取最便宜的（low < medium < high < xhigh < max < ultra）；差 0.1 分也不算并列。
+   `score150` 为 `null` 的档不参与候选，
    `IGNORED_EFFORTS` 档的分数点直接丢弃；分数必须是 **0..150** 的有限数值：`bool`、非数字、
    `NaN` / `Inf`、负数、超过满分 150 以及大整数（含 `-(10**400)` 这类值，不会触发
    `OverflowError`）都属于格式错误，并在**任何写入之前**完成校验、阻断该模型；同一批次内
@@ -135,7 +137,7 @@ python3 tools/effort-tuner/effort_tuner.py --tracking-issue OL-1793 --dry-run  #
 
 ## 参数常量
 
-都定义在 `effort_tuner.py` 顶部：`TIE_RANGE=5`、`FRESHNESS_HOURS=72`、`HISTORY_WINDOW_DAYS=7`、
+都定义在 `effort_tuner.py` 顶部：`FRESHNESS_HOURS=72`、`HISTORY_WINDOW_DAYS=7`、
 `FUTURE_TOLERANCE_HOURS=24`、`FETCH_BUDGET_S=600`（环境变量
 `EFFORT_TUNER_BUDGET_S` 可覆盖）、`HOME_URL`、`TREND_BLOCK_ID`、`FIVE_TASK_PROTOCOL`、`SCORE_MAX`，以及状态区的
 `STATUS_HEADING="## 最新状态"` 与刷新时间行前缀 `REFRESHED_PREFIX`。
@@ -151,7 +153,7 @@ python3 tools/effort-tuner/test_effort_tuner.py   # 或 python3 -m pytest tools/
 不同 parent_key 的批次、GPT-6.2 两个型号，以及网站列了 `persistent` 七档的 gpt-6.3-astra 轮次）。
 覆盖：排除名单解析与注入、在管 agent 过滤、时间戳归一化、按 UTC 从新到旧选批次、损坏批次
 （时间戳 / `points` 元素结构 / `protocol`）阻断而非回退、更早坏记录不否决新批次、档位表与网站
-不一致、并列选档边界、null / bool / NaN / Inf / 非数字 /
+不一致、严格最高分（贴近最高分的不选、完全同分取便宜档）、null / bool / NaN / Inf / 非数字 /
 负数 / 超过满分 150 / 大整数分数（均在写入前阻断）、
 重复 `(model, effort)` 点、新鲜度与未来批次阈值、同 parent_key 的
 7 天峰值与窗口边界（含历史批次的 `protocol` / key 类型过滤）、首页数据块的定位（多个 script

@@ -3,8 +3,8 @@
 
 Reads codexradar.com's five-task trend block (`codex-five-task-trend`, embedded
 in the homepage) for the models used by managed Codex agents and moves each
-agent to the cheapest reasoning effort level whose score is within TIE_RANGE
-points of the best. Each round rewrites the tracking issue's `## 最新状态`
+agent to the reasoning effort level with the highest score; only exact ties go
+to the cheaper level. Each round rewrites the tracking issue's `## 最新状态`
 section in place, skipped when nothing changed. See README.md.
 """
 
@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 # ---- tunables (spec OL-1463 §3) ----
-TIE_RANGE = 5            # efforts scoring >= S - TIE_RANGE count as tied
 HISTORY_WINDOW_DAYS = 7
 FRESHNESS_HOURS = 72     # a model's latest batch older than this is not used
 FUTURE_TOLERANCE_HOURS = 24  # completed_at may lead the clock by at most this
@@ -407,10 +406,12 @@ def model_scores(model, points):
 
 
 def pick_efforts(model, points, scores):
-    """Selection rule (spec OL-1463 §3). Returns (target, S, common, notes).
+    """Selection rule: strictly the highest score (OL-2015, no tie band).
 
-    target is None when no effort qualifies (model untouched this round).
-    Raises TunerError when a candidate score is malformed.
+    Returns (target, S, common, notes). Only levels scoring exactly S are
+    candidates, and the cheapest of those wins, so a level that merely comes
+    close never does. target is None when no effort qualifies (model untouched
+    this round). Raises TunerError when a candidate score is malformed.
     """
     common, note = common_efforts_for(model, points)
     notes = [note] if note else []
@@ -418,7 +419,7 @@ def pick_efforts(model, points, scores):
     if not candidates:
         return None, None, common, notes
     s_max = max(scores[e] for e in candidates)
-    target = min((e for e in candidates if scores[e] >= s_max - TIE_RANGE),
+    target = min((e for e in candidates if scores[e] == s_max),
                  key=EFFORT_ORDER.index)
     return target, s_max, common, notes
 
@@ -618,8 +619,8 @@ def render_status(now, applied, issues, model_lines, managed):
         lines += ["**在管智能体当前档位**", *("- " + line for line in levels), ""]
     if issues:
         lines += ["**异常**", *("- " + code(msg) for msg in issues), ""]
-    lines.append("params: `tie_range=%d freshness=%dh future=%dh window=%dd`"
-                 % (TIE_RANGE, FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
+    lines.append("params: `freshness=%dh future=%dh window=%dd`"
+                 % (FRESHNESS_HOURS, FUTURE_TOLERANCE_HOURS,
                     HISTORY_WINDOW_DAYS))
     return lines
 
