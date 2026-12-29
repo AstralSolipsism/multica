@@ -177,7 +177,7 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 			handoff("qa", "agent", qa)
 			issue := dbfx.Issue(t, "Review checkout", testutil.Cols{"project_id": f.project})
 			env.change(issue)
-			_, post := traceDelivery(t, &f, issue)
+			pr, post := traceDelivery(t, &f, issue)
 			claim := func(agent string) {
 				t.Helper()
 				claimTaskForRuntimeGuard(t, runtime, daemon)
@@ -205,6 +205,8 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 				}
 				assign(dbfx.Agent(t, "Outside reviewer", runtime, testutil.Cols{"visibility": "workspace"}))
 				post("task", "primary_review", "").Want(403)
+				request := qaRecheckRequest(f, issue, pr, "api/orders.go")
+				wantBaselineWikiCode(t, testutil.Call(t, testHandler.reviewVerdicts, f.request("task", "POST", "/verdicts", request, map[string]string{"id": issue})), 403, "review_source_mismatch")
 				expert := dbfx.Agent(t, "Reviewer", runtime, testutil.Cols{"visibility": "workspace"})
 				dbfx.SquadMember(t, squad, "agent", expert)
 				assign(expert)
@@ -264,6 +266,32 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+func TestTraceabilityQASquadRevocation(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	createTestCustomStatus(t, "qa", "started")
+	wf := createTestWorkflow(t, "QA "+workflowTestSuffix(), "in_progress", "qa")
+	setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+	squad := dbfx.Squad(t, "QA", f.agent)
+	member := dbfx.SquadMember(t, squad, "member", f.memberUser)
+	setWorkflowHandoff(t, wf.ID, "qa", map[string]any{"handler": map[string]string{"type": "squad", "id": squad}}).Want(200)
+	issue := dbfx.Issue(t, "Checkout", testutil.Cols{"project_id": f.project})
+	env.change(issue)
+	_, post := traceDelivery(t, &f, issue)
+	f.setRelease("enforce")
+	post("admin", "primary_review", "").Want(201)
+	passed := dbfx.Comment(t, issue, "Checkout passed")
+	post("member", "qa", passed).Want(201)
+	dbfx.Exec(t, "DELETE FROM squad_member WHERE id=$1", member)
+	wantBaselineWikiCode(t, post("member", "qa", passed), 403, "review_source_mismatch")
+	f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(200)
+	var got struct{ Items []traceRow }
+	f.matrix("issue=" + issue).Want(200).JSON(&got)
+	if row := got.Items[0]; row.Current != traceability.Verified || row.Bindings[0].Verdicts[0].ActorID != f.memberUser {
+		t.Fatal(row)
 	}
 }
 
@@ -743,6 +771,58 @@ func TestEngineeringSharedPR(t *testing.T) {
 	check(one)
 }
 
+func qaRecheckRequest(f baselineWikiFixture, issue, pr string, paths ...string) map[string]any {
+	f.t.Helper()
+	info, _ := readContractContext(f, issue, "member")
+	return map[string]any{"stage_kind": "qa", "verdict": "blocked", "request_recheck": true, "summary": "Verify the listed paths",
+		"pull_request_id": pr, "head_sha": strings.Repeat("a", 40), "base_sha": strings.Repeat("b", 40),
+		"reviewed_paths": paths, "contract_snapshot_sha256": info.Preview.SnapshotSHA256}
+}
+
+func TestTraceabilityRestrictedQARecheck(t *testing.T) {
+	source, target := newIssueBaselineTestEnv(t, false), newIssueBaselineTestEnv(t, true)
+	f := source.f
+	issue := dbfx.Issue(t, "Shared checkout", testutil.Cols{"project_id": f.project})
+	source.change(issue)
+	pr, post := traceDelivery(t, &f, issue)
+	f.setRelease("enforce")
+	post("admin", "primary_review", "").Want(201)
+	post("member", "qa", dbfx.Comment(t, issue, "Checkout passed")).Want(201)
+	args := map[string]string{"id": issue}
+	check := func() *testutil.Response {
+		return testutil.Call(t, testHandler.releaseCheck, f.request("member", "GET", "/release-check", nil, args))
+	}
+	check().Want(200)
+
+	// Only the recheck cites the private project. Restore the original
+	// contract before revoking access so all other evidence stays valid.
+	addProjectMemberRow(t, target.f.project, f.memberUser)
+	var cross struct{ ID string }
+	issueBaselineTestRequest(source, "member", "POST", issue, issueBaselineTestBody(target, "verifies", "", target.target)).Want(200).JSON(&cross)
+	body := qaRecheckRequest(f, issue, pr, "api/orders.go")
+	var request verdictItem
+	testutil.Call(t, testHandler.reviewVerdicts, f.request("session", "POST", "/verdicts", body, args)).Want(201).JSON(&request)
+	unbind := f.request("member", "DELETE", "/baseline-bindings", nil, map[string]string{"id": issue, "bindingId": cross.ID})
+	testutil.Call(t, testHandler.LabrastroIssueBaselineBindings, unbind).Want(204)
+	removeProjectMemberRow(t, target.f.project, f.memberUser)
+	blocked := check().Want(409).Text()
+	if !strings.Contains(blocked, "contract_unavailable") || strings.Contains(blocked, request.ID.String()) || strings.Contains(blocked, target.clause) {
+		t.Fatal(blocked)
+	}
+	body = qaRecheckRequest(f, issue, pr, "api/orders.go")
+	body["request_recheck"], body["verdict"], body["recheck_of"] = false, "approved", request.ID
+	answer := func() *testutil.Response {
+		return testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "POST", "/verdicts", body, args))
+	}
+	wantBaselineWikiCode(t, answer(), 422, "invalid_qa_recheck_scope")
+	addProjectMemberRow(t, target.f.project, f.memberUser)
+	if !strings.Contains(check().Want(409).Text(), "qa_recheck_required") {
+		t.Fatal("restoring access cleared a pending request")
+	}
+	answer().Want(201)
+	check().Want(200)
+}
+
 func TestTraceabilityScopedQARecheck(t *testing.T) {
 	env := newIssueBaselineTestEnv(t, false)
 	f := env.f
@@ -754,11 +834,8 @@ func TestTraceabilityScopedQARecheck(t *testing.T) {
 	post("member", "primary_review", "").Want(201)
 	passed := dbfx.Comment(t, issue, "Tests passed")
 	post("admin", "qa", passed).Want(201)
-	info, _ := readContractContext(f, issue, "member")
 	paths := []string{"render/view.go", "render/mask.go"}
-	body := map[string]any{"stage_kind": "qa", "verdict": "blocked", "request_recheck": true, "summary": "Check occlusion",
-		"pull_request_id": pr, "head_sha": strings.Repeat("a", 40), "base_sha": strings.Repeat("b", 40),
-		"reviewed_paths": paths, "contract_snapshot_sha256": info.Preview.SnapshotSHA256}
+	body := qaRecheckRequest(f, issue, pr, paths...)
 	record := func(actor string) *testutil.Response {
 		return testutil.Call(t, testHandler.reviewVerdicts, f.request(actor, "POST", "/verdicts", body, map[string]string{"id": issue}))
 	}
@@ -774,6 +851,15 @@ func TestTraceabilityScopedQARecheck(t *testing.T) {
 	}
 	check(200)
 	record("member").Want(403)
+	body["summary"] = " "
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck")
+	body["summary"], body["stage_kind"] = "Check occlusion", "primary_review"
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck")
+	body["stage_kind"], body["verdict"] = "qa", "approved"
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck")
+	body["verdict"], body["decision_reason"] = "blocked", "Acting for the project"
+	wantBaselineWikiCode(t, record("admin"), 400, "invalid_request")
+	delete(body, "decision_reason")
 	var request verdictItem
 	record("admin").Want(201).JSON(&request)
 	if request.QA == nil || !request.QA.Decider || !request.QA.RequestRecheck || request.ActorID.String() != f.adminUser {
@@ -793,9 +879,13 @@ func TestTraceabilityScopedQARecheck(t *testing.T) {
 	handoff(f.adminUser)
 	post("admin", "qa", passed).Want(201)
 	check(409)
-	body["verdict"], body["request_recheck"], body["recheck_of"] = "approved", false, request.ID.String()
+	body["request_recheck"], body["recheck_of"] = false, request.ID.String()
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck")
+	body["verdict"], body["stage_kind"] = "approved", "primary_review"
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck")
+	body["stage_kind"] = "qa"
 	body["reviewed_paths"] = paths[:1]
-	record("admin").Want(422)
+	wantBaselineWikiCode(t, record("admin"), 422, "invalid_qa_recheck_scope")
 	body["reviewed_paths"] = paths
 	handoff(f.memberUser)
 	record("member").Want(201) // The reviewer cannot supply independent QA.
@@ -806,6 +896,21 @@ func TestTraceabilityScopedQARecheck(t *testing.T) {
 	if answer.QA == nil || answer.QA.RecheckOf != request.ID.String() || answer.QA.Handler.ID != f.adminUser || answer.QA.Decider {
 		t.Fatal(answer)
 	}
+	check(200)
+	// A new binding changes the contract. Fresh general approvals alone
+	// cannot discharge the request made under the previous binding.
+	bindings, _ := issueBaselineTestRead(t, env, "member", issue)
+	replacement := issueBaselineTestBody(env, "follows", "", env.target)
+	replacement["id"] = bindings.Items[0].ID
+	issueBaselineTestRequest(env, "member", "PUT", issue, replacement).Want(200)
+	body = qaRecheckRequest(f, issue, pr, paths...)
+	body["request_recheck"], body["verdict"], body["stage_kind"] = false, "approved", "primary_review"
+	record("member").Want(201)
+	body["stage_kind"], body["test_passed_refs"] = "qa", []string{passed}
+	record("admin").Want(201)
+	check(409)
+	body["recheck_of"] = request.ID
+	record("admin").Want(201)
 	check(200)
 	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='new' WHERE id=$1", pr)
 	if got := f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(409).Text(); !strings.Contains(got, "qa_recheck_required") {

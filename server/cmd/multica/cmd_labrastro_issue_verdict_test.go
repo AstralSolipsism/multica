@@ -50,6 +50,14 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 		}
 		if r.Method == http.MethodPost {
 			if body["request_recheck"] == true {
+				if body["decision_input_id"] == baselineTestRevisionID {
+					fmt.Fprintf(w, `{"qa_record":{"request_recheck":true,"decision_member_id":"member","decision_input_id":"%s"}}`, baselineTestRevisionID)
+					return
+				}
+				if body["decision_reason"] == "Boundary changed" {
+					fmt.Fprint(w, `{"qa_record":{"request_recheck":true,"decision_reason":"Boundary changed"}}`)
+					return
+				}
 				fmt.Fprint(w, `{"id":"request","qa_record":{"request_recheck":true},"reviewed_paths":["render.go"]}`)
 				return
 			}
@@ -108,6 +116,12 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 	}
 	request := []string{"record", baselineTestIssueID, "--stage", "qa", "--verdict", "blocked", "--reviewed-path", "render.go", "--summary-file", "summary.txt", "--request-recheck"}
 	if out, err := run(request...); err != nil || !strings.Contains(out, "requested QA recheck for render.go") {
+		t.Fatal(out, err)
+	}
+	if out, err := run(append(request, "--decision-input", baselineTestRevisionID)...); err != nil || !strings.Contains(out, "member input "+baselineTestRevisionID+" by member") {
+		t.Fatal(out, err)
+	}
+	if out, err := run(append(request, "--decision-reason", "Boundary changed")...); err != nil || !strings.Contains(out, "agent decision · Boundary changed") {
 		t.Fatal(out, err)
 	}
 	if out, err := run("record", baselineTestIssueID, "--stage", "qa", "--verdict", "approved", "--reviewed-path", "render.go", "--recheck-of", baselineTestPageID); err != nil || !strings.Contains(out, "recheck of "+baselineTestPageID+" for render.go") {

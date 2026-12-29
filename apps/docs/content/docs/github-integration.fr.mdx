@@ -145,6 +145,8 @@ multica issue verdict record <issue-id> --stage qa --verdict blocked --request-r
 multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
 ```
 
+Dans la conversation du projet, un décideur peut demander « Vérifiez à nouveau `render.go` dans la PR du paiement après le changement du masque. » L’agent Wiki habilité à décider utilise `--decision-input` pour référencer la demande du membre ou `--decision-reason` pour justifier une décision prise par délégation. Il peut uniquement demander la vérification dans cette conversation. Un responsable QA indépendant signe le résultat.
+
 Le contrôle ignore les bibliothèques standard et les paquets tiers ordinaires. Les imports de code interne, de ressources et de paquets explicitement associés suivent le sens des relations du Wiki. `boundary_uncertain` indique un manque de données. L’agent peut exécuter `multica issue boundary-check get <issue-id> --pr <number>`, vérifier les composants et les manifestes du commit, puis relancer le contrôle avec `--changed-files`. Indiquez `"imports": []` uniquement si l’analyse confirme l’absence d’imports. La politique de livraison du projet s’applique aux cas non couverts.
 
 ## Plusieurs espaces de travail

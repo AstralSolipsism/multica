@@ -90,6 +90,9 @@ func (m *Matrix) Assess(issue string, applicable bool, patches []clauses.Patch, 
 		linked = true
 		ready := current && p.Head != "" && p.Base != "" && (p.Boundary == "passed" || p.Boundary == "no_model")
 		r := clauses.LatestReviews(p.ID, verdicts)
+		if len(p.Rechecks) > 0 {
+			r.Rechecks = p.Rechecks
+		}
 		if v := r.Admission; v != nil && (v.Outcome == "blocked" || v.Outcome == "changes_requested") {
 			ready = false
 		}

@@ -14,21 +14,23 @@ import (
 const canAnswerQARecheck = `-- name: CanAnswerQARecheck :one
 SELECT EXISTS (
     SELECT 1 FROM issue_review_verdict
-    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3 AND pull_request_id = $4 AND id = $5
+    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3
+      AND pull_request_kind = $4 AND pull_request_id = $5 AND id = $6
       AND stage_kind = 'qa' AND verdict = 'blocked' AND qa_record->>'request_recheck' = 'true'
-      AND reviewed_paths <@ $6::jsonb
-      AND NOT (target_project_ids && $7::uuid[])
+      AND reviewed_paths <@ $7::jsonb
+      AND NOT (target_project_ids && $8::uuid[])
 )
 `
 
 type CanAnswerQARecheckParams struct {
-	WorkspaceID   pgtype.UUID   `json:"workspace_id"`
-	ProjectID     pgtype.UUID   `json:"project_id"`
-	IssueID       pgtype.UUID   `json:"issue_id"`
-	PullRequestID pgtype.UUID   `json:"pull_request_id"`
-	ID            pgtype.UUID   `json:"id"`
-	Paths         []byte        `json:"paths"`
-	HiddenIds     []pgtype.UUID `json:"hidden_ids"`
+	WorkspaceID     pgtype.UUID   `json:"workspace_id"`
+	ProjectID       pgtype.UUID   `json:"project_id"`
+	IssueID         pgtype.UUID   `json:"issue_id"`
+	PullRequestKind string        `json:"pull_request_kind"`
+	PullRequestID   pgtype.UUID   `json:"pull_request_id"`
+	ID              pgtype.UUID   `json:"id"`
+	Paths           []byte        `json:"paths"`
+	HiddenIds       []pgtype.UUID `json:"hidden_ids"`
 }
 
 // The caller already holds the issue lock. Only an explicit response to
@@ -38,6 +40,7 @@ func (q *Queries) CanAnswerQARecheck(ctx context.Context, arg CanAnswerQARecheck
 		arg.WorkspaceID,
 		arg.ProjectID,
 		arg.IssueID,
+		arg.PullRequestKind,
 		arg.PullRequestID,
 		arg.ID,
 		arg.Paths,

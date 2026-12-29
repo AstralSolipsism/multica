@@ -62,6 +62,7 @@ type Patch struct {
 	ClauseID      string         `json:"-"`
 	Tests         TestScope      `json:"-"`
 	Checks        []CheckRun     `json:"-"`
+	Rechecks      []*Verdict     `json:"-"`
 	TestEvidence  []TestEvidence `json:"test_evidence"`
 	Digest        string         `json:"contract_snapshot_sha256"`
 	ID            string         `json:"pull_request_id"`

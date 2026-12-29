@@ -18,6 +18,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/releasegate"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -38,9 +39,13 @@ type qaRecord struct {
 	Decider        bool                  `json:"decider,omitempty"`
 	RequestRecheck bool                  `json:"request_recheck,omitempty"`
 	RecheckOf      string                `json:"recheck_of,omitempty"`
+	DecisionMember string                `json:"decision_member_id,omitempty"`
+	DecisionInput  string                `json:"decision_input_id,omitempty"`
+	DecisionReason string                `json:"decision_reason,omitempty"`
 }
 
 type verdictRequest struct {
+	decisionSource
 	RequestRecheck bool        `json:"request_recheck"`
 	RecheckOf      pgtype.UUID `json:"recheck_of"`
 	releasegate.Patch
@@ -189,33 +194,32 @@ func (w reviewWorkflow) accepts(stage, creatorType string, creatorID pgtype.UUID
 	return actor.kind == kind && actor.id == id
 }
 
-// A project decision-maker can request a check without taking over the
-// assigned reviewer's authority to approve it. An unassigned workflow keeps
-// its existing open signing rule, but grants no additional decision rights.
-func (w reviewWorkflow) authorizeVerdict(ctx context.Context, q *db.Queries, issue db.Issue, source reviewSource, req verdictRequest) (*qaRecord, error) {
+func (h *Handler) authorizeVerdict(ctx context.Context, q *db.Queries, issue db.Issue, actor baselineActor, req verdictRequest, wikiTurn bool) (*qaRecord, error) {
+	source := reviewSource{kind: actor.kind, id: actor.id}
+	if actor.task.Valid && !wikiTurn {
+		task, err := q.ReviewTaskContract(ctx, db.ReviewTaskContractParams{WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID, TaskID: actor.task, AgentID: actor.id})
+		if err != nil {
+			return nil, err
+		}
+		if task.Snapshot != req.Digest {
+			return nil, baselineError(409, "stale_contract")
+		}
+		source.step = task.ClaimedStep
+	}
+	workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	w := workflows[issue.ProjectID]
 	denied := baselineError(403, "review_source_mismatch")
 	if w.def == nil {
 		return nil, denied
 	}
 	accepted := w.accepts(req.Stage, issue.CreatorType, issue.CreatorID, source)
 	step, _ := w.def.Step("qa")
-	decider := req.RequestRecheck && (!accepted || !step.HandsOff())
-	if decider {
-		if source.kind != "member" {
-			return nil, denied
-		}
-		member, err := q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: issue.WorkspaceID, UserID: source.id})
-		if err != nil {
-			return nil, err
-		}
-		config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
-		if err != nil {
-			return nil, err
-		}
-		state := engineeringState{project: w.project, config: config}
-		accepted = state.memberDecider(member)
-	}
-	if !accepted {
+	// An open QA step permits signatures but grants no decision rights.
+	decider := req.RequestRecheck && (wikiTurn || !accepted || !step.HandsOff())
+	if !accepted && !decider {
 		return nil, denied
 	}
 	if req.Stage != "qa" {
@@ -229,7 +233,44 @@ func (w reviewWorkflow) authorizeVerdict(ctx context.Context, q *db.Queries, iss
 	if req.RecheckOf.Valid {
 		proof.RecheckOf = req.RecheckOf.String()
 	}
+	if decider {
+		if !wikiTurn && actor.kind != "member" {
+			return nil, denied
+		}
+		signer, err := h.signRecheck(ctx, q, w.project, actor, req.decisionSource)
+		if err != nil {
+			return nil, err
+		}
+		proof.DecisionMember = uuidToString(signer.member)
+		proof.DecisionInput = uuidToString(signer.input)
+		proof.DecisionReason = signer.reason.String
+	}
 	return proof, nil
+}
+
+// Resolve the binding from the locked issue's project. signWikiDecision
+// matches the task's session, project and epoch even for a shared agent.
+func (h *Handler) signRecheck(ctx context.Context, q *db.Queries, project db.Project, actor baselineActor, source decisionSource) (wikiDecision, error) {
+	config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: project.WorkspaceID, ProjectID: project.ID})
+	if err != nil {
+		return wikiDecision{}, err
+	}
+	state := engineeringState{q: q, project: project, config: config}
+	if actor.kind == "member" {
+		member, err := q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: project.WorkspaceID, UserID: actor.id})
+		if err != nil {
+			return wikiDecision{}, err
+		}
+		if !state.memberDecider(member) {
+			return wikiDecision{}, baselineError(403, "review_source_mismatch")
+		}
+		return wikiDecision{baselineActor: actor}, nil
+	}
+	a, err := state.wikiRequest(ctx, actor)
+	if err != nil {
+		return wikiDecision{}, err
+	}
+	return h.signWikiDecision(ctx, a, source)
 }
 
 func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
@@ -307,6 +348,15 @@ func reviewContract(ctx context.Context, q *db.Queries, issue db.Issue, hidden p
 
 func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdictRequest) (verdictItem, error) {
 	var item verdictItem
+	ctx := r.Context()
+	run, _ := middleware.TaskRunFromContext(ctx)
+	request := req.RequestRecheck && req.Stage == "qa" && req.Verdict == "blocked" && !req.RecheckOf.Valid
+	if run.IsolatedWikiTurn && !request {
+		return item, baselineError(403, "wiki_agent_proposal_required")
+	}
+	if !run.IsolatedWikiTurn && (req.Input.Valid || req.Reason != "") {
+		return item, baselineError(400, "invalid_request")
+	}
 	actor, err := engineeringActor(r)
 	if err != nil {
 		return item, err
@@ -314,7 +364,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if !slices.Contains(reviewStages, req.Stage) || !slices.Contains([]string{"approved", "changes_requested", "exempted", "blocked"}, req.Verdict) {
 		return item, baselineError(422, "invalid_review_verdict")
 	}
-	if req.RequestRecheck && (req.Stage != "qa" || req.Verdict != "blocked" || strings.TrimSpace(req.Summary) == "" && len(req.Evidence) == 0) ||
+	if req.RequestRecheck && (!request || strings.TrimSpace(req.Summary) == "" && len(req.Evidence) == 0) ||
 		req.RecheckOf.Valid && (req.Stage != "qa" || req.Verdict != "approved") {
 		return item, baselineError(422, "invalid_qa_recheck")
 	}
@@ -328,7 +378,6 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if !req.PR.Valid || strings.TrimSpace(req.Head) == "" || strings.TrimSpace(req.Base) == "" {
 		return item, baselineError(422, "review_patch_required")
 	}
-	ctx := r.Context()
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
 		return item, err
@@ -357,22 +406,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if req.Digest != contract.Digest {
 		return item, baselineError(409, "stale_contract")
 	}
-	source := reviewSource{kind: actor.kind, id: actor.id}
-	if actor.task.Valid {
-		task, err := q.ReviewTaskContract(ctx, db.ReviewTaskContractParams{WorkspaceID: issue.WorkspaceID, IssueProjectID: issue.ProjectID, IssueID: issue.ID, TaskID: actor.task, AgentID: actor.id})
-		if err != nil {
-			return item, err
-		}
-		if task.Snapshot != contract.Digest {
-			return item, baselineError(409, "stale_contract")
-		}
-		source.step = task.ClaimedStep
-	}
-	workflows, err := loadReviewWorkflows(ctx, q, issue.WorkspaceID, issue.ProjectID)
-	if err != nil {
-		return item, err
-	}
-	item.QA, err = workflows[issue.ProjectID].authorizeVerdict(ctx, q, issue, source, req)
+	item.QA, err = h.authorizeVerdict(ctx, q, issue, actor, req, run.IsolatedWikiTurn)
 	if err != nil {
 		return item, err
 	}
@@ -407,7 +441,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	}
 	if req.RecheckOf.Valid {
 		ok, err := q.CanAnswerQARecheck(ctx, db.CanAnswerQARecheckParams{
-			WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID, PullRequestID: req.PR,
+			WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID, PullRequestKind: pr.Kind, PullRequestID: req.PR,
 			ID: req.RecheckOf, Paths: files, HiddenIds: hidden.IDs(),
 		})
 		if err != nil {

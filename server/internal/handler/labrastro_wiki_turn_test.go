@@ -22,7 +22,10 @@ func refundConversation(t *testing.T) *wikiAgentFixture {
 	testHandler.RegisterLabrastroImpactApplyRoutes(router)
 	router.Get("/api/projects/{id}/baseline/clauses", testHandler.baselineClauses)
 	router.Post("/api/projects/{id}/baseline/clauses/{clauseId}/activate", testHandler.baselineClauses)
-	router.Route("/api/issues/{id}", testHandler.RegisterLabrastroIssueClauseBindingRoutes)
+	router.Route("/api/issues/{id}", func(r chi.Router) {
+		testHandler.RegisterLabrastroIssueClauseBindingRoutes(r)
+		testHandler.RegisterLabrastroReviewVerdictRoutes(r)
+	})
 	return a
 }
 
@@ -70,6 +73,7 @@ func TestWikiIsolatedWriteRoutes(t *testing.T) {
 	for _, req := range []*http.Request{
 		newRequest("POST", "/api/issues/"+issue+"/comments", nil),
 		newRequest("POST", "/api/issues/invalid/baseline-bindings", nil),
+		newRequest("POST", "/api/issues/invalid/verdicts", nil),
 		newRequest("POST", "/api/projects/"+a.project+"/wiki-agent/proposals/"+proposal+"/other", nil),
 		newRequest("POST", "/api/projects/"+other+"/baseline/impact-apply", nil),
 		newRequest("POST", "/api/projects/"+other+"/wiki-agent/permissions", nil),
@@ -146,6 +150,62 @@ func (a *wikiAgentFixture) finish(input string) {
 	dbfx.Exec(a.t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
 }
 
+func (a *wikiAgentFixture) refundRecheck() (string, map[string]any) {
+	a.t.Helper()
+	issue := dbfx.Issue(a.t, "Refund API", testutil.Cols{"project_id": a.project})
+	pr, _ := traceDelivery(a.t, &a.baselineWikiFixture, issue)
+	body := qaRecheckRequest(a.baselineWikiFixture, issue, pr, "api/orders.go")
+	body["summary"] = "Verify the refund window"
+	return "/api/issues/" + issue + "/verdicts", body
+}
+
+func TestWikiQARecheck(t *testing.T) {
+	a := refundConversation(t)
+	path, body := a.refundRecheck()
+	first := a.say("Grant execution only. Recheck the refund window.")
+	a.runInput(first)
+	a.permission(first, 0, false, true).Want(200)
+	body["decision_input_id"] = first
+	wantBaselineWikiCode(t, a.execute(path, body), 403, "engineering_not_decider")
+	a.finish(first)
+	input := a.say("Grant decision rights and request a recheck of api/orders.go. Private context.")
+	a.runInput(input)
+	a.permission(input, 1, true, false).Want(200)
+	body["decision_input_id"] = input
+	var request verdictItem
+	a.execute(path, body).Want(201).JSON(&request)
+	var list verdictList
+	history := a.asAgent(newRequest("GET", path, nil)).Want(200).JSON(&list).Text()
+	if len(list.Items) != 1 || list.Items[0].ID != request.ID || strings.Contains(history, "Private context") {
+		t.Fatal(history)
+	}
+	v := list.Items[0]
+	if v.ActorID.String() != a.agent || v.TaskID.String() != input || v.QA == nil || !v.QA.Decider || !v.QA.RequestRecheck ||
+		v.QA.DecisionMember != testUserID || v.QA.DecisionInput != input || v.QA.DecisionReason != "" {
+		t.Fatal(v)
+	}
+	delete(body, "decision_input_id")
+	body["request_recheck"], body["verdict"] = false, "approved"
+	wantBaselineWikiCode(t, a.execute(path, body), 403, "wiki_agent_proposal_required")
+	body["recheck_of"] = request.ID
+	wantBaselineWikiCode(t, a.execute(path, body), 403, "wiki_agent_proposal_required")
+	delete(body, "recheck_of")
+	body["request_recheck"], body["verdict"] = true, "blocked"
+	wantBaselineWikiCode(t, a.execute(path, body), 422, "invalid_decision_source")
+	next := a.say("You may request a second check if the ledger needs it.")
+	body["decision_reason"] = "The ledger still uses the old window."
+	wantBaselineWikiCode(t, a.execute(path, body), 409, "wiki_input_superseded")
+	a.finish(input)
+	a.runInput(next)
+	var delegated verdictItem
+	a.execute(path, body).Want(201).JSON(&delegated)
+	if delegated.QA == nil || delegated.QA.DecisionReason != body["decision_reason"] || delegated.QA.DecisionMember != "" || delegated.QA.DecisionInput != "" {
+		t.Fatal(delegated)
+	}
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(200)
+	wantBaselineWikiCode(t, a.execute(path, body), 403, "wiki_agent_epoch_stale")
+}
+
 func TestWikiPermissionBindingEpoch(t *testing.T) {
 	a := refundConversation(t)
 	grant := a.say("Grant both decision and execution rights for refunds.")
@@ -213,6 +273,9 @@ func TestWikiClauseDecisionAccess(t *testing.T) {
 	a.permission(grant, 0, true, false).Want(200)
 	check(a.project, true)
 	check(other.project, false)
+	path, body := other.refundRecheck()
+	body["decision_reason"] = "Verify the boundary"
+	wantBaselineWikiCode(t, a.execute(path, body), 403, "wiki_agent_epoch_stale")
 }
 
 func TestWikiProjectConversation(t *testing.T) {
@@ -357,6 +420,9 @@ func TestWikiInstructionAudience(t *testing.T) {
 	wantBaselineWikiCode(t, a.call("agent", "POST", path, body), 403, "invalid_decision_source")
 	body["decision_input_id"] = input
 	wantBaselineWikiCode(t, a.call("agent", "POST", path, body), 403, "engineering_not_decider")
+	recheckPath, recheck := a.refundRecheck()
+	recheck["decision_input_id"] = input
+	wantBaselineWikiCode(t, a.execute(recheckPath, recheck), 403, "engineering_not_decider")
 	delete(body, "decision_input_id")
 	a.call("agent", "POST", path, body).Want(422)
 	body["decision_reason"] = "Within delegated scope"

@@ -145,6 +145,8 @@ multica issue verdict record <issue-id> --stage qa --verdict blocked --request-r
 multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
 ```
 
+In project chat, a project decision-maker can say "Please recheck `render.go` in the checkout PR after the masking change." A Wiki Agent with permission to decide can request the check. It uses `--decision-input` to cite the member’s instruction or `--decision-reason` to explain a decision it made under delegation. An independent QA reviewer signs the result.
+
 Boundary checks skip standard libraries and ordinary third-party packages. Imports of internal code, resources and explicitly mapped packages follow the Wiki model’s directed relationships. `boundary_uncertain` means evidence is missing. The agent can run `multica issue boundary-check get <issue-id> --pr <number>`, investigate ownership and manifests at that commit, then rerun with `--changed-files`. Supply `"imports": []` only when analysis confirms there are no imports. Remaining gaps follow the project’s release policy.
 
 ## Multiple workspaces

@@ -26,7 +26,8 @@ RETURNING *;
 -- this request may discharge it, even when two requests cover the same file.
 SELECT EXISTS (
     SELECT 1 FROM issue_review_verdict
-    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3 AND pull_request_id = $4 AND id = $5
+    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3
+      AND pull_request_kind = $4 AND pull_request_id = $5 AND id = $6
       AND stage_kind = 'qa' AND verdict = 'blocked' AND qa_record->>'request_recheck' = 'true'
       AND reviewed_paths <@ sqlc.arg(paths)::jsonb
       AND NOT (target_project_ids && sqlc.arg(hidden_ids)::uuid[])

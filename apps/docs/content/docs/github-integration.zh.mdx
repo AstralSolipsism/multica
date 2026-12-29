@@ -145,6 +145,8 @@ multica issue verdict record <issue-id> --stage qa --verdict blocked --request-r
 multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
 ```
 
+项目拍板人可以在项目对话里说"结算页面改了遮罩，请重验这个 PR 的 `render.go`"。有裁决权的 Wiki 智能体用 `--decision-input` 引用拍板人的原话，受托自主决定时用 `--decision-reason` 说明理由。智能体在对话中只能发起重验，结果由独立 QA 签署。
+
 边界检查跳过标准库和普通第三方包。内部代码、资源和显式映射包的导入按 Wiki 模型的有向关系核验。`boundary_uncertain` 表示依据不足。智能体可运行 `multica issue boundary-check get <issue-id> --pr <number>` 查看缺项，调查对应提交的文件归属和模块清单，用 `--changed-files` 补证重跑。仅在解析确认没有导入时提供 `"imports": []`。仍未覆盖的部分沿用项目放行策略。
 
 ## 多个工作区
