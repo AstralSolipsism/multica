@@ -58,9 +58,14 @@ test("an ordinary change is detected as none and skips the review; a full run re
   const full = s.run({ base: "origin/main", head: "main", branch: "main", event: "schedule" });
   assert.equal(full.answer, "true");
   assert.equal(full.review.status, 0, full.review.stdout);
+});
 
+test("a managed host alone triggers the review on an ordinary branch", (t) => {
+  const s = job(t);
+  git(s.cwd, "checkout", "--quiet", "-b", "feature/x", "main");
   commit(s.cwd, "break a managed host", { "host.go": "package host\n\nfunc Upstream() {}\n\nfunc other() {}\n// growth\n" });
   const managed = s.run({ base: "origin/main", head: "feature/x", branch: "feature/x" });
+  assert.ok(managed.detect.stderr.includes("changes managed hosts: host.go"));
   assert.equal(managed.answer, "true");
   assert.equal(managed.review.status, 1);
   assert.ok(managed.review.stdout.includes("anchor not found"));

@@ -309,6 +309,9 @@ test("detect: sync branches, merged upstream ancestry and gate changes need the 
   git(s.cwd, "checkout", "--quiet", "-b", "feature", "main");
   commit(s.cwd, "ordinary", { "feature.txt": "x\n" });
   assert.equal(detect({ head: "feature" }).sync, false);
+  commit(s.cwd, "remove host", { "host.go": null });
+  assert.equal(detect({ head: "feature" }).reason, "changes managed hosts: host.go");
+  assert.equal(detect({ head: "feature", ledger: { ...RULES, thinPlugs: [] } }).sync, false);
   git(s.cwd, "checkout", "--quiet", "-b", "gate", "main");
   commit(s.cwd, "gate change", { "scripts/upstream-sync/ledger.json": "{}\n" });
   assert.equal(detect({ head: "gate" }).reason, "changes the sync gate: scripts/upstream-sync/ledger.json");

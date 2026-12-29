@@ -26,9 +26,10 @@ export function checkImports(cwd, head, conflicts) {
     }
     const source = ts.createSourceFile("/" + path, contents.get(oid).toString(), ts.ScriptTarget.Latest);
     function visit(node) {
-      const spec = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-        ? node.arguments[0] : node.moduleSpecifier;
-      if (spec && ts.isStringLiteralLike(spec) && (spec.text.startsWith("./") || spec.text.startsWith("../"))) {
+      let spec = node.moduleSpecifier;
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) spec = node.arguments[0];
+      if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) spec = node.argument.literal;
+      if (spec && ts.isStringLiteralLike(spec) && spec.text.startsWith(".") && ts.isExternalModuleNameRelative(spec.text)) {
         // Bundler assets (stylesheets, images) can be exact files without TS declarations.
         const target = ts.resolveModuleName(spec.text, source.fileName, options, host).resolvedModule?.resolvedFileName
           ?? posix.resolve(posix.dirname(source.fileName), spec.text);
