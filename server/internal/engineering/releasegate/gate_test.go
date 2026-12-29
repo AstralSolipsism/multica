@@ -80,3 +80,34 @@ func TestEnforceGateRejectsStalePatch(t *testing.T) {
 		t.Fatal("stale exemption accepted")
 	}
 }
+
+func TestQARechecksStayScopedToRequestAndPR(t *testing.T) {
+	p := Policy{ReleaseGateMode: "enforce"}
+	in := Input{Target: "merge", PR: "a", Expected: Patch{Head: "head", Base: "base"},
+		Patches: []clauses.Patch{{ID: "a", Head: "head", Base: "base"}, {ID: "b", Head: "head", Base: "base"}},
+		Verdicts: []clauses.Verdict{
+			{PR: "a", Stage: "qa", Latest: true, Outcome: "approved", Validity: "valid", RecheckID: "first"},
+			{PR: "a", Stage: "qa", Latest: true, Outcome: "blocked", Validity: "valid", RecheckID: "second"},
+			{PR: "b", Stage: "qa", Latest: true, Outcome: "blocked", Validity: "valid", RecheckID: "other"},
+		}}
+	check := func(allowed bool, id string) {
+		t.Helper()
+		r := p.Evaluate(in)
+		if r.Allowed != allowed || id == "" && len(r.Missing) != 0 || id != "" && (len(r.Missing) != 1 || r.Missing[0].Code != "qa_recheck_required" || !strings.Contains(r.Missing[0].Recovery, "--recheck-of "+id)) {
+			t.Fatal(r)
+		}
+	}
+	check(false, "second")
+	p.ReleaseGateMode = "warn"
+	check(true, "second")
+	p.ReleaseGateMode = "off"
+	check(true, "")
+	p.ReleaseGateMode = "enforce"
+	in.Verdicts[1].Outcome = "approved"
+	check(true, "")
+	in.Verdicts[0].Validity = "stale_contract"
+	check(false, "first")
+	in.Verdicts[0].Validity = "valid"
+	in.Verdicts[0].Evidence = []clauses.Evidence{{TestPassed: true, Unavailable: true}}
+	check(false, "first")
+}

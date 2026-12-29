@@ -17,9 +17,20 @@ SELECT 'vcs'::text, vcs.* FROM vcs;
 INSERT INTO issue_review_verdict (
     workspace_id, project_id, issue_id, pull_request_kind, pull_request_id, head_sha, base_sha,
     stage_kind, verdict, reviewed_paths, contract_snapshot_sha256, target_project_ids,
-    clause_versions, summary, evidence_refs, actor_type, actor_id, task_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+    clause_versions, summary, evidence_refs, actor_type, actor_id, task_id, qa_record
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 RETURNING *;
+
+-- name: CanAnswerQARecheck :one
+-- The caller already holds the issue lock. Only an explicit response to
+-- this request may discharge it, even when two requests cover the same file.
+SELECT EXISTS (
+    SELECT 1 FROM issue_review_verdict
+    WHERE workspace_id = $1 AND project_id = $2 AND issue_id = $3 AND pull_request_id = $4 AND id = $5
+      AND stage_kind = 'qa' AND verdict = 'blocked' AND qa_record->>'request_recheck' = 'true'
+      AND reviewed_paths <@ sqlc.arg(paths)::jsonb
+      AND NOT (target_project_ids && sqlc.arg(hidden_ids)::uuid[])
+);
 
 -- name: ListReviewVerdicts :many
 -- Use the delivery that preceded this decision, even if the run later

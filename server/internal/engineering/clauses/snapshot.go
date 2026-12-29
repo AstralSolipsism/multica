@@ -93,6 +93,8 @@ type Reviewer struct {
 // move an old approval to the current page or the current target.
 type Verdict struct {
 	Reviewer
+	// A scoped request and each answer to it share the request verdict ID.
+	RecheckID      string     `json:"qa_recheck_id,omitempty"`
 	SourceMismatch bool       `json:"source_mismatch,omitempty"`
 	ID             string     `json:"id"`
 	PR             string     `json:"pull_request_id"`
@@ -112,6 +114,7 @@ type Verdict struct {
 // separate from the requirements of a particular release operation.
 type PatchReviews struct {
 	Admission, Review, QA *Verdict
+	Rechecks              []*Verdict
 }
 
 // LatestReviews consumes a newest-first timeline. A re-review replaces a
@@ -128,12 +131,28 @@ func LatestReviews(pr string, verdicts []Verdict) PatchReviews {
 		case "primary_review", "re_review":
 			result.Review = v
 		case "qa":
-			result.QA = v
+			if v.RecheckID != "" {
+				result.Rechecks = append(result.Rechecks, v)
+			} else {
+				result.QA = v
+			}
 		case "admission":
 			result.Admission = v
 		}
 	}
 	return result
+}
+
+// Each request has its own latest decision. A scoped approval cannot
+// replace the general QA decision or clear a separate request.
+func (r PatchReviews) PendingRechecks() []string {
+	var pending []string
+	for _, v := range r.Rechecks {
+		if !v.Approved() || v.MissingTestResult() || r.Review.Approved() && r.Review.Reviewer == v.Reviewer {
+			pending = append(pending, v.RecheckID)
+		}
+	}
+	return pending
 }
 
 func (v *Verdict) Approved() bool {

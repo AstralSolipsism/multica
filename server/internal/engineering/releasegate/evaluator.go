@@ -128,6 +128,11 @@ func (p Policy) Evaluate(in Input) Result {
 		if a := reviews.Admission; a != nil && (a.Outcome == "blocked" || a.Outcome == "changes_requested") && p.RequireReview {
 			r.checkVerdict(prefix, "admission", a)
 		}
+		if in.Target != "qa" {
+			for _, id := range reviews.PendingRechecks() {
+				r.miss("qa_recheck_required", prefix+"QA recheck "+id+" is pending.", "Verify the requested paths independently and record QA approval with --recheck-of "+id+".")
+			}
+		}
 		if exempt(reviews.Admission) {
 			continue
 		}

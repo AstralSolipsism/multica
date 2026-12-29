@@ -136,6 +136,15 @@ La tâche et `multica issue boundary-check get <issue-id>` indiquent les compara
 
 La matrice de traçabilité et la vérification de livraison indiquent les sources par PR. Une référence générale fournit du contexte. Une personne chargée de la revue ou de la QA peut confirmer un résultat avec `--test-passed-ref` lors de son approbation. Pour que la CI suffise, chaque entrée obligatoire `metadata.test` doit correspondre par son nom complet à un seul contrôle GitHub App réussi sur le commit actuel. Une PR au vert ne suffit pas. Consultez les justificatifs des décisions passées avec `multica issue release-check <issue-id> --history`.
 
+Les nouveaux avis QA conservent la justification de l’habilitation au moment de la signature. Un changement de responsable ne concerne que les signatures à venir. Les anciens avis sans cette information restent soumis au workflow actuel.
+
+Le responsable QA désigné ou un décideur du projet peut demander une nouvelle vérification de fichiers précis. Relevez l’identifiant de la demande avec `multica issue verdict list <issue-id>`. La validation QA indépendante doit citer la demande et couvrir tous les chemins indiqués. Répétez `--reviewed-path` pour chaque fichier. Chaque demande est suivie séparément de l’avis QA général.
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
 Le contrôle ignore les bibliothèques standard et les paquets tiers ordinaires. Les imports de code interne, de ressources et de paquets explicitement associés suivent le sens des relations du Wiki. `boundary_uncertain` indique un manque de données. L’agent peut exécuter `multica issue boundary-check get <issue-id> --pr <number>`, vérifier les composants et les manifestes du commit, puis relancer le contrôle avec `--changed-files`. Indiquez `"imports": []` uniquement si l’analyse confirme l’absence d’imports. La politique de livraison du projet s’applique aux cas non couverts.
 
 ## Plusieurs espaces de travail

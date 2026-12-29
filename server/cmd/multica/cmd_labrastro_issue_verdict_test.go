@@ -49,6 +49,14 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
 		if r.Method == http.MethodPost {
+			if body["request_recheck"] == true {
+				fmt.Fprint(w, `{"id":"request","qa_record":{"request_recheck":true},"reviewed_paths":["render.go"]}`)
+				return
+			}
+			if body["recheck_of"] == baselineTestPageID {
+				fmt.Fprintf(w, `{"qa_record":{"recheck_of":"%s"},"reviewed_paths":["render.go"]}`, baselineTestPageID)
+				return
+			}
 			fmt.Fprint(w, `{"id":"recorded","validity":"valid","verdict":"approved","latest":true,
 				"evidence_refs":[{"kind":"comment","id":"note"},{"kind":"attachment","id":"log","test_passed":true}]}`)
 			return
@@ -97,5 +105,12 @@ func testVerdictPaths(t *testing.T, patch, path string) {
 	q = calls()[4].Query
 	if q.Get("since") != baselineTestRevisionID || q.Get("base_sha") != "base" || q.Get("head_sha") != "head" || len(q) != 3 {
 		t.Fatal(q)
+	}
+	request := []string{"record", baselineTestIssueID, "--stage", "qa", "--verdict", "blocked", "--reviewed-path", "render.go", "--summary-file", "summary.txt", "--request-recheck"}
+	if out, err := run(request...); err != nil || !strings.Contains(out, "requested QA recheck for render.go") {
+		t.Fatal(out, err)
+	}
+	if out, err := run("record", baselineTestIssueID, "--stage", "qa", "--verdict", "approved", "--reviewed-path", "render.go", "--recheck-of", baselineTestPageID); err != nil || !strings.Contains(out, "recheck of "+baselineTestPageID+" for render.go") {
+		t.Fatal(out, err)
 	}
 }

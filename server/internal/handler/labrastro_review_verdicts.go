@@ -28,7 +28,21 @@ func (h *Handler) RegisterLabrastroReviewVerdictRoutes(r chi.Router) {
 	r.Post("/verdicts", h.reviewVerdicts)
 }
 
+// The server stamps the basis on which it accepted a QA signature. The
+// signer, time, comparison, scope and supporting evidence live on the verdict.
+type qaRecord struct {
+	WorkflowID     pgtype.UUID           `json:"workflow_id"`
+	Default        bool                  `json:"default_workflow,omitempty"`
+	Handler        issueworkflow.Handler `json:"handler"`
+	ClaimedStep    string                `json:"claimed_step,omitempty"`
+	Decider        bool                  `json:"decider,omitempty"`
+	RequestRecheck bool                  `json:"request_recheck,omitempty"`
+	RecheckOf      string                `json:"recheck_of,omitempty"`
+}
+
 type verdictRequest struct {
+	RequestRecheck bool        `json:"request_recheck"`
+	RecheckOf      pgtype.UUID `json:"recheck_of"`
 	releasegate.Patch
 	PR         pgtype.UUID   `json:"pull_request_id"`
 	Stage      string        `json:"stage_kind"`
@@ -42,6 +56,7 @@ type verdictRequest struct {
 
 type verdictItem struct {
 	db.IssueReviewVerdict
+	QA             *qaRecord          `json:"qa_record,omitempty"`
 	ReviewedPaths  []string           `json:"reviewed_paths"`
 	ClauseVersions []clauses.Clause   `json:"clause_versions"`
 	EvidenceRefs   []clauses.Evidence `json:"evidence_refs"`
@@ -52,11 +67,23 @@ type verdictItem struct {
 	Components     []string `json:"affected_components,omitempty"`
 }
 
+func (v verdictItem) recheckID() string {
+	if v.QA == nil {
+		return ""
+	}
+	if v.QA.RequestRecheck {
+		return v.ID.String()
+	}
+	return v.QA.RecheckOf
+}
+
 func (v verdictItem) decision() clauses.Verdict {
-	return clauses.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
+	d := clauses.Verdict{ID: v.ID.String(), PR: v.PullRequestID.String(), Head: v.HeadSha, Base: v.BaseSha,
 		Reviewer: clauses.Reviewer{ActorType: v.ActorType, ActorID: v.ActorID.String()}, SourceMismatch: v.SourceMismatch,
 		Stage: v.StageKind, Outcome: v.Verdict, Validity: v.Validity, Latest: v.Latest, Summary: v.Summary,
 		CreatedAt: v.CreatedAt.Time, Evidence: v.EvidenceRefs}
+	d.RecheckID = v.recheckID()
+	return d
 }
 
 type reviewPatch struct {
@@ -69,12 +96,13 @@ type reviewPatch struct {
 }
 
 type verdictList struct {
-	contract     releasegate.Contract
-	boundaryGaps map[string]boundaries.Finding
-	Digest       string         `json:"contract_snapshot_sha256"`
-	Patches      []*reviewPatch `json:"patches"`
-	Items        []verdictItem  `json:"items"`
-	Restricted   int            `json:"restricted_cross_project_count"`
+	contract          releasegate.Contract
+	restrictedRecheck bool
+	boundaryGaps      map[string]boundaries.Finding
+	Digest            string         `json:"contract_snapshot_sha256"`
+	Patches           []*reviewPatch `json:"patches"`
+	Items             []verdictItem  `json:"items"`
+	Restricted        int            `json:"restricted_cross_project_count"`
 }
 
 var reviewStages = []string{"admission", "primary_review", "re_review", "qa"}
@@ -161,6 +189,49 @@ func (w reviewWorkflow) accepts(stage, creatorType string, creatorID pgtype.UUID
 	return actor.kind == kind && actor.id == id
 }
 
+// A project decision-maker can request a check without taking over the
+// assigned reviewer's authority to approve it. An unassigned workflow keeps
+// its existing open signing rule, but grants no additional decision rights.
+func (w reviewWorkflow) authorizeVerdict(ctx context.Context, q *db.Queries, issue db.Issue, source reviewSource, req verdictRequest) (*qaRecord, error) {
+	denied := baselineError(403, "review_source_mismatch")
+	if w.def == nil {
+		return nil, denied
+	}
+	accepted := w.accepts(req.Stage, issue.CreatorType, issue.CreatorID, source)
+	step, _ := w.def.Step("qa")
+	decider := req.RequestRecheck && (!accepted || !step.HandsOff())
+	if decider {
+		if source.kind != "member" {
+			return nil, denied
+		}
+		member, err := q.LabrastroLockEngineeringMember(ctx, db.LabrastroLockEngineeringMemberParams{WorkspaceID: issue.WorkspaceID, UserID: source.id})
+		if err != nil {
+			return nil, err
+		}
+		config, err := q.LabrastroGetEngineering(ctx, db.LabrastroGetEngineeringParams{WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID})
+		if err != nil {
+			return nil, err
+		}
+		state := engineeringState{project: w.project, config: config}
+		accepted = state.memberDecider(member)
+	}
+	if !accepted {
+		return nil, denied
+	}
+	if req.Stage != "qa" {
+		return nil, nil
+	}
+	proof := &qaRecord{WorkflowID: w.def.ID, Default: w.def.IsDefault, Handler: step.Handler,
+		ClaimedStep: source.step, RequestRecheck: req.RequestRecheck, Decider: decider}
+	if !step.HandsOff() {
+		proof.Handler.Type = issueworkflow.HandlerNone
+	}
+	if req.RecheckOf.Valid {
+		proof.RecheckOf = req.RecheckOf.String()
+	}
+	return proof, nil
+}
+
 func (h *Handler) reviewVerdicts(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadIssueForUserWithDescription(w, r, chi.URLParam(r, "id"), false)
 	if !ok {
@@ -243,6 +314,10 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if !slices.Contains(reviewStages, req.Stage) || !slices.Contains([]string{"approved", "changes_requested", "exempted", "blocked"}, req.Verdict) {
 		return item, baselineError(422, "invalid_review_verdict")
 	}
+	if req.RequestRecheck && (req.Stage != "qa" || req.Verdict != "blocked" || strings.TrimSpace(req.Summary) == "" && len(req.Evidence) == 0) ||
+		req.RecheckOf.Valid && (req.Stage != "qa" || req.Verdict != "approved") {
+		return item, baselineError(422, "invalid_qa_recheck")
+	}
 	if len(req.TestPassed) > 0 && (req.Stage == "admission" || req.Verdict != "approved") {
 		return item, baselineError(422, "invalid_review_evidence")
 	}
@@ -297,8 +372,16 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	if !workflows[issue.ProjectID].accepts(req.Stage, issue.CreatorType, issue.CreatorID, source) {
-		return item, baselineError(403, "review_source_mismatch")
+	item.QA, err = workflows[issue.ProjectID].authorizeVerdict(ctx, q, issue, source, req)
+	if err != nil {
+		return item, err
+	}
+	var stamp []byte
+	if item.QA != nil {
+		stamp, err = json.Marshal(item.QA)
+		if err != nil {
+			return item, err
+		}
 	}
 	evidence, err := q.ReviewEvidence(ctx, db.ReviewEvidenceParams{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, Ids: req.Evidence, PassedIds: req.TestPassed})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -322,7 +405,20 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
+	if req.RecheckOf.Valid {
+		ok, err := q.CanAnswerQARecheck(ctx, db.CanAnswerQARecheckParams{
+			WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID, PullRequestID: req.PR,
+			ID: req.RecheckOf, Paths: files, HiddenIds: hidden.IDs(),
+		})
+		if err != nil {
+			return item, err
+		}
+		if !ok {
+			return item, baselineError(422, "invalid_qa_recheck_scope")
+		}
+	}
 	row, err := q.CreateReviewVerdict(ctx, db.CreateReviewVerdictParams{
+		QaRecord:    stamp,
 		WorkspaceID: issue.WorkspaceID, ProjectID: issue.ProjectID, IssueID: issue.ID, PullRequestKind: pr.Kind, PullRequestID: req.PR,
 		HeadSha: pr.HeadSha, BaseSha: pr.BaseSha, StageKind: req.Stage, Verdict: req.Verdict, ReviewedPaths: files,
 		ContractSnapshotSha256: contract.Digest, TargetProjectIds: slices.Compact(projects), ClauseVersions: versions,
@@ -331,7 +427,7 @@ func (h *Handler) recordReviewVerdict(r *http.Request, issue db.Issue, req verdi
 	if err != nil {
 		return item, err
 	}
-	item = verdictItem{IssueReviewVerdict: row, ReviewedPaths: paths, ClauseVersions: contract.Clauses, Latest: true}
+	item.IssueReviewVerdict, item.ReviewedPaths, item.ClauseVersions, item.Latest = row, paths, contract.Clauses, true
 	if err = json.Unmarshal(evidence, &item.EvidenceRefs); err != nil {
 		return item, err
 	}
@@ -400,7 +496,7 @@ func loadReviewTimeline(ctx context.Context, q *db.Queries, issue db.Issue, hidd
 	}
 	list, err := view.assessVerdicts(ctx, q, hidden, rows, patches, opts.query)
 	list.contract = contract
-	list.contract.Incomplete = !active || contract.Incomplete
+	list.contract.Incomplete = !active || contract.Incomplete || list.restrictedRecheck
 	if err != nil {
 		return result, err
 	}
@@ -489,26 +585,36 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 		result.Patches = append(result.Patches, &p)
 	}
 	type decision struct {
-		pr    pgtype.UUID
-		stage string
+		pr      pgtype.UUID
+		stage   string
+		recheck string
 	}
 	seen := map[decision]bool{}
 	matched := false
 	for _, record := range rows {
 		row := record.IssueReviewVerdict
 		pr := row.PullRequestID
-		key := decision{pr, row.StageKind}
+		item := verdictItem{IssueReviewVerdict: row}
+		if row.QaRecord != nil {
+			if err = json.Unmarshal(row.QaRecord, &item.QA); err != nil {
+				return result, err
+			}
+		}
+		key := decision{pr, row.StageKind, item.recheckID()}
 		historical := !view.active || row.ProjectID != view.issue.ProjectID
 		latest := !historical && !seen[key]
+		item.Latest, item.Historical = latest, historical
 		if latest {
 			seen[key] = true
 		}
 		// A hidden later decision must never revive an older approval.
 		if !hidden.CanSeeProject(row.ProjectID) || !hidden.CanSeeProjects(row.TargetProjectIds) {
 			result.Restricted++
+			if latest && key.recheck != "" {
+				result.restrictedRecheck = true
+			}
 			continue
 		}
-		item := verdictItem{IssueReviewVerdict: row, Latest: latest, Historical: historical}
 		if err = json.Unmarshal(row.EvidenceRefs, &item.EvidenceRefs); err != nil {
 			return result, err
 		}
@@ -539,10 +645,14 @@ func (view verdictContext) assessVerdicts(ctx context.Context, q *db.Queries, hi
 			item.Assessment = releasegate.Assess(nil, patch, view.contract, nil, false)
 		} else {
 			item.Assessment = releasegate.Assess(&review, patch, view.contract, paths, complete)
-			source := reviewSource{row.ActorType, row.ActorID, record.ClaimedStep}
-			item.SourceMismatch = !view.workflow.accepts(row.StageKind, record.CreatorType, record.CreatorID, source)
+			// A later handoff only changes who can sign next. Legacy records
+			// without signing evidence retain their original roster check.
+			if row.StageKind != "qa" || item.QA == nil || !item.QA.WorkflowID.Valid && !item.QA.Default {
+				source := reviewSource{row.ActorType, row.ActorID, record.ClaimedStep}
+				item.SourceMismatch = !view.workflow.accepts(row.StageKind, record.CreatorType, record.CreatorID, source)
+			}
 		}
-		if current != nil && latest {
+		if current != nil && latest && key.recheck == "" {
 			current.Validity[row.StageKind] = item.Validity
 		}
 		result.Items = append(result.Items, item)

@@ -95,7 +95,7 @@ func (m *Matrix) Assess(issue string, applicable bool, patches []clauses.Patch, 
 		}
 		implementation = implementation && ready && (r.Review.Approved() || r.QA.Approved())
 		reviews = reviews && current && r.Review.Approved()
-		qas = qas && current && r.QA.Approved() && !r.SameReviewer()
+		qas = qas && current && r.QA.Approved() && !r.SameReviewer() && len(r.PendingRechecks()) == 0
 		passed, evidence := r.TestsPassed(p, applicable)
 		patches[i].TestEvidence = evidence
 		tests = tests && current && !missingTest && passed

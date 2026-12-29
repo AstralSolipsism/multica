@@ -223,7 +223,7 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 			advance("summarizing")
 			var list verdictList
 			testutil.Call(t, testHandler.reviewVerdicts, f.request("member", "GET", "/verdicts", nil, map[string]string{"id": issue})).Want(200).JSON(&list)
-			if len(list.Items) < 2 || slices.ContainsFunc(list.Items, func(v verdictItem) bool { return v.SourceMismatch }) {
+			if len(list.Items) < 2 || list.Items[0].QA == nil || list.Items[0].QA.Handler.ID != qa || list.Items[0].QA.ClaimedStep != "qa" || slices.ContainsFunc(list.Items, func(v verdictItem) bool { return v.SourceMismatch }) {
 				t.Fatal("advancing a run invalidated its verdict", list.Items)
 			}
 			read := func() traceRow {
@@ -239,11 +239,16 @@ func TestTraceabilityWorkflowSources(t *testing.T) {
 				t.Fatal(got)
 			}
 			handoff("qa", "member", f.adminUser)
-			if body := updateIssueForTest(t, issue, map[string]any{"status": "done"}).Want(409).Text(); !strings.Contains(body, "qa_source_mismatch") {
-				t.Fatal(body)
-			}
-			if got := read(); got.Current == traceability.Verified || !got.Bindings[0].Verdicts[0].SourceMismatch || len(got.History) != len(list.Items) {
+			// Changing the next signer cannot revoke a valid attestation.
+			post("task", "qa", "").Want(403)
+			f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(200)
+			if got := read(); got.Current != traceability.Verified || got.Bindings[0].Verdicts[0].ActorID != qa || len(got.History) != len(list.Items) {
 				t.Fatal(got)
+			}
+			// Unstamped records retain the previous conservative check.
+			dbfx.Exec(t, "UPDATE issue_review_verdict SET qa_record=NULL WHERE issue_id=$1 AND stage_kind='qa'", issue)
+			if body := f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(409).Text(); !strings.Contains(body, "qa_source_mismatch") {
+				t.Fatal(body)
 			}
 			handoff("qa", "agent", qa)
 			updateIssueForTest(t, issue, map[string]any{"status": "done"}).Want(200)
@@ -736,4 +741,74 @@ func TestEngineeringSharedPR(t *testing.T) {
 	check()
 	a.f.enable()
 	check(one)
+}
+
+func TestTraceabilityScopedQARecheck(t *testing.T) {
+	env := newIssueBaselineTestEnv(t, false)
+	f := env.f
+	createTestCustomStatus(t, "qa", "started")
+	issue := dbfx.Issue(t, "Recheck rendering", testutil.Cols{"project_id": f.project})
+	env.change(issue)
+	pr, post := traceDelivery(t, &f, issue)
+	f.setRelease("enforce")
+	post("member", "primary_review", "").Want(201)
+	passed := dbfx.Comment(t, issue, "Tests passed")
+	post("admin", "qa", passed).Want(201)
+	info, _ := readContractContext(f, issue, "member")
+	paths := []string{"render/view.go", "render/mask.go"}
+	body := map[string]any{"stage_kind": "qa", "verdict": "blocked", "request_recheck": true, "summary": "Check occlusion",
+		"pull_request_id": pr, "head_sha": strings.Repeat("a", 40), "base_sha": strings.Repeat("b", 40),
+		"reviewed_paths": paths, "contract_snapshot_sha256": info.Preview.SnapshotSHA256}
+	record := func(actor string) *testutil.Response {
+		return testutil.Call(t, testHandler.reviewVerdicts, f.request(actor, "POST", "/verdicts", body, map[string]string{"id": issue}))
+	}
+	check := func(status int) {
+		t.Helper()
+		resp := f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(status).Text()
+		var got struct{ Items []traceRow }
+		f.matrix("issue=" + issue).Want(200).JSON(&got)
+		cells := got.Items[0].Bindings[0].Cells
+		if strings.Contains(resp, "qa_recheck_required") != (status == 409) || (cells.QA == traceability.Verified) != (status == 200) || cells.Tests != traceability.Verified {
+			t.Fatal(cells, resp)
+		}
+	}
+	check(200)
+	record("member").Want(403)
+	var request verdictItem
+	record("admin").Want(201).JSON(&request)
+	if request.QA == nil || !request.QA.Decider || !request.QA.RequestRecheck || request.ActorID.String() != f.adminUser {
+		t.Fatal(request)
+	}
+	check(409)
+	f.checkRelease(issue, map[string]any{"target_status": "qa"}).Want(200)
+	wf := createTestWorkflow(t, "Recheck "+workflowTestSuffix(), "in_progress", "qa")
+	setProjectWorkflow(t, f.project, map[string]any{"workflow_id": wf.ID}).Want(200)
+	handoff := func(user string) {
+		t.Helper()
+		setWorkflowHandoff(t, wf.ID, "qa", map[string]any{"handler": map[string]string{"type": "member", "id": user}}).Want(200)
+		check(409)
+	}
+	handoff(f.memberUser)
+	post("admin", "qa", passed).Want(403)
+	handoff(f.adminUser)
+	post("admin", "qa", passed).Want(201)
+	check(409)
+	body["verdict"], body["request_recheck"], body["recheck_of"] = "approved", false, request.ID.String()
+	body["reviewed_paths"] = paths[:1]
+	record("admin").Want(422)
+	body["reviewed_paths"] = paths
+	handoff(f.memberUser)
+	record("member").Want(201) // The reviewer cannot supply independent QA.
+	check(409)
+	handoff(f.adminUser)
+	var answer verdictItem
+	record("admin").Want(201).JSON(&answer)
+	if answer.QA == nil || answer.QA.RecheckOf != request.ID.String() || answer.QA.Handler.ID != f.adminUser || answer.QA.Decider {
+		t.Fatal(answer)
+	}
+	check(200)
+	dbfx.Exec(t, "UPDATE github_pull_request SET head_sha='new' WHERE id=$1", pr)
+	if got := f.checkRelease(issue, map[string]any{"target_status": "done"}).Want(409).Text(); !strings.Contains(got, "qa_recheck_required") {
+		t.Fatal(got)
+	}
 }

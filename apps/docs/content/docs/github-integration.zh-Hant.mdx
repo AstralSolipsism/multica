@@ -136,6 +136,15 @@ PR 是怎麼關聯上的，不影響結果：標題、分支名和正文裡的 `
 
 追溯矩陣和放行檢查會依 PR 列出測試依據。一般引用僅提供參考資料。審查者或 QA 可在通過的結論中用 `--test-passed-ref` 明確確認測試結果。若只靠 CI 滿足測試要求，每個必要的 `metadata.test` 項目都必須以完整名稱唯一對應到目前提交中成功的 GitHub App 檢查。單靠 PR 整體綠燈並不足夠。執行 `multica issue release-check <issue-id> --history` 可查閱歷次檢查記錄的依據。
 
+新 QA 結論會記錄簽署時的資格依據。更換負責人只影響日後誰能簽署。缺少這項依據的舊紀錄仍依目前的工作流程檢查。
+
+指定的 QA 或專案決策者可要求重新檢查特定檔案。使用 `multica issue verdict list <issue-id>` 查詢要求 ID。獨立 QA 核准時須引用該要求並涵蓋所有指定路徑。多個檔案可重複使用 `--reviewed-path`。每次複查與整體驗收分開記錄。
+
+```sh
+multica issue verdict record <issue-id> --stage qa --verdict blocked --request-recheck --reviewed-path render.go --summary-file reason.txt
+multica issue verdict record <issue-id> --stage qa --verdict approved --recheck-of <request-id> --reviewed-path render.go
+```
+
 邊界檢查會略過標準函式庫和一般第三方套件。內部程式碼、資源和明確對應套件的匯入依 Wiki 模型的有向關係核驗。`boundary_uncertain` 表示依據不足。AI 代理可執行 `multica issue boundary-check get <issue-id> --pr <number>` 查看缺項，調查該次提交的檔案歸屬和模組清單，再用 `--changed-files` 補齊資料並重跑。僅在解析確認沒有匯入時提供 `"imports": []`。仍未涵蓋的部分依專案放行政策處理。
 
 ## 多個工作區
