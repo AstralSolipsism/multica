@@ -309,6 +309,42 @@ test("runGates skips a gate whose toolchain is absent instead of reporting it gr
   assert.deepEqual(clean.map((gate) => [gate.status, gate.note]), [["skipped", "definitely-missing-command-xyz is not installed"], ["skipped", "typescript is not installed"], ["pass", ""]]);
 });
 
+test("the snapshot gate resolves relative imports independently of unrelated conflicts", (t) => {
+  const { clone } = remotes(t);
+  const repo = fileURLToPath(new URL("../../", import.meta.url));
+  const check = (conflicts) => {
+    const gates = defaultGates({ cwd: clone, repo, root: clone, base: "HEAD", head: "HEAD", conflicts });
+    return runGates(gates.filter((gate) => gate.id === "imports"), conflicts.length)[0];
+  };
+  const caller = "packages/views/caller.tsx";
+  const target = "packages/views/widget/index.ts";
+  commit(clone, "moved widget", { [caller]: 'import "./style.css";\nexport * from "./widget";', "packages/views/style.css": "" });
+  const broken = check(["host.go"]);
+  assert.equal(broken.status, "fail");
+  assert.equal(broken.note, caller + ":2 -> ./widget");
+  commit(clone, "restore entry", { [target]: "export {};" });
+  assert.equal(check([]).status, "pass");
+  const asset = check(["packages/views/style.css"]);
+  assert.equal(asset.status, "skipped");
+  assert.equal(asset.note, "1 sources or references unverified due to conflicts");
+  assert.equal(check([target]).note, "2 sources or references unverified due to conflicts");
+  assert.equal(check([caller]).status, "skipped");
+
+  commit(clone, "directory and type imports", {
+    [caller]: 'import ".";\nimport "..";\ntype T = typeof import("./model");',
+    "outside.ts": 'import "./missing";',
+    "packages/views/ignored.js": 'import "./missing";',
+  });
+  assert.equal(check([]).note, [caller + ":1 -> .", caller + ":2 -> ..", caller + ":3 -> ./model"].join("\n"));
+  commit(clone, "restore directory entries", {
+    "packages/index.ts": "export {};",
+    "packages/views/index.ts": "export {};",
+    "packages/views/model/package.json": '{"main":"entry.js"}',
+    "packages/views/model/entry.ts": "export {};",
+  });
+  assert.equal(check([]).status, "pass");
+});
+
 test("the gate chain runs the Go tests the ledger names, and only the git-reading gates run over conflict markers", () => {
   const rules = { ...RULES, goTests: [{ id: "guards", package: "./cmd/multica", test: "TestFlagGuardsBeforeCredentials" }] };
   const gates = defaultGates({ cwd: "/clone", repo: "/repo", root: "/merged", base: "a", head: "b", rules });
@@ -318,7 +354,7 @@ test("the gate chain runs the Go tests the ledger names, and only the git-readin
   });
   assert.deepEqual(gates.filter((gate) => gate.needsCleanTree).map((gate) => gate.id), ["brand-sync", "branding", "gofmt", "guards"]);
   // The git-reading gate runs where the snapshot commit exists: the fork's clone, not the trusted checkout's scripts.
-  assert.deepEqual(gates.filter((gate) => !gate.needsCleanTree).map((gate) => [gate.id, gate.cwd, gate.command[1]]),
+  assert.deepEqual(gates.filter((gate) => !gate.needsCleanTree && gate.command).map((gate) => [gate.id, gate.cwd, gate.command[1]]),
     [["migration-numbers", "/clone", join("/repo", "scripts/check-migration-numbers.mjs")]]);
   assert.deepEqual(defaultGates({ cwd: "/clone", repo: "/repo", root: "/merged", base: "a", head: "b", rules: ledger }).filter((gate) => gate.needsCleanTree).map((gate) => gate.id),
     ["brand-sync", "branding", "gofmt", "wakeup-capture", "issue-comment-list-guards"]);

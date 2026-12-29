@@ -444,6 +444,9 @@ export function detectSync({ cwd, base, head, branch, upstreamRef, event, ledger
   if (!isAncestor(shared, base, cwd)) return { sync: true, reason: `${head} merges upstream ancestry that ${base} lacks` };
   const gate = rules.gatePaths.flatMap((rule) => branchChangedPaths(base, head, cwd, [rule]));
   if (gate.length > 0) return { sync: true, reason: `changes the sync gate: ${gate.slice(0, 3).join(", ")}` };
+  const paths = rules.thinPlugs.map((plug) => plug.path);
+  const hosts = paths.length ? branchChangedPaths(base, head, cwd, paths) : [];
+  if (hosts.length > 0) return { sync: true, reason: `changes managed hosts: ${hosts.slice(0, 3).join(", ")}` };
   return { sync: false, reason: "ordinary change" };
 }
 
