@@ -127,7 +127,7 @@ func (q *Queries) GetIssueBaselineBindingClauseIncludingRetired(ctx context.Cont
 }
 
 const getIssueBaselineBindingClauseVersion = `-- name: GetIssueBaselineBindingClauseVersion :one
-SELECT v.workspace_id, v.project_id, v.id, v.clause_id, v.revision_id, v.content_sha256, v.semantic_version_id, v.edit_kind, v.version_state, v.applies_to_scope, v.activation_rule, v.approved_by, v.approved_at, v.effective_at, v.created_at, r.revision_number FROM project_baseline_clause_version v
+SELECT v.workspace_id, v.project_id, v.id, v.clause_id, v.revision_id, v.content_sha256, v.semantic_version_id, v.edit_kind, v.version_state, v.applies_to_scope, v.activation_rule, v.approved_by, v.approved_at, v.effective_at, v.created_at, v.approved_by_type, v.activated_by_type, v.activated_by, v.activation_task_id, v.activation_input_id, v.activation_member_id, v.activation_reason, r.revision_number FROM project_baseline_clause_version v
 JOIN project_baseline_revision r ON r.workspace_id = v.workspace_id AND r.project_id = v.project_id AND r.id = v.revision_id
 WHERE v.workspace_id = $1 AND v.project_id = $2 AND v.clause_id = $3 AND v.id = $4
 `
@@ -140,22 +140,29 @@ type GetIssueBaselineBindingClauseVersionParams struct {
 }
 
 type GetIssueBaselineBindingClauseVersionRow struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ProjectID         pgtype.UUID        `json:"project_id"`
-	ID                pgtype.UUID        `json:"id"`
-	ClauseID          pgtype.UUID        `json:"clause_id"`
-	RevisionID        pgtype.UUID        `json:"revision_id"`
-	ContentSha256     string             `json:"content_sha256"`
-	SemanticVersionID pgtype.UUID        `json:"semantic_version_id"`
-	EditKind          string             `json:"edit_kind"`
-	VersionState      string             `json:"version_state"`
-	AppliesToScope    []byte             `json:"applies_to_scope"`
-	ActivationRule    pgtype.Text        `json:"activation_rule"`
-	ApprovedBy        pgtype.UUID        `json:"approved_by"`
-	ApprovedAt        pgtype.Timestamptz `json:"approved_at"`
-	EffectiveAt       pgtype.Timestamptz `json:"effective_at"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	RevisionNumber    int32              `json:"revision_number"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ProjectID          pgtype.UUID        `json:"project_id"`
+	ID                 pgtype.UUID        `json:"id"`
+	ClauseID           pgtype.UUID        `json:"clause_id"`
+	RevisionID         pgtype.UUID        `json:"revision_id"`
+	ContentSha256      string             `json:"content_sha256"`
+	SemanticVersionID  pgtype.UUID        `json:"semantic_version_id"`
+	EditKind           string             `json:"edit_kind"`
+	VersionState       string             `json:"version_state"`
+	AppliesToScope     []byte             `json:"applies_to_scope"`
+	ActivationRule     pgtype.Text        `json:"activation_rule"`
+	ApprovedBy         pgtype.UUID        `json:"approved_by"`
+	ApprovedAt         pgtype.Timestamptz `json:"approved_at"`
+	EffectiveAt        pgtype.Timestamptz `json:"effective_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ApprovedByType     pgtype.Text        `json:"approved_by_type"`
+	ActivatedByType    pgtype.Text        `json:"activated_by_type"`
+	ActivatedBy        pgtype.UUID        `json:"activated_by"`
+	ActivationTaskID   pgtype.UUID        `json:"activation_task_id"`
+	ActivationInputID  pgtype.UUID        `json:"activation_input_id"`
+	ActivationMemberID pgtype.UUID        `json:"activation_member_id"`
+	ActivationReason   pgtype.Text        `json:"activation_reason"`
+	RevisionNumber     int32              `json:"revision_number"`
 }
 
 func (q *Queries) GetIssueBaselineBindingClauseVersion(ctx context.Context, arg GetIssueBaselineBindingClauseVersionParams) (GetIssueBaselineBindingClauseVersionRow, error) {
@@ -182,6 +189,13 @@ func (q *Queries) GetIssueBaselineBindingClauseVersion(ctx context.Context, arg 
 		&i.ApprovedAt,
 		&i.EffectiveAt,
 		&i.CreatedAt,
+		&i.ApprovedByType,
+		&i.ActivatedByType,
+		&i.ActivatedBy,
+		&i.ActivationTaskID,
+		&i.ActivationInputID,
+		&i.ActivationMemberID,
+		&i.ActivationReason,
 		&i.RevisionNumber,
 	)
 	return i, err

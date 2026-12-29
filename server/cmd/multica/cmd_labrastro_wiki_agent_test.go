@@ -26,12 +26,23 @@ func TestWikiAgentCommands(t *testing.T) {
 	run("proposals", "--file", writeBaselineInput(t, `{"edit_kind":"contract_change"}`))
 	run("decide", "--proposal", baselineTestProject, "--decision", "approved_pending")
 	run("ask", "--question", "What would change?")
+	run("permissions", "--file", writeBaselineInput(t, `{"binding_epoch":1,"base_revision":0,"can_decide":false,"can_execute":true}`))
+	run("get", "--permission-revision", "1")
+	cmd := newClauseCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetArgs([]string{"activate", baselineTestProject, "clause", "--version", "version", "--decision-input", "input", "--output", "json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
 	got := calls()
-	if len(got) != 6 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
+	if len(got) != 9 || len(got[5].Body) != 1 || got[5].Body["question"] != "What would change?" {
 		t.Fatal(got)
 	}
 	if got[0].Path != "/api/projects/"+baselineTestProject+"/wiki-agent" || got[1].Method != "PATCH" || got[2].Body["component_fqn"] != "ledger" || got[2].Body["to_revision"] != 4.0 || got[3].Body["edit_kind"] != "contract_change" || got[4].Body["decision"] != "approved_pending" {
 		t.Fatal(got)
+	}
+	if got[6].Path != got[0].Path+"/permissions" || got[6].Method != "POST" || got[6].Body["can_decide"] != false || got[7].Query.Get("permission_revision") != "1" || got[8].Body["decision_input_id"] != "input" {
+		t.Fatal(got[6:])
 	}
 	if v, ok := got[1].Body["wiki_agent_id"]; !ok || v != nil {
 		t.Fatal(got[1])

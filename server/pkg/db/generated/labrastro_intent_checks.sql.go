@@ -356,7 +356,7 @@ func (q *Queries) IntentBudgetUsage(ctx context.Context, arg IntentBudgetUsagePa
 }
 
 const intentClauseVersion = `-- name: IntentClauseVersion :one
-SELECT v.workspace_id, v.project_id, v.id, v.clause_id, v.revision_id, v.content_sha256, v.semantic_version_id, v.edit_kind, v.version_state, v.applies_to_scope, v.activation_rule, v.approved_by, v.approved_at, v.effective_at, v.created_at, r.page_id, r.revision_number, p.slug
+SELECT v.workspace_id, v.project_id, v.id, v.clause_id, v.revision_id, v.content_sha256, v.semantic_version_id, v.edit_kind, v.version_state, v.applies_to_scope, v.activation_rule, v.approved_by, v.approved_at, v.effective_at, v.created_at, v.approved_by_type, v.activated_by_type, v.activated_by, v.activation_task_id, v.activation_input_id, v.activation_member_id, v.activation_reason, r.page_id, r.revision_number, p.slug
 FROM project_baseline_clause_version v
 JOIN project_baseline_revision r ON r.id=v.revision_id AND r.workspace_id=v.workspace_id AND r.project_id=v.project_id
 JOIN project_baseline_page p ON p.id=r.page_id AND p.workspace_id=v.workspace_id AND p.project_id=v.project_id
@@ -370,24 +370,31 @@ type IntentClauseVersionParams struct {
 }
 
 type IntentClauseVersionRow struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	ProjectID         pgtype.UUID        `json:"project_id"`
-	ID                pgtype.UUID        `json:"id"`
-	ClauseID          pgtype.UUID        `json:"clause_id"`
-	RevisionID        pgtype.UUID        `json:"revision_id"`
-	ContentSha256     string             `json:"content_sha256"`
-	SemanticVersionID pgtype.UUID        `json:"semantic_version_id"`
-	EditKind          string             `json:"edit_kind"`
-	VersionState      string             `json:"version_state"`
-	AppliesToScope    []byte             `json:"applies_to_scope"`
-	ActivationRule    pgtype.Text        `json:"activation_rule"`
-	ApprovedBy        pgtype.UUID        `json:"approved_by"`
-	ApprovedAt        pgtype.Timestamptz `json:"approved_at"`
-	EffectiveAt       pgtype.Timestamptz `json:"effective_at"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	PageID            pgtype.UUID        `json:"page_id"`
-	RevisionNumber    int32              `json:"revision_number"`
-	Slug              string             `json:"slug"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ProjectID          pgtype.UUID        `json:"project_id"`
+	ID                 pgtype.UUID        `json:"id"`
+	ClauseID           pgtype.UUID        `json:"clause_id"`
+	RevisionID         pgtype.UUID        `json:"revision_id"`
+	ContentSha256      string             `json:"content_sha256"`
+	SemanticVersionID  pgtype.UUID        `json:"semantic_version_id"`
+	EditKind           string             `json:"edit_kind"`
+	VersionState       string             `json:"version_state"`
+	AppliesToScope     []byte             `json:"applies_to_scope"`
+	ActivationRule     pgtype.Text        `json:"activation_rule"`
+	ApprovedBy         pgtype.UUID        `json:"approved_by"`
+	ApprovedAt         pgtype.Timestamptz `json:"approved_at"`
+	EffectiveAt        pgtype.Timestamptz `json:"effective_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ApprovedByType     pgtype.Text        `json:"approved_by_type"`
+	ActivatedByType    pgtype.Text        `json:"activated_by_type"`
+	ActivatedBy        pgtype.UUID        `json:"activated_by"`
+	ActivationTaskID   pgtype.UUID        `json:"activation_task_id"`
+	ActivationInputID  pgtype.UUID        `json:"activation_input_id"`
+	ActivationMemberID pgtype.UUID        `json:"activation_member_id"`
+	ActivationReason   pgtype.Text        `json:"activation_reason"`
+	PageID             pgtype.UUID        `json:"page_id"`
+	RevisionNumber     int32              `json:"revision_number"`
+	Slug               string             `json:"slug"`
 }
 
 func (q *Queries) IntentClauseVersion(ctx context.Context, arg IntentClauseVersionParams) (IntentClauseVersionRow, error) {
@@ -409,6 +416,13 @@ func (q *Queries) IntentClauseVersion(ctx context.Context, arg IntentClauseVersi
 		&i.ApprovedAt,
 		&i.EffectiveAt,
 		&i.CreatedAt,
+		&i.ApprovedByType,
+		&i.ActivatedByType,
+		&i.ActivatedBy,
+		&i.ActivationTaskID,
+		&i.ActivationInputID,
+		&i.ActivationMemberID,
+		&i.ActivationReason,
 		&i.PageID,
 		&i.RevisionNumber,
 		&i.Slug,

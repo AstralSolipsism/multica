@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/engineering/clauses"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -243,20 +244,38 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "clauseId")
 	actor, err := engineeringActor(r)
-	canDecide := err == nil && actor.kind == "member" && s.isDecider()
-	if r.Method == "POST" {
-		if !canDecide {
-			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
-			return
-		}
-		var req clauseApproval
-		if !decodeEngineering(w, r, &req) {
-			return
-		}
-		if err = s.transitionClause(r, id, req, actor.id, strings.HasSuffix(r.URL.Path, "/activate")); err != nil {
+	a := &wikiAgentRequest{engineeringState: s, actor: actor}
+	canDecide := err == nil && a.decider()
+	run, _ := middleware.TaskRunFromContext(ctx)
+	activate := strings.HasSuffix(r.URL.Path, "/activate")
+	if run.IsolatedWikiTurn && (activate || r.Method == http.MethodGet) {
+		a, err = s.wikiRequest(ctx, actor)
+		if err != nil {
 			writeEngineeringError(w, err)
 			return
 		}
+	}
+	if r.Method == http.MethodPost {
+		if !canDecide && !(activate && run.IsolatedWikiTurn) {
+			writeEngineeringError(w, baselineError(403, "engineering_not_decider"))
+			return
+		}
+		var req struct {
+			clauseApproval
+			decisionSource
+		}
+		if !decodeEngineering(w, r, &req) {
+			return
+		}
+		signer, err := h.signWikiDecision(ctx, a, req.decisionSource)
+		if err == nil {
+			err = s.transitionClause(r, id, req.clauseApproval, signer, activate)
+		}
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		canDecide = true
 	} else if missing, err := s.missingClausePages(ctx); err != nil {
 		writeEngineeringError(w, err)
 		return
@@ -277,6 +296,17 @@ func (h *Handler) baselineClauses(w http.ResponseWriter, r *http.Request) {
 			writeEngineeringError(w, err)
 			return
 		}
+	}
+	if r.Method == http.MethodGet && run.IsolatedWikiTurn && a.binding.WikiAgentID == actor.id {
+		p, err := a.permissions(ctx)
+		if err != nil {
+			writeEngineeringError(w, err)
+			return
+		}
+		// An isolated task may read another visible project's clauses.
+		// Its own binding only permits activation in its project.
+		task, turn, err := h.wikiTask(ctx, a, false)
+		canDecide = err == nil && p.checkTurn(task, turn) == nil && p.Decide
 	}
 	executor := h.DB
 	if s.tx != nil {
@@ -579,7 +609,7 @@ func (s *engineeringState) validateApproval(r *http.Request, executor dbExecutor
 	return nil
 }
 
-func (s *engineeringState) transitionClause(r *http.Request, id string, req clauseApproval, signer pgtype.UUID, activate bool) error {
+func (s *engineeringState) transitionClause(r *http.Request, id string, req clauseApproval, signer wikiDecision, activate bool) error {
 	ctx := r.Context()
 	var c db.ProjectBaselineClause
 	var hasRequired bool
@@ -595,7 +625,7 @@ func (s *engineeringState) transitionClause(r *http.Request, id string, req clau
 		if !c.ApprovedPendingVersionID.Valid || req.Version != c.ApprovedPendingVersionID {
 			return baselineError(409, "clause_pending_changed")
 		}
-		return s.activateClause(ctx, c, pgtype.UUID{})
+		return s.activateClause(ctx, c, pgtype.UUID{}, signer)
 	}
 	// A client that cannot represent obligations must not replace them by omission.
 	if (hasRequired || req.Replaces.Valid) && req.Replaces != c.ApprovedPendingVersionID {
@@ -605,7 +635,7 @@ func (s *engineeringState) transitionClause(r *http.Request, id string, req clau
 		return err
 	}
 	// A transaction can start before a competing action but acquire the project lock after it.
-	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_at=clock_timestamp() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, signer, s.project.WorkspaceID, s.project.ID)
+	tag, err := s.tx.Exec(ctx, `UPDATE project_baseline_clause_version SET version_state='approved_pending',activation_rule=$3,applies_to_scope=$4,approved_by=$5,approved_by_type=$8,approved_at=clock_timestamp() WHERE workspace_id=$6 AND project_id=$7 AND clause_id=$1 AND id=$2 AND version_state='draft'`, c.ID, req.Version, req.Rule, req.Scope, signer.id, s.project.WorkspaceID, s.project.ID, signer.kind)
 	if err != nil {
 		return err
 	}
@@ -672,7 +702,7 @@ func (s *engineeringState) countClauseChanges(ctx context.Context, executor dbEx
 	return nil
 }
 
-func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID) error {
+func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBaselineClause, trigger pgtype.UUID, signer wikiDecision) error {
 	manual := !trigger.Valid
 	var v clauseVersionView
 	v.ID, v.ClauseID = c.ApprovedPendingVersionID, c.ID
@@ -701,8 +731,11 @@ func (s *engineeringState) activateClause(ctx context.Context, c db.ProjectBasel
 	}
 	_, err := s.tx.Exec(ctx, `WITH old AS (UPDATE project_baseline_clause_version SET version_state='superseded' WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$1),
  discarded AS (UPDATE project_baseline_clause_version SET version_state='retired' WHERE clause_id=$3 AND version_state='draft' AND workspace_id=$4 AND project_id=$5),
- activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=clock_timestamp() WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
- UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID, s.project.WorkspaceID, s.project.ID)
+ activated AS (UPDATE project_baseline_clause_version SET version_state='effective',effective_at=clock_timestamp(),
+ activated_by_type=NULLIF($6,''), activated_by=$7, activation_task_id=$8, activation_input_id=$9, activation_member_id=$10, activation_reason=$11
+ WHERE workspace_id=$4 AND project_id=$5 AND clause_id=$3 AND id=$2)
+ UPDATE project_baseline_clause SET effective_version_id=$2,approved_pending_version_id=null WHERE workspace_id=$4 AND project_id=$5 AND id=$3`, c.EffectiveVersionID, c.ApprovedPendingVersionID, c.ID, s.project.WorkspaceID, s.project.ID,
+		signer.kind, signer.id, signer.task, signer.input, signer.member, signer.reason)
 	return err
 }
 
@@ -771,7 +804,7 @@ func (h *Handler) activateCompletedClauses(ctx context.Context, issue db.Issue) 
 			return err
 		}
 		for _, c := range targets {
-			if err = s.activateClause(ctx, c, issue.ID); err != nil {
+			if err = s.activateClause(ctx, c, issue.ID, wikiDecision{}); err != nil {
 				return err
 			}
 		}

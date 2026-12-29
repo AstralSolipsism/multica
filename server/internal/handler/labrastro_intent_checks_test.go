@@ -70,6 +70,7 @@ func TestIntentInvestigation(t *testing.T) {
 	a := newWikiAgentFixture(t)
 	intentCleanup(t, a.project)
 	testHandler.RegisterLabrastroIntentCheckRoutes(a.route.(chi.Router))
+	a.call("session", "POST", "/permissions", map[string]any{"binding_epoch": 1, "base_revision": 0, "can_decide": true, "can_execute": true}).Want(200)
 	a.start()
 	t.Setenv("VDMJ_JAR", "")
 	req := map[string]any{"schema": "intent.v1", "request_id": "one", "page_slug": "rules", "section": "BR-4", "revision_number": 1, "candidate_markdown": localActivation(t), "lanes": []string{"design"}, "requested": map[string]int{"wall_ms": 8000, "cpu_ms": 10000, "memory_mib": 256}}
@@ -115,6 +116,7 @@ func TestIntentInvestigation(t *testing.T) {
 		t.Fatal(items)
 	}
 	decision := map[string]any{"action": "approve", "input_sha256": receipt.Digest, "grant": map[string]int{"wall_ms": 8001}}
+	a.execute("/api/projects/"+a.project+"/baseline/intent-checks/"+receipt.ID+"/confirm", decision).Want(http.StatusForbidden)
 	call("member", "POST", "/confirm", decision).Want(http.StatusForbidden)
 	call("session", "POST", "/confirm", map[string]any{"action": "approve", "input_sha256": "wrong"}).Want(409)
 	call("session", "POST", "/confirm", map[string]any{"action": "approve", "input_sha256": receipt.Digest}).Want(422)

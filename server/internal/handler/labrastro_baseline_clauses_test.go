@@ -16,8 +16,11 @@ func TestClauseMixedSave(t *testing.T) {
 	f.create("admin", "Rules", "rules", nil, nil, "## [BR-1] One\nold\n## [BR-2] Two\nold")
 	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 1, "content_markdown": "## [BR-1] One\nnew\n## [BR-2] Two\nnew", "draft_clause_keys": []string{"BR-1"}}).Want(200)
 	type version struct {
-		ID     string
-		Number int `json:"revision_number"`
+		ApprovedBy      string `json:"approved_by"`
+		ActivatedBy     string `json:"activated_by"`
+		ActivatedByType string `json:"activated_by_type"`
+		ID              string
+		Number          int `json:"revision_number"`
 	}
 	type clause struct {
 		ID        string
@@ -47,8 +50,8 @@ func TestClauseMixedSave(t *testing.T) {
 	if got.Effective.Number != 1 || got.Pending.ID != target {
 		t.Fatal(got)
 	}
-	post("admin", "activate", map[string]string{"clause_version_id": target}).Want(200).JSON(&got)
-	if got.Effective.ID != target {
+	post("session", "activate", map[string]string{"clause_version_id": target}).Want(200).JSON(&got)
+	if got.Effective.ID != target || got.Effective.ApprovedBy != f.adminUser || got.Effective.ActivatedBy != testUserID || got.Effective.ActivatedByType != "member" {
 		t.Fatal(got)
 	}
 	f.tryWrite("admin", "rules", map[string]any{"base_revision_number": 2, "content_markdown": "## [BR-1] One\nnext", "draft_clause_keys": []string{"BR-1"}}).Want(200)

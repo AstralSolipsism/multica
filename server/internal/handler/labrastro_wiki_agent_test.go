@@ -48,6 +48,7 @@ func bindWikiAgent(t *testing.T, f baselineWikiFixture) *wikiAgentFixture {
 	}
 	a.session = got.Session
 	dbfx.Cleanup(t, "DELETE FROM project_wiki_change_proposal WHERE project_id=$1", f.project)
+	dbfx.Cleanup(t, "DELETE FROM project_wiki_agent_permission WHERE project_id=$1", f.project)
 	dbfx.Cleanup(t, "DELETE FROM project_wiki_agent_config WHERE project_id=$1", f.project)
 	dbfx.Cleanup(t, "DELETE FROM chat_session WHERE id=$1", a.session)
 	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE chat_session_id=$1", a.session)

@@ -14,11 +14,13 @@ import (
 func refundConversation(t *testing.T) *wikiAgentFixture {
 	f := newBaselineWikiFixture(t)
 	f.enable()
+	dbfx.Exec(t, "UPDATE project SET lead_type='member',lead_id=$1 WHERE id=$2", testUserID, f.project)
 	f.create("session", "Refunds", "rules", nil, nil, "## [RF-1] Refund window\n30 minutes")
 	a := bindWikiAgent(t, f)
 	router := a.route.(chi.Router)
 	testHandler.RegisterLabrastroImpactPreviewRoutes(router)
 	testHandler.RegisterLabrastroImpactApplyRoutes(router)
+	router.Post("/api/projects/{id}/baseline/clauses/{clauseId}/activate", testHandler.baselineClauses)
 	router.Route("/api/issues/{id}", testHandler.RegisterLabrastroIssueClauseBindingRoutes)
 	return a
 }
@@ -72,6 +74,9 @@ func TestWikiIsolatedWriteRoutes(t *testing.T) {
 		newRequest("POST", "/api/issues/invalid/baseline-bindings", nil),
 		newRequest("POST", "/api/projects/"+a.project+"/wiki-agent/proposals/"+proposal+"/other", nil),
 		newRequest("POST", "/api/projects/"+other+"/baseline/impact-apply", nil),
+		newRequest("POST", "/api/projects/"+other+"/wiki-agent/permissions", nil),
+		newRequest("POST", "/api/projects/"+a.project+"/baseline/clauses/"+proposal+"/pending-versions", nil),
+		newRequest("POST", "/api/projects/"+other+"/baseline/clauses/"+proposal+"/activate", nil),
 		newRequest("PUT", "/api/issues/"+issue+"/baseline-bindings", nil),
 	} {
 		req.Header.Set("Authorization", "Bearer "+a.token)
@@ -132,15 +137,29 @@ func TestWikiRestrictedTurns(t *testing.T) {
 	a.rejectInstruction(proposal, input)
 }
 
+func (a *wikiAgentFixture) permission(input string, base int, decide, execute bool) *testutil.Response {
+	a.t.Helper()
+	return a.call("agent", "POST", "/permissions", map[string]any{"binding_epoch": 1, "base_revision": base, "input_id": input, "can_decide": decide, "can_execute": execute})
+}
+
+func (a *wikiAgentFixture) finish(input string) {
+	a.t.Helper()
+	dbfx.Exec(a.t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", input)
+}
+
 func TestWikiProjectConversation(t *testing.T) {
 	for _, mode := range []string{"reserved", "delegated"} {
 		t.Run(mode, func(t *testing.T) {
 			a := refundConversation(t)
-			dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
+			dbfx.Exec(t, "UPDATE project_engineering SET decider_member_ids=ARRAY[$1::uuid] WHERE project_id=$2", a.memberUser, a.project)
+			grant := a.say("Grant permission to decide and execute. You may decide refund windows up to one hour.")
+			a.runInput(grant)
+			a.permission(grant, 0, true, true).Want(200)
+			a.finish(grant)
 			cols := testutil.Cols{"project_id": a.project, "status": "todo"}
 			api, books, support := dbfx.Issue(t, "Refund API", cols), dbfx.Issue(t, "Reconcile ledger", cols), dbfx.Issue(t, "Support copy", cols)
 			dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE target_project_id=$1", a.project)
-			policy := "Always ask me first."
+			policy := "From now on ask me first. Keep your platform permissions."
 			if mode == "delegated" {
 				policy = "You decide on refund windows up to one hour. Ask above that."
 			}
@@ -153,7 +172,7 @@ func TestWikiProjectConversation(t *testing.T) {
 			approval := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "activation_rule": "on_bound_issues_done", "decision_input_id": first}
 			next := a.say("Replace support with ledger reconciliation. Both it and the API must finish.")
 			wantBaselineWikiCode(t, a.call("agent", "POST", path, approval), 409, "wiki_input_superseded")
-			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", first)
+			a.finish(first)
 			a.runInput(next)
 			ids := []string{api, books}
 			scope := map[string]any{"kind": "bound_issues", "issue_ids": ids, "required_issue_ids": ids}
@@ -164,16 +183,20 @@ func TestWikiProjectConversation(t *testing.T) {
 			if len(result.Approvals) != 1 || result.Approvals[0].Progress.Missing != 2 {
 				t.Fatal(result)
 			}
-			var history struct{ Turns []struct{ Question string } }
+			var history struct {
+				Turns      []struct{ Question string }
+				CanDecide  bool `json:"can_decide"`
+				CanExecute bool `json:"can_execute"`
+			}
 			a.call("agent", "GET", "", nil).Want(200).JSON(&history)
-			if len(history.Turns) != 4 || history.Turns[3].Question != policy {
+			if !history.CanDecide || !history.CanExecute || len(history.Turns) != 5 || history.Turns[3].Question != policy {
 				t.Fatal(history)
 			}
 			if mode == "reserved" {
 				if dbfx.Count(t, "SELECT count(*) FROM project_wiki_change_proposal WHERE id=$1 AND status='pending'", proposal) != 1 {
 					t.Fatal("preview approved the proposal")
 				}
-				dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", next)
+				a.finish(next)
 				next = a.say("Approve that corrected plan and assign both.")
 				a.runInput(next)
 				approval["decision_input_id"] = next
@@ -200,11 +223,8 @@ func TestWikiProjectConversation(t *testing.T) {
 			}
 			bind(support).Want(403)
 			bind(api).Want(200)
-			dbfx.Exec(t, "UPDATE project SET lead_id=NULL WHERE id=$1", a.project)
-			bind(books).Want(403)
-			dbfx.Exec(t, "UPDATE project SET lead_id=$1 WHERE id=$2", a.agent, a.project)
 			bind(books).Want(200)
-			dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed' WHERE id=$1", next)
+			a.finish(next)
 			a.runInput(a.say("Retry the API assignment."))
 			bind(api).Want(200)
 			if dbfx.Count(t, "SELECT count(*) FROM issue_baseline_clause_binding WHERE target_clause_version_id=$1 AND executed_by=$2 AND execution_task_id=$3", v.ID, a.agent, next) != 2 || dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause_version WHERE id=$1 AND approved_by=$2 AND version_state='approved_pending'", v.ID, a.agent) != 1 {
@@ -221,16 +241,18 @@ func TestWikiConversationImpactReplay(t *testing.T) {
 		bad["question"] = "What changed?"
 		a.call("session", "POST", "/sessions", bad).Want(400)
 	}
-	task := a.say("Use our delegation and arrange the implementation.")
+	task := a.say("Grant execution rights only. Arrange implementation after approval.")
 	a.runInput(task)
 	proposal := a.proposeRefund()
 	path := "/proposals/" + proposal + "/decide"
 	body := map[string]any{"decision": "approved_pending", "base_revision_number": 1, "decision_reason": "Within scope"}
 	a.call("agent", "POST", path, body).Want(403)
-	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
+	a.permission(task, 0, false, true).Want(200)
+	a.call("agent", "POST", path, body).Want(403)
+	a.call("agent", "POST", path, map[string]any{"decision": "approved_pending", "base_revision_number": 1, "decision_input_id": task}).Want(403)
 	base := "/api/projects/" + a.project + "/baseline/"
 	a.execute(base+"impact-preview", map[string]any{"page_slug": "rules", "proposal_id": proposal}).Want(200)
-	a.call("agent", "POST", path, body).Want(200)
+	a.call("session", "POST", path, map[string]any{"decision": "approved_pending"}).Want(200)
 	var plan impactPlan
 	a.execute(base+"impact-preview", map[string]any{"page_slug": "rules", "from_revision": 1, "to_revision": 2}).Want(200).JSON(&plan)
 	var result impactResult
@@ -255,6 +277,9 @@ func TestWikiInstructionAudience(t *testing.T) {
 	other := a.say("Private instruction")
 	input := a.call("member", "POST", "/sessions", map[string]any{"question": "They said to approve."}).Want(202).Map()["task_id"].(string)
 	a.runInput(input)
+	// The credential belongs to an owner, but the speaker is a member.
+	a.permission(input, 0, true, true).Want(403)
+	a.permission(other, 0, true, true).Want(403)
 	if strings.Contains(a.call("agent", "GET", "", nil).Want(200).Body.String(), "Private instruction") {
 		t.Fatal("another member's turn leaked")
 	}
@@ -275,5 +300,102 @@ func TestWikiInstructionAudience(t *testing.T) {
 	a.call("agent", "POST", path, body).Want(403)
 	if dbfx.Count(t, "SELECT count(*) FROM project_wiki_change_proposal WHERE project_id=$1 AND status='pending'", a.project) != 1 {
 		t.Fatal("unexpected approval")
+	}
+}
+
+func TestWikiPermissionAndManualActivation(t *testing.T) {
+	a := refundConversation(t)
+	issue := dbfx.Issue(t, "Refund API", testutil.Cols{"project_id": a.project, "status": "todo"})
+	dbfx.Cleanup(t, "DELETE FROM issue_baseline_clause_binding WHERE target_project_id=$1", a.project)
+	grant := a.say("Allow execution only. Bind the approved refund API change.")
+	a.runInput(grant)
+	proposal := "/proposals/" + a.proposeRefund() + "/decide"
+	ids := []string{issue}
+	approval := map[string]any{"decision": "approved_pending", "activation_rule": "manual_decider", "applies_to_scope": map[string]any{"kind": "bound_issues", "issue_ids": ids, "required_issue_ids": ids}}
+	var result struct{ Approvals []approvalReceipt }
+	a.call("session", "POST", proposal, approval).Want(200).JSON(&result)
+	v := result.Approvals[0]
+	var basis string
+	dbfx.QueryRow(t, "SELECT effective_version_id FROM project_baseline_clause WHERE id=$1", v.Clause).Scan(&basis)
+	bind := func() *testutil.Response {
+		return a.execute("/api/issues/"+issue+"/baseline-bindings", map[string]any{"relation_kind": "changes", "project_id": a.project, "clause_id": v.Clause, "basis_clause_version_id": basis, "target_clause_version_id": v.ID})
+	}
+	bind().Want(403)
+	a.permission(grant, 0, false, true).Want(200)
+	a.permission(grant, 0, false, true).Want(200)
+	a.permission(grant, 1, true, true).Want(409)
+	path := "/api/projects/" + a.project + "/baseline/clauses/" + v.Clause + "/activate"
+	activate := func(target string, input string) *testutil.Response {
+		return a.execute(path, map[string]any{"clause_version_id": target, "decision_input_id": input})
+	}
+	activate(v.ID, grant).Want(403)
+	bind().Want(200)
+	bind().Want(200)
+	a.finish(grant)
+	decision := a.say("Replace execution with decision rights. Activate the one-hour version once the API work is done.")
+	a.runInput(decision)
+	a.permission(grant, 1, true, false).Want(403)
+	a.permission(decision, 1, true, false).Want(200)
+	bind().Want(403)
+	wantBaselineWikiCode(t, activate(basis, decision), 409, "clause_pending_changed")
+	wantBaselineWikiCode(t, activate(v.ID, decision), 409, "clause_changes_incomplete")
+	dbfx.Exec(t, "UPDATE issue SET status='done' WHERE id=$1", issue)
+	var got clauseView
+	activate(v.ID, decision).Want(200).JSON(&got)
+	x := got.Effective
+	if x.ID.String() != v.ID || x.ApprovedBy.String() != testUserID || x.ApprovedByType.String != "member" ||
+		x.ActivatedByType.String != "agent" || x.ActivatedBy.String() != a.agent ||
+		x.ActivationInputID.String() != decision || x.ActivationMemberID != x.ApprovedBy || x.ActivationTaskID != x.ActivationInputID {
+		t.Fatal(x)
+	}
+	activate(v.ID, decision).Want(409)
+	a.finish(decision)
+	revoke := a.say("Revoke all platform permissions.")
+	a.runInput(revoke)
+	a.permission(revoke, 2, false, false).Want(200)
+	a.permission(decision, 3, true, true).Want(403)
+	dbfx.Exec(t, "UPDATE project SET lead_type='agent',lead_id=$1 WHERE id=$2", a.agent, a.project)
+	activate(v.ID, revoke).Want(403)
+	a.finish(revoke)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": nil}).Want(200)
+	a.call("session", "PATCH", "", map[string]any{"wiki_agent_id": a.agent}).Want(200)
+	a.runInput(a.say("Apply the old delegation."))
+	state := a.call("agent", "GET", "", nil).Want(200).Map()
+	if state["can_decide"] != false || state["can_execute"] != false {
+		t.Fatal(state)
+	}
+	old := a.call("agent", "GET", "?permission_revision=1", nil).Want(200).Map()
+	if old["input_id"] != grant || old["member_id"] != testUserID || old["can_execute"] != true || old["can_decide"] != false {
+		t.Fatal(old)
+	}
+	if dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause_version WHERE id=$1 AND approved_by=$2 AND activated_by=$3 AND activation_input_id=$4", v.ID, testUserID, a.agent, decision) != 1 {
+		t.Fatal("activation receipt changed")
+	}
+}
+
+func TestWikiPermissionRevision(t *testing.T) {
+	a := refundConversation(t)
+	task := a.say("Grant both rights, and approve the refund change.")
+	a.runInput(task)
+	proposal := "/proposals/" + a.proposeRefund() + "/decide"
+	body := map[string]any{"binding_epoch": 1, "base_revision": 0, "can_decide": true, "can_execute": true}
+	a.call("agent", "POST", "/permissions", body).Want(403)
+	a.call("member", "POST", "/permissions", body).Want(403)
+	a.permission(task, 0, true, true).Want(200)
+	body["can_decide"], body["can_execute"] = false, false
+	a.call("session", "POST", "/permissions", body).Want(409)
+	body["base_revision"] = 1
+	a.call("session", "POST", "/permissions", body).Want(200)
+	a.permission(task, 2, true, true).Want(403)
+	approve := map[string]any{"decision": "effective", "base_revision_number": 1, "decision_reason": "One hour is within the delegated window."}
+	a.call("agent", "POST", proposal, approve).Want(403)
+	body["base_revision"], body["can_decide"] = 2, true
+	a.call("session", "POST", "/permissions", body).Want(200)
+	wantBaselineWikiCode(t, a.call("agent", "POST", proposal, approve), 403, "wiki_permission_changed")
+	a.finish(task)
+	a.runInput(a.say("Apply the delegated refund change."))
+	a.call("agent", "POST", proposal, approve).Want(200)
+	if dbfx.Count(t, "SELECT count(*) FROM project_baseline_clause_version WHERE project_id=$1 AND version_state='effective' AND activated_by=$2 AND activation_reason=$3", a.project, a.agent, approve["decision_reason"]) != 1 {
+		t.Fatal("missing autonomous activation")
 	}
 }

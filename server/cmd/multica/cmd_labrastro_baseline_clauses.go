@@ -34,6 +34,11 @@ func newClauseCmd() *cobra.Command {
 			c.Flags().String("version", "", "Clause version UUID")
 			_ = c.MarkFlagRequired("version")
 		}
+		if action == "activate" {
+			c.Flags().String("decision-input", "", "Original member instruction UUID for a Wiki Agent activation")
+			c.Flags().String("decision-reason", "", "Shareable facts and rationale for an autonomous Wiki Agent activation")
+			c.MarkFlagsMutuallyExclusive("decision-input", "decision-reason")
+		}
 		if action == "approve-pending" {
 			c.Flags().String("scope", "", approvalScopeHelp)
 			c.Flags().String("replaces-pending-version", "", "Current pending version UUID when deliberately replacing its requirements")
@@ -89,6 +94,12 @@ func runClause(cmd *cobra.Command, args []string) error {
 			body["activation_rule"] = mustString(cmd, "activation-rule")
 			path += "/pending-versions"
 		} else {
+			if cmd.Flags().Changed("decision-input") {
+				body["decision_input_id"] = mustString(cmd, "decision-input")
+			}
+			if cmd.Flags().Changed("decision-reason") {
+				body["decision_reason"] = mustString(cmd, "decision-reason")
+			}
 			path += "/activate"
 		}
 		err = client.PostJSON(ctx, path, body, &raw)

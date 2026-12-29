@@ -1,6 +1,18 @@
 -- name: GetWikiAgent :one
 SELECT * FROM project_wiki_agent_config WHERE workspace_id = $1 AND project_id = $2;
 
+-- name: GetWikiPermission :one
+SELECT * FROM project_wiki_agent_permission
+WHERE workspace_id=$1 AND project_id=$2 AND (sqlc.arg(rev)::bigint=0 OR revision=sqlc.arg(rev))
+ORDER BY revision DESC LIMIT 1;
+
+-- name: SetWikiPermission :one
+-- The engineering project lock serializes changes with the binding and writes.
+INSERT INTO project_wiki_agent_permission
+    (workspace_id, project_id, revision, binding_epoch, agent_id, can_decide, can_execute, member_id, input_id, task_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+RETURNING *;
+
 -- name: SaveWikiAgent :one
 -- All settings writers hold the engineering project lock, including first bind.
 INSERT INTO project_wiki_agent_config
@@ -115,7 +127,10 @@ UPDATE project_wiki_agent_config SET chat_session_id=NULL, wiki_agent_id=NULL, c
 WHERE chat_session_id=$1;
 
 -- name: DeleteWikiAgents :exec
-WITH proposals AS (
+WITH permissions AS (
+    DELETE FROM project_wiki_agent_permission
+    WHERE workspace_id=$1 AND (sqlc.narg(project_id)::uuid IS NULL OR project_id=sqlc.narg(project_id))
+), proposals AS (
     DELETE FROM project_wiki_change_proposal
     WHERE workspace_id=$1 AND (sqlc.narg(project_id)::uuid IS NULL OR project_id=sqlc.narg(project_id))
 )

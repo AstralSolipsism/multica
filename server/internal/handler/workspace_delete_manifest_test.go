@@ -189,6 +189,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_intent_check":               workspaceDelete,
 	"project_intent_result":              workspaceDelete,
 	"project_wiki_agent_config":          workspaceDelete,
+	"project_wiki_agent_permission":      workspaceDelete,
 	"project_wiki_change_proposal":       workspaceDelete,
 	"qoder_session_cleanup":              workspaceDelete,
 	"quick_action":                       workspaceDelete,
