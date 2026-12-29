@@ -34,8 +34,8 @@ import {
   statusLabel,
   type ActivityT,
 } from "./activity-text";
-import { StatusIcon } from "./status-icon";
-import { PriorityIcon } from "./priority-icon";
+import { StatusIcon } from "../shared/components/status-icon";
+import { PriorityIcon } from "../shared/components/priority-icon";
 import {
   WAKEUP_ACTIVITY_ACTIONS,
   WakeupActivityIcon,

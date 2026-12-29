@@ -5,9 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithI18n } from "../test/i18n";
 import { NavigationProvider } from "../navigation/context";
 import type { NavigationAdapter } from "../navigation/types";
-import { CurrentIssueRenderContextProvider } from "../issues/current-issue-render-context";
+import { CurrentIssueRenderContextProvider } from "../issues/shared/current-issue-render-context";
 
-vi.mock("../issues/components/issue-chip", () => ({
+vi.mock("../issues/shared/components/issue-chip", () => ({
   useChipIssue: () => undefined,
   IssueChip: ({
     issueId,
@@ -26,7 +26,7 @@ vi.mock("../issues/components/issue-chip", () => ({
   ),
 }));
 
-vi.mock("../issues/components/issue-hover-card", () => ({
+vi.mock("../issues/shared/components/issue-hover-card", () => ({
   IssueHoverCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 

@@ -16,7 +16,7 @@ import type {
   WorkingAgentSummary,
 } from "@multica/core/types";
 import { agentTaskSnapshotOptions, workspaceWorkingAgentsOptions } from "@multica/core/agents/queries";
-import { deriveIssueSurfaceActivity } from "./activity";
+import { deriveIssueSurfaceActivity } from "../shared/surface/activity";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useColumnWorkflow, workflowColumns } from "../utils/workflow-columns";
@@ -70,13 +70,13 @@ import { useShallow } from "zustand/react/shallow";
 import type { IssueFilters, IssueRelationContext } from "../utils/filter";
 import type { ChildProgress } from "../components/list-row";
 import { IssueTableExportIntegrityError } from "../components/table-view-model";
-import type { IssueSurfaceMode } from "./types";
-import type { IssueSurfaceActions } from "./actions-context";
+import type { IssueSurfaceMode } from "../shared/surface/types";
+import type { IssueSurfaceActions } from "../shared/surface/actions-context";
 import {
   type IssueSurfaceSelection,
   useCreateIssueSurfaceSelection,
 } from "./selection-context";
-import type { IssueCreateDefaults } from "./types";
+import type { IssueCreateDefaults } from "../shared/surface/types";
 import {
   useIssueSurfaceActions,
   type MoveIssueUpdates,

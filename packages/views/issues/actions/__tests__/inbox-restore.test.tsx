@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { getTestResources } from "../../../test/i18n";
-import { InboxRestoreMenuItem, useArchivedInboxItemId } from "../inbox-restore";
+import { InboxRestoreMenuItem, useArchivedInboxItemId } from "../../shared/actions/inbox-restore";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));

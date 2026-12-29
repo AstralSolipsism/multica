@@ -5,7 +5,7 @@ import { useCurrentWorkspace } from "@multica/core/paths";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
-import { useStatusLabel } from "../utils/status-label";
+import { useStatusLabel } from "../shared/utils/status-label";
 
 /**
  * Names for the values a wakeup condition compares: status keys, labels,

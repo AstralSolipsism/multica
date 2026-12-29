@@ -248,7 +248,7 @@ vi.mock("../../common/actor-avatar", () => ({
   ActorAvatar: () => null,
 }));
 
-vi.mock("../../issues/components/priority-icon", () => ({
+vi.mock("../../issues/shared/components/priority-icon", () => ({
   PriorityIcon: () => null,
 }));
 

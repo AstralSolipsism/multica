@@ -5,8 +5,8 @@ import en from "../../locales/en/inbox.json";
 import zhHansIssues from "../../locales/zh-Hans/issues.json";
 import { InboxDetailLabel } from "./inbox-detail-label";
 
-vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => null }));
-vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
+vi.mock("../../issues/shared/components/status-icon", () => ({ StatusIcon: () => null }));
+vi.mock("../../issues/shared/components/priority-icon", () => ({ PriorityIcon: () => null }));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Someone" }),
 }));
@@ -33,7 +33,7 @@ vi.mock("@multica/core/issue-statuses/hooks", () => ({
 // the real `useStatusLabel` does with a key (built-in through i18n, custom
 // through the catalog) is its own contract, covered by `run-confirm.test.tsx`
 // and `issues/utils/status-options.test.tsx`.
-vi.mock("../../issues/utils/status-label", () => ({
+vi.mock("../../issues/shared/utils/status-label", () => ({
   useStatusLabel: () => (key: string) =>
     key === "in_progress" ? "进行中" : key,
 }));

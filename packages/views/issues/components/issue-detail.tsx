@@ -9,7 +9,7 @@ import {
 import { isCommentUnavailable } from "./comment-landing";
 import { IssueFlowCard } from "../../workflows/issue-flow-card";
 import { IssueAppRequests } from "../../common/app-requests";
-import { useStatusLabel } from "../utils/status-label";
+import { useStatusLabel } from "../shared/utils/status-label";
 import { latestSquadHandoffRound, type ActivityT } from "./activity-text";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, memo, Fragment, type ComponentProps, type ReactNode } from "react";
@@ -94,31 +94,31 @@ import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
 import { useUpdateIssue } from "@multica/core/issues/mutations";
 import { toast } from "sonner";
 import { errorCode } from "@multica/core/api";
-import { StatusIcon } from "./status-icon";
-import { PriorityIcon } from "./priority-icon";
+import { StatusIcon } from "../shared/components/status-icon";
+import { PriorityIcon } from "../shared/components/priority-icon";
 import { StatusPicker } from "./pickers/status-picker";
 import { PriorityPicker } from "./pickers/priority-picker";
 import { StagePicker, maxSiblingStage } from "./pickers/stage-picker";
 import { StartDatePicker } from "./pickers/start-date-picker";
 import { DueDatePicker } from "./pickers/due-date-picker";
-import { AssigneePicker } from "./pickers/assignee-picker";
+import { AssigneePicker } from "../shared/components/pickers/assignee-picker";
 import { LabelPicker } from "./pickers/label-picker";
 import { CustomPropertyValueEditor, CustomPropertyValueDisplay } from "./pickers/custom-property-picker";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { IssueActionsDropdown, IssueSnoozeBar, useIssuePageMenu, useIssueActions, useArchivedInboxItemId, IssueActionsContextMenu, IssueContextMenuProvider } from "../actions";
-import { runConfirmIntent } from "../actions/run-confirm-gate";
+import { runConfirmIntent } from "../shared/actions/run-confirm-gate";
 import {
   captureSingleIssueUndoSnapshot,
   pushSingleIssueUndo,
   useOptionalQueryClient,
   type IssueUndoKind,
-} from "../actions/issue-undo";
+} from "../shared/actions/issue-undo";
 import { LabelChip } from "../../labels/label-chip";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
 import { SubIssuesAgentWorkingChip } from "./sub-issues-agent-working-chip";
-import { IssueProjectPicker } from "../../projects/components/issue-project-picker";
+import { IssueProjectPicker } from "../../projects/shared/issue-project-picker";
 import { IssuePropertyPills } from "./issue-property-pills";
-import { LocalDirectoryHint } from "../../projects/components/local-directory-hint";
+import { LocalDirectoryHint } from "../../projects/shared/local-directory-hint";
 import { revealElement, useNewRunIds } from "./use-run-comment-motion";
 import { AgentRunComment, CommentCard } from "./comment-card";
 import { COMMENT_HIGHLIGHT_DURATION_MS } from "./comment-highlight";
@@ -155,7 +155,7 @@ import { RevisionConflictCompare } from "./revision-conflict-compare";
 import { CommentInput, type CommentInputRef } from "./comment-input";
 import { useLabrastroHtmlCommentActions } from "./labrastro-html-comment-actions";
 import { useCommentAnnotations } from "./use-comment-annotations";
-import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
+import { CurrentIssueRenderContextProvider } from "../shared/current-issue-render-context";
 import { HtmlBlockHostActionsProvider } from "../../editor/html-block-host-actions";
 import { ResolvedThreadBar } from "./resolved-thread-bar";
 import { PinnedComments } from "./pinned-comments";
@@ -170,7 +170,7 @@ import { IssuePresenceHeaderChip } from "./issue-presence-header-chip";
 import { ExecutionLogSection } from "./execution-log-section";
 import { WakeupsSection } from "./wakeups-section";
 import { useWakeupText } from "./wakeup-presentation";
-import { QuickActionsSection } from "./quick-actions-section";
+import { QuickActionsSection } from "../shared/components/quick-actions-section";
 import { PluginPanelSection } from "../../plugins";
 import { PullRequestsSection } from "./pull-requests-section";
 import { IssueEnvironmentsSection } from "./issue-environments-section";
@@ -209,7 +209,7 @@ import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useModalStore } from "@multica/core/modals";
 import { issueListOptions, issueDetailOptions, issueIdentifierOptions, childIssuesOptions, childIssueProgressOptions, issueAttachmentsOptions } from "@multica/core/issues/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { issueLabelsOptions } from "@multica/core/labels";
 import { propertyListOptions } from "@multica/core/properties";
 import { memberListOptions, agentListOptions } from "@multica/core/workspace/queries";
@@ -251,7 +251,7 @@ import {
   useIssuePeekHostRef,
   useIssuePeekId,
   useIssuePeekReturnPreview,
-} from "../surface/peek-context";
+} from "../shared/surface/peek-context";
 import { extractMentionedIssueRefs, resolveMentionedIssueIds } from "../surface/mentioned-issues";
 import { useIssueTimeline } from "../hooks/use-issue-timeline";
 import { useIssueReactions } from "../hooks/use-issue-reactions";
@@ -276,13 +276,13 @@ import { PAGE_GUTTER, usePageHeaderTitleBar } from "../../layout/page-header";
 import { ISSUE_READING_GUTTER, READING_COLUMN } from "../../layout/reading-column";
 import { useShowInSidebar } from "../../layout/panels/show-in-sidebar";
 
-import { ProgressRing } from "./progress-ring";
+import { ProgressRing } from "../shared/components/progress-ring";
 import { IssueSidebarAddRow, useIssueSidebarAddables, type IssueSidebarAddable } from "./issue-sidebar-add-row";
 import { IssueSidebarFooter } from "./issue-sidebar-footer";
 import { SystemWakeupChips } from "./system-wakeup-chip";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { MetadataSection } from "./metadata-section";
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader, IssueSidebarPropertyGrid } from "./issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader, IssueSidebarPropertyGrid } from "../shared/components/issue-sidebar-section";
 import { IssueSidebarSections, letSidebarSettingsDragKeysThrough } from "./issue-sidebar-settings";
 import { useT } from "../../i18n";
 import { useIssueDetailScrollRestore } from "../hooks/use-issue-detail-scroll-restore";

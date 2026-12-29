@@ -7,7 +7,7 @@ import {
   engineeringPermissions,
   resolveEngineeringIssueMilestones,
   strixnovaSkillBindings,
-} from "./engineering-utils";
+} from "./wiki/engineering-utils";
 
 const config = (deciderMemberIds: string[] = []) => ({ deciderMemberIds }) as EngineeringConfig;
 const members = [

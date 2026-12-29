@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Milestone } from "@multica/ui/icons";
 import type { UpdateIssueRequest } from "@multica/core/types";
-import { PropertyPicker, PickerItem } from "./property-picker";
+import { PropertyPicker, PickerItem } from "../../shared/components/pickers/property-picker";
 import { useT } from "../../../i18n";
 
 /**

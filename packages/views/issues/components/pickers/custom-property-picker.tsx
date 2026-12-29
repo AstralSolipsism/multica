@@ -21,7 +21,7 @@ import { DateOnlyPopoverBody } from "../../../common/date-only-picker";
 import { useIsIosStandalonePwa } from "../../../platform/standalone";
 import { useLocale, useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
-import { PropertyPicker, PickerItem, PickerEmpty } from "./property-picker";
+import { PropertyPicker, PickerItem, PickerEmpty } from "../../shared/components/pickers/property-picker";
 import { ActorPropertyPicker, ActorPropertyDisplay } from "./actor-property-picker";
 import { paletteColor } from "@multica/core/appearance";
 

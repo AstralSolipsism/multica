@@ -32,9 +32,9 @@ import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/mot
 import { cn } from "@multica/ui/lib/utils";
 import { ChevronDown, Eye, UserRound } from "@multica/ui/icons";
 import { ActorAvatar } from "../common/actor-avatar";
-import { PickerEmpty, PickerItem, PickerSection, PropertyPicker } from "../issues/components/pickers/property-picker";
-import { StatusIcon } from "../issues/components/status-icon";
-import { useStatusLabel } from "../issues/utils/status-label";
+import { PickerEmpty, PickerItem, PickerSection, PropertyPicker } from "../issues/shared/components/pickers/property-picker";
+import { StatusIcon } from "../issues/shared/components/status-icon";
+import { useStatusLabel } from "../issues/shared/utils/status-label";
 import { useT } from "../i18n";
 import { StepInstructionsEditor, type StepRefOption } from "./step-instructions-editor";
 import { useStepHandlerLabel } from "./step-handler";

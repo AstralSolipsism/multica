@@ -28,7 +28,7 @@ vi.mock("@multica/core/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/hooks")>()),
   useWorkspaceId: () => "ws-1",
 }));
-vi.mock("../utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [], workflow: null }) }));
+vi.mock("../shared/utils/status-options", () => ({ useIssueStatusOptions: () => ({ options: [], workflow: null }) }));
 
 const declared = { environments: [], configs: [{ environments: [{ name: "web" }] }], pending_starts: [], failed_starts: [] };
 const noPullRequests = { pull_requests: [], auto_complete: { state: "none", pull_request_ids: [], issue_disabled: false, workspace_enabled: true } };

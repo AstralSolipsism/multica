@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { useT } from "../../i18n";
-import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
+import { canAssignAgent } from "../../issues/shared/components/pickers/assignee-picker";
 import { SettingsInsetBlock, SettingsRow } from "./settings-layout";
 
 const LAST_USED_AGENT = "last-used";

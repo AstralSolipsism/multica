@@ -13,7 +13,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { CommentBodyContent } from "../../issues/components/agent-question-card";
-import { StatusIcon } from "../../issues/components/status-icon";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
 
 interface EngineeringDecisionsProps {
   workspaceSlug: string;

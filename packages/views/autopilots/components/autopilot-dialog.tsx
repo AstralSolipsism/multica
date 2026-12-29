@@ -59,8 +59,8 @@ import type {
 import { TitleEditor, ContentEditor, type TitleEditorRef, type ContentEditorRef } from "../../editor";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { SegmentedToggle } from "../../common/segmented-toggle";
-import { ProjectPicker } from "../../projects/components/project-picker";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectPicker } from "../../projects/shared/project-picker";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { AgentPicker, type AssigneeSelection } from "./pickers/agent-picker";
 import { SubscriberMultiSelect } from "./subscriber-multi-select";
 import { AutopilotAccessManager } from "./autopilot-access-manager";

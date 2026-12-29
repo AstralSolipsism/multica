@@ -62,12 +62,12 @@ import { useT } from "../../i18n";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useWarmRoute } from "../../navigation";
 import { IssueContextMenuProvider } from "../actions";
-import { IssueSurfaceActionsProvider } from "./actions-context";
+import { IssueSurfaceActionsProvider } from "../shared/surface/actions-context";
 import { IssuePeekHost } from "../components/issue-peek";
 import { IssueCursorProvider } from "./issue-cursor";
 import { IssueSurfaceSelectionProvider } from "./selection-context";
 import { ColumnStatusesProvider } from "./column-statuses-context";
-import type { IssueCreateDefaults, IssueSurfaceProps } from "./types";
+import type { IssueCreateDefaults, IssueSurfaceProps } from "../shared/surface/types";
 import {
   useIssueSurfaceController,
   type FilterDependencyKind,

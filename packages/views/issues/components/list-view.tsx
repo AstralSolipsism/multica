@@ -61,8 +61,8 @@ import {
   IssueCardPointerSensor,
 } from "../utils/drag-utils";
 import type { BoardColumnGroup } from "./board-column";
-import { useIssuePeekActions } from "../surface/peek-context";
-import type { IssueCreateDefaults } from "../surface/types";
+import { useIssuePeekActions } from "../shared/surface/peek-context";
+import type { IssueCreateDefaults } from "../shared/surface/types";
 import type {
   IssueStatusPageState,
   IssueStatusPagination,

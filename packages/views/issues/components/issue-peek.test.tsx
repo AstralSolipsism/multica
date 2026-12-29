@@ -14,14 +14,14 @@ import {
   useIssuePeekActions,
   useIssuePeekAnchorId,
   type IssuePeekColumns,
-} from "../surface/peek-context";
+} from "../shared/surface/peek-context";
 import { ChatPreviewDockContext } from "../../editor/preview-dock";
 import {
   DOCKED_PEEK_WIDTH,
   useIssueOpeningStore,
 } from "@multica/core/issues/stores/issue-opening-store";
-import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
-import { IssueMentionCard } from "./issue-mention-card";
+import { CurrentIssueRenderContextProvider } from "../shared/current-issue-render-context";
+import { IssueMentionCard } from "../shared/components/issue-mention-card";
 import { IssuePeekHost } from "./issue-peek";
 
 const viewer = vi.hoisted(() => ({ guest: false }));

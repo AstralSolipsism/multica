@@ -58,11 +58,11 @@ import {
   useAppOrigin,
   useOptionalNavigation,
 } from "../navigation";
-import { IssueMentionCard } from "../issues/components/issue-mention-card";
+import { IssueMentionCard } from "../issues/shared/components/issue-mention-card";
 import { useResolveIssueIdentifier } from "../issues/hooks";
 import { ProjectMentionCard } from "../projects/components/project-mention-card";
 import { DocMentionCard } from "../docs/components/doc-mention-card";
-import { renderWikiMentionChip, tryRenderWikiMention } from "../projects/components/engineering-baseline-mention-card";
+import { renderWikiMentionChip, tryRenderWikiMention } from "../projects/components/wiki/engineering-baseline-mention-card";
 import { useLinkHover, LinkHoverCard } from "../editor/link-hover-card";
 import {
   openLink,
@@ -71,7 +71,7 @@ import {
   type WorkspaceEntityRef,
 } from "../editor/utils/link-handler";
 import { preprocessMarkdown } from "../editor/utils/preprocess";
-import { C4ReferenceBlock } from "../projects/components/engineering-baseline-c4-host";
+import { C4ReferenceBlock } from "../projects/components/wiki/engineering-baseline-c4-host";
 import { highlightToHtml } from "../editor/utils/highlight-markdown";
 import { rehypeMathSource } from "./math-source";
 import { RICH_LINK_TARGET_ATTRIBUTE, RichLinkContext } from "./link-context";

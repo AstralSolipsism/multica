@@ -194,7 +194,7 @@ import (
 }
 
 func TestResourceOwnership(t *testing.T) {
-	const css = "views/projects/components/engineering-baseline-callout.css"
+	const css = "views/projects/components/wiki/engineering-baseline-callout.css"
 	for _, mapping := range []string{"views/projects", "pkg:@multica/views/projects", css, "pkg:@multica/" + css} {
 		model := &c4.C4CanvasModel{Elements: []c4.Element{
 			{ID: "wiki", Tags: []string{"contract"}, Metadata: map[string]any{"path": mapping}},
@@ -202,9 +202,9 @@ func TestResourceOwnership(t *testing.T) {
 		}}
 		r, err := Check(model, "", []File{
 			{Path: "views/package.json", Content: `{"name":"@multica/views"}`, ContextOnly: true},
-			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../issues/theme.css"}}},
+			{Path: css, Imports: []Import{{Line: 1, Specifier: "../../../issues/theme.css"}}},
 			{Path: "views/issues/copy.ts", Imports: []Import{
-				{Line: 7, Specifier: "../projects/components/engineering-baseline-callout.css?inline"},
+				{Line: 7, Specifier: "../projects/components/wiki/engineering-baseline-callout.css?inline"},
 				{Line: 8, Specifier: "@multica/views/callout", Resolved: "./" + css + "?url"},
 			}},
 		})

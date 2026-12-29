@@ -12,7 +12,7 @@ import {
   LeadAgentSelectorList,
   recordRecentLeadAgentId,
   type WorkbenchLeadAgentOption,
-} from "./lead-agent-selector-list";
+} from "./wiki/lead-agent-selector-list";
 import { ProjectWorkbenchLeadPicker } from "./project-workbench-lead-picker";
 import { createOverviewDraft } from "@multica/core/projects";
 import { ProjectWorkbenchOverview } from "./project-workbench-overview";

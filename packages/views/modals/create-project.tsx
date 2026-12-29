@@ -53,7 +53,7 @@ import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Button } from "@multica/ui/components/ui/button";
 import { EmojiPicker } from "@multica/ui/components/common/emoji-picker";
 import { ContentEditor, type ContentEditorRef, TitleEditor } from "../editor";
-import { PriorityIcon } from "../issues/components/priority-icon";
+import { PriorityIcon } from "../issues/shared/components/priority-icon";
 import { ActorAvatar } from "../common/actor-avatar";
 import { currentPath, useNavigation } from "../navigation";
 import {
@@ -65,7 +65,7 @@ import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import {
   useProjectStatusLabels,
   useProjectPriorityLabels,
-} from "../projects/components/labels";
+} from "../projects/shared/labels";
 import { ProjectStartDatePicker } from "../projects/components/project-start-date-picker";
 import { ProjectDueDatePicker } from "../projects/components/project-due-date-picker";
 import { ProjectAccessDraftPicker } from "../projects/components/project-access";
@@ -81,7 +81,7 @@ import {
   LeadAgentSelectorList,
   recordRecentLeadAgentId,
   useWorkbenchLeadAgents,
-} from "../projects/components/lead-agent-selector-list";
+} from "../projects/components/wiki/lead-agent-selector-list";
 import {
   isDesktopShell,
   pickDirectory,

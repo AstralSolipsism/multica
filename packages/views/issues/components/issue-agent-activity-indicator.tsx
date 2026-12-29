@@ -19,7 +19,7 @@ import { cn } from "@multica/ui/lib/utils";
 import type { AvatarSize } from "@multica/ui/lib/avatar-size";
 import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
 import { AgentActivityHoverContent } from "../../agents/components/agent-activity-hover-content";
-import { selectIssueTasks, type IssueTaskGroups } from "../surface/activity";
+import { selectIssueTasks, type IssueTaskGroups } from "../shared/surface/activity";
 import { groupExecutionTasksByActor } from "../surface/execution-actors";
 import { useT } from "../../i18n";
 import { useWakeupText } from "./wakeup-presentation";

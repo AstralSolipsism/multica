@@ -13,7 +13,7 @@ import { SourceBackfillModal } from "../onboarding";
 import { SHOW_SOURCE_BACKFILL } from "../onboarding/labrastro-marketing";
 import { YouShouldKnowProvider } from "../you-should-know";
 import { WindowTitleBarProvider, useWindowTitleBar } from "../platform/window-title-bar";
-import { EngineeringStatusContext } from "../projects/components/engineering-issue-status";
+import { EngineeringStatusContext } from "../projects/components/wiki/engineering-issue-status";
 import { AppRail } from "./app-rail";
 import { AppBottomBar } from "./bottom-bar";
 import { AppShellProvider } from "./app-shell-context";
@@ -29,7 +29,7 @@ import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { AppShellSkeleton } from "./workspace-loader";
 import { GlobalShortcuts } from "./global-shortcuts";
 
-const ImpactPreview = lazy(() => import("../projects/components/engineering-impact-preview-drawer")
+const ImpactPreview = lazy(() => import("../projects/components/wiki/engineering-impact-preview-drawer")
   .then(module => ({ default: module.ImpactPreviewDrawer })));
 
 function IssuePreview(props: React.ComponentProps<typeof ImpactPreview>) {

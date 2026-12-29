@@ -28,7 +28,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { AgentStatusDot } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { useEditorOverlayOwner } from "../../editor/overlay-owner";
-import { blockedReasonLabel, blockedShortReasonLabel } from "../blocked-trigger-copy";
+import { blockedReasonLabel, blockedShortReasonLabel } from "../shared/blocked-trigger-copy";
 import type { RecipientEntry } from "../hooks/use-recipient-actions";
 
 // Each recipient's chip says what Send will do to it, and its menu offers only

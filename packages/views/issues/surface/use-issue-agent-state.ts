@@ -13,7 +13,7 @@ import type {
   IssueWaitingSummaryRow,
   IssueWakeupSummaryRow,
 } from "@multica/core/types";
-import { selectIssueTasks } from "./activity";
+import { selectIssueTasks } from "../shared/surface/activity";
 import {
   groupExecutionTasksByActor,
   type ExecutionActorRef,

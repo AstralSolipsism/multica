@@ -7,7 +7,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import type { Agent } from "@multica/core/types";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import type { TipChatBlockReason } from "@multica/core/you-should-know";
-import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
+import { canAssignAgent } from "../../issues/shared/components/pickers/assignee-picker";
 
 /**
  * Why this member cannot chat with the agent, in the open endpoint's order:

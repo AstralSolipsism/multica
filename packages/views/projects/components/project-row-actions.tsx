@@ -41,7 +41,7 @@ import { useT } from "../../i18n";
 import { useIntentNavigate, useNavigation } from "../../navigation";
 import { CollectionRowMenu } from "../../layout/collection-list";
 import { titleLinkPayload } from "../../common/title-link";
-import { useArchiveProjects, useRestoreProjects } from "./project-archive";
+import { useArchiveProjects, useRestoreProjects } from "../shared/project-archive";
 import { getProjectFoldersExtension } from "../../extensions";
 
 export function DeleteProjectsDialog({

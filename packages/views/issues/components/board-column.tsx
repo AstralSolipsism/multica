@@ -32,14 +32,14 @@ import { DraggableBoardCard } from "./board-card";
 import type { ChildProgress } from "./list-row";
 import { useT } from "../../i18n";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { useRestoredScrollRef } from "../../platform";
 import { DeferredPopup } from "../../common/deferred-popup";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { VirtuosoSeed } from "../../common/virtuoso-seed";
 import { useBoardWorkflow } from "./board-workflow-context";
 import { ColumnHandoff } from "../../workflows/column-handoff";
-import type { IssueCreateDefaults } from "../surface/types";
+import type { IssueCreateDefaults } from "../shared/surface/types";
 import { paletteColor, useReducedMotion } from "@multica/core/appearance";
 
 // Insertion-position prediction intentionally omitted. The server's

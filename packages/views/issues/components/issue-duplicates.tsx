@@ -10,7 +10,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink, resolveClickIntent, rowLinkInteractiveProps, useIntentNavigate } from "../../navigation";
-import { StatusIcon } from "./status-icon";
+import { StatusIcon } from "../shared/components/status-icon";
 import { useT } from "../../i18n";
 
 // Duplicate marks (MUL-7349). A duplicate is a cancelled issue that remembers

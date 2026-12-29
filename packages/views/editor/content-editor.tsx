@@ -82,7 +82,7 @@ import { useLinkHover, LinkHoverCard } from "./link-hover-card";
 import { useOpenAttachmentLink } from "./use-open-attachment-link";
 import { AttachmentDownloadProvider } from "./attachment-download-context";
 import { getCurrentWsId } from "@multica/core/platform";
-import { resolveActiveWikiProjectId } from "../projects/components/labrastro-wiki-mention-suggestion";
+import { resolveActiveWikiProjectId } from "../projects/components/wiki/labrastro-wiki-mention-suggestion";
 import "katex/dist/katex.min.css";
 import "./styles/index.css";
 

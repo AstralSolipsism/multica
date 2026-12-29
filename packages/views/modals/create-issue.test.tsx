@@ -522,7 +522,7 @@ vi.mock("../issues/components", () => ({
   ),
 }));
 
-vi.mock("../issues/components/pickers/assignee-picker", () => ({
+vi.mock("../issues/shared/components/pickers/assignee-picker", () => ({
   useRecordAssigneePick: () => mockRecordAssigneePick,
 }));
 
@@ -564,7 +564,7 @@ vi.mock("../issues/components/pickers/custom-property-picker", () => ({
   CustomPropertyValueDisplay: ({ value }: any) => <span>{String(value)}</span>,
 }));
 
-vi.mock("../projects/components/project-picker", () => ({
+vi.mock("../projects/shared/project-picker", () => ({
   ProjectPicker: ({ projectId, onUpdate }: any) => (
     <button
       type="button"

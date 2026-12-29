@@ -13,8 +13,8 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AppLink } from "../../navigation";
 import { formatActivity } from "../../issues/components/activity-text";
-import { StatusIcon } from "../../issues/components/status-icon";
-import { useStatusLabel } from "../../issues/utils/status-label";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
+import { useStatusLabel } from "../../issues/shared/utils/status-label";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
 
 function useProjectActivity(projectId: string) {

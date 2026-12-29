@@ -3,7 +3,7 @@
 import { Info, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { useT } from "../../i18n";
-import type { StrixnovaSkillBinding } from "./engineering-utils";
+import type { StrixnovaSkillBinding } from "./wiki/engineering-utils";
 
 export function EngineeringSkills({ bindings, loading, error, onRetry }: {
   bindings: readonly StrixnovaSkillBinding[];

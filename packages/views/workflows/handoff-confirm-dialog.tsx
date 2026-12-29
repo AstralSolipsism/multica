@@ -8,7 +8,7 @@ import { isIssueStatusEntryParked } from "@multica/core/issue-statuses";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { workflowHandoffPreviewOptions } from "@multica/core/issue-workflows";
 import { useActorName } from "@multica/core/workspace/hooks";
-import { resolveStatusCategory } from "../issues/actions/run-confirm-gate";
+import { resolveStatusCategory } from "../issues/shared/actions/run-confirm-gate";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
@@ -21,8 +21,8 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import { ActorAvatar } from "../common/actor-avatar";
-import { StatusIcon } from "../issues/components/status-icon";
-import { useStatusLabel } from "../issues/utils/status-label";
+import { StatusIcon } from "../issues/shared/components/status-icon";
+import { useStatusLabel } from "../issues/shared/utils/status-label";
 import { useT } from "../i18n";
 import { BriefBlock } from "./handoff-form";
 

@@ -11,7 +11,7 @@ import {
   projectWikiTreeOptions,
 } from "@multica/core/projects/queries";
 import { FileSearch, FileText, Hash } from "@multica/ui/icons";
-import { plainWikiExcerpt } from "../projects/components/engineering-baseline-excerpt";
+import { plainWikiExcerpt } from "../projects/components/wiki/engineering-baseline-excerpt";
 import { useT } from "../i18n";
 import { scoreText, type SearchScope } from "./matching";
 import { usePalette } from "./palette-context";

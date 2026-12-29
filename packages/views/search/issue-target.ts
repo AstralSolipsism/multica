@@ -10,7 +10,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useBatchUpdateIssues, useUpdateIssue } from "@multica/core/issues/mutations";
 import { useModalStore } from "@multica/core/modals";
-import { resolveStatusCategory, runConfirmIntent } from "../issues/actions/run-confirm-gate";
+import { resolveStatusCategory, runConfirmIntent } from "../issues/shared/actions/run-confirm-gate";
 import {
   captureBatchIssueUndoSnapshot,
   captureSingleIssueUndoSnapshot,
@@ -18,7 +18,7 @@ import {
   pushSingleIssueUndo,
   useOptionalQueryClient,
   type IssueUndoKind,
-} from "../issues/actions/issue-undo";
+} from "../issues/shared/actions/issue-undo";
 import { useBatchResultToast } from "../issues/components/batch-result-toast";
 import { useT } from "../i18n";
 import type { IssueTarget } from "./types";

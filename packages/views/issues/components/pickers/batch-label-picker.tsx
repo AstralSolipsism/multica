@@ -9,7 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { labelListOptions } from "@multica/core/labels";
 import { paletteColor } from "@multica/core/appearance";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
-import { PickerEmpty, PickerItem, PickerPanel, PropertyPicker } from "./property-picker";
+import { PickerEmpty, PickerItem, PickerPanel, PropertyPicker } from "../../shared/components/pickers/property-picker";
 import { useT } from "../../../i18n";
 
 type LabelState = "all" | "some" | "none";

@@ -127,7 +127,7 @@ vi.mock("../../editor", async (importOriginal) => ({
   ContentEditor: () => <div />,
 }));
 vi.mock("./project-star-map", () => ({ ProjectStarMap: () => <div data-testid="project-star-map" /> }));
-vi.mock("./engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
+vi.mock("./wiki/engineering-baseline", () => ({ EngineeringBaselineWiki: () => <div data-testid="engineering-baseline-wiki" /> }));
 vi.mock("./engineering-board", () => ({
   EngineeringBoard: ({ wikiPageCount, latestWikiPage, onOpenIssues }: React.ComponentProps<typeof import("./engineering-board").EngineeringBoard>) => (
     <div data-testid="engineering-board">
@@ -146,7 +146,7 @@ vi.mock("../../issues/components/issue-detail", () => ({
 vi.mock("@multica/core/issue-statuses/hooks", () => ({ useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null, categoryOf: () => "todo" }) }));
 vi.mock("./engineering-settings", () => ({ EngineeringSettings: () => null }));
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
-vi.mock("../../issues/components/priority-icon", () => ({ PriorityIcon: () => null }));
+vi.mock("../../issues/shared/components/priority-icon", () => ({ PriorityIcon: () => null }));
 vi.mock("./project-resources-section", () => ({ ProjectResourcesSection: () => <div /> }));
 vi.mock("./project-insights", () => ({ ProjectInsights: () => <div /> }));
 vi.mock("./project-activity", () => ({ ProjectActivityPage: () => <div data-testid="project-activity" /> }));

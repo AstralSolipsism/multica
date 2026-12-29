@@ -69,7 +69,7 @@ vi.mock("@multica/core/issue-statuses/mutations", () => ({
   useArchiveIssueStatus: () => ({ mutate: archiveMutate, isPending: false }),
   useReorderIssueStatuses: () => ({ mutate: reorderMutate }),
 }));
-vi.mock("../../issues/utils/status-label", () => ({
+vi.mock("../../issues/shared/utils/status-label", () => ({
   useStatusLabel: () => (key: string) => key,
 }));
 vi.mock("../../i18n", () => ({

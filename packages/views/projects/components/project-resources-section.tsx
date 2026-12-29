@@ -84,7 +84,7 @@ import {
   type WorktreeUnavailableReason,
 } from "./local-directory-mode-options";
 import { GithubRefField, githubRefHasError } from "./github-ref-field";
-import { localDirectoryLabel } from "./local-directory-label";
+import { localDirectoryLabel } from "../shared/local-directory-label";
 import {
   buildRuntimeMachines,
   type RuntimeMachine,

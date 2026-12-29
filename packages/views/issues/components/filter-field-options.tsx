@@ -35,13 +35,13 @@ import {
 } from "@multica/core/issues/stores/filter-tree";
 import type { ActorFilterValue, IssueDatePreset } from "@multica/core/issues/stores/view-store";
 import { useT } from "../../i18n";
-import { useStatusOptions } from "../utils/status-options";
+import { useStatusOptions } from "../shared/utils/status-options";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
-import { useProjectStatusLabels } from "../../projects/components/labels";
+import { useProjectStatusLabels } from "../../projects/shared/labels";
 import { ActorAvatar } from "../../common/actor-avatar";
-import { ProjectIcon } from "../../projects/components/project-icon";
-import { StatusIcon } from "./status-icon";
-import { PriorityIcon } from "./priority-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
+import { StatusIcon } from "../shared/components/status-icon";
+import { PriorityIcon } from "../shared/components/priority-icon";
 import { paletteColor } from "@multica/core/appearance";
 
 export const FILTER_FIELD_ICONS: Record<NegatableFilterDimension, IconComponent> = {

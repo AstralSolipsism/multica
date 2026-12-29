@@ -27,13 +27,13 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useShortcut, shortcutMatchesEvent, isPlainShortcut } from "@multica/core/shortcuts";
 import { isImeComposing } from "@multica/core/utils";
 import { ShortcutKeycaps } from "../common/shortcut-keycaps";
-import { useStatusLabel } from "../issues/utils/status-label";
+import { useStatusLabel } from "../issues/shared/utils/status-label";
 import {
   captureSingleIssueUndoSnapshot,
   pushSingleIssueUndo,
   useOptionalQueryClient,
   type IssueUndoKind,
-} from "../issues/actions/issue-undo";
+} from "../issues/shared/actions/issue-undo";
 import { useT } from "../i18n";
 
 // i18next inlines {{name}} / {{status}} into the sentence, but their position

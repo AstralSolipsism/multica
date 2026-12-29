@@ -14,7 +14,7 @@ import {
   captureSingleIssueUndoSnapshot,
   pushBatchIssueUndo,
   pushSingleIssueUndo,
-} from "./issue-undo";
+} from "../shared/actions/issue-undo";
 import { useIssueSurfaceActions } from "../surface/use-issue-surface-actions";
 
 vi.mock("sonner", () => {

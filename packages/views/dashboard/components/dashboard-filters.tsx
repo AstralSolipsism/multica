@@ -14,7 +14,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@multica/ui/components/ui/dropdown-menu";
-import { ProjectIcon } from "../../projects/components/project-icon";
+import { ProjectIcon } from "../../projects/shared/project-icon";
 import { useRef } from "react";
 import { capturePaywallSeen } from "@multica/core/billing";
 import { useWorkspaceId } from "@multica/core/hooks";

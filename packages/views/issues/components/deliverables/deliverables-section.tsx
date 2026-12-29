@@ -1,6 +1,6 @@
 "use client";
 
-import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../issue-sidebar-section";
+import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "../../shared/components/issue-sidebar-section";
 
 import { useMemo, useState } from "react";
 import { LayoutGrid, Link2 } from "@multica/ui/icons";

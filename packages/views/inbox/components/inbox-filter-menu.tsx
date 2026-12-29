@@ -43,8 +43,8 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";
-import { PriorityIcon } from "../../issues/components/priority-icon";
-import { StatusIcon } from "../../issues/components/status-icon";
+import { PriorityIcon } from "../../issues/shared/components/priority-icon";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
 import { FilterOperator } from "../../issues/components/filter-chips-bar";
 import { matchesFilterQuery, useFilterValueCatalog } from "../../issues/components/filter-field-options";
 import { stopMenuSearchKeys } from "../../issues/components/advanced-filter-panel";
@@ -54,7 +54,7 @@ import {
   LabelSubContent,
   ProjectSubContent,
 } from "../../issues/components/issues-header";
-import { useStatusOptions } from "../../issues/utils/status-options";
+import { useStatusOptions } from "../../issues/shared/utils/status-options";
 import { useT } from "../../i18n";
 import {
   INBOX_AGENT_ICONS,

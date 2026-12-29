@@ -20,7 +20,7 @@ import {
   IntroArtConnector,
   IntroArtTag,
 } from "../../layout/feature-intro";
-import { StatusIcon } from "../../issues/components/status-icon";
+import { StatusIcon } from "../../issues/shared/components/status-icon";
 import { useLocale, useT } from "../../i18n";
 import { parseCron } from "./schedule-editor/cron-mapping";
 import { useDescribeSchedule } from "./schedule-editor/describe";

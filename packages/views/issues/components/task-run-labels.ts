@@ -2,7 +2,7 @@ import type { AgentTask } from "@multica/core/types";
 import { providerDisplayName } from "@multica/core/runtimes";
 import { useT } from "../../i18n";
 import { formatSpend, type TaskUsageSummary } from "../../runtimes/utils";
-import { stripMentionMarkdown } from "../utils/strip-mention-markdown";
+import { stripMentionMarkdown } from "../shared/utils/strip-mention-markdown";
 
 // Display labels shared by every surface that lists an issue's agent runs:
 // the execution log rows and the Runs dialog. They live here rather than in

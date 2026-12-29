@@ -29,7 +29,7 @@ import { useT } from "../../i18n";
 import {
   useIssuePeekActions,
   useIssuePeekPreferPlainClick,
-} from "../../issues/surface/peek-context";
+} from "../../issues/shared/surface/peek-context";
 import { AppLink } from "../../navigation";
 
 const EMPTY_WORKING_AGENTS: WorkspaceWorkingAgent[] = [];

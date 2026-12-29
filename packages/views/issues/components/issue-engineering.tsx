@@ -7,9 +7,9 @@ import { statusCategoryOfKey } from "@multica/core/issues";
 import type { ImpactRequest } from "@multica/core/projects/queries";
 import { issueWriteMutationKey } from "@multica/core/issues/mutations";
 import { useT } from "../../i18n";
-import { useOptionalQueryClient } from "../actions/issue-undo";
-import { useStatusDisplay } from "../utils/status-label";
-import { StatusIcon } from "./status-icon";
+import { useOptionalQueryClient } from "../shared/actions/issue-undo";
+import { useStatusDisplay } from "../shared/utils/status-label";
+import { StatusIcon } from "../shared/components/status-icon";
 
 export const IssueImpactPreview = createContext<ComponentType<{
   projectId: string;
